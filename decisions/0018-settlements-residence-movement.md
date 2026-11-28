@@ -176,3 +176,61 @@ time), 01-08 (routing at scale), 09-16 (information flow), 07-02 (technology dif
 - People stay away overnight, or work away for seasons (residence apart from the household).
 - The map gains an outside world with stocks and prices (trade or migration beyond the edge).
 - Aggregate settlements arrive (M9), when presence and detail may part.
+
+## Amendment (2026-11-28, the owner's choices on the giving-up brief): where a household that gives up goes, slice 1
+
+Decided by the owner (2026-11-28, "go with your migration recommendations"; plan §9), from
+`docs/briefs/giving-up-plans.md` §9.
+
+**§3, off the map.** Off the map stays an account, not a place, a stock or a destination: nobody
+comes back from it and nothing draws from it. What changes is how a household comes to leave by it:
+
+- **Exits are connections a household knows**, never edges the walking grid can route to. A
+  household knows an exit (an edge cell) only through what it holds: a member's walk that came
+  within sight of the map's edge there; the edge it came in by (a sent family's or a wave's
+  household, the edge nearest where it was set down, as a wave's edge is); or word of it told at
+  the hearth, by the places' chance of telling. The record (cell, how, teller, first and last day)
+  is saved per household and goes with it as its places do. Founders placed at setup came in by
+  no recorded way.
+- **Each known exit is screened as any plan is** (below), on today's walking grid: one across an
+  unfordable river, a flooded strip or out of a day's reach is not a way out tonight.
+- **Off-map is eligible in the emergency only when no internal plan is believed viable**:
+  staying, a known settlement within or beyond the day's bound, or one whose reachability is
+  unknown. A reachable destination too far to walk to in a day still counts, and still keeps the
+  household from the edge. Beyond the map is believed at a content prior (`outside_fed`,
+  `outside_weight`), wider than a lived-in place's, with no kin, ties or raids.
+- **Leaving is lived**: the household walks to the exit carrying what it can, and is booked off
+  the map (its records closed, its goods departed, its land handed over) when its last member
+  still on the move reaches the edge.
+
+**§5, where to live.** A household out of food reconsiders daily as before, but reconsidering is
+not leaving: a draw under the hazard means it **reconsiders tonight among screened plans, staying
+among them**.
+
+- Plans: staying; each known settlement lived in; each known exit (as above). Every plan but
+  staying passes a physical screen first: a route on today's grid; the members who cannot walk
+  (under the walking age, ill or hurt, or worn past the collapse depletion) carried within the
+  carriers' loads with the walk's water; food it holds and can carry for the walk; and no carrier
+  worn past the collapse depletion by the walk's end.
+- Beliefs are the household's own: a dated impression of the share fed at a place, a member's
+  sight or a report told with its original date, discounted by `told_share` and drawn back to a
+  content prior `prior_fed` as it ages. A place known only by word is the prior, never no food.
+- Each plan's coverage of its need to the first harvest it could bring in there counts what it
+  carries beyond the walk's food (the walk charged once) and its access to others' spare, which
+  kin and ties raise. A plan is believed viable when its coverage at a pessimistic reading
+  reaches a content share. Staying stays eligible whenever it passes the survival screen (the
+  owner's call of 2026-11-25); a plan far below the best one's pessimistic coverage is dropped; a
+  fixed-temperature keyed draw chooses among the rest. Households reconsider in id order, and one
+  that drew an exit is weighed once more after the night's others, kin and ties who chose a move
+  counted where they are going.
+- **The move is charged and lived within one day.** A move whose walk, at the slowest carrier's
+  pace, fits the day's light from first light (at most `walk_hours_day`) is walked the next day
+  as an ordinary activity, *moving house*: carriers at its effort, the carried at rest, the
+  day's work forgone. Its record, residence, land and carried goods change **on arrival** of the
+  last member still on the move, through a small saved pending move (the seed of a later journey
+  record), so the accounts agree with where people belong at every minute. What it cannot carry
+  (after the carried, the walk's water and food for the horizon, other goods by worth a kilogram)
+  is left, booked as abandoned. A move every member abandoned on the way turns back. A move beyond
+  the day's bound is not made: the household stays, held by the bound.
+- Ordinary moving (the yearly and event reviews) is unchanged. Households that split, founding
+  by those who give up and ordinary off-map plans are later slices.

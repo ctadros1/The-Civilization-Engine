@@ -118,6 +118,7 @@ pub fn run(
         report_year(&sim, year, start, &hours, adult_hours, out)?;
         let flows = sim.people().flows();
         report_food(&sim, &flows_before, &flows, out)?;
+        report_giving_up(&sim, out)?;
         flows_before = flows;
         let moved = sim.people().transfers.clone();
         report_moved(&sim, &moved_before, &moved, out)?;
@@ -295,6 +296,34 @@ fn report_food(
         mcal(Flow::Departed),
         mcal(Flow::Used),
         mcal(Flow::Made),
+    )?;
+    Ok(())
+}
+
+/// What households that gave up weighed and did since the run began (the giving-up brief §6's
+/// metrics: reported, never targeted).
+fn report_giving_up(sim: &Sim, out: &mut dyn Write) -> anyhow::Result<()> {
+    let t = sim.people().giving_up_tally;
+    writeln!(
+        out,
+        "  giving up (run so far): {} reconsidered; {} stayed ({} with no other feasible plan), {} \
+         chose a place, {} an exit, {} held by the bound; {} plans weighed, {} screened out, {} \
+         exits held back, {} dropped as survival-dominated; {} moved, {} left the map, {} turned \
+         back; {:.0} kg left behind",
+        t.reconsidered,
+        t.stayed,
+        t.trapped,
+        t.chose_move,
+        t.chose_exit,
+        t.held_by_bound,
+        t.plans,
+        t.screened_out,
+        t.exits_held_back,
+        t.survival_dropped,
+        t.moved,
+        t.left_map,
+        t.turned_back,
+        t.abandoned_kg,
     )?;
     Ok(())
 }

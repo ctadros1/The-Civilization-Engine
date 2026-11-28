@@ -265,3 +265,19 @@ evidence:
   the Detailed caches are (sellers, buildings a household holds, ground near a field site);
   planning household days on every core (DI's second part); then cohorts (§1), designed by a new
   amendment if those do not reach a year a minute at 10,000 in ten settlements.
+
+## Amendment (2026-11-28, the owner's choices on the giving-up brief): a move lived by day holds both ends
+
+Decided by the owner (2026-11-28; plan §9; `docs/briefs/giving-up-plans.md` §9.3(b)).
+
+- **§1, what holds a settlement.** A move under way, decided at a midnight by a household that gave
+  up and walked the day after, holds Detailed the settlement it leaves and the one it goes to (an
+  exit holds only the home), as a band under way to a place holds both. A demotion at that
+  midnight would place everyone at home and drop their step events (§3), and the move's arrival
+  is no longer midnight's work.
+- **§4, the boundary.** Moving was midnight's; for a household that gave up it is now a day's: the
+  decision stays at midnight, but the household's record, residence, land and goods change when
+  its last member still on the move arrives, during the day, in Detailed settlements only (as
+  held). Ordinary moving, marriage, founding and the rest stay midnight's, unchanged.
+- Never saved beyond what makes it: the hold is worked out at each midnight from the saved pending
+  moves, as the bands' are from their stages.

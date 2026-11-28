@@ -1213,3 +1213,81 @@ fn a_move_under_way_holds_both_settlements_detailed_through_a_switch_at_its_midn
     );
     assert!(sim.people().residence_problems().is_empty());
 }
+
+/// Floods (2 m deep, today only) the cells of `sim` that `wet` picks, and lays the walking grid
+/// again.
+fn flood(sim: &mut Sim, wet: impl Fn((f32, f32)) -> bool) {
+    let cell = sim.map().cell_size_m;
+    let (w, h) = (sim.map().width as usize, sim.map().height as usize);
+    let land = sim.land_mut_for_tests();
+    if land.flood_depths.len() != w * h {
+        land.flood_depths = vec![0.0; w * h];
+    }
+    for c in 0..w * h {
+        let p = (((c % w) as f32 + 0.5) * cell, ((c / w) as f32 + 0.5) * cell);
+        if wet(p) {
+            land.flood_depths[c] = 2.0;
+        }
+    }
+    land.flood_revision = land.flood_revision.wrapping_add(1);
+    sim.lay_decks_for_tests();
+}
+
+#[test]
+fn a_detour_makes_the_nearer_village_the_longer_walk() {
+    // World 10 of three settlements. The nearer of the other two in a straight line is ringed by
+    // water today, open only on its far side: the walk round to it is longer than the walk to the
+    // farther one, which the straight line (moving's `walk_hours`) cannot see.
+    let mut sim = world_knowing(10, 40, &[40, 40], true);
+    let s: Vec<(PermanentId, (f32, f32))> = sim
+        .land()
+        .settlements
+        .iter()
+        .map(|x| (x.id, x.hearth_m))
+        .collect();
+    assert_eq!(s.len(), 3);
+    let (household, _) = households_in(&sim, s[0].0)
+        .into_iter()
+        .find(|h| h.1.len() >= 2)
+        .expect("a household of two");
+    to_before_midnight(&mut sim, 10);
+    hungry(&mut sim, &[household], 1.5, 0.35);
+    let home = home_of(&sim, household);
+    let dist = |p: (f32, f32), q: (f32, f32)| (p.0 - q.0).hypot(p.1 - q.1);
+    let (near, far) = if dist(home, s[1].1) < dist(home, s[2].1) {
+        (s[1], s[2])
+    } else {
+        (s[2], s[1])
+    };
+    let walk = |sim: &mut Sim, to: PermanentId| {
+        plan_to(&plans(sim, household, 0.0), MoveTo::Settlement(to))
+            .expect("a plan")
+            .walk_min
+    };
+    let open = (walk(&mut sim, near.0), walk(&mut sim, far.0));
+    assert!(
+        open.0 < open.1,
+        "the nearer is the shorter walk on open ground: {open:?}"
+    );
+    let r = 0.45 * dist(home, near.1).min(dist(far.1, near.1));
+    let away = (
+        (near.1.0 - home.0) / dist(home, near.1),
+        (near.1.1 - home.1) / dist(home, near.1),
+    );
+    flood(&mut sim, |p| {
+        let d = dist(p, near.1);
+        let toward = ((p.0 - near.1.0) * away.0 + (p.1 - near.1.1) * away.1) / d.max(1e-3);
+        (r..r + 24.0).contains(&d) && toward < 0.7
+    });
+    let ringed = (walk(&mut sim, near.0), walk(&mut sim, far.0));
+    assert!(
+        ringed.0 > open.0,
+        "a detour is a longer walk: {open:?} {ringed:?}"
+    );
+    assert!(
+        ringed.0 > ringed.1,
+        "the nearer village is the longer walk: {ringed:?} ({:.0} m against {:.0} m)",
+        dist(home, near.1),
+        dist(home, far.1)
+    );
+}

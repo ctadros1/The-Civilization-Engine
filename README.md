@@ -34,7 +34,7 @@ The current web observer presents an early farming world. M10 adds industrial sy
 | M2 · Unreal client | Complete: Shared DLL bridge, editable tiled terrain with collision and PCG, Nanite vernacular kit, construction stages/scaffolds, crowd v0, day/night, inspectors and packaged Win64 build. The 16.78 km² terrain and running night village pass the 1440p60 gate. |
 | M3a–M3c · Economy, knowledge, buildings, weather and soils | Implemented |
 | M4 · Councils, law, crime and political change | Implemented. The latest fifty-year dashboard still has a failed food-price row in one world; see the project plan for the result and limits. |
-| M5a · Neighboring settlements | Implemented: contact, visits, marriage, migration and coalition founding. The 3,000-person, three-settlement run takes about 19.6 minutes at Max; the ten-minute design budget is not met. |
+| M5a · Neighboring settlements | Implemented: contact, visits, marriage, migration and coalition founding. A household that gives up reconsiders among staying, the places and the exits it knows, screened for a route, carrying and provisions, and walks a one-day move (the giving-up brief's slice 1; longer journeys, founding by those who give up and ordinary off-map plans are later slices). The 3,000-person, three-settlement run takes about 19.6 minutes at Max; the ten-minute design budget is not met. |
 | M5b · Trade and diffusion | Implemented: households trade using dated reports, fetch goods to resell, and learn techniques and building styles through contact. The earlier roof-style demo no longer qualifies after corrected river routing separated its villages. |
 | M5c · Inter-polity relations and public works | Implemented: claims, agreements ratified by each settlement's own law, carried payments, and household and village log crossings. A failed ratification appears in a test world, not a lived demo. |
 | M6a · Water and sickness | Implemented: flowing water, aquifers, springs and household wells; waterborne contamination and disease; illness, care, suspicion, source avoidance and collective responses. The cholera demo traces an outbreak that people do not connect to the wells that carried it. |
@@ -85,7 +85,7 @@ These generated previews show the project's longer-term historical and modern sc
 - **Emergent simulation:** event-scheduled people and household economies, authored building grammars, institutions, weather, water, disease, conflict and transport.
 - **Many-settlement scale:** each person remains individually represented; settlements away from the observer's focus can resolve household work once per day.
 - **Industrial systems:** river-powered installations drive recipes; households can build mills, mines and works, lay rail, operate trains, and produce and distribute gas light.
-- **Persistence:** checksummed versioned snapshots with explicit migrations. Current boundaries: wire 1.107, save schema 219 and content API 200.
+- **Persistence:** checksummed versioned snapshots with explicit migrations. Current boundaries: wire 1.115, save schema 221 and content API 239.
 
 ## Run it
 

@@ -1,0 +1,1081 @@
+//! Where a household that gives up goes, slice 1 (`docs/briefs/giving-up-plans.md` §3.1–§3.5 with
+//! the owner's choices of 2026-11-28, §9; ADR-0018 §3, §5 and ADR-0032 §1, §4 as amended that day).
+//!
+//! When its hazard of giving up fires (`departures`), a household reconsiders at midnight: it
+//! weighs staying, going to each settlement it knows and leaving by each exit from the map it
+//! knows. Every plan but staying passes a physical screen on today's walking grid (a route,
+//! carrying its young and the walk's food and water, provisions, walkers who can make it); exits
+//! are weighed only if no internal plan is believed viable; a survival screen drops plans far
+//! worse than the best; and a fixed-temperature draw chooses among the rest. A move within a day's
+//! light is walked the next day as an ordinary activity, *moving house*, and the household's
+//! record, residence, land and carried goods change on arrival (§9.3(b)); one every member
+//! abandoned on the way turns back. A move beyond a day's light is not made: the household stays,
+//! held by the bound. Goods it cannot carry are left (§9.4(a)).
+
+use super::*;
+use crate::giving_up::{
+    FoodBelief, MoveTo, Mover, MoverState, PendingMove, access, coverage, food_belief,
+    outside_belief,
+};
+use crate::places::ExitHow;
+
+/// Purpose tag for the draw among a reconsidering household's eligible plans.
+pub const PURPOSE_PLAN: u64 = 0x706c_616e_7330_3031; // "plans001"
+/// Purpose tag for the draw of whether an exit is told at the hearth.
+pub const PURPOSE_EXIT: u64 = 0x6578_6974_7330_3031; // "exits001"
+
+/// Minutes a member who has arrived waits at the destination before looking again (a design
+/// bound: the others come within the day).
+const ARRIVED_WAIT_MIN: u32 = 30;
+
+/// How far an exit known by sight may lie from another before it is a second one: the distance a
+/// walk sees, in cells.
+pub(super) fn exit_radius_cells(ctx: &Ctx) -> u32 {
+    (f64::from(ctx.params.places.sight_m) / f64::from(ctx.map.cell_size_m).max(1e-3)).ceil() as u32
+}
+
+/// How far a plan's walk could be made today.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Reach {
+    /// Routed, and within the day's bound.
+    Within,
+    /// Routed, beyond it.
+    Beyond,
+    /// The route search ran out of its budget: treated as beyond the bound (brief §3.2).
+    Unknown,
+}
+
+/// A plan a reconsidering household weighed, once it passed the physical screen.
+#[derive(Clone, Copy, Debug)]
+struct Plan {
+    /// Where it goes; none for staying.
+    to: Option<MoveTo>,
+    reach: Reach,
+    /// Its walk at the slowest carrier's pace, minutes (none for staying).
+    walk_min: f64,
+    /// Its pessimistic coverage, its score (zero for staying) and whether it is believed viable.
+    pess: f64,
+    value: f64,
+    viable: bool,
+    /// Food it would carry first, kcal (the walk's and the horizon's), and water, kg.
+    food_kcal: f64,
+    water_kg: f64,
+}
+
+/// A plan as a test sees it: where it goes (none for staying), whether it is within the day's
+/// bound or of unknown reach, its pessimistic coverage, score and viability, and the chance the
+/// draw gives it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlanView {
+    pub to: Option<MoveTo>,
+    pub within: bool,
+    pub unknown: bool,
+    pub walk_min: f64,
+    pub pessimistic: f64,
+    pub value: f64,
+    pub viable: bool,
+    pub share: f64,
+}
+
+/// What a reconsidering household drew.
+#[derive(Debug)]
+pub(super) enum Drawn {
+    /// Staying, and whether staying was its only feasible plan.
+    Stay { trapped: bool },
+    /// A plan beyond the day's bound: it stays tonight (brief §3.3, step 5).
+    Held,
+    /// A move within the bound, to a settlement or to an exit.
+    Go(PendingMove),
+}
+
+/// What a reconsidering weighed, for the counts reported.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Weighed {
+    plans: u64,
+    screened_out: u64,
+    exits_held_back: u64,
+    survival_dropped: u64,
+}
+
+/// Members of a household as a move would take them.
+struct Party {
+    /// Carriers: who, kcal a minute at the move's effort, energy now, body reserve, kcal.
+    carriers: Vec<(PermanentId, f64, f64, f64)>,
+    /// The carried: who, kcal a minute at rest, body mass, kg.
+    carried: Vec<(PermanentId, f64, f64)>,
+    /// The slowest carrier's walking-speed factor.
+    pace: f64,
+}
+
+/// What a household holds for a move, read once.
+struct Holding {
+    /// Food goods it holds by energy density, densest first: (kg, kcal a kg).
+    food: Vec<(f64, f64)>,
+    /// Water it holds, litres.
+    water_l: f64,
+    members: usize,
+}
+
+impl Population {
+    /// The giving-up plans of tonight's households whose hazard fired, each with what staying
+    /// covers of its need (`reach / wait`, as the hazard reckons it) and what its fields should
+    /// bring over a year's need: reconsidered in id order, one that drew an exit weighed once
+    /// more when the night's other choices are made (chain migration: kin who chose a move tonight
+    /// count where they are going), and moves within the day's bound begun.
+    pub(super) fn reconsider_all(&mut self, ctx: &Ctx, firing: &[(PermanentId, f64, f64)]) {
+        let mut held: Vec<(PermanentId, f64, f64)> = Vec::new();
+        for &(household, stay, stake) in firing {
+            self.giving_up_tally.reconsidered += 1;
+            self.refresh_kin();
+            let (drawn, weighed) = self.reconsider(ctx, household, stay, stake, 0);
+            self.count_weighed(weighed);
+            match drawn {
+                Drawn::Go(m) if matches!(m.to, MoveTo::Exit(_)) => {
+                    held.push((household, stay, stake));
+                }
+                d => self.carry_out(household, d),
+            }
+        }
+        for (household, stay, stake) in held {
+            self.refresh_kin();
+            let (drawn, _) = self.reconsider(ctx, household, stay, stake, 1);
+            self.carry_out(household, drawn);
+        }
+    }
+
+    fn count_weighed(&mut self, w: Weighed) {
+        let t = &mut self.giving_up_tally;
+        t.plans += w.plans;
+        t.screened_out += w.screened_out;
+        t.exits_held_back += w.exits_held_back;
+        t.survival_dropped += w.survival_dropped;
+    }
+
+    /// Household `household` does what it drew.
+    fn carry_out(&mut self, household: PermanentId, drawn: Drawn) {
+        let t = &mut self.giving_up_tally;
+        match drawn {
+            Drawn::Stay { trapped } => {
+                t.stayed += 1;
+                t.trapped += u64::from(trapped);
+            }
+            Drawn::Held => t.held_by_bound += 1,
+            Drawn::Go(m) => {
+                match m.to {
+                    MoveTo::Settlement(_) => t.chose_move += 1,
+                    MoveTo::Exit(_) => t.chose_exit += 1,
+                }
+                self.moves.insert(household, m);
+            }
+        }
+    }
+
+    /// Household `household` weighs its plans (brief §3.2–§3.3), on pass `pass` (0, or 1 for a
+    /// second look once the night's others have chosen): staying covers `stay` of its need over
+    /// the wait to its harvest, and its fields should bring `stake` of a year's need. What it drew
+    /// and what it weighed.
+    pub(super) fn reconsider(
+        &mut self,
+        ctx: &Ctx,
+        household: PermanentId,
+        stay: f64,
+        stake: f64,
+        pass: u64,
+    ) -> (Drawn, Weighed) {
+        let gp = &ctx.params.giving_up;
+        let day = ctx.now.day_index();
+        let (eligible, trapped, weighed, party) =
+            self.weigh_plans(ctx, household, stay, stake, pass);
+        let values: Vec<f64> = eligible.iter().map(|p| p.value).collect();
+        let u = Rng64::from_key(&[ctx.seed, PURPOSE_PLAN, household.get(), day as u64, pass])
+            .next_f64();
+        let (k, _) = decide::choose_eligible(&values, gp.plan_temperature, u);
+        let chosen = eligible[k];
+        let drawn = match (chosen.to, chosen.reach, party) {
+            (None, ..) => Drawn::Stay { trapped },
+            (Some(_), Reach::Beyond | Reach::Unknown, _) => Drawn::Held,
+            (Some(to), Reach::Within, Some(party)) => {
+                let mut movers: Vec<Mover> = party
+                    .carriers
+                    .iter()
+                    .map(|c| (c.0, true))
+                    .chain(party.carried.iter().map(|c| (c.0, false)))
+                    .map(|(person, carrier)| Mover {
+                        person,
+                        state: MoverState::Waiting,
+                        carrier,
+                    })
+                    .collect();
+                movers.sort_by_key(|m| m.person);
+                Drawn::Go(PendingMove {
+                    to,
+                    day,
+                    pace: party.pace as f32,
+                    food_kcal: chosen.food_kcal,
+                    water_kg: chosen.water_kg as f32,
+                    movers,
+                })
+            }
+            (Some(_), Reach::Within, None) => Drawn::Stay { trapped },
+        };
+        (drawn, weighed)
+    }
+
+    /// The plans household `household` may draw among tonight (brief §3.2–§3.3, steps 1–3):
+    /// staying and every plan that passed the physical screen, exits only if no internal plan is
+    /// believed viable, less those the survival screen drops; whether staying was its only
+    /// feasible plan; what it weighed; and its members as a move would take them.
+    fn weigh_plans(
+        &mut self,
+        ctx: &Ctx,
+        household: PermanentId,
+        stay: f64,
+        stake: f64,
+        pass: u64,
+    ) -> (Vec<Plan>, bool, Weighed, Option<Party>) {
+        let gp = &ctx.params.giving_up;
+        let (now, params) = (ctx.now, ctx.params);
+        let day = now.day_index();
+        let stay = stay.clamp(0.0, 1.0);
+        let stake = stake.clamp(0.0, 1.0);
+        let mut weighed = Weighed::default();
+        let staying = Plan {
+            to: None,
+            reach: Reach::Within,
+            walk_min: 0.0,
+            pess: stay,
+            value: 0.0,
+            viable: stay >= gp.viable_coverage,
+            food_kcal: 0.0,
+            water_kg: 0.0,
+        };
+        let Some(x) = self.household(household) else {
+            return (vec![staying], true, weighed, None);
+        };
+        let (home, settlement) = (x.home, x.settlement);
+        let move_def = ctx
+            .catalog
+            .activities
+            .iter()
+            .position(|a| a.behavior == Behavior::Move);
+        let party = move_def.map(|d| self.party(ctx, household, ctx.catalog.activities[d].par));
+        let holding = self.holding(ctx, household);
+        let need_day = holding.members as f64 * params.household.daily_kcal_per_person;
+        let horizon = self.horizon_days(ctx, household);
+        let need = (need_day * horizon).max(1.0);
+        // Support and safety, at home and at each place (kin and those known; raids believed).
+        let sat = |s: f64| s / (1.0 + s);
+        let draws = self.draws_toward(ctx, household, pass > 0);
+        let draw_at = |s: PermanentId| {
+            draws
+                .iter()
+                .find(|d| d.0 == s)
+                .map_or((0, 0.0), |d| (d.1.kin, d.1.known))
+        };
+        let (support_home, raids_home) = match settlement {
+            Some(s) => {
+                let (kin, known) = draw_at(s);
+                (
+                    sat(kin as f64 + known),
+                    sat(self.raids_believed(household, s) as f64),
+                )
+            }
+            None => (0.0, 0.0),
+        };
+        let doy = civ_land::day_of_year(day);
+        let sun = needs::daylight(params.latitude_deg, doy);
+        let bound_min = (gp.walk_hours_day * 60.0).min((sun.1 - sun.0).max(0) as f64);
+        let home_cell = cell_of(ctx.map, home) as u32;
+        // The plans to go somewhere: each known settlement lived in, then (below) each known exit.
+        let mut plans: Vec<Plan> = Vec::new();
+        let places: Vec<crate::places::KnownPlace> = if settlement.is_some() {
+            self.known_places.of(household).to_vec()
+        } else {
+            Vec::new()
+        };
+        for k in &places {
+            let Some(hearth) = ctx
+                .land
+                .settlements
+                .iter()
+                .find(|s| s.id == k.settlement && s.abandoned.is_none())
+                .map(|s| s.hearth_m)
+            else {
+                continue;
+            };
+            weighed.plans += 1;
+            let (kin, known) = draw_at(k.settlement);
+            let belief = food_belief(k, day, gp);
+            let raids_there = sat(self.raids_believed(household, k.settlement) as f64);
+            let worth = gp.w_support * (sat(kin as f64 + known) - support_home)
+                + gp.w_safety * (raids_home - raids_there)
+                - gp.w_stake * stake;
+            let target = cell_of(ctx.map, hearth) as u32;
+            let plan = self.screen(
+                ctx,
+                (home_cell, target, home, hearth),
+                party.as_ref(),
+                &holding,
+                (belief, access(gp, kin, known)),
+                (stay, worth, need, bound_min),
+                MoveTo::Settlement(k.settlement),
+            );
+            match plan {
+                Some(p) => plans.push(p),
+                None => weighed.screened_out += 1,
+            }
+        }
+        // Off the map only when no internal plan is believed viable (brief §3.3, step 2): a place
+        // beyond the bound, or one whose reachability is unknown, still counts.
+        let internal_viable = staying.viable || plans.iter().any(|p| p.viable);
+        let exits: Vec<u32> = self
+            .known_places
+            .exits_of(household)
+            .iter()
+            .map(|e| e.cell)
+            .collect();
+        if internal_viable {
+            weighed.exits_held_back += exits.len() as u64;
+        } else {
+            let outside = outside_belief(gp);
+            let worth =
+                gp.w_support * (0.0 - support_home) + gp.w_safety * raids_home - gp.w_stake * stake;
+            for cell in exits {
+                weighed.plans += 1;
+                let at = cell_centre(ctx.map, cell as usize);
+                let plan = self.screen(
+                    ctx,
+                    (home_cell, cell, home, at),
+                    party.as_ref(),
+                    &holding,
+                    (outside, gp.stranger_access),
+                    (stay, worth, need, bound_min),
+                    MoveTo::Exit(cell),
+                );
+                match plan {
+                    Some(p) => plans.push(p),
+                    None => weighed.screened_out += 1,
+                }
+            }
+        }
+        let trapped = plans.is_empty();
+        // The survival screen, staying treated as any plan (brief §3.3, step 3), then the draw.
+        let mut all = vec![staying];
+        all.extend(plans);
+        let facts: Vec<crate::giving_up::PlanFacts> = all
+            .iter()
+            .map(|p| crate::giving_up::PlanFacts {
+                pessimistic: p.pess,
+                viable: p.viable,
+                exit: matches!(p.to, Some(MoveTo::Exit(_))),
+            })
+            .collect();
+        let eligible: Vec<Plan> = crate::giving_up::eligible(&facts, gp.survival_margin)
+            .into_iter()
+            .map(|i| all[i])
+            .collect();
+        weighed.survival_dropped = (all.len() - eligible.len()) as u64;
+        (eligible, trapped, weighed, party)
+    }
+
+    /// The physical screen of a plan to go from `home` (cell `from`) to `at` (cell `to`) and, if
+    /// it passes, the plan (brief §3.2): a route today, then carrying, provisions and walkers
+    /// fit for it; the household's `belief` of the share fed there and its access to others'
+    /// spare; staying's coverage `stay`, the plan's other `worth`, the horizon's `need`, kcal, and
+    /// the day's bound, minutes.
+    #[allow(clippy::too_many_arguments)]
+    fn screen(
+        &mut self,
+        ctx: &Ctx,
+        (from, to, home, at): (u32, u32, (f32, f32), (f32, f32)),
+        party: Option<&Party>,
+        holding: &Holding,
+        (belief, access): (FoodBelief, f64),
+        (stay, worth, need, bound_min): (f64, f64, f64, f64),
+        dest: MoveTo,
+    ) -> Option<Plan> {
+        let gp = &ctx.params.giving_up;
+        let party = party?;
+        if party.carriers.is_empty() {
+            return None;
+        }
+        // The route: walking seconds at a speed factor of 1, and whether it passes water.
+        let (seconds, reach, water_on_way) = if from == to {
+            (0.0, Reach::Within, false)
+        } else {
+            self.sync_routes(ctx);
+            let cache_max = ROUTE_CACHE_MAX.max(ROUTE_CACHE_PER_PERSON * self.people.len());
+            let key = (from, to);
+            let kept = self.routes.contains_key(&key) || self.routes_old.contains_key(&key);
+            match self.route_between(ctx, key, cache_max) {
+                (Some(route), _) => {
+                    let wet = route.0.iter().any(|&p| {
+                        let w = ctx.map.water[cell_of(ctx.map, p)];
+                        w == civ_world::WATER_RIVER || w == civ_world::WATER_LAKE
+                    });
+                    (
+                        f64::from(route.1.last().copied().unwrap_or(0.0)),
+                        Reach::Within,
+                        wet,
+                    )
+                }
+                (None, true) => (0.0, Reach::Unknown, false),
+                (None, false) if !kept => return None,
+                (None, false) => {
+                    // A route kept as none says nothing of why: asked again, uncached.
+                    let wear = &ctx.land.wear;
+                    match ctx.nav.route_with(
+                        &ctx.map.elevation,
+                        (from as usize, to as usize),
+                        &|c| wear.factor(c),
+                        wear.max_factor(),
+                        ROUTE_BUDGET,
+                        None,
+                    ) {
+                        RouteResult::Found(r) => {
+                            (f64::from(r.total_seconds()), Reach::Within, false)
+                        }
+                        RouteResult::BudgetExhausted => (0.0, Reach::Unknown, false),
+                        RouteResult::Unreachable => return None,
+                    }
+                }
+            }
+        };
+        let pace = party.pace.max(0.05);
+        let walk_min = match reach {
+            // Reachability unknown: the straight line at the top speed, a lower bound.
+            Reach::Unknown => {
+                let metres = f64::from((at.0 - home.0).hypot(at.1 - home.1));
+                metres / ctx.params.nav.top_speed_ms().max(0.1) / 60.0 / pace
+            }
+            _ => seconds / 60.0 / pace,
+        };
+        let reach = match reach {
+            Reach::Within if walk_min > bound_min => Reach::Beyond,
+            r => r,
+        };
+        // The walk's food: everyone's burn over it, carriers at the move's effort.
+        let walk_kcal: f64 = party.carriers.iter().map(|c| c.1).sum::<f64>() * walk_min
+            + party.carried.iter().map(|c| c.1).sum::<f64>() * walk_min;
+        // Water for the walk, carried unless the way passes a river or a lake.
+        let water_need =
+            holding.members as f64 * ctx.params.household.water_l_per_person_day * walk_min
+                / 1440.0;
+        let water_kg = if water_on_way { 0.0 } else { water_need };
+        if water_kg > holding.water_l + 1e-9 {
+            return None;
+        }
+        // Carrying: the carried and the water first, then food, densest first.
+        let bodies: f64 = party.carried.iter().map(|c| c.2).sum();
+        let mut room =
+            party.carriers.len() as f64 * ctx.params.household.carry_kg - bodies - water_kg;
+        if room < 0.0 {
+            return None;
+        }
+        let mut carried_kcal = 0.0;
+        for &(kg, kcal_kg) in &holding.food {
+            let take = kg.min(room).max(0.0);
+            carried_kcal += take * kcal_kg;
+            room -= take;
+            if room <= 0.0 {
+                break;
+            }
+        }
+        if carried_kcal + 1e-9 < walk_kcal {
+            return None;
+        }
+        // Walkers who can make it: none past `collapse_depletion` by the walk's end.
+        let collapses = party.carriers.iter().any(|&(_, burn, energy, reserve)| {
+            reserve > 0.0 && (burn * walk_min - energy) / reserve > gp.collapse_depletion
+        });
+        if collapses {
+            return None;
+        }
+        // Coverage, at the belief's mean and at its pessimistic reading; the walk's food is
+        // charged once, here (brief §3.3).
+        let own = (carried_kcal - walk_kcal) / need;
+        let expected = coverage(own, belief.mean, access);
+        let pess = coverage(own, belief.quantile(gp.viable_quantile), access);
+        Some(Plan {
+            to: Some(dest),
+            reach,
+            walk_min,
+            pess,
+            value: expected - stay + worth,
+            viable: pess >= gp.viable_coverage,
+            food_kcal: walk_kcal + need,
+            water_kg,
+        })
+    }
+
+    /// Household `household`'s members as a move would take them, carriers at `move_par`:
+    /// carried if under the walking age, ill, hurt, or past the depletion a walker collapses at.
+    fn party(&self, ctx: &Ctx, household: PermanentId, move_par: f64) -> Party {
+        let (now, params) = (ctx.now, ctx.params);
+        let gp = &params.giving_up;
+        let day = now.day_index();
+        let mut party = Party {
+            carriers: Vec::new(),
+            carried: Vec::new(),
+            pace: 1.0,
+        };
+        let Some(x) = self.household(household) else {
+            return party;
+        };
+        let mut slowest = f64::INFINITY;
+        for p in x.members.iter().filter_map(|&m| self.person(m)) {
+            let age = p.age_years(now);
+            let laid_up = self.sickness.ill(p.id, day)
+                || self.order.hurt_until(p.id).is_some_and(|d| d >= day);
+            if age < gp.walking_age_years
+                || laid_up
+                || depleted(p, now, params) >= gp.collapse_depletion
+            {
+                let mass = needs::mass_kg(&params.energy, p.sex, age);
+                let burn = f64::from(burn_rate(p, now, params, gp.carried_par));
+                party.carried.push((p.id, burn, mass));
+            } else {
+                let burn = f64::from(burn_rate(p, now, params, move_par));
+                party.carriers.push((
+                    p.id,
+                    burn,
+                    energy_now(p, now, params),
+                    reserve_kcal(p, now, params),
+                ));
+                slowest = slowest.min(interpolate(&params.walk_speed_by_age, age).max(0.05));
+            }
+        }
+        if slowest.is_finite() {
+            party.pace = slowest;
+        }
+        party
+    }
+
+    /// What household `household` holds for a move now.
+    fn holding(&self, ctx: &Ctx, household: PermanentId) -> Holding {
+        let (now, params, goods) = (ctx.now, ctx.params, &ctx.catalog.goods);
+        let Some(x) = self.household(household) else {
+            return Holding {
+                food: Vec::new(),
+                water_l: 0.0,
+                members: 0,
+            };
+        };
+        let members = x.members.len();
+        let stores = stores_now(x, now, params, goods);
+        let mut food: Vec<(f64, f64, usize)> = stores
+            .iter()
+            .enumerate()
+            .filter_map(|(g, &kg)| {
+                let def = goods.get(g)?;
+                (def.purpose == crate::params::GoodUse::Food && def.kcal_per_kg > 0.0 && kg > 0.0)
+                    .then_some((kg, def.kcal_per_kg, g))
+            })
+            .collect();
+        food.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.2.cmp(&b.2)));
+        let water_day = members as f64 * x.water_use(&params.household);
+        Holding {
+            food: food.into_iter().map(|f| (f.0, f.1)).collect(),
+            water_l: x.water_at_time(now, water_day),
+            members,
+        }
+    }
+
+    /// Days to the first harvest household `household` could bring in at a new place, as founding
+    /// reckons sowing and growing (its adults breaking the ground it needs before sowing ends, or
+    /// next year's), at most a year (brief §3.3's horizon).
+    fn horizon_days(&self, ctx: &Ctx, household: PermanentId) -> f64 {
+        let (params, now) = (ctx.params, ctx.now);
+        let Some(crop) = ctx.catalog.crops.get(params.farm.crop) else {
+            return DAYS_PER_YEAR as f64;
+        };
+        let Some(x) = self.household(household) else {
+            return DAYS_PER_YEAR as f64;
+        };
+        let people = x.members.len() as u32;
+        let adults = x
+            .members
+            .iter()
+            .filter_map(|&m| self.person(m))
+            .filter(|p| p.age_years(now) >= params.family.independent_age)
+            .count() as f64;
+        let need_ha = Self::crop_need_ha(ctx, people, 1.0);
+        let doy = now.day_index().rem_euclid(DAYS_PER_YEAR);
+        let (sow_from, sow_until) = (i64::from(crop.sow_from_day), i64::from(crop.sow_until_day));
+        let break_h = need_ha * crop.break_h_per_ha;
+        let work = adults * params.founding.work_h_per_day;
+        let this_year = doy <= sow_until && work * (sow_until - doy) as f64 >= break_h;
+        let to_harvest = if this_year {
+            sow_from.max(doy) + i64::from(crop.grow_days) - doy
+        } else {
+            DAYS_PER_YEAR - doy + sow_from + i64::from(crop.grow_days)
+        };
+        (to_harvest as f64).clamp(1.0, DAYS_PER_YEAR as f64)
+    }
+
+    /// At midnight, before households weigh giving up (brief §9.2(a), §9.3(b)): moves of
+    /// households that are no more are let go and members no longer theirs dropped; of a move
+    /// decided on an earlier day, those who never set off are no longer on it; and a move with
+    /// nobody still to set off or on the way ends: it arrives if anyone did, else it turned back.
+    pub(super) fn moves_at_midnight(&mut self, ctx: &mut Ctx, day: i64) {
+        if self.moves.is_empty() {
+            return;
+        }
+        let households: Vec<PermanentId> = self.moves.keys().copied().collect();
+        for h in households {
+            let members = match self.household(h) {
+                Some(x) if !x.members.is_empty() => x.members.clone(),
+                _ => {
+                    self.moves.remove(&h);
+                    continue;
+                }
+            };
+            let Some(m) = self.moves.get_mut(&h) else {
+                continue;
+            };
+            m.movers.retain(|v| members.contains(&v.person));
+            if m.day < day {
+                for v in &mut m.movers {
+                    if v.state == MoverState::Waiting {
+                        v.state = MoverState::Dropped;
+                    }
+                }
+            }
+            if !m.under_way() {
+                self.end_move(ctx, h);
+            }
+        }
+    }
+
+    /// Whether person `h` takes up their household's move at this decision (brief §3.4): one who
+    /// has not set off begins the walk, waiting for first light if it has not come; one who has
+    /// arrived waits for the others; one on the way who decides again is no longer on the move
+    /// (§9.2(a)), and a move nobody is still on ends. True when an activity was set.
+    pub(super) fn take_the_move(&mut self, ctx: &mut Ctx, h: Handle<Person>) -> bool {
+        if self.moves.is_empty() || self.planning {
+            return false;
+        }
+        let Some(p) = self.people.get(h) else {
+            return false;
+        };
+        let (who, household, laden) = (
+            p.id,
+            p.household,
+            p.carrying.kg > 0.0 || p.carrying.water_l > 0.0,
+        );
+        let Some(m) = self.moves.get_mut(&household) else {
+            return false;
+        };
+        let Some(i) = m.movers.iter().position(|v| v.person == who) else {
+            return false;
+        };
+        let Some(def) = ctx
+            .catalog
+            .activities
+            .iter()
+            .position(|a| a.behavior == Behavior::Move)
+        else {
+            return false;
+        };
+        let now = ctx.now;
+        let steps = match m.movers[i].state {
+            MoverState::Dropped => return false,
+            // A load in hand is taken home first.
+            MoverState::Waiting if laden => return false,
+            MoverState::Waiting => {
+                m.movers[i].state = MoverState::Going;
+                let to = match m.to {
+                    MoveTo::Settlement(s) => ctx
+                        .land
+                        .settlements
+                        .iter()
+                        .find(|x| x.id == s)
+                        .map(|x| x.hearth_m),
+                    MoveTo::Exit(cell) => Some(cell_centre(ctx.map, cell as usize)),
+                };
+                let Some(to) = to else {
+                    m.movers[i].state = MoverState::Dropped;
+                    return false;
+                };
+                let sun = needs::daylight(
+                    ctx.params.latitude_deg,
+                    civ_land::day_of_year(now.day_index()),
+                );
+                let minute = now.minute_of_day();
+                let mut steps = Vec::new();
+                if minute < sun.0 {
+                    steps.push(Step::Wait {
+                        minutes: (sun.0 - minute) as u32,
+                    });
+                }
+                steps.push(Step::Walk { to });
+                steps.push(Step::Deposit);
+                steps
+            }
+            MoverState::Going => {
+                m.movers[i].state = MoverState::Dropped;
+                if !m.under_way() {
+                    self.end_move(ctx, household);
+                }
+                return false;
+            }
+            MoverState::Arrived => vec![Step::Wait {
+                minutes: ARRIVED_WAIT_MIN,
+            }],
+        };
+        let target = match self.moves.get(&household).map(|m| m.to) {
+            Some(MoveTo::Settlement(s)) => Target::Hearth(s),
+            _ => Target::None,
+        };
+        let Some(p) = self.people.get_mut(h) else {
+            return false;
+        };
+        p.act = Activity {
+            def: def as u16,
+            target,
+            steps,
+            step: 0,
+            started: now,
+            step_started: now,
+            step_ends: now,
+            version: p.act.version.wrapping_add(1),
+        };
+        p.trip = None;
+        true
+    }
+
+    /// Person `h`, on a move house, has reached where it goes (its deposit step): they have
+    /// arrived, and the move ends if nobody else is still to come.
+    pub(super) fn move_reached(&mut self, ctx: &mut Ctx, h: Handle<Person>) {
+        let Some(p) = self.people.get(h) else {
+            return;
+        };
+        let (who, household) = (p.id, p.household);
+        let Some(m) = self.moves.get_mut(&household) else {
+            return;
+        };
+        if let Some(v) = m.movers.iter_mut().find(|v| v.person == who) {
+            v.state = MoverState::Arrived;
+        }
+        if !m.under_way() {
+            self.end_move(ctx, household);
+        }
+    }
+
+    /// Household `household`'s move ends (brief §9.3(b)): if anyone arrived, what they carried
+    /// goes with the household and the rest is left (§9.4(a)), and the household moves to the
+    /// settlement or leaves the map by the exit; else it turned back, at home with all it had.
+    fn end_move(&mut self, ctx: &mut Ctx, household: PermanentId) {
+        let Some(m) = self.moves.remove(&household) else {
+            return;
+        };
+        if !m.arrived() {
+            self.giving_up_tally.turned_back += 1;
+            return;
+        }
+        self.settle_household(ctx, household);
+        let abandoned = self.leave_what_cannot_be_carried(ctx, household, &m);
+        self.giving_up_tally.abandoned_kg += abandoned;
+        match m.to {
+            MoveTo::Settlement(s) => {
+                self.giving_up_tally.moved += 1;
+                self.relocate_seeing(ctx, household, s, crate::ResidenceWhy::Moved, true);
+            }
+            MoveTo::Exit(_) => {
+                self.giving_up_tally.left_map += 1;
+                self.leave(ctx, household);
+            }
+        }
+    }
+
+    /// Household `household`, at the end of move `m`, keeps what those of it who arrived carried
+    /// and leaves the rest (brief §3.4, §9.4(a)): within the carriers' loads, less the carried and
+    /// the water, food first up to the walk's and the horizon's, then other goods by their worth
+    /// in hours of its work a kilogram. Booked as abandoned. The kilograms left.
+    fn leave_what_cannot_be_carried(
+        &mut self,
+        ctx: &Ctx,
+        household: PermanentId,
+        m: &PendingMove,
+    ) -> f64 {
+        let (now, params, goods) = (ctx.now, ctx.params, &ctx.catalog.goods);
+        let arrived: Vec<&Mover> = m
+            .movers
+            .iter()
+            .filter(|v| v.state == MoverState::Arrived)
+            .collect();
+        let bodies: f64 = arrived
+            .iter()
+            .filter(|v| !v.carrier)
+            .filter_map(|v| self.person(v.person))
+            .map(|p| needs::mass_kg(&params.energy, p.sex, p.age_years(now)))
+            .sum();
+        let carriers = arrived.iter().filter(|v| v.carrier).count() as f64;
+        let mut room =
+            (carriers * params.household.carry_kg - bodies - f64::from(m.water_kg)).max(0.0);
+        let Some(x) = self.household(household) else {
+            return 0.0;
+        };
+        let costs = self.own_costs_of(ctx, x);
+        let stores: Vec<f64> = x.stores.iter().map(|&kg| kg.max(0.0)).collect();
+        let mut kept = vec![0.0; stores.len()];
+        // Food first, densest first, up to what the walk and the horizon need.
+        let mut food: Vec<usize> = (0..stores.len())
+            .filter(|&g| {
+                goods.get(g).is_some_and(|d| {
+                    d.purpose == crate::params::GoodUse::Food && d.kcal_per_kg > 0.0
+                })
+            })
+            .collect();
+        food.sort_by(|&a, &b| {
+            goods[b]
+                .kcal_per_kg
+                .total_cmp(&goods[a].kcal_per_kg)
+                .then(a.cmp(&b))
+        });
+        let mut kcal_left = m.food_kcal;
+        for g in food {
+            if room <= 0.0 || kcal_left <= 0.0 {
+                break;
+            }
+            let kcal_kg = goods[g].kcal_per_kg;
+            let take = stores[g].min(room).min(kcal_left / kcal_kg);
+            kept[g] += take;
+            room -= take;
+            kcal_left -= take * kcal_kg;
+        }
+        // Then everything else it holds, by worth a kilogram, dearest first.
+        let mut rest: Vec<usize> = (0..stores.len())
+            .filter(|&g| stores[g] - kept[g] > 0.0)
+            .collect();
+        let worth = |g: usize| costs.get(g).copied().flatten().unwrap_or(0.0);
+        rest.sort_by(|&a, &b| worth(b).total_cmp(&worth(a)).then(a.cmp(&b)));
+        for g in rest {
+            if room <= 0.0 {
+                break;
+            }
+            let take = (stores[g] - kept[g]).min(room);
+            kept[g] += take;
+            room -= take;
+        }
+        let mut left = 0.0;
+        if let Some(x) = self.household_mut(household) {
+            for (g, kg) in x.stores.iter_mut().enumerate() {
+                let gone = (kg.max(0.0) - kept[g]).max(0.0);
+                if gone > 0.0 {
+                    x.flows.add(Flow::Abandoned, g, gone);
+                    *kg -= gone;
+                    left += gone;
+                }
+            }
+        }
+        left
+    }
+
+    /// The walking-speed factor person `p` walks at, if they are on a move house: the slowest
+    /// carrier's, for everyone on it.
+    pub(super) fn moving_pace(&self, ctx: &Ctx, p: &Person) -> Option<f64> {
+        if self.moves.is_empty() {
+            return None;
+        }
+        let def = ctx.catalog.activities.get(usize::from(p.act.def))?;
+        if def.behavior != Behavior::Move {
+            return None;
+        }
+        let m = self.moves.get(&p.household)?;
+        m.mover(p.id)?;
+        Some(f64::from(m.pace).max(0.05))
+    }
+
+    /// The physical activity ratio `who` of `household` walks at, if on a move house: the move's
+    /// effort for a carrier, `carried_par` for one carried.
+    pub(super) fn moving_par(
+        &self,
+        ctx: &Ctx,
+        who: PermanentId,
+        household: PermanentId,
+    ) -> Option<f64> {
+        if self.moves.is_empty() {
+            return None;
+        }
+        let p = self.person(who)?;
+        let def = ctx.catalog.activities.get(usize::from(p.act.def))?;
+        if def.behavior != Behavior::Move {
+            return None;
+        }
+        let v = self.moves.get(&household)?.mover(who)?;
+        Some(if v.carrier {
+            def.par
+        } else {
+            ctx.params.giving_up.carried_par
+        })
+    }
+
+    /// The map's edge cell nearest the first point of a walk through `points` that comes within
+    /// sight of it (the places' `sight_m`), if any does (brief §3.5: an edge its members walked).
+    pub(super) fn edge_in_sight(&self, ctx: &Ctx, points: &[(f32, f32)]) -> Option<u32> {
+        let sight = ctx.params.places.sight_m;
+        let (w, h) = ctx.map.extent_m();
+        let (w, h) = (w as f32, h as f32);
+        let p = points
+            .iter()
+            .find(|p| p.0.min(p.1).min(w - p.0).min(h - p.1) <= sight)?;
+        Some(nearest_edge_cell(ctx.map, *p))
+    }
+
+    /// Household `household`, set down at `at` from beyond the map (a sent family or a wave's),
+    /// knows the edge it came in by: the one nearest where it was set down, as a wave's edge is
+    /// (brief §3.5).
+    pub(crate) fn came_in_by(&mut self, ctx: &Ctx, household: PermanentId, at: (f32, f32)) {
+        let cell = nearest_edge_cell(ctx.map, at);
+        self.known_places.learn_exit(
+            household,
+            cell,
+            ctx.now.day_index(),
+            ExitHow::CameBy,
+            None,
+            ctx.map.width,
+            exit_radius_cells(ctx),
+        );
+    }
+
+    /// `teller` tells `listener` at the hearth, each by the places' `share_told` chance, of the
+    /// exits their household knows that the listener's does not (brief §3.5, §9.6(a)).
+    pub(super) fn share_exits(&mut self, ctx: &Ctx, teller: PermanentId, listener: PermanentId) {
+        let (Some(th), Some(lh)) = (
+            self.person(teller).map(|p| p.household),
+            self.person(listener).map(|p| p.household),
+        ) else {
+            return;
+        };
+        if th == lh || self.known_places.exits_of(th).is_empty() {
+            return;
+        }
+        let (width, radius) = (ctx.map.width, exit_radius_cells(ctx));
+        let told: Vec<u32> = self
+            .known_places
+            .exits_of(th)
+            .iter()
+            .filter(|e| !self.known_places.knows_exit_near(lh, e.cell, width, radius))
+            .filter(|e| {
+                let key = [
+                    ctx.seed,
+                    PURPOSE_EXIT,
+                    teller.get(),
+                    listener.get(),
+                    u64::from(e.cell),
+                    ctx.now.minutes() as u64,
+                ];
+                Rng64::from_key(&key).next_f64() < ctx.params.places.share_told
+            })
+            .map(|e| e.cell)
+            .collect();
+        let day = ctx.now.day_index();
+        for cell in told {
+            self.known_places
+                .learn_exit(lh, cell, day, ExitHow::Told, Some(teller), width, radius);
+        }
+    }
+
+    /// The settlements held Detailed for the moves under way (ADR-0032 §1 as amended): the home of
+    /// each moving household and the settlement it goes to.
+    pub(super) fn moves_hold(&self) -> Vec<PermanentId> {
+        let mut out = Vec::new();
+        for (&h, m) in &self.moves {
+            if let Some(s) = self.household(h).and_then(|x| x.settlement) {
+                out.push(s);
+            }
+            if let MoveTo::Settlement(s) = m.to {
+                out.push(s);
+            }
+        }
+        out
+    }
+
+    /// What is wrong with the moves under way: a move of a household that is no more, or one
+    /// naming someone who is not of it.
+    pub fn move_problems(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        for (&h, m) in &self.moves {
+            let Some(x) = self.household(h) else {
+                out.push(format!("a move of missing household {h}"));
+                continue;
+            };
+            for v in &m.movers {
+                if !x.members.contains(&v.person) {
+                    out.push(format!("household {h}'s move names {} not of it", v.person));
+                }
+            }
+        }
+        out
+    }
+
+    /// The plans household `household` may draw among tonight on pass `pass` (1: the second look,
+    /// moves chosen tonight counted where they go), staying covering `stay` and its fields
+    /// bringing `stake`, each with the chance the draw gives it: for tests.
+    #[doc(hidden)]
+    pub fn give_up_plans_for_tests(
+        &mut self,
+        ctx: &Ctx,
+        household: PermanentId,
+        stay: f64,
+        stake: f64,
+        pass: u64,
+    ) -> Vec<PlanView> {
+        let (eligible, ..) = self.weigh_plans(ctx, household, stay, stake, pass);
+        let values: Vec<f64> = eligible.iter().map(|p| p.value).collect();
+        let shares = decide::eligible_shares(&values, ctx.params.giving_up.plan_temperature);
+        eligible
+            .iter()
+            .zip(shares)
+            .map(|(p, share)| PlanView {
+                to: p.to,
+                within: p.reach == Reach::Within,
+                unknown: p.reach == Reach::Unknown,
+                walk_min: p.walk_min,
+                pessimistic: p.pess,
+                value: p.value,
+                viable: p.viable,
+                share,
+            })
+            .collect()
+    }
+
+    /// Household `household` reconsiders as the hazard would have it (staying covering `stay`, its
+    /// fields bringing `stake`), on pass `pass`: what it drew, as a pending move or none, and
+    /// whether it was held by the bound. For tests: draws keyed as tonight's.
+    #[doc(hidden)]
+    pub fn give_up_plan_for_tests(
+        &mut self,
+        ctx: &Ctx,
+        household: PermanentId,
+        stay: f64,
+        stake: f64,
+        pass: u64,
+    ) -> (Option<PendingMove>, bool) {
+        match self.reconsider(ctx, household, stay, stake, pass).0 {
+            Drawn::Go(m) => (Some(m), false),
+            Drawn::Held => (None, true),
+            Drawn::Stay { .. } => (None, false),
+        }
+    }
+}
+
+/// The map's edge cell nearest `p`.
+fn nearest_edge_cell(map: &WorldMap, p: (f32, f32)) -> u32 {
+    let cell = cell_of(map, p) as u32;
+    let (w, h) = (map.width, map.height);
+    let (x, y) = (cell % w, cell / w);
+    let (to_w, to_e, to_n, to_s) = (x, w - 1 - x, y, h - 1 - y);
+    let least = to_w.min(to_e).min(to_n).min(to_s);
+    let (ex, ey) = if least == to_w {
+        (0, y)
+    } else if least == to_e {
+        (w - 1, y)
+    } else if least == to_n {
+        (x, 0)
+    } else {
+        (x, h - 1)
+    };
+    ey * w + ex
+}

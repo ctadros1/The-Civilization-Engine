@@ -14,6 +14,10 @@ pub const PURPOSE_PLACE: u64 = 0x706c_6163_6530_3031; // "place001"
 /// Purpose tag for the draw of whether a price report is told at the hearth (M5b slice AP).
 pub const PURPOSE_REPORT: u64 = 0x7072_6963_6530_3031; // "price001"
 
+/// A household that learns of a settlement from a teller, with the teller's household's dated
+/// impression of its food, if it holds one.
+type Learnt = (PermanentId, PermanentId, PermanentId, Option<(f32, i64)>);
+
 impl Population {
     /// `a` and `b` keep company at the hearth: each learns where the other is from, if it is
     /// another settlement, and each tells the other of the places their household knows that
@@ -26,14 +30,17 @@ impl Population {
         let (Some(ha), Some(hb)) = (home_of(a), home_of(b)) else {
             return;
         };
-        let mut learnt: Vec<(PermanentId, PermanentId, PermanentId)> = Vec::new();
+        // Who learns of which place from whom, and the teller's household's impression of its
+        // food with its day, if it holds one (the giving-up brief §3.3: passed on with its
+        // original date).
+        let mut learnt: Vec<Learnt> = Vec::new();
         for ((teller, (th, ts)), (listener, (lh, ls))) in [((a, ha), (b, hb)), ((b, hb), (a, ha))] {
             // Someone from elsewhere says where they are from.
             if let Some(s) = ts
                 && Some(s) != ls
                 && !self.known_places.knows(lh, s)
             {
-                learnt.push((lh, s, teller));
+                learnt.push((lh, s, teller, None));
             }
             for k in self.known_places.of(th) {
                 if Some(k.settlement) == ls || self.known_places.knows(lh, k.settlement) {
@@ -48,15 +55,23 @@ impl Population {
                     ctx.now.minutes() as u64,
                 ];
                 if Rng64::from_key(&key).next_f64() < ctx.params.places.share_told {
-                    learnt.push((lh, k.settlement, teller));
+                    let seen = k.food.zip(k.food_day);
+                    learnt.push((lh, k.settlement, teller, seen));
                 }
             }
         }
         let day = ctx.now.day_index();
-        for (household, settlement, from) in learnt {
+        for (household, settlement, from, seen) in learnt {
             self.known_places
                 .learn(household, settlement, day, PlaceHow::Told, Some(from));
+            if let Some((fed, on)) = seen {
+                self.known_places.hear_food(household, settlement, fed, on);
+            }
         }
+        // And each of the exits their household knows that the other's does not (the giving-up
+        // brief §3.5, §9.6(a)).
+        self.share_exits(ctx, a, b);
+        self.share_exits(ctx, b, a);
     }
 
     /// `a` and `b` keep company at the hearth (M5b slice AP, ADR-0019 §1): someone from another

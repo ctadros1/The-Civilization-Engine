@@ -257,7 +257,7 @@ impl Population {
     }
 
     /// Hectares of the content's crop `people` people need, at `share` of its believed yield.
-    fn crop_need_ha(ctx: &Ctx, people: u32, share: f64) -> f64 {
+    pub(super) fn crop_need_ha(ctx: &Ctx, people: u32, share: f64) -> f64 {
         ctx.catalog
             .crops
             .get(ctx.params.farm.crop)

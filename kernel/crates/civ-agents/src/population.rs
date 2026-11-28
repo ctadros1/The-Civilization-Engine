@@ -61,6 +61,8 @@ mod floods;
 mod force;
 mod founding;
 mod gas;
+mod giving_up;
+pub use giving_up::PlanView;
 mod holds;
 mod ideology;
 mod influence;
@@ -2199,6 +2201,7 @@ impl Population {
             self.reports
                 .problems(|h| self.household(h).map(|x| x.settlement)),
         );
+        out.extend(self.move_problems());
         out.extend(self.convergence.problems());
         out.extend(self.fires.problems());
         out.extend(self.uses.problems());
@@ -4763,6 +4766,12 @@ impl Population {
         // cut, ADR-0028 §1; a function of the fields alone, and nothing when it is current).
         self.index_fields(ctx.land);
         self.index_hired(ctx);
+        // A household that gave up moves today: its members take up the move (the giving-up
+        // brief §3.4).
+        if self.take_the_move(ctx, h) {
+            self.run_steps(ctx, h, depth + 1);
+            return;
+        }
         let Some(p) = self.people.get_mut(h) else {
             return;
         };
@@ -6872,9 +6881,22 @@ impl Population {
             };
             match step {
                 Step::Deposit => {
-                    self.deposit(ctx, h);
-                    if let Some(p) = self.people.get_mut(h) {
-                        p.act.step += 1;
+                    let moving = ctx
+                        .catalog
+                        .activities
+                        .get(usize::from(p.act.def))
+                        .is_some_and(|a| a.behavior == Behavior::Move);
+                    if moving {
+                        // A move house's end: they are there (the giving-up brief §9.3(b)).
+                        if let Some(p) = self.people.get_mut(h) {
+                            p.act.step += 1;
+                        }
+                        self.move_reached(ctx, h);
+                    } else {
+                        self.deposit(ctx, h);
+                        if let Some(p) = self.people.get_mut(h) {
+                            p.act.step += 1;
+                        }
                     }
                 }
                 Step::Walk { mut to } => {
@@ -6978,133 +7000,158 @@ impl Population {
         self.wait(ctx, h, 1);
     }
 
+    /// The route people walk from cell `key.0` to cell `key.1` on the paths and walking ground as
+    /// they stand, found once and kept (at most `cache_max` routes), as [`Population::start_walk`]
+    /// walks it; and whether a search made now ran out of its budget before finding one or
+    /// knowing there is none (a route kept as none says nothing of why).
+    fn route_between(
+        &mut self,
+        ctx: &Ctx,
+        key: (u32, u32),
+        cache_max: usize,
+    ) -> (Option<CachedRoute>, bool) {
+        let (from_cell, to_cell) = (key.0 as usize, key.1 as usize);
+        let wear = &ctx.land.wear;
+        let mut exhausted = false;
+        if let Some(known) = self.routes_old.remove(&key) {
+            keep_route(
+                &mut self.routes,
+                &mut self.routes_old,
+                key,
+                known,
+                cache_max,
+            );
+        }
+        match self.routes.get(&key) {
+            Some(known) => (known.clone(), false),
+            None => {
+                // Planned on the paths as last surveyed; with no worn ground the search can
+                // assume off-trail walking everywhere and stays tight. Where people walk,
+                // landmarks bound it more tightly still (M5a slice AL).
+                // One region round all walked ground: landmarks per settlement's ground
+                // (ADR-0028 §4) left walks between settlements unbounded and were slower
+                // (M10a slice DO, measured), so the regions are the one walked area.
+                let by_region = self.landmarks.get_or_insert_with(|| {
+                    let m = LANDMARK_MARGIN_CELLS;
+                    let regions: Vec<CellBox> = wear
+                        .walked_area()
+                        .into_iter()
+                        .map(|((x0, y0), (x1, y1))| {
+                            (
+                                (x0.saturating_sub(m), y0.saturating_sub(m)),
+                                (x1 + m, y1 + m),
+                            )
+                        })
+                        .collect();
+                    RegionLandmarks {
+                        wear_rev: wear.rev(),
+                        built: vec![None; regions.len()],
+                        regions,
+                        spare: Vec::new(),
+                    }
+                });
+                let width = ctx.map.width as usize;
+                let (tx, ty) = (to_cell % width, to_cell / width);
+                let region = by_region.regions.iter().position(|&((x0, y0), (x1, y1))| {
+                    (x0..=x1).contains(&tx) && (y0..=y1).contains(&ty)
+                });
+                let route_tiles = &self.route_tiles;
+                let landmarks = region.map(|k| {
+                    let area = by_region.regions[k];
+                    &*by_region.built[k]
+                        .get_or_insert_with(|| {
+                            let reads = ctx.nav.landmark_reach(area);
+                            // Those let go over the same ground, if any, else built anew.
+                            let tile = civ_land::paths::TILE as usize;
+                            let tiles = (tile, width.div_ceil(tile));
+                            let digests = digests_read(route_tiles, tiles, reads);
+                            let spare = by_region
+                                .spare
+                                .iter()
+                                .position(|s| s.region == k && s.digests == digests);
+                            let built = match spare {
+                                Some(i) => by_region.spare.remove(i).landmarks,
+                                None => {
+                                    let trail = |c| wear.factor(c);
+                                    std::sync::Arc::new(ctx.nav.landmarks(
+                                        &ctx.map.elevation,
+                                        &trail,
+                                        area,
+                                    ))
+                                }
+                            };
+                            (built, reads)
+                        })
+                        .0
+                });
+                let routed = ctx.nav.route_kept(
+                    &ctx.map.elevation,
+                    (from_cell, to_cell),
+                    &|c| wear.factor(c),
+                    wear.max_factor(),
+                    ROUTE_BUDGET,
+                    landmarks,
+                    &mut self.steps,
+                );
+                let found = match routed {
+                    RouteResult::Found(route) => Some(std::sync::Arc::new(ctx.nav.straighten(
+                        &ctx.map.elevation,
+                        &route,
+                        &|c| wear.factor(c),
+                    ))),
+                    RouteResult::Unreachable => None,
+                    RouteResult::BudgetExhausted => {
+                        exhausted = true;
+                        None
+                    }
+                };
+                self.route_counts.1 += u64::from(self.routes.len() >= cache_max);
+                keep_route(
+                    &mut self.routes,
+                    &mut self.routes_old,
+                    key,
+                    found.clone(),
+                    cache_max,
+                );
+                (found, exhausted)
+            }
+        }
+    }
+
     fn start_walk(&mut self, ctx: &mut Ctx, h: Handle<Person>, to: (f32, f32)) -> bool {
         self.sync_routes(ctx);
         let now = ctx.now;
         let params = ctx.params;
         let cache_max = ROUTE_CACHE_MAX.max(ROUTE_CACHE_PER_PERSON * self.people.len());
-        let Some(p) = self.people.get_mut(h) else {
+        let Some(p) = self.people.get(h) else {
             return false;
         };
-        let from_cell = cell_of(ctx.map, p.pos);
+        let (pos, who, household) = (p.pos, p.id, p.household);
+        let from_cell = cell_of(ctx.map, pos);
         let to_cell = cell_of(ctx.map, to);
-        let speed = interpolate(&params.walk_speed_by_age, p.age_years(now)).max(0.05);
+        // On a move house everyone walks at the slowest carrier's pace (the giving-up brief §3.4).
+        let speed = match self.moving_pace(ctx, p) {
+            Some(pace) => pace,
+            None => interpolate(&params.walk_speed_by_age, p.age_years(now)).max(0.05),
+        };
         let wear = &ctx.land.wear;
         let (points, minutes): (Vec<(f32, f32)>, Vec<f32>) = if from_cell == to_cell {
-            let d = ((to.0 - p.pos.0).powi(2) + (to.1 - p.pos.1).powi(2)).sqrt();
+            let d = ((to.0 - pos.0).powi(2) + (to.1 - pos.1).powi(2)).sqrt();
             let surface = params.nav.offtrail_factor
                 + (1.0 - params.nav.offtrail_factor) * f64::from(wear.factor(from_cell));
             let v = params.nav.tobler_ms(0.0) * surface * speed;
             let m = (f64::from(d) / v / 60.0) as f32;
-            (vec![p.pos, to], vec![0.0, m])
+            (vec![pos, to], vec![0.0, m])
         } else {
             let key = (from_cell as u32, to_cell as u32);
-            if let Some(known) = self.routes_old.remove(&key) {
-                keep_route(
-                    &mut self.routes,
-                    &mut self.routes_old,
-                    key,
-                    known,
-                    cache_max,
-                );
-            }
-            let cached = match self.routes.get(&key) {
-                Some(known) => known.clone(),
-                None => {
-                    // Planned on the paths as last surveyed; with no worn ground the search can
-                    // assume off-trail walking everywhere and stays tight. Where people walk,
-                    // landmarks bound it more tightly still (M5a slice AL).
-                    // One region round all walked ground: landmarks per settlement's ground
-                    // (ADR-0028 §4) left walks between settlements unbounded and were slower
-                    // (M10a slice DO, measured), so the regions are the one walked area.
-                    let by_region = self.landmarks.get_or_insert_with(|| {
-                        let m = LANDMARK_MARGIN_CELLS;
-                        let regions: Vec<CellBox> = wear
-                            .walked_area()
-                            .into_iter()
-                            .map(|((x0, y0), (x1, y1))| {
-                                (
-                                    (x0.saturating_sub(m), y0.saturating_sub(m)),
-                                    (x1 + m, y1 + m),
-                                )
-                            })
-                            .collect();
-                        RegionLandmarks {
-                            wear_rev: wear.rev(),
-                            built: vec![None; regions.len()],
-                            regions,
-                            spare: Vec::new(),
-                        }
-                    });
-                    let width = ctx.map.width as usize;
-                    let (tx, ty) = (to_cell % width, to_cell / width);
-                    let region = by_region.regions.iter().position(|&((x0, y0), (x1, y1))| {
-                        (x0..=x1).contains(&tx) && (y0..=y1).contains(&ty)
-                    });
-                    let route_tiles = &self.route_tiles;
-                    let landmarks = region.map(|k| {
-                        let area = by_region.regions[k];
-                        &*by_region.built[k]
-                            .get_or_insert_with(|| {
-                                let reads = ctx.nav.landmark_reach(area);
-                                // Those let go over the same ground, if any, else built anew.
-                                let tile = civ_land::paths::TILE as usize;
-                                let tiles = (tile, width.div_ceil(tile));
-                                let digests = digests_read(route_tiles, tiles, reads);
-                                let spare = by_region
-                                    .spare
-                                    .iter()
-                                    .position(|s| s.region == k && s.digests == digests);
-                                let built = match spare {
-                                    Some(i) => by_region.spare.remove(i).landmarks,
-                                    None => {
-                                        let trail = |c| wear.factor(c);
-                                        std::sync::Arc::new(ctx.nav.landmarks(
-                                            &ctx.map.elevation,
-                                            &trail,
-                                            area,
-                                        ))
-                                    }
-                                };
-                                (built, reads)
-                            })
-                            .0
-                    });
-                    let routed = ctx.nav.route_kept(
-                        &ctx.map.elevation,
-                        (from_cell, to_cell),
-                        &|c| wear.factor(c),
-                        wear.max_factor(),
-                        ROUTE_BUDGET,
-                        landmarks,
-                        &mut self.steps,
-                    );
-                    let found = match routed {
-                        RouteResult::Found(route) => Some(std::sync::Arc::new(ctx.nav.straighten(
-                            &ctx.map.elevation,
-                            &route,
-                            &|c| wear.factor(c),
-                        ))),
-                        RouteResult::Unreachable | RouteResult::BudgetExhausted => None,
-                    };
-                    self.route_counts.1 += u64::from(self.routes.len() >= cache_max);
-                    keep_route(
-                        &mut self.routes,
-                        &mut self.routes_old,
-                        key,
-                        found.clone(),
-                        cache_max,
-                    );
-                    found
-                }
-            };
+            let cached = self.route_between(ctx, key, cache_max).0;
             let Some(route) = cached else {
                 return false;
             };
             let (pts, secs) = &*route;
             let mut pts = pts.clone();
             if let Some(first) = pts.first_mut() {
-                *first = p.pos;
+                *first = pos;
             }
             if let Some(last) = pts.last_mut() {
                 *last = to;
@@ -7118,7 +7165,6 @@ impl Population {
         let duration = minutes.last().copied().unwrap_or(0.0).ceil().max(1.0);
         // A crossing on the way is stepped onto, and one that gives way under them stops the
         // walk; the streams it wades are their household's to remember (M5c slice AW).
-        let (who, household) = (p.id, p.household);
         let (nav, map) = (ctx.nav, ctx.map);
         // Kept for a walk along a route (most are walked again from and to the very same
         // points); one within a cell is traced afresh each time.
@@ -7139,6 +7185,23 @@ impl Population {
             return false;
         }
         self.wade(ctx, household, &along);
+        // A carrier on a move house walks at the move's effort, and one carried at rest (the
+        // giving-up brief §3.4).
+        let par = self
+            .moving_par(ctx, who, household)
+            .unwrap_or(params.energy.walk_par);
+        // The map's edge, if the walk comes within sight of it (the giving-up brief §3.5).
+        if let Some(edge) = self.edge_in_sight(ctx, &points) {
+            self.known_places.learn_exit(
+                household,
+                edge,
+                now.day_index(),
+                crate::places::ExitHow::Walked,
+                None,
+                ctx.map.width,
+                giving_up::exit_radius_cells(ctx),
+            );
+        }
         let Some(p) = self.people.get_mut(h) else {
             return false;
         };
@@ -7155,7 +7218,7 @@ impl Population {
             afloat: false,
         };
         settle(p, now, params);
-        p.burn_kcal_min = burn_rate(p, now, params, params.energy.walk_par);
+        p.burn_kcal_min = burn_rate(p, now, params, par);
         p.asleep = false;
         p.company = 0.0;
         p.trip = Some(trip);

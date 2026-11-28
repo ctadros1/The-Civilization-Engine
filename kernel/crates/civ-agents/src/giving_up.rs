@@ -272,6 +272,33 @@ pub struct GivingUpTally {
     pub abandoned_kg: f64,
 }
 
+/// What the eligibility rules read of a plan: its pessimistic coverage, whether it is believed
+/// viable, and whether it leaves the map.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlanFacts {
+    pub pessimistic: f64,
+    pub viable: bool,
+    pub exit: bool,
+}
+
+/// The plans of `plans` a household may draw among (brief §3.3, steps 2–3), by index: exits only
+/// if no other plan is believed viable, then none whose pessimistic coverage is more than `margin`
+/// below the best remaining one's. The best always remains, so the set is never empty while
+/// `plans` is not. Applied before the draw, so no draw can pick a plan it drops.
+pub fn eligible(plans: &[PlanFacts], margin: f64) -> Vec<usize> {
+    let internal_viable = plans.iter().any(|p| !p.exit && p.viable);
+    let open: Vec<usize> = (0..plans.len())
+        .filter(|&i| !(plans[i].exit && internal_viable))
+        .collect();
+    let best = open
+        .iter()
+        .map(|&i| plans[i].pessimistic)
+        .fold(f64::NEG_INFINITY, f64::max);
+    open.into_iter()
+        .filter(|&i| plans[i].pessimistic >= best - margin)
+        .collect()
+}
+
 /// The natural logarithm of the gamma function (Lanczos, g = 7, nine terms), for `x > 0`.
 fn ln_gamma(x: f64) -> f64 {
     const G: [f64; 9] = [
@@ -430,6 +457,68 @@ mod tests {
         assert!(fresh.weight > told.weight && told.weight > old.weight);
         // A fresh sighting of 0.9 with the prior of two observations of 0.5.
         assert!((fresh.mean - (2.0 * 0.5 + 0.9) / 3.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn exits_wait_on_every_internal_plan_and_the_dominated_are_never_drawn() {
+        let plan = |pessimistic: f64, viable: bool, exit: bool| PlanFacts {
+            pessimistic,
+            viable,
+            exit,
+        };
+        // Staying (not viable), a viable place beyond the bound, an exit better than both, and
+        // a place far below the best.
+        let plans = [
+            plan(0.35, false, false),
+            plan(0.55, true, false),
+            plan(0.90, true, true),
+            plan(0.05, false, false),
+        ];
+        assert_eq!(
+            eligible(&plans, 0.25),
+            vec![0, 1],
+            "no exit while a place is viable"
+        );
+        // With no internal plan viable the exit joins, and staying, survival-dominated, drops.
+        let plans = [
+            plan(0.30, false, false),
+            plan(0.45, false, false),
+            plan(0.90, false, true),
+        ];
+        assert_eq!(eligible(&plans, 0.25), vec![2]);
+        assert_eq!(eligible(&plans, 0.7), vec![0, 1, 2]);
+        // Over 10,000 draws the eligible are drawn at their softmax shares and the rest never.
+        let plans = [
+            plan(0.20, false, false),
+            plan(0.35, false, false),
+            plan(0.02, false, false),
+            plan(0.30, false, true),
+        ];
+        let values = [0.0, 0.1, 0.5, 0.05];
+        let open = eligible(&plans, 0.25);
+        assert_eq!(open, vec![0, 1, 3], "the third is survival-dominated");
+        let vals: Vec<f64> = open.iter().map(|&i| values[i]).collect();
+        let shares = crate::decide::eligible_shares(&vals, 0.1);
+        let mut drawn = [0u32; 3];
+        let mut rng = civ_core::rng::Rng64::from_key(&[7, 7]);
+        for _ in 0..10_000 {
+            let (k, _) = crate::decide::choose_eligible(&vals, 0.1, rng.next_f64());
+            drawn[k] += 1;
+        }
+        for (k, &n) in drawn.iter().enumerate() {
+            let got = f64::from(n) / 10_000.0;
+            assert!(
+                (got - shares[k]).abs() < 0.02,
+                "{k}: {got} against {}",
+                shares[k]
+            );
+        }
+        // A fixed temperature: the same gap means the same odds however the values spread.
+        let a = crate::decide::eligible_shares(&[0.0, 0.1], 0.1);
+        let b = crate::decide::eligible_shares(&[0.0, 0.1, -5.0], 0.1);
+        assert!((a[1] / a[0] - b[1] / b[0]).abs() < 1e-9);
+        // Staying, scored zero, is drawn though a move scores above it.
+        assert!(crate::decide::eligible_shares(&[0.0, 0.05], 0.1)[0] > 0.3);
     }
 
     #[test]

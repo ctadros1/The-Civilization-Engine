@@ -659,6 +659,17 @@ fn kin_in(sim: &mut Sim, parent: civ_core::PermanentId, s: civ_core::PermanentId
     }
 }
 
+/// Half a day of its members' need in grain, and nothing else: what a household out of food that
+/// gives up holds in these scenes, enough to walk on (the giving-up brief §3.2: a move needs the
+/// walk's food).
+/// The grain good, and the kilograms of it that are half a day of one person's need.
+fn half_a_day_of_grain(sim: &Sim) -> (usize, f64) {
+    let crop = &sim.rules().catalog.crops[0];
+    let kcal = sim.rules().catalog.goods[crop.good].kcal_per_kg;
+    let need = sim.rules().people.household.daily_kcal_per_person;
+    (crop.good, 0.5 * need / kcal)
+}
+
 /// A household of settlement `s` with an adult and others, and that adult.
 fn household_of(
     sim: &Sim,
@@ -924,25 +935,30 @@ fn a_household_out_of_food_goes_where_its_kin_are_and_its_kin_follow() {
         .people
         .household
         .leave_per_day = 1.0;
+    let (grain, per) = half_a_day_of_grain(&sim);
+    let params = sim.rules().people.clone();
     {
         let pop = sim.people_mut_for_tests();
         let mut starving = Vec::new();
         for (_, x) in pop.households.iter_mut() {
             if x.settlement == Some(a) {
                 x.stores.iter_mut().for_each(|kg| *kg = 0.0);
+                x.stores[grain] = per * x.members.len() as f64;
                 x.stores_at = now;
                 starving.extend(x.members.iter().copied());
             }
         }
         for (_, p) in pop.people.iter_mut() {
             if starving.contains(&p.id) {
-                p.energy_kcal = -1.0e7;
+                p.energy_kcal =
+                    (-0.35 * civ_agents::population::reserve_kcal(p, now, &params)) as f32;
                 p.burn_kcal_min = 0.0;
                 p.needs_at = now;
             }
         }
     }
-    sim.advance_minutes(20).expect("lives");
+    // They decide at midnight and walk the next day (the giving-up brief §3.4): a day on.
+    sim.advance_minutes(23 * 60).expect("lives");
 
     let pop = sim.people();
     let p = pop.person(members[0]).expect("still in the world");
@@ -990,6 +1006,8 @@ fn a_household_giving_up_goes_where_those_it_knows_go_the_same_night_whoever_cho
     let (second, second_members) = homes.last().expect("households").clone();
     assert!(first < second);
     kin_in(&mut sim, second_members[0], b, 5);
+    let (grain, per) = half_a_day_of_grain(&sim);
+    let params = sim.rules().people.clone();
     {
         let pop = sim.people_mut_for_tests();
         for m in &first_members {
@@ -1030,41 +1048,61 @@ fn a_household_giving_up_goes_where_those_it_knows_go_the_same_night_whoever_cho
         for (_, x) in pop.households.iter_mut() {
             if x.id == first || x.id == second {
                 x.stores.iter_mut().for_each(|kg| *kg = 0.0);
+                x.stores[grain] = per * x.members.len() as f64;
                 x.stores_at = now;
                 starving.extend(x.members.iter().copied());
             }
         }
         for (_, p) in pop.people.iter_mut() {
             if starving.contains(&p.id) {
-                p.energy_kcal = -1.0e7;
+                p.energy_kcal =
+                    (-0.35 * civ_agents::population::reserve_kcal(p, now, &params)) as f32;
                 p.burn_kcal_min = 0.0;
                 p.needs_at = now;
             }
         }
     }
-    sim.advance_minutes(20).expect("lives");
-
-    let pop = sim.people();
-    let settled = |m: civ_core::PermanentId| {
-        pop.person(m)
-            .and_then(|p| pop.household(p.household))
-            .and_then(|x| x.settlement)
+    // Re-read for the giving-up brief, slice 1 (§3.3: chain migration stays, residence changing
+    // on arrival): the night's choices are drawn, so what is pinned is how the plans weigh, not
+    // one draw's destination. The second, with kin there, weighs the second settlement above
+    // staying. The first, knowing only the second's people, weighs it higher on its second look
+    // once the second has chosen to go there than on its first, whichever was counted first.
+    let views = |sim: &mut Sim, h: civ_core::PermanentId, pass: u64| {
+        sim.with_ctx_for_tests(|pop, ctx| pop.give_up_plans_for_tests(ctx, h, 0.0, 0.0, pass))
     };
-    assert_eq!(
-        settled(second_members[0]),
-        Some(b),
-        "the second went to its kin"
-    );
-    let left = first_members
+    let to_b = |v: &[civ_agents::population::PlanView]| {
+        v.iter()
+            .find(|p| p.to == Some(civ_agents::giving_up::MoveTo::Settlement(b)))
+            .copied()
+    };
+    let second_views = views(&mut sim, second, 0);
+    let stay = second_views
         .iter()
-        .filter(|m| pop.records[*m].left.is_some())
-        .count();
-    assert_eq!(left, 0, "nobody of the first went beyond the map");
-    assert_eq!(
-        settled(first_members[0]),
-        Some(b),
-        "the first went where those it knows went"
+        .find(|p| p.to.is_none())
+        .map_or(0.0, |p| p.share);
+    let kin_there = to_b(&second_views).expect("the second weighs its kin's settlement");
+    assert!(kin_there.share > stay, "{second_views:?}");
+    let alone = to_b(&views(&mut sim, first, 1)).expect("the first weighs it");
+    sim.people_mut_for_tests().moves.insert(
+        second,
+        civ_agents::giving_up::PendingMove {
+            to: civ_agents::giving_up::MoveTo::Settlement(b),
+            day,
+            pace: 1.0,
+            food_kcal: 0.0,
+            water_kg: 0.0,
+            movers: Vec::new(),
+        },
     );
+    let followed = to_b(&views(&mut sim, first, 1)).expect("the first weighs it");
+    assert!(followed.value > alone.value, "{followed:?} {alone:?}");
+    // On its first look it does not count them there: their residence has not changed.
+    let first_look = to_b(&views(&mut sim, first, 0)).expect("weighed");
+    assert!((first_look.value - alone.value).abs() < 1e-12);
+    sim.people_mut_for_tests().moves.remove(&second);
+    // And a night lived so keeps the accounts.
+    sim.advance_minutes(23 * 60).expect("lives");
+    assert!(sim.people().residence_problems().is_empty());
 }
 
 #[test]
@@ -1086,10 +1124,12 @@ fn households_fleeing_hunger_do_not_flee_back_to_the_hungry_place_they_left() {
     sim.advance_minutes(to_midnight).expect("lives");
     let start = sim.now();
     let params = sim.rules().people.clone();
+    let (grain, per) = half_a_day_of_grain(&sim);
     {
         let pop = sim.people_mut_for_tests();
         for (_, x) in pop.households.iter_mut() {
             x.stores.iter_mut().for_each(|kg| *kg = 0.0);
+            x.stores[grain] = per * x.members.len() as f64;
             x.stores_at = start;
         }
         for (_, p) in pop.people.iter_mut() {
@@ -1231,10 +1271,12 @@ fn hungry_before_a_harvest(
         });
         members.extend(m.iter().copied());
     }
+    let (grain, per) = half_a_day_of_grain(&sim);
     let pop = sim.people_mut_for_tests();
     for (_, x) in pop.households.iter_mut() {
         if x.settlement == Some(a) {
             x.stores.iter_mut().for_each(|kg| *kg = 0.0);
+            x.stores[grain] = per * x.members.len() as f64;
             x.stores_at = start;
         }
     }

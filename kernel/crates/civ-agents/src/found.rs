@@ -1618,6 +1618,9 @@ fn spawn_one(
             name.clone(),
         );
     }
+    // It came in from beyond the map by the edge nearest where it was set down, as a wave's
+    // edge is (the giving-up brief §3.5).
+    pop.came_in_by(ctx, household, at);
     for &id in &people {
         pop.begin(ctx, id);
     }

@@ -744,9 +744,12 @@ impl Population {
     /// households withdraw). Each day such a household goes with a chance that weighs the wait to
     /// its next harvest that its food, what others could spare and any relief it may ask for would
     /// not cover, against what its fields should bring, which leaving gives up ([`leave_chance`];
-    /// M4a slice Z). They go together and take what they carry; their fields and huts stand
-    /// abandoned.
+    /// M4a slice Z). When it fires, the household reconsiders tonight among staying, the places it
+    /// knows and the exits it knows (the giving-up brief, slice 1: [`Population::reconsider_all`]);
+    /// a move it chooses is walked the next day, and what it cannot carry is left.
     fn departures(&mut self, ctx: &mut Ctx, day: i64) {
+        // Moves decided on earlier nights that nobody is still to set off on or making end.
+        self.moves_at_midnight(ctx, day);
         let (now, params, goods) = (ctx.now, ctx.params, &ctx.catalog.goods);
         let h = &params.household;
         let crop = ctx.catalog.crops.get(params.farm.crop);
@@ -755,13 +758,15 @@ impl Population {
         // Per settlement, what its households could spare and how many are out of food, worked
         // out when first needed today.
         let mut villages: Vec<(PermanentId, f64, usize)> = Vec::new();
-        // Households giving up today that no settlement they know draws, as yet.
-        let mut stranded: Vec<PermanentId> = Vec::new();
+        // Households whose hazard fires tonight, with what staying covers and what their fields
+        // should bring (the giving-up brief §3.1).
+        let mut firing: Vec<(PermanentId, f64, f64)> = Vec::new();
         for household in ids {
             let Some(x) = self.household(household) else {
                 continue;
             };
-            if x.members.is_empty() {
+            // A household on the move is weighing nothing more.
+            if x.members.is_empty() || self.moves.contains_key(&household) {
                 continue;
             }
             let need = x.members.len() as f64 * h.daily_kcal_per_person;
@@ -834,35 +839,12 @@ impl Population {
             if life_rng(ctx.seed, household, day, Draw::Leave).next_f64() >= chance {
                 continue;
             }
-            // They go to a settlement they know that draws them, if one does (M5a slice AN).
-            self.refresh_kin();
-            match self.refuge(ctx, household) {
-                Some(to) => self.relocate(ctx, household, to),
-                None => stranded.push(household),
-            }
+            // It reconsiders tonight, staying among its plans (the giving-up brief §3.1): what
+            // staying covers of its need over the wait is the hazard's own `1 - gap`.
+            firing.push((household, (reach / wait.max(1.0)).min(1.0), stake));
         }
-        // Those drawn nowhere yet wait on the others giving up the same night: a household goes
-        // where those it knows have just gone (research 05-06 §1.2: chain migration), whichever
-        // of them happened to make up its mind first; only those drawn nowhere once all have
-        // chosen go beyond the map.
-        loop {
-            let before = stranded.len();
-            stranded.retain(|&household| {
-                self.refresh_kin();
-                match self.refuge(ctx, household) {
-                    Some(to) => {
-                        self.relocate(ctx, household, to);
-                        false
-                    }
-                    None => true,
-                }
-            });
-            if stranded.len() == before {
-                break;
-            }
-        }
-        for household in stranded {
-            self.leave(ctx, household);
+        if !firing.is_empty() {
+            self.reconsider_all(ctx, &firing);
         }
     }
 
@@ -890,7 +872,7 @@ impl Population {
 
     /// Household `household` leaves the world: its people are no longer simulated, their
     /// records say when they left, and its land stands abandoned.
-    fn leave(&mut self, ctx: &mut Ctx, household: PermanentId) {
+    pub(super) fn leave(&mut self, ctx: &mut Ctx, household: PermanentId) {
         let now = ctx.now;
         let Some(x) = self.household(household) else {
             return;

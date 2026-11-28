@@ -322,7 +322,8 @@ impl Population {
 
     /// Works out which household-resolved settlements are held Detailed (ADR-0032 §1): any where
     /// a fire burns, and any a band was called from, or set off for, and is not yet home or
-    /// dispersed; a band camped by a line or holding a place keeps both held.
+    /// dispersed; a band camped by a line or holding a place keeps both held; and the home and
+    /// destination of a move under way.
     fn refresh_holds(&mut self) {
         self.held.clear();
         if self.resolved.is_empty() {
@@ -352,6 +353,11 @@ impl Population {
             if let Some(s) = self.household(target).and_then(|x| x.settlement) {
                 self.held.insert(s);
             }
+        }
+        // A move under way holds the home it leaves and the settlement it goes to (ADR-0032 §1
+        // as amended 2026-11-28: its residence changes on arrival, not at midnight).
+        for s in self.moves_hold() {
+            self.held.insert(s);
         }
         self.held.retain(|s| self.resolved.contains(s));
     }

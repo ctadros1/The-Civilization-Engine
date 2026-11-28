@@ -3,8 +3,8 @@
 //! settlement it knows against staying, in points as its other choices are, and moves only when
 //! the same place has won the content's number of reviews running (research 10-01 §2.3: a
 //! sustained advantage, so households do not swing back and forth). A household out of food that
-//! gives up (`departures`) goes to a known settlement that draws it, or else beyond the map, as
-//! before. Moving is a household's: its people go together, take what they hold, and make camp
+//! gives up (`departures`) reconsiders among staying, the places and the exits it knows
+//! (`giving_up`), and a move it makes changes its residence on arrival. Moving is a household's: its people go together, take what they hold, and make camp
 //! beside the other settlement's hearth as a sent family does; the ground, home and workshop they
 //! leave stand as a household's that left (ADR-0007 §2 decides who works the ground next), but a
 //! crop they sowed there and have not brought in is still theirs to come back and reap.
@@ -22,9 +22,9 @@ const WAKING_DAY_MIN: f64 = 16.0 * 60.0;
 /// What a household's members find at a settlement: close kin living there (outside the
 /// household) and the familiarity and warmth of those they know there, summed.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-struct Draw {
-    kin: usize,
-    known: f64,
+pub(super) struct Draw {
+    pub(super) kin: usize,
+    pub(super) known: f64,
 }
 
 impl Population {
@@ -211,59 +211,34 @@ impl Population {
             * (sat(self.raids_believed(household, home)) - sat(self.raids_believed(household, to)))
     }
 
-    /// Where a household out of food that gives up goes (ADR-0018 §3, §5): the known settlement
-    /// that draws it most, by kin and those known there and the food a member saw there against
-    /// home, if any draws it at all; else beyond the map, as before. A place a member last saw no
-    /// better fed than home is now draws nobody leaving home for want of food (research 05-06
-    /// §1.4: famine migration follows expected access to food): kin and acquaintances as hungry
-    /// as they are cannot feed them, and a household that has just fled one hungry place does
-    /// not flee back to it from another as hungry.
-    pub(super) fn refuge(&self, ctx: &Ctx, household: PermanentId) -> Option<PermanentId> {
-        let home = self.household(household)?.settlement?;
-        if self.known_places.of(household).is_empty() {
-            return None;
-        }
-        let mp = &ctx.params.moving;
-        let draws = self.draws(ctx, household);
-        let fed_here = self.fed_share(ctx, home);
-        let sat = |s: f64| s / (1.0 + s);
-        self.known_places
-            .of(household)
-            .iter()
-            .filter(|k| {
-                ctx.land
-                    .settlements
-                    .iter()
-                    .any(|s| s.id == k.settlement && s.abandoned.is_none())
-                    && k.food.is_none_or(|f| f64::from(f) > fed_here)
-            })
-            .map(|k| {
-                let there = draws
-                    .iter()
-                    .find(|d| d.0 == k.settlement)
-                    .map_or(Draw::default(), |d| d.1);
-                let fed = k.food.map_or(0.0, |f| f64::from(f) - fed_here);
-                let pull =
-                    mp.w_kin * there.kin as f64 + mp.w_ties * sat(there.known) + mp.w_fed * fed;
-                (k.settlement, pull)
-            })
-            .filter(|&(_, pull)| pull > 0.0)
-            .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))
-            .map(|(s, _)| s)
-    }
-
     /// What `household`'s members find at each settlement: close kin living there outside the
     /// household, and those they know there.
     fn draws(&self, ctx: &Ctx, household: PermanentId) -> Vec<(PermanentId, Draw)> {
+        self.draws_toward(ctx, household, false)
+    }
+
+    /// [`Population::draws`]; with `pending`, those of a household that chose a move tonight
+    /// count as living where it is going (the giving-up brief §3.3: chain migration, its residence
+    /// changing only on arrival).
+    pub(super) fn draws_toward(
+        &self,
+        ctx: &Ctx,
+        household: PermanentId,
+        pending: bool,
+    ) -> Vec<(PermanentId, Draw)> {
         let Some(x) = self.household(household) else {
             return Vec::new();
         };
         let day = ctx.now.day_index();
         let lives_in = |q: PermanentId| {
-            self.person(q)
-                .filter(|p| p.household != household)
-                .and_then(|p| self.household(p.household))
-                .and_then(|h| h.settlement)
+            let p = self.person(q).filter(|p| p.household != household)?;
+            if pending
+                && let Some(crate::giving_up::MoveTo::Settlement(s)) =
+                    self.moves.get(&p.household).map(|m| m.to)
+            {
+                return Some(s);
+            }
+            self.household(p.household).and_then(|h| h.settlement)
         };
         let mut out: Vec<(PermanentId, Draw)> = Vec::new();
         let mut add =
@@ -413,7 +388,7 @@ impl Population {
 
     /// [`Population::relocate_as`]; a household that gives up on its home (`gave_up`) keeps of
     /// its food that there was none for it, until a member sees it again.
-    fn relocate_seeing(
+    pub(super) fn relocate_seeing(
         &mut self,
         ctx: &mut Ctx,
         from: PermanentId,

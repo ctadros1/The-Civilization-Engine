@@ -1,0 +1,22 @@
+# Moving house (the giving-up brief §3.4, the owner's choices of 2026-11-28; content API 239): the
+# members of a household that gave up walk together to the settlement, or the map's edge, it chose
+# at midnight, at the slowest carrier's pace, setting off at their first decision of the day; those
+# who cannot walk are carried on their carriers' timings. It is never weighed among the day's
+# options. `par` is the carriers' effort, above walking's `walk_par` (3.2, a light load) as a
+# loaded walk is (FAO/WHO/UNU 2001 lists carrying loads at about 4-5 BMR; a design prior, NUDGE in
+# plan §9); the carried burn at `giving_up.carried_par`. Its other numbers are not read.
+kind = "activity"
+id = "core:activity/move_house"
+name = "Move house"
+doing = "moving house"
+behavior = "move"
+par = 4.0
+min_age_years = 0.0
+max_age_years = 130.0
+min_minutes = 1
+max_minutes = 1
+daylight_only = false
+max_walk_minutes = 0
+technique = ""
+tools = []
+rate = 1.0

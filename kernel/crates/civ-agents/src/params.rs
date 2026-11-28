@@ -147,11 +147,15 @@ pub enum Behavior {
     /// home the good the activity names, as much as the household wants (ADR-0044 §2): the
     /// activity names the good it `picks`.
     Pick,
+    /// Move house: walk with the household to the settlement or the map's edge a household that
+    /// gave up chose at midnight, carried or carrying (the giving-up brief §3.4). Never chosen
+    /// among the day's options: a moving household's members take it at their first decision.
+    Move,
 }
 
 impl Behavior {
     /// Every behavior, in a fixed order (part of the boundary: never reorder).
-    pub const ALL: [Behavior; 48] = [
+    pub const ALL: [Behavior; 49] = [
         Behavior::Sleep,
         Behavior::Eat,
         Behavior::FetchWater,
@@ -200,6 +204,7 @@ impl Behavior {
         Behavior::Rounds,
         Behavior::Midden,
         Behavior::Pick,
+        Behavior::Move,
     ];
 
     /// The authored name of a behavior.
@@ -253,6 +258,7 @@ impl Behavior {
             Behavior::Rounds => "rounds",
             Behavior::Midden => "midden",
             Behavior::Pick => "pick",
+            Behavior::Move => "move",
         }
     }
 
@@ -2416,6 +2422,8 @@ pub struct PeopleParams {
     pub places: crate::places::PlacesParams,
     /// What moving to another settlement is worth to a household (M5a slice AN, ADR-0018 §5).
     pub moving: crate::places::MovingParams,
+    /// Where a household that gives up goes (the giving-up brief, slice 1; content API 239).
+    pub giving_up: crate::giving_up::GivingUpParams,
     /// What founding a settlement of its own is worth to a household, and what a coalition must
     /// hold to go (M5a slice AO).
     pub founding: crate::places::FoundingParams,

@@ -1197,6 +1197,45 @@ w_raids = 3.0
 # hour a day more than people there count it a quarter point toward going.
 w_walk = 4.0
 
+[giving_up]                      # where a household that gives up goes (the giving-up brief, slice 1; content API 239); design priors, NUDGE in plan §9
+# A household whose hazard of leaving fires (`household.leave_*`) reconsiders at midnight among
+# staying, the settlements it knows and the exits from the map it knows (research 05-06 §5.1:
+# compare feasible plans, stay among them; emergencies screen for survival first). What it
+# believes of the share fed at a place: a prior of mean `prior_fed` and weight `prior_weight`
+# observations, and the impression it holds weighted 0.5^(age / `fed_half_life_days`), times
+# `told_share` if it was told. A plan covers its need over the horizon (the days to a first harvest
+# it could bring in there, as founding reckons it, at most a year) with what it carries beyond the
+# walk's food and, of the rest, the share fed it believes there times its access to others'
+# spare: `stranger_access` with no kin or ties, rising toward 1 with them. A plan is believed
+# viable when its coverage at the `viable_quantile` of the belief reaches `viable_coverage` (10-01
+# §2.3 forecasts at a low percentile); exits are weighed only if no internal plan is; a plan more
+# than `survival_margin` below the best one's pessimistic coverage is dropped; the rest are drawn at
+# `plan_temperature` on scores in shares of the horizon's need: coverage against staying's, plus
+# `w_support` for kin and ties there against home's and `w_safety` for raids believed against
+# home's, less `w_stake` for what its fields here should bring. A move is made only within
+# `walk_hours_day` of first light and the day's light (25 km a day on foot, 07-08 §2); members under
+# `walking_age_years`, sick, or past `collapse_depletion` of their body's reserve are carried at
+# `carried_par` (within `household.carry_kg` each carrier); a walker who would pass it by the
+# walk's end cannot go. Beyond the map is believed at `outside_fed` with weight `outside_weight`.
+prior_fed = 0.5
+prior_weight = 2.0
+fed_half_life_days = 90.0
+told_share = 0.5
+stranger_access = 0.25
+viable_quantile = 0.2
+viable_coverage = 0.5
+survival_margin = 0.25
+plan_temperature = 0.1
+walk_hours_day = 8.0
+walking_age_years = 4.0
+collapse_depletion = 0.6
+outside_fed = 0.5
+outside_weight = 1.0
+w_support = 0.2
+w_safety = 0.2
+w_stake = 0.3
+carried_par = 1.2
+
 [founding]                       # founding a settlement of their own (M5a slice AO); design priors
 # At the same review, a household also weighs founding a settlement with others at a site a member
 # has walked (one of `candidates` drawn from the patches its people know, research 10-01 §2.3:

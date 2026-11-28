@@ -133,7 +133,7 @@ use super::{
     SCHEMA_V195, SCHEMA_V196, SCHEMA_V197, SCHEMA_V198, SCHEMA_V199, SCHEMA_V200, SCHEMA_V201,
     SCHEMA_V202, SCHEMA_V203, SCHEMA_V204, SCHEMA_V205, SCHEMA_V206, SCHEMA_V207, SCHEMA_V208,
     SCHEMA_V209, SCHEMA_V210, SCHEMA_V211, SCHEMA_V212, SCHEMA_V213, SCHEMA_V214, SCHEMA_V215,
-    SCHEMA_V216, SCHEMA_V217, SCHEMA_V218, SCHEMA_V219, finish, section, section_root,
+    SCHEMA_V216, SCHEMA_V217, SCHEMA_V218, SCHEMA_V219, SCHEMA_V220, finish, section, section_root,
     single_chunk, unreadable,
 };
 use crate::{Rules, Sim, SimEvent};
@@ -720,6 +720,9 @@ enum Schema {
     V186,
     /// Lines of current and hookups (M11a: the `wires` section).
     V220,
+    /// Impressions dated and how they came, exits known and pending moves (the giving-up brief,
+    /// slice 1: the `places` section).
+    V221,
 }
 
 /// Decodes and checks the people-and-land sections of a save of schema version `version` (2 or
@@ -926,7 +929,8 @@ pub(super) fn decode<R: Read + Seek>(
         | SCHEMA_V204 | SCHEMA_V205 | SCHEMA_V206 | SCHEMA_V207 | SCHEMA_V208 | SCHEMA_V209
         | SCHEMA_V210 | SCHEMA_V211 | SCHEMA_V212 | SCHEMA_V213 | SCHEMA_V214 | SCHEMA_V215
         | SCHEMA_V216 | SCHEMA_V217 | SCHEMA_V218 | SCHEMA_V219 => Schema::V186,
-        SAVE_SCHEMA_VERSION => Schema::V220,
+        SCHEMA_V220 => Schema::V220,
+        SAVE_SCHEMA_VERSION => Schema::V221,
         other => {
             return Err(LoadError::Incompatible(format!(
                 "world schema version {other} has no people-and-land decoder"
@@ -1139,7 +1143,7 @@ pub(super) fn decode<R: Read + Seek>(
     // The places households know (schema 51); before them a household knew none but its own.
     if schema >= Schema::V51 {
         let bytes = single_chunk(reader, SECTION_PLACES)?;
-        let d = decode_places(&bytes, rules)?;
+        let d = decode_places(&bytes, rules, schema)?;
         (
             people.known_places,
             people.contacts,
@@ -1153,6 +1157,7 @@ pub(super) fn decode<R: Read + Seek>(
             people.founding_ways,
             people.uses,
             people.spring_draws,
+            people.moves,
         ) = (
             d.known,
             d.contacts,
@@ -1166,6 +1171,7 @@ pub(super) fn decode<R: Read + Seek>(
             d.ways,
             d.uses,
             d.draws,
+            d.moves,
         );
     }
     // What people believe of other polities (schema 63); before, nobody held a view.
@@ -6144,7 +6150,8 @@ fn carried(
         | Schema::V181
         | Schema::V182
         | Schema::V186
-        | Schema::V220 => {
+        | Schema::V220
+        | Schema::V221 => {
             match p.carry_good() {
                 -1 => (None, 0.0),
                 i => match usize::try_from(i).ok().and_then(|i| goods.get(i)) {
@@ -6549,7 +6556,8 @@ fn decode_households(
             | Schema::V181
             | Schema::V182
             | Schema::V186
-            | Schema::V220 => {
+            | Schema::V220
+            | Schema::V221 => {
                 let saved: Vec<f64> = h.stores().map(|v| v.iter().collect()).unwrap_or_default();
                 if saved.len() != goods.len() {
                     return Err(LoadError::Malformed(format!(
@@ -11399,6 +11407,8 @@ fn encode_places(people: &Population, goods: &[&str]) -> Vec<u8> {
                     last: k.last,
                     food: k.food.unwrap_or(-1.0),
                     visited: k.visited.unwrap_or(-1),
+                    food_day: k.food_day.unwrap_or(-1),
+                    food_how: k.food_how.code(),
                 },
             )
         })
@@ -11760,6 +11770,65 @@ fn encode_places(people: &Population, goods: &[&str]) -> Vec<u8> {
     let draw_litres: Vec<f64> = draws.drawn.iter().map(|d| d.1).collect();
     let draw_patches = (!draw_patches.is_empty()).then(|| fbb.create_vector(&draw_patches));
     let draw_litres = (!draw_litres.is_empty()).then(|| fbb.create_vector(&draw_litres));
+    // The exits households know and the moves of those that gave up (schema 221), written only
+    // when there are any.
+    let exits: Vec<_> = people
+        .known_places
+        .exits
+        .iter()
+        .flat_map(|(&h, list)| list.iter().map(move |e| (h, e)))
+        .map(|(h, e)| {
+            save::KnownExitSave::create(
+                &mut fbb,
+                &save::KnownExitSaveArgs {
+                    household: h.get(),
+                    cell: e.cell,
+                    how: e.how.code(),
+                    from: e.from.map_or(0, PermanentId::get),
+                    first: e.first,
+                    last: e.last,
+                },
+            )
+        })
+        .collect();
+    let exits = (!exits.is_empty()).then(|| fbb.create_vector(&exits));
+    let mut moves = Vec::new();
+    for (&h, m) in &people.moves {
+        use civ_agents::giving_up::MoveTo;
+        let movers: Vec<_> = m
+            .movers
+            .iter()
+            .map(|v| {
+                save::MoverSave::create(
+                    &mut fbb,
+                    &save::MoverSaveArgs {
+                        person: v.person.get(),
+                        state: v.state as u8,
+                        carrier: v.carrier,
+                    },
+                )
+            })
+            .collect();
+        let movers = fbb.create_vector(&movers);
+        let (settlement, exit) = match m.to {
+            MoveTo::Settlement(s) => (s.get(), 0),
+            MoveTo::Exit(c) => (0, c),
+        };
+        moves.push(save::PendingMoveSave::create(
+            &mut fbb,
+            &save::PendingMoveSaveArgs {
+                household: h.get(),
+                settlement,
+                exit,
+                day: m.day,
+                pace: m.pace,
+                food_kcal: m.food_kcal,
+                water_kg: m.water_kg,
+                movers: Some(movers),
+            },
+        ));
+    }
+    let moves = (!moves.is_empty()).then(|| fbb.create_vector(&moves));
     let root = save::PlacesSave::create(
         &mut fbb,
         &save::PlacesSaveArgs {
@@ -11783,6 +11852,8 @@ fn encode_places(people: &Population, goods: &[&str]) -> Vec<u8> {
             draw_patches,
             draw_litres,
             telegrams,
+            exits,
+            moves,
         },
     );
     finish(fbb, root)
@@ -11804,10 +11875,13 @@ struct PlacesDecoded {
     ways: BTreeMap<PermanentId, civ_agents::params::Taste>,
     uses: civ_agents::uses::Uses,
     draws: civ_agents::uses::SpringDraws,
+    moves: BTreeMap<PermanentId, civ_agents::giving_up::PendingMove>,
 }
 
-fn decode_places(bytes: &[u8], rules: &Rules) -> Result<PlacesDecoded, LoadError> {
-    use civ_agents::places::{Contact, Contacts, KnownPlace, PlaceHow, Places};
+fn decode_places(bytes: &[u8], rules: &Rules, schema: Schema) -> Result<PlacesDecoded, LoadError> {
+    use civ_agents::places::{
+        Contact, Contacts, ExitHow, FoodHow, KnownExit, KnownPlace, PlaceHow, Places,
+    };
     let root =
         section_root::<save::PlacesSave>(bytes).map_err(|e| unreadable(SECTION_PLACES, &e))?;
     let mut contacts = Contacts::default();
@@ -12045,15 +12119,80 @@ fn decode_places(bytes: &[u8], rules: &Rules) -> Result<PlacesDecoded, LoadError
         if list.last().is_some_and(|x| x.settlement >= settlement) {
             return Err(LoadError::Malformed("known places out of order".to_owned()));
         }
+        let food = (k.food() >= 0.0).then_some(k.food());
+        let visited = (k.visited() >= 0).then_some(k.visited());
+        // Schema 221 dates an impression and says how it came; an older save's impressions were
+        // all seen, and are dated by the last visit, else the day the place was last known (the
+        // giving-up brief §5).
+        let (food_day, food_how) = if schema >= Schema::V221 {
+            let how = FoodHow::from_code(k.food_how()).ok_or_else(|| {
+                LoadError::Malformed(format!("unknown way of hearing of food {}", k.food_how()))
+            })?;
+            ((k.food_day() >= 0).then_some(k.food_day()), how)
+        } else {
+            (food.map(|_| visited.unwrap_or(k.last())), FoodHow::Seen)
+        };
         list.push(KnownPlace {
             settlement,
             how,
             from: PermanentId::from_raw(k.from()),
             first: k.first(),
             last: k.last(),
-            food: (k.food() >= 0.0).then_some(k.food()),
-            visited: (k.visited() >= 0).then_some(k.visited()),
+            food,
+            visited,
+            food_day,
+            food_how,
         });
+    }
+    // The exits households know (schema 221); before, none.
+    for e in root.exits().iter().flatten() {
+        let household = PermanentId::from_raw(e.household())
+            .ok_or_else(|| LoadError::Malformed("an exit known by no household".to_owned()))?;
+        let how = ExitHow::from_code(e.how()).ok_or_else(|| {
+            LoadError::Malformed(format!("unknown way of knowing an exit {}", e.how()))
+        })?;
+        let list = out.exits.entry(household).or_default();
+        if list.last().is_some_and(|x| x.cell >= e.cell()) {
+            return Err(LoadError::Malformed("known exits out of order".to_owned()));
+        }
+        list.push(KnownExit {
+            cell: e.cell(),
+            how,
+            from: PermanentId::from_raw(e.from()),
+            first: e.first(),
+            last: e.last(),
+        });
+    }
+    // The moves of households that gave up (schema 221); before, none.
+    let mut moves = BTreeMap::new();
+    for m in root.moves().iter().flatten() {
+        use civ_agents::giving_up::{MoveTo, Mover, MoverState, PendingMove};
+        let household = required(m.household(), "a move's household")?;
+        let to = match PermanentId::from_raw(m.settlement()) {
+            Some(s) => MoveTo::Settlement(s),
+            None => MoveTo::Exit(m.exit()),
+        };
+        let mut movers = Vec::new();
+        for v in m.movers().iter().flatten() {
+            movers.push(Mover {
+                person: required(v.person(), "a mover")?,
+                state: MoverState::from_code(v.state()).ok_or_else(|| {
+                    LoadError::Malformed(format!("unknown state of a mover {}", v.state()))
+                })?,
+                carrier: v.carrier(),
+            });
+        }
+        moves.insert(
+            household,
+            PendingMove {
+                to,
+                day: m.day(),
+                pace: m.pace(),
+                food_kcal: m.food_kcal(),
+                water_kg: m.water_kg(),
+                movers,
+            },
+        );
     }
     // The convergence record (schema 57): what names a good the content no longer has is let go.
     let mut convergence = civ_agents::convergence::Convergence::default();
@@ -12232,6 +12371,7 @@ fn decode_places(bytes: &[u8], rules: &Rules) -> Result<PlacesDecoded, LoadError
         seen,
         ways,
         uses,
+        moves,
     })
 }
 

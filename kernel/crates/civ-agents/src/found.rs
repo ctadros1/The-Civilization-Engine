@@ -1873,6 +1873,7 @@ pub(crate) mod tests {
             faction: crate::faction::FactionParams::core(),
             places: crate::places::PlacesParams::core(),
             moving: crate::places::MovingParams::core(),
+            giving_up: crate::giving_up::GivingUpParams::core(),
             founding: crate::places::FoundingParams::core(),
             reports: crate::reports::ReportParams::core(),
             relations: crate::views::RelationsParams::core(),

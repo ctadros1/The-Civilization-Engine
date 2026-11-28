@@ -2258,3 +2258,30 @@ afresh each day, by a draw keyed on the household and the day, from the employer
 home within reach (another settlement's within the work's walk); an employer is weighed at most
 once a search, and one whose offer proves out of reach takes no place. The core's 8 and 4 are
 provisional design settings. Workshop hiring is unchanged.
+
+Content API 239 (where a household that gives up goes, slice 1; the owner's choices of
+2026-11-28, `docs/briefs/giving-up-plans.md`; research 05-06 §1.2, §1.4, §5.1; 07-08 §1.8) adds a
+behaviour, `move`, and a people profile table, `[giving_up]`. An activity of behaviour `move` is
+moving house: never weighed among the day's options, it is what every member of a household that
+chose a move at midnight takes at their first decision of the day, walking to the settlement or the
+map's edge chosen at the slowest carrier's pace (its `par` is the carriers' effort; its other
+numbers are not read). The core's `activity/move_house` has `par` 4.0 (a loaded walk above
+walking's 3.2; a design prior). `[giving_up]` (every key required; all design priors, NUDGE entries
+in plan §9):
+
+| Key | Meaning |
+|---|---|
+| `prior_fed`, `prior_weight` | The share fed a household believes of a place it holds no impression of, and the prior's weight in observations. |
+| `fed_half_life_days` | Days over which an impression's weight halves. |
+| `told_share` | What an impression told at the hearth counts for, against one seen. |
+| `stranger_access` | A newcomer's access to others' spare at a place with no kin or ties there, 0–1; kin and ties raise it toward 1. |
+| `viable_quantile`, `viable_coverage` | A plan is believed viable when its coverage of the horizon's need at this quantile of the belief reaches this share. |
+| `survival_margin` | A plan more than this below the best plan's pessimistic coverage is dropped. |
+| `plan_temperature` | The fixed temperature of the draw among the eligible plans, in shares of the horizon's need. |
+| `walk_hours_day` | The longest move made, hours from first light (never past the day's light). |
+| `walking_age_years`, `collapse_depletion`, `carried_par` | Who is carried (younger, sick, or already past this share of their body's reserve), the effort of being carried, and the depletion no walker may pass by the walk's end. |
+| `outside_fed`, `outside_weight` | What a household believes of what lies beyond the map. |
+| `w_support`, `w_safety`, `w_stake` | Weights for kin and ties, raids believed and what its fields here should bring, in shares of the horizon's need. |
+
+The core's values: 0.5, 2, 90, 0.5, 0.25, 0.2, 0.5, 0.25, 0.1, 8, 4, 0.6, 1.2, 0.5, 1, 0.2, 0.2,
+0.3.

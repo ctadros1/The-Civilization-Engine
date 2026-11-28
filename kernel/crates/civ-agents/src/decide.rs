@@ -2492,6 +2492,9 @@ pub fn candidates(
                     Err(why) => excluded.push((id, why)),
                 }
             }
+            // Moving house is never weighed: a moving household's members take it at their
+            // first decision (the giving-up brief §3.4).
+            Behavior::Move => continue,
             Behavior::Band => {
                 // A band they said they would go with (M6c slice BJ, ADR-0023 §3): to the hearth
                 // for the muster, the walk there at the band's hour, the stay, and home.
@@ -2981,6 +2984,13 @@ pub fn choose(totals: &[f32], w: &DecisionParams, u: f64) -> (usize, f64, f64) {
     let mean = values.iter().sum::<f64>() / n;
     let var = values.iter().map(|t| (t - mean).powi(2)).sum::<f64>() / n;
     let temperature = (w.temperature_sd_fraction * var.sqrt()).max(w.min_temperature);
+    let (k, p) = softmax_draw(&values, temperature, u);
+    (pool[k], p, temperature)
+}
+
+/// The softmax draw [`choose`] and [`choose_eligible`] share: the index `u` (0–1) falls on among
+/// `values` weighted `exp((v − max) / temperature)`, and its probability.
+fn softmax_draw(values: &[f64], temperature: f64, u: f64) -> (usize, f64) {
     let max = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let weights: Vec<f64> = values
         .iter()
@@ -2992,11 +3002,31 @@ pub fn choose(totals: &[f32], w: &DecisionParams, u: f64) -> (usize, f64, f64) {
     for (k, wt) in weights.iter().enumerate() {
         acc += wt;
         if target < acc {
-            return (pool[k], wt / sum, temperature);
+            return (k, wt / sum);
         }
     }
     let last = weights.len() - 1;
-    (pool[last], weights[last] / sum, temperature)
+    (last, weights[last] / sum)
+}
+
+/// A draw among plans already found eligible (the giving-up brief §3.3, step 4): every one of
+/// `values` takes part, whatever its sign, at the fixed `temperature` in the values' own units, so
+/// a gap means the same however the values spread. The index drawn by `u` (0–1) and its
+/// probability; `(0, 1.0)` for no values.
+pub fn choose_eligible(values: &[f64], temperature: f64, u: f64) -> (usize, f64) {
+    if values.is_empty() {
+        return (0, 1.0);
+    }
+    softmax_draw(values, temperature.max(1e-9), u)
+}
+
+/// The probability [`choose_eligible`] gives each of `values` at `temperature`.
+pub fn eligible_shares(values: &[f64], temperature: f64) -> Vec<f64> {
+    let t = temperature.max(1e-9);
+    let max = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let weights: Vec<f64> = values.iter().map(|v| ((v - max) / t).exp()).collect();
+    let sum: f64 = weights.iter().sum();
+    weights.iter().map(|w| w / sum).collect()
 }
 
 #[cfg(test)]

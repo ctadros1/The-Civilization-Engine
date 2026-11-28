@@ -61,6 +61,8 @@ pub(crate) struct PeopleFile {
     /// How households come to know other places (M5a slice AM; content API 52).
     pub places: PlacesFile,
     pub moving: MovingFile,
+    /// Where a household that gives up goes (the giving-up brief, slice 1; content API 239).
+    pub giving_up: GivingUpFile,
     /// What founding a settlement is worth, and what a coalition must hold (M5a slice AO; content
     /// API 55).
     pub founding: FoundingFile,
@@ -1336,6 +1338,31 @@ pub(crate) struct MovingFile {
     pub w_raids: f64,
     /// Content API 139 (M8b slice CR, second part).
     pub w_walk: f64,
+}
+
+/// Where a household that gives up goes (the giving-up brief, slice 1; content API 239). See
+/// [`civ_agents::giving_up::GivingUpParams`] for what each means.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct GivingUpFile {
+    pub prior_fed: f64,
+    pub prior_weight: f64,
+    pub fed_half_life_days: f64,
+    pub told_share: f64,
+    pub stranger_access: f64,
+    pub viable_quantile: f64,
+    pub viable_coverage: f64,
+    pub survival_margin: f64,
+    pub plan_temperature: f64,
+    pub walk_hours_day: f64,
+    pub walking_age_years: f64,
+    pub collapse_depletion: f64,
+    pub outside_fed: f64,
+    pub outside_weight: f64,
+    pub w_support: f64,
+    pub w_safety: f64,
+    pub w_stake: f64,
+    pub carried_par: f64,
 }
 
 /// What founding a settlement of its own is worth to a household, and what a coalition must hold
@@ -2859,6 +2886,29 @@ impl PeopleFile {
                 w_raids: self.moving.w_raids,
                 w_walk: self.moving.w_walk,
             },
+            giving_up: {
+                let g = &self.giving_up;
+                civ_agents::giving_up::GivingUpParams {
+                    prior_fed: g.prior_fed,
+                    prior_weight: g.prior_weight,
+                    fed_half_life_days: g.fed_half_life_days,
+                    told_share: g.told_share,
+                    stranger_access: g.stranger_access,
+                    viable_quantile: g.viable_quantile,
+                    viable_coverage: g.viable_coverage,
+                    survival_margin: g.survival_margin,
+                    plan_temperature: g.plan_temperature,
+                    walk_hours_day: g.walk_hours_day,
+                    walking_age_years: g.walking_age_years,
+                    collapse_depletion: g.collapse_depletion,
+                    outside_fed: g.outside_fed,
+                    outside_weight: g.outside_weight,
+                    w_support: g.w_support,
+                    w_safety: g.w_safety,
+                    w_stake: g.w_stake,
+                    carried_par: g.carried_par,
+                }
+            },
             founding: civ_agents::places::FoundingParams {
                 cost: self.founding.cost,
                 yield_share: self.founding.yield_share,
@@ -2984,6 +3034,51 @@ impl PeopleFile {
         ] {
             if !(v.is_finite() && (0.0..=100.0).contains(&v)) {
                 p.push(format!("`{key}` must be between 0 and 100 (got {v})"));
+            }
+        }
+        let g = &self.giving_up;
+        for (key, v, lo, hi) in [
+            ("giving_up.prior_fed", g.prior_fed, 0.0, 1.0),
+            ("giving_up.prior_weight", g.prior_weight, 0.01, 100.0),
+            (
+                "giving_up.fed_half_life_days",
+                g.fed_half_life_days,
+                1.0,
+                3650.0,
+            ),
+            ("giving_up.told_share", g.told_share, 0.0, 1.0),
+            ("giving_up.stranger_access", g.stranger_access, 0.0, 1.0),
+            ("giving_up.viable_quantile", g.viable_quantile, 0.01, 0.99),
+            ("giving_up.viable_coverage", g.viable_coverage, 0.0, 1.0),
+            ("giving_up.survival_margin", g.survival_margin, 0.0, 1.0),
+            (
+                "giving_up.plan_temperature",
+                g.plan_temperature,
+                0.001,
+                10.0,
+            ),
+            ("giving_up.walk_hours_day", g.walk_hours_day, 0.5, 24.0),
+            (
+                "giving_up.walking_age_years",
+                g.walking_age_years,
+                0.0,
+                18.0,
+            ),
+            (
+                "giving_up.collapse_depletion",
+                g.collapse_depletion,
+                0.05,
+                1.0,
+            ),
+            ("giving_up.outside_fed", g.outside_fed, 0.0, 1.0),
+            ("giving_up.outside_weight", g.outside_weight, 0.01, 100.0),
+            ("giving_up.w_support", g.w_support, 0.0, 10.0),
+            ("giving_up.w_safety", g.w_safety, 0.0, 10.0),
+            ("giving_up.w_stake", g.w_stake, 0.0, 10.0),
+            ("giving_up.carried_par", g.carried_par, 0.5, 5.0),
+        ] {
+            if !(v.is_finite() && (lo..=hi).contains(&v)) {
+                p.push(format!("`{key}` must be between {lo} and {hi} (got {v})"));
             }
         }
         let f = &self.founding;

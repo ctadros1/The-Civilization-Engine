@@ -662,11 +662,14 @@ pub enum Flow {
     Given,
     /// Lost to fire (M6b slice BC; ADR-0022 §5), and later flood or storm.
     Lost,
+    /// Left behind by a household that moved or left the map with more than it could carry
+    /// (the giving-up brief §3.4, §9.4(a)).
+    Abandoned,
 }
 
 impl Flow {
     /// Every kind, in a fixed order.
-    pub const ALL: [Flow; 14] = [
+    pub const ALL: [Flow; 15] = [
         Flow::Brought,
         Flow::Got,
         Flow::Made,
@@ -681,6 +684,7 @@ impl Flow {
         Flow::Received,
         Flow::Given,
         Flow::Lost,
+        Flow::Abandoned,
     ];
 
     /// Whether goods of this kind of flow enter stores (rather than leave them).

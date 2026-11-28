@@ -52,6 +52,7 @@ pub mod floods;
 pub mod fords;
 pub mod forum;
 pub mod found;
+pub mod giving_up;
 pub mod history;
 pub mod ideology;
 pub mod influence;

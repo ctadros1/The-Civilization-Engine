@@ -122,6 +122,76 @@ impl PlacesParams {
     }
 }
 
+/// How a household came by its impression of a place's food (schema 221). Codes are part of
+/// saves: append only.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FoodHow {
+    /// A member saw it there.
+    #[default]
+    Seen = 0,
+    /// Someone at the hearth told a member of it, as their household had it.
+    Told = 1,
+}
+
+impl FoodHow {
+    /// Its number in saves.
+    pub fn code(self) -> u8 {
+        self as u8
+    }
+
+    /// The way a number in a save stands for.
+    pub fn from_code(code: u8) -> Option<FoodHow> {
+        match code {
+            0 => Some(FoodHow::Seen),
+            1 => Some(FoodHow::Told),
+            _ => None,
+        }
+    }
+}
+
+/// How a household came to know an exit from the map (schema 221; brief §3.5, §9.6(a)). Codes
+/// are part of saves: append only.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExitHow {
+    /// A member's walk came within sight of the map's edge there.
+    Walked = 0,
+    /// It came into the valley there (a sent family or a wave).
+    CameBy = 1,
+    /// Someone at the hearth told a member of it.
+    Told = 2,
+}
+
+impl ExitHow {
+    /// Every way, in code order.
+    pub const ALL: [ExitHow; 3] = [ExitHow::Walked, ExitHow::CameBy, ExitHow::Told];
+
+    /// Its number in saves.
+    pub fn code(self) -> u8 {
+        self as u8
+    }
+
+    /// The way a number in a save stands for.
+    pub fn from_code(code: u8) -> Option<ExitHow> {
+        Self::ALL.get(usize::from(code)).copied()
+    }
+}
+
+/// A way off the map a household knows: a cell on the map's edge (brief §3.5: an actual
+/// connection known through what the household holds, never because a route could reach an
+/// edge).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KnownExit {
+    /// The edge cell.
+    pub cell: u32,
+    /// How it first came to be known.
+    pub how: ExitHow,
+    /// Who told of it, if anyone.
+    pub from: Option<PermanentId>,
+    /// The days it was first and last known.
+    pub first: i64,
+    pub last: i64,
+}
+
 /// A place a household knows.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct KnownPlace {
@@ -140,6 +210,11 @@ pub struct KnownPlace {
     pub food: Option<f32>,
     /// The day a member was last there (slice AM, visits).
     pub visited: Option<i64>,
+    /// The day of the impression in `food`: when a member saw it, or when the teller's household
+    /// did (schema 221).
+    pub food_day: Option<i64>,
+    /// How the impression in `food` came (schema 221).
+    pub food_how: FoodHow,
 }
 
 /// Every household's known places, each household's in settlement order.
@@ -147,6 +222,9 @@ pub struct KnownPlace {
 pub struct Places {
     /// By household.
     pub known: BTreeMap<PermanentId, Vec<KnownPlace>>,
+    /// The exits from the map each household knows, by household, each in cell order (schema
+    /// 221).
+    pub exits: BTreeMap<PermanentId, Vec<KnownExit>>,
 }
 
 impl Places {
@@ -190,6 +268,8 @@ impl Places {
                         last: day,
                         food: None,
                         visited: None,
+                        food_day: None,
+                        food_how: FoodHow::Seen,
                     },
                 );
                 true
@@ -212,6 +292,8 @@ impl Places {
             list[i].visited = Some(day);
             if let Some(fed) = fed {
                 list[i].food = Some(fed.clamp(0.0, 1.0));
+                list[i].food_day = Some(day);
+                list[i].food_how = FoodHow::Seen;
             }
         }
     }
@@ -219,17 +301,102 @@ impl Places {
     /// `household`'s members saw, as they left `settlement` where they lived, that a share `fed`
     /// of its people were not going hungry: what they last saw of its food, as a visit would
     /// leave it (it is not a visit).
-    pub fn saw_on_leaving(&mut self, household: PermanentId, settlement: PermanentId, fed: f32) {
+    pub fn saw_on_leaving(
+        &mut self,
+        household: PermanentId,
+        settlement: PermanentId,
+        fed: f32,
+        day: i64,
+    ) {
         if let Some(list) = self.known.get_mut(&household)
             && let Ok(i) = list.binary_search_by_key(&settlement, |k| k.settlement)
         {
             list[i].food = Some(fed.clamp(0.0, 1.0));
+            list[i].food_day = Some(day);
+            list[i].food_how = FoodHow::Seen;
         }
     }
 
+    /// A member of `household` was told, by someone whose household saw it on `day`, that a share
+    /// `fed` of `settlement`'s people were not going hungry (brief §3.3): held as told, with its
+    /// original date, unless the household holds a newer impression.
+    pub fn hear_food(
+        &mut self,
+        household: PermanentId,
+        settlement: PermanentId,
+        fed: f32,
+        day: i64,
+    ) {
+        if let Some(list) = self.known.get_mut(&household)
+            && let Ok(i) = list.binary_search_by_key(&settlement, |k| k.settlement)
+            && list[i].food_day.is_none_or(|d| d < day)
+        {
+            list[i].food = Some(fed.clamp(0.0, 1.0));
+            list[i].food_day = Some(day);
+            list[i].food_how = FoodHow::Told;
+        }
+    }
+
+    /// The exits `household` knows, in cell order.
+    pub fn exits_of(&self, household: PermanentId) -> &[KnownExit] {
+        self.exits.get(&household).map_or(&[], Vec::as_slice)
+    }
+
+    /// Whether `household` knows an exit within `radius` cells of edge cell `cell` on a map
+    /// `width` cells wide.
+    pub fn knows_exit_near(
+        &self,
+        household: PermanentId,
+        cell: u32,
+        width: u32,
+        radius: u32,
+    ) -> bool {
+        self.exits_of(household)
+            .iter()
+            .any(|e| cells_within(e.cell, cell, width, radius))
+    }
+
+    /// `household` learns of an exit at edge cell `cell` on `day`, `how`, from `from`: one known
+    /// within `radius` cells (on a map `width` cells wide) is only known as of `day` too. Whether
+    /// it is new to them.
+    #[allow(clippy::too_many_arguments)]
+    pub fn learn_exit(
+        &mut self,
+        household: PermanentId,
+        cell: u32,
+        day: i64,
+        how: ExitHow,
+        from: Option<PermanentId>,
+        width: u32,
+        radius: u32,
+    ) -> bool {
+        let list = self.exits.entry(household).or_default();
+        if let Some(e) = list
+            .iter_mut()
+            .find(|e| cells_within(e.cell, cell, width, radius))
+        {
+            e.last = e.last.max(day);
+            return false;
+        }
+        let at = list.partition_point(|e| e.cell < cell);
+        list.insert(
+            at,
+            KnownExit {
+                cell,
+                how,
+                from,
+                first: day,
+                last: day,
+            },
+        );
+        true
+    }
+
     /// People of `from` came to live in `to`: `to` knows what they knew, but its own settlement
-    /// `home`. A place both knew keeps `to`'s record, known as of the later day.
+    /// `home`. A place both knew keeps `to`'s record, known as of the later day; the exits they knew
+    /// come too ([`Places::bring_exits`]).
     pub fn bring(&mut self, from: PermanentId, to: PermanentId, home: Option<PermanentId>) {
+        self.bring_exits(from, to);
         let brought: Vec<KnownPlace> = self
             .of(from)
             .iter()
@@ -251,9 +418,26 @@ impl Places {
         }
     }
 
+    /// People of `from` came to live in `to`: `to` knows the exits they knew, one both knew at the
+    /// same cell keeping `to`'s record, known as of the later day.
+    pub fn bring_exits(&mut self, from: PermanentId, to: PermanentId) {
+        let brought: Vec<KnownExit> = self.exits_of(from).to_vec();
+        if brought.is_empty() {
+            return;
+        }
+        let list = self.exits.entry(to).or_default();
+        for e in brought {
+            match list.binary_search_by_key(&e.cell, |x| x.cell) {
+                Ok(i) => list[i].last = list[i].last.max(e.last),
+                Err(i) => list.insert(i, e),
+            }
+        }
+    }
+
     /// `household` is no more.
     pub fn forget(&mut self, household: PermanentId) {
         self.known.remove(&household);
+        self.exits.remove(&household);
     }
 
     /// What is wrong with these records, given the settlement a household lives in (none for a
@@ -290,6 +474,19 @@ impl Places {
                         k.settlement
                     ));
                 }
+            }
+        }
+        for (&h, list) in &self.exits {
+            if household(h).is_none() {
+                out.push(format!("exits known by missing household {h}"));
+            }
+            if !list.windows(2).all(|w| w[0].cell < w[1].cell) {
+                out.push(format!("household {h}'s exits are not in cell order"));
+            }
+            if list.iter().any(|e| e.last < e.first) {
+                out.push(format!(
+                    "household {h} last knew an exit before it first knew it"
+                ));
             }
         }
         out
@@ -560,6 +757,14 @@ pub fn settles_with_first(a: (f64, u8), b: (f64, u8), draw: f64) -> bool {
         return a.1 > b.1;
     }
     draw < 0.5
+}
+
+/// Whether cells `a` and `b` of a map `width` cells wide are within `radius` cells of each other
+/// along both axes.
+pub fn cells_within(a: u32, b: u32, width: u32, radius: u32) -> bool {
+    let w = width.max(1);
+    let (ax, ay, bx, by) = (a % w, a / w, b % w, b / w);
+    ax.abs_diff(bx) <= radius && ay.abs_diff(by) <= radius
 }
 
 /// The least distance from `p` to the walk through `points`, metres.

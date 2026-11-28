@@ -1,0 +1,445 @@
+//! Where a household that gives up goes, slice 1 (`docs/briefs/giving-up-plans.md` §3.1–§3.5, the
+//! owner's choices of 2026-11-28; ADR-0018 §3, §5 and ADR-0032 §1, §4 as amended that day): the
+//! parameters, what a household believes of the food at a place it knows, how far a plan would
+//! carry it through, the move a chosen plan becomes, and the counts reported of it.
+//!
+//! A household whose hazard of giving up fires reconsiders at midnight among staying, going to each
+//! settlement it knows and leaving by each exit it knows. Beliefs come only from what it holds: a
+//! dated impression a member saw or was told, drawn toward an explicit prior as it ages (research
+//! 05-06 §5.1: remembered or reported conditions, never world truth).
+
+use civ_core::PermanentId;
+
+use crate::places::{FoodHow, KnownPlace};
+
+/// How a household that gives up weighs its plans (the people profile's `[giving_up]` table;
+/// content API 239). Every value is a design prior, logged as a NUDGE in plan §9: the research
+/// gives the terms (05-06 §5.1) and none of the numbers.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GivingUpParams {
+    /// The share fed a household believes of a place it holds no impression of: the prior's mean.
+    pub prior_fed: f64,
+    /// The prior's weight, in observations (deliberately weak).
+    pub prior_weight: f64,
+    /// Days over which an impression's weight halves, so an old one drifts back to the prior.
+    pub fed_half_life_days: f64,
+    /// What an impression told at the hearth counts for, against one a member saw.
+    pub told_share: f64,
+    /// A newcomer's access to what others at a place could spare it with no kin or ties there,
+    /// 0–1; kin and ties raise it toward 1 (`s / (1 + s)` of their sum).
+    pub stranger_access: f64,
+    /// The pessimistic reading a plan is judged viable at: this quantile of the belief.
+    pub viable_quantile: f64,
+    /// The share of the horizon's need a plan must cover at that reading to be believed viable.
+    pub viable_coverage: f64,
+    /// A plan whose pessimistic coverage is more than this below the best plan's is dropped.
+    pub survival_margin: f64,
+    /// The fixed temperature of the draw among the eligible plans, in shares of the horizon's
+    /// need (the scores' unit).
+    pub plan_temperature: f64,
+    /// The longest walk a move is made in, hours from first light (and never longer than the
+    /// day's light): a move beyond it is not made in slice 1 (held by the bound).
+    pub walk_hours_day: f64,
+    /// Members younger than this are carried, years.
+    pub walking_age_years: f64,
+    /// A walker who would have drawn this share of their body's reserve by the walk's end cannot
+    /// make it; one who has drawn it already is carried.
+    pub collapse_depletion: f64,
+    /// The share fed a household believes of what lies beyond the map: the outside's mean.
+    pub outside_fed: f64,
+    /// The outside belief's weight, in observations: lower than a lived-in place's prior.
+    pub outside_weight: f64,
+    /// For the support a plan brings (kin and those known there, `s / (1 + s)`), against home's.
+    pub w_support: f64,
+    /// For the safety a plan brings (the raids believed, counted `n / (1 + n)`, against home's).
+    pub w_safety: f64,
+    /// Against what its fields here should bring, over a year's need (0–1).
+    pub w_stake: f64,
+    /// The physical activity ratio of a member carried on the move (the carriers' is the moving
+    /// activity's own `par`).
+    pub carried_par: f64,
+}
+
+impl GivingUpParams {
+    /// The core content's values (`content/core/people/early_farmers.toml`), for tests.
+    pub fn core() -> Self {
+        GivingUpParams {
+            prior_fed: 0.5,
+            prior_weight: 2.0,
+            fed_half_life_days: 90.0,
+            told_share: 0.5,
+            stranger_access: 0.25,
+            viable_quantile: 0.2,
+            viable_coverage: 0.5,
+            survival_margin: 0.25,
+            plan_temperature: 0.1,
+            walk_hours_day: 8.0,
+            walking_age_years: 4.0,
+            collapse_depletion: 0.6,
+            outside_fed: 0.5,
+            outside_weight: 1.0,
+            w_support: 0.2,
+            w_safety: 0.2,
+            w_stake: 0.3,
+            carried_par: 1.2,
+        }
+    }
+}
+
+/// What a household believes of the share fed at a place: a Beta of mean `mean` and weight
+/// `weight` (in observations).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FoodBelief {
+    /// The belief's mean, 0–1.
+    pub mean: f64,
+    /// Its weight, in observations: the prior's and the impression's.
+    pub weight: f64,
+}
+
+impl FoodBelief {
+    /// The belief's `q` quantile: the pessimistic reading a plan is judged viable at.
+    pub fn quantile(&self, q: f64) -> f64 {
+        let m = self.mean.clamp(1e-6, 1.0 - 1e-6);
+        let n = self.weight.max(1e-6);
+        beta_quantile(m * n, (1.0 - m) * n, q)
+    }
+}
+
+/// What household's record `k` gives it to believe of the share fed at the place on `day`
+/// (the brief's `food_belief`): the prior of mean `prior_fed` and weight `prior_weight`, and the
+/// impression held weighted `0.5^(age / fed_half_life_days)`, times `told_share` if it was told.
+/// A place known only by word is the prior; an old impression drifts back to it; a fresh one
+/// dominates. It reads only what the household holds.
+pub fn food_belief(k: &KnownPlace, day: i64, gp: &GivingUpParams) -> FoodBelief {
+    let (w0, m0) = (gp.prior_weight.max(1e-6), gp.prior_fed.clamp(0.0, 1.0));
+    let Some(o) = k.food else {
+        return FoodBelief {
+            mean: m0,
+            weight: w0,
+        };
+    };
+    let age = (day - k.food_day.unwrap_or(day)).max(0) as f64;
+    let mut w = 0.5f64.powf(age / gp.fed_half_life_days.max(1e-6));
+    if k.food_how == FoodHow::Told {
+        w *= gp.told_share;
+    }
+    let o = f64::from(o).clamp(0.0, 1.0);
+    FoodBelief {
+        mean: (w0 * m0 + w * o) / (w0 + w),
+        weight: w0 + w,
+    }
+}
+
+/// What a household believes of what lies beyond the map: the outside's prior alone.
+pub fn outside_belief(gp: &GivingUpParams) -> FoodBelief {
+    FoodBelief {
+        mean: gp.outside_fed.clamp(0.0, 1.0),
+        weight: gp.outside_weight.max(1e-6),
+    }
+}
+
+/// A newcomer's access to what others at a place could spare it, 0–1: `stranger_access` with no
+/// kin or ties there, rising toward 1 with them (`s / (1 + s)` of `kin + known`).
+pub fn access(gp: &GivingUpParams, kin: usize, known: f64) -> f64 {
+    let s = kin as f64 + known.max(0.0);
+    let a = gp.stranger_access.clamp(0.0, 1.0);
+    a + (1.0 - a) * s / (1.0 + s)
+}
+
+/// The share of its need over the horizon a household would have covered at a place: what it
+/// carries there beyond the walk's food (`own`, a share of the horizon's need), and of the rest
+/// the share fed it believes there times its access to what others could spare it.
+pub fn coverage(own: f64, fed: f64, access: f64) -> f64 {
+    let s = own.clamp(0.0, 1.0);
+    (s + (1.0 - s) * fed.clamp(0.0, 1.0) * access.clamp(0.0, 1.0)).min(1.0)
+}
+
+/// Where a pending move goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MoveTo {
+    /// A settlement, to live there.
+    Settlement(PermanentId),
+    /// The map's edge at a cell, to leave by it.
+    Exit(u32),
+}
+
+/// Where a member of a moving household is in the move. Codes are part of saves: append only.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MoverState {
+    /// Not yet set off: they take the move at their next decision.
+    Waiting = 0,
+    /// On the way.
+    Going = 1,
+    /// There, waiting for the others.
+    Arrived = 2,
+    /// No longer on the move: they decided again on the way, or never set off that day.
+    Dropped = 3,
+}
+
+impl MoverState {
+    /// Every state, in code order.
+    pub const ALL: [MoverState; 4] = [
+        MoverState::Waiting,
+        MoverState::Going,
+        MoverState::Arrived,
+        MoverState::Dropped,
+    ];
+
+    /// The state numbered `code`.
+    pub fn from_code(code: u8) -> Option<MoverState> {
+        MoverState::ALL.get(usize::from(code)).copied()
+    }
+}
+
+/// A member of a moving household.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Mover {
+    /// Who.
+    pub person: PermanentId,
+    /// Where they are in the move.
+    pub state: MoverState,
+    /// Whether they walk and carry (else they are carried, on their carriers' timings).
+    pub carrier: bool,
+}
+
+/// A household's move, decided at a midnight and carried out on the day after it (brief §9.3(b)):
+/// its record, residence, land and carried goods change when the last member still on the move
+/// arrives, and a move every member abandoned on the way turns back. Saved (places section,
+/// schema 221): the seed of slice 2's journey record.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PendingMove {
+    /// Where it goes.
+    pub to: MoveTo,
+    /// The day it was decided (at that day's first midnight).
+    pub day: i64,
+    /// The slowest carrier's walking-speed factor: everyone on the move walks at it.
+    pub pace: f32,
+    /// Food it carries before other goods, kcal: the walk's and the horizon's.
+    pub food_kcal: f64,
+    /// Water it carries for the walk, kilograms.
+    pub water_kg: f32,
+    /// Its members as the move was decided, in id order.
+    pub movers: Vec<Mover>,
+}
+
+impl PendingMove {
+    /// The mover `person`, if they are one.
+    pub fn mover(&self, person: PermanentId) -> Option<&Mover> {
+        self.movers.iter().find(|m| m.person == person)
+    }
+
+    /// Whether anyone is still to set off or on the way.
+    pub fn under_way(&self) -> bool {
+        self.movers
+            .iter()
+            .any(|m| matches!(m.state, MoverState::Waiting | MoverState::Going))
+    }
+
+    /// Whether anyone has arrived.
+    pub fn arrived(&self) -> bool {
+        self.movers.iter().any(|m| m.state == MoverState::Arrived)
+    }
+}
+
+/// What came of the plans households that gave up weighed (brief §6's metrics: reported, never
+/// targeted). Counters, never saved.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct GivingUpTally {
+    /// Households whose hazard fired and who reconsidered.
+    pub reconsidered: u64,
+    /// Of them, those that drew staying.
+    pub stayed: u64,
+    /// Those whose only feasible plan was staying.
+    pub trapped: u64,
+    /// Those that drew a settlement within a day's walk, and an exit within it.
+    pub chose_move: u64,
+    pub chose_exit: u64,
+    /// Those that drew a plan beyond the bound (a settlement, an exit or one whose reachability
+    /// is unknown) and stayed (brief §3.3 step 5).
+    pub held_by_bound: u64,
+    /// Plans weighed, and dropped by the physical screen, by the off-map rule (exits held back
+    /// because an internal plan was believed viable) and by the survival screen.
+    pub plans: u64,
+    pub screened_out: u64,
+    pub exits_held_back: u64,
+    pub survival_dropped: u64,
+    /// Moves that arrived at a settlement, households that reached an exit and left, and moves
+    /// every member abandoned (turned back).
+    pub moved: u64,
+    pub left_map: u64,
+    pub turned_back: u64,
+    /// Goods left behind, kilograms.
+    pub abandoned_kg: f64,
+}
+
+/// The natural logarithm of the gamma function (Lanczos, g = 7, nine terms), for `x > 0`.
+fn ln_gamma(x: f64) -> f64 {
+    const G: [f64; 9] = [
+        0.999_999_999_999_809_9,
+        676.520_368_121_885_1,
+        -1_259.139_216_722_402_8,
+        771.323_428_777_653_1,
+        -176.615_029_162_140_6,
+        12.507_343_278_686_905,
+        -0.138_571_095_265_720_12,
+        9.984_369_578_019_572e-6,
+        1.505_632_735_149_311_6e-7,
+    ];
+    if x < 0.5 {
+        // Reflection.
+        let pi = std::f64::consts::PI;
+        return (pi / (pi * x).sin()).ln() - ln_gamma(1.0 - x);
+    }
+    let x = x - 1.0;
+    let mut a = G[0];
+    let t = x + 7.5;
+    for (i, g) in G.iter().enumerate().skip(1) {
+        a += g / (x + i as f64);
+    }
+    0.5 * (2.0 * std::f64::consts::PI).ln() + (x + 0.5) * t.ln() - t + a.ln()
+}
+
+/// The continued fraction of the regularized incomplete beta (modified Lentz).
+fn beta_fraction(a: f64, b: f64, x: f64) -> f64 {
+    const TINY: f64 = 1e-300;
+    let (qab, qap, qam) = (a + b, a + 1.0, a - 1.0);
+    let mut c = 1.0;
+    let mut d = 1.0 - qab * x / qap;
+    if d.abs() < TINY {
+        d = TINY;
+    }
+    d = 1.0 / d;
+    let mut h = d;
+    for m in 1..300 {
+        let m = f64::from(m);
+        let m2 = 2.0 * m;
+        let aa = m * (b - m) * x / ((qam + m2) * (a + m2));
+        d = 1.0 + aa * d;
+        if d.abs() < TINY {
+            d = TINY;
+        }
+        c = 1.0 + aa / c;
+        if c.abs() < TINY {
+            c = TINY;
+        }
+        d = 1.0 / d;
+        h *= d * c;
+        let aa = -(a + m) * (qab + m) * x / ((a + m2) * (qap + m2));
+        d = 1.0 + aa * d;
+        if d.abs() < TINY {
+            d = TINY;
+        }
+        c = 1.0 + aa / c;
+        if c.abs() < TINY {
+            c = TINY;
+        }
+        d = 1.0 / d;
+        let del = d * c;
+        h *= del;
+        if (del - 1.0).abs() < 1e-12 {
+            break;
+        }
+    }
+    h
+}
+
+/// The regularized incomplete beta `I_x(a, b)`: the Beta(a, b) distribution's value at `x`.
+pub fn beta_cdf(a: f64, b: f64, x: f64) -> f64 {
+    if x <= 0.0 {
+        return 0.0;
+    }
+    if x >= 1.0 {
+        return 1.0;
+    }
+    let front =
+        (ln_gamma(a + b) - ln_gamma(a) - ln_gamma(b) + a * x.ln() + b * (1.0 - x).ln()).exp();
+    if x < (a + 1.0) / (a + b + 2.0) {
+        front * beta_fraction(a, b, x) / a
+    } else {
+        1.0 - front * beta_fraction(b, a, 1.0 - x) / b
+    }
+}
+
+/// The `q` quantile of Beta(a, b), by bisection on [`beta_cdf`].
+pub fn beta_quantile(a: f64, b: f64, q: f64) -> f64 {
+    let q = q.clamp(0.0, 1.0);
+    let (mut lo, mut hi) = (0.0f64, 1.0f64);
+    for _ in 0..60 {
+        let mid = 0.5 * (lo + hi);
+        if beta_cdf(a, b, mid) < q {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    0.5 * (lo + hi)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::places::PlaceHow;
+
+    fn pid(n: u64) -> PermanentId {
+        PermanentId::from_raw(n).expect("non-zero")
+    }
+
+    fn place(food: Option<f32>, day: Option<i64>, how: FoodHow) -> KnownPlace {
+        KnownPlace {
+            settlement: pid(9),
+            how: PlaceHow::Told,
+            from: None,
+            first: 0,
+            last: 0,
+            food,
+            visited: None,
+            food_day: day,
+            food_how: how,
+        }
+    }
+
+    #[test]
+    fn the_beta_quantile_matches_known_values() {
+        // Beta(1, 1) is uniform; Beta(2, 2)'s median is a half; Beta(2, 1)'s cdf is x².
+        assert!((beta_quantile(1.0, 1.0, 0.2) - 0.2).abs() < 1e-9);
+        assert!((beta_quantile(2.0, 2.0, 0.5) - 0.5).abs() < 1e-9);
+        assert!((beta_quantile(2.0, 1.0, 0.25) - 0.5).abs() < 1e-9);
+        assert!((beta_cdf(0.5, 0.5, 0.5) - 0.5).abs() < 1e-9);
+        // A heavier belief of the same mean is read less pessimistically.
+        let light = FoodBelief {
+            mean: 0.6,
+            weight: 2.0,
+        };
+        let heavy = FoodBelief {
+            mean: 0.6,
+            weight: 20.0,
+        };
+        assert!(light.quantile(0.2) < heavy.quantile(0.2));
+        assert!(heavy.quantile(0.2) < 0.6);
+    }
+
+    #[test]
+    fn a_place_known_only_by_word_is_the_prior_and_impressions_fade_to_it() {
+        let gp = GivingUpParams::core();
+        let word = food_belief(&place(None, None, FoodHow::Seen), 100, &gp);
+        assert_eq!((word.mean, word.weight), (gp.prior_fed, gp.prior_weight));
+        let fresh = food_belief(&place(Some(0.9), Some(100), FoodHow::Seen), 100, &gp);
+        let old = food_belief(&place(Some(0.9), Some(0), FoodHow::Seen), 400, &gp);
+        let told = food_belief(&place(Some(0.9), Some(100), FoodHow::Told), 100, &gp);
+        assert!(fresh.mean > told.mean && told.mean > old.mean && old.mean > gp.prior_fed);
+        assert!(fresh.weight > told.weight && told.weight > old.weight);
+        // A fresh sighting of 0.9 with the prior of two observations of 0.5.
+        assert!((fresh.mean - (2.0 * 0.5 + 0.9) / 3.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn coverage_is_what_is_carried_and_a_share_of_the_rest_by_belief_and_access() {
+        let gp = GivingUpParams::core();
+        assert_eq!(coverage(0.0, 0.5, 1.0), 0.5);
+        assert_eq!(coverage(0.5, 0.5, 1.0), 0.75);
+        assert_eq!(coverage(2.0, 0.0, 0.0), 1.0);
+        assert_eq!(access(&gp, 0, 0.0), gp.stranger_access);
+        assert!(access(&gp, 1, 0.0) > access(&gp, 0, 0.5));
+        assert!(access(&gp, 10, 0.0) < 1.0);
+    }
+}

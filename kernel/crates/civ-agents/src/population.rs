@@ -957,6 +957,11 @@ pub struct Population {
     pub leanings: BTreeMap<PermanentId, crate::places::Leaning>,
     /// Households that review where to live at the next midnight, an event having prompted it.
     pub review_due: BTreeSet<PermanentId>,
+    /// The moves of households that gave up, decided at a midnight and made on the day after it
+    /// (the giving-up brief §9.3(b)), by household. Saved.
+    pub moves: BTreeMap<PermanentId, crate::giving_up::PendingMove>,
+    /// What came of the plans households that gave up weighed: counters, never saved.
+    pub giving_up_tally: crate::giving_up::GivingUpTally,
     /// Every coalition gathered to found a settlement, in the order gathered (M5a slice AO).
     pub coalitions: Vec<crate::places::Coalition>,
     /// What each household believes other settlements' sellers offer (M5b slice AP, ADR-0019
@@ -7306,7 +7311,8 @@ impl Population {
                 | Behavior::Salvage
                 | Behavior::Band,
             ) => (def_par, false, 0.0),
-            None => (params.energy.idle_par, false, 0.0),
+            // A moving household's members waiting on the move stand about.
+            Some(Behavior::Move) | None => (params.energy.idle_par, false, 0.0),
         };
         p.burn_kcal_min = burn_rate(p, now, params, par);
         p.asleep = asleep;

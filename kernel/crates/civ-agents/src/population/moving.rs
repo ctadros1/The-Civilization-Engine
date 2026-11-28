@@ -501,7 +501,8 @@ impl Population {
             .learn(id, left, day, PlaceHow::Lived, None);
         // They lived there and saw how its people ate as they left: a place they know (ADR-0018
         // §5), with what they last saw of its food, as one they visited is.
-        self.known_places.saw_on_leaving(id, left, fed_left as f32);
+        self.known_places
+            .saw_on_leaving(id, left, fed_left as f32, day);
         self.leanings.remove(&from);
         // The crops they sowed and have not brought in are still theirs to reap (research 05-06
         // §1.4, §5.3: return, with surviving property rights), as a crop stays at a review with

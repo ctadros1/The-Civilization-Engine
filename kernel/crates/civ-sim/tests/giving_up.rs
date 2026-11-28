@@ -599,9 +599,15 @@ fn off_the_map_only_when_no_known_place_is_believed_viable() {
     // Known by word only, the place is not believed viable: the exit is weighed beside it.
     let views = plans(&mut sim, household, 0.0);
     assert!(plan_to(&views, MoveTo::Exit(near)).is_some(), "{views:?}");
-    // Seen fed today, with a resident's access, it is: the exit is not weighed at all.
-    people_rules(&mut sim).giving_up.stranger_access = 1.0;
-    people_rules(&mut sim).giving_up.viable_coverage = 0.4;
+    // Seen fed today, with a resident's access, it is: the exit is not weighed at all, though
+    // what lies beyond the map is believed better still (so no survival screen keeps it out).
+    {
+        let g = &mut people_rules(&mut sim).giving_up;
+        g.stranger_access = 1.0;
+        g.viable_coverage = 0.4;
+        g.outside_fed = 0.95;
+        g.outside_weight = 20.0;
+    }
     let day = sim.now().day_index();
     seen(&mut sim, household, b, 1.0, day);
     let views = plans(&mut sim, household, 0.0);
@@ -624,6 +630,10 @@ fn a_viable_village_beyond_a_day_keeps_the_household_from_the_edge_and_it_stays(
         g.viable_coverage = 0.4;
         // A day's walk of three minutes: the place lies beyond it.
         g.walk_hours_day = 0.05;
+        // Beyond the map believed better still: only the place's viability keeps the household
+        // from the edge.
+        g.outside_fed = 0.95;
+        g.outside_weight = 20.0;
     }
     let day = sim.now().day_index();
     seen(&mut sim, household, b, 1.0, day);

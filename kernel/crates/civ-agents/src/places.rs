@@ -217,6 +217,15 @@ pub struct KnownPlace {
     pub food_how: FoodHow,
 }
 
+impl KnownPlace {
+    /// What a member last saw of its food there, if anything: word of it is left out. Ordinary
+    /// moving and raids weigh only this, as before impressions travelled by word (the giving-up
+    /// brief §3.3 adds word for the giving-up belief alone).
+    pub fn seen_food(&self) -> Option<f32> {
+        self.food.filter(|_| self.food_how == FoodHow::Seen)
+    }
+}
+
 /// Every household's known places, each household's in settlement order.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Places {
@@ -327,9 +336,12 @@ impl Places {
         fed: f32,
         day: i64,
     ) {
+        // Word never replaces what a member saw: only an empty or an older told impression
+        // gives way to it.
         if let Some(list) = self.known.get_mut(&household)
             && let Ok(i) = list.binary_search_by_key(&settlement, |k| k.settlement)
-            && list[i].food_day.is_none_or(|d| d < day)
+            && (list[i].food.is_none()
+                || (list[i].food_how == FoodHow::Told && list[i].food_day.is_none_or(|d| d < day)))
         {
             list[i].food = Some(fed.clamp(0.0, 1.0));
             list[i].food_day = Some(day);

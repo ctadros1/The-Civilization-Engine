@@ -188,6 +188,7 @@ pub fn run(
         let failures = run.year_end(&sim, y);
         let to = sim.now().plus_minutes(1);
         report_year(&sim, y, year_from, to, &contact_before, out)?;
+        crate::report::report_giving_up(&sim, SimTime::from_minutes(start), out)?;
         for f in &failures {
             writeln!(out, "  FAILED: {f}")?;
         }

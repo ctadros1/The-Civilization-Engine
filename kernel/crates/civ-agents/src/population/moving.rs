@@ -157,7 +157,7 @@ impl Population {
                 .iter()
                 .find(|d| d.0 == s.id)
                 .map_or(Draw::default(), |d| d.1);
-            let fed = k.food.map_or(0.0, |f| f64::from(f) - fed_here);
+            let fed = k.seen_food().map_or(0.0, |f| f64::from(f) - fed_here);
             let walk_h = self.walk_hours(ctx, home, s.id);
             let travel = walk_here
                 .zip(self.travel.settlement_daily_minutes(s.id))
@@ -569,7 +569,7 @@ impl Population {
                     .filter(|t| lives_in(t.to) == Some(k.settlement))
                     .map(|t| t.known_at(day, &ctx.params.ties))
                     .sum();
-                let fed = k.food.map_or(0.0, |f| f64::from(f) - fed_here);
+                let fed = k.seen_food().map_or(0.0, |f| f64::from(f) - fed_here);
                 let pull = mp.w_kin * kin_there as f64 + mp.w_ties * sat(known) + mp.w_fed * fed;
                 (k.settlement, pull)
             })

@@ -118,7 +118,7 @@ pub fn run(
         report_year(&sim, year, start, &hours, adult_hours, out)?;
         let flows = sim.people().flows();
         report_food(&sim, &flows_before, &flows, out)?;
-        report_giving_up(&sim, out)?;
+        report_giving_up(&sim, civ_core::SimTime::from_minutes(start), out)?;
         flows_before = flows;
         let moved = sim.people().transfers.clone();
         report_moved(&sim, &moved_before, &moved, out)?;
@@ -301,9 +301,14 @@ fn report_food(
 }
 
 /// What households that gave up weighed and did since the run began (the giving-up brief §6's
-/// metrics: reported, never targeted).
-fn report_giving_up(sim: &Sim, out: &mut dyn Write) -> anyhow::Result<()> {
-    let t = sim.people().giving_up_tally;
+/// metrics: reported, never targeted), and the settlements' accounts over the same span.
+pub fn report_giving_up(
+    sim: &Sim,
+    since: civ_core::SimTime,
+    out: &mut dyn Write,
+) -> anyhow::Result<()> {
+    let pop = sim.people();
+    let t = pop.giving_up_tally;
     writeln!(
         out,
         "  giving up (run so far): {} reconsidered; {} stayed ({} with no other feasible plan), {} \
@@ -324,6 +329,32 @@ fn report_giving_up(sim: &Sim, out: &mut dyn Write) -> anyhow::Result<()> {
         t.left_map,
         t.turned_back,
         t.abandoned_kg,
+    )?;
+    // The settlements' accounts since the run began (ADR-0018 §3): born less died plus came less
+    // went is who lives there now.
+    let to = sim.now().plus_minutes(1);
+    let (mut balanced, mut born, mut died, mut came, mut from_off, mut went, mut off) =
+        (0, 0, 0, 0, 0, 0, 0);
+    let settlements = &sim.land().settlements;
+    for s in settlements {
+        let a = pop.accounts(s.id, since, to);
+        if a.balance() && a.end == pop.residents(s.id) {
+            balanced += 1;
+        }
+        born += a.births;
+        died += a.deaths;
+        came += a.arrived();
+        from_off += a.arrivals.get(&None).copied().unwrap_or(0);
+        went += a.departed();
+        off += a.departures.get(&None).copied().unwrap_or(0);
+    }
+    writeln!(
+        out,
+        "  accounts since the run began: {balanced} of {} settlements balance; {born} born, {died} \
+         died, {came} came ({from_off} from off the map), {went} went ({off} off the map); {} \
+         residence problems",
+        settlements.len(),
+        pop.residence_problems().len(),
     )?;
     Ok(())
 }

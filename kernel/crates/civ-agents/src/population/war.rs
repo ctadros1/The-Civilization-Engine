@@ -273,7 +273,7 @@ impl Population {
                 .of(hh)
                 .iter()
                 .find(|k| k.settlement == s)
-                .and_then(|k| k.food)
+                .and_then(|k| k.seen_food())
                 .map_or(bp.food_prior, f64::from)
         });
         let tp = &params.ties;

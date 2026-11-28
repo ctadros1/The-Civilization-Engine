@@ -12560,6 +12560,80 @@ and M6a gives rivers a daily flow.
     a spectator ("You are watching; Ada drives", its controls greyed). The demos guide and README
     status are updated. **M12 is done as far as cloud sessions can build it;** close-up fidelity
     (MetaHuman-grade notables) waits with M2's Unreal client for the owner's PC.
+- **Backlog: where a household that gives up goes** (§8 24's first item; brief
+  `docs/briefs/giving-up-plans.md`; the owner's choices of 2026-11-28, §9; research 05-06 §1.2,
+  §1.4, §5.1, 07-08 §1.8, 09-16 §1.2, 10-01 §2.3).
+  - *Slice 1 (2026-11-28): emergency reconsidering with routes and a charged one-day move* (brief
+    §3.1–§3.5), on `claude/migration-slice1` from verification `2ca309ec`. **Built:** a draw under
+    `leave_chance` now means the household *reconsiders tonight*; nothing commits it to leave.
+    It weighs staying, each known settlement lived in and each exit from the map it knows. Every
+    plan but staying is screened on today's walking grid: a route (the walkers' route cache's
+    A\*, with crossings, enclosures and today's flood; a search out of budget is reachability
+    unknown, beyond the bound); its carried members (under `walking_age_years`, ill or hurt, or
+    past `collapse_depletion`) within `carry_kg` a carrier with the walk's water; food it holds
+    for the walk at its burn; and no carrier past `collapse_depletion` by the walk's end.
+    Beliefs come from what the household holds (`food_belief`: a dated impression, seen or told,
+    weighted 0.5^(age / `fed_half_life_days`), times `told_share` if told, against a prior of
+    `prior_fed`); each plan's coverage of its need to the first harvest it could bring in there
+    counts what it carries beyond the walk's food (charged once) and its access to others' spare
+    (`stranger_access`, rising with kin and ties); scores are in shares of that need, staying zero.
+    Exits are eligible only when no internal plan (staying, a place within or beyond the bound,
+    one of unknown reach) is believed viable; then the survival screen, staying treated as any
+    plan; then a fixed-temperature keyed draw (`decide::choose_eligible`, a sibling of `choose`,
+    which is unchanged). A household that drew an exit is weighed once more after the night's
+    others, those who chose a move tonight counted where they are going. A move within the day's
+    bound becomes a saved pending move and is walked the next day as *moving house* (content API
+    239), everyone at the slowest carrier's pace, carriers at its `par`, the carried at
+    `carried_par`; on the arrival of the last still on the move the household relocates (record,
+    residence, land, carried goods) or leaves the map by the exit; what it cannot carry is left,
+    booked `Flow::Abandoned`; a move nobody is still on turns back. A move beyond the bound is
+    not made: held by the bound. Exits are known by walks within sight of the edge, by the edge a
+    sent family or a wave's household came in by, and by word at the hearth; a told place brings
+    the teller's dated impression. A move under way holds its home and destination Detailed.
+    Saves 221 (impression day and how, known exits, pending moves; an older save's impressions
+    dated by the last visit, as seen); ADR-0018 §3 and §5 and ADR-0032 §1 and §4 amended; `civ-host
+    run` and `neighbours` report the counts and the accounts each year. Ordinary moving is unchanged
+    (word of food weighs in the giving-up belief alone: ordinary moving and raids read only what a
+    member saw, §9); `refuge` and the stranded loop are gone. **Tested:**
+    `civ-sim/tests/giving_up.rs`, 26 scenes, every item of brief §6's
+    slice-1 checklist (word-only knowledge at the prior; stale impressions; staying mostly wins
+    when better, by 2,000 keyed draws against its chance; staying not viable still drawn, and
+    dropped when survival-dominated; young it cannot carry trap it; a village across world 2's
+    trunk river; a strip flooded today and gone; a detour; exits only when no place is viable; a
+    viable place beyond the bound keeping it from the edge, held; no exit, no viable place, it
+    stays; edges known only by knowledge, told at the hearth, none across water; too little food
+    for the walk; the walk's food charged once; the move charged, its young carried, arriving
+    depleted; goods left and booked with the ledger balanced; leaving lived; saves mid-walk to a
+    refuge and to an exit, and at the midnight of the decision, going on alike; thirty one-day
+    advances against one thirty-day one, and a day at Max then Detailed against Detailed; a
+    switch to household resolution at the move's midnight); the save round trip and a schema-220
+    load; civ-agents' unit tests of the Beta, beliefs, coverage and eligibility over 10,000 draws.
+    Each rule's scene fails with its rule dropped (by mutation: the prior, the route screen,
+    provisions, carrying, impressions' age, the survival screen, the off-map rule, the abandoned
+    flow, telling exits, the day's bound). The settlements scenes of giving up re-read (§9). On
+    `e23c5c42`, the whole simcheck suite from a clean build in batches: 137 harnesses, 1,834 passed,
+    0 failed, 3 ignored; clippy and fmt clean; smoke 10 of 10. **Timed locally** (four cores pinned,
+    base and new interleaved, three rounds; against 2ca309ec): village500 +0.7% (567 against 564 ms
+    a day), three400 -0.2%, ten60 -0.3%, each report identical line for line to the base's; gate100k
+    +4.2% and +2.6% in two pairs (138.5 against 132.9 s for its day on `5f755fe3`, new first; 122.2
+    against 119.1 s on `e23c5c42`, new first), peak memory +0.4% (2.59 against 2.58 GB): about 3%
+    slower at 100,000 people, for the node3 bench to measure. **Lived** (`civ-host neighbours
+    --years 4 --wave-year 1 --wave-households 20 --wave-months 1`, one run each, the run not
+    reproducible by design, §3.5): at 2ca309ec the hungry wave and its hosts left: 184 people at
+    year 2's end, 6 at year 3's, three of four settlements abandoned, the wave's 105 people 19 dead
+    and 86 off the map, 420 household moves. On slice 1 (`e23c5c42`): 164, 89 and 73 people, one
+    settlement abandoned; the wave's 83 dead and 13 off the map; 276 reconsiderings, 227 stayed (225
+    with no other feasible plan: trapped), 46 chose a place and 3 an exit, none held by the bound;
+    9,385 plans weighed, 7,832 screened out, 726 dropped as survival-dominated; 46 moved, 3 left the
+    map, 49,053 kg left behind; 228 household moves; every year's accounts balanced with no
+    residence problems. The brief's predicted change (§3.1, §3.5: fewer leave per firing, those who
+    cannot move stay and may starve), reported and not tuned; that nearly every stay had no other
+    feasible plan suggests the provisions screen (a household out of food holds little for the walk)
+    decides most of it, for the owner and the long run to read. **Not yet:** slice 2's persistent
+    journey (when held-by-the-bound counts matter), slice 3's founding by those who give up, slice
+    4's ordinary off-map plans; vehicles as carrying capacity (a cart pulled, a boat by water); a
+    chronicle word for a household that reconsidered and stayed; Gate C and the dashboard's Moves
+    rows over a long run; the chain, a long run and a node3 bench before promotion.
 
 ---
 
@@ -15423,6 +15497,7 @@ One line each. Don't re-litigate without a reason written next to the entry.
   - *Members on the move*: a member carrying a load at their first decision takes it home first; one who has arrived waits at the destination half an hour at a time; at the next midnight those who never set off are off the move, and a move with anyone arrived and nobody still on the way ends as an arrival. The household does not split (out of scope): members off the move live where its record goes and walk there by ordinary walks, and at an exit the whole household leaves.
   - *A household with no food cannot move*: the provisions screen needs food it holds for the walk, so the settlements scenes of giving up now hold half a day's grain (a household out of food holds less than a day's need, rarely none).
   - *A household with no settlement* weighs exits only (moving needs a home settlement to leave).
+  - *Word of food is for the giving-up belief alone*: an impression told at the hearth enters what the household holds of a place only where it holds none, or an older told one (word never replaces what a member saw), and ordinary moving's pull and a raid's choice of target read only what a member saw (`KnownPlace::seen_food`), as before impressions travelled by word. Built first into the one field both read, word changed ordinary moving and raiding undiscounted and unaged, which the brief does not ask (found in the behaviour run below, fixed in `e23c5c42`).
   - **Reason:** each keeps the brief's rules and the owner's choices with the least new state; none adds a save field beyond the approved three records.
 - **Where a household that gives up goes, slice 1: the settlements scenes re-read (2026-11-28):** Decided by Claude under standing owner authority (2026-11-28), as brief §6 asks ("re-read for changed behaviour, not kept as trajectories"). The five scenes of giving up in `settlements.rs` now give their hungry households half a day's grain (the provisions screen) and a body worn a third, not 1e7 kcal (past the collapse depletion everyone would be carried and nobody could carry them), and live a day, not twenty minutes, since the walk is the next day's. Four keep their assertions and pass. `a_household_giving_up_goes_where_those_it_knows_go_the_same_night_whoever_chose_first` pinned one draw's destination; it now pins how the plans weigh: the household with kin weighs their settlement above staying, and the one that knows only its people weighs that settlement higher on its second look once the other chose it (and the same as before on its first look).
 - **NUDGE: giving up's slice-1 priors (2026-11-28; content API 239; time-boxed; the owner's choices of that day):** every value is a design prior, set from the scenes in `civ-sim/tests/giving_up.rs`, never tuned toward an outcome: `prior_fed = 0.5` (a place known only by word as likely fed as not), `prior_weight = 2` observations (weak: one fresh sighting moves it a third of the way), `fed_half_life_days = 90` (a season), `told_share = 0.5` (a report half a sighting), `stranger_access = 0.25` (a newcomer gets a quarter of what a resident would of others' spare; kin and ties raise it toward 1), `viable_quantile = 0.2` (10-01 §2.3's 10th–30th percentile forecasts), `viable_coverage = 0.5` (half the horizon's need at that reading), `survival_margin = 0.25`, `plan_temperature = 0.1` (a tenth of the need between two plans is an e-fold in their odds), `walk_hours_day = 8` (about 25 km a day on foot, 07-08 §2), `walking_age_years = 4` (the core's walk speed is 0.45 at two and 0.7 at six), `collapse_depletion = 0.6` (the share of the body's reserve past which a walker cannot go), `outside_fed = 0.5` and `outside_weight = 1` (wider than a lived-in place's prior), `w_support = 0.2`, `w_safety = 0.2`, `w_stake = 0.3`, `carried_par = 1.2` (near rest), and moving house's `par = 4.0` for carriers (a loaded walk above walking's 3.2). With them, in world 10 with its first settlement out of food and the second known by word only, each household weighs the second at an expected coverage of about 0.13 against staying's 0.003, its support at home (the band's kin and ties) against none there costing it about 0.2: two of eleven households drew the move the first night, nine stayed, and the next night six could not walk for want of the walk's food. Revisit when a long run's giving-up counts (below) show a prior deciding most outcomes alone, or when the owner sets them.

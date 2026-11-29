@@ -753,9 +753,8 @@ pub struct Population {
     /// activity since ([`Population::take_up`]), each at most once. Some have drawn since or done
     /// something else; each read keeps those still on their way. Derived, never saved.
     water_trips: std::sync::Mutex<WaterTrips>,
-    /// The day's asks for help with mending: for each household asked, the households that
-    /// asked it (research 11-04 §1.6). Derived each day, not saved.
-    mend_asks: (Option<i64>, FastMap<PermanentId, Vec<PermanentId>>),
+    /// The day's asks for help with mending (research 11-04 §1.6): worked out once a day, saved.
+    mend_asks: MendAsks,
     /// Per household helping another with a first home (help with mending's asks), the day and
     /// the household whose home its plan begins, when its plan that day is to begin one: the
     /// home its people set to work on is that household's. Derived, as `home_sites` is.
@@ -1199,6 +1198,17 @@ type HomeGround = (BuildingSpec, Vec<StageNeeds>, f64);
 /// it reads, a mark of the land it was made on and what it found, and the day
 /// ([`Population::home_ground`]).
 type HomeGrounds = (i64, FastMap<u64, (Vec<u64>, LandMark, Option<HomeGround>)>);
+
+/// The day's asks for help with building work ([`Population::mend_asks_today`]): worked out at
+/// the day's first ask and kept, and saved, until the next day or a change of a household's
+/// members, so a world loaded mid-day asks as the one saved did (ADR-0011 §4).
+#[derive(Clone, Debug, Default)]
+struct MendAsks {
+    /// The day they were worked out; `None` until they are, or once let go.
+    worked_out: Option<i64>,
+    /// For each household asked, the households that asked it, in id order.
+    asks: FastMap<PermanentId, Vec<PermanentId>>,
+}
 
 /// The day's list of those who may be on their way to draw water, by cell
 /// ([`Population::loads_promised`]): the day it was made from all the people (`None` until it
@@ -2625,7 +2635,7 @@ impl Population {
     pub(super) fn members_changed(&mut self, household: PermanentId) {
         self.changed(household);
         self.home_sites.remove(&household);
-        self.mend_asks.0 = None;
+        self.mend_asks.worked_out = None;
     }
 
     /// Goods moved between household `household` and the party its step was with (`with`): the

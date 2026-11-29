@@ -52,6 +52,19 @@ impl Population {
         );
     }
 
+    /// [`Population::note_tie`]: for tests.
+    #[doc(hidden)]
+    pub fn note_tie_for_tests(
+        &mut self,
+        ctx: &Ctx,
+        holder: PermanentId,
+        to: PermanentId,
+        act: Act,
+        units: f64,
+    ) {
+        self.note_tie(ctx, holder, to, act, units, 0.0);
+    }
+
     /// Records an act between households `a` and `b`: `who` (or else the member who stands for
     /// `a`, [`Population::elder_of`]) sees `b`'s elder do `seen_by_a`, and `b`'s elder sees them
     /// do `seen_by_b`; `help_h` hours of help pass from `b` to `a` (negative: from `a` to `b`).

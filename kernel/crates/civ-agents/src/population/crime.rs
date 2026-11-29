@@ -804,6 +804,18 @@ impl Population {
     /// took from it, or from a household whose elder they regard (ADR-0015 §3), within what they
     /// remember.
     pub(super) fn refuses(&self, ctx: &Ctx, giver: PermanentId, asker: PermanentId) -> bool {
+        self.refuses_at(ctx, giver, asker, ctx.now)
+    }
+
+    /// [`Population::refuses`], with the elder of each household taken from read by ages at
+    /// `at` of today, as the day's asks for help with building work read every age.
+    pub(super) fn refuses_at(
+        &self,
+        ctx: &Ctx,
+        giver: PermanentId,
+        asker: PermanentId,
+        at: SimTime,
+    ) -> bool {
         if self.order.beliefs.is_empty() {
             return false;
         }
@@ -817,7 +829,7 @@ impl Population {
         x.members.iter().any(|&m| {
             self.order.believes_took(m, asker, since, &|target| {
                 target == giver
-                    || self.elder_of(target, now, params).is_some_and(|e| {
+                    || self.elder_of(target, at, params).is_some_and(|e| {
                         self.ties.regard(m, e, day, &params.ties) >= cp.refuse_regard
                     })
             })

@@ -149,6 +149,10 @@ fn leaking(seed: u64, age: f64) -> (Sim, PermanentId, PermanentId, Vec<Permanent
             h.stores[thatch()] += 1_500.0;
         }
     }
+    // The wear set by hand is brought into what the households keep of their buildings (the room
+    // under their roofs), as wear coming on brings it and a load derives it, so the scene is one
+    // a save would make again.
+    sim.with_ctx_for_tests(|pop, ctx| pop.derive_shelter(ctx.land, ctx.catalog, ctx.params));
     (sim, asker, hut, others)
 }
 
@@ -1198,4 +1202,357 @@ fn build_hut_max_age_minutes() -> i64 {
         .fold(0.0_f64, f64::max);
     assert_eq!(max, 65.0, "core's build ages");
     (max * 525_600.0) as i64
+}
+
+/// The day's asks for help with building work as `sim` keeps them, and as a world loaded now
+/// would work them out afresh.
+fn kept_and_fresh(sim: &mut Sim) -> [Vec<(PermanentId, Vec<PermanentId>)>; 2] {
+    sim.with_ctx_for_tests(|pop, ctx| pop.mend_asks_for_tests(ctx))
+}
+
+/// The household `asker` asks in `asks`, if any.
+fn asked_by(asks: &[(PermanentId, Vec<PermanentId>)], asker: PermanentId) -> Option<PermanentId> {
+    asks.iter()
+        .find(|(_, a)| a.contains(&asker))
+        .map(|&(h, _)| h)
+}
+
+/// The households of `others` someone of which may mend the hut (of an age to build and knowing
+/// its technique).
+fn able_to_mend(sim: &Sim, others: &[PermanentId]) -> Vec<PermanentId> {
+    let roundhouse = hut_def().technique.expect("the hut's technique");
+    others
+        .iter()
+        .copied()
+        .filter(|&h| builders(sim, h, roundhouse).1)
+        .collect()
+}
+
+/// §9 "The day's asks for help as a load finds them", the first input not tracked: a tie formed
+/// mid-day reorders the tied neighbours a household asks. An elder household with a leaking hut
+/// and no kin holds a tie to one neighbour's elder in the morning, and asks it; at 10:00 its
+/// elder comes to regard another neighbour's elder more. The morning's asks stand until the
+/// next day and are saved, so a world saved then goes on as the unsaved one does.
+#[test]
+fn a_world_saved_after_an_askers_tie_to_another_neighbour_grows_mid_day_goes_on_alike() {
+    let (mut sim, asker, _, others) = leaking(3, 67.0);
+    assert!(sim.people().kin_households_for_tests(asker).is_empty());
+    let able = able_to_mend(&sim, &others);
+    assert!(able.len() >= 2, "two neighbours who may mend it: {able:?}");
+    let (first, second) = (able[0], able[1]);
+    // The asks worked out before the hut was placed are kept until midnight: from the next day.
+    hour_by_hour(&mut sim, 24, |s| s.now().minute_of_day() == 60);
+    let me = elder(&sim, asker);
+    let tp = sim.rules().people.ties.clone();
+    let (day, first_elder) = (sim.now().day_index(), elder(&sim, first));
+    sim.people_mut_for_tests()
+        .ties
+        .record(me, first_elder, Act::Hearth, 400.0, 0.0, day, &tp);
+    hour_by_hour(&mut sim, 24, |s| s.now().minute_of_day() == 9 * 60);
+    let [kept, fresh] = kept_and_fresh(&mut sim);
+    assert_eq!(
+        kept, fresh,
+        "nothing has changed since they were worked out"
+    );
+    assert_eq!(asked_by(&kept, asker), Some(first), "{kept:?}");
+    hour_by_hour(&mut sim, 24, |s| s.now().minute_of_day() == 10 * 60);
+    let second_elder = elder(&sim, second);
+    sim.with_ctx_for_tests(|pop, ctx| {
+        pop.note_tie_for_tests(ctx, me, second_elder, Act::Hearth, 800.0);
+    });
+    let tied = tied_in_order(&sim, asker, asker);
+    assert_eq!(
+        tied[0].0, second,
+        "the second now the best regarded: {tied:?}"
+    );
+    // Worked out afresh the asks would go to the second; the morning's asks, to the first, stand
+    // until the next day, and are saved, so a world loaded now asks the first too.
+    let [now_kept, now_fresh] = kept_and_fresh(&mut sim);
+    assert_eq!(asked_by(&now_fresh, asker), Some(second), "{now_fresh:?}");
+    assert_eq!(now_kept, kept, "the morning's asks stand: {now_kept:?}");
+    saves_and_goes_on_alike(&mut sim, 48);
+}
+
+/// §9 "The day's asks for help as a load finds them", the first input not tracked, through what
+/// the one asked believes: an elder household with a leaking hut and no kin asks the better
+/// regarded of two neighbours it holds ties with; at 10:00 that neighbour's elder sees the
+/// asker's elder take from its store, and from then would refuse it. The morning's asks stand
+/// until the next day and are saved, so a world saved then goes on as the unsaved one does.
+#[test]
+fn a_world_saved_after_the_neighbour_an_asker_asks_sees_it_take_mid_day_goes_on_alike() {
+    use civ_agents::crime::{Belief, Incident, KnownAmount, Outcome, Source};
+    let (mut sim, asker, _, others) = leaking(3, 67.0);
+    assert!(sim.people().kin_households_for_tests(asker).is_empty());
+    let able = able_to_mend(&sim, &others);
+    assert!(able.len() >= 2, "two neighbours who may mend it: {able:?}");
+    let (first, second) = (able[0], able[1]);
+    // The asks worked out before the hut was placed are kept until midnight: from the next day.
+    hour_by_hour(&mut sim, 24, |s| s.now().minute_of_day() == 60);
+    let me = elder(&sim, asker);
+    let tp = sim.rules().people.ties.clone();
+    let (day, first_elder, second_elder) = (
+        sim.now().day_index(),
+        elder(&sim, first),
+        elder(&sim, second),
+    );
+    {
+        let pop = sim.people_mut_for_tests();
+        pop.ties
+            .record(me, first_elder, Act::Hearth, 800.0, 0.0, day, &tp);
+        pop.ties
+            .record(me, second_elder, Act::Hearth, 400.0, 0.0, day, &tp);
+    }
+    hour_by_hour(&mut sim, 24, |s| s.now().minute_of_day() == 9 * 60);
+    let [kept, fresh] = kept_and_fresh(&mut sim);
+    assert_eq!(
+        kept, fresh,
+        "nothing has changed since they were worked out"
+    );
+    assert_eq!(asked_by(&kept, asker), Some(first), "{kept:?}");
+    hour_by_hour(&mut sim, 24, |s| s.now().minute_of_day() == 10 * 60);
+    let now = sim.now();
+    let incident = {
+        let order = &mut sim.people_mut_for_tests().order;
+        let id = order.incidents.last().map_or(1, |i| i.id + 1);
+        order.incidents.push(Incident {
+            id,
+            at: now,
+            actor: me,
+            actor_household: asker,
+            target: first,
+            place: (0.0, 0.0),
+            outcome: Outcome::Taken,
+            goods: Vec::new(),
+            kcal: 1_500.0,
+            seen_by: vec![first_elder],
+            noticed: true,
+            food_days: f32::NAN,
+            richer: f32::NAN,
+            across: None,
+        });
+        order.amounts.push(KnownAmount {
+            household: first,
+            incident: id,
+            kcal: 1_500.0,
+            lost: true,
+            day,
+        });
+        id
+    };
+    // The taking alone changes nothing until someone believes it.
+    let [kept, fresh] = kept_and_fresh(&mut sim);
+    assert_eq!(kept, fresh, "nobody believes it yet");
+    assert_eq!(asked_by(&kept, asker), Some(first), "{kept:?}");
+    sim.with_ctx_for_tests(|pop, ctx| {
+        pop.come_to_believe_for_tests(
+            ctx,
+            Belief {
+                holder: first_elder,
+                incident,
+                taker: Some(me),
+                source: Source::Saw,
+                from: None,
+                origin: Some(first_elder),
+                day,
+            },
+        );
+    });
+    // Worked out afresh the asks would go to the second, the first refusing; the morning's
+    // asks, to the first, stand until the next day, and are saved, so a world loaded now asks
+    // the first too.
+    let [now_kept, now_fresh] = kept_and_fresh(&mut sim);
+    assert_eq!(asked_by(&now_fresh, asker), Some(second), "{now_fresh:?}");
+    assert_eq!(now_kept, kept, "the morning's asks stand: {now_kept:?}");
+    saves_and_goes_on_alike(&mut sim, 48);
+}
+
+/// §9 "The day's asks for help as a load finds them", the second input not tracked: a kin
+/// household's home moving mid-day reorders the kin a household asks, the nearest first. An
+/// elder household with a leaking hut asks the nearer of its two kin households in the morning;
+/// at 10:00 the farther one's home moves to beside it. The morning's asks stand until the next
+/// day and are saved, so a world saved then goes on as the unsaved one does.
+#[test]
+fn a_world_saved_after_an_askers_farther_kin_move_beside_it_mid_day_goes_on_alike() {
+    let (mut sim, asker, _, others) = leaking(3, 67.0);
+    let able = able_to_mend(&sim, &others);
+    assert!(able.len() >= 2, "two neighbours who may mend it: {able:?}");
+    make_kin(&mut sim, asker, able[0]);
+    make_kin(&mut sim, asker, able[1]);
+    // The asks worked out before the hut was placed are kept until midnight: from the next day.
+    hour_by_hour(&mut sim, 24, |s| s.now().minute_of_day() == 60);
+    let mut kin = sim.people().kin_households_for_tests(asker);
+    kin.sort_unstable();
+    let mut want = vec![able[0], able[1]];
+    want.sort_unstable();
+    assert_eq!(kin, want, "its two kin");
+    let home = |sim: &Sim, h: PermanentId| sim.people().household(h).expect("it").home;
+    let dist = |sim: &Sim, h: PermanentId| {
+        let (a, b) = (home(sim, asker), home(sim, h));
+        f64::from(a.0 - b.0).hypot(f64::from(a.1 - b.1))
+    };
+    let (near, far) = if dist(&sim, able[0]) <= dist(&sim, able[1]) {
+        (able[0], able[1])
+    } else {
+        (able[1], able[0])
+    };
+    assert!(dist(&sim, near) < dist(&sim, far), "one kin nearer");
+    hour_by_hour(&mut sim, 24, |s| s.now().minute_of_day() == 9 * 60);
+    let [kept, fresh] = kept_and_fresh(&mut sim);
+    assert_eq!(
+        kept, fresh,
+        "nothing has changed since they were worked out"
+    );
+    assert_eq!(asked_by(&kept, asker), Some(near), "{kept:?}");
+    hour_by_hour(&mut sim, 24, |s| s.now().minute_of_day() == 10 * 60);
+    let beside = {
+        let h = home(&sim, asker);
+        (h.0 + 1.0, h.1)
+    };
+    sim.people_mut_for_tests().move_home_for_tests(far, beside);
+    assert!(
+        dist(&sim, far) < dist(&sim, near),
+        "the farther kin now the nearer"
+    );
+    // Worked out afresh the asks would go to the kin now beside it; the morning's asks, to the
+    // nearer kin of the morning, stand until the next day, and are saved, so a world loaded now
+    // asks that one too.
+    let [now_kept, now_fresh] = kept_and_fresh(&mut sim);
+    assert_eq!(asked_by(&now_fresh, asker), Some(far), "{now_fresh:?}");
+    assert_eq!(now_kept, kept, "the morning's asks stand: {now_kept:?}");
+    saves_and_goes_on_alike(&mut sim, 48);
+}
+
+/// §9 "The day's asks for help as a load finds them", the third input not tracked: whether the
+/// one asked refuses the asker reads the elder of the household the asker is believed to have
+/// taken from, and its age was read at the hour the asks are worked out. An elder household with
+/// a leaking hut and no kin asks the better regarded of two neighbours it holds ties with, whose
+/// elder saw the asker's elder take from a third household and regards that household's first
+/// member, a child who comes of age at 09:30, but not its elder until then. Saved at 10:00, a
+/// world working the asks out afresh reading that elder as at the hour would find the neighbour
+/// refuse, and ask the other; it goes on as the unsaved one does, the asks reading that elder,
+/// as every other age, as at the day's start.
+#[test]
+fn a_world_saved_after_the_elder_of_a_household_the_asker_took_from_comes_of_age_mid_day_goes_on_alike()
+ {
+    use civ_agents::crime::{Belief, Incident, KnownAmount, Outcome, Source};
+    let (mut sim, asker, _, others) = leaking(3, 67.0);
+    assert!(sim.people().kin_households_for_tests(asker).is_empty());
+    let able = able_to_mend(&sim, &others);
+    assert!(able.len() >= 2, "two neighbours who may mend it: {able:?}");
+    let (first, second) = (able[0], able[1]);
+    let taken_from = others
+        .iter()
+        .copied()
+        .find(|&h| {
+            h != first && h != second && sim.people().household(h).expect("it").members.len() >= 2
+        })
+        .expect("a third household of two or more");
+    // The asks worked out before the hut was placed are kept until midnight: from the next day.
+    hour_by_hour(&mut sim, 24, |s| s.now().minute_of_day() == 60);
+    let now = sim.now();
+    let day = now.day_index();
+    let of_age_at = day * 1440 + 9 * 60 + 30;
+    let grown = sim.rules().people.family.independent_age;
+    let (child, grown_one) = {
+        let x = sim.people().household(taken_from).expect("it");
+        (x.members[0], x.members[1])
+    };
+    {
+        let pop = sim.people_mut_for_tests();
+        for (_, p) in pop.people.iter_mut() {
+            if p.id == child {
+                p.born = SimTime::from_minutes(of_age_at - (grown * 525_600.0) as i64);
+            } else if p.id == grown_one {
+                p.born = SimTime::from_minutes(now.minutes() - 30 * 525_600);
+            }
+        }
+    }
+    assert_eq!(elder(&sim, taken_from), grown_one, "its elder until 09:30");
+    let me = elder(&sim, asker);
+    let (first_elder, second_elder) = (elder(&sim, first), elder(&sim, second));
+    let tp = sim.rules().people.ties.clone();
+    {
+        let pop = sim.people_mut_for_tests();
+        pop.ties
+            .record(me, first_elder, Act::Hearth, 800.0, 0.0, day, &tp);
+        pop.ties
+            .record(me, second_elder, Act::Hearth, 400.0, 0.0, day, &tp);
+        pop.ties
+            .record(first_elder, child, Act::Hearth, 800.0, 0.0, day, &tp);
+    }
+    let cp = sim.rules().people.crime.clone();
+    let regard = |sim: &Sim, to: PermanentId| sim.people().ties.regard(first_elder, to, day, &tp);
+    assert!(
+        regard(&sim, child) >= cp.refuse_regard,
+        "{}",
+        regard(&sim, child)
+    );
+    assert!(regard(&sim, grown_one) < cp.refuse_regard);
+    // The first neighbour's elder saw the asker's elder take from the third household's store.
+    let incident = {
+        let order = &mut sim.people_mut_for_tests().order;
+        let id = order.incidents.last().map_or(1, |i| i.id + 1);
+        order.incidents.push(Incident {
+            id,
+            at: now,
+            actor: me,
+            actor_household: asker,
+            target: taken_from,
+            place: (0.0, 0.0),
+            outcome: Outcome::Taken,
+            goods: Vec::new(),
+            kcal: 1_500.0,
+            seen_by: vec![first_elder],
+            noticed: true,
+            food_days: f32::NAN,
+            richer: f32::NAN,
+            across: None,
+        });
+        order.amounts.push(KnownAmount {
+            household: taken_from,
+            incident: id,
+            kcal: 1_500.0,
+            lost: true,
+            day,
+        });
+        id
+    };
+    sim.with_ctx_for_tests(|pop, ctx| {
+        pop.come_to_believe_for_tests(
+            ctx,
+            Belief {
+                holder: first_elder,
+                incident,
+                taker: Some(me),
+                source: Source::Saw,
+                from: None,
+                origin: Some(first_elder),
+                day,
+            },
+        );
+    });
+    hour_by_hour(&mut sim, 24, |s| s.now().minute_of_day() == 8 * 60);
+    let [kept, fresh] = kept_and_fresh(&mut sim);
+    assert_eq!(
+        kept, fresh,
+        "nothing has changed since they were worked out"
+    );
+    assert_eq!(
+        asked_by(&kept, asker),
+        Some(first),
+        "not refusing: {kept:?}"
+    );
+    hour_by_hour(&mut sim, 24, |s| s.now().minute_of_day() == 10 * 60);
+    assert_eq!(elder(&sim, taken_from), child, "its elder since 09:30");
+    // Read with that household's elder as it is now, the first would refuse the asker and the
+    // asks go to the second; read, as every other age, as at the day's start, they still go to
+    // the first, whenever in the day they are worked out.
+    assert!(
+        regard(&sim, elder(&sim, taken_from)) >= cp.refuse_regard,
+        "the first's elder regards that elder now"
+    );
+    let [kept, fresh] = kept_and_fresh(&mut sim);
+    assert_eq!(asked_by(&kept, asker), Some(first), "{kept:?}");
+    assert_eq!(kept, fresh, "as a world loaded now works them out");
+    saves_and_goes_on_alike(&mut sim, 48);
 }

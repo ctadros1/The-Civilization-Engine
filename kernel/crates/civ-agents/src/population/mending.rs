@@ -76,7 +76,11 @@ impl Population {
     /// once a day ([`Population::mend_asks_today`]).
     pub(super) fn asking_to_mend(&mut self, ctx: &Ctx, helper: PermanentId) -> Vec<PermanentId> {
         self.mend_asks_today(ctx);
-        self.mend_asks.1.get(&helper).cloned().unwrap_or_default()
+        self.mend_asks
+            .asks
+            .get(&helper)
+            .cloned()
+            .unwrap_or_default()
     }
 
     /// Whether household `helper` mends household `owner`'s buildings today.
@@ -92,10 +96,12 @@ impl Population {
     /// have someone of that age, and someone who may work on the home begun. Ages are read as at
     /// the day's start, so that whenever in the day the asks are worked out, in this world or in
     /// one loaded that day, they are the same; a change of a household's members has them worked
-    /// out again ([`Population::members_changed`]).
+    /// out again ([`Population::members_changed`]). What else they read (ties, beliefs, where
+    /// homes stand) may change during the day; the asks made stand until the next, and are saved,
+    /// so a world loaded mid-day asks as the one saved did (ADR-0011 §4).
     fn mend_asks_today(&mut self, ctx: &Ctx) {
         let day = ctx.now.day_index();
-        if self.mend_asks.0 == Some(day) {
+        if self.mend_asks.worked_out == Some(day) {
             return;
         }
         let at = SimTime::from_minutes(day * MINUTES_PER_DAY);
@@ -184,7 +190,35 @@ impl Population {
                 asks.entry(h).or_default().push(id);
             }
         }
-        self.mend_asks = (Some(day), asks);
+        self.mend_asks = MendAsks {
+            worked_out: Some(day),
+            asks,
+        };
+    }
+
+    /// The day's asks as kept, for a save: the day they were worked out (none until they are,
+    /// or once let go) and, by the one asked in id order, those asking it.
+    pub fn mend_asks_kept(&self) -> (Option<i64>, Vec<(PermanentId, Vec<PermanentId>)>) {
+        let mut v: Vec<(PermanentId, Vec<PermanentId>)> = self
+            .mend_asks
+            .asks
+            .iter()
+            .map(|(h, a)| (*h, a.clone()))
+            .collect();
+        v.sort_unstable();
+        (self.mend_asks.worked_out, v)
+    }
+
+    /// Sets the day's asks as a save kept them ([`Population::mend_asks_kept`]).
+    pub fn restore_mend_asks(
+        &mut self,
+        worked_out: Option<i64>,
+        asks: Vec<(PermanentId, Vec<PermanentId>)>,
+    ) {
+        self.mend_asks = MendAsks {
+            worked_out,
+            asks: asks.into_iter().collect(),
+        };
     }
 
     /// Whether household `h` may be asked to do the building work `wanting` for a household whose
@@ -209,7 +243,7 @@ impl Population {
                         .iter()
                         .filter_map(|m| self.person(*m))
                         .any(|p| Self::of_building_age(ctx, p, at)))
-        }) && !self.refuses(ctx, h, elder)
+        }) && !self.refuses_at(ctx, h, elder, at)
     }
 
     /// Whom household `x` would ask to mend, in order: its people's close kin's households of
@@ -257,6 +291,25 @@ impl Population {
         tied.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
         kin.extend(tied.into_iter().map(|(_, h)| h));
         kin
+    }
+
+    /// The day's asks for help with building work as kept, and as a world loaded now would work
+    /// them out afresh, each as (the one asked, those asking it) by the one asked; the kept asks
+    /// stay as they were: for tests.
+    #[doc(hidden)]
+    pub fn mend_asks_for_tests(&mut self, ctx: &Ctx) -> [Vec<(PermanentId, Vec<PermanentId>)>; 2] {
+        self.mend_asks_today(ctx);
+        let kept = self.mend_asks.clone();
+        self.mend_asks.worked_out = None;
+        self.mend_asks_today(ctx);
+        let fresh = std::mem::replace(&mut self.mend_asks, kept);
+        let listed = |asks: &FastMap<PermanentId, Vec<PermanentId>>| {
+            let mut v: Vec<(PermanentId, Vec<PermanentId>)> =
+                asks.iter().map(|(h, a)| (*h, a.clone())).collect();
+            v.sort_unstable();
+            v
+        };
+        [listed(&self.mend_asks.asks), listed(&fresh.asks)]
     }
 
     /// Household `owner`'s building `building` was mended by `who` of household `helper`, which

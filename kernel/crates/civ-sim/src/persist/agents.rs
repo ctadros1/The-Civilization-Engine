@@ -1173,6 +1173,7 @@ pub(super) fn decode<R: Read + Seek>(
             d.draws,
             d.moves,
         );
+        people.restore_mend_asks(d.mend.0, d.mend.1);
     }
     // What people believe of other polities (schema 63); before, nobody held a view.
     if schema >= Schema::V63 {
@@ -11831,6 +11832,24 @@ fn encode_places(people: &Population, goods: &[&str]) -> Vec<u8> {
         ));
     }
     let moves = (!moves.is_empty()).then(|| fbb.create_vector(&moves));
+    // The day's asks for help with building work (appended within schema 221), written only when
+    // there are any.
+    let (mend_day, kept) = people.mend_asks_kept();
+    let mend_asks: Vec<_> = kept
+        .iter()
+        .map(|(helper, askers)| {
+            let raw: Vec<u64> = askers.iter().map(|a| a.get()).collect();
+            let askers = fbb.create_vector(&raw);
+            save::MendAskSave::create(
+                &mut fbb,
+                &save::MendAskSaveArgs {
+                    helper: helper.get(),
+                    askers: Some(askers),
+                },
+            )
+        })
+        .collect();
+    let mend_asks = (!mend_asks.is_empty()).then(|| fbb.create_vector(&mend_asks));
     let root = save::PlacesSave::create(
         &mut fbb,
         &save::PlacesSaveArgs {
@@ -11856,6 +11875,9 @@ fn encode_places(people: &Population, goods: &[&str]) -> Vec<u8> {
             telegrams,
             exits,
             moves,
+            mend_worked: mend_day.is_some(),
+            mend_day: mend_day.unwrap_or(0),
+            mend_asks,
         },
     );
     finish(fbb, root)
@@ -11878,6 +11900,9 @@ struct PlacesDecoded {
     uses: civ_agents::uses::Uses,
     draws: civ_agents::uses::SpringDraws,
     moves: BTreeMap<PermanentId, civ_agents::giving_up::PendingMove>,
+    /// The day's asks for help with building work (appended within schema 221); before, none
+    /// worked out.
+    mend: (Option<i64>, Vec<(PermanentId, Vec<PermanentId>)>),
 }
 
 fn decode_places(bytes: &[u8], rules: &Rules, schema: Schema) -> Result<PlacesDecoded, LoadError> {
@@ -12360,7 +12385,23 @@ fn decode_places(bytes: &[u8], rules: &Rules, schema: Schema) -> Result<PlacesDe
         day: root.draws_day(),
         drawn: patches.into_iter().zip(litres).collect(),
     };
+    // The day's asks for help with building work (appended within schema 221); before, none
+    // worked out, so the first ask of the day works them out as before.
+    let mut mend_asks: Vec<(PermanentId, Vec<PermanentId>)> = Vec::new();
+    for a in root.mend_asks().iter().flatten() {
+        let helper = required(a.helper(), "a household asked to mend")?;
+        if mend_asks.last().is_some_and(|x| x.0 >= helper) {
+            return Err(LoadError::Malformed("asks to mend out of order".to_owned()));
+        }
+        let mut askers = Vec::new();
+        for raw in a.askers().iter().flatten() {
+            askers.push(required(raw, "a household asking to mend")?);
+        }
+        mend_asks.push((helper, askers));
+    }
+    let mend = (root.mend_worked().then(|| root.mend_day()), mend_asks);
     Ok(PlacesDecoded {
+        mend,
         draws,
         known: out,
         contacts,

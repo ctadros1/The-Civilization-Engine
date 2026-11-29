@@ -13620,6 +13620,13 @@ and M6a gives rivers a daily flow.
     5. *A lived count of plots let go and claimed the same day* (diagnosis, cheap): how often a
        plan's finding takes a building down in a long run's worlds, to say whether the
        nineteenth pass's stamp case was reached in release worlds (no debug run reached it).
+       *Counted 2026-11-29* (a throwaway build printing each plot claimed and each let go,
+       reverted before the runs; `bench_village`'s fixed identities, 360 days each): village500
+       claimed 121 plots, three400 279 and ten60 139, and none let a plot go, so no day had both.
+       A plan's finding took no building down in a lived year of the bench worlds; the case is
+       rarer than a year there, and the nineteenth pass's fix stays as cheap insurance (one id
+       read). Not counted over a long run's fifty years, which would need the long suite
+       instrumented. Nothing changed.
     Still blocked, as checked 2026-11-21 and since: tips' compaction and burning, a sewer rate
     and inspection (ADR amendments whose revisit conditions do not hold); a sewage farm's
     produce and pickers' exposure (an ADR-0021 amendment; §9, "A sewage farm's exposure

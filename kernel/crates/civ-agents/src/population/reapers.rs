@@ -703,6 +703,8 @@ impl Population {
             return;
         }
         self.field_work(ctx, who, employer, field, FieldTask::Reap, hours);
+        self.hire_counts
+            .note_filled(employer, FieldTask::Reap, hours);
         // The tools are worn for the time they were used.
         let used = f64::from(minutes) / 60.0 * (hours / full.max(1e-9));
         self.wear_tools(ctx, worker, &def.tools, used);
@@ -782,6 +784,8 @@ impl Population {
             return;
         }
         self.field_work(ctx, who, employer, field, FieldTask::Thresh, hours);
+        self.hire_counts
+            .note_filled(employer, FieldTask::Thresh, hours);
         let used = f64::from(minutes) / 60.0 * (hours / full.max(1e-9));
         self.wear_tools(ctx, worker, &def.tools, used);
         let (now, params, goods) = (ctx.now, ctx.params, &ctx.catalog.goods);
@@ -974,6 +978,7 @@ impl Population {
         if done <= 1e-6 {
             return;
         }
+        self.hire_counts.note_filled(employer, task, done);
         let used = f64::from(minutes) / 60.0 * (done / (f64::from(minutes) / 60.0 * eff).max(1e-9));
         self.wear_tools(ctx, worker, &def.tools, used);
         let (now, params, goods) = (ctx.now, ctx.params, &ctx.catalog.goods);

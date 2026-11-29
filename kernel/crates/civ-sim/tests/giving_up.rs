@@ -1331,3 +1331,1051 @@ fn a_detour_makes_the_nearer_village_the_longer_walk() {
         dist(home, far.1)
     );
 }
+
+/// The giving-up counts since `before` (the run report's, brief §6).
+fn tally_since(
+    sim: &Sim,
+    before: civ_agents::giving_up::GivingUpTally,
+) -> civ_agents::giving_up::GivingUpTally {
+    let t = sim.people().giving_up_tally;
+    let (n, b) = (t.screened, before.screened);
+    let s = civ_agents::giving_up::ScreenedOut {
+        walkers: n.walkers - b.walkers,
+        route: n.route - b.route,
+        water: n.water - b.water,
+        carry: n.carry - b.carry,
+        provisions: n.provisions - b.provisions,
+        collapse: n.collapse - b.collapse,
+    };
+    civ_agents::giving_up::GivingUpTally {
+        reconsidered: t.reconsidered - before.reconsidered,
+        stayed: t.stayed - before.stayed,
+        trapped: t.trapped - before.trapped,
+        chose_move: t.chose_move - before.chose_move,
+        chose_exit: t.chose_exit - before.chose_exit,
+        held_by_bound: t.held_by_bound - before.held_by_bound,
+        plans: t.plans - before.plans,
+        screened_out: t.screened_out - before.screened_out,
+        screened: s,
+        trapped_unaware: t.trapped_unaware - before.trapped_unaware,
+        exits_held_back: t.exits_held_back - before.exits_held_back,
+        survival_dropped: t.survival_dropped - before.survival_dropped,
+        moved: t.moved - before.moved,
+        left_map: t.left_map - before.left_map,
+        turned_back: t.turned_back - before.turned_back,
+        abandoned_kg: t.abandoned_kg - before.abandoned_kg,
+    }
+}
+
+/// What its household weighed at the coming midnight, ten minutes away.
+fn weighed_at_midnight(sim: &mut Sim) -> civ_agents::giving_up::GivingUpTally {
+    let before = sim.people().giving_up_tally;
+    sim.advance_minutes(20).expect("lives");
+    tally_since(sim, before)
+}
+
+/// The counts follow what a household weighed (brief §6): in [`moving_scene`], knowing an exit
+/// too, the place is the one plan weighed, the exit is held back because the place is believed
+/// viable, staying is dropped as survival-dominated, and it is counted choosing a place.
+#[test]
+fn a_household_choosing_a_viable_place_counts_its_exit_held_back_and_staying_dropped() {
+    let (mut sim, _, b, household, _) = moving_scene();
+    let near = near_edge(&sim, home_of(&sim, household));
+    knows_exit(&mut sim, household, near);
+    let t = weighed_at_midnight(&mut sim);
+    assert_eq!(
+        sim.people().moves.get(&household).map(|m| m.to),
+        Some(MoveTo::Settlement(b))
+    );
+    assert_eq!(t.reconsidered, 1, "{t:?}");
+    assert_eq!(t.plans, 1, "the place alone is weighed: {t:?}");
+    assert_eq!(t.exits_held_back, 1, "{t:?}");
+    assert_eq!(t.survival_dropped, 1, "staying: {t:?}");
+    assert_eq!((t.chose_move, t.chose_exit), (1, 0), "{t:?}");
+}
+
+/// In [`leaving_scene`] the exit is the one plan weighed and the one chosen, and staying is
+/// dropped as survival-dominated (brief §6's counts).
+#[test]
+fn a_household_leaving_counts_the_exit_it_weighed_and_chose() {
+    let (mut sim, household, _, near) = leaving_scene();
+    let t = weighed_at_midnight(&mut sim);
+    assert_eq!(
+        sim.people().moves.get(&household).map(|m| m.to),
+        Some(MoveTo::Exit(near))
+    );
+    assert_eq!((t.reconsidered, t.plans), (1, 1), "{t:?}");
+    assert_eq!((t.exits_held_back, t.survival_dropped), (0, 1), "{t:?}");
+    assert_eq!((t.chose_move, t.chose_exit), (0, 1), "{t:?}");
+}
+
+/// A household that knows a place but cannot go there is trapped, not trapped unaware: it
+/// weighed one plan, ruled out for want of food for the walk.
+#[test]
+fn a_household_that_weighed_a_place_it_cannot_reach_is_not_counted_unaware() {
+    let (mut sim, _, _, household) = scene();
+    hungry(&mut sim, &[household], 0.0, 0.35);
+    let t = weighed_at_midnight(&mut sim);
+    assert_eq!((t.reconsidered, t.trapped, t.plans), (1, 1, 1), "{t:?}");
+    assert_eq!(t.screened.provisions, 1, "{t:?}");
+    assert_eq!(t.trapped_unaware, 0, "{t:?}");
+}
+
+/// A household none of whose members is fit to walk (all past the depletion a walker collapses
+/// at, so all carried) has nobody to carry the rest: the place is screened out for want of walkers,
+/// the first test (brief §3.2).
+#[test]
+fn a_household_with_nobody_fit_to_walk_is_screened_out_for_want_of_walkers() {
+    let (mut sim, _, b, household) = scene();
+    let collapse = sim.rules().people.giving_up.collapse_depletion;
+    hungry(&mut sim, &[household], 0.5, collapse + 0.05);
+    assert!(plan_to(&plans(&mut sim, household, 0.0), MoveTo::Settlement(b)).is_none());
+    let t = weighed_at_midnight(&mut sim);
+    assert_eq!(t.reconsidered, 1, "{t:?}");
+    assert_eq!(t.screened.walkers, 1, "{t:?}");
+    assert_eq!(t.screened_out, 1, "{t:?}");
+}
+
+/// A walker who would pass the depletion they collapse at before the walk's end cannot make it
+/// (brief §3.2): with that depletion set just beyond the most any member has drawn now, nobody is
+/// carried for it, but the walk would take a walker past it, and the place is no plan.
+#[test]
+fn a_walk_that_would_take_a_walker_past_collapse_is_no_plan() {
+    let (mut sim, _, b, household) = scene();
+    assert!(plan_to(&plans(&mut sim, household, 0.0), MoveTo::Settlement(b)).is_some());
+    let (now, params) = (sim.now(), sim.rules().people.clone());
+    let most = sim
+        .people()
+        .household(household)
+        .expect("lives")
+        .members
+        .iter()
+        .filter_map(|&m| sim.people().person(m))
+        .map(|p| civ_agents::population::depleted(p, now, &params))
+        .fold(0.0, f64::max);
+    people_rules(&mut sim).giving_up.collapse_depletion = most + 1e-4;
+    assert!(plan_to(&plans(&mut sim, household, 0.0), MoveTo::Settlement(b)).is_none());
+}
+
+/// Water for the walk is carried unless the way passes a river or a lake (brief §3.2). With none
+/// held, the walk to the second settlement, which passes water, is still a plan; the walk to the
+/// nearest edge, which passes none, is not, and is counted under water.
+#[test]
+fn with_no_water_held_only_a_walk_that_passes_water_is_a_plan() {
+    let (mut sim, _, b, household) = scene();
+    let near = near_edge(&sim, home_of(&sim, household));
+    knows_exit(&mut sim, household, near);
+    let views = plans(&mut sim, household, 0.0);
+    assert!(
+        plan_to(&views, MoveTo::Settlement(b)).is_some(),
+        "{views:?}"
+    );
+    assert!(plan_to(&views, MoveTo::Exit(near)).is_some(), "{views:?}");
+    let now = sim.now();
+    {
+        let x = sim
+            .people_mut_for_tests()
+            .households
+            .iter_mut()
+            .find(|(_, x)| x.id == household)
+            .expect("lives")
+            .1;
+        x.water_l = 0.0;
+        x.water_at = now;
+    }
+    let views = plans(&mut sim, household, 0.0);
+    assert!(
+        plan_to(&views, MoveTo::Settlement(b)).is_some(),
+        "{views:?}"
+    );
+    assert!(plan_to(&views, MoveTo::Exit(near)).is_none(), "{views:?}");
+    // Nothing believed viable, so the exit is weighed tonight too.
+    people_rules(&mut sim).giving_up.viable_coverage = 1.01;
+    let t = weighed_at_midnight(&mut sim);
+    assert_eq!(t.screened.water, 1, "{t:?}");
+}
+
+/// A raid heard of at `at` by `member`, numbered `event`.
+fn heard_of_a_raid(sim: &mut Sim, member: PermanentId, at: PermanentId, event: u32) {
+    use civ_agents::word::{Claim, ClaimKind};
+    let today = sim.now().day_index();
+    let pop = sim.people_mut_for_tests();
+    let c = pop.word.make(Claim {
+        fire: None,
+        event: Some(event),
+        id: 0,
+        kind: ClaimKind::Raid,
+        settlement: at,
+        day: today,
+        subject: None,
+        grievance: None,
+        suspected: None,
+    });
+    pop.word.hear(member, c, today, None, None);
+}
+
+/// A plan's score is its expected coverage less staying's, with support, safety and stake weighed
+/// in (brief §3.3), the place's and the exit's alike: staying's coverage comes off one for one and
+/// the stake at its weight; two raids heard of at home add the safety weight times 2/3, and one
+/// heard of at the place takes back half the weight there; and the kin and ties a household has
+/// at home count against leaving.
+#[test]
+fn a_plan_s_score_weighs_staying_the_stake_raids_and_support_at_home() {
+    let (mut sim, a, b, household) = scene();
+    let near = near_edge(&sim, home_of(&sim, household));
+    knows_exit(&mut sim, household, near);
+    let gp = sim.rules().people.giving_up.clone();
+    let score = |sim: &mut Sim, stay: f64, stake: f64| {
+        let views = sim.with_ctx_for_tests(|pop, ctx| {
+            pop.give_up_plans_for_tests(ctx, household, stay, stake, 0)
+        });
+        (
+            plan_to(&views, MoveTo::Settlement(b))
+                .expect("the place")
+                .value,
+            plan_to(&views, MoveTo::Exit(near)).expect("the exit").value,
+        )
+    };
+    let close = |x: f64, y: f64| (x - y).abs() < 1e-9;
+    let base = score(&mut sim, 0.0, 0.0);
+    let stayed = score(&mut sim, 0.2, 0.0);
+    assert!(
+        close(stayed.0, base.0 - 0.2) && close(stayed.1, base.1 - 0.2),
+        "{base:?} {stayed:?}"
+    );
+    let staked = score(&mut sim, 0.0, 1.0);
+    assert!(
+        close(staked.0, base.0 - gp.w_stake) && close(staked.1, base.1 - gp.w_stake),
+        "{base:?} {staked:?}"
+    );
+    let member = sim.people().household(household).expect("lives").members[0];
+    heard_of_a_raid(&mut sim, member, a, 1);
+    heard_of_a_raid(&mut sim, member, a, 2);
+    let raided = score(&mut sim, 0.0, 0.0);
+    let more = gp.w_safety * 2.0 / 3.0;
+    assert!(
+        close(raided.0, base.0 + more) && close(raided.1, base.1 + more),
+        "{base:?} {raided:?}"
+    );
+    heard_of_a_raid(&mut sim, member, b, 3);
+    let there = score(&mut sim, 0.0, 0.0);
+    assert!(
+        close(there.0, raided.0 - gp.w_safety * 0.5) && close(there.1, raided.1),
+        "{raided:?} {there:?}"
+    );
+    people_rules(&mut sim).giving_up.w_support = 0.0;
+    let unsupported = score(&mut sim, 0.0, 0.0);
+    assert!(
+        unsupported.1 > there.1 + 1e-6,
+        "kin and ties at home hold it back from the edge: {there:?} {unsupported:?}"
+    );
+    // Beyond the map it has no kin or ties: a stranger's access to what others could spare it.
+    let exit =
+        |sim: &mut Sim| plan_to(&plans(sim, household, 0.0), MoveTo::Exit(near)).expect("the exit");
+    let strange = exit(&mut sim);
+    people_rules(&mut sim).giving_up.stranger_access = 1.0;
+    let welcome = exit(&mut sim);
+    assert!(
+        welcome.pessimistic > strange.pessimistic + 1e-6,
+        "{strange:?} {welcome:?}"
+    );
+}
+
+/// Chain migration (brief §3.3): kin who chose a move tonight count where they are going. With a
+/// kin household's move to the second settlement pending, a household sees more support and
+/// access there on a second look. One that drew the exit on the night's first look, the place not
+/// believed viable, looks again once its kin chose the place, finds it viable and follows them.
+#[test]
+fn a_household_that_drew_an_exit_looks_again_and_follows_kin_who_chose_a_place() {
+    let (mut sim, a, b, _) = scene();
+    {
+        let g = &mut people_rules(&mut sim).giving_up;
+        g.stranger_access = 0.8;
+        g.outside_fed = 0.99;
+        g.outside_weight = 20.0;
+    }
+    let day = sim.now().day_index();
+    let homes = households_in(&sim, a);
+    for (h, _) in &homes {
+        seen(&mut sim, *h, b, 1.0, day);
+        sim.people_mut_for_tests().known_places.exits.remove(h);
+    }
+    let going = |sim: &mut Sim, h: PermanentId, on: bool| {
+        let pop = sim.people_mut_for_tests();
+        if on {
+            pop.moves.insert(
+                h,
+                PendingMove {
+                    to: MoveTo::Settlement(b),
+                    day,
+                    pace: 1.0,
+                    food_kcal: 0.0,
+                    water_kg: 0.0,
+                    movers: Vec::new(),
+                },
+            );
+        } else {
+            pop.moves.remove(&h);
+        }
+    };
+    let look = |sim: &mut Sim, h: PermanentId, pass: u64| {
+        let views =
+            sim.with_ctx_for_tests(|pop, ctx| pop.give_up_plans_for_tests(ctx, h, 0.0, 0.0, pass));
+        plan_to(&views, MoveTo::Settlement(b))
+    };
+    // A household and a kin household whose move there raises its pessimistic reading of it.
+    let mut pair = None;
+    'find: for (kin, _) in &homes {
+        for (h, m) in &homes {
+            if h == kin || m.len() < 2 {
+                continue;
+            }
+            let Some(first) = look(&mut sim, *h, 0) else {
+                continue;
+            };
+            going(&mut sim, *kin, true);
+            let second = look(&mut sim, *h, 1);
+            going(&mut sim, *kin, false);
+            if second.is_some_and(|v| v.pessimistic > first.pessimistic + 1e-6) {
+                pair = Some((*h, *kin));
+                break 'find;
+            }
+        }
+    }
+    let (household, kin) = pair.expect("kin whose move raises its access there");
+    // Fed there as anyone is, it still counts them there for support.
+    people_rules(&mut sim).giving_up.stranger_access = 1.0;
+    let first = look(&mut sim, household, 0).expect("the place");
+    going(&mut sim, kin, true);
+    let second = look(&mut sim, household, 1).expect("the place");
+    going(&mut sim, kin, false);
+    assert!(second.value > first.value + 1e-6, "{first:?} {second:?}");
+    people_rules(&mut sim).giving_up.stranger_access = 0.8;
+    // Both hungry, with nothing their neighbours could spare them; it knows an exit, its kin
+    // none; viable between its two readings of the place.
+    let others: Vec<PermanentId> = homes
+        .iter()
+        .map(|h| h.0)
+        .filter(|&h| h != household && h != kin)
+        .collect();
+    nothing_to_spare(&mut sim, &others, 2.0);
+    hungry(&mut sim, &[household, kin], 0.5, 0.35);
+    sim.people_mut_for_tests().known_places.exits.remove(&kin);
+    let first = look(&mut sim, household, 0).expect("the place");
+    going(&mut sim, kin, true);
+    let second = look(&mut sim, household, 1).expect("the place");
+    going(&mut sim, kin, false);
+    let near = near_edge(&sim, home_of(&sim, household));
+    knows_exit(&mut sim, household, near);
+    people_rules(&mut sim).giving_up.viable_coverage =
+        0.5 * (first.pessimistic + second.pessimistic);
+    let views = plans(&mut sim, household, 0.0);
+    assert_eq!(views.len(), 1, "{views:?}");
+    assert_eq!(
+        views[0].to,
+        Some(MoveTo::Exit(near)),
+        "on a first look, the edge"
+    );
+    let views = plans(&mut sim, kin, 0.0);
+    assert_eq!(views.len(), 1, "{views:?}");
+    assert_eq!(
+        views[0].to,
+        Some(MoveTo::Settlement(b)),
+        "its kin, the place"
+    );
+    let t = weighed_at_midnight(&mut sim);
+    assert_eq!(t.reconsidered, 2, "{t:?}");
+    let pop = sim.people();
+    assert_eq!(
+        pop.moves.get(&kin).map(|m| m.to),
+        Some(MoveTo::Settlement(b)),
+        "{t:?}"
+    );
+    assert_eq!(
+        pop.moves.get(&household).map(|m| m.to),
+        Some(MoveTo::Settlement(b)),
+        "it follows its kin"
+    );
+}
+
+/// The day's walk is bounded by its light as well as by `walk_hours_day` (brief §3.3): at 89°N
+/// on this day of early spring the sun has not risen over the pole, and the place within a morning's
+/// walk is beyond the day's bound.
+#[test]
+fn a_walk_is_bounded_by_the_day_s_light() {
+    let (mut sim, _, b, household) = scene();
+    let there = plan_to(&plans(&mut sim, household, 0.0), MoveTo::Settlement(b)).expect("a plan");
+    assert!(there.within, "{there:?}");
+    let doy = sim.now().day_index().rem_euclid(365);
+    let (rise, set) = civ_agents::needs::daylight(89.0, doy);
+    assert!(((set - rise) as f64) < there.walk_min, "a day too short");
+    people_rules(&mut sim).latitude_deg = 89.0;
+    let there = plan_to(&plans(&mut sim, household, 0.0), MoveTo::Settlement(b)).expect("a plan");
+    assert!(!there.within, "{there:?}");
+}
+
+/// A settlement abandoned is no place to go: it is not weighed.
+#[test]
+fn an_abandoned_settlement_is_not_weighed() {
+    let (mut sim, _, b, household) = scene();
+    assert!(plan_to(&plans(&mut sim, household, 0.0), MoveTo::Settlement(b)).is_some());
+    let now = sim.now();
+    let i = sim
+        .land()
+        .settlements
+        .iter()
+        .position(|s| s.id == b)
+        .expect("b");
+    sim.land_mut_for_tests().settlements[i].abandoned = Some(now);
+    let views = plans(&mut sim, household, 0.0);
+    assert_eq!(views.len(), 1, "staying alone: {views:?}");
+    let t = weighed_at_midnight(&mut sim);
+    assert_eq!(t.plans, 0, "{t:?}");
+}
+
+/// The horizon is the days to the first harvest it could bring in at a new place (brief §3.3):
+/// with sowing open from today, a growing season; with ground too slow to break before sowing
+/// ends, a year. What it would carry beyond the walk's food covers the season's need as many
+/// times more as the year is longer than the season.
+#[test]
+fn the_horizon_is_the_first_harvest_it_could_bring_in_there() {
+    let (mut sim, _, b, household) = scene();
+    let gp = sim.rules().people.giving_up.clone();
+    let low = civ_agents::giving_up::FoodBelief {
+        mean: gp.prior_fed,
+        weight: gp.prior_weight,
+    }
+    .quantile(gp.viable_quantile);
+    let g = gp.stranger_access;
+    let own = |sim: &mut Sim| {
+        let v = plan_to(&plans(sim, household, 0.0), MoveTo::Settlement(b)).expect("a plan");
+        (v.pessimistic - low * g) / (1.0 - low * g)
+    };
+    let crop = sim.rules().people.farm.crop;
+    let doy = sim.now().day_index().rem_euclid(365) as u16;
+    let grow = {
+        let c = &mut sim.rules_mut_for_tests().expect("held once").catalog.crops[crop];
+        c.sow_from_day = doy;
+        c.sow_until_day = (doy + 200).min(364);
+        f64::from(c.grow_days)
+    };
+    let season = own(&mut sim);
+    sim.rules_mut_for_tests().expect("held once").catalog.crops[crop].break_h_per_ha = 1e12;
+    let year = own(&mut sim);
+    assert!(year > 0.0, "{season} {year}");
+    assert!(
+        (season / year - 365.0 / grow).abs() < 1e-6,
+        "{season} against {year}: {}",
+        365.0 / grow
+    );
+}
+
+/// Food is carried densest first (brief §3.2): with the load full of grain, fish beside it takes
+/// no room from the grain, and the place is believed as well of with it as without.
+#[test]
+fn a_full_load_is_the_densest_food_held() {
+    let (mut sim, _, b, household) = scene();
+    let goods = sim.rules().catalog.goods.clone();
+    let at = |id: &str| goods.iter().position(|g| g.id == id).expect(id);
+    let (grain, fish) = (at("core:good/grain"), at("core:good/fish"));
+    let hold = |sim: &mut Sim, fish_kg: f64| {
+        let now = sim.now();
+        let x = sim
+            .people_mut_for_tests()
+            .households
+            .iter_mut()
+            .find(|(_, x)| x.id == household)
+            .expect("lives")
+            .1;
+        x.stores.iter_mut().for_each(|kg| *kg = 0.0);
+        x.stores[grain] = 1000.0;
+        x.stores[fish] = fish_kg;
+        x.stores_at = now;
+        plan_to(&plans(sim, household, 0.0), MoveTo::Settlement(b)).expect("a plan")
+    };
+    let grain_only = hold(&mut sim, 0.0);
+    let with_fish = hold(&mut sim, 1000.0);
+    assert!(grain_only.pessimistic < 1.0, "{grain_only:?}");
+    assert!(
+        (grain_only.pessimistic - with_fish.pessimistic).abs() < 1e-12,
+        "{grain_only:?} {with_fish:?}"
+    );
+}
+
+/// Members laid up are carried (brief §3.2): one ill today and one kept from work by blows go on
+/// the move carried, not as carriers.
+#[test]
+fn members_ill_or_hurt_are_carried_on_the_move() {
+    let (mut sim, _, b, household, _) = moving_scene();
+    people_rules(&mut sim).household.carry_kg = 200.0;
+    let draw = |sim: &mut Sim| {
+        sim.with_ctx_for_tests(|pop, ctx| pop.give_up_plan_for_tests(ctx, household, 0.0, 0.0, 0))
+            .0
+            .expect("a move")
+    };
+    let m = draw(&mut sim);
+    assert_eq!(m.to, MoveTo::Settlement(b));
+    let carriers: Vec<PermanentId> = m
+        .movers
+        .iter()
+        .filter(|v| v.carrier)
+        .map(|v| v.person)
+        .collect();
+    assert!(carriers.len() >= 3, "{m:?}");
+    let (ill, hurt) = (carriers[0], carriers[1]);
+    let day = sim.now().day_index();
+    let pop = sim.people_mut_for_tests();
+    pop.sickness.add(
+        ill,
+        Some(household),
+        0,
+        day,
+        civ_agents::sickness::Acquired::Observer { influence: 0 },
+        civ_agents::sickness::Course {
+            shed_from: day,
+            shed_until: day + 5,
+            ill_from: day,
+            ill_until: day + 5,
+            severe: false,
+            immune_until: day + 365,
+        },
+    );
+    pop.order.encounters.push(civ_agents::crime::Encounter {
+        id: 1,
+        day,
+        officer: carriers[2],
+        household,
+        obligation: 0,
+        owed_kcal: 0.0,
+        met: Vec::new(),
+        forced: false,
+        taken_kcal: 0.0,
+        harms: vec![civ_agents::crime::Harm {
+            by: carriers[2],
+            to: hurt,
+            days: 3,
+            killed: false,
+        }],
+    });
+    let m = draw(&mut sim);
+    let carrier = |p: PermanentId| m.mover(p).expect("on the move").carrier;
+    assert!(!carrier(ill), "the ill are carried: {m:?}");
+    assert!(!carrier(hurt), "the hurt are carried: {m:?}");
+    assert!(carrier(carriers[2]), "{m:?}");
+}
+
+/// The move a plan becomes carries what the plan was weighed with (brief §3.2, §3.4): everyone
+/// walks at the slowest carrier's pace; the water is the walk's for every member, the way to the
+/// edge passing none; and the food set aside first is the walk's and the horizon's, so working the
+/// carriers, or the carried, harder adds just their extra burn over the walk.
+#[test]
+fn a_move_carries_the_slowest_pace_and_the_walk_s_water_and_food() {
+    let (mut sim, household, members, near) = leaving_scene();
+    let walk = plan_to(&plans(&mut sim, household, 0.0), MoveTo::Exit(near))
+        .expect("the exit")
+        .walk_min;
+    let draw = |sim: &mut Sim| {
+        sim.with_ctx_for_tests(|pop, ctx| pop.give_up_plan_for_tests(ctx, household, 0.0, 0.0, 0))
+            .0
+            .expect("it leaves")
+    };
+    let m = draw(&mut sim);
+    let (now, params) = (sim.now(), sim.rules().people.clone());
+    let speeds: Vec<f64> = m
+        .movers
+        .iter()
+        .filter(|v| v.carrier)
+        .map(|v| {
+            let age = sim.people().person(v.person).expect("lives").age_years(now);
+            civ_agents::params::interpolate(&params.walk_speed_by_age, age).max(0.05)
+        })
+        .collect();
+    let slowest = speeds.iter().copied().fold(f64::INFINITY, f64::min);
+    let fastest = speeds.iter().copied().fold(0.0, f64::max);
+    assert!(fastest > slowest, "carriers of different paces: {speeds:?}");
+    assert!(
+        (f64::from(m.pace) - slowest).abs() < 1e-6,
+        "{m:?} {speeds:?}"
+    );
+    let water = members.len() as f64 * params.household.water_l_per_person_day * walk / 1440.0;
+    assert!(
+        (f64::from(m.water_kg) - water).abs() < 1e-4,
+        "{m:?} {water}"
+    );
+    // The extra burn over the walk of those of `carrier`, at `par` against `was`.
+    let extra = |sim: &Sim, carrier: bool, was: f64, par: f64| -> f64 {
+        m.movers
+            .iter()
+            .filter(|v| v.carrier == carrier)
+            .map(|v| {
+                let p = sim.people().person(v.person).expect("lives");
+                f64::from(civ_agents::population::burn_rate(p, now, &params, par))
+                    - f64::from(civ_agents::population::burn_rate(p, now, &params, was))
+            })
+            .sum::<f64>()
+            * walk
+    };
+    let def = usize::from(move_def(&sim));
+    let par = sim.rules().catalog.activities[def].par;
+    let harder = extra(&sim, true, par, 2.0 * par);
+    sim.rules_mut_for_tests()
+        .expect("held once")
+        .catalog
+        .activities[def]
+        .par = 2.0 * par;
+    let worked = draw(&mut sim);
+    assert!(harder > 1.0, "{harder}");
+    assert!(
+        (worked.food_kcal - m.food_kcal - harder).abs() < 1e-2,
+        "{} then {}: {harder}",
+        m.food_kcal,
+        worked.food_kcal
+    );
+    let cp = params.giving_up.carried_par;
+    let heavier = extra(&sim, false, cp, 2.0 * cp);
+    people_rules(&mut sim).giving_up.carried_par = 2.0 * cp;
+    let carried = draw(&mut sim);
+    assert!(heavier > 1.0, "{heavier}");
+    assert!(
+        (carried.food_kcal - worked.food_kcal - heavier).abs() < 1e-2,
+        "{} then {}: {heavier}",
+        worked.food_kcal,
+        carried.food_kcal
+    );
+}
+
+/// A move nobody set off on by the next midnight turns back (brief §9.2(a), §9.3(b)): its
+/// members who never set off that day are no longer on it, one named on it who is no longer of the
+/// household is let go, and the household stays where it lived, counted as turned back.
+#[test]
+fn a_move_nobody_set_off_on_turns_back_at_the_next_midnight() {
+    let mut sim = world_knowing(10, 50, &[50], true);
+    let (a, b) = (sim.land().settlements[0].id, sim.land().settlements[1].id);
+    let homes = households_in(&sim, a);
+    let (household, members) = homes
+        .iter()
+        .find(|h| h.1.len() >= 2)
+        .cloned()
+        .expect("a household of two");
+    let stranger = homes.iter().find(|h| h.0 != household).expect("another").1[0];
+    to_before_midnight(&mut sim, 1);
+    let day = sim.now().day_index();
+    let mut movers: Vec<Mover> = members
+        .iter()
+        .map(|&person| Mover {
+            person,
+            state: MoverState::Waiting,
+            carrier: true,
+        })
+        .collect();
+    movers.push(Mover {
+        person: stranger,
+        state: MoverState::Going,
+        carrier: true,
+    });
+    movers.sort_by_key(|v| v.person);
+    sim.people_mut_for_tests().moves.insert(
+        household,
+        PendingMove {
+            to: MoveTo::Settlement(b),
+            day,
+            pace: 1.0,
+            food_kcal: 0.0,
+            water_kg: 0.0,
+            movers,
+        },
+    );
+    let before = sim.people().giving_up_tally;
+    sim.advance_minutes(2).expect("lives");
+    let t = tally_since(&sim, before);
+    assert!(!sim.people().moves.contains_key(&household));
+    assert_eq!((t.turned_back, t.moved), (1, 0), "{t:?}");
+    assert!(members.iter().all(|&p| settlement_of(&sim, p) == Some(a)));
+}
+
+/// Members take up their household's move at their next decision (brief §3.4): one who decides
+/// before first light waits for it at home, then walks to the place; one who decides again on the
+/// way is no longer on the move; one with a load in hand takes it home first; and one who has
+/// arrived waits there for the others.
+#[test]
+fn members_take_up_the_move_at_first_light_unladen_and_wait_once_there() {
+    use civ_agents::person::{Step, Target};
+    let (mut sim, _, b, household, _) = moving_scene();
+    sim.advance_minutes(11).expect("lives");
+    let m = sim
+        .people()
+        .moves
+        .get(&household)
+        .cloned()
+        .expect("it chose to move");
+    let carriers: Vec<PermanentId> = m
+        .movers
+        .iter()
+        .filter(|v| v.carrier)
+        .map(|v| v.person)
+        .collect();
+    assert!(carriers.len() >= 3, "{m:?}");
+    let def = move_def(&sim);
+    let state = |sim: &Sim, p: PermanentId| {
+        sim.people().moves[&household]
+            .mover(p)
+            .expect("named on it")
+            .state
+    };
+    let decide = |sim: &mut Sim, p: PermanentId| {
+        sim.with_ctx_for_tests(|pop, ctx| pop.decide_now_for_tests(ctx, p))
+    };
+    let minute = sim.now().minute_of_day();
+    let doy = sim.now().day_index().rem_euclid(365);
+    let (rise, _) = civ_agents::needs::daylight(sim.rules().people.latitude_deg, doy);
+    assert!(minute < rise, "{minute} {rise}");
+    decide(&mut sim, carriers[0]);
+    {
+        let p = sim.people().person(carriers[0]).expect("lives");
+        assert_eq!(p.act.def, def);
+        assert_eq!(p.act.target, Target::Hearth(b));
+        assert_eq!(
+            p.act.steps.first(),
+            Some(&Step::Wait {
+                minutes: (rise - minute) as u32
+            }),
+            "{:?}",
+            p.act.steps
+        );
+        assert!(
+            matches!(p.act.steps.get(1), Some(Step::Walk { .. })),
+            "{:?}",
+            p.act.steps
+        );
+    }
+    assert_eq!(state(&sim, carriers[0]), MoverState::Going);
+    decide(&mut sim, carriers[0]);
+    assert_eq!(state(&sim, carriers[0]), MoverState::Dropped);
+    if let Some((_, p)) = sim
+        .people_mut_for_tests()
+        .people
+        .iter_mut()
+        .find(|(_, q)| q.id == carriers[1])
+    {
+        p.carrying.water_l = 2.0;
+    }
+    decide(&mut sim, carriers[1]);
+    assert_eq!(state(&sim, carriers[1]), MoverState::Waiting, "laden");
+    if let Some(v) = sim
+        .people_mut_for_tests()
+        .moves
+        .get_mut(&household)
+        .and_then(|m| m.movers.iter_mut().find(|v| v.person == carriers[2]))
+    {
+        v.state = MoverState::Arrived;
+    }
+    decide(&mut sim, carriers[2]);
+    let p = sim.people().person(carriers[2]).expect("lives");
+    assert_eq!(p.act.def, def, "it waits for the others");
+    assert!(
+        matches!(p.act.steps.as_slice(), [Step::Wait { .. }]),
+        "{:?}",
+        p.act.steps
+    );
+}
+
+/// Everyone on a move walks at its pace (brief §3.4): a move set to the least pace after it was
+/// chosen has not reached the place by noon.
+#[test]
+fn everyone_on_a_move_walks_at_its_pace() {
+    let (mut sim, a, _, household, members) = moving_scene();
+    sim.advance_minutes(20).expect("lives");
+    sim.people_mut_for_tests()
+        .moves
+        .get_mut(&household)
+        .expect("it moves")
+        .pace = 0.05;
+    to_minute(&mut sim, 12 * 60);
+    assert!(
+        members.iter().all(|&p| settlement_of(&sim, p) == Some(a)),
+        "nobody arrived"
+    );
+    assert_eq!(sim.people().giving_up_tally.moved, 0);
+}
+
+/// What a household keeps at the end of a move is what those of it who arrived could carry
+/// (brief §3.4, §9.4(a)): the loads of the carriers who arrived, less the bodies of the carried and
+/// the walk's water; food first, up to the move's own; then the rest by its worth a kilogram,
+/// dearest first. A carrier who never set off carries nothing. What is left is counted as the
+/// stores stood when it was left, the day's fire burned.
+#[test]
+fn what_is_kept_is_the_arrived_carriers_loads_food_first_then_the_dearest() {
+    let (mut sim, _, b, household, _) = moving_scene();
+    sim.advance_minutes(20).expect("lives");
+    let goods = sim.rules().catalog.goods.clone();
+    let at = |id: &str| goods.iter().position(|g| g.id == id).expect(id);
+    let (grain, axe, stone, wood) = (
+        at("core:good/grain"),
+        at("core:good/axe"),
+        at("core:good/stone"),
+        at("core:good/firewood"),
+    );
+    let costs = sim.with_ctx_for_tests(|pop, ctx| pop.own_costs_for_tests(ctx, household));
+    let worth = |g: usize| costs[g].unwrap_or(0.0);
+    assert!(
+        worth(axe) > worth(grain) && worth(grain) > worth(wood) && worth(wood) > worth(stone),
+        "{costs:?}"
+    );
+    let food_kg = 10.0;
+    let now = sim.now();
+    let stayed = {
+        let pop = sim.people_mut_for_tests();
+        let m = pop.moves.get_mut(&household).expect("it moves");
+        m.food_kcal = food_kg * goods[grain].kcal_per_kg;
+        m.water_kg = 5.0;
+        let v = m.movers.iter_mut().find(|v| v.carrier).expect("a carrier");
+        v.state = MoverState::Dropped;
+        let stayed = v.person;
+        let x = pop
+            .households
+            .iter_mut()
+            .find(|(_, x)| x.id == household)
+            .expect("lives")
+            .1;
+        x.stores.iter_mut().for_each(|kg| *kg = 0.0);
+        x.stores[grain] = 100.0;
+        x.stores[axe] = 600.0;
+        x.stores[stone] = 600.0;
+        x.stores[wood] = 30.0;
+        x.stores_at = now;
+        stayed
+    };
+    let m = sim.people().moves[&household].clone();
+    let before = sim.people().flows();
+    let mut last = sim.people().household(household).cloned().expect("lives");
+    while sim.people().moves.contains_key(&household) {
+        last = sim.people().household(household).cloned().expect("lives");
+        sim.advance_minutes(1).expect("lives");
+    }
+    let (now, params) = (sim.now(), sim.rules().people.clone());
+    let pop = sim.people();
+    let x = pop
+        .person(stayed)
+        .and_then(|p| pop.household(p.household))
+        .expect("its new household");
+    assert_eq!(x.settlement, Some(b));
+    let carriers = m
+        .movers
+        .iter()
+        .filter(|v| v.carrier && v.person != stayed)
+        .count() as f64;
+    let bodies: f64 = m
+        .movers
+        .iter()
+        .filter(|v| !v.carrier)
+        .filter_map(|v| pop.person(v.person))
+        .map(|p| civ_agents::needs::mass_kg(&params.energy, p.sex, p.age_years(now)))
+        .sum();
+    let room = carriers * params.household.carry_kg - bodies - 5.0;
+    assert!(room > food_kg + 1.0 && room < 600.0, "{room}");
+    let flows = pop.flows();
+    let left = |g: usize| {
+        flows.get(civ_agents::person::Flow::Abandoned, g)
+            - before.get(civ_agents::person::Flow::Abandoned, g)
+    };
+    assert!(
+        (x.stores[grain] - food_kg).abs() < 1e-3,
+        "{}",
+        x.stores[grain]
+    );
+    assert!(
+        (left(axe) - (600.0 - (room - food_kg))).abs() < 1e-3,
+        "{} kg of axes left, room {room}",
+        left(axe)
+    );
+    assert!((left(stone) - 600.0).abs() < 1e-6, "{}", left(stone));
+    let wood_then = civ_agents::population::stores_now(&last, now, &params, &goods)[wood];
+    assert!(
+        last.stores[wood] - wood_then > 0.1,
+        "{} {wood_then}",
+        last.stores[wood]
+    );
+    assert!(
+        (left(wood) - wood_then).abs() < 0.02,
+        "{} kg of firewood left, {wood_then} kg held",
+        left(wood)
+    );
+}
+
+/// An edge a member's walk comes within sight of is an exit their household knows (brief §3.5):
+/// walked, on the edge the walk came to.
+#[test]
+fn a_walk_that_comes_within_sight_of_the_edge_makes_it_a_known_exit() {
+    let (mut sim, _, _, household) = scene();
+    assert!(sim.people().known_places.exits_of(household).is_empty());
+    let near = near_edge(&sim, home_of(&sim, household));
+    let member = sim.people().household(household).expect("lives").members[0];
+    let to = cell_centre(sim.map(), near as usize);
+    assert!(sim.with_ctx_for_tests(|pop, ctx| pop.walk_for_tests(ctx, member, to)));
+    let exits = sim.people().known_places.exits_of(household).to_vec();
+    assert_eq!(exits.len(), 1, "{exits:?}");
+    assert_eq!(exits[0].how, ExitHow::Walked);
+    let (w, h) = (sim.map().width, sim.map().height);
+    let edge = |c: u32| {
+        let (x, y) = (c % w, c / w);
+        [x == 0, x == w - 1, y == 0, y == h - 1]
+    };
+    assert_eq!(edge(exits[0].cell), edge(near), "{} {near}", exits[0].cell);
+    let radius = (sim.rules().people.places.sight_m / sim.map().cell_size_m).ceil() as u32;
+    assert!(
+        civ_agents::places::cells_within(exits[0].cell, near, w, 4 * radius),
+        "{} {near}",
+        exits[0].cell
+    );
+}
+
+/// A family sent into the valley knows the edge it came in by (brief §3.5): the one nearest where
+/// it was set down.
+#[test]
+fn a_family_sent_in_knows_the_edge_it_came_in_by() {
+    let mut sim = world_knowing(10, 50, &[50], true);
+    let hearth = sim.land().settlements[1].hearth_m;
+    let came = sim.spawn_family(hearth).expect("a family comes").household;
+    let home = home_of(&sim, came);
+    let map = sim.map();
+    let (w, h) = (map.width, map.height);
+    let c = cell_of(map, home) as u32;
+    let (x, y) = (c % w, c / w);
+    let near = [
+        (x, (0, y)),
+        (w - 1 - x, (w - 1, y)),
+        (y, (x, 0)),
+        (h - 1 - y, (x, h - 1)),
+    ]
+    .into_iter()
+    .min_by_key(|e| e.0)
+    .map(|e| e.1.1 * w + e.1.0)
+    .expect("an edge");
+    let exits = sim.people().known_places.exits_of(came).to_vec();
+    assert_eq!(exits.len(), 1, "{exits:?}");
+    assert_eq!(exits[0].how, ExitHow::CameBy);
+    assert!(
+        civ_agents::places::cells_within(exits[0].cell, near, w, 2),
+        "{} against {near}",
+        exits[0].cell
+    );
+}
+
+/// `household` knows an exit at `cell` as of `day`, walked.
+fn knew_exit(sim: &mut Sim, household: PermanentId, cell: u32, day: i64) {
+    let width = sim.map().width;
+    sim.people_mut_for_tests().known_places.learn_exit(
+        household,
+        cell,
+        day,
+        ExitHow::Walked,
+        None,
+        width,
+        1,
+    );
+}
+
+/// Word of an exit goes only to a household that knows none within sight of it (brief §3.5,
+/// §9.6(a)): one that knows an exit a few cells along the same edge is not told of it.
+#[test]
+fn an_exit_is_not_told_to_a_household_that_knows_one_near_it() {
+    let mut sim = world_knowing(10, 50, &[50], true);
+    let a = sim.land().settlements[0].id;
+    let homes = households_in(&sim, a);
+    let teller = homes[0].0;
+    let near = near_edge(&sim, home_of(&sim, teller));
+    let (w, h) = (sim.map().width, sim.map().height);
+    let along = if near / w == 0 || near / w == h - 1 {
+        near + 3
+    } else {
+        near + 3 * w
+    };
+    let day = sim.now().day_index();
+    {
+        let pop = sim.people_mut_for_tests();
+        for (x, _) in &homes {
+            pop.known_places.exits.remove(x);
+        }
+    }
+    knows_exit(&mut sim, teller, near);
+    for (x, _) in &homes[1..] {
+        knew_exit(&mut sim, *x, along, day - 9);
+    }
+    people_rules(&mut sim).places.share_told = 1.0;
+    sim.advance_minutes(2 * 24 * 60).expect("lives");
+    let pop = sim.people();
+    for (x, _) in &homes[1..] {
+        let known = pop.known_places.exits_of(*x);
+        assert!(
+            known.iter().all(|e| e.how != ExitHow::Told),
+            "{x}: {known:?}"
+        );
+    }
+}
+
+/// What a household holds of a place's food and of the exits it knows keeps to its rules (brief
+/// §3.3, §3.5): word never replaces what a member saw, nor newer word; a told impression is no
+/// sighting; exits are held in cell order, one known again is known as of the later day, people
+/// who come to live in another household bring the exits they knew, and a household forgotten
+/// forgets its exits.
+#[test]
+fn impressions_and_exits_held_keep_to_their_rules() {
+    let mut sim = world_knowing(10, 50, &[50], true);
+    let (a, b) = (sim.land().settlements[0].id, sim.land().settlements[1].id);
+    let homes = households_in(&sim, a);
+    let (h, g) = (homes[0].0, homes[1].0);
+    let w = sim.map().width;
+    let places = &mut sim.people_mut_for_tests().known_places;
+    let k = |places: &civ_agents::places::Places| {
+        places
+            .of(h)
+            .iter()
+            .find(|k| k.settlement == b)
+            .copied()
+            .expect("known")
+    };
+    places.saw_on_leaving(h, b, 0.25, 10);
+    places.hear_food(h, b, 0.9, 20);
+    let seen = k(places);
+    assert_eq!(
+        (seen.food, seen.food_day, seen.food_how),
+        (Some(0.25), Some(10), FoodHow::Seen)
+    );
+    assert_eq!(seen.seen_food(), Some(0.25));
+    if let Some(r) = places
+        .known
+        .get_mut(&h)
+        .and_then(|l| l.iter_mut().find(|k| k.settlement == b))
+    {
+        r.food = None;
+        r.food_day = None;
+    }
+    places.hear_food(h, b, 0.5, 20);
+    let told = k(places);
+    assert_eq!(
+        (told.food, told.food_day, told.food_how),
+        (Some(0.5), Some(20), FoodHow::Told)
+    );
+    assert_eq!(told.seen_food(), None, "word is no sighting");
+    places.hear_food(h, b, 0.7, 15);
+    assert_eq!(
+        k(places).food,
+        Some(0.5),
+        "older word does not replace newer"
+    );
+    places.hear_food(h, b, 0.9, 25);
+    assert_eq!((k(places).food, k(places).food_day), (Some(0.9), Some(25)));
+    places.exits.remove(&h);
+    places.exits.remove(&g);
+    places.learn_exit(h, 50 * w, 5, ExitHow::Walked, None, w, 2);
+    places.learn_exit(h, 10 * w, 6, ExitHow::Told, None, w, 2);
+    let cells: Vec<u32> = places.exits_of(h).iter().map(|e| e.cell).collect();
+    assert_eq!(cells, vec![10 * w, 50 * w], "in cell order");
+    assert!(!places.learn_exit(h, 51 * w, 9, ExitHow::Walked, None, w, 2));
+    let again = places.exits_of(h)[1];
+    assert_eq!((again.cell, again.first, again.last), (50 * w, 5, 9));
+    places.bring(h, g, Some(a));
+    assert_eq!(places.exits_of(g), places.exits_of(h));
+    places.forget(h);
+    assert!(places.exits_of(h).is_empty());
+}

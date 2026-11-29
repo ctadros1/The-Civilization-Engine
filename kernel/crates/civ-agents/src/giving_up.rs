@@ -37,6 +37,9 @@ pub struct GivingUpParams {
     /// The fixed temperature of the draw among the eligible plans, in shares of the horizon's
     /// need (the scores' unit).
     pub plan_temperature: f64,
+    /// Days within which a household that reconsidered and stayed is not told of again: one
+    /// entry for a spell of hunger, not one for every night the hazard fires.
+    pub stayed_told_days: f64,
     /// The longest walk a move is made in, hours from first light (and never longer than the
     /// day's light): a move beyond it is not made in slice 1 (held by the bound).
     pub walk_hours_day: f64,
@@ -73,6 +76,7 @@ impl GivingUpParams {
             viable_coverage: 0.5,
             survival_margin: 0.25,
             plan_temperature: 0.1,
+            stayed_told_days: 120.0,
             walk_hours_day: 8.0,
             walking_age_years: 4.0,
             collapse_depletion: 0.6,

@@ -7953,6 +7953,7 @@ fn chronicle_code(kind: ChronicleKind) -> u16 {
         ChronicleKind::LineTakenUp => 73,
         ChronicleKind::RoadLine => 74,
         ChronicleKind::Exiled => 75,
+        ChronicleKind::Stayed => 76,
     }
 }
 
@@ -8033,6 +8034,7 @@ fn chronicle_kind(code: u16) -> Option<ChronicleKind> {
         73 => Some(ChronicleKind::LineTakenUp),
         74 => Some(ChronicleKind::RoadLine),
         75 => Some(ChronicleKind::Exiled),
+        76 => Some(ChronicleKind::Stayed),
         _ => None,
     }
 }
@@ -16570,6 +16572,8 @@ mod tests {
         }
         assert_eq!(chronicle_code(ChronicleKind::Exiled), 75);
         assert_eq!(chronicle_kind(75), Some(ChronicleKind::Exiled));
-        assert_eq!(seen, 75, "codes 1 to 75, each read");
+        assert_eq!(chronicle_code(ChronicleKind::Stayed), 76);
+        assert_eq!(chronicle_kind(76), Some(ChronicleKind::Stayed));
+        assert_eq!(seen, 76, "codes 1 to 76, each read");
     }
 }

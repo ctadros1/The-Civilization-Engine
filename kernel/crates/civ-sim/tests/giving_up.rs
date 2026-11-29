@@ -2379,3 +2379,94 @@ fn impressions_and_exits_held_keep_to_their_rules() {
     places.forget(h);
     assert!(places.exits_of(h).is_empty());
 }
+
+/// The chronicle's entries telling that `household`'s people reconsidered and stayed, with what
+/// each said (1 stayed by choice, 2 could go nowhere).
+fn stayed_told(sim: &Sim, household: PermanentId) -> Vec<i64> {
+    let members = sim
+        .people()
+        .household(household)
+        .map(|x| x.members.clone())
+        .unwrap_or_default();
+    sim.people()
+        .chronicle
+        .iter()
+        .filter(|e| e.kind == civ_agents::history::ChronicleKind::Stayed)
+        .filter(|e| e.people.first().is_some_and(|p| members.contains(p)))
+        .map(|e| e.number.round() as i64)
+        .collect()
+}
+
+/// [`scene`]'s household knowing nowhere to go, hungry again before the next midnight.
+fn hungry_again(sim: &mut Sim, household: PermanentId) {
+    to_before_midnight(sim, 10);
+    hungry(sim, &[household], 0.5, 0.35);
+}
+
+#[test]
+fn a_household_that_could_go_nowhere_and_stayed_is_told_once_a_spell() {
+    let (mut sim, a, _, household) = scene();
+    sim.people_mut_for_tests().known_places.forget(household);
+    sim.advance_minutes(20).expect("lives");
+    assert!(sim.people().giving_up_tally.trapped >= 1);
+    assert_eq!(
+        stayed_told(&sim, household),
+        vec![2],
+        "told it could go nowhere"
+    );
+    let e = sim
+        .people()
+        .chronicle
+        .iter()
+        .rev()
+        .find(|e| e.kind == civ_agents::history::ChronicleKind::Stayed)
+        .expect("told");
+    assert_eq!(e.settlement, Some(a));
+    assert_eq!(e.place, None);
+    // The next night it stays again, untold: one entry for the spell.
+    let before = sim.people().giving_up_tally.stayed;
+    hungry_again(&mut sim, household);
+    sim.advance_minutes(20).expect("lives");
+    assert!(sim.people().giving_up_tally.stayed > before, "stayed again");
+    assert_eq!(stayed_told(&sim, household), vec![2]);
+    // With a day's window, the night after next is a new spell, and told.
+    people_rules(&mut sim).giving_up.stayed_told_days = 1.0;
+    sim.advance_minutes(24 * 60 - 30).expect("lives");
+    hungry_again(&mut sim, household);
+    sim.advance_minutes(20).expect("lives");
+    assert_eq!(stayed_told(&sim, household), vec![2, 2]);
+}
+
+#[test]
+fn a_world_loaded_mid_spell_does_not_tell_the_stay_again() {
+    let (mut sim, _, _, household) = scene();
+    sim.people_mut_for_tests().known_places.forget(household);
+    sim.advance_minutes(20).expect("lives");
+    assert_eq!(stayed_told(&sim, household), vec![2]);
+    let (_dir, saves) = temp_saves("giving-up-stayed-");
+    let saved = persist::save(&mut sim, &saves, SaveKind::Manual, "stayed").expect("saves");
+    let mut loaded = persist::load(&saved.path, content()).expect("loads");
+    for s in [&mut sim, &mut loaded] {
+        let before = s.people().giving_up_tally.stayed;
+        hungry_again(s, household);
+        s.advance_minutes(20).expect("lives");
+        assert!(s.people().giving_up_tally.stayed > before, "stayed again");
+        assert_eq!(stayed_told(s, household), vec![2]);
+    }
+    assert_eq!(loaded.people().chronicle, sim.people().chronicle);
+}
+
+#[test]
+fn a_household_that_moves_is_not_told_as_staying() {
+    let (mut sim, _, b, household) = scene();
+    // A place where it would be fed as a resident, seen so today: staying is dropped.
+    people_rules(&mut sim).giving_up.stranger_access = 1.0;
+    let day = sim.now().day_index();
+    seen(&mut sim, household, b, 1.0, day);
+    sim.advance_minutes(20).expect("lives");
+    assert!(
+        sim.people().moves.contains_key(&household),
+        "chose the move"
+    );
+    assert!(stayed_told(&sim, household).is_empty());
+}

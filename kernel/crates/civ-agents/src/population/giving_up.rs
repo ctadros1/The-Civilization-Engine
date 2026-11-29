@@ -135,13 +135,13 @@ impl Population {
                 Drawn::Go(m) if matches!(m.to, MoveTo::Exit(_)) => {
                     held.push((household, stay, stake));
                 }
-                d => self.carry_out(household, d),
+                d => self.carry_out(ctx, household, d),
             }
         }
         for (household, stay, stake) in held {
             self.refresh_kin();
             let (drawn, _) = self.reconsider(ctx, household, stay, stake, 1);
-            self.carry_out(household, drawn);
+            self.carry_out(ctx, household, drawn);
         }
     }
 
@@ -159,12 +159,13 @@ impl Population {
     }
 
     /// Household `household` does what it drew.
-    fn carry_out(&mut self, household: PermanentId, drawn: Drawn) {
+    fn carry_out(&mut self, ctx: &Ctx, household: PermanentId, drawn: Drawn) {
         let t = &mut self.giving_up_tally;
         match drawn {
             Drawn::Stay { trapped } => {
                 t.stayed += 1;
                 t.trapped += u64::from(trapped);
+                self.tell_stayed(ctx, household, trapped);
             }
             Drawn::Held => t.held_by_bound += 1,
             Drawn::Go(m) => {
@@ -175,6 +176,52 @@ impl Population {
                 self.moves.insert(household, m);
             }
         }
+    }
+
+    /// Tells of household `household` reconsidering and staying (`trapped`: staying was all it
+    /// could do), unless the chronicle told of it doing so within `stayed_told_days`: one entry
+    /// for a spell of hunger. The chronicle is saved and walked back only over that window, so a
+    /// world loaded mid-spell tells alike (ADR-0011 §4).
+    fn tell_stayed(&mut self, ctx: &Ctx, household: PermanentId, trapped: bool) {
+        let Some(x) = self.household(household) else {
+            return;
+        };
+        let settlement = x.settlement;
+        let Some(elder) = self.elder_of(household, ctx.now, ctx.params) else {
+            return;
+        };
+        let today = ctx.now.day_index();
+        let since = today - ctx.params.giving_up.stayed_told_days.ceil() as i64;
+        let members = &x.members;
+        let told = self
+            .chronicle
+            .iter()
+            .rev()
+            .take_while(|e| e.at.day_index() > since)
+            .any(|e| {
+                e.kind == ChronicleKind::Stayed
+                    && e.people.first().is_some_and(|p| members.contains(p))
+            });
+        if told {
+            return;
+        }
+        let name = ctx
+            .land
+            .settlements
+            .iter()
+            .find(|s| Some(s.id) == settlement)
+            .map(|s| s.name.clone())
+            .unwrap_or_default();
+        let number = if trapped { 2.0 } else { 1.0 };
+        self.chronicle_push(
+            ctx.now,
+            ChronicleKind::Stayed,
+            vec![elder],
+            settlement,
+            None,
+            number,
+            name,
+        );
     }
 
     /// Household `household` weighs its plans (brief §3.2–§3.3), on pass `pass` (0, or 1 for a

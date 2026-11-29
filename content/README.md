@@ -2278,6 +2278,7 @@ in plan §9):
 | `viable_quantile`, `viable_coverage` | A plan is believed viable when its coverage of the horizon's need at this quantile of the belief reaches this share. |
 | `survival_margin` | A plan more than this below the best plan's pessimistic coverage is dropped. |
 | `plan_temperature` | The fixed temperature of the draw among the eligible plans, in shares of the horizon's need. |
+| `stayed_told_days` | Days within which a household that reconsidered and stayed is not told of again in the chronicle. |
 | `walk_hours_day` | The longest move made, hours from first light (never past the day's light). |
 | `walking_age_years`, `collapse_depletion`, `carried_par` | Who is carried (younger, sick, or already past this share of their body's reserve), the effort of being carried, and the depletion no walker may pass by the walk's end. |
 | `outside_fed`, `outside_weight` | What a household believes of what lies beyond the map. |

@@ -988,6 +988,11 @@ pub enum ChronicleKind {
     /// lived, `place` where they were, `number` 1, and `name` that settlement's name. Before
     /// 2026-11-23 such a leaving was told as a household's ([`ChronicleKind::Left`]).
     Exiled,
+    /// A household whose hunger brought it to weigh leaving stayed (giving up, slice 1's "Not
+    /// yet"): `people` is the household's elder, `settlement` the household's, `place` none,
+    /// `number` 1 where it stayed over another plan it could carry out or 2 where staying was all
+    /// it could do, and `name` that settlement's name. Told once in `stayed_told_days`.
+    Stayed,
 }
 
 /// What happened to a road line, in a [`ChronicleKind::RoadLine`] entry. Numeric in saves: append
@@ -1445,6 +1450,25 @@ pub fn render(event: &ChronicleEvent, name_of: &dyn Fn(PermanentId) -> String) -
             let mut spans = vec![who, Span::Text(" was sent from ".to_owned())];
             spans.push(settlement(event));
             spans.push(Span::Text(" by a finding and left the valley.".to_owned()));
+            spans
+        }
+        ChronicleKind::Stayed => {
+            let Some(eldest) = person(0) else {
+                return vec![Span::Text("A hungry household stayed.".to_owned())];
+            };
+            let trapped = event.number.round() as i64 == 2;
+            let mut spans = vec![Span::Text("The household of ".to_owned()), eldest];
+            spans.push(Span::Text(if trapped {
+                " would have left ".to_owned()
+            } else {
+                " weighed leaving ".to_owned()
+            }));
+            spans.push(settlement(event));
+            spans.push(Span::Text(if trapped {
+                " but could go nowhere, and stayed.".to_owned()
+            } else {
+                " and stayed.".to_owned()
+            }));
             spans
         }
         ChronicleKind::TakenIn => {
@@ -1945,6 +1969,37 @@ mod tests {
         assert_eq!(
             plain(&spans),
             "Iver was sent from Hazelstead by a finding and left the valley."
+        );
+    }
+
+    #[test]
+    fn a_household_that_reconsidered_and_stayed_is_told_by_why() {
+        let (village, who) = (
+            PermanentId::from_raw(7).expect("non-zero"),
+            PermanentId::from_raw(9).expect("non-zero"),
+        );
+        let stayed = |number: f64| ChronicleEvent {
+            seq: 4,
+            at: SimTime::ZERO,
+            kind: ChronicleKind::Stayed,
+            people: vec![who],
+            settlement: Some(village),
+            place: None,
+            number,
+            name: "Hazelstead".to_owned(),
+            firm: None,
+        };
+        let name_of = |_| "Iver".to_owned();
+        let chose = render(&stayed(1.0), &name_of);
+        assert!(chose.contains(&Span::Person(who, "Iver".to_owned())));
+        assert!(chose.contains(&Span::Settlement(village, "Hazelstead".to_owned())));
+        assert_eq!(
+            plain(&chose),
+            "The household of Iver weighed leaving Hazelstead and stayed."
+        );
+        assert_eq!(
+            plain(&render(&stayed(2.0), &name_of)),
+            "The household of Iver would have left Hazelstead but could go nowhere, and stayed."
         );
     }
 }

@@ -1226,6 +1226,8 @@ viable_quantile = 0.2
 viable_coverage = 0.5
 survival_margin = 0.25
 plan_temperature = 0.1
+# A household that reconsidered and stayed is told of once in this many days (a season).
+stayed_told_days = 120.0
 walk_hours_day = 8.0
 walking_age_years = 4.0
 collapse_depletion = 0.6

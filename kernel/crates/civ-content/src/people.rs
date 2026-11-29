@@ -1354,6 +1354,7 @@ pub(crate) struct GivingUpFile {
     pub viable_coverage: f64,
     pub survival_margin: f64,
     pub plan_temperature: f64,
+    pub stayed_told_days: f64,
     pub walk_hours_day: f64,
     pub walking_age_years: f64,
     pub collapse_depletion: f64,
@@ -2898,6 +2899,7 @@ impl PeopleFile {
                     viable_coverage: g.viable_coverage,
                     survival_margin: g.survival_margin,
                     plan_temperature: g.plan_temperature,
+                    stayed_told_days: g.stayed_told_days,
                     walk_hours_day: g.walk_hours_day,
                     walking_age_years: g.walking_age_years,
                     collapse_depletion: g.collapse_depletion,
@@ -3056,6 +3058,12 @@ impl PeopleFile {
                 g.plan_temperature,
                 0.001,
                 10.0,
+            ),
+            (
+                "giving_up.stayed_told_days",
+                g.stayed_told_days,
+                1.0,
+                3650.0,
             ),
             ("giving_up.walk_hours_day", g.walk_hours_day, 0.5, 24.0),
             (

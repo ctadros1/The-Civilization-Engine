@@ -686,7 +686,6 @@ impl Population {
         if !self.order.learn(belief) {
             return;
         }
-        self.mend_reads_changed(belief.holder);
         // Knowing who of another settlement took from a store of one's own is evidence that
         // their polity harms one's own (M6c slice BI, ADR-0023 §2).
         if belief.taker.is_some()

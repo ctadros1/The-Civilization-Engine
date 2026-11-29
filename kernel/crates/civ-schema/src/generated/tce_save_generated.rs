@@ -58269,6 +58269,119 @@ impl ::core::fmt::Debug for PendingMoveSave<'_> {
       ds.finish()
   }
 }
+pub enum MendAskSaveOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+pub struct MendAskSave<'a> {
+  pub _tab: ::flatbuffers::Table<'a>,
+}
+
+impl<'a> ::flatbuffers::Follow<'a> for MendAskSave<'a> {
+  type Inner = MendAskSave<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+  }
+}
+
+impl<'a> MendAskSave<'a> {
+  pub const VT_HELPER: ::flatbuffers::VOffsetT = 4;
+  pub const VT_ASKERS: ::flatbuffers::VOffsetT = 6;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+    MendAskSave { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args MendAskSaveArgs<'args>
+  ) -> ::flatbuffers::WIPOffset<MendAskSave<'bldr>> {
+    let mut builder = MendAskSaveBuilder::new(_fbb);
+    builder.add_helper(args.helper);
+    if let Some(x) = args.askers { builder.add_askers(x); }
+    builder.finish()
+  }
+
+
+  #[inline]
+  pub fn helper(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(MendAskSave::VT_HELPER, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn askers(&self) -> Option<::flatbuffers::Vector<'a, u64>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, u64>>>(MendAskSave::VT_ASKERS, None)}
+  }
+}
+
+impl ::flatbuffers::Verifiable for MendAskSave<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.visit_table(pos)?
+     .visit_field::<u64>("helper", Self::VT_HELPER, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, u64>>>("askers", Self::VT_ASKERS, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct MendAskSaveArgs<'a> {
+    pub helper: u64,
+    pub askers: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, u64>>>,
+}
+impl<'a> Default for MendAskSaveArgs<'a> {
+  #[inline]
+  fn default() -> Self {
+    MendAskSaveArgs {
+      helper: 0,
+      askers: None,
+    }
+  }
+}
+
+pub struct MendAskSaveBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> MendAskSaveBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_helper(&mut self, helper: u64) {
+    self.fbb_.push_slot::<u64>(MendAskSave::VT_HELPER, helper, 0);
+  }
+  #[inline]
+  pub fn add_askers(&mut self, askers: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , u64>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(MendAskSave::VT_ASKERS, askers);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> MendAskSaveBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    MendAskSaveBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> ::flatbuffers::WIPOffset<MendAskSave<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    ::flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl ::core::fmt::Debug for MendAskSave<'_> {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    let mut ds = f.debug_struct("MendAskSave");
+      ds.field("helper", &self.helper());
+      ds.field("askers", &self.askers());
+      ds.finish()
+  }
+}
 pub enum ContactSaveOffset {}
 #[derive(Copy, Clone, PartialEq)]
 
@@ -59331,6 +59444,9 @@ impl<'a> PlacesSave<'a> {
   pub const VT_TELEGRAMS: ::flatbuffers::VOffsetT = 42;
   pub const VT_EXITS: ::flatbuffers::VOffsetT = 44;
   pub const VT_MOVES: ::flatbuffers::VOffsetT = 46;
+  pub const VT_MEND_WORKED: ::flatbuffers::VOffsetT = 48;
+  pub const VT_MEND_DAY: ::flatbuffers::VOffsetT = 50;
+  pub const VT_MEND_ASKS: ::flatbuffers::VOffsetT = 52;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -59342,7 +59458,9 @@ impl<'a> PlacesSave<'a> {
     args: &'args PlacesSaveArgs<'args>
   ) -> ::flatbuffers::WIPOffset<PlacesSave<'bldr>> {
     let mut builder = PlacesSaveBuilder::new(_fbb);
+    builder.add_mend_day(args.mend_day);
     builder.add_draws_day(args.draws_day);
+    if let Some(x) = args.mend_asks { builder.add_mend_asks(x); }
     if let Some(x) = args.moves { builder.add_moves(x); }
     if let Some(x) = args.exits { builder.add_exits(x); }
     if let Some(x) = args.telegrams { builder.add_telegrams(x); }
@@ -59364,6 +59482,7 @@ impl<'a> PlacesSave<'a> {
     if let Some(x) = args.unmatched { builder.add_unmatched(x); }
     if let Some(x) = args.contacts { builder.add_contacts(x); }
     if let Some(x) = args.list { builder.add_list(x); }
+    builder.add_mend_worked(args.mend_worked);
     builder.finish()
   }
 
@@ -59522,6 +59641,27 @@ impl<'a> PlacesSave<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<PendingMoveSave>>>>(PlacesSave::VT_MOVES, None)}
   }
+  #[inline]
+  pub fn mend_worked(&self) -> bool {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<bool>(PlacesSave::VT_MEND_WORKED, Some(false)).unwrap()}
+  }
+  #[inline]
+  pub fn mend_day(&self) -> i64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<i64>(PlacesSave::VT_MEND_DAY, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn mend_asks(&self) -> Option<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<MendAskSave<'a>>>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<MendAskSave>>>>(PlacesSave::VT_MEND_ASKS, None)}
+  }
 }
 
 impl ::flatbuffers::Verifiable for PlacesSave<'_> {
@@ -59552,6 +59692,9 @@ impl ::flatbuffers::Verifiable for PlacesSave<'_> {
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<TelegramSave>>>>("telegrams", Self::VT_TELEGRAMS, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<KnownExitSave>>>>("exits", Self::VT_EXITS, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<PendingMoveSave>>>>("moves", Self::VT_MOVES, false)?
+     .visit_field::<bool>("mend_worked", Self::VT_MEND_WORKED, false)?
+     .visit_field::<i64>("mend_day", Self::VT_MEND_DAY, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<MendAskSave>>>>("mend_asks", Self::VT_MEND_ASKS, false)?
      .finish();
     Ok(())
   }
@@ -59579,6 +59722,9 @@ pub struct PlacesSaveArgs<'a> {
     pub telegrams: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<TelegramSave<'a>>>>>,
     pub exits: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<KnownExitSave<'a>>>>>,
     pub moves: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<PendingMoveSave<'a>>>>>,
+    pub mend_worked: bool,
+    pub mend_day: i64,
+    pub mend_asks: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<MendAskSave<'a>>>>>,
 }
 impl<'a> Default for PlacesSaveArgs<'a> {
   #[inline]
@@ -59606,6 +59752,9 @@ impl<'a> Default for PlacesSaveArgs<'a> {
       telegrams: None,
       exits: None,
       moves: None,
+      mend_worked: false,
+      mend_day: 0,
+      mend_asks: None,
     }
   }
 }
@@ -59704,6 +59853,18 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> PlacesSaveBuilder<'a, 'b, A> 
     self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(PlacesSave::VT_MOVES, moves);
   }
   #[inline]
+  pub fn add_mend_worked(&mut self, mend_worked: bool) {
+    self.fbb_.push_slot::<bool>(PlacesSave::VT_MEND_WORKED, mend_worked, false);
+  }
+  #[inline]
+  pub fn add_mend_day(&mut self, mend_day: i64) {
+    self.fbb_.push_slot::<i64>(PlacesSave::VT_MEND_DAY, mend_day, 0);
+  }
+  #[inline]
+  pub fn add_mend_asks(&mut self, mend_asks: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , ::flatbuffers::ForwardsUOffset<MendAskSave<'b >>>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(PlacesSave::VT_MEND_ASKS, mend_asks);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> PlacesSaveBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     PlacesSaveBuilder {
@@ -59743,6 +59904,9 @@ impl ::core::fmt::Debug for PlacesSave<'_> {
       ds.field("telegrams", &self.telegrams());
       ds.field("exits", &self.exits());
       ds.field("moves", &self.moves());
+      ds.field("mend_worked", &self.mend_worked());
+      ds.field("mend_day", &self.mend_day());
+      ds.field("mend_asks", &self.mend_asks());
       ds.finish()
   }
 }

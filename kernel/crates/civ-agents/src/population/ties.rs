@@ -50,7 +50,6 @@ impl Population {
             ctx.now.day_index(),
             &ctx.params.ties,
         );
-        self.mend_reads_changed(holder);
     }
 
     /// [`Population::note_tie`]: for tests.

@@ -96,20 +96,18 @@ impl Population {
     /// have someone of that age, and someone who may work on the home begun. Ages are read as at
     /// the day's start, so that whenever in the day the asks are worked out, in this world or in
     /// one loaded that day, they are the same; a change of a household's members has them worked
-    /// out again ([`Population::members_changed`]), and so does a home moving (which reorders kin
-    /// by distance) or a tie or belief of someone whose ties or beliefs they read
-    /// ([`Population::mend_reads_changed`]).
+    /// out again ([`Population::members_changed`]). What else they read (ties, beliefs, where
+    /// homes stand) may change during the day; the asks made stand until the next, and are saved,
+    /// so a world loaded mid-day asks as the one saved did (ADR-0011 §4).
     fn mend_asks_today(&mut self, ctx: &Ctx) {
         let day = ctx.now.day_index();
-        let key = (day, self.homes_moved);
-        if self.mend_asks.worked_out == Some(key) {
+        if self.mend_asks.worked_out == Some(day) {
             return;
         }
         let at = SimTime::from_minutes(day * MINUTES_PER_DAY);
         self.refresh_kin();
         let catalog = ctx.catalog;
         let mut asks: FastMap<PermanentId, Vec<PermanentId>> = FastMap::default();
-        let mut read: Vec<PermanentId> = Vec::new();
         let mut ids: Vec<PermanentId> = self.households.iter().map(|(_, x)| x.id).collect();
         ids.sort_unstable();
         for id in ids {
@@ -167,8 +165,6 @@ impl Population {
                 continue;
             };
             let candidates = self.mend_candidates(ctx, x, at);
-            read.push(id);
-            read.extend(&candidates);
             let mut helper = candidates
                 .iter()
                 .copied()
@@ -194,25 +190,35 @@ impl Population {
                 asks.entry(h).or_default().push(id);
             }
         }
-        read.sort_unstable();
-        read.dedup();
         self.mend_asks = MendAsks {
-            worked_out: Some(key),
+            worked_out: Some(day),
             asks,
-            read,
         };
     }
 
-    /// Person `holder`'s ties or beliefs changed: if the day's asks read them (as the asker's
-    /// ties to its neighbours' elders, or what the one asked believes of the asker and whom it
-    /// regards), they are worked out again, as a save made now would have them (ADR-0011 §4).
-    pub(super) fn mend_reads_changed(&mut self, holder: PermanentId) {
-        if self.mend_asks.worked_out.is_some()
-            && let Some(p) = self.person(holder)
-            && self.mend_asks.read.binary_search(&p.household).is_ok()
-        {
-            self.mend_asks.worked_out = None;
-        }
+    /// The day's asks as kept, for a save: the day they were worked out (none until they are,
+    /// or once let go) and, by the one asked in id order, those asking it.
+    pub fn mend_asks_kept(&self) -> (Option<i64>, Vec<(PermanentId, Vec<PermanentId>)>) {
+        let mut v: Vec<(PermanentId, Vec<PermanentId>)> = self
+            .mend_asks
+            .asks
+            .iter()
+            .map(|(h, a)| (*h, a.clone()))
+            .collect();
+        v.sort_unstable();
+        (self.mend_asks.worked_out, v)
+    }
+
+    /// Sets the day's asks as a save kept them ([`Population::mend_asks_kept`]).
+    pub fn restore_mend_asks(
+        &mut self,
+        worked_out: Option<i64>,
+        asks: Vec<(PermanentId, Vec<PermanentId>)>,
+    ) {
+        self.mend_asks = MendAsks {
+            worked_out,
+            asks: asks.into_iter().collect(),
+        };
     }
 
     /// Whether household `h` may be asked to do the building work `wanting` for a household whose

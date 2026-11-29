@@ -3128,6 +3128,13 @@ table PendingMoveSave {
   movers: [MoverSave] (id: 7);
 }
 
+// Within schema 221 (the day's asks for help with building work, saved): the households asking
+// household `helper` today to mend a building of theirs, in id order.
+table MendAskSave {
+  helper: ulong (id: 0);
+  askers: [ulong] (id: 1);
+}
+
 // Schema 52 (M5a slice AM, visits): what passed in a year (from 0) between people of `from` and
 // the settlement `to`: visits to its hearth, the minutes spent there, marriages into it.
 table ContactSave {
@@ -3241,6 +3248,12 @@ table PlacesSave {
   // household and cell, and the moves of households that gave up, by household.
   exits: [KnownExitSave] (id: 20);
   moves: [PendingMoveSave] (id: 21);
+  // Appended within schema 221: the day's asks for help with building work, worked out once a
+  // day and kept until the next (`mend_worked` false until they are, or once let go), so a world
+  // loaded mid-day asks as the one saved did (ADR-0011 §4).
+  mend_worked: bool (id: 22);
+  mend_day: long (id: 23);
+  mend_asks: [MendAskSave] (id: 24);
 }
 
 // Section "relation" (schema 63, M5c slice AT, ADR-0020 §3): what each person believes of the

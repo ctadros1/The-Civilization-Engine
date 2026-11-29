@@ -753,7 +753,7 @@ pub struct Population {
     /// activity since ([`Population::take_up`]), each at most once. Some have drawn since or done
     /// something else; each read keeps those still on their way. Derived, never saved.
     water_trips: std::sync::Mutex<WaterTrips>,
-    /// The day's asks for help with mending (research 11-04 §1.6). Derived each day, not saved.
+    /// The day's asks for help with mending (research 11-04 §1.6): worked out once a day, saved.
     mend_asks: MendAsks,
     /// Per household helping another with a first home (help with mending's asks), the day and
     /// the household whose home its plan begins, when its plan that day is to begin one: the
@@ -1199,15 +1199,15 @@ type HomeGround = (BuildingSpec, Vec<StageNeeds>, f64);
 /// ([`Population::home_ground`]).
 type HomeGrounds = (i64, FastMap<u64, (Vec<u64>, LandMark, Option<HomeGround>)>);
 
-/// The day's asks for help with building work ([`Population::mend_asks_today`]).
+/// The day's asks for help with building work ([`Population::mend_asks_today`]): worked out at
+/// the day's first ask and kept, and saved, until the next day or a change of a household's
+/// members, so a world loaded mid-day asks as the one saved did (ADR-0011 §4).
 #[derive(Clone, Debug, Default)]
 struct MendAsks {
-    /// The day and the count of homes moved they were worked out at; `None` once let go.
-    worked_out: Option<(i64, u64)>,
-    /// For each household asked, the households that asked it.
+    /// The day they were worked out; `None` until they are, or once let go.
+    worked_out: Option<i64>,
+    /// For each household asked, the households that asked it, in id order.
     asks: FastMap<PermanentId, Vec<PermanentId>>,
-    /// The households whose people's ties and beliefs the working-out read, in id order.
-    read: Vec<PermanentId>,
 }
 
 /// The day's list of those who may be on their way to draw water, by cell

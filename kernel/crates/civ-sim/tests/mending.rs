@@ -1236,8 +1236,8 @@ fn able_to_mend(sim: &Sim, others: &[PermanentId]) -> Vec<PermanentId> {
 /// §9 "The day's asks for help as a load finds them", the first input not tracked: a tie formed
 /// mid-day reorders the tied neighbours a household asks. An elder household with a leaking hut
 /// and no kin holds a tie to one neighbour's elder in the morning, and asks it; at 10:00 its
-/// elder comes to regard another neighbour's elder more. A world saved then, working the asks
-/// out afresh, would ask the other; it goes on as the unsaved one does.
+/// elder comes to regard another neighbour's elder more. The morning's asks stand until the
+/// next day and are saved, so a world saved then goes on as the unsaved one does.
 #[test]
 fn a_world_saved_after_an_askers_tie_to_another_neighbour_grows_mid_day_goes_on_alike() {
     let (mut sim, asker, _, others) = leaking_to_save(3, 67.0);
@@ -1270,19 +1270,19 @@ fn a_world_saved_after_an_askers_tie_to_another_neighbour_grows_mid_day_goes_on_
         tied[0].0, second,
         "the second now the best regarded: {tied:?}"
     );
-    // Worked out afresh, as a world loaded now would, the asks go to the second, not to the
-    // first the morning's asks named; the unsaved world, its asks let go, finds the same.
+    // Worked out afresh the asks would go to the second; the morning's asks, to the first, stand
+    // until the next day, and are saved, so a world loaded now asks the first too.
     let [now_kept, now_fresh] = kept_and_fresh(&mut sim);
     assert_eq!(asked_by(&now_fresh, asker), Some(second), "{now_fresh:?}");
-    assert_eq!(now_kept, now_fresh, "the morning's asks let go: {kept:?}");
+    assert_eq!(now_kept, kept, "the morning's asks stand: {now_kept:?}");
     saves_and_goes_on_alike(&mut sim, 48);
 }
 
 /// §9 "The day's asks for help as a load finds them", the first input not tracked, through what
 /// the one asked believes: an elder household with a leaking hut and no kin asks the better
 /// regarded of two neighbours it holds ties with; at 10:00 that neighbour's elder sees the
-/// asker's elder take from its store, and from then would refuse it. A world saved then, working
-/// the asks out afresh, would ask the other; it goes on as the unsaved one does.
+/// asker's elder take from its store, and from then would refuse it. The morning's asks stand
+/// until the next day and are saved, so a world saved then goes on as the unsaved one does.
 #[test]
 fn a_world_saved_after_the_neighbour_an_asker_asks_sees_it_take_mid_day_goes_on_alike() {
     use civ_agents::crime::{Belief, Incident, KnownAmount, Outcome, Source};
@@ -1362,19 +1362,20 @@ fn a_world_saved_after_the_neighbour_an_asker_asks_sees_it_take_mid_day_goes_on_
             },
         );
     });
-    // Worked out afresh, as a world loaded now would, the asks go to the second, the first
-    // refusing; the unsaved world, its asks let go, finds the same.
+    // Worked out afresh the asks would go to the second, the first refusing; the morning's
+    // asks, to the first, stand until the next day, and are saved, so a world loaded now asks
+    // the first too.
     let [now_kept, now_fresh] = kept_and_fresh(&mut sim);
     assert_eq!(asked_by(&now_fresh, asker), Some(second), "{now_fresh:?}");
-    assert_eq!(now_kept, now_fresh, "the morning's asks let go: {kept:?}");
+    assert_eq!(now_kept, kept, "the morning's asks stand: {now_kept:?}");
     saves_and_goes_on_alike(&mut sim, 48);
 }
 
 /// §9 "The day's asks for help as a load finds them", the second input not tracked: a kin
 /// household's home moving mid-day reorders the kin a household asks, the nearest first. An
 /// elder household with a leaking hut asks the nearer of its two kin households in the morning;
-/// at 10:00 the farther one's home moves to beside it. A world saved then, working the asks out
-/// afresh, would ask that one; it goes on as the unsaved one does.
+/// at 10:00 the farther one's home moves to beside it. The morning's asks stand until the next
+/// day and are saved, so a world saved then goes on as the unsaved one does.
 #[test]
 fn a_world_saved_after_an_askers_farther_kin_move_beside_it_mid_day_goes_on_alike() {
     let (mut sim, asker, _, others) = leaking_to_save(3, 67.0);
@@ -1417,11 +1418,12 @@ fn a_world_saved_after_an_askers_farther_kin_move_beside_it_mid_day_goes_on_alik
         dist(&sim, far) < dist(&sim, near),
         "the farther kin now the nearer"
     );
-    // Worked out afresh, as a world loaded now would, the asks go to the kin now beside it, not
-    // to the one the morning's asks named; the unsaved world, its asks let go, finds the same.
+    // Worked out afresh the asks would go to the kin now beside it; the morning's asks, to the
+    // nearer kin of the morning, stand until the next day, and are saved, so a world loaded now
+    // asks that one too.
     let [now_kept, now_fresh] = kept_and_fresh(&mut sim);
     assert_eq!(asked_by(&now_fresh, asker), Some(far), "{now_fresh:?}");
-    assert_eq!(now_kept, now_fresh, "the morning's asks let go: {kept:?}");
+    assert_eq!(now_kept, kept, "the morning's asks stand: {now_kept:?}");
     saves_and_goes_on_alike(&mut sim, 48);
 }
 

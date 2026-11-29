@@ -13673,7 +13673,16 @@ and M6a gives rivers a daily flow.
        question for the owner); a wired casing's share under ADR-0037.
     9. *Why village500 dies out in its second year* (seen in bench_village's two-year runs, §9
        2026-11-29, bounded hiring revisited): 536 people at day 660 and none by day 900, at either
-       hiring setting; diagnose with the run's report before anything is tuned.
+       hiring setting. *Diagnosed in part 2026-11-29* (temporary prints in `bench_village`, not
+       kept): it sows 45.8 ha in its first year and 73.2 ha in its second, on 293 fields of 0.25 ha
+       made by day 300 and barely one more after, while 520 people need about 156 ha at emmer's
+       900 kg/ha; its 545 days of provisions run out at about day 670, before a third harvest, and
+       then 58 households leave the map and about 250 people die of hunger by day 800. Field
+       making stops though the 30-minute walk reaches about 1,250 ha and stores fall to about 100
+       days, so a field's siting (24 candidates a field) failing near a 500-person camp is the lead,
+       not labour or motive; the bench founds 500 in one band (widening the content's 30-125), so
+       it may be that workload's alone. Next: count the siting's rejections by reason in that
+       world and in a band of 125.
     **Done or blocked, so not surveyed again:** the field scan's bound, world 2's fifty years, the
     100k workload's figure, the road lines, a line being laid passing to an heir and the water table
     above a pipe are done; a gas or current hookup passing is decided (it stays in the gone

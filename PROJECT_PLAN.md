@@ -13593,8 +13593,10 @@ and M6a gives rivers a daily flow.
        wait on their own reviews. *Chain 208 green 2026-11-29*; verification fast-forwarded to
        `a373a82b`. *Why they stay* (2026-11-29, `claude/giving-up-reasons`): the run report now
        gives the physical screen's drops by the first test failed, and the trapped who knew no
-       place or exit (counters only). In `neighbours --years 4 --wave-year 1 --wave-households 20
-       --wave-months 1` (seed 1): 297 reconsidered, 248 stayed, 244 trapped, none of them
+       place or exit (counters only). In one run of `neighbours --years 4 --wave-year 1
+       --wave-households 20 --wave-months 1` (seed 1; each run draws its own world identity, so
+       this is one sample, and slice 1's own head drew 316 reconsidered and 278 stayed in
+       another): 297 reconsidered, 248 stayed, 244 trapped, none of them
        unaware; of 8,329 plans screened out, 5,377 had no walker, 1,961 could not carry their
        carried, 970 lacked the walk's food, 11 water, 9 a walker's collapse, 1 a route. So the
        hungry stay because every member is under four or past `collapse_depletion` (0.6) when

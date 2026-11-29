@@ -538,10 +538,14 @@ fn make(saves: &Path, groups: u32, people: u32, years: i64, size: u32) -> Result
     let dir = SaveDir::create(world_dir, civ_schema::SAVE_EXTENSION).map_err(|e| e.to_string())?;
     let days = years * DAYS_PER_YEAR;
     let mut walls: Vec<f64> = Vec::with_capacity(days as usize);
+    // A sewer's leak reaching a well (plan §8 28, seventh: the reach probe, report only): the
+    // contagion's moves are kept 400 days, so each day's arrivals are counted as they are made.
+    let mut leaks = Leaks::default();
     for day in 1..=days {
         let t = Instant::now();
         sim.advance_minutes(DAY).map_err(|e| e.to_string())?;
         walls.push(t.elapsed().as_secs_f64());
+        leaks.count(&sim);
         if sim.people().living() == 0 {
             say(format!("day {}: the land is empty", sim.now().day_index()));
             break;
@@ -603,6 +607,7 @@ fn make(saves: &Path, groups: u32, people: u32, years: i64, size: u32) -> Result
     if proposed == 0 {
         say("  none".to_owned());
     }
+    reach(&sim, &leaks);
     // The control: whether any of it reached where nobody was taught (ADR-0036: a world without
     // them lives as before), as people may carry it there.
     for s in &sim.land().settlements {
@@ -638,4 +643,74 @@ fn make(saves: &Path, groups: u32, people: u32, years: i64, size: u32) -> Result
         sim.people().living()
     ));
     Ok(())
+}
+
+/// Sewer leaks that reached a well, counted day by day as the contagion makes them.
+#[derive(Default)]
+struct Leaks {
+    /// The last day counted.
+    day: Option<i64>,
+    /// Arrivals at a well from a sewer's leak, and their doses.
+    arrived: u64,
+    doses: f64,
+    /// The wells they reached.
+    wells: BTreeSet<PermanentId>,
+}
+
+impl Leaks {
+    /// Counts the arrivals made since the last day counted.
+    fn count(&mut self, sim: &Sim) {
+        use civ_agents::contagion::{How, Node};
+        let today = sim.now().day_index();
+        let since = self.day.unwrap_or(i64::MIN);
+        for m in sim.people().contagion.moves.iter().rev() {
+            if m.day <= since {
+                break;
+            }
+            if let (How::Arrived, Node::Sewer(_), Node::Well(w)) = (m.how, m.from, m.to) {
+                self.arrived += 1;
+                self.doses += m.amount;
+                self.wells.insert(w);
+            }
+        }
+        self.day = Some(today);
+    }
+}
+
+/// Whether the conveyance, tip and sewer slices were reached in this life (plan §8 28, seventh;
+/// report only): lines and vehicles nobody was left to keep taken up, road lines passed, tips
+/// opened and covered, sewers laid and their leaks reaching a well.
+fn reach(sim: &Sim, leaks: &Leaks) {
+    use civ_agents::history::{ChronicleKind as K, RoadStep};
+    let told = |kind: K| {
+        sim.people()
+            .chronicle
+            .iter()
+            .filter(|e| e.kind == kind)
+            .count()
+    };
+    let passed = sim
+        .people()
+        .chronicle
+        .iter()
+        .filter(|e| e.kind == K::RoadLine && e.number.round() as i64 == RoadStep::Passed as i64)
+        .count();
+    let polities = &sim.people().polities;
+    let tips: usize = polities.iter().map(|p| p.tips.len()).sum();
+    let covered = polities
+        .iter()
+        .flat_map(|p| p.tips.iter())
+        .filter(|t| t.covered_kg > 0.0)
+        .count();
+    let sewers: usize = polities.iter().map(|p| p.sewers.len()).sum();
+    say(format!(
+        "reach: lines taken up {}, vehicles taken up {}, road lines passed {passed}; tips {tips} \
+         ({covered} covered); sewers {sewers}, their leaks reaching a well {} times ({:.1} doses, \
+         {} wells)",
+        told(K::LineTakenUp),
+        told(K::VehicleTakenUp),
+        leaks.arrived,
+        leaks.doses,
+        leaks.wells.len()
+    ));
 }

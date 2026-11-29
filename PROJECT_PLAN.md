@@ -10845,6 +10845,16 @@ and M6a gives rivers a daily flow.
       3.79). Against demo 91 on 0acf11e: 928 people, 0.93 s a day. The day's slices changed
       nothing the demo shows: still no M11 instrument built, no M11 law proposed; Thorndale holds
       7 of 2,000 kg of iron ore kept.
+      **Demo run 154** on development d481c161 (node3, 2026-11-28, 2 h 26 min;
+      [record](demos/m11/m11-demo-8y-d481c16.txt)): 8 years, 2,920 days, 922 people in 6
+      settlements; saved 21.1 MB and loaded 922 against 922; 2.94 s a day (p50 1.23, p95 12.64),
+      node3's usual pace (3.21 and 3.30 s a day in its two earlier eight-year runs). The taught
+      settlements came to 153 (Thorndale, 7 knowing any of M11), 148 (Stonefield, 2) and 157
+      (Sedgehollow, 7, wanting a dynamo and a telegraph instrument, holding 0 of 2,096 kg of iron
+      ore kept); the controls 148-160. Still no M11 instrument, dynamo or line built and no M11 law
+      proposed. Stonefield's nearest copper ore, 0.5 km from the hearth, is 7.8 hours' walk by
+      the way there, so beyond a walk of 60 minutes like every other body. Report-only; nothing
+      nudged.
     - *Research 08-24, §7 (2026-11-20): the dishes' wood a kilogram, checked once built* (§9, "The
       dishes' figures checked"; §8 21, sixth). The figures the dish-skipping hearth charges were
       read again. **Groats hold:** USDA's plain oatmeal cooked with water is 71 kcal a 100 g against

@@ -13643,9 +13643,10 @@ and M6a gives rivers a daily flow.
     1. *Giving up, slice 1: its long run and node3 bench, then promotion* (27's fourth): long run 155
        and bench 157 on `a373a82b`; the same long run answers slice 1's "Gate C and the dashboard's
        Moves rows over a long run" and its NUDGE's revisit.
-    2. *The twenty-first coverage pass* (backlog E; *done 2026-11-29*, §9, "The twenty-first coverage pass"): giving up's slice 1 (`d9676e60`..`cb779c22`,
+    2. *The twenty-first coverage pass* (backlog E): giving up's slice 1 (`d9676e60`..`cb779c22`,
        the run report's reason counters with it) broken decision by decision against its tests,
-       a scene for each break no test catches (`claude/coverage-21`, begun 2026-11-29).
+       a scene for each break no test catches (`claude/coverage-21`, begun 2026-11-29). *Done
+       2026-11-29* (§9, "The twenty-first coverage pass"): 121 breaks, 22 new scenes, no bug.
     3. *The day's asks, within a day* (§9's 2026-11-25 "Not yet"): a tie formed or a regard moved
        mid-day, a kin home moving, and the elder's age `refuses` reads, each a mid-day save scene
        (ADR-0011 §4), a fix only if one diverges; with them §7's "a world saved between a helper's

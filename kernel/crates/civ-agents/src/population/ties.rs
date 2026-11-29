@@ -50,6 +50,20 @@ impl Population {
             ctx.now.day_index(),
             &ctx.params.ties,
         );
+        self.mend_reads_changed(holder);
+    }
+
+    /// [`Population::note_tie`]: for tests.
+    #[doc(hidden)]
+    pub fn note_tie_for_tests(
+        &mut self,
+        ctx: &Ctx,
+        holder: PermanentId,
+        to: PermanentId,
+        act: Act,
+        units: f64,
+    ) {
+        self.note_tie(ctx, holder, to, act, units, 0.0);
     }
 
     /// Records an act between households `a` and `b`: `who` (or else the member who stands for

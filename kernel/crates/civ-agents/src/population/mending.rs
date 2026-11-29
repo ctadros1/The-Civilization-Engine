@@ -76,7 +76,11 @@ impl Population {
     /// once a day ([`Population::mend_asks_today`]).
     pub(super) fn asking_to_mend(&mut self, ctx: &Ctx, helper: PermanentId) -> Vec<PermanentId> {
         self.mend_asks_today(ctx);
-        self.mend_asks.1.get(&helper).cloned().unwrap_or_default()
+        self.mend_asks
+            .asks
+            .get(&helper)
+            .cloned()
+            .unwrap_or_default()
     }
 
     /// Whether household `helper` mends household `owner`'s buildings today.
@@ -92,16 +96,20 @@ impl Population {
     /// have someone of that age, and someone who may work on the home begun. Ages are read as at
     /// the day's start, so that whenever in the day the asks are worked out, in this world or in
     /// one loaded that day, they are the same; a change of a household's members has them worked
-    /// out again ([`Population::members_changed`]).
+    /// out again ([`Population::members_changed`]), and so does a home moving (which reorders kin
+    /// by distance) or a tie or belief of someone whose ties or beliefs they read
+    /// ([`Population::mend_reads_changed`]).
     fn mend_asks_today(&mut self, ctx: &Ctx) {
         let day = ctx.now.day_index();
-        if self.mend_asks.0 == Some(day) {
+        let key = (day, self.homes_moved);
+        if self.mend_asks.worked_out == Some(key) {
             return;
         }
         let at = SimTime::from_minutes(day * MINUTES_PER_DAY);
         self.refresh_kin();
         let catalog = ctx.catalog;
         let mut asks: FastMap<PermanentId, Vec<PermanentId>> = FastMap::default();
+        let mut read: Vec<PermanentId> = Vec::new();
         let mut ids: Vec<PermanentId> = self.households.iter().map(|(_, x)| x.id).collect();
         ids.sort_unstable();
         for id in ids {
@@ -159,6 +167,8 @@ impl Population {
                 continue;
             };
             let candidates = self.mend_candidates(ctx, x, at);
+            read.push(id);
+            read.extend(&candidates);
             let mut helper = candidates
                 .iter()
                 .copied()
@@ -184,7 +194,25 @@ impl Population {
                 asks.entry(h).or_default().push(id);
             }
         }
-        self.mend_asks = (Some(day), asks);
+        read.sort_unstable();
+        read.dedup();
+        self.mend_asks = MendAsks {
+            worked_out: Some(key),
+            asks,
+            read,
+        };
+    }
+
+    /// Person `holder`'s ties or beliefs changed: if the day's asks read them (as the asker's
+    /// ties to its neighbours' elders, or what the one asked believes of the asker and whom it
+    /// regards), they are worked out again, as a save made now would have them (ADR-0011 §4).
+    pub(super) fn mend_reads_changed(&mut self, holder: PermanentId) {
+        if self.mend_asks.worked_out.is_some()
+            && let Some(p) = self.person(holder)
+            && self.mend_asks.read.binary_search(&p.household).is_ok()
+        {
+            self.mend_asks.worked_out = None;
+        }
     }
 
     /// Whether household `h` may be asked to do the building work `wanting` for a household whose
@@ -209,7 +237,7 @@ impl Population {
                         .iter()
                         .filter_map(|m| self.person(*m))
                         .any(|p| Self::of_building_age(ctx, p, at)))
-        }) && !self.refuses(ctx, h, elder)
+        }) && !self.refuses_at(ctx, h, elder, at)
     }
 
     /// Whom household `x` would ask to mend, in order: its people's close kin's households of
@@ -257,6 +285,25 @@ impl Population {
         tied.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
         kin.extend(tied.into_iter().map(|(_, h)| h));
         kin
+    }
+
+    /// The day's asks for help with building work as kept, and as a world loaded now would work
+    /// them out afresh, each as (the one asked, those asking it) by the one asked; the kept asks
+    /// stay as they were: for tests.
+    #[doc(hidden)]
+    pub fn mend_asks_for_tests(&mut self, ctx: &Ctx) -> [Vec<(PermanentId, Vec<PermanentId>)>; 2] {
+        self.mend_asks_today(ctx);
+        let kept = self.mend_asks.clone();
+        self.mend_asks.worked_out = None;
+        self.mend_asks_today(ctx);
+        let fresh = std::mem::replace(&mut self.mend_asks, kept);
+        let listed = |asks: &FastMap<PermanentId, Vec<PermanentId>>| {
+            let mut v: Vec<(PermanentId, Vec<PermanentId>)> =
+                asks.iter().map(|(h, a)| (*h, a.clone())).collect();
+            v.sort_unstable();
+            v
+        };
+        [listed(&self.mend_asks.asks), listed(&fresh.asks)]
     }
 
     /// Household `owner`'s building `building` was mended by `who` of household `helper`, which

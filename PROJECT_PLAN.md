@@ -13617,6 +13617,11 @@ and M6a gives rivers a daily flow.
        hazard. Splitting a household, which sending
        workers needs, is outside slice 1 by the owner's choice (2026-11-28) and stays so until
        asked. `collapse_depletion` is a logged prior and is not changed on this one scene.
+       *Brief written 2026-11-29* ([hungry-outlook](docs/briefs/hungry-outlook.md)): the
+       trigger opens late (members averaging 0.3 into their reserve, at most a tenth a day)
+       against carrying at 0.6; it recommends reconsidering among slice 1's screened plans when
+       the outlook is short, whatever the depletion, with four choices for the owner. Nothing
+       is built before them.
     5. *A lived count of plots let go and claimed the same day* (diagnosis, cheap): how often a
        plan's finding takes a building down in a long run's worlds, to say whether the
        nineteenth pass's stamp case was reached in release worlds (no debug run reached it).

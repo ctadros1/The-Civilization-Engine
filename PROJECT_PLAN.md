@@ -13665,8 +13665,9 @@ and M6a gives rivers a daily flow.
     7. *A lived-world reach probe of the conveyance, tip and sewer slices* (report-only: a line
        passed or taken up, a polity covering its tip, a worn sewer's leak reaching a well); road lines
        and motor carts need the observer's road engine in the run.
-    8. *Smaller and owner-gated:* a tip's capacity and what a full tip does (a brief; an appended issue
-       code and an ADR-0038 amendment); carrying the sheaves home, a walk counted (a brief and a haul
+    8. *Smaller and owner-gated:* a tip's capacity and what a full tip does (*brief written
+       2026-11-29*, [tip-capacity](docs/briefs/tip-capacity.md), for the owner's five choices; an
+       appended issue code and an ADR-0038 amendment); carrying the sheaves home, a walk counted (a brief and a haul
        figure); the salvage leftovers (picking only to sell is an ADR-0044 §2 question for the owner);
        a wired casing's share under ADR-0037.
     **Done or blocked, so not surveyed again:** the field scan's bound, world 2's fifty years, the

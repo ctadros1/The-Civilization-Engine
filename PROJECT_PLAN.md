@@ -13603,9 +13603,13 @@ and M6a gives rivers a daily flow.
        research 05-06 §1.4 has famine migration answer expected access to food, "not only
        current hunger", with the warning that "starvation can also make travel impossible", and
        households sending workers ahead. Slice 1 reconsiders only once the hazard of giving up
-       fires, by when its people are too depleted to walk. The question is whether reconsidering
-       should come from the outlook (a harvest believed short) before the body's reserve is
-       spent, and how that sits with ADR-0018's hazard. Splitting a household, which sending
+       fires, by when its people are too depleted to walk. The ordinary review
+       (`moving.rs` `review_residence`, ADR-0018 §5) already weighs the food forecast there
+       against here, but only once a year on a keyed day and at its listed events; a household
+       whose outlook turns short (a wave come with a month's food, a harvest believed lost) waits
+       for neither. The question is whether a short outlook should be one of §5's events, so
+       that it reconsiders before the body's reserve is spent, and how that sits with the
+       hazard. Splitting a household, which sending
        workers needs, is outside slice 1 by the owner's choice (2026-11-28) and stays so until
        asked. `collapse_depletion` is a logged prior and is not changed on this one scene.
     5. *A lived count of plots let go and claimed the same day* (diagnosis, cheap): how often a

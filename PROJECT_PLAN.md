@@ -13590,7 +13590,24 @@ and M6a gives rivers a daily flow.
        `claude/migration-slice1` from verification `2ca309ec` (§7, the backlog entry after M12;
        §9, its details and NUDGE): saves 221, content API 239, ADR-0018 §3 and §5 and ADR-0032 §1
        and §4 amended. Next: its chain, a long run and a node3 bench before promotion; slices 2–4
-       wait on their own reviews.
+       wait on their own reviews. *Chain 208 green 2026-11-29*; verification fast-forwarded to
+       `a373a82b`. *Why they stay* (2026-11-29, `claude/giving-up-reasons`): the run report now
+       gives the physical screen's drops by the first test failed, and the trapped who knew no
+       place or exit (counters only). In `neighbours --years 4 --wave-year 1 --wave-households 20
+       --wave-months 1` (seed 1): 297 reconsidered, 248 stayed, 244 trapped, none of them
+       unaware; of 8,329 plans screened out, 5,377 had no walker, 1,961 could not carry their
+       carried, 970 lacked the walk's food, 11 water, 9 a walker's collapse, 1 a route. So the
+       hungry stay because every member is under four or past `collapse_depletion` (0.6) when
+       the hazard fires, not for want of a known place or of provisions.
+    6. *When a hungry household weighs leaving* (from 4's finding; a brief before any build):
+       research 05-06 §1.4 has famine migration answer expected access to food, "not only
+       current hunger", with the warning that "starvation can also make travel impossible", and
+       households sending workers ahead. Slice 1 reconsiders only once the hazard of giving up
+       fires, by when its people are too depleted to walk. The question is whether reconsidering
+       should come from the outlook (a harvest believed short) before the body's reserve is
+       spent, and how that sits with ADR-0018's hazard. Splitting a household, which sending
+       workers needs, is outside slice 1 by the owner's choice (2026-11-28) and stays so until
+       asked. `collapse_depletion` is a logged prior and is not changed on this one scene.
     5. *A lived count of plots let go and claimed the same day* (diagnosis, cheap): how often a
        plan's finding takes a building down in a long run's worlds, to say whether the
        nineteenth pass's stamp case was reached in release worlds (no debug run reached it).

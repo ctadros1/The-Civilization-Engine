@@ -89,6 +89,44 @@ pub struct HireCounts {
     pool_lookups: AtomicU64,
     pool_reads: AtomicU64,
     pool_size: AtomicU64,
+    /// By employer, what searches came to and the hired field work done for it (the NUDGE's
+    /// revisit conditions, report only).
+    seen: std::sync::Mutex<FastMap<PermanentId, HireSeen>>,
+}
+
+/// What searches for field work came to for one employer, and the hired field work done for it,
+/// for the record (the NUDGE of 2026-11-26's revisit conditions: unfilled hours by task, and
+/// employers left unweighed): it changes nothing and is never saved. Days are day indices.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct HireSeen {
+    /// The last day any seeker weighed it (with work or none, or passed over).
+    pub weighed: Option<i64>,
+    /// The last day a seeker weighed it as one of its contacts.
+    pub as_contact: Option<i64>,
+    /// The last day it was among a seeker's contacts within reach, drawn or not.
+    pub a_contact: Option<i64>,
+    /// How many times it was weighed.
+    pub weighs: u64,
+    /// Hours of a capable adult's hired field work done on its fields, by task: reaping,
+    /// threshing, and preparing or sowing ([`HireSeen::task_index`]).
+    pub filled_h: [f64; 3],
+}
+
+impl HireSeen {
+    /// The tasks [`HireSeen::filled_h`] is kept by, in order.
+    pub const TASKS: [&'static str; 3] = ["reap", "thresh", "sow"];
+
+    /// Where task `task`'s hours are kept in [`HireSeen::filled_h`]: preparing with sowing, as
+    /// the sowing offer hires both.
+    pub fn task_index(task: civ_land::FieldTask) -> Option<usize> {
+        use civ_land::FieldTask;
+        match task {
+            FieldTask::Reap => Some(0),
+            FieldTask::Thresh => Some(1),
+            FieldTask::Prepare | FieldTask::Sow => Some(2),
+            _ => None,
+        }
+    }
 }
 
 /// A copy of [`HireCounts`] as plain numbers.
@@ -147,6 +185,52 @@ impl HireCounts {
             pool_reads: r(&self.pool_reads),
             pool_size: r(&self.pool_size),
         }
+    }
+
+    fn seen_mut(&self) -> std::sync::MutexGuard<'_, FastMap<PermanentId, HireSeen>> {
+        self.seen
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// A search on day `day` weighed `weighed` (the first `from_contacts` its contacts) and had
+    /// `contacts` among its contacts within reach.
+    fn note_search(
+        &self,
+        day: i64,
+        contacts: &[(PermanentId, bool)],
+        weighed: &[(PermanentId, Outcome)],
+        from_contacts: usize,
+    ) {
+        let mut seen = self.seen_mut();
+        for &(e, _) in contacts {
+            seen.entry(e).or_default().a_contact = Some(day);
+        }
+        for (i, &(e, _)) in weighed.iter().enumerate() {
+            let s = seen.entry(e).or_default();
+            s.weighed = Some(day);
+            s.weighs += 1;
+            if i < from_contacts {
+                s.as_contact = Some(day);
+            }
+        }
+    }
+
+    /// `hours` of hired `task` were done on employer `employer`'s field.
+    pub(super) fn note_filled(&self, employer: PermanentId, task: civ_land::FieldTask, hours: f64) {
+        if let Some(i) = HireSeen::task_index(task)
+            && hours > 0.0
+        {
+            self.seen_mut().entry(employer).or_default().filled_h[i] += hours;
+        }
+    }
+
+    /// What searches came to by employer so far, by id.
+    pub fn seen(&self) -> Vec<(PermanentId, HireSeen)> {
+        let mut out: Vec<(PermanentId, HireSeen)> =
+            self.seen_mut().iter().map(|(&e, &s)| (e, s)).collect();
+        out.sort_unstable_by_key(|&(e, _)| e);
+        out
     }
 }
 
@@ -545,6 +629,7 @@ impl Population {
         counts
             .most_offers
             .fetch_max(offers as u64, Ordering::Relaxed);
+        counts.note_search(ctx.now.day_index(), &contacts, &weighed, from_contacts);
         Search {
             found,
             weighed,
@@ -652,6 +737,12 @@ impl Population {
     pub fn hire_tally(&self) -> HireTally {
         self.hire_counts.tally()
     }
+
+    /// What searches for field work came to by employer so far, and the hired field work done
+    /// for each, by id (report only, never saved).
+    pub fn hire_seen(&self) -> Vec<(PermanentId, HireSeen)> {
+        self.hire_counts.seen()
+    }
 }
 
 #[cfg(test)]
@@ -671,6 +762,45 @@ mod tests {
             got.sort_unstable();
             assert_eq!(got, (0..n).collect::<Vec<_>>(), "each index once");
         }
+    }
+
+    #[test]
+    fn the_record_by_employer_keeps_the_last_days_and_the_hours_by_task() {
+        use civ_land::FieldTask;
+        let id = |n: u64| PermanentId::from_raw(n).expect("an id");
+        let c = HireCounts::default();
+        let weighed = [(id(3), Outcome::Found), (id(5), Outcome::NoWork)];
+        c.note_search(10, &[(id(3), false), (id(7), true)], &weighed, 1);
+        c.note_search(12, &[], &weighed[1..], 0);
+        c.note_filled(id(5), FieldTask::Prepare, 2.0);
+        c.note_filled(id(5), FieldTask::Sow, 1.5);
+        c.note_filled(id(5), FieldTask::Tend, 9.0);
+        let seen: FastMap<PermanentId, HireSeen> = c.seen().into_iter().collect();
+        let three = seen[&id(3)];
+        assert_eq!(
+            (
+                three.weighed,
+                three.as_contact,
+                three.a_contact,
+                three.weighs
+            ),
+            (Some(10), Some(10), Some(10), 1)
+        );
+        let five = seen[&id(5)];
+        assert_eq!(
+            (five.weighed, five.as_contact, five.a_contact, five.weighs),
+            (Some(12), None, None, 2)
+        );
+        assert_eq!(
+            five.filled_h,
+            [0.0, 0.0, 3.5],
+            "preparing counts with sowing"
+        );
+        assert_eq!(
+            seen[&id(7)].weighed,
+            None,
+            "a contact not drawn is not weighed"
+        );
     }
 
     #[test]

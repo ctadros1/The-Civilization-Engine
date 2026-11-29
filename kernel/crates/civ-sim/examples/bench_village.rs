@@ -26,6 +26,11 @@
 //! household-resolved and lives to the next midnight before the measured days, so each measured
 //! day is a whole household day (M9b slice DJ); `--save-to` also prints each save section's bytes
 //! a person. Measure speed with `--release`: the simcheck profile's debug checks scan whole tables.
+//! `--hire-search N` and `--hire-contacts N` set the bounded search for field work's budget and its
+//! contacts' share for the run (the content's `firm.hire_search` and `firm.hire_contacts`), and the
+//! end prints, for bounded hiring's NUDGE of 2026-11-26, the hired hours employers wanted against
+//! those filled by task and the offering employers no search weighed (report only, swept at each
+//! day's end outside the days' times).
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -55,6 +60,8 @@ struct Args {
     known: bool,
     stop_trade: bool,
     no_sights: bool,
+    hire_search: Option<u32>,
+    hire_contacts: Option<u32>,
 }
 
 fn args() -> Args {
@@ -78,6 +85,8 @@ fn args() -> Args {
         known: false,
         stop_trade: false,
         no_sights: false,
+        hire_search: None,
+        hire_contacts: None,
     };
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
@@ -122,6 +131,10 @@ fn args() -> Args {
             "--groups" => a.groups = value.parse().expect("--groups N"),
             // The last N settlements household-resolved (M9a slice DF, ADR-0032 §1).
             "--household" => a.household = value.parse().expect("--household N"),
+            // The bounded search for field work's budget and its contacts' share, for this run only
+            // (the content's `firm.hire_search` and `firm.hire_contacts`; the NUDGE of 2026-11-26).
+            "--hire-search" => a.hire_search = Some(value.parse().expect("--hire-search N")),
+            "--hire-contacts" => a.hire_contacts = Some(value.parse().expect("--hire-contacts N")),
             other => panic!("unknown flag {other}"),
         }
     }
@@ -147,6 +160,12 @@ fn main() {
     band.min_size = band.min_size.min(a.people);
     if a.no_sights {
         content.people.params.style.seen_most = 0;
+    }
+    if let Some(n) = a.hire_search {
+        content.people.params.firm.hire_search = n;
+    }
+    if let Some(n) = a.hire_contacts {
+        content.people.params.firm.hire_contacts = n;
     }
     let started = Instant::now();
     let mut sim = match &a.load {
@@ -255,6 +274,10 @@ fn main() {
     let counts_before = sim.people().route_counts;
     let views_before = sim.people().view_counts;
     let hire_before = sim.people().hire_tally();
+    // Bounded hiring's NUDGE revisited (report only): offers and searches at each day's end, its
+    // time kept out of the days' times.
+    let mut watch = HireWatch::new(&sim);
+    let mut watch_window = 0.0;
     for day in 1..=a.days {
         let t = Instant::now();
         if day > a.profile_after && a.profile_after > 0 {
@@ -265,6 +288,7 @@ fn main() {
         }
         let ms = t.elapsed().as_secs_f64() * 1000.0;
         days_ms.push(ms);
+        watch.sweep(&mut sim);
         if a.digest {
             for (p, list) in &sim.people().seen_away {
                 sights.extend(list.iter().map(|b| (p.get(), b.get())));
@@ -284,15 +308,17 @@ fn main() {
                 "days {:>4}-{:<4} {:>8.1} ms a day; {} people, {} fields, {} buildings",
                 day + 1 - n,
                 day,
-                window.elapsed().as_secs_f64() * 1000.0 / f64::from(n),
+                (window.elapsed().as_secs_f64() - (watch.secs - watch_window)) * 1000.0
+                    / f64::from(n),
                 sim.people().living(),
                 sim.land().fields.len(),
                 sim.land().buildings.len(),
             );
             window = Instant::now();
+            watch_window = watch.secs;
         }
     }
-    let total = lived.elapsed().as_secs_f64();
+    let total = lived.elapsed().as_secs_f64() - watch.secs;
     if a.digest {
         use std::hash::{DefaultHasher, Hash, Hasher};
         for section in persist::encode_sections(&sim) {
@@ -733,6 +759,7 @@ fn main() {
         (h.pool_lookups - b.pool_lookups) as f64 / (h.pool_builds - b.pool_builds).max(1) as f64,
         h.pool_reads - b.pool_reads,
     );
+    watch.report(&sim);
 }
 
 /// The process's peak resident memory, from `/proc` where there is one.
@@ -764,4 +791,283 @@ fn mean_tastes(sim: &Sim) -> BTreeMap<u64, [f64; 3]> {
     sum.into_iter()
         .map(|(s, (t, n))| (s, t.map(|x| x / n)))
         .collect()
+}
+
+/// A spell of one employer's offer of one field task (bounded hiring's NUDGE of 2026-11-26,
+/// revisited): the days in a row its offer stood at a day's end.
+struct Spell {
+    employer: u64,
+    task: usize,
+    /// The day weighings count from: that of the sweep before the offer was first seen.
+    start: i64,
+    /// The hours hired on its fields for the task by the sweep before it began.
+    filled0: f64,
+    /// The most it wanted hired in the spell: its open hours with those filled since it began.
+    want: f64,
+    /// The hours hired for it in the spell, to the sweep that found it gone.
+    filled: f64,
+    /// A seeker weighed it in the spell (to the sweep that found it gone).
+    weighed: bool,
+    /// It was among a seeker's contacts within reach in the spell, drawn or not.
+    a_contact: bool,
+    /// Formed during the days lived, or moved settlement since they began.
+    new: bool,
+    /// Of a settlement when it began (a seeker's pool holds only those).
+    settled: bool,
+    /// Times it was weighed by the sweep before it began, and in the spell.
+    weighs0: u64,
+    weighs: u64,
+    /// The day of the sweep that found it gone (or the last).
+    end: i64,
+}
+
+/// The NUDGE's revisit conditions watched at each day's end (report only; it reads what the
+/// observer's offers and the search's counts show and changes nothing): each employer's offers
+/// by task as spells ([`Spell`]), against what searches weighed ([`civ_agents::HireSeen`]).
+struct HireWatch {
+    /// Each household at the start, with its settlement.
+    start: BTreeMap<u64, Option<u64>>,
+    /// Households whose settlement has changed since.
+    moved: std::collections::BTreeSet<u64>,
+    open: BTreeMap<(u64, usize), Spell>,
+    closed: Vec<Spell>,
+    /// Hours hired by employer and task as of the last sweep, and at the start.
+    filled_prev: BTreeMap<(u64, usize), f64>,
+    filled_start: [f64; 3],
+    /// Times each employer was weighed, as of the last sweep.
+    weighs_prev: BTreeMap<u64, u64>,
+    /// The day of the last sweep.
+    prev_day: i64,
+    sweeps: u32,
+    secs: f64,
+}
+
+impl HireWatch {
+    fn new(sim: &Sim) -> HireWatch {
+        let start = sim
+            .people()
+            .households
+            .iter()
+            .map(|(_, h)| (h.id.get(), h.settlement.map(|s| s.get())))
+            .collect();
+        let mut filled_prev = BTreeMap::new();
+        let mut filled_start = [0.0; 3];
+        let mut weighs_prev = BTreeMap::new();
+        for (e, s) in sim.people().hire_seen() {
+            for (t, &h) in s.filled_h.iter().enumerate() {
+                filled_prev.insert((e.get(), t), h);
+                filled_start[t] += h;
+            }
+            weighs_prev.insert(e.get(), s.weighs);
+        }
+        HireWatch {
+            start,
+            moved: Default::default(),
+            open: BTreeMap::new(),
+            closed: Vec::new(),
+            filled_prev,
+            filled_start,
+            weighs_prev,
+            prev_day: sim.now().day_index(),
+            sweeps: 0,
+            secs: 0.0,
+        }
+    }
+
+    /// A day's end: the offers standing now, against what searches have weighed.
+    fn sweep(&mut self, sim: &mut Sim) {
+        let t = Instant::now();
+        let day = sim.now().day_index();
+        for (_, h) in sim.people().households.iter() {
+            let (id, now) = (h.id.get(), h.settlement.map(|s| s.get()));
+            if self.start.get(&id).is_some_and(|&was| was != now) {
+                self.moved.insert(id);
+            }
+        }
+        let settled: std::collections::BTreeSet<u64> = sim
+            .people()
+            .households
+            .iter()
+            .filter(|(_, h)| h.settlement.is_some())
+            .map(|(_, h)| h.id.get())
+            .collect();
+        let mut offers: BTreeMap<(u64, usize), f64> = BTreeMap::new();
+        for (e, o) in sim.field_hire_offers() {
+            if let Some(t) = civ_agents::HireSeen::task_index(o.task) {
+                *offers.entry((e.get(), t)).or_default() += o.hours;
+            }
+        }
+        let seen: BTreeMap<u64, civ_agents::HireSeen> = sim
+            .people()
+            .hire_seen()
+            .into_iter()
+            .map(|(e, s)| (e.get(), s))
+            .collect();
+        let filled_now = |k: &(u64, usize)| seen.get(&k.0).map_or(0.0, |s| s.filled_h[k.1]);
+        let mark = |sp: &mut Spell, e: u64| {
+            if let Some(s) = seen.get(&e) {
+                sp.weighed |= s.weighed.is_some_and(|d| d >= sp.start);
+                sp.a_contact |= s.a_contact.is_some_and(|d| d >= sp.start);
+            }
+        };
+        // Spells that ended: their offer gone at this day's end.
+        let ended: Vec<(u64, usize)> = self
+            .open
+            .keys()
+            .filter(|k| !offers.contains_key(k))
+            .copied()
+            .collect();
+        for k in ended {
+            let mut sp = self.open.remove(&k).expect("open");
+            mark(&mut sp, k.0);
+            sp.filled = filled_now(&k) - sp.filled0;
+            sp.weighs = seen.get(&k.0).map_or(0, |s| s.weighs) - sp.weighs0;
+            sp.end = day;
+            sp.want = sp.want.max(sp.filled);
+            self.closed.push(sp);
+        }
+        for (&k, &hours) in &offers {
+            let new = !self.start.contains_key(&k.0) || self.moved.contains(&k.0);
+            let (prev_day, filled0) = (
+                self.prev_day,
+                self.filled_prev.get(&k).copied().unwrap_or(0.0),
+            );
+            let weighs0 = self.weighs_prev.get(&k.0).copied().unwrap_or(0);
+            let sp = self.open.entry(k).or_insert_with(|| Spell {
+                employer: k.0,
+                task: k.1,
+                start: prev_day,
+                filled0,
+                want: 0.0,
+                filled: 0.0,
+                weighed: false,
+                a_contact: false,
+                new,
+                settled: settled.contains(&k.0),
+                weighs0,
+                weighs: 0,
+                end: day,
+            });
+            sp.want = sp.want.max(hours + filled_now(&k) - sp.filled0);
+            mark(sp, k.0);
+        }
+        self.filled_prev = seen
+            .iter()
+            .flat_map(|(&e, s)| (0..3).map(move |t| ((e, t), s.filled_h[t])))
+            .collect();
+        self.weighs_prev = seen.iter().map(|(&e, s)| (e, s.weighs)).collect();
+        self.prev_day = day;
+        self.sweeps += 1;
+        self.secs += t.elapsed().as_secs_f64();
+    }
+
+    /// The spells, those still open closed as they stand, and the lines that report them.
+    fn report(mut self, sim: &Sim) {
+        let seen: BTreeMap<u64, civ_agents::HireSeen> = sim
+            .people()
+            .hire_seen()
+            .into_iter()
+            .map(|(e, s)| (e.get(), s))
+            .collect();
+        for (k, mut sp) in std::mem::take(&mut self.open) {
+            sp.filled = seen.get(&k.0).map_or(0.0, |s| s.filled_h[k.1]) - sp.filled0;
+            sp.weighs = seen.get(&k.0).map_or(0, |s| s.weighs) - sp.weighs0;
+            sp.end = self.prev_day;
+            sp.want = sp.want.max(sp.filled);
+            self.closed.push(sp);
+        }
+        println!(
+            "hire watch: {} day ends swept in {:.1} s (not in the days' times); {} spells of an \
+             offer standing",
+            self.sweeps,
+            self.secs,
+            self.closed.len()
+        );
+        let mut line = String::from("hire wanted by task:");
+        for (t, name) in civ_agents::HireSeen::TASKS.iter().enumerate() {
+            let total: f64 =
+                seen.values().map(|s| s.filled_h[t]).sum::<f64>() - self.filled_start[t];
+            let spells: Vec<&Spell> = self.closed.iter().filter(|s| s.task == t).collect();
+            let (want, filled) = spells
+                .iter()
+                .fold((0.0, 0.0), |(w, f), s| (w + s.want, f + s.filled));
+            // Hours filled outside any spell (offered and taken within a day) were wanted too.
+            let outside = (total - filled).max(0.0);
+            let (want, filled) = (want + outside, filled + outside);
+            line.push_str(&format!(
+                " {name} {want:.0} h wanted, {filled:.0} filled, {:.1}% unfilled ({} spells, {} \
+                 never weighed);",
+                100.0 * (want - filled).max(0.0) / want.max(1e-9),
+                spells.len(),
+                spells.iter().filter(|s| !s.weighed).count(),
+            ));
+        }
+        println!("{line}");
+        let share = |pick: &dyn Fn(&Spell) -> bool| {
+            let all: Vec<&Spell> = self.closed.iter().filter(|s| pick(s)).collect();
+            let never: Vec<&&Spell> = all.iter().filter(|s| !s.weighed).collect();
+            let want: f64 = all.iter().map(|s| s.want).sum();
+            let never_want: f64 = never.iter().map(|s| s.want).sum();
+            format!(
+                "{} of {} spells never weighed ({:.1}%, {:.1}% of their hours wanted)",
+                never.len(),
+                all.len(),
+                100.0 * never.len() as f64 / all.len().max(1) as f64,
+                100.0 * never_want / want.max(1e-9)
+            )
+        };
+        println!(
+            "hire employers: all {}; new {}; settled {}; only in pools {}; among contacts {}",
+            share(&|_| true),
+            share(&|s| s.new),
+            share(&|s| !s.new),
+            share(&|s| !s.a_contact),
+            share(&|s| s.a_contact),
+        );
+        // The first spells by when they began, to read what they were.
+        let mut by_start: Vec<&Spell> = self.closed.iter().collect();
+        by_start.sort_by_key(|s| (s.start, s.employer, s.task));
+        let spells: Vec<String> = by_start
+            .iter()
+            .take(16)
+            .map(|s| {
+                format!(
+                    "{} {} days {}-{} ({:.1} h wanted, {:.1} filled, weighed {} times{}{})",
+                    s.employer,
+                    civ_agents::HireSeen::TASKS[s.task],
+                    s.start,
+                    s.end,
+                    s.want,
+                    s.filled,
+                    s.weighs,
+                    if s.new { ", new" } else { "" },
+                    if s.settled { "" } else { ", of no settlement" },
+                )
+            })
+            .collect();
+        println!("hire spells, the first: {}", spells.join("; "));
+        // Distinct employers that offered, and those weighed in none of their spells.
+        let mut employers: BTreeMap<u64, (bool, bool)> = BTreeMap::new();
+        for s in &self.closed {
+            let e = employers.entry(s.employer).or_insert((false, s.new));
+            e.0 |= s.weighed;
+        }
+        let count = |new: Option<bool>| {
+            let of: Vec<_> = employers
+                .values()
+                .filter(|(_, n)| new.is_none_or(|x| x == *n))
+                .collect();
+            format!(
+                "{} of {} never weighed while offering",
+                of.iter().filter(|(w, _)| !w).count(),
+                of.len()
+            )
+        };
+        println!(
+            "hire employers, distinct: all {}; new {}; settled {}",
+            count(None),
+            count(Some(true)),
+            count(Some(false))
+        );
+    }
 }

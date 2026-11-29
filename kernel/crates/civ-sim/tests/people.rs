@@ -1672,6 +1672,16 @@ fn a_household_short_of_hands_at_the_harvest_hires_reapers() {
     let grain = crop.good;
     let wages = sim.people().transfers.get(civ_agents::Channel::Wage, grain);
     let margins = sim.people().margins;
+    // The record by employer (bounded hiring's NUDGE revisited, report only).
+    let seen = |sim: &Sim| {
+        sim.people()
+            .hire_seen()
+            .into_iter()
+            .find(|&(e, _)| e == employer)
+            .map(|(_, s)| s)
+            .unwrap_or_default()
+    };
+    let seen_before = seen(&sim);
     let mut hired = false;
     let mut told: Option<String> = None;
     for _ in 0..3 * 24 {
@@ -1722,6 +1732,17 @@ fn a_household_short_of_hands_at_the_harvest_hires_reapers() {
     let paid = sim.people().transfers.get(civ_agents::Channel::Wage, grain) - wages;
     assert!(m.reapings > margins.reapings, "{m:?}");
     assert!(m.reaped_h > margins.reaped_h, "{m:?}");
+    // The record by employer saw it weighed and the hours reaped for it, as the margins did.
+    let after = seen(&sim);
+    assert!(
+        after.weighed.is_some() && after.weighs > seen_before.weighs,
+        "{after:?}"
+    );
+    let filled = after.filled_h[0] - seen_before.filled_h[0];
+    assert!(
+        (filled - (m.reaped_h - margins.reaped_h)).abs() < 1e-9,
+        "{after:?} {m:?}"
+    );
     let reaped_paid = m.reaped_paid_kg - margins.reaped_paid_kg;
     assert!(
         reaped_paid > 0.0 && reaped_paid <= paid + 1e-6,

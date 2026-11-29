@@ -14,8 +14,8 @@
 
 use super::*;
 use crate::giving_up::{
-    FoodBelief, MoveTo, Mover, MoverState, PendingMove, access, coverage, food_belief,
-    outside_belief,
+    FoodBelief, MoveTo, Mover, MoverState, PendingMove, ScreenFail, ScreenedOut, access, coverage,
+    food_belief, outside_belief,
 };
 use crate::places::ExitHow;
 
@@ -92,9 +92,11 @@ pub(super) enum Drawn {
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Weighed {
     plans: u64,
-    screened_out: u64,
+    screened: ScreenedOut,
     exits_held_back: u64,
     survival_dropped: u64,
+    /// Whether staying was its only feasible plan.
+    trapped: bool,
 }
 
 /// Members of a household as a move would take them.
@@ -146,7 +148,12 @@ impl Population {
     fn count_weighed(&mut self, w: Weighed) {
         let t = &mut self.giving_up_tally;
         t.plans += w.plans;
-        t.screened_out += w.screened_out;
+        t.screened_out += w.screened.total();
+        t.screened.add(&w.screened);
+        // Trapped with nothing weighed: it knew no place to go and no exit.
+        if w.trapped && w.plans == 0 {
+            t.trapped_unaware += 1;
+        }
         t.exits_held_back += w.exits_held_back;
         t.survival_dropped += w.survival_dropped;
     }
@@ -250,6 +257,7 @@ impl Population {
             water_kg: 0.0,
         };
         let Some(x) = self.household(household) else {
+            weighed.trapped = true;
             return (vec![staying], true, weighed, None);
         };
         let (home, settlement) = (x.home, x.settlement);
@@ -321,8 +329,8 @@ impl Population {
                 MoveTo::Settlement(k.settlement),
             );
             match plan {
-                Some(p) => plans.push(p),
-                None => weighed.screened_out += 1,
+                Ok(p) => plans.push(p),
+                Err(why) => weighed.screened.count(why),
             }
         }
         // Off the map only when no internal plan is believed viable (brief §3.3, step 2): a place
@@ -353,12 +361,13 @@ impl Population {
                     MoveTo::Exit(cell),
                 );
                 match plan {
-                    Some(p) => plans.push(p),
-                    None => weighed.screened_out += 1,
+                    Ok(p) => plans.push(p),
+                    Err(why) => weighed.screened.count(why),
                 }
             }
         }
         let trapped = plans.is_empty();
+        weighed.trapped = trapped;
         // The survival screen, staying treated as any plan (brief §3.3, step 3), then the draw.
         let mut all = vec![staying];
         all.extend(plans);
@@ -379,10 +388,10 @@ impl Population {
     }
 
     /// The physical screen of a plan to go from `home` (cell `from`) to `at` (cell `to`) and, if
-    /// it passes, the plan (brief §3.2): a route today, then carrying, provisions and walkers
-    /// fit for it; the household's `belief` of the share fed there and its access to others'
-    /// spare; staying's coverage `stay`, the plan's other `worth`, the horizon's `need`, kcal, and
-    /// the day's bound, minutes.
+    /// it passes, the plan, else the first test it failed (brief §3.2): a route today, then
+    /// carrying, provisions and walkers fit for it; the household's `belief` of the share fed
+    /// there and its access to others' spare; staying's coverage `stay`, the plan's other `worth`,
+    /// the horizon's `need`, kcal, and the day's bound, minutes.
     #[allow(clippy::too_many_arguments)]
     fn screen(
         &mut self,
@@ -393,11 +402,11 @@ impl Population {
         (belief, access): (FoodBelief, f64),
         (stay, worth, need, bound_min): (f64, f64, f64, f64),
         dest: MoveTo,
-    ) -> Option<Plan> {
+    ) -> Result<Plan, ScreenFail> {
         let gp = &ctx.params.giving_up;
-        let party = party?;
+        let party = party.ok_or(ScreenFail::Walkers)?;
         if party.carriers.is_empty() {
-            return None;
+            return Err(ScreenFail::Walkers);
         }
         // The route: walking seconds at a speed factor of 1, and whether it passes water.
         let (seconds, reach, water_on_way) = if from == to {
@@ -420,7 +429,7 @@ impl Population {
                     )
                 }
                 (None, true) => (0.0, Reach::Unknown, false),
-                (None, false) if !kept => return None,
+                (None, false) if !kept => return Err(ScreenFail::Route),
                 (None, false) => {
                     // A route kept as none says nothing of why: asked again, uncached.
                     let wear = &ctx.land.wear;
@@ -436,7 +445,7 @@ impl Population {
                             (f64::from(r.total_seconds()), Reach::Within, false)
                         }
                         RouteResult::BudgetExhausted => (0.0, Reach::Unknown, false),
-                        RouteResult::Unreachable => return None,
+                        RouteResult::Unreachable => return Err(ScreenFail::Route),
                     }
                 }
             }
@@ -463,14 +472,14 @@ impl Population {
                 / 1440.0;
         let water_kg = if water_on_way { 0.0 } else { water_need };
         if water_kg > holding.water_l + 1e-9 {
-            return None;
+            return Err(ScreenFail::Water);
         }
         // Carrying: the carried and the water first, then food, densest first.
         let bodies: f64 = party.carried.iter().map(|c| c.2).sum();
         let mut room =
             party.carriers.len() as f64 * ctx.params.household.carry_kg - bodies - water_kg;
         if room < 0.0 {
-            return None;
+            return Err(ScreenFail::Carry);
         }
         let mut carried_kcal = 0.0;
         for &(kg, kcal_kg) in &holding.food {
@@ -482,21 +491,21 @@ impl Population {
             }
         }
         if carried_kcal + 1e-9 < walk_kcal {
-            return None;
+            return Err(ScreenFail::Provisions);
         }
         // Walkers who can make it: none past `collapse_depletion` by the walk's end.
         let collapses = party.carriers.iter().any(|&(_, burn, energy, reserve)| {
             reserve > 0.0 && (burn * walk_min - energy) / reserve > gp.collapse_depletion
         });
         if collapses {
-            return None;
+            return Err(ScreenFail::Collapse);
         }
         // Coverage, at the belief's mean and at its pessimistic reading; the walk's food is
         // charged once, here (brief §3.3).
         let own = (carried_kcal - walk_kcal) / need;
         let expected = coverage(own, belief.mean, access);
         let pess = coverage(own, belief.quantile(gp.viable_quantile), access);
-        Some(Plan {
+        Ok(Plan {
             to: Some(dest),
             reach,
             walk_min,

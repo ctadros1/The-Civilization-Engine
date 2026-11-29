@@ -480,7 +480,11 @@ fn a_household_that_cannot_carry_its_young_stays_and_goes_hungry() {
     assert_eq!(views.len(), 1, "only staying");
     sim.advance_minutes(20).expect("lives");
     assert!(!sim.people().moves.contains_key(&household));
-    assert!(sim.people().giving_up_tally.trapped >= 1);
+    let t = sim.people().giving_up_tally;
+    assert!(t.trapped >= 1);
+    // Counted under carrying, and the reasons sum to the screened out.
+    assert!(t.screened.carry >= 1, "{t:?}");
+    assert_eq!(t.screened_out, t.screened.total(), "{t:?}");
     sim.advance_minutes(24 * 60).expect("lives");
     for m in &members {
         let p = sim.people().person(*m).expect("alive");
@@ -736,6 +740,32 @@ fn too_little_food_for_the_walk_rules_the_plan_out() {
     assert!(plan_to(&plans(&mut sim, household, 0.0), MoveTo::Settlement(b)).is_some());
     hungry(&mut sim, &[household], 0.0, 0.35);
     assert!(plan_to(&plans(&mut sim, household, 0.0), MoveTo::Settlement(b)).is_none());
+}
+
+/// The run report says why households stay (the giving-up follow-up of 2026-11-29: in slice 1's
+/// run 225 of 227 households that stayed had no other feasible plan, and the screen's count
+/// alone could not say which test held them).
+#[test]
+fn a_plan_ruled_out_for_the_walk_s_food_is_counted_under_provisions() {
+    let (mut sim, _, _, household) = scene();
+    hungry(&mut sim, &[household], 0.0, 0.35);
+    let before = sim.people().giving_up_tally.screened.provisions;
+    sim.advance_minutes(20).expect("lives");
+    let t = sim.people().giving_up_tally;
+    assert!(t.screened.provisions > before, "{t:?}");
+    assert_eq!(t.screened_out, t.screened.total(), "{t:?}");
+}
+
+#[test]
+fn a_household_knowing_no_place_and_no_exit_is_counted_trapped_unaware() {
+    let (mut sim, _, _, household) = scene();
+    sim.people_mut_for_tests().known_places.forget(household);
+    let before = sim.people().giving_up_tally;
+    sim.advance_minutes(20).expect("lives");
+    let t = sim.people().giving_up_tally;
+    assert!(t.reconsidered > before.reconsidered, "{t:?}");
+    assert!(t.trapped_unaware > before.trapped_unaware, "{t:?}");
+    assert!(t.trapped_unaware <= t.trapped, "{t:?}");
 }
 
 #[test]

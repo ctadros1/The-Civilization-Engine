@@ -311,18 +311,26 @@ pub fn report_giving_up(
     let t = pop.giving_up_tally;
     writeln!(
         out,
-        "  giving up (run so far): {} reconsidered; {} stayed ({} with no other feasible plan), {} \
-         chose a place, {} an exit, {} held by the bound; {} plans weighed, {} screened out, {} \
-         exits held back, {} dropped as survival-dominated; {} moved, {} left the map, {} turned \
-         back; {:.0} kg left behind",
+        "  giving up (run so far): {} reconsidered; {} stayed ({} with no other feasible plan, {} \
+         of them knowing no place or exit), {} chose a place, {} an exit, {} held by the bound; \
+         {} plans weighed, {} screened out (no walkers {}, no route {}, water {}, carrying {}, \
+         provisions {}, a walker's collapse {}), {} exits held back, {} dropped as \
+         survival-dominated; {} moved, {} left the map, {} turned back; {:.0} kg left behind",
         t.reconsidered,
         t.stayed,
         t.trapped,
+        t.trapped_unaware,
         t.chose_move,
         t.chose_exit,
         t.held_by_bound,
         t.plans,
         t.screened_out,
+        t.screened.walkers,
+        t.screened.route,
+        t.screened.water,
+        t.screened.carry,
+        t.screened.provisions,
+        t.screened.collapse,
         t.exits_held_back,
         t.survival_dropped,
         t.moved,

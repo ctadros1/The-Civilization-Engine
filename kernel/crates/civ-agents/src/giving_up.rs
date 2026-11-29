@@ -261,6 +261,10 @@ pub struct GivingUpTally {
     /// because an internal plan was believed viable) and by the survival screen.
     pub plans: u64,
     pub screened_out: u64,
+    /// The screened out by the first test each failed (they sum to `screened_out`).
+    pub screened: ScreenedOut,
+    /// Of the trapped, those that knew no settlement to go to and no exit: no plan was weighed.
+    pub trapped_unaware: u64,
     pub exits_held_back: u64,
     pub survival_dropped: u64,
     /// Moves that arrived at a settlement, households that reached an exit and left, and moves
@@ -270,6 +274,63 @@ pub struct GivingUpTally {
     pub turned_back: u64,
     /// Goods left behind, kilograms.
     pub abandoned_kg: f64,
+}
+
+/// Why the physical screen dropped a plan: the first of its tests the plan failed (brief §3.2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScreenFail {
+    /// No one in the household could walk it (or no activity moves house).
+    Walkers,
+    /// No route today.
+    Route,
+    /// Not water enough for a walk that passes none.
+    Water,
+    /// Its carriers cannot carry the carried and the walk's water.
+    Carry,
+    /// Not food enough carried for the walk.
+    Provisions,
+    /// A walker would collapse before its end.
+    Collapse,
+}
+
+/// Plans dropped by the physical screen, by [`ScreenFail`]. Counters, never saved.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ScreenedOut {
+    pub walkers: u64,
+    pub route: u64,
+    pub water: u64,
+    pub carry: u64,
+    pub provisions: u64,
+    pub collapse: u64,
+}
+
+impl ScreenedOut {
+    /// Counts one plan dropped for `why`.
+    pub fn count(&mut self, why: ScreenFail) {
+        *match why {
+            ScreenFail::Walkers => &mut self.walkers,
+            ScreenFail::Route => &mut self.route,
+            ScreenFail::Water => &mut self.water,
+            ScreenFail::Carry => &mut self.carry,
+            ScreenFail::Provisions => &mut self.provisions,
+            ScreenFail::Collapse => &mut self.collapse,
+        } += 1;
+    }
+
+    /// Adds `other`'s counts.
+    pub fn add(&mut self, other: &ScreenedOut) {
+        self.walkers += other.walkers;
+        self.route += other.route;
+        self.water += other.water;
+        self.carry += other.carry;
+        self.provisions += other.provisions;
+        self.collapse += other.collapse;
+    }
+
+    /// Every plan counted.
+    pub fn total(&self) -> u64 {
+        self.walkers + self.route + self.water + self.carry + self.provisions + self.collapse
+    }
 }
 
 /// What the eligibility rules read of a plan: its pessimistic coverage, whether it is believed

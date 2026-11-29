@@ -13578,7 +13578,8 @@ and M6a gives rivers a daily flow.
        merged onto verification; locally village500 −12 %, gate100k −4 to −7 %. Their node3
        bench against M9 gives the clause's figures.
        The merged head's own figures come from bench 147 (`036e6d96` against M9). Promotion to
-       development waits on the clause.
+       development waits on the clause. *Done 2026-11-28* (§9, "Standing authority to promote":
+       benches 150 and 151 within the clause; development fast-forwarded to `fb4701d7`).
     2. *The merged head lived long* (gate): long run 146 on `036e6d96` is the first with the
        spring's loads and bounded hiring together; each passed its own (137, 139).
     3. *The twentieth coverage pass* (backlog E): item 1's cuts read against their tests,
@@ -13636,6 +13637,43 @@ and M6a gives rivers a daily flow.
     and inspection (ADR amendments whose revisit conditions do not hold); a sewage farm's
     produce and pickers' exposure (an ADR-0021 amendment; §9, "A sewage farm's exposure
     blocked"); Unreal work (the owner's PC).
+28. **What is open next, ranked (2026-11-29, made as 16 to 27 were, from a read-only survey of §7's
+    "Not yet" lines and the ADRs' deferrals on `927da065`; 27's first, second, third and fifth items
+    are done, its fourth lands with its long run and bench, its sixth waits on the owner):**
+    1. *Giving up, slice 1: its long run and node3 bench, then promotion* (27's fourth): long run 155
+       and bench 157 on `a373a82b`; the same long run answers slice 1's "Gate C and the dashboard's
+       Moves rows over a long run" and its NUDGE's revisit.
+    2. *The twenty-first coverage pass* (backlog E): giving up's slice 1 (`d9676e60`..`cb779c22`,
+       the run report's reason counters with it) broken decision by decision against its tests,
+       a scene for each break no test catches (`claude/coverage-21`, begun 2026-11-29).
+    3. *The day's asks, within a day* (§9's 2026-11-25 "Not yet"): a tie formed or a regard moved
+       mid-day, a kin home moving, and the elder's age `refuses` reads, each a mid-day save scene
+       (ADR-0011 §4), a fix only if one diverges; with them §7's "a world saved between a helper's
+       plan and its beginning" (`first_home_for`, which reads as closed by construction: set in the
+       decision that begins the home, let go on load).
+    4. *Bounded hiring's NUDGE revisited in lived worlds* (report-only): a long run's hired hours
+       wanted against filled by task, and the employers never weighed, against the base; only the
+       bench workloads were measured.
+    5. *Vehicles as carrying capacity when giving up* (brief §9.4 as approved 2026-11-28; §7's slice
+       1 "Not yet"): a cart an able member pulls, a boat on water, in the carriers' capacity (gated);
+       after the owner answers [hungry-outlook](docs/briefs/hungry-outlook.md), which changes the
+       same screened plans.
+    6. *A chronicle word for a household that reconsidered and stayed* (§7's slice 1 "Not yet"; an
+       appended chronicle code, as `Exiled`'s was).
+    7. *A lived-world reach probe of the conveyance, tip and sewer slices* (report-only: a line
+       passed or taken up, a polity covering its tip, a worn sewer's leak reaching a well); road lines
+       and motor carts need the observer's road engine in the run.
+    8. *Smaller and owner-gated:* a tip's capacity and what a full tip does (a brief; an appended issue
+       code and an ADR-0038 amendment); carrying the sheaves home, a walk counted (a brief and a haul
+       figure); the salvage leftovers (picking only to sell is an ADR-0044 §2 question for the owner);
+       a wired casing's share under ADR-0037.
+    **Done or blocked, so not surveyed again:** the field scan's bound, world 2's fifty years, the
+    100k workload's figure, the road lines, a line being laid passing to an heir and the water table
+    above a pipe are done; a gas or current hookup passing is decided (it stays in the gone
+    household's name); storms raising a sewer's leakage (a search summary's figure only), tips'
+    compaction and burning, ADR-0037's glass and beyond (no glass, no frame past four storeys) and
+    ADR-0038 §6 and ADR-0044 §7's harm, beasts, goods and sludge sales are blocked; none of
+    ADR-0039 to ADR-0043's or ADR-0045's revisit conditions holds, and ADR-0046 is with the owner.
 
 ---
 

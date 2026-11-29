@@ -149,6 +149,10 @@ fn leaking(seed: u64, age: f64) -> (Sim, PermanentId, PermanentId, Vec<Permanent
             h.stores[thatch()] += 1_500.0;
         }
     }
+    // The wear set by hand is brought into what the households keep of their buildings (the room
+    // under their roofs), as wear coming on brings it and a load derives it, so the scene is one
+    // a save would make again.
+    sim.with_ctx_for_tests(|pop, ctx| pop.derive_shelter(ctx.land, ctx.catalog, ctx.params));
     (sim, asker, hut, others)
 }
 
@@ -1200,15 +1204,6 @@ fn build_hut_max_age_minutes() -> i64 {
     (max * 525_600.0) as i64
 }
 
-/// [`leaking`] for a world to be saved: the wear set by hand on its hut is brought into what the
-/// households keep of their buildings (the room under their roofs), as wear coming on brings it
-/// and a load derives it; else a world saved mid-day goes on otherwise for that alone.
-fn leaking_to_save(seed: u64, age: f64) -> (Sim, PermanentId, PermanentId, Vec<PermanentId>) {
-    let (mut sim, asker, hut, others) = leaking(seed, age);
-    sim.with_ctx_for_tests(|pop, ctx| pop.derive_shelter(ctx.land, ctx.catalog, ctx.params));
-    (sim, asker, hut, others)
-}
-
 /// The day's asks for help with building work as `sim` keeps them, and as a world loaded now
 /// would work them out afresh.
 fn kept_and_fresh(sim: &mut Sim) -> [Vec<(PermanentId, Vec<PermanentId>)>; 2] {
@@ -1240,7 +1235,7 @@ fn able_to_mend(sim: &Sim, others: &[PermanentId]) -> Vec<PermanentId> {
 /// next day and are saved, so a world saved then goes on as the unsaved one does.
 #[test]
 fn a_world_saved_after_an_askers_tie_to_another_neighbour_grows_mid_day_goes_on_alike() {
-    let (mut sim, asker, _, others) = leaking_to_save(3, 67.0);
+    let (mut sim, asker, _, others) = leaking(3, 67.0);
     assert!(sim.people().kin_households_for_tests(asker).is_empty());
     let able = able_to_mend(&sim, &others);
     assert!(able.len() >= 2, "two neighbours who may mend it: {able:?}");
@@ -1286,7 +1281,7 @@ fn a_world_saved_after_an_askers_tie_to_another_neighbour_grows_mid_day_goes_on_
 #[test]
 fn a_world_saved_after_the_neighbour_an_asker_asks_sees_it_take_mid_day_goes_on_alike() {
     use civ_agents::crime::{Belief, Incident, KnownAmount, Outcome, Source};
-    let (mut sim, asker, _, others) = leaking_to_save(3, 67.0);
+    let (mut sim, asker, _, others) = leaking(3, 67.0);
     assert!(sim.people().kin_households_for_tests(asker).is_empty());
     let able = able_to_mend(&sim, &others);
     assert!(able.len() >= 2, "two neighbours who may mend it: {able:?}");
@@ -1378,7 +1373,7 @@ fn a_world_saved_after_the_neighbour_an_asker_asks_sees_it_take_mid_day_goes_on_
 /// day and are saved, so a world saved then goes on as the unsaved one does.
 #[test]
 fn a_world_saved_after_an_askers_farther_kin_move_beside_it_mid_day_goes_on_alike() {
-    let (mut sim, asker, _, others) = leaking_to_save(3, 67.0);
+    let (mut sim, asker, _, others) = leaking(3, 67.0);
     let able = able_to_mend(&sim, &others);
     assert!(able.len() >= 2, "two neighbours who may mend it: {able:?}");
     make_kin(&mut sim, asker, able[0]);
@@ -1440,7 +1435,7 @@ fn a_world_saved_after_an_askers_farther_kin_move_beside_it_mid_day_goes_on_alik
 fn a_world_saved_after_the_elder_of_a_household_the_asker_took_from_comes_of_age_mid_day_goes_on_alike()
  {
     use civ_agents::crime::{Belief, Incident, KnownAmount, Outcome, Source};
-    let (mut sim, asker, _, others) = leaking_to_save(3, 67.0);
+    let (mut sim, asker, _, others) = leaking(3, 67.0);
     assert!(sim.people().kin_households_for_tests(asker).is_empty());
     let able = able_to_mend(&sim, &others);
     assert!(able.len() >= 2, "two neighbours who may mend it: {able:?}");

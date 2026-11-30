@@ -39,10 +39,16 @@ In ten famine-wave runs (`civ-host neighbours --years 4 --wave-year 1 --wave-hou
 
 ## 3. What the research says (to check before building)
 
-- 05-06 §1.4: famine migration follows expected access to food; households send workers ahead.
-  Expected access to a place depends on whether others are going there too.
-- 07-08 §1.8, 05-06 §1.4: tools and seed left behind are what keep a household poor after it moves.
-  The goods are already booked as lost; the household just does not weigh them before going.
+- 05-06 §1.4: "Famine migration should respond to expected access to food, not only current
+  hunger." Households "may send workers, seek relatives, sell assets, seek relief, or move
+  together." It also warns that escape is not survival, and that crowding's toll should emerge from
+  its causes, not from a modifier.
+- That expected access at a place falls as others go there is my inference from the "expected
+  access" wording. The research gives no figure or rule for it.
+- 07-08 §1.8: in migration "households carry people, dependent animals, tools, and selected
+  possessions. Allow them to abandon or sell bulky property." The reports do not say how a
+  household weighs what it would abandon. Weighing it before going is a design choice, not a
+  research finding.
 - No figure is proposed here; any rule's numbers would be design priors, logged as NUDGE.
 
 ## 4. Options

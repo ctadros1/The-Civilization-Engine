@@ -102,3 +102,36 @@ Sources for §3's searches: [Smoke density (outdoors.nordling.de)](https://outdo
 [Leave No Trace on seeing smoke](https://lnt.org/?p=35398);
 [Systems of interaction between the first sedentary villages in the Near East](https://doi.org/10.3390/systems4020018);
 [Neolithic Spaces, vol. 1, ch. 4](https://www.researchgate.net/publication/385171968_Neolithic_Spaces_vol_1_Social_and_Sensory_Landscapes_of_the_First_Farmers_of_Italy_Chapter_4_Methodology_and_Methods).
+
+## 7. What the build found (2026-11-30), and the question it leaves
+
+(a) is built as chosen (`claude/unseen-neighbours`, 9a8b9041; plan §9, "Unseen neighbours built").
+It works where a walk comes within 3 km of a hearth the ground does not hide. **It does not reach
+world 5, and the brief's premise was wrong about why.**
+
+- In world 5's first year, 10,183 walks went at most 1.8 km and 2.1 km from home. The nearest any
+  came to the other hearth was 4.9 km and 4.1 km, so the sight line was never even tried. World 2
+  and world 1 were the same (nearest 3.3 km and 3.2 km).
+- Only 19 % and 7 % of the ground within 3 km of each hearth can see its smoke, so the valley hides
+  them as well.
+- §2 named the cause correctly ("daily walks stay within 30 to 60 minutes of home"). §4's option (a)
+  then assumed a walk would reach the rise between them, which no daily walk does. The fault is the
+  brief's, not the build's.
+
+**The question.** How do farming households come to know a settlement beyond their daily reach,
+1.5 hours away, when nobody from either has met the other? This needs the owner's choice; nothing is
+built.
+
+- **(d) Longer trips that already exist go farther.** Gathering wood, wild food or stone, or
+  looking for new field ground, sometimes takes a day's round trip rather than an hour. The sight
+  line built here then does the rest. This needs a reason in the research for such trips and their
+  frequency.
+- **(e) Word from outside.** A trader, a herder or a stranger passing through tells of places. This
+  needs travellers the engine does not have between unknown settlements.
+- **(f) Seeking out neighbours.** A household looking for marriage partners or help, finding no one
+  it knows, walks out to look. This needs a decision that does not exist today.
+- **(g) Leave it.** Hamlets hidden from each other in a valley, with no reason to walk that far, may
+  not meet for a long time. The dashboard's Moves row stays amber for such worlds.
+
+No recommendation yet: each of (d) to (f) needs the research read first (13-01, 09-16, 04-04 and
+04-08 on how contact between villages begins). That reading is the next step before a choice.

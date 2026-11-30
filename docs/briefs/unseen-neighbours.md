@@ -1,6 +1,7 @@
 # Brief: neighbours that never see each other
 
-Status: **proposed** (2026-11-30). This comes from backlog E, the dashboard's Moves row, which
+Status: **(a) chosen by the owner and built 2026-11-30; it does not reach worlds 2 and 5 (§7, an
+open question).** First proposed 2026-11-30. This comes from backlog E, the dashboard's Moves row, which
 was amber in long runs 159 and 162. Nothing here is built until the owner chooses (§5): it changes
 how every world of several settlements makes contact.
 

@@ -154,10 +154,10 @@ It gives no figure for how often such trips happen.
 
 One more option, from reading the dashboard rather than the research:
 
-- **(h) Founders know the land they came through.**
-  - The dashboard places its groups on the map knowing nothing of each other, as if they had not
-    walked in.
-  - Founders who chose a site after looking over a valley would know the other group camped in it.
-  - This changes only how a world is founded, not how anyone lives.
-  - Whether a founding group's search for a site covers the other's ground is to be checked in
-    `founding.rs` before proposing it.
+- **(h) Founders know the land they came through.** Checked and set aside.
+  - This already exists as a world-creation choice: `NewWorld.neighbours_known` (ADR-0018 §6,
+    M5a slice AM), "whether the founding groups know where each other camped when they arrive;
+    otherwise each finds the others only by contact".
+  - The dashboard sets it false for its worlds on purpose, to watch contact happen. Changing that
+    would hide the question rather than answer it.
+  - So the open choice is among (d) to (g).

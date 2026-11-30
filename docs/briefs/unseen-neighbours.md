@@ -47,6 +47,16 @@ up slice 1). Changing it changes that too.
 - Plausibility: two farming hamlets an hour and a half apart on open valley ground, living fifty
   years without ever knowing of each other, is not what a reader would believe (04-04 §3.1, 04-08
   §1.1: neighbouring settlements are where partners and visitors come from).
+- How far apart neighbours are who do know each other (a second search, 2026-11-30; not in the
+  research reports):
+  - An agent-based study of the first Near Eastern villages takes its exchange neighbourhood from
+    New Guinea ethnography, where most exchange is between villages one or two days' walk apart
+    (*Systems* 4(2):18, 2016).
+  - A study of Italy's first farmers adopts a one-hour radius, about 4 to 5 km, as an agricultural
+    community's daily territory.
+
+  Neighbours 1.5 hours apart sit well inside the distance at which villages are known and
+  visited. What fails here is how they come to know of each other, not whether they would.
 
 ## 4. Options
 
@@ -88,5 +98,7 @@ up slice 1). Changing it changes that too.
   the dashboard's worlds 2 and 5 should show visits. Nothing is graded on how many: the Moves row
   stays as it is.
 
-Sources for §3's search: [Smoke density (outdoors.nordling.de)](https://outdoors.nordling.de/area/smoke-density.md);
-[Leave No Trace on seeing smoke](https://lnt.org/?p=35398).
+Sources for §3's searches: [Smoke density (outdoors.nordling.de)](https://outdoors.nordling.de/area/smoke-density.md);
+[Leave No Trace on seeing smoke](https://lnt.org/?p=35398);
+[Systems of interaction between the first sedentary villages in the Near East](https://doi.org/10.3390/systems4020018);
+[Neolithic Spaces, vol. 1, ch. 4](https://www.researchgate.net/publication/385171968_Neolithic_Spaces_vol_1_Social_and_Sensory_Landscapes_of_the_First_Farmers_of_Italy_Chapter_4_Methodology_and_Methods).

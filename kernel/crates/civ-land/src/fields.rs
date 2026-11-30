@@ -67,7 +67,8 @@ pub struct CropParams {
     pub sow_h_per_ha: f64,
     /// Tending a sown crop needs, person-hours per hectare over the season.
     pub tend_h_per_ha: f64,
-    /// Work to reap and carry the crop home, person-hours per hectare.
+    /// Work to reap the crop and bind it in sheaves at the field, person-hours per hectare
+    /// (carrying them home is walked apart: [`CropParams::carry_h_per_kg`]).
     pub reap_h_per_ha: f64,
     /// Work to thresh and clean the grain, person-hours per kilogram.
     pub thresh_h_per_kg: f64,
@@ -109,6 +110,18 @@ impl CropParams {
         (i64::from(self.prepare_from_day)..=i64::from(self.sow_until_day)).contains(&d)
     }
 
+    /// Hours of a capable adult's work to carry home the sheaves of a kilogram of grain from a
+    /// field `walk_min` minutes' walk away, a load of `load_kg` at a time there and back, with
+    /// `load_min` to load and unload each (the owner's choice of 2026-11-30,
+    /// `docs/briefs/carrying-sheaves.md`). A sheaf is grain and its straw, so a load holds
+    /// `load_kg / (1 + straw)` kilograms of grain.
+    pub fn carry_h_per_kg(&self, load_kg: f64, walk_min: f64, load_min: f64) -> f64 {
+        let straw = self.straw.map_or(0.0, |(_, kg)| kg.max(0.0));
+        let grain = load_kg.max(1e-6) / (1.0 + straw);
+        let trip_h = (2.0 * walk_min.max(0.0) + load_min.max(0.0)) / 60.0;
+        trip_h / grain
+    }
+
     /// The share of the yield that sowing finished on `day` keeps.
     pub fn timeliness(&self, day: i64) -> f64 {
         let late = (Self::day_of_year(day) - i64::from(self.sow_from_day)).max(0) as f64;
@@ -125,13 +138,16 @@ pub enum FieldTask {
     Sow,
     /// Weed and watch the growing crop.
     Tend,
-    /// Reap and carry the crop home.
+    /// Reap the crop and bind it in sheaves, left at the field.
     Reap,
     /// Thresh and clean the grain at home.
     Thresh,
     /// Carry manure from the household's midden and spread it on the field (content API 29).
     /// No stage of the field needs it: households choose it ([`crate::soil`]).
     Manure,
+    /// Carry the reaped sheaves home from the field, a load at a time (content API 243): a
+    /// reaped field is carried before it is threshed.
+    Carry,
 }
 
 impl FieldTask {
@@ -143,13 +159,14 @@ impl FieldTask {
     }
 
     /// Every task, in order (part of the boundary: never reorder).
-    pub const ALL: [FieldTask; 6] = [
+    pub const ALL: [FieldTask; 7] = [
         FieldTask::Prepare,
         FieldTask::Sow,
         FieldTask::Tend,
         FieldTask::Reap,
         FieldTask::Thresh,
         FieldTask::Manure,
+        FieldTask::Carry,
     ];
 
     /// The authored name.
@@ -161,6 +178,7 @@ impl FieldTask {
             FieldTask::Reap => "reap",
             FieldTask::Thresh => "thresh",
             FieldTask::Manure => "manure",
+            FieldTask::Carry => "carry",
         }
     }
 
@@ -179,7 +197,7 @@ pub enum FieldStage {
     Prepared,
     /// Sown; growing, or ripe once its days are up.
     Sown,
-    /// Reaped: the crop is at home in sheaves, waiting to be threshed.
+    /// Reaped: the crop is in sheaves, at the field until carried home, waiting to be threshed.
     Reaped,
 }
 
@@ -292,8 +310,12 @@ pub struct Field {
     pub broken: bool,
     /// The day sowing finished (a day index); meaningful once sown.
     pub sown_day: i64,
-    /// Grain reaped and not yet threshed, kilograms.
+    /// Grain reaped and lying at the field in sheaves, not yet carried home, kilograms (grain
+    /// alone: the straw bound with it is `CropParams::straw` more).
     pub sheaves_kg: f32,
+    /// Grain reaped and carried home in sheaves, not yet threshed, kilograms (the owner's choice
+    /// of 2026-11-30). Kept on the field, which names its crop and its household.
+    pub home_kg: f32,
     /// Crops harvested from it in all.
     pub harvests: u16,
     /// Water in the root zone of its growing crop, mm (ADR-0012 §2; meaningful once sown).
@@ -354,7 +376,7 @@ pub struct WorkDone {
 
 impl Field {
     /// No crop stands on it: anything but sown (prepared ground holds none yet; reaped, its
-    /// sheaves are home) (M8c slice CU).
+    /// crop is cut) (M8c slice CU).
     pub fn lies_idle(&self) -> bool {
         self.stage != FieldStage::Sown
     }
@@ -364,6 +386,32 @@ impl Field {
         self.rect.area_ha()
     }
 
+    /// Grain reaped and not yet threshed, kilograms: at the field and at home.
+    pub fn unthreshed_kg(&self) -> f32 {
+        self.sheaves_kg + self.home_kg
+    }
+
+    /// Carries home the sheaves of up to `kg` kilograms of grain from the field; returns the
+    /// kilograms carried.
+    pub fn carry(&mut self, kg: f64) -> f64 {
+        if self.stage != FieldStage::Reaped || kg <= 0.0 {
+            return 0.0;
+        }
+        let at = f64::from(self.sheaves_kg);
+        let moved = kg.min(at);
+        // A remnant too small to be a load's crumbs goes with the last load.
+        let left = if at - moved <= 1e-3 { 0.0 } else { at - moved };
+        self.sheaves_kg = left as f32;
+        self.home_kg = (f64::from(self.home_kg) + (at - left)) as f32;
+        at - left
+    }
+
+    /// Days a field's sheaves may lie at the field after reaping before they begin to spoil:
+    /// what a standing crop is given before a quarter of it is lost (the grace farming and hiring
+    /// read, `0.25 / standing_loss_per_day`).
+    pub fn sheaves_grace_days(crop: &CropParams) -> f64 {
+        0.25 / crop.standing_loss_per_day.max(1e-6)
+    }
     /// The day the crop is ripe (a day index), once sown.
     pub fn ripe_day(&self, crop: &CropParams) -> i64 {
         self.sown_day + i64::from(crop.grow_days)
@@ -380,11 +428,13 @@ impl Field {
             FieldStage::Sown if day >= self.ripe_day(crop) => Some(FieldTask::Reap),
             FieldStage::Sown => (f64::from(self.tended_h) < crop.tend_h_per_ha * self.area_ha())
                 .then_some(FieldTask::Tend),
-            FieldStage::Reaped => (self.sheaves_kg > 0.0).then_some(FieldTask::Thresh),
+            FieldStage::Reaped if self.sheaves_kg > 0.0 => Some(FieldTask::Carry),
+            FieldStage::Reaped => (self.home_kg > 0.0).then_some(FieldTask::Thresh),
         }
     }
 
-    /// Person-hours the current stage needs in all (for threshing, what is left).
+    /// Person-hours the current stage needs in all (reaped, the threshing left of the sheaves at
+    /// the field and at home; carrying them is walked, [`CropParams::carry_h_per_kg`]).
     pub fn stage_work_h(&self, crop: &CropParams) -> f64 {
         let ha = self.area_ha();
         match self.stage {
@@ -394,7 +444,7 @@ impl Field {
             FieldStage::Fallow => crop.prepare_h_per_ha * ha,
             FieldStage::Prepared => crop.sow_h_per_ha * ha,
             FieldStage::Sown => crop.reap_h_per_ha * ha,
-            FieldStage::Reaped => crop.thresh_h_per_kg * f64::from(self.sheaves_kg),
+            FieldStage::Reaped => crop.thresh_h_per_kg * f64::from(self.unthreshed_kg()),
         }
     }
 
@@ -500,7 +550,7 @@ impl Field {
                 f.tended_h = (crop.tend_h_per_ha * ha) as f32;
                 f.yield_kg(crop, reap_day, water)
             }
-            FieldStage::Reaped => f64::from(self.sheaves_kg),
+            FieldStage::Reaped => f64::from(self.unthreshed_kg()),
         }
     }
 
@@ -535,7 +585,8 @@ impl Field {
 
     /// Does `hours` of a capable adult's `task` on `day`, its season and soil allowing `allow`,
     /// with `seed_kg` of seed at hand for sowing. Work beyond what the stage needs is not
-    /// counted; sowing stops when the seed runs out.
+    /// counted; sowing stops when the seed runs out. Carrying is walked, by [`Field::carry`]:
+    /// here it does nothing.
     #[allow(clippy::too_many_arguments)]
     pub fn work(
         &mut self,
@@ -548,7 +599,7 @@ impl Field {
         now: SimTime,
     ) -> WorkDone {
         let mut done = WorkDone::default();
-        if self.task(crop, day) != Some(task) || hours <= 0.0 {
+        if self.task(crop, day) != Some(task) || hours <= 0.0 || task == FieldTask::Carry {
             return done;
         }
         if task == FieldTask::Tend {
@@ -557,11 +608,11 @@ impl Field {
             return done;
         }
         if task == FieldTask::Thresh {
-            // The work left is the sheaves left: each hour threshes a fixed amount.
-            let kg = (hours / crop.thresh_h_per_kg.max(1e-9)).min(f64::from(self.sheaves_kg));
+            // The work left is the sheaves at home: each hour threshes a fixed amount.
+            let kg = (hours / crop.thresh_h_per_kg.max(1e-9)).min(f64::from(self.home_kg));
             done.grain_kg = kg;
-            let left = f64::from(self.sheaves_kg) - kg;
-            self.sheaves_kg = left.max(0.0) as f32;
+            let left = f64::from(self.home_kg) - kg;
+            self.home_kg = left.max(0.0) as f32;
             if left <= 1e-6 {
                 done.finished = true;
                 done.left_kg = self.finish_stage(crop, day, allow, now);
@@ -624,7 +675,7 @@ impl Field {
                 FieldStage::Reaped
             }
             FieldStage::Reaped => {
-                self.sheaves_kg = 0.0;
+                (self.sheaves_kg, self.home_kg) = (0.0, 0.0);
                 FieldStage::Fallow
             }
         };
@@ -649,10 +700,42 @@ impl Field {
         true
     }
 
+    /// Sheaves lying at the field on `day` past their grace ([`Field::sheaves_grace_days`] from
+    /// reaping) lose `standing_loss_per_day` of themselves to the weather, as a standing crop
+    /// does (the owner's choice of 2026-11-30); those carried home lose nothing. Called once a
+    /// day. Returns the kilograms of grain lost.
+    pub fn sheaves_weather(&mut self, crop: &CropParams, day: i64) -> f64 {
+        if self.stage != FieldStage::Reaped || self.sheaves_kg <= 0.0 {
+            return 0.0;
+        }
+        let lying = (day - self.stage_since.day_index()) as f64;
+        if lying <= Self::sheaves_grace_days(crop) {
+            return 0.0;
+        }
+        let at = f64::from(self.sheaves_kg);
+        let mut left = at * (1.0 - crop.standing_loss_per_day.clamp(0.0, 1.0));
+        if left <= 1e-3 {
+            left = 0.0;
+        }
+        self.sheaves_kg = left as f32;
+        at - left
+    }
+
     /// The turn of the day: a prepared field whose sowing window has passed, or a ripe crop
-    /// left standing until it is all lost, falls back to fallow, its work lost. Returns whether
-    /// the field changed stage.
+    /// left standing until it is all lost, falls back to fallow, its work lost; and so does a
+    /// reaped field whose sheaves were all lost at the field ([`Field::sheaves_weather`]).
+    /// Returns whether the field changed stage.
     pub fn new_day(&mut self, crop: &CropParams, day: i64, now: SimTime) -> bool {
+        if self.stage == FieldStage::Reaped
+            && self.sheaves_kg > 0.0
+            && self.sheaves_weather(crop, day) > 0.0
+            && self.unthreshed_kg() <= 0.0
+        {
+            self.stage = FieldStage::Fallow;
+            self.work_h = 0.0;
+            self.stage_since = now;
+            return true;
+        }
         let lapsed = match self.stage {
             FieldStage::Prepared => !crop.can_prepare(day),
             FieldStage::Sown => {
@@ -732,6 +815,7 @@ pub(crate) mod tests {
             broken: false,
             sown_day: 0,
             sheaves_kg: 0.0,
+            home_kg: 0.0,
             harvests: 0,
             water_mm: 0.0,
             need_mm: 0.0,
@@ -851,6 +935,14 @@ pub(crate) mod tests {
             .finished
         );
         assert!((f64::from(f.sheaves_kg) - 100.0).abs() < 1e-4);
+        // The sheaves lie at the field: they are carried home before they are threshed.
+        assert_eq!(f.task(&c, 205), Some(FieldTask::Carry));
+        assert!((f.expected_kg(&c, 205, 1.0) - 100.0).abs() < 1e-4);
+        assert!((f.carry(100.0) - 100.0).abs() < 1e-4);
+        assert_eq!(
+            (f.sheaves_kg, f.task(&c, 205)),
+            (0.0, Some(FieldTask::Thresh))
+        );
         // Threshing: half an hour a kilogram.
         let done = f.work(
             &c,
@@ -1037,6 +1129,156 @@ pub(crate) mod tests {
         assert!(!p.new_day(&c, 120, SimTime::ZERO));
         assert!(p.new_day(&c, 126, SimTime::ZERO));
         assert_eq!(p.stage, FieldStage::Fallow);
+    }
+
+    /// A field reaped on day 200 with `kg` of grain in sheaves at the field.
+    fn reaped(kg: f32) -> Field {
+        let mut f = field();
+        f.stage = FieldStage::Reaped;
+        f.stage_since = SimTime::from_date(1, 1, 1, 0, 0).expect("a date");
+        f.sheaves_kg = kg;
+        f
+    }
+
+    #[test]
+    fn a_reaped_field_is_carried_before_it_is_threshed() {
+        let c = crop();
+        let day = reaped(0.0).stage_since.day_index();
+        let mut f = reaped(100.0);
+        assert_eq!(f.task(&c, day), Some(FieldTask::Carry));
+        // Threshing does nothing while sheaves lie at the field, and work never carries.
+        let none = f.work(
+            &c,
+            FieldTask::Thresh,
+            10.0,
+            day,
+            Allowance::season(1.0),
+            0.0,
+            SimTime::ZERO,
+        );
+        assert_eq!(none, WorkDone::default());
+        let none = f.work(
+            &c,
+            FieldTask::Carry,
+            10.0,
+            day,
+            Allowance::season(1.0),
+            0.0,
+            SimTime::ZERO,
+        );
+        assert_eq!(none, WorkDone::default());
+        assert_eq!((f.sheaves_kg, f.home_kg), (100.0, 0.0));
+        // Half carried home: still to carry, and the threshing left counts both.
+        assert!((f.carry(40.0) - 40.0).abs() < 1e-4);
+        assert_eq!(f.task(&c, day), Some(FieldTask::Carry));
+        assert!((f.stage_work_h(&c) - 50.0).abs() < 1e-3);
+        assert!(
+            (f.carry(1000.0) - 60.0).abs() < 1e-4,
+            "no more than lies there"
+        );
+        assert_eq!((f.sheaves_kg, f.home_kg), (0.0, 100.0));
+        assert_eq!(f.task(&c, day), Some(FieldTask::Thresh));
+        // Nothing is carried from a field not reaped.
+        assert_eq!(field().carry(5.0), 0.0);
+    }
+
+    #[test]
+    fn threshing_reads_the_sheaves_carried_home() {
+        let c = crop();
+        let day = reaped(0.0).stage_since.day_index();
+        let mut f = reaped(0.0);
+        f.home_kg = 30.0;
+        assert_eq!(f.task(&c, day), Some(FieldTask::Thresh));
+        // Half an hour a kilogram: 10 hours thresh 20 kg of the 30 at home.
+        let t = SimTime::ZERO;
+        let done = f.work(
+            &c,
+            FieldTask::Thresh,
+            10.0,
+            day,
+            Allowance::season(1.0),
+            0.0,
+            t,
+        );
+        assert!((done.grain_kg - 20.0).abs() < 1e-4 && !done.finished);
+        assert!((f.home_kg - 10.0).abs() < 1e-4);
+        let done = f.work(
+            &c,
+            FieldTask::Thresh,
+            10.0,
+            day,
+            Allowance::season(1.0),
+            0.0,
+            t,
+        );
+        assert!((done.grain_kg - 10.0).abs() < 1e-4 && done.finished);
+        assert_eq!(
+            (f.stage, f.sheaves_kg, f.home_kg),
+            (FieldStage::Fallow, 0.0, 0.0)
+        );
+    }
+
+    #[test]
+    fn sheaves_lose_at_the_field_past_their_grace_and_never_at_home() {
+        let c = crop();
+        let reaped_on = reaped(0.0).stage_since.day_index();
+        // 0.02 a day: a grace of 12.5 days.
+        assert!((Field::sheaves_grace_days(&c) - 12.5).abs() < 1e-9);
+        let mut f = reaped(100.0);
+        f.home_kg = 50.0;
+        for d in 0..=12 {
+            assert_eq!(f.sheaves_weather(&c, reaped_on + d), 0.0, "day {d}");
+            assert!(!f.new_day(&c, reaped_on + d, SimTime::ZERO));
+        }
+        let lost = f.sheaves_weather(&c, reaped_on + 13);
+        assert!((lost - 2.0).abs() < 1e-4, "{lost}");
+        assert!((f.sheaves_kg - 98.0).abs() < 1e-4);
+        assert_eq!(f.home_kg, 50.0, "home loses nothing");
+        // Through the day's turn as well.
+        assert!(!f.new_day(&c, reaped_on + 14, SimTime::ZERO));
+        assert!((f.sheaves_kg - 98.0 * 0.98).abs() < 1e-3);
+        assert_eq!(f.home_kg, 50.0);
+        // Sheaves all at home lose nothing, however long they wait.
+        let mut home = reaped(0.0);
+        home.home_kg = 80.0;
+        assert_eq!(home.sheaves_weather(&c, reaped_on + 400), 0.0);
+        assert!(!home.new_day(&c, reaped_on + 400, SimTime::ZERO));
+        assert_eq!((home.stage, home.home_kg), (FieldStage::Reaped, 80.0));
+        // Sheaves all lost at the field, nothing at home: the field lies fallow.
+        let mut gone = reaped(0.0005);
+        assert!(gone.new_day(&c, reaped_on + 20, SimTime::ZERO));
+        assert_eq!((gone.stage, gone.sheaves_kg), (FieldStage::Fallow, 0.0));
+    }
+
+    #[test]
+    fn a_load_of_sheaves_is_its_grain_and_its_straw_walked_there_and_back() {
+        let mut c = crop();
+        // No straw: 20 kg of grain a load; 20 minutes there and 20 back, 2 to load and unload.
+        let h = c.carry_h_per_kg(20.0, 20.0, 2.0);
+        assert!((h - (42.0 / 60.0) / 20.0).abs() < 1e-12);
+        // As much straw as grain: 10 kg of grain a load, twice the hours a kilogram.
+        c.straw = Some((2, 1.0));
+        let h = c.carry_h_per_kg(20.0, 20.0, 2.0);
+        assert!((h - (42.0 / 60.0) / 10.0).abs() < 1e-12);
+        // Beside the home only the loading is left.
+        assert!((c.carry_h_per_kg(20.0, 0.0, 2.0) - (2.0 / 60.0) / 10.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn field_tasks_keep_their_order_and_names() {
+        // Part of the boundary (content names them; never reorder): carrying is appended last.
+        let names: Vec<&str> = FieldTask::ALL.iter().map(|t| t.name()).collect();
+        assert_eq!(
+            names,
+            [
+                "prepare", "sow", "tend", "reap", "thresh", "manure", "carry"
+            ]
+        );
+        for t in FieldTask::ALL {
+            assert_eq!(FieldTask::from_name(t.name()), Some(t));
+        }
+        assert_eq!(FieldTask::ALL[6], FieldTask::Carry);
+        assert!(!FieldTask::Carry.turns_soil());
     }
 
     #[test]

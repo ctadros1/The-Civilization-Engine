@@ -234,3 +234,21 @@ among them**.
   the day's bound is not made: the household stays, held by the bound.
 - Ordinary moving (the yearly and event reviews) is unchanged. Households that split, founding
   by those who give up and ordinary off-map plans are later slices.
+
+## Amendment (2026-11-30): a short outlook is a reason to reconsider
+
+Decided by the owner (2026-11-30, "go with your recommendations on all four briefs"; plan §9),
+option (a) of `docs/briefs/hungry-outlook.md`.
+
+**§5, where to live.** A household reconsiders among the same screened plans (slice 1's: staying
+always among them, the physical and survival screens, the keyed draw) not only when its hazard of
+giving up fires but also when its **outlook is short**, whatever its depletion: its food in hand,
+its share of others' spare and any relief it may ask the common store for, against the wait to its
+next harvest (as the hazard reckons them), covering less than `outlook_short` (0.5) of its need
+over the wait. The hazard's door, out of food and worn into the body's reserve, stays as it was;
+the outlook is a second, earlier door to the same choice, so a household weighs leaving while its
+members can still walk. Reconsidering is still not leaving: with food in hand most stay. A
+household may reconsider on its outlook at most once in `outlook_review_days` (7): only on the
+nights of its own phase of that period, a phase keyed on the world's seed and the household, so
+the cool-down is a function of saved state and the day (ADR-0011 §4). Both are content priors
+(content API 240, NUDGE in plan §9). **No save change**: nothing new is kept.

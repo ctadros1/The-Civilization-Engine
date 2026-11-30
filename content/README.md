@@ -2279,6 +2279,8 @@ in plan §9):
 | `survival_margin` | A plan more than this below the best plan's pessimistic coverage is dropped. |
 | `plan_temperature` | The fixed temperature of the draw among the eligible plans, in shares of the horizon's need. |
 | `stayed_told_days` | Days within which a household that reconsidered and stayed is not told of again in the chronicle. |
+| `outlook_short` | A household whose food, share of others' spare and relief cover less than this share of its need over the wait to its next harvest reconsiders, whatever its depletion. |
+| `outlook_review_days` | A household reconsiders on its outlook only on nights of its own keyed phase of this many days. |
 | `walk_hours_day` | The longest move made, hours from first light (never past the day's light). |
 | `walking_age_years`, `collapse_depletion`, `carried_par` | Who is carried (younger, sick, or already past this share of their body's reserve), the effort of being carried, and the depletion no walker may pass by the walk's end. |
 | `outside_fed`, `outside_weight` | What a household believes of what lies beyond the map. |
@@ -2286,3 +2288,10 @@ in plan §9):
 
 The core's values: 0.5, 2, 90, 0.5, 0.25, 0.2, 0.5, 0.25, 0.1, 8, 4, 0.6, 1.2, 0.5, 1, 0.2, 0.2,
 0.3.
+
+Content API 240 (when a hungry household weighs leaving; the owner's choice of 2026-11-30,
+`docs/briefs/hungry-outlook.md` option (a); research 05-06 §1.4) adds `outlook_short` and
+`outlook_review_days` to `[giving_up]`: a household reconsiders among the same screened plans when
+its outlook is short, whatever its depletion, at most once in `outlook_review_days`, on the nights
+of its own phase (keyed on the world's seed and the household). The core's values: 0.5 and 7
+(design priors, NUDGE in plan §9).

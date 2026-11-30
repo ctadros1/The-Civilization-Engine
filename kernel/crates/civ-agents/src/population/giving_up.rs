@@ -23,6 +23,20 @@ use crate::places::ExitHow;
 pub const PURPOSE_PLAN: u64 = 0x706c_616e_7330_3031; // "plans001"
 /// Purpose tag for the draw of whether an exit is told at the hearth.
 pub const PURPOSE_EXIT: u64 = 0x6578_6974_7330_3031; // "exits001"
+/// Purpose tag for a household's phase of the nights it may reconsider on its outlook.
+pub const PURPOSE_OUTLOOK: u64 = 0x6f75_746c_6f6f_6b31; // "outlook1"
+
+/// Whether household `household` may reconsider on its outlook on the night of day `day` (the
+/// hungry-outlook brief, option (a)): only on the nights of its own phase of `period_days`
+/// (`outlook_review_days`), a phase keyed on the world's seed and the household. The cool-down is
+/// so a function of saved state and the day, with no date kept (ADR-0011 §4): a world loaded on
+/// any night weighs alike, and nights it may weigh are `period_days` apart.
+pub fn outlook_night(seed: u64, household: PermanentId, day: i64, period_days: f64) -> bool {
+    let period = period_days.round().max(1.0) as i64;
+    let phase = (Rng64::from_key(&[seed, PURPOSE_OUTLOOK, household.get()]).next_u64()
+        % period as u64) as i64;
+    (day + phase).rem_euclid(period) == 0
+}
 
 /// Minutes a member who has arrived waits at the destination before looking again (a design
 /// bound: the others come within the day).

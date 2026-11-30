@@ -62,7 +62,7 @@ mod force;
 mod founding;
 mod gas;
 mod giving_up;
-pub use giving_up::PlanView;
+pub use giving_up::{PlanView, outlook_night};
 mod holds;
 mod ideology;
 mod influence;

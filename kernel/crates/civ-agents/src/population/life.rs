@@ -758,9 +758,11 @@ impl Population {
         // Per settlement, what its households could spare and how many are out of food, worked
         // out when first needed today.
         let mut villages: Vec<(PermanentId, f64, usize)> = Vec::new();
-        // Households whose hazard fires tonight, with what staying covers and what their fields
-        // should bring (the giving-up brief §3.1).
+        // Households whose hazard fires tonight, or whose outlook is short on a night they may
+        // weigh it, with what staying covers and what their fields should bring (the giving-up
+        // brief §3.1; the hungry-outlook brief, option (a)).
         let mut firing: Vec<(PermanentId, f64, f64)> = Vec::new();
+        let gp = &params.giving_up;
         for household in ids {
             let Some(x) = self.household(household) else {
                 continue;
@@ -771,17 +773,21 @@ impl Population {
             }
             let need = x.members.len() as f64 * h.daily_kcal_per_person;
             let food = stock_kcal(&stores_now(x, now, params, goods), goods);
-            if food >= need {
-                continue;
-            }
-            let worn: f64 = x
-                .members
-                .iter()
-                .filter_map(|m| self.person(*m))
-                .map(|p| depleted(p, now, params))
-                .sum::<f64>()
-                / x.members.len() as f64;
-            if worn < h.leave_at_depletion {
+            // The hazard's door: out of food, and its members worn into their reserve.
+            let hungry = food < need && {
+                let worn: f64 = x
+                    .members
+                    .iter()
+                    .filter_map(|m| self.person(*m))
+                    .map(|p| depleted(p, now, params))
+                    .sum::<f64>()
+                    / x.members.len() as f64;
+                worn >= h.leave_at_depletion
+            };
+            // The outlook's door, whatever its depletion: open only on the nights of its own
+            // phase, so it weighs its outlook at most once in `outlook_review_days`.
+            let review = outlook_night(ctx.seed, household, day, gp.outlook_review_days);
+            if !hungry && !review {
                 continue;
             }
             let fields = || self.fields_of(ctx.land, household);
@@ -812,6 +818,9 @@ impl Population {
                 },
                 None => (0.0, 1),
             };
+            // Others' spare: a household with food in hand counts its own once, as its food (one
+            // out of food has none to spare).
+            let spare = (spare - spare_food_kcal(x, now, params, goods)).max(0.0);
             let short = short.max(1) as f64;
             let relief = settlement
                 .and_then(|s| self.polity_of(s))
@@ -831,17 +840,29 @@ impl Population {
                 });
             let wait = crop.map_or(365.0, |c| farm::days_to_harvest(c, fields(), day));
             let reach = (food + (spare + relief) / short) / need.max(1.0);
-            let gap = 1.0 - reach / wait.max(1.0);
+            let covers = reach / wait.max(1.0);
+            // Its outlook is short: what it holds and may be spared covers less than
+            // `outlook_short` of its need over the wait.
+            let outlook = review && covers < gp.outlook_short;
+            if !hungry && !outlook {
+                continue;
+            }
             let stake = self
                 .outlook(ctx, household)
                 .map_or(0.0, |o| o.harvest / o.year_need.max(1.0));
-            let chance = leave_chance(gap, stake, h);
-            if life_rng(ctx.seed, household, day, Draw::Leave).next_f64() >= chance {
+            let fires = hungry && {
+                let chance = leave_chance(1.0 - covers, stake, h);
+                life_rng(ctx.seed, household, day, Draw::Leave).next_f64() < chance
+            };
+            if !fires && !outlook {
                 continue;
+            }
+            if !fires {
+                self.giving_up_tally.on_outlook += 1;
             }
             // It reconsiders tonight, staying among its plans (the giving-up brief §3.1): what
             // staying covers of its need over the wait is the hazard's own `1 - gap`.
-            firing.push((household, (reach / wait.max(1.0)).min(1.0), stake));
+            firing.push((household, covers.min(1.0), stake));
         }
         if !firing.is_empty() {
             self.reconsider_all(ctx, &firing);

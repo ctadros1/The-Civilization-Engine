@@ -13624,6 +13624,10 @@ and M6a gives rivers a daily flow.
        against carrying at 0.6; it recommends reconsidering among slice 1's screened plans when
        the outlook is short, whatever the depletion, with four choices for the owner. Nothing
        is built before them.
+       *Built 2026-11-30* (§9, the owner's option (a)): a household whose outlook covers under
+       `outlook_short` (0.5) of its need over the wait reconsiders among the same screened
+       plans, whatever its depletion, on the nights of its keyed phase of `outlook_review_days`
+       (7); content API 240, no save change, ADR-0018 §5 amended.
     5. *A lived count of plots let go and claimed the same day* (diagnosis, cheap): how often a
        plan's finding takes a building down in a long run's worlds, to say whether the
        nineteenth pass's stamp case was reached in release worlds (no debug run reached it).

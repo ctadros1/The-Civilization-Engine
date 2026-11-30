@@ -1228,6 +1228,13 @@ survival_margin = 0.25
 plan_temperature = 0.1
 # A household that reconsidered and stayed is told of once in this many days (a season).
 stayed_told_days = 120.0
+# A household reconsiders too, whatever its depletion, when its outlook is short: its food, its
+# share of others' spare and any relief, against the wait to its next harvest, covering less than
+# `outlook_short` of its need over the wait (05-06 §1.4: famine migration follows expected access
+# to food, while a household can still walk). It may do so only once in `outlook_review_days`, on
+# nights of its own keyed phase (content API 240).
+outlook_short = 0.5
+outlook_review_days = 7.0
 walk_hours_day = 8.0
 walking_age_years = 4.0
 collapse_depletion = 0.6

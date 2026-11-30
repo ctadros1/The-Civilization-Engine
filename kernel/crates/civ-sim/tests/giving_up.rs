@@ -227,16 +227,27 @@ fn hungry(sim: &mut Sim, homes: &[PermanentId], days: f64, depleted: f64) {
         .people
         .household
         .leave_per_day = 1.0;
+    holding(sim, homes, days, depleted);
+}
+
+/// Households `homes` hold `days` of grain and nothing else, their people `depleted` into their
+/// bodies' reserve; the rules unchanged.
+fn holding(sim: &mut Sim, homes: &[PermanentId], days: f64, depleted: f64) {
+    let grain = sim.rules().catalog.crops[0].good;
+    holding_of(sim, homes, grain, days, depleted);
+}
+
+/// [`holding`], of good `good`.
+fn holding_of(sim: &mut Sim, homes: &[PermanentId], good: usize, days: f64, depleted: f64) {
     let now = sim.now();
     let params = sim.rules().people.clone();
-    let crop = sim.rules().catalog.crops[0].clone();
-    let kcal_kg = sim.rules().catalog.goods[crop.good].kcal_per_kg;
+    let kcal_kg = sim.rules().catalog.goods[good].kcal_per_kg;
     let pop = sim.people_mut_for_tests();
     let mut members = Vec::new();
     for (_, x) in pop.households.iter_mut() {
         if homes.contains(&x.id) {
             x.stores.iter_mut().for_each(|kg| *kg = 0.0);
-            x.stores[crop.good] =
+            x.stores[good] =
                 days * x.members.len() as f64 * params.household.daily_kcal_per_person / kcal_kg;
             x.stores_at = now;
             members.extend(x.members.iter().copied());
@@ -807,9 +818,14 @@ fn a_plan_s_score_falls_with_the_walk_s_food_only_through_coverage() {
     );
 }
 
-/// Households `homes` hold `days` of grain and nothing else: enough that they do not weigh
-/// giving up (more than a day's need) and none to spare (under twice the days they keep).
+/// Households `homes` hold `days` of grain and nothing else: enough that their hazard does not
+/// fire (more than a day's need) and none to spare (under twice the days they keep); and each a
+/// crop of its own ripe within three weeks, so that neither its hazard nor its outlook brings it
+/// to weigh giving up (`leave_unless_ripe_within_days`), in this world or one saved from it.
 fn nothing_to_spare(sim: &mut Sim, homes: &[PermanentId], days: f64) {
+    for (i, &h) in homes.iter().enumerate() {
+        sow(sim, h, i as i32 + 1, 20);
+    }
     let now = sim.now();
     let need = sim.rules().people.household.daily_kcal_per_person;
     let crop = sim.rules().catalog.crops[0].clone();
@@ -1349,6 +1365,7 @@ fn tally_since(
     };
     civ_agents::giving_up::GivingUpTally {
         reconsidered: t.reconsidered - before.reconsidered,
+        on_outlook: t.on_outlook - before.on_outlook,
         stayed: t.stayed - before.stayed,
         trapped: t.trapped - before.trapped,
         chose_move: t.chose_move - before.chose_move,
@@ -2548,4 +2565,312 @@ fn a_household_that_stayed_with_a_plan_it_could_carry_out_is_told_as_choosing_to
     let t = sim.people().giving_up_tally;
     assert_eq!(t.trapped, 0, "{t:?}");
     assert_eq!(stayed_told(&sim, household), vec![1], "{t:?}");
+}
+
+/// The hungry-outlook brief, option (a) (the owner's choice of 2026-11-30): a household whose
+/// outlook is short reconsiders among the same screened plans whatever its depletion, on the
+/// nights of its own phase of `outlook_review_days`.
+mod outlook {
+    use super::*;
+    use civ_agents::population::{depleted, outlook_night};
+
+    /// World 10 ten minutes before a midnight: a household of the first settlement with two
+    /// members or more holding `days` of dried meat (not sown, and kept for months), its people a
+    /// tenth into their bodies' reserve (under `leave_at_depletion`, so its hazard cannot open).
+    /// Its neighbours hold nine days of grain each (none to spare: under twice the days they keep),
+    /// rested, and a crop of their own ripe within three weeks, so neither door opens for them: it
+    /// is the only household that may reconsider. The rules are the content's.
+    pub(super) fn outlook_scene(days: f64) -> (Sim, PermanentId, PermanentId) {
+        let mut sim = world_knowing(10, 50, &[50], true);
+        let a = sim.land().settlements[0].id;
+        let homes = households_in(&sim, a);
+        let household = homes
+            .iter()
+            .find(|h| h.1.len() >= 2)
+            .expect("a household of two")
+            .0;
+        to_before_midnight(&mut sim, 10);
+        let others: Vec<PermanentId> = homes
+            .iter()
+            .map(|h| h.0)
+            .filter(|&h| h != household)
+            .collect();
+        nothing_to_spare(&mut sim, &others, 9.0);
+        // Rested, so none of them is in want of what it holds.
+        holding(&mut sim, &others, 9.0, 0.0);
+        let meat = goods_at(&sim, "core:good/dried_meat");
+        holding_of(&mut sim, &[household], meat, days, 0.1);
+        (sim, a, household)
+    }
+
+    fn goods_at(sim: &Sim, id: &str) -> usize {
+        sim.rules()
+            .catalog
+            .goods
+            .iter()
+            .position(|g| g.id == id)
+            .expect(id)
+    }
+
+    /// The world's seed, for the phase of the nights a household may weigh its outlook.
+    fn seed(sim: &mut Sim) -> u64 {
+        sim.with_ctx_for_tests(|_, ctx| ctx.seed)
+    }
+
+    /// The days to `household`'s next harvest, as the hazard and the outlook reckon the wait.
+    fn wait(sim: &Sim, household: PermanentId) -> f64 {
+        let crop = sim.rules().catalog.crops[0].clone();
+        let day = sim.now().day_index();
+        let fields = sim
+            .land()
+            .fields
+            .iter()
+            .filter(|f| f.household == household);
+        civ_agents::farm::days_to_harvest(&crop, fields, day)
+    }
+
+    /// The mean share of their bodies' reserve `household`'s members have drawn.
+    fn worn(sim: &Sim, household: PermanentId) -> f64 {
+        let (now, params) = (sim.now(), &sim.rules().people);
+        let pop = sim.people();
+        let m = &pop.household(household).expect("lives").members;
+        m.iter()
+            .filter_map(|&p| pop.person(p))
+            .map(|p| depleted(p, now, params))
+            .sum::<f64>()
+            / m.len() as f64
+    }
+
+    /// `household`'s food, in days of its need.
+    fn food_days(sim: &Sim, household: PermanentId) -> f64 {
+        let x = sim.people().household(household).expect("lives");
+        let need = sim.rules().people.household.daily_kcal_per_person * x.members.len() as f64;
+        let goods = &sim.rules().catalog.goods;
+        let kcal: f64 = x
+            .stores
+            .iter()
+            .enumerate()
+            .map(|(g, kg)| kg * goods[g].kcal_per_kg)
+            .sum();
+        kcal / need
+    }
+
+    /// What the next `nights` midnights of [`outlook_scene`] brought.
+    #[derive(Debug, Default)]
+    struct Nights {
+        /// The days a household reconsidered (only the scene's may), on its outlook alone.
+        reconsidered: Vec<i64>,
+        on_outlook: Vec<i64>,
+        /// The days the scene's household's phase opened the outlook's door.
+        open: Vec<i64>,
+        /// The most its members had drawn of their reserve, and the least food it held, in days
+        /// of its need, on a night it reconsidered.
+        worst: f64,
+        least_food: f64,
+    }
+
+    fn nights(sim: &mut Sim, household: PermanentId, nights: usize) -> Nights {
+        let (seed, period) = (seed(sim), sim.rules().people.giving_up.outlook_review_days);
+        let mut out = Nights {
+            least_food: f64::INFINITY,
+            ..Nights::default()
+        };
+        for _ in 0..nights {
+            let before = sim.people().giving_up_tally;
+            sim.advance_minutes(20).expect("lives");
+            let day = sim.now().day_index();
+            let t = tally_since(sim, before);
+            if t.reconsidered > 0 {
+                out.reconsidered.push(day);
+                out.worst = out.worst.max(worn(sim, household));
+                out.least_food = out.least_food.min(food_days(sim, household));
+            }
+            if t.on_outlook > 0 {
+                out.on_outlook.push(day);
+            }
+            if outlook_night(seed, household, day, period) {
+                out.open.push(day);
+            }
+            to_before_midnight(sim, 10);
+        }
+        out
+    }
+
+    #[test]
+    fn a_household_with_a_month_s_food_and_no_harvest_near_reconsiders_while_it_can_walk() {
+        let (mut sim, _, household) = outlook_scene(30.0);
+        let at = sim.rules().people.household.leave_at_depletion;
+        let short = sim.rules().people.giving_up.outlook_short;
+        let w = wait(&sim, household);
+        assert!(30.0 < short * w, "no harvest within the wait: {w} days");
+        let n = nights(&mut sim, household, 7);
+        assert_eq!(n.open.len(), 1, "one night of its phase in a week: {n:?}");
+        assert_eq!(
+            n.reconsidered, n.open,
+            "it reconsidered on its phase's night"
+        );
+        assert_eq!(n.on_outlook, n.open, "on its outlook alone");
+        assert!(
+            n.worst < at,
+            "its people under the hazard's depletion: {n:?}"
+        );
+        assert!(n.least_food > 1.0, "with food in hand: {n:?}");
+    }
+
+    #[test]
+    fn a_household_whose_harvest_comes_within_the_wait_does_not_reconsider_on_its_outlook() {
+        let (mut sim, _, household) = outlook_scene(35.0);
+        // A crop of its own ripe in five weeks: past the hazard's `leave_unless_ripe_within_days`
+        // (30), so only the outlook's reckoning keeps it from weighing.
+        sow(&mut sim, household, 0, 35);
+        let short = sim.rules().people.giving_up.outlook_short;
+        let w = wait(&sim, household);
+        assert!(
+            w < 45.0 && 35.0 >= short * w,
+            "its harvest within the wait: {w} days"
+        );
+        let n = nights(&mut sim, household, 7);
+        assert_eq!(n.open.len(), 1, "{n:?}");
+        assert!(n.reconsidered.is_empty(), "{n:?}");
+    }
+
+    #[test]
+    fn a_household_with_food_for_the_wait_does_not_reconsider_on_its_outlook() {
+        let (sim, _, household) = outlook_scene(1.0);
+        let w = wait(&sim, household);
+        let (mut sim, _, household) = outlook_scene(w + 7.0);
+        let n = nights(&mut sim, household, 7);
+        assert_eq!(n.open.len(), 1, "{n:?}");
+        assert!(n.reconsidered.is_empty(), "{n:?}");
+    }
+
+    #[test]
+    fn a_household_reconsiders_on_its_outlook_at_most_once_a_week() {
+        let (mut sim, _, household) = outlook_scene(30.0);
+        // It knows nowhere to go and is told of nowhere, so it stays, short still, rather than
+        // walk to where others could spare it more; and every stay is told.
+        sim.people_mut_for_tests().known_places.forget(household);
+        people_rules(&mut sim).places.share_told = 0.0;
+        people_rules(&mut sim).giving_up.stayed_told_days = 1.0;
+        let n = nights(&mut sim, household, 16);
+        assert!(n.reconsidered.len() >= 2, "{n:?}");
+        assert_eq!(n.reconsidered, n.open, "only on the nights of its phase");
+        assert!(n.reconsidered.windows(2).all(|w| w[1] - w[0] == 7), "{n:?}");
+        assert_eq!(
+            stayed_told(&sim, household).len(),
+            n.reconsidered.len(),
+            "{n:?}"
+        );
+    }
+
+    #[test]
+    fn the_nights_a_household_may_weigh_its_outlook_are_a_period_apart_and_keyed() {
+        // A function of the world's seed, the household and the day alone (ADR-0011 §4).
+        let mut phases = std::collections::BTreeSet::new();
+        for raw in 1..200u64 {
+            let h = PermanentId::from_raw(raw).expect("non-zero");
+            let days: Vec<i64> = (-30..60)
+                .filter(|&d| outlook_night(10, h, d, 7.0))
+                .collect();
+            assert!(days.windows(2).all(|w| w[1] - w[0] == 7), "{h}: {days:?}");
+            assert!(days.len() >= 12);
+            phases.insert(days[0].rem_euclid(7));
+            let again: Vec<i64> = (-30..60)
+                .filter(|&d| outlook_night(10, h, d, 7.0))
+                .collect();
+            assert_eq!(days, again);
+        }
+        assert_eq!(phases.len(), 7, "households' phases spread over the week");
+        // A period of one day is every night.
+        let h = PermanentId::from_raw(5).expect("non-zero");
+        assert!((0..10).all(|d| outlook_night(3, h, d, 1.0)));
+    }
+
+    #[test]
+    fn staying_remains_drawn_by_most_households_with_food_in_hand() {
+        // Every household of the first settlement holds nine days of grain (none to spare), its
+        // people a tenth into their reserve, knowing the second settlement by word: each weighs
+        // its outlook once in the week, and most stay.
+        let mut sim = world_knowing(10, 50, &[50], true);
+        let a = sim.land().settlements[0].id;
+        to_before_midnight(&mut sim, 10);
+        let homes: Vec<PermanentId> = households_in(&sim, a).iter().map(|h| h.0).collect();
+        holding(&mut sim, &homes, 9.0, 0.1);
+        let before = sim.people().giving_up_tally;
+        for _ in 0..7 {
+            sim.advance_minutes(20).expect("lives");
+            to_before_midnight(&mut sim, 10);
+        }
+        let t = tally_since(&sim, before);
+        assert_eq!(t.reconsidered, homes.len() as u64, "each once: {t:?}");
+        assert_eq!(t.on_outlook, t.reconsidered, "{t:?}");
+        assert!(2 * t.stayed > t.reconsidered, "most stay: {t:?}");
+    }
+
+    #[test]
+    fn a_world_saved_the_night_a_household_reconsidered_on_its_outlook_goes_on_alike() {
+        let (mut sim, _, household) = outlook_scene(30.0);
+        let mut found = false;
+        for _ in 0..7 {
+            let before = sim.people().giving_up_tally;
+            sim.advance_minutes(20).expect("lives");
+            if tally_since(&sim, before).on_outlook > 0 {
+                found = true;
+                break;
+            }
+            to_before_midnight(&mut sim, 10);
+        }
+        assert!(found, "it reconsidered on its outlook within the week");
+        assert!(worn(&sim, household) < sim.rules().people.household.leave_at_depletion);
+        saves_and_goes_on_alike(&mut sim, 48 * 60);
+    }
+}
+
+/// Sows a field of half a hectare for `household`, the `slot`th east of its settlement's hearth,
+/// whose crop is ripe in `ripe_in` days.
+fn sow(sim: &mut Sim, household: PermanentId, slot: i32, ripe_in: i64) {
+    use civ_land::{Field, FieldSoil, FieldStage, Party, RectCm};
+    let now = sim.now();
+    let day = now.day_index();
+    let crop = sim.rules().catalog.crops[0].clone();
+    let hearth = sim.land().settlements[0].hearth_m;
+    let id = sim.allocate_id_for_tests();
+    let at = |o: f32| ((f64::from(o) + 60.0) * 100.0) as i32;
+    let east = slot * 7_500;
+    sim.land_mut_for_tests().fields.push(Field {
+        id,
+        household,
+        holder: Party::Household(household),
+        lease: None,
+        rect: RectCm {
+            x: at(hearth.0) + east,
+            y: at(hearth.1),
+            w: 7_000,
+            h: 7_000,
+        },
+        crop: 0,
+        stage: FieldStage::Sown,
+        stage_since: now,
+        work_h: 0.0,
+        tended_h: 1.0e6,
+        ground: 1.0,
+        clear_h_per_ha: 0.0,
+        broken: true,
+        sown_day: day + ripe_in - i64::from(crop.grow_days),
+        sheaves_kg: 0.0,
+        harvests: 0,
+        water_mm: 100.0,
+        need_mm: 0.0,
+        got_mm: 0.0,
+        soil: FieldSoil {
+            fast_n: 50.0,
+            slow_n: 1000.0,
+            supply_n: 100.0,
+            record: Vec::new(),
+        },
+        last_flood_depth_cm: 0,
+        submerged_days: 0,
+        reserved: None,
+        left_by: None,
+    });
 }

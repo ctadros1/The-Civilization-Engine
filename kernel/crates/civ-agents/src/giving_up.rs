@@ -40,6 +40,13 @@ pub struct GivingUpParams {
     /// Days within which a household that reconsidered and stayed is not told of again: one
     /// entry for a spell of hunger, not one for every night the hazard fires.
     pub stayed_told_days: f64,
+    /// A household whose outlook (its food, its share of others' spare, against the wait to its
+    /// next harvest) covers less than this share of its need over the wait reconsiders whatever
+    /// its depletion (the hungry-outlook brief, option (a)).
+    pub outlook_short: f64,
+    /// Days between the nights a household may reconsider on its outlook: it may do so only on
+    /// the nights of its own keyed phase of this period.
+    pub outlook_review_days: f64,
     /// The longest walk a move is made in, hours from first light (and never longer than the
     /// day's light): a move beyond it is not made in slice 1 (held by the bound).
     pub walk_hours_day: f64,
@@ -77,6 +84,8 @@ impl GivingUpParams {
             survival_margin: 0.25,
             plan_temperature: 0.1,
             stayed_told_days: 120.0,
+            outlook_short: 0.5,
+            outlook_review_days: 7.0,
             walk_hours_day: 8.0,
             walking_age_years: 4.0,
             collapse_depletion: 0.6,
@@ -249,8 +258,11 @@ impl PendingMove {
 /// targeted). Counters, never saved.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct GivingUpTally {
-    /// Households whose hazard fired and who reconsidered.
+    /// Households who reconsidered: their hazard fired, or their outlook was short on a night
+    /// they could weigh it.
     pub reconsidered: u64,
+    /// Of them, those whose outlook alone brought them to it (their hazard did not fire).
+    pub on_outlook: u64,
     /// Of them, those that drew staying.
     pub stayed: u64,
     /// Those whose only feasible plan was staying.

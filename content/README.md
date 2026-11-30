@@ -2310,3 +2310,24 @@ The line is marched a cell at a time over the map's elevation from points every 
 walk, and nothing of it is kept (a function of the map and the hearth). `sight_m` still decides the
 map's exits a walk makes known. The core's values: 3,000, 1.6 and 10 (no source measures how far a
 hearth's smoke is seen; 10 m has no source).
+
+Content API 242 (how much a tip holds, and what a full tip does; the owner's choice of 2026-11-30,
+`docs/briefs/tip-capacity.md` §3; ADR-0038's amendment of 2026-11-30; research 12-10 §1.5, §2.5,
+§5.3, §5.4, §5.9) adds two keys to a `refuse_to_tip` template's `[tip]` table (both required;
+design priors, NUDGE in plan §9) and the issue `tip_full`:
+
+| Key | Meaning |
+|---|---|
+| `fill_m` | Metres refuse is raised over the tip's ground before it is full (0.1 to 50). A tip holds its ground's area (2 m² for each person of the settlement that opened it) times this. |
+| `loose_kg_m3` | Kilograms a cubic metre of refuse holds loose, where the content has no `cover_tip` template (50 to 2,000). Where it has one, that template's `cover.loose_kg_m3` reckons it, and its `cover.cover_share` the earth covering what lies under earth. |
+
+What fills a tip is every kilogram tipped there (decaying share, ash and discards alike, at the one
+loose figure) and its covering earth. Once filled to its capacity it takes no more: nobody is asked
+to carry there and nobody breaks its law, a round does not load for it, and its households fall back
+to whatever else asks of them (`clear_middens` where in force). A household with a heap to carry,
+where every tip the laws in force name is full, raises `tip_full`, which a `refuse_to_tip` template
+may answer even while one is in force: passed, it opens another tip, sited as the first was and
+clear of every tip's ground. A tip opened before tips took ground (2026-11-18) keeps no capacity
+and never fills. The core's `policy/zealously_zone_a_refuse_tip` now answers `tip_full` too, with
+2 m (12-10 §2.5's worked example) and 220 kg/m³ (12-10 §5.4's 157–290; the covered tip's figure,
+which reckons it in the core).

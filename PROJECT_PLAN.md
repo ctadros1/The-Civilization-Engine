@@ -13675,7 +13675,8 @@ and M6a gives rivers a daily flow.
        probe"): in the eight-year M11 world one tip was opened and nothing else was reached.
     8. *Smaller and owner-gated:* a tip's capacity and what a full tip does (*brief written
        2026-11-29*, [tip-capacity](docs/briefs/tip-capacity.md), for the owner's five choices; an
-       appended issue code and an ADR-0038 amendment); carrying the sheaves home, a walk counted
+       appended issue code and an ADR-0038 amendment; *chosen and built 2026-11-30*, §9 "Tip
+       capacity built", awaiting its gates); carrying the sheaves home, a walk counted
        (*brief written 2026-11-30*, [carrying-sheaves](docs/briefs/carrying-sheaves.md), four
        choices: about 30 h/ha more for a field 10 minutes off, 90 for one 30 minutes off); the salvage leftovers (picking only to sell is an ADR-0044 §2
        question for the owner); a wired casing's share under ADR-0037.

@@ -1,6 +1,12 @@
 # Brief: how much a tip holds, and what a full tip does
 
-Status: **proposed** (2026-11-29). Plan §8 28, eighth item ("a tip's capacity and what a full tip
+Status: **chosen and built** (proposed 2026-11-29; the owner chose §3 as written on 2026-11-30, "go
+with your recommendations on all four briefs": fill 2 m, one loose density of 220 kg/m³, tips
+without ground keeping no capacity, the ADR-0038 amendment and an appended `tip_full`; built
+2026-11-30 on `claude/tip-capacity`, plan §9 "Tip capacity built", ADR-0038's amendment of
+2026-11-30, content API 242; the density is the covered tip's `loose_kg_m3`, with the tip terms'
+own as a fallback where no covered tip is content; awaiting the chain, a node3 bench against M9 and
+a long run before promotion). Was: **proposed** (2026-11-29). Plan §8 28, eighth item ("a tip's capacity and what a full tip
 does"). This is ADR-0038's deferral, which its amendment of 2026-11-18 left open: "Capacity, a tip
 filling its ground, and a `tip_full` issue are not built." Nothing here is built until the owner
 chooses (§5): it changes saved meaning (an appended issue code), and amends ADR-0038.

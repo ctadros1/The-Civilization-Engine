@@ -703,6 +703,35 @@ fn reach(sim: &Sim, leaks: &Leaks) {
         .filter(|t| t.covered_kg > 0.0)
         .count();
     let sewers: usize = polities.iter().map(|p| p.sewers.len()).sum();
+    // How full each tip is (ADR-0038's amendment of 2026-11-30), and the laws put on `tip_full`.
+    for p in polities {
+        for t in &p.tips {
+            let fill = civ_agents::population::tip_fill(&sim.rules().catalog, sim.land(), p, t)
+                .map_or_else(
+                    || "no ground".to_owned(),
+                    |f| {
+                        format!(
+                            "{:.1} of {:.1} m³{}",
+                            f.filled_m3,
+                            f.capacity_m3,
+                            if f.full() { ", full" } else { "" }
+                        )
+                    },
+                );
+            say(format!(
+                "  tip {} opened day {}: {:.0} kg tipped, {fill}",
+                t.id,
+                t.opened,
+                t.tipped_kg()
+            ));
+        }
+    }
+    let on_full = polities
+        .iter()
+        .flat_map(|p| p.laws.iter())
+        .filter(|l| l.issue == civ_agents::polity::IssueKind::TipFull)
+        .count();
+    say(format!("  laws proposed on a full tip: {on_full}"));
     say(format!(
         "reach: lines taken up {}, vehicles taken up {}, road lines passed {passed}; tips {tips} \
          ({covered} covered); sewers {sewers}, their leaks reaching a well {} times ({:.1} doses, \

@@ -118,3 +118,41 @@ metres for each person of the settlement that opens it, about its place (researc
 hectare for a town of 5,000), and the tip is sited only where that footprint is clear. A tip
 opened before keeps no ground, so nothing already standing where it lies is moved. Capacity, a
 tip filling its ground, and a `tip_full` issue are not built.
+
+## Amendment (2026-11-30): how much a tip holds, and a full tip
+
+Decided by Claude under the owner's standing authority (plan §9, "Tip capacity built"), building
+the owner's choice of 2026-11-30 ("go with your recommendations on all four briefs":
+`docs/briefs/tip-capacity.md` §3 as written). The previous amendment's deferral is built:
+
+- **Capacity is a pure function of saved state**, with no saved field (ADR-0011 §4): a tip holds
+  its ground's area (`Land::tips`) times the tip terms' `fill_m` (content API 242; the core's 2 m,
+  research 12-10 §2.5's worked example). What fills it is every kilogram tipped there, decaying
+  share, ash and discards alike at one loose density, plus the earth covering what lies under
+  earth. **The density is taken from the content's covered-tip template** (`cover.loose_kg_m3`, the
+  core's 220 kg/m³, within 12-10 §5.4's 157-290, with its `cover_share` of 0.15 m³ of earth a cubic
+  metre covered), so one figure reckons both the covering's hours and the tip's fill; only where
+  the content has no covered tip does the tip terms' own `loose_kg_m3` (220 in the core) apply,
+  with no earth counted. No bulk density for ash alone is invented: a coal town's tip fills
+  somewhat fast, as ash is denser.
+- **A full tip** (filled at or past its capacity) **takes no more.** Its law asks nothing of a
+  household, so no carrier sets out and the heap stays at home; nobody breaks it (ADR-0025: a law
+  asking what cannot be done is not broken); its households fall back to whatever else asks of them,
+  `clear_middens` where in force; a round whose tip is full does not load (12-10 §5.3), and a
+  posted round to it is withdrawn when next weighed. A destructor may still draw from it and a
+  picker still pick over it, which makes room. Where a polity keeps several tips, a household
+  carries to the first whose law is in force and that is not full.
+- **`tip_full`, an appended issue (saved code 44).** A household of the polity sees it when it has
+  a heap to carry and every tip the laws in force name is open and full (a law whose tip found no
+  place asks nothing, as before, and raises nothing). It is weighed as `heaps_near` is, its
+  households' elders deliberating, and a `refuse_to_tip` template answering it may be proposed
+  though one is in force. Passed, the new law opens its own tip by the same siting, which already
+  keeps clear of every tip's ground; the full tip's law stays in force, its tip standing, seeping
+  and washing as before. No new law supersedes it.
+- **A tip opened before 2026-11-18 keeps no ground, so no capacity: it never fills** (the owner's
+  choice (a); nothing standing is moved).
+- **The observer** reads a tip's fill in the words of its ground (`GetWater`: "full, 164 of its 164
+  m³" or "12 of its 164 m³ filled"); no wire field carries it yet.
+
+Not built, as the brief proposed: compaction, burning a tip, raising it higher by work, densities
+by stream, and a price for another's tip.

@@ -8935,8 +8935,21 @@ impl Population {
         // For the record (changes nothing): the hours the carrying took.
         self.margins.carried_h += kg * h_per_kg;
         self.margins.carried_kg += kg;
-        self.margins.field_h[6] += kg * h_per_kg;
         kg
+    }
+
+    /// The walk from household `household`'s home to field `field`, minutes, as its people's
+    /// decisions read it: for tests.
+    #[doc(hidden)]
+    pub fn walk_to_field_for_tests(
+        &self,
+        ctx: &Ctx,
+        household: PermanentId,
+        field: PermanentId,
+    ) -> Option<f64> {
+        let hh = *self.hh_index.get(&household)?;
+        let fi = ctx.land.fields.iter().position(|f| f.id == field)?;
+        self.walk_to_field_min(ctx, hh, fi)
     }
 
     /// `hours` of a capable adult's manuring of field `field` by household `household`: for tests.
@@ -9026,7 +9039,6 @@ impl Population {
             return;
         };
         if let Some(i) = FieldTask::ALL.iter().position(|&t| t == task)
-            && task != FieldTask::Carry
             && let Some(h) = self.margins.field_h.get_mut(i)
         {
             *h += hours;

@@ -276,14 +276,15 @@ pub struct Margins {
     /// 2: of an age to work for hire) and by the others.
     pub gleaned_able_kg: f64,
     pub gleaned_other_kg: f64,
-    /// Hours of a capable adult's work given to carrying sheaves home (own and hired), and the
-    /// grain carried, kilograms (the owner's choice of 2026-11-30).
+    /// Hours of a capable adult's work carrying sheaves home took (own and hired: the loads'
+    /// walks and loading), and the grain carried, kilograms (the owner's choice of 2026-11-30).
     pub carried_h: f64,
     pub carried_kg: f64,
     /// Grain lost in sheaves left lying at the field, kilograms.
     pub sheaves_lost_kg: f64,
     /// Hours of a capable adult's field work given, by task in [`civ_land::FieldTask::ALL`]'s
-    /// order (own and hired; carrying's as `carried_h`).
+    /// order (own and hired): what sessions gave, which may pass what the task took (carrying's
+    /// took `carried_h`).
     pub field_h: [f64; 7],
 }
 

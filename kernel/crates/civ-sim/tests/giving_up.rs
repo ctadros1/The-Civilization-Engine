@@ -9,7 +9,7 @@ use civ_agents::giving_up::{MoveTo, Mover, MoverState, PendingMove};
 use civ_agents::places::{ExitHow, FoodHow, PlaceHow};
 use civ_agents::population::{PlanView, cell_centre, cell_of};
 use civ_content::ContentRegistry;
-use civ_core::PermanentId;
+use civ_core::{PermanentId, SimTime};
 use civ_sim::{NewWorld, Sim, persist};
 use civ_world::nav::RouteResult;
 use commons_persist::{DEFAULT_ZSTD_LEVEL, SaveDir, SaveKind};
@@ -2468,4 +2468,84 @@ fn a_household_that_moves_is_not_told_as_staying() {
         sim.people().giving_up_tally
     );
     assert!(stayed_told(&sim, household).is_empty());
+}
+
+/// The entries of the stayed kind, as (number, name): every household's.
+fn stayed_entries(sim: &Sim) -> Vec<(i64, String)> {
+    sim.people()
+        .chronicle
+        .iter()
+        .filter(|e| e.kind == civ_agents::history::ChronicleKind::Stayed)
+        .map(|e| (e.number.round() as i64, e.name.clone()))
+        .collect()
+}
+
+/// Tells, as the chronicle would, that household `household`'s elder stayed on day `day`.
+fn told_stayed_on(sim: &mut Sim, household: PermanentId, day: i64) {
+    let elder = sim.people().household(household).expect("lives").members[0];
+    let settlement = sim.people().household(household).and_then(|x| x.settlement);
+    sim.people_mut_for_tests().chronicle_push(
+        SimTime::from_minutes(day * 24 * 60),
+        civ_agents::history::ChronicleKind::Stayed,
+        vec![elder],
+        settlement,
+        None,
+        2.0,
+        String::new(),
+    );
+}
+
+#[test]
+fn a_stay_told_exactly_the_window_ago_is_a_new_spell_and_one_a_day_inside_it_is_not() {
+    // The window is `stayed_told_days` (120): a stay told on the day 120 days before tonight's
+    // midnight lies outside it, one told a day later inside it.
+    let window = 120;
+    for (ago, told_again) in [(window, true), (window - 1, false)] {
+        let (mut sim, a, _, household) = scene();
+        sim.people_mut_for_tests().known_places.forget(household);
+        people_rules(&mut sim).giving_up.stayed_told_days = window as f64;
+        // Tonight's midnight is the next day.
+        let tonight = sim.now().day_index() + 1;
+        told_stayed_on(&mut sim, household, tonight - ago);
+        sim.advance_minutes(20).expect("lives");
+        assert!(sim.people().giving_up_tally.stayed >= 1);
+        let n = stayed_told(&sim, household).len();
+        assert_eq!(n, if told_again { 2 } else { 1 }, "told {ago} days ago");
+        // Told by its settlement's name.
+        if told_again {
+            let name = sim
+                .land()
+                .settlements
+                .iter()
+                .find(|s| s.id == a)
+                .map(|s| s.name.clone())
+                .expect("named");
+            assert_eq!(stayed_entries(&sim).last().map(|e| e.1.clone()), Some(name));
+        }
+    }
+}
+
+#[test]
+fn another_households_stay_told_yesterday_does_not_hold_back_this_ones() {
+    let (mut sim, a, _, household) = scene();
+    sim.people_mut_for_tests().known_places.forget(household);
+    let (other, _) = households_in(&sim, a)
+        .into_iter()
+        .find(|h| h.0 != household)
+        .expect("another household");
+    let tonight = sim.now().day_index() + 1;
+    told_stayed_on(&mut sim, other, tonight - 1);
+    sim.advance_minutes(20).expect("lives");
+    assert_eq!(stayed_told(&sim, household), vec![2], "its own told");
+}
+
+#[test]
+fn a_household_that_stayed_with_a_plan_it_could_carry_out_is_told_as_choosing_to() {
+    // The scene's household knows the other settlement by word, so staying is not all it could
+    // do: when it stays, it is told as choosing to (1), and the tally counts it not trapped.
+    let (mut sim, _, _, household) = scene();
+    stays_again(&mut sim, household);
+    let t = sim.people().giving_up_tally;
+    assert_eq!(t.trapped, 0, "{t:?}");
+    assert_eq!(stayed_told(&sim, household), vec![1], "{t:?}");
 }

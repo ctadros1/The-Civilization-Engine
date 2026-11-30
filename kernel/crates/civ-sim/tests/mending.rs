@@ -1145,12 +1145,20 @@ fn about_to_lose_its_builder() -> (Sim, PermanentId, PermanentId, PermanentId, P
 #[test]
 fn a_world_saved_the_hour_an_askers_last_builder_dies_goes_on_alike() {
     let (mut sim, asker, kin, builder, home) = about_to_lose_its_builder();
+    // The day's asks, worked out while it has its builder: it asks nobody.
+    let [morning, _] = kept_and_fresh(&mut sim);
+    assert_eq!(asked_by(&morning, asker), None, "{morning:?}");
     sim.die_for_tests(builder);
     assert!(sim.people().person(builder).is_none());
     assert!(
         sim.people().household(asker).is_some(),
         "the elder lives on"
     );
+    // Its members changed, so the day's asks are worked out again at once: it asks its kin now,
+    // as a fresh working-out does, not from tomorrow.
+    let [kept, fresh] = kept_and_fresh(&mut sim);
+    assert_eq!(kept, fresh, "the asks let go when its members changed");
+    assert_eq!(asked_by(&kept, asker), Some(kin), "{kept:?}");
     let done = |sim: &Sim| {
         let b = building(sim, home);
         (b.stage, b.work_h)

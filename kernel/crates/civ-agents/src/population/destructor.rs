@@ -36,11 +36,12 @@ impl Population {
     }
 
     /// The open tip refuse may be drawn from by household `household` (ADR-0038 §5): its polity's
-    /// first tip whose law is in force, as a round's; the polity's and the tip's indices.
+    /// first tip whose law is in force, full or not (drawing from a full tip makes room in it);
+    /// the polity's and the tip's indices.
     pub fn refuse_tip_of(&self, household: PermanentId) -> Option<(usize, usize)> {
         let settlement = self.household(household)?.settlement?;
         let pi = self.polity_of(settlement)?;
-        Some((pi, self.round_tip(pi)?))
+        Some((pi, self.kept_tip(pi)?))
     }
 
     /// Whether household `hh` could draw fuel good `fuel` from a tip: it is refuse and its

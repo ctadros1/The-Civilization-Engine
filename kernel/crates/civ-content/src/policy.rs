@@ -306,6 +306,12 @@ pub struct TipFile {
     pub heap_kg: f32,
     /// How near another household's home such a heap raises it, metres.
     pub heap_near_m: f32,
+    /// How high refuse is raised over the tip's ground before it is full, metres (content API
+    /// 242; ADR-0038's amendment of 2026-11-30).
+    pub fill_m: f32,
+    /// Kilograms a cubic metre of refuse holds loose, where the content covers no tip (a covered
+    /// tip's `loose_kg_m3` reckons it where one is content; content API 242).
+    pub loose_kg_m3: f32,
 }
 
 /// The terms of a covered tip in a policy file (content API 230; ADR-0038 §6's covering; research
@@ -915,6 +921,8 @@ impl PolicyFile {
                 avoided_share: t.avoided_share,
                 heap_kg: t.heap_kg,
                 heap_near_m: t.heap_near_m,
+                fill_m: t.fill_m,
+                loose_kg_m3: t.loose_kg_m3,
             }),
             round: self.round.as_ref().map(|r| civ_agents::polity::RoundDef {
                 every_days: r.every_days,
@@ -1437,6 +1445,8 @@ impl PolicyFile {
                     ("avoided_share", t.avoided_share, 0.0, 1.0),
                     ("heap_kg", t.heap_kg, 1.0, 100_000.0),
                     ("heap_near_m", t.heap_near_m, 1.0, 1000.0),
+                    ("fill_m", t.fill_m, 0.1, 50.0),
+                    ("loose_kg_m3", t.loose_kg_m3, 50.0, 2000.0),
                 ] {
                     if !(v.is_finite() && (lo..=hi).contains(&v)) {
                         p.push(format!(

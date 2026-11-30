@@ -12,14 +12,20 @@
 # that has not carried its heap within the days breaks it, though nobody brings that before
 # anyone. A household weighs the law by a fifth of its deaths of disease within the year, which it
 # believes a cleaner place would have spared, against an hour of carrying every 30 days (design
-# priors). Its id sorts after every older template's: hearth talk about a question and a saved
-# law are keyed by a template's place in id order.
+# priors). A tip holds its ground's area raised 2 m (12-10 §2.5's worked example), its refuse
+# reckoned loose at 220 kg a cubic metre (12-10 §5.4's 157-290; the covered tip's figure, which
+# reckons it where that template is content) and the earth covering it besides; once full it takes
+# no more, nobody is asked to carry there, and where a household would carry its heap and every
+# tip a law names is full (the issue `tip_full`, content API 242; ADR-0038's amendment of
+# 2026-11-30) anyone may propose another, sited clear of the full one's ground. Its id sorts after
+# every older template's: hearth talk about a question and a saved law are keyed by a template's
+# place in id order.
 kind = "policy"
 id = "core:policy/zealously_zone_a_refuse_tip"
 name = "Refuse to the tip"
 description = "The polity opens a tip clear of every source and home, and each household carries its heap there."
 does = "refuse_to_tip"
-answers = ["source_suspected", "heaps_near"]
+answers = ["source_suspected", "heaps_near", "tip_full"]
 question = "whether households carry their heaps to a tip clear of the water and the homes"
 
 [tip]
@@ -29,6 +35,8 @@ carry_h = 1.0
 avoided_share = 0.2
 heap_kg = 500.0
 heap_near_m = 30.0
+fill_m = 2.0
+loose_kg_m3 = 220.0
 
 # How a law of this kind bears on what people hold dear: -1 against a value to 1 for it. An
 # authoring judgement, not a measurement: the water and the homes kept cleaner, by everyone's work.

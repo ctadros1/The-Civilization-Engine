@@ -1195,3 +1195,296 @@ fn the_observer_sees_a_tip_s_ground_what_lies_on_it_and_whether_it_is_covered() 
     assert!(state3.0 && state3.2 == 0.0, "{state3:?}");
     assert!(words3.contains("all of it covered with earth"), "{words3}");
 }
+
+/// How full tip `ti` of the first polity is, as the observer and the people reckon it.
+fn fill_of(sim: &Sim, ti: usize) -> Option<civ_agents::population::TipFill> {
+    let p = &sim.people().polities[0];
+    civ_agents::population::tip_fill(&sim.rules().catalog, sim.land(), p, &p.tips[ti])
+}
+
+/// Tip `ti` of the first polity filled to `share` of what it holds: its decaying kilograms set so,
+/// at the content's loose kilograms a cubic metre, with nothing covered.
+fn fill_tip(sim: &mut Sim, ti: usize, share: f64) {
+    let loose = f64::from(
+        sim.rules()
+            .catalog
+            .policies
+            .iter()
+            .find_map(|d| d.cover)
+            .expect("the core covers tips")
+            .loose_kg_m3,
+    );
+    let capacity = fill_of(sim, ti).expect("a tip with ground").capacity_m3;
+    let t = &mut sim.people_mut_for_tests().polities[0].tips[ti];
+    let rest = t.tipped_kg() - t.kg;
+    t.kg = (share * capacity * loose - rest).max(0.0);
+    t.covered_kg = 0.0;
+}
+
+/// Whether tip `ti` of the first polity is full, as the people reckon it.
+fn is_full(sim: &mut Sim, ti: usize) -> bool {
+    sim.with_ctx_for_tests(|pop, ctx| pop.tip_is_full_for_tests(ctx, 0, ti))
+}
+
+/// Each household's heap, decaying share and ash, kilograms, by id.
+fn heaps(sim: &Sim, households: &[PermanentId]) -> Vec<f64> {
+    let (now, params) = (sim.now(), sim.rules().people.midden.clone());
+    households
+        .iter()
+        .map(|&h| {
+            sim.people().household(h).map_or(0.0, |x| {
+                x.midden.at_time(now, x.members.len(), &params) + x.midden.inert_kg()
+            })
+        })
+        .collect()
+}
+
+/// A tip holds what its ground raised to the terms' fill takes (ADR-0038's amendment of
+/// 2026-11-30; research 12-10 §2.5): filled to it, it takes no more. Lived on, nobody carries
+/// there, so each heap stays at home and grows; nobody breaks the law, which asks what cannot be
+/// done (ADR-0025); and the observer reads it full.
+#[test]
+fn a_full_tip_takes_no_more_and_the_heap_stays_at_home() {
+    let mut sim = world_with(5);
+    sim.advance_minutes(2 * DAY).expect("advances");
+    let def = tip_def(&sim);
+    let (law, tip) = the_law_passed(&mut sim);
+    tip.expect("a place qualifies in this valley");
+    // Its capacity: its ground's area raised `fill_m`.
+    let g = sim.land().tips.list[0];
+    let f = fill_of(&sim, 0).expect("a tip opened now keeps ground");
+    let area = f64::from(g.rect.w) * f64::from(g.rect.h) / 1e4;
+    assert!((f.capacity_m3 - area * f64::from(def.fill_m)).abs() < 1e-9);
+    assert_eq!(f.filled_m3, 0.0);
+    assert!(!is_full(&mut sim, 0));
+    // Just short of full it still takes refuse; filled to it, it is full.
+    fill_tip(&mut sim, 0, 0.999);
+    assert!(!is_full(&mut sim, 0));
+    fill_tip(&mut sim, 0, 1.0);
+    assert!(is_full(&mut sim, 0), "{:?}", fill_of(&sim, 0));
+    // Filled over two months, so that its law's days have run and a heap not carried would count
+    // as broken were the tip not full.
+    sim.people_mut_for_tests().polities[0].tips[0].opened -= 60;
+    let before = sim.people().polities[0].tips[0].tipped_kg();
+    let households = our_households(&sim);
+    let heaps_before = heaps(&sim, &households);
+    eprintln!(
+        "the tip holds {:.1} m³ on {area:.0} m²; heaps {heaps_before:.1?}",
+        f.capacity_m3
+    );
+    assert!(heaps_before.iter().any(|&kg| kg > 0.0), "heaps to carry");
+    sim.advance_minutes(6 * DAY).expect("advances");
+    let t = &sim.people().polities[0].tips[0];
+    assert_eq!(
+        t.tipped_kg(),
+        before,
+        "nothing more was tipped on the full tip"
+    );
+    for &h in &households {
+        let x = sim.people().household(h).expect("there");
+        assert!(x.midden.tipped < 0, "{h} carried its heap to a full tip");
+    }
+    let heaps_after = heaps(&sim, &households);
+    eprintln!("heaps after six days: {heaps_after:.1?}");
+    for (i, (a, b)) in heaps_before.iter().zip(&heaps_after).enumerate() {
+        assert!(
+            *b > 0.0,
+            "household {i}'s heap went from {a:.1} kg to {b:.1} kg"
+        );
+    }
+    assert!(
+        heaps_after.iter().sum::<f64>() > heaps_before.iter().sum::<f64>(),
+        "the heaps stayed at home and grew"
+    );
+    let l = sim.people().polities[0]
+        .laws
+        .iter()
+        .find(|l| l.id == law)
+        .expect("the law");
+    assert_eq!(
+        l.compliance.broken, 0,
+        "a law asking the impossible is not broken"
+    );
+    // The observer reads it full.
+    let bytes = civ_sim::frames::water::water_response(&sim);
+    let response =
+        civ_schema::flatbuffers::root::<civ_schema::wire::Response>(&bytes).expect("wire");
+    let water = response.body_as_water().expect("water");
+    let words = water
+        .tips()
+        .expect("tips")
+        .get(0)
+        .words()
+        .unwrap_or_default()
+        .to_owned();
+    eprintln!("{words}");
+    assert!(words.contains("; full, "), "{words}");
+    assert!(words.ends_with(&format!("; on {area:.0} m²")), "{words}");
+}
+
+/// A full tip raises `tip_full` for the households that would carry there (ADR-0038's amendment of
+/// 2026-11-30), and a review puts another tip before the gathering on it; passed, its tip is
+/// sited clear of the full one's ground, households carry there and the issue is answered.
+#[test]
+fn a_full_tip_raises_tip_full_and_the_next_law_sites_a_second_tip_clear_of_its_ground() {
+    let mut sim = world_with(5);
+    sim.advance_minutes(2 * DAY).expect("advances");
+    let settlement = sim.people().polities[0].settlement;
+    let (first, tip) = the_law_passed(&mut sim);
+    tip.expect("a place qualifies in this valley");
+    let households = our_households(&sim);
+    let issue = |sim: &mut Sim| {
+        sim.with_ctx_for_tests(|pop, ctx| pop.tip_full_for_tests(ctx, 0, &households))
+    };
+    assert!(
+        issue(&mut sim).is_empty(),
+        "an open tip with room raises nothing"
+    );
+    fill_tip(&mut sim, 0, 1.0);
+    let full = issue(&mut sim);
+    eprintln!(
+        "{} of {} households see the tip full",
+        full.len(),
+        households.len()
+    );
+    assert!(!full.is_empty(), "households with a heap would carry there");
+    // A review puts another tip before the gathering, on `tip_full`.
+    sim.people_mut_for_tests().every_adult_deliberates = true;
+    let mut proposed = None;
+    for _ in 0..48 {
+        {
+            let pop = sim.people_mut_for_tests();
+            pop.polities[0].gathering = None;
+            // Another law proposed is taken as in force, so that the review weighs what is
+            // left beside it rather than proposing it again.
+            for l in &mut pop.polities[0].laws {
+                if l.status == LawStatus::Proposed {
+                    l.status = LawStatus::InForce;
+                }
+            }
+        }
+        sim.with_ctx_for_tests(|pop, ctx| pop.review_for_tests(ctx, settlement));
+        match sim.people().polities[0].agenda().cloned() {
+            Some(l) if l.kind == PolicyKind::RefuseToTip => {
+                proposed = Some(l);
+                break;
+            }
+            Some(l) => eprintln!("proposed first: {:?} on {:?}", l.kind, l.issue),
+            None => eprintln!("nothing proposed"),
+        }
+    }
+    let law = proposed.expect("another tip proposed");
+    assert_eq!(law.issue, IssueKind::TipFull);
+    assert_ne!(law.id, first);
+    // Passed, its tip opens as passing opens one: clear of the full tip's ground.
+    {
+        let pop = sim.people_mut_for_tests();
+        let l = pop.polities[0]
+            .laws
+            .iter_mut()
+            .find(|l| l.id == law.id)
+            .expect("the law");
+        l.status = LawStatus::InForce;
+        l.outcome = Some(Decided::Passed);
+    }
+    sim.people_mut_for_tests().every_adult_deliberates = false;
+    sim.with_ctx_for_tests(|pop, ctx| pop.open_tip_for_tests(ctx, 0, law.id));
+    let ground = sim.land().tips.list.clone();
+    assert_eq!(ground.len(), 2, "a second tip opened");
+    let second = &sim.people().polities[0].tips[1];
+    assert_eq!(second.law, law.id);
+    assert!(
+        !ground[1].rect.near(&ground[0].rect, 0),
+        "{:?} lies on the full tip's ground {:?}",
+        ground[1].rect,
+        ground[0].rect
+    );
+    eprintln!(
+        "the full tip at {:?}, the second at {:?}",
+        ground[0].rect, ground[1].rect
+    );
+    assert!(issue(&mut sim).is_empty(), "the issue is answered");
+    // Lived on, households carry to the second; the full one takes nothing more.
+    let before = sim.people().polities[0].tips[0].tipped_kg();
+    // Every adult knows it, as one passed at a gathering they came to (and as `a_law` has it).
+    let (today, grown, now) = (
+        sim.now().day_index(),
+        sim.rules().people.family.independent_age,
+        sim.now(),
+    );
+    {
+        let pop = sim.people_mut_for_tests();
+        let adults: Vec<PermanentId> = households
+            .iter()
+            .filter_map(|&h| pop.household(h).map(|x| x.members.clone()))
+            .flatten()
+            .filter(|&m| pop.person(m).is_some_and(|p| p.age_years(now) >= grown))
+            .collect();
+        let l = pop.polities[0]
+            .laws
+            .iter_mut()
+            .find(|l| l.id == law.id)
+            .expect("the law");
+        for a in adults {
+            l.learn(a, today);
+        }
+    }
+    sim.advance_minutes(6 * DAY).expect("advances");
+    let p = &sim.people().polities[0];
+    assert_eq!(p.tips[0].tipped_kg(), before);
+    assert!(
+        p.tips[1].tipped_kg() > 0.0,
+        "households carried to the second tip"
+    );
+    saves_and_goes_on_alike(&mut sim, DAY);
+}
+
+/// A tip opened before 2026-11-18 keeps no ground, and so no capacity: however much lies on it,
+/// it never fills, households go on carrying there, and nobody sees it full (ADR-0038's amendment
+/// of 2026-11-30, the owner's choice (a)).
+#[test]
+fn a_tip_with_no_ground_never_fills() {
+    let mut sim = world_with(5);
+    sim.advance_minutes(2 * DAY).expect("advances");
+    the_law_passed(&mut sim)
+        .1
+        .expect("a place qualifies in this valley");
+    // As a tip opened before tips took ground.
+    sim.land_mut_for_tests().tips.list.clear();
+    sim.people_mut_for_tests().polities[0].tips[0].kg = 1.0e9;
+    assert_eq!(fill_of(&sim, 0), None, "no ground, no capacity");
+    assert!(!is_full(&mut sim, 0));
+    let households = our_households(&sim);
+    assert!(
+        sim.with_ctx_for_tests(|pop, ctx| pop.tip_full_for_tests(ctx, 0, &households))
+            .is_empty()
+    );
+    let before = sim.people().polities[0].tips[0].tipped_kg();
+    sim.advance_minutes(6 * DAY).expect("advances");
+    assert!(
+        sim.people().polities[0].tips[0].tipped_kg() > before,
+        "households carried there still"
+    );
+    // The observer lists only tips with ground, as before.
+    saves_and_goes_on_alike(&mut sim, DAY);
+}
+
+/// A world saved with its tip filling, a little short of full, loads exactly and goes on alike in
+/// every section while households carry it full (fill is a function of what is saved: no field).
+#[test]
+fn a_tip_saved_mid_fill_loads_and_goes_on_alike() {
+    let mut sim = world_with(5);
+    sim.advance_minutes(2 * DAY).expect("advances");
+    the_law_passed(&mut sim)
+        .1
+        .expect("a place qualifies in this valley");
+    fill_tip(&mut sim, 0, 0.9995);
+    assert!(!is_full(&mut sim, 0));
+    saves_and_goes_on_alike(&mut sim, 6 * DAY);
+    let f = fill_of(&sim, 0).expect("ground");
+    eprintln!(
+        "after six days: {:.2} of {:.2} m³",
+        f.filled_m3, f.capacity_m3
+    );
+    assert!(f.full(), "households carried it full: {f:?}");
+}

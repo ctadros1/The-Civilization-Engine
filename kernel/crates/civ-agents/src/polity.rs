@@ -516,11 +516,15 @@ pub enum IssueKind {
     /// longer, from their own tally, that the water there sickens (backlog D; ADR-0021 §7): what
     /// a `repeal` naming it answers.
     ClosingUnsuspected,
+    /// A household of the settlement would carry its heap to the tip a law in force names, and
+    /// every such tip is full (ADR-0038's amendment of 2026-11-30): what another `refuse_to_tip`,
+    /// sited clear of the full tip's ground, answers.
+    TipFull,
 }
 
 impl IssueKind {
     /// Every kind, in code order.
-    pub const ALL: [IssueKind; 44] = [
+    pub const ALL: [IssueKind; 45] = [
         IssueKind::FoodShort,
         IssueKind::StoreUnkept,
         IssueKind::Takings,
@@ -565,6 +569,7 @@ impl IssueKind {
         IssueKind::HomesUnlit,
         IssueKind::HeapsNear,
         IssueKind::ClosingUnsuspected,
+        IssueKind::TipFull,
     ];
 
     /// The authored name.
@@ -614,6 +619,7 @@ impl IssueKind {
             IssueKind::HomesUnlit => "homes_unlit",
             IssueKind::HeapsNear => "heaps_near",
             IssueKind::ClosingUnsuspected => "closing_unsuspected",
+            IssueKind::TipFull => "tip_full",
         }
     }
 
@@ -700,6 +706,7 @@ impl IssueKind {
             }
             IssueKind::HeapsNear => "households' heaps grew large beside others' homes",
             IssueKind::ClosingUnsuspected => "nobody holds any longer that the water there sickens",
+            IssueKind::TipFull => "the tip they carried their heaps to was full",
         }
     }
 }
@@ -889,7 +896,10 @@ pub struct MiddensDef {
 /// household's carryings; the hours a carrying takes and the share of its deaths of disease within
 /// the year a household believes a cleaner place would have spared (design priors it weighs); and
 /// the heap, kilograms, and the distance from another's home, metres, past which a heap raises
-/// the issue `heaps_near`.
+/// the issue `heaps_near`; and how high, metres, refuse is raised over the tip's ground before it
+/// is full, and the kilograms a cubic metre of refuse holds loose where the content covers no tip
+/// (ADR-0038's amendment of 2026-11-30; research 12-10 §2.5's worked example and §5.4's 157-290
+/// kg, priors).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TipDef {
     pub from_m: f32,
@@ -898,6 +908,8 @@ pub struct TipDef {
     pub avoided_share: f32,
     pub heap_kg: f32,
     pub heap_near_m: f32,
+    pub fill_m: f32,
+    pub loose_kg_m3: f32,
 }
 
 /// The terms of a law covering a tip (ADR-0038 §6's covering; research 12-10 §2.4, §5.4): the

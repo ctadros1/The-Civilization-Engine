@@ -27,7 +27,128 @@ const AT_TIP_CELLS: f64 = 2.0;
 /// the people it serves: 10,000 m² over 5,000 people.
 pub const TIP_M2_PER_PERSON: f64 = 2.0;
 
+/// How full a tip is (ADR-0038's amendment of 2026-11-30): the cubic metres its refuse and the
+/// earth covering it take, and the cubic metres its ground holds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TipFill {
+    /// Cubic metres taken: what was tipped, loose, and the earth covering what lies under earth.
+    pub filled_m3: f64,
+    /// Cubic metres the tip holds: its ground's area raised to the terms' `fill_m`.
+    pub capacity_m3: f64,
+}
+
+impl TipFill {
+    /// Whether the tip takes no more: filled to its capacity.
+    pub fn full(&self) -> bool {
+        self.filled_m3 >= self.capacity_m3
+    }
+}
+
+/// How full tip `tip` of polity `polity` is (ADR-0038's amendment of 2026-11-30; research 12-10
+/// §1.5, §2.5, §5.4): its capacity is its ground's area ([`civ_land::tips::Tips`]) raised to the
+/// terms' `fill_m` (of the template of the law that opened it, else the content's first carrying
+/// refuse to a tip); what fills it is what was tipped, at the loose kilograms a cubic metre of the
+/// content's covered tip where it has one (and its earth a cubic metre of refuse covered), else
+/// at the tip terms' own `loose_kg_m3` (with nothing covered counted). A pure function of saved
+/// state. `None` for a tip with no ground (one opened before 2026-11-18): it keeps no capacity and
+/// never fills.
+pub fn tip_fill(
+    catalog: &crate::params::Catalog,
+    land: &Land,
+    polity: &crate::polity::Polity,
+    tip: &Tip,
+) -> Option<TipFill> {
+    let ground = land.tips.list.iter().find(|g| g.id == tip.id)?.rect;
+    let def = polity
+        .laws
+        .iter()
+        .find(|l| l.id == tip.law)
+        .and_then(|l| catalog.policies.get(usize::from(l.policy)))
+        .and_then(|d| d.tip)
+        .or_else(|| catalog.policies.iter().find_map(|d| d.tip))?;
+    let (loose, cover) = match catalog.policies.iter().find_map(|d| d.cover) {
+        Some(c) => (f64::from(c.loose_kg_m3), f64::from(c.cover_share)),
+        None => (f64::from(def.loose_kg_m3), 0.0),
+    };
+    let loose = loose.max(1e-6);
+    let area_m2 = f64::from(ground.w) * f64::from(ground.h) / 10_000.0;
+    Some(TipFill {
+        filled_m3: tip.tipped_kg() / loose + tip.covered_kg.max(0.0) / loose * cover.max(0.0),
+        capacity_m3: area_m2 * f64::from(def.fill_m).max(0.0),
+    })
+}
+
 impl Population {
+    /// Whether tip `ti` of polity `pi` is full and takes no more (ADR-0038's amendment of
+    /// 2026-11-30); never for a tip with no ground.
+    pub(super) fn tip_is_full(&self, ctx: &Ctx, pi: usize, ti: usize) -> bool {
+        let p = &self.polities[pi];
+        p.tips
+            .get(ti)
+            .and_then(|t| tip_fill(ctx.catalog, ctx.land, p, t))
+            .is_some_and(|f| f.full())
+    }
+
+    /// Whether tip `ti` of polity `pi` is full: for tests.
+    #[doc(hidden)]
+    pub fn tip_is_full_for_tests(&self, ctx: &Ctx, pi: usize, ti: usize) -> bool {
+        self.tip_is_full(ctx, pi, ti)
+    }
+
+    /// Those of `households` of polity `pi` that would carry their heap to a tip and cannot (the
+    /// issue `tip_full`, ADR-0038's amendment of 2026-11-30): where laws carrying refuse to a tip
+    /// are in force there, each with its tip open and every such tip full, those whose heap holds
+    /// anything; none otherwise (a law whose tip found no place asks nothing, as before).
+    pub(super) fn tip_full(
+        &self,
+        ctx: &Ctx,
+        pi: usize,
+        households: &[PermanentId],
+    ) -> Vec<PermanentId> {
+        let p = &self.polities[pi];
+        let mut laws = p
+            .laws
+            .iter()
+            .filter(|l| l.status == LawStatus::InForce && l.kind == PolicyKind::RefuseToTip)
+            .peekable();
+        if laws.peek().is_none() {
+            return Vec::new();
+        }
+        let all_full = laws.all(|l| {
+            p.tips
+                .iter()
+                .position(|t| t.law == l.id)
+                .is_some_and(|ti| self.tip_is_full(ctx, pi, ti))
+        });
+        if !all_full {
+            return Vec::new();
+        }
+        households
+            .iter()
+            .copied()
+            .filter(|&h| {
+                self.household(h).is_some_and(|x| {
+                    !x.members.is_empty()
+                        && x.midden
+                            .at_time(ctx.now, x.members.len(), &ctx.params.midden)
+                            + x.midden.inert_kg()
+                            > 0.0
+                })
+            })
+            .collect()
+    }
+
+    /// The households of `households` with the issue `tip_full` now: for tests.
+    #[doc(hidden)]
+    pub fn tip_full_for_tests(
+        &self,
+        ctx: &Ctx,
+        pi: usize,
+        households: &[PermanentId],
+    ) -> Vec<PermanentId> {
+        self.tip_full(ctx, pi, households)
+    }
+
     /// The terms of the first template that carries refuse to a tip, if the content has one.
     fn tip_def(ctx: &Ctx) -> Option<TipDef> {
         ctx.catalog.policies.iter().find_map(|d| d.tip)
@@ -241,7 +362,9 @@ impl Population {
     }
 
     /// The law carrying refuse to a tip where household `hh` lives, if one is in force and its tip
-    /// is open: the polity's index, the law's, the tip's and the terms.
+    /// is open and not full (a full tip asks nothing: ADR-0038's amendment of 2026-11-30, and a
+    /// law asking what cannot be done is not broken, ADR-0025): the first such, the polity's
+    /// index, the law's, the tip's and the terms.
     pub(super) fn tip_law(
         &self,
         ctx: &Ctx,
@@ -257,7 +380,7 @@ impl Population {
             .find_map(|(li, l)| {
                 let def = ctx.catalog.policies.get(usize::from(l.policy))?.tip?;
                 let ti = polity.tips.iter().position(|t| t.law == l.id)?;
-                Some((pi, li, ti, def))
+                (!self.tip_is_full(ctx, pi, ti)).then_some((pi, li, ti, def))
             })
     }
 
@@ -407,7 +530,8 @@ impl Population {
 
     /// The day's breaches of each law carrying refuse to a tip (ADR-0038 §3): a household of its
     /// settlement whose heap holds anything and was not carried to the open tip within the law's
-    /// days, counted from the tip's opening, breaks it.
+    /// days, counted from the tip's opening, breaks it; nobody breaks a law whose tip is full
+    /// (ADR-0038's amendment of 2026-11-30; ADR-0025).
     pub(super) fn tips_day(&mut self, ctx: &Ctx, day: i64) {
         let laws: Vec<(usize, usize, PermanentId, TipDef, i64)> = self
             .polities
@@ -421,11 +545,12 @@ impl Population {
                         l.status == LawStatus::InForce && l.kind == PolicyKind::RefuseToTip
                     })
                     .filter_map(move |(li, l)| {
-                        let opened = p.tips.iter().find(|t| t.law == l.id)?.opened;
-                        Some((pi, li, p.settlement, l.policy, opened))
+                        let ti = p.tips.iter().position(|t| t.law == l.id)?;
+                        Some((pi, li, ti, p.settlement, l.policy, p.tips[ti].opened))
                     })
             })
-            .filter_map(|(pi, li, s, policy, opened)| {
+            .filter(|&(pi, _, ti, _, _, _)| !self.tip_is_full(ctx, pi, ti))
+            .filter_map(|(pi, li, _, s, policy, opened)| {
                 let def = ctx.catalog.policies.get(usize::from(policy))?.tip?;
                 Some((pi, li, s, def, opened))
             })
@@ -633,7 +758,7 @@ impl Population {
     ) -> Vec<(PermanentId, f64, f64)> {
         let (Some(def), Some(ti)) = (
             ctx.catalog.policies.iter().find_map(|d| d.cover),
-            self.round_tip(pi),
+            self.kept_tip(pi),
         ) else {
             return Vec::new();
         };
@@ -662,7 +787,7 @@ impl Population {
     /// hours of its own a year an hour of covering spares it is kept, as a passing place keeps
     /// what it would spare. Nothing where no tip is open.
     pub(super) fn cover_passed(&mut self, ctx: &Ctx, pi: usize, law: PermanentId) {
-        let Some(ti) = self.round_tip(pi) else {
+        let Some(ti) = self.kept_tip(pi) else {
             return;
         };
         let Some(def) = self.polities[pi]

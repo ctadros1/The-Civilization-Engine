@@ -13698,6 +13698,16 @@ and M6a gives rivers a daily flow.
        an hour of home. *Brief written 2026-11-30*
        ([unseen-neighbours](docs/briefs/unseen-neighbours.md), for the owner's four choices;
        recommended: a sight line to hearth smoke within 3 km).
+    11. *village500's headroom, profiled* (backlog E, speed; benches 157, 158 and 161 put it at
+       1.094, 1.098 and 1.142 of M9 against 1.20): callgrind of days 41 to 43 on `5bc7b8bc`
+       (release, 11.41 G instructions), inclusive: a decision 74.9 %, its candidates 35.1 %,
+       routes (the A* search) 15.4 %, finding a deal 12.4 %, company at the hearth 7.0 %, the
+       hiring search's job options 4.9 %; self: the search 15.2 %, company 5.9 %, deals 5.2 %,
+       allocation 6.0 %. The one new exact cut seen is small: the walking grid's travel revision
+       hashes every ground cell one value at a time with std's SipHash at each rebuild (about 15
+       a day here, 0.77 % of instructions); one bulk write would end most of it. Kept for the next
+       speed pass, as a lone sub-1 % cut is not worth a bench cycle; routes and company stay as
+       §9 2026-11-28 left them.
     **Done or blocked, so not surveyed again:** the field scan's bound, world 2's fifty years, the
     100k workload's figure, the road lines, a line being laid passing to an heir and the water table
     above a pipe are done; a gas or current hookup passing is decided (it stays in the gone

@@ -3488,7 +3488,6 @@ fn a_tip_template_needs_its_terms_and_only_it_has_them() {
             "refuse_to_tip",
             terms.replace("loose_kg_m3 = 220.0", "loose_kg_m3 = 5000.0"),
         ),
-        ("refuse_to_tip", terms.replace("fill_m = 2.0\n", "")),
     ] {
         let bad = load_fixture(&[
             ("worldgen/river_valley.toml", &preset),
@@ -3500,6 +3499,21 @@ fn a_tip_template_needs_its_terms_and_only_it_has_them() {
             bad.diagnostics
         );
     }
+    // Content API 242: the fill is required.
+    let bad = load_fixture(&[
+        ("worldgen/river_valley.toml", &preset),
+        (
+            "policy/t.toml",
+            &base("refuse_to_tip", &terms.replace("fill_m = 2.0\n", "")),
+        ),
+    ]);
+    assert!(
+        bad.diagnostics
+            .iter()
+            .any(|d| d.message.contains("missing field `fill_m`")),
+        "{:?}",
+        bad.diagnostics
+    );
 }
 
 #[test]

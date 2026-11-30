@@ -9,7 +9,7 @@
 //! to pay. Whoever weighs it sets the pay against what the time would do at home, as any wage.
 
 use civ_core::{Handle, PermanentId};
-use civ_land::{FieldStage, FieldTask};
+use civ_land::{Field, FieldStage, FieldTask};
 
 use super::{Ctx, Population, peak_ratio, stores_now};
 use crate::decide::MIN_TOOL;
@@ -18,16 +18,19 @@ use crate::make;
 use crate::params::{Behavior, interpolate};
 use crate::person::{Person, Step, Target};
 
-/// Field work a household would hire, reaping or threshing: the field it is for, where it is
-/// done, the hours wanted and the pay for an hour of a capable adult's work, kilograms of the good
-/// `good`.
+/// Field work a household would hire, reaping, carrying or threshing: the field it is for, where
+/// it is done, the hours wanted and the pay for an hour of a capable adult's work, kilograms of
+/// the good `good`.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct ReapOffer {
-    /// The work: reaping, or threshing (§8 21, twelfth).
+    /// The work: reaping, carrying the sheaves home (the owner's choice of 2026-11-30), or
+    /// threshing (§8 21, twelfth).
     pub task: FieldTask,
-    /// The field to reap (the one ripe longest), or whose sheaves to thresh.
+    /// The field to reap (the one ripe longest), whose sheaves to carry (the one reaped longest)
+    /// or whose sheaves to thresh.
     pub field: PermanentId,
-    /// Where it is done, metres: the field's centre to reap, the household's home to thresh.
+    /// Where it is done, metres: the field's centre to reap or carry from, the household's home
+    /// to thresh.
     pub at: (f32, f32),
     /// Hours of a capable adult's reaping wanted.
     pub hours: f64,
@@ -41,7 +44,7 @@ pub(super) struct ReapOffer {
 /// [`Population::field_hire`] reads of the offer someone weighing it would weigh.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FieldHire {
-    /// The work: reaping, threshing, or preparing and sowing (`Sow`).
+    /// The work: reaping, carrying, threshing, or preparing and sowing (`Sow`).
     pub task: FieldTask,
     /// The field it is for.
     pub field: PermanentId,
@@ -221,15 +224,18 @@ impl Population {
             if usize::from(f.crop) != params.farm.crop {
                 continue;
             }
-            if f.stage == FieldStage::Reaped && f.sheaves_kg > 0.0 {
-                thresh += crop.thresh_h_per_kg * f64::from(f.sheaves_kg);
+            if f.stage == FieldStage::Reaped && f.unthreshed_kg() > 0.0 {
+                thresh += crop.thresh_h_per_kg * f64::from(f.unthreshed_kg());
                 // Once threshed it lies fallow, to be prepared and sown.
                 let mut fallow = f.clone();
                 fallow.stage = FieldStage::Fallow;
                 fallow.work_h = 0.0;
                 sow += crate::farm::to_sow_h(&fallow, crop);
                 ids.push(f.id);
-                if first.is_none_or(|(id, _)| f.id < id) {
+                // Only sheaves carried home are threshed; carrying is hired as reaping is.
+                if f.task(crop, day) == Some(FieldTask::Thresh)
+                    && first.is_none_or(|(id, _)| f.id < id)
+                {
                     first = Some((f.id, fi));
                 }
             } else {
@@ -289,8 +295,8 @@ impl Population {
                 continue;
             }
             match f.stage {
-                FieldStage::Reaped if f.sheaves_kg > 0.0 => {
-                    thresh += crop.thresh_h_per_kg * f64::from(f.sheaves_kg);
+                FieldStage::Reaped if f.unthreshed_kg() > 0.0 => {
+                    thresh += crop.thresh_h_per_kg * f64::from(f.unthreshed_kg());
                 }
                 FieldStage::Fallow | FieldStage::Prepared
                     if matches!(f.task(crop, day), Some(FieldTask::Prepare | FieldTask::Sow)) =>
@@ -466,7 +472,18 @@ impl Population {
         }
     }
 
-    /// The reaping household `employer` would hire now ([`Self::reap_offer`]'s reaping).
+    /// The pay for an hour of a capable adult's carrying of a field's sheaves home, `h_per_kg`
+    /// hours a kilogram of grain: the custom's share (`firm.wage_share`) of the grain an hour of
+    /// carrying and threshing it brings in, as threshing's wage is of an hour's threshing.
+    fn carry_wage(ctx: &Ctx, crop: &civ_land::CropParams, h_per_kg: f64) -> f64 {
+        ctx.params.firm.wage_share / (h_per_kg + crop.thresh_h_per_kg).max(1e-9)
+    }
+
+    /// The reaping household `employer` would hire now ([`Self::reap_offer`]'s reaping), with
+    /// the carrying home of the sheaves its reaped fields leave at the field (the owner's choice
+    /// of 2026-11-30: hired reapers carry for their employer as they reap for it): each field's
+    /// before the first of them begins to spoil ([`Field::sheaves_grace_days`] from reaping).
+    /// Once nothing is left to reap, the carrying is offered.
     fn reaping_offer(
         &self,
         ctx: &Ctx,
@@ -481,6 +498,10 @@ impl Population {
         let mut days = f64::INFINITY;
         // The field ripe longest is reaped first: (ripe day, field id, index).
         let mut first: Option<(i64, PermanentId, usize)> = None;
+        // The field reaped longest is carried first: (reaped day, field id, index, hours a
+        // kilogram of its grain takes to carry home).
+        let mut carry: Option<(i64, PermanentId, usize, f64)> = None;
+        let hh = self.hh_index.get(&employer).copied();
         let mut ids: Vec<PermanentId> = Vec::new();
         for &fi in fields {
             let fi = fi as usize;
@@ -488,7 +509,22 @@ impl Population {
             let Some(crop) = ctx.catalog.crops.get(usize::from(f.crop)) else {
                 continue;
             };
-            if f.task(crop, day) != Some(FieldTask::Reap) {
+            let task = f.task(crop, day);
+            if task == Some(FieldTask::Carry) {
+                let Some(h_per_kg) = hh.and_then(|hh| self.carry_h_per_kg(ctx, hh, fi)) else {
+                    continue;
+                };
+                work += f64::from(f.sheaves_kg) * h_per_kg;
+                let reaped = f.stage_since.day_index();
+                let grace = Field::sheaves_grace_days(crop);
+                days = days.min((grace - (day - reaped) as f64).max(1.0));
+                ids.push(f.id);
+                if carry.is_none_or(|(r, id, _, _)| (reaped, f.id) < (r, id)) {
+                    carry = Some((reaped, f.id, fi, h_per_kg));
+                }
+                continue;
+            }
+            if task != Some(FieldTask::Reap) {
                 continue;
             }
             let grace = 0.25 / crop.standing_loss_per_day.max(1e-6);
@@ -500,7 +536,9 @@ impl Population {
                 first = Some((ripe, f.id, fi));
             }
         }
-        let (_, field, fi) = first?;
+        if first.is_none() && carry.is_none() {
+            return None;
+        }
         let own = self.labour_per_day(&x.members, now, params) * peak_ratio(params) * days;
         let mut short = work - own;
         if short < 0.5 {
@@ -513,6 +551,29 @@ impl Population {
         if short < 0.5 {
             return None;
         }
+        let Some((_, field, fi)) = first else {
+            // Nothing left to reap: the sheaves are carried for hire.
+            let (_, field, fi, h_per_kg) = carry?;
+            let crop = ctx
+                .catalog
+                .crops
+                .get(usize::from(ctx.land.fields[fi].crop))?;
+            let kg_per_hour = Self::carry_wage(ctx, crop, h_per_kg);
+            let held = stores_now(x, now, params, &ctx.catalog.goods)
+                .get(crop.good)
+                .copied()
+                .unwrap_or(0.0)
+                .max(0.0);
+            let hours = short.min(held / kg_per_hour.max(1e-9));
+            return (hours >= 0.5).then_some(ReapOffer {
+                task: FieldTask::Carry,
+                field,
+                at: ctx.land.fields[fi].rect.centre_m(),
+                hours,
+                kg_per_hour,
+                good: crop.good,
+            });
+        };
         let kg_per_hour = self.reap_wage(ctx, fi, day);
         let crop = ctx
             .catalog
@@ -569,9 +630,14 @@ impl Population {
         let Some(crop) = ctx.catalog.crops.get(usize::from(ctx.land.fields[fi].crop)) else {
             return;
         };
-        // Sheaves waiting are threshed for hire at the household's home (§8 21, twelfth).
-        if ctx.land.fields[fi].stage == FieldStage::Reaped && ctx.land.fields[fi].sheaves_kg > 0.0 {
-            self.hired_threshing(ctx, h, field, minutes);
+        // Sheaves at the field are carried home for hire (the owner's choice of 2026-11-30), and
+        // those at home threshed there (§8 21, twelfth).
+        if ctx.land.fields[fi].stage == FieldStage::Reaped {
+            match ctx.land.fields[fi].task(crop, day) {
+                Some(FieldTask::Carry) => self.hired_carrying(ctx, h, field, minutes),
+                Some(FieldTask::Thresh) => self.hired_threshing(ctx, h, field, minutes),
+                _ => {}
+            }
             return;
         }
         // Ground to prepare or sow is worked for hire (§8 21, twelfth, third slice).
@@ -673,7 +739,7 @@ impl Population {
             return;
         };
         let (good, per_kg) = (crop.good, crop.thresh_h_per_kg.max(1e-9));
-        let left = per_kg * f64::from(ctx.land.fields[fi].sheaves_kg);
+        let left = per_kg * f64::from(ctx.land.fields[fi].home_kg);
         let Some(held) = self
             .household(worker)
             .map(|x| stores_now(x, now, params, &ctx.catalog.goods))
@@ -720,6 +786,92 @@ impl Population {
             to: worker,
             good,
             amount: pay,
+        }];
+        if self.transfer(now, params, goods, &leg, Channel::Wage) {
+            let (wages, work) = (crate::ties::Act::WagesPaid, crate::ties::Act::WorkSeen);
+            self.note_between(ctx, Some(who), worker, employer, wages, work, 0.0);
+        }
+    }
+
+    /// Person `h` has carried `field`'s sheaves home for hire for `minutes` (the owner's choice of
+    /// 2026-11-30: hired reapers carry for their employer as they reap for it): to the field's
+    /// household's home, by the walk from it, as its own would, at the best carrying the worker's
+    /// household has the tools for; paid [`Self::carry_wage`] for the hours the sheaves took,
+    /// out of the grain the field's household holds, no more than it holds.
+    fn hired_carrying(
+        &mut self,
+        ctx: &mut Ctx,
+        h: Handle<Person>,
+        field: PermanentId,
+        minutes: u32,
+    ) {
+        let (now, params) = (ctx.now, ctx.params);
+        let Some((who, worker, age)) = self
+            .people
+            .get(h)
+            .map(|p| (p.id, p.household, p.age_years(now)))
+        else {
+            return;
+        };
+        let Some(fi) = ctx.land.fields.iter().position(|f| f.id == field) else {
+            return;
+        };
+        let employer = ctx.land.fields[fi].household;
+        let Some(crop) = ctx.catalog.crops.get(usize::from(ctx.land.fields[fi].crop)) else {
+            return;
+        };
+        let good = crop.good;
+        let Some(h_per_kg) = self
+            .hh_index
+            .get(&employer)
+            .and_then(|&hh| self.carry_h_per_kg(ctx, hh, fi))
+        else {
+            return;
+        };
+        let kg_per_hour = Self::carry_wage(ctx, crop, h_per_kg);
+        let left = h_per_kg * f64::from(ctx.land.fields[fi].sheaves_kg);
+        let Some(held) = self
+            .household(worker)
+            .map(|x| stores_now(x, now, params, &ctx.catalog.goods))
+        else {
+            return;
+        };
+        let goods = &ctx.catalog.goods;
+        let tool = |t: &usize| {
+            make::tools_for(goods, *t, &|g| held.get(g).copied().unwrap_or(0.0)) >= MIN_TOOL
+        };
+        let Some(def) = ctx
+            .catalog
+            .activities
+            .iter()
+            .filter(|a| a.behavior == Behavior::Farm && a.task == Some(FieldTask::Carry))
+            .filter(|a| a.tools.iter().all(tool))
+            .max_by(|a, b| a.rate.total_cmp(&b.rate))
+            .cloned()
+        else {
+            return;
+        };
+        let can = self
+            .household(employer)
+            .map(|x| stores_now(x, now, params, goods))
+            .and_then(|s| s.get(good).copied())
+            .unwrap_or(0.0)
+            .max(0.0);
+        let eff = interpolate(&params.capacity_by_age, age) * def.rate;
+        let full = f64::from(minutes) / 60.0 * eff;
+        let hours = full.min(left).min(can / kg_per_hour.max(1e-9));
+        if hours <= 1e-6 {
+            return;
+        }
+        self.field_work(ctx, who, employer, field, FieldTask::Carry, hours);
+        let used = f64::from(minutes) / 60.0 * (hours / full.max(1e-9));
+        self.wear_tools(ctx, worker, &def.tools, used);
+        let (now, params, goods) = (ctx.now, ctx.params, &ctx.catalog.goods);
+        let leg = [Leg {
+            from: employer,
+            to: worker,
+            good,
+            amount: kg_per_hour * hours,
         }];
         if self.transfer(now, params, goods, &leg, Channel::Wage) {
             let (wages, work) = (crate::ties::Act::WagesPaid, crate::ties::Act::WorkSeen);

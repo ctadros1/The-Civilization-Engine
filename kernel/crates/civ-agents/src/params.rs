@@ -1854,6 +1854,9 @@ pub struct FarmParams {
     pub max_walk_minutes: f64,
     /// Sites sampled when marking out a new field.
     pub site_candidates: u32,
+    /// Minutes to load a load of sheaves at the field and set it down at home, besides the walk
+    /// there and back (content API 243; a design prior): what carrying costs beside the home.
+    pub carry_load_min: f64,
 }
 
 /// Siler mortality hazard per year at age `x` years: `A·e^(−Bx) + C + D·e^(Ex)`

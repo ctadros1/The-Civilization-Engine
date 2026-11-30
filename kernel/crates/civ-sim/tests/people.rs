@@ -1940,7 +1940,8 @@ fn a_household_whose_sheaves_wait_into_the_sowing_hires_threshers() {
             neighbours.push(x.id);
         }
     }
-    // Its fields hold 4,000 kg of sheaves (400 hours' threshing); the neighbours' are sown.
+    // Its fields hold 4,000 kg of sheaves carried home (400 hours' threshing; `home_kg` since
+    // 2026-11-30, when `sheaves_kg` became what lies at the field); the neighbours' are sown.
     let fields: Vec<PermanentId> = {
         let land = sim.land_mut_for_tests();
         let own: Vec<usize> = (0..land.fields.len())
@@ -1949,7 +1950,7 @@ fn a_household_whose_sheaves_wait_into_the_sowing_hires_threshers() {
         for &i in &own {
             let f = &mut land.fields[i];
             f.stage = civ_land::FieldStage::Reaped;
-            f.sheaves_kg = 4000.0 / own.len() as f32;
+            f.home_kg = 4000.0 / own.len() as f32;
             f.work_h = 0.0;
         }
         for f in land.fields.iter_mut() {
@@ -1978,7 +1979,7 @@ fn a_household_whose_sheaves_wait_into_the_sowing_hires_threshers() {
             .fields
             .iter()
             .filter(|f| fields.contains(&f.id))
-            .map(|f| f64::from(f.sheaves_kg))
+            .map(|f| f64::from(f.home_kg))
             .sum()
     };
     let grain = crop.good;
@@ -2892,8 +2893,8 @@ fn hired_threshing_caps_at_its_sheaves_gives_way_to_reaping_and_waits_for_the_wi
         "the household has fields enough: {fields:?}"
     );
     let day = sim.now().day_index();
-    // Ten kilograms of sheaves, an hour's threshing, and the rest fallow to sow (or, `ripe`,
-    // standing ripe thirteen days).
+    // Ten kilograms of sheaves carried home (`home_kg` since 2026-11-30), an hour's threshing,
+    // and the rest fallow to sow (or, `ripe`, standing ripe thirteen days).
     let stage = |sim: &mut Sim, ripe: bool| {
         let day = sim.now().day_index();
         for (k, f) in sim
@@ -2906,7 +2907,7 @@ fn hired_threshing_caps_at_its_sheaves_gives_way_to_reaping_and_waits_for_the_wi
             f.work_h = 0.0;
             if k == 0 {
                 f.stage = civ_land::FieldStage::Reaped;
-                f.sheaves_kg = 10.0;
+                f.home_kg = 10.0;
             } else if ripe {
                 f.stage = civ_land::FieldStage::Sown;
                 f.sown_day = day - i64::from(crop.grow_days) - 13;
@@ -3127,7 +3128,8 @@ fn the_person_frame_names_the_field_work_done_for_hire() {
                 f.stage = stage;
                 f.broken = true;
                 f.work_h = 0.0;
-                f.sheaves_kg = sheaves;
+                // Carried home (`home_kg` since 2026-11-30).
+                f.home_kg = sheaves;
                 f.sown_day = day - i64::from(crop.grow_days) - 3;
             }
         }
@@ -3164,6 +3166,17 @@ fn the_person_frame_names_the_field_work_done_for_hire() {
         assert_eq!(got, task, "{s:?}");
         assert!(doing.contains(words), "{s:?}: {doing}");
     }
+    // Sheaves still at the field are carried home for hire (2026-11-30): the wire has no word
+    // for it yet and says reaping; the words say carrying.
+    stage(&mut sim, civ_land::FieldStage::Reaped, 0.0);
+    for f in sim.land_mut_for_tests().fields.iter_mut() {
+        if f.id == field {
+            f.sheaves_kg = 10.0;
+        }
+    }
+    let (got, doing) = read(&sim);
+    assert_eq!(got, wire::HiredTask::Reap);
+    assert!(doing.contains("carrying sheaves home for wages"), "{doing}");
     // At other work aimed at the same field, there is no hired task.
     let farm = rules
         .catalog

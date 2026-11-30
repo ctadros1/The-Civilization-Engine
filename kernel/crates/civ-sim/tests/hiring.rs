@@ -122,6 +122,7 @@ fn new_field(sim: &mut Sim, h: PermanentId, at: (f32, f32)) -> civ_land::Field {
         sown_day: day,
         work_h: 0.0,
         sheaves_kg: 0.0,
+        home_kg: 0.0,
         ..template
     };
     f.rect.x = (at.0 * 100.0) as i32 - f.rect.w / 2;
@@ -196,7 +197,8 @@ fn ripe(sim: &mut Sim, e: PermanentId, grain: f64) {
     set_grain(sim, e, grain);
 }
 
-/// Household `e`'s fields hold 4,000 kg of sheaves between them, to be threshed.
+/// Household `e`'s fields hold 4,000 kg of sheaves between them, carried home, to be threshed
+/// (`home_kg` since 2026-11-30: `sheaves_kg` is now what lies at the field, to be carried).
 fn sheaves(sim: &mut Sim, e: PermanentId) {
     let land = sim.land_mut_for_tests();
     let own: Vec<usize> = (0..land.fields.len())
@@ -205,7 +207,7 @@ fn sheaves(sim: &mut Sim, e: PermanentId) {
     for &i in &own {
         let f = &mut land.fields[i];
         f.stage = civ_land::FieldStage::Reaped;
-        f.sheaves_kg = 4000.0 / own.len() as f32;
+        f.home_kg = 4000.0 / own.len() as f32;
         f.work_h = 0.0;
     }
     sim.people_mut_for_tests().forget_views();

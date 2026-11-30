@@ -1902,6 +1902,7 @@ pub(crate) mod tests {
                 field_m: 50.0,
                 max_walk_minutes: 30.0,
                 site_candidates: 24,
+                carry_load_min: 2.0,
             },
             build: crate::params::BuildParams {
                 programs: vec![0],

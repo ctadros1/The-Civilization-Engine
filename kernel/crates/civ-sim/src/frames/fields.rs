@@ -147,7 +147,16 @@ fn stage_words(f: &Field, crop: &CropParams, day: i64) -> String {
                 format!("ripe, standing {}", days(day - ripe))
             }
         }
-        FieldStage::Reaped => format!("{:.0} kg of sheaves to thresh", f.sheaves_kg),
+        // Sheaves at the field are carried home before they are threshed (the owner's choice of
+        // 2026-11-30).
+        FieldStage::Reaped if f.sheaves_kg > 0.0 && f.home_kg > 0.0 => format!(
+            "{:.0} kg of sheaves to carry home, {:.0} kg home to thresh",
+            f.sheaves_kg, f.home_kg
+        ),
+        FieldStage::Reaped if f.sheaves_kg > 0.0 => {
+            format!("{:.0} kg of sheaves to carry home", f.sheaves_kg)
+        }
+        FieldStage::Reaped => format!("{:.0} kg of sheaves to thresh", f.home_kg),
     }
 }
 
@@ -208,7 +217,8 @@ pub fn fields_response(sim: &mut Sim) -> Vec<u8> {
                     expected_kg: crop
                         .map_or(0.0, |c| f.expected_kg(c, day, sim.land.expected_water(f)))
                         as f32,
-                    sheaves_kg: f.sheaves_kg,
+                    // Grain reaped and not yet threshed, at the field and at home.
+                    sheaves_kg: f.unthreshed_kg(),
                     harvests: u32::from(f.harvests),
                     status: Some(text),
                     ripe: f.stage == FieldStage::Sown && crop.is_some_and(|c| day >= f.ripe_day(c)),
@@ -304,6 +314,7 @@ mod tests {
             broken: true,
             sown_day: 90,
             sheaves_kg: 0.0,
+            home_kg: 0.0,
             harvests: 1,
             water_mm: 0.0,
             need_mm: 0.0,
@@ -353,9 +364,19 @@ mod tests {
             "growing; ripe in about 60 days, weeded 50%"
         );
         assert_eq!(status(&sown, &c, 215), "ripe, standing 5 days");
+        // Carried home, the sheaves wait to be threshed (before 2026-11-30 every reaped field's
+        // sheaves were at home: the setup moved from `sheaves_kg` to `home_kg` with that meaning).
         let mut reaped = field(FieldStage::Reaped);
-        reaped.sheaves_kg = 180.4;
+        reaped.home_kg = 180.4;
         assert_eq!(status(&reaped, &c, 220), "180 kg of sheaves to thresh");
+        // At the field, they are carried home first.
+        reaped.sheaves_kg = 60.2;
+        assert_eq!(
+            status(&reaped, &c, 220),
+            "60 kg of sheaves to carry home, 180 kg home to thresh"
+        );
+        reaped.home_kg = 0.0;
+        assert_eq!(status(&reaped, &c, 220), "60 kg of sheaves to carry home");
         // A growing crop says how much of the water it needed it has had.
         sown.need_mm = 200.0;
         sown.got_mm = 164.0;

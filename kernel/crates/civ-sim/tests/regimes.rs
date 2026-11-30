@@ -427,8 +427,9 @@ fn a_household_lets_ground_it_can_spare_for_a_share_of_its_grain() {
     let before = grain_of(&sim, landlord);
     for f in &mut sim.land_mut_for_tests().fields {
         if f.id == field {
+            // Carried home, to be threshed (`home_kg` since 2026-11-30).
             f.stage = FieldStage::Reaped;
-            f.sheaves_kg = 150.0;
+            f.home_kg = 150.0;
         }
     }
     let threshed = |sim: &Sim| {
@@ -436,7 +437,7 @@ fn a_household_lets_ground_it_can_spare_for_a_share_of_its_grain() {
             .fields
             .iter()
             .find(|f| f.id == field)
-            .is_some_and(|f| f.sheaves_kg < 150.0)
+            .is_some_and(|f| f.home_kg < 150.0)
     };
     for _ in 0..30 {
         if threshed(&sim) {
@@ -458,7 +459,7 @@ fn a_household_lets_ground_it_can_spare_for_a_share_of_its_grain() {
         .fields
         .iter()
         .find(|f| f.id == field)
-        .map_or(0.0, |f| f64::from(f.sheaves_kg));
+        .map_or(0.0, |f| f64::from(f.home_kg));
     let paid_for = 150.0 - left;
     assert!(
         (rent - paid_for * share).abs() < 1e-6 * paid_for.max(1.0),

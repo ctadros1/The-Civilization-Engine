@@ -1,0 +1,21 @@
+# Carrying the reaped sheaves home from the field, a load at a time, before they are threshed
+# (content API 243; the owner's choice of 2026-11-30, docs/briefs/carrying-sheaves.md; research
+# 08-02 §3.2: the field budgets leave out transport, 12-05 §2.3: a porter's 20-30 kg). Effort (PAR),
+# ages and session lengths are tuning values, as manuring's; the hours a field takes are its
+# sheaves in loads of `household.carry_kg`, by the walk to it, and `farm.carry_load_min` a load.
+kind = "activity"
+id = "core:activity/carry_sheaves"
+name = "Carry sheaves home"
+doing = "carrying sheaves home"
+behavior = "farm"
+task = "carry"
+par = 4.5
+min_age_years = 10.0
+max_age_years = 65.0
+min_minutes = 60
+max_minutes = 240
+daylight_only = true
+max_walk_minutes = 30
+technique = "core:technique/emmer_growing"
+tools = []
+rate = 1.0

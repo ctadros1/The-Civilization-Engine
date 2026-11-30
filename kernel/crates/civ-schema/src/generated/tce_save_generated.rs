@@ -38014,6 +38014,8 @@ impl<'a> Field<'a> {
   pub const VT_SUBMERGED_DAYS: ::flatbuffers::VOffsetT = 66;
   pub const VT_RESERVED: ::flatbuffers::VOffsetT = 68;
   pub const VT_LEFT_BY: ::flatbuffers::VOffsetT = 70;
+  pub const VT_HOME_KNOWN: ::flatbuffers::VOffsetT = 72;
+  pub const VT_HOME_KG: ::flatbuffers::VOffsetT = 74;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -38034,6 +38036,7 @@ impl<'a> Field<'a> {
     builder.add_stage_since(args.stage_since);
     builder.add_household(args.household);
     builder.add_id(args.id);
+    builder.add_home_kg(args.home_kg);
     if let Some(x) = args.record { builder.add_record(x); }
     builder.add_supply_n(args.supply_n);
     builder.add_slow_n(args.slow_n);
@@ -38055,6 +38058,7 @@ impl<'a> Field<'a> {
     builder.add_last_flood_depth_cm(args.last_flood_depth_cm);
     builder.add_harvests(args.harvests);
     builder.add_crop(args.crop);
+    builder.add_home_known(args.home_known);
     builder.add_leased(args.leased);
     builder.add_holder_settlement(args.holder_settlement);
     builder.add_broken(args.broken);
@@ -38301,6 +38305,20 @@ impl<'a> Field<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<u64>(Field::VT_LEFT_BY, Some(0)).unwrap()}
   }
+  #[inline]
+  pub fn home_known(&self) -> bool {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<bool>(Field::VT_HOME_KNOWN, Some(false)).unwrap()}
+  }
+  #[inline]
+  pub fn home_kg(&self) -> f32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f32>(Field::VT_HOME_KG, Some(0.0)).unwrap()}
+  }
 }
 
 impl ::flatbuffers::Verifiable for Field<'_> {
@@ -38343,6 +38361,8 @@ impl ::flatbuffers::Verifiable for Field<'_> {
      .visit_field::<u16>("submerged_days", Self::VT_SUBMERGED_DAYS, false)?
      .visit_field::<u64>("reserved", Self::VT_RESERVED, false)?
      .visit_field::<u64>("left_by", Self::VT_LEFT_BY, false)?
+     .visit_field::<bool>("home_known", Self::VT_HOME_KNOWN, false)?
+     .visit_field::<f32>("home_kg", Self::VT_HOME_KG, false)?
      .finish();
     Ok(())
   }
@@ -38382,6 +38402,8 @@ pub struct FieldArgs<'a> {
     pub submerged_days: u16,
     pub reserved: u64,
     pub left_by: u64,
+    pub home_known: bool,
+    pub home_kg: f32,
 }
 impl<'a> Default for FieldArgs<'a> {
   #[inline]
@@ -38421,6 +38443,8 @@ impl<'a> Default for FieldArgs<'a> {
       submerged_days: 0,
       reserved: 0,
       left_by: 0,
+      home_known: false,
+      home_kg: 0.0,
     }
   }
 }
@@ -38567,6 +38591,14 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> FieldBuilder<'a, 'b, A> {
     self.fbb_.push_slot::<u64>(Field::VT_LEFT_BY, left_by, 0);
   }
   #[inline]
+  pub fn add_home_known(&mut self, home_known: bool) {
+    self.fbb_.push_slot::<bool>(Field::VT_HOME_KNOWN, home_known, false);
+  }
+  #[inline]
+  pub fn add_home_kg(&mut self, home_kg: f32) {
+    self.fbb_.push_slot::<f32>(Field::VT_HOME_KG, home_kg, 0.0);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> FieldBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     FieldBuilder {
@@ -38618,6 +38650,8 @@ impl ::core::fmt::Debug for Field<'_> {
       ds.field("submerged_days", &self.submerged_days());
       ds.field("reserved", &self.reserved());
       ds.field("left_by", &self.left_by());
+      ds.field("home_known", &self.home_known());
+      ds.field("home_kg", &self.home_kg());
       ds.finish()
   }
 }

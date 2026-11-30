@@ -76,7 +76,7 @@ id = "core"
 name = "Core"
 version = "0.1.0"
 content_schema = 1
-kernel_content_api = 242
+kernel_content_api = 243
 "#;
 
 /// Writes a pack named `core` containing exactly the given files and loads it.
@@ -4566,4 +4566,58 @@ fn the_core_weighs_a_mend_given_at_an_ask_as_food_given() {
         assert_eq!(acts[mend as usize], acts[gift as usize], "{}", mend.name());
         assert_eq!(acts[mend as usize], core[mend as usize], "{}", mend.name());
     }
+}
+
+#[test]
+fn the_core_carries_sheaves_home_and_bounds_the_loading() {
+    // Content API 243 (the owner's choice of 2026-11-30, docs/briefs/carrying-sheaves.md): an
+    // activity carries a reaped field's sheaves home, gated by growing emmer as other field work,
+    // and the people profile's `farm.carry_load_min` is the minutes a load takes to load and set
+    // down, within 0 to 60.
+    let reg = registry(load(&repo_content()));
+    let c = &reg.catalog;
+    let carry = &c.activities[c
+        .index_of("core:activity/carry_sheaves")
+        .expect("carrying sheaves")];
+    assert_eq!(carry.task, Some(civ_land::FieldTask::Carry));
+    assert_eq!(
+        c.technique_of(carry).map(|t| c.techniques[t].id.as_str()),
+        Some("core:technique/emmer_growing")
+    );
+    assert_eq!(reg.people.params.farm.carry_load_min, 2.0);
+    assert_eq!(
+        reg.people.params.household.carry_kg, 20.0,
+        "the owner's 20 kg"
+    );
+    let preset = real_preset();
+    for bad in ["-1.0", "61.0"] {
+        let people = real("people/early_farmers.toml")
+            .replace("carry_load_min = 2.0", &format!("carry_load_min = {bad}"));
+        let report = load_fixture(&[
+            ("worldgen/river_valley.toml", &preset),
+            ("people/early_farmers.toml", &people),
+        ]);
+        assert!(
+            report
+                .diagnostics
+                .iter()
+                .any(|d| d.message.contains("farm.carry_load_min")),
+            "{bad}: {:?}",
+            report.diagnostics
+        );
+    }
+    // It is required.
+    let people = real("people/early_farmers.toml").replace("carry_load_min = 2.0\n", "");
+    let report = load_fixture(&[
+        ("worldgen/river_valley.toml", &preset),
+        ("people/early_farmers.toml", &people),
+    ]);
+    assert!(
+        report
+            .diagnostics
+            .iter()
+            .any(|d| d.message.contains("carry_load_min")),
+        "{:?}",
+        report.diagnostics
+    );
 }

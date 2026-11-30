@@ -59,6 +59,11 @@ pub struct FarmView<'a> {
     pub climatology: Option<&'a civ_land::Climatology>,
     /// Its midden and what dung is known to bring; `None` when it has none.
     pub manuring: Option<Manuring<'a>>,
+    /// Kilograms of sheaf (grain and straw) a member carries home from a field in a load
+    /// (`household.carry_kg`).
+    pub carry_kg: f64,
+    /// Minutes to load a load of sheaves and set it down at home (`farm.carry_load_min`).
+    pub carry_load_min: f64,
 }
 
 /// What a household knows of dunging its fields from its midden (M3c slice V).
@@ -376,12 +381,53 @@ impl<'a> FarmView<'a> {
                 }
                 (work, days)
             }
-            FieldTask::Thresh | FieldTask::Manure => (0.0, f64::INFINITY),
+            // Carrying's work is walked: [`FarmView::carry_urgency`].
+            FieldTask::Thresh | FieldTask::Manure | FieldTask::Carry => (0.0, f64::INFINITY),
         };
         if work <= 0.0 || !days.is_finite() {
             return 0.0;
         }
         work / (self.labour_per_day * days).max(1e-6)
+    }
+
+    /// Hours of a capable adult's work to carry home the sheaves of a kilogram of grain from field
+    /// `f`, `walk` minutes' walk from home ([`CropParams::carry_h_per_kg`]).
+    fn carry_h_per_kg(&self, walk: f64) -> f64 {
+        self.crop
+            .carry_h_per_kg(self.carry_kg, walk, self.carry_load_min)
+    }
+
+    /// The carrying left over the work the household can still give it before the first field's
+    /// sheaves begin to spoil at the field ([`Field::sheaves_grace_days`] from reaping), as
+    /// [`FarmView::urgency`] reckons reaping's: each field's sheaves in loads, walked there and
+    /// back.
+    fn carry_urgency(&self, walk_min: &dyn Fn(&Field) -> Option<f64>) -> f64 {
+        let crop = self.crop;
+        let grace = Field::sheaves_grace_days(crop);
+        let (mut work, mut days) = (0.0, f64::INFINITY);
+        for f in &self.fields {
+            if f.task(crop, self.day) != Some(FieldTask::Carry) {
+                continue;
+            }
+            let Some(walk) = walk_min(f) else {
+                continue;
+            };
+            work += f64::from(f.sheaves_kg) * self.carry_h_per_kg(walk);
+            let lying = (self.day - f.stage_since.day_index()) as f64;
+            days = days.min((grace - lying).max(1.0));
+        }
+        if work <= 0.0 || !days.is_finite() {
+            return 0.0;
+        }
+        work / (self.labour_per_day * days).max(1e-6)
+    }
+
+    /// What carrying field `f`'s sheaves home, `walk` minutes' walk away, is worth: the food the
+    /// grain brings per hour of carrying and threshing it, and the hours of carrying left.
+    fn carry_worth(&self, f: &Field, walk: f64) -> (f64, f64) {
+        let h_per_kg = self.carry_h_per_kg(walk);
+        let per_hour = self.kcal_per_kg / (h_per_kg + self.crop.thresh_h_per_kg).max(1e-9);
+        (per_hour, f64::from(f.sheaves_kg) * h_per_kg)
     }
 
     /// What `task` on field `f` is worth: the food its expected harvest brings per hour of the
@@ -482,6 +528,11 @@ impl<'a> FarmView<'a> {
         if task == FieldTask::Manure {
             return self.best_to_manure(walk_min);
         }
+        let urgency = if task == FieldTask::Carry {
+            self.carry_urgency(walk_min)
+        } else {
+            self.urgency(task)
+        };
         // Ground is prepared and sown only where the household means to crop; the rest rests.
         let cropping: Vec<PermanentId> = match task {
             FieldTask::Prepare | FieldTask::Sow => self.cropping().iter().map(|f| f.id).collect(),
@@ -520,7 +571,13 @@ impl<'a> FarmView<'a> {
             let Some(walk) = walk else {
                 continue;
             };
-            let (per_hour, left) = self.worth(f, task);
+            // Carrying is walked a load at a time: its hours are the walk's (the owner's choice of
+            // 2026-11-30).
+            let (per_hour, left) = if task == FieldTask::Carry {
+                self.carry_worth(f, walk)
+            } else {
+                self.worth(f, task)
+            };
             consider(
                 FieldOption {
                     field: Some(f.id),
@@ -529,9 +586,9 @@ impl<'a> FarmView<'a> {
                     kcal_per_hour: per_hour,
                     hours_left: left,
                     room: self.room,
-                    urgency: self.urgency(task),
+                    urgency,
                     at_home,
-                    soon: matches!(task, FieldTask::Reap | FieldTask::Thresh),
+                    soon: matches!(task, FieldTask::Reap | FieldTask::Carry | FieldTask::Thresh),
                 },
                 &mut best,
             );
@@ -564,6 +621,7 @@ impl<'a> FarmView<'a> {
                 broken: false,
                 sown_day: 0,
                 sheaves_kg: 0.0,
+                home_kg: 0.0,
                 harvests: 0,
                 water_mm: 0.0,
                 need_mm: 0.0,
@@ -583,7 +641,7 @@ impl<'a> FarmView<'a> {
                     kcal_per_hour: per_hour,
                     hours_left: left,
                     room: self.room,
-                    urgency: self.urgency(task),
+                    urgency,
                     at_home: false,
                     soon: false,
                 },
@@ -937,6 +995,7 @@ mod tests {
             broken: true,
             sown_day: 0,
             sheaves_kg: 0.0,
+            home_kg: 0.0,
             harvests: 1,
             water_mm: 0.0,
             need_mm: 0.0,
@@ -965,6 +1024,8 @@ mod tests {
             peak_ratio: 1.0,
             climatology: None,
             manuring: None,
+            carry_kg: 20.0,
+            carry_load_min: 2.0,
         }
     }
 

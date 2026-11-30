@@ -5098,6 +5098,8 @@ impl Population {
                 grain_per_kg: manure_grain_per_kg(params, ctx.land_params, c),
                 midden: &params.midden,
             }),
+            carry_kg: params.household.carry_kg,
+            carry_load_min: params.farm.carry_load_min,
         });
         let field_ha = params.farm.field_m * params.farm.field_m / 10_000.0;
         let wants_land = farm_view
@@ -6682,6 +6684,7 @@ impl Population {
                         broken: false,
                         sown_day: 0,
                         sheaves_kg: 0.0,
+                        home_kg: 0.0,
                         harvests: 0,
                         water_mm: 0.0,
                         need_mm: 0.0,
@@ -8832,21 +8835,10 @@ impl Population {
     /// at a time, never more than the heap holds. Its nitrogen enters the field's soil.
     fn manure_field(&mut self, ctx: &mut Ctx, hh: Handle<Household>, fi: usize, hours: f64) {
         let params = ctx.params;
-        let Some(x) = self.households.get(hh) else {
+        let Some(walk) = self.walk_to_field_min(ctx, hh, fi) else {
             return;
         };
-        // Walking times are kept from the settlement's hearth, or a lone household's home.
-        let key = x
-            .settlement
-            .filter(|s| ctx.land.settlements.iter().any(|t| t.id == *s))
-            .unwrap_or(x.id);
-        let cell = cell_of(ctx.map, ctx.land.fields[fi].rect.centre_m());
-        let Some(walk) = self
-            .homes
-            .get(&key)
-            .and_then(|h| h.reach.seconds_to(cell))
-            .map(|s| f64::from(s) / 60.0)
-        else {
+        let Some(x) = self.households.get(hh) else {
             return;
         };
         let members = x.members.len();
@@ -8882,6 +8874,69 @@ impl Population {
             f.soil
                 .manured(&ctx.land_params.soil, kg * params.midden.n_per_kg() / ha);
         }
+    }
+
+    /// The walk from household `hh`'s home to field `fi`, minutes, as its people's decisions read
+    /// it: walking times are kept from the settlement's hearth, or a lone household's home.
+    pub(super) fn walk_to_field_min(
+        &self,
+        ctx: &Ctx,
+        hh: Handle<Household>,
+        fi: usize,
+    ) -> Option<f64> {
+        let x = self.households.get(hh)?;
+        let key = x
+            .settlement
+            .filter(|s| ctx.land.settlements.iter().any(|t| t.id == *s))
+            .unwrap_or(x.id);
+        let cell = cell_of(ctx.map, ctx.land.fields.get(fi)?.rect.centre_m());
+        self.homes
+            .get(&key)
+            .and_then(|h| h.reach.seconds_to(cell))
+            .map(|s| f64::from(s) / 60.0)
+    }
+
+    /// Hours of a capable adult's work to carry home the sheaves of a kilogram of field `fi`'s
+    /// grain for household `hh`, by the walk from its home ([`civ_land::CropParams::carry_h_per_kg`]):
+    /// `None` when the field cannot be reached.
+    pub(super) fn carry_h_per_kg(
+        &self,
+        ctx: &Ctx,
+        hh: Handle<Household>,
+        fi: usize,
+    ) -> Option<f64> {
+        let crop = ctx
+            .catalog
+            .crops
+            .get(usize::from(ctx.land.fields.get(fi)?.crop))?;
+        let walk = self.walk_to_field_min(ctx, hh, fi)?;
+        Some(crop.carry_h_per_kg(
+            ctx.params.household.carry_kg,
+            walk,
+            ctx.params.farm.carry_load_min,
+        ))
+    }
+
+    /// Carries `hours` of a capable adult's work of field `fi`'s sheaves home for household `hh`
+    /// (the owner's choice of 2026-11-30, `docs/briefs/carrying-sheaves.md`): as many loads as the
+    /// hours walk there and back, never more than lie at the field. Returns the kilograms of grain
+    /// carried.
+    fn carry_sheaves(
+        &mut self,
+        ctx: &mut Ctx,
+        hh: Handle<Household>,
+        fi: usize,
+        hours: f64,
+    ) -> f64 {
+        let Some(h_per_kg) = self.carry_h_per_kg(ctx, hh, fi) else {
+            return 0.0;
+        };
+        let kg = ctx.land.fields[fi].carry(hours / h_per_kg.max(1e-9));
+        // For the record (changes nothing): the hours the carrying took.
+        self.margins.carried_h += kg * h_per_kg;
+        self.margins.carried_kg += kg;
+        self.margins.field_h[6] += kg * h_per_kg;
+        kg
     }
 
     /// `hours` of a capable adult's manuring of field `field` by household `household`: for tests.
@@ -8970,8 +9025,20 @@ impl Population {
         let Some(&hh) = self.hh_index.get(&household) else {
             return;
         };
+        if let Some(i) = FieldTask::ALL.iter().position(|&t| t == task)
+            && task != FieldTask::Carry
+            && let Some(h) = self.margins.field_h.get_mut(i)
+        {
+            *h += hours;
+        }
         if task == FieldTask::Manure {
             self.manure_field(ctx, hh, fi, hours);
+            return;
+        }
+        if task == FieldTask::Carry {
+            if ctx.land.fields[fi].task(crop, now.day_index()) == Some(FieldTask::Carry) {
+                self.carry_sheaves(ctx, hh, fi, hours);
+            }
             return;
         }
         let area: f64 = self
@@ -9848,9 +9915,13 @@ impl Population {
                             .map_or(0.0, |g| g.kcal_per_kg)) as f32,
                     hours: f.work_h + f.tended_h,
                 };
+                // Sheaves lying at the field past their grace lose to the weather (the owner's
+                // choice of 2026-11-30).
+                let at_field = f.sheaves_kg;
                 if f.new_day(crop, day, now) && under {
                     drowned.push((f.household, loss));
                 }
+                self.margins.sheaves_lost_kg += f64::from((at_field - f.sheaves_kg).max(0.0));
             }
             // A crop come back for from another settlement, lost standing: the field is left.
             if land::crop_brought_in(f) {

@@ -206,6 +206,12 @@ peak_work_hours_per_day = 10.0
 field_m = 50.0                   # a new field is 50 m square, 0.25 ha (03-04 §5.1: soil patches 0.25-1 ha)
 max_walk_minutes = 30.0          # the farthest walk to a field (10-01 §2.3: 15-60 minutes one way)
 site_candidates = 24             # places looked at when marking out a new field
+# Carrying the sheaves home (content API 243; the owner's choice of 2026-11-30,
+# docs/briefs/carrying-sheaves.md): a reaped field's sheaves lie at the field until its people
+# carry them home, `household.carry_kg` of sheaf (grain and straw) a load, walked there and back,
+# and these minutes to load each at the field and set it down at home. A design prior: no report
+# gives it; it keeps a field beside the home from carrying for nothing.
+carry_load_min = 2.0
 
 [build]
 # What a household may build, among what it knows how to (ADR-0009 §1, §7): a home, a hut or a

@@ -870,6 +870,7 @@ fn a_field(
         broken: true,
         sown_day,
         sheaves_kg: 0.0,
+        home_kg: 0.0,
         harvests: 1,
         water_mm: 0.0,
         need_mm: 0.0,

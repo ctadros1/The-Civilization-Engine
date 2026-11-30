@@ -2292,6 +2292,8 @@ pub(crate) struct Farm {
     pub field_m: f64,
     pub max_walk_minutes: f64,
     pub site_candidates: u32,
+    /// Content API 243: minutes to load and set down a load of sheaves carried home.
+    pub carry_load_min: f64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -2720,6 +2722,7 @@ impl PeopleFile {
                 field_m: self.farm.field_m,
                 max_walk_minutes: self.farm.max_walk_minutes,
                 site_candidates: self.farm.site_candidates,
+                carry_load_min: self.farm.carry_load_min,
             },
             build: BuildParams {
                 programs,
@@ -3730,6 +3733,9 @@ impl PeopleFile {
         positive("farm.max_walk_minutes", f.max_walk_minutes, &mut p);
         if f.site_candidates == 0 {
             p.push("`farm.site_candidates` must be at least 1".to_owned());
+        }
+        if !(f.carry_load_min.is_finite() && (0.0..=60.0).contains(&f.carry_load_min)) {
+            p.push("`farm.carry_load_min` must be between 0 and 60 minutes".to_owned());
         }
         unit("band.elder_chance", b.elder_chance, &mut p);
         unit("band.young_adult_chance", b.young_adult_chance, &mut p);

@@ -8588,6 +8588,8 @@ fn encode_fields(fields: &[Field], rules: &Rules) -> Vec<u8> {
                     submerged_days: f.submerged_days,
                     reserved: f.reserved.map_or(0, |l| l.get()),
                     left_by: f.left_by.map_or(0, |h| h.get()),
+                    home_known: true,
+                    home_kg: f.home_kg,
                 },
             )
         })
@@ -8689,6 +8691,11 @@ fn decode_fields(bytes: &[u8], rules: &Rules, schema: Schema) -> Result<Vec<Fiel
                 "field {id} has an invalid soil"
             )));
         }
+        if f.home_known() && !(f.home_kg().is_finite() && f.home_kg() >= 0.0) {
+            return Err(LoadError::Malformed(format!(
+                "field {id} has invalid sheaves at home"
+            )));
+        }
         out.push(Field {
             id,
             household,
@@ -8709,7 +8716,14 @@ fn decode_fields(bytes: &[u8], rules: &Rules, schema: Schema) -> Result<Vec<Fiel
             clear_h_per_ha: f.clear_h_per_ha(),
             broken: f.broken(),
             sown_day: f.sown_day(),
-            sheaves_kg: f.sheaves_kg(),
+            // Before carrying was counted (saves 221 without `home_known`) sheaves were threshed
+            // where they lay, at home: they load as carried home, so none is carried again.
+            sheaves_kg: if f.home_known() { f.sheaves_kg() } else { 0.0 },
+            home_kg: if f.home_known() {
+                f.home_kg()
+            } else {
+                f.sheaves_kg()
+            },
             harvests: f.harvests(),
             // Before schema 24 no field kept its water: a crop growing then is at field capacity
             // and unstressed so far (ADR-0012 §6).

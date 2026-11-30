@@ -17,7 +17,7 @@ use crate::params::{LandHolder, LandUse, RegimeDef, Succession};
 /// threshed and no work begun on its next crop, so a crop and the work put into it stay with the
 /// household that did it.
 pub(super) fn between_crops(f: &Field) -> bool {
-    f.stage == FieldStage::Fallow && f.sheaves_kg <= 0.0 && f.work_h <= 0.0
+    f.stage == FieldStage::Fallow && f.unthreshed_kg() <= 0.0 && f.work_h <= 0.0
 }
 
 fn distance_m(a: (f32, f32), b: (f32, f32)) -> f64 {
@@ -117,7 +117,7 @@ impl Population {
             let f = &mut ctx.land.fields[fi];
             f.stage = FieldStage::Fallow;
             f.work_h = 0.0;
-            f.sheaves_kg = 0.0;
+            (f.sheaves_kg, f.home_kg) = (0.0, 0.0);
             f.stage_since = ctx.now;
             self.fields_moved();
             // Who would know: the households of the settlement whose hearth is nearest.
@@ -164,7 +164,7 @@ impl Population {
         for f in ctx.land.fields.iter_mut().filter(|f| {
             f.household == from
                 && (f.stage == FieldStage::Sown
-                    || (f.stage == FieldStage::Reaped && f.sheaves_kg > 0.0))
+                    || (f.stage == FieldStage::Reaped && f.unthreshed_kg() > 0.0))
         }) {
             f.left_by = f.left_by.or(Some(from));
             f.household = to;
@@ -506,7 +506,7 @@ impl Population {
             .map(|(i, _)| i)
             .collect();
         let held: f64 = own.iter().map(|&i| ctx.land.fields[i].rect.area_ha()).sum();
-        own.retain(|&i| ctx.land.fields[i].sheaves_kg <= 0.0);
+        own.retain(|&i| ctx.land.fields[i].unthreshed_kg() <= 0.0);
         own.sort_by(|&a, &b| {
             let (fa, fb) = (&ctx.land.fields[a], &ctx.land.fields[b]);
             distance_m(fa.rect.centre_m(), home)

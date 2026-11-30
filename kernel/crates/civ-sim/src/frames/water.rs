@@ -75,6 +75,16 @@ pub fn water_rev(sim: &Sim) -> u64 {
     hasher.finish() | 1
 }
 
+/// How full a tip is, in words to follow its line: "; full, 120 of its 120 m³", or "; 12 of its
+/// 120 m³ filled" (ADR-0038's amendment of 2026-11-30).
+pub fn tip_fill_words(f: &civ_agents::population::TipFill) -> String {
+    if f.full() {
+        format!("; full, {:.0} of its {:.0} m³", f.filled_m3, f.capacity_m3)
+    } else {
+        format!("; {:.0} of its {:.0} m³ filled", f.filled_m3, f.capacity_m3)
+    }
+}
+
 /// Water mill `i` in the kernel's words, as `GetWater` lists it: "Ada's household's water mill,
 /// a fall of 0.7 m: 0.2 kW today of its 3 kW", or that its headrace is still being dug.
 pub fn mill_words(sim: &Sim, i: usize) -> String {
@@ -323,8 +333,13 @@ pub fn water_response(sim: &Sim) -> Vec<u8> {
             continue;
         };
         let (w_m, h_m) = (g.rect.w as f32 / 100.0, g.rect.h as f32 / 100.0);
+        // How full it is (ADR-0038's amendment of 2026-11-30), in the words: no wire field
+        // carries it yet.
+        let fill = civ_agents::population::tip_fill(&sim.rules.catalog, &sim.land, polity, t)
+            .map(|f| tip_fill_words(&f))
+            .unwrap_or_default();
         let words = fbb.create_string(&format!(
-            "{}; on {:.0} m²",
+            "{}{fill}; on {:.0} m²",
             super::government::tip_line(sim, polity, t),
             w_m * h_m
         ));

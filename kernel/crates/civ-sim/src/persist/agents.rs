@@ -2681,7 +2681,62 @@ fn issue_code(i: civ_agents::polity::IssueKind) -> u8 {
         IssueKind::HomesUnlit => 41,
         IssueKind::HeapsNear => 42,
         IssueKind::ClosingUnsuspected => 43,
+        IssueKind::TipFull => 44,
     }
+}
+
+/// The issue saved under code `code`, if any ([`issue_code`]'s inverse: codes are appended, never
+/// reused).
+fn issue_kind(code: u8) -> Option<civ_agents::polity::IssueKind> {
+    use civ_agents::polity::IssueKind;
+    Some(match code {
+        0 => IssueKind::FoodShort,
+        1 => IssueKind::StoreUnkept,
+        2 => IssueKind::Takings,
+        3 => IssueKind::Overruled,
+        4 => IssueKind::Petition,
+        5 => IssueKind::Founding,
+        6 => IssueKind::Outsiders,
+        7 => IssueKind::ClaimedFromUs,
+        8 => IssueKind::TermsSought,
+        9 => IssueKind::Fords,
+        10 => IssueKind::Sickness,
+        11 => IssueKind::SourceSuspected,
+        12 => IssueKind::WaterFar,
+        13 => IssueKind::Flooded,
+        14 => IssueKind::BankWorn,
+        15 => IssueKind::Burned,
+        16 => IssueKind::GaveWay,
+        17 => IssueKind::Raided,
+        18 => IssueKind::Holding,
+        19 => IssueKind::CasesWaiting,
+        20 => IssueKind::FetchedElsewhere,
+        21 => IssueKind::DebtsUnpaid,
+        22 => IssueKind::Weighed,
+        23 => IssueKind::CoinIdle,
+        24 => IssueKind::CartsWait,
+        25 => IssueKind::NoGround,
+        26 => IssueKind::WayBuiltOver,
+        27 => IssueKind::NewGround,
+        28 => IssueKind::StoreSpoils,
+        29 => IssueKind::RainedOff,
+        30 => IssueKind::FiresUnseen,
+        31 => IssueKind::LoadsCarried,
+        32 => IssueKind::DarkTakings,
+        33 => IssueKind::Untaught,
+        34 => IssueKind::UnknowingCare,
+        35 => IssueKind::Contagion,
+        36 => IssueKind::Untended,
+        37 => IssueKind::NotesRefused,
+        38 => IssueKind::WorkUnpaid,
+        39 => IssueKind::StoreNotesRefused,
+        40 => IssueKind::FalseNotesFound,
+        41 => IssueKind::HomesUnlit,
+        42 => IssueKind::HeapsNear,
+        43 => IssueKind::ClosingUnsuspected,
+        44 => IssueKind::TipFull,
+        _ => return None,
+    })
 }
 
 fn outcome_code(o: civ_agents::polity::Outcome) -> u8 {
@@ -2748,8 +2803,8 @@ fn decode_polities(
     rules: &Rules,
 ) -> Result<Vec<civ_agents::polity::Polity>, LoadError> {
     use civ_agents::polity::{
-        Body, Compliance, CustomVersion, Gathering, IssueKind, Law, LawStatus, Membership, Outcome,
-        PassRule, Polity, Stance, StanceRecord,
+        Body, Compliance, CustomVersion, Gathering, Law, LawStatus, Membership, Outcome, PassRule,
+        Polity, Stance, StanceRecord,
     };
     let root = section_root::<save::Polities>(bytes).map_err(|e| unreadable(SECTION_POLITY, &e))?;
     let goods = good_map(&read_strings(root.goods()), rules);
@@ -2838,52 +2893,8 @@ fn decode_polities(
                 6 => LawStatus::StruckDown,
                 c => return Err(bad(format!("law {law} has status code {c}"))),
             };
-            let issue = match l.issue() {
-                0 => IssueKind::FoodShort,
-                1 => IssueKind::StoreUnkept,
-                2 => IssueKind::Takings,
-                3 => IssueKind::Overruled,
-                4 => IssueKind::Petition,
-                5 => IssueKind::Founding,
-                6 => IssueKind::Outsiders,
-                7 => IssueKind::ClaimedFromUs,
-                8 => IssueKind::TermsSought,
-                9 => IssueKind::Fords,
-                10 => IssueKind::Sickness,
-                11 => IssueKind::SourceSuspected,
-                12 => IssueKind::WaterFar,
-                13 => IssueKind::Flooded,
-                14 => IssueKind::BankWorn,
-                15 => IssueKind::Burned,
-                16 => IssueKind::GaveWay,
-                17 => IssueKind::Raided,
-                18 => IssueKind::Holding,
-                19 => IssueKind::CasesWaiting,
-                20 => IssueKind::FetchedElsewhere,
-                21 => IssueKind::DebtsUnpaid,
-                22 => IssueKind::Weighed,
-                23 => IssueKind::CoinIdle,
-                24 => IssueKind::CartsWait,
-                25 => IssueKind::NoGround,
-                26 => IssueKind::WayBuiltOver,
-                27 => IssueKind::NewGround,
-                28 => IssueKind::StoreSpoils,
-                29 => IssueKind::RainedOff,
-                30 => IssueKind::FiresUnseen,
-                31 => IssueKind::LoadsCarried,
-                32 => IssueKind::DarkTakings,
-                33 => IssueKind::Untaught,
-                34 => IssueKind::UnknowingCare,
-                35 => IssueKind::Contagion,
-                36 => IssueKind::Untended,
-                37 => IssueKind::NotesRefused,
-                38 => IssueKind::WorkUnpaid,
-                39 => IssueKind::StoreNotesRefused,
-                40 => IssueKind::FalseNotesFound,
-                41 => IssueKind::HomesUnlit,
-                42 => IssueKind::HeapsNear,
-                43 => IssueKind::ClosingUnsuspected,
-                c => return Err(bad(format!("law {law} has issue code {c}"))),
+            let Some(issue) = issue_kind(l.issue()) else {
+                return Err(bad(format!("law {law} has issue code {}", l.issue())));
             };
             let outcome = match l.outcome() {
                 u8::MAX => None,
@@ -16616,5 +16627,30 @@ mod tests {
         assert_eq!(chronicle_code(ChronicleKind::Stayed), 76);
         assert_eq!(chronicle_kind(76), Some(ChronicleKind::Stayed));
         assert_eq!(seen, 76, "codes 1 to 76, each read");
+    }
+
+    /// Each issue code a save may hold reads back as the kind written under it and no other, and
+    /// a kind's code is its place in [`IssueKind::ALL`] (a polity's ground seen is read by that
+    /// place): an appended kind never takes an older one's code. A full tip is saved as 44
+    /// (ADR-0038's amendment of 2026-11-30).
+    #[test]
+    fn each_issue_code_reads_back_as_the_kind_written_under_it() {
+        use civ_agents::polity::IssueKind;
+        let mut seen = 0;
+        for code in 0..=u8::MAX {
+            if let Some(kind) = issue_kind(code) {
+                assert_eq!(issue_code(kind), code, "{kind:?}");
+                seen += 1;
+            }
+        }
+        for (i, &kind) in IssueKind::ALL.iter().enumerate() {
+            assert_eq!(usize::from(issue_code(kind)), i, "{kind:?}");
+        }
+        assert_eq!(issue_code(IssueKind::ClosingUnsuspected), 43);
+        assert_eq!(issue_code(IssueKind::TipFull), 44);
+        assert_eq!(issue_kind(44), Some(IssueKind::TipFull));
+        assert_eq!(issue_kind(45), None);
+        assert_eq!(seen, IssueKind::ALL.len());
+        assert_eq!(seen, 45, "codes 0 to 44, each read");
     }
 }

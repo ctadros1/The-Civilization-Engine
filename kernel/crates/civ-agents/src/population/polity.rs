@@ -3796,6 +3796,12 @@ impl Population {
         if !heaps_near.is_empty() {
             issues.push(IssueKind::HeapsNear);
         }
+        // A household would carry its heap to the tip and every tip a law in force names is full
+        // (ADR-0038's amendment of 2026-11-30).
+        let tip_full = self.tip_full(ctx, pi, &households);
+        if !tip_full.is_empty() {
+            issues.push(IssueKind::TipFull);
+        }
         // Something taken from its households after dark that nobody saw, where someone knows how
         // to make a light and lamps could stand on its ways (M10b slice DY, fourth part).
         if self.dark_takings(ctx, pi, &households) {
@@ -3970,6 +3976,11 @@ impl Population {
                 if d.kind == PolicyKind::RaiseBuilding {
                     return true;
                 }
+                // Another tip, while every tip the laws in force name is full and a household
+                // would carry to one (ADR-0038's amendment of 2026-11-30: `tip_full`).
+                if d.kind == PolicyKind::RefuseToTip && issues.contains(&IssueKind::TipFull) {
+                    return true;
+                }
                 // A keeping, of a bank no law in force keeps (M6b slice BG: `worn_bank`).
                 if d.kind == PolicyKind::KeepBank {
                     return true;
@@ -4108,6 +4119,9 @@ impl Population {
                             // And those whose heap grew large beside another's home (M11f,
                             // second part).
                             .chain(&heaps_near)
+                            // And those who would carry theirs to a full tip (ADR-0038's
+                            // amendment of 2026-11-30), as those whose heap grew large.
+                            .chain(&tip_full)
                             // And those who walk further for a closing nobody suspects any
                             // longer (backlog D).
                             .chain(&walk_for_closings)
@@ -5032,9 +5046,16 @@ impl Population {
                         }
                     }
                     // Refuse carried to a tip (M11f, second part; ADR-0038 §3): where they
-                    // suspect a source of water, or a heap grew large beside another's home.
+                    // suspect a source of water, or a heap grew large beside another's home; and
+                    // another tip, sited clear of the full one's ground, where every tip the laws
+                    // in force name is full (ADR-0038's amendment of 2026-11-30).
                     PolicyKind::RefuseToTip => {
-                        if !self.word.suspicions_of(d).is_empty() {
+                        if issues.contains(&IssueKind::TipFull) {
+                            moves.push(MoveOption {
+                                issue: IssueKind::TipFull,
+                                ..blank
+                            });
+                        } else if !self.word.suspicions_of(d).is_empty() {
                             moves.push(MoveOption {
                                 issue: IssueKind::SourceSuspected,
                                 ..blank
@@ -5049,7 +5070,7 @@ impl Population {
                     // Refuse collected by law (M11f, third part; ADR-0038 §4): as carrying refuse
                     // to a tip, and only where the polity keeps an open tip.
                     PolicyKind::CollectRefuse => {
-                        let open = self.round_tip(pi).is_some();
+                        let open = self.round_tip(ctx, pi).is_some();
                         if open && !self.word.suspicions_of(d).is_empty() {
                             moves.push(MoveOption {
                                 issue: IssueKind::SourceSuspected,
@@ -5065,7 +5086,7 @@ impl Population {
                     // A covered tip (ADR-0038 §6's covering): where the polity keeps an open tip
                     // and they suspect a source of water.
                     PolicyKind::CoverTip => {
-                        if self.round_tip(pi).is_some() && !self.word.suspicions_of(d).is_empty() {
+                        if self.kept_tip(pi).is_some() && !self.word.suspicions_of(d).is_empty() {
                             moves.push(MoveOption {
                                 issue: IssueKind::SourceSuspected,
                                 ..blank

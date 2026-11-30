@@ -110,7 +110,7 @@ pub use rounds::{MAX_ROUND_HOMES, ROUND_EVERY_DAYS};
 pub use search::{HireTally, Outcome as HireOutcome, PURPOSE_HIRE};
 pub use sickhouse::sickhouse_bed_m2;
 pub use telegraph::{TELEGRAM_FEE_FOOD_DAYS, TelegraphReckoning};
-pub use tips::TIP_M2_PER_PERSON;
+pub use tips::{TIP_M2_PER_PERSON, TipFill, tip_fill};
 pub use transit::{RoadRide, road_departures};
 mod credit;
 mod custody;

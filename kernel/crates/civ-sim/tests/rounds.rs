@@ -689,3 +689,53 @@ fn a_rounds_load_at_a_covered_tip_is_asked_covered() {
     );
     assert!(!sim.people().polities[0].tips[0].covered());
 }
+
+/// A round whose tip is full does not load (research 12-10 §5.3; ADR-0038's amendment of
+/// 2026-11-30): the heaps stay at home and no run is recorded; weighed again, the round is
+/// withdrawn; with room made at the tip it is posted again, runs and loads.
+#[test]
+fn a_run_whose_tip_is_full_does_not_load() {
+    let (mut sim, keeper, _) = a_village_with_a_cart();
+    let review = |sim: &mut Sim| {
+        sim.with_ctx_for_tests(|pop, ctx| pop.review_refuse_round_for_tests(ctx, keeper))
+    };
+    review(&mut sim);
+    let round = round_of(&sim, keeper).expect("a round to the open tip");
+    for &h in &round.homes {
+        set_heap(&mut sim, h, 30.0, 1.0);
+    }
+    let heaps =
+        |sim: &Sim| -> Vec<(f64, f64)> { round.homes.iter().map(|&h| heap(sim, h)).collect() };
+    // Filled to what its ground holds.
+    let capacity = {
+        let p = &sim.people().polities[0];
+        civ_agents::population::tip_fill(&sim.rules().catalog, sim.land(), p, &p.tips[0])
+            .expect("a tip opened now keeps ground")
+            .capacity_m3
+    };
+    let loose = f64::from(
+        sim.rules()
+            .catalog
+            .policies
+            .iter()
+            .find_map(|d| d.cover)
+            .expect("the core covers tips")
+            .loose_kg_m3,
+    );
+    sim.people_mut_for_tests().polities[0].tips[0].kg = capacity * loose;
+    let before = heaps(&sim);
+    assert!(!sim.with_ctx_for_tests(|pop, ctx| pop.refuse_run_for_tests(ctx, round.id)));
+    assert_eq!(heaps(&sim), before, "nothing loaded for a full tip");
+    assert!(round_of(&sim, keeper).expect("posted").runs.is_empty());
+    review(&mut sim);
+    assert!(
+        round_of(&sim, keeper).is_none(),
+        "withdrawn with its tip full"
+    );
+    // Room made: posted again, it runs and loads.
+    sim.people_mut_for_tests().polities[0].tips[0].kg = 0.0;
+    review(&mut sim);
+    let round = round_of(&sim, keeper).expect("posted again");
+    assert!(sim.with_ctx_for_tests(|pop, ctx| pop.refuse_run_for_tests(ctx, round.id)));
+    assert_ne!(heaps(&sim), before, "it loaded");
+}

@@ -86,30 +86,35 @@ impl Population {
             .map(|(c, v, _)| (c, v))
     }
 
-    /// The tip of polity `pi` a round may carry to (ADR-0038 §4): the first it keeps whose law
-    /// carrying refuse to it is in force; its index.
-    pub(super) fn round_tip(&self, pi: usize) -> Option<usize> {
+    /// Whether tip `ti` of polity `pi` is kept open: the law that opened it is in force.
+    fn tip_kept(&self, pi: usize, ti: usize) -> bool {
         let p = &self.polities[pi];
-        p.tips.iter().position(|t| {
+        p.tips.get(ti).is_some_and(|t| {
             p.laws.iter().any(|l| {
                 l.id == t.law && l.status == LawStatus::InForce && l.kind == PolicyKind::RefuseToTip
             })
         })
     }
 
-    /// The index of tip `tip` of polity `pi`, while the law that opened it is in force: a run
-    /// whose tip is gone does not load.
-    fn usable_tip(&self, pi: usize, tip: PermanentId) -> Option<usize> {
-        let p = &self.polities[pi];
-        let ti = p.tips.iter().position(|t| t.id == tip)?;
-        p.laws
-            .iter()
-            .any(|l| {
-                l.id == p.tips[ti].law
-                    && l.status == LawStatus::InForce
-                    && l.kind == PolicyKind::RefuseToTip
-            })
-            .then_some(ti)
+    /// The tip polity `pi` keeps open (ADR-0038 §4, §6's covering and §5's destructor): the first
+    /// whose law carrying refuse to it is in force, full or not; its index.
+    pub(super) fn kept_tip(&self, pi: usize) -> Option<usize> {
+        (0..self.polities[pi].tips.len()).find(|&ti| self.tip_kept(pi, ti))
+    }
+
+    /// The tip of polity `pi` a round may carry to (ADR-0038 §4): the first it keeps whose law
+    /// carrying refuse to it is in force and that is not full (ADR-0038's amendment of
+    /// 2026-11-30); its index.
+    pub(super) fn round_tip(&self, ctx: &Ctx, pi: usize) -> Option<usize> {
+        (0..self.polities[pi].tips.len())
+            .find(|&ti| self.tip_kept(pi, ti) && !self.tip_is_full(ctx, pi, ti))
+    }
+
+    /// The index of tip `tip` of polity `pi`, while the law that opened it is in force and it is
+    /// not full: a run whose tip is gone or full does not load (research 12-10 §5.3).
+    fn usable_tip(&self, ctx: &Ctx, pi: usize, tip: PermanentId) -> Option<usize> {
+        let ti = self.polities[pi].tips.iter().position(|t| t.id == tip)?;
+        (self.tip_kept(pi, ti) && !self.tip_is_full(ctx, pi, ti)).then_some(ti)
     }
 
     /// The hours a year a law asks household `hh` to carry its own heap (ADR-0038 §4): under a
@@ -466,8 +471,8 @@ impl Population {
             .iter()
             .position(|r| r.operator == operator && r.law.is_none());
         let tip = match posted {
-            Some(ri) => self.usable_tip(pi, self.polities[pi].rounds[ri].tip),
-            None => self.round_tip(pi),
+            Some(ri) => self.usable_tip(ctx, pi, self.polities[pi].rounds[ri].tip),
+            None => self.round_tip(ctx, pi),
         };
         let plan = match (cart, tip) {
             (Some((_, vehicle)), Some(ti)) => {
@@ -534,7 +539,7 @@ impl Population {
                 continue;
             }
             let settlement = self.polities[pi].settlement;
-            let Some(ti) = self.round_tip(pi) else {
+            let Some(ti) = self.round_tip(ctx, pi) else {
                 continue;
             };
             let tip = self.polities[pi].tips[ti].id;
@@ -637,7 +642,7 @@ impl Population {
     /// common work. Returns whether it ran.
     fn refuse_run(&mut self, ctx: &mut Ctx, pi: usize, ri: usize, day: i64) -> bool {
         let r = self.polities[pi].rounds[ri].clone();
-        let Some(ti) = self.usable_tip(pi, r.tip) else {
+        let Some(ti) = self.usable_tip(ctx, pi, r.tip) else {
             return false;
         };
         let tip = self.polities[pi].tips[ti].place;

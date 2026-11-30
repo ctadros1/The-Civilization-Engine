@@ -76,7 +76,7 @@ id = "core"
 name = "Core"
 version = "0.1.0"
 content_schema = 1
-kernel_content_api = 241
+kernel_content_api = 242
 "#;
 
 /// Writes a pack named `core` containing exactly the given files and loads it.
@@ -3416,14 +3416,21 @@ fn the_core_lets_a_polity_carry_refuse_to_a_tip() {
         .find(|p| p.id == "core:policy/zealously_zone_a_refuse_tip")
         .expect("the tip template");
     assert_eq!(def.kind, PolicyKind::RefuseToTip);
+    // And a full tip (content API 242; ADR-0038's amendment of 2026-11-30): its ground raised
+    // 2 m holds it, refuse reckoned loose at 220 kg a cubic metre.
     assert_eq!(
         def.answers,
-        vec![IssueKind::SourceSuspected, IssueKind::HeapsNear]
+        vec![
+            IssueKind::SourceSuspected,
+            IssueKind::HeapsNear,
+            IssueKind::TipFull
+        ]
     );
     assert!(def.middens.is_none());
     let t = def.tip.expect("its terms");
     assert_eq!((t.from_m, t.every_days), (30.0, 30));
     assert_eq!((t.heap_kg, t.heap_near_m), (500.0, 30.0));
+    assert_eq!((t.fill_m, t.loose_kg_m3), (2.0, 220.0));
     assert!(t.carry_h > 0.0 && t.avoided_share > 0.0);
     // Its id sorts after every older template's (the refuse round's, M11f third part, is newer).
     let newer = [
@@ -3454,7 +3461,7 @@ fn a_tip_template_needs_its_terms_and_only_it_has_them() {
         )
     };
     let terms = "[tip]\nfrom_m = 30.0\nevery_days = 30\ncarry_h = 1.0\navoided_share = 0.2\n\
-                 heap_kg = 500.0\nheap_near_m = 30.0\n";
+                 heap_kg = 500.0\nheap_near_m = 30.0\nfill_m = 2.0\nloose_kg_m3 = 220.0\n";
     let preset = real_preset();
     let ok = load_fixture(&[
         ("worldgen/river_valley.toml", &preset),
@@ -3472,6 +3479,15 @@ fn a_tip_template_needs_its_terms_and_only_it_has_them() {
             "refuse_to_tip",
             terms.replace("from_m = 30.0", "from_m = 0.0"),
         ),
+        // Content API 242: a fill and a loose density within their bounds, both required.
+        (
+            "refuse_to_tip",
+            terms.replace("fill_m = 2.0", "fill_m = 0.0"),
+        ),
+        (
+            "refuse_to_tip",
+            terms.replace("loose_kg_m3 = 220.0", "loose_kg_m3 = 5000.0"),
+        ),
     ] {
         let bad = load_fixture(&[
             ("worldgen/river_valley.toml", &preset),
@@ -3483,6 +3499,21 @@ fn a_tip_template_needs_its_terms_and_only_it_has_them() {
             bad.diagnostics
         );
     }
+    // Content API 242: the fill is required.
+    let bad = load_fixture(&[
+        ("worldgen/river_valley.toml", &preset),
+        (
+            "policy/t.toml",
+            &base("refuse_to_tip", &terms.replace("fill_m = 2.0\n", "")),
+        ),
+    ]);
+    assert!(
+        bad.diagnostics
+            .iter()
+            .any(|d| d.message.contains("missing field `fill_m`")),
+        "{:?}",
+        bad.diagnostics
+    );
 }
 
 #[test]

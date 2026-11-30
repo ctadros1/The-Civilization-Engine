@@ -1281,6 +1281,42 @@ mod tests {
     }
 
     #[test]
+    fn carrying_is_valued_by_the_walk_and_presses_before_the_sheaves_spoil() {
+        let c = crop();
+        // Two reaped fields with 100 kg of grain each at the field, reaped on day 300.
+        let reaped = |id: u64| {
+            let mut f = field(id, FieldStage::Reaped);
+            f.sheaves_kg = 100.0;
+            f.stage_since = civ_core::SimTime::from_minutes(300 * 24 * 60);
+            f
+        };
+        let (near, far) = (reaped(2), reaped(3));
+        let v = view(&c, vec![&near, &far], 302);
+        let walk = |f: &Field| Some(if f.id == near.id { 1.0 } else { 20.0 });
+        let none = |_: &RectCm| None;
+        let best = v
+            .best(FieldTask::Carry, 4.0, None, &walk, &none)
+            .expect("carrying to do");
+        assert_eq!(best.field, Some(near.id), "the nearer pays more an hour");
+        assert!(!best.at_home && best.soon);
+        // Its hours: 100 kg in loads, walked there and back with the loading.
+        let h = c.carry_h_per_kg(20.0, 1.0, 2.0);
+        assert!((best.hours_left - 100.0 * h).abs() < 1e-9);
+        assert!(
+            (best.kcal_per_hour - 3340.0 / (h + c.thresh_h_per_kg)).abs() < 1e-6,
+            "{}",
+            best.kcal_per_hour
+        );
+        // It presses: the carrying left over the work before the first sheaves spoil.
+        let grace = Field::sheaves_grace_days(&c);
+        let work = 100.0 * h + 100.0 * c.carry_h_per_kg(20.0, 20.0, 2.0);
+        let want = work / (20.0 * (grace - 2.0));
+        assert!((best.urgency - want).abs() < 1e-9, "{}", best.urgency);
+        // Threshing waits until they are home.
+        assert!(v.best(FieldTask::Thresh, 4.0, None, &walk, &none).is_err());
+    }
+
+    #[test]
     fn urgency_is_work_left_over_work_that_can_still_be_done() {
         let c = crop();
         let f = field(2, FieldStage::Fallow);

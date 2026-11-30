@@ -245,10 +245,19 @@ always among them, the physical and survival screens, the keyed draw) not only w
 giving up fires but also when its **outlook is short**, whatever its depletion: its food in hand,
 its share of others' spare and any relief it may ask the common store for, against the wait to its
 next harvest (as the hazard reckons them), covering less than `outlook_short` (0.5) of its need
-over the wait. The hazard's door, out of food and worn into the body's reserve, stays as it was;
-the outlook is a second, earlier door to the same choice, so a household weighs leaving while its
-members can still walk. Reconsidering is still not leaving: with food in hand most stay. A
-household may reconsider on its outlook at most once in `outlook_review_days` (7): only on the
-nights of its own phase of that period, a phase keyed on the world's seed and the household, so
-the cool-down is a function of saved state and the day (ADR-0011 §4). Both are content priors
-(content API 240, NUDGE in plan §9). **No save change**: nothing new is kept.
+over the wait. The hazard's door, out of food and worn into the body's reserve, stays as it was
+and keeps the households out of food (under a day's need): the outlook is a second, earlier door
+to the same choice for a household **with food in hand**, so it weighs leaving while its members
+can still walk. Reconsidering is still not leaving: with food in hand most stay. A household may
+reconsider on its outlook at most once in `outlook_review_days` (7): only on the nights of its own
+phase of that period, a phase keyed on the world's seed and the household, and only once its
+people have lived where they live for that period (from their saved residences: a move makes a
+new household, and the week runs from the move). The cool-down is so a function of saved state and
+the day (ADR-0011 §4). Both are content priors (content API 240, NUDGE in plan §9). **No save
+change**: nothing new is kept.
+
+Why the two limits (measured 2026-11-30, plan §9): without them the door also took households
+out of food, which the hazard holds back by depletion and a daily rate, and re-asked newcomers
+within days of a move (the move's new household had a new phase). A newcomer arrives with what it
+could carry and no harvest of its own, so its staying reads near nothing against the beliefs it
+moved on, and it went again, often back; in the famine-wave scene that churned the valley empty.

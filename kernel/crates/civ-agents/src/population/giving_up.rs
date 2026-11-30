@@ -30,7 +30,9 @@ pub const PURPOSE_OUTLOOK: u64 = 0x6f75_746c_6f6f_6b31; // "outlook1"
 /// hungry-outlook brief, option (a)): only on the nights of its own phase of `period_days`
 /// (`outlook_review_days`), a phase keyed on the world's seed and the household. The cool-down is
 /// so a function of saved state and the day, with no date kept (ADR-0011 §4): a world loaded on
-/// any night weighs alike, and nights it may weigh are `period_days` apart.
+/// any night weighs alike, and nights it may weigh are `period_days` apart. A move makes a new
+/// household and so a new phase: `departures` also waits `period_days` from when its people came
+/// to live where they live (`lived_here_since`, from their saved residences).
 pub fn outlook_night(seed: u64, household: PermanentId, day: i64, period_days: f64) -> bool {
     let period = period_days.round().max(1.0) as i64;
     let phase = (Rng64::from_key(&[seed, PURPOSE_OUTLOOK, household.get()]).next_u64()
@@ -133,6 +135,18 @@ struct Holding {
 }
 
 impl Population {
+    /// The day household `household`'s people came to live where they live: the earliest of its
+    /// members' latest residences (a member born or married in since does not move it), read from
+    /// their saved records; none if no member is on record.
+    pub(super) fn lived_here_since(&self, household: PermanentId) -> Option<i64> {
+        let x = self.household(household)?;
+        x.members
+            .iter()
+            .filter_map(|m| self.records.get(m)?.residence.last())
+            .map(|s| s.since.day_index())
+            .min()
+    }
+
     /// The giving-up plans of tonight's households whose hazard fired, each with what staying
     /// covers of its need (`reach / wait`, as the hazard reckons it) and what its fields should
     /// bring over a year's need: reconsidered in id order, one that drew an exit weighed once

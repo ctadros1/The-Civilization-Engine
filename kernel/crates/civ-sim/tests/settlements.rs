@@ -1167,17 +1167,6 @@ fn households_fleeing_hunger_do_not_flee_back_to_the_hungry_place_they_left() {
     );
 }
 
-/// Only the hazard of giving up brings `sim`'s households to weigh leaving: the outlook's door
-/// (the hungry-outlook brief, option (a)) closed, `outlook_short` 0, for a scene decided on the
-/// hazard alone.
-fn hazard_only(sim: &mut Sim) {
-    sim.rules_mut_for_tests()
-        .expect("the rules are held once")
-        .people
-        .giving_up
-        .outlook_short = 0.0;
-}
-
 /// Sowing late costs `sim`'s crops nothing (for scenes whose crops are sown out of season).
 fn crop_sown_in_time(sim: &mut Sim) {
     for c in &mut sim
@@ -2468,14 +2457,7 @@ fn a_household_gone_to_fed_kin_walks_back_to_reap_the_crop_it_sowed() {
     // walk counted), the grain reaches them, and the fields are left as they would have been.
     // Before, in this scene, the four households that went brought in nothing and their crops
     // were lost standing.
-    //
-    // The scene was decided on the hazard's door alone (one household goes, on the first night),
-    // and is kept so (`hazard_only`). With the outlook's door open (2026-11-30) every household
-    // here also weighs leaving on its phase's night, out of food with its harvest 47 days off:
-    // a second goes the first night, and its two adults have worked 535 hours of its reaping but
-    // not brought it in by day 70 (reported in plan §9; nothing tuned).
     let (mut sim, a, members) = hungry_before_a_harvest(40);
-    hazard_only(&mut sim);
     let start = sim.now();
     let crop = sim.rules().catalog.crops[0].clone();
     let sown: Vec<civ_land::Field> = sim
@@ -2566,7 +2548,6 @@ fn a_household_gone_to_fed_kin_walks_back_to_reap_the_crop_it_sowed() {
             .expect("saves");
         let mut loaded = persist::load(&saved.path, content()).expect("loads");
         crop_sown_in_time(&mut loaded);
-        hazard_only(&mut loaded);
         let same = |x: &Sim, y: &Sim| {
             let (x, y) = (persist::encode_sections(x), persist::encode_sections(y));
             assert_eq!(x.len(), y.len());

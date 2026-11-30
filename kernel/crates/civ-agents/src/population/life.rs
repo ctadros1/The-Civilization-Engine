@@ -784,9 +784,16 @@ impl Population {
                     / x.members.len() as f64;
                 worn >= h.leave_at_depletion
             };
-            // The outlook's door, whatever its depletion: open only on the nights of its own
-            // phase, so it weighs its outlook at most once in `outlook_review_days`.
-            let review = outlook_night(ctx.seed, household, day, gp.outlook_review_days);
+            // The outlook's door, whatever its depletion, for a household with food in hand (one
+            // out of food is the hazard's, as before): open only on the nights of its own phase,
+            // and only once it has lived where it is for `outlook_review_days`, so it weighs its
+            // outlook at most once in that period, a move between included (a move makes a new
+            // household, and with it a new phase).
+            let review = food >= need
+                && outlook_night(ctx.seed, household, day, gp.outlook_review_days)
+                && self
+                    .lived_here_since(household)
+                    .is_some_and(|since| (day - since) as f64 >= gp.outlook_review_days);
             if !hungry && !review {
                 continue;
             }

@@ -2600,7 +2600,27 @@ mod outlook {
         holding(&mut sim, &others, 9.0, 0.0);
         let meat = goods_at(&sim, "core:good/dried_meat");
         holding_of(&mut sim, &[household], meat, days, 0.1);
+        settled_a_week_ago(&mut sim, &[household]);
         (sim, a, household)
+    }
+
+    /// Households `homes`' people came to live where they live a week (`outlook_review_days`)
+    /// before today, not today: a household weighs its outlook only once it has lived where it
+    /// is for that long.
+    fn settled_a_week_ago(sim: &mut Sim, homes: &[PermanentId]) {
+        let week = sim.rules().people.giving_up.outlook_review_days as i64;
+        let since = SimTime::from_minutes((sim.now().day_index() - week) * 24 * 60);
+        let pop = sim.people_mut_for_tests();
+        let members: Vec<PermanentId> = homes
+            .iter()
+            .filter_map(|&h| pop.household(h))
+            .flat_map(|x| x.members.clone())
+            .collect();
+        for m in members {
+            if let Some(stay) = pop.records.get_mut(&m).and_then(|r| r.residence.last_mut()) {
+                stay.since = stay.since.min(since);
+            }
+        }
     }
 
     fn goods_at(sim: &Sim, id: &str) -> usize {
@@ -2746,7 +2766,8 @@ mod outlook {
 
     #[test]
     fn a_household_reconsiders_on_its_outlook_at_most_once_a_week() {
-        let (mut sim, _, household) = outlook_scene(30.0);
+        // Two months' food (still under half the wait), so it holds food in hand all the while.
+        let (mut sim, _, household) = outlook_scene(60.0);
         // It knows nowhere to go and is told of nowhere, so it stays, short still, rather than
         // walk to where others could spare it more; and every stay is told.
         sim.people_mut_for_tests().known_places.forget(household);
@@ -2788,23 +2809,82 @@ mod outlook {
 
     #[test]
     fn staying_remains_drawn_by_most_households_with_food_in_hand() {
-        // Every household of the first settlement holds nine days of grain (none to spare), its
-        // people a tenth into their reserve, knowing the second settlement by word: each weighs
-        // its outlook once in the week, and most stay.
+        // Every household of the first settlement holds just under ten days of dried meat (none
+        // to spare, and none of it sown), its people a tenth into their reserve, knowing the
+        // second settlement by word: each weighs its outlook at most once in the week, most of
+        // them with food in hand still, and most of those stay.
         let mut sim = world_knowing(10, 50, &[50], true);
         let a = sim.land().settlements[0].id;
         to_before_midnight(&mut sim, 10);
         let homes: Vec<PermanentId> = households_in(&sim, a).iter().map(|h| h.0).collect();
-        holding(&mut sim, &homes, 9.0, 0.1);
+        let meat = goods_at(&sim, "core:good/dried_meat");
+        holding_of(&mut sim, &homes, meat, 9.9, 0.1);
+        settled_a_week_ago(&mut sim, &homes);
         let before = sim.people().giving_up_tally;
         for _ in 0..7 {
             sim.advance_minutes(20).expect("lives");
             to_before_midnight(&mut sim, 10);
         }
         let t = tally_since(&sim, before);
-        assert_eq!(t.reconsidered, homes.len() as u64, "each once: {t:?}");
+        // Each at most once in the week; most of them on their outlook (one whose food ran under
+        // a day's need before its night is the hazard's, or one it gave or shared away).
+        let n = homes.len() as u64;
+        assert!(
+            t.reconsidered <= n && 2 * t.reconsidered > n,
+            "each at most once, most of them: {t:?}"
+        );
         assert_eq!(t.on_outlook, t.reconsidered, "{t:?}");
         assert!(2 * t.stayed > t.reconsidered, "most stay: {t:?}");
+    }
+
+    #[test]
+    fn a_household_that_came_within_the_week_does_not_weigh_its_outlook_until_a_week_is_out() {
+        // A move makes a new household and a new phase: the week counts from when its people
+        // came to live where they live (their saved residences), so it never weighs its outlook
+        // again within a week of the move that brought it (the owner's cool-down).
+        let (mut sim, _, household) = outlook_scene(60.0);
+        let came = sim.now().day_index();
+        let members = sim
+            .people()
+            .household(household)
+            .expect("lives")
+            .members
+            .clone();
+        for m in &members {
+            let r = sim
+                .people_mut_for_tests()
+                .records
+                .get_mut(m)
+                .expect("on record");
+            r.residence.last_mut().expect("lives somewhere").since =
+                SimTime::from_minutes(came * 24 * 60);
+        }
+        let n = nights(&mut sim, household, 14);
+        let week = sim.rules().people.giving_up.outlook_review_days as i64;
+        let due: Vec<i64> = n
+            .open
+            .iter()
+            .copied()
+            .filter(|&d| d - came >= week)
+            .collect();
+        assert!(
+            n.open.iter().any(|&d| d - came < week),
+            "a night of its phase falls within the week: {n:?}"
+        );
+        assert_eq!(n.reconsidered, due, "only once the week is out: {n:?}");
+        assert!(!due.is_empty(), "{n:?}");
+    }
+
+    #[test]
+    fn a_household_out_of_food_is_left_to_the_hazard() {
+        // Under a day's food, its people under the hazard's depletion and the hazard never
+        // drawing: the outlook's door is for a household with food in hand, so it does not
+        // reconsider on the nights of its phase.
+        let (mut sim, _, household) = outlook_scene(0.5);
+        people_rules(&mut sim).household.leave_per_day = 0.0;
+        let n = nights(&mut sim, household, 7);
+        assert_eq!(n.open.len(), 1, "{n:?}");
+        assert!(n.reconsidered.is_empty(), "{n:?}");
     }
 
     #[test]

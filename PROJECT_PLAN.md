@@ -13703,7 +13703,7 @@ and M6a gives rivers a daily flow.
        (release, 11.41 G instructions), inclusive: a decision 74.9 %, its candidates 35.1 %,
        routes (the A* search) 15.4 %, finding a deal 12.4 %, company at the hearth 7.0 %, the
        hiring search's job options 4.9 %; self: the search 15.2 %, company 5.9 %, deals 5.2 %,
-       allocation 6.0 %. The one new exact cut seen is small: the walking grid's travel revision
+       allocation 6.7 %. The one new exact cut seen is small: the walking grid's travel revision
        hashes every ground cell one value at a time with std's SipHash at each rebuild (about 15
        a day here, 0.77 % of instructions); one bulk write would end most of it. Kept for the next
        speed pass, as a lone sub-1 % cut is not worth a bench cycle; routes and company stay as

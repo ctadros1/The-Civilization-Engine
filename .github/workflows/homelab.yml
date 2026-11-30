@@ -169,9 +169,13 @@ jobs:
           DEMO: ${{ inputs.demo }}
         run: |
           set -euo pipefail
-          cargo build --locked --release -p civ-sim --example "$DEMO"
-          mkdir -p "$RUNNER_TEMP/demo-saves"
-          "target/release/examples/$DEMO" "$RUNNER_TEMP/demo-saves" 6 120 "$YEARS" 2048 2>&1 | tee "$RUNNER_TEMP/demo.txt"
+          # Diagnostic (2026-11-30): the famine-wave scene's spread on slice 1, six runs.
+          unset TCE_OBSERVATION_DIR
+          cargo build --locked --release -p civ-host
+          for i in 1 2 3 4 5 6; do
+            echo "=== run $i" | tee -a "$RUNNER_TEMP/demo.txt"
+            target/release/civ-host neighbours --years 4 --wave-year 1 --wave-households 20 --wave-months 1 2>&1 | tee -a "$RUNNER_TEMP/demo.txt"
+          done
       - name: Keep the demo's record
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

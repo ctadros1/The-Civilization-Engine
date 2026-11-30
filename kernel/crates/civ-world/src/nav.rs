@@ -502,6 +502,21 @@ impl Open {
     }
 }
 
+/// Feeds every ground cell's walking factor into `hash`, as each `f32`'s bits hashed in turn
+/// would (`u32::hash` writes its native-endian bytes, and the hasher takes them as one stream),
+/// but in blocks of 4 KiB rather than one short write a cell: a grid's travel revision is the
+/// same value, at a fraction of the cost of a rebuild.
+fn hash_ground(hash: &mut impl Hasher, ground: &[f32]) {
+    const CELLS: usize = 1024;
+    let mut block = [0u8; CELLS * 4];
+    for chunk in ground.chunks(CELLS) {
+        for (bytes, value) in block.chunks_exact_mut(4).zip(chunk) {
+            bytes.copy_from_slice(&value.to_bits().to_ne_bytes());
+        }
+        hash.write(&block[..chunk.len() * 4]);
+    }
+}
+
 impl NavGrid {
     /// Derives walkability from a map.
     pub fn new(map: &WorldMap, params: NavParams) -> Self {
@@ -545,9 +560,7 @@ impl NavGrid {
         }
         let mut hash = DefaultHasher::new();
         grid.travel_revision.hash(&mut hash);
-        for value in &grid.ground {
-            value.to_bits().hash(&mut hash);
-        }
+        hash_ground(&mut hash, &grid.ground);
         grid.travel_revision = hash.finish();
         grid
     }
@@ -637,9 +650,7 @@ impl NavGrid {
         ] {
             value.to_bits().hash(&mut hash);
         }
-        for value in &ground {
-            value.to_bits().hash(&mut hash);
-        }
+        hash_ground(&mut hash, &ground);
         NavGrid {
             id: NEXT_GRID_ID.fetch_add(1, Ordering::Relaxed),
             width: map.width as usize,
@@ -2432,6 +2443,16 @@ mod tests {
         assert_eq!(lower.id, nav.id);
         assert_eq!(lower.flood_revision(), 10);
         assert_ne!(nav_swollen.travel_revision(), nav.travel_revision());
+        // The ground hashed in blocks is the ground hashed a cell at a time, bit for bit.
+        for n in [0usize, 1, 1023, 1024, 1025, 5000] {
+            let ground: Vec<f32> = (0..n).map(|i| (i % 7) as f32 * 0.25).collect();
+            let (mut one, mut blocks) = (DefaultHasher::new(), DefaultHasher::new());
+            for v in &ground {
+                v.to_bits().hash(&mut one);
+            }
+            hash_ground(&mut blocks, &ground);
+            assert_eq!(one.finish(), blocks.finish(), "{n} cells");
+        }
 
         // Dry ground cell 20: flooded with 0.3 m is waded; flooded with 0.8 m is impassable.
         let mut flood_depths = vec![0.0f32; 100];

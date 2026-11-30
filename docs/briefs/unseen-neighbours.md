@@ -136,3 +136,28 @@ built.
 
 No recommendation yet: each of (d) to (f) needs the research read first (13-01, 09-16, 04-04 and
 04-08 on how contact between villages begins). That reading is the next step before a choice.
+
+**The research, read 2026-11-30 (no recommendation yet).**
+
+- 09-16 §1: "Model information as something carried, communicated, interpreted… not as an
+  expanding radius around an event." Contacts should come from "daily routines", and markets and
+  gatherings are "a scheduled group-contact event… an encounter between otherwise separated
+  social circles" (§1.3).
+- 04-04: villages are bridged by "visitors, marriage partners, traders, external kin".
+- 04-08: a partner pool comes from "actual social exposure: neighboring settlements, kin
+  introductions, employment, markets".
+- None of them says how two groups that have never met first come to know each other.
+
+So the research favours contact carried by people over a longer sight. It argues against (g)
+being the end of it, and points to (e) and (f), carried by people on trips that have a reason.
+It gives no figure for how often such trips happen.
+
+One more option, from reading the dashboard rather than the research:
+
+- **(h) Founders know the land they came through.**
+  - The dashboard places its groups on the map knowing nothing of each other, as if they had not
+    walked in.
+  - Founders who chose a site after looking over a valley would know the other group camped in it.
+  - This changes only how a world is founded, not how anyone lives.
+  - Whether a founding group's search for a site covers the other's ground is to be checked in
+    `founding.rs` before proposing it.

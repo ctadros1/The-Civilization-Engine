@@ -2295,3 +2295,18 @@ Content API 240 (when a hungry household weighs leaving; the owner's choice of 2
 its outlook is short, whatever its depletion, at most once in `outlook_review_days`, on the nights
 of its own phase (keyed on the world's seed and the household). The core's values: 0.5 and 7
 (design priors, NUDGE in plan §9).
+
+Content API 241 (how far a settlement is seen; the owner's choice of 2026-11-30,
+`docs/briefs/unseen-neighbours.md` option (a); ADR-0018 §4 as amended) adds three keys to
+`[places]` (all required; design priors, NUDGE in plan §9):
+
+| Key | Meaning |
+|---|---|
+| `smoke_sight_m` | Metres from a settlement's hearth within which a point along a walk sees its hearth smoke and roofs, when the line of sight clears the ground between (0 to 20,000). Only a settlement the walker's household does not know yet is looked for this way; within `sight_m` its homes are seen whatever the ground, as before. |
+| `eye_height_m` | Metres above the walker's ground where the line of sight starts (0 to 10). |
+| `smoke_height_m` | Metres above the hearth's ground of the top of its smoke, where the line ends (0 to 200). |
+
+The line is marched a cell at a time over the map's elevation from points every few cells along the
+walk, and nothing of it is kept (a function of the map and the hearth). `sight_m` still decides the
+map's exits a walk makes known. The core's values: 3,000, 1.6 and 10 (no source measures how far a
+hearth's smoke is seen; 10 m has no source).

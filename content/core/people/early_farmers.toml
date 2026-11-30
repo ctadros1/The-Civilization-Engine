@@ -1079,6 +1079,17 @@ revisit_days = 30.0
 # another settlement worked the same place the same day; what it holds halves every
 # `use_half_life_days`, so outsiders seen years ago weigh little. A design prior.
 use_half_life_days = 180.0
+# Content API 241 (the unseen-neighbours brief, option (a); ADR-0018 §4 as amended 2026-11-30):
+# beyond `sight_m`, a settlement a household does not know yet is seen from a point along a walk
+# within `smoke_sight_m` of its hearth when the line of sight, from an eye `eye_height_m` above the
+# walker's ground to the top of its hearth smoke `smoke_height_m` above the hearth's ground, clears
+# the ground between. No source measures how far hearth smoke is seen (a loosely sourced outdoors
+# page says dense smoke marks a fire for "several kilometres in clear weather"): 3 km is a design
+# prior; 10 m for a column of hearth smoke over the roofs is a design prior with no source; 1.6 m
+# is an adult's eye. `sight_m` keeps its job for homes close by and for the map's exits.
+smoke_sight_m = 3000.0
+eye_height_m = 1.6
+smoke_height_m = 10.0
 
 [reports]                        # prices heard of elsewhere (M5b slice AP, ADR-0019 §1); design priors
 # A household knows another settlement's offers only by report: what a member saw at a seller's

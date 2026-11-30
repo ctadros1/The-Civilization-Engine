@@ -178,18 +178,52 @@ impl Population {
     }
 
     /// A walk through `points` by a member of `household` passes within sight of the homes of
-    /// any other settlement still lived in: the household knows it (ADR-0018 §4).
+    /// any other settlement still lived in: the household knows it (ADR-0018 §4). Within the
+    /// places' `sight_m` of its hearth the homes are seen whatever the ground; and a settlement the
+    /// household does not know yet is seen from further, within `smoke_sight_m`, from a point
+    /// along the walk whose line of sight to the top of its hearth smoke clears the ground between
+    /// (the unseen-neighbours brief, option (a); ADR-0018 §4 as amended 2026-11-30). Derived from
+    /// the map and the hearth alone: nothing of it is kept (ADR-0011 §4).
     pub(crate) fn see_places(&mut self, ctx: &Ctx, household: PermanentId, points: &[(f32, f32)]) {
+        use crate::places::{SIGHT_SAMPLE_CELLS, distance_to_walk, points_along_walk};
         if ctx.land.settlements.len() < 2 {
             return;
         }
+        let pp = &ctx.params.places;
         let home = self.household(household).and_then(|x| x.settlement);
         let day = ctx.now.day_index();
+        // The walk's points to look from, worked out only if a settlement needs them.
+        let mut along: Option<Vec<(f32, f32)>> = None;
+        let far2 = pp.smoke_sight_m * pp.smoke_sight_m;
         for s in &ctx.land.settlements {
-            if Some(s.id) != home
-                && s.abandoned.is_none()
-                && crate::places::distance_to_walk(points, s.hearth_m) <= ctx.params.places.sight_m
-            {
+            if Some(s.id) == home || s.abandoned.is_some() {
+                continue;
+            }
+            let near = distance_to_walk(points, s.hearth_m);
+            if near <= pp.sight_m {
+                self.known_places
+                    .learn(household, s.id, day, PlaceHow::Seen, None);
+                continue;
+            }
+            if near > pp.smoke_sight_m || self.known_places.knows(household, s.id) {
+                continue;
+            }
+            let along = along.get_or_insert_with(|| {
+                points_along_walk(points, SIGHT_SAMPLE_CELLS * ctx.map.cell_size_m)
+            });
+            let h = s.hearth_m;
+            let seen = along.iter().any(|&p| {
+                let (dx, dy) = (h.0 - p.0, h.1 - p.1);
+                dx * dx + dy * dy <= far2
+                    && crate::places::sight_line_clear(
+                        ctx.map,
+                        p,
+                        pp.eye_height_m,
+                        h,
+                        pp.smoke_height_m,
+                    )
+            });
+            if seen {
                 self.known_places
                     .learn(household, s.id, day, PlaceHow::Seen, None);
             }

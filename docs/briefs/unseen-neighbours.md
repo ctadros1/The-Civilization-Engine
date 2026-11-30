@@ -1,0 +1,92 @@
+# Brief: neighbours that never see each other
+
+Status: **proposed** (2026-11-30). This comes from backlog E, the dashboard's Moves row, which
+was amber in long runs 159 and 162. Nothing here is built until the owner chooses (§5): it changes
+how every world of several settlements makes contact.
+
+## 1. What was seen
+
+In both long runs, the dashboard's world 5 (Willowfield and Sedgemere, seed 5) had **no visits,
+marriages or moves between its two settlements in fifty years**. World 2 had none in run 162. The
+dashboard founds its groups not knowing of each other (`neighbours_known: false`). A temporary probe
+measured each world as the dashboard founds it:
+
+| world | hearths apart | a walk between, unworn | visits a year (long 159 / 162) |
+|---|---|---|---|
+| 3 | 3.09 km | 0.69 h | 236 / 435 |
+| 4 | 3.09 km | 0.69 h | 892 / 831 |
+| 1 | 4.49 km | 1.19 h | 230 / 106 |
+| 2 | 5.79 km | 1.40 h | 4.8 / 0 |
+| 5 | 6.09 km | 1.49 h | 0 / 0 |
+
+Nothing blocks the way between them: the walk is an hour and a half on open ground. They never learn
+of each other.
+
+## 2. Why (checked against the code)
+
+A household knows another settlement only by contact (ADR-0018 §4). Once the founders know nothing
+of each other, it learns of one only by seeing it: a walk passing within `places.sight_m` = 500 m
+of its hearth (`population/places.rs` `see_places`). The content calls the 500 m "a design prior":
+"the research gives no distance at which a village of huts and hearth smoke is seen".
+
+Daily walks stay within 30 to 60 minutes of home: fields, gathering, water and wood. Neighbours 6 km
+apart therefore never come within 500 m of each other's hearths, and with nobody seen, nobody is
+told, visited or married.
+
+The same `sight_m` also decides which map edges a household knows as exits (`edge_in_sight`, giving
+up slice 1). Changing it changes that too.
+
+## 3. What the research says
+
+- 13-01 §1.1 and 09-16 §1.2: places are known by contact. Nothing in the research sets how far a
+  village is seen.
+- A search (2026-11-30) found no measured figure for hearth smoke. One loosely sourced outdoors page
+  says dense smoke from a fire marks it for "several kilometres in clear weather". Large wildfire
+  plumes are seen at 16 to 32 km, but they are far bigger than a hearth's smoke and are not
+  comparable. Any figure here is a design prior.
+- Plausibility: two farming hamlets an hour and a half apart on open valley ground, living fifty
+  years without ever knowing of each other, is not what a reader would believe (04-04 §3.1, 04-08
+  §1.1: neighbouring settlements are where partners and visitors come from).
+
+## 4. Options
+
+- **(a) A settlement is seen along a sight line (recommended).** Its hearth smoke and roofs are seen
+  from a walk's point within `places.smoke_sight_m` (prior: 3 km) when no ground between rises above
+  the line of sight. Each settlement keeps a derived viewshed, the cells within that distance from
+  which its hearth can be seen, worked out from the elevation grid when it is founded or its hearth
+  moves. It is never saved; it is a pure function of the map and the hearth (ADR-0011 §4). A walk
+  then checks its points against that set, a lookup per point. `sight_m` keeps its job for exits
+  and for seeing homes close by.
+  - Cost: one ray cast per cell within 3 km, per settlement, when the viewshed is worked out. That
+    is about 440,000 cells at 8 m cells, once per settlement, plus a set lookup per walk point. It
+    needs a node3 bench and a long run.
+- **(b) Raise `places.sight_m` to about 3 km.** This is one content value. But a settlement would
+  be "seen" through hills, and every household would come to know the map's edges far sooner, so
+  giving up's exits would change too.
+- **(c) Leave it.** Worlds whose founders camp more than about 5 km apart never meet. That is
+  honest to the rule as it stands, and it reads as a defect.
+
+## 5. Choices for the owner
+
+1. **Which option?** (a) is recommended.
+2. **The distance:** 3 km, a design prior with no measured source (§3)? Or a shorter, more
+   cautious 2 km?
+3. **Should exits stay on the 500 m sight** (`edge_in_sight`) under (a)? Recommended, so that
+   giving up's exits are unchanged.
+4. **An ADR-0018 §4 amendment** recording the sight line, under the standing authority once 1 to 3
+   are chosen.
+
+## 6. Tests and gates, once chosen
+
+- **Scene:** two settlements 6 km apart on open ground. A walk to the top of the rise between them
+  sees the other, and the household knows it.
+- **Scene:** with a ridge between them, the same walk does not see it.
+- **Fail-before:** with the viewshed check removed, the first scene fails.
+- **Save and load:** a world saved after a sighting goes on alike. The viewshed is derived, so a
+  load works out the same set.
+- **Gates:** a node3 bench (the viewshed's cost at founding and per walk), and a long run in which
+  the dashboard's worlds 2 and 5 should show visits. Nothing is graded on how many: the Moves row
+  stays as it is.
+
+Sources for §3's search: [Smoke density (outdoors.nordling.de)](https://outdoors.nordling.de/area/smoke-density.md);
+[Leave No Trace on seeing smoke](https://lnt.org/?p=35398).

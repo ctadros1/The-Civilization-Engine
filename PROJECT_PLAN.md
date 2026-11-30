@@ -13690,6 +13690,13 @@ and M6a gives rivers a daily flow.
        homes pack about 73 ha of it, where the field making stopped. That feeds a band of 125
        (about 38 ha) and not one of 500 (about 150 ha, before seed and losses): the valley's
        carrying capacity within a field walk, met by a workload the content would not found.
+    10. *Neighbours that never see each other* (backlog E; the dashboard's Moves amber in long runs
+       159 and 162): world 5's two settlements, 6.1 km and 1.5 hours' walk apart on open ground,
+       never visited in fifty years in either run (world 2's, 5.8 km, none in 162), as a settlement
+       is seen only from within `places.sight_m`, 500 m, of its hearth and daily walks stay within
+       an hour of home. *Brief written 2026-11-30*
+       ([unseen-neighbours](docs/briefs/unseen-neighbours.md), for the owner's four choices;
+       recommended: a sight line to hearth smoke within 3 km).
     **Done or blocked, so not surveyed again:** the field scan's bound, world 2's fifty years, the
     100k workload's figure, the road lines, a line being laid passing to an heir and the water table
     above a pipe are done; a gas or current hookup passing is decided (it stays in the gone

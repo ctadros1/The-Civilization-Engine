@@ -380,6 +380,15 @@ fn a_walk_in_sight_of_another_settlement_makes_it_known_and_word_of_it_goes_roun
     // pass within sight of it. Once someone has seen it, it is taken out of anyone's sight (test
     // scaffolding: where every household's walks pass it, as with hunting trips since slice BJ,
     // all would see it and nobody would need telling), so that word of it can only go round.
+    // This scene is of the close sight (`sight_m`) and of word: the sight of hearth smoke from
+    // further (`smoke_sight_m`, content API 241) is off here, as a hearth 900 m away on open
+    // ground is seen by everyone who steps out (with it, 11 of 11 households saw it within the
+    // hour, before it could be taken away). Its own scenes are further down.
+    sim.rules_mut_for_tests()
+        .expect("rules of its own")
+        .people
+        .places
+        .smoke_sight_m = 0.0;
     let first = sim.land().settlements[0].clone();
     let near = (first.hearth_m.0 + 900.0, first.hearth_m.1);
     sim.land_mut_for_tests().settlements[1].hearth_m = near;
@@ -432,6 +441,168 @@ fn a_walk_in_sight_of_another_settlement_makes_it_known_and_word_of_it_goes_roun
             }
         }
     }
+}
+
+/// The dashboard's world 5 (Willowfield and Sedgemere, seed 5: two groups of the content's band
+/// size on a 1,024-cell river valley, not knowing where the others camped), whose hearths lie about
+/// 6 km apart (the unseen-neighbours brief §1), with a fixed identity.
+fn far_neighbours() -> Sim {
+    Sim::create_for_tests(
+        &NewWorld {
+            name: "Far neighbours".to_owned(),
+            seed: 5,
+            preset_id: PRESET.to_owned(),
+            size_cells: 1024,
+            band_size: 0,
+            neighbours: vec![0],
+            neighbours_known: false,
+            regime_id: String::new(),
+        },
+        content(),
+        [7; 16],
+    )
+    .expect("generates")
+}
+
+/// Every cell of the map at the first hearth's ground: open ground, nothing rising between.
+/// Returns the elevation it had, to put back.
+fn level_ground(sim: &mut Sim) -> Vec<f32> {
+    let at = civ_agents::population::cell_of(sim.map(), sim.land().settlements[0].hearth_m);
+    let map = sim.map_mut_for_tests();
+    let z = map.elevation[at];
+    let n = map.elevation.len();
+    std::mem::replace(&mut map.elevation, vec![z; n])
+}
+
+/// A walk by an adult of the first settlement toward the second's hearth, ending on dry, walkable
+/// ground `metres` from it: the walker's household, the second settlement, and the walk's points.
+fn walk_toward_the_other(
+    sim: &mut Sim,
+    metres: f32,
+) -> (
+    civ_core::PermanentId,
+    civ_core::PermanentId,
+    Vec<(f32, f32)>,
+) {
+    let (a, b) = (
+        sim.land().settlements[0].clone(),
+        sim.land().settlements[1].clone(),
+    );
+    let apart = (a.hearth_m.0 - b.hearth_m.0).hypot(a.hearth_m.1 - b.hearth_m.1);
+    assert!(
+        (5_500.0..=6_500.0).contains(&apart),
+        "the hearths lie {apart:.0} m apart"
+    );
+    // The point on the way from the second hearth to the first `metres` out, or the nearest dry,
+    // walkable cell to it.
+    let k = metres / apart;
+    let aim = (
+        b.hearth_m.0 + k * (a.hearth_m.0 - b.hearth_m.0),
+        b.hearth_m.1 + k * (a.hearth_m.1 - b.hearth_m.1),
+    );
+    let c = sim.map().cell_size_m;
+    let to = (0..40)
+        .flat_map(|r: i32| {
+            (-r..=r)
+                .flat_map(move |i| (-r..=r).map(move |j| (i, j)))
+                .filter(move |&(i, j)| i.abs().max(j.abs()) == r)
+        })
+        .map(|(i, j)| (aim.0 + i as f32 * c, aim.1 + j as f32 * c))
+        .find(|&p| {
+            let cell = civ_agents::population::cell_of(sim.map(), p);
+            let off = (p.0 - b.hearth_m.0).hypot(p.1 - b.hearth_m.1);
+            sim.map().water[cell] == civ_world::WATER_LAND
+                && sim.nav().walkable(cell)
+                && (off - metres).abs() <= 100.0
+        })
+        .expect("dry ground there");
+    let walker = adults_of(sim, a.id)[0].0;
+    let household = sim.people().person(walker).expect("lives").household;
+    assert!(
+        sim.with_ctx_for_tests(|pop, ctx| pop.walk_for_tests(ctx, walker, to)),
+        "the walk sets off"
+    );
+    let points = sim
+        .people()
+        .person(walker)
+        .and_then(|p| p.trip.as_ref())
+        .expect("walking")
+        .points
+        .clone();
+    (household, b.id, points)
+}
+
+/// A settlement 2.5 km from the end of a walk, over open ground, is seen by its hearth smoke and
+/// known to the walker's household (the unseen-neighbours brief, option (a); ADR-0018 §4 as
+/// amended 2026-11-30), though the walk never comes within `sight_m` of it.
+#[test]
+fn a_settlement_whose_smoke_a_walk_sees_over_open_ground_is_known() {
+    use civ_agents::places::PlaceHow;
+    let mut sim = far_neighbours();
+    assert!(
+        sim.people().known_places.known.values().all(Vec::is_empty),
+        "strangers at first"
+    );
+    level_ground(&mut sim);
+    let (household, other, points) = walk_toward_the_other(&mut sim, 2_500.0);
+    let places = &sim.rules().people.places;
+    let near = civ_agents::places::distance_to_walk(&points, sim.land().settlements[1].hearth_m);
+    assert!(
+        near > places.sight_m && near <= places.smoke_sight_m,
+        "the walk comes {near:.0} m from its hearth"
+    );
+    let known = sim.people().known_places.of(household).to_vec();
+    assert_eq!(known.len(), 1, "{known:?}");
+    assert_eq!((known[0].settlement, known[0].how), (other, PlaceHow::Seen));
+    assert_eq!(known[0].first, sim.now().day_index());
+    // Nobody else saw it.
+    for (_, h) in sim.people().households.iter() {
+        if h.id != household {
+            assert!(sim.people().known_places.of(h.id).is_empty(), "{}", h.id);
+        }
+    }
+}
+
+/// The same walk with a ridge raised about the other settlement, higher than the line from the
+/// walker's eye to the top of its smoke, does not see it.
+#[test]
+fn a_ridge_between_hides_a_settlement_s_smoke_from_the_same_walk() {
+    let mut sim = far_neighbours();
+    level_ground(&mut sim);
+    let hearth = sim.land().settlements[1].hearth_m;
+    let z = civ_agents::population::cell_of(sim.map(), hearth);
+    let z = sim.map().elevation[z];
+    // A ring of ground 40 m high, 1,000 to 1,200 m from its hearth, all the way round.
+    let map = sim.map_mut_for_tests();
+    let (w, c) = (map.width as usize, map.cell_size_m);
+    for (i, e) in map.elevation.iter_mut().enumerate() {
+        let p = (((i % w) as f32 + 0.5) * c, ((i / w) as f32 + 0.5) * c);
+        let r = (p.0 - hearth.0).hypot(p.1 - hearth.1);
+        if (1_000.0..=1_200.0).contains(&r) {
+            *e = z + 40.0;
+        }
+    }
+    let (household, other, _) = walk_toward_the_other(&mut sim, 2_500.0);
+    assert!(
+        !sim.people().known_places.knows(household, other),
+        "{:?}",
+        sim.people().known_places.of(household)
+    );
+}
+
+/// A world saved after a household saw a settlement's smoke, loaded, goes on alike in every
+/// section: the sighting is kept as any known place is, and the line of sight is a function of
+/// the map and the hearth, so nothing new is saved (ADR-0011 §4).
+#[test]
+fn a_world_saved_after_a_sighting_goes_on_alike() {
+    let mut sim = far_neighbours();
+    let ground = level_ground(&mut sim);
+    let (household, other, _) = walk_toward_the_other(&mut sim, 2_500.0);
+    assert!(sim.people().known_places.knows(household, other));
+    // The map put back as generated, so what was derived from it at creation holds again.
+    sim.map_mut_for_tests().elevation = ground;
+    saves_and_goes_on_alike(&mut sim, 6 * 60);
+    assert!(sim.people().known_places.knows(household, other));
 }
 
 /// The adults (16 and over) living in settlement `s`, in id order, with their sex.

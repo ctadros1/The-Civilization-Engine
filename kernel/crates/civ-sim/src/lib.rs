@@ -1400,6 +1400,15 @@ impl Sim {
         &mut self.land
     }
 
+    /// The map, to set up ground for a test (a ridge raised, ground levelled). Nothing derived from
+    /// it is rebuilt: the walking grid, drainage and water keep what they were made from, so a test
+    /// that goes on living, or saves, puts the map back as it was first.
+    #[doc(hidden)]
+    pub fn map_mut_for_tests(&mut self) -> &mut WorldMap {
+        self.people.forget_derived();
+        Arc::make_mut(&mut self.map)
+    }
+
     /// A fresh permanent id, for something a test sets up by hand (a firm, say).
     #[doc(hidden)]
     pub fn allocate_id_for_tests(&mut self) -> civ_core::PermanentId {

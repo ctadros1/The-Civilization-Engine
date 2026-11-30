@@ -89,12 +89,28 @@ pub struct PlacesParams {
     /// Days over which what a household holds of the places its people work, and of the outsiders
     /// it saw there, halves (M5c slice AT; content API 59).
     pub use_half_life_days: f64,
+    /// Metres from a settlement's hearth within which a walk's point sees its hearth smoke and
+    /// roofs, if the ground between does not rise above the line of sight (the unseen-neighbours
+    /// brief, option (a); content API 241). A design prior.
+    pub smoke_sight_m: f32,
+    /// Metres above the ground of the walker's eye, where the line of sight starts.
+    pub eye_height_m: f32,
+    /// Metres above the hearth's ground of the top of its smoke, where the line of sight ends. A
+    /// design prior with no source.
+    pub smoke_height_m: f32,
 }
+
+/// Cells between the points along a walk from which the line of sight to a settlement not yet
+/// known is tried (the unseen-neighbours brief: a walk is sampled every few cells).
+pub const SIGHT_SAMPLE_CELLS: f32 = 4.0;
 
 impl PlacesParams {
     /// The core content's values (`content/core/people/early_farmers.toml`), for tests.
     pub fn core() -> Self {
         PlacesParams {
+            smoke_sight_m: 3000.0,
+            eye_height_m: 1.6,
+            smoke_height_m: 10.0,
             sight_m: 500.0,
             share_told: 0.15,
             w_kin: 6.0,
@@ -801,6 +817,64 @@ pub fn distance_to_walk(points: &[(f32, f32)], p: (f32, f32)) -> f32 {
     }
 }
 
+/// Points along the walk through `points`: each corner, and points no more than `spacing` metres
+/// apart between them, in the walk's order.
+pub fn points_along_walk(points: &[(f32, f32)], spacing: f32) -> Vec<(f32, f32)> {
+    let mut out = Vec::with_capacity(points.len());
+    let Some(&first) = points.first() else {
+        return out;
+    };
+    out.push(first);
+    for w in points.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+        let len = (dx * dx + dy * dy).sqrt();
+        let n = if spacing > 0.0 {
+            ((len / spacing).ceil() as u32).max(1)
+        } else {
+            1
+        };
+        for i in 1..=n {
+            let t = i as f32 / n as f32;
+            out.push((a.0 + t * dx, a.1 + t * dy));
+        }
+    }
+    out
+}
+
+/// Whether a line of sight from an eye `eye_m` above the ground at `from` to a point `top_m` above
+/// the ground at `to` clears the ground between (the unseen-neighbours brief, option (a)): the
+/// line is marched a cell at a time over the map's elevation and stops at the first cell whose
+/// ground rises above it. The cells under the two ends are not tried. The elevation is the
+/// ground's, a water body's bed (its surface lies below its shores, so it never blocks a line
+/// they do not); the earth's curvature (under a metre at 3 km) and trees are not reckoned.
+pub fn sight_line_clear(
+    map: &civ_world::WorldMap,
+    from: (f32, f32),
+    eye_m: f32,
+    to: (f32, f32),
+    top_m: f32,
+) -> bool {
+    use crate::population::cell_of;
+    let (start, end) = (cell_of(map, from), cell_of(map, to));
+    let z0 = map.elevation[start] + eye_m;
+    let z1 = map.elevation[end] + top_m;
+    let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+    let len = (dx * dx + dy * dy).sqrt();
+    let steps = (len / map.cell_size_m.max(1e-3)).ceil() as u32;
+    for i in 1..steps {
+        let t = i as f32 / steps as f32;
+        let cell = cell_of(map, (from.0 + t * dx, from.1 + t * dy));
+        if cell == start || cell == end {
+            continue;
+        }
+        if map.elevation[cell] > z0 + t * (z1 - z0) {
+            return false;
+        }
+    }
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -896,5 +970,97 @@ mod tests {
         for code in 0..PlaceHow::ALL.len() as u8 {
             assert_eq!(PlaceHow::from_code(code).map(PlaceHow::code), Some(code));
         }
+    }
+
+    /// A map `w` by `h` cells of 8 m, its ground at 100 m.
+    fn flat(w: u32, h: u32) -> civ_world::WorldMap {
+        let n = (w * h) as usize;
+        civ_world::WorldMap {
+            width: w,
+            height: h,
+            cell_size_m: 8.0,
+            sea_level_m: 0.0,
+            elevation: vec![100.0; n],
+            receivers: vec![8; n],
+            water: vec![civ_world::WATER_LAND; n],
+            lake_id: vec![0; n],
+            lakes: Vec::new(),
+            reaches: Vec::new(),
+            inflows: Vec::new(),
+            climate: civ_world::Climate {
+                precipitation_mm_per_yr: 800.0,
+                evapotranspiration_mm_per_yr: 500.0,
+                lake_evaporation_mm_per_yr: 900.0,
+            },
+            drainage_area_m2: vec![64.0; n],
+        }
+    }
+
+    /// Raises every cell of column `x` to `z` metres.
+    fn ridge(map: &mut civ_world::WorldMap, x: u32, z: f32) {
+        for y in 0..map.height {
+            map.elevation[(y * map.width + x) as usize] = z;
+        }
+    }
+
+    #[test]
+    fn a_line_of_sight_clears_open_ground_and_stops_at_ground_rising_above_it() {
+        // An eye 1.6 m up in column 0 looks 3 km east to smoke 10 m over a hearth in column 375.
+        let (eye, hearth) = ((4.0, 36.0), (375.0 * 8.0 + 4.0, 36.0));
+        let mut map = flat(400, 10);
+        assert!(
+            sight_line_clear(&map, eye, 1.6, hearth, 10.0),
+            "open ground"
+        );
+        // Column 200 lies 0.533 of the way: the line passes it at 101.6 + 0.533 × 8.4 ≈ 106.1 m.
+        ridge(&mut map, 200, 105.5);
+        assert!(
+            sight_line_clear(&map, eye, 1.6, hearth, 10.0),
+            "a rise below the line"
+        );
+        ridge(&mut map, 200, 106.6);
+        assert!(
+            !sight_line_clear(&map, eye, 1.6, hearth, 10.0),
+            "a ridge above it"
+        );
+        // Without the smoke's height, the line ends at the hearth's ground, and the rise blocks.
+        ridge(&mut map, 200, 101.0);
+        assert!(sight_line_clear(&map, eye, 1.6, hearth, 10.0));
+        assert!(!sight_line_clear(&map, eye, 1.6, hearth, 0.0));
+        // Ground just ahead of the eye above it blocks; the ground under either end never does.
+        let mut map = flat(400, 10);
+        ridge(&mut map, 1, 101.7);
+        assert!(!sight_line_clear(&map, eye, 1.6, hearth, 10.0));
+        let mut map = flat(400, 10);
+        ridge(&mut map, 0, 300.0);
+        ridge(&mut map, 375, 300.0);
+        assert!(
+            sight_line_clear(&map, eye, 1.6, hearth, 10.0),
+            "the ends' own ground"
+        );
+        // Smoke on a hill is seen over a lower ridge that hides it from the valley floor.
+        let mut map = flat(400, 10);
+        ridge(&mut map, 375, 200.0);
+        ridge(&mut map, 187, 150.0);
+        assert!(sight_line_clear(&map, eye, 1.6, hearth, 10.0));
+        ridge(&mut map, 187, 160.0);
+        assert!(!sight_line_clear(&map, eye, 1.6, hearth, 10.0));
+        // Either way along the line is the same line.
+        assert!(!sight_line_clear(&map, hearth, 10.0, eye, 1.6));
+    }
+
+    #[test]
+    fn points_along_a_walk_keep_its_corners_and_lie_no_further_apart_than_asked() {
+        let walk = [(0.0, 0.0), (100.0, 0.0), (100.0, 10.0)];
+        let p = points_along_walk(&walk, 32.0);
+        assert_eq!(p.first(), Some(&(0.0, 0.0)));
+        assert_eq!(p.last(), Some(&(100.0, 10.0)));
+        assert!(p.contains(&(100.0, 0.0)));
+        assert_eq!(p.len(), 1 + 4 + 1);
+        for w in p.windows(2) {
+            assert!((w[1].0 - w[0].0).hypot(w[1].1 - w[0].1) <= 32.0 + 1e-3);
+        }
+        assert_eq!(points_along_walk(&[(3.0, 4.0)], 32.0), vec![(3.0, 4.0)]);
+        assert!(points_along_walk(&[], 32.0).is_empty());
     }
 }

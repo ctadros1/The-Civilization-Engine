@@ -1318,6 +1318,11 @@ pub(crate) struct PlacesFile {
     /// Content API 59 (M5c slice AT): days over which what a household holds of the places its
     /// people work halves.
     pub use_half_life_days: f64,
+    /// Content API 241 (the unseen-neighbours brief, option (a)): how far a settlement's hearth
+    /// smoke is seen along a clear line of sight, the walker's eye and the smoke's top.
+    pub smoke_sight_m: f32,
+    pub eye_height_m: f32,
+    pub smoke_height_m: f32,
 }
 
 /// What moving to another settlement is worth to a household (M5a slice AN, ADR-0018 §5; content
@@ -2876,6 +2881,9 @@ impl PeopleFile {
                 seek_days: self.places.seek_days,
                 revisit_days: self.places.revisit_days,
                 use_half_life_days: self.places.use_half_life_days,
+                smoke_sight_m: self.places.smoke_sight_m,
+                eye_height_m: self.places.eye_height_m,
+                smoke_height_m: self.places.smoke_height_m,
             },
             moving: civ_agents::places::MovingParams {
                 w_kin: self.moving.w_kin,
@@ -2995,6 +3003,25 @@ impl PeopleFile {
                 "`places.sight_m` must be between 0 and 10000 (got {})",
                 self.places.sight_m
             ));
+        }
+        for (key, v, lo, hi) in [
+            (
+                "places.smoke_sight_m",
+                self.places.smoke_sight_m,
+                0.0,
+                20_000.0,
+            ),
+            ("places.eye_height_m", self.places.eye_height_m, 0.0, 10.0),
+            (
+                "places.smoke_height_m",
+                self.places.smoke_height_m,
+                0.0,
+                200.0,
+            ),
+        ] {
+            if !(v.is_finite() && (lo..=hi).contains(&v)) {
+                p.push(format!("`{key}` must be between {lo} and {hi} (got {v})"));
+            }
         }
         if !(self.places.share_told.is_finite() && (0.0..=1.0).contains(&self.places.share_told)) {
             p.push(format!(

@@ -261,3 +261,32 @@ out of food, which the hazard holds back by depletion and a daily rate, and re-a
 within days of a move (the move's new household had a new phase). A newcomer arrives with what it
 could carry and no harvest of its own, so its staying reads near nothing against the beliefs it
 moved on, and it went again, often back; in the famine-wave scene that churned the valley empty.
+
+## Amendment (2026-11-30): a settlement is seen by its hearth smoke along a line of sight
+
+Decided by the owner (2026-11-30, "go with your recommendations on all four briefs"; plan §9),
+option (a) of `docs/briefs/unseen-neighbours.md`, with its distance (3 km) and with exits kept on
+the 500 m sight.
+
+**§4, households know places only by contact.** Seeing a settlement stays a contact, and it now
+reaches as far as its hearth smoke and roofs can be seen. As before, a walk passing within
+`places.sight_m` (500 m) of a lived-in settlement's hearth makes it known, whatever the ground
+(homes close by). Beyond that, a settlement the walker's household does not know yet is seen from
+a point along the walk within `places.smoke_sight_m` (3,000 m) of its hearth when the line of
+sight clears the ground between: from an eye `eye_height_m` (1.6 m) above the walker's ground to the
+top of its smoke, `smoke_height_m` (10 m) above the hearth's ground, the line marched a cell at a
+time over the map's elevation. The walk is looked along every few cells, and a household learns
+the place as seen (`PlaceHow::Seen`) on the day it walks. Settlements a household knows are not
+looked for this way, so the work falls to the years before neighbours know each other. Nothing is
+kept: whether a point sees a hearth is a function of the map and the hearth (ADR-0011 §4), so
+there is no save change. `sight_m` keeps its other job, the map's exits a walk makes known (the
+giving-up slice's `edge_in_sight`), which this leaves unchanged. The three values are content
+priors (content API 241, NUDGE in plan §9): no source gives a distance at which a village's smoke
+is seen, and the smoke's height has no source.
+
+Why: founding groups that camp more than about 5 km apart never came within 500 m of each other's
+hearths on daily walks, so on open ground an hour and a half apart they lived fifty years unknown
+to each other (the brief §1: the dashboard's worlds 2 and 5). A wider `sight_m` alone would see
+through hills and bring the map's edges in sooner. The brief's per-settlement viewshed was not
+needed for the cost: the line is tried only for unknown settlements within reach, and stops at the
+first blocking cell and the first sighting (plan §9 gives the timing).

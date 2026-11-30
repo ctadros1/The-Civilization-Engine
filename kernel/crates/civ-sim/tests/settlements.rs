@@ -380,6 +380,15 @@ fn a_walk_in_sight_of_another_settlement_makes_it_known_and_word_of_it_goes_roun
     // pass within sight of it. Once someone has seen it, it is taken out of anyone's sight (test
     // scaffolding: where every household's walks pass it, as with hunting trips since slice BJ,
     // all would see it and nobody would need telling), so that word of it can only go round.
+    // This scene is of the close sight (`sight_m`) and of word: the sight of hearth smoke from
+    // further (`smoke_sight_m`, content API 241) is off here, as a hearth 900 m away on open
+    // ground is seen by everyone who steps out (with it, 11 of 11 households saw it within the
+    // hour, before it could be taken away). Its own scenes are further down.
+    sim.rules_mut_for_tests()
+        .expect("rules of its own")
+        .people
+        .places
+        .smoke_sight_m = 0.0;
     let first = sim.land().settlements[0].clone();
     let near = (first.hearth_m.0 + 900.0, first.hearth_m.1);
     sim.land_mut_for_tests().settlements[1].hearth_m = near;

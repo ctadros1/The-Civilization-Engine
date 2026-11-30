@@ -13672,7 +13672,8 @@ and M6a gives rivers a daily flow.
     8. *Smaller and owner-gated:* a tip's capacity and what a full tip does (*brief written
        2026-11-29*, [tip-capacity](docs/briefs/tip-capacity.md), for the owner's five choices; an
        appended issue code and an ADR-0038 amendment); carrying the sheaves home, a walk counted
-       (a brief and a haul figure); the salvage leftovers (picking only to sell is an ADR-0044 §2
+       (*brief written 2026-11-30*, [carrying-sheaves](docs/briefs/carrying-sheaves.md), four
+       choices: about 30 h/ha more for a field 10 minutes off, 90 for one 30 minutes off); the salvage leftovers (picking only to sell is an ADR-0044 §2
        question for the owner); a wired casing's share under ADR-0037.
     9. *Why village500 dies out in its second year* (seen in bench_village's two-year runs, §9
        2026-11-29, bounded hiring revisited): 536 people at day 660 and none by day 900, at either

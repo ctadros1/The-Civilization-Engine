@@ -2958,3 +2958,424 @@ fn sow(sim: &mut Sim, household: PermanentId, slot: i32, ripe_in: i64) {
         left_by: None,
     });
 }
+
+// Vehicles as carrying capacity when giving up (plan §8 28, fifth item; brief §3.2, §9.4: the
+// owner's call of 2026-11-28).
+
+/// A lane for carts along today's walk from `from` to `to` (metres), as a way-builder would lay
+/// one: the cells a walk between them goes over, with a cart's deck over each river it fords
+/// (six members of 25 cm, as `carts.rs` lays one).
+fn cart_lane(sim: &mut Sim, from: (f32, f32), to: (f32, f32)) {
+    use civ_land::crossings::{Crossing, CrossingOwner, CrossingState};
+    use civ_land::ways::{CART, Keeper, Rank, Segment, Surface, WALK, Way};
+    let map = sim.map().clone();
+    let RouteResult::Found(route) = sim.nav().route(
+        &map.elevation,
+        cell_of(&map, from),
+        cell_of(&map, to),
+        &|_| 0.0,
+        2_000_000,
+    ) else {
+        panic!("a walk between them");
+    };
+    let now = sim.now();
+    let today = now.day_index();
+    let system = sim
+        .rules()
+        .catalog
+        .bridge_index("core:bridge/log_beam")
+        .expect("the core has a log footbridge") as u16;
+    let owner = sim
+        .people()
+        .households
+        .iter()
+        .map(|(_, h)| h.id)
+        .min()
+        .expect("a household");
+    // Each run of river cells on the walk, between the land cells either side of it.
+    let cells = &route.cells;
+    let mut fords: Vec<([u32; 2], Vec<u32>)> = Vec::new();
+    let mut i = 0;
+    while i < cells.len() {
+        let w = map.water[cells[i] as usize];
+        if w == civ_world::WATER_LAND {
+            i += 1;
+            continue;
+        }
+        assert_eq!(w, civ_world::WATER_RIVER, "a walk fords rivers only");
+        let start = i;
+        while i < cells.len() && map.water[cells[i] as usize] == civ_world::WATER_RIVER {
+            i += 1;
+        }
+        assert!(start > 0 && i < cells.len(), "a ford between two banks");
+        fords.push(([cells[start - 1], cells[i]], cells[start..i].to_vec()));
+    }
+    for (banks, wet) in fords {
+        let id = sim.allocate_id_for_tests();
+        let land = sim.land_mut_for_tests();
+        land.crossings.list.push(Crossing {
+            id,
+            system,
+            banks,
+            span_m: wet.len() as f32 * map.cell_size_m,
+            cells: wet,
+            members: 6,
+            diameter_cm: 25.0,
+            quality: 1.0,
+            loss: 0.0,
+            owner: CrossingOwner::Household(owner),
+            labour_h: 0.0,
+            skill_h: 0.0,
+            begun: now,
+            state: CrossingState::Open { since: today },
+            shares: Vec::new(),
+            crew: (0, 0),
+        });
+        land.crossings.changed();
+    }
+    let way = sim.allocate_id_for_tests();
+    let land = sim.land_mut_for_tests();
+    land.ways.add(Way {
+        id: way,
+        begun: today,
+        segments: vec![Segment {
+            cells: route.cells,
+            corridor_m: 4.0,
+            built_m: 4.0,
+            usable_m: 4.0,
+            surface: Surface::Cleared,
+            keeper: Keeper::Nobody,
+            kept: today,
+        }],
+        modes: WALK | CART,
+        trips: 0.0,
+        trips_day: today,
+        rank: Rank::Lane,
+        track: None,
+    });
+    land.ways.changed();
+}
+
+/// A made handcart of household `owner`, standing at its door: its id.
+fn handcart_at_door(sim: &mut Sim, owner: PermanentId) -> PermanentId {
+    let v = sim
+        .rules()
+        .catalog
+        .vehicle_index("core:vehicle/handcart")
+        .expect("a handcart");
+    let door = cell_of(sim.map(), home_of(sim, owner)) as u32;
+    let today = sim.now().day_index();
+    let id = sim.allocate_id_for_tests();
+    let land = sim.land_mut_for_tests();
+    land.carts.list.push(civ_land::boats::Boat {
+        id,
+        vehicle: v as u16,
+        owner,
+        at: door,
+        made: today,
+        wear: 0.0,
+        labour_h: 0.0,
+        work_h: 0.0,
+        saves_h_year: 0.0,
+        crew: (0, 0),
+    });
+    land.carts.changed();
+    id
+}
+
+/// The handcart's payload, kilograms, and a back's load.
+fn payload_and_back(sim: &Sim) -> (f64, f64) {
+    let catalog = &sim.rules().catalog;
+    let v = catalog
+        .vehicle_index("core:vehicle/handcart")
+        .expect("a handcart");
+    (
+        catalog.vehicles[v].payload_kg,
+        sim.rules().people.household.carry_kg,
+    )
+}
+
+/// Where cart `id` stands and whose it is.
+fn cart_at(sim: &Sim, id: PermanentId) -> (PermanentId, u32) {
+    sim.land()
+        .carts
+        .list
+        .iter()
+        .find(|c| c.id == id)
+        .map(|c| (c.owner, c.at))
+        .expect("the cart")
+}
+
+/// [`scene`], its household of three or more brought to two able walkers: the rest are past
+/// `collapse_depletion` and carried, heavier together than the two can carry on their backs
+/// (`carry_kg` each), and it holds a day of grain and 100 kg of stone, beyond what two backs
+/// carry. A lane for carts runs from its door to the second settlement's hearth if `lane`. The
+/// world, the second settlement, the household and its two walkers.
+fn two_walkers_scene(lane: bool) -> (Sim, PermanentId, PermanentId, [PermanentId; 2]) {
+    let mut sim = world_knowing(10, 50, &[50], true);
+    let (a, b) = (sim.land().settlements[0].id, sim.land().settlements[1].id);
+    let now = sim.now();
+    let params = sim.rules().people.clone();
+    let gp = &params.giving_up;
+    let mass = |sim: &Sim, p: PermanentId| {
+        let q = sim.people().person(p).expect("lives");
+        civ_agents::needs::mass_kg(&params.energy, q.sex, q.age_years(now))
+    };
+    let back = params.household.carry_kg;
+    // A household whose two oldest walk, the rest weighing more than two backs carry.
+    let (household, members) = households_in(&sim, a)
+        .into_iter()
+        .find(|(_, m)| {
+            let mut m = m.clone();
+            m.sort_by(|&x, &y| {
+                let age = |p| sim.people().person(p).expect("lives").age_years(now);
+                age(y).total_cmp(&age(x)).then(x.cmp(&y))
+            });
+            m.len() >= 3
+                && m[..2].iter().all(|&p| {
+                    sim.people()
+                        .person(p)
+                        .is_some_and(|q| q.age_years(now) >= gp.walking_age_years)
+                })
+                && m[2..].iter().map(|&p| mass(&sim, p)).sum::<f64>() > 2.0 * back
+        })
+        .expect("a household of two walkers and others heavier than two loads");
+    to_before_midnight(&mut sim, 10);
+    {
+        let pop = sim.people_mut_for_tests();
+        for k in pop.known_places.known.get_mut(&household).expect("knows") {
+            k.how = PlaceHow::Told;
+            k.food = None;
+            k.food_day = None;
+            k.visited = None;
+        }
+        pop.known_places.exits.remove(&household);
+    }
+    hungry(&mut sim, &[household], 1.0, 0.35);
+    let mut by_age = members.clone();
+    by_age.sort_by(|&x, &y| {
+        let age = |p| sim.people().person(p).expect("lives").age_years(now);
+        age(y).total_cmp(&age(x)).then(x.cmp(&y))
+    });
+    let walkers = [by_age[0], by_age[1]];
+    let stone = sim
+        .rules()
+        .catalog
+        .goods
+        .iter()
+        .position(|g| g.id == "core:good/stone")
+        .expect("stone");
+    {
+        let pop = sim.people_mut_for_tests();
+        for (_, p) in pop.people.iter_mut() {
+            if by_age[2..].contains(&p.id) {
+                let reserve = civ_agents::population::reserve_kcal(p, now, &params);
+                p.energy_kcal = (-(gp.collapse_depletion + 0.05) * reserve) as f32;
+            }
+        }
+        for (_, x) in pop.households.iter_mut() {
+            if x.id == household {
+                x.stores[stone] = 100.0;
+            }
+        }
+        pop.forget_views();
+    }
+    if lane {
+        let (door, hearth) = (home_of(&sim, household), sim.land().settlements[1].hearth_m);
+        cart_lane(&mut sim, door, hearth);
+    }
+    (sim, b, household, walkers)
+}
+
+/// Brief §9.4: a handcart a way would bring, pulled by one of two walkers, carries what their
+/// backs cannot. Without it the plan fails the carrying test; with it, it passes.
+#[test]
+fn a_pulled_handcart_carries_what_two_backs_cannot_and_the_plan_passes() {
+    let (mut sim, b, household, _) = two_walkers_scene(true);
+    let (payload, back) = payload_and_back(&sim);
+    assert!(payload > back, "a handcart carries more than a back");
+    let without = plans(&mut sim, household, 0.0);
+    assert!(
+        plan_to(&without, MoveTo::Settlement(b)).is_none(),
+        "{without:?}"
+    );
+    handcart_at_door(&mut sim, household);
+    let with = plans(&mut sim, household, 0.0);
+    assert!(plan_to(&with, MoveTo::Settlement(b)).is_some(), "{with:?}");
+}
+
+/// The same household without the cart is screened out under carrying at its midnight, and
+/// with it is not: of two worlds alike but for the cart, one more plan is counted so without it.
+#[test]
+fn without_the_cart_the_plan_is_counted_under_carrying() {
+    let (mut sim, _, household, _) = two_walkers_scene(true);
+    let without = weighed_at_midnight(&mut sim).screened.carry;
+    let (mut sim, _, again, _) = two_walkers_scene(true);
+    assert_eq!(household, again);
+    handcart_at_door(&mut sim, household);
+    let with = weighed_at_midnight(&mut sim).screened.carry;
+    assert_eq!(without, with + 1, "{without} without the cart, {with} with");
+}
+
+/// Brief §9.4: a cart no way would bring to the destination (here no lane for its wheels) is not
+/// counted: the plan fails as if there were none.
+#[test]
+fn a_cart_with_no_way_to_the_destination_is_not_counted() {
+    let (mut sim, b, household, _) = two_walkers_scene(false);
+    handcart_at_door(&mut sim, household);
+    let views = plans(&mut sim, household, 0.0);
+    assert!(
+        plan_to(&views, MoveTo::Settlement(b)).is_none(),
+        "{views:?}"
+    );
+}
+
+/// [`moving_scene`] with 2000 kg of stone (more than its walkers carry, carts and all), a lane for carts from its door to the second
+/// settlement's hearth and `carts` handcarts at its door, at most as many as it has members
+/// (`usize::MAX`: as many, more than its walkers can pull). The world, the second settlement,
+/// the household, its members and the carts.
+fn moving_with_carts(
+    carts: usize,
+) -> (
+    Sim,
+    PermanentId,
+    PermanentId,
+    Vec<PermanentId>,
+    Vec<PermanentId>,
+) {
+    let (mut sim, _, b, household, members) = moving_scene();
+    let stone = sim
+        .rules()
+        .catalog
+        .goods
+        .iter()
+        .position(|g| g.id == "core:good/stone")
+        .expect("stone");
+    for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+        if x.id == household {
+            x.stores[stone] = 2000.0;
+        }
+    }
+    let (door, hearth) = (home_of(&sim, household), sim.land().settlements[1].hearth_m);
+    cart_lane(&mut sim, door, hearth);
+    let ids = (0..carts.min(members.len()))
+        .map(|_| handcart_at_door(&mut sim, household))
+        .collect();
+    (sim, b, household, members, ids)
+}
+
+/// Runs `sim` from before its midnight to the minute `household`'s move ends: the move as
+/// decided.
+fn move_to_the_end(sim: &mut Sim, household: PermanentId) -> PendingMove {
+    sim.advance_minutes(20).expect("lives");
+    let m = sim
+        .people()
+        .moves
+        .get(&household)
+        .cloned()
+        .expect("it chose to move");
+    while sim.people().moves.contains_key(&household) {
+        sim.advance_minutes(1).expect("lives");
+    }
+    m
+}
+
+/// Brief §9.3(b), §9.4: on arrival the household keeps what its backs and its pulled carts
+/// carried: less is left than without them, by each cart's payload less the back its puller did
+/// not carry with. The carts pulled are at its new door; one nobody could pull stays at the old
+/// door in the old household's name.
+#[test]
+fn pulled_carts_go_to_the_new_home_and_less_is_left_by_their_payload_less_a_back() {
+    let (payload, back) = payload_and_back(&moving_with_carts(0).0);
+    // Kilograms left with `carts` handcarts at the door, and the move as decided.
+    let left = |carts: usize| {
+        let (mut sim, _, household, _, _) = moving_with_carts(carts);
+        let before = sim.people().giving_up_tally.abandoned_kg;
+        let m = move_to_the_end(&mut sim, household);
+        (sim.people().giving_up_tally.abandoned_kg - before, m)
+    };
+    let (left_without, m) = left(0);
+    assert!(m.pulled.is_empty());
+    // One cart: less is left by its payload less the back its puller does not carry with.
+    let (left_one, m) = left(1);
+    assert_eq!(m.pulled.len(), 1, "{m:?}");
+    assert!(
+        (left_without - left_one - (payload - back)).abs() < 1e-6,
+        "left {left_without} kg without a cart, {left_one} with one"
+    );
+    // A cart for every member: each walker pulls one, and the rest nobody can pull.
+    let (mut sim, b, household, members, carts) = moving_with_carts(usize::MAX);
+    let old_door = cell_of(sim.map(), home_of(&sim, household)) as u32;
+    let before = sim.people().giving_up_tally.abandoned_kg;
+    let m = move_to_the_end(&mut sim, household);
+    let left_with = sim.people().giving_up_tally.abandoned_kg - before;
+    let walkers = m.movers.iter().filter(|v| v.carrier).count();
+    assert!(
+        walkers < carts.len(),
+        "more carts ({}) than walkers ({walkers})",
+        carts.len()
+    );
+    assert_eq!(m.pulled.len(), walkers, "each walker pulls one: {m:?}");
+    assert!(
+        members.iter().all(|&p| settlement_of(&sim, p) == Some(b)),
+        "all arrived"
+    );
+    let gain = walkers as f64 * (payload - back);
+    assert!(
+        (left_without - left_with - gain).abs() < 1e-6,
+        "left {left_without} kg without carts, {left_with} with; {gain} expected less"
+    );
+    let pulled: Vec<PermanentId> = m.pulled.iter().map(|p| p.vehicle).collect();
+    let pop = sim.people();
+    let p = pop.person(members[0]).expect("lives");
+    let x = pop.household(p.household).expect("its new household");
+    assert_eq!(x.settlement, Some(b));
+    let new_door = cell_of(sim.map(), x.home) as u32;
+    for c in &carts {
+        let (owner, at) = cart_at(&sim, *c);
+        if pulled.contains(c) {
+            assert_eq!((owner, at), (x.id, new_door), "cart {c} pulled there");
+        } else {
+            assert_eq!((owner, at), (household, old_door), "cart {c} left");
+        }
+    }
+    assert!(pop.move_problems().is_empty());
+}
+
+/// A world saved while a household walks to its refuge pulling carts loads and goes on alike,
+/// every section.
+#[test]
+fn a_world_saved_while_a_household_pulls_its_carts_to_its_refuge_goes_on_alike() {
+    let (mut sim, _, household, _, _) = moving_with_carts(usize::MAX);
+    sim.advance_minutes(20).expect("lives");
+    assert!(
+        sim.people()
+            .moves
+            .get(&household)
+            .is_some_and(|m| !m.pulled.is_empty()),
+        "it pulls carts"
+    );
+    let def = move_def(&sim);
+    let mut walking = false;
+    for _ in 0..(16 * 6) {
+        sim.advance_minutes(10).expect("lives");
+        let pop = sim.people();
+        walking = pop.moves.get(&household).is_some_and(|m| {
+            m.movers.iter().any(|v| {
+                v.state == MoverState::Going
+                    && pop
+                        .person(v.person)
+                        .is_some_and(|p| p.act.def == def && p.trip.is_some())
+            })
+        });
+        if walking {
+            break;
+        }
+    }
+    assert!(walking);
+    saves_and_goes_on_alike(&mut sim, 8 * 60);
+    assert!(
+        !sim.people().moves.contains_key(&household),
+        "it arrived in both"
+    );
+}

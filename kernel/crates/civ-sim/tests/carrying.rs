@@ -325,6 +325,134 @@ fn a_field_twenty_minutes_off_is_carried_in_its_loads_walks_and_one_beside_home_
     );
 }
 
+/// The reaping wage a household short of hands offers for [`scene`]'s field made 2 ha of emmer
+/// ripe and tended (sown late at no loss), its crop stood ripe all but a day and a half of its grace, and the grain to
+/// pay held: the walk to it, the wage for an hour, and the custom's share (bid up by the days
+/// stood) that wage is of what an hour of the work still needed brings, read with and without
+/// the harvest's carrying home.
+struct ReapWage {
+    walk_min: f64,
+    kg_per_hour: f64,
+    share_carried: f64,
+    share_uncarried: f64,
+    bid: f64,
+}
+
+fn reap_wage(far: bool) -> ReapWage {
+    let (mut sim, h, field) = scene(far);
+    // The world begins on 1 March, so a crop ripe now was sown in the autumn, out of its window:
+    // here late sowing costs nothing, so it stands as a timely crop would.
+    {
+        let rules = sim.rules_mut_for_tests().expect("rules of its own");
+        let crop = rules.people.farm.crop;
+        rules.catalog.crops[crop].late_sowing_loss_per_day = 0.0;
+    }
+    let rules = sim.rules().clone();
+    let crop = rules.catalog.crops[rules.people.farm.crop].clone();
+    let day = sim.now().day_index();
+    let stood = (0.25 / crop.standing_loss_per_day - 1.5).floor() as i64;
+    for f in sim.land_mut_for_tests().fields.iter_mut() {
+        if f.id == field {
+            // 2 ha about the same centre, so the walk to it is the same.
+            let (cx, cy) = (f.rect.x + f.rect.w / 2, f.rect.y + f.rect.h / 2);
+            f.rect.w = 14_142;
+            f.rect.h = 14_142;
+            f.rect.x = cx - f.rect.w / 2;
+            f.rect.y = cy - f.rect.h / 2;
+            f.stage = FieldStage::Sown;
+            f.sown_day = day - i64::from(crop.grow_days) - stood;
+            f.work_h = 0.0;
+            f.tended_h = (crop.tend_h_per_ha * f.area_ha()) as f32;
+            (f.sheaves_kg, f.home_kg) = (0.0, 0.0);
+        }
+    }
+    for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+        if x.id == h
+            && let Some(kg) = x.stores.get_mut(crop.good)
+        {
+            *kg = 5000.0;
+        }
+    }
+    sim.people_mut_for_tests().forget_views();
+    let walk_min = walk(&mut sim, h, field).expect("the field is in reach");
+    let (hours, kg_per_hour) = sim
+        .with_ctx_for_tests(|pop, ctx| pop.reap_offer_for_tests(ctx, h))
+        .expect("it offers reaping");
+    assert!(hours >= 0.5, "{hours} hours offered");
+    let f = sim
+        .land()
+        .fields
+        .iter()
+        .find(|f| f.id == field)
+        .cloned()
+        .expect("the field");
+    assert_eq!(f.task(&crop, day), Some(FieldTask::Reap), "it is ripe");
+    let water = sim.land().climatology.expected_crop_factor(
+        rules.people.farm.crop,
+        f64::from(f.need_mm),
+        f64::from(f.got_mm),
+    );
+    let expected = f.expected_kg(&crop, day, water);
+    let carry = crop.carry_h_per_kg(
+        rules.people.household.carry_kg,
+        walk_min,
+        rules.people.farm.carry_load_min,
+    );
+    let share =
+        |carry: f64| kg_per_hour * f.remaining_work_h(&crop, day, expected, carry) / expected;
+    let custom = rules.people.firm.wage_share;
+    ReapWage {
+        walk_min,
+        kg_per_hour,
+        share_carried: share(carry),
+        share_uncarried: share(0.0),
+        bid: (custom * (1.0 + civ_agents::population::HARVEST_BID_PER_DAY * stood as f64)).min(1.0),
+    }
+}
+
+/// The reaping wage counts the harvest's carrying home (2026-12-01): the same ripe crop, short of
+/// hands as long, is offered for at the custom's share bid up of what an hour of the work still
+/// needed brings, its loads' walks counted, so a field twenty minutes off pays less an hour than
+/// one beside the home. Before, both paid alike: the walk was priced only by each session's
+/// discount.
+#[test]
+fn a_field_twenty_minutes_off_offers_less_an_hour_to_reap_than_one_beside_home() {
+    let far = reap_wage(true);
+    let near = reap_wage(false);
+    eprintln!(
+        "far: walk {:.1} min, {:.4} kg an hour, share {:.4} carried ({:.4} not), bid {:.4}; \
+         near: walk {:.1} min, {:.4} kg an hour, share {:.4} carried ({:.4} not)",
+        far.walk_min,
+        far.kg_per_hour,
+        far.share_carried,
+        far.share_uncarried,
+        far.bid,
+        near.walk_min,
+        near.kg_per_hour,
+        near.share_carried,
+        near.share_uncarried
+    );
+    assert!((17.0..=23.0).contains(&far.walk_min), "{}", far.walk_min);
+    assert!(near.walk_min < 2.0, "{}", near.walk_min);
+    // Each is the bid share of what an hour brings, its carrying counted.
+    for w in [&far, &near] {
+        assert!(
+            (w.share_carried - w.bid).abs() < 1e-9,
+            "a share of {} offered at {:.1} min, {} bid",
+            w.share_carried,
+            w.walk_min,
+            w.bid
+        );
+    }
+    // The far field pays less an hour: its loads' walks are hours the harvest still needs.
+    assert!(
+        far.kg_per_hour < 0.9 * near.kg_per_hour,
+        "{:.4} kg an hour twenty minutes off against {:.4} beside home",
+        far.kg_per_hour,
+        near.kg_per_hour
+    );
+}
+
 /// A world saved with the sheaves half carried, loaded, goes on alike in every section, and the
 /// carrying goes on from where it was.
 #[test]

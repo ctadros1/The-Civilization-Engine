@@ -2896,7 +2896,10 @@ mod outlook {
         // whole. Its people came exactly `outlook_review_days` before the first night of its
         // phase: it weighs its outlook that night, not a week later.
         let (mut sim, _, household) = outlook_scene(30.0);
-        let (seed, period) = (seed(&mut sim), sim.rules().people.giving_up.outlook_review_days);
+        let (seed, period) = (
+            seed(&mut sim),
+            sim.rules().people.giving_up.outlook_review_days,
+        );
         let today = sim.now().day_index();
         let first = (today + 1..=today + 7)
             .find(|&d| outlook_night(seed, household, d, period))
@@ -3530,7 +3533,11 @@ fn a_cart_whose_puller_did_not_arrive_stays_where_it_stands() {
     while sim.people().moves.contains_key(&household) {
         sim.advance_minutes(1).expect("lives");
     }
-    assert_eq!(cart_at(&sim, carts[0]), (household, old_door), "the cart stayed");
+    assert_eq!(
+        cart_at(&sim, carts[0]),
+        (household, old_door),
+        "the cart stayed"
+    );
 }
 
 /// Coverage (the twenty-third pass): a cart that is no longer the household's when the move ends

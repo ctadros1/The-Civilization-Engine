@@ -691,7 +691,12 @@ fn a_settlement_already_known_is_not_seen_again_by_its_smoke() {
     let known = sim.people().known_places.of(household).to_vec();
     assert_eq!(known.len(), 1, "{known:?}");
     assert_eq!(
-        (known[0].settlement, known[0].how, known[0].first, known[0].last),
+        (
+            known[0].settlement,
+            known[0].how,
+            known[0].first,
+            known[0].last
+        ),
         (b, PlaceHow::Told, told, told),
         "{known:?}"
     );

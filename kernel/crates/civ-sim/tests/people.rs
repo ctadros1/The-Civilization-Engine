@@ -3501,7 +3501,10 @@ fn a_hand_out_for_hire_carries_the_sheaves_home_and_is_paid_for_the_hours_they_t
     let (hours, paid) = (f64::from(home) * h_per_kg, wages(&sim) - p0);
     eprintln!("walk {walk:.1} min: {home} kg carried in {hours:.2} h, paid {paid:.3} kg");
     assert!(home > 0.0, "carried home");
-    assert!((f64::from(left + home) - 2_000.0).abs() < 1e-2, "{left} + {home}");
+    assert!(
+        (f64::from(left + home) - 2_000.0).abs() < 1e-2,
+        "{left} + {home}"
+    );
     assert!(hours > 1.0 && hours <= 4.0 + 1e-6, "{hours} hours");
     assert!(
         (paid - pay * hours).abs() < 1e-3 * paid.max(1e-3),
@@ -3573,13 +3576,22 @@ fn the_sowing_wage_counts_the_harvests_carrying_home() {
 
 /// Coverage (the twenty-third pass): of a household's reaped fields, the one reaped longest is
 /// carried first, for hire as by its own (the owner's choice of 2026-11-30): its sheaves are the
-/// nearest to spoiling. Every field of the household short of hands reaped today but one reaped
-/// five days ago, more sheaves at each than its people could carry before they spoil: the
-/// carrying it offers is on the one reaped five days ago.
+/// nearest to spoiling. Every field of the household with the most fields reaped today but one
+/// reaped five days ago, more sheaves at each than its people could carry before they spoil, and
+/// grain to pay with: the carrying it offers is on the one reaped five days ago.
 #[test]
 fn the_carrying_offered_for_hire_is_of_the_field_reaped_longest() {
-    let (mut sim, employer, _, fields, _) = short_of_hands_at_the_harvest(400.0);
+    let (mut sim, employer, fields) = sheaves_in_the_window();
     assert!(fields.len() >= 2, "fields enough: {fields:?}");
+    let grain = {
+        let rules = sim.rules();
+        rules.catalog.crops[rules.people.farm.crop].good
+    };
+    for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+        if x.id == employer {
+            x.stores[grain] = 400.0;
+        }
+    }
     let now = sim.now();
     let earlier = civ_core::SimTime::from_minutes(now.minutes() - 5 * 24 * 60);
     // The highest id reaped earliest, so that the lowest id would not do in its place.
@@ -3654,5 +3666,8 @@ fn threshing_is_offered_for_hire_only_for_sheaves_carried_home() {
         .into_iter()
         .find(|(h, _)| *h == employer)
         .expect("the household's offer is read");
-    assert_eq!(offer.field, at_home, "the sheaves carried home are threshed");
+    assert_eq!(
+        offer.field, at_home,
+        "the sheaves carried home are threshed"
+    );
 }

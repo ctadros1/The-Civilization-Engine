@@ -88,7 +88,8 @@ pub const HARVEST_BID_PER_DAY: f64 = 0.05;
 impl Population {
     /// The pay household `employer`'s field `fi` offers for an hour of a capable adult's reaping
     /// on day `day`: `firm.wage_share` of the grain the field is expected to give over the hours
-    /// of work still needed to bring it in, bid up by [`HARVEST_BID_PER_DAY`] for each day the
+    /// of work still needed to bring it in, its sheaves' carrying home by the walk from its
+    /// household's home counted ([`Self::field_carry_h_per_kg`]), bid up by [`HARVEST_BID_PER_DAY`] for each day the
     /// crop has stood ripe, a clock on the standing crop, not a count of hours left untaken
     /// (§8 21, twelfth; research 08-10 §5.6: faster
     /// wage review for urgent seasonal tasks, harvest bidding), never past all of what the hour
@@ -110,13 +111,25 @@ impl Population {
             _ => 1.0,
         };
         let expected = f.expected_kg(crop, day, water);
-        let remaining = f.remaining_work_h(crop, day, expected);
+        let remaining = f.remaining_work_h(crop, day, expected, self.field_carry_h_per_kg(ctx, fi));
         if remaining <= 0.0 {
             return 0.0;
         }
         let stood = (day - f.ripe_day(crop)).max(0) as f64;
         let share = (ctx.params.firm.wage_share * (1.0 + HARVEST_BID_PER_DAY * stood)).min(1.0);
         share * expected / remaining
+    }
+
+    /// Hours of a capable adult's work to carry home the sheaves of a kilogram of field `fi`'s
+    /// grain, by the walk from the home of the household that works it
+    /// ([`Self::carry_h_per_kg`]): what the wages read of the work a field still needs
+    /// (2026-12-01). None where it cannot be reached.
+    fn field_carry_h_per_kg(&self, ctx: &Ctx, fi: usize) -> f64 {
+        let household = ctx.land.fields[fi].household;
+        self.hh_index
+            .get(&household)
+            .and_then(|&hh| self.carry_h_per_kg(ctx, hh, fi))
+            .unwrap_or(0.0)
     }
 
     /// What household `employer` would hire of reaping now, its hours and its pay for an hour:
@@ -360,7 +373,8 @@ impl Population {
 
     /// The pay field `fi` offers for an hour of a capable adult's preparing or sowing on day
     /// `day`: the custom's share of the grain it is expected to give over the hours still needed
-    /// to bring it in (0 when nothing is to be prepared or sown).
+    /// to bring it in, carrying home counted as for reaping (0 when nothing is to be prepared or
+    /// sown).
     fn sow_wage(&self, ctx: &Ctx, fi: usize, day: i64) -> f64 {
         let f = &ctx.land.fields[fi];
         let Some(crop) = ctx.catalog.crops.get(usize::from(f.crop)) else {
@@ -370,7 +384,7 @@ impl Population {
             return 0.0;
         }
         let expected = f.expected_kg(crop, day, 1.0);
-        let remaining = f.remaining_work_h(crop, day, expected);
+        let remaining = f.remaining_work_h(crop, day, expected, self.field_carry_h_per_kg(ctx, fi));
         if remaining <= 0.0 || expected <= 0.0 {
             return 0.0;
         }

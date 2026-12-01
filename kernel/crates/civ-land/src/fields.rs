@@ -561,11 +561,22 @@ impl Field {
     }
 
     /// Person-hours still needed from `day` to bring the field's crop into store, for a harvest
-    /// of `expected_kg`.
-    pub fn remaining_work_h(&self, crop: &CropParams, day: i64, expected_kg: f64) -> f64 {
+    /// of `expected_kg`, its sheaves carried home at `carry_h_per_kg` hours a kilogram of grain
+    /// ([`CropParams::carry_h_per_kg`] at the walk from the home of whoever works it; 2026-12-01):
+    /// before reaping, the expected harvest's carrying; once reaped, the sheaves' still at the
+    /// field.
+    pub fn remaining_work_h(
+        &self,
+        crop: &CropParams,
+        day: i64,
+        expected_kg: f64,
+        carry_h_per_kg: f64,
+    ) -> f64 {
         let ha = self.area_ha();
         let this = (self.stage_work_h(crop) - f64::from(self.work_h)).max(0.0);
-        let thresh = crop.thresh_h_per_kg * expected_kg;
+        let carry_h_per_kg = carry_h_per_kg.max(0.0);
+        // The harvest to come is carried home and threshed.
+        let thresh = (carry_h_per_kg + crop.thresh_h_per_kg) * expected_kg;
         let tend = (crop.tend_h_per_ha * ha - f64::from(self.tended_h)).max(0.0);
         // Ground broken out of season is prepared again when the window opens.
         let again = if self.stage == FieldStage::Fallow && !self.broken && !crop.can_prepare(day) {
@@ -579,7 +590,7 @@ impl Field {
             }
             FieldStage::Prepared => this + tend + crop.reap_h_per_ha * ha + thresh,
             FieldStage::Sown => this + tend + thresh,
-            FieldStage::Reaped => this,
+            FieldStage::Reaped => this + carry_h_per_kg * f64::from(self.sheaves_kg),
         }
     }
 
@@ -1046,7 +1057,7 @@ pub(crate) mod tests {
         assert!((f.expected_kg(&c, 250, 1.0) - 100.0).abs() < 1e-9);
         // ...counting the preparing it needs again in the spring: 80 h to break, 40 to prepare,
         // 5 to sow, 20 to tend, 25 to reap and 50 to thresh.
-        assert!((f.remaining_work_h(&c, 250, 100.0) - 220.0).abs() < 1e-9);
+        assert!((f.remaining_work_h(&c, 250, 100.0, 0.0) - 220.0).abs() < 1e-9);
         let done = f.work(
             &c,
             FieldTask::Prepare,
@@ -1262,6 +1273,40 @@ pub(crate) mod tests {
         assert!((h - (42.0 / 60.0) / 10.0).abs() < 1e-12);
         // Beside the home only the loading is left.
         assert!((c.carry_h_per_kg(20.0, 0.0, 2.0) - (2.0 / 60.0) / 10.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn the_work_a_field_still_needs_counts_carrying_its_sheaves_home_by_the_walk() {
+        let mut c = crop();
+        // As much straw as grain: 10 kg of grain a 20 kg load, 2 minutes to load and unload.
+        c.straw = Some((2, 1.0));
+        let h_at = |walk: f64| c.carry_h_per_kg(20.0, walk, 2.0);
+        // Sown and tended, 0.1 ha: 25 h to reap and 50 to thresh 100 kg, then its carrying.
+        let mut f = field();
+        f.stage = FieldStage::Sown;
+        f.broken = true;
+        f.tended_h = 20.0;
+        let left = |f: &Field, walk: f64| f.remaining_work_h(&c, 200, 100.0, h_at(walk));
+        // Ten loads, each 20 minutes there and 20 back and 2 to load: 7 hours.
+        assert!(
+            (left(&f, 20.0) - (75.0 + 7.0)).abs() < 1e-9,
+            "{}",
+            left(&f, 20.0)
+        );
+        // Beside the home only the loading: 20 minutes in all.
+        assert!((left(&f, 0.0) - (75.0 + 2.0 / 6.0)).abs() < 1e-9);
+        // It grows with the walk.
+        assert!(left(&f, 0.0) < left(&f, 10.0) && left(&f, 10.0) < left(&f, 30.0));
+        // Prepared and fallow ground count the carrying of the harvest to come as well.
+        f.stage = FieldStage::Prepared;
+        assert!((left(&f, 20.0) - left(&f, 0.0) - (7.0 - 2.0 / 6.0)).abs() < 1e-9);
+        // Reaped: only the sheaves still at the field are carried; those home are threshed.
+        f.stage = FieldStage::Reaped;
+        (f.sheaves_kg, f.home_kg) = (60.0, 40.0);
+        let reaped = f.remaining_work_h(&c, 200, 100.0, h_at(20.0));
+        assert!((reaped - (50.0 + 6.0 * 0.7)).abs() < 1e-9, "{reaped}");
+        (f.sheaves_kg, f.home_kg) = (0.0, 100.0);
+        assert!((f.remaining_work_h(&c, 200, 100.0, h_at(20.0)) - 50.0).abs() < 1e-9);
     }
 
     #[test]

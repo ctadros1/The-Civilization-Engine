@@ -430,9 +430,10 @@ impl<'a> FarmView<'a> {
         (per_hour, f64::from(f.sheaves_kg) * h_per_kg)
     }
 
-    /// What `task` on field `f` is worth: the food its expected harvest brings per hour of the
-    /// work it still needs, and the hours this task still needs.
-    fn worth(&self, f: &Field, task: FieldTask) -> (f64, f64) {
+    /// What `task` on field `f`, `walk` minutes' walk from home, is worth: the food its expected
+    /// harvest brings per hour of the work it still needs, its sheaves' carrying home counted
+    /// (2026-12-01), and the hours this task still needs.
+    fn worth(&self, f: &Field, task: FieldTask, walk: f64) -> (f64, f64) {
         let crop = self.crop;
         let water = match (self.climatology, f.stage) {
             (Some(c), FieldStage::Sown) => c.expected_crop_factor(
@@ -443,7 +444,7 @@ impl<'a> FarmView<'a> {
             _ => 1.0,
         };
         let expected = f.expected_kg(crop, self.day, water);
-        let remaining = f.remaining_work_h(crop, self.day, expected);
+        let remaining = f.remaining_work_h(crop, self.day, expected, self.carry_h_per_kg(walk));
         let per_hour = expected * self.kcal_per_kg / remaining.max(1e-6);
         let left = match task {
             FieldTask::Tend => (crop.tend_h_per_ha * f.area_ha() - f64::from(f.tended_h)).max(0.0),
@@ -576,7 +577,7 @@ impl<'a> FarmView<'a> {
             let (per_hour, left) = if task == FieldTask::Carry {
                 self.carry_worth(f, walk)
             } else {
-                self.worth(f, task)
+                self.worth(f, task, walk)
             };
             consider(
                 FieldOption {
@@ -632,7 +633,7 @@ impl<'a> FarmView<'a> {
                 reserved: None,
                 left_by: None,
             };
-            let (per_hour, left) = self.worth(&ground, task);
+            let (per_hour, left) = self.worth(&ground, task, site.walk_min);
             consider(
                 FieldOption {
                     field: None,
@@ -1314,6 +1315,47 @@ mod tests {
         assert!((best.urgency - want).abs() < 1e-9, "{}", best.urgency);
         // Threshing waits until they are home.
         assert!(v.best(FieldTask::Thresh, 4.0, None, &walk, &none).is_err());
+    }
+
+    #[test]
+    fn a_far_field_brings_less_an_hour_by_its_harvests_carrying_home() {
+        let c = crop();
+        let none = |_: &RectCm| None;
+        // One field, its value read at 1 minute's walk and at 30.
+        let per_hour = |f: &Field, task: FieldTask, day: i64, walk: f64| {
+            let v = view(&c, vec![f], day);
+            v.best(task, 4.0, None, &|_: &Field| Some(walk), &none)
+                .expect("work to do")
+                .kcal_per_hour
+        };
+        // Ripe on day 205 and tended: 70 h to reap 0.25 ha, 20 h to thresh 200 kg, and the
+        // harvest's carrying home at the walk.
+        let mut ripe = field(2, FieldStage::Sown);
+        ripe.sown_day = 85;
+        ripe.tended_h = 50.0;
+        let day = 206;
+        let expected = ripe.expected_kg(&c, day, 1.0);
+        for walk in [1.0, 30.0] {
+            let carry = expected * c.carry_h_per_kg(20.0, walk, 2.0);
+            let want = expected * 3340.0 / (70.0 + 0.1 * expected + carry);
+            let got = per_hour(&ripe, FieldTask::Reap, day, walk);
+            assert!(
+                (got - want).abs() < 1e-6,
+                "{walk} min: {got} against {want}"
+            );
+        }
+        let (near, far) = (
+            per_hour(&ripe, FieldTask::Reap, day, 1.0),
+            per_hour(&ripe, FieldTask::Reap, day, 30.0),
+        );
+        assert!(far < 0.95 * near, "reaping {far} far against {near} near");
+        // So is the sowing that the harvest is planned on.
+        let sow = field(3, FieldStage::Prepared);
+        let (near, far) = (
+            per_hour(&sow, FieldTask::Sow, 85, 1.0),
+            per_hour(&sow, FieldTask::Sow, 85, 30.0),
+        );
+        assert!(far < near, "sowing {far} far against {near} near");
     }
 
     #[test]

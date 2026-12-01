@@ -1827,6 +1827,22 @@ fn a_hand_set_out_to_sow_by_hand_after_the_list_was_made_is_counted_against_the_
     );
 }
 
+/// Hours household `employer` takes to carry home the sheaves of a kilogram of `field`'s grain,
+/// by the walk its people's decisions read (the wages count it in the work a field still needs,
+/// 2026-12-01); 0 where the field cannot be reached, as the wages read it.
+fn carry_h_per_kg(sim: &mut Sim, employer: PermanentId, field: PermanentId) -> f64 {
+    let rules = sim.rules().clone();
+    let crop = &rules.catalog.crops[rules.people.farm.crop];
+    sim.with_ctx_for_tests(|pop, ctx| pop.walk_to_field_for_tests(ctx, employer, field))
+        .map_or(0.0, |walk| {
+            crop.carry_h_per_kg(
+                rules.people.household.carry_kg,
+                walk,
+                rules.people.farm.carry_load_min,
+            )
+        })
+}
+
 /// The harvest wage bid up while hours go untaken (§8 21, twelfth; research 08-10 §5.6: faster
 /// wage review for urgent seasonal tasks): a household whose crop has stood ripe all but a day and
 /// a half of its grace, short of hands, offers more than the custom's share of what an hour of
@@ -1865,7 +1881,12 @@ fn a_household_whose_crop_has_stood_ripe_bids_the_harvest_wage_up() {
         _ => 1.0,
     };
     let expected = field.expected_kg(&crop, day, water);
-    let remaining = field.remaining_work_h(&crop, day, expected);
+    let remaining = field.remaining_work_h(
+        &crop,
+        day,
+        expected,
+        carry_h_per_kg(&mut sim, employer, field.id),
+    );
     let share = kg_per_hour * remaining / expected;
     let stood = (day - field.ripe_day(&crop)) as f64;
     let custom = rules.people.firm.wage_share;
@@ -2777,7 +2798,7 @@ fn reaping_share(sim: &mut Sim, employer: PermanentId) -> Option<(f64, f64)> {
         _ => 1.0,
     };
     let expected = f.expected_kg(&crop, day, water);
-    let remaining = f.remaining_work_h(&crop, day, expected);
+    let remaining = f.remaining_work_h(&crop, day, expected, carry_h_per_kg(sim, employer, f.id));
     Some((kg * remaining / expected, (day - f.ripe_day(&crop)) as f64))
 }
 

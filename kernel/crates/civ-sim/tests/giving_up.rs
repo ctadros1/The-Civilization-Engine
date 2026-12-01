@@ -3364,6 +3364,20 @@ fn moving_with_carts(
     Vec<PermanentId>,
     Vec<PermanentId>,
 ) {
+    carts_scene(carts, true)
+}
+
+/// [`moving_with_carts`], with the lanes out from the second settlement's hearth if `out`.
+fn carts_scene(
+    carts: usize,
+    out: bool,
+) -> (
+    Sim,
+    PermanentId,
+    PermanentId,
+    Vec<PermanentId>,
+    Vec<PermanentId>,
+) {
     let (mut sim, _, b, household, members) = moving_scene();
     let stone = sim
         .rules()
@@ -3380,11 +3394,11 @@ fn moving_with_carts(
     let (door, hearth) = (home_of(&sim, household), sim.land().settlements[1].hearth_m);
     cart_lane(&mut sim, door, hearth);
     // And lanes 60 m out from the second's hearth, so that the door of the home the household is
-    // given there joins a way wherever it is sited: a cart is counted by its way to the hearth
-    // and goes on to the door, and the scene is of the carts, not of where the home falls (since
-    // 2026-12-01 the first year's farming leaves a different home site, 20 m from the hearth,
-    // that no way reached).
-    for k in 0..8 {
+    // given there joins a way wherever it is sited: a cart is counted on arrival only where its
+    // way comes to that door (§8 29, second item), and the scene is of the carts, not of where
+    // the home falls (the home site, 20 m from the hearth, is one no lane to the hearth reaches:
+    // `carts_scene(_, false)`).
+    for k in (0..8).filter(|_| out) {
         let angle = k as f32 * std::f32::consts::TAU / 8.0;
         let at = (hearth.0 + 60.0 * angle.cos(), hearth.1 + 60.0 * angle.sin());
         let cell = cell_of(sim.map(), at);
@@ -3473,6 +3487,54 @@ fn pulled_carts_go_to_the_new_home_and_less_is_left_by_their_payload_less_a_back
             assert_eq!((owner, at), (household, old_door), "cart {c} left");
         }
     }
+    assert!(pop.move_problems().is_empty());
+}
+
+/// §8 29, second item; brief §9.4 ("each vehicle that a way would bring"): a cart whose lane
+/// reaches the destination's hearth but not the home the household is given there is pulled (the
+/// move is weighed by the way to the hearth, before the home is sited), but on arrival it is not
+/// counted, for it does not come: as much is left as without it, and it stays at the old door in
+/// the old household's name. Payload and cart agree: no goods arrive that nothing carried.
+#[test]
+fn a_cart_whose_way_reaches_the_hearth_but_not_the_new_home_carries_nothing_and_stays() {
+    let left = |carts: usize| {
+        let (mut sim, _, household, _, ids) = carts_scene(carts, false);
+        let old_door = cell_of(sim.map(), home_of(&sim, household)) as u32;
+        let before = sim.people().giving_up_tally.abandoned_kg;
+        let m = move_to_the_end(&mut sim, household);
+        let left = sim.people().giving_up_tally.abandoned_kg - before;
+        (sim, household, ids, old_door, m, left)
+    };
+    let (.., m, left_without) = left(0);
+    assert!(m.pulled.is_empty());
+    let (sim, household, carts, old_door, m, left_one) = left(1);
+    assert_eq!(m.pulled.len(), 1, "pulled, by its way to the hearth: {m:?}");
+    // The premise: its lane reaches the hearth, not the new door.
+    let pop = sim.people();
+    let x = pop
+        .household(pop.person(m.movers[0].person).expect("lives").household)
+        .expect("its new household");
+    assert_eq!(x.settlement, Some(sim.land().settlements[1].id), "it moved");
+    let catalog = &sim.rules().catalog;
+    let def = &catalog.vehicles[catalog
+        .vehicle_index("core:vehicle/handcart")
+        .expect("a handcart")];
+    let wheels = def.wheels(0.0, sim.rules().people.nav.tobler_ms(0.0));
+    let map = sim.map().clone();
+    let from = cell_centre(&map, old_door as usize);
+    let hearth = sim.land().settlements[1].hearth_m;
+    assert!(sim.land().cart_way(&map, &wheels, from, hearth).is_some());
+    assert!(sim.land().cart_way(&map, &wheels, from, x.home).is_none());
+    // Not counted: as much is left as without it, and it stays.
+    assert!(
+        (left_one - left_without).abs() < 1e-6,
+        "left {left_without} kg without a cart, {left_one} with one that stayed"
+    );
+    assert_eq!(
+        cart_at(&sim, carts[0]),
+        (household, old_door),
+        "the cart stayed"
+    );
     assert!(pop.move_problems().is_empty());
 }
 

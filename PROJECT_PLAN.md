@@ -13729,6 +13729,184 @@ and M6a gives rivers a daily flow.
     ADR-0038 §6 and ADR-0044 §7's harm, beasts, goods and sludge sales are blocked; none of
     ADR-0039 to ADR-0043's or ADR-0045's revisit conditions holds, and ADR-0046 is with the owner.
 
+29. **What is open next, ranked (2026-12-01, made as 16 to 28 were, from a read-only survey on
+    verification `55945b0e` of §7's "Not yet" lines, the ADRs' "Deferred" and "Revisit when"
+    sections, §8 22 to 28 and §9 since 2026-11-17; every item of 28 is done or answered; backlog A
+    is closed, and B and C hold only revisit conditions not yet met: glass, lifts, engines common,
+    beasts kept, a non-pathogen harm model):**
+    1. *The 2026-12-01 head lived long, benched and promoted* (gate). Since development's
+       `3f858dbc`, verification carries carrying in the work a field still needs (`5b1d2bc7`), the
+       parcel offer worked out on first need (`52646d9f`), the seven scenes held again
+       (`61bf10e3`), wire 1.116 and the twenty-third coverage pass; each §9 entry still lists "Not
+       yet: the chain" or "the chain, a node3 bench against M9 and a long run". Run them on the
+       head, add a harvest year of village500 against `3f858dbc` (the bench is blind to harvest,
+       §9 2026-12-01), then promote under the standing authority (§9 2026-11-28). In the same
+       records commit, strike the stale "Not yet" lines in §7's giving-up entry (the chronicle
+       word, built 2026-11-29; "Gate C and the dashboard's Moves rows over a long run", answered
+       by long run 155; "the chain, a long run and a node3 bench", done 2026-11-29). Standing
+       authority. Saves 221 and wire 1.116 already carried; nothing new. Gates: chain, node3
+       bench, long run, harvest year. Small.
+    2. *A cart counted at the hearth but left at the old home* (fixes something wrong). Source:
+       §9 "Vehicles pulled are carrying capacity when giving up", "Not yet": "a vehicle whose way
+       to the hearth holds but not to the new home site counted yet left, a gap that is rare and
+       unmeasured"; §9 "Motor carts driven…", "Not yet", likewise. It is no longer unseen: after
+       carrying entered the work a field needs, `moving_with_carts` put the new home 20 m from the
+       hearth "where no way reached (`cart_way` none, while the hearth's held)", and the scene had
+       to lay lanes to keep its premise (§9 "Carrying counted in the work a field still needs").
+       `pulled_there` (`civ-agents/src/population/giving_up.rs` 1119) tests the way to the
+       settlement's hearth; `vehicles_move` then moves the cart only along a way to the new home
+       site. So the cart's payload is kept as carried while the cart stays in the old household's
+       name: goods arrive that nothing carried. Fix: on arrival, count a vehicle only where
+       `vehicles_move` will take it to the site the household moves to (its own test), so what
+       cannot come is left and booked as abandoned. The fail-before is `moving_with_carts` without
+       its lanes. Standing authority, under the owner's rule (brief §9.4: "each vehicle that a
+       way would bring (the `vehicles_move` test)"). No save or wire change. Gates: chain and long
+       run (the bench windows hold no giving-up move). Small.
+    3. *How villages that have never met come to know each other: research* (backlog E, research
+       gap; it unblocks the owner's choice in `docs/briefs/unseen-neighbours.md` §7, "no
+       recommendation yet"). The brief's §7 reading of 09-16, 04-04, 04-08 and 13-01 found
+       "None of them says how two groups that have never met first come to know each other", and
+       option (d) "needs a reason in the research for such trips and their frequency". A new
+       report (04-14 or 05-08): how far and how often farming households range beyond their
+       fields (firewood, wild food, stone, pasture, a search for new ground; day-long round
+       trips), how first contact between unacquainted hamlets begins (strangers, traders, herders,
+       seeking partners), and what figures exist. It ends in a recommendation among (d) to (g)
+       for the owner; it builds nothing. This is the cause behind the Moves amber (part 3 below).
+       Gate-neutral, no save or wire change, no gates. Small to medium.
+    4. *The dashboard's recurring ambers read: Neighbours, and the Gini's premise* (report-only;
+       backlog E). *Neighbours* was amber in long runs 155 and 46562709651 ("contact, but
+       nothing crossed", `civ-host/src/crossings.rs` 88). It has not been read since runs 49 to 56
+       (§9, which looked only at a red). Which pairs show it, and whether either side knew
+       anything the other did not? Every dashboard world founds its groups from the same content.
+       If nothing different is there to carry, the amber holds by construction, and whether to
+       grade such a pair grey is a dashboard criterion for the owner, as the price-convergence
+       fix was. *Wealth Gini* was amber in 155 (0.26–0.32), 46562709651 (0.29–0.36) and
+       46513149524 (0.17–0.31). The band is amber by design for hoe farmers "until a world has
+       the plough, traction, livestock or scarce land" (§9 2026-10-05; `dashboard.rs` 72–76). The
+       content has no plough and no beasts, but scarce land is unchecked: village500 met the
+       valley's field walk (§9 2026-11-29). Check whether any dashboard world's largest
+       settlement runs out of breakable ground within its walk in years 26–50. Scratch branch,
+       nothing kept. No gates. Small.
+    5. *What the newest slices come to in lived worlds* (report-only; a second reach probe). This
+       answers four "Not yet" or "watched" lines. (a) Tip capacity: "what follows a full tip in a
+       lived world is not yet seen". The M11 demo's tip, opened on day 201, was reckoned to fill
+       about 5½ years after opening, so an eight-year `m11_world` run would show whether
+       `tip_full` rises and a second tip opens. (b) Vehicles pulled on giving-up moves: "the run
+       report counts no vehicle pulled" (§9, the vehicles entry's famine wave). Add a report
+       counter (never saved) to `civ-host run`, `neighbours` and the dashboard. (c) Moves held by
+       the day's bound, which is the revisit condition of giving up's slice 2 (brief §3.6). (d)
+       Moves through the outlook's door in the dashboard's worlds, not only the famine wave. Its
+       answers decide item 13 and whether slice 2 is ever due. Standing authority. The counter
+       changes no world (digest-check it against its parent). No save or wire change. Gates:
+       chain for the counter; a demo run and the long run already due. Small to medium.
+    6. *Several members setting out for the same remainder at harvest* (diagnosis, then a fix if
+       it is one). Source: §9 "Carrying the sheaves home built": "The sessions gave 46 % more
+       hours than the loads took, as threshing's gave 3,903 hours for about 2,830 hours of
+       threshing (38 % more): a session's 60 minutes at least, and several members setting out
+       for the same remainder (recorded, not chased)." These are hours lost in the year's busiest
+       weeks. To check, in a harvest year of village500 (temporary prints, not kept): how many
+       hours are given to a remainder already spoken for, against the session floor's share.
+       Where members double-book, a remainder taken by one member's session should be counted
+       against the others' (a day's record, as the asks are, and saved if kept past midnight,
+       ADR-0011 §4). Standing authority. The fix may append within saves 221. No wire change.
+       Gates: chain, node3 bench, long run and a harvest year. Medium.
+    7. *A person moving house says where to, whom they carry and what they pull* (backlog E,
+       observer states). `frames/people.rs` `doing` gives a mover only "walking (moving house)"
+       or a hearth; no frame names the destination or exit, the carried members, the vehicles
+       pulled or what was left. Words in the kernel's `doing` and the household panel, for
+       example "moving house to Sedgestead, carrying Ama", "pulling the household's handcart to
+       Sedgestead" or "carried to Sedgestead by Tarran". A wire field only if the web needs one
+       (appended). No simulation change. Gates: chain; browser tests if the wire changes. Small.
+    8. *A harvest window profiled for exact cuts* (backlog E, speed). The parcel offer's 5.65 G
+       instructions a call showed that harvest-time cost hides from the node3 bench, which never
+       reaches a harvest (§9 2026-12-01). The bench puts village500 at 1.126–1.142 of M9 against
+       1.20. Run callgrind of village500 days about 181–190 (reaping, carrying) and 271–280 on the
+       head, and cut exactly anything worked out at every call but read rarely, as the parcel
+       offer was. Each cut is digest-equal on the four bench worlds and a harvest year. Standing
+       authority (ADR-0028 §1). No save or wire change. Gates: chain, node3 bench and harvest
+       year; a long run only if a cut is not digest-equal. Medium.
+    9. *The twenty-fourth coverage pass* (backlog E): items 2, 5's counter, 6's fix and 8's cuts
+       broken line by line against their tests, once they land. Gate-neutral. Gates: chain only.
+       Small.
+    10. *The notables' gate's t over recent runs* (report-only; backlog E, "a gate on a test of
+        both runs' spreads"). Long runs now carry 40 notables runs a side. Tabulate the gate's t
+        and least detectable difference (9245c51) over the last five long runs. Does the 2026-11-21
+        sign persist (valley proposals t +2.63, coast enacted +2.38, fewer with the tier on)? It
+        informs §8 22 fifth and 23 seventeenth ("Does the notables tier under-propose?"), both the
+        owner's; the criterion is not changed. No gates. Small.
+    11. *A household's own gifts counted back as others' spare* (report-only). Source: §9 "The
+        twenty-third coverage pass", "One observation for the owner, not a fault: a household
+        holding food above twice the days it keeps gives it to its neighbours within days, and at
+        its night counts their spare, which came from it, among what it may share in." To count,
+        in the famine wave and a dashboard world: how often an outlook or hazard reckoning counts
+        as others' spare food the household gave within its keep's days, and whether that ever
+        decides staying. It reports to the owner, beside destination-crowding (the same
+        reckoning); nothing changes. No gates. Small.
+    12. *Bounded hiring re-measured over seeds and years* (report-only). The NUDGE's own revisit
+        (§9 2026-11-29): "re-measure with more seeds over several years when a long run carries
+        the record, and raise `hire_search` only if reaping's unfilled share stays higher under
+        the cap". The counters sit on `claude/hire-revisit` (`9a58974a`). Run two-year three400
+        on four or more seeds at 8,4 and unbounded on the homelab, rather than adding the
+        counters' lock to every long run. Standing authority; a settings change, if any, is the
+        owner's (the owner chose the settings). No gates for the report. Medium.
+    13. *The vehicles' remaining "Not yet"s, if item 5 finds vehicles pulled*: a boat's water
+        journey timed apart from the walkers, a puller's harder walk, a motor cart's drive timed,
+        and vehicles on a move to an exit ("An exit counts no vehicle in this slice"). Source:
+        §7's giving-up entry; §9's vehicles and motor-cart entries; ADR-0018's 2026-12-01
+        amendment ("the water journey's own timing is a later slice's"). Standing authority, an
+        ADR-0018 amendment; build only if lived worlds pull vehicles (the reach probe of 28.7 saw
+        none taken up, and the famine runs name none). It may append within saves 221. Gates:
+        chain, long run (no bench window moves). Medium.
+    **Waiting on the owner (not ranked):**
+    - `docs/briefs/destination-crowding.md` §5: (1) crowding, (a) divide the expected spare
+      among those known to be going (recommended), (b) weigh a fresh sighting more, or (c) leave
+      it; (2) goods left behind, (d) weigh them (recommended) or (e) leave them. Item 11 reports
+      beside it.
+    - `docs/briefs/unseen-neighbours.md` §7: how villages beyond daily reach first meet, (d)
+      longer trips that already exist, (e) word from outside, (f) seeking out neighbours or (g)
+      leave it; no recommendation yet (item 3 is to give one).
+    - Whether the node3 bench should time a harvest (ADR-0028 §1; §9 2026-12-01, "A plan keeper's
+      parcel offer worked out only when a home is weighed, and the node3 bench's blind spot at
+      harvest"). Until then, harvest-time cost is judged by a year of village500, interleaved.
+    - Still with the owner from earlier lists, unchanged: ADR-0046 (proposed); 23's fourteenth
+      to twenty-first (save-format or ADR questions); picking salvage only to sell (ADR-0044 §2;
+      28's eighth); giving up's slices 3 and 4 (their own reviews; the brief's §3.6–§3.7);
+      Unreal work (the owner's PC).
+    **Revisit conditions found true on this survey:**
+    - ADR-0028, "A mode, plan or building feature … adds more than a fifth to a person-day's
+      cost": true at harvest. The plan keeper's parcel offer put village500's days 271–300 at
+      1,186 against 899 ms a day once a town plan with a keeper was in force. It was cut exactly
+      (`52646d9f`; §9 2026-12-01), and the bench's blindness to it is now the owner's question
+      above. The asks' first fix (gate100k 4.235×, bench 158) was replaced before promotion (§9
+      2026-11-29).
+    - ADR-0018, "The map gains an outside world with stocks and prices (trade or migration beyond
+      the edge)": true in part. Migration beyond the edge exists since giving up's slice 1 (exits
+      known and taken; 40 left the map in long run 46562709651). There are still no outside
+      stocks or prices. It was acted on by ADR-0018's amendments of 2026-11-28 to 2026-12-01; the
+      remainder is slice 4 (brief §3.7), which waits on its own review.
+    - ADR-0034, "Maps need edges that lead off the map for rail to matter beyond payload": true in
+      part. Edges that lead off the map now exist (slice 1's exits), but no way or line reaches
+      one and nothing lies beyond. It matters only with slice 4's "ways or lines reaching the
+      edge, with posted runs, fares" (brief §3.7), the same review.
+    - Checked and not true: ADR-0037 and ADR-0042 (no glass good in content; no frame past four
+      storeys, 28); ADR-0038 (no beasts; no harm model); ADR-0041 (no sewer laid in demo 160);
+      ADR-0045 ("A disease that passes by food but not by water": dysentery and cholera pass by
+      water and household, smallpox by household and company); ADR-0012 (emmer the only crop);
+      ADR-0033 (the M10 demo set mills in years 9 to 11); ADR-0029 (no husbandry). ADR-0039 to
+      ADR-0043 are as 28 found them.
+    **Recurring dashboard ambers:**
+    - *Moves*: amber in long runs 159, 162, 46513149524 (worlds 1 and 5 with no moves between
+      settlements) and 46562709651; green in 155. Investigated: `unseen-neighbours` and its
+      build found that daily walks reach at most 1.8 to 2.1 km from home while the other hearths
+      lie 3.2 to 4.9 km off, and the valley hides most smoke. The cause is known; the remedy is
+      the owner's (§7 above), and item 3 serves it.
+    - *Neighbours*: amber in 155 and 46562709651, not investigated since runs 49 to 56: item 4.
+    - *Wealth Gini*: amber in 155, 46562709651 and 46513149524. It is amber by design for hoe
+      farmers (§9 2026-10-05). Its premise that land is not scarce has not been checked against
+      the dashboard's worlds: item 4.
+    - Long runs 159 (4 amber) and 162 (3 amber) name only Moves in §9; their other ambers should
+      be read from the runs' artifacts when item 4 is done.
+
 ---
 
 ## 9. Decisions log

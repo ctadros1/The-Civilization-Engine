@@ -163,7 +163,7 @@ One more option, from reading the dashboard rather than the research:
   - So the open choice is among (d) to (g).
 
 **Research read, and a recommendation (2026-12-01; §8 29, third item; the full note with its
-sources and confidence is kept with the plan's research: `first-contact-research.md`).**
+sources and confidence is [first-contact-research.md](first-contact-research.md)).**
 
 - **What was found** (each from its own source; figures marked second-hand are taken from another
   paper's account):

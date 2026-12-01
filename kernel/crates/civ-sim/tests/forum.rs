@@ -923,7 +923,29 @@ fn a_case_waiting_before_a_hearer_whose_term_ends_goes_to_the_gathering_or_their
             Some(next) => {
                 assert_eq!(c.forum, Some(next), "{c:?}");
                 assert!(!before_the_gathering(&sim, id));
-                sim.advance_minutes(DAY).expect("advances");
+                // The successor sits that evening: the forum sits on the case, the successor
+                // drawn, and they come. Whether a sitter comes to the hearth is the evening's
+                // choice, which `a_forum_sits_the_evening_after_a_case_is_brought_and_hears_it_by_
+                // those_who_came` follows, holding its hearer away as this holds the successor
+                // there. The scene is about whose the case is once the term ends (2026-12-01:
+                // with carrying counted in the work a field still needs, the successor's
+                // afternoon went to digging clay, and that evening they kept company at the
+                // hearth instead of sitting).
+                let successor = hh[3].1[0];
+                let evening = DAY - sim.now().minutes().rem_euclid(DAY) - 30;
+                sim.advance_minutes(evening).expect("advances");
+                {
+                    let t = sim.people_mut_for_tests().polities[pi]
+                        .sitting
+                        .as_mut()
+                        .expect("the forum sits tonight");
+                    assert_eq!(t.law, next);
+                    assert_eq!(t.sitters(id), Some(&[successor][..]), "{t:?}");
+                    if let Err(at) = t.present.binary_search(&successor) {
+                        t.present.insert(at, successor);
+                    }
+                }
+                sim.advance_minutes(DAY - evening).expect("advances");
                 let c = find(&sim, id);
                 assert_ne!(c.stage, CaseStage::Open, "{c:?}");
                 assert_eq!(

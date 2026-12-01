@@ -608,8 +608,19 @@ fn a_recognized_organization_s_members_owe_no_duty_on_its_goods() {
     assert!(until_bought(&mut sc, 10), "a purchase away");
     let c = compliance_of(&sc.sim, duty);
     assert_eq!(c.complied + c.evaded, 1, "{c:?}");
-    // Recognized by its polity, it owes none.
+    // Recognized by its polity, it owes none. Its member keeps belonging through the scene's
+    // days: the scene is about the duty a recognized organization's members are spared, not
+    // about whether belonging is worth it to one whose household sells no tools, who gives it up
+    // at their monthly review and leaves it with nobody, ended (2026-12-01: with carrying
+    // counted in the work a field still needs, the trip to the seller came six days on, after
+    // that review on the fourth, where it had come on the scene's first day).
     let mut sc = scene();
+    sc.sim
+        .rules_mut_for_tests()
+        .expect("rules of its own")
+        .people
+        .faction
+        .leave_margin = 1e9;
     let buyer = adult_of(&sc.sim, sc.buyer);
     let org = organization(&mut sc, buyer, Admit::Open, Decides::Organizer);
     let duty = law(&mut sc.sim, sc.a, "core:policy/duty_on_tools", 0.5, None);

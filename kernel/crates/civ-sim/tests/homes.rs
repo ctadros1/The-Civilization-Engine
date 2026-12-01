@@ -542,6 +542,15 @@ fn a_finished_granary_raises_what_the_hut_has_no_room_for() {
     assert!(raised > open + 500.0, "{raised} kg against {open} kg");
 }
 
+/// Timber a household of world 3 can spare that pays for a workshop with places for five (999 h
+/// of work) but not one for ten (1,783 h): it puts 0.3 of what it can spare, at its own cost of
+/// cutting timber, into a building. That cost moves within the household's first day, from
+/// 0.125 h a kilogram to 0.083 and back near it, so the means run from 1,095 h to 1,650 h. At
+/// 40,000 kg they fell to 998 h at the lower cost, a workshop's hour short, and a household that
+/// set to building in that hour began a larger hut instead (2026-12-01: carrying counted in the
+/// work a field still needs moved its day by minutes onto that hour).
+const WORKSHOP_TIMBER_KG: f64 = 44_000.0;
+
 /// A workshop of `household` making sickles, as if `at_once` of its people had just worked for it
 /// at once: its id.
 fn busy_firm(sim: &mut Sim, household: PermanentId, at_once: u8) -> PermanentId {
@@ -563,7 +572,7 @@ fn busy_firm(sim: &mut Sim, household: PermanentId, at_once: u8) -> PermanentId 
 #[test]
 fn a_firm_with_more_at_work_than_a_home_has_room_for_builds_a_workshop() {
     // Its means are timber it can spare, which takes no room under a roof: no store is wanted.
-    let (mut sim, household, home) = housed_framers(3, "core:good/timber", 40_000.0);
+    let (mut sim, household, home) = housed_framers(3, "core:good/timber", WORKSHOP_TIMBER_KG);
     let firm = busy_firm(&mut sim, household, 3);
     let b = second_building(&mut sim, household, 20).expect("it begins a workshop");
     assert_eq!(b.spec.program, "core:building/workshop");
@@ -733,7 +742,7 @@ fn a_firm_busier_than_any_workshop_gets_the_largest() {
 fn a_firm_too_busy_to_house_leaves_the_next_firm_its_workshop() {
     // The means pay for a small workshop, not the largest: the busiest firm gets none, and the
     // next gets its own rather than nothing being built.
-    let (mut sim, household, _) = housed_framers(3, "core:good/timber", 40_000.0);
+    let (mut sim, household, _) = housed_framers(3, "core:good/timber", WORKSHOP_TIMBER_KG);
     let crowded = busy_firm(&mut sim, household, 60);
     let busy = busy_firm(&mut sim, household, 3);
     let b = second_building(&mut sim, household, 20).expect("it begins a workshop");

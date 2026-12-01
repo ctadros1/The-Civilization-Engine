@@ -336,11 +336,17 @@ fn another_polity_s_duty_binds_nobody_of_this_one() {
 
 #[test]
 fn an_embargo_kept_turns_the_trip_to_its_doors_away() {
+    // Ten days, as the duty's scenes give the trip: who goes, and when, is drawn among the day's
+    // choices, and the trip a walk of an hour and three quarters each way is seldom the likeliest
+    // (2026-12-01: with carrying counted in the work a field still needs, the free household was
+    // drawn to its building work through the four days this gave; it had gone on the first).
+    // The embargo is kept as long.
+    const DAYS: i64 = 10;
     let mut free = scene();
-    assert!(until_bought(&mut free, 4).is_some(), "without it, they buy");
+    assert!(until_bought(&mut free, DAYS).is_some(), "without it, they buy");
     let mut sc = scene();
     let embargo = law(&mut sc.sim, sc.a, "core:policy/embargo", 0.0, Some(sc.b));
-    let bought = until_bought(&mut sc, 4);
+    let bought = until_bought(&mut sc, DAYS);
     let l = the_law(&sc.sim, embargo);
     // Every one of them knows it and keeps it (the norms they hold weigh toward keeping a law):
     // nobody goes, and none broke it.

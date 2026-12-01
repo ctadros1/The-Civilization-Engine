@@ -2375,11 +2375,15 @@ fn a_sickhouse_admits_the_untended_severe_and_they_are_tended_there() {
     assert_eq!(sim.people().polities[pi].sickhouse, Some(building));
     let (_, beds) = sim.with_ctx_for_tests(|pop, ctx| pop.sickhouse_for_tests(ctx, pi));
     assert!(beds >= 4, "{beds} beds");
-    // Smallpox comes; an untended severe case is admitted.
+    // Smallpox comes; an untended severe case is admitted. Each day is looked at a minute after
+    // the midnight that admits, so the care they had before is read before anyone tends them
+    // there that day (2026-12-01: read at eight in the morning, four carers had already tended
+    // them there, and the look a quarter day on found those four among the day's carers before
+    // anyone had tended them since).
     sim.plague(index, SMALLPOX).expect("brought");
     let mut lying = Vec::new();
     for _ in 0..80 {
-        sim.advance_minutes(DAY).expect("lives");
+        to_morning(&mut sim, 1);
         let (now_lying, _) = sim.with_ctx_for_tests(|pop, ctx| pop.sickhouse_for_tests(ctx, pi));
         if !now_lying.is_empty() {
             lying = now_lying;

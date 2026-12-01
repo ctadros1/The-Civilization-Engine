@@ -358,7 +358,11 @@ fn a_household_with_no_firewood_weighs_fetching_it_from_another_settlement_by_re
     // asked in what it wants, and a seller short of a tool asks that tool, which a buyer from
     // elsewhere seldom holds to spare. The scene is about the fetch, not the seller's tools (§8
     // 21, seventh: a world moved by fuel weighed with hunger left this seller 0.2 of a hoe short,
-    // and it asked hoes for its wood instead of grain).
+    // and it asked hoes for its wood instead of grain). It holds a quarter of a tool beyond what
+    // it keeps, less than it would offer: stocked to the keep alone, the wear of the day before its
+    // next review of its offers left it a hair short of a hoe (2026-12-01: once carrying counted
+    // in the work a field still needs, it had gathered no firewood of its own to spare by its
+    // review of the first week, so its wood was first offered at the next, which asked hoes).
     let stocked = |sim: &mut Sim| {
         set(sim, seller, &[("core:good/firewood", 600.0)]);
         let keep = sim.with_ctx_for_tests(|pop, ctx| pop.keep_for_tests(ctx, seller));
@@ -379,7 +383,7 @@ fn a_household_with_no_firewood_weighs_fetching_it_from_another_settlement_by_re
             .find(|x| x.id == seller)
         {
             for g in tools {
-                x.stores[g] = x.stores[g].max(keep.get(g).copied().unwrap_or(0.0));
+                x.stores[g] = x.stores[g].max(keep.get(g).copied().unwrap_or(0.0) + 0.25);
             }
         }
     };

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { FIELD_LEGEND, fieldAt, fieldKey, fieldLook, hireText, tenureText } from "../src/fields.js";
+import { FIELD_LEGEND, fieldAt, fieldKey, fieldLook, hireText, sheavesText, tenureText } from "../src/fields.js";
 import type { FieldInfo, GoodInfo } from "../src/net/messages.js";
 
 function field(over: Partial<FieldInfo> = {}): FieldInfo {
@@ -33,6 +33,7 @@ function field(over: Partial<FieldInfo> = {}): FieldInfo {
     hireHours: 0,
     hireKgPerHour: 0,
     hireGood: -1,
+    homeKg: 0,
     ...over,
   };
 }
@@ -106,11 +107,31 @@ describe("field work offered for hire (wire 1.115)", () => {
     expect(hireText(field({ hireTask: 4, hireHours: 2, hireKgPerHour: 0.4, hireGood: 9 }), goods)).toBe(
       "hiring 2.0 h of preparing and sowing at 0.40 kg of grain an hour",
     );
+    // Wire 1.116: carrying the sheaves home, code 5.
+    expect(hireText(field({ hireTask: 5, hireHours: 6, hireKgPerHour: 0.3, hireGood: 0 }), goods)).toBe(
+      "hiring 6.0 h of carrying sheaves home at 0.30 kg of emmer an hour",
+    );
   });
 
   it("says nothing when none is offered, or from an older kernel", () => {
     expect(hireText(field(), goods)).toBe("");
     expect(hireText(field({ hireTask: 1, hireHours: 0, hireKgPerHour: 0.5, hireGood: 0 }), goods)).toBe("");
     expect(hireText(field({ hireTask: 7, hireHours: 5, hireKgPerHour: 0.5, hireGood: 0 }), goods)).toBe("");
+  });
+});
+
+describe("where a field's sheaves lie (wire 1.116)", () => {
+  it("says how much lies at the field and how much is home, of the sheaves not yet threshed", () => {
+    expect(sheavesText(field({ stage: "reaped", sheavesKg: 400 }))).toBe("sheaves: 400 kg at the field");
+    expect(sheavesText(field({ stage: "reaped", sheavesKg: 400, homeKg: 150 }))).toBe(
+      "sheaves: 250 kg at the field, 150 kg at home",
+    );
+    expect(sheavesText(field({ stage: "reaped", sheavesKg: 400, homeKg: 400 }))).toBe("sheaves: 400 kg at home");
+  });
+
+  it("says nothing when none wait to be threshed, and never more home than in all", () => {
+    expect(sheavesText(field())).toBe("");
+    expect(sheavesText(field({ stage: "reaped", sheavesKg: 0, homeKg: 0 }))).toBe("");
+    expect(sheavesText(field({ stage: "reaped", sheavesKg: 100, homeKg: 120 }))).toBe("sheaves: 100 kg at home");
   });
 });

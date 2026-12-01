@@ -142,12 +142,14 @@ export function spread(
   return out;
 }
 
-/** Wire 1.114: the field work done for hire, by the person's hired task, for the panel. */
+/** Wire 1.114: the field work done for hire, by the person's hired task, for the panel (5, carrying
+ * the sheaves home, since wire 1.116). */
 const HIRED_WORK: Record<number, string> = {
   1: "Reaping for hire",
   2: "Threshing for hire",
   3: "Preparing ground for hire",
   4: "Sowing for hire",
+  5: "Carrying sheaves home for hire",
 };
 
 /**

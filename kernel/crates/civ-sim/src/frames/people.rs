@@ -1171,9 +1171,9 @@ fn hired_field_task(sim: &Sim, p: &Person) -> Option<Option<civ_land::FieldTask>
 }
 
 /// The field work person `p` is at for hire, if they are working another household's field for
-/// hire: what the field needs now says which (§8 21, twelfth), reaping when it needs nothing
-/// else, and for carrying the sheaves home, which the wire has no word for yet (2026-11-30);
-/// `None` otherwise (wire 1.114, with [`doing`]'s words).
+/// hire: what the field needs now says which (§8 21, twelfth), carrying the sheaves home while
+/// any lie at the field (wire 1.116), and reaping when it needs nothing else; `None` otherwise
+/// (wire 1.114, with [`doing`]'s words).
 pub fn hired_task(sim: &Sim, p: &Person) -> wire::HiredTask {
     let Some(task) = hired_field_task(sim, p) else {
         return wire::HiredTask::None;
@@ -1182,6 +1182,7 @@ pub fn hired_task(sim: &Sim, p: &Person) -> wire::HiredTask {
         Some(civ_land::FieldTask::Thresh) => wire::HiredTask::Thresh,
         Some(civ_land::FieldTask::Prepare) => wire::HiredTask::Prepare,
         Some(civ_land::FieldTask::Sow) => wire::HiredTask::Sow,
+        Some(civ_land::FieldTask::Carry) => wire::HiredTask::Carry,
         _ => wire::HiredTask::Reap,
     }
 }
@@ -1191,9 +1192,8 @@ pub fn doing(sim: &Sim, p: &Person) -> String {
     let def = sim.rules.catalog.activities.get(usize::from(p.act.def));
     // Work for hire on a field is reaping another household's crop (§8 17, fourth; §8 18,
     // fourth), or threshing its sheaves (§8 21, twelfth): said as such, not as a workshop's hand.
-    let carrying = hired_field_task(sim, p) == Some(Some(civ_land::FieldTask::Carry));
     let what = match hired_task(sim, p) {
-        wire::HiredTask::Reap if carrying => "carrying sheaves home for wages",
+        wire::HiredTask::Carry => "carrying sheaves home for wages",
         wire::HiredTask::Thresh => "threshing for wages",
         wire::HiredTask::Prepare => "preparing ground for wages",
         wire::HiredTask::Sow => "sowing for wages",

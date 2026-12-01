@@ -160,13 +160,15 @@ fn stage_words(f: &Field, crop: &CropParams, day: i64) -> String {
     }
 }
 
-/// The wire's word for the field work offered for hire (wire 1.115).
+/// The wire's word for the field work offered for hire (wire 1.115; carrying the sheaves home
+/// since wire 1.116).
 fn hire_task(t: FieldTask) -> wire::HiredTask {
     match t {
         FieldTask::Reap => wire::HiredTask::Reap,
         FieldTask::Thresh => wire::HiredTask::Thresh,
         FieldTask::Prepare => wire::HiredTask::Prepare,
         FieldTask::Sow => wire::HiredTask::Sow,
+        FieldTask::Carry => wire::HiredTask::Carry,
         _ => wire::HiredTask::None,
     }
 }
@@ -239,6 +241,8 @@ pub fn fields_response(sim: &mut Sim) -> Vec<u8> {
                     hire_hours: hire.map_or(0.0, |o| o.hours as f32),
                     hire_kg_per_hour: hire.map_or(0.0, |o| o.kg_per_hour as f32),
                     hire_good: hire.map_or(-1, |o| i32::try_from(o.good).unwrap_or(-1)),
+                    // Of those sheaves, the grain carried home (wire 1.116).
+                    home_kg: f.home_kg,
                 },
             )
         })

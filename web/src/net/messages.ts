@@ -451,6 +451,7 @@ export interface FieldInfo {
   /** Sown and ripe, waiting to be reaped. */
   ripe: boolean;
   expectedKg: number;
+  /** Reaped and not yet threshed, kilograms: at the field and at home together. */
   sheavesKg: number;
   harvests: number;
   /** Rendered by the kernel: "growing; ripe in about 20 days". */
@@ -466,13 +467,17 @@ export interface FieldInfo {
   waterHad: number;
   soilWater: number;
   /** Wire 1.115: the field work the household that works it would hire now for this field (0
-   * none, 1 reaping, 2 threshing, 3 preparing ground, 4 preparing and sowing), the hours of a
+   * none, 1 reaping, 2 threshing, 3 preparing ground, 4 preparing and sowing, 5 carrying the
+   * sheaves home since wire 1.116), the hours of a
    * capable adult's work wanted, and the pay for an hour in kilograms of `hireGood` (an index into
    * Welcome.goods; -1 for none). None, 0 and -1 from an older kernel. */
   hireTask: number;
   hireHours: number;
   hireKgPerHour: number;
   hireGood: number;
+  /** Wire 1.116: of `sheavesKg`, the grain carried home and not yet threshed; the rest lies at
+   * the field. 0 from an older kernel. */
+  homeKg: number;
 }
 
 /** Ground worn by walking in one tile of cells (M1 slice F), as last surveyed. */
@@ -914,7 +919,8 @@ export interface PersonInfo {
    * record they are writing, and what they read toward from a record; empty for none. */
   letters: string;
   /** Wire 1.114: the field work they are at for hire, by what the field needs now (0 none, 1
-   * reaping, 2 threshing, 3 preparing ground, 4 sowing); 0 from an older kernel. */
+   * reaping, 2 threshing, 3 preparing ground, 4 sowing, 5 carrying the sheaves home since wire
+   * 1.116); 0 from an older kernel. */
   hiredTask: number;
 }
 
@@ -2105,6 +2111,10 @@ export interface TipInfo {
   tippedKg: number;
   openKg: number;
   words: string;
+  /** Wire 1.116: how full it is, cubic metres filled of those it holds (capacity 0 for a tip with
+   * no ground, which never fills, and from an older kernel). */
+  filledM3: number;
+  capacityM3: number;
 }
 
 export interface WaterInfo {
@@ -3589,6 +3599,8 @@ function water(w: W.Water): WaterInfo {
       tippedKg: v.tippedKg(),
       openKg: v.openKg(),
       words: v.words() ?? "",
+      filledM3: v.filledM3(),
+      capacityM3: v.capacityM3(),
     });
   }
   return { rev: Number(w.rev()), wells, springs, flow: w.flow(), banks, flooded, mills, tips };
@@ -3939,6 +3951,7 @@ function fields(f: W.Fields): { rev: number; fields: FieldInfo[] } {
       hireHours: x.hireHours(),
       hireKgPerHour: x.hireKgPerHour(),
       hireGood: x.hireGood(),
+      homeKg: x.homeKg(),
     });
   }
   return { rev: Number(f.rev()), fields: out };

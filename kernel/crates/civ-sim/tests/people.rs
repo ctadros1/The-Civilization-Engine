@@ -3187,8 +3187,8 @@ fn the_person_frame_names_the_field_work_done_for_hire() {
         assert_eq!(got, task, "{s:?}");
         assert!(doing.contains(words), "{s:?}: {doing}");
     }
-    // Sheaves still at the field are carried home for hire (2026-11-30): the wire has no word
-    // for it yet and says reaping; the words say carrying.
+    // Sheaves still at the field are carried home for hire (2026-11-30), and the wire says so
+    // (wire 1.116, code 5, appended).
     stage(&mut sim, civ_land::FieldStage::Reaped, 0.0);
     for f in sim.land_mut_for_tests().fields.iter_mut() {
         if f.id == field {
@@ -3196,8 +3196,28 @@ fn the_person_frame_names_the_field_work_done_for_hire() {
         }
     }
     let (got, doing) = read(&sim);
-    assert_eq!(got, wire::HiredTask::Reap);
+    assert_eq!(got, wire::HiredTask::Carry);
     assert!(doing.contains("carrying sheaves home for wages"), "{doing}");
+    // Some carried home and some still at the field: still carrying, before threshing.
+    for f in sim.land_mut_for_tests().fields.iter_mut() {
+        if f.id == field {
+            f.home_kg = 5.0;
+        }
+    }
+    assert_eq!(read(&sim).0, wire::HiredTask::Carry);
+    // The codes are the wire's, appended and never renumbered.
+    assert_eq!(
+        [
+            wire::HiredTask::None,
+            wire::HiredTask::Reap,
+            wire::HiredTask::Thresh,
+            wire::HiredTask::Prepare,
+            wire::HiredTask::Sow,
+            wire::HiredTask::Carry,
+        ]
+        .map(|t| t.0),
+        [0, 1, 2, 3, 4, 5]
+    );
     // At other work aimed at the same field, there is no hired task.
     let farm = rules
         .catalog
@@ -3255,6 +3275,7 @@ fn the_fields_frame_carries_the_field_work_offered_for_hire() {
                     civ_land::FieldTask::Thresh => wire::HiredTask::Thresh,
                     civ_land::FieldTask::Prepare => wire::HiredTask::Prepare,
                     civ_land::FieldTask::Sow => wire::HiredTask::Sow,
+                    civ_land::FieldTask::Carry => wire::HiredTask::Carry,
                     other => panic!("{other:?} is not offered for hire"),
                 };
                 assert_eq!(f.hire_task(), want);
@@ -3283,6 +3304,55 @@ fn the_fields_frame_carries_the_field_work_offered_for_hire() {
         Some((task, hours, kg_per_hour))
     );
     assert_eq!(civ_sim::frames::fields::fields_response(&mut sim), payload);
+}
+
+/// The observer's field-hire offers carry carrying too (wire 1.116, backlog E's observer
+/// states): once a household short of hands has nothing left to reap and its sheaves lie at the
+/// field, the carrying it offers is on the field it is for, as carrying (code 5), not as reaping
+/// or none.
+#[test]
+fn the_fields_frame_carries_the_carrying_offered_for_hire() {
+    use civ_schema::{flatbuffers, wire};
+    let (mut sim, employer, _, fields, _) = short_of_hands_at_the_harvest(400.0);
+    let now = sim.now();
+    // Every field of its reaped today, more sheaves lying at each than its people could carry
+    // before they spoil.
+    for f in sim.land_mut_for_tests().fields.iter_mut() {
+        if fields.contains(&f.id) {
+            f.stage = civ_land::FieldStage::Reaped;
+            f.stage_since = now;
+            f.work_h = 0.0;
+            (f.sheaves_kg, f.home_kg) = (50_000.0, 0.0);
+        }
+    }
+    let (task, hours, kg_per_hour) = sim
+        .with_ctx_for_tests(|pop, ctx| pop.field_hire_for_tests(ctx, employer))
+        .expect("it offers carrying");
+    assert_eq!(task, civ_land::FieldTask::Carry);
+    let offers = sim.field_hire_offers();
+    let (_, offer) = offers
+        .iter()
+        .find(|(h, _)| *h == employer)
+        .copied()
+        .expect("the household's offer is read");
+    assert!(fields.contains(&offer.field), "for one of its own fields");
+    let payload = civ_sim::frames::fields::fields_response(&mut sim);
+    let response = flatbuffers::root::<wire::Response>(&payload).expect("a response");
+    let list = response
+        .body_as_fields()
+        .expect("fields")
+        .fields()
+        .expect("a list");
+    let f = list
+        .iter()
+        .find(|f| f.id() == offer.field.get())
+        .expect("the field offered");
+    assert_eq!(f.hire_task(), wire::HiredTask::Carry);
+    assert_eq!(f.hire_task().0, 5);
+    assert_eq!(f.hire_hours(), hours as f32);
+    assert_eq!(f.hire_kg_per_hour(), kg_per_hour as f32);
+    // Its sheaves all at the field: none home yet.
+    assert_eq!((f.sheaves_kg(), f.home_kg()), (50_000.0, 0.0));
 }
 
 /// §8 23, fifth (run 100's probe: of 1,110 sessions of field work by hands of another settlement,

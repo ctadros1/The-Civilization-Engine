@@ -157,9 +157,10 @@ change to them is recorded here.
   those at home lose nothing. A field whose sheaves are all lost there lies fallow.
 - **Saves.** The `Field` table appends `home_known` and `home_kg` (ids 34 and 35) within the
   unreleased saves 221. A save without `home_known` (every save before this amendment) loads every
-  reaped field's sheaves as at home, as they were then, so nothing reaped is carried again. No
-  wire change: the observer's `sheaves_kg` reads both amounts together, and a hired carrier is
-  shown as reaping on the wire (the words say carrying). **Not yet:** a wire word for each.
+  reaped field's sheaves as at home, as they were then, so nothing reaped is carried again. On
+  the wire (1.116, 2026-12-01) the observer's `sheaves_kg` reads both amounts together, as
+  before, and the appended `home_kg` the part of it at home; a hired carrier's task is the
+  appended `HiredTask.Carry`, no longer shown as reaping.
 
 ## Consequences
 

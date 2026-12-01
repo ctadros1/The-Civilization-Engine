@@ -1322,6 +1322,57 @@ fn a_full_tip_takes_no_more_and_the_heap_stays_at_home() {
     assert!(words.ends_with(&format!("; on {area:.0} m²")), "{words}");
 }
 
+/// The observer reads how full a tip is in numbers (wire 1.116, backlog E's observer states):
+/// the water frame's `filled_m3` and `capacity_m3` are the tip's fill as the people reckon it
+/// (`tip_fill`), and its words keep saying the same.
+#[test]
+fn the_observer_reads_a_tip_s_fill_and_capacity_in_cubic_metres() {
+    let mut sim = world_with(5);
+    sim.advance_minutes(2 * DAY).expect("advances");
+    let def = tip_def(&sim);
+    let (_, tip) = the_law_passed(&mut sim);
+    tip.expect("a place qualifies in this valley");
+    let g = sim.land().tips.list[0];
+    let seen = |sim: &Sim| {
+        let bytes = civ_sim::frames::water::water_response(sim);
+        let response =
+            civ_schema::flatbuffers::root::<civ_schema::wire::Response>(&bytes).expect("wire");
+        let water = response.body_as_water().expect("water");
+        let t = water.tips().expect("tips").get(0);
+        (
+            t.filled_m3(),
+            t.capacity_m3(),
+            t.words().unwrap_or_default().to_owned(),
+        )
+    };
+    // Opened: empty, holding its ground's area raised `fill_m`.
+    let area = f64::from(g.rect.w) * f64::from(g.rect.h) / 1e4;
+    let (filled, capacity, _) = seen(&sim);
+    assert_eq!(filled, 0.0);
+    assert_eq!(capacity, (area * f64::from(def.fill_m)) as f32);
+    assert!(capacity > 0.0);
+    // Half full, then full: the numbers are the people's, and the words agree.
+    for share in [0.5, 1.0] {
+        fill_tip(&mut sim, 0, share);
+        let f = fill_of(&sim, 0).expect("a tip with ground");
+        let (filled, capacity, words) = seen(&sim);
+        assert_eq!(
+            (filled, capacity),
+            (f.filled_m3 as f32, f.capacity_m3 as f32)
+        );
+        assert!(
+            (f64::from(filled) - share * f.capacity_m3).abs() < 1e-3 * f.capacity_m3,
+            "{share}: {filled} of {capacity}"
+        );
+        let said = if f.full() {
+            format!("; full, {:.0} of its {:.0} m³", f.filled_m3, f.capacity_m3)
+        } else {
+            format!("; {:.0} of its {:.0} m³ filled", f.filled_m3, f.capacity_m3)
+        };
+        assert!(words.contains(&said), "{words}");
+    }
+}
+
 /// A full tip raises `tip_full` for the households that would carry there (ADR-0038's amendment of
 /// 2026-11-30), and a review puts another tip before the gathering on it; passed, its tip is
 /// sited clear of the full one's ground, households carry there and the issue is answered.

@@ -1245,15 +1245,16 @@ impl ::flatbuffers::SimpleToVerifyInSlice for SpanKind {}
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
 pub const ENUM_MIN_HIRED_TASK: u8 = 0;
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
-pub const ENUM_MAX_HIRED_TASK: u8 = 4;
+pub const ENUM_MAX_HIRED_TASK: u8 = 5;
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
 #[allow(non_camel_case_types)]
-pub const ENUM_VALUES_HIRED_TASK: [HiredTask; 5] = [
+pub const ENUM_VALUES_HIRED_TASK: [HiredTask; 6] = [
   HiredTask::None,
   HiredTask::Reap,
   HiredTask::Thresh,
   HiredTask::Prepare,
   HiredTask::Sow,
+  HiredTask::Carry,
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
@@ -1266,15 +1267,17 @@ impl HiredTask {
   pub const Thresh: Self = Self(2);
   pub const Prepare: Self = Self(3);
   pub const Sow: Self = Self(4);
+  pub const Carry: Self = Self(5);
 
   pub const ENUM_MIN: u8 = 0;
-  pub const ENUM_MAX: u8 = 4;
+  pub const ENUM_MAX: u8 = 5;
   pub const ENUM_VALUES: &'static [Self] = &[
     Self::None,
     Self::Reap,
     Self::Thresh,
     Self::Prepare,
     Self::Sow,
+    Self::Carry,
   ];
   /// Returns the variant's name or "" if unknown.
   pub fn variant_name(self) -> Option<&'static str> {
@@ -1284,6 +1287,7 @@ impl HiredTask {
       Self::Thresh => Some("Thresh"),
       Self::Prepare => Some("Prepare"),
       Self::Sow => Some("Sow"),
+      Self::Carry => Some("Carry"),
       _ => None,
     }
   }
@@ -22918,6 +22922,7 @@ impl<'a> FieldInfo<'a> {
   pub const VT_HIRE_HOURS: ::flatbuffers::VOffsetT = 50;
   pub const VT_HIRE_KG_PER_HOUR: ::flatbuffers::VOffsetT = 52;
   pub const VT_HIRE_GOOD: ::flatbuffers::VOffsetT = 54;
+  pub const VT_HOME_KG: ::flatbuffers::VOffsetT = 56;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -22936,6 +22941,7 @@ impl<'a> FieldInfo<'a> {
     builder.add_settlement(args.settlement);
     builder.add_household(args.household);
     builder.add_id(args.id);
+    builder.add_home_kg(args.home_kg);
     builder.add_hire_good(args.hire_good);
     builder.add_hire_kg_per_hour(args.hire_kg_per_hour);
     builder.add_hire_hours(args.hire_hours);
@@ -23141,6 +23147,13 @@ impl<'a> FieldInfo<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<i32>(FieldInfo::VT_HIRE_GOOD, Some(-1)).unwrap()}
   }
+  #[inline]
+  pub fn home_kg(&self) -> f32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f32>(FieldInfo::VT_HOME_KG, Some(0.0)).unwrap()}
+  }
 }
 
 impl ::flatbuffers::Verifiable for FieldInfo<'_> {
@@ -23175,6 +23188,7 @@ impl ::flatbuffers::Verifiable for FieldInfo<'_> {
      .visit_field::<f32>("hire_hours", Self::VT_HIRE_HOURS, false)?
      .visit_field::<f32>("hire_kg_per_hour", Self::VT_HIRE_KG_PER_HOUR, false)?
      .visit_field::<i32>("hire_good", Self::VT_HIRE_GOOD, false)?
+     .visit_field::<f32>("home_kg", Self::VT_HOME_KG, false)?
      .finish();
     Ok(())
   }
@@ -23206,6 +23220,7 @@ pub struct FieldInfoArgs<'a> {
     pub hire_hours: f32,
     pub hire_kg_per_hour: f32,
     pub hire_good: i32,
+    pub home_kg: f32,
 }
 impl<'a> Default for FieldInfoArgs<'a> {
   #[inline]
@@ -23237,6 +23252,7 @@ impl<'a> Default for FieldInfoArgs<'a> {
       hire_hours: 0.0,
       hire_kg_per_hour: 0.0,
       hire_good: -1,
+      home_kg: 0.0,
     }
   }
 }
@@ -23351,6 +23367,10 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> FieldInfoBuilder<'a, 'b, A> {
     self.fbb_.push_slot::<i32>(FieldInfo::VT_HIRE_GOOD, hire_good, -1);
   }
   #[inline]
+  pub fn add_home_kg(&mut self, home_kg: f32) {
+    self.fbb_.push_slot::<f32>(FieldInfo::VT_HOME_KG, home_kg, 0.0);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> FieldInfoBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     FieldInfoBuilder {
@@ -23394,6 +23414,7 @@ impl ::core::fmt::Debug for FieldInfo<'_> {
       ds.field("hire_hours", &self.hire_hours());
       ds.field("hire_kg_per_hour", &self.hire_kg_per_hour());
       ds.field("hire_good", &self.hire_good());
+      ds.field("home_kg", &self.home_kg());
       ds.finish()
   }
 }
@@ -31514,6 +31535,8 @@ impl<'a> TipInfo<'a> {
   pub const VT_TIPPED_KG: ::flatbuffers::VOffsetT = 16;
   pub const VT_OPEN_KG: ::flatbuffers::VOffsetT = 18;
   pub const VT_WORDS: ::flatbuffers::VOffsetT = 20;
+  pub const VT_FILLED_M3: ::flatbuffers::VOffsetT = 22;
+  pub const VT_CAPACITY_M3: ::flatbuffers::VOffsetT = 24;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -31526,6 +31549,8 @@ impl<'a> TipInfo<'a> {
   ) -> ::flatbuffers::WIPOffset<TipInfo<'bldr>> {
     let mut builder = TipInfoBuilder::new(_fbb);
     builder.add_id(args.id);
+    builder.add_capacity_m3(args.capacity_m3);
+    builder.add_filled_m3(args.filled_m3);
     if let Some(x) = args.words { builder.add_words(x); }
     builder.add_open_kg(args.open_kg);
     builder.add_tipped_kg(args.tipped_kg);
@@ -31601,6 +31626,20 @@ impl<'a> TipInfo<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(TipInfo::VT_WORDS, None)}
   }
+  #[inline]
+  pub fn filled_m3(&self) -> f32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f32>(TipInfo::VT_FILLED_M3, Some(0.0)).unwrap()}
+  }
+  #[inline]
+  pub fn capacity_m3(&self) -> f32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f32>(TipInfo::VT_CAPACITY_M3, Some(0.0)).unwrap()}
+  }
 }
 
 impl ::flatbuffers::Verifiable for TipInfo<'_> {
@@ -31618,6 +31657,8 @@ impl ::flatbuffers::Verifiable for TipInfo<'_> {
      .visit_field::<f32>("tipped_kg", Self::VT_TIPPED_KG, false)?
      .visit_field::<f32>("open_kg", Self::VT_OPEN_KG, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("words", Self::VT_WORDS, false)?
+     .visit_field::<f32>("filled_m3", Self::VT_FILLED_M3, false)?
+     .visit_field::<f32>("capacity_m3", Self::VT_CAPACITY_M3, false)?
      .finish();
     Ok(())
   }
@@ -31632,6 +31673,8 @@ pub struct TipInfoArgs<'a> {
     pub tipped_kg: f32,
     pub open_kg: f32,
     pub words: Option<::flatbuffers::WIPOffset<&'a str>>,
+    pub filled_m3: f32,
+    pub capacity_m3: f32,
 }
 impl<'a> Default for TipInfoArgs<'a> {
   #[inline]
@@ -31646,6 +31689,8 @@ impl<'a> Default for TipInfoArgs<'a> {
       tipped_kg: 0.0,
       open_kg: 0.0,
       words: None,
+      filled_m3: 0.0,
+      capacity_m3: 0.0,
     }
   }
 }
@@ -31692,6 +31737,14 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> TipInfoBuilder<'a, 'b, A> {
     self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(TipInfo::VT_WORDS, words);
   }
   #[inline]
+  pub fn add_filled_m3(&mut self, filled_m3: f32) {
+    self.fbb_.push_slot::<f32>(TipInfo::VT_FILLED_M3, filled_m3, 0.0);
+  }
+  #[inline]
+  pub fn add_capacity_m3(&mut self, capacity_m3: f32) {
+    self.fbb_.push_slot::<f32>(TipInfo::VT_CAPACITY_M3, capacity_m3, 0.0);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> TipInfoBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     TipInfoBuilder {
@@ -31718,6 +31771,8 @@ impl ::core::fmt::Debug for TipInfo<'_> {
       ds.field("tipped_kg", &self.tipped_kg());
       ds.field("open_kg", &self.open_kg());
       ds.field("words", &self.words());
+      ds.field("filled_m3", &self.filled_m3());
+      ds.field("capacity_m3", &self.capacity_m3());
       ds.finish()
   }
 }

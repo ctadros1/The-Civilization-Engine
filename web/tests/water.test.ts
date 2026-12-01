@@ -14,6 +14,7 @@ import {
   springAt,
   springWords,
   tipAt,
+  tipFillText,
   tipLook,
   wellAt,
   wellLook,
@@ -94,6 +95,8 @@ describe("a tip's ground", () => {
     tippedKg: 50,
     openKg: 50,
     words: "The tip by the hearth",
+    filledM3: 12,
+    capacityM3: 280,
     ...over,
   });
 
@@ -113,5 +116,12 @@ describe("a tip's ground", () => {
     expect(covered.colour).toBe(TIP_COVERED_COLOUR);
     expect(open.fill).toBeGreaterThan(covered.fill);
     expect(tipLook(tip({ tippedKg: 0, openKg: 0 })).colour).toBe(TIP_COVERED_COLOUR);
+  });
+
+  it("says how full it is in cubic metres (wire 1.116), and nothing for a tip that holds nothing", () => {
+    expect(tipFillText(tip())).toBe("12 of 280 m³ filled");
+    expect(tipFillText(tip({ filledM3: 279.6 }))).toBe("280 of 280 m³ filled");
+    expect(tipFillText(tip({ filledM3: 280 }))).toBe("full, 280 of 280 m³");
+    expect(tipFillText(tip({ filledM3: 0, capacityM3: 0 }))).toBe("");
   });
 });

@@ -333,11 +333,10 @@ pub fn water_response(sim: &Sim) -> Vec<u8> {
             continue;
         };
         let (w_m, h_m) = (g.rect.w as f32 / 100.0, g.rect.h as f32 / 100.0);
-        // How full it is (ADR-0038's amendment of 2026-11-30), in the words: no wire field
-        // carries it yet.
-        let fill = civ_agents::population::tip_fill(&sim.rules.catalog, &sim.land, polity, t)
-            .map(|f| tip_fill_words(&f))
-            .unwrap_or_default();
+        // How full it is (ADR-0038's amendment of 2026-11-30), in the words and, since wire
+        // 1.116, in numbers.
+        let full = civ_agents::population::tip_fill(&sim.rules.catalog, &sim.land, polity, t);
+        let fill = full.as_ref().map(tip_fill_words).unwrap_or_default();
         let words = fbb.create_string(&format!(
             "{}{fill}; on {:.0} m²",
             super::government::tip_line(sim, polity, t),
@@ -355,6 +354,9 @@ pub fn water_response(sim: &Sim) -> Vec<u8> {
                 tipped_kg: t.tipped_kg() as f32,
                 open_kg: t.open_kg() as f32,
                 words: Some(words),
+                // A tip with no ground holds nothing and never fills: capacity 0.
+                filled_m3: full.as_ref().map_or(0.0, |f| f.filled_m3 as f32),
+                capacity_m3: full.as_ref().map_or(0.0, |f| f.capacity_m3 as f32),
             },
         ));
     }

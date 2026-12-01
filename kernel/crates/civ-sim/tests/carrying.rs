@@ -515,6 +515,60 @@ fn a_world_saved_with_the_sheaves_half_carried_goes_on_alike() {
     let _ = h;
 }
 
+/// The observer reads where a reaped field's sheaves lie (wire 1.116, backlog E's observer
+/// states): half carried, the fields frame gives all its unthreshed grain in `sheaves_kg`, as
+/// before, and the half carried home in `home_kg`; the field's words say the same. Carried
+/// whole, all of it is home; threshed, neither.
+#[test]
+fn the_fields_frame_says_how_much_of_a_half_carried_field_is_home() {
+    let (mut sim, _, field) = scene(false);
+    let read = |sim: &mut Sim| {
+        let payload = civ_sim::frames::fields::fields_response(sim);
+        let response =
+            flatbuffers::root::<civ_schema::wire::Response>(&payload).expect("a response");
+        let f = response
+            .body_as_fields()
+            .expect("fields")
+            .fields()
+            .expect("a list")
+            .iter()
+            .find(|f| f.id() == field.get())
+            .expect("the field");
+        (
+            f.sheaves_kg(),
+            f.home_kg(),
+            f.status().unwrap_or_default().to_owned(),
+        )
+    };
+    let set = |sim: &mut Sim, at: f32, home: f32| {
+        for f in sim.land_mut_for_tests().fields.iter_mut() {
+            if f.id == field {
+                (f.sheaves_kg, f.home_kg) = (at, home);
+            }
+        }
+    };
+    // Reaped, none carried yet.
+    assert_eq!(read(&mut sim).0, SHEAVES_KG);
+    assert_eq!(read(&mut sim).1, 0.0);
+    // Half carried: 200 kg at the field, 200 kg home.
+    set(&mut sim, SHEAVES_KG / 2.0, SHEAVES_KG / 2.0);
+    let (unthreshed, home, words) = read(&mut sim);
+    assert_eq!((unthreshed, home), (SHEAVES_KG, SHEAVES_KG / 2.0));
+    assert_eq!(unthreshed - home, SHEAVES_KG / 2.0, "at the field");
+    assert!(
+        words.contains("200 kg of sheaves to carry home, 200 kg home to thresh"),
+        "{words}"
+    );
+    // All carried.
+    set(&mut sim, 0.0, SHEAVES_KG);
+    assert_eq!(read(&mut sim).0, SHEAVES_KG);
+    assert_eq!(read(&mut sim).1, SHEAVES_KG);
+    // Threshed.
+    set(&mut sim, 0.0, 0.0);
+    assert_eq!(read(&mut sim).0, 0.0);
+    assert_eq!(read(&mut sim).1, 0.0);
+}
+
 /// The fields section re-encoded as a save from before carrying wrote it: no sheaves at home
 /// and no word that they are known.
 fn fields_before_carrying(bytes: &[u8]) -> Vec<u8> {

@@ -69,8 +69,18 @@ words(optionalEncoding?:any):string|Uint8Array|null {
   return offset ? this.bb!.__string(this.bb_pos + offset, optionalEncoding) : null;
 }
 
+filledM3():number {
+  const offset = this.bb!.__offset(this.bb_pos, 22);
+  return offset ? this.bb!.readFloat32(this.bb_pos + offset) : 0.0;
+}
+
+capacityM3():number {
+  const offset = this.bb!.__offset(this.bb_pos, 24);
+  return offset ? this.bb!.readFloat32(this.bb_pos + offset) : 0.0;
+}
+
 static startTipInfo(builder:flatbuffers.Builder) {
-  builder.startObject(9);
+  builder.startObject(11);
 }
 
 static addId(builder:flatbuffers.Builder, id:bigint) {
@@ -109,12 +119,20 @@ static addWords(builder:flatbuffers.Builder, wordsOffset:flatbuffers.Offset) {
   builder.addFieldOffset(8, wordsOffset, 0);
 }
 
+static addFilledM3(builder:flatbuffers.Builder, filledM3:number) {
+  builder.addFieldFloat32(9, filledM3, 0.0);
+}
+
+static addCapacityM3(builder:flatbuffers.Builder, capacityM3:number) {
+  builder.addFieldFloat32(10, capacityM3, 0.0);
+}
+
 static endTipInfo(builder:flatbuffers.Builder):flatbuffers.Offset {
   const offset = builder.endObject();
   return offset;
 }
 
-static createTipInfo(builder:flatbuffers.Builder, id:bigint, x:number, y:number, wM:number, hM:number, covered:boolean, tippedKg:number, openKg:number, wordsOffset:flatbuffers.Offset):flatbuffers.Offset {
+static createTipInfo(builder:flatbuffers.Builder, id:bigint, x:number, y:number, wM:number, hM:number, covered:boolean, tippedKg:number, openKg:number, wordsOffset:flatbuffers.Offset, filledM3:number, capacityM3:number):flatbuffers.Offset {
   TipInfo.startTipInfo(builder);
   TipInfo.addId(builder, id);
   TipInfo.addX(builder, x);
@@ -125,6 +143,8 @@ static createTipInfo(builder:flatbuffers.Builder, id:bigint, x:number, y:number,
   TipInfo.addTippedKg(builder, tippedKg);
   TipInfo.addOpenKg(builder, openKg);
   TipInfo.addWords(builder, wordsOffset);
+  TipInfo.addFilledM3(builder, filledM3);
+  TipInfo.addCapacityM3(builder, capacityM3);
   return TipInfo.endTipInfo(builder);
 }
 }

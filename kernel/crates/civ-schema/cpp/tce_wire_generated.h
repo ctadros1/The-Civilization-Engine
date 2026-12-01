@@ -1469,35 +1469,38 @@ enum class HiredTask : uint8_t {
   Thresh = 2,
   Prepare = 3,
   Sow = 4,
+  Carry = 5,
   MIN = None,
-  MAX = Sow
+  MAX = Carry
 };
 
-inline const HiredTask (&EnumValuesHiredTask())[5] {
+inline const HiredTask (&EnumValuesHiredTask())[6] {
   static const HiredTask values[] = {
     HiredTask::None,
     HiredTask::Reap,
     HiredTask::Thresh,
     HiredTask::Prepare,
-    HiredTask::Sow
+    HiredTask::Sow,
+    HiredTask::Carry
   };
   return values;
 }
 
 inline const char * const *EnumNamesHiredTask() {
-  static const char * const names[6] = {
+  static const char * const names[7] = {
     "None",
     "Reap",
     "Thresh",
     "Prepare",
     "Sow",
+    "Carry",
     nullptr
   };
   return names;
 }
 
 inline const char *EnumNameHiredTask(HiredTask e) {
-  if (::flatbuffers::IsOutRange(e, HiredTask::None, HiredTask::Sow)) return "";
+  if (::flatbuffers::IsOutRange(e, HiredTask::None, HiredTask::Carry)) return "";
   const size_t index = static_cast<size_t>(e);
   return EnumNamesHiredTask()[index];
 }
@@ -13674,7 +13677,8 @@ struct FieldInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_HIRE_TASK = 48,
     VT_HIRE_HOURS = 50,
     VT_HIRE_KG_PER_HOUR = 52,
-    VT_HIRE_GOOD = 54
+    VT_HIRE_GOOD = 54,
+    VT_HOME_KG = 56
   };
   uint64_t id() const {
     return GetField<uint64_t>(VT_ID, 0);
@@ -13754,6 +13758,9 @@ struct FieldInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   int32_t hire_good() const {
     return GetField<int32_t>(VT_HIRE_GOOD, -1);
   }
+  float home_kg() const {
+    return GetField<float>(VT_HOME_KG, 0.0f);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -13784,6 +13791,7 @@ struct FieldInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyField<float>(verifier, VT_HIRE_HOURS, 4) &&
            VerifyField<float>(verifier, VT_HIRE_KG_PER_HOUR, 4) &&
            VerifyField<int32_t>(verifier, VT_HIRE_GOOD, 4) &&
+           VerifyField<float>(verifier, VT_HOME_KG, 4) &&
            verifier.EndTable();
   }
 };
@@ -13870,6 +13878,9 @@ struct FieldInfoBuilder {
   void add_hire_good(int32_t hire_good) {
     fbb_.AddElement<int32_t>(FieldInfo::VT_HIRE_GOOD, hire_good, -1);
   }
+  void add_home_kg(float home_kg) {
+    fbb_.AddElement<float>(FieldInfo::VT_HOME_KG, home_kg, 0.0f);
+  }
   explicit FieldInfoBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -13908,7 +13919,8 @@ inline ::flatbuffers::Offset<FieldInfo> CreateFieldInfo(
     tce::wire::HiredTask hire_task = tce::wire::HiredTask::None,
     float hire_hours = 0.0f,
     float hire_kg_per_hour = 0.0f,
-    int32_t hire_good = -1) {
+    int32_t hire_good = -1,
+    float home_kg = 0.0f) {
   FieldInfoBuilder builder_(_fbb);
   builder_.add_lease_until_minute(lease_until_minute);
   builder_.add_holder_settlement(holder_settlement);
@@ -13917,6 +13929,7 @@ inline ::flatbuffers::Offset<FieldInfo> CreateFieldInfo(
   builder_.add_settlement(settlement);
   builder_.add_household(household);
   builder_.add_id(id);
+  builder_.add_home_kg(home_kg);
   builder_.add_hire_good(hire_good);
   builder_.add_hire_kg_per_hour(hire_kg_per_hour);
   builder_.add_hire_hours(hire_hours);
@@ -13971,7 +13984,8 @@ inline ::flatbuffers::Offset<FieldInfo> CreateFieldInfoDirect(
     tce::wire::HiredTask hire_task = tce::wire::HiredTask::None,
     float hire_hours = 0.0f,
     float hire_kg_per_hour = 0.0f,
-    int32_t hire_good = -1) {
+    int32_t hire_good = -1,
+    float home_kg = 0.0f) {
   auto status__ = status ? _fbb.CreateString(status) : 0;
   return tce::wire::CreateFieldInfo(
       _fbb,
@@ -14000,7 +14014,8 @@ inline ::flatbuffers::Offset<FieldInfo> CreateFieldInfoDirect(
       hire_task,
       hire_hours,
       hire_kg_per_hour,
-      hire_good);
+      hire_good,
+      home_kg);
 }
 
 struct Fields FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -19453,7 +19468,9 @@ struct TipInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_COVERED = 14,
     VT_TIPPED_KG = 16,
     VT_OPEN_KG = 18,
-    VT_WORDS = 20
+    VT_WORDS = 20,
+    VT_FILLED_M3 = 22,
+    VT_CAPACITY_M3 = 24
   };
   uint64_t id() const {
     return GetField<uint64_t>(VT_ID, 0);
@@ -19482,6 +19499,12 @@ struct TipInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::String *words() const {
     return GetPointer<const ::flatbuffers::String *>(VT_WORDS);
   }
+  float filled_m3() const {
+    return GetField<float>(VT_FILLED_M3, 0.0f);
+  }
+  float capacity_m3() const {
+    return GetField<float>(VT_CAPACITY_M3, 0.0f);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -19495,6 +19518,8 @@ struct TipInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyField<float>(verifier, VT_OPEN_KG, 4) &&
            VerifyOffset(verifier, VT_WORDS) &&
            verifier.VerifyString(words()) &&
+           VerifyField<float>(verifier, VT_FILLED_M3, 4) &&
+           VerifyField<float>(verifier, VT_CAPACITY_M3, 4) &&
            verifier.EndTable();
   }
 };
@@ -19530,6 +19555,12 @@ struct TipInfoBuilder {
   void add_words(::flatbuffers::Offset<::flatbuffers::String> words) {
     fbb_.AddOffset(TipInfo::VT_WORDS, words);
   }
+  void add_filled_m3(float filled_m3) {
+    fbb_.AddElement<float>(TipInfo::VT_FILLED_M3, filled_m3, 0.0f);
+  }
+  void add_capacity_m3(float capacity_m3) {
+    fbb_.AddElement<float>(TipInfo::VT_CAPACITY_M3, capacity_m3, 0.0f);
+  }
   explicit TipInfoBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -19551,9 +19582,13 @@ inline ::flatbuffers::Offset<TipInfo> CreateTipInfo(
     bool covered = false,
     float tipped_kg = 0.0f,
     float open_kg = 0.0f,
-    ::flatbuffers::Offset<::flatbuffers::String> words = 0) {
+    ::flatbuffers::Offset<::flatbuffers::String> words = 0,
+    float filled_m3 = 0.0f,
+    float capacity_m3 = 0.0f) {
   TipInfoBuilder builder_(_fbb);
   builder_.add_id(id);
+  builder_.add_capacity_m3(capacity_m3);
+  builder_.add_filled_m3(filled_m3);
   builder_.add_words(words);
   builder_.add_open_kg(open_kg);
   builder_.add_tipped_kg(tipped_kg);
@@ -19580,7 +19615,9 @@ inline ::flatbuffers::Offset<TipInfo> CreateTipInfoDirect(
     bool covered = false,
     float tipped_kg = 0.0f,
     float open_kg = 0.0f,
-    const char *words = nullptr) {
+    const char *words = nullptr,
+    float filled_m3 = 0.0f,
+    float capacity_m3 = 0.0f) {
   auto words__ = words ? _fbb.CreateString(words) : 0;
   return tce::wire::CreateTipInfo(
       _fbb,
@@ -19592,7 +19629,9 @@ inline ::flatbuffers::Offset<TipInfo> CreateTipInfoDirect(
       covered,
       tipped_kg,
       open_kg,
-      words__);
+      words__,
+      filled_m3,
+      capacity_m3);
 }
 
 struct Water FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {

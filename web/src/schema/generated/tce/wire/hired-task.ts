@@ -7,5 +7,6 @@ export enum HiredTask {
   Reap = 1,
   Thresh = 2,
   Prepare = 3,
-  Sow = 4
+  Sow = 4,
+  Carry = 5
 }

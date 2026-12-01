@@ -159,8 +159,13 @@ hireGood():number {
   return offset ? this.bb!.readInt32(this.bb_pos + offset) : -1;
 }
 
+homeKg():number {
+  const offset = this.bb!.__offset(this.bb_pos, 56);
+  return offset ? this.bb!.readFloat32(this.bb_pos + offset) : 0.0;
+}
+
 static startFieldInfo(builder:flatbuffers.Builder) {
-  builder.startObject(26);
+  builder.startObject(27);
 }
 
 static addId(builder:flatbuffers.Builder, id:bigint) {
@@ -265,6 +270,10 @@ static addHireKgPerHour(builder:flatbuffers.Builder, hireKgPerHour:number) {
 
 static addHireGood(builder:flatbuffers.Builder, hireGood:number) {
   builder.addFieldInt32(25, hireGood, -1);
+}
+
+static addHomeKg(builder:flatbuffers.Builder, homeKg:number) {
+  builder.addFieldFloat32(26, homeKg, 0.0);
 }
 
 static endFieldInfo(builder:flatbuffers.Builder):flatbuffers.Offset {

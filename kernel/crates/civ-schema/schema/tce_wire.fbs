@@ -1021,8 +1021,9 @@ struct StoreLine {
   kg: float;
 }
 
-// The field work someone at work for hire does (wire 1.114): what the field needs now.
-enum HiredTask : ubyte { None = 0, Reap = 1, Thresh = 2, Prepare = 3, Sow = 4 }
+// The field work someone at work for hire does (wire 1.114): what the field needs now. Wire
+// 1.116: Carry, carrying the reaped sheaves home from the field (content API 243).
+enum HiredTask : ubyte { None = 0, Reap = 1, Thresh = 2, Prepare = 3, Sow = 4, Carry = 5 }
 
 table PersonInfo {
   id: ulong (id: 0);
@@ -1369,7 +1370,8 @@ table FieldInfo {
   woodland: bool (id: 10);
   // The grain its crop is expected to give, kilograms (0 when nothing is planned for it).
   expected_kg: float (id: 11);
-  // Reaped and not yet threshed, kilograms.
+  // Reaped and not yet threshed, kilograms: at the field and at home together (`home_kg` says
+  // how much of it is home, wire 1.116).
   sheaves_kg: float (id: 12);
   harvests: uint (id: 13);
   // Its state in words, rendered by the kernel: "growing; ripe in about 20 days".
@@ -1398,6 +1400,10 @@ table FieldInfo {
   hire_hours: float (id: 23);
   hire_kg_per_hour: float (id: 24);
   hire_good: int = -1 (id: 25);
+  // Wire 1.116 (backlog E, observer states): of `sheaves_kg`, the grain carried home in sheaves
+  // and not yet threshed, kilograms; the rest still lies at the field (content API 243). 0 from an
+  // older kernel.
+  home_kg: float (id: 26);
 }
 
 table Fields {
@@ -2178,6 +2184,11 @@ table TipInfo {
   open_kg: float (id: 7);
   // "The tip north of the hearth holds 1.2 t, 300 kg of it ash, from 6 households; on 200 m²".
   words: string (id: 8);
+  // Wire 1.116 (backlog E, observer states): how full it is (ADR-0038's amendment of
+  // 2026-11-30), cubic metres filled of the cubic metres it holds; capacity 0 for a tip with no
+  // ground, which never fills (and from an older kernel).
+  filled_m3: float (id: 9);
+  capacity_m3: float (id: 10);
 }
 
 table Water {

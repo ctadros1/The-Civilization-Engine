@@ -1,6 +1,15 @@
 # Brief: carrying the sheaves home
 
-Status: **proposed** (2026-11-30). This is plan §8 28, eighth item ("carrying the sheaves home, a
+Status: **chosen and built** (proposed 2026-11-30; the owner chose on 2026-11-30, "go with your
+recommendations on all four briefs": option (a), `carry_kg` kept at 20 kg, sheaves left at the field
+losing at the standing crop's rate once its days are up, the state saved and the farming ADR
+amended; built 2026-11-30 on `claude/carrying-sheaves`, plan §9 "Carrying the sheaves home built",
+ADR-0004 §8 (amended 2026-11-30), content API 243, saves 221 appended. The sheaves at home are kept
+on the field record (`Field::home_kg`), not in a household store by crop, as ADR-0004 §8 records;
+a load of 20 kg of sheaf holds 10 kg of emmer grain, the straw weighing as much; a load also takes
+`farm.carry_load_min` = 2 minutes to load and set down, a design prior. Awaiting the chain, a node3
+bench against M9 and a long run before promotion). Was: **proposed** (2026-11-30). This is plan §8
+28, eighth item ("carrying the sheaves home, a
 walk counted (a brief and a haul figure)"), and the "Not yet" of the 2026-11-03 slice on fields
 worked by those who stayed. Nothing here is built until the owner chooses (§5): it changes every
 world's farm work and adds saved state.

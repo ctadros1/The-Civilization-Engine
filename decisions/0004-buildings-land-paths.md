@@ -4,6 +4,8 @@ Status: Accepted
 Date: 2026-10-03
 Milestone: M1
 Amended: 2026-10-10, M5c slice AW: §4's walking ground changes with crossings (§7).
+Amended: 2026-11-30, carrying the sheaves home: a field's reaped crop lies at the field until
+carried, and the field keeps what is home (§8).
 
 ## Context
 
@@ -116,6 +118,48 @@ first load and every other section empty.
 - Each walk counts, for the walker's household, every river cell it wades (not walked on a deck),
   fading as what a household holds of the places it works does; this is what a household weighs
   a crossing by (step two, saved with the crossings from schema 69).
+
+### 8. Sheaves carried home before they are threshed (amended 2026-11-30)
+
+The owner's choice of 2026-11-30 ("go with your recommendations on all four briefs":
+`docs/briefs/carrying-sheaves.md` option (a), loads of `carry_kg` 20 kg, sheaves left at the field
+losing at the standing crop's rate once their days are up, the state saved). This ADR owns the
+field record and the `fields` save section (§3, §6); no ADR names reaping and threshing, so the
+change to them is recorded here.
+
+- **Where the sheaves are.** A reaped field keeps two amounts of grain in sheaves: `sheaves_kg`,
+  what still lies at the field, and `home_kg`, what has been carried home and waits to be
+  threshed. Both are grain kilograms: a sheaf is grain and its straw (`straw_kg_per_kg`, 1 for the
+  core's emmer), so a load of `carry_kg` kilograms of sheaf holds `carry_kg / (1 + straw)` of grain.
+- **Kept on the field, not in a household store by crop.** The brief proposed "a household store
+  of sheaves at home (kilograms by crop)". The field already names its crop and the household that
+  works it, and its sheaves are threshed into that household's store with its lease's rent, levy
+  and dues as before, so the sheaves at home are kept where their crop and household already are.
+  The cost: a household's sheaves at home are not one pile it could sell or give before threshing.
+- **The order of work.** Reaping leaves the sheaves at the field. A reaped field's task is
+  `carry` (`FieldTask::Carry`, appended last; tasks are named, not coded, in content and saves)
+  while any lie there, then `thresh` from `home_kg`. Threshing never reads sheaves still at the
+  field. A field is in use (not between crops, held by its crop's household, kept by one that
+  moves away) while either amount is above zero; when threshing finishes, both are zero and the
+  field lies fallow.
+- **Carrying is walked.** An hour of a capable adult's carrying moves `carry_kg / (1 + straw)`
+  kilograms of grain over `(2 × walk + farm.carry_load_min) / 60` hours a load, by the walk the
+  household's decisions read from home to the field; `carry_load_min` (2 minutes) is a design
+  prior. Households weigh it as other field work, the walk to a session discounting it, its value
+  the grain an hour of carrying and threshing brings in, its urgency the carrying left over the
+  work the household can give before the first field's sheaves begin to spoil. Hired reapers carry
+  for their employer as they reap for it: carrying counts toward the hands a harvest is short of,
+  and once nothing is left to reap the carrying is offered for the custom's share of what an hour
+  of carrying and threshing brings in.
+- **Sheaves left at the field spoil.** Once `0.25 / standing_loss_per_day` days have passed since
+  reaping (the grace a standing crop has before a quarter of it is lost, which farming and hiring
+  already read), the sheaves at the field lose `standing_loss_per_day` of themselves each day;
+  those at home lose nothing. A field whose sheaves are all lost there lies fallow.
+- **Saves.** The `Field` table appends `home_known` and `home_kg` (ids 34 and 35) within the
+  unreleased saves 221. A save without `home_known` (every save before this amendment) loads every
+  reaped field's sheaves as at home, as they were then, so nothing reaped is carried again. No
+  wire change: the observer's `sheaves_kg` reads both amounts together, and a hired carrier is
+  shown as reaping on the wire (the words say carrying). **Not yet:** a wire word for each.
 
 ## Consequences
 

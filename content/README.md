@@ -154,6 +154,7 @@ How a world's people live. Exactly one profile. `names` is the id of a name list
 | | `work_hours_per_day` | Field work a capable adult gives a day, for planning what the household can prepare and sow in a season. |
 | | `peak_work_hours_per_day` | Content API 24: field work a capable adult gives at a peak on a day the ground can be worked (from `work_hours_per_day` to 16). A household plans its spring work on the days the ground can usually be worked at these hours, never on more than every day's ordinary work: the days the weather takes are made up while enough are left (ADR-0012 §5). |
 | | `field_m`, `max_walk_minutes`, `site_candidates` | New fields are squares of `field_m`, within this walk of the settlement; how many places are looked at when marking one out. |
+| | `carry_load_min` | Content API 243: minutes to load a load of sheaves at the field and set it down at home, besides the walk there and back (0 to 60). |
 | `build` | `programs` | What a household may build (building ids), among what someone in it knows how to build: its home, the dwelling that covers its members and goods for the fewest hours, and stores beside it. At least one must be a dwelling its founders know how to build (content API 12; stores since API 13). |
 | | `store_horizon_days` | The days over which a household reckons what a store would save: a store is worth building when what the goods its roofs have no room for would lose in the open over these days, less what they would lose in it, is worth more hours of its work than the store takes (content API 13). |
 | | `home_work_places` | People who can work at a craft at once in a home, beside living there: a firm that has had more working for it at once lately builds a workshop with places for them all (content API 14). |
@@ -361,7 +362,7 @@ decided by people at run time.
 |---|---|
 | `behavior` | One of `sleep`, `eat`, `fetch_water`, `gather`, `socialize`, `rest`, `play`, `farm`, `ask`, `build`, `make` (M3a), `trade` (M3a), `hire` (M3a), `try` (M3b), `dig` (M3b), `attend` (M4a: going to the gathering called at the hearth, while it sits, for the settlement's adults), `take` (M4b: going to another household's home to take food from its store, when short; ADR-0015 §2), `watch` (M4b: the watch's rounds at night, for whoever holds the office), `petition` (M4c: going to the hearth on the evening a faction's petition sits, for an adult who has heard of it; ADR-0017 §3), `visit` (M5a: going to the hearth of another settlement the household knows and home the same day; ADR-0018 §2), `fetch` (M5b: going to a seller's door in another settlement by a price report the household holds, to buy at the terms it posts there now, for itself or to sell at home, and home the same day; ADR-0019 §2, §6), `carry` (M5c: taking up goods a payment owes where the paying store set them aside, walking them to the other settlement's hearth and home the same day, for the one who is to carry them; ADR-0020 §7), `bridge` (M5c: walking to the bank where the household is building a crossing, working on it and walking home, only while it is building one, or while their polity is building one under a law they know of), `well` (M6a: digging and lining the well the household is making beside its home, or relining it, only while one is owed work; ADR-0021 §3), `tend` (M6a: sitting at home with members of the household who are ill there and still owed a day's care, its hours shared among them; ADR-0021 §5), `douse`, `strip`, `salvage` (M6b fire tasks; see the fire primitives below). |
 | `resource` | For `gather` only: the land resource gathered (hunting, fishing, collecting firewood and cutting building materials are gathering too). A trip works until its load is full or its time runs out. |
-| `task` | For `farm` only: the field work, one of `prepare`, `sow`, `tend`, `reap`, `thresh`. |
+| `task` | For `farm` only: the field work, one of `prepare`, `sow`, `tend`, `reap`, `thresh`, `manure` (content API 29), `carry` (content API 243: carrying a reaped field's sheaves home, before they are threshed). |
 | `recipe` | For `make` only: the recipe worked, at home. |
 | `digs` | For `dig` only: the good dug (a good id; content API 20). People dig it at a pit on a deposit of it that their settlement knows, while their household needs it, and carry it home; the land profile must lay down deposits of it. |
 | `picks` | For `pick` only, and required there: the good sorted out of a heap or a tip, the ash good or a tool's `[scrap]` (content API 221; ADR-0044 §2). People pick it at their own heap or their polity's open tip while their household wants it, toward a tool it lacks or what it builds, and not where a neighbour sells it for fewer of their hours. |
@@ -2331,3 +2332,26 @@ clear of every tip's ground. A tip opened before tips took ground (2026-11-18) k
 and never fills. The core's `policy/zealously_zone_a_refuse_tip` now answers `tip_full` too, with
 2 m (12-10 §2.5's worked example) and 220 kg/m³ (12-10 §5.4's 157–290; the covered tip's figure,
 which reckons it in the core).
+
+Content API 243 (carrying the sheaves home; the owner's choice of 2026-11-30,
+`docs/briefs/carrying-sheaves.md` option (a); ADR-0004 §8 as amended; research 08-02 §3.2, 12-05
+§2.2-2.3) adds the field task `carry`, the core activity `core:activity/carry_sheaves` (gated by
+growing emmer, as other field work), and one key to `[farm]` (required; a design prior, NUDGE in
+plan §9):
+
+| Key | Meaning |
+|---|---|
+| `carry_load_min` | Minutes to load a load of sheaves at the field and set it down at home, besides the walk there and back (0 to 60). |
+
+A reaped field's sheaves lie at the field until its people carry them home; only then are they
+threshed (a household with several fields may carry one while threshing another). A load is
+`household.carry_kg` of sheaf, grain and its straw together, so it holds `carry_kg / (1 +
+straw_kg_per_kg)` kilograms of the crop's grain (the core's emmer: 20 kg of sheaf, 10 kg of grain).
+An hour of a capable adult's carrying moves that grain over the walk there and back and the
+loading, `(2 × walk + carry_load_min) / 60` hours a load, by the walk the household's decisions
+read from home to the field. Hired reapers carry for their employer, at the custom's share of the
+grain an hour of carrying and threshing brings in. Sheaves at the field lose the crop's
+`standing_loss_per_day` of themselves each day once `0.25 / standing_loss_per_day` days have passed
+since reaping (the grace a standing crop has before a quarter is lost); those carried home lose
+nothing. The core's value: 2 minutes (no report gives it; it keeps a field beside the home from
+carrying for nothing).

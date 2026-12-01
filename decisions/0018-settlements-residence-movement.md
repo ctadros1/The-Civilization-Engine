@@ -306,16 +306,21 @@ and carts that a way would bring today to the settlement's hearth (`way_home`, t
 its wheels) and that carry more than a back (`carry_kg`). Its able members (the carriers) take
 them largest payload first, one each. The party carries `carry_kg` for each carrier not pulling a
 vehicle plus the payloads of those pulled, and the carried, the walk's water and its food come out
-of that. A plan to an exit counts no vehicle (slice 1). A motor cart is driven on fuel, not pulled,
-and is not counted. A boat's paddler arrives with the walkers; the water journey's own timing is a
-later slice's.
+of that. A plan to an exit counts no vehicle (slice 1). A made motor cart counts where the
+household holds the fuel its drive to the hearth burns (`drive_home`, `vehicles_move`'s test, each
+besides the drives of those before it), and an able member drives it in the same order. Its payload
+counts whole in place of the driver's back; the trip's fuel rides in it and comes off the room
+first with the water. A boat's paddler arrives with the walkers; the water journey's own timing is
+a later slice's.
 
 **§5: arrival.** The vehicles pulled, and who pulls each, are kept on the saved pending move. On
 arrival the household keeps what the arrived carriers' backs and the vehicles pulled there carry:
 those whose puller arrived, still the household's and made, and that a way would still bring to
-the hearth. Only those vehicles go with it to its new home. Every other vehicle, including one
-nobody could pull, one whose puller never arrived and a motor cart, stays where it stands, in the
-old household's name. Ordinary moving (the yearly and event reviews) still takes every vehicle a
+the hearth (a motor cart, where the household still holds its trip's fuel). A driven motor cart's
+fuel is kept apart from the goods packed, never left, and burnt as it is driven to the new door.
+Only those vehicles go with it to its new home. Every other vehicle, including one nobody could
+pull, one whose puller never arrived and a motor cart without its trip's fuel, stays where it
+stands, in the old household's name. Ordinary moving (the yearly and event reviews) still takes every vehicle a
 way would bring, as before.
 
 **Saves stay 221** (unreleased): the pending-move table appends `has_pulled` and `pulled` (vehicle

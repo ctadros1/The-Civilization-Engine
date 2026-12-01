@@ -3258,6 +3258,19 @@ fn moving_with_carts(
     }
     let (door, hearth) = (home_of(&sim, household), sim.land().settlements[1].hearth_m);
     cart_lane(&mut sim, door, hearth);
+    // And lanes 60 m out from the second's hearth, so that the door of the home the household is
+    // given there joins a way wherever it is sited: a cart is counted by its way to the hearth
+    // and goes on to the door, and the scene is of the carts, not of where the home falls (since
+    // 2026-12-01 the first year's farming leaves a different home site, 20 m from the hearth,
+    // that no way reached).
+    for k in 0..8 {
+        let angle = k as f32 * std::f32::consts::TAU / 8.0;
+        let at = (hearth.0 + 60.0 * angle.cos(), hearth.1 + 60.0 * angle.sin());
+        let cell = cell_of(sim.map(), at);
+        if sim.map().water[cell] == civ_world::WATER_LAND && sim.nav().walkable(cell) {
+            cart_lane(&mut sim, hearth, at);
+        }
+    }
     let ids = (0..carts.min(members.len()))
         .map(|_| handcart_at_door(&mut sim, household))
         .collect();

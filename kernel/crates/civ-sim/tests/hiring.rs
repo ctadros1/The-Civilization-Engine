@@ -1189,7 +1189,15 @@ fn the_kept_list_of_employers_follows_each_change_as_a_loaded_world_reads_it() {
 fn a_ford_closed_by_a_flood_takes_the_far_bank_out_of_the_search_until_it_falls() {
     let mut sim = world(4, 768, 30, Vec::new());
     tweak(&mut sim);
-    sim.advance_minutes(DAY).expect("lives");
+    // Live until the band has marked out its first field, the one `furnish` copies: since new
+    // ground is weighed with its harvest's carrying home (2026-12-01) that is on the third day
+    // here, where it was on the first.
+    for _ in 0..5 {
+        sim.advance_minutes(DAY).expect("lives");
+        if !sim.land().fields.is_empty() {
+            break;
+        }
+    }
     let mut band: Vec<PermanentId> = sim.people().households.iter().map(|(_, x)| x.id).collect();
     band.sort_unstable();
     sim.send_families_to_hearth(3);
@@ -1339,11 +1347,15 @@ fn a_neighbours_reachable_employer_is_weighed_beside_idle_home_employers() {
     assert!(came.iter().all(|s| s.settlement == b.0), "they join `b`");
     sim.advance_minutes(60).expect("advances");
     furnish(&mut sim);
-    let seeker = came
-        .iter()
-        .map(|s| s.household)
-        .min()
-        .expect("a newcomer of `b`");
+    // The first newcomer of `b` with no contacts: some of the families that come are kin to
+    // each other, and which are is drawn by id, so it is not always the first (since 2026-12-01
+    // the band's farming makes one id fewer before they come, and the first is kin to two).
+    let mut newcomers: Vec<PermanentId> = came.iter().map(|s| s.household).collect();
+    newcomers.sort_unstable();
+    let seeker = newcomers
+        .into_iter()
+        .find(|&h| contacts(&mut sim, h).is_empty())
+        .expect("a newcomer of `b` with no contacts");
     ripe(&mut sim, employer, 400.0);
     starve(&mut sim, &[seeker]);
     // Its field ripe longest 400 m from `b`'s hearth toward `a`.

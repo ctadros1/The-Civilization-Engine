@@ -125,9 +125,12 @@ struct Party {
     pace: f64,
 }
 
+/// A motor cart's fuel for a trip, by good and kilograms; none for a vehicle pulled.
+type Fuel = Option<(usize, f64)>;
+
 /// A vehicle a moving household takes (brief §9.4): its id, its payload, kilograms, and a motor
-/// cart's fuel for the trip, by good and kilograms.
-type Taking = (PermanentId, f64, Option<(usize, f64)>);
+/// cart's fuel for the trip.
+type Taking = (PermanentId, f64, Fuel);
 
 /// What a household holds for a move, read once.
 struct Holding {
@@ -1023,7 +1026,7 @@ impl Population {
         v: &civ_land::boats::Boat,
         held: impl Fn(usize) -> f64,
         spent: &mut Vec<(usize, f64)>,
-    ) -> Option<Option<(usize, f64)>> {
+    ) -> Option<Fuel> {
         let def = ctx.catalog.vehicles.get(usize::from(v.vehicle))?;
         if def.engine.is_none() {
             return Self::way_home(ctx, at, v).map(|_| None);
@@ -1084,7 +1087,7 @@ impl Population {
         household: PermanentId,
         party: &Party,
         to: MoveTo,
-    ) -> Vec<(Pulled, f64, Option<(usize, f64)>)> {
+    ) -> Vec<(Pulled, f64, Fuel)> {
         let MoveTo::Settlement(s) = to else {
             return Vec::new();
         };

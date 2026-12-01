@@ -1529,8 +1529,8 @@ impl Population {
     /// the household holds the fuel the trip burns, which it burns there (M11b, second part: a
     /// household without a trip's fuel cannot take it). One being made, one no way would bring
     /// and a wagon on its rails stay where they stand, in the old household's name. Given `only`
-    /// (a giving-up move's vehicles pulled there, brief §9.4), no other goes. Returns how many
-    /// went.
+    /// (a giving-up move's vehicles pulled or driven there, brief §9.4), no other goes. Returns
+    /// how many went.
     pub(super) fn vehicles_move(
         &mut self,
         ctx: &mut Ctx,

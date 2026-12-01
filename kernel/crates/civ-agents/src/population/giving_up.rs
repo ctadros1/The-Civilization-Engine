@@ -125,6 +125,10 @@ struct Party {
     pace: f64,
 }
 
+/// A vehicle a moving household takes (brief §9.4): its id, its payload, kilograms, and a motor
+/// cart's fuel for the trip, by good and kilograms.
+type Taking = (PermanentId, f64, Option<(usize, f64)>);
+
 /// What a household holds for a move, read once.
 struct Holding {
     /// Food goods it holds by energy density, densest first: (kg, kcal a kg).
@@ -558,20 +562,20 @@ impl Population {
         if water_kg > holding.water_l + 1e-9 {
             return Err(ScreenFail::Water);
         }
-        // Carrying: the carried and the water first, then food, densest first; on the backs of
-        // those not pulling a vehicle and in the vehicles pulled (brief §9.4).
+        // Carrying: the carried, the water and a driven motor cart's fuel for the trip first,
+        // then food, densest first; on the backs of those not pulling a vehicle and in the
+        // vehicles pulled or driven (brief §9.4).
         let bodies: f64 = party.carried.iter().map(|c| c.2).sum();
-        let payloads: Vec<f64> = self
-            .pulling(ctx, household, party, dest)
-            .iter()
-            .map(|p| p.1)
-            .collect();
+        let pulling = self.pulling(ctx, household, party, dest);
+        let payloads: Vec<f64> = pulling.iter().map(|p| p.1).collect();
+        let fuel_kg: f64 = pulling.iter().filter_map(|p| p.2).map(|f| f.1).sum();
         let mut room = carrying_kg(
             party.carriers.len(),
             &payloads,
             ctx.params.household.carry_kg,
         ) - bodies
-            - water_kg;
+            - water_kg
+            - fuel_kg;
         if room < 0.0 {
             return Err(ScreenFail::Carry);
         }
@@ -879,13 +883,15 @@ impl Population {
         self.settle_household(ctx, household);
         let pulled = self.pulled_there(ctx, household, &m);
         let payloads: Vec<f64> = pulled.iter().map(|p| p.1).collect();
-        let abandoned = self.leave_what_cannot_be_carried(ctx, household, &m, &payloads);
+        let fuel: Vec<(usize, f64)> = pulled.iter().filter_map(|p| p.2).collect();
+        let abandoned = self.leave_what_cannot_be_carried(ctx, household, &m, &payloads, &fuel);
         self.giving_up_tally.abandoned_kg += abandoned;
         match m.to {
             MoveTo::Settlement(s) => {
                 self.giving_up_tally.moved += 1;
-                // Only the vehicles pulled there go with it (brief §9.4); the rest stay where they
-                // stand, in the old household's name.
+                // Only the vehicles pulled or driven there go with it (brief §9.4), a motor cart
+                // burning the fuel kept for it; the rest stay where they stand, in the old
+                // household's name.
                 let vehicles: Vec<PermanentId> = pulled.iter().map(|p| p.0).collect();
                 self.relocate_seeing(
                     ctx,
@@ -906,15 +912,17 @@ impl Population {
     /// Household `household`, at the end of move `m`, keeps what those of it who arrived carried
     /// and leaves the rest (brief §3.4, §9.4(a)): within the loads of the carriers not pulling a
     /// vehicle and the `payloads` of the vehicles pulled there ([`Population::pulled_there`]),
-    /// less the carried and the water, food first up to the walk's and the horizon's, then other
-    /// goods by their worth in hours of its work a kilogram. Booked as abandoned. The kilograms
-    /// left.
+    /// less the carried, the water and the `fuel` the motor carts driven there burn (by good and
+    /// kilograms: it rides in them and is kept first, to be burnt on arrival, never left), food
+    /// first up to the walk's and the horizon's, then other goods by their worth in hours of its
+    /// work a kilogram. Booked as abandoned. The kilograms left.
     fn leave_what_cannot_be_carried(
         &mut self,
         ctx: &Ctx,
         household: PermanentId,
         m: &PendingMove,
         payloads: &[f64],
+        fuel: &[(usize, f64)],
     ) -> f64 {
         let (now, params, goods) = (ctx.now, ctx.params, &ctx.catalog.goods);
         let arrived: Vec<&Mover> = m
@@ -939,6 +947,14 @@ impl Population {
         let costs = self.own_costs_of(ctx, x);
         let stores: Vec<f64> = x.stores.iter().map(|&kg| kg.max(0.0)).collect();
         let mut kept = vec![0.0; stores.len()];
+        // A driven motor cart's fuel for the trip first: it goes in the cart and is burnt there.
+        for &(g, kg) in fuel {
+            if let Some(&held) = stores.get(g) {
+                let take = kg.min(held - kept[g]).max(0.0);
+                kept[g] += take;
+                room = (room - take).max(0.0);
+            }
+        }
         // Food first, densest first, up to what the walk and the horizon need.
         let mut food: Vec<usize> = (0..stores.len())
             .filter(|&g| {
@@ -959,7 +975,10 @@ impl Population {
                 break;
             }
             let kcal_kg = goods[g].kcal_per_kg;
-            let take = stores[g].min(room).min(kcal_left / kcal_kg);
+            let take = (stores[g] - kept[g])
+                .min(room)
+                .min(kcal_left / kcal_kg)
+                .max(0.0);
             kept[g] += take;
             room -= take;
             kcal_left -= take * kcal_kg;
@@ -992,43 +1011,80 @@ impl Population {
         left
     }
 
-    /// The made boats and carts of household `household` that a way would bring today to a home
-    /// at `at`, as moving brings them ([`Population::way_home`], `vehicles_move`'s test), and that
-    /// carry more than a back would (`carry_kg`), each with its payload, kilograms. A motor cart
-    /// is driven on fuel, not pulled: not counted in this slice.
-    fn vehicles_to(
-        &self,
+    /// How vehicle `v` would come today to a home at `at`, as moving brings it (backlog D,
+    /// twenty-fifth item; `vehicles_move`'s test): `Some(None)` for a boat or cart a way would
+    /// bring ([`Population::way_home`]); `Some(Some((fuel, kg)))` for a motor cart driven along
+    /// the quickest way for its wheels ([`Population::drive_home`]) where `held` of the fuel, less
+    /// what those before it in `spent` burn, covers the trip (M11b, second part: a household
+    /// without a trip's fuel cannot take it), the trip then added to `spent`; none otherwise.
+    fn comes_to(
         ctx: &Ctx,
-        household: PermanentId,
         at: (f32, f32),
-    ) -> Vec<(PermanentId, f64)> {
+        v: &civ_land::boats::Boat,
+        held: impl Fn(usize) -> f64,
+        spent: &mut Vec<(usize, f64)>,
+    ) -> Option<Option<(usize, f64)>> {
+        let def = ctx.catalog.vehicles.get(usize::from(v.vehicle))?;
+        if def.engine.is_none() {
+            return Self::way_home(ctx, at, v).map(|_| None);
+        }
+        let (_, (fuel, kg)) = Self::drive_home(ctx, at, v)?;
+        let before = spent.iter().find(|f| f.0 == fuel).map_or(0.0, |f| f.1);
+        if held(fuel) - before + 1e-9 < kg {
+            return None;
+        }
+        match spent.iter_mut().find(|f| f.0 == fuel) {
+            Some(f) => f.1 += kg,
+            None => spent.push((fuel, kg)),
+        }
+        Some(Some((fuel, kg)))
+    }
+
+    /// What household `household` holds of good `g`, kilograms.
+    fn held_of(&self, household: PermanentId, g: usize) -> f64 {
+        self.household(household)
+            .map_or(0.0, |x| x.stores.get(g).copied().unwrap_or(0.0).max(0.0))
+    }
+
+    /// The made boats and carts of household `household` that would come today to a home at
+    /// `at`, as moving brings them ([`Population::comes_to`]: pulled along a way, or a motor cart
+    /// driven where the household holds the trip's fuel), and that carry more than a back would
+    /// (`carry_kg`), each with its payload, kilograms, and a motor cart's fuel for the trip.
+    fn vehicles_to(&self, ctx: &Ctx, household: PermanentId, at: (f32, f32)) -> Vec<Taking> {
         let back = ctx.params.household.carry_kg;
-        ctx.land
+        let mut spent = Vec::new();
+        let mut out = Vec::new();
+        for v in ctx
+            .land
             .boats
             .made_of(household)
             .chain(ctx.land.carts.made_of(household))
-            .filter_map(|v| {
-                let def = ctx.catalog.vehicles.get(usize::from(v.vehicle))?;
-                if def.payload_kg <= back {
-                    return None;
-                }
-                Self::way_home(ctx, at, v)?;
-                Some((v.id, def.payload_kg))
-            })
-            .collect()
+        {
+            let Some(def) = ctx.catalog.vehicles.get(usize::from(v.vehicle)) else {
+                continue;
+            };
+            if def.payload_kg <= back {
+                continue;
+            }
+            let held = |g: usize| self.held_of(household, g);
+            if let Some(fuel) = Self::comes_to(ctx, at, v, held, &mut spent) {
+                out.push((v.id, def.payload_kg, fuel));
+            }
+        }
+        out
     }
 
-    /// The vehicles of household `household` that members of `party` would pull on a move to
-    /// `to`, with their payloads (brief §3.2, §9.4): to a settlement, those a way would bring to
-    /// its hearth ([`Population::vehicles_to`]), largest first, one carrier each; to an exit,
-    /// none (slice 1).
+    /// The vehicles of household `household` that members of `party` would pull (or drive) on a
+    /// move to `to`, with their payloads and a motor cart's fuel for the trip (brief §3.2, §9.4):
+    /// to a settlement, those that would come to its hearth ([`Population::vehicles_to`]),
+    /// largest first, one carrier each; to an exit, none (slice 1).
     fn pulling(
         &self,
         ctx: &Ctx,
         household: PermanentId,
         party: &Party,
         to: MoveTo,
-    ) -> Vec<(Pulled, f64)> {
+    ) -> Vec<(Pulled, f64, Option<(usize, f64)>)> {
         let MoveTo::Settlement(s) = to else {
             return Vec::new();
         };
@@ -1041,22 +1097,23 @@ impl Population {
             return Vec::new();
         };
         let carriers: Vec<PermanentId> = party.carriers.iter().map(|c| c.0).collect();
-        assign_pullers(
-            &self.vehicles_to(ctx, household, hearth),
-            &carriers,
-            ctx.params.household.carry_kg,
-        )
+        let could = self.vehicles_to(ctx, household, hearth);
+        let payloads: Vec<(PermanentId, f64)> = could.iter().map(|c| (c.0, c.1)).collect();
+        assign_pullers(&payloads, &carriers, ctx.params.household.carry_kg)
+            .into_iter()
+            .map(|(p, kg)| {
+                let fuel = could.iter().find(|c| c.0 == p.vehicle).and_then(|c| c.2);
+                (p, kg, fuel)
+            })
+            .collect()
     }
 
-    /// The vehicles pulled on move `m` of household `household` that come with it on arrival
-    /// (brief §9.3(b), §9.4), with their payloads: those whose puller arrived, still the
-    /// household's and made, and that a way would still bring to the settlement's hearth.
-    fn pulled_there(
-        &self,
-        ctx: &Ctx,
-        household: PermanentId,
-        m: &PendingMove,
-    ) -> Vec<(PermanentId, f64)> {
+    /// The vehicles pulled or driven on move `m` of household `household` that come with it on
+    /// arrival (brief §9.3(b), §9.4), with their payloads and a motor cart's fuel for the trip:
+    /// those whose puller arrived, still the household's and made, and that would still come to
+    /// the settlement's hearth ([`Population::comes_to`]; a motor cart, where the household still
+    /// holds its trip's fuel besides that of those before it).
+    fn pulled_there(&self, ctx: &Ctx, household: PermanentId, m: &PendingMove) -> Vec<Taking> {
         let MoveTo::Settlement(s) = m.to else {
             return Vec::new();
         };
@@ -1067,27 +1124,36 @@ impl Population {
             return Vec::new();
         };
         let land = &ctx.land;
-        m.pulled
-            .iter()
-            .filter(|p| {
-                m.mover(p.by)
-                    .is_some_and(|v| v.carrier && v.state == MoverState::Arrived)
-            })
-            .filter_map(|p| {
-                let v = land
-                    .boats
-                    .list
-                    .iter()
-                    .chain(land.carts.list.iter())
-                    .find(|v| v.id == p.vehicle)?;
-                if v.owner != household || !v.made() {
-                    return None;
-                }
-                let def = ctx.catalog.vehicles.get(usize::from(v.vehicle))?;
-                Self::way_home(ctx, hearth, v)?;
-                Some((p.vehicle, def.payload_kg))
-            })
-            .collect()
+        let mut spent = Vec::new();
+        let mut out = Vec::new();
+        for p in &m.pulled {
+            let arrived = m
+                .mover(p.by)
+                .is_some_and(|v| v.carrier && v.state == MoverState::Arrived);
+            if !arrived {
+                continue;
+            }
+            let Some(v) = land
+                .boats
+                .list
+                .iter()
+                .chain(land.carts.list.iter())
+                .find(|v| v.id == p.vehicle)
+            else {
+                continue;
+            };
+            if v.owner != household || !v.made() {
+                continue;
+            }
+            let Some(def) = ctx.catalog.vehicles.get(usize::from(v.vehicle)) else {
+                continue;
+            };
+            let held = |g: usize| self.held_of(household, g);
+            if let Some(fuel) = Self::comes_to(ctx, hearth, v, held, &mut spent) {
+                out.push((p.vehicle, def.payload_kg, fuel));
+            }
+        }
+        out
     }
 
     /// The walking-speed factor person `p` walks at, if they are on a move house: the slowest

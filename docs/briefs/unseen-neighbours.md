@@ -161,3 +161,37 @@ One more option, from reading the dashboard rather than the research:
   - The dashboard sets it false for its worlds on purpose, to watch contact happen. Changing that
     would hide the question rather than answer it.
   - So the open choice is among (d) to (g).
+
+**Research read, and a recommendation (2026-12-01; §8 29, third item; the full note with its
+sources and confidence is kept with the plan's research: `first-contact-research.md`).**
+
+- **What was found** (each from its own source; figures marked second-hand are taken from another
+  paper's account):
+  - Amazonian village hunters range to about 10 km, the farther the fewer; hunters make some 40-80
+    hunts a year (Levi et al. 2009, *J. Appl. Ecol.* 46:804, reviewing field studies).
+  - Half of the places people have ever been lie within about 18-22 km of home (Tsimane, Miner et
+    al. 2014, *Proc. R. Soc. B*; Bofi-Aka 22 km, Hewlett et al. 1982, *Man* 17), and marriage
+    distances match those ranges (Cavalli-Sforza and Hewlett 1982).
+  - Early farmers: at Gurgy wives came from several outside communities (Rivollat et al. 2023,
+    *Nature*); at Arbon Bleiche 3 most cattle were herded away from the village, within about
+    15 km (Gerling et al. 2017, *PLoS ONE*). New Guinea salt and stone trips of 4-7 days, about
+    twice a year (second-hand, via the 2016 *Systems* paper cited in §3).
+  - No source describes how two hamlets that never met first learned of each other. Most travel
+    goes to kin, who cannot explain a first meeting; trips for game and wild food can.
+- **What it means in the engine** (read in the code): reach is not what stops it. `hunt` may walk
+  120 minutes (about 8 km) and gathering 90, but `find_patch` always takes the best patch net of the
+  walk, nearest first, and game regrows, so hunts never leave the first 2 km. Two hunters of
+  different hamlets on the same patch also learn nothing of each other: places are shared only at
+  the hearth.
+- **Recommended: (d), moderately strongly.** Hunts spread out as real hunting does, by letting
+  ground not hunted lately be worth more to a hunter (or a share of hunts made as roving loops,
+  as the ore prospect walk is). Design priors: 40-80 hunts a hunter a year and a 10 km reach
+  (Levi et al.); the typical distance (a spread of about 2-3 km) is an inference, not measured. A
+  rough calculation, not a simulation, puts a hamlet 6 km off first seen within months to about
+  five years, little changed by that spread. A probe of world 5 (how often its people hunt, how
+  far, and how much game lies near home) comes first. (f) is the fallback; (e)'s travellers in
+  the sources go to partners already known; the evidence argues against (g).
+- **Uncertain:** hunting may matter little to temperate Neolithic farmers, for whom herding is the
+  closer analogue, and the engine has no herds. Whether people of two hamlets meeting at the same
+  patch should learn each other's settlement there is a further choice (it may need a new way a
+  place is known, a save and wire question).

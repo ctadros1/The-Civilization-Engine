@@ -605,6 +605,98 @@ fn a_world_saved_after_a_sighting_goes_on_alike() {
     assert!(sim.people().known_places.knows(household, other));
 }
 
+/// Raises the ground `rise` metres above the second settlement's hearth's ground at every cell
+/// whose centre lies `from` to `to` metres from that hearth, all the way round.
+fn ring_about_the_other(sim: &mut Sim, from: f32, to: f32, rise: f32) {
+    let hearth = sim.land().settlements[1].hearth_m;
+    let z = civ_agents::population::cell_of(sim.map(), hearth);
+    let z = sim.map().elevation[z];
+    let map = sim.map_mut_for_tests();
+    let (w, c) = (map.width as usize, map.cell_size_m);
+    for (i, e) in map.elevation.iter_mut().enumerate() {
+        let p = (((i % w) as f32 + 0.5) * c, ((i / w) as f32 + 0.5) * c);
+        let r = (p.0 - hearth.0).hypot(p.1 - hearth.1);
+        if (from..=to).contains(&r) {
+            *e = z + rise;
+        }
+    }
+}
+
+/// Coverage (the twenty-third pass): the line of sight runs from the walker's eye, low, to the
+/// top of the hearth smoke, high. A rise of 6 m between 150 and 300 m from the other settlement's
+/// hearth lies under that line from anywhere the walk sees from (2.5 to 3 km off, the line is
+/// still 9 m up over it), though it would hide the hearth's own ground from an eye 10 m up: the
+/// smoke is seen and the settlement known.
+#[test]
+fn a_low_rise_beside_a_settlement_s_hearth_does_not_hide_its_smoke_from_far_off() {
+    let mut sim = far_neighbours();
+    level_ground(&mut sim);
+    ring_about_the_other(&mut sim, 150.0, 300.0, 6.0);
+    let (household, other, _) = walk_toward_the_other(&mut sim, 2_500.0);
+    assert!(
+        sim.people().known_places.knows(household, other),
+        "{:?}",
+        sim.people().known_places.of(household)
+    );
+}
+
+/// Coverage (the twenty-third pass): the smoke is looked for only from the points of a walk
+/// within `smoke_sight_m` of the hearth. A ring 7.5 m high, 1,000 to 1,200 m from the other
+/// settlement's hearth, rises above the line from every point within 3 km of it (there the line
+/// is at most 7.2 m up over it), though from the walk's points beyond 4 km the line passes over
+/// it: the settlement is not known.
+#[test]
+fn a_settlement_s_smoke_is_looked_for_only_from_points_within_the_far_sight() {
+    let mut sim = far_neighbours();
+    level_ground(&mut sim);
+    ring_about_the_other(&mut sim, 1_000.0, 1_200.0, 7.5);
+    let (household, other, points) = walk_toward_the_other(&mut sim, 2_500.0);
+    let hearth = sim.land().settlements[1].hearth_m;
+    let furthest = points
+        .iter()
+        .map(|p| (p.0 - hearth.0).hypot(p.1 - hearth.1))
+        .fold(0.0_f32, f32::max);
+    assert!(furthest > 4_500.0, "the walk starts {furthest:.0} m off");
+    assert!(
+        !sim.people().known_places.knows(household, other),
+        "{:?}",
+        sim.people().known_places.of(household)
+    );
+}
+
+/// Coverage (the twenty-third pass): the far sight of a hearth's smoke is for a settlement the
+/// household does not know yet. One its households were told of ten days ago is not seen again
+/// by its smoke: what they hold of it stays as it was told, its last day the telling's.
+#[test]
+fn a_settlement_already_known_is_not_seen_again_by_its_smoke() {
+    use civ_agents::places::PlaceHow;
+    let mut sim = far_neighbours();
+    level_ground(&mut sim);
+    let (a, b) = (sim.land().settlements[0].id, sim.land().settlements[1].id);
+    let told = sim.now().day_index() - 10;
+    let homes: Vec<civ_core::PermanentId> = sim
+        .people()
+        .households
+        .iter()
+        .filter(|(_, x)| x.settlement == Some(a))
+        .map(|(_, x)| x.id)
+        .collect();
+    for h in homes {
+        sim.people_mut_for_tests()
+            .known_places
+            .learn(h, b, told, PlaceHow::Told, None);
+    }
+    let (household, other, _) = walk_toward_the_other(&mut sim, 2_500.0);
+    assert_eq!(other, b);
+    let known = sim.people().known_places.of(household).to_vec();
+    assert_eq!(known.len(), 1, "{known:?}");
+    assert_eq!(
+        (known[0].settlement, known[0].how, known[0].first, known[0].last),
+        (b, PlaceHow::Told, told, told),
+        "{known:?}"
+    );
+}
+
 /// The adults (16 and over) living in settlement `s`, in id order, with their sex.
 fn adults_of(sim: &Sim, s: civ_core::PermanentId) -> Vec<(civ_core::PermanentId, civ_agents::Sex)> {
     let pop = sim.people();

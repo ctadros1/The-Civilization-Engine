@@ -3435,3 +3435,224 @@ fn a_hand_come_for_hire_to_a_field_whose_work_has_gone_is_paid_nothing_and_does_
     }
     assert!(sim.land().fields.iter().any(|f| f.household == employer));
 }
+
+/// Coverage (the twenty-third pass): a hand out for hire on a field whose sheaves lie at it
+/// carries them home for the field's household (the owner's choice of 2026-11-30: hired reapers
+/// carry for their employer as they reap for it). A session's hours carry the grain they walk
+/// home at the walk from the employer's home, and are paid `wage_share` of what an hour of
+/// carrying and threshing brings in, out of the employer's grain; with only a little left at the
+/// field, the hand carries it and is paid for the hours it took, not the session's.
+#[test]
+fn a_hand_out_for_hire_carries_the_sheaves_home_and_is_paid_for_the_hours_they_took() {
+    let (mut sim, employer, fields) = sheaves_in_the_window();
+    let rules = sim.rules().clone();
+    let crop = rules.catalog.crops[rules.people.farm.crop].clone();
+    let grain = crop.good;
+    let field = fields[0];
+    let stage = |sim: &mut Sim, kg: f32| {
+        let now = sim.now();
+        for f in sim.land_mut_for_tests().fields.iter_mut() {
+            if f.id == field {
+                f.stage = civ_land::FieldStage::Reaped;
+                f.stage_since = now;
+                f.work_h = 0.0;
+                (f.sheaves_kg, f.home_kg) = (kg, 0.0);
+            }
+        }
+        for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+            if x.id == employer {
+                x.stores[grain] = 400.0;
+            }
+        }
+        sim.people_mut_for_tests().forget_views();
+    };
+    let hand = sim
+        .people()
+        .people
+        .iter()
+        .filter(|(_, p)| p.household != employer)
+        .filter(|(_, p)| (20.0..=50.0).contains(&p.age_years(sim.now())))
+        .map(|(_, p)| p.id)
+        .min()
+        .expect("a grown neighbour");
+    let at = |sim: &Sim| {
+        sim.land()
+            .fields
+            .iter()
+            .find(|f| f.id == field)
+            .map(|f| (f.sheaves_kg, f.home_kg))
+            .expect("the field")
+    };
+    let wages = |sim: &Sim| sim.people().transfers.get(civ_agents::Channel::Wage, grain);
+    stage(&mut sim, 2_000.0);
+    let walk = sim
+        .with_ctx_for_tests(|pop, ctx| pop.walk_to_field_for_tests(ctx, employer, field))
+        .expect("the field is in reach");
+    let h_per_kg = crop.carry_h_per_kg(
+        rules.people.household.carry_kg,
+        walk,
+        rules.people.farm.carry_load_min,
+    );
+    let pay = rules.people.firm.wage_share / (h_per_kg + crop.thresh_h_per_kg);
+    // A session's carrying: four hours at most.
+    let p0 = wages(&sim);
+    sim.with_ctx_for_tests(|pop, ctx| pop.hired_field_work_for_tests(ctx, hand, field, 240));
+    let (left, home) = at(&sim);
+    let (hours, paid) = (f64::from(home) * h_per_kg, wages(&sim) - p0);
+    eprintln!("walk {walk:.1} min: {home} kg carried in {hours:.2} h, paid {paid:.3} kg");
+    assert!(home > 0.0, "carried home");
+    assert!((f64::from(left + home) - 2_000.0).abs() < 1e-2, "{left} + {home}");
+    assert!(hours > 1.0 && hours <= 4.0 + 1e-6, "{hours} hours");
+    assert!(
+        (paid - pay * hours).abs() < 1e-3 * paid.max(1e-3),
+        "paid {paid} for {hours} hours at {pay}"
+    );
+    // Three kilograms left at the field: carried, and paid for their hours only.
+    stage(&mut sim, 3.0);
+    let p1 = wages(&sim);
+    sim.with_ctx_for_tests(|pop, ctx| pop.hired_field_work_for_tests(ctx, hand, field, 240));
+    let (left, home) = at(&sim);
+    assert_eq!((left, home), (0.0, 3.0));
+    let paid = wages(&sim) - p1;
+    assert!(
+        (paid - pay * 3.0 * h_per_kg).abs() < 1e-3 * paid.max(1e-3),
+        "paid {paid} for three kilograms' carrying"
+    );
+}
+
+/// Coverage (the twenty-third pass): the sowing wage counts the harvest's carrying home as the
+/// reaping wage does (2026-12-01): the custom's share of the grain the field to sow is expected to
+/// give over the hours still needed to bring it in, its loads' walks from the employer's home
+/// among them, and so less than it would be without them.
+#[test]
+fn the_sowing_wage_counts_the_harvests_carrying_home() {
+    let (mut sim, employer, _, _, _) = short_of_hands_at_the_sowing(|x, grain| {
+        if let Some(kg) = x.stores.get_mut(grain) {
+            *kg = 600.0;
+        }
+    });
+    let rules = sim.rules().clone();
+    let crop = rules.catalog.crops[rules.people.farm.crop].clone();
+    let (task, _, kg_per_hour) = sim
+        .with_ctx_for_tests(|pop, ctx| pop.field_hire_for_tests(ctx, employer))
+        .expect("it offers preparing and sowing");
+    assert_eq!(task, civ_land::FieldTask::Sow);
+    let (_, offer) = sim
+        .field_hire_offers()
+        .into_iter()
+        .find(|(h, _)| *h == employer)
+        .expect("the household's offer is read");
+    let f = sim
+        .land()
+        .fields
+        .iter()
+        .find(|f| f.id == offer.field)
+        .cloned()
+        .expect("the field");
+    let day = sim.now().day_index();
+    let expected = f.expected_kg(&crop, day, 1.0);
+    let walk = sim
+        .with_ctx_for_tests(|pop, ctx| pop.walk_to_field_for_tests(ctx, employer, f.id))
+        .expect("the field is in reach");
+    let carry = crop.carry_h_per_kg(
+        rules.people.household.carry_kg,
+        walk,
+        rules.people.farm.carry_load_min,
+    );
+    let wage = |carry: f64| {
+        rules.people.firm.wage_share * expected / f.remaining_work_h(&crop, day, expected, carry)
+    };
+    assert!(wage(carry) < wage(0.0));
+    assert!(
+        (kg_per_hour - wage(carry)).abs() < 1e-9 * kg_per_hour,
+        "{kg_per_hour} kg an hour offered: {} with the carrying, {} without (walk {walk:.1} min)",
+        wage(carry),
+        wage(0.0)
+    );
+}
+
+/// Coverage (the twenty-third pass): of a household's reaped fields, the one reaped longest is
+/// carried first, for hire as by its own (the owner's choice of 2026-11-30): its sheaves are the
+/// nearest to spoiling. Every field of the household short of hands reaped today but one reaped
+/// five days ago, more sheaves at each than its people could carry before they spoil: the
+/// carrying it offers is on the one reaped five days ago.
+#[test]
+fn the_carrying_offered_for_hire_is_of_the_field_reaped_longest() {
+    let (mut sim, employer, _, fields, _) = short_of_hands_at_the_harvest(400.0);
+    assert!(fields.len() >= 2, "fields enough: {fields:?}");
+    let now = sim.now();
+    let earlier = civ_core::SimTime::from_minutes(now.minutes() - 5 * 24 * 60);
+    // The highest id reaped earliest, so that the lowest id would not do in its place.
+    let oldest = *fields.iter().max().expect("a field");
+    for f in sim.land_mut_for_tests().fields.iter_mut() {
+        if fields.contains(&f.id) {
+            f.stage = civ_land::FieldStage::Reaped;
+            f.stage_since = if f.id == oldest { earlier } else { now };
+            f.work_h = 0.0;
+            (f.sheaves_kg, f.home_kg) = (50_000.0, 0.0);
+        }
+    }
+    sim.people_mut_for_tests().forget_views();
+    let (task, _, _) = sim
+        .with_ctx_for_tests(|pop, ctx| pop.field_hire_for_tests(ctx, employer))
+        .expect("it offers carrying");
+    assert_eq!(task, civ_land::FieldTask::Carry);
+    let (_, offer) = sim
+        .field_hire_offers()
+        .into_iter()
+        .find(|(h, _)| *h == employer)
+        .expect("the household's offer is read");
+    assert_eq!(offer.field, oldest);
+}
+
+/// Coverage (the twenty-third pass): threshing is offered for hire only for sheaves carried home
+/// (the owner's choice of 2026-11-30). In the window for preparing ground, the household's
+/// lowest-numbered field holds ten kilograms of sheaves still at the field and another ten
+/// carried home: the threshing it offers is the other's, not the first's, whose sheaves are to
+/// be carried first.
+#[test]
+fn threshing_is_offered_for_hire_only_for_sheaves_carried_home() {
+    let (mut sim, employer, fields) = sheaves_in_the_window();
+    let rules = sim.rules().clone();
+    let crop = rules.catalog.crops[rules.people.farm.crop].clone();
+    let mut ids = fields.clone();
+    ids.sort_unstable();
+    assert!(ids.len() >= 2, "the household has fields enough: {ids:?}");
+    let (at_field, at_home) = (ids[0], ids[1]);
+    let now = sim.now();
+    for f in sim.land_mut_for_tests().fields.iter_mut() {
+        if f.household != employer {
+            continue;
+        }
+        f.work_h = 0.0;
+        if f.id == at_field || f.id == at_home {
+            f.stage = civ_land::FieldStage::Reaped;
+            f.stage_since = now;
+            (f.sheaves_kg, f.home_kg) = if f.id == at_field {
+                (10.0, 0.0)
+            } else {
+                (0.0, 10.0)
+            };
+        } else {
+            f.stage = civ_land::FieldStage::Fallow;
+            f.broken = true;
+            (f.sheaves_kg, f.home_kg) = (0.0, 0.0);
+        }
+    }
+    for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+        if x.id == employer {
+            x.stores[crop.good] = 400.0;
+        }
+    }
+    sim.people_mut_for_tests().forget_views();
+    let (task, _, _) = sim
+        .with_ctx_for_tests(|pop, ctx| pop.field_hire_for_tests(ctx, employer))
+        .expect("it offers threshing");
+    assert_eq!(task, civ_land::FieldTask::Thresh);
+    let (_, offer) = sim
+        .field_hire_offers()
+        .into_iter()
+        .find(|(h, _)| *h == employer)
+        .expect("the household's offer is read");
+    assert_eq!(offer.field, at_home, "the sheaves carried home are threshed");
+}

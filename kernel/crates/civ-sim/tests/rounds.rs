@@ -739,3 +739,40 @@ fn a_run_whose_tip_is_full_does_not_load() {
     assert!(sim.with_ctx_for_tests(|pop, ctx| pop.refuse_run_for_tests(ctx, round.id)));
     assert_ne!(heaps(&sim), before, "it loaded");
 }
+
+/// Coverage (the twenty-third pass): a round is posted only to a tip that is not full (ADR-0038's
+/// amendment of 2026-11-30). Its only tip filled, a review withdraws the round; weighed again
+/// with the tip still full, none is posted.
+#[test]
+fn no_round_is_posted_to_a_full_tip() {
+    let (mut sim, keeper, _) = a_village_with_a_cart();
+    let review = |sim: &mut Sim| {
+        sim.with_ctx_for_tests(|pop, ctx| pop.review_refuse_round_for_tests(ctx, keeper))
+    };
+    review(&mut sim);
+    assert!(round_of(&sim, keeper).is_some(), "a round to the open tip");
+    let capacity = {
+        let p = &sim.people().polities[0];
+        civ_agents::population::tip_fill(&sim.rules().catalog, sim.land(), p, &p.tips[0])
+            .expect("a tip opened now keeps ground")
+            .capacity_m3
+    };
+    let loose = f64::from(
+        sim.rules()
+            .catalog
+            .policies
+            .iter()
+            .find_map(|d| d.cover)
+            .expect("the core covers tips")
+            .loose_kg_m3,
+    );
+    sim.people_mut_for_tests().polities[0].tips[0].kg = capacity * loose;
+    review(&mut sim);
+    assert!(round_of(&sim, keeper).is_none(), "withdrawn");
+    review(&mut sim);
+    assert!(
+        round_of(&sim, keeper).is_none(),
+        "none posted to a full tip: {:?}",
+        round_of(&sim, keeper)
+    );
+}

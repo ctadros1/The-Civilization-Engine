@@ -1539,3 +1539,106 @@ fn a_tip_saved_mid_fill_loads_and_goes_on_alike() {
     );
     assert!(f.full(), "households carried it full: {f:?}");
 }
+
+/// Coverage (the twenty-third pass): the earth covering a tip's refuse takes room on it (research
+/// 12-10 §2.5, ADR-0038's amendment of 2026-11-30). Nine-tenths full of open refuse, the tip
+/// takes more; that refuse all covered over, its earth (the content's share of a cubic metre for
+/// each cubic metre of refuse) fills it past what it holds.
+#[test]
+fn earth_covering_a_tip_s_refuse_takes_room_on_it() {
+    let mut sim = world_with(5);
+    sim.advance_minutes(2 * DAY).expect("advances");
+    the_law_passed(&mut sim)
+        .1
+        .expect("a place qualifies in this valley");
+    let cover = sim
+        .rules()
+        .catalog
+        .policies
+        .iter()
+        .find_map(|d| d.cover)
+        .expect("the core covers tips");
+    assert!(0.9 * (1.0 + f64::from(cover.cover_share)) > 1.0);
+    fill_tip(&mut sim, 0, 0.9);
+    let open = fill_of(&sim, 0).expect("ground");
+    assert!(!is_full(&mut sim, 0), "{open:?}");
+    let t = &mut sim.people_mut_for_tests().polities[0].tips[0];
+    t.covered_kg = t.tipped_kg();
+    let covered = fill_of(&sim, 0).expect("ground");
+    assert!(
+        (covered.filled_m3 - open.filled_m3 * (1.0 + f64::from(cover.cover_share))).abs()
+            < 1e-6 * covered.capacity_m3,
+        "{open:?} open, {covered:?} covered"
+    );
+    assert!(is_full(&mut sim, 0), "{covered:?}");
+}
+
+/// Coverage (the twenty-third pass): `tip_full` names only the households that would carry
+/// something to the full tip. One whose heap is empty, carried off this minute, has nothing to
+/// carry there and is not among them; the others are.
+#[test]
+fn a_household_with_an_empty_heap_does_not_see_the_full_tip() {
+    let mut sim = world_with(5);
+    sim.advance_minutes(2 * DAY).expect("advances");
+    the_law_passed(&mut sim)
+        .1
+        .expect("a place qualifies in this valley");
+    fill_tip(&mut sim, 0, 1.0);
+    let households = our_households(&sim);
+    let issue = |sim: &mut Sim| {
+        sim.with_ctx_for_tests(|pop, ctx| pop.tip_full_for_tests(ctx, 0, &households))
+    };
+    let full = issue(&mut sim);
+    assert!(full.len() >= 2, "{full:?}");
+    let empty = full[0];
+    let now = sim.now();
+    for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+        if x.id == empty {
+            x.midden = civ_agents::person::Midden::begun(now);
+        }
+    }
+    assert_eq!(heaps(&sim, &[empty]), vec![0.0]);
+    let full_now = issue(&mut sim);
+    assert!(!full_now.contains(&empty), "{full_now:?}");
+    assert_eq!(full_now, full[1..].to_vec());
+}
+
+/// Coverage (the twenty-third pass): a full tip is still kept, and so still covered (ADR-0038
+/// §6's covering; its amendment of 2026-11-30 closes only the carrying to it). Its covering is
+/// weighed for every household, and a law covering it passed when it is full asks what lies open
+/// on it covered.
+#[test]
+fn a_full_tip_is_still_weighed_for_covering_and_asked_covered() {
+    let mut sim = world_with(5);
+    sim.advance_minutes(2 * DAY).expect("advances");
+    let (_, tip) = the_law_passed(&mut sim);
+    let tip = tip.expect("a place qualifies in this valley");
+    fill_tip(&mut sim, 0, 1.0);
+    assert!(is_full(&mut sim, 0));
+    let households = our_households(&sim);
+    let fc = sim.with_ctx_for_tests(|pop, ctx| pop.cover_forecasts_for_tests(ctx, 0, &households));
+    assert_eq!(fc.len(), households.len(), "its covering is weighed");
+    let law = a_law(&mut sim, PolicyKind::CoverTip);
+    sim.with_ctx_for_tests(|pop, ctx| pop.cover_passed_for_tests(ctx, 0, law));
+    let per_kg = sim
+        .rules()
+        .catalog
+        .policies
+        .iter()
+        .find_map(|d| d.cover)
+        .expect("the core covers tips")
+        .h_per_kg(sim.rules().people.digging.h_per_m3);
+    let t = sim.people().polities[0].tips[0].clone();
+    let site = sim.people().polities[0]
+        .way_site_of(law)
+        .expect("its covering's site");
+    assert_eq!(site.work, Some(t.id));
+    assert_eq!(site.cell, cell_of(sim.map(), tip.place) as u32);
+    assert!(
+        (site.labour_h - t.open_kg() * per_kg).abs() < 1e-6 * site.labour_h.max(1.0),
+        "{} hours asked for {} kg open",
+        site.labour_h,
+        t.open_kg()
+    );
+    assert!(site.labour_h > 0.0);
+}

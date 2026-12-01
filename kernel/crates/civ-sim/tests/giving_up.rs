@@ -3402,3 +3402,215 @@ fn a_move_pulling_nothing_leaves_every_cart_where_it_stands() {
         assert_eq!(cart_at(&sim, *c), (household, old_door), "cart {c} left");
     }
 }
+
+// Motor carts driven with the trip's fuel when giving up (brief §9.3(b), §9.4; plan §8 28, fifth
+// item's "Not yet"): as moving whole took one before (backlog D, twenty-fifth item).
+
+/// The index of good `id`.
+fn good(sim: &Sim, id: &str) -> usize {
+    sim.rules()
+        .catalog
+        .goods
+        .iter()
+        .position(|g| g.id == id)
+        .expect("the good")
+}
+
+/// The road engine's payload, kilograms, and a back's load.
+fn motor_payload_and_back(sim: &Sim) -> (f64, f64) {
+    let catalog = &sim.rules().catalog;
+    let v = catalog
+        .vehicle_index("core:vehicle/road_engine")
+        .expect("a road engine");
+    (
+        catalog.vehicles[v].payload_kg,
+        sim.rules().people.household.carry_kg,
+    )
+}
+
+/// [`moving_with_carts`] with no handcart, 6000 kg of stone (more than its walkers carry, a motor
+/// cart and all) and `coal_kg` of coal, and a road engine of its if `motor`. World 10's walk to
+/// the second settlement climbs and drops more steeply than a road engine pulls or brakes on (it
+/// goes as a cart goes, on its engine's pull, never down a grade beyond its brakes; the last such
+/// grade is some ten cells above the hearth), so the engine stands on the lane where it was last
+/// left: the cell of it farthest from the second settlement's hearth that it could be driven
+/// there from today. The world, the second
+/// settlement, the household, its members and the motor cart.
+fn moving_with_a_motor_cart(
+    motor: bool,
+    coal_kg: f64,
+) -> (
+    Sim,
+    PermanentId,
+    PermanentId,
+    Vec<PermanentId>,
+    Option<PermanentId>,
+) {
+    let (mut sim, b, household, members, _) = moving_with_carts(0);
+    let (stone, coal) = (good(&sim, "core:good/stone"), good(&sim, "core:good/coal"));
+    for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+        if x.id == household {
+            x.stores[stone] = 6000.0;
+            x.stores[coal] = coal_kg;
+        }
+    }
+    let cart = motor.then(|| {
+        let v = sim
+            .rules()
+            .catalog
+            .vehicle_index("core:vehicle/road_engine")
+            .expect("a road engine");
+        let def = &sim.rules().catalog.vehicles[v];
+        let wheels = def.wheels(0.0, sim.rules().people.nav.tobler_ms(0.0));
+        let hearth = sim.land().settlements[1].hearth_m;
+        let lane = sim.land().ways.list.last().expect("the lane").segments[0]
+            .cells
+            .clone();
+        let map = sim.map().clone();
+        let at = lane
+            .iter()
+            .copied()
+            .find(|&c| {
+                sim.land()
+                    .cart_way(&map, &wheels, cell_centre(&map, c as usize), hearth)
+                    .is_some_and(|r| r.0.seconds > 0.0)
+            })
+            .expect("a cell of the lane a road engine drives to the hearth from");
+        let today = sim.now().day_index();
+        let id = sim.allocate_id_for_tests();
+        let land = sim.land_mut_for_tests();
+        land.carts.list.push(civ_land::boats::Boat {
+            id,
+            vehicle: v as u16,
+            owner: household,
+            at,
+            made: today,
+            wear: 0.0,
+            labour_h: 0.0,
+            work_h: 0.0,
+            saves_h_year: 0.0,
+            crew: (0, 0),
+        });
+        land.carts.changed();
+        id
+    });
+    (sim, b, household, members, cart)
+}
+
+/// Brief §9.4: a motor cart whose household holds the coal its drive to the destination burns is
+/// driven by one of its walkers, counts as carrying in place of that walker's back, goes to the
+/// new door in the new household's name, and burns its coal there. Less is left than without it
+/// by exactly its payload less a back: the coal it burns rides in it, kept and never left, and is
+/// not counted again among the goods carried.
+#[test]
+fn a_motor_cart_with_the_trips_coal_is_driven_to_the_new_home_and_burns_it() {
+    let (payload, back) = motor_payload_and_back(&moving_with_a_motor_cart(false, 0.0).0);
+    let left = |motor: bool| {
+        let (mut sim, b, household, members, cart) = moving_with_a_motor_cart(motor, 500.0);
+        let before = sim.people().giving_up_tally.abandoned_kg;
+        let m = move_to_the_end(&mut sim, household);
+        assert!(members.iter().all(|&p| settlement_of(&sim, p) == Some(b)));
+        (
+            sim.people().giving_up_tally.abandoned_kg - before,
+            m,
+            sim,
+            members,
+            cart,
+            household,
+        )
+    };
+    let (left_without, m, ..) = left(false);
+    assert!(m.pulled.is_empty());
+    let (left_with, m, sim, members, cart, household) = left(true);
+    let cart = cart.expect("a motor cart");
+    assert_eq!(m.pulled.len(), 1, "{m:?}");
+    assert_eq!(m.pulled[0].vehicle, cart);
+    assert!(
+        m.mover(m.pulled[0].by).is_some_and(|v| v.carrier),
+        "a walker drives it"
+    );
+    assert!(
+        (left_without - left_with - (payload - back)).abs() < 1e-6,
+        "left {left_without} kg without the motor cart, {left_with} with it"
+    );
+    let pop = sim.people();
+    let x = pop
+        .household(pop.person(members[0]).expect("lives").household)
+        .expect("its new household");
+    assert_ne!(x.id, household);
+    let new_door = cell_of(sim.map(), x.home) as u32;
+    assert_eq!(cart_at(&sim, cart), (x.id, new_door), "driven there");
+    let coal = good(&sim, "core:good/coal");
+    assert!(
+        x.flows.get(civ_agents::person::Flow::Used, coal) > 0.0,
+        "its drive burned coal"
+    );
+    assert!(pop.move_problems().is_empty());
+}
+
+/// M11b, second part: a household without its trip's coal cannot take its motor cart. It is not
+/// counted (as much is left as without it) and stays where it stands in the old household's name.
+#[test]
+fn without_the_trips_coal_a_motor_cart_is_not_counted_and_stays() {
+    let left = |motor: bool| {
+        let (mut sim, _, household, _, cart) = moving_with_a_motor_cart(motor, 0.0);
+        let stood = cart.map(|c| cart_at(&sim, c));
+        let before = sim.people().giving_up_tally.abandoned_kg;
+        let m = move_to_the_end(&mut sim, household);
+        assert!(m.pulled.is_empty(), "{m:?}");
+        if let (Some(cart), Some(stood)) = (cart, stood) {
+            assert_eq!(stood.0, household);
+            assert_eq!(
+                cart_at(&sim, cart),
+                stood,
+                "it stays where it stood, the old household's"
+            );
+        }
+        sim.people().giving_up_tally.abandoned_kg - before
+    };
+    let (without, with) = (left(false), left(true));
+    assert!(
+        (without - with).abs() < 1e-6,
+        "{without} kg left without it, {with} with it"
+    );
+}
+
+/// A world saved while a household drives its motor cart to its refuge loads and goes on alike,
+/// every section, and the cart reaches the new door in both.
+#[test]
+fn a_world_saved_while_a_household_drives_its_motor_cart_to_its_refuge_goes_on_alike() {
+    let (mut sim, _, household, _, cart) = moving_with_a_motor_cart(true, 500.0);
+    let cart = cart.expect("a motor cart");
+    sim.advance_minutes(20).expect("lives");
+    assert!(
+        sim.people()
+            .moves
+            .get(&household)
+            .is_some_and(|m| m.pulled.iter().any(|p| p.vehicle == cart)),
+        "it drives its motor cart"
+    );
+    let def = move_def(&sim);
+    let mut walking = false;
+    for _ in 0..(16 * 6) {
+        sim.advance_minutes(10).expect("lives");
+        let pop = sim.people();
+        walking = pop.moves.get(&household).is_some_and(|m| {
+            m.movers.iter().any(|v| {
+                v.state == MoverState::Going
+                    && pop
+                        .person(v.person)
+                        .is_some_and(|p| p.act.def == def && p.trip.is_some())
+            })
+        });
+        if walking {
+            break;
+        }
+    }
+    assert!(walking);
+    saves_and_goes_on_alike(&mut sim, 8 * 60);
+    assert!(
+        !sim.people().moves.contains_key(&household),
+        "it arrived in both"
+    );
+    assert_ne!(cart_at(&sim, cart).0, household, "the motor cart went");
+}

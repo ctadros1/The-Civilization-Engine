@@ -1529,8 +1529,8 @@ impl Population {
     /// the household holds the fuel the trip burns, which it burns there (M11b, second part: a
     /// household without a trip's fuel cannot take it). One being made, one no way would bring
     /// and a wagon on its rails stay where they stand, in the old household's name. Given `only`
-    /// (a giving-up move's vehicles pulled there, brief §9.4), no other goes. Returns how many
-    /// went.
+    /// (a giving-up move's vehicles pulled or driven there, brief §9.4), no other goes. Returns
+    /// how many went.
     pub(super) fn vehicles_move(
         &mut self,
         ctx: &mut Ctx,
@@ -1584,8 +1584,10 @@ impl Population {
             let Some((_, (fuel, kg))) = Self::drive_home(ctx, home, c) else {
                 continue;
             };
+            // One driven on a giving-up move had its trip's fuel kept for it on arrival (to the
+            // settlement's hearth, brief §9.4): it burns the drive to its door from what is held.
             let spent = fuel_left.iter().find(|f| f.0 == fuel).map_or(0.0, |f| f.1);
-            if held(fuel) - spent + 1e-9 < kg {
+            if only.is_none() && held(fuel) - spent + 1e-9 < kg {
                 continue;
             }
             match fuel_left.iter_mut().find(|f| f.0 == fuel) {

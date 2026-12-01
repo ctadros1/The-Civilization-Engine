@@ -169,9 +169,24 @@ jobs:
           DEMO: ${{ inputs.demo }}
         run: |
           set -euo pipefail
-          cargo build --locked --release -p civ-sim --example "$DEMO"
-          mkdir -p "$RUNNER_TEMP/demo-saves"
-          "target/release/examples/$DEMO" "$RUNNER_TEMP/demo-saves" 6 120 "$YEARS" 2048 2>&1 | tee "$RUNNER_TEMP/demo.txt"
+          # Diagnostic (2026-12-01): harvest-time cost the node3 bench cannot see (its windows end before
+          # harvest). village500 a year, base ec50023b (before carrying) against new 0a031798, interleaved.
+          unset TCE_OBSERVATION_DIR
+          out="$RUNNER_TEMP/hv"; mkdir -p "$out/bin"
+          git fetch --no-tags --depth=1 origin ec50023b79e3fdfbfd69a8832ae012e209046d91 0a03179878ac8ea9157f778444cb4fc2466143a5
+          git worktree prune
+          for side in base new; do
+            sha=$([[ $side == base ]] && echo ec50023b79e3fdfbfd69a8832ae012e209046d91 || echo 0a03179878ac8ea9157f778444cb4fc2466143a5)
+            git worktree add --detach "$out/t-$side" "$sha" >/dev/null
+            (cd "$out/t-$side/kernel" && CARGO_TARGET_DIR="$out/target-$side" cargo build --locked --release -j 2 -p civ-sim --example bench_village)
+            cp "$out/target-$side/release/examples/bench_village" "$out/bin/$side"
+          done
+          for r in 1 2; do
+            for side in base new; do
+              echo "=== $side round $r" | tee -a "$RUNNER_TEMP/demo.txt"
+              taskset -c 0-3 "$out/bin/$side" --people 500 --days 365 --window 30 2>&1 | tee -a "$RUNNER_TEMP/demo.txt"
+            done
+          done
       - name: Keep the demo's record
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

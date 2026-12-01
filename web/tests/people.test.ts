@@ -266,7 +266,7 @@ describe("people payloads", () => {
     W.PersonInfo.addCare(b, care);
     W.PersonInfo.addTeaching(b, teaching);
     W.PersonInfo.addLetters(b, letters);
-    W.PersonInfo.addHiredTask(b, W.HiredTask.Thresh);
+    W.PersonInfo.addHiredTask(b, W.HiredTask.Carry);
     const body = W.PersonInfo.endPersonInfo(b);
     b.finish(W.Response.createResponse(b, W.ResponseBody.PersonInfo, body));
     const r = M.decodeResponse(b.asUint8Array());
@@ -286,8 +286,8 @@ describe("people payloads", () => {
     expect(r.person.teaching).toBe("Studies pottery with Bo, 40 of 300 hours, asking nothing");
     // Wire 1.106: their letters, in words.
     expect(r.person.letters).toBe("Wrote a record of pottery, kept by Ada's household");
-    // Wire 1.114: the field work they are at for hire.
-    expect(r.person.hiredTask).toBe(2);
+    // Wire 1.114: the field work they are at for hire; wire 1.116: carrying, code 5.
+    expect(r.person.hiredTask).toBe(5);
     expect(r.person.skills).toEqual([
       { skill: 0, level: 0.75 },
       { skill: 4, level: 0.25 },
@@ -487,6 +487,10 @@ describe("hired field work in the decision panel (wire 1.114)", () => {
       "Preparing ground for hire",
     );
     expect(optionActivityName("Work for hire", 7, { activity: 7, hiredTask: 4 })).toBe("Sowing for hire");
+    // Wire 1.116: carrying the sheaves home, no longer shown as reaping.
+    expect(optionActivityName("Work for hire", 7, { activity: 7, hiredTask: 5 })).toBe(
+      "Carrying sheaves home for hire",
+    );
     // Another option, no hired task, an unknown one, or no current activity: today's words.
     expect(optionActivityName("Gather", 3, now)).toBe("Gather");
     expect(optionActivityName("Work for hire", 7, { activity: 7, hiredTask: 0 })).toBe("Work for hire");

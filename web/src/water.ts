@@ -61,6 +61,14 @@ export function tipLook(t: TipInfo): { colour: number; fill: number; edge: numbe
     : { colour: TIP_OPEN_COLOUR, fill: 0.4, edge: 0.8 };
 }
 
+/** How full a tip is, in numbers (wire 1.116): "12 of 164 m³ filled", or "full, 164 of 164 m³";
+ * empty for a tip that holds nothing (no ground) and from an older kernel. */
+export function tipFillText(t: TipInfo): string {
+  if (t.capacityM3 <= 0) return "";
+  const of = `${Math.round(t.filledM3)} of ${Math.round(t.capacityM3)} m³`;
+  return t.filledM3 >= t.capacityM3 ? `full, ${of}` : `${of} filled`;
+}
+
 /** The tip whose ground the point lies on, the smallest if several. */
 export function tipAt(list: TipInfo[], xM: number, yM: number): TipInfo | null {
   let best: TipInfo | null = null;

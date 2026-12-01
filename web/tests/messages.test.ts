@@ -887,6 +887,8 @@ describe("decoders", () => {
     W.FieldInfo.addHireHours(b, 12.5);
     W.FieldInfo.addHireKgPerHour(b, 0.75);
     W.FieldInfo.addHireGood(b, 2);
+    W.FieldInfo.addSheavesKg(b, 400);
+    W.FieldInfo.addHomeKg(b, 150);
     const field = W.FieldInfo.endFieldInfo(b);
     const list = W.Fields.createFieldsVector(b, [field]);
     const fields = W.Fields.createFields(b, 99n, list);
@@ -912,7 +914,7 @@ describe("decoders", () => {
           woodland: false,
           ripe: false,
           expectedKg: 220,
-          sheavesKg: 0,
+          sheavesKg: 400,
           harvests: 1,
           status: "growing; ripe in about 20 days",
           holder: 8,
@@ -927,6 +929,8 @@ describe("decoders", () => {
           hireHours: 12.5,
           hireKgPerHour: 0.75,
           hireGood: 2,
+          // Wire 1.116: of its sheaves, those carried home.
+          homeKg: 150,
         },
       ],
     });
@@ -1496,7 +1500,7 @@ describe("decoders", () => {
     const mill = W.MillInfo.createMillInfo(b, 40n, 310, 420, 0.7, 0.25, 3, true, 7n, millWords);
     const mills = W.Water.createMillsVector(b, [mill]);
     const tipWords = b.createString("The tip north of the hearth holds 1.2 t, 300 kg of it ash, from 6 households; on 200 m²");
-    const tip = W.TipInfo.createTipInfo(b, 41n, 250, 180, 14, 14, false, 1200, 400, tipWords);
+    const tip = W.TipInfo.createTipInfo(b, 41n, 250, 180, 14, 14, false, 1200, 400, tipWords, 12.5, 392);
     const tips = W.Water.createTipsVector(b, [tip]);
     const water = W.Water.createWater(b, 33n, wells, springs, 0.5, banks, flooded, mills, tips);
     const body = M.decodeResponse(finish(b, W.Response.createResponse(b, W.ResponseBody.Water, water)));
@@ -1551,6 +1555,9 @@ describe("decoders", () => {
           tippedKg: 1200,
           openKg: 400,
           words: "The tip north of the hearth holds 1.2 t, 300 kg of it ash, from 6 households; on 200 m²",
+          // Wire 1.116: how full it is, in cubic metres.
+          filledM3: 12.5,
+          capacityM3: 392,
         },
       ],
     });

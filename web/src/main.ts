@@ -8,13 +8,13 @@ import { buildingWords } from "./buildings.js";
 import { depositWords } from "./deposits.js";
 import { formatDistance, simDate } from "./format.js";
 import { MapView, type PointerInfo } from "./map/view.js";
-import { hireText, tenureText } from "./fields.js";
+import { hireText, sheavesText, tenureText } from "./fields.js";
 import { pathWords } from "./paths.js";
 import { HostClient, HostError } from "./net/client.js";
 import * as M from "./net/messages.js";
 import { Store, initialState, mergeEvents } from "./state.js";
 import { bindUi } from "./ui.js";
-import { bankWords, flowWords, springWords } from "./water.js";
+import { bankWords, flowWords, springWords, tipFillText } from "./water.js";
 import { planWords } from "./plans.js";
 import { landWords } from "./land.js";
 import { wayWords } from "./ways.js";
@@ -1363,8 +1363,10 @@ map.onPointer = (info: PointerInfo | null) => {
   const height = info.elevationM === null ? "" : ` · ${Math.round(info.elevationM)} m`;
   // Wire 1.115: the field work its household would hire for it now, if any.
   const hire = info.field ? hireText(info.field, store.state.welcome?.goods ?? []) : "";
+  // Wire 1.116: where its reaped sheaves lie, at the field and at home.
+  const sheaves = info.field ? sheavesText(info.field) : "";
   const field = info.field
-    ? ` · field: ${info.field.status}; ${tenureText(info.field, livingHouseholds())}${hire ? `; ${hire}` : ""}`
+    ? ` · field: ${info.field.status}; ${tenureText(info.field, livingHouseholds())}${sheaves ? `; ${sheaves}` : ""}${hire ? `; ${hire}` : ""}`
     : "";
   const path = info.path && !info.building ? ` · ${pathWords(info.path)}` : "";
   const building = info.building ? ` · ${buildingWords(info.building)}` : "";
@@ -1384,8 +1386,9 @@ map.onPointer = (info: PointerInfo | null) => {
   const home = info.home ? ` · ${info.home.name}: ${info.home.words.join("; ")}` : "";
   const place = info.place ? ` · ${info.place.name}: ${info.place.words.join("; ")}` : "";
   const mill = info.mill ? ` · ${info.mill.words}` : "";
-  // Wire 1.113: the tip whose ground is under the pointer.
-  const tip = info.tip ? ` · ${info.tip.words}` : "";
+  // Wire 1.113: the tip whose ground is under the pointer; wire 1.116: how full, in numbers.
+  const fill = info.tip ? tipFillText(info.tip) : "";
+  const tip = info.tip ? ` · ${info.tip.words}${fill ? ` (${fill})` : ""}` : "";
   const source = info.well
     ? ` · ${info.well.words}${info.well.fouled ? ` · ${info.well.fouled}` : ""}`
     : info.spring

@@ -1356,7 +1356,10 @@ fn the_observer_reads_a_tip_s_fill_and_capacity_in_cubic_metres() {
         fill_tip(&mut sim, 0, share);
         let f = fill_of(&sim, 0).expect("a tip with ground");
         let (filled, capacity, words) = seen(&sim);
-        assert_eq!((filled, capacity), (f.filled_m3 as f32, f.capacity_m3 as f32));
+        assert_eq!(
+            (filled, capacity),
+            (f.filled_m3 as f32, f.capacity_m3 as f32)
+        );
         assert!(
             (f64::from(filled) - share * f.capacity_m3).abs() < 1e-3 * f.capacity_m3,
             "{share}: {filled} of {capacity}"

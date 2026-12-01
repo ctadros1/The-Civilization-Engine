@@ -1050,6 +1050,27 @@ mod tests {
     }
 
     #[test]
+    fn the_ground_under_a_line_s_far_end_never_stops_it_however_steeply_it_rises() {
+        // Coverage (the twenty-third pass): the cell under either end is never tried, though a
+        // line marched a cell's length at a time may sample it short of the end. A diagonal line
+        // from the plain to the far corner of a cell standing 200 m above it, with nothing over
+        // its ground: its last step lands in that cell, below that cell's ground, and the line
+        // still clears.
+        let mut map = flat(320, 320);
+        let (eye, end) = ((4.0, 4.0), (2_407.9, 2_407.9));
+        let at = crate::population::cell_of(&map, end);
+        assert_eq!(at, 300 * 320 + 300);
+        map.elevation[at] = 300.0;
+        // The last step's point lies in the end's cell, where the line is under 300 m.
+        let steps = ((end.0 - eye.0).hypot(end.1 - eye.1) / 8.0).ceil();
+        let t = (steps - 1.0) / steps;
+        let last = (eye.0 + t * (end.0 - eye.0), eye.1 + t * (end.1 - eye.1));
+        assert_eq!(crate::population::cell_of(&map, last), at);
+        assert!(101.6 + t * (300.0 - 101.6) < 300.0);
+        assert!(sight_line_clear(&map, eye, 1.6, end, 0.0));
+    }
+
+    #[test]
     fn points_along_a_walk_keep_its_corners_and_lie_no_further_apart_than_asked() {
         let walk = [(0.0, 0.0), (100.0, 0.0), (100.0, 10.0)];
         let p = points_along_walk(&walk, 32.0);

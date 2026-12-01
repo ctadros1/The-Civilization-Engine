@@ -108,6 +108,7 @@ fn world_with_a_move() -> (Sim, PermanentId) {
                     carrier: i % 2 == 0,
                 })
                 .collect(),
+            pulled: Vec::new(),
         },
     );
     (sim, household)
@@ -1629,6 +1630,7 @@ fn a_household_that_drew_an_exit_looks_again_and_follows_kin_who_chose_a_place()
                     food_kcal: 0.0,
                     water_kg: 0.0,
                     movers: Vec::new(),
+                    pulled: Vec::new(),
                 },
             );
         } else {
@@ -2000,6 +2002,7 @@ fn a_move_nobody_set_off_on_turns_back_at_the_next_midnight() {
             food_kcal: 0.0,
             water_kg: 0.0,
             movers,
+            pulled: Vec::new(),
         },
     );
     let before = sim.people().giving_up_tally;

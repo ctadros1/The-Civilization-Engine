@@ -354,7 +354,7 @@ impl Population {
     /// famine migration follows expected access to food): what it last saw of the food there is
     /// that none of it was its to eat.
     pub(super) fn relocate(&mut self, ctx: &mut Ctx, from: PermanentId, to: PermanentId) {
-        self.relocate_seeing(ctx, from, to, ResidenceWhy::Moved, true);
+        self.relocate_seeing(ctx, from, to, ResidenceWhy::Moved, true, None);
     }
 
     /// What household `household` finds each settlement it knows worth over staying now: for
@@ -383,11 +383,13 @@ impl Population {
         to: PermanentId,
         why: ResidenceWhy,
     ) {
-        self.relocate_seeing(ctx, from, to, why, false);
+        self.relocate_seeing(ctx, from, to, why, false, None);
     }
 
     /// [`Population::relocate_as`]; a household that gives up on its home (`gave_up`) keeps of
-    /// its food that there was none for it, until a member sees it again.
+    /// its food that there was none for it, until a member sees it again. Of its vehicles a way
+    /// would bring, only those in `vehicles` go, if given: a giving-up move's, those its members
+    /// pulled there (brief §9.4).
     pub(super) fn relocate_seeing(
         &mut self,
         ctx: &mut Ctx,
@@ -395,6 +397,7 @@ impl Population {
         to: PermanentId,
         why: ResidenceWhy,
         gave_up: bool,
+        vehicles: Option<&[PermanentId]>,
     ) {
         let now = ctx.now;
         let Some(left) = self.household(from).and_then(|x| x.settlement) else {
@@ -484,8 +487,8 @@ impl Population {
         // the household that put the work into it.
         self.crops_go_with(ctx, from, id);
         // Its boats and carts that a way would bring to the new home go with it (backlog D,
-        // twenty-fifth item).
-        self.vehicles_move(ctx, from, id);
+        // twenty-fifth item); on a giving-up move, only those pulled there (brief §9.4).
+        self.vehicles_move(ctx, from, id, vehicles);
         // The household they leave: its workshops close and its ground and home stand empty.
         if let Some(gone) = self.take_household(from) {
             self.homes_moved += 1;

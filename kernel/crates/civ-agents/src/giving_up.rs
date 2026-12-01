@@ -215,6 +215,46 @@ pub struct Mover {
     pub carrier: bool,
 }
 
+/// A boat or cart a member of a moving household pulls (brief §3.2, §9.4; plan §8 28, fifth
+/// item): it carries its payload in place of that member's load, and goes with the household on
+/// arrival only if they arrived.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pulled {
+    /// The vehicle, a boat's or a cart's id.
+    pub vehicle: PermanentId,
+    /// The member who pulls (or paddles) it.
+    pub by: PermanentId,
+}
+
+/// Which of `carriers` (able members, in the order they are to take one) pull which of
+/// `vehicles` (each a vehicle a way would bring and its payload, kilograms), when each carrier
+/// carries `carry_kg` on their back (brief §3.2, §9.4): the largest payload first (of equal
+/// payloads the lower id), one carrier each, and only a vehicle that carries more than the one
+/// pulling it would. With each its payload.
+pub fn assign_pullers(
+    vehicles: &[(PermanentId, f64)],
+    carriers: &[PermanentId],
+    carry_kg: f64,
+) -> Vec<(Pulled, f64)> {
+    let mut order: Vec<(PermanentId, f64)> = vehicles
+        .iter()
+        .copied()
+        .filter(|v| v.1 > carry_kg)
+        .collect();
+    order.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+    order
+        .into_iter()
+        .zip(carriers.iter().copied())
+        .map(|((vehicle, kg), by)| (Pulled { vehicle, by }, kg))
+        .collect()
+}
+
+/// What a moving party can carry, kilograms (brief §9.4): `carry_kg` for each of its `carriers`
+/// not pulling a vehicle, and the `payloads` of those pulled.
+pub fn carrying_kg(carriers: usize, payloads: &[f64], carry_kg: f64) -> f64 {
+    carriers.saturating_sub(payloads.len()) as f64 * carry_kg + payloads.iter().sum::<f64>()
+}
+
 /// A household's move, decided at a midnight and carried out on the day after it (brief §9.3(b)):
 /// its record, residence, land and carried goods change when the last member still on the move
 /// arrives, and a move every member abandoned on the way turns back. Saved (places section,
@@ -233,6 +273,9 @@ pub struct PendingMove {
     pub water_kg: f32,
     /// Its members as the move was decided, in id order.
     pub movers: Vec<Mover>,
+    /// The boats and carts its members pull, largest payload first (brief §9.4; saved within
+    /// schema 221, none in a save from before).
+    pub pulled: Vec<Pulled>,
 }
 
 impl PendingMove {
@@ -607,5 +650,42 @@ mod tests {
         assert_eq!(access(&gp, 0, 0.0), gp.stranger_access);
         assert!(access(&gp, 1, 0.0) > access(&gp, 0, 0.5));
         assert!(access(&gp, 10, 0.0) < 1.0);
+    }
+
+    #[test]
+    fn pullers_take_the_largest_payloads_first_and_only_those_worth_more_than_a_back() {
+        let carts = [
+            (pid(5), 150.0),
+            (pid(3), 400.0),
+            (pid(4), 15.0),
+            (pid(2), 150.0),
+        ];
+        let able = [pid(10), pid(11)];
+        let got = assign_pullers(&carts, &able, 20.0);
+        assert_eq!(
+            got,
+            vec![
+                (
+                    Pulled {
+                        vehicle: pid(3),
+                        by: pid(10)
+                    },
+                    400.0
+                ),
+                (
+                    Pulled {
+                        vehicle: pid(2),
+                        by: pid(11)
+                    },
+                    150.0
+                ),
+            ]
+        );
+        // A vehicle carrying no more than a back is not pulled, and nobody pulls with no one able.
+        assert!(assign_pullers(&[(pid(4), 20.0)], &able, 20.0).is_empty());
+        assert!(assign_pullers(&carts, &[], 20.0).is_empty());
+        // Two carriers, one pulling a 150 kg cart: one back and the cart.
+        assert!((carrying_kg(2, &[150.0], 20.0) - 170.0).abs() < 1e-12);
+        assert!((carrying_kg(2, &[], 20.0) - 40.0).abs() < 1e-12);
     }
 }

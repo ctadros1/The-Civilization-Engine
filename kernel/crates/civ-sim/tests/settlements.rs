@@ -1263,6 +1263,7 @@ fn a_household_giving_up_goes_where_those_it_knows_go_the_same_night_whoever_cho
             food_kcal: 0.0,
             water_kg: 0.0,
             movers: Vec::new(),
+            pulled: Vec::new(),
         },
     );
     let followed = to_b(&views(&mut sim, first, 1)).expect("the first weighs it");

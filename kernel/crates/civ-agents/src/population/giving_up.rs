@@ -14,8 +14,8 @@
 
 use super::*;
 use crate::giving_up::{
-    FoodBelief, MoveTo, Mover, MoverState, PendingMove, ScreenFail, ScreenedOut, access, coverage,
-    food_belief, outside_belief,
+    FoodBelief, MoveTo, Mover, MoverState, PendingMove, Pulled, ScreenFail, ScreenedOut, access,
+    assign_pullers, carrying_kg, coverage, food_belief, outside_belief,
 };
 use crate::places::ExitHow;
 
@@ -277,6 +277,11 @@ impl Population {
             (None, ..) => Drawn::Stay { trapped },
             (Some(_), Reach::Beyond | Reach::Unknown, _) => Drawn::Held,
             (Some(to), Reach::Within, Some(party)) => {
+                let pulled: Vec<Pulled> = self
+                    .pulling(ctx, household, &party, to)
+                    .into_iter()
+                    .map(|p| p.0)
+                    .collect();
                 let mut movers: Vec<Mover> = party
                     .carriers
                     .iter()
@@ -296,6 +301,7 @@ impl Population {
                     food_kcal: chosen.food_kcal,
                     water_kg: chosen.water_kg as f32,
                     movers,
+                    pulled,
                 })
             }
             (Some(_), Reach::Within, None) => Drawn::Stay { trapped },
@@ -396,6 +402,7 @@ impl Population {
             let target = cell_of(ctx.map, hearth) as u32;
             let plan = self.screen(
                 ctx,
+                household,
                 (home_cell, target, home, hearth),
                 party.as_ref(),
                 &holding,
@@ -428,6 +435,7 @@ impl Population {
                 let at = cell_centre(ctx.map, cell as usize);
                 let plan = self.screen(
                     ctx,
+                    household,
                     (home_cell, cell, home, at),
                     party.as_ref(),
                     &holding,
@@ -471,6 +479,7 @@ impl Population {
     fn screen(
         &mut self,
         ctx: &Ctx,
+        household: PermanentId,
         (from, to, home, at): (u32, u32, (f32, f32), (f32, f32)),
         party: Option<&Party>,
         holding: &Holding,
@@ -549,10 +558,20 @@ impl Population {
         if water_kg > holding.water_l + 1e-9 {
             return Err(ScreenFail::Water);
         }
-        // Carrying: the carried and the water first, then food, densest first.
+        // Carrying: the carried and the water first, then food, densest first; on the backs of
+        // those not pulling a vehicle and in the vehicles pulled (brief §9.4).
         let bodies: f64 = party.carried.iter().map(|c| c.2).sum();
-        let mut room =
-            party.carriers.len() as f64 * ctx.params.household.carry_kg - bodies - water_kg;
+        let payloads: Vec<f64> = self
+            .pulling(ctx, household, party, dest)
+            .iter()
+            .map(|p| p.1)
+            .collect();
+        let mut room = carrying_kg(
+            party.carriers.len(),
+            &payloads,
+            ctx.params.household.carry_kg,
+        ) - bodies
+            - water_kg;
         if room < 0.0 {
             return Err(ScreenFail::Carry);
         }
@@ -858,12 +877,24 @@ impl Population {
             return;
         }
         self.settle_household(ctx, household);
-        let abandoned = self.leave_what_cannot_be_carried(ctx, household, &m);
+        let pulled = self.pulled_there(ctx, household, &m);
+        let payloads: Vec<f64> = pulled.iter().map(|p| p.1).collect();
+        let abandoned = self.leave_what_cannot_be_carried(ctx, household, &m, &payloads);
         self.giving_up_tally.abandoned_kg += abandoned;
         match m.to {
             MoveTo::Settlement(s) => {
                 self.giving_up_tally.moved += 1;
-                self.relocate_seeing(ctx, household, s, crate::ResidenceWhy::Moved, true);
+                // Only the vehicles pulled there go with it (brief §9.4); the rest stay where they
+                // stand, in the old household's name.
+                let vehicles: Vec<PermanentId> = pulled.iter().map(|p| p.0).collect();
+                self.relocate_seeing(
+                    ctx,
+                    household,
+                    s,
+                    crate::ResidenceWhy::Moved,
+                    true,
+                    Some(&vehicles),
+                );
             }
             MoveTo::Exit(_) => {
                 self.giving_up_tally.left_map += 1;
@@ -873,14 +904,17 @@ impl Population {
     }
 
     /// Household `household`, at the end of move `m`, keeps what those of it who arrived carried
-    /// and leaves the rest (brief §3.4, §9.4(a)): within the carriers' loads, less the carried and
-    /// the water, food first up to the walk's and the horizon's, then other goods by their worth
-    /// in hours of its work a kilogram. Booked as abandoned. The kilograms left.
+    /// and leaves the rest (brief §3.4, §9.4(a)): within the loads of the carriers not pulling a
+    /// vehicle and the `payloads` of the vehicles pulled there ([`Population::pulled_there`]),
+    /// less the carried and the water, food first up to the walk's and the horizon's, then other
+    /// goods by their worth in hours of its work a kilogram. Booked as abandoned. The kilograms
+    /// left.
     fn leave_what_cannot_be_carried(
         &mut self,
         ctx: &Ctx,
         household: PermanentId,
         m: &PendingMove,
+        payloads: &[f64],
     ) -> f64 {
         let (now, params, goods) = (ctx.now, ctx.params, &ctx.catalog.goods);
         let arrived: Vec<&Mover> = m
@@ -894,9 +928,11 @@ impl Population {
             .filter_map(|v| self.person(v.person))
             .map(|p| needs::mass_kg(&params.energy, p.sex, p.age_years(now)))
             .sum();
-        let carriers = arrived.iter().filter(|v| v.carrier).count() as f64;
-        let mut room =
-            (carriers * params.household.carry_kg - bodies - f64::from(m.water_kg)).max(0.0);
+        let carriers = arrived.iter().filter(|v| v.carrier).count();
+        let mut room = (carrying_kg(carriers, payloads, params.household.carry_kg)
+            - bodies
+            - f64::from(m.water_kg))
+        .max(0.0);
         let Some(x) = self.household(household) else {
             return 0.0;
         };
@@ -954,6 +990,104 @@ impl Population {
             }
         }
         left
+    }
+
+    /// The made boats and carts of household `household` that a way would bring today to a home
+    /// at `at`, as moving brings them ([`Population::way_home`], `vehicles_move`'s test), and that
+    /// carry more than a back would (`carry_kg`), each with its payload, kilograms. A motor cart
+    /// is driven on fuel, not pulled: not counted in this slice.
+    fn vehicles_to(
+        &self,
+        ctx: &Ctx,
+        household: PermanentId,
+        at: (f32, f32),
+    ) -> Vec<(PermanentId, f64)> {
+        let back = ctx.params.household.carry_kg;
+        ctx.land
+            .boats
+            .made_of(household)
+            .chain(ctx.land.carts.made_of(household))
+            .filter_map(|v| {
+                let def = ctx.catalog.vehicles.get(usize::from(v.vehicle))?;
+                if def.payload_kg <= back {
+                    return None;
+                }
+                Self::way_home(ctx, at, v)?;
+                Some((v.id, def.payload_kg))
+            })
+            .collect()
+    }
+
+    /// The vehicles of household `household` that members of `party` would pull on a move to
+    /// `to`, with their payloads (brief §3.2, §9.4): to a settlement, those a way would bring to
+    /// its hearth ([`Population::vehicles_to`]), largest first, one carrier each; to an exit,
+    /// none (slice 1).
+    fn pulling(
+        &self,
+        ctx: &Ctx,
+        household: PermanentId,
+        party: &Party,
+        to: MoveTo,
+    ) -> Vec<(Pulled, f64)> {
+        let MoveTo::Settlement(s) = to else {
+            return Vec::new();
+        };
+        if ctx.land.boats.made_of(household).next().is_none()
+            && ctx.land.carts.made_of(household).next().is_none()
+        {
+            return Vec::new();
+        }
+        let Some(hearth) = hearth_of(ctx, s) else {
+            return Vec::new();
+        };
+        let carriers: Vec<PermanentId> = party.carriers.iter().map(|c| c.0).collect();
+        assign_pullers(
+            &self.vehicles_to(ctx, household, hearth),
+            &carriers,
+            ctx.params.household.carry_kg,
+        )
+    }
+
+    /// The vehicles pulled on move `m` of household `household` that come with it on arrival
+    /// (brief §9.3(b), §9.4), with their payloads: those whose puller arrived, still the
+    /// household's and made, and that a way would still bring to the settlement's hearth.
+    fn pulled_there(
+        &self,
+        ctx: &Ctx,
+        household: PermanentId,
+        m: &PendingMove,
+    ) -> Vec<(PermanentId, f64)> {
+        let MoveTo::Settlement(s) = m.to else {
+            return Vec::new();
+        };
+        if m.pulled.is_empty() {
+            return Vec::new();
+        }
+        let Some(hearth) = hearth_of(ctx, s) else {
+            return Vec::new();
+        };
+        let land = &ctx.land;
+        m.pulled
+            .iter()
+            .filter(|p| {
+                m.mover(p.by)
+                    .is_some_and(|v| v.carrier && v.state == MoverState::Arrived)
+            })
+            .filter_map(|p| {
+                let v = land
+                    .boats
+                    .list
+                    .iter()
+                    .chain(land.carts.list.iter())
+                    .find(|v| v.id == p.vehicle)?;
+                if v.owner != household || !v.made() {
+                    return None;
+                }
+                let def = ctx.catalog.vehicles.get(usize::from(v.vehicle))?;
+                Self::way_home(ctx, hearth, v)?;
+                Some((p.vehicle, def.payload_kg))
+            })
+            .collect()
     }
 
     /// The walking-speed factor person `p` walks at, if they are on a move house: the slowest
@@ -1146,6 +1280,15 @@ impl Population {
 }
 
 /// The map's edge cell nearest `p`.
+/// The hearth of settlement `s`.
+fn hearth_of(ctx: &Ctx, s: PermanentId) -> Option<(f32, f32)> {
+    ctx.land
+        .settlements
+        .iter()
+        .find(|x| x.id == s)
+        .map(|x| x.hearth_m)
+}
+
 fn nearest_edge_cell(map: &WorldMap, p: (f32, f32)) -> u32 {
     let cell = cell_of(map, p) as u32;
     let (w, h) = (map.width, map.height);

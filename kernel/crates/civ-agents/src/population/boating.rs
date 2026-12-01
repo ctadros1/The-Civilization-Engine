@@ -1528,14 +1528,17 @@ impl Population {
     /// door; and a motor cart driven to its new door along the quickest way for its wheels where
     /// the household holds the fuel the trip burns, which it burns there (M11b, second part: a
     /// household without a trip's fuel cannot take it). One being made, one no way would bring
-    /// and a wagon on its rails stay where they stand, in the old household's name. Returns how
-    /// many went.
+    /// and a wagon on its rails stay where they stand, in the old household's name. Given `only`
+    /// (a giving-up move's vehicles pulled there, brief §9.4), no other goes. Returns how many
+    /// went.
     pub(super) fn vehicles_move(
         &mut self,
         ctx: &mut Ctx,
         from: PermanentId,
         to: PermanentId,
+        only: Option<&[PermanentId]>,
     ) -> usize {
+        let may = |id: PermanentId| only.is_none_or(|o| o.contains(&id));
         let Some(home) = self.household(to).map(|x| x.home) else {
             return 0;
         };
@@ -1543,7 +1546,7 @@ impl Population {
         let door = cell_of(map, home) as u32;
         let mut going: Vec<Going> = Vec::new();
         for (i, b) in ctx.land.boats.list.iter().enumerate() {
-            if b.owner != from || !b.made() {
+            if b.owner != from || !b.made() || !may(b.id) {
                 continue;
             }
             if let Some((Some(bank), _)) = Self::way_home(ctx, home, b) {
@@ -1561,7 +1564,7 @@ impl Population {
         };
         let mut fuel_left: Vec<(usize, f64)> = Vec::new();
         for (i, c) in ctx.land.carts.list.iter().enumerate() {
-            if c.owner != from || !c.made() {
+            if c.owner != from || !c.made() || !may(c.id) {
                 continue;
             }
             let Some(def) = catalog.vehicles.get(usize::from(c.vehicle)) else {
@@ -1635,6 +1638,6 @@ impl Population {
         from: PermanentId,
         to: PermanentId,
     ) -> usize {
-        self.vehicles_move(ctx, from, to)
+        self.vehicles_move(ctx, from, to, None)
     }
 }

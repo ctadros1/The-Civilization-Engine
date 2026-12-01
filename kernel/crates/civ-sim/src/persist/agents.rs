@@ -11838,6 +11838,20 @@ fn encode_places(people: &Population, goods: &[&str]) -> Vec<u8> {
             })
             .collect();
         let movers = fbb.create_vector(&movers);
+        let pulled: Vec<_> = m
+            .pulled
+            .iter()
+            .map(|p| {
+                save::PulledVehicleSave::create(
+                    &mut fbb,
+                    &save::PulledVehicleSaveArgs {
+                        vehicle: p.vehicle.get(),
+                        by: p.by.get(),
+                    },
+                )
+            })
+            .collect();
+        let pulled = (!pulled.is_empty()).then(|| fbb.create_vector(&pulled));
         let (settlement, exit) = match m.to {
             MoveTo::Settlement(s) => (s.get(), 0),
             MoveTo::Exit(c) => (0, c),
@@ -11853,6 +11867,8 @@ fn encode_places(people: &Population, goods: &[&str]) -> Vec<u8> {
                 food_kcal: m.food_kcal,
                 water_kg: m.water_kg,
                 movers: Some(movers),
+                has_pulled: true,
+                pulled,
             },
         ));
     }
@@ -12218,7 +12234,7 @@ fn decode_places(bytes: &[u8], rules: &Rules, schema: Schema) -> Result<PlacesDe
     // The moves of households that gave up (schema 221); before, none.
     let mut moves = BTreeMap::new();
     for m in root.moves().iter().flatten() {
-        use civ_agents::giving_up::{MoveTo, Mover, MoverState, PendingMove};
+        use civ_agents::giving_up::{MoveTo, Mover, MoverState, PendingMove, Pulled};
         let household = required(m.household(), "a move's household")?;
         let to = match PermanentId::from_raw(m.settlement()) {
             Some(s) => MoveTo::Settlement(s),
@@ -12234,6 +12250,16 @@ fn decode_places(bytes: &[u8], rules: &Rules, schema: Schema) -> Result<PlacesDe
                 carrier: v.carrier(),
             });
         }
+        // The vehicles pulled (within schema 221); a move saved before them pulled none.
+        let mut pulled = Vec::new();
+        if m.has_pulled() {
+            for p in m.pulled().iter().flatten() {
+                pulled.push(Pulled {
+                    vehicle: required(p.vehicle(), "a pulled vehicle")?,
+                    by: required(p.by(), "a vehicle's puller")?,
+                });
+            }
+        }
         moves.insert(
             household,
             PendingMove {
@@ -12243,6 +12269,7 @@ fn decode_places(bytes: &[u8], rules: &Rules, schema: Schema) -> Result<PlacesDe
                 food_kcal: m.food_kcal(),
                 water_kg: m.water_kg(),
                 movers,
+                pulled,
             },
         );
     }

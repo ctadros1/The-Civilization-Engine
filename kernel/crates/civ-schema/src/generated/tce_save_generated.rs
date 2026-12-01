@@ -58112,6 +58112,8 @@ impl<'a> PendingMoveSave<'a> {
   pub const VT_FOOD_KCAL: ::flatbuffers::VOffsetT = 14;
   pub const VT_WATER_KG: ::flatbuffers::VOffsetT = 16;
   pub const VT_MOVERS: ::flatbuffers::VOffsetT = 18;
+  pub const VT_HAS_PULLED: ::flatbuffers::VOffsetT = 20;
+  pub const VT_PULLED: ::flatbuffers::VOffsetT = 22;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -58127,10 +58129,12 @@ impl<'a> PendingMoveSave<'a> {
     builder.add_day(args.day);
     builder.add_settlement(args.settlement);
     builder.add_household(args.household);
+    if let Some(x) = args.pulled { builder.add_pulled(x); }
     if let Some(x) = args.movers { builder.add_movers(x); }
     builder.add_water_kg(args.water_kg);
     builder.add_pace(args.pace);
     builder.add_exit(args.exit);
+    builder.add_has_pulled(args.has_pulled);
     builder.finish()
   }
 
@@ -58191,6 +58195,20 @@ impl<'a> PendingMoveSave<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<MoverSave>>>>(PendingMoveSave::VT_MOVERS, None)}
   }
+  #[inline]
+  pub fn has_pulled(&self) -> bool {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<bool>(PendingMoveSave::VT_HAS_PULLED, Some(false)).unwrap()}
+  }
+  #[inline]
+  pub fn pulled(&self) -> Option<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<PulledVehicleSave<'a>>>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<PulledVehicleSave>>>>(PendingMoveSave::VT_PULLED, None)}
+  }
 }
 
 impl ::flatbuffers::Verifiable for PendingMoveSave<'_> {
@@ -58207,6 +58225,8 @@ impl ::flatbuffers::Verifiable for PendingMoveSave<'_> {
      .visit_field::<f64>("food_kcal", Self::VT_FOOD_KCAL, false)?
      .visit_field::<f32>("water_kg", Self::VT_WATER_KG, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<MoverSave>>>>("movers", Self::VT_MOVERS, false)?
+     .visit_field::<bool>("has_pulled", Self::VT_HAS_PULLED, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<PulledVehicleSave>>>>("pulled", Self::VT_PULLED, false)?
      .finish();
     Ok(())
   }
@@ -58220,6 +58240,8 @@ pub struct PendingMoveSaveArgs<'a> {
     pub food_kcal: f64,
     pub water_kg: f32,
     pub movers: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<MoverSave<'a>>>>>,
+    pub has_pulled: bool,
+    pub pulled: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<PulledVehicleSave<'a>>>>>,
 }
 impl<'a> Default for PendingMoveSaveArgs<'a> {
   #[inline]
@@ -58233,6 +58255,8 @@ impl<'a> Default for PendingMoveSaveArgs<'a> {
       food_kcal: 0.0,
       water_kg: 0.0,
       movers: None,
+      has_pulled: false,
+      pulled: None,
     }
   }
 }
@@ -58275,6 +58299,14 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> PendingMoveSaveBuilder<'a, 'b
     self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(PendingMoveSave::VT_MOVERS, movers);
   }
   #[inline]
+  pub fn add_has_pulled(&mut self, has_pulled: bool) {
+    self.fbb_.push_slot::<bool>(PendingMoveSave::VT_HAS_PULLED, has_pulled, false);
+  }
+  #[inline]
+  pub fn add_pulled(&mut self, pulled: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , ::flatbuffers::ForwardsUOffset<PulledVehicleSave<'b >>>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(PendingMoveSave::VT_PULLED, pulled);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> PendingMoveSaveBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     PendingMoveSaveBuilder {
@@ -58300,6 +58332,121 @@ impl ::core::fmt::Debug for PendingMoveSave<'_> {
       ds.field("food_kcal", &self.food_kcal());
       ds.field("water_kg", &self.water_kg());
       ds.field("movers", &self.movers());
+      ds.field("has_pulled", &self.has_pulled());
+      ds.field("pulled", &self.pulled());
+      ds.finish()
+  }
+}
+pub enum PulledVehicleSaveOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+pub struct PulledVehicleSave<'a> {
+  pub _tab: ::flatbuffers::Table<'a>,
+}
+
+impl<'a> ::flatbuffers::Follow<'a> for PulledVehicleSave<'a> {
+  type Inner = PulledVehicleSave<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+  }
+}
+
+impl<'a> PulledVehicleSave<'a> {
+  pub const VT_VEHICLE: ::flatbuffers::VOffsetT = 4;
+  pub const VT_BY: ::flatbuffers::VOffsetT = 6;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+    PulledVehicleSave { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args PulledVehicleSaveArgs
+  ) -> ::flatbuffers::WIPOffset<PulledVehicleSave<'bldr>> {
+    let mut builder = PulledVehicleSaveBuilder::new(_fbb);
+    builder.add_by(args.by);
+    builder.add_vehicle(args.vehicle);
+    builder.finish()
+  }
+
+
+  #[inline]
+  pub fn vehicle(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(PulledVehicleSave::VT_VEHICLE, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn by(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(PulledVehicleSave::VT_BY, Some(0)).unwrap()}
+  }
+}
+
+impl ::flatbuffers::Verifiable for PulledVehicleSave<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.visit_table(pos)?
+     .visit_field::<u64>("vehicle", Self::VT_VEHICLE, false)?
+     .visit_field::<u64>("by", Self::VT_BY, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct PulledVehicleSaveArgs {
+    pub vehicle: u64,
+    pub by: u64,
+}
+impl<'a> Default for PulledVehicleSaveArgs {
+  #[inline]
+  fn default() -> Self {
+    PulledVehicleSaveArgs {
+      vehicle: 0,
+      by: 0,
+    }
+  }
+}
+
+pub struct PulledVehicleSaveBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> PulledVehicleSaveBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_vehicle(&mut self, vehicle: u64) {
+    self.fbb_.push_slot::<u64>(PulledVehicleSave::VT_VEHICLE, vehicle, 0);
+  }
+  #[inline]
+  pub fn add_by(&mut self, by: u64) {
+    self.fbb_.push_slot::<u64>(PulledVehicleSave::VT_BY, by, 0);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> PulledVehicleSaveBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    PulledVehicleSaveBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> ::flatbuffers::WIPOffset<PulledVehicleSave<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    ::flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl ::core::fmt::Debug for PulledVehicleSave<'_> {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    let mut ds = f.debug_struct("PulledVehicleSave");
+      ds.field("vehicle", &self.vehicle());
+      ds.field("by", &self.by());
       ds.finish()
   }
 }

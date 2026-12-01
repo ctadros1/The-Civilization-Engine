@@ -3132,6 +3132,17 @@ table PendingMoveSave {
   food_kcal: double (id: 5);
   water_kg: float (id: 6);
   movers: [MoverSave] (id: 7);
+  // Within schema 221 (the giving-up brief §9.4; plan §8 28, fifth item): `has_pulled` marks a
+  // move saved with the vehicles its members pull (false in a save from before: none pulled),
+  // `pulled` those vehicles, largest payload first.
+  has_pulled: bool (id: 8);
+  pulled: [PulledVehicleSave] (id: 9);
+}
+
+// Within schema 221: boat or cart `vehicle` pulled on a move by its member `by`.
+table PulledVehicleSave {
+  vehicle: ulong (id: 0);
+  by: ulong (id: 1);
 }
 
 // Within schema 221 (the day's asks for help with building work, saved): the households asking

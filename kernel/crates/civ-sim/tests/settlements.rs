@@ -2733,9 +2733,12 @@ fn a_household_gone_to_fed_kin_walks_back_to_reap_the_crop_it_sowed() {
         same(&sim, &loaded);
     }
 
-    // By 70 days the crops are in: threshed, the grain in their stores, and the fields left as
-    // the households' that were.
-    sim.advance_minutes(23 * 24 * 60).expect("lives");
+    // By 85 days the crops are in: carried home, threshed, the grain in their stores, and the
+    // fields left as the households' that were. (Until 2026-11-30 this read 70 days: the sheaves
+    // were threshed where they lay. Carrying them home is now walked, an hour each way from the
+    // kin's settlement, 10 kg of grain a load: this world's field, reaped on day 65 as before,
+    // is carried by day 74 and threshed by day 78, where before it was threshed by day 67.)
+    sim.advance_minutes(38 * 24 * 60).expect("lives");
     let pop = sim.people();
     let mut grain = 0.0;
     let mut households: Vec<civ_core::PermanentId> = Vec::new();

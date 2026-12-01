@@ -307,6 +307,20 @@ fn main() {
         }
     }
     if a.digest {
+        // Field work given since the world began, by task (own and hired), and the carrying of
+        // sheaves home (2026-11-30): what its loads took and what was lost at the field.
+        let m = &sim.people().margins;
+        let mut line = String::from("field work, hours given:");
+        for (t, h) in civ_land::FieldTask::ALL.iter().zip(&m.field_h) {
+            line.push_str(&format!(" {} {h:.1}", t.name()));
+        }
+        println!(
+            "{line}; carrying took {:.1} h for {:.1} kg of grain; {:.1} kg lost in sheaves at the \
+             field",
+            m.carried_h, m.carried_kg, m.sheaves_lost_kg
+        );
+    }
+    if a.digest {
         // Hours a person-day by what people did (every finished step's minutes).
         let t = &sim.people().time_use;
         let total: f64 = t.work.iter().sum::<f64>() + t.walking + t.waiting;

@@ -152,7 +152,8 @@ the owner's choice of 2026-11-30 ("go with your recommendations on all four brie
 - **A tip opened before 2026-11-18 keeps no ground, so no capacity: it never fills** (the owner's
   choice (a); nothing standing is moved).
 - **The observer** reads a tip's fill in the words of its ground (`GetWater`: "full, 164 of its 164
-  m³" or "12 of its 164 m³ filled"); no wire field carries it yet.
+  m³" or "12 of its 164 m³ filled"), and since wire 1.116 (2026-12-01) in numbers too:
+  `TipInfo.filled_m3` and `capacity_m3`, capacity 0 for a tip with no ground.
 
 Not built, as the brief proposed: compaction, burning a tip, raising it higher by work, densities
 by stream, and a price for another's tip.

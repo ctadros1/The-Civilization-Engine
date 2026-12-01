@@ -4022,7 +4022,10 @@ impl Population {
         let places = self.goings_of(ctx, hh);
         let speed = ctx.nav.params().top_speed_ms().max(0.1);
         let years = ctx.params.build.site_years;
-        let offer = self.parcel_offer(ctx, hh);
+        // The parcel a plan's keeper would give it ([`Self::parcel_offer`]), worked out only when
+        // a home's ground is weighed, and then once: it reads every parcel's ground, and most
+        // calls choose no home.
+        let offer = std::cell::OnceCell::new();
         // Keeping the rules and plans its builders keep (`obey`) or, when no plot anywhere it
         // seeks one keeps them, as it would without them.
         let choose_home = |choice: (usize, build::Shape), first: bool, obey: bool| {
@@ -4064,7 +4067,7 @@ impl Population {
             // reckon is not paid.
             let costs = self.own_costs_of(ctx, hh);
             let cost_of = |g: usize| costs.get(g).copied().flatten();
-            let offer = offer.filter(|o| {
+            let offer = (*offer.get_or_init(|| self.parcel_offer(ctx, hh))).filter(|o| {
                 o.fee.is_none_or(|(g, _)| cost_of(g).is_some())
                     && o.rent.is_none_or(|(g, _)| cost_of(g).is_some())
             });

@@ -152,11 +152,13 @@ fn run(save: &Path, years: u32, monthly: bool) -> Result<(), String> {
             to.minutes()
         );
         let width = names.values().map(String::len).max().unwrap_or(5).max(5);
-        let mut from_off = 0;
+        let (mut from_off, mut hidden) = (0, 0);
         for (&id, name) in &names {
             let a = sim.people().accounts(id, from, to);
             let alive = sim.land().settlements.iter().any(|s| s.id == id);
-            if !alive && a.start == 0 && a.end == 0 {
+            let quiet = a.start == 0 && a.end == 0 && a.births == 0 && a.deaths == 0;
+            if quiet && a.arrived() == 0 && a.departed() == 0 {
+                hidden += usize::from(alive);
                 continue;
             }
             from_off += a.arrivals.get(&None).copied().unwrap_or(0);
@@ -169,7 +171,7 @@ fn run(save: &Path, years: u32, monthly: bool) -> Result<(), String> {
                 .find(|s| s.id == id)
                 .map_or(0.0, |s| s.harvest_kg);
             let declared = harvests_in.get(&id).copied().unwrap_or(0.0);
-            let threshed = threshing - b.threshing_kg + declared;
+            let threshed = threshing - b.threshing_kg + declared + 0.0;
             let (field_kg, home_kg) = sheaves(&sim, Some(id));
             println!(
                 "{name:<width$} {:>4} ({:+}) in {:>3} hh | born {} died {}{} came {} went {} \
@@ -214,19 +216,30 @@ fn run(save: &Path, years: u32, monthly: bool) -> Result<(), String> {
             .count();
         let living = pop.living() as u32;
         let (field_kg, home_kg) = sheaves(&sim, None);
+        let unheld = sheaves_unheld(&sim);
         println!(
             "{:<width$} {:>4} ({:+}) in {:>3} hh | born {born} died {died}{} left the map {left}, \
              came from off it {from_off} | {} | harvests in {:.0} kg, sheaves {:.0} at the field \
-             + {:.0} at home",
+             + {:.0} at home{}{}",
             "WORLD",
             living,
             i64::from(living) - i64::from(world_before),
             households(&sim, None),
             causes(&sim, None, from, to),
             food(&sim, None),
-            harvests_in.values().sum::<f64>(),
+            harvests_in.values().sum::<f64>() + 0.0,
             field_kg,
             home_kg,
+            if unheld > 0.0 {
+                format!(" (and {unheld:.0} on fields of households in no settlement)")
+            } else {
+                String::new()
+            },
+            if hidden > 0 {
+                format!("; {hidden} empty settlement(s) not shown")
+            } else {
+                String::new()
+            },
         );
         let now = pop.giving_up_tally;
         print_giving_up(&tally, &now, &pulled);
@@ -316,17 +329,33 @@ fn food(sim: &Sim, s: Option<PermanentId>) -> String {
     )
 }
 
-/// Grain reaped and not yet threshed on the fields of `s`'s households (none: every field),
-/// kilograms: lying at the field, and carried home.
+/// Grain reaped and not yet threshed on the fields of `s`'s households (none: the fields of
+/// every household in a settlement), kilograms: lying at the field, and carried home.
 fn sheaves(sim: &Sim, s: Option<PermanentId>) -> (f64, f64) {
     let pop = sim.people();
     sim.land()
         .fields
         .iter()
-        .filter(|f| s.is_none() || pop.household(f.household).and_then(|h| h.settlement) == s)
+        .filter(|f| {
+            let home = pop.household(f.household).and_then(|h| h.settlement);
+            home.is_some() && (s.is_none() || home == s)
+        })
         .fold((0.0, 0.0), |(a, b), f| {
             (a + f64::from(f.sheaves_kg), b + f64::from(f.home_kg))
         })
+}
+
+/// Grain reaped and not yet threshed on fields whose household is in no settlement (gone,
+/// or left the map), kilograms: lying at the field and carried home, together.
+fn sheaves_unheld(sim: &Sim) -> f64 {
+    let pop = sim.people();
+    sim.land()
+        .fields
+        .iter()
+        .filter(|f| pop.household(f.household).and_then(|h| h.settlement).is_none())
+        .map(|f| f64::from(f.unthreshed_kg()))
+        .sum::<f64>()
+        + 0.0
 }
 
 /// The harvests declared in since the last call, kilograms by settlement.

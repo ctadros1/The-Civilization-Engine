@@ -740,17 +740,12 @@ fn a_run_whose_tip_is_full_does_not_load() {
     assert_ne!(heaps(&sim), before, "it loaded");
 }
 
-/// Coverage (the twenty-third pass): a round is posted only to a tip that is not full (ADR-0038's
-/// amendment of 2026-11-30). Its only tip filled, a review withdraws the round; weighed again
-/// with the tip still full, none is posted.
+/// Coverage (the twenty-third pass): a round is set out only to a tip that is not full (ADR-0038's
+/// amendment of 2026-11-30). Under a law collecting refuse, with the polity's only tip full, no
+/// round is set out for the law; room made at the tip, the law's round is set out to it.
 #[test]
-fn no_round_is_posted_to_a_full_tip() {
-    let (mut sim, keeper, _) = a_village_with_a_cart();
-    let review = |sim: &mut Sim| {
-        sim.with_ctx_for_tests(|pop, ctx| pop.review_refuse_round_for_tests(ctx, keeper))
-    };
-    review(&mut sim);
-    assert!(round_of(&sim, keeper).is_some(), "a round to the open tip");
+fn no_round_is_set_out_by_law_to_a_full_tip() {
+    let (mut sim, keeper, tip) = a_village_with_a_cart();
     let capacity = {
         let p = &sim.people().polities[0];
         civ_agents::population::tip_fill(&sim.rules().catalog, sim.land(), p, &p.tips[0])
@@ -767,12 +762,16 @@ fn no_round_is_posted_to_a_full_tip() {
             .loose_kg_m3,
     );
     sim.people_mut_for_tests().polities[0].tips[0].kg = capacity * loose;
-    review(&mut sim);
-    assert!(round_of(&sim, keeper).is_none(), "withdrawn");
-    review(&mut sim);
+    let law = a_law(&mut sim, PolicyKind::CollectRefuse);
+    sim.with_ctx_for_tests(|pop, ctx| pop.law_rounds_for_tests(ctx));
     assert!(
         round_of(&sim, keeper).is_none(),
-        "none posted to a full tip: {:?}",
+        "none to a full tip: {:?}",
         round_of(&sim, keeper)
     );
+    // Room made: the law's round is set out to it.
+    sim.people_mut_for_tests().polities[0].tips[0].kg = 0.0;
+    sim.with_ctx_for_tests(|pop, ctx| pop.law_rounds_for_tests(ctx));
+    let round = round_of(&sim, keeper).expect("the law's round");
+    assert_eq!((round.law, round.tip), (Some(law), tip.id));
 }

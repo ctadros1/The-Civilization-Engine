@@ -2937,22 +2937,51 @@ mod outlook {
     fn a_household_counts_its_own_spare_once_as_its_food() {
         // Coverage (the twenty-third pass): what a household with food in hand could spare is
         // its own food, counted once; the others' spare it may share in is theirs alone. Holding
-        // just under half its need over the wait (`outlook_short`), its outlook is short, though
-        // its food above twice the days it keeps, counted again as spare, would cover it.
+        // under half its need over the wait (`outlook_short`) each evening, its neighbours nine
+        // days each (what it holds above twice the days it keeps it otherwise gives within days),
+        // its outlook is short, though its food above twice its days, counted again as spare,
+        // would cover it.
         let (sim, _, household) = outlook_scene(1.0);
         let w = wait(&sim, household);
         let short = sim.rules().people.giving_up.outlook_short;
         let keep = 2.0 * sim.rules().people.household.food_target_days;
-        let days = 0.96 * short * w;
-        // Even after a week's eating, its food counted twice less what it keeps covers the wait.
+        // Its night falls within the week, the wait a week shorter at most by then.
+        let days = 0.9 * short * (w - 7.0);
         assert!(
-            2.0 * (days - 7.0) - keep >= short * w,
+            2.0 * days - keep >= short * w,
             "{days} days held over a wait of {w}"
         );
-        let (mut sim, _, household) = outlook_scene(days);
-        let n = nights(&mut sim, household, 7);
-        assert_eq!(n.open.len(), 1, "{n:?}");
-        assert_eq!(n.reconsidered, n.open, "{n:?}");
+        let (mut sim, a, household) = outlook_scene(days);
+        let meat = goods_at(&sim, "core:good/dried_meat");
+        let others: Vec<PermanentId> = households_in(&sim, a)
+            .iter()
+            .map(|h| h.0)
+            .filter(|&h| h != household)
+            .collect();
+        let (seed, period) = (
+            seed(&mut sim),
+            sim.rules().people.giving_up.outlook_review_days,
+        );
+        let (mut open, mut reconsidered) = (Vec::new(), Vec::new());
+        for _ in 0..7 {
+            // Its neighbours as the scene leaves them, nine days each and none to spare, and it
+            // as it was: what it gave them in the day is not theirs to spare at its night.
+            holding(&mut sim, &others, 9.0, 0.0);
+            holding_of(&mut sim, &[household], meat, days, 0.1);
+            let before = sim.people().giving_up_tally;
+            sim.advance_minutes(20).expect("lives");
+            let day = sim.now().day_index();
+            if tally_since(&sim, before).reconsidered > 0 {
+                reconsidered.push(day);
+            }
+            if outlook_night(seed, household, day, period) {
+                open.push(day);
+            }
+            to_before_midnight(&mut sim, 10);
+        }
+        eprintln!("a wait of {w:.1} days, {days:.1} held: {reconsidered:?} of {open:?}");
+        assert_eq!(open.len(), 1, "{open:?}");
+        assert_eq!(reconsidered, open);
     }
 
     #[test]

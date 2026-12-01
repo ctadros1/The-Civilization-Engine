@@ -315,10 +315,15 @@ a later slice's.
 
 **§5: arrival.** The vehicles pulled, and who pulls each, are kept on the saved pending move. On
 arrival the household keeps what the arrived carriers' backs and the vehicles pulled there carry:
-those whose puller arrived, still the household's and made, and that a way would still bring to
-the hearth (a motor cart, where the household still holds its trip's fuel). A driven motor cart's
-fuel is kept apart from the goods packed, never left, and burnt as it is driven to the new door.
-Only those vehicles go with it to its new home. Every other vehicle, including one nobody could
+those whose puller arrived, still the household's and made, and that a way would bring to the
+door of the home it is given there (a motor cart, where the household still holds that drive's
+fuel). That home is sited on arrival, before what is carried is reckoned, so the payload counted
+and the vehicle moved always agree; the plan was weighed by the way to the hearth, since the home
+is not sited until then, and a vehicle whose way reaches the hearth but not the door is not
+counted and stays (plan §8 29, second item, as first built the arrival tested the hearth, and
+such a vehicle's payload came without it). A driven motor cart's fuel is kept apart from the
+goods packed, never left, and burnt as it is driven to the new door. Only those vehicles go with
+it to its new home. Every other vehicle, including one nobody could
 pull, one whose puller never arrived and a motor cart without its trip's fuel, stays where it
 stands, in the old household's name. Ordinary moving (the yearly and event reviews) still takes every vehicle a
 way would bring, as before.

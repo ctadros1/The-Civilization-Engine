@@ -169,9 +169,17 @@ jobs:
           DEMO: ${{ inputs.demo }}
         run: |
           set -euo pipefail
-          cargo build --locked --release -p civ-sim --example "$DEMO"
-          mkdir -p "$RUNNER_TEMP/demo-saves"
-          "target/release/examples/$DEMO" "$RUNNER_TEMP/demo-saves" 6 120 "$YEARS" 2048 2>&1 | tee "$RUNNER_TEMP/demo.txt"
+          # Diagnostic (2026-12-01): world 1 emptied in long runs 46562709651 and 46681606962; a 50-year
+          # dashboard with saves every tenth year, world 1's saves packed below as base64.
+          unset TCE_OBSERVATION_DIR
+          cargo build --locked --release -p civ-host
+          target/release/civ-host dashboard --keep-saves "$RUNNER_TEMP/saves" --json "$RUNNER_TEMP/dash.json" 2>&1 | tail -60 | tee "$RUNNER_TEMP/demo.txt"
+          echo "=== DASHBOARD JSON" >> "$RUNNER_TEMP/demo.txt"
+          cat "$RUNNER_TEMP/dash.json" >> "$RUNNER_TEMP/demo.txt"
+          echo "=== WORLD 1 SAVES (tar.gz, base64)" >> "$RUNNER_TEMP/demo.txt"
+          tar -C "$RUNNER_TEMP/saves" -czf - dashboard-1 | base64 -w 0 >> "$RUNNER_TEMP/demo.txt"
+          echo >> "$RUNNER_TEMP/demo.txt"
+          echo "=== END" >> "$RUNNER_TEMP/demo.txt"
       - name: Keep the demo's record
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

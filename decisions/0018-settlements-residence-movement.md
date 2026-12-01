@@ -290,3 +290,33 @@ to each other (the brief §1: the dashboard's worlds 2 and 5). A wider `sight_m`
 through hills and bring the map's edges in sooner. The brief's per-settlement viewshed was not
 needed for the cost: the line is tried only for unknown settlements within reach, and stops at the
 first blocking cell and the first sighting (plan §9 gives the timing).
+
+## Amendment (2026-12-01): vehicles pulled are carrying capacity when giving up
+
+Building the owner's choice of 2026-11-28 (`docs/briefs/giving-up-plans.md` §3.2, §9.4: "Capacity
+is `carry_kg` (20 kg) for each able member not pulling a vehicle, plus each vehicle that a way
+would bring (the `vehicles_move` test) and an able member pulls", and "Under §9.3(b) this happens
+at arrival, and only for a vehicle someone pulled"), gated on the hungry outlook, which the owner
+answered on 2026-11-30 ("go with your recommendations on all four briefs"). Details decided by
+Claude under standing owner authority (2026-12-01; plan §9).
+
+**§5, where to live: the carrying test.** A plan to a settlement counts the household's made boats
+and carts that a way would bring today to the settlement's hearth (`way_home`, the test
+`vehicles_move` uses: a boat to a bank near it where the water carries it, a cart along a way for
+its wheels) and that carry more than a back (`carry_kg`). Its able members (the carriers) take
+them largest payload first, one each. The party carries `carry_kg` for each carrier not pulling a
+vehicle plus the payloads of those pulled, and the carried, the walk's water and its food come out
+of that. A plan to an exit counts no vehicle (slice 1). A motor cart is driven on fuel, not pulled,
+and is not counted. A boat's paddler arrives with the walkers; the water journey's own timing is a
+later slice's.
+
+**§5: arrival.** The vehicles pulled, and who pulls each, are kept on the saved pending move. On
+arrival the household keeps what the arrived carriers' backs and the vehicles pulled there carry:
+those whose puller arrived, still the household's and made, and that a way would still bring to
+the hearth. Only those vehicles go with it to its new home. Every other vehicle, including one
+nobody could pull, one whose puller never arrived and a motor cart, stays where it stands, in the
+old household's name. Ordinary moving (the yearly and event reviews) still takes every vehicle a
+way would bring, as before.
+
+**Saves stay 221** (unreleased): the pending-move table appends `has_pulled` and `pulled` (vehicle
+and puller). A save without them loads every move under way as pulling nothing.

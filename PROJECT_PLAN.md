@@ -12641,8 +12641,10 @@ and M6a gives rivers a daily flow.
     feasible plan suggests the provisions screen (a household out of food holds little for the walk)
     decides most of it, for the owner and the long run to read. **Not yet:** slice 2's persistent
     journey (when held-by-the-bound counts matter), slice 3's founding by those who give up, slice
-    4's ordinary off-map plans; vehicles as carrying capacity (a cart pulled, a boat by water); a
-    chronicle word for a household that reconsidered and stayed (built 2026-11-29, §9); Gate C and
+    4's ordinary off-map plans; vehicles as carrying capacity (built 2026-12-01, §9 "Vehicles pulled
+    are carrying capacity when giving up": a cart pulled and a boat paddled count; still not yet a
+    motor cart, which is driven on fuel, a boat's water journey timed apart from the walkers, and a
+    vehicle on a move to an exit); a chronicle word for a household that reconsidered and stayed (built 2026-11-29, §9); Gate C and
     the dashboard's Moves rows over a long run; the chain, a long run and a node3 bench before
     promotion.
 
@@ -13666,7 +13668,8 @@ and M6a gives rivers a daily flow.
     5. *Vehicles as carrying capacity when giving up* (brief §9.4 as approved 2026-11-28; §7's slice
        1 "Not yet"): a cart an able member pulls, a boat on water, in the carriers' capacity (gated);
        after the owner answers [hungry-outlook](docs/briefs/hungry-outlook.md), which changes the
-       same screened plans.
+       same screened plans. *Built 2026-12-01* (§9, "Vehicles pulled are carrying capacity when
+       giving up"; `claude/giving-up-vehicles`), awaiting its gates.
     6. *A chronicle word for a household that reconsidered and stayed* (§7's slice 1 "Not yet"; an
        appended chronicle code, as `Exiled`'s was): *built 2026-11-29* (§9), `Stayed`, code 76.
     7. *A lived-world reach probe of the conveyance, tip and sewer slices* (report-only: a line

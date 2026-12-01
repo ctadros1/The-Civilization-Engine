@@ -3379,3 +3379,26 @@ fn a_world_saved_while_a_household_pulls_its_carts_to_its_refuge_goes_on_alike()
         "it arrived in both"
     );
 }
+
+/// A move that pulls nothing (as one under way in a save from before the vehicles pulled loads,
+/// `has_pulled` false) keeps only what its backs carry, and every cart stays at the old door in
+/// the old household's name: none goes as ordinary moving would take it.
+#[test]
+fn a_move_pulling_nothing_leaves_every_cart_where_it_stands() {
+    let (mut sim, b, household, members, carts) = moving_with_carts(usize::MAX);
+    let old_door = cell_of(sim.map(), home_of(&sim, household)) as u32;
+    sim.advance_minutes(20).expect("lives");
+    sim.people_mut_for_tests()
+        .moves
+        .get_mut(&household)
+        .expect("it chose to move")
+        .pulled
+        .clear();
+    while sim.people().moves.contains_key(&household) {
+        sim.advance_minutes(1).expect("lives");
+    }
+    assert!(members.iter().all(|&p| settlement_of(&sim, p) == Some(b)));
+    for c in &carts {
+        assert_eq!(cart_at(&sim, *c), (household, old_door), "cart {c} left");
+    }
+}

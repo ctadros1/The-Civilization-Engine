@@ -2878,6 +2878,127 @@ mod outlook {
         assert!(!due.is_empty(), "{n:?}");
     }
 
+    /// Sets the day `household`'s member `member` came to live where they live (its latest
+    /// residence) to day `day`.
+    fn came_on(sim: &mut Sim, member: PermanentId, day: i64) {
+        let r = sim
+            .people_mut_for_tests()
+            .records
+            .get_mut(&member)
+            .expect("on record");
+        r.residence.last_mut().expect("lives somewhere").since =
+            SimTime::from_minutes(day * 24 * 60);
+    }
+
+    #[test]
+    fn a_household_weighs_its_outlook_on_the_night_a_week_is_out_since_it_came() {
+        // Coverage (the twenty-third pass): the week from the move that brought it is counted
+        // whole. Its people came exactly `outlook_review_days` before the first night of its
+        // phase: it weighs its outlook that night, not a week later.
+        let (mut sim, _, household) = outlook_scene(30.0);
+        let (seed, period) = (
+            seed(&mut sim),
+            sim.rules().people.giving_up.outlook_review_days,
+        );
+        let today = sim.now().day_index();
+        let first = (today + 1..=today + 7)
+            .find(|&d| outlook_night(seed, household, d, period))
+            .expect("a night of its phase within the week");
+        let came = first - period as i64;
+        let members = sim
+            .people()
+            .household(household)
+            .expect("lives")
+            .members
+            .clone();
+        for m in members {
+            came_on(&mut sim, m, came);
+        }
+        let n = nights(&mut sim, household, 7);
+        assert_eq!(n.open, vec![first], "{n:?}");
+        assert_eq!(n.reconsidered, vec![first], "{n:?}");
+    }
+
+    #[test]
+    fn a_member_who_came_since_does_not_restart_the_households_week() {
+        // Coverage (the twenty-third pass): its people came to live where they live when the
+        // first of them did. One member come today (married or born in since) does not hold back
+        // a household that has lived there a week: it weighs its outlook on its phase's night.
+        let (mut sim, _, household) = outlook_scene(30.0);
+        let today = sim.now().day_index();
+        let member = sim.people().household(household).expect("lives").members[0];
+        came_on(&mut sim, member, today);
+        let n = nights(&mut sim, household, 7);
+        assert_eq!(n.open.len(), 1, "{n:?}");
+        assert_eq!(n.reconsidered, n.open, "{n:?}");
+    }
+
+    #[test]
+    fn a_household_counts_its_own_spare_once_as_its_food() {
+        // Coverage (the twenty-third pass): what a household with food in hand could spare is
+        // its own food, counted once; the others' spare it may share in is theirs alone. Holding
+        // under half its need over the wait (`outlook_short`) each evening, its neighbours nine
+        // days each (what it holds above twice the days it keeps it otherwise gives within days),
+        // its outlook is short, though its food above twice its days, counted again as spare,
+        // would cover it.
+        let (sim, _, household) = outlook_scene(1.0);
+        let w = wait(&sim, household);
+        let short = sim.rules().people.giving_up.outlook_short;
+        let keep = 2.0 * sim.rules().people.household.food_target_days;
+        // Its night falls within the week, the wait a week shorter at most by then.
+        let days = 0.9 * short * (w - 7.0);
+        assert!(
+            2.0 * days - keep >= short * w,
+            "{days} days held over a wait of {w}"
+        );
+        let (mut sim, a, household) = outlook_scene(days);
+        let meat = goods_at(&sim, "core:good/dried_meat");
+        let others: Vec<PermanentId> = households_in(&sim, a)
+            .iter()
+            .map(|h| h.0)
+            .filter(|&h| h != household)
+            .collect();
+        let (seed, period) = (
+            seed(&mut sim),
+            sim.rules().people.giving_up.outlook_review_days,
+        );
+        let (mut open, mut reconsidered) = (Vec::new(), Vec::new());
+        for _ in 0..7 {
+            // Its neighbours as the scene leaves them, nine days each and none to spare, and it
+            // as it was: what it gave them in the day is not theirs to spare at its night.
+            holding(&mut sim, &others, 9.0, 0.0);
+            holding_of(&mut sim, &[household], meat, days, 0.1);
+            let before = sim.people().giving_up_tally;
+            sim.advance_minutes(20).expect("lives");
+            let day = sim.now().day_index();
+            if tally_since(&sim, before).reconsidered > 0 {
+                reconsidered.push(day);
+            }
+            if outlook_night(seed, household, day, period) {
+                open.push(day);
+            }
+            to_before_midnight(&mut sim, 10);
+        }
+        eprintln!("a wait of {w:.1} days, {days:.1} held: {reconsidered:?} of {open:?}");
+        assert_eq!(open.len(), 1, "{open:?}");
+        assert_eq!(reconsidered, open);
+    }
+
+    #[test]
+    fn a_household_with_food_in_hand_reconsiders_on_its_outlook_whatever_the_hazard() {
+        // Coverage (the twenty-third pass): the hazard's draw is for a household out of food and
+        // worn. One that weighs its outlook with food in hand reconsiders on its outlook alone,
+        // however sure the hazard's draw would be: with the hazard drawing every night it may,
+        // its night is still counted on its outlook.
+        let (mut sim, _, household) = outlook_scene(30.0);
+        people_rules(&mut sim).household.leave_per_day = 1.0;
+        people_rules(&mut sim).household.leave_stay = -100.0;
+        let n = nights(&mut sim, household, 7);
+        assert_eq!(n.open.len(), 1, "{n:?}");
+        assert_eq!(n.reconsidered, n.open, "{n:?}");
+        assert_eq!(n.on_outlook, n.open, "{n:?}");
+    }
+
     #[test]
     fn a_household_out_of_food_is_left_to_the_hazard() {
         // Under a day's food, its people under the hazard's depletion and the hazard never
@@ -3416,6 +3537,86 @@ fn a_move_pulling_nothing_leaves_every_cart_where_it_stands() {
     }
 }
 
+/// Coverage (the twenty-third pass): a cart comes with the household only if the one pulling it
+/// arrived (brief §9.3(b), §9.4). Its puller dropped out of the move before setting off: the cart
+/// stays at the old door in the old household's name.
+#[test]
+fn a_cart_whose_puller_did_not_arrive_stays_where_it_stands() {
+    let (mut sim, _, household, _, carts) = moving_with_carts(1);
+    let old_door = cell_of(sim.map(), home_of(&sim, household)) as u32;
+    sim.advance_minutes(20).expect("lives");
+    {
+        let m = sim
+            .people_mut_for_tests()
+            .moves
+            .get_mut(&household)
+            .expect("it chose to move");
+        assert_eq!(m.pulled.len(), 1, "{m:?}");
+        let by = m.pulled[0].by;
+        m.movers
+            .iter_mut()
+            .find(|v| v.person == by)
+            .expect("its puller moves")
+            .state = MoverState::Dropped;
+    }
+    while sim.people().moves.contains_key(&household) {
+        sim.advance_minutes(1).expect("lives");
+    }
+    assert_eq!(
+        cart_at(&sim, carts[0]),
+        (household, old_door),
+        "the cart stayed"
+    );
+}
+
+/// Coverage (the twenty-third pass): a cart that is no longer the household's when the move ends
+/// (here given to another household on the way) neither comes with it nor carries anything for
+/// it: as much is left as had it no cart, and the cart stays where it stood in the other's name.
+#[test]
+fn a_cart_no_longer_the_households_at_the_end_carries_nothing_for_it() {
+    let left = |carts: usize| {
+        let (mut sim, _, household, _, ids) = moving_with_carts(carts);
+        let before = sim.people().giving_up_tally.abandoned_kg;
+        sim.advance_minutes(20).expect("lives");
+        let given = ids.first().map(|&c| {
+            let other = sim
+                .people()
+                .households
+                .iter()
+                .map(|(_, x)| x.id)
+                .find(|&h| h != household)
+                .expect("another household");
+            let stood = cart_at(&sim, c).1;
+            let land = sim.land_mut_for_tests();
+            land.carts
+                .list
+                .iter_mut()
+                .find(|v| v.id == c)
+                .expect("the cart")
+                .owner = other;
+            land.carts.changed();
+            (c, other, stood)
+        });
+        assert_eq!(
+            sim.people().moves.get(&household).map(|m| m.pulled.len()),
+            Some(carts),
+            "the move as decided pulls its carts"
+        );
+        while sim.people().moves.contains_key(&household) {
+            sim.advance_minutes(1).expect("lives");
+        }
+        if let Some((c, other, stood)) = given {
+            assert_eq!(cart_at(&sim, c), (other, stood), "the cart stayed");
+        }
+        sim.people().giving_up_tally.abandoned_kg - before
+    };
+    let (without, given) = (left(0), left(1));
+    assert!(
+        (without - given).abs() < 1e-6,
+        "left {without} kg with no cart, {given} with one given away"
+    );
+}
+
 // Motor carts driven with the trip's fuel when giving up (brief §9.3(b), §9.4; plan §8 28, fifth
 // item's "Not yet"): as moving whole took one before (backlog D, twenty-fifth item).
 
@@ -3626,4 +3827,75 @@ fn a_world_saved_while_a_household_drives_its_motor_cart_to_its_refuge_goes_on_a
         "it arrived in both"
     );
     assert_ne!(cart_at(&sim, cart).0, household, "the motor cart went");
+}
+
+/// The coal, kilograms, motor cart `cart` burns on a drive from where it stands to the second
+/// settlement's hearth, as moving reckons a drive (`drive_home`): its quickest way for its wheels
+/// and the trip's fuel at the minutes it takes.
+fn drive_coal(sim: &Sim, cart: PermanentId) -> f64 {
+    let v = sim
+        .land()
+        .carts
+        .list
+        .iter()
+        .find(|v| v.id == cart)
+        .expect("it stands")
+        .clone();
+    let catalog = &sim.rules().catalog;
+    let def = &catalog.vehicles[usize::from(v.vehicle)];
+    let wheels = def.wheels(0.0, sim.rules().people.nav.tobler_ms(0.0));
+    let map = sim.map().clone();
+    let hearth = sim.land().settlements[1].hearth_m;
+    let (route, legs_s) = sim
+        .land()
+        .cart_way(&map, &wheels, cell_centre(&map, v.at as usize), hearth)
+        .expect("a way to the hearth");
+    let (fuel, kg) = def
+        .trip_fuel(&catalog.goods, (route.seconds + legs_s) / 60.0)
+        .expect("it burns fuel");
+    assert_eq!(fuel, good(sim, "core:good/coal"));
+    kg
+}
+
+/// Coverage (the twenty-third pass): two motor carts draw on the same coal (brief §9.4; M11b,
+/// second part: a household without a trip's fuel cannot take it). Beside the first road engine
+/// a second stands; with coal for one drive and a half, only one is driven, the second counted
+/// against what the first's drive leaves; with coal for three drives, both are.
+#[test]
+fn two_motor_carts_with_coal_for_one_drive_drive_one() {
+    for (drives, driven) in [(1.5, 1), (3.0, 2)] {
+        let (mut sim, _, household, _, cart) = moving_with_a_motor_cart(true, 0.0);
+        let first = cart.expect("a motor cart");
+        let mut second = sim
+            .land()
+            .carts
+            .list
+            .iter()
+            .find(|v| v.id == first)
+            .cloned()
+            .expect("it stands");
+        second.id = sim.allocate_id_for_tests();
+        let land = sim.land_mut_for_tests();
+        land.carts.list.push(second);
+        land.carts.changed();
+        let coal = drives * drive_coal(&sim, first);
+        let at = good(&sim, "core:good/coal");
+        for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+            if x.id == household {
+                x.stores[at] = coal;
+            }
+        }
+        sim.advance_minutes(20).expect("lives");
+        let m = sim
+            .people()
+            .moves
+            .get(&household)
+            .cloned()
+            .expect("it chose to move");
+        assert!(
+            m.movers.iter().filter(|v| v.carrier).count() >= 2,
+            "two to drive: {m:?}"
+        );
+        assert_eq!(m.pulled.len(), driven, "{coal} kg of coal: {m:?}");
+    }
 }

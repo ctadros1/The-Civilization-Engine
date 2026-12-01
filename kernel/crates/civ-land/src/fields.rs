@@ -1310,6 +1310,23 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_remnant_too_small_for_a_load_goes_with_the_last_load() {
+        // Coverage (the twenty-third pass): what a load leaves at the field under a gram goes
+        // with it, so the field is threshed, not carried again for crumbs.
+        let c = crop();
+        let day = reaped(0.0).stage_since.day_index();
+        let mut f = reaped(100.0);
+        assert!((f.carry(100.0 - 0.0005) - 100.0).abs() < 1e-4);
+        assert_eq!((f.sheaves_kg, f.home_kg), (0.0, 100.0));
+        assert_eq!(f.task(&c, day), Some(FieldTask::Thresh));
+        // A kilogram left is a load still to carry.
+        let mut f = reaped(100.0);
+        assert!((f.carry(99.0) - 99.0).abs() < 1e-4);
+        assert!((f.sheaves_kg - 1.0).abs() < 1e-4);
+        assert_eq!(f.task(&c, day), Some(FieldTask::Carry));
+    }
+
+    #[test]
     fn field_tasks_keep_their_order_and_names() {
         // Part of the boundary (content names them; never reorder): carrying is appended last.
         let names: Vec<&str> = FieldTask::ALL.iter().map(|t| t.name()).collect();

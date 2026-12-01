@@ -343,7 +343,10 @@ fn an_embargo_kept_turns_the_trip_to_its_doors_away() {
     // The embargo is kept as long.
     const DAYS: i64 = 10;
     let mut free = scene();
-    assert!(until_bought(&mut free, DAYS).is_some(), "without it, they buy");
+    assert!(
+        until_bought(&mut free, DAYS).is_some(),
+        "without it, they buy"
+    );
     let mut sc = scene();
     let embargo = law(&mut sc.sim, sc.a, "core:policy/embargo", 0.0, Some(sc.b));
     let bought = until_bought(&mut sc, DAYS);

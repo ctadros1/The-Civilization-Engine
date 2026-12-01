@@ -884,7 +884,14 @@ impl Population {
             return;
         }
         self.settle_household(ctx, household);
-        let pulled = self.pulled_there(ctx, household, &m);
+        // Where it will live is fixed now, so that a vehicle is counted as carrying only where
+        // it comes to that door, as moving then brings it (brief §9.4: `vehicles_move`'s test).
+        let new_home = match m.to {
+            MoveTo::Settlement(s) => self.home_to_come(ctx, household, s),
+            MoveTo::Exit(_) => None,
+        };
+        let pulled =
+            new_home.map_or_else(Vec::new, |n| self.pulled_there(ctx, household, &m, n.home));
         let payloads: Vec<f64> = pulled.iter().map(|p| p.1).collect();
         let fuel: Vec<(usize, f64)> = pulled.iter().filter_map(|p| p.2).collect();
         let abandoned = self.leave_what_cannot_be_carried(ctx, household, &m, &payloads, &fuel);
@@ -894,7 +901,7 @@ impl Population {
                 self.giving_up_tally.moved += 1;
                 // Only the vehicles pulled or driven there go with it (brief §9.4), a motor cart
                 // burning the fuel kept for it; the rest stay where they stand, in the old
-                // household's name.
+                // household's name, and what they would have carried was left above.
                 let vehicles: Vec<PermanentId> = pulled.iter().map(|p| p.0).collect();
                 self.relocate_seeing(
                     ctx,
@@ -902,7 +909,10 @@ impl Population {
                     s,
                     crate::ResidenceWhy::Moved,
                     true,
-                    Some(&vehicles),
+                    new_home.map(|home| super::moving::Arrival {
+                        home,
+                        vehicles: &vehicles,
+                    }),
                 );
             }
             MoveTo::Exit(_) => {
@@ -1113,19 +1123,22 @@ impl Population {
 
     /// The vehicles pulled or driven on move `m` of household `household` that come with it on
     /// arrival (brief §9.3(b), §9.4), with their payloads and a motor cart's fuel for the trip:
-    /// those whose puller arrived, still the household's and made, and that would still come to
-    /// the settlement's hearth ([`Population::comes_to`]; a motor cart, where the household still
-    /// holds its trip's fuel besides that of those before it).
-    fn pulled_there(&self, ctx: &Ctx, household: PermanentId, m: &PendingMove) -> Vec<Taking> {
-        let MoveTo::Settlement(s) = m.to else {
-            return Vec::new();
-        };
-        if m.pulled.is_empty() {
+    /// those whose puller arrived, still the household's and made, and that would come to its
+    /// new door at `home` ([`Population::comes_to`], as `vehicles_move` brings them; a motor
+    /// cart, where the household still holds the drive's fuel besides that of those before it).
+    /// The move was weighed by the way to the settlement's hearth, before the home was sited; a
+    /// vehicle whose way reaches the hearth but not the door is not counted, and stays (§8 29,
+    /// second item).
+    fn pulled_there(
+        &self,
+        ctx: &Ctx,
+        household: PermanentId,
+        m: &PendingMove,
+        home: (f32, f32),
+    ) -> Vec<Taking> {
+        if !matches!(m.to, MoveTo::Settlement(_)) || m.pulled.is_empty() {
             return Vec::new();
         }
-        let Some(hearth) = hearth_of(ctx, s) else {
-            return Vec::new();
-        };
         let land = &ctx.land;
         let mut spent = Vec::new();
         let mut out = Vec::new();
@@ -1152,7 +1165,7 @@ impl Population {
                 continue;
             };
             let held = |g: usize| self.held_of(household, g);
-            if let Some(fuel) = Self::comes_to(ctx, hearth, v, held, &mut spent) {
+            if let Some(fuel) = Self::comes_to(ctx, home, v, held, &mut spent) {
                 out.push((p.vehicle, def.payload_kg, fuel));
             }
         }

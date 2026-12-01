@@ -19,6 +19,22 @@ pub const PURPOSE_REVIEW: u64 = 0x7265_7669_6577_3031; // "review01"
 /// A waking day, minutes: what a day's travel is weighed as a share of (a design prior).
 const WAKING_DAY_MIN: f64 = 16.0 * 60.0;
 
+/// The home a household moving whole to a settlement will have ([`Population::home_to_come`]):
+/// the id of the household it becomes there and the site of its door, metres.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct NewHome {
+    pub(super) id: PermanentId,
+    pub(super) home: (f32, f32),
+}
+
+/// A giving-up move's arrival at a settlement (brief §9.3(b), §9.4): the home fixed on arrival,
+/// to whose door the vehicles pulled there were counted as coming, and those vehicles.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Arrival<'a> {
+    pub(super) home: NewHome,
+    pub(super) vehicles: &'a [PermanentId],
+}
+
 /// What a household's members find at a settlement: close kin living there (outside the
 /// household) and the familiarity and warmth of those they know there, summed.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -386,10 +402,35 @@ impl Population {
         self.relocate_seeing(ctx, from, to, why, false, None);
     }
 
+    /// Where household `from` would live on moving whole to settlement `to`: the id of the
+    /// household it becomes, allocated now, and its home site, moved a little away from the
+    /// hearth ([`Population::new_home_site`]); none where it cannot move there (it lives in no
+    /// settlement or in `to` already, or `to` has no hearth).
+    pub(super) fn home_to_come(
+        &self,
+        ctx: &mut Ctx,
+        from: PermanentId,
+        to: PermanentId,
+    ) -> Option<NewHome> {
+        let left = self.household(from).and_then(|x| x.settlement)?;
+        let hearth = ctx
+            .land
+            .settlements
+            .iter()
+            .find(|s| s.id == to)
+            .map(|s| s.hearth_m)?;
+        if left == to {
+            return None;
+        }
+        let id = ctx.ids.allocate();
+        let home = self.new_home_site(ctx, hearth, Some(hearth), id);
+        Some(NewHome { id, home })
+    }
+
     /// [`Population::relocate_as`]; a household that gives up on its home (`gave_up`) keeps of
-    /// its food that there was none for it, until a member sees it again. Of its vehicles a way
-    /// would bring, only those in `vehicles` go, if given: a giving-up move's, those its members
-    /// pulled there (brief §9.4).
+    /// its food that there was none for it, until a member sees it again. Given `arrival` (a
+    /// giving-up move's), it becomes the household and takes the home fixed on arrival, and of
+    /// its vehicles a way would bring, only those pulled there go (brief §9.4).
     pub(super) fn relocate_seeing(
         &mut self,
         ctx: &mut Ctx,
@@ -397,20 +438,18 @@ impl Population {
         to: PermanentId,
         why: ResidenceWhy,
         gave_up: bool,
-        vehicles: Option<&[PermanentId]>,
+        arrival: Option<Arrival<'_>>,
     ) {
         let now = ctx.now;
         let Some(left) = self.household(from).and_then(|x| x.settlement) else {
             return;
         };
-        let Some(hearth) = ctx
-            .land
-            .settlements
-            .iter()
-            .find(|s| s.id == to)
-            .map(|s| s.hearth_m)
-        else {
-            return;
+        let (NewHome { id, home }, vehicles) = match arrival {
+            Some(a) => (a.home, Some(a.vehicles)),
+            None => match self.home_to_come(ctx, from, to) {
+                Some(n) => (n, None),
+                None => return,
+            },
         };
         if left == to {
             return;
@@ -427,8 +466,6 @@ impl Population {
         } else {
             self.fed_share(ctx, left)
         };
-        let id = ctx.ids.allocate();
-        let home = self.new_home_site(ctx, hearth, Some(hearth), id);
         self.insert_household(Household {
             id,
             members: Vec::new(),

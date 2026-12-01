@@ -169,9 +169,14 @@ jobs:
           DEMO: ${{ inputs.demo }}
         run: |
           set -euo pipefail
-          cargo build --locked --release -p civ-sim --example "$DEMO"
-          mkdir -p "$RUNNER_TEMP/demo-saves"
-          "target/release/examples/$DEMO" "$RUNNER_TEMP/demo-saves" 6 120 "$YEARS" 2048 2>&1 | tee "$RUNNER_TEMP/demo.txt"
+          # Diagnostic (2026-12-01): world 1 collapse in long run 46562709651; three 15-year dashboards.
+          unset TCE_OBSERVATION_DIR
+          cargo build --locked --release -p civ-host
+          for i in 1 2 3; do
+            echo "=== run $i" | tee -a "$RUNNER_TEMP/demo.txt"
+            target/release/civ-host dashboard --years 15 --json "$RUNNER_TEMP/dash$i.json" 2>&1 | tail -40 | tee -a "$RUNNER_TEMP/demo.txt"
+            cat "$RUNNER_TEMP/dash$i.json" >> "$RUNNER_TEMP/demo.txt"
+          done
       - name: Keep the demo's record
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

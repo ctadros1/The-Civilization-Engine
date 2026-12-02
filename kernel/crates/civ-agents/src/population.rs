@@ -963,6 +963,12 @@ pub struct Population {
     pub moves: BTreeMap<PermanentId, crate::giving_up::PendingMove>,
     /// What came of the plans households that gave up weighed: counters, never saved.
     pub giving_up_tally: crate::giving_up::GivingUpTally,
+    /// SCRATCH (never merged): food gifts by (giver, day, kcal), and the counts-back probe:
+    /// [reckonings, with own gifts, outlook doors held shut by them, hazard reckonings with
+    /// them, the hazard's chance they took away summed, own gifts kcal summed, others' spare
+    /// kcal summed where gifts were, hazard fires they would have added (drawn)].
+    pub scratch_gifts: Vec<(PermanentId, i64, f64)>,
+    pub scratch_back: [f64; 8],
     /// Every coalition gathered to found a settlement, in the order gathered (M5a slice AO).
     pub coalitions: Vec<crate::places::Coalition>,
     /// What each household believes other settlements' sellers offer (M5b slice AP, ADR-0019
@@ -8810,7 +8816,15 @@ impl Population {
                 .map(|l| costs.get(l.good).copied().flatten().unwrap_or(0.0) * l.amount)
                 .sum::<f64>()
         });
+        let gift_kcal: f64 = legs
+            .iter()
+            .filter(|l| l.from == giver)
+            .map(|l| l.amount * goods[l.good].kcal_per_kg)
+            .sum();
         if self.transfer(now, params, goods, &legs, Channel::Gift) {
+            if gift_kcal > 0.0 {
+                self.scratch_gifts.push((giver, now.day_index(), gift_kcal));
+            }
             self.note_between(
                 ctx,
                 Some(asker),

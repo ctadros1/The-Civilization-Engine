@@ -851,6 +851,40 @@ impl Population {
             // Its outlook is short: what it holds and may be spared covers less than
             // `outlook_short` of its need over the wait.
             let outlook = review && covers < gp.outlook_short;
+            // SCRATCH: what its own gifts within twice its keep's days add to others' spare.
+            {
+                let window = 2.0 * h.food_target_days;
+                let own: f64 = self
+                    .scratch_gifts
+                    .iter()
+                    .filter(|g| g.0 == household && (day - g.1) as f64 <= window)
+                    .map(|g| g.2)
+                    .sum();
+                self.scratch_back[0] += 1.0;
+                if own > 0.0 {
+                    let spare2 = (spare - own).max(0.0);
+                    let covers2 = (food + (spare2 + relief) / short) / need.max(1.0) / wait.max(1.0);
+                    self.scratch_back[1] += 1.0;
+                    self.scratch_back[5] += own;
+                    self.scratch_back[6] += spare;
+                    if review && covers >= gp.outlook_short && covers2 < gp.outlook_short {
+                        self.scratch_back[2] += 1.0;
+                    }
+                    if hungry {
+                        let stake = self
+                            .outlook(ctx, household)
+                            .map_or(0.0, |o| o.harvest / o.year_need.max(1.0));
+                        let c1 = leave_chance(1.0 - covers, stake, h);
+                        let c2 = leave_chance(1.0 - covers2, stake, h);
+                        self.scratch_back[3] += 1.0;
+                        self.scratch_back[4] += c2 - c1;
+                        let u = life_rng(ctx.seed, household, day, Draw::Leave).next_f64();
+                        if u >= c1 && u < c2 {
+                            self.scratch_back[7] += 1.0;
+                        }
+                    }
+                }
+            }
             if !hungry && !outlook {
                 continue;
             }
@@ -874,6 +908,8 @@ impl Population {
         if !firing.is_empty() {
             self.reconsider_all(ctx, &firing);
         }
+        let keep = 2.0 * ctx.params.household.food_target_days;
+        self.scratch_gifts.retain(|g| ((day - g.1) as f64) <= keep);
     }
 
     /// What settlement `settlement`'s households could spare a household in need, kcal, and how

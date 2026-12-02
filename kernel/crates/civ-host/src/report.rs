@@ -342,6 +342,14 @@ pub fn report_giving_up(
         t.vehicles_pulled,
         t.vehicles_came,
     )?;
+    let b = pop.scratch_back;
+    writeln!(
+        out,
+        "  SCRATCH gifts counted back: {} reckonings, {} with own gifts in the window ({:.0} kcal \
+         of them against {:.0} kcal of others' spare); outlook doors they held shut {}; hazard \
+         reckonings with them {}, chance they took away {:.3} in all, fires they prevented {}",
+        b[0], b[1], b[5], b[6], b[2], b[3], b[4], b[7]
+    )?;
     // The settlements' accounts since the run began (ADR-0018 §3): born less died plus came less
     // went is who lives there now.
     let to = sim.now().plus_minutes(1);

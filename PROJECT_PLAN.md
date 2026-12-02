@@ -13814,7 +13814,9 @@ and M6a gives rivers a daily flow.
        against the others' (a day's record, as the asks are, and saved if kept past midnight,
        ADR-0011 §4). Standing authority. The fix may append within saves 221. No wire change.
        Gates: chain, node3 bench, long run and a harvest year. Medium.
-    7. *A person moving house says where to, whom they carry and what they pull* (backlog E,
+    7. **Done (2026-12-02; §9 "A person moving house says where to, whom they carry and what
+       they pull"; no wire field was needed).** *A person moving house says where to, whom they
+       carry and what they pull* (backlog E,
        observer states). `frames/people.rs` `doing` gives a mover only "walking (moving house)"
        or a hearth; no frame names the destination or exit, the carried members, the vehicles
        pulled or what was left. Words in the kernel's `doing` and the household panel, for

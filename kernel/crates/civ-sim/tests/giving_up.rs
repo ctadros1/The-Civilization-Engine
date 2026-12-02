@@ -3961,3 +3961,128 @@ fn two_motor_carts_with_coal_for_one_drive_drive_one() {
         assert_eq!(m.pulled.len(), driven, "{coal} kg of coal: {m:?}");
     }
 }
+
+/// What each member of `household`'s move said they were doing, minute by minute from before its
+/// midnight to the move's end (the observer's `doing`): the move as decided, and each member's
+/// words in the order first said.
+fn words_on_the_move(
+    sim: &mut Sim,
+    household: PermanentId,
+) -> (
+    PendingMove,
+    std::collections::BTreeMap<PermanentId, Vec<String>>,
+) {
+    sim.advance_minutes(20).expect("lives");
+    let m = sim
+        .people()
+        .moves
+        .get(&household)
+        .cloned()
+        .expect("it chose to move");
+    let mut said: std::collections::BTreeMap<PermanentId, Vec<String>> = Default::default();
+    while sim.people().moves.contains_key(&household) {
+        for v in &m.movers {
+            if let Some(p) = sim.people().person(v.person) {
+                let w = civ_sim::frames::people::doing(sim, p);
+                let seen = said.entry(v.person).or_default();
+                if !seen.contains(&w) {
+                    seen.push(w);
+                }
+            }
+        }
+        sim.advance_minutes(1).expect("lives");
+    }
+    (m, said)
+}
+
+fn given(sim: &Sim, person: PermanentId) -> String {
+    sim.people().records[&person].given.clone()
+}
+
+/// Plan §8 29, seventh item: a member walking on a move house says where it goes and whom they
+/// carry; one carried says so, and by whom; nobody on the way is only "walking to the hearth".
+#[test]
+fn a_moving_household_says_where_it_goes_and_whom_it_carries() {
+    let (mut sim, _, b, household, _) = moving_scene();
+    let to = sim
+        .land()
+        .settlements
+        .iter()
+        .find(|x| x.id == b)
+        .map(|x| x.name.clone())
+        .expect("the second settlement");
+    let (m, said) = words_on_the_move(&mut sim, household);
+    let carried: Vec<PermanentId> = m
+        .movers
+        .iter()
+        .filter(|v| !v.carrier)
+        .map(|v| v.person)
+        .collect();
+    assert!(!carried.is_empty(), "{m:?}");
+    let going = format!("moving house to {to}");
+    let carriers_said: Vec<&String> = m
+        .movers
+        .iter()
+        .filter(|v| v.carrier)
+        .flat_map(|v| said[&v.person].iter())
+        .collect();
+    for &c in &carried {
+        let name = given(&sim, c);
+        assert!(
+            carriers_said.iter().any(|w| w.starts_with(&going)
+                && (w.contains(&format!("carrying {name}"))
+                    || w.contains(&format!("carry {name}"))
+                    || w.contains(&format!(" and {name}"))
+                    || w.contains(&format!("{name},")))),
+            "a carrier names {name}: {carriers_said:?}"
+        );
+        assert!(
+            said[&c]
+                .iter()
+                .any(|w| w.starts_with("carried by ") && w.ends_with(&format!("({going})"))),
+            "{name} says they are carried: {:?}",
+            said[&c]
+        );
+    }
+    assert!(
+        said.values()
+            .flatten()
+            .all(|w| !w.contains("(moving house)") || w.contains(&to)),
+        "every word of the move names where it goes: {said:?}"
+    );
+}
+
+/// Plan §8 29, seventh item: a household leaving the map says by which edge.
+#[test]
+fn a_household_leaving_says_by_which_edge() {
+    let (mut sim, household, _, _) = leaving_scene();
+    let (_, said) = words_on_the_move(&mut sim, household);
+    assert!(
+        said.values()
+            .flatten()
+            .any(|w| w.starts_with("leaving by the map's edge ") && w.contains(" of home")),
+        "{said:?}"
+    );
+}
+
+/// Plan §8 29, seventh item: a member pulling the household's handcart on a move says so.
+#[test]
+fn a_member_pulling_a_cart_on_a_move_says_so() {
+    let (mut sim, b, household, _, _) = moving_with_carts(1);
+    let to = sim
+        .land()
+        .settlements
+        .iter()
+        .find(|x| x.id == b)
+        .map(|x| x.name.clone())
+        .expect("the second settlement");
+    let (m, said) = words_on_the_move(&mut sim, household);
+    let by = m.pulled.first().expect("a cart pulled").by;
+    assert!(
+        said[&by]
+            .iter()
+            .any(|w| w == &format!("moving house to {to}, pulling the household's handcart")),
+        "{:?}",
+        said[&by]
+    );
+}

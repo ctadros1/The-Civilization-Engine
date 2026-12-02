@@ -1190,6 +1190,11 @@ pub fn hired_task(sim: &Sim, p: &Person) -> wire::HiredTask {
 /// What a living person is doing now, in words.
 pub fn doing(sim: &Sim, p: &Person) -> String {
     let def = sim.rules.catalog.activities.get(usize::from(p.act.def));
+    if def.is_some_and(|d| d.behavior == civ_agents::Behavior::Move)
+        && let Some(words) = moving_words(sim, p)
+    {
+        return words;
+    }
     // Work for hire on a field is reaping another household's crop (§8 17, fourth; §8 18,
     // fourth), or threshing its sheaves (§8 21, twelfth): said as such, not as a workshop's hand.
     let what = match hired_task(sim, p) {
@@ -1297,6 +1302,113 @@ pub fn doing(sim: &Sim, p: &Person) -> String {
         Some(Step::Deposit) => "putting away what they brought".to_owned(),
         Some(Step::Wait { .. }) => "waiting".to_owned(),
         None => "deciding what to do".to_owned(),
+    }
+}
+
+/// Names in a list: "Ama", "Ama and Bo", "Ama, Bo and Cai".
+fn names_listed(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+/// What person `p`, on their household's move house, is doing, in words (plan §8 29, seventh
+/// item): where the move goes, and whom they carry, who carries them, or what they pull. The
+/// carried go on their carriers' timings without a carrier of their own, so a carrier with
+/// others carrying beside them helps carry. `None` when `p` is not on a move under way.
+fn moving_words(sim: &Sim, p: &Person) -> Option<String> {
+    use civ_agents::giving_up::{MoveTo, MoverState};
+    let m = sim.people.moves.get(&p.household)?;
+    let me = m.mover(p.id)?;
+    let home = sim.people.household(p.household).map_or(p.pos, |h| h.home);
+    let (going, to) = match m.to {
+        MoveTo::Settlement(s) => {
+            let name = sim
+                .land
+                .settlements
+                .iter()
+                .find(|x| x.id == s)
+                .map_or_else(|| "another settlement".to_owned(), |x| x.name.clone());
+            (format!("moving house to {name}"), name)
+        }
+        MoveTo::Exit(cell) => {
+            let at = population::cell_centre(&sim.map, cell as usize);
+            let edge = format!("the map's edge {} of home", bearing(home, at));
+            (format!("leaving by {edge}"), edge)
+        }
+    };
+    let name = |id: PermanentId| {
+        sim.people
+            .records
+            .get(&id)
+            .map_or_else(|| "someone".to_owned(), |r| r.given.clone())
+    };
+    let with_move = |v: &&civ_agents::giving_up::Mover| v.state != MoverState::Dropped;
+    // Carriers carrying on their backs: those on the move not pulling a vehicle.
+    let bearers: Vec<PermanentId> = m
+        .movers
+        .iter()
+        .filter(with_move)
+        .filter(|v| v.carrier && !m.pulled.iter().any(|x| x.by == v.person))
+        .map(|v| v.person)
+        .collect();
+    match (me.state, p.act.steps.get(usize::from(p.act.step))) {
+        (MoverState::Arrived, _) => Some(format!(
+            "at {to}, waiting for the rest of the household (moving house)"
+        )),
+        (MoverState::Going, Some(Step::Wait { .. })) => {
+            Some(format!("waiting for daylight ({going})"))
+        }
+        (MoverState::Going, Some(Step::Deposit)) => {
+            Some(format!("setting down their load at {to} (moving house)"))
+        }
+        (MoverState::Going, Some(Step::Walk { .. })) => {
+            if let Some(x) = m.pulled.iter().find(|x| x.by == p.id) {
+                let land = &sim.land;
+                let def = land
+                    .boats
+                    .list
+                    .iter()
+                    .chain(land.carts.list.iter())
+                    .find(|v| v.id == x.vehicle)
+                    .and_then(|v| sim.rules.catalog.vehicles.get(usize::from(v.vehicle)));
+                let what = def.map_or_else(
+                    || "pulling the household's vehicle".to_owned(),
+                    |d| {
+                        let verb = match d.mode {
+                            civ_agents::params::VehicleMode::Boat => "taking",
+                            _ if d.engine.is_some() => "driving",
+                            _ => "pulling",
+                        };
+                        format!("{verb} the household's {}", d.name.to_lowercase())
+                    },
+                );
+                return Some(format!("{going}, {what}"));
+            }
+            if me.carrier {
+                let carried: Vec<String> = m
+                    .movers
+                    .iter()
+                    .filter(with_move)
+                    .filter(|v| !v.carrier)
+                    .map(|v| name(v.person))
+                    .collect();
+                return Some(match (carried.is_empty(), bearers.len()) {
+                    (true, _) => going,
+                    (false, 0 | 1) => format!("{going}, carrying {}", names_listed(&carried)),
+                    (false, _) => format!("{going}, helping carry {}", names_listed(&carried)),
+                });
+            }
+            let by: Vec<String> = bearers.iter().map(|&b| name(b)).collect();
+            Some(if by.is_empty() {
+                format!("carried ({going})")
+            } else {
+                format!("carried by {} ({going})", names_listed(&by))
+            })
+        }
+        _ => None,
     }
 }
 

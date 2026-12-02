@@ -4103,3 +4103,87 @@ fn the_tally_counts_vehicles_pulled_and_those_that_came() {
         assert_eq!(t.vehicles_came, came, "lanes out {out}: {t:?}");
     }
 }
+
+/// The twenty-fourth coverage pass: before dawn a member waiting to set off says so and where to.
+#[test]
+fn a_member_waiting_for_daylight_says_where_the_move_goes() {
+    let (mut sim, _, b, household, _) = moving_scene();
+    let to = sim
+        .land()
+        .settlements
+        .iter()
+        .find(|x| x.id == b)
+        .map(|x| x.name.clone())
+        .expect("the second settlement");
+    let (_, said) = words_on_the_move(&mut sim, household);
+    let want = format!("waiting for daylight (moving house to {to})");
+    assert!(said.values().flatten().any(|w| w == &want), "{said:?}");
+}
+
+/// The twenty-fourth coverage pass: one carried says by whom, naming every carrier on their back
+/// in the move's order and leaving out the one pulling the cart; each of those says they help
+/// carry.
+#[test]
+fn the_carried_name_their_carriers_but_not_the_puller() {
+    let (mut sim, b, household, _, _) = moving_with_carts(1);
+    let to = sim
+        .land()
+        .settlements
+        .iter()
+        .find(|x| x.id == b)
+        .map(|x| x.name.clone())
+        .expect("the second settlement");
+    let (m, said) = words_on_the_move(&mut sim, household);
+    let puller = m.pulled.first().expect("a cart pulled").by;
+    let bearers: Vec<String> = m
+        .movers
+        .iter()
+        .filter(|v| v.carrier && v.person != puller)
+        .map(|v| given(&sim, v.person))
+        .collect();
+    assert!(bearers.len() >= 2, "{m:?}");
+    let listed = format!(
+        "{} and {}",
+        bearers[..bearers.len() - 1].join(", "),
+        bearers[bearers.len() - 1]
+    );
+    for v in m.movers.iter().filter(|v| !v.carrier) {
+        let want = format!("carried by {listed} (moving house to {to})");
+        assert!(
+            said[&v.person].contains(&want),
+            "{want}: {:?}",
+            said[&v.person]
+        );
+        let name = given(&sim, v.person);
+        for c in m.movers.iter().filter(|c| c.carrier && c.person != puller) {
+            let want = format!("moving house to {to}, helping carry {name}");
+            assert!(
+                said[&c.person].contains(&want),
+                "{want}: {:?}",
+                said[&c.person]
+            );
+        }
+    }
+}
+
+/// The twenty-fourth coverage pass: the member driving the household's road engine on a move
+/// says they drive it.
+#[test]
+fn a_member_driving_a_motor_cart_on_a_move_says_so() {
+    let (mut sim, b, household, _, cart) = moving_with_a_motor_cart(true, 500.0);
+    let to = sim
+        .land()
+        .settlements
+        .iter()
+        .find(|x| x.id == b)
+        .map(|x| x.name.clone())
+        .expect("the second settlement");
+    let (m, said) = words_on_the_move(&mut sim, household);
+    let p = m
+        .pulled
+        .iter()
+        .find(|p| Some(p.vehicle) == cart)
+        .expect("the road engine driven");
+    let want = format!("moving house to {to}, driving the household's road engine");
+    assert!(said[&p.by].contains(&want), "{want}: {:?}", said[&p.by]);
+}

@@ -92,3 +92,41 @@ In ten famine-wave runs (`civ-host neighbours --years 4 --wave-year 1 --wave-hou
 - **Save and load:** a world saved the night a decision is due goes on alike.
 - **Gates:** the famine-wave spread against the fixed outlook build's ten runs (reported, not graded),
   a node3 bench and a long run.
+
+## 7. What a collapse showed (2026-12-01): hosts give away the food they need
+
+World 1 of the dashboard emptied in two long runs (to 3 people, then from 162 to 8 in a year). A
+replay of a reproduced collapse, day by day, found the chain, and found it on the code before the
+2026-11-30 slices too, so it is older than them (plan §9, "World 1's collapse diagnosed as a winter
+move onto givers, not carrying"):
+
+1. A winter flood spoiled about half of one settlement's seed on the floor; some 10 ha went unsown
+   and its harvest fell from 28 t to 18 t.
+2. In December that settlement (43 people, 85 days of food) gave up on its outlook and moved whole
+   to the other, leaving 20.5 t of goods.
+3. The hosts' 9 households, each holding 278 to 397 days of food, gave 450 to 920 kg each to the
+   newcomers between January and April. By late April they held 12 to 68 days, three months before
+   harvest. The rule: `spare_food_kcal` counts anything above 10 days of food as spare, however
+   long the wait to the next harvest.
+4. About 80 of 88 people starved before any reaping.
+
+In a scratch run where households kept food until the next harvest plus its margin, the world
+survived (about 42 people; most deaths were among the newcomers, December to May).
+
+This is §2's problem seen from the host's side: a place's spare is counted by everyone going there,
+and the hosts give it away as if the wait to harvest were ten days.
+
+**A further choice for the owner, beside §5's:**
+
+- **(f) A household spares only food beyond its own wait to the next harvest and its margin
+  (recommended).** This is the same reckoning it already uses for its own outlook. Hosts stop
+  dooming themselves; newcomers must ask, work or move on. The rule is also read by credit and by
+  the hungry outlook's "share of others' spare", so it changes who shares food with whom; hence
+  the owner's choice.
+- **(g) When a household weighs moving, it counts the destination's food per head after the
+  newcomers arrive.** This is close to §4 (a).
+- **(h) A household short of seed for ground it has prepared sets grain aside as seed at sowing.**
+  Today grain becomes seed only at threshing. This is separate from sharing, and would have kept
+  the flood's harm smaller.
+
+(f) and (a) together are what this collapse argues for.

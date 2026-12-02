@@ -1382,6 +1382,8 @@ fn tally_since(
         left_map: t.left_map - before.left_map,
         turned_back: t.turned_back - before.turned_back,
         abandoned_kg: t.abandoned_kg - before.abandoned_kg,
+        vehicles_pulled: t.vehicles_pulled - before.vehicles_pulled,
+        vehicles_came: t.vehicles_came - before.vehicles_came,
     }
 }
 
@@ -4085,4 +4087,19 @@ fn a_member_pulling_a_cart_on_a_move_says_so() {
         "{:?}",
         said[&by]
     );
+}
+
+/// Plan §8 29, fifth item: the run report counts the vehicles a move set to be pulled and those
+/// that came with the household; one whose way does not reach the new door is pulled, not come.
+#[test]
+fn the_tally_counts_vehicles_pulled_and_those_that_came() {
+    for (out, came) in [(true, 1), (false, 0)] {
+        let (mut sim, _, household, _, _) = carts_scene(1, out);
+        let before = sim.people().giving_up_tally;
+        let m = move_to_the_end(&mut sim, household);
+        assert_eq!(m.pulled.len(), 1, "{m:?}");
+        let t = tally_since(&sim, before);
+        assert_eq!(t.vehicles_pulled, 1, "lanes out {out}: {t:?}");
+        assert_eq!(t.vehicles_came, came, "lanes out {out}: {t:?}");
+    }
 }

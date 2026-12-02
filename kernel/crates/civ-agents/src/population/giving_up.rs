@@ -208,6 +208,7 @@ impl Population {
                     MoveTo::Settlement(_) => t.chose_move += 1,
                     MoveTo::Exit(_) => t.chose_exit += 1,
                 }
+                t.vehicles_pulled += m.pulled.len() as u64;
                 self.moves.insert(household, m);
             }
         }
@@ -899,6 +900,7 @@ impl Population {
         match m.to {
             MoveTo::Settlement(s) => {
                 self.giving_up_tally.moved += 1;
+                self.giving_up_tally.vehicles_came += pulled.len() as u64;
                 // Only the vehicles pulled or driven there go with it (brief §9.4), a motor cart
                 // burning the fuel kept for it; the rest stay where they stand, in the old
                 // household's name, and what they would have carried was left above.

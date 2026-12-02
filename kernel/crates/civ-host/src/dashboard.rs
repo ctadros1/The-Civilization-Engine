@@ -191,6 +191,39 @@ pub struct WorldRun {
     /// The harvest's margins over the run: reaping hired, grain gleaned, fuel traded and the
     /// stubble laws (§8 18, first).
     pub margins: MarginsSeen,
+    /// What households that gave up did over the run (plan §8 29, fifth item): reported, never
+    /// graded.
+    pub giving_up: GivingUpSeen,
+}
+
+/// A world's giving-up counts over its run (the brief's §6 metrics, never targeted): households
+/// that reconsidered, those on their outlook alone, plans held by the day's bound, moves made,
+/// households that left the map, and vehicles set to be pulled or driven and those that came.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct GivingUpSeen {
+    pub reconsidered: u64,
+    pub on_outlook: u64,
+    pub held_by_bound: u64,
+    pub moved: u64,
+    pub left_map: u64,
+    pub vehicles_pulled: u64,
+    pub vehicles_came: u64,
+}
+
+impl GivingUpSeen {
+    /// What world `sim` has counted since it was made.
+    pub fn of(sim: &Sim) -> GivingUpSeen {
+        let t = sim.people().giving_up_tally;
+        GivingUpSeen {
+            reconsidered: t.reconsidered,
+            on_outlook: t.on_outlook,
+            held_by_bound: t.held_by_bound,
+            moved: t.moved,
+            left_map: t.left_map,
+            vehicles_pulled: t.vehicles_pulled,
+            vehicles_came: t.vehicles_came,
+        }
+    }
 }
 
 /// A world's infections over a run, and each outbreak's cases against the source most of its
@@ -1761,6 +1794,7 @@ fn live(sim: &mut Sim, years: u32, saves: Option<&Path>, world: &mut WorldRun) {
         .collect();
     world.accounting = run.accounting.clone();
     world.moves = run.moves;
+    world.giving_up = GivingUpSeen::of(sim);
     world.contacts = sim
         .people()
         .contacts

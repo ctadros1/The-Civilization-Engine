@@ -333,6 +333,10 @@ pub struct GivingUpTally {
     pub turned_back: u64,
     /// Goods left behind, kilograms.
     pub abandoned_kg: f64,
+    /// Boats and carts set to be pulled or driven on the moves decided, and of those the ones
+    /// that came with their household on arrival (plan §8 29, fifth item).
+    pub vehicles_pulled: u64,
+    pub vehicles_came: u64,
 }
 
 /// Why the physical screen dropped a plan: the first of its tests the plan failed (brief §3.2).

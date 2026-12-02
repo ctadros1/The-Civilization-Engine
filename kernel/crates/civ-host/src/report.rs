@@ -315,7 +315,8 @@ pub fn report_giving_up(
          of them knowing no place or exit), {} chose a place, {} an exit, {} held by the bound; \
          {} plans weighed, {} screened out (no walkers {}, no route {}, water {}, carrying {}, \
          provisions {}, a walker's collapse {}), {} exits held back, {} dropped as \
-         survival-dominated; {} moved, {} left the map, {} turned back; {:.0} kg left behind",
+         survival-dominated; {} moved, {} left the map, {} turned back; {:.0} kg left behind; {} vehicles \
+         pulled or driven, {} of them came",
         t.reconsidered,
         t.on_outlook,
         t.stayed,
@@ -338,6 +339,8 @@ pub fn report_giving_up(
         t.left_map,
         t.turned_back,
         t.abandoned_kg,
+        t.vehicles_pulled,
+        t.vehicles_came,
     )?;
     // The settlements' accounts since the run began (ADR-0018 §3): born less died plus came less
     // went is who lives there now.

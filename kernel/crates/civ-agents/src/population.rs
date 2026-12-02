@@ -9045,6 +9045,19 @@ impl Population {
             && let Some(h) = self.margins.field_h.get_mut(i)
         {
             *h += hours;
+            // SCRATCH: hours given to a task the field no longer needs.
+            if ctx.land.fields[fi].task(crop, now.day_index()) != Some(task) {
+                let shared = self.people.iter().any(|(_, q)| {
+                    q.id != who
+                        && q.act.target == Target::Field(field)
+                        && matches!(q.act.steps.get(usize::from(q.act.step)), Some(Step::Work { .. }))
+                });
+                if shared {
+                    self.margins.gone_shared_h[i] += hours;
+                } else {
+                    self.margins.gone_alone_h[i] += hours;
+                }
+            }
         }
         if task == FieldTask::Manure {
             self.manure_field(ctx, hh, fi, hours);

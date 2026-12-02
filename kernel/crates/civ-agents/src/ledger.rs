@@ -286,6 +286,10 @@ pub struct Margins {
     /// order (own and hired): what sessions gave, which may pass what the task took (carrying's
     /// took `carried_h`).
     pub field_h: [f64; 7],
+    /// SCRATCH: hours given to a task the field no longer needs, alone and while another
+    /// worked the same field.
+    pub gone_alone_h: [f64; 7],
+    pub gone_shared_h: [f64; 7],
 }
 
 #[cfg(test)]

@@ -314,6 +314,14 @@ fn main() {
         for (t, h) in civ_land::FieldTask::ALL.iter().zip(&m.field_h) {
             line.push_str(&format!(" {} {h:.1}", t.name()));
         }
+        line.push_str("; SCRATCH given to a task already done, alone:");
+        for (t, h) in civ_land::FieldTask::ALL.iter().zip(&m.gone_alone_h) {
+            line.push_str(&format!(" {} {h:.1}", t.name()));
+        }
+        line.push_str("; while another worked the field:");
+        for (t, h) in civ_land::FieldTask::ALL.iter().zip(&m.gone_shared_h) {
+            line.push_str(&format!(" {} {h:.1}", t.name()));
+        }
         println!(
             "{line}; carrying took {:.1} h for {:.1} kg of grain; {:.1} kg lost in sheaves at the \
              field",

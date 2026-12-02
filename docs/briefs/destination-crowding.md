@@ -130,3 +130,12 @@ and the hosts give it away as if the wait to harvest were ten days.
   the flood's harm smaller.
 
 (f) and (a) together are what this collapse argues for.
+
+**Measured beside this (2026-12-02, plan §8 29 eleventh item; nothing changed).** A household's own
+recent gifts are counted back among "others' spare" when it weighs staying, but this seldom
+matters. Over three famine waves and a ten-year world there were 24,242 stay-or-go reckonings.
+In 999 of them the household had given food in the last ten days. Those gifts were about 2 % of
+the others' spare it counted. They kept the hungry outlook from opening only 5 times, and never
+stopped a hazard firing: no hungry household had given food recently. So the collapse above
+comes from hosts sparing what they need, not from a household counting its own gifts back. That
+leaves (f) as the remedy.

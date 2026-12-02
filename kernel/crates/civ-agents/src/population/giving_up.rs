@@ -52,7 +52,7 @@ pub(super) fn exit_radius_cells(ctx: &Ctx) -> u32 {
 
 /// How far a plan's walk could be made today.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Reach {
+pub(super) enum Reach {
     /// Routed, and within the day's bound.
     Within,
     /// Routed, beyond it.
@@ -523,22 +523,31 @@ impl Population {
                 (None, true) => (0.0, Reach::Unknown, false),
                 (None, false) if !kept => return Err(ScreenFail::Route),
                 (None, false) => {
-                    // A route kept as none says nothing of why: asked again, uncached.
-                    let wear = &ctx.land.wear;
-                    match ctx.nav.route_with(
-                        &ctx.map.elevation,
-                        (from as usize, to as usize),
-                        &|c| wear.factor(c),
-                        wear.max_factor(),
-                        ROUTE_BUDGET,
-                        None,
-                    ) {
-                        RouteResult::Found(r) => {
-                            (f64::from(r.total_seconds()), Reach::Within, false)
+                    // A route kept as none says nothing of why: asked again, uncached, once
+                    // while the walking costs stand (`screen_reasked`, cleared with the routes).
+                    let found = match self.screen_reasked.get(&key) {
+                        Some(&found) => found,
+                        None => {
+                            let wear = &ctx.land.wear;
+                            let found = match ctx.nav.route_with(
+                                &ctx.map.elevation,
+                                (from as usize, to as usize),
+                                &|c| wear.factor(c),
+                                wear.max_factor(),
+                                ROUTE_BUDGET,
+                                None,
+                            ) {
+                                RouteResult::Found(r) => {
+                                    Some((f64::from(r.total_seconds()), Reach::Within, false))
+                                }
+                                RouteResult::BudgetExhausted => Some((0.0, Reach::Unknown, false)),
+                                RouteResult::Unreachable => None,
+                            };
+                            self.screen_reasked.insert(key, found);
+                            found
                         }
-                        RouteResult::BudgetExhausted => (0.0, Reach::Unknown, false),
-                        RouteResult::Unreachable => return Err(ScreenFail::Route),
-                    }
+                    };
+                    found.ok_or(ScreenFail::Route)?
                 }
             }
         };

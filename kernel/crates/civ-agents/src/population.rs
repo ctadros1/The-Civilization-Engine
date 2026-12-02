@@ -701,6 +701,12 @@ pub struct Population {
     routes: FastMap<(u32, u32), Option<CachedRoute>>,
     /// The generation of routes before `routes`; one walked again moves back into `routes`.
     routes_old: FastMap<(u32, u32), Option<CachedRoute>>,
+    /// What the giving-up screen found on asking again, uncached, for a route the cache keeps as
+    /// none, by (from cell, to cell): the walk's seconds, whether it is within reach and whether
+    /// it passes water, or `None` when there is no route. Derived, as `routes`: the search is a
+    /// pure function of the cells and the walking costs, and this is cleared with them (§8 29,
+    /// eighth item: it was asked again by every household weighing the same place each night).
+    screen_reasked: FastMap<(u32, u32), Option<(f64, giving_up::Reach, bool)>>,
     /// The last walk's trace for each (from cell, to cell) walked between, for the next walk
     /// along the very same vertices and for its own end ([`WalkTrace`]). Derived: let go with
     /// the routes, and whenever it holds as many as a generation of them.
@@ -1972,6 +1978,7 @@ impl Population {
         self.places.clear();
         self.routes.clear();
         self.routes_old.clear();
+        self.screen_reasked.clear();
         self.traces.clear();
         self.steps.forget();
         self.priors.clear();
@@ -2784,6 +2791,7 @@ impl Population {
         }
         self.routes.clear();
         self.routes_old.clear();
+        self.screen_reasked.clear();
         self.traces.clear();
         self.steps.forget();
         self.routes_rev = revision;

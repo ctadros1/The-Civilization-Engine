@@ -1694,6 +1694,9 @@ fn live(sim: &mut Sim, years: u32, saves: Option<&Path>, world: &mut WorldRun) {
         world.failures.extend(run.year_end(sim, y));
         let living = sim.people().living();
         world.people.push(living);
+        if y % 5 == 0 || y == 26 {
+            probe(sim, world.seed, y);
+        }
         world.fires.household_years += sim.people().households.len() as u64;
         most = most.max(living);
         if living < KEEP && world.ended.is_none() {
@@ -3857,5 +3860,58 @@ mod tests {
         assert_eq!(moves(&[w.clone()]).grade, Grade::Amber, "0.3 is too few");
         w.between.moved = 150;
         assert_eq!(moves(&[w]).grade, Grade::Amber, "15 is too many, never red");
+    }
+}
+
+/// Scratch probe (never kept): each settlement's residents, fields and techniques known by any
+/// resident, and for each pair the techniques only one side knows.
+fn probe(sim: &Sim, seed: u64, y: u32) {
+    let (pop, land) = (sim.people(), sim.land());
+    let n = sim.rules().catalog.techniques.len();
+    let mut sets: Vec<(String, Vec<bool>)> = Vec::new();
+    for s in &land.settlements {
+        let homes: std::collections::BTreeSet<civ_core::PermanentId> = pop
+            .households
+            .iter()
+            .filter(|(_, h)| h.settlement == Some(s.id))
+            .map(|(_, h)| h.id)
+            .collect();
+        let fields: Vec<&civ_land::Field> = land
+            .fields
+            .iter()
+            .filter(|f| homes.contains(&f.household))
+            .collect();
+        let ha: f64 = fields.iter().map(|f| f.area_ha()).sum();
+        let mut known = vec![false; n];
+        for (_, p) in pop.people.iter() {
+            if homes.contains(&p.household) {
+                for (t, k) in known.iter_mut().enumerate() {
+                    *k |= p.knows(t);
+                }
+            }
+        }
+        println!(
+            "PROBE world {seed} year {y}: {} {} residents, {} households, {} fields {ha:.1} ha, {} techniques",
+            s.name,
+            pop.residents(s.id),
+            homes.len(),
+            fields.len(),
+            known.iter().filter(|&&k| k).count()
+        );
+        if !homes.is_empty() {
+            sets.push((s.name.clone(), known));
+        }
+    }
+    for i in 0..sets.len() {
+        for j in i + 1..sets.len() {
+            let only = |a: &[bool], b: &[bool]| (0..n).filter(|&t| a[t] && !b[t]).count();
+            println!(
+                "PROBE world {seed} year {y}: {}-{}: only the first knows {}, only the second {}",
+                sets[i].0,
+                sets[j].0,
+                only(&sets[i].1, &sets[j].1),
+                only(&sets[j].1, &sets[i].1)
+            );
+        }
     }
 }

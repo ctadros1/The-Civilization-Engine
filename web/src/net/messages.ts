@@ -2256,6 +2256,8 @@ export type ResponseBody =
   | { kind: "outbreak"; outbreak: OutbreakInfo }
   | { kind: "conflagration"; conflagration: ConflagrationInfo }
   | { kind: "quake"; quake: QuakeInfo }
+  | { kind: "flood"; flood: FloodInfo }
+  | { kind: "storm"; storm: StormInfo }
   | { kind: "coverage"; coverage: CoverageInfo };
 
 // ---- Viewers (wire 1.110, M12b, ADR-0039 §6) ------------------------------------------------
@@ -2286,9 +2288,10 @@ export interface Viewers {
 
 // ---- Incidents (wire 1.64, M6a slice BB, ADR-0015 §8) --------------------------------------
 
-/** 1 a taking, 2 a case of illness, 4 a building's fire (wire 1.68), 10 a wait (wire 1.85), 11 a
- * building that fell or cracked when the ground shook (wire 1.91). */
-export type IncidentKind = 1 | 2 | 4 | 10 | 11;
+/** 1 a taking, 2 a case of illness, 4 a building's fire (wire 1.68), 6 high water at a river
+ * reach and 8 storm damage to a building (wire 1.69), 10 a wait (wire 1.85), 11 a building that
+ * fell or cracked when the ground shook (wire 1.91). */
+export type IncidentKind = 1 | 2 | 4 | 6 | 8 | 10 | 11;
 
 /** Where a list of incidents goes on from. */
 export interface IncidentKey {
@@ -2322,6 +2325,10 @@ export interface IncidentRow {
   open: boolean;
   /** Wire 1.68: the conflagration a fire is part of (0: none). */
   conflagration: number;
+  /** Wire 1.69: the flood high water (kind 6) is part of, and the storm damage (kind 8) is part
+   * of (0: none). */
+  flood: number;
+  storm: number;
   /** Wire 1.91: the shaking a building that fell or cracked (kind 11) is part of (0: none). */
   quake: number;
 }
@@ -2364,6 +2371,37 @@ export interface ConflagrationRow {
   words: string;
 }
 
+/** A flood (wire 1.69): reaches above bankfull, one high water after another. */
+export interface FloodRow {
+  id: number;
+  /** The reach it began on. */
+  reach: number;
+  settlement: number;
+  /** Minutes; ended -1 while it runs. */
+  began: number;
+  ended: number;
+  peakDischargeM3s: number;
+  peakDepthM: number;
+  buildingsFlooded: number;
+  fieldsSubmerged: number;
+  spoiledKg: number;
+  observer: number;
+  words: string;
+}
+
+/** A storm (wire 1.69): a day of wind that tore coverings. */
+export interface StormRow {
+  id: number;
+  settlement: number;
+  /** Minutes; ended -1 while it runs. */
+  began: number;
+  ended: number;
+  peakWindSpeedMs: number;
+  buildingsDamaged: number;
+  observer: number;
+  words: string;
+}
+
 /** A shaking (wire 1.91): the ground shaken by the observer, and what the buildings it reached
  * did. */
 export interface QuakeRow {
@@ -2390,6 +2428,9 @@ export interface IncidentsInfo {
   outbreaks: OutbreakRow[];
   /** Wire 1.68: every conflagration in scope, newest first. */
   conflagrations: ConflagrationRow[];
+  /** Wire 1.69: every flood and every storm in scope, newest first. */
+  floods: FloodRow[];
+  storms: StormRow[];
   /** Wire 1.91: every shaking in scope, newest first. */
   quakes: QuakeRow[];
 }
@@ -2470,6 +2511,28 @@ export interface ConflagrationInfo {
   weather: string;
   fires: IncidentRow[];
   held: string[];
+}
+
+/** A flood's page (wire 1.69): how it began, the weather, its high waters (incidents of kind 6)
+ * and what it did. */
+export interface FloodInfo {
+  row: FloodRow;
+  cause: string;
+  causeLink: IncidentLink | null;
+  weather: string;
+  incidents: IncidentRow[];
+  summary: string[];
+}
+
+/** A storm's page (wire 1.69): how it began, its wind, the coverings it tore (incidents of kind
+ * 8) and what it did. */
+export interface StormInfo {
+  row: StormRow;
+  cause: string;
+  causeLink: IncidentLink | null;
+  weather: string;
+  incidents: IncidentRow[];
+  summary: string[];
 }
 
 /** A shaking's page (wire 1.91): who sent it, what it reached, and each building that fell or
@@ -2704,6 +2767,26 @@ export function setFire(building: number): Uint8Array {
 }
 
 /**
+ * The observer raises river reach `reach` (its index in the hydrography) to `dischargeM3s` for
+ * `days` days, 1 to 365 (god tool, wire 1.69, ADR-0022 §14). Routing decides what floods.
+ */
+export function raiseRiver(reach: number, dischargeM3s: number, days: number): Uint8Array {
+  const b = new flatbuffers.Builder(32);
+  const body = W.RaiseRiver.createRaiseRiver(b, reach, dischargeM3s, days);
+  return command(b, W.CommandBody.RaiseRiver, body);
+}
+
+/**
+ * The observer sends a storm today of `windSpeedMs` from `directionDeg`, clockwise from north, 0
+ * to 360 (god tool, wire 1.69, ADR-0022 §14). What it tears is the roofs'.
+ */
+export function sendStorm(windSpeedMs: number, directionDeg: number): Uint8Array {
+  const b = new flatbuffers.Builder(32);
+  const body = W.SendStorm.createSendStorm(b, windSpeedMs, directionDeg);
+  return command(b, W.CommandBody.SendStorm, body);
+}
+
+/**
  * The observer sends an agitator (god tool, M4c slice AJ, ADR-0016 §5): one adult newcomer
  * holding an ideology (an index into Welcome.ideologies) arrives where a family would.
  */
@@ -2911,6 +2994,18 @@ export function getOutbreak(id: number, limit: number): Uint8Array {
 export function getConflagration(id: number): Uint8Array {
   const b = new flatbuffers.Builder(32);
   return query(b, W.QueryBody.GetConflagration, W.GetConflagration.createGetConflagration(b, id));
+}
+
+/** One flood's page (wire 1.69). */
+export function getFlood(id: number): Uint8Array {
+  const b = new flatbuffers.Builder(32);
+  return query(b, W.QueryBody.GetFlood, W.GetFlood.createGetFlood(b, id));
+}
+
+/** One storm's page (wire 1.69). */
+export function getStorm(id: number): Uint8Array {
+  const b = new flatbuffers.Builder(32);
+  return query(b, W.QueryBody.GetStorm, W.GetStorm.createGetStorm(b, id));
 }
 
 /** One shaking's page (wire 1.91). */
@@ -3998,7 +4093,39 @@ function incidentRow(r: W.IncidentRow): IncidentRow {
     outbreak: r.outbreak(),
     open: r.open(),
     conflagration: r.conflagration(),
+    flood: r.flood(),
+    storm: r.storm(),
     quake: r.quake(),
+  };
+}
+
+function floodRow(f: W.FloodRow): FloodRow {
+  return {
+    id: f.id(),
+    reach: f.reach(),
+    settlement: Number(f.settlement()),
+    began: Number(f.began()),
+    ended: Number(f.ended()),
+    peakDischargeM3s: f.peakDischargeM3s(),
+    peakDepthM: f.peakDepthM(),
+    buildingsFlooded: f.buildingsFlooded(),
+    fieldsSubmerged: f.fieldsSubmerged(),
+    spoiledKg: f.spoiledKg(),
+    observer: f.observer(),
+    words: f.words() ?? "",
+  };
+}
+
+function stormRow(s: W.StormRow): StormRow {
+  return {
+    id: s.id(),
+    settlement: Number(s.settlement()),
+    began: Number(s.began()),
+    ended: Number(s.ended()),
+    peakWindSpeedMs: s.peakWindSpeedMs(),
+    buildingsDamaged: s.buildingsDamaged(),
+    observer: s.observer(),
+    words: s.words() ?? "",
   };
 }
 
@@ -4095,6 +4222,16 @@ function incidentsInfo(f: W.Incidents): IncidentsInfo {
     const c = f.conflagrations(i);
     if (c) conflagrations.push(conflagrationRow(c));
   }
+  const floods: FloodRow[] = [];
+  for (let i = 0; i < f.floodsLength(); i++) {
+    const x = f.floods(i);
+    if (x) floods.push(floodRow(x));
+  }
+  const storms: StormRow[] = [];
+  for (let i = 0; i < f.stormsLength(); i++) {
+    const x = f.storms(i);
+    if (x) storms.push(stormRow(x));
+  }
   const quakes: QuakeRow[] = [];
   for (let i = 0; i < f.quakesLength(); i++) {
     const q = f.quakes(i);
@@ -4108,6 +4245,8 @@ function incidentsInfo(f: W.Incidents): IncidentsInfo {
     totals,
     outbreaks,
     conflagrations,
+    floods,
+    storms,
     quakes,
   };
 }
@@ -4194,6 +4333,59 @@ function conflagrationInfo(f: W.ConflagrationInfo): ConflagrationInfo {
     weather: f.weather() ?? "",
     fires,
     held: strings(f.heldLength(), (i) => f.held(i)),
+  };
+}
+
+function floodInfo(f: W.FloodInfo): FloodInfo {
+  const row = f.row();
+  const incidents: IncidentRow[] = [];
+  for (let i = 0; i < f.incidentsLength(); i++) {
+    const x = f.incidents(i);
+    if (x) incidents.push(incidentRow(x));
+  }
+  const link = f.causeLink();
+  return {
+    row: row
+      ? floodRow(row)
+      : {
+          id: 0,
+          reach: 0,
+          settlement: 0,
+          began: 0,
+          ended: -1,
+          peakDischargeM3s: 0,
+          peakDepthM: 0,
+          buildingsFlooded: 0,
+          fieldsSubmerged: 0,
+          spoiledKg: 0,
+          observer: 0,
+          words: "",
+        },
+    cause: f.cause() ?? "",
+    causeLink: link ? incidentLink(link) : null,
+    weather: f.weather() ?? "",
+    incidents,
+    summary: strings(f.summaryLength(), (i) => f.summary(i)),
+  };
+}
+
+function stormInfo(f: W.StormInfo): StormInfo {
+  const row = f.row();
+  const incidents: IncidentRow[] = [];
+  for (let i = 0; i < f.incidentsLength(); i++) {
+    const x = f.incidents(i);
+    if (x) incidents.push(incidentRow(x));
+  }
+  const link = f.causeLink();
+  return {
+    row: row
+      ? stormRow(row)
+      : { id: 0, settlement: 0, began: 0, ended: -1, peakWindSpeedMs: 0, buildingsDamaged: 0, observer: 0, words: "" },
+    cause: f.cause() ?? "",
+    causeLink: link ? incidentLink(link) : null,
+    weather: f.weather() ?? "",
+    incidents,
+    summary: strings(f.summaryLength(), (i) => f.summary(i)),
   };
 }
 
@@ -5424,6 +5616,16 @@ export function decodeResponse(payload: Uint8Array): ResponseBody {
       const f = r.body(new W.QuakeInfo()) as W.QuakeInfo | null;
       if (!f) break;
       return { kind: "quake", quake: quakeInfo(f) };
+    }
+    case W.ResponseBody.FloodInfo: {
+      const f = r.body(new W.FloodInfo()) as W.FloodInfo | null;
+      if (!f) break;
+      return { kind: "flood", flood: floodInfo(f) };
+    }
+    case W.ResponseBody.StormInfo: {
+      const f = r.body(new W.StormInfo()) as W.StormInfo | null;
+      if (!f) break;
+      return { kind: "storm", storm: stormInfo(f) };
     }
     case W.ResponseBody.Coverage: {
       const f = r.body(new W.Coverage()) as W.Coverage | null;

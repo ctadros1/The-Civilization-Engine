@@ -8,6 +8,8 @@ import type {
   ConflagrationInfo,
   EventItem,
   FirmBrief,
+  FloodInfo,
+  StormInfo,
   FirmInfo,
   GovernmentInfo,
   OrderInfo,
@@ -44,6 +46,13 @@ export interface FirmPage {
   info: FirmInfo | null;
   error: string | null;
 }
+
+/** What the observer's flood or storm is about to do, shown before it is sent (ADR-0022 §14):
+ * the reach chosen on the map, with its width, mean flow and the rivers' flow today against their
+ * mean (null when not known); or a storm, whose strength and direction are chosen beside it. */
+export type ToolPreview =
+  | { kind: "river"; reach: number; widthM: number; dischargeM3s: number; flow: number | null }
+  | { kind: "storm" };
 
 export interface AppState {
   connection: ConnectionStatus;
@@ -137,8 +146,15 @@ export interface AppState {
   conflagrationPage: { id: number; info: ConflagrationInfo | null; error: string | null } | null;
   /** A shaking's page, when one is open in the panel (wire 1.91). */
   quakePage: { id: number; info: QuakeInfo | null; error: string | null } | null;
+  /** A flood's page and a storm's, when one is open in the panel (wire 1.69). */
+  floodPage: { id: number; info: FloodInfo | null; error: string | null } | null;
+  stormPage: { id: number; info: StormInfo | null; error: string | null } | null;
   /** The map tool that sets alight the building clicked is armed (M6b slice BC). */
   placingFire: boolean;
+  /** The map tool that chooses the river reach clicked to raise is armed (wire 1.69). */
+  placingRiver: boolean;
+  /** The flood or storm about to be sent, shown for the observer to send or cancel. */
+  toolPreview: ToolPreview | null;
 }
 
 export const MAX_EVENTS = 300;
@@ -192,7 +208,11 @@ export function initialState(): AppState {
     outbreakPage: null,
     conflagrationPage: null,
     quakePage: null,
+    floodPage: null,
+    stormPage: null,
     placingFire: false,
+    placingRiver: false,
+    toolPreview: null,
   };
 }
 

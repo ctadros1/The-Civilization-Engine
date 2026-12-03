@@ -418,6 +418,20 @@ export class HostClient {
     return body.conflagration;
   }
 
+  /** One flood's page: its cause, its high waters and what it did (wire 1.69). */
+  async flood(id: number): Promise<M.FloodInfo> {
+    const body = await this.query(M.getFlood(id));
+    if (body.kind !== "flood") throw new HostError("internal", "expected a flood");
+    return body.flood;
+  }
+
+  /** One storm's page: its cause, its wind and the coverings it tore (wire 1.69). */
+  async storm(id: number): Promise<M.StormInfo> {
+    const body = await this.query(M.getStorm(id));
+    if (body.kind !== "storm") throw new HostError("internal", "expected a storm");
+    return body.storm;
+  }
+
   /** One shaking's page: who sent it, what it reached, and what fell or cracked (wire 1.91). */
   async quake(id: number): Promise<M.QuakeInfo> {
     const body = await this.query(M.getQuake(id));

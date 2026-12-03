@@ -505,7 +505,8 @@ impl ShakingSeen {
     }
 }
 
-/// The floods and storms a world saw (M6b slice BF).
+/// The floods and storms a world saw (M6b slice BF), the observer's left out (ADR-0022 §14:
+/// statistics leave them out by origin) and counted apart.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct FloodsSeen {
     pub flood_episodes: u32,
@@ -515,54 +516,74 @@ pub struct FloodsSeen {
     pub spoiled_kg: f32,
     pub storm_episodes: u32,
     pub storm_damages: u32,
+    /// High waters and storm damages an observer's raised river or sent storm had a hand in,
+    /// left out of the counts above.
+    pub observer_high_waters: u32,
+    pub observer_storm_damages: u32,
 }
 
 impl FloodsSeen {
-    /// Counts `sim`'s floods and storms since it was made.
+    /// Counts `sim`'s floods and storms since it was made, but for those any observer input
+    /// changed. A record from an old snapshot, whose source is unknown, is counted.
     pub fn count(&mut self, sim: &Sim) {
         let floods = &sim.people().floods;
-        self.flood_episodes = floods.flood_episodes.len() as u32;
-        self.high_waters = floods.high_waters.len() as u32;
-        self.storm_episodes = floods.storm_episodes.len() as u32;
-        self.storm_damages = floods.storm_damages.len() as u32;
-
-        let ep_bld: u32 = floods
+        let own = |o: &civ_agents::floods::Origin| o.observers.is_empty();
+        let episodes: Vec<_> = floods
             .flood_episodes
             .iter()
-            .map(|e| e.total_buildings)
-            .sum();
-        let hw_bld: u32 = floods
+            .filter(|e| own(&e.origin))
+            .collect();
+        let high: Vec<_> = floods
             .high_waters
             .iter()
-            .map(|hw| hw.buildings_flooded)
-            .sum();
-        let land_bld = sim
-            .land()
-            .buildings
+            .filter(|h| own(&h.origin))
+            .collect();
+        self.flood_episodes = episodes.len() as u32;
+        self.high_waters = high.len() as u32;
+        self.storm_episodes = floods
+            .storm_episodes
             .iter()
-            .filter(|b| b.last_flood_depth_cm > 0)
+            .filter(|e| own(&e.origin))
             .count() as u32;
+        self.storm_damages = floods
+            .storm_damages
+            .iter()
+            .filter(|d| own(&d.origin))
+            .count() as u32;
+        self.observer_high_waters = floods.high_waters.len() as u32 - self.high_waters;
+        self.observer_storm_damages = floods.storm_damages.len() as u32 - self.storm_damages;
+
+        // What the ground still shows cannot say whose flood it was, so it is read only when no
+        // observer's flood came.
+        let ground =
+            self.observer_high_waters == 0 && floods.flood_episodes.iter().all(|e| own(&e.origin));
+        let ep_bld: u32 = episodes.iter().map(|e| e.total_buildings).sum();
+        let hw_bld: u32 = high.iter().map(|hw| hw.buildings_flooded).sum();
+        let land_bld = if ground {
+            sim.land()
+                .buildings
+                .iter()
+                .filter(|b| b.last_flood_depth_cm > 0)
+                .count() as u32
+        } else {
+            0
+        };
         self.buildings_flooded = ep_bld.max(hw_bld).max(land_bld);
 
-        let ep_fields: u32 = floods
-            .flood_episodes
-            .iter()
-            .map(|e| e.total_fields_lost)
-            .sum();
-        let land_fields = sim
-            .land()
-            .fields
-            .iter()
-            .filter(|f| f.submerged_days >= 5)
-            .count() as u32;
+        let ep_fields: u32 = episodes.iter().map(|e| e.total_fields_lost).sum();
+        let land_fields = if ground {
+            sim.land()
+                .fields
+                .iter()
+                .filter(|f| f.submerged_days >= 5)
+                .count() as u32
+        } else {
+            0
+        };
         self.fields_lost = ep_fields.max(land_fields);
 
-        let ep_spoil: f32 = floods
-            .flood_episodes
-            .iter()
-            .map(|e| e.total_spoiled_kg)
-            .sum();
-        let hw_spoil: f32 = floods.high_waters.iter().map(|hw| hw.spoiled_kg).sum();
+        let ep_spoil: f32 = episodes.iter().map(|e| e.total_spoiled_kg).sum();
+        let hw_spoil: f32 = high.iter().map(|hw| hw.spoiled_kg).sum();
         self.spoiled_kg = ep_spoil.max(hw_spoil);
     }
 
@@ -574,6 +595,8 @@ impl FloodsSeen {
         self.spoiled_kg += o.spoiled_kg;
         self.storm_episodes += o.storm_episodes;
         self.storm_damages += o.storm_damages;
+        self.observer_high_waters += o.observer_high_waters;
+        self.observer_storm_damages += o.observer_storm_damages;
     }
 }
 
@@ -2435,6 +2458,14 @@ fn floods(worlds: &[WorldRun]) -> Row {
         all.storm_episodes,
         all.storm_damages,
     );
+    let text = if all.observer_high_waters + all.observer_storm_damages == 0 {
+        text
+    } else {
+        format!(
+            "{text}; left out, the observer's: {} high waters, {} storm damages",
+            all.observer_high_waters, all.observer_storm_damages,
+        )
+    };
     row.graded(Grade::Gray, text)
 }
 
@@ -3729,6 +3760,7 @@ mod tests {
             spoiled_kg: 85.5,
             storm_episodes: 1,
             storm_damages: 3,
+            ..FloodsSeen::default()
         };
         let mut b = world(2, &[40]);
         b.floods = FloodsSeen {
@@ -3739,6 +3771,7 @@ mod tests {
             spoiled_kg: 14.5,
             storm_episodes: 2,
             storm_damages: 4,
+            ..FloodsSeen::default()
         };
         let row = floods(&[a, b]);
         assert_eq!(row.grade, Grade::Gray);
@@ -3746,6 +3779,97 @@ mod tests {
             row.text,
             "3 flood episodes (7 high waters); 6 buildings inundated, 1 fields lost, 100 kg spoiled; 3 storm episodes (7 damages)"
         );
+    }
+
+    #[test]
+    fn the_floods_row_says_what_of_the_observers_it_left_out() {
+        let mut a = world(1, &[40]);
+        a.floods = FloodsSeen {
+            high_waters: 1,
+            observer_high_waters: 2,
+            observer_storm_damages: 1,
+            ..FloodsSeen::default()
+        };
+        assert_eq!(
+            floods(&[a]).text,
+            "0 flood episodes (1 high waters); 0 buildings inundated, 0 fields lost, 0 kg spoiled; \
+             0 storm episodes (0 damages); left out, the observer's: 2 high waters, 1 storm damages"
+        );
+    }
+
+    #[test]
+    fn floods_and_storms_the_observer_had_a_hand_in_are_left_out() {
+        // ADR-0022 §14: statistics leave the observer's hazards out by origin.
+        use civ_agents::floods::{HighWater, Origin, StormDamage};
+        let root = civ_content::find_content_root(Path::new(env!("CARGO_MANIFEST_DIR")))
+            .expect("content/ is above the crate");
+        let content = civ_content::load(&root).registry.expect("content loads");
+        let mut sim = Sim::create_for_tests(
+            &NewWorld {
+                name: "Floods counted".into(),
+                seed: 2,
+                preset_id: PRESET.to_owned(),
+                size_cells: 512,
+                band_size: 30,
+                neighbours: Vec::new(),
+                neighbours_known: false,
+                regime_id: String::new(),
+            },
+            &content,
+            [5; 16],
+        )
+        .expect("world");
+        let now = sim.now();
+        let high = |id: u32, origin: Origin, buildings: u32| HighWater {
+            origin,
+            id,
+            reach: 0,
+            settlement: None,
+            at: (0.0, 0.0),
+            began: now,
+            ended: Some(now),
+            peak_discharge: 100.0,
+            peak_stage: 1.0,
+            episode: None,
+            buildings_flooded: buildings,
+            fields_flooded: 0,
+            spoiled_kg: 10.0 * buildings as f32,
+            scoured_crossings: 0,
+        };
+        let storm = |id: u32, origin: Origin| StormDamage {
+            origin,
+            id,
+            building: civ_core::PermanentId::from_raw(1).expect("id"),
+            household: civ_core::PermanentId::from_raw(1).expect("id"),
+            settlement: None,
+            at: (0.0, 0.0),
+            time: now,
+            wind_speed_ms: 30.0,
+            uplift_pa: 550.0,
+            episode: None,
+        };
+        {
+            let floods = &mut sim.people_mut_for_tests().floods;
+            floods
+                .high_waters
+                .push(high(1, Origin::recorded(Vec::new()), 2));
+            floods
+                .high_waters
+                .push(high(2, Origin::recorded(vec![7]), 9));
+            floods
+                .storm_damages
+                .push(storm(1, Origin::recorded(vec![8])));
+            floods.storm_damages.push(storm(2, Origin::default()));
+        }
+        let mut seen = FloodsSeen::default();
+        seen.count(&sim);
+        assert_eq!(seen.high_waters, 1);
+        assert_eq!(seen.buildings_flooded, 2);
+        assert_eq!(seen.spoiled_kg, 20.0);
+        assert_eq!(seen.observer_high_waters, 1);
+        // An old snapshot's damage, whose source is unknown, is counted.
+        assert_eq!(seen.storm_damages, 1);
+        assert_eq!(seen.observer_storm_damages, 1);
     }
 
     #[test]

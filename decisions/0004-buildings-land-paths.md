@@ -154,7 +154,13 @@ change to them is recorded here.
 - **Sheaves left at the field spoil.** Once `0.25 / standing_loss_per_day` days have passed since
   reaping (the grace a standing crop has before a quarter of it is lost, which farming and hiring
   already read), the sheaves at the field lose `standing_loss_per_day` of themselves each day;
-  those at home lose nothing. A field whose sheaves are all lost there lies fallow.
+  those at home lose nothing. A field whose sheaves are all lost there lies fallow. *Amended
+  2026-12-03 under standing owner authority (plan §8 31, tenth item):* what still lies at the
+  field once the grace and then `1 / standing_loss_per_day` days have passed (as long as a ripe
+  crop left standing takes to be wholly lost, when it lapses) is lost, since a loss of a share a
+  day never ends: remnants of 0.4 to 2.7 kg nobody walked out for held fields reaped for more than
+  eighteen months in a lived world, their grain at home unthreshed and their settlement's harvest
+  never in. The field then goes on to threshing what waits at home, or lies fallow.
 - **Saves.** The `Field` table appends `home_known` and `home_kg` (ids 34 and 35) within the
   unreleased saves 221. A save without `home_known` (every save before this amendment) loads every
   reaped field's sheaves as at home, as they were then, so nothing reaped is carried again. On

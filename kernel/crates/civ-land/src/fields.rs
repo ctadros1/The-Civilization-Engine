@@ -412,6 +412,14 @@ impl Field {
     pub fn sheaves_grace_days(crop: &CropParams) -> f64 {
         0.25 / crop.standing_loss_per_day.max(1e-6)
     }
+
+    /// Days a field's sheaves may lie at the field after reaping before whatever is left of them
+    /// is lost: their grace, then as long again as a ripe crop left standing takes to be wholly
+    /// lost (`1 / standing_loss_per_day`, when [`Field::new_day`] lets such a crop lapse). A
+    /// remnant nobody walks out for then no longer holds the field reaped.
+    pub fn sheaves_lost_days(crop: &CropParams) -> f64 {
+        Self::sheaves_grace_days(crop) + 1.0 / crop.standing_loss_per_day.max(1e-6)
+    }
     /// The day the crop is ripe (a day index), once sown.
     pub fn ripe_day(&self, crop: &CropParams) -> i64 {
         self.sown_day + i64::from(crop.grow_days)
@@ -734,18 +742,27 @@ impl Field {
 
     /// The turn of the day: a prepared field whose sowing window has passed, or a ripe crop
     /// left standing until it is all lost, falls back to fallow, its work lost; and so does a
-    /// reaped field whose sheaves were all lost at the field ([`Field::sheaves_weather`]).
+    /// reaped field whose sheaves were all lost at the field ([`Field::sheaves_weather`]), or
+    /// were left lying there past [`Field::sheaves_lost_days`], with none waiting at home.
     /// Returns whether the field changed stage.
     pub fn new_day(&mut self, crop: &CropParams, day: i64, now: SimTime) -> bool {
-        if self.stage == FieldStage::Reaped
-            && self.sheaves_kg > 0.0
-            && self.sheaves_weather(crop, day) > 0.0
-            && self.unthreshed_kg() <= 0.0
-        {
-            self.stage = FieldStage::Fallow;
-            self.work_h = 0.0;
-            self.stage_since = now;
-            return true;
+        if self.stage == FieldStage::Reaped && self.sheaves_kg > 0.0 {
+            let weathered = self.sheaves_weather(crop, day) > 0.0;
+            // Left lying as long as a standing crop takes to be wholly lost, what is left is
+            // lost, as that crop is: otherwise a remnant too small to be worth a walk lies for
+            // years, keeping the field from threshing, fallow and its next crop, and its
+            // settlement's harvest from being in.
+            let lying = (day - self.stage_since.day_index()) as f64;
+            let expired = lying >= Self::sheaves_lost_days(crop);
+            if expired {
+                self.sheaves_kg = 0.0;
+            }
+            if (weathered || expired) && self.unthreshed_kg() <= 0.0 {
+                self.stage = FieldStage::Fallow;
+                self.work_h = 0.0;
+                self.stage_since = now;
+                return true;
+            }
         }
         let lapsed = match self.stage {
             FieldStage::Prepared => !crop.can_prepare(day),
@@ -1259,6 +1276,39 @@ pub(crate) mod tests {
         let mut gone = reaped(0.0005);
         assert!(gone.new_day(&c, reaped_on + 20, SimTime::ZERO));
         assert_eq!((gone.stage, gone.sheaves_kg), (FieldStage::Fallow, 0.0));
+    }
+
+    #[test]
+    fn a_remnant_left_at_the_field_is_lost_when_a_standing_crop_would_be() {
+        // Seen in a lived world (plan §8 31, tenth item): 0.4 to 2.7 kg left at fields nobody
+        // walked out to carry held them reaped for more than eighteen months, the grain at home
+        // unthreshed behind it and the settlement's harvest never in.
+        let c = crop();
+        let reaped_on = reaped(0.0).stage_since.day_index();
+        // 0.02 a day: a grace of 12.5 days, then 50 more, as a standing crop is wholly lost.
+        assert!((Field::sheaves_lost_days(&c) - 62.5).abs() < 1e-9);
+        // A remnant with grain waiting at home: carrying first, then, once the remnant is lost,
+        // threshing what waits; the field is not fallow while grain waits.
+        let mut f = reaped(2.0);
+        f.home_kg = 30.0;
+        for d in 0..=62 {
+            assert!(!f.new_day(&c, reaped_on + d, SimTime::ZERO), "day {d}");
+        }
+        assert!(f.sheaves_kg > 0.0, "still lying on day 62");
+        assert_eq!(f.task(&c, reaped_on + 62), Some(FieldTask::Carry));
+        assert!(!f.new_day(&c, reaped_on + 63, SimTime::ZERO));
+        assert_eq!(
+            (f.stage, f.sheaves_kg, f.home_kg),
+            (FieldStage::Reaped, 0.0, 30.0)
+        );
+        assert_eq!(f.task(&c, reaped_on + 63), Some(FieldTask::Thresh));
+        // A remnant alone: the field lies fallow, ready for its next crop.
+        let mut alone = reaped(2.0);
+        for d in 0..=62 {
+            assert!(!alone.new_day(&c, reaped_on + d, SimTime::ZERO), "day {d}");
+        }
+        assert!(alone.new_day(&c, reaped_on + 63, SimTime::ZERO));
+        assert_eq!((alone.stage, alone.sheaves_kg), (FieldStage::Fallow, 0.0));
     }
 
     #[test]

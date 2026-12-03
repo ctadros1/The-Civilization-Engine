@@ -963,6 +963,11 @@ pub struct Population {
     pub moves: BTreeMap<PermanentId, crate::giving_up::PendingMove>,
     /// What came of the plans households that gave up weighed: counters, never saved.
     pub giving_up_tally: crate::giving_up::GivingUpTally,
+    /// SCRATCH (never merged): gathering by activity id: [steps, hours, units got, metres from
+    /// home summed, farthest, under 500 m, 500-1000, 1000-2000, 2000 and beyond].
+    pub scratch_gather: std::collections::BTreeMap<String, [f64; 9]>,
+    /// SCRATCH: patches gathered from, by resource index.
+    pub scratch_patches: std::collections::BTreeMap<usize, std::collections::BTreeSet<u32>>,
     /// Every coalition gathered to found a settlement, in the order gathered (M5a slice AO).
     pub coalitions: Vec<crate::places::Coalition>,
     /// What each household believes other settlements' sellers offer (M5b slice AP, ADR-0019
@@ -7482,6 +7487,24 @@ impl Population {
                         let got =
                             ctx.land
                                 .harvest(ctx.land_params, r, patch as usize, hours, eff, u);
+                        // SCRATCH: the gathering, by activity, and how far from home.
+                        {
+                            let home = self
+                                .hh_index
+                                .get(&p.household)
+                                .and_then(|&hh| self.households.get(hh))
+                                .map(|x| x.home);
+                            let at = ctx.land.patches.centre_m(patch as usize);
+                            let m = home.map_or(0.0, |h| f64::from((at.0 - h.0).hypot(at.1 - h.1)));
+                            let e = self.scratch_gather.entry(d.id.clone()).or_insert([0.0; 9]);
+                            e[0] += 1.0;
+                            e[1] += hours;
+                            e[2] += got;
+                            e[3] += m;
+                            e[4] = e[4].max(m);
+                            e[if m < 500.0 { 5 } else if m < 1000.0 { 6 } else if m < 2000.0 { 7 } else { 8 }] += 1.0;
+                            self.scratch_patches.entry(r).or_default().insert(patch);
+                        }
                         // Carry a load at most: plants and fish beyond it stay where they were;
                         // meat beyond it is left at the kill.
                         let can = params.household.carry_kg / res.unit_kg.max(1e-9);

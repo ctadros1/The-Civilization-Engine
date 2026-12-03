@@ -1727,6 +1727,9 @@ fn live(sim: &mut Sim, years: u32, saves: Option<&Path>, world: &mut WorldRun) {
         world.failures.extend(run.year_end(sim, y));
         let living = sim.people().living();
         world.people.push(living);
+        if [1, 2, 3, 5].contains(&y) {
+            hunts_probe(sim, world.seed, y);
+        }
         world.fires.household_years += sim.people().households.len() as u64;
         most = most.max(living);
         if living < KEEP && world.ended.is_none() {
@@ -3891,5 +3894,36 @@ mod tests {
         assert_eq!(moves(&[w.clone()]).grade, Grade::Amber, "0.3 is too few");
         w.between.moved = 150;
         assert_eq!(moves(&[w]).grade, Grade::Amber, "15 is too many, never red");
+    }
+}
+
+/// SCRATCH (never merged): gathering by activity, and each gathered resource's stock against
+/// capacity in the patches gathered from and in all patches.
+fn hunts_probe(sim: &Sim, seed: u64, y: u32) {
+    let pop = sim.people();
+    for (id, e) in &pop.scratch_gather {
+        let n = e[0].max(1.0);
+        println!(
+            "PROBE world {seed} year {y}: {id}: {:.0} steps, {:.0} h, {:.0} got, mean {:.0} m from home, farthest {:.0} m; <500 {:.0}, 500-1000 {:.0}, 1000-2000 {:.0}, >=2000 {:.0}",
+            e[0], e[1], e[2], e[3] / n, e[4], e[5], e[6], e[7], e[8]
+        );
+    }
+    let (land, params) = (sim.land(), &sim.rules().land);
+    for (&r, patches) in &pop.scratch_patches {
+        let name = params.resources.get(r).map_or("?", |x| x.id.as_str());
+        let (mut s_in, mut c_in) = (0.0, 0.0);
+        for &p in patches {
+            s_in += f64::from(land.stocks[r][p as usize]);
+            c_in += land.capacity(params, r, p as usize);
+        }
+        let (mut s_all, mut c_all) = (0.0, 0.0);
+        for p in 0..land.stocks[r].len() {
+            s_all += f64::from(land.stocks[r][p]);
+            c_all += land.capacity(params, r, p);
+        }
+        println!(
+            "PROBE world {seed} year {y}: {name}: {} patches gathered, stock {:.0} of capacity {:.0} there ({:.0} %); all patches {:.0} %",
+            patches.len(), s_in, c_in, 100.0 * s_in / c_in.max(1e-9), 100.0 * s_all / c_all.max(1e-9)
+        );
     }
 }

@@ -1626,7 +1626,9 @@ pub fn run(
     let started = Instant::now();
     let next = AtomicUsize::new(0);
     let results = Mutex::new(Vec::new());
-    let seeds: Vec<u64> = options.only.map_or_else(|| (1..=WORLDS).collect(), |s| vec![s]);
+    let seeds: Vec<u64> = options
+        .only
+        .map_or_else(|| (1..=WORLDS).collect(), |s| vec![s]);
     let workers = std::thread::available_parallelism()
         .map_or(1, |n| n.get())
         .min(seeds.len())
@@ -1634,10 +1636,7 @@ pub fn run(
     std::thread::scope(|scope| {
         for _ in 0..workers {
             scope.spawn(|| {
-                loop {
-                    let Some(&seed) = seeds.get(next.fetch_add(1, Ordering::Relaxed)) else {
-                        break;
-                    };
+                while let Some(&seed) = seeds.get(next.fetch_add(1, Ordering::Relaxed)) {
                     let world = run_one(content, options, seed, saves);
                     report(&world);
                     results
@@ -4067,5 +4066,35 @@ mod tests {
         assert_eq!(moves(&[w.clone()]).grade, Grade::Amber, "0.3 is too few");
         w.between.moved = 150;
         assert_eq!(moves(&[w]).grade, Grade::Amber, "15 is too many, never red");
+    }
+
+    #[test]
+    fn only_lives_the_one_world_asked_and_keeps_its_years_from_keep_from() {
+        // To read a collapse again (plan §9): one seed lives alone, and a save is kept at the end
+        // of every year from `keep_from`, not only every tenth.
+        let root = civ_content::find_content_root(Path::new(env!("CARGO_MANIFEST_DIR")))
+            .expect("content/ is above the crate");
+        let content = civ_content::load(&root).registry.expect("content loads");
+        let saves = tempfile::tempdir().expect("temp dir");
+        let report = run(
+            &content,
+            DashboardOptions {
+                size: 256,
+                years: 1,
+                groups: 1,
+                only: Some(3),
+                keep_from: Some(1),
+            },
+            Some(saves.path()),
+            &|_| {},
+        );
+        let seeds: Vec<u64> = report.worlds.iter().map(|w| w.seed).collect();
+        assert_eq!(seeds, vec![3], "only world 3 lived");
+        assert_eq!(
+            report.worlds[0].saves.len(),
+            1,
+            "year 1's save kept, though not a tenth year: {:?}",
+            report.worlds[0].failures
+        );
     }
 }

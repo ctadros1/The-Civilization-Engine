@@ -98,9 +98,12 @@ pub struct DashboardOptions {
     /// together with the others (ADR-0018 §6): [`GROUPS`] from M5a; 1 is the dashboard of M3c to
     /// M4.
     pub groups: u32,
-    /// Live only the world of this seed, to see one again: the same seed and build live the same
-    /// world, whatever its identity. `None` for the dashboard itself.
+    /// Live only the world of this seed, to see one again. `None` for the dashboard itself.
     pub only: Option<u64>,
+    /// Make the worlds with this identity rather than a fresh one each. An identity orders the
+    /// events of an instant, so only the same seed, build and identity live the same world again:
+    /// with `only` and the identity a world's line printed, that world lives again exactly.
+    pub identity: Option<[u8; 16]>,
     /// With kept saves, also keep one at the end of every year from this one, to read a world's
     /// last years closely. `None` keeps only every tenth year's.
     pub keep_from: Option<u32>,
@@ -117,6 +120,9 @@ pub type Seen = (Grade, String);
 pub struct WorldRun {
     /// Seed.
     pub seed: u64,
+    /// The identity it was made with, in hex (`--identity` makes it again); empty when it was
+    /// never made.
+    pub identity: String,
     /// The property regime it lived under.
     pub regime: String,
     /// Seconds to make and live it.
@@ -1685,24 +1691,26 @@ fn run_one(
         regime: regime.1,
         ..WorldRun::default()
     };
-    let created = Sim::create(
-        &NewWorld {
-            name: format!("Dashboard {seed}"),
-            seed,
-            preset_id: PRESET.to_owned(),
-            size_cells: options.size,
-            band_size: 0,
-            neighbours: vec![0; options.groups.saturating_sub(1) as usize],
-            neighbours_known: false,
-            regime_id: regime.0,
-        },
-        content,
-        &mut |_| {},
-        &AtomicBool::new(false),
-    );
+    let request = NewWorld {
+        name: format!("Dashboard {seed}"),
+        seed,
+        preset_id: PRESET.to_owned(),
+        size_cells: options.size,
+        band_size: 0,
+        neighbours: vec![0; options.groups.saturating_sub(1) as usize],
+        neighbours_known: false,
+        regime_id: regime.0,
+    };
+    let created = match options.identity {
+        Some(id) => Sim::create_for_tests(&request, content, id),
+        None => Sim::create(&request, content, &mut |_| {}, &AtomicBool::new(false)),
+    };
     match created {
         Err(e) => world.failures.push(format!("generation failed: {e}")),
         Ok(mut sim) => {
+            // Each world draws a fresh identity, which orders the events of an instant: kept, so
+            // that a world seen to fail can be lived again exactly.
+            world.identity = sim.meta().world_id_hex();
             world
                 .failures
                 .extend(smoke::check_people(&mut sim, content));
@@ -2868,6 +2876,9 @@ pub fn format_world(w: &WorldRun) -> String {
         how.push("checks passed".to_owned());
     } else {
         how.push(format!("FAILED: {}", w.failures.join("; ")));
+    }
+    if !w.identity.is_empty() {
+        how.push(format!("identity {}", w.identity));
     }
     format!(
         "{:<6} {:<15} {:>8.0} {:>8} {:>26}  {}",
@@ -4084,12 +4095,21 @@ mod tests {
                 groups: 1,
                 only: Some(3),
                 keep_from: Some(1),
+                identity: Some([0x5a; 16]),
             },
             Some(saves.path()),
             &|_| {},
         );
         let seeds: Vec<u64> = report.worlds.iter().map(|w| w.seed).collect();
         assert_eq!(seeds, vec![3], "only world 3 lived");
+        // Made with the identity asked, and the identity kept and printed, so that a world seen
+        // to fail can be made again exactly.
+        assert_eq!(report.worlds[0].identity, "5a".repeat(16));
+        assert!(
+            format_world(&report.worlds[0]).ends_with(&format!("identity {}", "5a".repeat(16))),
+            "{}",
+            format_world(&report.worlds[0])
+        );
         assert_eq!(
             report.worlds[0].saves.len(),
             1,

@@ -13980,7 +13980,7 @@ and M6a gives rivers a daily flow.
        vehicles' revisits. No gates. Small.
     9. *Browser tests whose worlds draw a fresh identity, pinned where they assert what emerges*
        (backlog E; added 2026-12-03 after chain 47063502998, §9 "Chain 47063502998 red on one
-       browser test"). `reports.spec.ts` is pinned; eleven others make worlds with `civ-host new`
+       browser test"). `reports.spec.ts` is pinned; ten others make worlds with `civ-host new`
        and no `--identity` and then assert outcomes that emerge over 40 to 75 days (`paths`,
        `market`, `standing`, `water`, `fire`, `fire-help`, `shake`, `weather`, `m12-demo`,
        `wealth`; `climate`, `drought`, `sickness` and `speeds` live two days and are kept as they

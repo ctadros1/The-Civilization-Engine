@@ -13870,6 +13870,16 @@ and M6a gives rivers a daily flow.
         ADR-0018 amendment; build only if lived worlds pull vehicles (the reach probe of 28.7 saw
         none taken up, and the famine runs name none). It may append within saves 221. Gates:
         chain, long run (no bench window moves). Medium.
+    14. *Routes kept across a day's wear* (backlog E, speed; added 2026-12-03 from item 8's
+        profile). The giving-up screen's nightly route searches are 11-13 % of a harvest day in
+        village500, new every night because `sync_routes` clears every route when worn ground
+        moves the walking costs. Keep a route, a "none" included, while no wear tile its search
+        generated a cell in has changed, the landmarks that bounded it are the same and
+        `trail_max` is unchanged: exact by construction (brief
+        [route-cache-across-wear](docs/briefs/route-cache-across-wear.md)). Standing authority.
+        No save, wire or content change. Gates: digest-equal on the four bench worlds and both
+        harvest windows, a node3 bench against M9, a civ-world unit test and a scene, each with
+        a fail-before. Medium.
     **Waiting on the owner (not ranked):**
     - Bounded hiring (§9 2026-12-03): the NUDGE's condition is met in 8 of 8 seeds; raise
       `hire_search` to 16 and `hire_contacts` to 8 with a node3 bench (recommended), or keep 8,4.

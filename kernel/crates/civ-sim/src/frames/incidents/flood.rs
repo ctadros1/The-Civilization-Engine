@@ -33,12 +33,12 @@ pub fn flood_row<'a>(
     };
     let tail = if e.ended.is_some() { "over" } else { "it runs" };
     let words = format!(
-        "Flood on reach {} {}, {span}: peak discharge {:.1} m³/s; {} buildings flooded, {} fields lost, {:.1} kg goods spoiled; {tail}",
+        "Flood on reach {} {}, {span}: peak discharge {:.1} m³/s; {} flooded, {} lost, {:.1} kg goods spoiled; {tail}",
         e.first_reach,
         settlement_place(sim, e.settlement),
         e.peak_discharge,
-        e.total_buildings,
-        e.total_fields_lost,
+        super::plural(e.total_buildings as usize, "building", "buildings"),
+        super::plural(e.total_fields_lost as usize, "field", "fields"),
         e.total_spoiled_kg
     );
     let words = fbb.create_string(&words);
@@ -51,6 +51,7 @@ pub fn flood_row<'a>(
             began: e.began.minutes(),
             ended: e.ended.map_or(-1, |t| t.minutes()),
             peak_discharge_m3s: e.peak_discharge,
+            // Not recorded per episode: depths are kept per cell and building, day by day.
             peak_depth_m: 0.0,
             buildings_flooded: e.total_buildings,
             fields_submerged: e.total_fields_lost,
@@ -73,8 +74,11 @@ pub fn high_water_row(_sim: &Sim, hw: &HighWater) -> Row {
             .unwrap_or_else(|| PermanentId::from_raw(1).expect("id")),
         who_name: Some(format!("Reach {}", hw.reach)),
         happened: format!(
-            "rose to peak discharge {:.1} m³/s (stage {:.2} m); {} buildings flooded, {:.1} kg goods spoiled",
-            hw.peak_discharge, hw.peak_stage, hw.buildings_flooded, hw.spoiled_kg
+            "rose to peak discharge {:.1} m³/s (stage {:.2} m); {} flooded, {:.1} kg goods spoiled",
+            hw.peak_discharge,
+            hw.peak_stage,
+            super::plural(hw.buildings_flooded as usize, "building", "buildings"),
+            hw.spoiled_kg
         ),
         known: "No sightings recorded".to_owned(),
         polity: "No gathering was told of it".to_owned(),
@@ -117,8 +121,9 @@ pub fn high_water_page(sim: &Sim, hw: &HighWater) -> Page {
             hw.peak_discharge, hw.peak_stage
         ),
         format!(
-            "{} buildings flooded; {:.1} kg stored goods spoiled on floors.",
-            hw.buildings_flooded, hw.spoiled_kg
+            "{} flooded; {:.1} kg stored goods spoiled on floors.",
+            super::plural(hw.buildings_flooded as usize, "building", "buildings"),
+            hw.spoiled_kg
         ),
     ];
     let knowledge = vec!["No sightings or reports are linked to this incident.".to_owned()];
@@ -138,11 +143,7 @@ pub fn flood_response(sim: &Sim, id: u32) -> Option<Vec<u8>> {
     let obs = observer_of(sim, e);
     let (cause, cause_link) = if obs > 0 {
         (
-            format!(
-                "Affected by {} recorded observer input(s): {:?}",
-                e.origin.observers.len(),
-                e.origin.observers
-            ),
+            super::observer_cause("The observer raised the river", &e.origin.observers),
             Some(Link(
                 CAUSED_BY,
                 TO_INFLUENCE,

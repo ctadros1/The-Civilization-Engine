@@ -111,6 +111,20 @@ fn day_text(day: i64) -> String {
     day_words(SimTime::from_minutes(day * MINUTES_PER_DAY))
 }
 
+/// What an observer's hazard was, in words: "The observer raised the river (recorded influence
+/// 3)", or with more than one input, "(recorded influences 3 and 5)".
+fn observer_cause(what: &str, observers: &[u32]) -> String {
+    let ids: Vec<String> = observers.iter().map(u32::to_string).collect();
+    match &ids[..] {
+        [] => what.to_owned(),
+        [one] => format!("{what} (recorded influence {one})"),
+        [rest @ .., last] => format!(
+            "{what} (recorded influences {} and {last})",
+            rest.join(", ")
+        ),
+    }
+}
+
 /// "1 account", "3 accounts".
 fn plural(n: usize, one: &str, many: &str) -> String {
     if n == 1 {
@@ -2054,6 +2068,20 @@ pub fn chronicle_link(sim: &Sim, e: &ChronicleEvent) -> Option<(u8, u32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_observers_hazard_names_its_recorded_influences_in_words() {
+        assert_eq!(
+            observer_cause("The observer raised the river", &[3]),
+            "The observer raised the river (recorded influence 3)"
+        );
+        assert_eq!(
+            observer_cause("The observer sent the storm", &[3, 5, 9]),
+            "The observer sent the storm (recorded influences 3, 5 and 9)"
+        );
+        assert_eq!(plural(1, "building", "buildings"), "1 building");
+        assert_eq!(plural(0, "field", "fields"), "0 fields");
+    }
 
     #[test]
     fn a_load_reads_in_doses_and_less_than_one_says_so() {

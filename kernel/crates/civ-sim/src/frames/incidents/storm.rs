@@ -33,10 +33,10 @@ pub fn storm_row<'a>(
     };
     let tail = if e.ended.is_some() { "over" } else { "it runs" };
     let words = format!(
-        "Storm {}, {span}: peak wind speed {:.1} m/s; {} buildings damaged; {tail}",
+        "Storm {}, {span}: peak wind speed {:.1} m/s; {} damaged; {tail}",
         settlement_place(sim, e.settlement),
         e.peak_wind_speed_ms,
-        e.damages.len()
+        super::plural(e.damages.len(), "building", "buildings")
     );
     let words = fbb.create_string(&words);
     wire::StormRow::create(
@@ -117,11 +117,7 @@ pub fn storm_response(sim: &Sim, id: u32) -> Option<Vec<u8>> {
     let obs = observer_of(sim, e);
     let (cause, cause_link) = if obs > 0 {
         (
-            format!(
-                "Affected by {} recorded observer input(s): {:?}",
-                e.origin.observers.len(),
-                e.origin.observers
-            ),
+            super::observer_cause("The observer sent the storm", &e.origin.observers),
             Some(Link(
                 CAUSED_BY,
                 TO_INFLUENCE,

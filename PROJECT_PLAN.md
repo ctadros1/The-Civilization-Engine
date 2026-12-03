@@ -14063,7 +14063,16 @@ and M6a gives rivers a daily flow.
         prices row (`economy.rs` `harvests`) judges only the harvests told, so those years drop
         out unseen. Find why a reaped field stays reaped (its household gone, away, or the
         threshing never offered), fix at the source with a fail-before scene; the row's figures
-        may move. Gates: chain. Small to medium.
+        may move. Gates: chain. Small to medium. **Diagnosed (2026-12-03, `claude/sowing-probe`,
+        `1b1bb0b3`):** every field found stuck holds a remnant of 0.4 to 2.7 kg of sheaves at the
+        field (0.25 ha fields, households of 1 to 6, one with 32.6 kg waiting at home behind
+        0.74 kg at the field). While any sheaves lie at the field the task is Carry
+        (`Field::task`), so threshing waits; nobody walks out for a load of 2 kg, and the remnant
+        only weathers away (`sheaves_weather`, the field turning fallow below 0.001 kg), which
+        took more than 18 months (2.74 kg in year 44 to 0.0017 kg in year 45). **Fix to build:**
+        a remnant at the field too small to be worth a load is left to the gleaners, as reaping's
+        own `left_share` is, so the field moves on to threshing or fallow; a scene with a 2 kg
+        remnant that fails before.
     **Carried:** 30's eighth, done (2026-12-03); long run 47177094014 on `48a8e6ce` answers the
     fourth item and reads the watched rows again.
     **Speed:** nothing over budget (bench 46681601317).

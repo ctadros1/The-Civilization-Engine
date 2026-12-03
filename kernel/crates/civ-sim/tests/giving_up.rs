@@ -4315,3 +4315,36 @@ fn what_a_move_left_behind_is_told() {
         "{words}"
     );
 }
+
+/// The twenty-fifth coverage pass: an edge a household came into the valley by, and one it was
+/// told of by nobody it can name, are each said so.
+#[test]
+fn edges_come_by_and_told_unnamed_are_said_so() {
+    let (mut sim, household, _, near) = leaving_scene();
+    let (w, h) = sim.map().extent_m();
+    let corner = (w as f32, h as f32);
+    let cells: Vec<u32> = edges(&sim, corner)
+        .into_iter()
+        .map(|e| e.0)
+        .filter(|&c| c != near)
+        .take(2)
+        .collect();
+    assert_eq!(cells.len(), 2);
+    let (day, width) = (sim.now().day_index(), sim.map().width);
+    let known = &mut sim.people_mut_for_tests().known_places;
+    known.learn_exit(household, cells[0], day, ExitHow::CameBy, None, width, 1);
+    known.learn_exit(household, cells[1], day, ExitHow::Told, None, width, 1);
+    let words = civ_sim::frames::people::places_words(&sim, household);
+    assert!(
+        words.iter().any(
+            |w| w.starts_with("the map's edge ") && w.contains(": came into the valley by in ")
+        ),
+        "{words:?}"
+    );
+    assert!(
+        words
+            .iter()
+            .any(|w| w.starts_with("the map's edge ") && w.contains(": told of in ")),
+        "{words:?}"
+    );
+}

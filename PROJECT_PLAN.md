@@ -13978,6 +13978,14 @@ and M6a gives rivers a daily flow.
        recurring), Food prices (red twice, then green), the harvest double-booking's revisit
        ("a harvest seen short of hands") and the `giving_up` counters for slice 2's and the
        vehicles' revisits. No gates. Small.
+    9. *Browser tests whose worlds draw a fresh identity, pinned where they assert what emerges*
+       (backlog E; added 2026-12-03 after chain 47063502998, §9 "Chain 47063502998 red on one
+       browser test"). `reports.spec.ts` is pinned; eleven others make worlds with `civ-host new`
+       and no `--identity` and then assert outcomes that emerge over 40 to 75 days (`paths`,
+       `market`, `standing`, `water`, `fire`, `fire-help`, `shake`, `weather`, `m12-demo`,
+       `wealth`; `climate`, `drought`, `sickness` and `speeds` live two days and are kept as they
+       are). For each: draw an identity, see its assertion hold on two makings, and pin it, the
+       assertions unchanged. Gates: chain with browser tests. Small to medium.
     **Not due:** the vehicles' remaining "Not yet"s and giving up's slice 2 (0 vehicles pulled and
     0 moves held by the bound, long run 46954551697); a cart begun the day another was taken up
     (no lived world takes up an unheld vehicle); a firing's wood as its own errand.

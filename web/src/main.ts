@@ -1539,10 +1539,12 @@ bindUi(store, {
   setPlacingWave,
   setPlacingFire,
   setPlacingRiver,
+  setPlacingRemoval,
   previewStorm: () => store.update({ toolPreview: store.state.toolPreview?.kind === "storm" ? null : { kind: "storm" } }),
   closeToolPreview: () => store.update({ toolPreview: null }),
   raiseRiver,
   sendStorm,
+  removeDeposit,
   drought,
   forceClimate,
   shake,
@@ -1561,6 +1563,7 @@ function setPlacing(on: boolean, families = store.state.placeFamilies): void {
     placingWave: false,
     placingFire: false,
     placingRiver: false,
+    placingRemoval: false,
   });
   map.setPlacing(on);
 }
@@ -1578,6 +1581,7 @@ function setPlacingAgitator(on: boolean, ideology: number): void {
     placingWave: false,
     placingFire: false,
     placingRiver: false,
+    placingRemoval: false,
   });
   map.setPlacing(on);
 }
@@ -1597,6 +1601,7 @@ function setPlacingWave(on: boolean, households: number, days: number, months: n
     placingAgitator: false,
     placingFire: false,
     placingRiver: false,
+    placingRemoval: false,
   });
   map.setPlacing(on);
 }
@@ -1613,6 +1618,7 @@ function setPlacingFire(on: boolean): void {
     placingAgitator: false,
     placingWave: false,
     placingRiver: false,
+    placingRemoval: false,
   });
   map.setPlacing(on);
 }
@@ -1629,6 +1635,7 @@ function setPlacingRiver(on: boolean): void {
     placingAgitator: false,
     placingWave: false,
     placingFire: false,
+    placingRemoval: false,
   });
   map.setPlacing(on);
 }
@@ -1647,14 +1654,56 @@ function setPlacingDeposit(on: boolean, good: string, exposed: boolean): void {
     placingWave: false,
     placingFire: false,
     placingRiver: false,
+    placingRemoval: false,
   });
   map.setPlacing(on);
+}
+
+/**
+ * Arms or disarms the map tool that chooses the deposit clicked (wire 1.117; ADR-0010 §1 amended
+ * 2026-12-03): the deposit is shown with what is left in it, and removed only when the observer
+ * says so.
+ */
+function setPlacingRemoval(on: boolean): void {
+  store.update({
+    placingRemoval: on,
+    placing: false,
+    placingDeposit: false,
+    placingAgitator: false,
+    placingWave: false,
+    placingFire: false,
+    placingRiver: false,
+  });
+  map.setPlacing(on);
+}
+
+/** Takes what is left in deposit `id` out of the ground (wire 1.117), then reads the deposits
+ * again at once so its page says so. */
+async function removeDeposit(id: number): Promise<void> {
+  store.update({ toolPreview: null });
+  await influence(M.removeDeposit(id), "What was left was taken out of the ground");
+  depositsKey = "";
+  void syncDeposits();
 }
 
 /** The radius, metres, of a deposit the observer lays down. */
 const PLACED_DEPOSIT_RADIUS_M = 10;
 
 map.onPlace = (xM, yM) => {
+  if (store.state.placingRemoval) {
+    setPlacingRemoval(false);
+    const deposit = map.depositUnder(xM, yM);
+    if (!deposit) {
+      store.update({ notice: { kind: "error", text: "There is no deposit there to remove" } });
+      return;
+    }
+    if (!(deposit.leftKg > 0)) {
+      store.update({ notice: { kind: "error", text: "That deposit has nothing left in it to remove" } });
+      return;
+    }
+    store.update({ toolPreview: { kind: "deposit", deposit, pit: map.pitOn(deposit.id) } });
+    return;
+  }
   if (store.state.placingRiver) {
     setPlacingRiver(false);
     const reach = map.reachNear(xM, yM);
@@ -1728,6 +1777,7 @@ document.addEventListener("keydown", (event) => {
   }
   if (event.key === "Escape" && store.state.placingFire) setPlacingFire(false);
   if (event.key === "Escape" && store.state.placingRiver) setPlacingRiver(false);
+  if (event.key === "Escape" && store.state.placingRemoval) setPlacingRemoval(false);
   if (event.key === "Escape" && store.state.placingWave) {
     const { waveHouseholds, waveDays, waveMonths } = store.state;
     setPlacingWave(false, waveHouseholds, waveDays, waveMonths);

@@ -42,7 +42,7 @@ import {
   machinesText,
   statementRows,
 } from "./firm.js";
-import { materialGoods } from "./deposits.js";
+import { materialGoods, removalPreview } from "./deposits.js";
 import { introducible, knowRows, summaryText, techniqueRows } from "./knowledge.js";
 import { standingText, tieText } from "./standing.js";
 import {
@@ -197,6 +197,9 @@ export interface Actions {
   /** Arms or disarms the tool that chooses the river reach clicked, to preview its rise (wire
    * 1.69). */
   setPlacingRiver(on: boolean): void;
+  /** Arms or disarms the tool that chooses the deposit clicked, to preview taking what is left
+   * in it out of the ground (wire 1.117). */
+  setPlacingRemoval(on: boolean): void;
   /** Shows the storm's preview, or closes it (wire 1.69). */
   previewStorm(): void;
   /** Closes the flood's or storm's preview without sending it. */
@@ -205,6 +208,9 @@ export interface Actions {
   raiseRiver(reach: number, dischargeM3s: number, days: number): Promise<void>;
   /** Send a storm today of `windMs` from `fromDeg` (god tool, wire 1.69, ADR-0022 §14). */
   sendStorm(windMs: number, fromDeg: number): Promise<void>;
+  /** Take what is left in deposit `id` out of the ground (god tool, wire 1.117; ADR-0010 §1
+   * amended 2026-12-03). */
+  removeDeposit(id: number): Promise<void>;
   /** Hold back the rain for `months` months, `depth` standard deviations dry (god tool, M6a
    * slice BA). */
   drought(months: number, depth: number): Promise<void>;
@@ -618,6 +624,11 @@ export function bindUi(store: Store, actions: Actions): void {
   addDeposit.addEventListener("click", () => armDeposit(addDeposit.getAttribute("aria-pressed") !== "true"));
   depositGood.addEventListener("change", () => armDeposit(addDeposit.getAttribute("aria-pressed") === "true"));
   depositExposed.addEventListener("change", () => armDeposit(addDeposit.getAttribute("aria-pressed") === "true"));
+  // Removing a deposit (wire 1.117): the deposit clicked is shown before what is left is taken.
+  const removeDepositTool = $<HTMLButtonElement>("remove-deposit");
+  removeDepositTool.addEventListener("click", () =>
+    actions.setPlacingRemoval(removeDepositTool.getAttribute("aria-pressed") !== "true"),
+  );
   const addAgitator = $<HTMLButtonElement>("add-agitator");
   const agitatorIdeology = $<HTMLSelectElement>("agitator-ideology");
   const armAgitator = (on: boolean): void => actions.setPlacingAgitator(on, Number(agitatorIdeology.value) || 0);
@@ -649,6 +660,7 @@ export function bindUi(store: Store, actions: Actions): void {
     const [rise, days, wind, from] = toolChoices.map((c) => Number(c.value));
     if (p?.kind === "river") void actions.raiseRiver(p.reach, p.dischargeM3s * (rise || 10), days || 3);
     else if (p?.kind === "storm") void actions.sendStorm(wind || 28, from || 0);
+    else if (p?.kind === "deposit") void actions.removeDeposit(p.deposit.id);
   });
   const holdRain = $<HTMLButtonElement>("hold-rain");
   holdRain.addEventListener("click", () => {
@@ -3480,7 +3492,8 @@ export function bindUi(store: Store, actions: Actions): void {
 
   const commandControls = () =>
     document.querySelectorAll<HTMLButtonElement | HTMLSelectElement | HTMLInputElement>(COMMAND_CONTROLS);
-  /** The flood or storm about to be sent, in words that say only what is certain (ADR-0022 §14). */
+  /** The flood, storm or removal about to be sent, in words that say only what is certain
+   * (ADR-0022 §14; wire 1.117). */
   const toolPreviewBox = $("tool-preview");
   const renderToolPreview = (state: AppState) => {
     const p = state.toolPreview;
@@ -3498,6 +3511,11 @@ export function bindUi(store: Store, actions: Actions): void {
       const days = choice("river-days") || 3;
       setText($("tool-preview-text"), riverPreview(reach, p.dischargeM3s * rise, days, p.flow));
       setText(go, "Raise it");
+    } else if (p.kind === "deposit") {
+      const settlements = state.snapshot?.settlements ?? [];
+      const names = (id: number): string => settlements.find((s) => s.id === id)?.name ?? "";
+      setText($("tool-preview-text"), removalPreview(p.deposit, state.welcome?.goods ?? [], names, p.pit));
+      setText(go, "Remove it");
     } else {
       const today = state.snapshot?.clock?.weather ?? null;
       setText($("tool-preview-text"), stormPreview(choice("storm-wind") || 28, choice("storm-from"), today));
@@ -3571,6 +3589,11 @@ export function bindUi(store: Store, actions: Actions): void {
     $<HTMLInputElement>("deposit-exposed").disabled = deposit.disabled;
     deposit.setAttribute("aria-pressed", String(state.placingDeposit));
     deposit.classList.toggle("active", state.placingDeposit);
+    // Removing a deposit (wire 1.117): the deposit clicked, shown before it is sent.
+    const removal = $<HTMLButtonElement>("remove-deposit");
+    removal.disabled = !open || !world;
+    removal.setAttribute("aria-pressed", String(state.placingRemoval));
+    removal.classList.toggle("active", state.placingRemoval);
     // The agitator tool (M4c slice AJ): one newcomer holding the ideology chosen.
     const agitator = $<HTMLButtonElement>("add-agitator");
     const ideaSelect = $<HTMLSelectElement>("agitator-ideology");

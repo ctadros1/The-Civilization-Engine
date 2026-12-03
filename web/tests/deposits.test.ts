@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { depositAt, depositLook, depositWords, materialGoods } from "../src/deposits.js";
+import { depositAt, depositLook, depositWords, materialGoods, removalPreview, removedWords } from "../src/deposits.js";
 import type { DepositInfo, GoodInfo } from "../src/net/messages.js";
 
 const good = (id: string, name: string, purpose: string): GoodInfo =>
@@ -25,6 +25,7 @@ function deposit(over: Partial<DepositInfo> = {}): DepositInfo {
     quality: 0.6,
     leftKg: 975_000,
     takenKg: 0,
+    removedKg: 0,
     knownBy: [],
     finds: [],
     ...over,
@@ -62,6 +63,32 @@ describe("deposits", () => {
     expect(unfound.outline).toBe(true);
     expect(found.alpha).toBeGreaterThan(unfound.alpha);
     expect(found.colour).toBe(unfound.colour);
+  });
+
+  it("says what the observer removed, in kilograms, after what is left (wire 1.117)", () => {
+    expect(removedWords(deposit())).toBe("");
+    const removed = deposit({ leftKg: 0, takenKg: 300, removedKg: 4_200, finds: ["found by Ash of Alderford in year 3"] });
+    expect(removedWords(removed)).toBe("4,200 kg removed by the observer");
+    expect(depositWords(removed, GOODS)).toBe(
+      "clay, 16 m across, showing at the surface; 0 kg left; 4,200 kg removed by the observer; found by Ash of Alderford in year 3",
+    );
+  });
+
+  it("previews a removal with only what is certain: the good, what is left, who knows it, a pit", () => {
+    const names = (id: number): string => (id === 12 ? "Heronbank" : id === 14 ? "Alderford" : "");
+    expect(removalPreview(deposit({ leftKg: 4_200, knownBy: [12] }), GOODS, names, true)).toBe(
+      "Clay, showing at the surface: 4,200 kg left, known to Heronbank, with a pit open on it. " +
+        "All that is left will be taken out of the ground; the body stays, with nothing left in it to dig.",
+    );
+    expect(removalPreview(deposit({ good: 2, exposed: false, coverM: 1.25, leftKg: 975_000 }), GOODS, names, false)).toBe(
+      "Stone, under 1.3 m of ground: 975,000 kg left, known to no settlement. " +
+        "All that is left will be taken out of the ground; the body stays, with nothing left in it to dig.",
+    );
+    expect(removalPreview(deposit({ knownBy: [12, 14] }), GOODS, names, false)).toContain(
+      "known to Heronbank and Alderford.",
+    );
+    // A settlement whose name the page does not have is counted, never guessed.
+    expect(removalPreview(deposit({ knownBy: [12, 99] }), GOODS, names, false)).toContain("known to 2 settlements.");
   });
 
   it("offers the materials, by name, for the observer's tool", () => {

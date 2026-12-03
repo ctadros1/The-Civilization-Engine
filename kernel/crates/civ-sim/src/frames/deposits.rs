@@ -10,8 +10,8 @@ use civ_schema::wire;
 use super::response;
 use crate::Sim;
 
-/// The deposits' revision: changes whenever a deposit is laid down, found or dug from; 0 when the
-/// world has none.
+/// The deposits' revision: changes whenever a deposit is laid down, found, dug from or removed; 0
+/// when the world has none.
 pub fn deposits_rev(sim: &Sim) -> u64 {
     let deposits = &sim.land.deposits;
     if deposits.is_empty() {
@@ -19,7 +19,7 @@ pub fn deposits_rev(sim: &Sim) -> u64 {
     }
     let mut hasher = DefaultHasher::new();
     for d in deposits {
-        (d.id.get(), d.taken_kg.to_bits()).hash(&mut hasher);
+        (d.id.get(), d.taken_kg.to_bits(), d.removed_kg.to_bits()).hash(&mut hasher);
     }
     for k in &sim.people.deposits_known {
         (k.settlement.get(), k.deposit.get()).hash(&mut hasher);
@@ -76,6 +76,7 @@ pub fn deposits_response(sim: &Sim) -> Vec<u8> {
                 taken_kg: d.taken_kg,
                 known_by: Some(known_by),
                 finds: Some(finds),
+                removed_kg: d.removed_kg,
             },
         ));
     }

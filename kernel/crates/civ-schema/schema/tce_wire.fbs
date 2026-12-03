@@ -567,6 +567,13 @@ table PlaceDeposit {
   exposed: bool (id: 3);
 }
 
+// Wire 1.117 (ADR-0010 §1, amended 2026-12-03): the observer takes what is left in deposit
+// `deposit` out of the ground. The body stays, with nothing left in it; refused for an id that is
+// not a body and for a body already empty.
+table RemoveDeposit {
+  deposit: ulong (id: 0);
+}
+
 // Wire 1.47 (M4c slice AJ, ADR-0016 §5): the observer whispers a true claim to a person: one
 // their settlement's word holds and they have not heard (PersonInfo.news). A repeat refreshes it.
 table Whisper {
@@ -679,7 +686,7 @@ table SetResolution {
   follow_person: ulong (id: 3);
 }
 
-union CommandBody { NewWorld, SaveWorld, LoadWorld, SetClock, CancelTask, RecoverWorld, SpawnFamily, RunUntil, IntroduceTechnique, PlaceDeposit, Whisper, TellOfIdeology, SendAgitator, Bless, SendWave, Plague, Drought, SetFire, RaiseRiver, SendStorm, Shake, SetResolution, ForceClimate, HandOver }
+union CommandBody { NewWorld, SaveWorld, LoadWorld, SetClock, CancelTask, RecoverWorld, SpawnFamily, RunUntil, IntroduceTechnique, PlaceDeposit, Whisper, TellOfIdeology, SendAgitator, Bless, SendWave, Plague, Drought, SetFire, RaiseRiver, SendStorm, Shake, SetResolution, ForceClimate, HandOver, RemoveDeposit }
 
 table Command {
   body: CommandBody (id: 1);
@@ -1997,6 +2004,8 @@ table DepositInfo {
   // of Alderford in year 3".
   known_by: [ulong] (id: 11);
   finds: [string] (id: 12);
+  // Wire 1.117: the kilograms the observer took out of the ground (0: none); `left_kg` is then 0.
+  removed_kg: double (id: 13);
 }
 
 table Deposits {

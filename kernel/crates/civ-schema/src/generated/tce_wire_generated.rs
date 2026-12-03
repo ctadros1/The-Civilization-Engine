@@ -757,10 +757,10 @@ impl ::flatbuffers::SimpleToVerifyInSlice for FieldStage {}
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
 pub const ENUM_MIN_COMMAND_BODY: u8 = 0;
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
-pub const ENUM_MAX_COMMAND_BODY: u8 = 24;
+pub const ENUM_MAX_COMMAND_BODY: u8 = 25;
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
 #[allow(non_camel_case_types)]
-pub const ENUM_VALUES_COMMAND_BODY: [CommandBody; 25] = [
+pub const ENUM_VALUES_COMMAND_BODY: [CommandBody; 26] = [
   CommandBody::NONE,
   CommandBody::NewWorld,
   CommandBody::SaveWorld,
@@ -786,6 +786,7 @@ pub const ENUM_VALUES_COMMAND_BODY: [CommandBody; 25] = [
   CommandBody::SetResolution,
   CommandBody::ForceClimate,
   CommandBody::HandOver,
+  CommandBody::RemoveDeposit,
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
@@ -818,9 +819,10 @@ impl CommandBody {
   pub const SetResolution: Self = Self(22);
   pub const ForceClimate: Self = Self(23);
   pub const HandOver: Self = Self(24);
+  pub const RemoveDeposit: Self = Self(25);
 
   pub const ENUM_MIN: u8 = 0;
-  pub const ENUM_MAX: u8 = 24;
+  pub const ENUM_MAX: u8 = 25;
   pub const ENUM_VALUES: &'static [Self] = &[
     Self::NONE,
     Self::NewWorld,
@@ -847,6 +849,7 @@ impl CommandBody {
     Self::SetResolution,
     Self::ForceClimate,
     Self::HandOver,
+    Self::RemoveDeposit,
   ];
   /// Returns the variant's name or "" if unknown.
   pub fn variant_name(self) -> Option<&'static str> {
@@ -876,6 +879,7 @@ impl CommandBody {
       Self::SetResolution => Some("SetResolution"),
       Self::ForceClimate => Some("ForceClimate"),
       Self::HandOver => Some("HandOver"),
+      Self::RemoveDeposit => Some("RemoveDeposit"),
       _ => None,
     }
   }
@@ -10645,6 +10649,102 @@ impl ::core::fmt::Debug for PlaceDeposit<'_> {
       ds.finish()
   }
 }
+pub enum RemoveDepositOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+pub struct RemoveDeposit<'a> {
+  pub _tab: ::flatbuffers::Table<'a>,
+}
+
+impl<'a> ::flatbuffers::Follow<'a> for RemoveDeposit<'a> {
+  type Inner = RemoveDeposit<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+  }
+}
+
+impl<'a> RemoveDeposit<'a> {
+  pub const VT_DEPOSIT: ::flatbuffers::VOffsetT = 4;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+    RemoveDeposit { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args RemoveDepositArgs
+  ) -> ::flatbuffers::WIPOffset<RemoveDeposit<'bldr>> {
+    let mut builder = RemoveDepositBuilder::new(_fbb);
+    builder.add_deposit(args.deposit);
+    builder.finish()
+  }
+
+
+  #[inline]
+  pub fn deposit(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(RemoveDeposit::VT_DEPOSIT, Some(0)).unwrap()}
+  }
+}
+
+impl ::flatbuffers::Verifiable for RemoveDeposit<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.visit_table(pos)?
+     .visit_field::<u64>("deposit", Self::VT_DEPOSIT, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct RemoveDepositArgs {
+    pub deposit: u64,
+}
+impl<'a> Default for RemoveDepositArgs {
+  #[inline]
+  fn default() -> Self {
+    RemoveDepositArgs {
+      deposit: 0,
+    }
+  }
+}
+
+pub struct RemoveDepositBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> RemoveDepositBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_deposit(&mut self, deposit: u64) {
+    self.fbb_.push_slot::<u64>(RemoveDeposit::VT_DEPOSIT, deposit, 0);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> RemoveDepositBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    RemoveDepositBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> ::flatbuffers::WIPOffset<RemoveDeposit<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    ::flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl ::core::fmt::Debug for RemoveDeposit<'_> {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    let mut ds = f.debug_struct("RemoveDeposit");
+      ds.field("deposit", &self.deposit());
+      ds.finish()
+  }
+}
 pub enum WhisperOffset {}
 #[derive(Copy, Clone, PartialEq)]
 
@@ -12738,6 +12838,21 @@ impl<'a> Command<'a> {
     }
   }
 
+  #[inline]
+  #[allow(non_snake_case)]
+  pub fn body_as_remove_deposit(&self) -> Option<RemoveDeposit<'a>> {
+    if self.body_type() == CommandBody::RemoveDeposit {
+      self.body().map(|t| {
+       // Safety:
+       // Created from a valid Table for this object
+       // Which contains a valid union in this slot
+       unsafe { RemoveDeposit::init_from_table(t) }
+     })
+    } else {
+      None
+    }
+  }
+
 }
 
 impl ::flatbuffers::Verifiable for Command<'_> {
@@ -12772,6 +12887,7 @@ impl ::flatbuffers::Verifiable for Command<'_> {
           CommandBody::SetResolution => v.verify_union_variant::<::flatbuffers::ForwardsUOffset<SetResolution>>("CommandBody::SetResolution", pos),
           CommandBody::ForceClimate => v.verify_union_variant::<::flatbuffers::ForwardsUOffset<ForceClimate>>("CommandBody::ForceClimate", pos),
           CommandBody::HandOver => v.verify_union_variant::<::flatbuffers::ForwardsUOffset<HandOver>>("CommandBody::HandOver", pos),
+          CommandBody::RemoveDeposit => v.verify_union_variant::<::flatbuffers::ForwardsUOffset<RemoveDeposit>>("CommandBody::RemoveDeposit", pos),
           _ => Ok(()),
         }
      })?
@@ -12989,6 +13105,13 @@ impl ::core::fmt::Debug for Command<'_> {
         },
         CommandBody::HandOver => {
           if let Some(x) = self.body_as_hand_over() {
+            ds.field("body", &x)
+          } else {
+            ds.field("body", &"InvalidFlatbuffer: Union discriminant does not match value.")
+          }
+        },
+        CommandBody::RemoveDeposit => {
+          if let Some(x) = self.body_as_remove_deposit() {
             ds.field("body", &x)
           } else {
             ds.field("body", &"InvalidFlatbuffer: Union discriminant does not match value.")
@@ -29507,6 +29630,7 @@ impl<'a> DepositInfo<'a> {
   pub const VT_TAKEN_KG: ::flatbuffers::VOffsetT = 24;
   pub const VT_KNOWN_BY: ::flatbuffers::VOffsetT = 26;
   pub const VT_FINDS: ::flatbuffers::VOffsetT = 28;
+  pub const VT_REMOVED_KG: ::flatbuffers::VOffsetT = 30;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -29518,6 +29642,7 @@ impl<'a> DepositInfo<'a> {
     args: &'args DepositInfoArgs<'args>
   ) -> ::flatbuffers::WIPOffset<DepositInfo<'bldr>> {
     let mut builder = DepositInfoBuilder::new(_fbb);
+    builder.add_removed_kg(args.removed_kg);
     builder.add_taken_kg(args.taken_kg);
     builder.add_left_kg(args.left_kg);
     builder.add_id(args.id);
@@ -29626,6 +29751,13 @@ impl<'a> DepositInfo<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<&'a str>>>>(DepositInfo::VT_FINDS, None)}
   }
+  #[inline]
+  pub fn removed_kg(&self) -> f64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f64>(DepositInfo::VT_REMOVED_KG, Some(0.0)).unwrap()}
+  }
 }
 
 impl ::flatbuffers::Verifiable for DepositInfo<'_> {
@@ -29647,6 +29779,7 @@ impl ::flatbuffers::Verifiable for DepositInfo<'_> {
      .visit_field::<f64>("taken_kg", Self::VT_TAKEN_KG, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, u64>>>("known_by", Self::VT_KNOWN_BY, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<&'_ str>>>>("finds", Self::VT_FINDS, false)?
+     .visit_field::<f64>("removed_kg", Self::VT_REMOVED_KG, false)?
      .finish();
     Ok(())
   }
@@ -29665,6 +29798,7 @@ pub struct DepositInfoArgs<'a> {
     pub taken_kg: f64,
     pub known_by: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, u64>>>,
     pub finds: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<&'a str>>>>,
+    pub removed_kg: f64,
 }
 impl<'a> Default for DepositInfoArgs<'a> {
   #[inline]
@@ -29683,6 +29817,7 @@ impl<'a> Default for DepositInfoArgs<'a> {
       taken_kg: 0.0,
       known_by: None,
       finds: None,
+      removed_kg: 0.0,
     }
   }
 }
@@ -29745,6 +29880,10 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> DepositInfoBuilder<'a, 'b, A>
     self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(DepositInfo::VT_FINDS, finds);
   }
   #[inline]
+  pub fn add_removed_kg(&mut self, removed_kg: f64) {
+    self.fbb_.push_slot::<f64>(DepositInfo::VT_REMOVED_KG, removed_kg, 0.0);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> DepositInfoBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     DepositInfoBuilder {
@@ -29775,6 +29914,7 @@ impl ::core::fmt::Debug for DepositInfo<'_> {
       ds.field("taken_kg", &self.taken_kg());
       ds.field("known_by", &self.known_by());
       ds.field("finds", &self.finds());
+      ds.field("removed_kg", &self.removed_kg());
       ds.finish()
   }
 }

@@ -14,6 +14,7 @@ import { PlaceDeposit } from '../../tce/wire/place-deposit.js';
 import { Plague } from '../../tce/wire/plague.js';
 import { RaiseRiver } from '../../tce/wire/raise-river.js';
 import { RecoverWorld } from '../../tce/wire/recover-world.js';
+import { RemoveDeposit } from '../../tce/wire/remove-deposit.js';
 import { RunUntil } from '../../tce/wire/run-until.js';
 import { SaveWorld } from '../../tce/wire/save-world.js';
 import { SendAgitator } from '../../tce/wire/send-agitator.js';
@@ -53,13 +54,14 @@ export enum CommandBody {
   Shake = 21,
   SetResolution = 22,
   ForceClimate = 23,
-  HandOver = 24
+  HandOver = 24,
+  RemoveDeposit = 25
 }
 
 export function unionToCommandBody(
   type: CommandBody,
-  accessor: (obj:Bless|CancelTask|Drought|ForceClimate|HandOver|IntroduceTechnique|LoadWorld|NewWorld|PlaceDeposit|Plague|RaiseRiver|RecoverWorld|RunUntil|SaveWorld|SendAgitator|SendStorm|SendWave|SetClock|SetFire|SetResolution|Shake|SpawnFamily|TellOfIdeology|Whisper) => Bless|CancelTask|Drought|ForceClimate|HandOver|IntroduceTechnique|LoadWorld|NewWorld|PlaceDeposit|Plague|RaiseRiver|RecoverWorld|RunUntil|SaveWorld|SendAgitator|SendStorm|SendWave|SetClock|SetFire|SetResolution|Shake|SpawnFamily|TellOfIdeology|Whisper|null
-): Bless|CancelTask|Drought|ForceClimate|HandOver|IntroduceTechnique|LoadWorld|NewWorld|PlaceDeposit|Plague|RaiseRiver|RecoverWorld|RunUntil|SaveWorld|SendAgitator|SendStorm|SendWave|SetClock|SetFire|SetResolution|Shake|SpawnFamily|TellOfIdeology|Whisper|null {
+  accessor: (obj:Bless|CancelTask|Drought|ForceClimate|HandOver|IntroduceTechnique|LoadWorld|NewWorld|PlaceDeposit|Plague|RaiseRiver|RecoverWorld|RemoveDeposit|RunUntil|SaveWorld|SendAgitator|SendStorm|SendWave|SetClock|SetFire|SetResolution|Shake|SpawnFamily|TellOfIdeology|Whisper) => Bless|CancelTask|Drought|ForceClimate|HandOver|IntroduceTechnique|LoadWorld|NewWorld|PlaceDeposit|Plague|RaiseRiver|RecoverWorld|RemoveDeposit|RunUntil|SaveWorld|SendAgitator|SendStorm|SendWave|SetClock|SetFire|SetResolution|Shake|SpawnFamily|TellOfIdeology|Whisper|null
+): Bless|CancelTask|Drought|ForceClimate|HandOver|IntroduceTechnique|LoadWorld|NewWorld|PlaceDeposit|Plague|RaiseRiver|RecoverWorld|RemoveDeposit|RunUntil|SaveWorld|SendAgitator|SendStorm|SendWave|SetClock|SetFire|SetResolution|Shake|SpawnFamily|TellOfIdeology|Whisper|null {
   switch(CommandBody[type]) {
     case 'NONE': return null;
     case 'NewWorld': return accessor(new NewWorld())! as NewWorld;
@@ -86,15 +88,16 @@ export function unionToCommandBody(
     case 'SetResolution': return accessor(new SetResolution())! as SetResolution;
     case 'ForceClimate': return accessor(new ForceClimate())! as ForceClimate;
     case 'HandOver': return accessor(new HandOver())! as HandOver;
+    case 'RemoveDeposit': return accessor(new RemoveDeposit())! as RemoveDeposit;
     default: return null;
   }
 }
 
 export function unionListToCommandBody(
   type: CommandBody,
-  accessor: (index: number, obj:Bless|CancelTask|Drought|ForceClimate|HandOver|IntroduceTechnique|LoadWorld|NewWorld|PlaceDeposit|Plague|RaiseRiver|RecoverWorld|RunUntil|SaveWorld|SendAgitator|SendStorm|SendWave|SetClock|SetFire|SetResolution|Shake|SpawnFamily|TellOfIdeology|Whisper) => Bless|CancelTask|Drought|ForceClimate|HandOver|IntroduceTechnique|LoadWorld|NewWorld|PlaceDeposit|Plague|RaiseRiver|RecoverWorld|RunUntil|SaveWorld|SendAgitator|SendStorm|SendWave|SetClock|SetFire|SetResolution|Shake|SpawnFamily|TellOfIdeology|Whisper|null,
+  accessor: (index: number, obj:Bless|CancelTask|Drought|ForceClimate|HandOver|IntroduceTechnique|LoadWorld|NewWorld|PlaceDeposit|Plague|RaiseRiver|RecoverWorld|RemoveDeposit|RunUntil|SaveWorld|SendAgitator|SendStorm|SendWave|SetClock|SetFire|SetResolution|Shake|SpawnFamily|TellOfIdeology|Whisper) => Bless|CancelTask|Drought|ForceClimate|HandOver|IntroduceTechnique|LoadWorld|NewWorld|PlaceDeposit|Plague|RaiseRiver|RecoverWorld|RemoveDeposit|RunUntil|SaveWorld|SendAgitator|SendStorm|SendWave|SetClock|SetFire|SetResolution|Shake|SpawnFamily|TellOfIdeology|Whisper|null,
   index: number
-): Bless|CancelTask|Drought|ForceClimate|HandOver|IntroduceTechnique|LoadWorld|NewWorld|PlaceDeposit|Plague|RaiseRiver|RecoverWorld|RunUntil|SaveWorld|SendAgitator|SendStorm|SendWave|SetClock|SetFire|SetResolution|Shake|SpawnFamily|TellOfIdeology|Whisper|null {
+): Bless|CancelTask|Drought|ForceClimate|HandOver|IntroduceTechnique|LoadWorld|NewWorld|PlaceDeposit|Plague|RaiseRiver|RecoverWorld|RemoveDeposit|RunUntil|SaveWorld|SendAgitator|SendStorm|SendWave|SetClock|SetFire|SetResolution|Shake|SpawnFamily|TellOfIdeology|Whisper|null {
   switch(CommandBody[type]) {
     case 'NONE': return null;
     case 'NewWorld': return accessor(index, new NewWorld())! as NewWorld;
@@ -121,6 +124,7 @@ export function unionListToCommandBody(
     case 'SetResolution': return accessor(index, new SetResolution())! as SetResolution;
     case 'ForceClimate': return accessor(index, new ForceClimate())! as ForceClimate;
     case 'HandOver': return accessor(index, new HandOver())! as HandOver;
+    case 'RemoveDeposit': return accessor(index, new RemoveDeposit())! as RemoveDeposit;
     default: return null;
   }
 }

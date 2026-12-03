@@ -953,6 +953,7 @@ impl Land {
                 id,
                 body,
                 taken_kg: 0.0,
+                removed_kg: 0.0,
             });
         }
         n
@@ -1195,7 +1196,10 @@ impl Land {
             let held = b.initial_kg.is_finite()
                 && b.initial_kg >= 0.0
                 && d.taken_kg.is_finite()
-                && (0.0..=b.initial_kg * (1.0 + 1e-9)).contains(&d.taken_kg);
+                && d.removed_kg.is_finite()
+                && (0.0..=b.initial_kg * (1.0 + 1e-9)).contains(&d.taken_kg)
+                && (0.0..=b.initial_kg * (1.0 + 1e-9)).contains(&d.removed_kg)
+                && d.taken_kg + d.removed_kg <= b.initial_kg * (1.0 + 1e-9);
             if !sized || !held || !(0.0..=1.0).contains(&b.quality) {
                 out.push(format!("deposit {} has an invalid body or inventory", d.id));
             }

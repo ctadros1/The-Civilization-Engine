@@ -454,6 +454,7 @@ impl Engine {
                 radius_m,
                 exposed,
             } => self.place_deposit(at, &good, radius_m, exposed),
+            Request::RemoveDeposit { deposit } => self.remove_deposit(deposit),
             Request::Whisper { person, claim } => self.whisper(person, claim),
             Request::TellOfIdeology { person, ideology } => self.tell_of_ideology(person, ideology),
             Request::SendAgitator { at, ideology } => self.send_agitator(at, ideology),
@@ -1692,6 +1693,36 @@ impl Engine {
                 } else {
                     format!("The observer laid down {what} under the ground")
                 };
+                self.changed = true;
+                self.urgent = true;
+                self.event(wire::EventKind::Info, text.clone());
+                ack(&text)
+            }
+            Err(e) => Reply::Error(wire::ErrorCode::BadRequest, e),
+        }
+    }
+
+    /// The observer takes what is left in a deposit out of the ground (wire 1.117; ADR-0010 §1,
+    /// amended 2026-12-03).
+    fn remove_deposit(&mut self, deposit: u64) -> Reply {
+        if let Some(busy) = self.busy() {
+            return busy;
+        }
+        let Some(world) = self.world.as_mut() else {
+            return no_world();
+        };
+        let Some(id) = civ_core::PermanentId::from_raw(deposit) else {
+            return Reply::Error(wire::ErrorCode::NotFound, "no deposit has id 0".to_owned());
+        };
+        match world.sim.remove_deposit(id) {
+            Ok(_) => {
+                let what = world
+                    .sim
+                    .people()
+                    .chronicle
+                    .last()
+                    .map_or_else(String::new, |e| e.name.clone());
+                let text = format!("The observer took the {what} out of the ground");
                 self.changed = true;
                 self.urgent = true;
                 self.event(wire::EventKind::Info, text.clone());
@@ -3119,6 +3150,41 @@ mod tests {
         assert!((laid.x() - hearth.0).abs() < 0.01 && (laid.y() - hearth.1).abs() < 0.01);
         assert!(laid.left_kg() > 0.0);
         assert_ne!(deposits.rev(), 0);
+        // The observer takes it out of the ground again: the page says what was removed, and a
+        // second removal, or one of what is not a deposit, is refused.
+        let (id, left, rev) = (laid.id(), laid.left_kg(), deposits.rev());
+        let Reply::Response(ack) = h.ask(Request::RemoveDeposit { deposit: id }) else {
+            panic!("the clay is removed");
+        };
+        let message = flatbuffers::root::<wire::Response>(&ack)
+            .expect("decodes")
+            .body_as_ack()
+            .and_then(|a| a.message())
+            .unwrap_or_default()
+            .to_owned();
+        assert!(
+            message.starts_with(&format!("The observer took the {left:.0} kg of clay left "))
+                && message.ends_with(" out of the ground"),
+            "{message}"
+        );
+        assert_eq!(
+            error_code(&h.ask(Request::RemoveDeposit { deposit: id })),
+            Some(wire::ErrorCode::BadRequest)
+        );
+        assert_eq!(
+            error_code(&h.ask(Request::RemoveDeposit { deposit: 0 })),
+            Some(wire::ErrorCode::NotFound)
+        );
+        let Reply::Response(payload) = h.ask(Request::GetDeposits) else {
+            panic!("the deposits are read");
+        };
+        let response = flatbuffers::root::<wire::Response>(&payload).expect("decodes");
+        let deposits = response.body_as_deposits().expect("deposits");
+        let list = deposits.deposits().expect("a list");
+        let removed = list.iter().find(|d| d.id() == id).expect("the body stays");
+        assert_eq!(removed.left_kg(), 0.0);
+        assert!((removed.removed_kg() - left).abs() < 1e-6);
+        assert_ne!(deposits.rev(), rev, "the revision tells of the removal");
     }
 
     #[test]

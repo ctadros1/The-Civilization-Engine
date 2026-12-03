@@ -1,6 +1,8 @@
 # Brief: the observer removes a deposit
 
-Status: **proposed** (2026-12-03). Written by Claude under standing owner authority. The
+Status: **built** (2026-12-03, option (i): `Sim::remove_deposit`, wire 1.117 `RemoveDeposit`,
+`removed_kg` and chronicle code 78 within saves 221, the "Remove what is left" map tool; ADR-0010
+§1 amended). Written by Claude under standing owner authority. The
 recommended option needs no knowledge change, so building it is under standing authority as an
 ADR-0010 amendment. If the owner prefers option (ii) of §3, the knowledge part is the owner's.
 Source: plan §2 ("Place or remove resource deposits (M3)"); §8 31, seventh item. Only

@@ -189,6 +189,12 @@ pub enum Request {
         /// It shows at the surface.
         exposed: bool,
     },
+    /// Take what is left in a deposit out of the ground (god tool, wire 1.117; ADR-0010 §1,
+    /// amended 2026-12-03).
+    RemoveDeposit {
+        /// The deposit's permanent id.
+        deposit: u64,
+    },
     /// Read part of a raster.
     GetRaster(RasterQuery),
     /// Read the rivers and lakes.
@@ -582,6 +588,14 @@ pub fn decode_request(kind: FrameKind, payload: &[u8]) -> Result<Request, String
                         good: b.good().unwrap_or_default().to_owned(),
                         radius_m: b.radius_m(),
                         exposed: b.exposed(),
+                    })
+                }
+                wire::CommandBody::RemoveDeposit => {
+                    let b = command
+                        .body_as_remove_deposit()
+                        .ok_or_else(|| missing("command"))?;
+                    Ok(Request::RemoveDeposit {
+                        deposit: b.deposit(),
                     })
                 }
                 wire::CommandBody::Whisper => {
@@ -1619,6 +1633,19 @@ mod tests {
                 pins: vec![3, 5],
                 follow: 9,
             })
+        );
+        let mut fbb = FlatBufferBuilder::new();
+        let body = wire::RemoveDeposit::create(&mut fbb, &wire::RemoveDepositArgs { deposit: 41 });
+        let root = wire::Command::create(
+            &mut fbb,
+            &wire::CommandArgs {
+                body_type: wire::CommandBody::RemoveDeposit,
+                body: Some(body.as_union_value()),
+            },
+        );
+        assert_eq!(
+            decode_request(FrameKind::Command, &finish(fbb, root)),
+            Ok(Request::RemoveDeposit { deposit: 41 })
         );
         let mut fbb = FlatBufferBuilder::new();
         let body = wire::SetFire::create(&mut fbb, &wire::SetFireArgs { building: 77 });

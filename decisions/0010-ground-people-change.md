@@ -4,6 +4,8 @@ Status: Accepted
 Date: 2026-10-04
 Milestone: M3b
 Amended: 2026-10-10, M6 design: a well is a pit whose yield is its water column (ADR-0021 §3).
+Amended: 2026-12-03, the observer's removal of a deposit (§1; decided by Claude under standing
+owner authority, `docs/briefs/remove-deposit.md` option (i)).
 
 ## Context
 
@@ -45,8 +47,8 @@ Reports read: 11-12 (earthworks), 03-05 (resource geology), 03-01 (terrain gener
   - a depth to its top (overburden) and a thickness;
   - a quality;
   - whether it shows at the surface;
-  - an inventory in kilograms, which never renews: what is taken plus what is left is always
-    the initial amount.
+  - an inventory in kilograms, which never renews: what is taken plus what is removed plus what
+    is left is always the initial amount (amended 2026-12-03; before, taken plus left).
 - The land profile's `[[deposit]]` entries place bodies once, when the land is created, from the
   seed and from rules on the generated terrain: habitat, slope, height above drainage and
   distance to a channel. As with habitats, placement is deterministic per seed (ADR-0004 §3).
@@ -66,6 +68,17 @@ Reports read: 11-12 (earthworks), 03-05 (resource geology), 03-01 (terrain gener
 - As built: "passes near" is within 50 m of a body's edge along the route of a walk, checked when
   the walk ends (a tuning value). The god tool takes a radius and whether the body shows, and
   takes the rest of the body from the land profile's rule for its good. Both are chronicled.
+- **Amended 2026-12-03 (decided by Claude under standing owner authority):** the observer may
+  remove a deposit (wire 1.117, `RemoveDeposit { deposit }`). Geology does not vanish, so removal
+  is the observer taking what is left out of the ground: the body's `removed_kg` becomes what was
+  left, and its record stays, so pits, heaps, what settlements know of it and the chronicle keep
+  their references. Taken plus removed plus left is the initial amount. A body emptied so is
+  dropped from every choice the day it is emptied, as a body people worked out already is (option
+  (i) of the brief; learning of it only on a visit is the owner's, as its own item). One recorded
+  influence (`InfluenceKind::DepositRemoved`), told in the chronicle with the kilograms
+  (`ChronicleKind::DepositRemoved`). Refused for an id that is not a body and a body already
+  empty. `removed_kg` and the chronicle code were appended within the unreleased saves 221; an
+  older save reads 0.
 - As built (slice Q's third step): a platform finds a buried body when the deepest cut on its
   plot, times the share done, reaches the body's cover, and some of its plot lies over the body.
   This is a simplification: the deepest cut need not lie over the body. A pit is dug only on a

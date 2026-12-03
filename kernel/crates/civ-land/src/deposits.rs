@@ -86,8 +86,9 @@ pub struct Body {
     pub initial_kg: f64,
 }
 
-/// A deposit: a body with a permanent id and what has been taken from it. What is taken plus
-/// what is left is always what it began with.
+/// A deposit: a body with a permanent id, what has been taken from it and what the observer
+/// removed. What is taken plus what is removed plus what is left is always what it began with
+/// (ADR-0010 §1, amended 2026-12-03).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Deposit {
     /// Permanent id.
@@ -96,12 +97,15 @@ pub struct Deposit {
     pub body: Body,
     /// Kilograms taken from it so far.
     pub taken_kg: f64,
+    /// Kilograms the observer took out of the ground (god tool): what was left when it was
+    /// removed, or 0.
+    pub removed_kg: f64,
 }
 
 impl Deposit {
     /// Kilograms left in it.
     pub fn left_kg(&self) -> f64 {
-        (self.body.initial_kg - self.taken_kg).max(0.0)
+        (self.body.initial_kg - self.taken_kg - self.removed_kg).max(0.0)
     }
 }
 
@@ -249,9 +253,15 @@ mod tests {
             id: PermanentId::from_raw(1).expect("nonzero"),
             body,
             taken_kg: 0.0,
+            removed_kg: 0.0,
         };
         d.taken_kg = body.initial_kg / 4.0;
         assert!((d.left_kg() + d.taken_kg - body.initial_kg).abs() < 1e-6);
+        // The observer removes what is left: taken plus removed plus left is still the whole.
+        d.removed_kg = d.left_kg();
+        assert_eq!(d.left_kg(), 0.0);
+        assert!((d.left_kg() + d.taken_kg + d.removed_kg - body.initial_kg).abs() < 1e-6);
+        d.removed_kg = 0.0;
         d.taken_kg = body.initial_kg * 2.0;
         assert_eq!(d.left_kg(), 0.0);
     }

@@ -29,6 +29,7 @@ export const COMMAND_CONTROLS = [
   "#add-deposit",
   "#deposit-good",
   "#deposit-exposed",
+  "#remove-deposit",
   "#add-agitator",
   "#agitator-ideology",
   "#add-wave",

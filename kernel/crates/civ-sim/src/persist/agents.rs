@@ -4723,6 +4723,11 @@ fn encode_deposits(land: &Land, pop: &Population, goods: &[&str]) -> Vec<u8> {
         })
         .collect();
     let bodies = fbb.create_vector(&bodies);
+    // What the observer removed from each body, in order; none written while nothing was removed.
+    let removed = land.deposits.iter().any(|d| d.removed_kg != 0.0).then(|| {
+        let kg: Vec<f64> = land.deposits.iter().map(|d| d.removed_kg).collect();
+        fbb.create_vector(&kg)
+    });
     let known: Vec<save::DepositKnownEntry> = pop
         .deposits_known
         .iter()
@@ -4749,6 +4754,7 @@ fn encode_deposits(land: &Land, pop: &Population, goods: &[&str]) -> Vec<u8> {
             bodies: Some(bodies),
             known: Some(known),
             looked: Some(looked),
+            removed_kg: removed,
         },
     );
     finish(fbb, root)
@@ -4766,8 +4772,19 @@ fn decode_deposits(
         .iter()
         .map(|id| rules.catalog.good_index(id))
         .collect();
+    // What the observer removed from each body, in the bodies' order (appended within saves 221):
+    // none, in older saves.
+    let removed: Vec<f64> = root.removed_kg().iter().flatten().collect();
+    let count = root.bodies().map_or(0, |v| v.len());
+    if !removed.is_empty() && removed.len() != count {
+        return Err(LoadError::Malformed(format!(
+            "{} deposits but {} removals",
+            count,
+            removed.len()
+        )));
+    }
     let mut out = Vec::new();
-    for b in root.bodies().iter().flatten() {
+    for (n, b) in root.bodies().iter().flatten().enumerate() {
         let good = goods.get(usize::from(b.good())).ok_or_else(|| {
             LoadError::Malformed(format!(
                 "a deposit names good {} of {}",
@@ -4792,6 +4809,7 @@ fn decode_deposits(
                 initial_kg: b.initial_kg(),
             },
             taken_kg: b.taken_kg(),
+            removed_kg: removed.get(n).copied().unwrap_or(0.0),
         });
     }
     let mut known = Vec::new();
@@ -7967,6 +7985,7 @@ fn chronicle_code(kind: ChronicleKind) -> u16 {
         ChronicleKind::Exiled => 75,
         ChronicleKind::Stayed => 76,
         ChronicleKind::LeftBehind => 77,
+        ChronicleKind::DepositRemoved => 78,
     }
 }
 
@@ -8049,6 +8068,7 @@ fn chronicle_kind(code: u16) -> Option<ChronicleKind> {
         75 => Some(ChronicleKind::Exiled),
         76 => Some(ChronicleKind::Stayed),
         77 => Some(ChronicleKind::LeftBehind),
+        78 => Some(ChronicleKind::DepositRemoved),
         _ => None,
     }
 }
@@ -16416,7 +16436,8 @@ fn decode_influences(
             | InfluenceKind::Flood
             | InfluenceKind::Storm
             | InfluenceKind::Earthquake
-            | InfluenceKind::Climate => i.subject(),
+            | InfluenceKind::Climate
+            | InfluenceKind::DepositRemoved => i.subject(),
             InfluenceKind::Ideology | InfluenceKind::Agitator => {
                 match map.get(i.subject() as usize) {
                     Some(Some(k)) => *k,
@@ -16671,7 +16692,9 @@ mod tests {
         assert_eq!(chronicle_kind(76), Some(ChronicleKind::Stayed));
         assert_eq!(chronicle_code(ChronicleKind::LeftBehind), 77);
         assert_eq!(chronicle_kind(77), Some(ChronicleKind::LeftBehind));
-        assert_eq!(seen, 77, "codes 1 to 77, each read");
+        assert_eq!(chronicle_code(ChronicleKind::DepositRemoved), 78);
+        assert_eq!(chronicle_kind(78), Some(ChronicleKind::DepositRemoved));
+        assert_eq!(seen, 78, "codes 1 to 78, each read");
     }
 
     /// Each issue code a save may hold reads back as the kind written under it and no other, and

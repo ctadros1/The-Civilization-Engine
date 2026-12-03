@@ -165,6 +165,27 @@ describe("builders", () => {
     expect([body.strength(), body.settlement()]).toEqual([0.3499999940395355, 7n]);
   });
 
+  it("builds the command that removes what is left in a deposit (wire 1.117)", () => {
+    const command = W.Command.getRootAsCommand(bb(M.removeDeposit(431)));
+    expect(command.bodyType()).toBe(W.CommandBody.RemoveDeposit);
+    const body = command.body(new W.RemoveDeposit()) as W.RemoveDeposit;
+    expect(body.deposit()).toBe(431n);
+  });
+
+  it("reads no removal from a deposit an older kernel sends (before wire 1.117)", () => {
+    const b = new flatbuffers.Builder(128);
+    W.DepositInfo.startDepositInfo(b);
+    W.DepositInfo.addId(b, 9n);
+    W.DepositInfo.addLeftKg(b, 500);
+    const info = W.DepositInfo.endDepositInfo(b);
+    const list = W.Deposits.createDepositsVector(b, [info]);
+    const deposits = W.Deposits.createDeposits(b, 3n, list);
+    b.finish(W.Response.createResponse(b, W.ResponseBody.Deposits, deposits));
+    const body = M.decodeResponse(b.asUint8Array());
+    if (body.kind !== "deposits") throw new Error(body.kind);
+    expect(body.deposits.deposits[0]).toMatchObject({ id: 9, leftKg: 500, removedKg: 0 });
+  });
+
   it("builds the observer's flood and storm (wire 1.69)", () => {
     const river = W.Command.getRootAsCommand(bb(M.raiseRiver(12, 34.5, 3)));
     expect(river.bodyType()).toBe(W.CommandBody.RaiseRiver);
@@ -1077,7 +1098,7 @@ describe("decoders", () => {
     const b = new flatbuffers.Builder(256);
     const knownBy = W.DepositInfo.createKnownByVector(b, [12n]);
     const finds = W.DepositInfo.createFindsVector(b, [b.createString("found by Ash of Alderford in year 3")]);
-    const info = W.DepositInfo.createDepositInfo(b, 431n, 1, 2366.5, 3355.25, 12, true, 0, 1.2, 0.6, 975000, 125, knownBy, finds);
+    const info = W.DepositInfo.createDepositInfo(b, 431n, 1, 2366.5, 3355.25, 12, true, 0, 1.2, 0.6, 0, 125, knownBy, finds, 974875);
     const list = W.Deposits.createDepositsVector(b, [info]);
     const deposits = W.Deposits.createDeposits(b, 77n, list);
     const body = M.decodeResponse(finish(b, W.Response.createResponse(b, W.ResponseBody.Deposits, deposits)));
@@ -1095,8 +1116,9 @@ describe("decoders", () => {
         coverM: 0,
         thicknessM: expect.closeTo(1.2, 5) as number,
         quality: expect.closeTo(0.6, 5) as number,
-        leftKg: 975000,
+        leftKg: 0,
         takenKg: 125,
+        removedKg: 974875,
         knownBy: [12],
         finds: ["found by Ash of Alderford in year 3"],
       },

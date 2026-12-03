@@ -6,6 +6,7 @@ import type { ConnectionStatus } from "./net/client.js";
 import type {
   ChronicleEntry,
   ConflagrationInfo,
+  DepositInfo,
   EventItem,
   FirmBrief,
   FloodInfo,
@@ -52,7 +53,8 @@ export interface FirmPage {
  * mean (null when not known); or a storm, whose strength and direction are chosen beside it. */
 export type ToolPreview =
   | { kind: "river"; reach: number; widthM: number; dischargeM3s: number; flow: number | null }
-  | { kind: "storm" };
+  | { kind: "storm" }
+  | { kind: "deposit"; deposit: DepositInfo; pit: boolean };
 
 export interface AppState {
   connection: ConnectionStatus;
@@ -153,7 +155,9 @@ export interface AppState {
   placingFire: boolean;
   /** The map tool that chooses the river reach clicked to raise is armed (wire 1.69). */
   placingRiver: boolean;
-  /** The flood or storm about to be sent, shown for the observer to send or cancel. */
+  /** The map tool that chooses the deposit clicked, to preview its removal, is armed (wire 1.117). */
+  placingRemoval: boolean;
+  /** The flood, storm or removal about to be sent, shown for the observer to send or cancel. */
   toolPreview: ToolPreview | null;
 }
 
@@ -212,6 +216,7 @@ export function initialState(): AppState {
     stormPage: null,
     placingFire: false,
     placingRiver: false,
+    placingRemoval: false,
     toolPreview: null,
   };
 }

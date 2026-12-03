@@ -998,6 +998,11 @@ pub enum ChronicleKind {
     /// it moved to (none where it left by the map's edge), `place` its old home, `number` the
     /// kilograms left, and `name` that settlement's name.
     LeftBehind,
+    /// The observer took what was left in a deposit out of the ground (the god tool, ADR-0010 §1
+    /// amended 2026-12-03): `place` the body, `settlement` the nearest settlement if any, `number`
+    /// the influence's number, and `name` what was taken in words ("4200 kg of clay left near
+    /// Heronbank").
+    DepositRemoved,
 }
 
 /// What happened to a road line, in a [`ChronicleKind::RoadLine`] entry. Numeric in saves: append
@@ -1695,6 +1700,12 @@ pub fn render(event: &ChronicleEvent, name_of: &dyn Fn(PermanentId) -> String) -
                 event.name
             ))]
         }
+        ChronicleKind::DepositRemoved => {
+            vec![Span::Text(format!(
+                "The observer took the {} out of the ground.",
+                event.name
+            ))]
+        }
         ChronicleKind::Influence => {
             let verb = match crate::influence::InfluenceKind::from_code(event.number.round() as u8)
             {
@@ -1737,6 +1748,13 @@ pub fn render(event: &ChronicleEvent, name_of: &dyn Fn(PermanentId) -> String) -
                 Some(crate::influence::InfluenceKind::Climate) => {
                     return vec![Span::Text(format!(
                         "One recorded influence: the observer changed the climate{}",
+                        event.name
+                    ))];
+                }
+                // A deposit's remainder taken (told as its own kind, [`ChronicleKind::DepositRemoved`]).
+                Some(crate::influence::InfluenceKind::DepositRemoved) => {
+                    return vec![Span::Text(format!(
+                        "One recorded influence: the observer took the {} out of the ground.",
                         event.name
                     ))];
                 }
@@ -2021,6 +2039,26 @@ mod tests {
         assert_eq!(
             plain(&render(&stayed(2.0), &name_of)),
             "The household of Iver would have left Hazelstead but could go nowhere, and stayed."
+        );
+    }
+
+    /// The observer's removal of a deposit names the kilograms and the good taken.
+    #[test]
+    fn a_deposit_removed_by_the_observer_is_told_with_its_kilograms() {
+        let e = ChronicleEvent {
+            seq: 3,
+            at: SimTime::ZERO,
+            kind: ChronicleKind::DepositRemoved,
+            people: Vec::new(),
+            settlement: PermanentId::from_raw(7),
+            place: Some((1.0, 2.0)),
+            number: 4.0,
+            name: "4200 kg of clay left near Heronbank".to_owned(),
+            firm: None,
+        };
+        assert_eq!(
+            plain(&render(&e, &|_| String::new())),
+            "The observer took the 4200 kg of clay left near Heronbank out of the ground."
         );
     }
 

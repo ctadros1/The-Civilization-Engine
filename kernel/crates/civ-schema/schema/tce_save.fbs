@@ -1303,6 +1303,10 @@ table Deposits {
   bodies: [DepositBody] (id: 1);
   known: [DepositKnownEntry] (id: 2);
   looked: [GroundLookedEntry] (id: 3);
+  // Appended within the unreleased saves 221 (the observer removes a deposit, ADR-0010 §1 amended
+  // 2026-12-03): for each body in `bodies`, in order, the kilograms the observer took out of the
+  // ground. Absent while none was removed, and in older saves: none.
+  removed_kg: [double] (id: 4);
 }
 
 // Section "earth" (schema 20): earthworks and what they have done to the ground (ADR-0010 §2-3).

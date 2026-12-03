@@ -706,6 +706,7 @@ impl Sim {
             id,
             body,
             taken_kg: 0.0,
+            removed_kg: 0.0,
         });
         let nearest = self
             .land
@@ -734,6 +735,63 @@ impl Sim {
         );
         self.dirty = true;
         Ok(id)
+    }
+
+    /// The observer takes what is left in deposit `id` out of the ground (god tool, ADR-0010 §1,
+    /// amended 2026-12-03). The body stays, with nothing left in it, so pits, heaps, what people
+    /// know of it and the chronicle keep their references; a pit on it yields nothing more, as at
+    /// a body people worked out. One recorded influence, told in the chronicle with the kilograms.
+    /// Returns the influence's number. Refused for an id that is not a body and for a body
+    /// already empty.
+    pub fn remove_deposit(&mut self, id: civ_core::PermanentId) -> Result<u32, String> {
+        let i = self
+            .land
+            .deposits
+            .iter()
+            .position(|d| d.id == id)
+            .ok_or_else(|| format!("there is no deposit {id}"))?;
+        let d = self.land.deposits[i];
+        let left = d.left_kg();
+        if left <= 0.0 {
+            return Err("that deposit has nothing left in it to remove".to_owned());
+        }
+        self.land.deposits[i].removed_kg += left;
+        let at = (
+            (d.body.at_cm.0 as f64 / 100.0) as f32,
+            (d.body.at_cm.1 as f64 / 100.0) as f32,
+        );
+        let nearest = self.land.settlements.iter().min_by(|a, b| {
+            let d = |s: &civ_land::Settlement| (s.hearth_m.0 - at.0).hypot(s.hearth_m.1 - at.1);
+            d(a).total_cmp(&d(b))
+        });
+        let what = self
+            .rules
+            .catalog
+            .goods
+            .get(usize::from(d.body.good))
+            .map_or_else(|| "a deposit".to_owned(), |g| g.name.to_lowercase());
+        let near = nearest.map_or_else(|| "there".to_owned(), |s| format!("near {}", s.name));
+        let words = format!("{left:.0} kg of {what} left {near}");
+        let settlement = nearest.map(|s| s.id);
+        let now = self.now();
+        let kg = left.round().min(f64::from(u32::MAX)) as u32;
+        let record = self.people.influences.add(
+            now,
+            civ_agents::influence::InfluenceKind::DepositRemoved,
+            id,
+            kg,
+        );
+        self.people.chronicle_push(
+            now,
+            civ_agents::history::ChronicleKind::DepositRemoved,
+            Vec::new(),
+            settlement,
+            Some(at),
+            f64::from(record),
+            words,
+        );
+        self.dirty = true;
+        Ok(record)
     }
 
     /// The observer sends `families` families to the world's first settlement, for runs of

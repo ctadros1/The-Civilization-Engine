@@ -48,11 +48,14 @@ pub enum InfluenceKind {
     /// The background climate forced (M9c slice DM, ADR-0032 §9): the target is the world's
     /// first settlement, the subject the forcing's place in the weather's list.
     Climate = 12,
+    /// What was left in a deposit taken out of the ground (ADR-0010 §1, amended 2026-12-03): the
+    /// target is the deposit, the subject the kilograms removed, rounded.
+    DepositRemoved = 13,
 }
 
 impl InfluenceKind {
     /// Every kind, in code order.
-    pub const ALL: [InfluenceKind; 13] = [
+    pub const ALL: [InfluenceKind; 14] = [
         InfluenceKind::Whisper,
         InfluenceKind::Ideology,
         InfluenceKind::Agitator,
@@ -66,6 +69,7 @@ impl InfluenceKind {
         InfluenceKind::Storm,
         InfluenceKind::Earthquake,
         InfluenceKind::Climate,
+        InfluenceKind::DepositRemoved,
     ];
 
     /// Its number in saves.

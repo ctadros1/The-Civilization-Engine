@@ -889,6 +889,16 @@ export class MapView {
     return buildingAt(this.buildings, xM, yM);
   }
 
+  /** The deposit under a point in metres, if any (the removal tool's target, wire 1.117). */
+  depositUnder(xM: number, yM: number): DepositInfo | null {
+    return depositAt(this.deposits, xM, yM);
+  }
+
+  /** Whether a pit is dug on deposit `id`, as the host last listed the earthworks (wire 1.21). */
+  pitOn(id: number): boolean {
+    return this.earthworks.some((w) => w.kind === 1 && w.deposit === id);
+  }
+
   /** The river reach whose line passes nearest a point in metres, within a dozen pixels or 50 m
    * (the river tool's target, wire 1.69). */
   reachNear(xM: number, yM: number): Reach | null {

@@ -125,6 +125,9 @@ struct IntroduceTechniqueBuilder;
 struct PlaceDeposit;
 struct PlaceDepositBuilder;
 
+struct RemoveDeposit;
+struct RemoveDepositBuilder;
+
 struct Whisper;
 struct WhisperBuilder;
 
@@ -975,11 +978,12 @@ enum class CommandBody : uint8_t {
   SetResolution = 22,
   ForceClimate = 23,
   HandOver = 24,
+  RemoveDeposit = 25,
   MIN = NONE,
-  MAX = HandOver
+  MAX = RemoveDeposit
 };
 
-inline const CommandBody (&EnumValuesCommandBody())[25] {
+inline const CommandBody (&EnumValuesCommandBody())[26] {
   static const CommandBody values[] = {
     CommandBody::NONE,
     CommandBody::NewWorld,
@@ -1005,13 +1009,14 @@ inline const CommandBody (&EnumValuesCommandBody())[25] {
     CommandBody::Shake,
     CommandBody::SetResolution,
     CommandBody::ForceClimate,
-    CommandBody::HandOver
+    CommandBody::HandOver,
+    CommandBody::RemoveDeposit
   };
   return values;
 }
 
 inline const char * const *EnumNamesCommandBody() {
-  static const char * const names[26] = {
+  static const char * const names[27] = {
     "NONE",
     "NewWorld",
     "SaveWorld",
@@ -1037,13 +1042,14 @@ inline const char * const *EnumNamesCommandBody() {
     "SetResolution",
     "ForceClimate",
     "HandOver",
+    "RemoveDeposit",
     nullptr
   };
   return names;
 }
 
 inline const char *EnumNameCommandBody(CommandBody e) {
-  if (::flatbuffers::IsOutRange(e, CommandBody::NONE, CommandBody::HandOver)) return "";
+  if (::flatbuffers::IsOutRange(e, CommandBody::NONE, CommandBody::RemoveDeposit)) return "";
   const size_t index = static_cast<size_t>(e);
   return EnumNamesCommandBody()[index];
 }
@@ -1146,6 +1152,10 @@ template<> struct CommandBodyTraits<tce::wire::ForceClimate> {
 
 template<> struct CommandBodyTraits<tce::wire::HandOver> {
   static const CommandBody enum_value = CommandBody::HandOver;
+};
+
+template<> struct CommandBodyTraits<tce::wire::RemoveDeposit> {
+  static const CommandBody enum_value = CommandBody::RemoveDeposit;
 };
 
 template <bool B = false>
@@ -6717,6 +6727,54 @@ inline ::flatbuffers::Offset<PlaceDeposit> CreatePlaceDepositDirect(
       exposed);
 }
 
+struct RemoveDeposit FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef RemoveDepositBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_DEPOSIT = 4
+  };
+  uint64_t deposit() const {
+    return GetField<uint64_t>(VT_DEPOSIT, 0);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<uint64_t>(verifier, VT_DEPOSIT, 8) &&
+           verifier.EndTable();
+  }
+};
+
+struct RemoveDepositBuilder {
+  typedef RemoveDeposit Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_deposit(uint64_t deposit) {
+    fbb_.AddElement<uint64_t>(RemoveDeposit::VT_DEPOSIT, deposit, 0);
+  }
+  explicit RemoveDepositBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<RemoveDeposit> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<RemoveDeposit>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<RemoveDeposit> CreateRemoveDeposit(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint64_t deposit = 0) {
+  RemoveDepositBuilder builder_(_fbb);
+  builder_.add_deposit(deposit);
+  return builder_.Finish();
+}
+
+struct RemoveDeposit::Traits {
+  using type = RemoveDeposit;
+  static auto constexpr Create = CreateRemoveDeposit;
+};
+
 struct Whisper FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef WhisperBuilder Builder;
   struct Traits;
@@ -7691,6 +7749,9 @@ struct Command FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const tce::wire::HandOver *body_as_HandOver() const {
     return body_type() == tce::wire::CommandBody::HandOver ? static_cast<const tce::wire::HandOver *>(body()) : nullptr;
   }
+  const tce::wire::RemoveDeposit *body_as_RemoveDeposit() const {
+    return body_type() == tce::wire::CommandBody::RemoveDeposit ? static_cast<const tce::wire::RemoveDeposit *>(body()) : nullptr;
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -7795,6 +7856,10 @@ template<> inline const tce::wire::ForceClimate *Command::body_as<tce::wire::For
 
 template<> inline const tce::wire::HandOver *Command::body_as<tce::wire::HandOver>() const {
   return body_as_HandOver();
+}
+
+template<> inline const tce::wire::RemoveDeposit *Command::body_as<tce::wire::RemoveDeposit>() const {
+  return body_as_RemoveDeposit();
 }
 
 struct CommandBuilder {
@@ -18095,7 +18160,8 @@ struct DepositInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_LEFT_KG = 22,
     VT_TAKEN_KG = 24,
     VT_KNOWN_BY = 26,
-    VT_FINDS = 28
+    VT_FINDS = 28,
+    VT_REMOVED_KG = 30
   };
   uint64_t id() const {
     return GetField<uint64_t>(VT_ID, 0);
@@ -18136,6 +18202,9 @@ struct DepositInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>> *finds() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>> *>(VT_FINDS);
   }
+  double removed_kg() const {
+    return GetField<double>(VT_REMOVED_KG, 0.0);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -18155,6 +18224,7 @@ struct DepositInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyOffset(verifier, VT_FINDS) &&
            verifier.VerifyVector(finds()) &&
            verifier.VerifyVectorOfStrings(finds()) &&
+           VerifyField<double>(verifier, VT_REMOVED_KG, 8) &&
            verifier.EndTable();
   }
 };
@@ -18202,6 +18272,9 @@ struct DepositInfoBuilder {
   void add_finds(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> finds) {
     fbb_.AddOffset(DepositInfo::VT_FINDS, finds);
   }
+  void add_removed_kg(double removed_kg) {
+    fbb_.AddElement<double>(DepositInfo::VT_REMOVED_KG, removed_kg, 0.0);
+  }
   explicit DepositInfoBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -18227,8 +18300,10 @@ inline ::flatbuffers::Offset<DepositInfo> CreateDepositInfo(
     double left_kg = 0.0,
     double taken_kg = 0.0,
     ::flatbuffers::Offset<::flatbuffers::Vector<uint64_t>> known_by = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> finds = 0) {
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> finds = 0,
+    double removed_kg = 0.0) {
   DepositInfoBuilder builder_(_fbb);
+  builder_.add_removed_kg(removed_kg);
   builder_.add_taken_kg(taken_kg);
   builder_.add_left_kg(left_kg);
   builder_.add_id(id);
@@ -18264,7 +18339,8 @@ inline ::flatbuffers::Offset<DepositInfo> CreateDepositInfoDirect(
     double left_kg = 0.0,
     double taken_kg = 0.0,
     const std::vector<uint64_t> *known_by = nullptr,
-    const std::vector<::flatbuffers::Offset<::flatbuffers::String>> *finds = nullptr) {
+    const std::vector<::flatbuffers::Offset<::flatbuffers::String>> *finds = nullptr,
+    double removed_kg = 0.0) {
   auto known_by__ = known_by ? _fbb.CreateVector<uint64_t>(*known_by) : 0;
   auto finds__ = finds ? _fbb.CreateVector<::flatbuffers::Offset<::flatbuffers::String>>(*finds) : 0;
   return tce::wire::CreateDepositInfo(
@@ -18281,7 +18357,8 @@ inline ::flatbuffers::Offset<DepositInfo> CreateDepositInfoDirect(
       left_kg,
       taken_kg,
       known_by__,
-      finds__);
+      finds__,
+      removed_kg);
 }
 
 struct Deposits FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -28235,6 +28312,10 @@ inline bool VerifyCommandBody(::flatbuffers::VerifierTemplate<B> &verifier, cons
     }
     case CommandBody::HandOver: {
       auto ptr = reinterpret_cast<const tce::wire::HandOver *>(obj);
+      return verifier.VerifyTable(ptr);
+    }
+    case CommandBody::RemoveDeposit: {
+      auto ptr = reinterpret_cast<const tce::wire::RemoveDeposit *>(obj);
       return verifier.VerifyTable(ptr);
     }
     default: return true;

@@ -1763,6 +1763,9 @@ export interface DepositInfo {
   quality: number;
   leftKg: number;
   takenKg: number;
+  /** Wire 1.117: the kilograms the observer took out of the ground (0: none; from an older
+   * kernel, 0). */
+  removedKg: number;
   /** The settlements that know it, and how each came to, in the kernel's words. */
   knownBy: number[];
   finds: string[];
@@ -3038,6 +3041,13 @@ export function placeDeposit(x: number, y: number, good: string, radiusM: number
   return command(b, W.CommandBody.PlaceDeposit, W.PlaceDeposit.endPlaceDeposit(b));
 }
 
+/** The observer takes what is left in deposit `id` out of the ground (god tool, wire 1.117). */
+export function removeDeposit(id: number): Uint8Array {
+  const b = new flatbuffers.Builder(32);
+  const body = W.RemoveDeposit.createRemoveDeposit(b, BigInt(id));
+  return command(b, W.CommandBody.RemoveDeposit, body);
+}
+
 export function getKnowledge(): Uint8Array {
   const b = new flatbuffers.Builder(16);
   W.GetKnowledge.startGetKnowledge(b);
@@ -3339,6 +3349,7 @@ function deposits(w: W.Deposits): DepositsInfo {
       quality: d.quality(),
       leftKg: d.leftKg(),
       takenKg: d.takenKg(),
+      removedKg: d.removedKg(),
       knownBy: Array.from({ length: d.knownByLength() }, (_, j) => Number(d.knownBy(j) ?? 0n)),
       finds: Array.from({ length: d.findsLength() }, (_, j) => d.finds(j) ?? ""),
     });

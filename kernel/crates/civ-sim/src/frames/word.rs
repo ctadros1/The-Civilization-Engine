@@ -1473,6 +1473,9 @@ pub fn influence_lines<'a>(
                 InfluenceKind::Storm => "the observer sent a storm".to_owned(),
                 InfluenceKind::Earthquake => "the observer shook the ground".to_owned(),
                 InfluenceKind::Climate => "the observer changed the climate".to_owned(),
+                InfluenceKind::DepositRemoved => {
+                    "the observer took what was left in a deposit out of the ground".to_owned()
+                }
             };
             let what = fbb.create_string(&words);
             wire::InfluenceLine::create(

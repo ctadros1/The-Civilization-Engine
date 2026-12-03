@@ -2023,4 +2023,39 @@ mod tests {
             "The household of Iver would have left Hazelstead but could go nowhere, and stayed."
         );
     }
+
+    /// The twenty-sixth coverage pass: a move's goods left behind by a household with nobody left
+    /// to name (every member who arrived died while waiting) are told of "a household"; one with
+    /// a member names them, and an exit is "leaving the valley".
+    #[test]
+    fn what_a_household_with_nobody_left_left_behind_is_told() {
+        let (village, who) = (
+            PermanentId::from_raw(7).expect("non-zero"),
+            PermanentId::from_raw(9).expect("non-zero"),
+        );
+        let left = |people: Vec<PermanentId>, settlement: Option<PermanentId>| ChronicleEvent {
+            seq: 5,
+            at: SimTime::ZERO,
+            kind: ChronicleKind::LeftBehind,
+            people,
+            settlement,
+            place: Some((1.0, 2.0)),
+            number: 1239.6,
+            name: "Heronbank".to_owned(),
+            firm: None,
+        };
+        let name_of = |_| "Ama".to_owned();
+        assert_eq!(
+            plain(&render(&left(Vec::new(), Some(village)), &name_of)),
+            "A household left 1240 kg of goods behind on moving to Heronbank."
+        );
+        assert_eq!(
+            plain(&render(&left(Vec::new(), None), &name_of)),
+            "A household left 1240 kg of goods behind on leaving the valley."
+        );
+        assert_eq!(
+            plain(&render(&left(vec![who], Some(village)), &name_of)),
+            "The household of Ama left 1240 kg of goods behind on moving to Heronbank."
+        );
+    }
 }

@@ -4348,3 +4348,84 @@ fn edges_come_by_and_told_unnamed_are_said_so() {
         "{words:?}"
     );
 }
+
+/// The twenty-sixth coverage pass: with every other adult pulling a cart, the one bearer left
+/// says they carry the young (not that they help), and the carried name that bearer alone.
+#[test]
+fn a_lone_bearer_says_they_carry_and_the_carried_name_them() {
+    let (mut sim, b, household, _, _) = carts_scene(4, true);
+    let to = sim
+        .land()
+        .settlements
+        .iter()
+        .find(|x| x.id == b)
+        .map(|x| x.name.clone())
+        .expect("the second settlement");
+    let (m, said) = words_on_the_move(&mut sim, household);
+    let bearers: Vec<PermanentId> = m
+        .movers
+        .iter()
+        .filter(|v| v.carrier && !m.pulled.iter().any(|x| x.by == v.person))
+        .map(|v| v.person)
+        .collect();
+    let [bearer] = bearers[..] else {
+        panic!("one bearer: {m:?}");
+    };
+    let bearer_name = given(&sim, bearer);
+    for v in m.movers.iter().filter(|v| !v.carrier) {
+        let name = given(&sim, v.person);
+        let want = format!("moving house to {to}, carrying {name}");
+        assert!(said[&bearer].contains(&want), "{want}: {:?}", said[&bearer]);
+        let want = format!("carried by {bearer_name} (moving house to {to})");
+        assert!(
+            said[&v.person].contains(&want),
+            "{want}: {:?}",
+            said[&v.person]
+        );
+    }
+    assert!(
+        said[&bearer].iter().all(|w| !w.contains("helping carry")),
+        "{:?}",
+        said[&bearer]
+    );
+}
+
+/// The twenty-sixth coverage pass: members who reach the new home before one of their household
+/// still on the way say they wait there for the rest; the one still walking never says so.
+#[test]
+fn members_there_first_say_they_wait_for_the_rest() {
+    let (mut sim, _, b, household, members) = moving_scene();
+    let home = sim.people().household(household).expect("home").home;
+    let (to, hearth) = sim
+        .land()
+        .settlements
+        .iter()
+        .find(|x| x.id == b)
+        .map(|x| (x.name.clone(), x.hearth_m))
+        .expect("the second settlement");
+    // One adult sleeps 1.5 km beyond home, away from where the move goes, so sets off behind.
+    let (dx, dy) = (home.0 - hearth.0, home.1 - hearth.1);
+    let d = (dx * dx + dy * dy).sqrt();
+    let late = members[1];
+    sim.people_mut_for_tests()
+        .people
+        .iter_mut()
+        .map(|(_, p)| p)
+        .find(|p| p.id == late)
+        .expect("the late one")
+        .pos = (home.0 + dx / d * 1500.0, home.1 + dy / d * 1500.0);
+    let (m, said) = words_on_the_move(&mut sim, household);
+    assert!(
+        m.movers.iter().any(|v| v.person == late && v.carrier),
+        "{m:?}"
+    );
+    let want = format!("at {to}, waiting for the rest of the household (moving house)");
+    let first: Vec<PermanentId> = m
+        .movers
+        .iter()
+        .map(|v| v.person)
+        .filter(|p| said[p].contains(&want))
+        .collect();
+    assert!(!first.is_empty(), "{said:?}");
+    assert!(!first.contains(&late), "{:?}", said[&late]);
+}

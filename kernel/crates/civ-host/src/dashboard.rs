@@ -520,6 +520,11 @@ pub struct FloodsSeen {
     /// left out of the counts above.
     pub observer_high_waters: u32,
     pub observer_storm_damages: u32,
+    /// Flood bank segments people raised (each begun, finished or not), those breached now, and
+    /// irrigation ditches dug (plan §8 31, fourth item: are any built in lived worlds?).
+    pub bank_segments: u32,
+    pub banks_breached: u32,
+    pub ditches: u32,
 }
 
 impl FloodsSeen {
@@ -552,6 +557,10 @@ impl FloodsSeen {
             .count() as u32;
         self.observer_high_waters = floods.high_waters.len() as u32 - self.high_waters;
         self.observer_storm_damages = floods.storm_damages.len() as u32 - self.storm_damages;
+        let land = sim.land();
+        self.bank_segments = land.banks.len() as u32;
+        self.banks_breached = land.banks.iter().filter(|b| b.breached).count() as u32;
+        self.ditches = land.ditches.len() as u32;
 
         // What the ground still shows cannot say whose flood it was, so it is read only when no
         // observer's flood came.
@@ -597,6 +606,9 @@ impl FloodsSeen {
         self.storm_damages += o.storm_damages;
         self.observer_high_waters += o.observer_high_waters;
         self.observer_storm_damages += o.observer_storm_damages;
+        self.bank_segments += o.bank_segments;
+        self.banks_breached += o.banks_breached;
+        self.ditches += o.ditches;
     }
 }
 
@@ -2458,6 +2470,14 @@ fn floods(worlds: &[WorldRun]) -> Row {
         all.storm_episodes,
         all.storm_damages,
     );
+    let text = if all.bank_segments + all.ditches == 0 {
+        text
+    } else {
+        format!(
+            "{text}; {} flood bank segments raised ({} breached), {} irrigation ditches dug",
+            all.bank_segments, all.banks_breached, all.ditches,
+        )
+    };
     let text = if all.observer_high_waters + all.observer_storm_damages == 0 {
         text
     } else {
@@ -3870,6 +3890,31 @@ mod tests {
         // An old snapshot's damage, whose source is unknown, is counted.
         assert_eq!(seen.storm_damages, 1);
         assert_eq!(seen.observer_storm_damages, 1);
+        assert_eq!(
+            (seen.bank_segments, seen.banks_breached, seen.ditches),
+            (
+                sim.land().banks.len() as u32,
+                0,
+                sim.land().ditches.len() as u32
+            )
+        );
+    }
+
+    #[test]
+    fn the_floods_row_says_what_banks_and_ditches_were_made() {
+        let mut a = world(1, &[40]);
+        a.floods = FloodsSeen {
+            bank_segments: 3,
+            banks_breached: 1,
+            ditches: 2,
+            ..FloodsSeen::default()
+        };
+        assert_eq!(
+            floods(&[a]).text,
+            "0 flood episodes (0 high waters); 0 buildings inundated, 0 fields lost, 0 kg spoiled; \
+             0 storm episodes (0 damages); 3 flood bank segments raised (1 breached), 2 irrigation \
+             ditches dug"
+        );
     }
 
     #[test]

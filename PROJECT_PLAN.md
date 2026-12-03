@@ -14046,7 +14046,15 @@ and M6a gives rivers a daily flow.
        steady near 104, and a hungry gap killed 31. Read its sown area, fields made and seed set
        aside year by year from the kept saves (`--only 2 --keep-from`), against what its
        households reckon they need; build nothing unless a rule is found that ignores a falling
-       carryover. Small.
+       carryover. Small. **First read (2026-12-03, scratch `claude/sowing-probe`, `95b2135d`, the
+       kept saves of years 10 to 44):** Sedgestead's harvests stayed near 20 to 30 t a year from
+       year 16 to 42 while its people rose from about 84 to 105, about 250 to 300 kg of grain a
+       head against roughly 260 kg eaten and sown; its fields grew only from 46 to 59 ha, a growing
+       share fallow (47 of 59 ha fallow on 1 April of year 43). Not conclusive: a 1 April save falls
+       mid-sowing, and `HarvestIn` is told only when no field of the settlement is growing or
+       unthreshed, so its yearly series has gaps (years 30 to 33 and 43; year 34's 127 t is several
+       years). **Next:** count each season's sown hectares as sowing finishes, lived from the year-40
+       save, against the households' outlook.
     **Carried:** 30's eighth, done (2026-12-03); long run 47177094014 on `48a8e6ce` answers the
     fourth item and reads the watched rows again.
     **Speed:** nothing over budget (bench 46681601317).

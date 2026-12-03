@@ -539,6 +539,21 @@ impl<'a> FarmView<'a> {
             FieldTask::Prepare | FieldTask::Sow => self.cropping().iter().map(|f| f.id).collect(),
             _ => Vec::new(),
         };
+        // In the window, ground is prepared only as far as the seed held will sow it (research
+        // 08-20 §1.1: the area sown is the least of the land, the seed and the labour; seed is
+        // not shared, so none comes before sowing). Ground prepared, or under way, takes its seed
+        // first; prepared beyond it, the ground would lapse unsown.
+        let seeding = task == FieldTask::Prepare && crop.can_prepare(self.day);
+        let to_sow = |f: &Field| {
+            f.stage == FieldStage::Prepared || (f.stage == FieldStage::Fallow && f.work_h > 0.0)
+        };
+        let committed_ha: f64 = self
+            .fields
+            .iter()
+            .filter(|f| to_sow(f))
+            .map(|f| f.area_ha())
+            .sum();
+        let mut seedless = false;
         let consider = |option: FieldOption, best: &mut Option<(f64, FieldOption)>| {
             let walk_h = if option.at_home {
                 0.0
@@ -560,6 +575,13 @@ impl<'a> FarmView<'a> {
             any = true;
             if task == FieldTask::Sow && self.seed_kg <= 1e-6 {
                 continue;
+            }
+            if seeding {
+                let others = committed_ha - if to_sow(f) { f.area_ha() } else { 0.0 };
+                if self.seed_kg + 1e-9 < (others + f.area_ha()) * crop.seed_kg_per_ha {
+                    seedless = true;
+                    continue;
+                }
             }
             let at_home = task == FieldTask::Thresh;
             if task.turns_soil()
@@ -653,6 +675,7 @@ impl<'a> FarmView<'a> {
             Some((_, option)) => Ok(option),
             None if let Some(why) = held_back => Err(why),
             None if task == FieldTask::Sow && any => Err(Reason::NoSeed),
+            None if seedless => Err(Reason::NoSeed),
             None if task == FieldTask::Prepare && self.fields.is_empty() => Err(Reason::NoPlace),
             None => Err(Reason::NoFieldWork),
         }
@@ -1369,6 +1392,63 @@ mod tests {
         // Out of season there is nothing to do, so nothing presses.
         let v = view(&c, vec![&f], 200);
         assert_eq!(v.urgency(FieldTask::Prepare), 0.0);
+    }
+
+    #[test]
+    fn ground_is_prepared_in_the_window_only_as_far_as_the_seed_held_sows_it() {
+        let c = crop();
+        let fair = |_: &RectCm| None;
+        let walk = |_: &Field| Some(10.0);
+        // Four 0.25 ha fields, all needed; one prepared. 50 kg of seed sows 0.55 ha: the
+        // prepared field and one more.
+        let done = field(2, FieldStage::Prepared);
+        let a = field(3, FieldStage::Fallow);
+        let b = field(4, FieldStage::Fallow);
+        let d = field(5, FieldStage::Fallow);
+        let mut v = view(&c, vec![&done, &a, &b, &d], 60);
+        v.seed_kg = 50.0;
+        assert!(
+            v.best(FieldTask::Prepare, 4.0, None, &walk, &fair)
+                .is_ok_and(|o| o.field.is_some()),
+            "seed for a second field"
+        );
+        // With the second under way, a third would lapse unsown.
+        let mut started = a.clone();
+        started.work_h = 1.0;
+        let mut v = view(&c, vec![&done, &started, &b, &d], 60);
+        v.seed_kg = 50.0;
+        assert_eq!(
+            v.best(FieldTask::Prepare, 4.0, None, &walk, &fair)
+                .map(|o| o.field),
+            Ok(Some(started.id)),
+            "the ground under way is finished"
+        );
+        let mut second = a;
+        second.stage = FieldStage::Prepared;
+        let mut v = view(&c, vec![&done, &second, &b, &d], 60);
+        v.seed_kg = 50.0;
+        assert_eq!(
+            v.best(FieldTask::Prepare, 4.0, None, &walk, &fair)
+                .map(|o| o.field),
+            Err(Reason::NoSeed)
+        );
+        // Without seed, none is prepared; with it, sowing goes on.
+        v.seed_kg = 0.0;
+        assert_eq!(
+            v.best(FieldTask::Prepare, 4.0, None, &walk, &fair)
+                .map(|o| o.field),
+            Err(Reason::NoSeed)
+        );
+        // Out of the window, new ground is broken whatever the seed: the next harvest brings it.
+        let mut new = field(6, FieldStage::Fallow);
+        new.broken = false;
+        let mut v = view(&c, vec![&new], 200);
+        v.seed_kg = 0.0;
+        assert_eq!(
+            v.best(FieldTask::Prepare, 4.0, None, &walk, &fair)
+                .map(|o| o.field),
+            Ok(Some(new.id))
+        );
     }
 
     #[test]

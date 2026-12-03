@@ -284,6 +284,25 @@ each walk's farthest point from home, and game stock against capacity in the blo
 shows whether hunting happens at all in these worlds, and whether the near game is untouched.
 Nothing here is known yet.
 
+**Step 0 measured (2026-12-03, plan §8 30, second item).** A five-year dashboard (seeds 1 to 5,
+1024² cells) was run with a scratch probe (`claude/hunts-probe`, never merged). The probe counted
+each gathering step by activity and its distance from home, and game stock against capacity.
+
+- **World 5 hunts, but near home.** There were 281 spear hunts (1,671 hours, 20 animals). The mean
+  hunt was 911 m from home and the farthest 2,580 m; 5 hunts went beyond 2 km. Game in the patches
+  hunted stood at 84 % of capacity, and at 96 % everywhere: the near game is barely touched.
+  Plant gathering, fishing and reed cutting reach 2.4 to 2.9 km. Nothing came near the other
+  hearth, 6.1 km away.
+- **Where game thins, hunts already range out.** World 2 made 5,139 hunts, and 3,154 of them went
+  beyond 2 km; the farthest reached 7.0 km. Its hunted patches held 45 % of capacity, and 60 %
+  overall. World 1 reached 3.7 km and world 3 reached 3.6 km.
+
+So walks that could meet a neighbour already exist, wherever game near home runs short. World 5's
+problem is that its game never runs short. For (d), this favours option A of §3.3 (fresh ground is
+worth more to a hunter, so hunts rotate outward) over a fixed share of roving hunts. Even so, world 5's
+hunting is light enough that rotation alone may not carry hunters 6 km. The owner's choice stands.
+
+
 **(d1) Hunts spread with distance.** Two ways, both pure functions of state and the seeded RNG:
 
 - **Option A (preferred, opinion): fresh ground is worth more to a hunter.**

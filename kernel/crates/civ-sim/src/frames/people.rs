@@ -659,6 +659,38 @@ pub fn places_words(sim: &Sim, household: PermanentId) -> Vec<String> {
                 season_words(since)
             )
         })
+        .chain(exits_words(sim, household))
+        .collect()
+}
+
+/// The edges of the map household `household` knows it could leave by (giving up's slice 1),
+/// each in words, after the settlements it knows: "the map's edge 1.8 km north of home: walked
+/// within sight of in the spring of year 1", with who told of it, if anyone (§8 30, sixth item).
+fn exits_words(sim: &Sim, household: PermanentId) -> Vec<String> {
+    let Some(home) = sim.people.household(household).map(|h| h.home) else {
+        return Vec::new();
+    };
+    sim.people
+        .known_places
+        .exits_of(household)
+        .iter()
+        .map(|e| {
+            let since = SimTime::from_minutes(e.first * civ_core::time::MINUTES_PER_DAY);
+            let at = population::cell_centre(&sim.map, e.cell as usize);
+            let how = match e.how {
+                civ_agents::places::ExitHow::Walked => "walked within sight of".to_owned(),
+                civ_agents::places::ExitHow::CameBy => "came into the valley by".to_owned(),
+                civ_agents::places::ExitHow::Told => match e.from {
+                    Some(f) => format!("told of by {}", sim.people.name_of(f)),
+                    None => "told of".to_owned(),
+                },
+            };
+            format!(
+                "the map's edge {} of home: {how} in {}",
+                bearing(home, at),
+                season_words(since)
+            )
+        })
         .collect()
 }
 

@@ -4187,3 +4187,51 @@ fn a_member_driving_a_motor_cart_on_a_move_says_so() {
     let want = format!("moving house to {to}, driving the household's road engine");
     assert!(said[&p.by].contains(&want), "{want}: {:?}", said[&p.by]);
 }
+
+/// §8 30, sixth item: the places a household knows list the map's edges it knows it could leave
+/// by, after the settlements: how it knows each, and who told it of one it was told of.
+#[test]
+fn a_household_s_places_name_the_edges_it_knows() {
+    let (mut sim, household, members, near) = leaving_scene();
+    let words = civ_sim::frames::people::places_words(&sim, household);
+    let edge: Vec<&String> = words
+        .iter()
+        .filter(|w| w.starts_with("the map's edge "))
+        .collect();
+    assert_eq!(edge.len(), 1, "{words:?}");
+    assert!(
+        edge[0].contains(" of home: walked within sight of in "),
+        "{words:?}"
+    );
+    // A second edge, told of by a member of another household.
+    let teller = sim
+        .people()
+        .people
+        .iter()
+        .map(|(_, p)| p)
+        .find(|p| p.household != household)
+        .map(|p| p.id)
+        .expect("someone else");
+    let far = near_edge(&sim, (0.0, 0.0));
+    assert_ne!(far, near);
+    let (day, width) = (sim.now().day_index(), sim.map().width);
+    sim.people_mut_for_tests().known_places.learn_exit(
+        household,
+        far,
+        day,
+        ExitHow::Told,
+        Some(teller),
+        width,
+        1,
+    );
+    let name = sim.people().name_of(teller);
+    let words = civ_sim::frames::people::places_words(&sim, household);
+    assert!(
+        words
+            .iter()
+            .any(|w| w.starts_with("the map's edge ")
+                && w.contains(&format!(": told of by {name} in "))),
+        "{words:?}"
+    );
+    let _ = members;
+}

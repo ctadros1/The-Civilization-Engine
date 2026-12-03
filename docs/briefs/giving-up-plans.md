@@ -747,3 +747,18 @@ resumes the current leg or the night's camp.
   as NUDGE entries.
 - *Not needed until a later slice:* slice 2's journey section, the change to consignments, and a
   goods holder at a moved household's home.
+
+## 10. Three priors with no source, read against 05-02 and 05-06 (2026-12-03)
+
+Plan §8 31, sixth item. Written by Claude under standing owner authority. This section changes
+nothing: the owner set these values, so changing them is the owner's (§9 NUDGE 2026-11-28).
+
+| Prior | Value | What it decides | What the research says | Reading |
+|---|---|---|---|---|
+| `collapse_depletion` | 0.6 | A member past this share of their body's reserve is carried, and a walker who would pass it by the walk's end cannot go. | 05-02 §2.7: "There is no comparably defensible universal rule of the form 'an adult eating X kcal/day dies after Y days.' Starting reserves, disease, fluid balance, activity, and subsequent intake make such a rule unsuitable." The anthropometric hazard ratios it gives are for children's z-scores, not adults' reserve. | **No source, and none is expected.** The report argues against a universal threshold, so a cut-off is a modelling convenience. What would make it defensible is a check, not a citation: that people the kernel has carried or kept back die or recover at rates the famine benchmarks allow (05-02 §4.4, Somalia's 4.6 % excess deaths over 18 months). |
+| `stranger_access` | 0.25 | A newcomer's access to others' spare where they have no kin or ties. | 05-06 §1.2: chain migration lowers costs for connected people ("information, lodging, loans, introductions"), but "networks are helpful, not mandatory": London apprentices of 1600–1749 typically had no kin tie to their masters. | **Direction sourced, number not.** The research supports access below kin's and above zero; nothing in it sets a quarter. |
+| `survival_margin` | 0.25 | A plan this far below the best plan's pessimistic coverage is dropped before the rest are drawn. | 05-06 §5.1: "Under immediate danger, first screen for plausible escape and survival, then compare secondary benefits." | **The screen is sourced, its width is not.** The report asks for a survival screen before the comparison; it gives no width for it. |
+
+None of the three is checked against a lived outcome yet. The cheapest test would be the
+dashboard's long runs: who was carried or kept back, and what became of them, counted against
+05-02's benchmarks. That is a probe for another day, not a change to the priors.

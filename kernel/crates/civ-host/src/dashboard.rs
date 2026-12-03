@@ -98,6 +98,12 @@ pub struct DashboardOptions {
     /// together with the others (ADR-0018 §6): [`GROUPS`] from M5a; 1 is the dashboard of M3c to
     /// M4.
     pub groups: u32,
+    /// Live only the world of this seed, to see one again: the same seed and build live the same
+    /// world, whatever its identity. `None` for the dashboard itself.
+    pub only: Option<u64>,
+    /// With kept saves, also keep one at the end of every year from this one, to read a world's
+    /// last years closely. `None` keeps only every tenth year's.
+    pub keep_from: Option<u32>,
 }
 
 /// Founding groups a dashboard world is made with (M5a slice AK).
@@ -1620,19 +1626,19 @@ pub fn run(
     let started = Instant::now();
     let next = AtomicUsize::new(0);
     let results = Mutex::new(Vec::new());
+    let seeds: Vec<u64> = options.only.map_or_else(|| (1..=WORLDS).collect(), |s| vec![s]);
     let workers = std::thread::available_parallelism()
         .map_or(1, |n| n.get())
-        .min(WORLDS as usize)
+        .min(seeds.len())
         .max(1);
     std::thread::scope(|scope| {
         for _ in 0..workers {
             scope.spawn(|| {
                 loop {
-                    let i = next.fetch_add(1, Ordering::Relaxed) as u64;
-                    if i >= WORLDS {
+                    let Some(&seed) = seeds.get(next.fetch_add(1, Ordering::Relaxed)) else {
                         break;
-                    }
-                    let world = run_one(content, options, i + 1, saves);
+                    };
+                    let world = run_one(content, options, seed, saves);
                     report(&world);
                     results
                         .lock()
@@ -1702,7 +1708,7 @@ fn run_one(
                 .failures
                 .extend(smoke::check_people(&mut sim, content));
             if world.failures.is_empty() {
-                live(&mut sim, options.years, saves, &mut world);
+                live(&mut sim, options, saves, &mut world);
             }
         }
     }
@@ -1738,7 +1744,8 @@ pub(crate) fn count_failures(sim: &Sim, world: &mut WorldRun) {
 
 /// Lives the world its years a day at a time at Max, from the first midnight after its first
 /// month, checking each year's end.
-fn live(sim: &mut Sim, years: u32, saves: Option<&Path>, world: &mut WorldRun) {
+fn live(sim: &mut Sim, options: DashboardOptions, saves: Option<&Path>, world: &mut WorldRun) {
+    let years = options.years;
     let to_max = sim
         .set_speed(SPEED_MAX)
         .map_err(|e| e.to_string())
@@ -1773,7 +1780,7 @@ fn live(sim: &mut Sim, years: u32, saves: Option<&Path>, world: &mut WorldRun) {
                 regimes_of(sim).into_iter().map(|(name, _)| name).collect(),
             ));
         }
-        if y % 10 == 0
+        if (y % 10 == 0 || options.keep_from.is_some_and(|from| y >= from))
             && let Some(dir) = &dir
         {
             let kept = SaveDir::create(dir, SAVE_EXTENSION)

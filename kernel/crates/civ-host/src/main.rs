@@ -437,6 +437,14 @@ struct DashboardArgs {
     /// dashboard of M3c to M4.
     #[arg(long, default_value_t = civ_host::dashboard::GROUPS)]
     groups: u32,
+    /// Live only the world of this seed (1 to 5), to see one again: the same seed and build live
+    /// the same world. A look at one world, not the dashboard.
+    #[arg(long)]
+    only: Option<u64>,
+    /// With `--keep-saves`, also keep a save at the end of every year from this one, to read a
+    /// world's last years with the chronicle example.
+    #[arg(long)]
+    keep_from: Option<u32>,
 }
 
 #[derive(Args)]
@@ -924,6 +932,9 @@ fn run_dashboard(args: DashboardArgs) -> anyhow::Result<ExitCode> {
         args.size,
         args.years
     );
+    if let Some(seed) = args.only {
+        println!("only world {seed}: a look at one world, not the dashboard");
+    }
     if args.years < dashboard::YEARS {
         println!(
             "only {} of the dashboard's {} years: a quick look, not the dashboard",
@@ -938,6 +949,8 @@ fn run_dashboard(args: DashboardArgs) -> anyhow::Result<ExitCode> {
             size: args.size,
             years: args.years,
             groups: args.groups,
+            only: args.only,
+            keep_from: args.keep_from,
         },
         args.keep_saves.as_deref(),
         &|world| println!("{}", dashboard::format_world(world)),

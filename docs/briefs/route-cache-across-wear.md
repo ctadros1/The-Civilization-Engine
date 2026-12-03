@@ -1,6 +1,7 @@
 # Brief: keeping routes across a day's wear
 
-Status: design, decided by Claude under standing owner authority (2026-12-03); not yet built.
+Status: **measured and dropped** (2026-12-03), decided by Claude under standing owner authority.
+Measured first: every route kept would be none. See §7.
 Source: plan §9 "The harvest window profiled" (2026-12-02) and §8 29, eighth item. Related:
 `m8-scale.md` (sizing the route cache, reverse fields), which this does not change.
 
@@ -83,3 +84,24 @@ would find again (ADR-0011 §4: a cache is a pure function of saved state).
 - **A budget-exhausted search generated about 600,000 cells.** Its box will rarely survive.
   That is right, and costs nothing over today.
 - **Memory.** Four numbers and a pointer more for each cached route.
+
+## 7. Measured, and dropped (2026-12-03)
+
+A scratch slice (`claude/route-keep-measure`, never merged) recorded each route search's box
+of expanded cells, grown by one. At each clearing of the routes it counted those the rule would
+keep. Village500 lived three times:
+
+| Window | Routes searched | Box untouched |
+|---|---|---|
+| Days 182–192, from the day-180 save | 1,013 | 0 |
+| Days 272–282, from the day-270 save | 1,224 | 0 |
+| Days 1–90 | 7,007 | 0 |
+
+**Not one route survives.** Every route starts at a home in the settlement, so its search always
+expands cells in the settlement's own tiles. Those are the tiles people wear every day, so every
+box is touched at every clearing. A finer test (each cell rather than a box) would fail the same
+way: the cells beside a home are walked daily.
+
+The cut cannot pay where people live, so it is not built. The screen's searches stay needed
+work. A cheaper screen, for example trying the walk's straight-line bound before searching, would
+change which plans pass, so it is not an exact cut and would need its own design.

@@ -13997,6 +13997,53 @@ and M6a gives rivers a daily flow.
     the two dashboard criteria; the notables tier's under-proposing (the criterion, or 20 runs a
     side); whether the node3 bench times a harvest; ADR-0046 (proposed); §8 23's fourteenth to
     twenty-first; picking salvage only to sell; giving up's slices 3 and 4; Unreal work.
+31. **What is open next, ranked (2026-12-03, made as 16 to 30 were, from a read-only survey on
+    `07302a32` of §7's "Not yet" and "Left" lines, the ADRs' "Deferred" and "Revisit when" sections,
+    plan §2's god tools against the wire and the web, the dashboard's grey rows and §9's coverage
+    passes; the survey's two main claims were checked by hand. Of 30, items 1–7 and 9 are done and
+    the eighth waits on long run 47107697757):**
+    1. *M6b's open items recorded truly* (records only). **Done** (2026-12-03). README's M6b row ends "Left open: trapped
+       rain, shared ditches, multi-segment banks, crossing scour and flood gates", but crossing
+       scour is built (`Collapse::Scour` in `civ-land/src/crossings.rs`, counted in
+       `HighWater.scoured_crossings`). Strike it, and carry the other four here, which no survey
+       since 16 has. Gate-neutral. Small.
+    2. *Floods and storms in the observer* (plan §2: "flood, drought, storm (M6)"; ADR-0022 §14).
+       The kernel has had `RaiseRiver`, `SendStorm`, `GetFlood` and `GetStorm` since wire 1.69; the
+       web sends and asks none of them (checked: no builder in `web/src`), its incidents panel drops
+       floods and storms, kinds 6 (high water) and 8 (storm damage) show as "other", and a chronicle
+       link to a flood or storm is plain text. Build the two tools from `Hydrography.reaches`, with
+       ADR-0022 §14's preview limited to what is certain, the panel's kinds, totals and episode
+       lists, and the two pages. Web only: no save, wire or kernel change. Gates: chain with a new
+       e2e spec. Medium.
+    3. *The Floods and storms row keeps the observer's floods out* (dashboard). ADR-0022 §14 says
+       statistics leave the observer's hazards out by origin, but `FloodsSeen::count`
+       (`civ-host/src/dashboard.rs`) counts every episode and high water whatever its `origin`
+       (checked). A fix that moves no figure today, since no dashboard world has an observer's
+       flood. Report only: grades proposed for "Floods and storms", "Harvest margins" and "Land",
+       whose criteria are the owner's. No save or wire change. Gates: chain. Small.
+    4. *Banks and ditches in lived worlds, counted before trapped rain or multi-segment banks*
+       (probe; item 1's leftovers). Count the banks and ditches built in the dashboard's five worlds
+       and the M6 and M11 demos on a scratch branch. Build only where banks stand, as an ADR-0022
+       §11 slice appended within saves 221; otherwise not due, as the vehicles were. Small, then
+       medium to large.
+    5. *The twenty-sixth coverage pass* (backlog E): a lone carrier's "carrying", a boat "taken",
+       one arrived ahead, a load set down, and the left-behind entry of a household with nobody
+       left. A scene for each, failing before. Tests only. Gates: chain. Small to medium.
+    6. *Giving up's priors without a source* (backlog E): `collapse_depletion` 0.6,
+       `stranger_access` 0.25 and `survival_margin` 0.25 (§9 NUDGE 2026-11-28). A short research
+       note against 05-02 and 05-06; changing them is the owner's. Gate-neutral. Small.
+    7. *Remove a deposit* (plan §2: "Place or remove resource deposits (M3)"). Only `PlaceDeposit`
+       exists (ADR-0010 §2), and removal was never built or decided against. A brief first:
+       settlements that know the body, a pit already open, the chronicle. The build would add a
+       command, an influence kind and a chronicle code within saves 221 and amend ADR-0010; the
+       amendment is the owner's if it changes ADR-0043 §3's knowledge. Medium.
+    8. *Blessing or cursing a household's or a firm's fortunes: a brief for the owner* (plan §2; §9
+       2026-10-08 "Not built"). Spoilage and making are not drawn, so the build needs a new draw and
+       an ADR-0016 amendment, which are the owner's; the brief is under standing authority. Small.
+    **Carried:** 30's eighth (the watched rows after long run 47107697757).
+    **Speed:** nothing over budget (bench 46681601317).
+    **Not due:** as 30 left it.
+    **Waiting on the owner (not ranked):** as in 30, unchanged.
 
 ---
 

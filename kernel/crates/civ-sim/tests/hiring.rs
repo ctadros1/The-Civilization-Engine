@@ -213,14 +213,24 @@ fn sheaves(sim: &mut Sim, e: PermanentId) {
     sim.people_mut_for_tests().forget_views();
 }
 
-/// Household `e`'s fields lie fallow and broken, to be prepared and sown; its grain `grain`.
+/// Household `e`'s fields lie fallow and broken, to be prepared and sown, and it holds the seed
+/// to sow them (short of hands, not of seed: ground the seed held cannot sow is neither prepared
+/// nor hired for); its grain `grain`.
 fn fallow(sim: &mut Sim, e: PermanentId, grain: f64) {
+    let mut area = 0.0;
     for f in sim.land_mut_for_tests().fields.iter_mut() {
         if f.household == e {
             f.stage = civ_land::FieldStage::Fallow;
             f.broken = true;
             f.work_h = 0.0;
             f.sheaves_kg = 0.0;
+            area += f.area_ha();
+        }
+    }
+    let c = crop(sim);
+    for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+        if x.id == e {
+            x.stores[c.seed_good] = x.stores[c.seed_good].max(area * c.seed_kg_per_ha);
         }
     }
     set_grain(sim, e, grain);

@@ -2279,7 +2279,11 @@ fn a_household_hires_preparing_only_for_the_ground_its_seed_sows() {
         "{one} hours offered for one field's seed ({one_field_h} h a field), {all} for all"
     );
     set_seed(&mut sim, 0.0);
-    assert_eq!(offer(&mut sim), None, "no seed, no ground prepared for hire");
+    assert_eq!(
+        offer(&mut sim),
+        None,
+        "no seed, no ground prepared for hire"
+    );
 }
 
 /// Hired sowing pays only from grain to spare (§8 21, twelfth, third slice; the coordinator's

@@ -87,6 +87,9 @@ pub struct NewOptions {
     /// others camped.
     pub neighbours: Vec<u32>,
     pub neighbours_known: bool,
+    /// The world's identity, which orders the events of an instant (a world made twice with
+    /// the same seed and identity lives the same life); a fresh one when absent.
+    pub identity: Option<[u8; 16]>,
 }
 
 /// The observer introduces technique `technique` (an id) to the eldest grown founder of the
@@ -125,26 +128,32 @@ pub fn new_world(
         .unwrap_or_else(|| content.default_preset().id.clone());
     let started = Instant::now();
     let mut last_stage = "";
-    let mut sim = Sim::create(
-        &NewWorld {
-            name: options.name.clone(),
-            seed: options.seed,
-            preset_id,
-            size_cells: options.size,
-            band_size: options.band,
-            neighbours: options.neighbours.clone(),
-            neighbours_known: options.neighbours_known,
-            regime_id: options.regime.clone().unwrap_or_default(),
-        },
-        content,
-        &mut |p| {
-            if p.stage != last_stage {
-                eprintln!("{:>4.0}%  {}", p.fraction * 100.0, p.stage);
-                last_stage = p.stage;
-            }
-        },
-        &AtomicBool::new(false),
-    )?;
+    let request = NewWorld {
+        name: options.name.clone(),
+        seed: options.seed,
+        preset_id,
+        size_cells: options.size,
+        band_size: options.band,
+        neighbours: options.neighbours.clone(),
+        neighbours_known: options.neighbours_known,
+        regime_id: options.regime.clone().unwrap_or_default(),
+    };
+    let mut sim = match options.identity {
+        Some(id) => Sim::create_for_tests(&request, content, id)?,
+        None => Sim::create(
+            &request,
+            content,
+            &mut |p| {
+                if p.stage != last_stage {
+                    eprintln!("{:>4.0}%  {}", p.fraction * 100.0, p.stage);
+                    last_stage = p.stage;
+                }
+            },
+            &AtomicBool::new(false),
+        )?,
+    };
+    // Printed so that this world can be made again exactly (`--identity`).
+    println!("identity {}", sim.meta().world_id_hex());
     let generated = started.elapsed();
     if options.families > 0 {
         let people = sim.send_families_to_hearth(options.families);

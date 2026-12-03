@@ -336,6 +336,10 @@ struct NewArgs {
     /// The founding groups know where the others camped.
     #[arg(long)]
     known: bool,
+    /// Make the world with this identity (32 hex digits, as `new` prints it) rather than a
+    /// fresh one: the same seed and identity make the same world and live the same life.
+    #[arg(long)]
+    identity: Option<String>,
 }
 
 #[derive(Subcommand)]
@@ -750,6 +754,20 @@ fn lan_address() -> Option<std::net::IpAddr> {
     (!ip.is_unspecified() && !ip.is_loopback()).then_some(ip)
 }
 
+/// A world identity from `--identity`'s 32 hex digits, or none when it was not given.
+fn parse_identity(hex: Option<&str>) -> anyhow::Result<Option<[u8; 16]>> {
+    let Some(hex) = hex else {
+        return Ok(None);
+    };
+    let bytes: Vec<u8> = (0..hex.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(hex.get(i..i + 2).unwrap_or("x"), 16))
+        .collect::<Result<_, _>>()?;
+    let id = <[u8; 16]>::try_from(bytes)
+        .map_err(|_| anyhow::anyhow!("--identity takes 32 hex digits, not {hex}"))?;
+    Ok(Some(id))
+}
+
 fn new(args: NewArgs) -> anyhow::Result<ExitCode> {
     let layout = paths::locate(args.folders.content, args.folders.saves, None)?;
     let content = commands::load_content(&layout.content)?;
@@ -768,6 +786,7 @@ fn new(args: NewArgs) -> anyhow::Result<ExitCode> {
             introduce: args.introduce,
             neighbours: args.neighbour,
             neighbours_known: args.known,
+            identity: parse_identity(args.identity.as_deref())?,
         },
     )?;
     Ok(ExitCode::SUCCESS)
@@ -993,19 +1012,7 @@ fn run_smoke(args: SmokeArgs) -> anyhow::Result<ExitCode> {
             Some((i, seed))
         }
     };
-    let identity = match &args.identity {
-        None => None,
-        Some(hex) => {
-            let bytes: Vec<u8> = (0..hex.len())
-                .step_by(2)
-                .map(|i| u8::from_str_radix(hex.get(i..i + 2).unwrap_or("x"), 16))
-                .collect::<Result<_, _>>()?;
-            Some(
-                <[u8; 16]>::try_from(bytes)
-                    .map_err(|_| anyhow::anyhow!("--identity takes 32 hex digits, not {hex}"))?,
-            )
-        }
-    };
+    let identity = parse_identity(args.identity.as_deref())?;
     println!("{}", smoke::header());
     let results = smoke::run(
         &content,

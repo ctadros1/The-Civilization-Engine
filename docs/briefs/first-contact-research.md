@@ -396,6 +396,23 @@ Mean years to the first sighting:
 - **Weakness.** It adds a decision the research does not quantify, and it models travel to the
   unknown, which the sources do not document.
 
+### 3.5 How far a hearth's smoke is seen (research gap, read 2026-12-03)
+
+The unseen-neighbours build set `smoke_sight_m = 3000` and `smoke_height_m = 10` as design priors
+with no source. A search found no measurement of a domestic hearth's smoke seen by eye. Two
+bounds exist:
+
+- **Below the prior:** ground smoke detectors 1–2 km from fires saw large fires (50–600 ha) on
+  most occasions, but only 30 % of fires of 1 ha or smaller. Small sources are hard to see even
+  at that range. These are instruments and wildfires, not eyes and hearths.
+- **Far above it:** deliberate signal smoke, made dense and lit on heights, is reported seen 20–50
+  miles (30–80 km) on the North American Plains. Those figures are secondary and unmeasured. Terrain and
+  the earth's curve set the limit.
+
+A household's cooking fire is far smaller than either, and its smoke disperses near the ground.
+A few kilometres on open ground, and less in a valley, stays the honest reading. The priors are
+kept as NUDGEs. A source that measures smoke from small fires seen by eye would replace them.
+
 ## 4. What remains uncertain
 
 - **No direct evidence for the first meeting.** No source records how two unacquainted farming
@@ -425,6 +442,11 @@ Mean years to the first sighting:
   per point. It shows the order of magnitude only.
 
 ## Sources
+
+Added 2026-12-03 for §3.5: [Smoke signal (Wikipedia)](https://en.wikipedia.org/wiki/Smoke_signal);
+[How do you send a smoke signal? (HowStuffWorks)](https://adventure.howstuffworks.com/survival/wilderness/how-to-send-smoke-signal.htm);
+[Fires and plumes (ESA GDA knowledge hub)](https://knowledge-hub-gda.esa.int/eo_capability/fires-and-plumes/);
+[Lidar smoke identification for early forest-fire detection (US patent text)](https://image-ppubs.uspto.gov/dirsearch-public/print/downloadPdf/7164468).
 
 Read in the source itself or its abstract:
 

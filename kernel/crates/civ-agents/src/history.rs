@@ -993,6 +993,11 @@ pub enum ChronicleKind {
     /// `number` 1 where it stayed over another plan it could carry out or 2 where staying was all
     /// it could do, and `name` that settlement's name. Told once in `stayed_told_days`.
     Stayed,
+    /// A household that gave up left goods behind it could not carry (giving up, brief §3.4,
+    /// §9.4(a); plan §8 30, fifth item): `people` its members as it set off, `settlement` the one
+    /// it moved to (none where it left by the map's edge), `place` its old home, `number` the
+    /// kilograms left, and `name` that settlement's name.
+    LeftBehind,
 }
 
 /// What happened to a road line, in a [`ChronicleKind::RoadLine`] entry. Numeric in saves: append
@@ -1469,6 +1474,22 @@ pub fn render(event: &ChronicleEvent, name_of: &dyn Fn(PermanentId) -> String) -
             } else {
                 " and stayed.".to_owned()
             }));
+            spans
+        }
+        ChronicleKind::LeftBehind => {
+            let kg = event.number.max(0.0).round() as i64;
+            let mut spans = match person(0) {
+                Some(eldest) => vec![Span::Text("The household of ".to_owned()), eldest],
+                None => vec![Span::Text("A household".to_owned())],
+            };
+            spans.push(Span::Text(format!(" left {kg} kg of goods behind")));
+            if event.settlement.is_some() {
+                spans.push(Span::Text(" on moving to ".to_owned()));
+                spans.push(settlement(event));
+                spans.push(Span::Text(".".to_owned()));
+            } else {
+                spans.push(Span::Text(" on leaving the valley.".to_owned()));
+            }
             spans
         }
         ChronicleKind::TakenIn => {

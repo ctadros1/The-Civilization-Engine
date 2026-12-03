@@ -7966,6 +7966,7 @@ fn chronicle_code(kind: ChronicleKind) -> u16 {
         ChronicleKind::RoadLine => 74,
         ChronicleKind::Exiled => 75,
         ChronicleKind::Stayed => 76,
+        ChronicleKind::LeftBehind => 77,
     }
 }
 
@@ -8047,6 +8048,7 @@ fn chronicle_kind(code: u16) -> Option<ChronicleKind> {
         74 => Some(ChronicleKind::RoadLine),
         75 => Some(ChronicleKind::Exiled),
         76 => Some(ChronicleKind::Stayed),
+        77 => Some(ChronicleKind::LeftBehind),
         _ => None,
     }
 }
@@ -16667,7 +16669,9 @@ mod tests {
         assert_eq!(chronicle_kind(75), Some(ChronicleKind::Exiled));
         assert_eq!(chronicle_code(ChronicleKind::Stayed), 76);
         assert_eq!(chronicle_kind(76), Some(ChronicleKind::Stayed));
-        assert_eq!(seen, 76, "codes 1 to 76, each read");
+        assert_eq!(chronicle_code(ChronicleKind::LeftBehind), 77);
+        assert_eq!(chronicle_kind(77), Some(ChronicleKind::LeftBehind));
+        assert_eq!(seen, 77, "codes 1 to 77, each read");
     }
 
     /// Each issue code a save may hold reads back as the kind written under it and no other, and

@@ -897,6 +897,29 @@ impl Population {
         let fuel: Vec<(usize, f64)> = pulled.iter().filter_map(|p| p.2).collect();
         let abandoned = self.leave_what_cannot_be_carried(ctx, household, &m, &payloads, &fuel);
         self.giving_up_tally.abandoned_kg += abandoned;
+        // What it could not carry, told as it goes (plan §8 30, fifth item): read where it was
+        // booked, before the household moves.
+        if abandoned >= 0.5
+            && let Some(x) = self.household(household)
+        {
+            let (people, home) = (x.members.clone(), x.home);
+            let to = match m.to {
+                MoveTo::Settlement(s) => Some(s),
+                MoveTo::Exit(_) => None,
+            };
+            let name = to
+                .and_then(|s| ctx.land.settlements.iter().find(|x| x.id == s))
+                .map_or_else(String::new, |s| s.name.clone());
+            self.chronicle_push(
+                ctx.now,
+                ChronicleKind::LeftBehind,
+                people,
+                to,
+                Some(home),
+                abandoned,
+                name,
+            );
+        }
         match m.to {
             MoveTo::Settlement(s) => {
                 self.giving_up_tally.moved += 1;

@@ -4235,3 +4235,83 @@ fn a_household_s_places_name_the_edges_it_knows() {
     );
     let _ = members;
 }
+
+/// §8 30, fifth item: a household that leaves goods behind on a move is told of in the chronicle,
+/// with the kilograms booked as abandoned and where it went; one leaving by the map's edge, as
+/// leaving the valley.
+#[test]
+fn what_a_move_left_behind_is_told() {
+    let (mut sim, _, b, household, _) = moving_scene();
+    let stone = sim
+        .rules()
+        .catalog
+        .goods
+        .iter()
+        .position(|g| g.id == "core:good/stone")
+        .expect("stone");
+    sim.people_mut_for_tests()
+        .households
+        .iter_mut()
+        .find(|(_, x)| x.id == household)
+        .expect("lives")
+        .1
+        .stores[stone] = 600.0;
+    let before = sim.people().giving_up_tally.abandoned_kg;
+    let _ = move_to_the_end(&mut sim, household);
+    let pop = sim.people();
+    let left = pop.giving_up_tally.abandoned_kg - before;
+    assert!(left > 0.0);
+    let e = pop
+        .chronicle
+        .iter()
+        .rev()
+        .find(|e| e.kind == civ_agents::history::ChronicleKind::LeftBehind)
+        .expect("told");
+    assert_eq!(e.settlement, Some(b));
+    assert!(
+        (e.number - left).abs() < 1e-6,
+        "{} against {left}",
+        e.number
+    );
+    let name_of = |id: PermanentId| pop.name_of(id);
+    let words = civ_agents::history::plain(&civ_agents::history::render(e, &name_of));
+    let to = sim
+        .land()
+        .settlements
+        .iter()
+        .find(|x| x.id == b)
+        .map(|x| x.name.clone())
+        .expect("the second settlement");
+    assert!(
+        words.starts_with("The household of ")
+            && words.contains(&format!(
+                " left {} kg of goods behind on moving to ",
+                left.round() as i64
+            ))
+            && words.ends_with(&format!("{to}.")),
+        "{words}"
+    );
+    // Leaving by the map's edge.
+    let (mut sim, household, _, _) = leaving_scene();
+    sim.people_mut_for_tests()
+        .households
+        .iter_mut()
+        .find(|(_, x)| x.id == household)
+        .expect("lives")
+        .1
+        .stores[stone] = 600.0;
+    to_minute(&mut sim, 23 * 60);
+    let pop = sim.people();
+    let e = pop
+        .chronicle
+        .iter()
+        .rev()
+        .find(|e| e.kind == civ_agents::history::ChronicleKind::LeftBehind)
+        .expect("told on leaving");
+    assert_eq!(e.settlement, None);
+    let words = civ_agents::history::plain(&civ_agents::history::render(e, &|_| String::new()));
+    assert!(
+        words.ends_with(" kg of goods behind on leaving the valley."),
+        "{words}"
+    );
+}

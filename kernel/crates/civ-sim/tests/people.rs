@@ -2134,6 +2134,22 @@ fn short_of_hands_at_the_sowing(
             .collect()
     };
     assert!(!neighbours.is_empty(), "the household has neighbours");
+    // It holds the seed to sow them: short of hands, not of seed (ground prepared beyond the
+    // seed held would lapse unsown, so it is neither prepared nor hired for).
+    let area: f64 = sim
+        .land()
+        .fields
+        .iter()
+        .filter(|f| fields.contains(&f.id))
+        .map(|f| f.area_ha())
+        .sum();
+    for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+        if x.id == employer
+            && let Some(kg) = x.stores.get_mut(crop.seed_good)
+        {
+            *kg = kg.max(area * crop.seed_kg_per_ha);
+        }
+    }
     sim.people_mut_for_tests().forget_views();
     (sim, employer, neighbours, fields, hire)
 }
@@ -2218,6 +2234,52 @@ fn a_household_short_of_hands_at_the_sowing_hires_them() {
         told.contains("preparing ground for wages") || told.contains("sowing for wages"),
         "{told}"
     );
+}
+
+/// Hired preparing is bounded by the seed held (§8 31, eleventh): a household short of hands
+/// offers to have prepared only the ground its seed will sow, the ground under way first, as its
+/// own members prepare; with no seed it hires none. Before, it paid hands to prepare ground that
+/// lapsed unsown.
+#[test]
+fn a_household_hires_preparing_only_for_the_ground_its_seed_sows() {
+    let (mut sim, employer, _, fields, _) = short_of_hands_at_the_sowing(|x, grain| {
+        if let Some(kg) = x.stores.get_mut(grain) {
+            *kg = 5000.0;
+        }
+    });
+    let rules = sim.rules().clone();
+    let crop = rules.catalog.crops[rules.people.farm.crop].clone();
+    let set_seed = |sim: &mut Sim, kg: f64| {
+        for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+            if x.id == employer {
+                x.stores[crop.seed_good] = kg;
+            }
+        }
+        sim.people_mut_for_tests().forget_views();
+    };
+    let offer = |sim: &mut Sim| {
+        sim.with_ctx_for_tests(|pop, ctx| pop.field_hire_for_tests(ctx, employer))
+            .map(|(_, hours, _)| hours)
+    };
+    let all = offer(&mut sim).expect("short of hands with the seed for all its ground");
+    assert!(fields.len() >= 2, "{} fields", fields.len());
+    // Seed for one field: the hours offered are no more than one field's preparing and sowing.
+    let one_ha = sim
+        .land()
+        .fields
+        .iter()
+        .find(|f| fields.contains(&f.id))
+        .map(|f| f.area_ha())
+        .expect("a field");
+    set_seed(&mut sim, one_ha * crop.seed_kg_per_ha);
+    let one = offer(&mut sim).unwrap_or(0.0);
+    let one_field_h = one_ha * (crop.prepare_h_per_ha + crop.sow_h_per_ha);
+    assert!(
+        one <= one_field_h + 1e-6 && one < all,
+        "{one} hours offered for one field's seed ({one_field_h} h a field), {all} for all"
+    );
+    set_seed(&mut sim, 0.0);
+    assert_eq!(offer(&mut sim), None, "no seed, no ground prepared for hire");
 }
 
 /// Hired sowing pays only from grain to spare (§8 21, twelfth, third slice; the coordinator's

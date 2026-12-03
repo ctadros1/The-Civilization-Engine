@@ -301,6 +301,23 @@ impl Population {
         let (mut thresh, mut sow) = (0.0, 0.0);
         let mut first: Option<(PermanentId, usize)> = None;
         let mut ids: Vec<PermanentId> = Vec::new();
+        // Ground is prepared only as far as the seed held sows it, the ground prepared or under
+        // way first (as the household's own preparing, `farm`): hands hired for more would
+        // prepare ground that lapses unsown.
+        let seed = stores_now(x, now, params, &ctx.catalog.goods)
+            .get(crop.seed_good)
+            .copied()
+            .unwrap_or(0.0)
+            .max(0.0);
+        let under_way = |f: &Field| {
+            f.stage == FieldStage::Prepared || (f.stage == FieldStage::Fallow && f.work_h > 0.0)
+        };
+        let mut committed_ha: f64 = fields
+            .iter()
+            .map(|&fi| &ctx.land.fields[fi as usize])
+            .filter(|f| usize::from(f.crop) == params.farm.crop && under_way(f))
+            .map(|f| f.area_ha())
+            .sum();
         for &fi in fields {
             let fi = fi as usize;
             let f = &ctx.land.fields[fi];
@@ -311,9 +328,15 @@ impl Population {
                 FieldStage::Reaped if f.unthreshed_kg() > 0.0 => {
                     thresh += crop.thresh_h_per_kg * f64::from(f.unthreshed_kg());
                 }
+                FieldStage::Fallow
+                    if !under_way(f)
+                        && seed + 1e-9 < (committed_ha + f.area_ha()) * crop.seed_kg_per_ha => {}
                 FieldStage::Fallow | FieldStage::Prepared
                     if matches!(f.task(crop, day), Some(FieldTask::Prepare | FieldTask::Sow)) =>
                 {
+                    if !under_way(f) {
+                        committed_ha += f.area_ha();
+                    }
                     sow += crate::farm::to_sow_h(f, crop);
                     ids.push(f.id);
                     if first.is_none_or(|(id, _)| f.id < id) {

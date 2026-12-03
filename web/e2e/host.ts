@@ -74,11 +74,20 @@ export async function demoPage(
 }
 
 /**
+ * The world identity a test's world is made with unless it names its own. The identity orders the
+ * events of an instant, so a world made without one draws a fresh one and lives a different life
+ * each run; a test asserting what emerges was then left to chance (chain 47063502998,
+ * 2026-12-03). With one identity, each test's world is the same every run.
+ */
+export const TEST_IDENTITY = "fc93fe8711a5b61bb38d2b7a54e04d02";
+
+/**
  * Makes a world with `civ-host new` in `saves` (for example lived some days), and waits up to
- * `timeoutMs`.
+ * `timeoutMs`. The world is made with [`TEST_IDENTITY`] unless `args` names an `--identity`.
  */
 export function makeWorld(saves: string, args: string[], timeoutMs = 120_000): void {
-  const done = spawnSync(hostBinary(), ["new", "--saves", saves, ...args], {
+  const identity = args.includes("--identity") ? [] : ["--identity", TEST_IDENTITY];
+  const done = spawnSync(hostBinary(), ["new", "--saves", saves, ...args, ...identity], {
     cwd: repo,
     encoding: "utf8",
     timeout: timeoutMs,

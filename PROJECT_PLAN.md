@@ -14055,6 +14055,15 @@ and M6a gives rivers a daily flow.
        unthreshed, so its yearly series has gaps (years 30 to 33 and 43; year 34's 127 t is several
        years). **Next:** count each season's sown hectares as sowing finishes, lived from the year-40
        save, against the households' outlook.
+    10. *A settlement's harvest told years late* (observer and dashboard; added 2026-12-03 from
+        item 9's read). `HarvestIn` (`population.rs`) is told only once no field of the settlement
+        is Sown or Reaped; in the fresh world 2 Sedgestead told none for years 30 to 33 and 43, and
+        127 t at once in year 34. **Lead:** a field still Reaped on 1 April (years 31, 44, 45 at
+        Sedgestead: 0.2 to 1.0 ha), eight months after its harvest, blocks the telling. The Food
+        prices row (`economy.rs` `harvests`) judges only the harvests told, so those years drop
+        out unseen. Find why a reaped field stays reaped (its household gone, away, or the
+        threshing never offered), fix at the source with a fail-before scene; the row's figures
+        may move. Gates: chain. Small to medium.
     **Carried:** 30's eighth, done (2026-12-03); long run 47177094014 on `48a8e6ce` answers the
     fourth item and reads the watched rows again.
     **Speed:** nothing over budget (bench 46681601317).

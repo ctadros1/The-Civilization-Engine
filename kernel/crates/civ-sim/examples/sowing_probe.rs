@@ -86,6 +86,33 @@ fn run(saves: &[PathBuf]) -> Result<(), String> {
                 food_kg(&sim, s.id),
             );
         }
+        for f in &sim.land().fields {
+            if f.stage != FieldStage::Reaped {
+                continue;
+            }
+            let h = sim.people().household(f.household);
+            println!(
+                "    reaped field {:?}: {:.2} ha, since {}, sheaves {:.4} kg at the field + {:.4} \
+                 at home, household {:?} ({} members, settlement {:?}), left_by {:?}, lease {}",
+                f.id,
+                f.area_ha(),
+                f.stage_since.date(),
+                f.sheaves_kg,
+                f.home_kg,
+                f.household,
+                h.map_or(0, |h| h.members.len()),
+                h.and_then(|h| h.settlement),
+                f.left_by,
+                f.lease.is_some(),
+            );
+            if let Some(h) = h {
+                for m in &h.members {
+                    if let Some(p) = sim.people().person(*m) {
+                        println!("      member {:?} aged {:.1}", m, p.age_years(sim.now()));
+                    }
+                }
+            }
+        }
         last = Some(sim);
     }
     let Some(sim) = last else {

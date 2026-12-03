@@ -64,6 +64,46 @@
             </div>
           </div>
           <div class="lens-legend" id="lens-legend" aria-live="polite" hidden></div>
+          <div class="tool-preview" id="tool-preview" role="group" aria-label="What the observer is about to do" hidden>
+            <p id="tool-preview-text"></p>
+            <div class="tool-preview-choices">
+              <span id="river-choices">
+                <select id="river-rise" aria-label="How high the river runs" title="How high the reach runs, against its mean flow" disabled>
+                  <option value="5">to 5 times its mean flow</option>
+                  <option value="10" selected>to 10 times its mean flow</option>
+                  <option value="20">to 20 times its mean flow</option>
+                  <option value="50">to 50 times its mean flow</option>
+                </select>
+                <select id="river-days" aria-label="Days the river runs high" title="Days the reach runs high" disabled>
+                  <option value="1">for a day</option>
+                  <option value="3" selected>for 3 days</option>
+                  <option value="7">for 7 days</option>
+                  <option value="14">for 14 days</option>
+                  <option value="30">for 30 days</option>
+                </select>
+              </span>
+              <span id="storm-choices">
+                <select id="storm-wind" aria-label="How strong the storm's wind is" title="How strong the storm's wind is" disabled>
+                  <option value="20">a gale (20 m/s)</option>
+                  <option value="28" selected>a storm (28 m/s)</option>
+                  <option value="33">hurricane force (33 m/s)</option>
+                  <option value="45">a great hurricane (45 m/s)</option>
+                </select>
+                <select id="storm-from" aria-label="Where the storm blows from" title="Where the storm blows from" disabled>
+                  <option value="0">from the north</option>
+                  <option value="45">from the north-east</option>
+                  <option value="90">from the east</option>
+                  <option value="135">from the south-east</option>
+                  <option value="180">from the south</option>
+                  <option value="225">from the south-west</option>
+                  <option value="270" selected>from the west</option>
+                  <option value="315">from the north-west</option>
+                </select>
+              </span>
+              <button id="tool-preview-go" type="button" class="primary">Send</button>
+              <button id="tool-preview-cancel" type="button">Cancel</button>
+            </div>
+          </div>
           <div class="map-hud" id="map-hud" hidden>
             <div class="readout" id="readout" aria-live="off">&nbsp;</div>
             <div class="scalebar" id="scalebar"><div class="bar" id="scalebar-bar"></div><span id="scalebar-text"></span></div>
@@ -170,6 +210,8 @@
               <option value="0,1.3,10">30% wetter over 10 years</option>
               <option value="4,0.7,0">4 °C warmer and 30% drier from tomorrow</option>
             </select>
+            <button id="raise-river" type="button" class="panel-tool" aria-pressed="false" title="Raise a river: click a river on the map to choose its reach, then send or cancel; it runs at the flow chosen for the days chosen, and where the water goes is the land's (Esc cancels)" disabled>Raise the river</button>
+            <button id="send-storm" type="button" class="panel-tool" aria-pressed="false" title="Send a storm: today's wind blows at the strength chosen from the direction chosen on every building, once you send it; the world's own storms are unchanged, and people meet it as they would any storm" disabled>Send a storm</button>
             <div class="panel-body" id="weather-body"></div>
           </section>
           <section class="panel knowledge-panel" id="knowledge-panel" aria-labelledby="knowledge-heading">

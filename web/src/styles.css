@@ -428,6 +428,24 @@ select {
   color: var(--danger, #e07a5f);
 }
 
+/* The observer's flood or storm, shown before it is sent (wire 1.69). */
+.tool-preview {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 2;
+  max-width: 30em;
+  font-size: 12px;
+  color: var(--text);
+  background: rgba(21, 25, 29, 0.92);
+  padding: 8px 10px;
+  border-radius: var(--radius);
+}
+
+.tool-preview p {
+  margin: 0 0 6px;
+}
+
 /* Side panels */
 .side {
   display: flex;

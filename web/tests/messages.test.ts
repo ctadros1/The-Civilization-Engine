@@ -165,6 +165,17 @@ describe("builders", () => {
     expect([body.strength(), body.settlement()]).toEqual([0.3499999940395355, 7n]);
   });
 
+  it("builds the observer's flood and storm (wire 1.69)", () => {
+    const river = W.Command.getRootAsCommand(bb(M.raiseRiver(12, 34.5, 3)));
+    expect(river.bodyType()).toBe(W.CommandBody.RaiseRiver);
+    const r = river.body(new W.RaiseRiver()) as W.RaiseRiver;
+    expect([r.reach(), r.dischargeM3s(), r.days()]).toEqual([12, 34.5, 3]);
+    const storm = W.Command.getRootAsCommand(bb(M.sendStorm(45, 270)));
+    expect(storm.bodyType()).toBe(W.CommandBody.SendStorm);
+    const st = storm.body(new W.SendStorm()) as W.SendStorm;
+    expect([st.windSpeedMs(), st.directionDeg()]).toEqual([45, 270]);
+  });
+
   it("builds the observer's agitator and a blessing or curse", () => {
     const sent = W.Command.getRootAsCommand(bb(M.sendAgitator(120, 340, 1)));
     expect(sent.bodyType()).toBe(W.CommandBody.SendAgitator);
@@ -1603,6 +1614,8 @@ describe("decoders", () => {
       outbreak: 1,
       open: true,
       conflagration: 0,
+      flood: 0,
+      storm: 0,
       quake: 0,
     };
     // The list, with where the next page goes on from.
@@ -1661,6 +1674,8 @@ describe("decoders", () => {
           words: "A fire at Hazelford since 02:14 on 3 May of year 2: 4 buildings caught so far; it burns",
         },
       ],
+      floods: [],
+      storms: [],
       quakes: [],
     });
     // An incident's page: its steps and links, and its layers kept apart.
@@ -1899,6 +1914,150 @@ describe("decoders", () => {
     const q = W.Query.getRootAsQuery(new flatbuffers.ByteBuffer(M.getQuake(2)));
     expect(q.bodyType()).toBe(W.QueryBody.GetQuake);
     expect((q.body(new W.GetQuake()) as W.GetQuake).id()).toBe(2);
+  });
+
+  it("decodes floods and storms in the incidents and their pages, and builds their queries (wire 1.69)", () => {
+    const row = (b: flatbuffers.Builder, kind: number, id: number): flatbuffers.Offset => {
+      const who = b.createString(kind === 6 ? "Reach 12" : "The hut of Ada's household");
+      const happened = b.createString(
+        kind === 6 ? "rose to peak discharge 90.0 m³/s (stage 0.00 m)" : "covering torn under wind speed 45.0 m/s",
+      );
+      const known = b.createString("No sightings recorded");
+      const polity = b.createString("No gathering was told of it");
+      W.IncidentRow.startIncidentRow(b);
+      W.IncidentRow.addKind(b, kind);
+      W.IncidentRow.addId(b, id);
+      W.IncidentRow.addMinute(b, 1440n * 400n);
+      W.IncidentRow.addAt(b, W.Vec2.createVec2(b, 120, 340));
+      W.IncidentRow.addWho(b, 77n);
+      W.IncidentRow.addWhoName(b, who);
+      W.IncidentRow.addHappened(b, happened);
+      W.IncidentRow.addKnown(b, known);
+      W.IncidentRow.addPolity(b, polity);
+      W.IncidentRow.addObserver(b, 4);
+      if (kind === 6) W.IncidentRow.addFlood(b, 2);
+      else W.IncidentRow.addStorm(b, 3);
+      return W.IncidentRow.endIncidentRow(b);
+    };
+    const floodWords = "Flood on reach 12 at Hazelford, from 3 May of year 2: peak discharge 90.0 m³/s; 2 buildings flooded";
+    const stormWords = "Storm at Hazelford, from 3 May of year 2: peak wind speed 45.0 m/s; 4 buildings damaged; it runs";
+    const flood = {
+      id: 2,
+      reach: 12,
+      settlement: 5,
+      began: 1440 * 400,
+      ended: 1440 * 403,
+      peakDischargeM3s: 90,
+      peakDepthM: 0,
+      buildingsFlooded: 2,
+      fieldsSubmerged: 1,
+      spoiledKg: 12.5,
+      observer: 4,
+      words: floodWords,
+    };
+    const storm = {
+      id: 3,
+      settlement: 5,
+      began: 1440 * 400,
+      ended: -1,
+      peakWindSpeedMs: 45,
+      buildingsDamaged: 4,
+      observer: 4,
+      words: stormWords,
+    };
+    const floodRow = (b: flatbuffers.Builder) =>
+      W.FloodRow.createFloodRow(b, 2, 12, 5n, 1440n * 400n, 1440n * 403n, 90, 0, 2, 1, 12.5, 4, b.createString(floodWords));
+    const stormRow = (b: flatbuffers.Builder) =>
+      W.StormRow.createStormRow(b, 3, 5n, 1440n * 400n, -1n, 45, 4, 4, b.createString(stormWords));
+    // The list carries each flood and storm beside their rows.
+    let b = new flatbuffers.Builder(1024);
+    const rows = W.Incidents.createRowsVector(b, [row(b, 8, 1), row(b, 6, 1)]);
+    const totals = W.Incidents.createTotalsVector(b, [
+      W.IncidentTotal.createIncidentTotal(b, 6, 1, 1, 0, 1),
+      W.IncidentTotal.createIncidentTotal(b, 8, 4, 4, 0, 4),
+    ]);
+    const floods = W.Incidents.createFloodsVector(b, [floodRow(b)]);
+    const storms = W.Incidents.createStormsVector(b, [stormRow(b)]);
+    W.Incidents.startIncidents(b);
+    W.Incidents.addMinute(b, 1440n * 401n);
+    W.Incidents.addRows(b, rows);
+    W.Incidents.addTotals(b, totals);
+    W.Incidents.addFloods(b, floods);
+    W.Incidents.addStorms(b, storms);
+    const list = W.Incidents.endIncidents(b);
+    let body = M.decodeResponse(finish(b, W.Response.createResponse(b, W.ResponseBody.Incidents, list)));
+    expect(body.kind).toBe("incidents");
+    if (body.kind !== "incidents") return;
+    expect(body.incidents.floods).toEqual([flood]);
+    expect(body.incidents.storms).toEqual([storm]);
+    expect(body.incidents.rows.map((r) => [r.kind, r.id, r.flood, r.storm, r.whoName])).toEqual([
+      [8, 1, 0, 3, "The hut of Ada's household"],
+      [6, 1, 2, 0, "Reach 12"],
+    ]);
+    // A flood's page: its cause, what it did, and its high waters.
+    b = new flatbuffers.Builder(1024);
+    let r = floodRow(b);
+    let cause = b.createString("Affected by 1 recorded observer input(s): [4]");
+    let link = W.IncidentLink.createIncidentLink(b, 0, 0, 4n, b.createString("brought by the observer"));
+    let weather = b.createString("Weather at peak flow was not recorded");
+    let incidents = W.FloodInfo.createIncidentsVector(b, [row(b, 6, 1)]);
+    let summary = W.FloodInfo.createSummaryVector(b, [b.createString("Total buildings flooded: 2")]);
+    W.FloodInfo.startFloodInfo(b);
+    W.FloodInfo.addRow(b, r);
+    W.FloodInfo.addCause(b, cause);
+    W.FloodInfo.addCauseLink(b, link);
+    W.FloodInfo.addWeather(b, weather);
+    W.FloodInfo.addIncidents(b, incidents);
+    W.FloodInfo.addSummary(b, summary);
+    let info = W.FloodInfo.endFloodInfo(b);
+    body = M.decodeResponse(finish(b, W.Response.createResponse(b, W.ResponseBody.FloodInfo, info)));
+    expect(body.kind).toBe("flood");
+    if (body.kind !== "flood") return;
+    expect(body.flood.row).toEqual(flood);
+    expect(body.flood.cause).toBe("Affected by 1 recorded observer input(s): [4]");
+    expect(body.flood.causeLink).toEqual({ relation: "caused_by", target: "influence", id: 4, words: "brought by the observer" });
+    expect(body.flood.weather).toBe("Weather at peak flow was not recorded");
+    expect(body.flood.incidents.map((x) => [x.kind, x.id, x.flood])).toEqual([[6, 1, 2]]);
+    expect(body.flood.summary).toEqual(["Total buildings flooded: 2"]);
+    // A storm's page: its cause, its wind, and the coverings it tore.
+    b = new flatbuffers.Builder(1024);
+    r = stormRow(b);
+    cause = b.createString("Affected by 1 recorded observer input(s): [4]");
+    link = W.IncidentLink.createIncidentLink(b, 0, 0, 4n, b.createString("sent by the observer"));
+    weather = b.createString("peak wind speed 45.0 m/s");
+    incidents = W.StormInfo.createIncidentsVector(b, [row(b, 8, 1), row(b, 8, 2)]);
+    summary = W.StormInfo.createSummaryVector(b, [b.createString("Buildings damaged: 4")]);
+    W.StormInfo.startStormInfo(b);
+    W.StormInfo.addRow(b, r);
+    W.StormInfo.addCause(b, cause);
+    W.StormInfo.addCauseLink(b, link);
+    W.StormInfo.addWeather(b, weather);
+    W.StormInfo.addIncidents(b, incidents);
+    W.StormInfo.addSummary(b, summary);
+    info = W.StormInfo.endStormInfo(b);
+    body = M.decodeResponse(finish(b, W.Response.createResponse(b, W.ResponseBody.StormInfo, info)));
+    expect(body.kind).toBe("storm");
+    if (body.kind !== "storm") return;
+    expect(body.storm.row).toEqual(storm);
+    expect(body.storm.weather).toBe("peak wind speed 45.0 m/s");
+    expect(body.storm.incidents.map((x) => [x.kind, x.id, x.storm])).toEqual([
+      [8, 1, 3],
+      [8, 2, 3],
+    ]);
+    expect(body.storm.summary).toEqual(["Buildings damaged: 4"]);
+    // A page with no row reads as an empty one rather than failing.
+    b = new flatbuffers.Builder(64);
+    W.StormInfo.startStormInfo(b);
+    info = W.StormInfo.endStormInfo(b);
+    body = M.decodeResponse(finish(b, W.Response.createResponse(b, W.ResponseBody.StormInfo, info)));
+    expect(body.kind === "storm" && body.storm.row.ended).toBe(-1);
+    // The queries.
+    const fq = W.Query.getRootAsQuery(new flatbuffers.ByteBuffer(M.getFlood(2)));
+    expect(fq.bodyType()).toBe(W.QueryBody.GetFlood);
+    expect((fq.body(new W.GetFlood()) as W.GetFlood).id()).toBe(2);
+    const sq = W.Query.getRootAsQuery(new flatbuffers.ByteBuffer(M.getStorm(3)));
+    expect(sq.bodyType()).toBe(W.QueryBody.GetStorm);
+    expect((sq.body(new W.GetStorm()) as W.GetStorm).id()).toBe(3);
   });
 
   it("decodes a raster tile response", () => {

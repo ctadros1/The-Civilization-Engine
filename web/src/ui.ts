@@ -103,6 +103,7 @@ import type {
   WorldInfo,
 } from "./net/messages.js";
 import { activityColour, cssColour, optionActivityName } from "./people.js";
+import { riverPreview, stormPreview } from "./godtools.js";
 import type { AppState, FirmPage, Selection, Store } from "./state.js";
 
 export interface Actions {
@@ -154,6 +155,9 @@ export interface Actions {
   openConflagration(id: number): void;
   /** Opens a shaking's page in the Incidents panel (wire 1.91). */
   openQuake(id: number): void;
+  /** Opens a flood's page or a storm's in the Incidents panel (wire 1.69). */
+  openFlood(id: number): void;
+  openStorm(id: number): void;
   closeIncidentPage(): void;
   /** Centres the map on a point, metres (the camera moves only when asked). */
   locate(xM: number, yM: number): void;
@@ -190,6 +194,17 @@ export interface Actions {
   setPlacingWave(on: boolean, households: number, days: number, months: number): void;
   /** Arms or disarms the tool that sets alight the building clicked (M6b slice BC). */
   setPlacingFire(on: boolean): void;
+  /** Arms or disarms the tool that chooses the river reach clicked, to preview its rise (wire
+   * 1.69). */
+  setPlacingRiver(on: boolean): void;
+  /** Shows the storm's preview, or closes it (wire 1.69). */
+  previewStorm(): void;
+  /** Closes the flood's or storm's preview without sending it. */
+  closeToolPreview(): void;
+  /** Raise reach `reach` to `dischargeM3s` for `days` days (god tool, wire 1.69, ADR-0022 §14). */
+  raiseRiver(reach: number, dischargeM3s: number, days: number): Promise<void>;
+  /** Send a storm today of `windMs` from `fromDeg` (god tool, wire 1.69, ADR-0022 §14). */
+  sendStorm(windMs: number, fromDeg: number): Promise<void>;
   /** Hold back the rain for `months` months, `depth` standard deviations dry (god tool, M6a
    * slice BA). */
   drought(months: number, depth: number): Promise<void>;
@@ -620,6 +635,21 @@ export function bindUi(store: Store, actions: Actions): void {
   }
   const setFire = $<HTMLButtonElement>("set-fire");
   setFire.addEventListener("click", () => actions.setPlacingFire(setFire.getAttribute("aria-pressed") !== "true"));
+  // The flood and the storm (wire 1.69, ADR-0022 §14): each is shown before it is sent.
+  const raiseRiverTool = $<HTMLButtonElement>("raise-river");
+  raiseRiverTool.addEventListener("click", () =>
+    actions.setPlacingRiver(raiseRiverTool.getAttribute("aria-pressed") !== "true"),
+  );
+  $<HTMLButtonElement>("send-storm").addEventListener("click", () => actions.previewStorm());
+  const toolChoices = ["river-rise", "river-days", "storm-wind", "storm-from"].map((id) => $<HTMLSelectElement>(id));
+  for (const c of toolChoices) c.addEventListener("change", () => renderToolPreview(store.state));
+  $<HTMLButtonElement>("tool-preview-cancel").addEventListener("click", () => actions.closeToolPreview());
+  $<HTMLButtonElement>("tool-preview-go").addEventListener("click", () => {
+    const p = store.state.toolPreview;
+    const [rise, days, wind, from] = toolChoices.map((c) => Number(c.value));
+    if (p?.kind === "river") void actions.raiseRiver(p.reach, p.dischargeM3s * (rise || 10), days || 3);
+    else if (p?.kind === "storm") void actions.sendStorm(wind || 28, from || 0);
+  });
   const holdRain = $<HTMLButtonElement>("hold-rain");
   holdRain.addEventListener("click", () => {
     const months = Number($<HTMLSelectElement>("drought-months").value) || 12;
@@ -1796,6 +1826,8 @@ export function bindUi(store: Store, actions: Actions): void {
               if (kind === 3) actions.openOutbreak(id);
               else if (kind === 5) actions.openConflagration(id);
               else if (kind === 12) actions.openQuake(id);
+              else if (kind === 7) actions.openFlood(id);
+              else if (kind === 9) actions.openStorm(id);
               else actions.openIncident(kind, id);
               $("incidents-panel").scrollIntoView({ block: "nearest" });
             });
@@ -2857,7 +2889,7 @@ export function bindUi(store: Store, actions: Actions): void {
   /** Whom an incident's words begin with, as a link: a person to focus, or a building that burned
    * or was shaken, to find on the map. */
   const whoLink = (r: IncidentRow): HTMLElement =>
-    r.kind === 4 || r.kind === 11
+    r.kind === 4 || r.kind === 6 || r.kind === 8 || r.kind === 11
       ? link(r.whoName, () => actions.locate(r.at[0], r.at[1]))
       : link(r.whoName, () => actions.focusPerson(r.who));
   const incidentItem = (r: IncidentRow): HTMLElement => {
@@ -2971,7 +3003,11 @@ export function bindUi(store: Store, actions: Actions): void {
                     ? link(capitalise(l.words), () => actions.openConflagration(l.id))
                     : l.target === "quake"
                       ? link(capitalise(l.words), () => actions.openQuake(l.id))
-                      : capitalise(l.words),
+                      : l.target === "flood"
+                        ? link(capitalise(l.words), () => actions.openFlood(l.id))
+                        : l.target === "storm"
+                          ? link(capitalise(l.words), () => actions.openStorm(l.id))
+                          : capitalise(l.words),
             ),
           ),
         ),
@@ -3091,6 +3127,60 @@ export function bindUi(store: Store, actions: Actions): void {
     if (page.error) nodes.push(el("p", { className: "note", text: `Not up to date: ${page.error}` }));
     return nodes;
   };
+  /** A flood's page or a storm's (wire 1.69): its words, cause and weather, what it did, and
+   * its high waters or the coverings it tore. */
+  const episodePageNodes = (
+    page: NonNullable<AppState["floodPage"]> | NonNullable<AppState["stormPage"]>,
+    cls: "flood" | "storm",
+  ): Node[] => {
+    const back = link("Back to the incidents", () => actions.closeIncidentPage());
+    back.classList.add("incident-back");
+    const what = cls === "flood" ? "flood" : "storm";
+    if (!page.info) {
+      return [
+        back,
+        page.error
+          ? el("p", { className: "form-error", text: `The ${what} could not be read: ${page.error}` })
+          : el("p", { className: "empty", text: "Asking the host…" }),
+      ];
+    }
+    const e = page.info;
+    const nodes: Node[] = [
+      back,
+      el("h3", { className: `${cls}-title`, text: `${e.row.words}.` }),
+      el("p", { className: `${cls}-cause`, text: `${e.cause}.` }),
+    ];
+    if (e.weather) nodes.push(el("p", { className: `${cls}-weather`, text: `${capitalise(e.weather)}.` }));
+    nodes.push(
+      layerBlock("layer-truth", "What it did (the kernel's truth)", e.summary),
+      el("h4", {
+        text: cls === "flood" ? `Its high waters (${e.incidents.length})` : `Coverings it tore (${e.incidents.length})`,
+      }),
+      e.incidents.length === 0
+        ? el("p", { className: "empty", text: cls === "flood" ? "None recorded." : "Every covering held." })
+        : el("ol", { className: `incidents ${cls}-incidents` }, ...e.incidents.map(incidentItem)),
+    );
+    if (page.error) nodes.push(el("p", { className: "note", text: `Not up to date: ${page.error}` }));
+    return nodes;
+  };
+  /** A list of floods or storms with a way to each one's page. */
+  const episodeList = (
+    heading: string,
+    cls: "flood" | "storm",
+    rows: { id: number; words: string; observer: number }[],
+    open: (id: number) => void,
+  ): Node[] => [
+    el("h4", { text: heading }),
+    el(
+      "ul",
+      { className: `${cls}s` },
+      ...rows.map((x) => {
+        const go = link("Open", () => open(x.id));
+        go.classList.add(`${cls}-open`);
+        return el("li", { className: cls }, `${x.words}${x.observer > 0 ? " (the observer's)" : ""}. `, go);
+      }),
+    ),
+  ];
   const renderIncidents = (state: AppState) => {
     const world = state.snapshot?.world ?? null;
     const key = [
@@ -3103,6 +3193,8 @@ export function bindUi(store: Store, actions: Actions): void {
       state.outbreakPage,
       state.conflagrationPage,
       state.quakePage,
+      state.floodPage,
+      state.stormPage,
     ];
     if (key.length === incidentsRenderKey.length && key.every((k, i) => k === incidentsRenderKey[i])) return;
     incidentsRenderKey = key;
@@ -3120,6 +3212,14 @@ export function bindUi(store: Store, actions: Actions): void {
     }
     if (state.quakePage) {
       incidentsBody.replaceChildren(...quakePageNodes(state.quakePage));
+      return;
+    }
+    if (state.floodPage) {
+      incidentsBody.replaceChildren(...episodePageNodes(state.floodPage, "flood"));
+      return;
+    }
+    if (state.stormPage) {
+      incidentsBody.replaceChildren(...episodePageNodes(state.stormPage, "storm"));
       return;
     }
     if (state.incidentPage) {
@@ -3192,6 +3292,12 @@ export function bindUi(store: Store, actions: Actions): void {
           }),
         ),
       );
+    }
+    if ((state.incidentKind === 0 || state.incidentKind === 6) && inc.floods.length > 0) {
+      nodes.push(...episodeList("Floods", "flood", inc.floods, actions.openFlood));
+    }
+    if ((state.incidentKind === 0 || state.incidentKind === 8) && inc.storms.length > 0) {
+      nodes.push(...episodeList("Storms", "storm", inc.storms, actions.openStorm));
     }
     if ((state.incidentKind === 0 || state.incidentKind === 11) && inc.quakes.length > 0) {
       nodes.push(
@@ -3374,6 +3480,30 @@ export function bindUi(store: Store, actions: Actions): void {
 
   const commandControls = () =>
     document.querySelectorAll<HTMLButtonElement | HTMLSelectElement | HTMLInputElement>(COMMAND_CONTROLS);
+  /** The flood or storm about to be sent, in words that say only what is certain (ADR-0022 §14). */
+  const toolPreviewBox = $("tool-preview");
+  const renderToolPreview = (state: AppState) => {
+    const p = state.toolPreview;
+    const world = state.snapshot?.world ?? null;
+    toolPreviewBox.hidden = !p || !world;
+    if (!p || !world) return;
+    const go = $<HTMLButtonElement>("tool-preview-go");
+    go.disabled = state.connection.state !== "open";
+    const choice = (id: string): number => Number($<HTMLSelectElement>(id).value);
+    $("river-choices").hidden = p.kind !== "river";
+    $("storm-choices").hidden = p.kind !== "storm";
+    if (p.kind === "river") {
+      const rise = choice("river-rise") || 10;
+      const reach = { id: p.reach, widthM: p.widthM, dischargeM3s: p.dischargeM3s };
+      const days = choice("river-days") || 3;
+      setText($("tool-preview-text"), riverPreview(reach, p.dischargeM3s * rise, days, p.flow));
+      setText(go, "Raise it");
+    } else {
+      const today = state.snapshot?.clock?.weather ?? null;
+      setText($("tool-preview-text"), stormPreview(choice("storm-wind") || 28, choice("storm-from"), today));
+      setText(go, "Send it");
+    }
+  };
   const render = (state: AppState) => {
     // A spectator's command controls are locked after everything else has rendered; a driver's
     // are unlocked first, so the render below decides them as usual (ADR-0039 §6).
@@ -3483,6 +3613,18 @@ export function bindUi(store: Store, actions: Actions): void {
     fire.disabled = !open || !world;
     fire.setAttribute("aria-pressed", String(state.placingFire));
     fire.classList.toggle("active", state.placingFire);
+    // The flood and the storm (wire 1.69): a reach chosen on the map, a storm today.
+    const river = $<HTMLButtonElement>("raise-river");
+    river.disabled = !open || !world;
+    river.setAttribute("aria-pressed", String(state.placingRiver));
+    river.classList.toggle("active", state.placingRiver);
+    const storm = $<HTMLButtonElement>("send-storm");
+    storm.disabled = !open || !world;
+    storm.setAttribute("aria-pressed", String(state.toolPreview?.kind === "storm"));
+    for (const id of ["river-rise", "river-days", "storm-wind", "storm-from"]) {
+      $<HTMLSelectElement>(id).disabled = !open || !world;
+    }
+    renderToolPreview(state);
     renderSpeeds(state);
     renderConnection(state);
     renderBanner(state);

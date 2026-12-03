@@ -53,6 +53,7 @@ import { depositAt, depositLook } from "../deposits.js";
 import { landAt, landKind, landLook } from "../land.js";
 import { DITCH_COLOUR, PALISADE_COLOUR, changedTiles, detailTilesOver, earthworkAt, earthworkLook, sectorLook } from "../earthworks.js";
 import { fieldAt, fieldLook } from "../fields.js";
+import { nearestReach } from "../godtools.js";
 import type { HostClient } from "../net/client.js";
 import { TRAIL_COLOUR, pathAt, smoothed, trailLook, wornPixels } from "../paths.js";
 import {
@@ -99,6 +100,7 @@ import {
   type GoodInfo,
   type Hydrography,
   type PathsInfo,
+  type Reach,
   type BandBrief,
   type PersonBrief,
   type SettlementBrief,
@@ -887,6 +889,18 @@ export class MapView {
     return buildingAt(this.buildings, xM, yM);
   }
 
+  /** The river reach whose line passes nearest a point in metres, within a dozen pixels or 50 m
+   * (the river tool's target, wire 1.69). */
+  reachNear(xM: number, yM: number): Reach | null {
+    if (!this.hydro) return null;
+    return nearestReach(this.hydro.reaches, xM, yM, Math.max(50, 12 / this.scale));
+  }
+
+  /** The rivers' flow today against their mean, null when not read. */
+  riverFlow(): number | null {
+    return this.water?.flow ?? null;
+  }
+
   /** The buildings, as the host last listed them. */
   setBuildings(buildings: BuildingInfo[]): void {
     this.buildings = buildings;
@@ -1576,6 +1590,11 @@ export class MapView {
       detailTiles: [...this.tiles.values()].filter((t) => t.patch).length,
       detailVisible: this.detail.visible && this.wantsDetail(),
       reaches: this.hydro?.reaches.length ?? 0,
+      // Wire 1.69: each reach's number, mean flow and the middle of its line, for the river tool.
+      rivers: (this.hydro?.reaches ?? []).map((r) => {
+        const k = 2 * Math.floor(r.points.length / 4);
+        return { id: r.id, dischargeM3s: r.dischargeM3s, x: r.points[k] ?? 0, y: r.points[k + 1] ?? 0 };
+      }),
       people: this.people.length,
       tripsCached: this.trips.size,
       settlements: this.settlements.map((s) => s.name),

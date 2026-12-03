@@ -11,6 +11,8 @@ export const INCIDENT_KINDS: { code: number; label: string }[] = [
   { code: 1, label: "Takings" },
   { code: 2, label: "Illness" },
   { code: 4, label: "Fires" },
+  { code: 6, label: "High water" },
+  { code: 8, label: "Storm damage" },
   { code: 10, label: "Waits at crossings and gates" },
   { code: 11, label: "Shaken buildings" },
 ];
@@ -23,11 +25,15 @@ export function kindClass(kind: number): string {
       ? "illness"
       : kind === 4
         ? "fire"
-        : kind === 10
-          ? "wait"
-          : kind === 11
-            ? "shaken"
-            : "other";
+        : kind === 6
+          ? "high-water"
+          : kind === 8
+            ? "storm-damage"
+            : kind === 10
+              ? "wait"
+              : kind === 11
+                ? "shaken"
+                : "other";
 }
 
 function count(n: number, one: string, many: string): string {
@@ -56,6 +62,19 @@ export function totalsLine(t: IncidentTotal): string {
     if (t.all === 0) return "Fires: none";
     const observer = t.observer > 0 ? `; ${t.observer} the observer's` : "";
     return `Fires: ${count(t.all, "building burned", "buildings burned")}${observer}`;
+  }
+  if (t.kind === 6) {
+    // A reach above its banks (wire 1.69); nobody in the world tells of high water as such yet,
+    // so only the truth is counted.
+    if (t.all === 0) return "High water: none";
+    const observer = t.observer > 0 ? `; ${t.observer} the observer's` : "";
+    return `High water: ${count(t.all, "time a reach rose above its banks", "times a reach rose above its banks")}${observer}`;
+  }
+  if (t.kind === 8) {
+    // A building's covering torn by the wind (wire 1.69).
+    if (t.all === 0) return "Storm damage: none";
+    const observer = t.observer > 0 ? `; ${t.observer} the observer's` : "";
+    return `Storm damage: ${count(t.all, "covering torn", "coverings torn")}${observer}`;
   }
   if (t.kind === 10) {
     // A wait of a quarter of an hour or more at a crossing or a gate (wire 1.85).

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { curveBars, kindClass, stepText, stepWhen, totalsLine } from "../src/incidents.js";
+import { INCIDENT_KINDS, curveBars, kindClass, stepText, stepWhen, totalsLine } from "../src/incidents.js";
 
 const DAY = 1440;
 
@@ -33,6 +33,21 @@ describe("the Incidents panel's words", () => {
       "Shaken buildings: 3 fell or cracked; 3 the observer's",
     );
     expect(kindClass(11)).toBe("shaken");
+    // Wire 1.69: high water and storm damage, counted by the truth alone, never "other".
+    expect(totalsLine({ kind: 6, all: 0, known: 0, polity: 0, observer: 0 })).toBe("High water: none");
+    expect(totalsLine({ kind: 6, all: 1, known: 0, polity: 0, observer: 1 })).toBe(
+      "High water: 1 time a reach rose above its banks; 1 the observer's",
+    );
+    expect(totalsLine({ kind: 6, all: 3, known: 1, polity: 0, observer: 0 })).toBe(
+      "High water: 3 times a reach rose above its banks",
+    );
+    expect(totalsLine({ kind: 8, all: 0, known: 0, polity: 0, observer: 0 })).toBe("Storm damage: none");
+    expect(totalsLine({ kind: 8, all: 4, known: 4, polity: 0, observer: 4 })).toBe(
+      "Storm damage: 4 coverings torn; 4 the observer's",
+    );
+    expect(kindClass(6)).toBe("high-water");
+    expect(kindClass(8)).toBe("storm-damage");
+    expect(INCIDENT_KINDS.map((k) => k.code)).toEqual([0, 1, 2, 4, 6, 8, 10, 11]);
   });
 
   it("tells a step as precisely as it is known, and never invents an hour", () => {

@@ -1054,6 +1054,21 @@ const plague = (person: number, disease: number): Promise<void> =>
 /** Shakes the ground over the whole map; what fell shows in the snapshot that follows. */
 const shake = (strength: number): Promise<void> => influence(M.shake(strength, 0n), "The ground shook");
 
+/** Raises river reach `reach` to `dischargeM3s` for `days` days (wire 1.69, ADR-0022 §14). */
+function raiseRiver(reach: number, dischargeM3s: number, days: number): Promise<void> {
+  store.update({ toolPreview: null });
+  return influence(M.raiseRiver(reach, dischargeM3s, days), "The river was raised");
+}
+
+/** Sends a storm today of `windMs` from `fromDeg`, then asks for the weather again at once: the
+ * day's wind shows before the next day is lived (wire 1.69, ADR-0022 §14). */
+async function sendStorm(windMs: number, fromDeg: number): Promise<void> {
+  store.update({ toolPreview: null });
+  await influence(M.sendStorm(windMs, fromDeg), "A storm was sent");
+  weatherKey = "";
+  void syncWeather();
+}
+
 /** Holds back the rain, then asks for the weather again at once: the hold shows before the next
  * day is lived. */
 async function drought(months: number, depth: number): Promise<void> {
@@ -1093,6 +1108,8 @@ async function syncIncidents(): Promise<void> {
       outbreakPage: null,
       conflagrationPage: null,
       quakePage: null,
+      floodPage: null,
+      stormPage: null,
     });
   }
   const rev = s.snapshot?.incidentsRev ?? 0;
@@ -1124,6 +1141,10 @@ async function syncIncidents(): Promise<void> {
     if (conflagration) void loadConflagration(conflagration.id);
     const quake = store.state.quakePage;
     if (quake) void loadQuake(quake.id);
+    const flood = store.state.floodPage;
+    if (flood) void loadFlood(flood.id);
+    const storm = store.state.stormPage;
+    if (storm) void loadStorm(storm.id);
     void syncIncidents();
   }
 }
@@ -1204,53 +1225,75 @@ async function loadQuake(id: number): Promise<void> {
   }
 }
 
+async function loadFlood(id: number): Promise<void> {
+  try {
+    const info = await client.flood(id);
+    if (store.state.floodPage?.id === id) store.update({ floodPage: { id, info, error: null } });
+  } catch (e) {
+    const page = store.state.floodPage;
+    if (page?.id === id) store.update({ floodPage: { ...page, error: errorText(e) } });
+  }
+}
+
+async function loadStorm(id: number): Promise<void> {
+  try {
+    const info = await client.storm(id);
+    if (store.state.stormPage?.id === id) store.update({ stormPage: { id, info, error: null } });
+  } catch (e) {
+    const page = store.state.stormPage;
+    if (page?.id === id) store.update({ stormPage: { ...page, error: errorText(e) } });
+  }
+}
+
+/** No page open in the Incidents panel. */
+const NO_INCIDENT_PAGE = {
+  incidentPage: null,
+  outbreakPage: null,
+  conflagrationPage: null,
+  quakePage: null,
+  floodPage: null,
+  stormPage: null,
+};
+
 /** Opens an incident's page in the Incidents panel. */
 function openIncident(kind: number, id: number): void {
-  store.update({
-    incidentPage: { kind, id, info: null, error: null },
-    outbreakPage: null,
-    conflagrationPage: null,
-    quakePage: null,
-  });
+  store.update({ ...NO_INCIDENT_PAGE, incidentPage: { kind, id, info: null, error: null } });
   void loadIncident(kind, id);
 }
 
 /** Opens an outbreak's page in the Incidents panel. */
 function openOutbreak(id: number): void {
-  store.update({
-    outbreakPage: { id, info: null, error: null },
-    incidentPage: null,
-    conflagrationPage: null,
-    quakePage: null,
-  });
+  store.update({ ...NO_INCIDENT_PAGE, outbreakPage: { id, info: null, error: null } });
   void loadOutbreak(id);
 }
 
 /** Opens a conflagration's page in the Incidents panel (wire 1.68). */
 function openConflagration(id: number): void {
-  store.update({
-    conflagrationPage: { id, info: null, error: null },
-    incidentPage: null,
-    outbreakPage: null,
-    quakePage: null,
-  });
+  store.update({ ...NO_INCIDENT_PAGE, conflagrationPage: { id, info: null, error: null } });
   void loadConflagration(id);
 }
 
 /** Opens a shaking's page in the Incidents panel (wire 1.91). */
 function openQuake(id: number): void {
-  store.update({
-    quakePage: { id, info: null, error: null },
-    incidentPage: null,
-    outbreakPage: null,
-    conflagrationPage: null,
-  });
+  store.update({ ...NO_INCIDENT_PAGE, quakePage: { id, info: null, error: null } });
   void loadQuake(id);
+}
+
+/** Opens a flood's page in the Incidents panel (wire 1.69). */
+function openFlood(id: number): void {
+  store.update({ ...NO_INCIDENT_PAGE, floodPage: { id, info: null, error: null } });
+  void loadFlood(id);
+}
+
+/** Opens a storm's page in the Incidents panel (wire 1.69). */
+function openStorm(id: number): void {
+  store.update({ ...NO_INCIDENT_PAGE, stormPage: { id, info: null, error: null } });
+  void loadStorm(id);
 }
 
 /** Back to the list of incidents. */
 function closeIncidentPage(): void {
-  store.update({ incidentPage: null, outbreakPage: null, conflagrationPage: null, quakePage: null });
+  store.update(NO_INCIDENT_PAGE);
 }
 
 /** Opens workshop `id`'s page in the workshops panel, or goes back to the list. */
@@ -1476,6 +1519,8 @@ bindUi(store, {
   openOutbreak,
   openConflagration,
   openQuake,
+  openFlood,
+  openStorm,
   closeIncidentPage,
   runAhead: async (minutes, skip, stopOn) => {
     const clock = store.state.snapshot?.clock;
@@ -1491,6 +1536,11 @@ bindUi(store, {
   setPlacingAgitator,
   setPlacingWave,
   setPlacingFire,
+  setPlacingRiver,
+  previewStorm: () => store.update({ toolPreview: store.state.toolPreview?.kind === "storm" ? null : { kind: "storm" } }),
+  closeToolPreview: () => store.update({ toolPreview: null }),
+  raiseRiver,
+  sendStorm,
   drought,
   forceClimate,
   shake,
@@ -1508,6 +1558,7 @@ function setPlacing(on: boolean, families = store.state.placeFamilies): void {
     placingAgitator: false,
     placingWave: false,
     placingFire: false,
+    placingRiver: false,
   });
   map.setPlacing(on);
 }
@@ -1524,6 +1575,7 @@ function setPlacingAgitator(on: boolean, ideology: number): void {
     placingDeposit: false,
     placingWave: false,
     placingFire: false,
+    placingRiver: false,
   });
   map.setPlacing(on);
 }
@@ -1542,6 +1594,7 @@ function setPlacingWave(on: boolean, households: number, days: number, months: n
     placingDeposit: false,
     placingAgitator: false,
     placingFire: false,
+    placingRiver: false,
   });
   map.setPlacing(on);
 }
@@ -1557,6 +1610,23 @@ function setPlacingFire(on: boolean): void {
     placingDeposit: false,
     placingAgitator: false,
     placingWave: false,
+    placingRiver: false,
+  });
+  map.setPlacing(on);
+}
+
+/**
+ * Arms or disarms the map tool that chooses the river reach clicked (wire 1.69, ADR-0022 §14):
+ * the reach is shown with its flow, and raised only when the observer says so.
+ */
+function setPlacingRiver(on: boolean): void {
+  store.update({
+    placingRiver: on,
+    placing: false,
+    placingDeposit: false,
+    placingAgitator: false,
+    placingWave: false,
+    placingFire: false,
   });
   map.setPlacing(on);
 }
@@ -1574,6 +1644,7 @@ function setPlacingDeposit(on: boolean, good: string, exposed: boolean): void {
     placingAgitator: false,
     placingWave: false,
     placingFire: false,
+    placingRiver: false,
   });
   map.setPlacing(on);
 }
@@ -1582,6 +1653,17 @@ function setPlacingDeposit(on: boolean, good: string, exposed: boolean): void {
 const PLACED_DEPOSIT_RADIUS_M = 10;
 
 map.onPlace = (xM, yM) => {
+  if (store.state.placingRiver) {
+    setPlacingRiver(false);
+    const reach = map.reachNear(xM, yM);
+    if (!reach) {
+      store.update({ notice: { kind: "error", text: "There is no river there to raise" } });
+      return;
+    }
+    const { id, widthM, dischargeM3s } = reach;
+    store.update({ toolPreview: { kind: "river", reach: id, widthM, dischargeM3s, flow: map.riverFlow() } });
+    return;
+  }
   if (store.state.placingFire) {
     setPlacingFire(false);
     const building = map.buildingUnder(xM, yM);
@@ -1643,6 +1725,7 @@ document.addEventListener("keydown", (event) => {
     setPlacingAgitator(false, store.state.agitatorIdeology);
   }
   if (event.key === "Escape" && store.state.placingFire) setPlacingFire(false);
+  if (event.key === "Escape" && store.state.placingRiver) setPlacingRiver(false);
   if (event.key === "Escape" && store.state.placingWave) {
     const { waveHouseholds, waveDays, waveMonths } = store.state;
     setPlacingWave(false, waveHouseholds, waveDays, waveMonths);
@@ -1743,6 +1826,8 @@ const hooks = {
             totals: s.incidents.totals,
             outbreaks: s.incidents.outbreaks,
             quakes: s.incidents.quakes,
+            floods: s.incidents.floods,
+            storms: s.incidents.storms,
             rows: s.incidents.rows.map((r) => ({
               kind: r.kind,
               id: r.id,
@@ -1753,6 +1838,8 @@ const hooks = {
               observer: r.observer,
               outbreak: r.outbreak,
               quake: r.quake,
+              flood: r.flood,
+              storm: r.storm,
             })),
           }
         : null,
@@ -1794,6 +1881,25 @@ const hooks = {
             incidents: s.quakePage.info.incidents.length,
           }
         : null,
+      floodPage: s.floodPage?.info
+        ? {
+            row: s.floodPage.info.row,
+            cause: s.floodPage.info.cause,
+            causeLink: s.floodPage.info.causeLink,
+            summary: s.floodPage.info.summary,
+            incidents: s.floodPage.info.incidents.length,
+          }
+        : null,
+      stormPage: s.stormPage?.info
+        ? {
+            row: s.stormPage.info.row,
+            cause: s.stormPage.info.cause,
+            causeLink: s.stormPage.info.causeLink,
+            summary: s.stormPage.info.summary,
+            incidents: s.stormPage.info.incidents.length,
+          }
+        : null,
+      toolPreview: s.toolPreview,
       order: s.order
         ? {
             minute: s.order.minute,

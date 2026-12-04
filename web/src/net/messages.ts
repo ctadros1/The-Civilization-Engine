@@ -722,6 +722,16 @@ export interface SaveEntry {
   compatible: boolean;
   contentChanged: boolean;
   note: string;
+  /** Wire 1.118: the line the save is on, 0 for the line its world began, n for branch n (0 from
+   * an older kernel). */
+  branch: number;
+  /** Wire 1.118: the folder of the line its branch left ("" on a first line, for a branch made
+   * before 1.118, or from an older kernel). */
+  parentFolder: string;
+  /** Wire 1.118: the generation of the save its branch was loaded from (0 when unknown). */
+  fromGeneration: number;
+  /** Wire 1.118: that save's simulation minute (0 when unknown). */
+  fromSimMinute: number;
 }
 
 /** A walk: a route with the minutes after departure at each vertex (ADR-0003 §2). */
@@ -3969,6 +3979,10 @@ function saveEntries(list: W.SaveList): SaveEntry[] {
       compatible: s.compatible(),
       contentChanged: s.contentChanged(),
       note: s.note() ?? "",
+      branch: s.branch(),
+      parentFolder: s.parentFolder() ?? "",
+      fromGeneration: Number(s.fromGeneration()),
+      fromSimMinute: Number(s.fromSimMinute()),
     });
   }
   return out;

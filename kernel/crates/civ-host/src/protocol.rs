@@ -382,6 +382,11 @@ pub struct SaveEntry {
     pub content_changed: bool,
     /// Why it cannot be loaded, or a remark.
     pub note: String,
+    /// The line it is on: 0 for the line its world began, `n` for branch `n` (wire 1.118).
+    pub branch: u32,
+    /// Where its branch left its parent line, from the branch's sidecar; `None` on the first line
+    /// and on a branch made before the sidecar was written (wire 1.118).
+    pub left: Option<crate::session::BranchOrigin>,
 }
 
 /// Wraps a payload in a frame of `kind`, numbered by `seq`.
@@ -1304,6 +1309,7 @@ pub fn save_list_response(entries: &[SaveEntry]) -> Vec<u8> {
             let kind = fbb.create_string(&s.kind);
             let note = fbb.create_string(&s.note);
             let world_id = fbb.create_string(&s.world_id);
+            let parent_folder = s.left.as_ref().map(|l| fbb.create_string(&l.parent_folder));
             wire::SaveEntry::create(
                 &mut fbb,
                 &wire::SaveEntryArgs {
@@ -1319,6 +1325,10 @@ pub fn save_list_response(entries: &[SaveEntry]) -> Vec<u8> {
                     content_changed: s.content_changed,
                     note: Some(note),
                     world_id: Some(world_id),
+                    branch: s.branch,
+                    parent_folder,
+                    from_generation: s.left.as_ref().map_or(0, |l| l.from_generation),
+                    from_sim_minute: s.left.as_ref().map_or(0, |l| l.from_sim_minute),
                 },
             )
         })

@@ -94,8 +94,30 @@ worldId(optionalEncoding?:any):string|Uint8Array|null {
   return offset ? this.bb!.__string(this.bb_pos + offset, optionalEncoding) : null;
 }
 
+branch():number {
+  const offset = this.bb!.__offset(this.bb_pos, 28);
+  return offset ? this.bb!.readUint32(this.bb_pos + offset) : 0;
+}
+
+parentFolder():string|null
+parentFolder(optionalEncoding:flatbuffers.Encoding):string|Uint8Array|null
+parentFolder(optionalEncoding?:any):string|Uint8Array|null {
+  const offset = this.bb!.__offset(this.bb_pos, 30);
+  return offset ? this.bb!.__string(this.bb_pos + offset, optionalEncoding) : null;
+}
+
+fromGeneration():bigint {
+  const offset = this.bb!.__offset(this.bb_pos, 32);
+  return offset ? this.bb!.readUint64(this.bb_pos + offset) : BigInt('0');
+}
+
+fromSimMinute():bigint {
+  const offset = this.bb!.__offset(this.bb_pos, 34);
+  return offset ? this.bb!.readInt64(this.bb_pos + offset) : BigInt('0');
+}
+
 static startSaveEntry(builder:flatbuffers.Builder) {
-  builder.startObject(12);
+  builder.startObject(16);
 }
 
 static addFile(builder:flatbuffers.Builder, fileOffset:flatbuffers.Offset) {
@@ -146,12 +168,28 @@ static addWorldId(builder:flatbuffers.Builder, worldIdOffset:flatbuffers.Offset)
   builder.addFieldOffset(11, worldIdOffset, 0);
 }
 
+static addBranch(builder:flatbuffers.Builder, branch:number) {
+  builder.addFieldInt32(12, branch, 0);
+}
+
+static addParentFolder(builder:flatbuffers.Builder, parentFolderOffset:flatbuffers.Offset) {
+  builder.addFieldOffset(13, parentFolderOffset, 0);
+}
+
+static addFromGeneration(builder:flatbuffers.Builder, fromGeneration:bigint) {
+  builder.addFieldInt64(14, fromGeneration, BigInt('0'));
+}
+
+static addFromSimMinute(builder:flatbuffers.Builder, fromSimMinute:bigint) {
+  builder.addFieldInt64(15, fromSimMinute, BigInt('0'));
+}
+
 static endSaveEntry(builder:flatbuffers.Builder):flatbuffers.Offset {
   const offset = builder.endObject();
   return offset;
 }
 
-static createSaveEntry(builder:flatbuffers.Builder, fileOffset:flatbuffers.Offset, worldNameOffset:flatbuffers.Offset, labelOffset:flatbuffers.Offset, kindOffset:flatbuffers.Offset, generation:bigint, createdUnixMs:bigint, simMinute:bigint, sizeBytes:bigint, compatible:boolean, contentChanged:boolean, noteOffset:flatbuffers.Offset, worldIdOffset:flatbuffers.Offset):flatbuffers.Offset {
+static createSaveEntry(builder:flatbuffers.Builder, fileOffset:flatbuffers.Offset, worldNameOffset:flatbuffers.Offset, labelOffset:flatbuffers.Offset, kindOffset:flatbuffers.Offset, generation:bigint, createdUnixMs:bigint, simMinute:bigint, sizeBytes:bigint, compatible:boolean, contentChanged:boolean, noteOffset:flatbuffers.Offset, worldIdOffset:flatbuffers.Offset, branch:number, parentFolderOffset:flatbuffers.Offset, fromGeneration:bigint, fromSimMinute:bigint):flatbuffers.Offset {
   SaveEntry.startSaveEntry(builder);
   SaveEntry.addFile(builder, fileOffset);
   SaveEntry.addWorldName(builder, worldNameOffset);
@@ -165,6 +203,10 @@ static createSaveEntry(builder:flatbuffers.Builder, fileOffset:flatbuffers.Offse
   SaveEntry.addContentChanged(builder, contentChanged);
   SaveEntry.addNote(builder, noteOffset);
   SaveEntry.addWorldId(builder, worldIdOffset);
+  SaveEntry.addBranch(builder, branch);
+  SaveEntry.addParentFolder(builder, parentFolderOffset);
+  SaveEntry.addFromGeneration(builder, fromGeneration);
+  SaveEntry.addFromSimMinute(builder, fromSimMinute);
   return SaveEntry.endSaveEntry(builder);
 }
 }

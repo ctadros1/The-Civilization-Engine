@@ -138,6 +138,28 @@ test("a world is generated, explored, saved and loaded back", async ({ page }) =
     await expect(where("On the branch")).toHaveText(/^[0-9a-f]{8} · branch 1$/);
     await expect(where("Before the flood")).toHaveText(/^[0-9a-f]{8}$/);
     await expect(where("After the flood")).toHaveText(/^[0-9a-f]{8}$/);
+    // The dialog is a tree: the branch's heading and its save stand indented right under the save
+    // it left, the heading dated by that save, and the branch's generations go on from it.
+    const rows = await page.locator("#load-body tbody tr").evaluateAll((trs) =>
+      trs.map((tr) => ({
+        line: tr.classList.contains("line"),
+        depth: (tr as HTMLElement).dataset.depth ?? "",
+        text: tr.querySelector("td")?.textContent ?? "",
+        save: tr.querySelector("td:nth-child(2)")?.textContent ?? "",
+        time: tr.querySelector("td:nth-child(3)")?.textContent ?? "",
+      })),
+    );
+    const left = rows.findIndex((r) => r.save.includes("Before the flood"));
+    expect(left).toBeGreaterThanOrEqual(0);
+    expect(rows.findIndex((r) => r.save.includes("After the flood"))).toBeLessThan(left);
+    const heading = rows[left + 1];
+    const onBranch = rows[left + 2];
+    expect(heading).toMatchObject({ line: true, depth: "1", text: `branch 1, from ${rows[left]!.time}` });
+    expect(onBranch).toMatchObject({ line: false, depth: "1" });
+    expect(onBranch!.save).toContain("On the branch");
+    expect(rows[left]!.depth).toBe("0");
+    const generation = (save: string) => Number(/generation (\d+)/.exec(save)?.[1]);
+    expect(generation(onBranch!.save)).toBe(generation(rows[left]!.save) + 1);
     await snap(page, "05b-branch");
   } finally {
     await host.stop();

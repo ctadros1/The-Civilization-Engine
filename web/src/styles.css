@@ -694,6 +694,14 @@ dialog label {
   color: var(--warn);
 }
 
+/* A branch's heading in the load dialog's tree, above its saves. */
+.saves tr.line td {
+  font-size: 12px;
+  color: var(--muted);
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
 /* Market panel (M3a slice I) */
 #market-body {
   max-height: 360px;

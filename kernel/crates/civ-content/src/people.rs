@@ -2286,6 +2286,8 @@ pub(crate) struct Farm {
     pub plan_yield_share: f64,
     pub loss_share: f64,
     pub grain_target_days: f64,
+    /// Content API 244: days of food a household plans to still hold at the harvest it plans for.
+    pub carry_days: f64,
     pub work_hours_per_day: f64,
     /// Content API 24: field work a capable adult gives on a workable day at a peak (ADR-0012 §5).
     pub peak_work_hours_per_day: f64,
@@ -2715,6 +2717,7 @@ impl PeopleFile {
                 crop,
                 grain_share: self.farm.grain_share,
                 plan_yield_share: self.farm.plan_yield_share,
+                carry_days: self.farm.carry_days,
                 loss_share: self.farm.loss_share,
                 grain_target_days: self.farm.grain_target_days,
                 work_hours_per_day: self.farm.work_hours_per_day,
@@ -3706,6 +3709,9 @@ impl PeopleFile {
         non_negative("band.seed_kg_per_person", b.seed_kg_per_person, &mut p);
         let f = &self.farm;
         unit("farm.grain_share", f.grain_share, &mut p);
+        if !(f.carry_days.is_finite() && (0.0..=365.0).contains(&f.carry_days)) {
+            p.push("`farm.carry_days` must be from 0 to 365".to_owned());
+        }
         if !(f.plan_yield_share.is_finite()
             && f.plan_yield_share > 0.0
             && f.plan_yield_share <= 2.0)

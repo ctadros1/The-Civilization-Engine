@@ -98,8 +98,57 @@ pub fn need_area_ha(
     kcal: f64,
     yield_kg_ha: f64,
 ) -> f64 {
+    area_for_grain_ha(
+        need_grain_kg(members, params, kcal),
+        params,
+        crop,
+        yield_kg_ha,
+    )
+}
+
+/// The area that grows `grain_kg` kilograms at a cautious share of the yield expected,
+/// `yield_kg_ha`, less the seed, hectares ([`need_area_ha`]).
+pub fn area_for_grain_ha(
+    grain_kg: f64,
+    params: &PeopleParams,
+    crop: &CropParams,
+    yield_kg_ha: f64,
+) -> f64 {
     let net = yield_kg_ha * params.farm.plan_yield_share - crop.seed_kg_per_ha;
-    need_grain_kg(members, params, kcal) / net.max(1.0)
+    grain_kg.max(0.0) / net.max(1.0)
+}
+
+/// Grain a household plans to grow beyond its year so that its store still holds `carry_days`
+/// days of its food when the harvest it plans for comes in, kilograms, what is lost before it is
+/// eaten included (research 08-20, carryover rule: a precautionary stock beyond the interval
+/// between harvests; brief `precautionary-carryover`). `beyond_kcal` is the food it holds beyond
+/// what it eats until that harvest; none is planned once it carries the days.
+pub fn carry_grain_kg(
+    carry_days: f64,
+    need_day_kcal: f64,
+    beyond_kcal: f64,
+    kcal: f64,
+    loss_share: f64,
+) -> f64 {
+    if carry_days <= 0.0 || kcal <= 0.0 {
+        return 0.0;
+    }
+    let short = carry_days * need_day_kcal - beyond_kcal.max(0.0);
+    (short / kcal / (1.0 - loss_share).max(0.05)).max(0.0)
+}
+
+/// Days from `day` until the harvest of the crop sown at the next sowing window it can still use
+/// comes in: sown as that window opens (or today, within it), ripe `grow_days` later, and brought
+/// in. The harvest a plan made on `day` is for.
+pub fn planned_harvest_days(crop: &CropParams, day: i64) -> f64 {
+    let year = civ_core::time::DAYS_PER_YEAR;
+    let doy = day.rem_euclid(year);
+    let sow = if doy <= i64::from(crop.sow_until_day) {
+        doy.max(i64::from(crop.sow_from_day))
+    } else {
+        i64::from(crop.sow_from_day) + year
+    };
+    (sow - doy) as f64 + f64::from(crop.grow_days) + HARVEST_IN_DAYS
 }
 
 /// The yield a household expects of its fields on `day`, kilograms a hectare: what each has
@@ -193,16 +242,7 @@ pub fn days_to_harvest<'a>(
         };
         next = Some(next.map_or(days, |n: f64| n.min(days)));
     }
-    next.unwrap_or_else(|| {
-        let year = civ_core::time::DAYS_PER_YEAR;
-        let doy = day.rem_euclid(year);
-        let sow = if doy <= i64::from(crop.sow_until_day) {
-            doy.max(i64::from(crop.sow_from_day))
-        } else {
-            i64::from(crop.sow_from_day) + year
-        };
-        (sow - doy) as f64 + f64::from(crop.grow_days) + HARVEST_IN_DAYS
-    })
+    next.unwrap_or_else(|| planned_harvest_days(crop, day))
 }
 
 /// Seed a household keeps on `day` to sow `plan_ha` hectares: the sowing rate, and what the seed
@@ -1241,6 +1281,33 @@ mod tests {
         digging.work_h = 1.0;
         let ha = begun_ha([&rest, &sown, &digging].into_iter(), 0);
         assert!((ha - 0.5).abs() < 1e-9, "the sown and the dug: {ha}");
+    }
+
+    #[test]
+    fn a_store_short_of_the_days_to_carry_plans_their_grain_and_a_full_one_none() {
+        // 10,000 kcal a day; 60 days to carry; grain of 3,340 kcal a kilogram, a tenth lost.
+        let full = carry_grain_kg(60.0, 10_000.0, 600_000.0, 3340.0, 0.1);
+        assert_eq!(full, 0.0, "it already holds the days beyond the harvest");
+        let empty = carry_grain_kg(60.0, 10_000.0, -50_000.0, 3340.0, 0.1);
+        assert!((empty - 600_000.0 / 3340.0 / 0.9).abs() < 1e-9, "{empty}");
+        let half = carry_grain_kg(60.0, 10_000.0, 300_000.0, 3340.0, 0.1);
+        assert!((half - empty / 2.0).abs() < 1e-9);
+        assert_eq!(
+            carry_grain_kg(0.0, 10_000.0, 0.0, 3340.0, 0.1),
+            0.0,
+            "none to carry"
+        );
+        // The harvest a plan made at threshing is for is next year's; one made in the window,
+        // this year's.
+        let c = crop();
+        let in_window = planned_harvest_days(&c, 100);
+        assert!(
+            (in_window - (120.0 + HARVEST_IN_DAYS)).abs() < 1e-9,
+            "{in_window}"
+        );
+        let threshing = planned_harvest_days(&c, 240);
+        let next = (80 + civ_core::time::DAYS_PER_YEAR - 240) as f64 + 120.0 + HARVEST_IN_DAYS;
+        assert!((threshing - next).abs() < 1e-9, "{threshing}");
     }
 
     #[test]

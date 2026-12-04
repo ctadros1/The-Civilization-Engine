@@ -198,6 +198,7 @@ plan_yield_share = 0.8           # plan on a cautious harvest: the 10th-30th per
 # about 7 % of the food was lost this way, and grinding and pounding are hard work that people
 # eat for (a tuning value).
 loss_share = 0.1
+carry_days = 0.0                 # days of food a household plans to still hold at the harvest it plans for (08-20: 0-90, a design prior; brief precautionary-carryover)
 grain_target_days = 400.0        # grain held at which a harvest is worth half as much: a year plus a margin (10-01 §2.3)
 work_hours_per_day = 6.0         # field work a capable adult gives a day: 6 h ordinary, 10 h at a peak (04-02 §2.4)
 # At a peak, on the days the ground can be worked: what makes up the days rain, snow or frost take

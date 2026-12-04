@@ -9110,7 +9110,23 @@ impl Population {
         let kcal = goods.get(crop.good).map_or(0.0, |g| g.kcal_per_kg);
         let expected =
             farm::expected_yield_kg_ha(self.fields_of(ctx.land, x.id), crop, now.day_index());
-        let need = farm::need_area_ha(x.members.len(), params, crop, kcal, expected);
+        let mut need = farm::need_area_ha(x.members.len(), params, crop, kcal, expected);
+        if params.farm.carry_days > 0.0 {
+            // What its store will lack of the days it means to carry past that harvest (research
+            // 08-20, carryover rule; brief `precautionary-carryover`).
+            let stores = stores_now(x, now, params, goods);
+            let need_day = x.members.len() as f64 * params.household.daily_kcal_per_person;
+            let until = farm::planned_harvest_days(crop, now.day_index());
+            let beyond = stock_kcal(&stores, goods) - need_day * until;
+            let extra = farm::carry_grain_kg(
+                params.farm.carry_days,
+                need_day,
+                beyond,
+                kcal,
+                params.farm.loss_share,
+            );
+            need += farm::area_for_grain_ha(extra, params, crop, expected);
+        }
         let labour = self.labour_per_day(&x.members, now, params);
         let share = farm::plan_share(workable_share(ctx.land, ci), peak_ratio(params));
         Some(farm::plan_area_ha(need, begun, labour, share, crop))

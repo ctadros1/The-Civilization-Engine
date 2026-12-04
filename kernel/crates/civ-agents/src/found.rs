@@ -1895,6 +1895,7 @@ pub(crate) mod tests {
                 crop: 0,
                 grain_share: 0.75,
                 plan_yield_share: 0.8,
+                carry_days: 0.0,
                 loss_share: 0.0,
                 grain_target_days: 400.0,
                 work_hours_per_day: 6.0,

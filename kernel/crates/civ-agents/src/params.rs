@@ -1843,6 +1843,9 @@ pub struct FarmParams {
     pub loss_share: f64,
     /// Days of grain a household aims to hold: beyond this a harvest is worth less.
     pub grain_target_days: f64,
+    /// Days of its food a household plans to still hold when the harvest it plans for comes in:
+    /// a precautionary stock beyond the year (research 08-20; brief `precautionary-carryover`).
+    pub carry_days: f64,
     /// Hours of field work a capable adult gives a day, for planning what can be done in time.
     pub work_hours_per_day: f64,
     /// Hours of field work a capable adult gives at a peak, on a day the ground can be worked:

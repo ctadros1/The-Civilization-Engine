@@ -14295,7 +14295,13 @@ and M6a gives rivers a daily flow.
        is enough. No change proposed; it would be worth counting again in a world that grows
        past a few hundred.
     7. *The room for ties: does it bind?* (report). ADR-0014's revisit is "binds for more than
-       a tenth of adults"; only a whole-world count of ties let go exists. Small.
+       a tenth of adults"; only a whole-world count of ties let go exists. Small. **Done (2026-12-04): it binds, for every adult.** The probe
+       (`--ties`, scratch `claude/yield-probe`) counted adults of 15 and over against the room of
+       48 in world 1 of the dashboard: in year 11, 34 of 54 at the room (63 %) and 49 within a
+       tenth of it; in years 40 and 46, every adult (61 of 61, 57 of 57). After the fall (year
+       51, 22 adults) nobody is. In a village of about 100, adults would know nearly everyone,
+       so whom they know beyond 48 is decided by the least-salient rule. ADR-0014's revisit
+       condition is met; the measurement is item 14.
     8. *Lightning: a short research note.* ADR-0022 waits on a source for a lightning rate
        (`m6-fire.md`, open question 1). Small. **Done (2026-12-04): research 03-09.** A building's strikes a
        year are the ground flash density times its collection area (IEC 62305-2): a hut of 3 m
@@ -14345,6 +14351,13 @@ and M6a gives rivers a daily flow.
         harvest. The fall is one of distribution and of where those who give up go: most of the
         dead died in the small neighbour they crowded into, as
         `docs/briefs/destination-crowding.md` (the owner's) describes.
+    14. *The room for ties at 96 and 128: measure* (added 2026-12-04 from the seventh item;
+        ADR-0014's revisit is met). 04-06 §2.2 gives 32 to 128 records, so a larger room stays
+        within the research. Measure, at 48, 96 and 128: the bench at the 1,000-person scale
+        (time and memory), save size, and the notables' gate and Gate C on both fixtures. If 96
+        or 128 costs little and changes the gates little, raising `room` is a content tuning
+        within ADR-0014's range, logged in §9; if not, the tiering is the owner's (ADR-0014's
+        "the number or the tiering is revisited"). Medium.
     **The owner's (main's workflow):** the long suite stops at its first failing gate
     (`set -euo pipefail` over consistency, notables and dashboard), which is how the notables'
     failure went unseen behind Gate B's; running all three and failing at the end is a change

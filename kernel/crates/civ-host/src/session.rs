@@ -2,7 +2,9 @@
 //! the recovery offer, the save list, and safe resolution of save paths sent by clients.
 //!
 //! Layout: `<saves>/<world-slug>-<id8>/g##########-<kind>.tcesave`, plus `<saves>/.session.json`
-//! while a host is running.
+//! while a host is running. A world loaded from a save that was not its folder's newest lives on in
+//! a branch folder, `<world-slug>-<id8>-b<n>`, so its autosaves never prune the line it left
+//! (plan §2 core loop 7).
 
 use std::fs;
 use std::io;
@@ -114,6 +116,43 @@ pub fn resolve(root: &Path, file: &str) -> Result<PathBuf, PathError> {
     } else {
         Err(PathError::NotFound(format!("there is no save `{file}`")))
     }
+}
+
+/// The folder of a world's branch `n`, beside `base`, the folder its first line lives in.
+pub fn branch_dir_name(base: &str, n: u32) -> String {
+    format!("{base}-b{n}")
+}
+
+/// The first branch folder of `base` not yet under `root`.
+pub fn new_branch_dir(root: &Path, base: &str) -> String {
+    let mut n = 1;
+    while root.join(branch_dir_name(base, n)).exists() {
+        n += 1;
+    }
+    branch_dir_name(base, n)
+}
+
+/// Whether `path` is the newest save in its folder, crash snapshots aside (they are kept for
+/// diagnosis, never lived on). Living on from the newest save carries its line on in place; from
+/// any other, the line's later saves would be pruned, so the world must branch. A folder that
+/// cannot be read counts as not newest.
+pub fn is_newest_in_folder(path: &Path) -> bool {
+    let (Some(dir), Some(name)) = (path.parent(), path.file_name().and_then(|n| n.to_str())) else {
+        return false;
+    };
+    let Ok(dir) = SaveDir::create(dir, SAVE_EXTENSION) else {
+        return false;
+    };
+    let Some((generation, _)) = dir.parse_file_name(name) else {
+        return false;
+    };
+    dir.scan().is_ok_and(|files| {
+        files
+            .iter()
+            .rev()
+            .find(|g| g.kind != SaveKind::Crash)
+            .is_some_and(|newest| newest.generation == generation)
+    })
 }
 
 /// Every save under `root`, newest first (at most [`MAX_LISTED`]). Reads headers and the `meta`

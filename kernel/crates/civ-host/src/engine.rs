@@ -1043,7 +1043,12 @@ impl Engine {
 
     fn install(&mut self, mut sim: Sim, origin: Origin) {
         self.preserve_current("Before switching worlds");
-        let dir_name = persist::world_dir_name(sim.meta());
+        let left = self.world.as_ref().map(|w| w.dir.path().to_owned());
+        let base = persist::world_dir_name(sim.meta());
+        let (dir_name, branched) = match &origin {
+            Origin::Created => (base, false),
+            Origin::Loaded(file) => self.line_of(base, file),
+        };
         let dir = match SaveDir::create(self.config.saves_root.join(&dir_name), SAVE_EXTENSION) {
             Ok(dir) => dir,
             Err(e) => {
@@ -1088,7 +1093,11 @@ impl Engine {
         self.epoch = self.epoch.wrapping_add(1);
         self.recovery = None;
         self.last_error = None;
-        self.marker.world_dir = Some(dir_name);
+        // A branch opened and left without a save leaves no empty folder behind.
+        if let Some(left) = left.filter(|l| *l != self.config.saves_root.join(&dir_name)) {
+            let _ = std::fs::remove_dir(left);
+        }
+        self.marker.world_dir = Some(dir_name.clone());
         self.marker.last_good = match &origin {
             Origin::Loaded(file) => Some(file.clone()),
             Origin::Created => None,
@@ -1100,9 +1109,17 @@ impl Engine {
                 self.autosave("World created");
             }
             Origin::Loaded(file) => {
+                let branch = if branched {
+                    format!(
+                        " It lives on as a new branch in {dir_name}; the line it was loaded from \
+                         is kept."
+                    )
+                } else {
+                    String::new()
+                };
                 self.event(
                     wire::EventKind::Loaded,
-                    format!("Loaded “{name}” from {file} ({date})."),
+                    format!("Loaded “{name}” from {file} ({date}).{branch}"),
                 );
                 if content_changed {
                     self.event(
@@ -1116,6 +1133,25 @@ impl Engine {
             }
         }
         self.urgent = true;
+    }
+
+    /// The folder a loaded world lives on in, and whether it is a new branch (plan §2 core loop
+    /// 7). Loaded from its folder's newest save, the world carries that line on in place (a save
+    /// outside any world's folder carries on in `base`, the world's own, as before). Loaded from
+    /// an older one it branches into a new folder beside `base`, so the branch's autosaves never
+    /// prune the line the viewer left. Called after the world left was saved, so returning to
+    /// the last save of a world changed since is a branch too: the change is kept.
+    fn line_of(&self, base: String, file: &str) -> (String, bool) {
+        let root = &self.config.saves_root;
+        let path = root.join(file);
+        if session::is_newest_in_folder(&path) {
+            let folder = path
+                .parent()
+                .and_then(|p| session::relative(root, p))
+                .filter(|f| !f.contains('/'));
+            return (folder.unwrap_or(base), false);
+        }
+        (session::new_branch_dir(root, &base), true)
     }
 
     /// Autosaves the current world if it changed since its last save.
@@ -4201,5 +4237,166 @@ mod tests {
         let world = h.engine.world.as_ref().expect("world");
         assert!(world.sim.generation() >= 4);
         assert!(!world.sim.is_dirty());
+    }
+
+    impl Harness {
+        /// Runs the clock at full Detailed speed for `ticks` ticks, each autosaving.
+        fn live(&mut self, ticks: usize) {
+            self.engine.config.autosave_interval = Duration::ZERO;
+            assert!(matches!(
+                self.ask(Request::SetClock {
+                    paused: false,
+                    speed: civ_sim::MAX_DETAILED_SPEED
+                }),
+                Reply::Response(_)
+            ));
+            for _ in 0..ticks {
+                self.engine.tick(Duration::from_millis(200));
+            }
+        }
+
+        fn load(&mut self, file: &str) {
+            let reply = self.ask(Request::LoadWorld {
+                file: file.to_owned(),
+            });
+            assert!(matches!(reply, Reply::Response(_)), "{reply:?}");
+            self.finish_task();
+            assert_eq!(self.engine.last_error, None);
+        }
+
+        fn files(&mut self) -> Vec<String> {
+            self.saves().into_iter().map(|s| s.file).collect()
+        }
+
+        fn minute(&self) -> i64 {
+            self.engine
+                .world
+                .as_ref()
+                .expect("a world")
+                .sim
+                .now()
+                .minutes()
+        }
+    }
+
+    /// Plan §2 core loop 7: loading an older save and living on from it must not prune away the
+    /// line the viewer left.
+    #[test]
+    fn loading_an_older_save_keeps_the_line_left() {
+        let mut h = Harness::new(None, None);
+        h.create("Forked Valley");
+        h.live(3);
+        let before = h.files();
+        assert!(before.len() >= 4, "{before:?}");
+        // The oldest autosave but one: an older save of the line.
+        let older = before[before.len() - 2].clone();
+        h.engine.config.autosave_interval = Duration::from_secs(3600);
+        h.engine.tick(Duration::from_millis(200));
+        assert!(
+            h.engine.world.as_ref().is_some_and(|w| w.sim.is_dirty()),
+            "the viewer leaves a state not yet saved"
+        );
+        let left_minute = h.minute();
+
+        let first_line = h.engine.marker.world_dir.clone().expect("a world folder");
+        h.load(&older);
+        let branch = h.engine.marker.world_dir.clone().expect("a world folder");
+        assert_eq!(branch, format!("{first_line}-b1"), "an older save branches");
+        let after = h.files();
+        let left: Vec<&String> = after.iter().filter(|f| !before.contains(f)).collect();
+        assert_eq!(
+            left.len(),
+            1,
+            "the state left is saved on the way out: {after:?}"
+        );
+        let left = left[0].clone();
+
+        h.live(2 * h.engine.config.keep_autosaves + 2);
+        let files = h.files();
+        assert!(
+            files.contains(&left),
+            "the state the viewer left was pruned: {left} not in {files:?}"
+        );
+        for file in &before {
+            assert!(files.contains(file), "the line left lost {file}: {files:?}");
+        }
+        let on_branch = files
+            .iter()
+            .filter(|f| f.starts_with(&format!("{branch}/")))
+            .count();
+        assert_eq!(
+            on_branch, h.engine.config.keep_autosaves,
+            "the branch rotates its own"
+        );
+        h.load(&left);
+        assert_eq!(
+            h.minute(),
+            left_minute,
+            "the line left loads where it stood"
+        );
+        assert_eq!(
+            h.engine.marker.world_dir.as_deref(),
+            Some(first_line.as_str()),
+            "its newest save carries the line left on in place"
+        );
+    }
+
+    /// The default path is as before: loading a world's newest save and living on keeps one
+    /// folder, rotated as ever.
+    #[test]
+    fn loading_the_newest_save_carries_its_line_on_in_place() {
+        let mut h = Harness::new(None, None);
+        h.create("Straight Valley");
+        h.live(3);
+        let folder = h.engine.marker.world_dir.clone().expect("a world folder");
+        let newest = h.files()[0].clone();
+        h.load(&newest);
+        assert_eq!(h.engine.marker.world_dir.as_deref(), Some(folder.as_str()));
+        h.live(2 * h.engine.config.keep_autosaves);
+        let files = h.files();
+        assert_eq!(files.len(), h.engine.config.keep_autosaves, "{files:?}");
+        assert!(
+            files.iter().all(|f| f.starts_with(&format!("{folder}/"))),
+            "{files:?}"
+        );
+        let folders = std::fs::read_dir(h.dir.path())
+            .expect("reads")
+            .filter(|e| e.as_ref().is_ok_and(|e| e.path().is_dir()))
+            .count();
+        assert_eq!(folders, 1, "no branch folder is made");
+    }
+
+    /// A branch's newest save carries the branch on; a branch opened and left unsaved leaves no
+    /// folder.
+    #[test]
+    fn a_branch_carries_on_from_its_newest_save_and_an_unsaved_one_leaves_nothing() {
+        let mut h = Harness::new(None, None);
+        h.create("Branching Valley");
+        h.live(2);
+        let first_line = h.engine.marker.world_dir.clone().expect("a world folder");
+        let oldest = h.files().last().cloned().expect("saves");
+        h.load(&oldest);
+        let b1 = format!("{first_line}-b1");
+        assert_eq!(h.engine.marker.world_dir.as_deref(), Some(b1.as_str()));
+        h.live(2);
+        let head = h.files()[0].clone();
+        assert!(head.starts_with(&format!("{b1}/")), "{head}");
+        h.load(&head);
+        assert_eq!(
+            h.engine.marker.world_dir.as_deref(),
+            Some(b1.as_str()),
+            "the branch's newest save carries it on"
+        );
+
+        // Open a branch and leave it without living on: its empty folder goes.
+        h.load(&oldest);
+        let b2 = format!("{first_line}-b2");
+        assert_eq!(h.engine.marker.world_dir.as_deref(), Some(b2.as_str()));
+        h.load(&head);
+        assert!(
+            !h.dir.path().join(&b2).exists(),
+            "the unsaved branch left a folder"
+        );
+        assert!(h.dir.path().join(&b1).is_dir());
     }
 }

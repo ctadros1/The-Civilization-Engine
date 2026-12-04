@@ -18,6 +18,7 @@ import {
   formatTools,
   litHomesText,
   formatWhen,
+  saveLineText,
 } from "./format.js";
 import { BUILDING_LEGEND } from "./buildings.js";
 import {
@@ -541,7 +542,10 @@ export function bindUi(store: Store, actions: Actions): void {
           "td",
           {},
           el("span", { text: s.worldName || "(unknown)" }),
-          el("span", { className: "sub", text: s.worldId.slice(0, 8) }),
+          el("span", {
+            className: "sub",
+            text: [s.worldId.slice(0, 8), saveLineText(s.file)].filter(Boolean).join(" · "),
+          }),
         ),
         save,
         el("td", { text: s.compatible ? formatSimMinute(s.simMinute) : "—" }),

@@ -392,10 +392,15 @@ impl Population {
         if !crate::build::plot_clear(ctx.land, map, ctx.nav, &site.envelope) {
             return None;
         }
-        // Its borrow pit, dug as deep as people dig one, beside its foot.
+        // Its borrow pit, dug as deep as people dig one, beside its foot: its square set out
+        // along `dir` as far as it reaches back toward the bank, which is farther when the bank
+        // lies across the grid, and kept off the bank's own ground. (A pit beside a bank laid
+        // across the grid lies within the rectangle the bank's earthwork reserves, its
+        // envelope, so the envelope is no test of it: tested against it, no bank more than a
+        // few degrees off the grid's axes found a pit.)
         let side = (seg.borrow_m3() / lp.pit_depth_m.max(1e-6)).sqrt().max(2.0);
         let reach_m = site.crest_width_m / 2.0 + site.side_run * height;
-        let off = reach_m + PIT_GAP_M + side / 2.0;
+        let off = reach_m + PIT_GAP_M + side / 2.0 * (dir[0].abs() + dir[1].abs());
         site.pit = [-1.0, 1.0]
             .into_iter()
             .map(|sign| {
@@ -405,7 +410,7 @@ impl Population {
                 )
             })
             .find(|pit| {
-                !pit.near(&site.envelope, 0)
+                !seg.footprint_near(pit, 0.0)
                     && crate::build::plot_clear(ctx.land, map, ctx.nav, pit)
             })?;
         // What it would keep dry: the places the water, as high as they remember it, would

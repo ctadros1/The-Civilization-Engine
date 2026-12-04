@@ -20,6 +20,7 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let window = args.iter().any(|a| a == "--window");
     let buildings = args.iter().any(|a| a == "--buildings");
+    let ties = args.iter().any(|a| a == "--ties");
     let live_years = args
         .iter()
         .position(|a| a == "--live")
@@ -44,7 +45,7 @@ fn main() -> ExitCode {
             None => ExitCode::FAILURE,
         };
     }
-    match run(&saves, window, buildings) {
+    match run(&saves, window, buildings, ties) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("yield_probe: {e}");
@@ -62,7 +63,7 @@ struct Year {
     soil: u32,
 }
 
-fn run(saves: &[PathBuf], window: bool, buildings: bool) -> Result<(), String> {
+fn run(saves: &[PathBuf], window: bool, buildings: bool, ties: bool) -> Result<(), String> {
     let root = civ_content::find_content_root(Path::new(env!("CARGO_MANIFEST_DIR")))
         .ok_or("content/ is not above the crate")?;
     let content = civ_content::load(&root)
@@ -78,6 +79,10 @@ fn run(saves: &[PathBuf], window: bool, buildings: bool) -> Result<(), String> {
         }
         if buildings {
             count_buildings(&sim, &content);
+            continue;
+        }
+        if ties {
+            count_ties(&sim, &content);
             continue;
         }
         for s in &sim.land().settlements {
@@ -393,4 +398,35 @@ fn count_buildings(sim: &Sim, content: &civ_content::ContentRegistry) {
             "  {name}: {known} of {alive} living know it; {trying} part-way, the most {most:.0} h"
         );
     }
+}
+
+/// How full people's room for ties is at the save (plan §8 32, seventh item; ADR-0014 §2's
+/// revisit is "binds for more than a tenth of adults"): adults (15 and over, the probe's line) by
+/// ties kept, against the room.
+fn count_ties(sim: &Sim, content: &civ_content::ContentRegistry) {
+    let room = content.people.params.ties.room;
+    let now = sim.now();
+    let pop = sim.people();
+    let mut kept: Vec<usize> = pop
+        .people
+        .iter()
+        .filter(|(_, p)| p.age_years(now) >= 15.0)
+        .map(|(_, p)| pop.ties.of(p.id).len())
+        .collect();
+    kept.sort_unstable();
+    let n = kept.len();
+    if n == 0 {
+        println!("  no adults");
+        return;
+    }
+    let full = kept.iter().filter(|&&k| k >= room).count();
+    let near = kept.iter().filter(|&&k| k * 10 >= room * 9).count();
+    let mean = kept.iter().sum::<usize>() as f64 / n as f64;
+    println!(
+        "  {n} adults; room {room}; at the room {full} ({:.1} %), within a tenth of it {near}; ties kept mean {mean:.1}, median {}, most {}; let go since load {}",
+        100.0 * full as f64 / n as f64,
+        kept[n / 2],
+        kept[n - 1],
+        pop.ties.let_go
+    );
 }

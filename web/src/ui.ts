@@ -82,7 +82,7 @@ import {
   totalsLine,
 } from "./incidents.js";
 import { PATH_LEGEND } from "./paths.js";
-import { neighbourSizes } from "./settlements.js";
+import { MAX_FOUNDING_GROUPS, neighbourSizes } from "./settlements.js";
 import { comparison, type Comparison } from "./compare.js";
 import {
   HOUSEHOLDS_SHOWN,
@@ -391,8 +391,9 @@ export function bindUi(store: Store, actions: Actions): void {
     );
     setText(
       $("nw-neighbours-hint"),
-      `Up to two more bands, each with its own people and way of building, camping where their ` +
-        `fields lie apart from the others'. Their sizes, separated by commas; blank for none.`,
+      `Up to ${MAX_FOUNDING_GROUPS - 1} more bands, each with its own people and way of building, ` +
+        `camping where their fields lie apart from the others'. Their sizes, separated by commas; ` +
+        `blank for none.`,
     );
     describePreset();
     describeRegime();

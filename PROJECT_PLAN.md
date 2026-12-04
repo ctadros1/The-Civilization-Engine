@@ -414,7 +414,13 @@ Both modes call the **same decision functions** at different granularity.
 Switches happen at day boundaries. **Target:** at 50k
 agents, Accelerated Max reaches at least 1 in-game year per real minute. A
 century is then under two hours, which is what an endless, early-agrarian-start
-world needs.
+world needs. *As measured (2026-12-04, §8 34's thirteenth): no 50k workload has been benched.
+At 100k, in ten settlements of 10,000 all household-resolved, the M9 gate was amended to the
+measured 0.0007 simulated years a real minute (224 s a day, 2026-10-21; ADR-0032's amendment
+of slice DN, ADR-0028 §1's rule); the latest local figures are 119 to 138 s a day, about
+0.0012 to 0.0014 years a minute (gate100k, 2026-12-01). A village of 1,000 lives about 1 s
+a day, 0.17 years a minute (`bench_village`, 2026-12-04). The target above stays the aim; the
+gate is the amended one.*
 
 **Mode-consistency test:** one in-game year run in each mode must produce
 aggregate statistics within tolerance. This is a regression test, not a
@@ -442,7 +448,8 @@ research result.
 
 - **Render:** 60 fps at 1440p with DLSS/TSR, at M8 scale, on the 4070 Ti. The
   sim may fall behind the requested speed, but the frame rate holds.
-- **Kernel memory:** ≤ 4 GB at 50k agents.
+- **Kernel memory:** ≤ 4 GB at 50k agents. *Met at twice that (2026-12-04, §8 34's
+  thirteenth): 2.59 GB peak at 100k (gate100k, 2026-12-01).*
 - **VRAM:** UE ≤ 10 GB.
 - **Kernel frame publish:** ≤ 2 ms of UE game-thread time to consume.
 
@@ -14509,7 +14516,9 @@ and M6a gives rivers a daily flow.
     12. *A flood's peak depth* (`FloodRow.peak_depth_m`, always 0; build; small): the deepest
         water of an episode kept as its days' depths are set.
     13. *Plan §4.4 and §4.6 against today's figures* (records; small): the 50k target's text
-        against the M9 gate as amended and the measured 100k figures.
+        against the M9 gate as amended and the measured 100k figures. **Done (2026-12-04):** both
+        sections annotated with the figures. Item 2 also done the same day: the Create dialog's
+        hint names `MAX_FOUNDING_GROUPS` less one, and the wire's comment says 29.
     **Checked and left out:** every indexed research report is written; wire numbers already
     carried in the kernel's words; M6c's and M7's model expansions (appeal, secret ballots,
     foreign coin, sieges, truces), each a brief and an ADR amendment and not due; M8b's boats

@@ -499,7 +499,8 @@ table NewWorld {
   // The property regime, by content id; empty = the content's default (M3a slice K).
   regime_id: string (id: 5);
   // People in each further founding group, a band of its own placed together with the first
-  // (wire 1.49, ADR-0018 §6); 0 = the content's default. At most two.
+  // (wire 1.49, ADR-0018 §6); 0 = the content's default. At most 29 (the kernel founds at most
+  // 30 groups in all, `MAX_FOUNDING_GROUPS`).
   neighbours: [uint] (id: 6);
   // Whether the founding groups know where each other camped when they arrive (wire 1.50,
   // ADR-0018 §6); otherwise each finds the others only by contact.

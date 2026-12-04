@@ -1,0 +1,171 @@
+//! A diagnostic probe (scratch branch, never merged): what each settlement's fields gave, year
+//! by year, from their harvest records (`FieldSoil::record`), against the grain its people need.
+//! Loads each save given and prints, per settlement and calendar year reaped, the fields and
+//! hectares reaped, the mean yield a hectare, the grain in all, what held the harvests back, and
+//! the settlement's people at the save against their year's grain need. Nothing is lived.
+//!
+//! ```sh
+//! cargo run --profile simcheck -p civ-sim --example yield_probe -- <save> [<save> ...]
+//! ```
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use civ_core::PermanentId;
+use civ_land::soil::Limit;
+use civ_sim::{Sim, persist};
+
+fn main() -> ExitCode {
+    let saves: Vec<PathBuf> = std::env::args().skip(1).map(PathBuf::from).collect();
+    if saves.is_empty() {
+        eprintln!("usage: yield_probe <save> [<save> ...]");
+        return ExitCode::FAILURE;
+    }
+    match run(&saves) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("yield_probe: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[derive(Default)]
+struct Year {
+    fields: u32,
+    ha: f64,
+    kg: f64,
+    season: u32,
+    soil: u32,
+}
+
+fn run(saves: &[PathBuf]) -> Result<(), String> {
+    let root = civ_content::find_content_root(Path::new(env!("CARGO_MANIFEST_DIR")))
+        .ok_or("content/ is not above the crate")?;
+    let content = civ_content::load(&root)
+        .registry
+        .ok_or("the content does not load")?;
+    for save in saves {
+        let sim = persist::load(save, &content).map_err(|e| format!("{}: {e}", save.display()))?;
+        println!("== {} ({})", sim.date(), save.display());
+        for s in &sim.land().settlements {
+            let people: usize = sim
+                .people()
+                .households
+                .iter()
+                .filter(|(_, h)| h.settlement == Some(s.id))
+                .map(|(_, h)| h.members.len())
+                .sum();
+            let mut years: BTreeMap<i32, Year> = BTreeMap::new();
+            let (mut held, mut seen) = (0.0, 0u32);
+            for f in &sim.land().fields {
+                if sim
+                    .people()
+                    .household(f.household)
+                    .and_then(|h| h.settlement)
+                    != Some(s.id)
+                {
+                    continue;
+                }
+                held += f.area_ha();
+                seen += 1;
+                for r in &f.soil.record {
+                    let y = years.entry(r.year).or_default();
+                    y.fields += 1;
+                    y.ha += f.area_ha();
+                    y.kg += f64::from(r.kg_per_ha) * f.area_ha();
+                    match r.limit {
+                        Limit::Season => y.season += 1,
+                        Limit::Soil => y.soil += 1,
+                    }
+                }
+            }
+            if people == 0 && seen == 0 {
+                continue;
+            }
+            // 2,100 kcal a day, all from grain of 3,340 kcal a kilogram, a tenth lost in store.
+            let need = people as f64 * 2100.0 * 365.0 / 0.9 / 3340.0;
+            println!(
+                "  {}: {people} people, {seen} fields of {held:.1} ha held; a year's grain for them \
+                 {need:.0} kg",
+                s.name
+            );
+            plan_parts(&sim, &content, s.id);
+            for (year, y) in &years {
+                println!(
+                    "    reaped in {year}: {} fields, {:.1} ha, {:.0} kg/ha, {:.0} kg; held back by \
+                     the season {}, the soil {}",
+                    y.fields,
+                    y.ha,
+                    if y.ha > 0.0 { y.kg / y.ha } else { 0.0 },
+                    y.kg,
+                    y.season,
+                    y.soil
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The parts of each household's plan for the coming sowing, summed over settlement `s`: the area
+/// its people need at a cautious share of the yield its fields have given, the most its hands can
+/// prepare and sow in the window, and the ground begun this season (`farm::plan_area_ha`).
+fn plan_parts(sim: &Sim, content: &civ_content::ContentRegistry, s: PermanentId) {
+    use civ_agents::farm;
+    let params = &content.people.params;
+    let Some(crop) = content.catalog.crops.first() else {
+        return;
+    };
+    let kcal = content
+        .catalog
+        .goods
+        .get(crop.good)
+        .map_or(0.0, |g| g.kcal_per_kg);
+    let day = sim.now().day_index();
+    let workable = sim
+        .land()
+        .climatology
+        .workable_share
+        .first()
+        .copied()
+        .unwrap_or(1.0);
+    let share = farm::plan_share(
+        workable,
+        params.farm.peak_work_hours_per_day / params.farm.work_hours_per_day.max(1e-9),
+    );
+    let season = f64::from(crop.sow_until_day.saturating_sub(crop.prepare_from_day)) + 1.0;
+    let per_ha = crop.prepare_h_per_ha + crop.sow_h_per_ha;
+    let (mut need, mut labour, mut begun, mut plan, mut bound) = (0.0, 0.0, 0.0, 0.0, 0u32);
+    let mut households = 0u32;
+    for (_, x) in sim.people().households.iter() {
+        if x.settlement != Some(s) || x.members.is_empty() {
+            continue;
+        }
+        households += 1;
+        let fields = || sim.land().fields.iter().filter(|f| f.household == x.id);
+        let expected = farm::expected_yield_kg_ha(fields(), crop, day);
+        let n = farm::need_area_ha(x.members.len(), params, crop, kcal, expected);
+        let cap: f64 = x
+            .members
+            .iter()
+            .filter_map(|m| sim.people().person(*m))
+            .map(|q| {
+                civ_agents::params::interpolate(&params.capacity_by_age, q.age_years(sim.now()))
+            })
+            .sum();
+        let l = cap * params.farm.work_hours_per_day * season * share / per_ha;
+        let b = farm::begun_ha(fields(), 0);
+        need += n;
+        labour += l;
+        begun += b;
+        plan += farm::plan_area_ha(n, b, cap * params.farm.work_hours_per_day, share, crop);
+        bound += u32::from(l < n);
+    }
+    println!(
+        "    plans of {households} households: need {need:.1} ha, hands allow {labour:.1}, begun \
+         {begun:.1}, planned {plan:.1}; hands bind in {bound} (workable {workable:.2}, share \
+         {share:.2})"
+    );
+}

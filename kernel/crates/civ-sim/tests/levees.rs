@@ -558,7 +558,10 @@ fn a_crop_drowned_five_days_is_counted_among_its_floods_fields_lost() {
     }
     sim.advance_minutes(DAY).expect("advances");
     assert!(
-        sim.land().fields.iter().all(|f| f.stage != FieldStage::Sown),
+        sim.land()
+            .fields
+            .iter()
+            .all(|f| f.stage != FieldStage::Sown),
         "every drowned crop was lost"
     );
     let episode = sim

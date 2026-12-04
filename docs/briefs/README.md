@@ -57,6 +57,7 @@ plan wins. Check a brief's citations against the reports before relying on one.
 | [arson-by-raiders.md](arson-by-raiders.md) | §8 32 | Raiders who set a fire: a band holding the field may burn for a grievance; proposed, the owner's choice |
 | [seed-for-sowing.md](seed-for-sowing.md) | §8 31 | Seed for a household that has none: from its own grain at the window, asked of neighbours as a loan in grain, later from the common store |
 | [protected-seed.md](protected-seed.md) | §8 31 | How much seed a household protects from the quern in hunger and keeps at threshing: the seed for the ground it means to crop, not for all the ground it holds |
+| [salvage-trades.md](salvage-trades.md) | Backlog C | Salvage picked to sell: a household with no use for scrap or ash picks it when others of its settlement want it, as a tool is made to sell (ADR-0038 §6, ADR-0044 §2); proposed, the owner's choice |
 
 The M4 briefs were written on 2026-10-07 for the M4 design (plan §9, "M4a design"); the M5
 briefs on 2026-10-09 for the M5 design (plan §9, "M5 design"); the M6 briefs on 2026-10-10 for

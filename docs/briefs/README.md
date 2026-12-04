@@ -51,7 +51,7 @@ plan wins. Check a brief's citations against the reports before relying on one.
 | [blessing-fortunes.md](blessing-fortunes.md) | §8 31 | Blessing or cursing a household's or a firm's fortunes: for the owner |
 | [remove-deposit.md](remove-deposit.md) | §8 31 | Removing a resource deposit as a god tool (built) |
 | [route-cache-across-wear.md](route-cache-across-wear.md) | §8 29 | Keeping routes across a day's wear (measured and dropped) |
-| [dashboard-grades.md](dashboard-grades.md) | §8 31, 32 | Grades for the Floods and storms, Harvest margins, Land, Travel and Justice rows: for the owner |
+| [dashboard-grades.md](dashboard-grades.md) | §8 31, 32, 35 | Grades for the Floods and storms, Harvest margins, Land, Travel, Justice and Vital rates rows: for the owner |
 | [notables-tier-reach.md](notables-tier-reach.md) | §8 31 | Whom the notables' tier brings to weigh moves: a weekly rota of the rest, for the owner |
 | [precautionary-carryover.md](precautionary-carryover.md) | §8 32 | Food carried beyond the year: built and measured, no effect on world 1's fall; not adopted |
 | [arson-by-raiders.md](arson-by-raiders.md) | §8 32 | Raiders who set a fire: a band holding the field may burn for a grievance; proposed, the owner's choice |

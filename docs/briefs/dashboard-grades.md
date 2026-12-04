@@ -141,3 +141,28 @@ breaches of a village law.
 - **If the owner wants a grade anyway:** amber when one law accounts for more than half of all
   cases in a world that passed more than one law, green otherwise. That would be amber today.
 
+
+## 6. One more row: Vital rates (added 2026-12-04; plan §8 35, tenth item)
+
+The row (built 2026-12-04, `535bd03e`) is gray. It is where a world that falls shows while
+Population stays green, so a grade has a use. Readings: the room-48 paired dashboard (run
+47403335895), all five worlds, fifty years.
+
+| Measure | Today | Research |
+|---|---|---|
+| Life expectancy at birth | 31.7 to 34.9 years | 20–35 for early farming, 25–40 established (05-01 §2.1; "calibration search ranges", not observed limits) |
+| Deaths before one, a thousand born | 159 to 215 | 150–300 (05-01 §2.1) |
+| A world's worst year, share of its people dying | 6.1 to 12.1 % against a mean of 2.7 to 3.1 % | a severe famine near 4.6 % excess deaths over months (05-02 §4.4, Somalia 2010–12) |
+| Mothers dead in childbirth | 9 in 1,388 births; none attended in any world | ADR-0035's revisit needs attended births: not checkable here |
+
+- **Claude's recommendation: grade the row on the worst year only,** and keep the rest reported.
+  - **Green:** in every world, the worst year's deaths are within its mean yearly deaths plus
+    05-02's severe-famine excess (about 4.6 points).
+  - **Amber:** any world beyond it: a year worse than the research's severe famine.
+  - **Why the worst year alone:** life expectancy and infant deaths are wide calibration ranges
+    that today's worlds sit inside; grading them would add a row that cannot fail for the
+    reasons that matter. The worst year is what the Population row misses (a world falling from
+    106 to 25 in a year stayed green).
+  - **Today:** amber (world 1: 12.1 % against 3.1 % + 4.6). The other four green.
+- **Not graded:** births attended and maternal deaths (no world attends a birth; only the M10
+  demo can test ADR-0035's condition).

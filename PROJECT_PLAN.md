@@ -14673,6 +14673,8 @@ and M6a gives rivers a daily flow.
     9. *Gate C's household side lives once a fixture* (tooling; small): its 20 runs are
        identical. With the household-rest work.
     10. *A grade proposed for Vital rates* (records; small; the choice is the owner's).
+        **Proposed (2026-12-04, `dashboard-grades.md` §6):** grade the worst year alone, amber
+        when it is worse than the mean plus 05-02's severe-famine excess; amber today (world 1).
     11. *A 50k workload benched against §4.4's target* (records; small to medium).
     §8 34's first, sixth and eighth carry on (the sixth in flight).
 

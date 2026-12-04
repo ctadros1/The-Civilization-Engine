@@ -113,6 +113,23 @@ export function makeWorkshopWorld(saves: string): void {
 }
 
 /**
+ * Makes a village whose walkers waited at its palisade's gates in `saves`, with the `wait_world`
+ * example of civ-sim (a village this small never waits a quarter of an hour at its own gates'
+ * pace, so the example slows them for two days, as `tests/bottlenecks.rs` does), and waits.
+ * Needs cargo.
+ */
+export function makeWaitWorld(saves: string): void {
+  const done = spawnSync(
+    "cargo",
+    ["run", "--release", "--quiet", "-p", "civ-sim", "--example", "wait_world", "--", saves],
+    { cwd: path.join(repo, "kernel"), encoding: "utf8", timeout: 600_000 },
+  );
+  if (done.status !== 0) {
+    throw new Error(`wait_world failed (${done.status}):\n${done.stdout}\n${done.stderr}`);
+  }
+}
+
+/**
  * Makes a village through a lean spell in `saves`, with the `theft_world` example of civ-sim
  * (takings come only where some households have food and others none, and a natural run may have
  * none), and waits; returns what the example printed, which says whether a finding settled. Needs

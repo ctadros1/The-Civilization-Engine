@@ -169,6 +169,40 @@ test("a founding band lives on the map and explains itself", async ({ page }) =>
     await page.mouse.up();
     await expect(followButton).toHaveAttribute("aria-pressed", "false");
     expect((await state(page)).following).toBe(false);
+    // Zooming with the keys keeps it; panning with the arrow keys stops it.
+    await followButton.click();
+    await expect(followButton).toHaveAttribute("aria-pressed", "true");
+    await canvas.focus();
+    await page.keyboard.press("=");
+    expect((await state(page)).following).toBe(true);
+    await expect(followButton).toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.press("ArrowLeft");
+    await expect(followButton).toHaveAttribute("aria-pressed", "false");
+    expect((await state(page)).following).toBe(false);
+    // Selecting nobody, by clicking the map where nobody is, ends it: whoever is selected next
+    // is not followed until asked.
+    await followButton.click();
+    await expect(followButton).toHaveAttribute("aria-pressed", "true");
+    const empty = await page.evaluate(
+      ({ w, h }) => {
+        const people = window.__TCE__.peopleOnScreen();
+        for (let y = 40; y < h - 40; y += 30) {
+          for (let x = 40; x < w - 40; x += 30) {
+            if (people.every((p) => Math.hypot(p.sx - x, p.sy - y) > 40)) return { x, y };
+          }
+        }
+        return null;
+      },
+      { w: box.width, h: box.height },
+    );
+    if (!empty) throw new Error("nowhere empty on the map");
+    await page.mouse.click(box.x + empty.x, box.y + empty.y);
+    await expect(inspector).toContainText("Click a person on the map");
+    expect((await state(page)).selected).toBeNull();
+    expect((await state(page)).following).toBe(false);
+    await page.evaluate((id) => window.__TCE__.select(id), followed!);
+    await expect(inspector.getByRole("button", { name: "Follow" })).toHaveAttribute("aria-pressed", "false");
+    expect((await state(page)).following).toBe(false);
 
     // Closing the inspector returns to the summary, with the field legend.
     await page.getByRole("button", { name: "Close the inspector" }).click();

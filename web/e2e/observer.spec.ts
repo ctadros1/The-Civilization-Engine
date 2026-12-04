@@ -108,6 +108,37 @@ test("a world is generated, explored, saved and loaded back", async ({ page }) =
     expect(loaded.events.some((e) => e.kind === "loaded")).toBe(true);
     expect(loaded.lastError).toBeNull();
     await snap(page, "05-loaded");
+
+    // Lived on and saved again, the first save is an older one of the line: loading it branches
+    // the world into a folder of its own, and the load dialog names the branch a save is on.
+    await page.getByRole("radio", { name: "10×" }).click();
+    await page.waitForFunction((m) => (window.__TCE__.state().clock?.minute ?? 0) > m + 10, savedMinute);
+    await page.getByRole("button", { name: "Pause" }).click();
+    await page.waitForFunction(() => window.__TCE__.state().clock?.paused === true);
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await page.getByLabel("Label").fill("After the flood");
+    await page.locator("#save-submit").click();
+    await expect(page.locator("#save-dialog")).toBeHidden();
+    await expect(page.locator("#events")).toContainText("After the flood");
+    const lived = (await state(page)).epoch;
+    await page.getByRole("button", { name: "Load", exact: true }).click();
+    await page.locator("#load-body tr", { hasText: "Before the flood" }).getByRole("button", { name: "Load" }).click();
+    await page.waitForFunction(
+      (e) => window.__TCE__.state().epoch > e && window.__TCE__.map().state === "ready",
+      lived,
+    );
+    expect((await state(page)).clock?.minute).toBe(savedMinute);
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await page.getByLabel("Label").fill("On the branch");
+    await page.locator("#save-submit").click();
+    await expect(page.locator("#save-dialog")).toBeHidden();
+    await expect(page.locator("#events")).toContainText("On the branch");
+    await page.getByRole("button", { name: "Load", exact: true }).click();
+    const where = (label: string) => page.locator("#load-body tr", { hasText: label }).locator("td").first().locator(".sub");
+    await expect(where("On the branch")).toHaveText(/^[0-9a-f]{8} · branch 1$/);
+    await expect(where("Before the flood")).toHaveText(/^[0-9a-f]{8}$/);
+    await expect(where("After the flood")).toHaveText(/^[0-9a-f]{8}$/);
+    await snap(page, "05b-branch");
   } finally {
     await host.stop();
   }

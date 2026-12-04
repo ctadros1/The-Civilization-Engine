@@ -1,7 +1,8 @@
 # Brief: food carried beyond the year
 
-Status: **proposed** (2026-12-04). Written by Claude under standing owner authority, for plan
-§8 32, thirteenth item. It changes who eats, so it is built and measured before any promotion,
+Status: **built and measured: no effect on the fall it was for; not adopted** (2026-12-04,
+scratch `claude/carryover`, `96f65dce`, the default 0; §5). Written by Claude under standing
+owner authority, for plan §8 32, thirteenth item. It changes who eats, so it is built and measured before any promotion,
 and it is promoted only once §8 31's fifteenth item (the notables' gate) is decided. No save,
 wire or ADR change is proposed; a new people-profile parameter with a default is.
 
@@ -89,3 +90,29 @@ the margin is thinner than 08-20's prior allows. Not recommended.
    1 January of years 46 to 49.
 3. Set the default; chain; a long run (the dashboard's Population, Vital rates and Gini rows).
 4. Held for promotion with the rest until §8 31's fifteenth item is decided.
+
+## 5. Measured (2026-12-04): not adopted
+
+Option (a) was built on scratch `claude/carryover` (`96f65dce`, `farm.carry_days`, content API
+244, the default 0) and world 1's year-46 save replayed three years at 0, 30, 60 and 90 days:
+
+| Days | Sown, years 46 / 47 / 48 | Otterfield's food on 1 January 47 / 48 | Year 48 |
+|---|---|---|---|
+| 0 | 39.5 / 40.0 / 45.2 ha | 365 / 265 days | Otterfield empties; its neighbour 12 to 51 people, 59 starved |
+| 30 | 40.2 / 40.8 / 44.8 | 369 / 266 | empties; neighbour 72, 32 starved (9 at Otterfield) |
+| 60 | 39.5 / 39.8 / 44.8 | 367 / 255 | empties; neighbour 28, 75 starved |
+| 90 | 39.8 / 41.0 / 45.5 | 367 / 259 | 8 left (13 starved); neighbour 37, 50 starved |
+
+- **The plan found nothing to add.** In each spring Otterfield's store held about a year's food,
+  so its store at the coming harvest was already beyond any days asked. The area sown did not
+  move.
+- **The settlement as a whole was not short.** On 1 January of year 48 it held 255 to 266 days
+  of food, enough to reach August's harvest.
+- **The fall is one of who holds the food and where people go.** Most households held days, a
+  few held the rest (plan §8 31, thirteenth item: 20 of 25 households held 2 to 8 days in
+  April 48, fed by six givers). When the givers ran dry, households gave up and crowded into a
+  small neighbour that could not feed them, where most of the dead died. That is the case of
+  [destination-crowding](destination-crowding.md), which waits on the owner.
+
+So (a) is not adopted: it adds a rule and a parameter that did nothing for the fall it was
+built for. The scratch branch keeps it if a world is ever found short in aggregate.

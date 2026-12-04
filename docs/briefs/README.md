@@ -53,7 +53,7 @@ plan wins. Check a brief's citations against the reports before relying on one.
 | [route-cache-across-wear.md](route-cache-across-wear.md) | §8 29 | Keeping routes across a day's wear (measured and dropped) |
 | [dashboard-grades.md](dashboard-grades.md) | §8 31 | Grades for the Floods and storms, Harvest margins and Land rows: for the owner |
 | [notables-tier-reach.md](notables-tier-reach.md) | §8 31 | Whom the notables' tier brings to weigh moves: a weekly rota of the rest, for the owner |
-| [precautionary-carryover.md](precautionary-carryover.md) | §8 32 | Food carried beyond the year: a plan that adds what the store lacks of some days at the next harvest |
+| [precautionary-carryover.md](precautionary-carryover.md) | §8 32 | Food carried beyond the year: built and measured, no effect on world 1's fall; not adopted |
 | [seed-for-sowing.md](seed-for-sowing.md) | §8 31 | Seed for a household that has none: from its own grain at the window, asked of neighbours as a loan in grain, later from the common store |
 | [protected-seed.md](protected-seed.md) | §8 31 | How much seed a household protects from the quern in hunger and keeps at threshing: the seed for the ground it means to crop, not for all the ground it holds |
 

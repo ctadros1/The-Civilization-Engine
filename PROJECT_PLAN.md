@@ -14230,7 +14230,13 @@ and M6a gives rivers a daily flow.
        a world falls from 106 to 25 in a year (research 05-02 puts a severe famine near 4.6 %
        excess deaths), and ADR-0035's "revisit when births attended change maternal deaths by
        more than the research's range" cannot be checked. Reported only; any grade is the
-       owner's. No save or wire change. Small to medium.
+       owner's. No save or wire change. Small to medium. **Built** (2026-12-04, `535bd03e`;
+       chain dispatched): "Vital rates", grey, after Population; life expectancy is a period life
+       table of the run's deaths and exposure by age, left out under 30 deaths. World 1 lived ten
+       years: 60 born and 27 died a thousand person-years, 200 of a thousand born died before one
+       (research 05-01 §2.1: 150 to 300 for an agrarian society), its worst year 4.9 %, no
+       mother dead in childbirth and no birth attended. The fifty-year readings come with the
+       next long run.
     3. *World 1's recurring fall: what remains of its cause* (probe). The protected seed is a
        part of it, not its cause (31's thirteenth); a fourth fall in five long runs. Read year
        47's sown area and yield against its mouths from the kept saves. Small to medium.

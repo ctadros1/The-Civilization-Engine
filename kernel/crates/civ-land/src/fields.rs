@@ -1311,6 +1311,26 @@ pub(crate) mod tests {
         assert_eq!((alone.stage, alone.sheaves_kg), (FieldStage::Fallow, 0.0));
     }
 
+    /// The twenty-eighth coverage pass: a crop whose remnant's time is a whole number of days
+    /// loses it on that day, once that many have passed, not the day after.
+    #[test]
+    fn a_remnant_is_lost_on_the_day_its_time_is_up() {
+        let mut c = crop();
+        // 0.025 a day: a grace of 10 days, then 40 more.
+        c.standing_loss_per_day = 0.025;
+        assert!((Field::sheaves_lost_days(&c) - 50.0).abs() < 1e-9);
+        let reaped_on = reaped(0.0).stage_since.day_index();
+        let mut f = reaped(2.0);
+        f.home_kg = 30.0;
+        for d in 0..50 {
+            f.new_day(&c, reaped_on + d, SimTime::ZERO);
+        }
+        assert!(f.sheaves_kg > 0.0, "still lying on day 49");
+        f.new_day(&c, reaped_on + 50, SimTime::ZERO);
+        assert_eq!(f.sheaves_kg, 0.0, "lost on day 50");
+        assert_eq!(f.task(&c, reaped_on + 50), Some(FieldTask::Thresh));
+    }
+
     #[test]
     fn a_load_of_sheaves_is_its_grain_and_its_straw_walked_there_and_back() {
         let mut c = crop();

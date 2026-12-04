@@ -14098,7 +14098,15 @@ and M6a gives rivers a daily flow.
         it. Research 08-02 §2.3: seed eaten is lost to the next sowing "unless seed is borrowed,
         purchased or redistributed"; §3 names granaries and seed lenders. Brief first (seed from
         one's own grain, then seed asked of kin and neighbours beyond their protected reserve,
-        then a common store's), then build.
+        then a common store's), then build. **Brief written and part A built (2026-12-04,
+        `docs/briefs/seed-for-sowing.md`; on `claude/prepare-to-seed`):** on its review day in
+        the window for preparing ground, a household puts grain into seed up to what its plan
+        still sows. Replayed from world 2's year-40 save (with the seed-bounded preparing,
+        against it alone): 1024 and 1262 begin year 43 with 163 and 151 kg of seed, set aside
+        from grain given to them in the window, where they had none; Sedgestead sows 44.8 and
+        44.5 ha in years 42 and 43 against 43.0 and 39.5; year 43's dead 51 against 61 (36
+        before either), moved or left 12 against 12. One sample, within the spread the A/B
+        already showed. Part B (seed lent in grain through the credit book) is next.
     **Carried:** 30's eighth, done (2026-12-03); long run 47177094014 on `48a8e6ce` answered the
     fourth item (not due) and read the watched rows; its world 1's fall is being replayed.
     **Speed:** nothing over budget (bench 46681601317).

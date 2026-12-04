@@ -9024,6 +9024,42 @@ impl Population {
         self.seed_from_grain(ctx, ctx.now.day_index(), true);
     }
 
+    /// Seed household `id` is short at the window for preparing ground, beyond what its grain
+    /// would make up, kilograms (0 outside the window or under a tenth of a hectare's seed): what
+    /// its plan still sows, less the seed and grain it holds (brief `seed-for-sowing` §3 B).
+    pub(super) fn seed_short_kg(&self, ctx: &Ctx, id: PermanentId, day: i64) -> f64 {
+        let (now, params, goods) = (ctx.now, ctx.params, &ctx.catalog.goods);
+        let ci = params.farm.crop;
+        let Some(crop) = ctx.catalog.crops.get(ci) else {
+            return 0.0;
+        };
+        if !crop.can_prepare(day) || crop.good == crop.seed_good {
+            return 0.0;
+        }
+        let Some(&hh) = self.hh_index.get(&id) else {
+            return 0.0;
+        };
+        let Some(x) = self.households.get(hh) else {
+            return 0.0;
+        };
+        let Some(plan) = self.plan_sow_ha(ctx, hh, ci) else {
+            return 0.0;
+        };
+        let sown: f64 = self
+            .fields_of(ctx.land, id)
+            .filter(|f| usize::from(f.crop) == ci && f.stage == FieldStage::Sown)
+            .map(Field::area_ha)
+            .sum();
+        let stores = stores_now(x, now, params, goods);
+        let held = |g: usize| stores.get(g).copied().unwrap_or(0.0).max(0.0);
+        let short =
+            (plan - sown).max(0.0) * crop.seed_kg_per_ha - held(crop.seed_good) - held(crop.good);
+        if short < 0.1 * crop.seed_kg_per_ha {
+            return 0.0;
+        }
+        short
+    }
+
     /// Hectares the household at `hh` plans to sow of crop `ci` in its coming season: what its
     /// people need, bounded by its ground and its hands ([`farm::plan_area_ha`]). The plan seed is
     /// kept by, at threshing and again at the window.

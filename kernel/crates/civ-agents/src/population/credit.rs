@@ -150,7 +150,16 @@ impl Population {
                 continue;
             }
             let to_harvest = crate::farm::days_to_harvest(crop, fields, day);
-            let want = need_day * to_harvest - held;
+            // Short of seed at the window, beyond its grain: the seed is asked for as well, in the
+            // crop's grain (brief `seed-for-sowing` §3 B).
+            let seed_short = self.seed_short_kg(ctx, id, day);
+            let grain_kcal = goods.get(crop.good).map_or(0.0, |g| g.kcal_per_kg);
+            let food_want = need_day * to_harvest - held;
+            let want = if seed_short > 0.0 {
+                food_want.max(0.0) + seed_short * grain_kcal
+            } else {
+                food_want
+            };
             if want < cp.least_days * need_day {
                 continue;
             }
@@ -176,6 +185,10 @@ impl Population {
                 .filter(|h| !self.order.credit.owes(h.id) && !self.order.credit.guarantees(h.id))
                 .filter_map(|h| {
                     let spare = spare_food_kcal(h, now, params, goods);
+                    // Seed is lent in grain held, not in notes.
+                    if seed_short > 0.0 {
+                        return (spare > 1.0).then_some((h.id, spare, None));
+                    }
                     let notes = self.note_lending(ctx, h);
                     match notes {
                         Some((issue, kcal)) if kcal > spare && kcal > 1.0 => {
@@ -207,6 +220,13 @@ impl Population {
                         usize::from(c.good),
                         spare / goods[usize::from(c.good)].kcal_per_kg,
                     )),
+                    // Seed is lent in the crop's grain, as far as the lender holds it.
+                    None if seed_short > 0.0 => self
+                        .household(lender)
+                        .map(|h| stores_now(h, now, params, goods))
+                        .and_then(|st| st.get(crop.good).copied())
+                        .filter(|&kg| kg > 1e-6)
+                        .map(|kg| (crop.good, kg)),
                     None => self.richest_food(ctx, lender),
                 };
                 let Some((good, kg_held)) = lent_in else {

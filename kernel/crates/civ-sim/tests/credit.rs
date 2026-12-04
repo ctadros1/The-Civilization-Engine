@@ -2605,3 +2605,83 @@ fn the_store_lends_its_laws_share_and_only_to_those_who_know_the_law() {
     );
     assert_eq!(sc.sim.people().polities[pi].stores[sc.grain], 2000.0);
 }
+
+/// At the window for preparing ground, a household with food enough but neither seed nor grain
+/// borrows the seed its plan sows, in grain, from a neighbour with grain to spare; the neighbour's
+/// own seed is never lent; and the grain lent is set aside as seed (brief `seed-for-sowing` §3
+/// A-B).
+#[test]
+fn a_household_with_no_seed_borrows_grain_to_sow_at_the_window() {
+    let Scene {
+        mut sim,
+        borrower,
+        lender,
+        grain,
+    } = village();
+    let ci = sim.rules().people.farm.crop;
+    let crop = sim.rules().catalog.crops[ci].clone();
+    let seed = crop.seed_good;
+    assert!(
+        crop.can_prepare(sim.now().day_index()),
+        "a field was sown: the window is open"
+    );
+    // Its ground lies fallow again, unsown, and it holds no seed; it has food enough to its
+    // harvest in a food that is not the crop's grain.
+    let other = sim
+        .rules()
+        .catalog
+        .goods
+        .iter()
+        .enumerate()
+        .position(|(i, g)| i != grain && i != seed && g.edible() && !g.kept_back())
+        .expect("a food other than the crop's grain");
+    for f in sim.land_mut_for_tests().fields.iter_mut() {
+        if f.holder.household() == Some(borrower) {
+            f.stage = civ_land::FieldStage::Fallow;
+            f.work_h = 0.0;
+        }
+    }
+    for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+        if x.id == borrower {
+            x.stores[seed] = 0.0;
+            x.stores[grain] = 0.0;
+            x.stores[other] = 1.0e5;
+        } else if x.id == lender {
+            x.stores[seed] = 500.0;
+        }
+    }
+    weigh(&mut sim);
+    let lent: Vec<Claim> = loans(&sim)
+        .into_iter()
+        .filter(|c| c.debtor == borrower)
+        .collect();
+    assert_eq!(lent.len(), 1, "it borrows once, for its seed: {lent:?}");
+    let loan = &lent[0];
+    assert_eq!(loan.creditor, lender);
+    assert_eq!(usize::from(loan.good), grain, "seed is lent in grain");
+    let ground: f64 = sim
+        .land()
+        .fields
+        .iter()
+        .filter(|f| f.holder.household() == Some(borrower))
+        .map(|f| f.area_ha())
+        .sum();
+    assert!(
+        f64::from(loan.lent) + 1e-3 >= ground * crop.seed_kg_per_ha,
+        "the seed its ground takes: {} kg for {ground} ha",
+        loan.lent
+    );
+    assert_eq!(
+        sim.people().household(lender).expect("lender").stores[seed],
+        500.0,
+        "the lender's seed is not lent"
+    );
+    // Set aside as seed at its review.
+    sim.with_ctx_for_tests(|pop, ctx| pop.seed_from_grain_for_tests(ctx));
+    let held = sim.people().household(borrower).expect("borrower").stores[seed];
+    assert!(
+        held + 1.0 >= ground * crop.seed_kg_per_ha,
+        "the grain lent is put into seed: {held} kg"
+    );
+    assert!(grain_of(&sim, borrower, grain) < f64::from(loan.lent));
+}

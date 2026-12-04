@@ -206,6 +206,9 @@ pub struct WorldRun {
     /// What households that gave up did over the run (plan §8 29, fifth item): reported, never
     /// graded.
     pub giving_up: GivingUpSeen,
+    /// Its births, deaths and the ages they came at over the run (plan §8 32, second item):
+    /// reported, never graded.
+    pub vitals: VitalsSeen,
 }
 
 /// A world's giving-up counts over its run (the brief's §6 metrics, never targeted): households
@@ -236,6 +239,213 @@ impl GivingUpSeen {
             vehicles_came: t.vehicles_came,
         }
     }
+}
+
+/// A world's vital rates over its run, from its people's records (plan §8 32, second item):
+/// reported, never graded. Exposure runs from when each person came into the world (born, founded
+/// or arrived) or the run's start, to their death, their leaving the map or the run's end.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct VitalsSeen {
+    /// Years lived in the world over the run, everyone together.
+    pub person_years: f64,
+    /// Children born, and deaths, over the run.
+    pub births: u32,
+    pub deaths: u32,
+    /// Children born at least a year before the run's end, and those of them who died before
+    /// they were one.
+    pub births_judged: u32,
+    pub infant_deaths: u32,
+    /// Life expectancy at birth from the run's deaths and exposure by age (a period life table),
+    /// when the run saw deaths enough to read one.
+    pub e0: Option<f64>,
+    /// The run's year with the largest share of its people dying: (year, deaths over the people
+    /// living as it began).
+    pub worst_year: Option<(u32, f64)>,
+    /// Births someone attended over the run, mothers who died in childbirth, and of those the
+    /// mothers someone attended.
+    pub births_attended: u32,
+    pub maternal_deaths: u32,
+    pub maternal_attended: u32,
+}
+
+/// Fewest deaths over a run for a life table to be read from them.
+pub const LIFE_TABLE_DEATHS: u32 = 30;
+
+/// Age groups of the life table, in years from birth: their lower bounds (the last is open).
+const AGE_FROM: [f64; 19] = [
+    0.0, 1.0, 5.0, 10.0, 15.0, 20.0, 25.0, 30.0, 35.0, 40.0, 45.0, 50.0, 55.0, 60.0, 65.0, 70.0,
+    75.0, 80.0, 85.0,
+];
+
+impl VitalsSeen {
+    /// What world `sim` lived from minute `start` to now.
+    pub fn of(sim: &Sim, start: i64) -> VitalsSeen {
+        let pop = sim.people();
+        let end = sim.now().minutes();
+        let year = MINUTES_PER_YEAR as f64;
+        let mut out = VitalsSeen::default();
+        let mut exposure = [0.0f64; AGE_FROM.len()];
+        let mut died_at = [0u32; AGE_FROM.len()];
+        let years = usize::try_from((end - start).max(0) / MINUTES_PER_YEAR + 1).unwrap_or(1);
+        let mut deaths_in = vec![0u32; years];
+        let mut alive_at = vec![0u32; years];
+        for r in pop.records.values() {
+            let born = r.born.minutes();
+            let came = r.residence.first().map_or(born, |s| s.since.minutes());
+            let death = r.died.map(|(t, _)| t.minutes());
+            let gone = [death, r.left.map(|t| t.minutes())]
+                .into_iter()
+                .flatten()
+                .min()
+                .unwrap_or(end);
+            let (from, to) = (came.max(start), gone.min(end));
+            if to <= from {
+                continue;
+            }
+            out.person_years += (to - from) as f64 / year;
+            for (y, alive) in alive_at.iter_mut().enumerate() {
+                let t = start + y as i64 * MINUTES_PER_YEAR;
+                *alive += u32::from(from <= t && t < to);
+            }
+            // Exposure by age group.
+            let (a0, a1) = ((from - born) as f64 / year, (to - born) as f64 / year);
+            for (g, lo) in AGE_FROM.iter().enumerate() {
+                let hi = AGE_FROM.get(g + 1).copied().unwrap_or(f64::INFINITY);
+                let span = a1.min(hi) - a0.max(*lo);
+                if span > 0.0 {
+                    exposure[g] += span;
+                }
+            }
+            if born >= start {
+                out.births += 1;
+                if born + MINUTES_PER_YEAR <= end {
+                    out.births_judged += 1;
+                    if death.is_some_and(|d| d < born + MINUTES_PER_YEAR) {
+                        out.infant_deaths += 1;
+                    }
+                }
+            }
+            if let Some((d, cause)) = r.died
+                && (start..=end).contains(&d.minutes())
+            {
+                out.deaths += 1;
+                let age = (d.minutes() - born) as f64 / year;
+                let g = AGE_FROM.iter().rposition(|lo| age >= *lo).unwrap_or(0);
+                died_at[g] += 1;
+                let y = usize::try_from((d.minutes() - start) / MINUTES_PER_YEAR).unwrap_or(0);
+                if let Some(n) = deaths_in.get_mut(y) {
+                    *n += 1;
+                }
+                if cause == civ_agents::Cause::Childbirth {
+                    out.maternal_deaths += 1;
+                }
+            }
+        }
+        let first_day = start.div_euclid(civ_core::time::MINUTES_PER_DAY);
+        for a in pop.sickness.attended.iter().filter(|a| a.day >= first_day) {
+            out.births_attended += 1;
+            out.maternal_attended += u32::from(!a.lived);
+        }
+        // Only whole years judge a worst year.
+        let whole = usize::try_from((end - start).max(0) / MINUTES_PER_YEAR).unwrap_or(0);
+        out.worst_year = (0..whole)
+            .filter_map(|y| {
+                let alive = *alive_at.get(y)?;
+                (alive > 0).then(|| (y as u32 + 1, f64::from(deaths_in[y]) / f64::from(alive)))
+            })
+            .fold(None, |best: Option<(u32, f64)>, x| {
+                if best.is_none_or(|b| x.1 > b.1) {
+                    Some(x)
+                } else {
+                    best
+                }
+            });
+        if out.deaths >= LIFE_TABLE_DEATHS {
+            out.e0 = Some(life_expectancy(&exposure, &died_at));
+        }
+        out
+    }
+
+    /// Deaths a thousand person-years, and births.
+    pub fn crude(&self) -> Option<(f64, f64)> {
+        (self.person_years > 0.0).then(|| {
+            (
+                1000.0 * f64::from(self.births) / self.person_years,
+                1000.0 * f64::from(self.deaths) / self.person_years,
+            )
+        })
+    }
+
+    /// In words, for its world's part of the row.
+    pub fn words(&self) -> String {
+        let Some((cbr, cdr)) = self.crude() else {
+            return "nobody lived in it".to_owned();
+        };
+        let mut parts = vec![format!(
+            "{} born and {} died in {:.0} person-years ({cbr:.0} and {cdr:.0} a thousand)",
+            self.births, self.deaths, self.person_years
+        )];
+        if self.births_judged > 0 {
+            parts.push(format!(
+                "{:.0} of a thousand born died before one ({} of {})",
+                1000.0 * f64::from(self.infant_deaths) / f64::from(self.births_judged),
+                self.infant_deaths,
+                self.births_judged
+            ));
+        }
+        parts.push(match self.e0 {
+            Some(e) => format!("life expectancy at birth {e:.1} years"),
+            None => format!("too few deaths for a life table (under {LIFE_TABLE_DEATHS})"),
+        });
+        if let Some((y, share)) = self.worst_year {
+            parts.push(format!(
+                "its worst year {y}, {:.1} % of its people dying",
+                100.0 * share
+            ));
+        }
+        let unattended = self.births.saturating_sub(self.births_attended);
+        parts.push(format!(
+            "{} mothers died in childbirth: {} of {} births attended, {} of {} not",
+            self.maternal_deaths,
+            self.maternal_attended,
+            self.births_attended,
+            self.maternal_deaths.saturating_sub(self.maternal_attended),
+            unattended
+        ));
+        parts.join(", ")
+    }
+}
+
+/// Life expectancy at birth from exposure in years and deaths by the age groups of [`AGE_FROM`]:
+/// each group's death rate made a probability of dying within it, those dying living half of it
+/// (a tenth of the first year, and a year and a half of the next four, as in high-mortality
+/// tables), the open group living as long as its rate allows.
+pub fn life_expectancy(exposure: &[f64; AGE_FROM.len()], deaths: &[u32; AGE_FROM.len()]) -> f64 {
+    let last = AGE_FROM.len() - 1;
+    let (mut alive, mut lived) = (1.0f64, 0.0f64);
+    for g in 0..=last {
+        let m = if exposure[g] > 0.0 {
+            f64::from(deaths[g]) / exposure[g]
+        } else {
+            0.0
+        };
+        if g == last {
+            // With no deaths seen in the open group, five more years each.
+            lived += if m > 0.0 { alive / m } else { alive * 5.0 };
+            break;
+        }
+        let n = AGE_FROM[g + 1] - AGE_FROM[g];
+        let a = match g {
+            0 => 0.1,
+            1 => 1.5,
+            _ => n / 2.0,
+        };
+        let q = (n * m / (1.0 + (n - a) * m)).min(1.0);
+        let dying = alive * q;
+        lived += n * (alive - dying) + a * dying;
+        alive -= dying;
+    }
+    lived
 }
 
 /// A world's infections over a run, and each outbreak's cases against the source most of its
@@ -1844,6 +2054,7 @@ fn live(sim: &mut Sim, options: DashboardOptions, saves: Option<&Path>, world: &
     world.accounting = run.accounting.clone();
     world.moves = run.moves;
     world.giving_up = GivingUpSeen::of(sim);
+    world.vitals = VitalsSeen::of(sim, start);
     world.contacts = sim
         .people()
         .contacts
@@ -1900,6 +2111,7 @@ fn live(sim: &mut Sim, options: DashboardOptions, saves: Option<&Path>, world: &
 pub fn grade(worlds: &[WorldRun], years: u32) -> Vec<Row> {
     vec![
         population(worlds, years),
+        vitals(worlds),
         food_prices(worlds),
         gini(worlds),
         firm_sizes(worlds),
@@ -1922,6 +2134,29 @@ pub fn grade(worlds: &[WorldRun], years: u32) -> Vec<Row> {
         land(worlds),
         margins(worlds),
     ]
+}
+
+/// Births, deaths and the ages they came at, each world (plan §8 32, second item): reported,
+/// never graded. What the Population row cannot show: a world can keep its band while a fifth of
+/// it dies in a year.
+fn vitals(worlds: &[WorldRun]) -> Row {
+    let row = Row::new(
+        "Vital rates",
+        "births and deaths a thousand person-years, deaths before one, life expectancy at birth, \
+         the worst year's deaths, mothers dying in childbirth attended and not",
+        "reported",
+    )
+    .source("research 05-01 §2.1, 05-02 (a severe famine near 4.6 % excess deaths), 05-05 §1.5; ADR-0035");
+    let parts: Vec<String> = worlds
+        .iter()
+        .map(|w| format!("world {}: {}", w.seed, w.vitals.words()))
+        .collect();
+    let text = if parts.is_empty() {
+        "no world was lived".to_owned()
+    } else {
+        format!("reported, not graded: {}", parts.join("; "))
+    };
+    row.graded(Grade::Gray, text)
 }
 
 /// Reaping hired, grain gleaned by who could earn and who could not, fuel traded and the laws
@@ -3618,6 +3853,46 @@ mod tests {
     }
 
     #[test]
+    fn a_life_table_of_a_constant_rate_lives_about_its_inverse() {
+        // A death rate of 0.03 a year at every age lives about 33 years on average.
+        let exposure = [1000.0; AGE_FROM.len()];
+        let deaths = [30; AGE_FROM.len()];
+        let e0 = life_expectancy(&exposure, &deaths);
+        assert!((30.0..36.0).contains(&e0), "{e0}");
+        // Deaths among infants only take years off.
+        let mut infants = deaths;
+        infants[0] = 300;
+        assert!(life_expectancy(&exposure, &infants) < e0 - 5.0);
+    }
+
+    #[test]
+    fn the_vital_rates_row_reports_each_world_and_is_never_graded() {
+        let mut w = world(3, &[40]);
+        w.vitals = VitalsSeen {
+            person_years: 400.0,
+            births: 16,
+            deaths: 12,
+            births_judged: 10,
+            infant_deaths: 2,
+            e0: None,
+            worst_year: Some((7, 0.125)),
+            births_attended: 6,
+            maternal_deaths: 2,
+            maternal_attended: 1,
+        };
+        let row = vitals(&[w]);
+        assert_eq!(row.grade, Grade::Gray);
+        assert_eq!(
+            row.text,
+            "reported, not graded: world 3: 16 born and 12 died in 400 person-years (40 and 30 a \
+             thousand), 200 of a thousand born died before one (2 of 10), too few deaths for a \
+             life table (under 30), its worst year 7, 12.5 % of its people dying, 2 mothers died \
+             in childbirth: 1 of 6 births attended, 1 of 10 not"
+        );
+        assert_eq!(vitals(&[]).text, "no world was lived");
+    }
+
+    #[test]
     fn rows_without_enough_to_judge_are_grey_say_why_and_never_pass() {
         let worlds = vec![world(1, &[40]), world(2, &[40])];
         let rows = grade(&worlds, 1);
@@ -3644,6 +3919,7 @@ mod tests {
             "Regimes",
             "Land",
             "Harvest margins",
+            "Vital rates",
         ] {
             assert!(grey.contains(&name), "{name} grey: {grey:?}");
         }
@@ -3666,7 +3942,7 @@ mod tests {
         // Only population and the accounts are graded, both worlds keep their bands and no
         // settlement's accounts failed: a pass, but no grey row counts as one.
         assert!(dashboard.passed());
-        assert_eq!(dashboard.summary(), "2 passed, 20 not yet applicable");
+        assert_eq!(dashboard.summary(), "2 passed, 21 not yet applicable");
     }
 
     #[test]

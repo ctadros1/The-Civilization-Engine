@@ -14221,7 +14221,8 @@ and M6a gives rivers a daily flow.
     are built and measured but not promoted):**
     1. *The briefs' index and statuses brought up to date* (records only). `docs/briefs/README.md`
        lists none of the newest briefs, and `hungry-outlook.md`, `seed-for-sowing.md` and
-       `protected-seed.md` still say "proposed" though each was built. Small.
+       `protected-seed.md` still say "proposed" though each was built. Small. **Done**
+       (2026-12-04, `8c3a9754`): the index lists all 45 briefs with their list and state.
     2. *A vital-rates row on the dashboard, reported and not graded.* Crude births and deaths a
        thousand, deaths before age one, life expectancy at birth, each world's worst year's share
        of deaths, and maternal deaths with and without someone attending. None is on the

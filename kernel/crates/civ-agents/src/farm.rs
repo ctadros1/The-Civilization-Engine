@@ -130,7 +130,7 @@ pub fn expected_yield_kg_ha<'a>(
 /// stays protected: the next sowing's seed comes from the harvest it waits on. `None` when it
 /// plans no ground.
 pub fn protected_seed(crop: &CropParams, plan_ha: f64) -> Option<(usize, f64)> {
-    (plan_ha > 0.0).then(|| (crop.seed_good, plan_ha * crop.seed_kg_per_ha))
+    (plan_ha > 0.0).then_some((crop.seed_good, plan_ha * crop.seed_kg_per_ha))
 }
 
 /// The ground of crop `crop` a household has begun this season, hectares: prepared, sown, or

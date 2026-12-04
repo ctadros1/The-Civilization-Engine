@@ -23,6 +23,7 @@ fn main() -> ExitCode {
     let ties = args.iter().any(|a| a == "--ties");
     let justice = args.iter().any(|a| a == "--justice");
     let salvage = args.iter().any(|a| a == "--salvage");
+    let caps = args.iter().any(|a| a == "--caps");
     let live_years = args
         .iter()
         .position(|a| a == "--live")
@@ -47,7 +48,7 @@ fn main() -> ExitCode {
             None => ExitCode::FAILURE,
         };
     }
-    match run(&saves, window, buildings, ties, justice, salvage) {
+    match run(&saves, window, buildings, ties, justice, salvage, caps) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("yield_probe: {e}");
@@ -72,6 +73,7 @@ fn run(
     ties: bool,
     justice: bool,
     salvage: bool,
+    caps: bool,
 ) -> Result<(), String> {
     let root = civ_content::find_content_root(Path::new(env!("CARGO_MANIFEST_DIR")))
         .ok_or("content/ is not above the crate")?;
@@ -100,6 +102,11 @@ fn run(
         }
         if salvage {
             count_salvage(&sim, &content);
+            continue;
+        }
+        if caps {
+            count_ties(&sim, &content);
+            count_caps(&sim, &content);
             continue;
         }
         for s in &sim.land().settlements {
@@ -566,4 +573,47 @@ fn count_salvage(sim: &Sim, content: &civ_content::ContentRegistry) {
         pop.households.len()
     );
     println!("  tips: {n}, ash {tip_ash:.0} kg; discards {tips:.1?}");
+}
+
+/// The record caps besides the room for ties (plan §8 33, third item; ADR-0016's and ADR-0003's
+/// "Revisit when"): grievances held a person against the content's `max_grievances`; the
+/// considerations a kept receipt holds against the eight a decision keeps (a receipt at eight
+/// may have had more); receipts a person keeps against the ring; the chronicle's length against
+/// ADR-0003's 100,000.
+fn count_caps(sim: &Sim, content: &civ_content::ContentRegistry) {
+    let pop = sim.people();
+    let cap = content.people.params.word.max_grievances as usize;
+    let mut held: BTreeMap<PermanentId, usize> = BTreeMap::new();
+    for g in &pop.word.grievances {
+        *held.entry(g.holder).or_default() += 1;
+    }
+    let holders = held.len();
+    let at = held.values().filter(|&&n| n >= cap).count();
+    let living = pop.people.len();
+    println!(
+        "  grievances: {} held by {holders} of {living} living (or dead) holders; at the cap of {cap} {at} ({:.1} % of holders, {:.1} % of the living)",
+        pop.word.grievances.len(),
+        100.0 * at as f64 / holders.max(1) as f64,
+        100.0 * at as f64 / living.max(1) as f64
+    );
+    let (mut receipts, mut full, mut ring_full, mut most) = (0usize, 0usize, 0usize, 0usize);
+    for (_, p) in pop.people.iter() {
+        most = most.max(p.receipts.len());
+        receipts += p.receipts.len();
+        full += p.receipts.iter().filter(|r| r.chosen.terms.len() >= 8).count();
+    }
+    for (_, p) in pop.people.iter() {
+        if p.receipts.len() == most && most > 0 {
+            ring_full += 1;
+        }
+    }
+    println!(
+        "  receipts: {receipts} kept, {full} ({:.1} %) with the chosen's eight considerations (possibly cut); a person keeps at most {most}, {ring_full} of {living} at that",
+        100.0 * full as f64 / receipts.max(1) as f64
+    );
+    println!(
+        "  chronicle: {} entries ({:.1} % of ADR-0003's 100,000)",
+        pop.chronicle.len(),
+        pop.chronicle.len() as f64 / 1000.0
+    );
 }

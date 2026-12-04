@@ -114,7 +114,7 @@ pub const AGGREGATES: [Aggregate; 10] = [
     },
     Aggregate {
         name: "gini",
-        what: "Gini of goods of the largest settlement at the year's end",
+        what: "Gini of worth (goods and claims) of the largest settlement at the year's end",
         tolerance: 0.08,
     },
 ];
@@ -385,12 +385,27 @@ fn aggregates(sim: &Sim) -> Vec<f64> {
                 .sum::<f64>()
         })
         .sum();
+    // The Gini of worth, goods and claims, at the year's end (the instant the year's measures are
+    // recorded): a loan moves goods without changing either household's worth, so which household
+    // lends, the common store or a neighbour, does not decide it (PROJECT_PLAN §9, 2026-12-04).
     let gini = people
-        .wealth_years
-        .iter()
-        .filter(|w| w.year == RUN_YEAR)
-        .max_by_key(|w| w.spread.people)
-        .map_or(0.0, |w| w.spread.gini_goods);
+        .wealth_by_settlement(
+            &rules.catalog,
+            &rules.people,
+            &rules.land,
+            sim.land(),
+            sim.now(),
+        )
+        .into_iter()
+        .max_by_key(|(s, _)| s.people)
+        .map_or(0.0, |(_, households)| {
+            let per_head: Vec<(f64, f64)> = households
+                .iter()
+                .filter(|h| h.members > 0)
+                .map(|h| (h.worth_h() / f64::from(h.members), f64::from(h.members)))
+                .collect();
+            civ_agents::wealth::gini(&per_head)
+        });
     let per = |x: f64, n: usize| if n > 0 { x / n as f64 } else { 0.0 };
     vec![
         living as f64,

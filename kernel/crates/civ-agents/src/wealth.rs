@@ -8,6 +8,9 @@
 //! - **Goods**, in hours of work: what is in a household's store and in the stores of the
 //!   workshops it owns, each good valued at its settlement's price, the median of what it costs
 //!   the settlement's households in their own work, so households can be compared.
+//! - **Claims**, in hours at the same prices: what the open loans it made still owe it, less what
+//!   it still owes on its own (ADR-0027 §1). A loan moves goods without making either household
+//!   richer or poorer, so goods and claims together are its worth.
 //! - **House floor area**, square metres under its homes' roofs: the archaeological proxy.
 //! - **Roofed floor and room for goods** beside it (ADR-0009 §7): the floor under every roof it
 //!   has, homes, stores and workshops, and the kilograms of goods those roofs have room for.
@@ -21,6 +24,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use civ_core::{PermanentId, SimTime};
 use civ_land::{Land, LandParams, Party};
 
+use crate::credit::{Claim, Standing};
 use crate::params::{Catalog, PeopleParams};
 use crate::population::{Population, stores_now};
 
@@ -43,12 +47,40 @@ pub struct HouseholdWealth {
     pub rented_ha: f64,
     /// Its goods, hours of work at its settlement's prices.
     pub goods_h: f64,
+    /// What open loans still owe it, less what it still owes on its own, hours of work at its
+    /// settlement's prices ([`net_claims`]); negative for a household that owes more than it is
+    /// owed.
+    pub claims_h: f64,
     /// Floor area of its homes, under their roofs, square metres.
     pub floor_m2: f64,
     /// Floor under all its roofs, homes, stores and workshops, square metres.
     pub roofed_m2: f64,
     /// Room for goods under all its roofs, kilograms ([`crate::population::room_of`]).
     pub storage_kg: f64,
+}
+
+impl HouseholdWealth {
+    /// Its worth: its goods and its claims, hours of work, never below nothing.
+    pub fn worth_h(&self) -> f64 {
+        (self.goods_h + self.claims_h).max(0.0)
+    }
+}
+
+/// Each household's open claims, netted good by good: kilograms still owed to it on the loans it
+/// made, less those it still owes on its own (ADR-0027 §1). Only claims still open count: a
+/// repaid claim is settled, and one defaulted, refused or lapsed is not expected to be paid.
+pub fn net_claims(claims: &[Claim]) -> BTreeMap<PermanentId, BTreeMap<usize, f64>> {
+    let mut net: BTreeMap<PermanentId, BTreeMap<usize, f64>> = BTreeMap::new();
+    for c in claims.iter().filter(|c| c.standing == Standing::Open) {
+        let left = c.left();
+        if left <= 0.0 {
+            continue;
+        }
+        let good = usize::from(c.good);
+        *net.entry(c.creditor).or_default().entry(good).or_default() += left;
+        *net.entry(c.debtor).or_default().entry(good).or_default() -= left;
+    }
+    net
 }
 
 /// How a settlement's measures spread over its people at one moment.
@@ -258,6 +290,7 @@ impl Population {
             .into_iter()
             .map(|(s, c)| (s, median_prices(&c, goods.len())))
             .collect();
+        let claims = net_claims(&self.order.credit.claims);
         living
             .into_iter()
             .map(|(h, settlement)| {
@@ -270,6 +303,7 @@ impl Population {
                     let_ha: 0.0,
                     rented_ha: 0.0,
                     goods_h: 0.0,
+                    claims_h: 0.0,
                     floor_m2: 0.0,
                     roofed_m2: 0.0,
                     storage_kg: 0.0,
@@ -299,6 +333,11 @@ impl Population {
                         .fold(0.0, |a, (kg, p)| a + kg.max(0.0) * p)
                 };
                 w.goods_h = value(&stores_now(h, now, params, goods));
+                w.claims_h = claims.get(&h.id).map_or(0.0, |by| {
+                    by.iter()
+                        .map(|(&g, kg)| kg * price.get(g).copied().unwrap_or(0.0))
+                        .sum()
+                });
                 for firm in self.firms.iter().filter(|f| f.is_open() && f.owner == h.id) {
                     w.goods_h += value(&firm.stores_at_time(now, goods, h.sheltered));
                 }
@@ -439,6 +478,68 @@ mod tests {
     }
 
     #[test]
+    fn open_claims_are_owed_to_the_lender_and_by_the_borrower_and_settled_ones_are_not() {
+        let claim = |n: u32,
+                     creditor: u64,
+                     debtor: u64,
+                     good: u16,
+                     owed: f32,
+                     paid: f32,
+                     standing: Standing| {
+            Claim {
+                id: n,
+                creditor: id(creditor),
+                debtor: id(debtor),
+                good,
+                lent: owed,
+                owed,
+                paid,
+                made: 0,
+                due: 100,
+                standing,
+                witnesses: [id(9), id(9)],
+                pledge: None,
+                answer: None,
+                asks: 0,
+                extensions: 0,
+                taken: None,
+                by_guarantor: 0.0,
+                recourse: None,
+            }
+        };
+        let claims = [
+            // 2 lent 100 kg of grain (good 0) to 3, who has paid 30 back.
+            claim(1, 2, 3, 0, 100.0, 30.0, Standing::Open),
+            // 3 lent 20 kg of grain to 4: it owes 70 and is owed 20.
+            claim(2, 3, 4, 0, 20.0, 0.0, Standing::Open),
+            // Settled or written off: nothing.
+            claim(3, 2, 4, 0, 50.0, 50.0, Standing::Repaid),
+            claim(4, 2, 4, 1, 50.0, 0.0, Standing::Defaulted),
+        ];
+        let net = net_claims(&claims);
+        let of = |h: u64, g: usize| net.get(&id(h)).and_then(|m| m.get(&g)).copied();
+        assert_eq!(of(2, 0), Some(70.0));
+        assert_eq!(of(3, 0), Some(-50.0));
+        assert_eq!(of(4, 0), Some(-20.0));
+        assert_eq!(of(2, 1), None, "a defaulted claim is not counted");
+        let w = HouseholdWealth {
+            household: id(3),
+            settlement: id(1),
+            members: 2,
+            held_ha: 0.0,
+            worked_ha: 0.0,
+            let_ha: 0.0,
+            rented_ha: 0.0,
+            goods_h: 30.0,
+            claims_h: -50.0,
+            floor_m2: 0.0,
+            roofed_m2: 0.0,
+            storage_kg: 0.0,
+        };
+        assert_eq!(w.worth_h(), 0.0, "worth is never below nothing");
+    }
+
+    #[test]
     fn a_spread_counts_households_people_and_the_landless() {
         let hh = |n: u64, members: u32, held: f64, worked: f64, goods: f64, floor: f64| {
             HouseholdWealth {
@@ -450,6 +551,7 @@ mod tests {
                 let_ha: 0.0,
                 rented_ha: 0.0,
                 goods_h: goods,
+                claims_h: 0.0,
                 floor_m2: floor,
                 roofed_m2: floor,
                 storage_kg: floor * 100.0,

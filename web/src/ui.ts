@@ -20,7 +20,14 @@ import {
   formatWhen,
   saveLineText,
 } from "./format.js";
-import { BUILDING_LEGEND } from "./buildings.js";
+import {
+  BUILDING_LEGEND,
+  buildingRows,
+  buildingTitle,
+  householdMember,
+  householdName,
+  shapeWords,
+} from "./buildings.js";
 import {
   amountText,
   askingText,
@@ -115,7 +122,7 @@ import type {
 } from "./net/messages.js";
 import { activityColour, cssColour, optionActivityName } from "./people.js";
 import { riverPreview, stormPreview } from "./godtools.js";
-import type { AppState, FirmPage, Selection, Store } from "./state.js";
+import type { AppState, BuildingPage, FirmPage, Selection, Store } from "./state.js";
 
 export interface Actions {
   newWorld(args: {
@@ -156,6 +163,10 @@ export interface Actions {
   resolutionPins(): number[];
   /** Open a workshop's page in the workshops panel (null goes back to the list). */
   openFirm(id: number | null): void;
+  /** Open a building's page in the side panel (plan §2, core loop 3), or close it to show again
+   * what the panel showed before. */
+  openBuilding(id: number): void;
+  closeBuilding(): void;
   /** Shows incidents of one kind in the Incidents panel: 0 every kind, 1 takings, 2 illness, 4
    * fires. */
   setIncidentKind(kind: number): void;
@@ -1711,9 +1722,130 @@ export function bindUi(store: Store, actions: Actions): void {
     }
     return nodes;
   };
+  // ---- A building's page (plan §2, core loop 3) -----------------------------------------
+  /** The key of the building's page last drawn: it is drawn again only when what it shows changes. */
+  let renderedBuildingKey = "";
+  /** What a building's page shows, as plain data: its key is what it is memoized on. Every text
+   * is the kernel's, split into labelled parts; names come from what the observer already holds. */
+  const buildingView = (state: AppState, page: BuildingPage) => {
+    const b = page.info;
+    if (!b) return { id: page.id, error: page.error, gone: true as const };
+    const households = (state.wealth?.settlements ?? []).flatMap((s) => s.households);
+    const settlement = state.snapshot?.settlements.find((s) => s.id === b.settlement) ?? null;
+    return {
+      id: b.id,
+      error: page.error,
+      gone: false as const,
+      title: buildingTitle(b),
+      shape: shapeWords(b),
+      rows: buildingRows(b),
+      at: [b.x, b.y] as [number, number],
+      household: {
+        id: b.household,
+        name: householdName(households, b.household),
+        member: householdMember(state.snapshot?.people ?? [], b.household),
+      },
+      settlement: settlement ? { id: settlement.id, name: settlement.name } : null,
+      firm: b.firm,
+      fireId: b.fireId,
+      styleFrom: b.styleFrom,
+      followed: page.followed ? { id: page.followed.id, name: buildingTitle(page.followed) } : null,
+      mapAvailable: state.mapAvailable,
+    };
+  };
+  const buildingPageNodes = (view: ReturnType<typeof buildingView>): Node[] => {
+    const close = el("button", { className: "icon", text: "×" });
+    close.type = "button";
+    close.setAttribute("aria-label", "Close the building's page");
+    close.title = "Close (Esc): back to what was shown before";
+    close.addEventListener("click", () => actions.closeBuilding());
+    if (view.gone) {
+      return [
+        el("div", { className: "person-head building-head" }, el("h3", { text: "Building" }), close),
+        view.error
+          ? el("p", { className: "form-error", text: `The buildings could not be read: ${view.error}` })
+          : el("p", { className: "empty", text: "This building is no longer on the map." }),
+      ];
+    }
+    const nodes: Node[] = [
+      el("div", { className: "person-head building-head" }, el("h3", { text: view.title }), close),
+      el("p", { className: "person-sub building-shape", text: capitalise(view.shape) }),
+    ];
+    // Its household (the link selects its eldest member), and where it stands.
+    const name = view.household.name ?? "Its household";
+    const member = view.household.member;
+    const whose: (Node | string)[] = [
+      member !== null ? link(name, () => actions.focusPerson(member)) : name,
+      member === null ? " (nobody of it lives now)" : "",
+    ];
+    if (view.settlement) {
+      const { id, name: place } = view.settlement;
+      whose.push(" · at ", link(place, () => actions.focusSettlement(id)));
+    }
+    if (view.mapAvailable) {
+      const [x, y] = view.at;
+      whose.push(" · ", link("Locate", () => actions.locate(x, y)));
+    }
+    nodes.push(el("p", { className: "building-household" }, ...whose));
+    if (view.error) {
+      nodes.push(
+        el("p", { className: "form-error", text: `Not read again: ${view.error}. Shown as last read.` }),
+      );
+    }
+    const facts = el("dl", { className: "facts building-facts" });
+    const fireLink = () => {
+      const fire = view.fireId;
+      const open = link("Open the fire's page", () => {
+        actions.openIncident(4, fire);
+        $("incidents-panel").scrollIntoView({ block: "nearest" });
+      });
+      open.classList.add("building-fire-open");
+      return open;
+    };
+    for (const row of view.rows) {
+      const dd = el("dd", { text: row.text });
+      dd.dataset.part = row.key;
+      if (row.key === "fire" && view.fireId !== 0) dd.append(" ", fireLink());
+      if (row.key === "style" && view.styleFrom !== 0) {
+        const followed = view.followed;
+        dd.append(
+          " ",
+          followed
+            ? link(`Open the ${followed.name.toLowerCase()} it followed`, () => actions.openBuilding(followed.id))
+            : "(that building is gone)",
+        );
+      }
+      facts.append(el("dt", { text: row.label }), dd);
+    }
+    if (view.fireId !== 0 && !view.rows.some((r) => r.key === "fire")) {
+      facts.append(el("dt", { text: "Fire" }), el("dd", {}, fireLink()));
+    }
+    if (view.firm !== 0) {
+      const firm = view.firm;
+      facts.append(
+        el("dt", { text: "Workshop" }),
+        el("dd", {}, link("Open the workshop's page", () => showFirm(firm))),
+      );
+    }
+    nodes.push(facts);
+    return nodes;
+  };
   const renderPeople = (state: AppState) => {
     const world = state.snapshot?.world ?? null;
     const sel = state.selected;
+    const page = state.building;
+    if (world && page) {
+      const view = buildingView(state, page);
+      const key = JSON.stringify(view);
+      if (key === renderedBuildingKey) return;
+      renderedBuildingKey = key;
+      // What the panel showed before is drawn afresh when the page closes.
+      renderedSelection = undefined;
+      peopleKey = "";
+      peopleBody.replaceChildren(...buildingPageNodes(view));
+      return;
+    }
+    renderedBuildingKey = "";
     if (world && sel) {
       // Following changes without a new selection: the button tells it in place.
       peopleBody.querySelector(".person-head .follow")?.setAttribute("aria-pressed", String(state.following));

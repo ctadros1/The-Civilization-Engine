@@ -4,6 +4,7 @@
 import type { MapStatus } from "./map/view.js";
 import type { ConnectionStatus } from "./net/client.js";
 import type {
+  BuildingInfo,
   ChronicleEntry,
   ConflagrationInfo,
   DepositInfo,
@@ -48,6 +49,17 @@ export interface FirmPage {
   error: string | null;
 }
 
+/** The building whose page is open in the side panel (plan §2, core loop 3), as the host last
+ * listed it: `info` is null once it is no longer listed; `followed` is the building its style
+ * followed, while that still stands; `error` is why the buildings could not be read again. The
+ * page shows over the person inspector or the list of people, which come back when it closes. */
+export interface BuildingPage {
+  id: number;
+  info: BuildingInfo | null;
+  followed: BuildingInfo | null;
+  error: string | null;
+}
+
 /** What the observer's flood or storm is about to do, shown before it is sent (ADR-0022 §14):
  * the reach chosen on the map, with its width, mean flow and the rivers' flow today against their
  * mean (null when not known); or a storm, whose strength and direction are chosen beside it. */
@@ -76,6 +88,8 @@ export interface AppState {
   dismissedError: string | null;
   /** The person being inspected. */
   selected: Selection | null;
+  /** The building whose page is open (a map click on a building with nobody under the pointer). */
+  building: BuildingPage | null;
   /** The map keeps the person selected at its centre as they move (plan §2); the viewer's
    * panning stops it. */
   following: boolean;
@@ -179,6 +193,7 @@ export function initialState(): AppState {
     notice: null,
     dismissedError: null,
     selected: null,
+    building: null,
     following: false,
     placing: false,
     placeFamilies: 1,

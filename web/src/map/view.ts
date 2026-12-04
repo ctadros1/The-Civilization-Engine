@@ -363,6 +363,8 @@ export class MapView {
   onCamera: () => void = () => {};
   /** A click on the map: the person under it, or null for empty ground. */
   onSelect: (id: number | null) => void = () => {};
+  /** A click on a building with nobody under the pointer (plan §2, core loop 3). */
+  onBuilding: (building: BuildingInfo) => void = () => {};
   /** The viewer moved the camera themselves: dragged, panned with a key or fitted the map. */
   onUserMove: () => void = () => {};
   /** A click on the map while placing (see `setPlacing`): where, metres. */
@@ -1346,7 +1348,18 @@ export class MapView {
       if (this.placing) {
         this.onPlace((e.offsetX - this.world.x) / this.scale, (e.offsetY - this.world.y) / this.scale);
       } else {
-        this.onSelect(this.personAt(e.offsetX, e.offsetY));
+        // People keep priority; with nobody under the pointer, a building opens its page.
+        const person = this.personAt(e.offsetX, e.offsetY);
+        const building =
+          person === null
+            ? buildingAt(
+                this.buildings,
+                (e.offsetX - this.world.x) / this.scale,
+                (e.offsetY - this.world.y) / this.scale,
+              )
+            : null;
+        if (building) this.onBuilding(building);
+        else this.onSelect(person);
       }
     });
     canvas.addEventListener("pointercancel", end);

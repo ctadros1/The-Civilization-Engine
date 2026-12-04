@@ -14417,8 +14417,10 @@ and M6a gives rivers a daily flow.
        ADR-0003's "an error past 100k" is a revisit line, not a guard. The five worlds' figures
        at fifty years come with 32's fourteenth's paired dashboards.
     4. *A person's history in the inspector* (plan §2, "every entity has a history"; web only;
-       small): the loaded chronicle's entries naming them, under the person. **Started
-       (2026-12-04, scratch `claude/person-history`).**
+       small): the loaded chronicle's entries naming them, under the person. **Built
+       (2026-12-04, `claude/person-history`, an agent's; §9 "A person's history"):** "In the
+       chronicle" under the person, newest first, the latest 20 and a count of the rest, drawn
+       by the chronicle panel's own entry; 5 unit tests, the people and influence browser specs.
     5. *The twenty-eighth coverage pass* (backlog E): preparing ground as far as the seed sows
        (`c893454e`), the sheaves' remnant, a flood counting its drowned fields (`39c293dd`),
        Gate B's Gini of worth (`2d311834`), the Vital rates row (`535bd03e`), Follow

@@ -14321,7 +14321,8 @@ and M6a gives rivers a daily flow.
         green when every household group's average day lies within 15–180 minutes (12-05 §2.3's
         45–90 widened for villages), green today. Justice: keep gray and name the one law most
         often broken; about 97 % of the gathering's cases in both long runs are stubble-law
-        breaches, a question for a probe (does every breach seen become a case?), not a grade.
+        breaches, a question for a probe (breaches known against cases brought; bringing is
+        already weighed by each witness), not a grade.
         Waits on the owner with the other three rows.
     11. *Filter the chronicle* (plan §2: "filterable"), in the web over what is loaded, by kind and
         settlement. No wire change. Small. **Done (2026-12-04).** Two menus over the chronicle: the kind of

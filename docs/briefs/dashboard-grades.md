@@ -120,9 +120,11 @@ breaches of a village law.
 - **Claude's recommendation: keep the row gray,** and add to its words the share of cases that
   come from the one law most often broken.
 - **Why:** in both runs about 97 % of the gathering's cases are breaches of a stubble law (3,314
-  of 3,404, and 2,472 of 2,765). That reads as every breach seen becoming a case, where 09-07
-  §1.1's process has people ignore, avoid or negotiate first. It is a question for a probe (how
-  many breaches were seen, and how many were brought), not a grade.
+  of 3,404, and 2,472 of 2,765). Bringing one is already weighed: each grown witness weighs their
+  stance on the law and the norms they hold against the cost of reporting and their regard for
+  the gleaner (`weigh_stubble_cases`), and only the keenest brings it. Whether that leaves the
+  share 09-07 §1.1 leads one to expect (people ignore, avoid or negotiate first) is a question
+  for a probe: breaches known (`compliance.broken`) against cases brought. Not a grade.
 - **If the owner wants a grade anyway:** amber when one law accounts for more than half of all
   cases in a world that passed more than one law, green otherwise. That would be amber today.
 

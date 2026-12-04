@@ -281,3 +281,42 @@ Decided by the owner (2026-11-28; plan §9; `docs/briefs/giving-up-plans.md` §9
   held). Ordinary moving, marriage, founding and the rest stay midnight's, unchanged.
 - Never saved beyond what makes it: the hold is worked out at each midnight from the saved pending
   moves, as the bands' are from their stages.
+
+## Amendment (2026-12-04, plan §8 34, ninth item): household days are planned serially, in a fixed order
+
+Decided by Claude under standing owner authority (2026-12-04): it records the household day as
+built since slice DG and changes nothing that runs (plan §9, "Household days planned in
+parallel: probed").
+
+- **Withdrawn:** §2's "nothing is written while planning; plans are made in parallel and are
+  independent of thread count", §3's "plans are equal at 1, 2, 4 and 8 workers", the
+  Consequences' "planning runs on every core exactly", the Alternatives' "parallel planning of
+  household days gets the cores without splitting state", and slice DN's third lever.
+- **The order.** At the midnight, household-resolved settlements are lived in id order; in each,
+  its households in the settlement's household order, and each household's members in member
+  order. A member is weighed (sunrise, midday, an hour after sunset), eats and lives their
+  blocks before the next member is weighed, so every weighing reads the world as the households
+  and members before it left it: its own stores, a seller's offers and goods, a giver's spare
+  food, a workshop's jobs left, the loads a spring has promised, ground marked out, buildings
+  begun and worked. Company, the works' crews and learning alongside follow each settlement's
+  households, as built. One thread lives the day, so it is independent of thread count; Gate
+  A's other checks stand.
+- **A weighing writes nothing a later one reads but exact derived state** (the field and hire
+  indexes, travel fields and routes, the day's sites and priors) and, in Accelerated mode, the
+  household's kept view (ADR-0011 §4), which carries between weighings as between decisions.
+  Shown by the probe: plans made first at the day's start and thrown away left every save
+  section's digest unchanged with the approximations off, and changed 16 of 65 with them on.
+- **Why not in parallel.** Planned from the state at the day's start, as §2 had it, a fifth to a
+  quarter of weighings shared their hours differently (in a settlement of 10,000, 19–25 % of
+  first members' and 22–28 % of later members', 16–22 % of the shared minutes moved; 13–30 %
+  and 6–19 % in settlements of 400), and lived that way for thirty days the members of a
+  household chased the same need (building +41 %, gathering +67 %, hired work +85 %, new fields
+  +20 % on the bench). Replanning only the weighings whose reads changed would be exact, but
+  would track everything the decision and its facts read, for at most 1.5–2× on four cores:
+  weighing is 41–46 % of a household day in settlements of 400 and 59–66 % at 10,000.
+- **What may still run on every core:** derived structures a weighing reads (site and ground
+  searches, travel fields, route landmarks), prepared at midnight under ADR-0028 §3 and applied
+  in id order, so the day is unchanged.
+- **Revisit when:** a household day is designed whose weighings read only the state at its start
+  and a ledger of the day's claims (each household's members against their own earlier blocks),
+  with Gate C run again; or a profile shows weighing far above two thirds of a day.

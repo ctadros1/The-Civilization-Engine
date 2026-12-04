@@ -14160,7 +14160,14 @@ and M6a gives rivers a daily flow.
         held-ground floor (never less than the ground begun), for both the seed kept at threshing
         and the seed protected from the quern; seed for that ground stays protected even once
         sown. Built after parts A and B of the twelfth are measured, so each replay reads one
-        change.
+        change. **Built and replayed (2026-12-04, on A and B):** world 2 from its year-40 save,
+        Sedgestead's year 43: 67 dead, 4 moved or left and 34 stayed, against 70, 5 and 29 with
+        A and B alone; world 1 from its year-46 save, Otterfield's year 48: 54 dead and 42
+        moved or left, against 69 and 28. Households held less seed and more grain into the
+        lean months (Otterfield's 1702 387 kg of seed against 543, 1159 286 against 401), the
+        area sown unchanged (45.2 ha against 44.5 in year 48). Two samples, both fewer dead; it
+        does not save Otterfield, which still empties in year 48, so the seed locked away was a
+        part of world 1's fall, not its cause. Promoted after its chain and a long run.
     **Carried:** 30's eighth, done (2026-12-03); long run 47177094014 on `48a8e6ce` answered the
     fourth item (not due) and read the watched rows; its world 1's fall is being replayed.
     **Speed:** nothing over budget (bench 46681601317).

@@ -575,3 +575,135 @@ fn a_crop_drowned_five_days_is_counted_among_its_floods_fields_lost() {
         "the flood counts every field it drowned"
     );
 }
+
+/// Where floods cost a household at a place that lies across the grid from the river, the bank
+/// that would keep it dry lies across the grid too, and its borrow pit beside its foot lies
+/// within the rectangle its earthwork reserves. The pit was tested against that rectangle, so
+/// every bank more than a few degrees off the grid's axes was refused for want of a pit, however
+/// free the ground (plan §8 33, second item: in long run 47177094014's world 1 no bank was
+/// raised in fifty years while households remembered millions of kcal lost to floods).
+#[test]
+fn a_bank_laid_across_the_grid_finds_its_borrow_pit_beside_it() {
+    let mut sim = village(3);
+    sim.advance_minutes(40 * DAY).expect("advances");
+    let all = households(&sim);
+    let settlement = sim
+        .people()
+        .household(all[0])
+        .and_then(|x| x.settlement)
+        .expect("settled");
+    let hearth = sim
+        .land()
+        .settlements
+        .iter()
+        .find(|s| s.id == settlement)
+        .expect("the settlement")
+        .hearth_m;
+    let map = sim.map().clone();
+    let cell_m = f64::from(map.cell_size_m);
+    let centre = |c: u32| {
+        [
+            (f64::from(c % map.width) + 0.5) * cell_m,
+            (f64::from(c / map.width) + 0.5) * cell_m,
+        ]
+    };
+    // The low places on a reach's floodplain, beyond the village's homes, whose nearest stretch
+    // of their river lies between 37 and 53 degrees off the grid's axes, nearest the hearth
+    // first.
+    let fp = &sim.land().floodplain;
+    let mut places: Vec<(f64, u32)> = (0..map.cell_count() as u32)
+        .filter(|&c| fp.cell_hand[c as usize] < 0.8)
+        .filter_map(|c| {
+            let river = map
+                .reaches
+                .iter()
+                .find(|r| r.id == fp.cell_reach[c as usize])?;
+            let t = centre(c);
+            let r = river.cells.iter().map(|&r| centre(r)).min_by(|a, b| {
+                let d = |p: &[f64; 2]| (p[0] - t[0]).hypot(p[1] - t[1]);
+                d(a).total_cmp(&d(b))
+            })?;
+            let (dx, dy) = ((t[0] - r[0]).abs(), (t[1] - r[1]).abs());
+            let dist = dx.hypot(dy);
+            let from_hearth = (t[0] - f64::from(hearth.0)).hypot(t[1] - f64::from(hearth.1));
+            (dist >= 3.0 * cell_m
+                && dist <= 15.0 * cell_m
+                && dx >= 0.6 * dist
+                && dy >= 0.6 * dist
+                && from_hearth > 100.0
+                && from_hearth < 3000.0)
+                .then_some((from_hearth, c))
+        })
+        .collect();
+    places.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    assert!(places.len() >= 10, "{}", places.len());
+    // One household remembers a costly flood at one such place at a time, half a metre deep.
+    let day = sim.now().day_index();
+    let mut found = None;
+    for &(_, cell) in places.iter().take(40) {
+        for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+            x.flood_losses.clear();
+            if x.id == all[0] {
+                x.flood_losses = vec![civ_agents::FloodLoss {
+                    day: day - 30,
+                    cell,
+                    depth_cm: 50,
+                    kcal: 20_000_000.0,
+                    hours: 0.0,
+                }];
+            }
+        }
+        if let Some(bank) =
+            sim.with_ctx_for_tests(|pop, ctx| pop.public_bank_for_tests(ctx, settlement))
+        {
+            found = Some(bank);
+            break;
+        }
+    }
+    let (site, saves) = found.expect("a bank across the grid worth its work at one of them");
+    assert_eq!(saves.len(), 1);
+    assert_eq!(saves[0].0, all[0]);
+    // It lies across the grid, and its pit lies within the rectangle it reserves, clear of its
+    // foot.
+    let (dx, dy) = ((site.b[0] - site.a[0]).abs(), (site.b[1] - site.a[1]).abs());
+    assert!(
+        dx > 0.25 * dx.hypot(dy) && dy > 0.25 * dx.hypot(dy),
+        "{site:?}"
+    );
+    assert!(site.pit.near(&site.envelope, 0), "{site:?}");
+    let seg = civ_land::banks::BankSegment {
+        work: all[0],
+        borrow: all[0],
+        a: site.a,
+        b: site.b,
+        height_m: site.height_m,
+        crest_width_m: site.crest_width_m,
+        side_run: site.side_run,
+        compacted_per_bank: site.compacted_per_bank,
+        settlement_m: 0.0,
+        erosion_m: 0.0,
+        breached: false,
+        sediment_m3: 0.0,
+        piping: 0.0,
+        refill_m3: 0.0,
+    };
+    assert!(!seg.footprint_near(&site.pit, 0.0), "{site:?}");
+    // Laid out as a law passed would lay it, the land is whole.
+    let pi = sim
+        .people()
+        .polities
+        .iter()
+        .position(|p| p.settlement == settlement)
+        .expect("a polity");
+    let law = PermanentId::from_raw(u64::MAX >> 8).expect("id");
+    sim.people_mut_for_tests().polities[pi]
+        .banks
+        .push((law, site));
+    sim.with_ctx_for_tests(|pop, ctx| pop.begin_public_bank_for_tests(ctx, pi, law));
+    let work = sim.people().polities[pi]
+        .bank_site_of(law)
+        .and_then(|s| s.work)
+        .expect("begun");
+    assert!(sim.land().banks.iter().any(|b| b.work == work));
+    assert!(land_ok(&sim), "{:?}", land_problems(&sim));
+}

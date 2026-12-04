@@ -181,6 +181,52 @@ impl BankSegment {
         }
     }
 
+    /// Whether `rect` comes closer than `gap_m` metres to the bank's footprint (the ground its
+    /// full trapezoid covers, seen from above), by separating axes: near a corner it may count
+    /// as near a rectangle a little farther. Unlike its [`BankSegment::envelope`], this follows
+    /// a bank laid across the grid: the ground beside such a bank lies within its envelope.
+    pub fn footprint_near(&self, rect: &crate::RectCm, gap_m: f64) -> bool {
+        let length = self.length_m();
+        let along = [
+            (self.b[0] - self.a[0]) / length,
+            (self.b[1] - self.a[1]) / length,
+        ];
+        let normal = [-along[1], along[0]];
+        let reach = self.crest_width_m / 2.0 + self.side_run * self.height_m;
+        let foot: Vec<[f64; 2]> = [self.a, self.b]
+            .iter()
+            .flat_map(|p| {
+                [-1.0, 1.0].map(|sign| {
+                    [
+                        p[0] + sign * normal[0] * reach,
+                        p[1] + sign * normal[1] * reach,
+                    ]
+                })
+            })
+            .collect();
+        let (x0, y0) = (f64::from(rect.x) / 100.0, f64::from(rect.y) / 100.0);
+        let (x1, y1) = (
+            x0 + f64::from(rect.w) / 100.0,
+            y0 + f64::from(rect.h) / 100.0,
+        );
+        let corners = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]];
+        let span = |points: &[[f64; 2]], axis: [f64; 2]| {
+            points
+                .iter()
+                .map(|p| p[0] * axis[0] + p[1] * axis[1])
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| {
+                    (lo.min(v), hi.max(v))
+                })
+        };
+        [[1.0, 0.0], [0.0, 1.0], along, normal]
+            .into_iter()
+            .all(|axis| {
+                let (a0, a1) = span(&foot, axis);
+                let (b0, b1) = span(&corners, axis);
+                a0 - gap_m < b1 && b0 - gap_m < a1
+            })
+    }
+
     /// The reserved envelope must contain the bank's full trapezoid, not just its line.
     pub fn inside_envelope(&self, rect: crate::RectCm) -> bool {
         let length = self.length_m();

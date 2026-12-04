@@ -86,6 +86,36 @@ test("a world made with neighbours has a settlement for each group", async ({ pa
     await expect(page.locator("#government-body .relations").first()).toContainText(
       "Toward its neighbours:",
     );
+
+    // Settlements side by side (plan §2, "Comparison"; §8 33, ninth): a column a settlement,
+    // with each polity's custom and laws, wealth, market and style lined up from what the panels
+    // read.
+    const toggle = page.getByRole("button", { name: "Compare settlements" });
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await toggle.click();
+    await expect(page.locator("#compare-toggle")).toHaveAttribute("aria-expanded", "true");
+    const table = page.getByRole("table", { name: "Settlements side by side, as the panels last read them" });
+    await expect(table).toBeVisible();
+    const columns = table.locator("thead th[scope=col]");
+    await expect(columns).toHaveCount(2);
+    for (const settlement of s.settlements) {
+      await expect(columns.filter({ hasText: settlement.name })).toHaveCount(1);
+    }
+    const cellsOf = (row: string) =>
+      table
+        .locator("tbody tr")
+        .filter({ has: page.locator("th[scope=row]", { hasText: new RegExp(`^${row}$`) }) })
+        .locator("td");
+    for (const row of ["People", "Decides by", "Laws in force", "Goods", "Trades by", "Workshops", "Style"]) {
+      await expect(cellsOf(row)).toHaveCount(2);
+    }
+    for (let i = 0; i < 2; i++) {
+      await expect(cellsOf("People").nth(i)).toHaveText(/^\d+$/);
+      await expect(cellsOf("Decides by").nth(i)).not.toHaveText("no polity");
+      await expect(cellsOf("Style").nth(i)).toContainText("founded to build");
+    }
+    await page.locator("#compare-toggle").click();
+    await expect(page.locator("#compare-body")).toBeHidden();
   } finally {
     await host.stop();
   }

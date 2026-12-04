@@ -14114,7 +14114,22 @@ and M6a gives rivers a daily flow.
         crop's grain, through `weigh_borrowing` (keepers lend in notes as before); new ground
         the plan wants is not borrowed for. Tests: one each for A and B (B fails with the ask
         off). A hiring test's fixture now sets its own premise (short of hands) rather than
-        finding it in the world. Replays of A and B together on worlds 1 and 2 are next.
+        finding it in the world. **A and B replayed (2026-12-04, against the seed-bounded
+        preparing alone):** world 2 from its year-40 save, Sedgestead's year 43 70 dead and 5
+        moved or left against 61 and 12, sown 44.2 and 40.5 ha in years 42 and 43 against 43.0
+        and 39.5; world 1 from its year-46 save, Otterfield's year 48 69 and 28 against 71 and
+        26, sown 22.8, 41.0 and 44.5 against 22.0, 40.0 and 44.5. **They do not reach world 2's
+        seedless households** (a probe of claims through the windows of years 41 and 42): 911,
+        1024, 1106 and 1262 live on gifts that keep them at 4 to 5 days of food, so they hold no
+        grain beyond what they eat (A sets none aside), and each carries a run of defaulted food
+        loans, borrowed against a harvest that never came because it had no seed, so no lender
+        takes them (B makes no seed loan; the windows' grain loans, 0.2 to 49 kg, went to
+        others). So the difference in deaths is a cascade among other households, not seed for
+        the seedless; no consistent direction over the two samples. A and B stay: correct for a
+        household with grain or credit (a new household, a founder's split, one whose harvest
+        failed once), and the seedless with neither wait on part C (a common store) or seed
+        given rather than lent. **Decided by Claude under standing owner authority
+        (2026-12-04):** promoted after the chain and a long run, as the brief says.
     13. *World 1's fall: seed kept for a growing plan while the food to reach the harvest was
         short* (probe; added 2026-12-04, from long run 47177094014's world 1). Otterfield (25
         households, 97 people) lost 76 dead and 21 gone in year 48, Heronhollow 28 more. **What

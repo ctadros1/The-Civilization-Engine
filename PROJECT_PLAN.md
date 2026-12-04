@@ -14284,7 +14284,12 @@ and M6a gives rivers a daily flow.
     **The owner's (main's workflow):** the long suite stops at its first failing gate
     (`set -euo pipefail` over consistency, notables and dashboard), which is how the notables'
     failure went unseen behind Gate B's; running all three and failing at the end is a change
-    to `homelab.yml` on main.
+    to `homelab.yml` on main. **Also main's:** its nightly ("Ten-year smoke", `nightly.yml`)
+    has failed every night from 2 December at least (runs 46796791607, 47058313931,
+    47358913616, all on `f619d501`), identically: the notables' check on the coast, "moved"
+    −33.2 % against 25 %. It runs main's own gate (five runs a side, the M5a tolerances);
+    development's gate has ten a side and recalibrated tolerances (`caa988e7`), so the red ends
+    when development is merged into main, which is the owner's.
     **Checked and left out:** every god tool of plan §2 has a builder and a caller in the web but
     blessing a firm (31's eighth); seasonal hands from afar (the owner's); glass, beasts and
     legumes are not in content, so their revisits are not due.

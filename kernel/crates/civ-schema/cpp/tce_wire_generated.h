@@ -447,6 +447,9 @@ struct HouseholdWealthBuilder;
 struct SettlementWealth;
 struct SettlementWealthBuilder;
 
+struct PeopleYear;
+struct PeopleYearBuilder;
+
 struct Wealth;
 struct WealthBuilder;
 
@@ -17508,7 +17511,8 @@ struct SettlementWealth FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_HOUSEHOLDS = 10,
     VT_HISTORY = 12,
     VT_LOANS = 14,
-    VT_COIN = 16
+    VT_COIN = 16,
+    VT_PEOPLE_YEARS = 18
   };
   uint64_t settlement() const {
     return GetField<uint64_t>(VT_SETTLEMENT, 0);
@@ -17531,6 +17535,9 @@ struct SettlementWealth FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>> *coin() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>> *>(VT_COIN);
   }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::PeopleYear>> *people_years() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::PeopleYear>> *>(VT_PEOPLE_YEARS);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -17551,6 +17558,9 @@ struct SettlementWealth FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyOffset(verifier, VT_COIN) &&
            verifier.VerifyVector(coin()) &&
            verifier.VerifyVectorOfStrings(coin()) &&
+           VerifyOffset(verifier, VT_PEOPLE_YEARS) &&
+           verifier.VerifyVector(people_years()) &&
+           verifier.VerifyVectorOfTables(people_years()) &&
            verifier.EndTable();
   }
 };
@@ -17580,6 +17590,9 @@ struct SettlementWealthBuilder {
   void add_coin(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> coin) {
     fbb_.AddOffset(SettlementWealth::VT_COIN, coin);
   }
+  void add_people_years(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::PeopleYear>>> people_years) {
+    fbb_.AddOffset(SettlementWealth::VT_PEOPLE_YEARS, people_years);
+  }
   explicit SettlementWealthBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -17599,9 +17612,11 @@ inline ::flatbuffers::Offset<SettlementWealth> CreateSettlementWealth(
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::HouseholdWealth>>> households = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::WealthSpread>>> history = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> loans = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> coin = 0) {
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> coin = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::PeopleYear>>> people_years = 0) {
   SettlementWealthBuilder builder_(_fbb);
   builder_.add_settlement(settlement);
+  builder_.add_people_years(people_years);
   builder_.add_coin(coin);
   builder_.add_loans(loans);
   builder_.add_history(history);
@@ -17624,12 +17639,14 @@ inline ::flatbuffers::Offset<SettlementWealth> CreateSettlementWealthDirect(
     const std::vector<::flatbuffers::Offset<tce::wire::HouseholdWealth>> *households = nullptr,
     const std::vector<::flatbuffers::Offset<tce::wire::WealthSpread>> *history = nullptr,
     const std::vector<::flatbuffers::Offset<::flatbuffers::String>> *loans = nullptr,
-    const std::vector<::flatbuffers::Offset<::flatbuffers::String>> *coin = nullptr) {
+    const std::vector<::flatbuffers::Offset<::flatbuffers::String>> *coin = nullptr,
+    const std::vector<::flatbuffers::Offset<tce::wire::PeopleYear>> *people_years = nullptr) {
   auto name__ = name ? _fbb.CreateString(name) : 0;
   auto households__ = households ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::HouseholdWealth>>(*households) : 0;
   auto history__ = history ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::WealthSpread>>(*history) : 0;
   auto loans__ = loans ? _fbb.CreateVector<::flatbuffers::Offset<::flatbuffers::String>>(*loans) : 0;
   auto coin__ = coin ? _fbb.CreateVector<::flatbuffers::Offset<::flatbuffers::String>>(*coin) : 0;
+  auto people_years__ = people_years ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::PeopleYear>>(*people_years) : 0;
   return tce::wire::CreateSettlementWealth(
       _fbb,
       settlement,
@@ -17638,8 +17655,127 @@ inline ::flatbuffers::Offset<SettlementWealth> CreateSettlementWealthDirect(
       households__,
       history__,
       loans__,
-      coin__);
+      coin__,
+      people_years__);
 }
+
+struct PeopleYear FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef PeopleYearBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_YEAR = 4,
+    VT_FROM_MINUTE = 6,
+    VT_PEOPLE_START = 8,
+    VT_BORN = 10,
+    VT_DIED = 12,
+    VT_CAME = 14,
+    VT_WENT = 16,
+    VT_PEOPLE_END = 18
+  };
+  int64_t year() const {
+    return GetField<int64_t>(VT_YEAR, 0);
+  }
+  int64_t from_minute() const {
+    return GetField<int64_t>(VT_FROM_MINUTE, 0);
+  }
+  uint32_t people_start() const {
+    return GetField<uint32_t>(VT_PEOPLE_START, 0);
+  }
+  uint32_t born() const {
+    return GetField<uint32_t>(VT_BORN, 0);
+  }
+  uint32_t died() const {
+    return GetField<uint32_t>(VT_DIED, 0);
+  }
+  uint32_t came() const {
+    return GetField<uint32_t>(VT_CAME, 0);
+  }
+  uint32_t went() const {
+    return GetField<uint32_t>(VT_WENT, 0);
+  }
+  uint32_t people_end() const {
+    return GetField<uint32_t>(VT_PEOPLE_END, 0);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<int64_t>(verifier, VT_YEAR, 8) &&
+           VerifyField<int64_t>(verifier, VT_FROM_MINUTE, 8) &&
+           VerifyField<uint32_t>(verifier, VT_PEOPLE_START, 4) &&
+           VerifyField<uint32_t>(verifier, VT_BORN, 4) &&
+           VerifyField<uint32_t>(verifier, VT_DIED, 4) &&
+           VerifyField<uint32_t>(verifier, VT_CAME, 4) &&
+           VerifyField<uint32_t>(verifier, VT_WENT, 4) &&
+           VerifyField<uint32_t>(verifier, VT_PEOPLE_END, 4) &&
+           verifier.EndTable();
+  }
+};
+
+struct PeopleYearBuilder {
+  typedef PeopleYear Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_year(int64_t year) {
+    fbb_.AddElement<int64_t>(PeopleYear::VT_YEAR, year, 0);
+  }
+  void add_from_minute(int64_t from_minute) {
+    fbb_.AddElement<int64_t>(PeopleYear::VT_FROM_MINUTE, from_minute, 0);
+  }
+  void add_people_start(uint32_t people_start) {
+    fbb_.AddElement<uint32_t>(PeopleYear::VT_PEOPLE_START, people_start, 0);
+  }
+  void add_born(uint32_t born) {
+    fbb_.AddElement<uint32_t>(PeopleYear::VT_BORN, born, 0);
+  }
+  void add_died(uint32_t died) {
+    fbb_.AddElement<uint32_t>(PeopleYear::VT_DIED, died, 0);
+  }
+  void add_came(uint32_t came) {
+    fbb_.AddElement<uint32_t>(PeopleYear::VT_CAME, came, 0);
+  }
+  void add_went(uint32_t went) {
+    fbb_.AddElement<uint32_t>(PeopleYear::VT_WENT, went, 0);
+  }
+  void add_people_end(uint32_t people_end) {
+    fbb_.AddElement<uint32_t>(PeopleYear::VT_PEOPLE_END, people_end, 0);
+  }
+  explicit PeopleYearBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<PeopleYear> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<PeopleYear>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<PeopleYear> CreatePeopleYear(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    int64_t year = 0,
+    int64_t from_minute = 0,
+    uint32_t people_start = 0,
+    uint32_t born = 0,
+    uint32_t died = 0,
+    uint32_t came = 0,
+    uint32_t went = 0,
+    uint32_t people_end = 0) {
+  PeopleYearBuilder builder_(_fbb);
+  builder_.add_from_minute(from_minute);
+  builder_.add_year(year);
+  builder_.add_people_end(people_end);
+  builder_.add_went(went);
+  builder_.add_came(came);
+  builder_.add_died(died);
+  builder_.add_born(born);
+  builder_.add_people_start(people_start);
+  return builder_.Finish();
+}
+
+struct PeopleYear::Traits {
+  using type = PeopleYear;
+  static auto constexpr Create = CreatePeopleYear;
+};
 
 struct Wealth FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef WealthBuilder Builder;

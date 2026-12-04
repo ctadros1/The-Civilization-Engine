@@ -28674,6 +28674,7 @@ impl<'a> SettlementWealth<'a> {
   pub const VT_HISTORY: ::flatbuffers::VOffsetT = 12;
   pub const VT_LOANS: ::flatbuffers::VOffsetT = 14;
   pub const VT_COIN: ::flatbuffers::VOffsetT = 16;
+  pub const VT_PEOPLE_YEARS: ::flatbuffers::VOffsetT = 18;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -28686,6 +28687,7 @@ impl<'a> SettlementWealth<'a> {
   ) -> ::flatbuffers::WIPOffset<SettlementWealth<'bldr>> {
     let mut builder = SettlementWealthBuilder::new(_fbb);
     builder.add_settlement(args.settlement);
+    if let Some(x) = args.people_years { builder.add_people_years(x); }
     if let Some(x) = args.coin { builder.add_coin(x); }
     if let Some(x) = args.loans { builder.add_loans(x); }
     if let Some(x) = args.history { builder.add_history(x); }
@@ -28745,6 +28747,13 @@ impl<'a> SettlementWealth<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<&'a str>>>>(SettlementWealth::VT_COIN, None)}
   }
+  #[inline]
+  pub fn people_years(&self) -> Option<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<PeopleYear<'a>>>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<PeopleYear>>>>(SettlementWealth::VT_PEOPLE_YEARS, None)}
+  }
 }
 
 impl ::flatbuffers::Verifiable for SettlementWealth<'_> {
@@ -28760,6 +28769,7 @@ impl ::flatbuffers::Verifiable for SettlementWealth<'_> {
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<WealthSpread>>>>("history", Self::VT_HISTORY, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<&'_ str>>>>("loans", Self::VT_LOANS, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<&'_ str>>>>("coin", Self::VT_COIN, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<PeopleYear>>>>("people_years", Self::VT_PEOPLE_YEARS, false)?
      .finish();
     Ok(())
   }
@@ -28772,6 +28782,7 @@ pub struct SettlementWealthArgs<'a> {
     pub history: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<WealthSpread<'a>>>>>,
     pub loans: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<&'a str>>>>,
     pub coin: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<&'a str>>>>,
+    pub people_years: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<PeopleYear<'a>>>>>,
 }
 impl<'a> Default for SettlementWealthArgs<'a> {
   #[inline]
@@ -28784,6 +28795,7 @@ impl<'a> Default for SettlementWealthArgs<'a> {
       history: None,
       loans: None,
       coin: None,
+      people_years: None,
     }
   }
 }
@@ -28822,6 +28834,10 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> SettlementWealthBuilder<'a, '
     self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(SettlementWealth::VT_COIN, coin);
   }
   #[inline]
+  pub fn add_people_years(&mut self, people_years: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , ::flatbuffers::ForwardsUOffset<PeopleYear<'b >>>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(SettlementWealth::VT_PEOPLE_YEARS, people_years);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> SettlementWealthBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     SettlementWealthBuilder {
@@ -28846,6 +28862,222 @@ impl ::core::fmt::Debug for SettlementWealth<'_> {
       ds.field("history", &self.history());
       ds.field("loans", &self.loans());
       ds.field("coin", &self.coin());
+      ds.field("people_years", &self.people_years());
+      ds.finish()
+  }
+}
+pub enum PeopleYearOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+pub struct PeopleYear<'a> {
+  pub _tab: ::flatbuffers::Table<'a>,
+}
+
+impl<'a> ::flatbuffers::Follow<'a> for PeopleYear<'a> {
+  type Inner = PeopleYear<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+  }
+}
+
+impl<'a> PeopleYear<'a> {
+  pub const VT_YEAR: ::flatbuffers::VOffsetT = 4;
+  pub const VT_FROM_MINUTE: ::flatbuffers::VOffsetT = 6;
+  pub const VT_PEOPLE_START: ::flatbuffers::VOffsetT = 8;
+  pub const VT_BORN: ::flatbuffers::VOffsetT = 10;
+  pub const VT_DIED: ::flatbuffers::VOffsetT = 12;
+  pub const VT_CAME: ::flatbuffers::VOffsetT = 14;
+  pub const VT_WENT: ::flatbuffers::VOffsetT = 16;
+  pub const VT_PEOPLE_END: ::flatbuffers::VOffsetT = 18;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+    PeopleYear { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args PeopleYearArgs
+  ) -> ::flatbuffers::WIPOffset<PeopleYear<'bldr>> {
+    let mut builder = PeopleYearBuilder::new(_fbb);
+    builder.add_from_minute(args.from_minute);
+    builder.add_year(args.year);
+    builder.add_people_end(args.people_end);
+    builder.add_went(args.went);
+    builder.add_came(args.came);
+    builder.add_died(args.died);
+    builder.add_born(args.born);
+    builder.add_people_start(args.people_start);
+    builder.finish()
+  }
+
+
+  #[inline]
+  pub fn year(&self) -> i64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<i64>(PeopleYear::VT_YEAR, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn from_minute(&self) -> i64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<i64>(PeopleYear::VT_FROM_MINUTE, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn people_start(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(PeopleYear::VT_PEOPLE_START, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn born(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(PeopleYear::VT_BORN, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn died(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(PeopleYear::VT_DIED, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn came(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(PeopleYear::VT_CAME, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn went(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(PeopleYear::VT_WENT, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn people_end(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(PeopleYear::VT_PEOPLE_END, Some(0)).unwrap()}
+  }
+}
+
+impl ::flatbuffers::Verifiable for PeopleYear<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.visit_table(pos)?
+     .visit_field::<i64>("year", Self::VT_YEAR, false)?
+     .visit_field::<i64>("from_minute", Self::VT_FROM_MINUTE, false)?
+     .visit_field::<u32>("people_start", Self::VT_PEOPLE_START, false)?
+     .visit_field::<u32>("born", Self::VT_BORN, false)?
+     .visit_field::<u32>("died", Self::VT_DIED, false)?
+     .visit_field::<u32>("came", Self::VT_CAME, false)?
+     .visit_field::<u32>("went", Self::VT_WENT, false)?
+     .visit_field::<u32>("people_end", Self::VT_PEOPLE_END, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct PeopleYearArgs {
+    pub year: i64,
+    pub from_minute: i64,
+    pub people_start: u32,
+    pub born: u32,
+    pub died: u32,
+    pub came: u32,
+    pub went: u32,
+    pub people_end: u32,
+}
+impl<'a> Default for PeopleYearArgs {
+  #[inline]
+  fn default() -> Self {
+    PeopleYearArgs {
+      year: 0,
+      from_minute: 0,
+      people_start: 0,
+      born: 0,
+      died: 0,
+      came: 0,
+      went: 0,
+      people_end: 0,
+    }
+  }
+}
+
+pub struct PeopleYearBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> PeopleYearBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_year(&mut self, year: i64) {
+    self.fbb_.push_slot::<i64>(PeopleYear::VT_YEAR, year, 0);
+  }
+  #[inline]
+  pub fn add_from_minute(&mut self, from_minute: i64) {
+    self.fbb_.push_slot::<i64>(PeopleYear::VT_FROM_MINUTE, from_minute, 0);
+  }
+  #[inline]
+  pub fn add_people_start(&mut self, people_start: u32) {
+    self.fbb_.push_slot::<u32>(PeopleYear::VT_PEOPLE_START, people_start, 0);
+  }
+  #[inline]
+  pub fn add_born(&mut self, born: u32) {
+    self.fbb_.push_slot::<u32>(PeopleYear::VT_BORN, born, 0);
+  }
+  #[inline]
+  pub fn add_died(&mut self, died: u32) {
+    self.fbb_.push_slot::<u32>(PeopleYear::VT_DIED, died, 0);
+  }
+  #[inline]
+  pub fn add_came(&mut self, came: u32) {
+    self.fbb_.push_slot::<u32>(PeopleYear::VT_CAME, came, 0);
+  }
+  #[inline]
+  pub fn add_went(&mut self, went: u32) {
+    self.fbb_.push_slot::<u32>(PeopleYear::VT_WENT, went, 0);
+  }
+  #[inline]
+  pub fn add_people_end(&mut self, people_end: u32) {
+    self.fbb_.push_slot::<u32>(PeopleYear::VT_PEOPLE_END, people_end, 0);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> PeopleYearBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    PeopleYearBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> ::flatbuffers::WIPOffset<PeopleYear<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    ::flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl ::core::fmt::Debug for PeopleYear<'_> {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    let mut ds = f.debug_struct("PeopleYear");
+      ds.field("year", &self.year());
+      ds.field("from_minute", &self.from_minute());
+      ds.field("people_start", &self.people_start());
+      ds.field("born", &self.born());
+      ds.field("died", &self.died());
+      ds.field("came", &self.came());
+      ds.field("went", &self.went());
+      ds.field("people_end", &self.people_end());
       ds.finish()
   }
 }

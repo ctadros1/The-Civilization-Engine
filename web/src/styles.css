@@ -1028,6 +1028,16 @@ h3.firm-head {
   background: #d8b445;
 }
 
+.gini-chart .people-line,
+.key.people-line::before {
+  stroke: #7fb3d5;
+  background: #7fb3d5;
+}
+
+.settlement-words p {
+  margin: 2px 0;
+}
+
 .gini-figure figcaption {
   font-size: 11px;
   color: var(--muted);

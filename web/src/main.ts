@@ -195,12 +195,33 @@ function buildingPage(id: number, error: string | null): BuildingPage {
 
 /** Opens building `id`'s page in the side panel, over whatever it shows (plan §2, core loop 3). */
 function openBuilding(id: number): void {
-  store.update({ building: buildingPage(id, null) });
+  store.update({ building: buildingPage(id, null), settlementPage: null });
 }
 
 /** Closes the building's page: the side panel shows again what it showed before. */
 function closeBuilding(): void {
   if (store.state.building) store.update({ building: null });
+}
+
+/** Centres the map on settlement `id`; under resolution by focus, it is lived in detail. */
+function focusSettlement(id: number): void {
+  const s = store.state.snapshot?.settlements.find((x) => x.id === id);
+  if (s) lookAt(s.x, s.y, 0.5);
+  resolution.focus = id;
+  if (store.state.snapshot?.clock?.resolutionByFocus) sendResolution(true);
+}
+
+/** Opens settlement `id`'s page in the side panel, over whatever it shows (plan §2, "every entity
+ * has a timeline"; §8 34), and centres the map on it as its name always has. */
+function openSettlement(id: number): void {
+  store.update({ settlementPage: id, building: null });
+  focusSettlement(id);
+  document.querySelector(".people-panel")?.scrollIntoView({ block: "nearest" });
+}
+
+/** Closes the settlement's page: the side panel shows again what it showed before. */
+function closeSettlement(): void {
+  if (store.state.settlementPage !== null) store.update({ settlementPage: null });
 }
 
 /** Fetches the buildings when one was begun or its work moved on (at most twice a second). */
@@ -783,11 +804,12 @@ async function syncWealth(): Promise<void> {
   const world = s?.world;
   const worldKey = world ? `${store.state.epoch}:${world.worldId}` : "";
   if (worldKey !== wealthWorld) {
-    // Another world's measures are not shown while this one's are read.
+    // Another world's measures are not shown while this one's are read, nor a settlement's page
+    // shown for it.
     wealthWorld = worldKey;
     wealthKey = "";
     wealthAskedAt = -Infinity;
-    store.update({ wealth: null, wealthError: null });
+    store.update({ wealth: null, wealthError: null, settlementPage: null });
   }
   if (!world) return;
   const key = `${worldKey}:${s.wealthRev}`;
@@ -1388,8 +1410,10 @@ function select(id: number | null): void {
   map.setSelected(id);
   store.update({
     selected: id === null ? null : { id, info: null, error: null },
-    // A person chosen, or empty ground clicked, shows in place of a building's page.
+    // A person chosen, or empty ground clicked, shows in place of a building's or settlement's
+    // page.
     building: null,
+    settlementPage: null,
     // Following goes on with whoever is selected next, and ends with nobody selected.
     following: id !== null && store.state.following,
   });
@@ -1567,12 +1591,7 @@ bindUi(store, {
     const brief = store.state.snapshot?.people.find((p) => p.id === id);
     if (brief) lookAt(brief.x, brief.y, 1);
   },
-  focusSettlement: (id) => {
-    const s = store.state.snapshot?.settlements.find((x) => x.id === id);
-    if (s) lookAt(s.x, s.y, 0.5);
-    resolution.focus = id;
-    if (store.state.snapshot?.clock?.resolutionByFocus) sendResolution(true);
-  },
+  focusSettlement,
   setResolutionByFocus: (on) => sendResolution(on),
   pinSettlement: (id, pinned) => {
     if (pinned) resolution.pins.add(id);
@@ -1584,6 +1603,8 @@ bindUi(store, {
   openFirm,
   openBuilding,
   closeBuilding,
+  openSettlement,
+  closeSettlement,
   setIncidentKind,
   moreIncidents: () => void moreIncidents(),
   openIncident,
@@ -1839,7 +1860,8 @@ map.onPlace = (xM, yM) => {
 };
 
 document.addEventListener("keydown", (event) => {
-  // A building's page closes on Escape, unless an armed map tool or an open dialog takes it.
+  // A building's page, or a settlement's, closes on Escape, unless an armed map tool or an open
+  // dialog takes it.
   const s = store.state;
   const armed =
     s.placing ||
@@ -1849,8 +1871,9 @@ document.addEventListener("keydown", (event) => {
     s.placingRiver ||
     s.placingRemoval ||
     s.placingWave;
-  if (event.key === "Escape" && s.building && !armed && !document.querySelector("dialog[open]")) {
-    closeBuilding();
+  if (event.key === "Escape" && !armed && !document.querySelector("dialog[open]")) {
+    if (s.building) closeBuilding();
+    else if (s.settlementPage !== null) closeSettlement();
   }
   if (event.key === "Escape" && store.state.placing) setPlacing(false);
   if (event.key === "Escape" && store.state.placingDeposit) {
@@ -2101,6 +2124,9 @@ const hooks = {
               history: x.history.map((y) => y.year),
               holdingNone: x.now?.holdingNone ?? null,
               commonHa: x.now?.commonHa ?? null,
+              id: x.settlement,
+              /** Its people a year (wire 1.118). */
+              peopleYears: x.peopleYears,
             })),
           }
         : null,
@@ -2136,6 +2162,8 @@ const hooks = {
         })) ?? null,
       chronicle: s.chronicle.map((e) => e.spans.map((x) => x.text).join("")),
       following: s.following,
+      /** The settlement whose page is open (plan §8 34). */
+      settlementPage: s.settlementPage,
       /** The building whose page is open (plan §2, core loop 3). */
       building: s.building
         ? { id: s.building.id, listed: s.building.info !== null, fireId: s.building.info?.fireId ?? 0 }

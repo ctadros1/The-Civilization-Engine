@@ -90,6 +90,10 @@ export interface AppState {
   selected: Selection | null;
   /** The building whose page is open (a map click on a building with nobody under the pointer). */
   building: BuildingPage | null;
+  /** The settlement whose page is open in the side panel (plan §2, "every entity has a
+   * timeline"; §8 34): a settlement's name opens it. Its page shows over the person inspector or
+   * the list of people, which come back when it closes. */
+  settlementPage: number | null;
   /** The map keeps the person selected at its centre as they move (plan §2); the viewer's
    * panning stops it. */
   following: boolean;
@@ -194,6 +198,7 @@ export function initialState(): AppState {
     dismissedError: null,
     selected: null,
     building: null,
+    settlementPage: null,
     following: false,
     placing: false,
     placeFamilies: 1,

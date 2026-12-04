@@ -28,6 +28,7 @@ another port. `?host=127.0.0.1:7421` in the page URL connects to a host directly
 | `src/market.ts` | What the market panel says about amounts, terms, payments and the price history: pure functions, unit tested. Terms, trades and money come from the kernel; the panel only words and draws them. |
 | `src/firm.ts` | What the workshops panel says about a workshop's goods, holdings, monthly statements and hours: pure functions, unit tested. Records, wages and book lines come in words from the kernel. |
 | `src/wealth.ts` | What the wealth panel says about a settlement's measures, its households and its yearly history, and the Gini chart's lines: pure functions, unit tested. The measures are the kernel's. |
+| `src/settlement-page.ts` | What a settlement's page says about its people a year (wire 1.118): the table's rows, the chart's line and its words, pure and unit tested. A settlement's name, wherever it is a link, opens its page in the People panel and centres the map on it, as the name always did; the page gives the kernel's words for it, its people a year as a chart and a table, and its Ginis at each year's end; Locate centres the map again, and Escape or × gives back what the panel showed. |
 | `src/knowledge.ts` | What the knowledge panel and the inspector say about who knows, is learning and has heard of each technique, and which techniques can be introduced to someone: pure functions, unit tested. States, sources and histories come in words from the kernel. |
 | `src/weather.ts` | What the weather panel says about the months and years lived against what each usually brings, and calendar years summed from their months: pure functions, unit tested. The weather and its words are the kernel's. |
 | `src/ui.ts`, `src/state.ts`, `src/main.ts` | Panels, dialogs, the store, and wiring. |
@@ -69,7 +70,10 @@ houses the floor under all a household's roofs and its room for goods (M3b slice
 only); the richest tenth's share of goods and who holds and works no land; a table and a chart
 of the Ginis at each year's end; and its households, the most goods a head first, with what
 they hold, work, let and rent, and their home's floor ("30 m², 45 m² in all" when stores or a
-workshop add to it).
+workshop add to it). The same reply carries each settlement's people a year (wire 1.118): for
+each year ended since its founding, its people at the year's start, born, died, came and went,
+and at its end, counted by the kernel from its residents' histories; a settlement's page draws
+them.
 
 ## The knowledge panel
 

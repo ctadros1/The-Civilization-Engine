@@ -993,6 +993,11 @@ describe("decoders", () => {
     const loans = W.SettlementWealth.createLoansVector(b, [
       b.createString("Wren's household owes Mira's household 40 kg of grain, lent on 3 May of year 2, due on 9 September of year 2"),
     ]);
+    // Wire 1.118: its people a year.
+    const peopleYears = W.SettlementWealth.createPeopleYearsVector(b, [
+      W.PeopleYear.createPeopleYear(b, 1n, 87_000n, 30, 2, 1, 0, 0, 31),
+      W.PeopleYear.createPeopleYear(b, 2n, 525_600n, 31, 3, 2, 4, 1, 35),
+    ]);
     W.SettlementWealth.startSettlementWealth(b);
     W.SettlementWealth.addSettlement(b, 3n);
     W.SettlementWealth.addName(b, place);
@@ -1000,6 +1005,7 @@ describe("decoders", () => {
     W.SettlementWealth.addHouseholds(b, households);
     W.SettlementWealth.addHistory(b, history);
     W.SettlementWealth.addLoans(b, loans);
+    W.SettlementWealth.addPeopleYears(b, peopleYears);
     const settlement = W.SettlementWealth.endSettlementWealth(b);
     const regime = b.createString("Village fields");
     const list = W.Wealth.createSettlementsVector(b, [settlement]);
@@ -1020,6 +1026,10 @@ describe("decoders", () => {
     expect(s.history.map((y) => [y.year, y.giniGoods])).toEqual([
       [1, 0.25],
       [2, 0.5],
+    ]);
+    expect(s.peopleYears).toEqual([
+      { year: 1, fromMinute: 87_000, start: 30, born: 2, died: 1, came: 0, went: 0, end: 31 },
+      { year: 2, fromMinute: 525_600, start: 31, born: 3, died: 2, came: 4, went: 1, end: 35 },
     ]);
     expect(s.households).toEqual([
       {

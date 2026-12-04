@@ -3739,3 +3739,105 @@ fn a_kept_field_site_is_keyed_on_the_homes_nearer_its_ground_than_a_field_keeps_
         key(sim.land(), None, &[])
     );
 }
+
+/// A settlement's people a year (plan §8 34, wire 1.118): for each year ended since its founding,
+/// its people at the start, born, died, came and went sum to its people at the end, the next
+/// year's start, and agree with the accounts read over each year on their own.
+#[test]
+fn a_settlement_s_people_a_year_sum_from_one_year_to_the_next() {
+    use civ_schema::{flatbuffers, wire};
+    let mut sim = world(3, 50, &[30]).expect("generates");
+    sim.advance_minutes(150 * 24 * 60).expect("lives");
+    // A family sent far from both camps founds a settlement in the middle of year 1.
+    let far = dry_ground_apart(&sim, 1200.0).expect("dry ground far from both camps");
+    let sent = sim.spawn_family(far).expect("a family arrives");
+    assert!(sent.founded, "far from both camps it makes its own");
+    // To February of year 3: years 1 and 2 have ended.
+    let to = SimTime::from_date(3, 2, 1, 0, 0).expect("a date");
+    sim.advance_minutes(to.minutes() - sim.now().minutes())
+        .expect("lives");
+    assert_eq!(sim.date().year, 3);
+    let bytes = civ_sim::frames::wealth::wealth_response(&sim);
+    let wealth = flatbuffers::root::<wire::Response>(&bytes)
+        .expect("decodes")
+        .body_as_wealth()
+        .expect("wealth");
+    let pop = sim.people();
+    let year_start = |y: i64| SimTime::from_date(y, 1, 1, 0, 0).expect("a date");
+    let mut firsts = Vec::new();
+    for w in wealth.settlements().iter().flatten() {
+        let s = sim
+            .land()
+            .settlements
+            .iter()
+            .find(|s| s.id.get() == w.settlement())
+            .expect("a settlement");
+        let years: Vec<_> = w.people_years().iter().flatten().collect();
+        assert_eq!(years.len(), 2, "{}: years 1 and 2", s.name);
+        assert_eq!(years[0].year(), 1);
+        assert_eq!(years[0].from_minute(), s.founded.minutes() + 1);
+        assert_eq!(years[1].year(), 2);
+        assert_eq!(years[1].from_minute(), year_start(2).minutes());
+        for (k, y) in years.iter().enumerate() {
+            let sum = i64::from(y.people_start()) + i64::from(y.born()) - i64::from(y.died())
+                + i64::from(y.came())
+                - i64::from(y.went());
+            assert_eq!(
+                sum,
+                i64::from(y.people_end()),
+                "{} year {}",
+                s.name,
+                y.year()
+            );
+            if let Some(next) = years.get(k + 1) {
+                assert_eq!(y.people_end(), next.people_start(), "{}", s.name);
+            }
+            // The same as the accounts over that span read on their own.
+            let a = pop.accounts(
+                s.id,
+                SimTime::from_minutes(y.from_minute()),
+                year_start(y.year() + 1),
+            );
+            assert_eq!(
+                (
+                    a.start,
+                    a.births,
+                    a.deaths,
+                    a.arrived(),
+                    a.departed(),
+                    a.end
+                ),
+                (
+                    y.people_start(),
+                    y.born(),
+                    y.died(),
+                    y.came(),
+                    y.went(),
+                    y.people_end()
+                ),
+                "{} year {}",
+                s.name,
+                y.year()
+            );
+        }
+        // The last year's end is who lived there as this year began.
+        let last = years[1];
+        assert_eq!(
+            last.people_end(),
+            pop.accounts(s.id, year_start(3), sim.now()).start,
+            "{}",
+            s.name
+        );
+        firsts.push((s.founding, years[0].people_start()));
+    }
+    // Its founders are its people at the start of the year it was founded.
+    firsts.sort_by_key(|f| std::cmp::Reverse(f.1));
+    assert_eq!(firsts.len(), 3, "both camps and the family's settlement");
+    assert_eq!(firsts[0], (Founding::Setup, 50));
+    assert_eq!(firsts[1], (Founding::Setup, 30));
+    assert_eq!(
+        firsts[2],
+        (Founding::Sent, sent.people.len() as u32),
+        "the family"
+    );
+}

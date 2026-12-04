@@ -1925,6 +1925,26 @@ table SettlementWealth {
   // issue ("Its households hold 243 pieces: 200 of Ashford's issue, 43 of Bree's, taken by weight
   // 10 % off"). Empty where there is no coin.
   coin: [string] (id: 6);
+  // Wire 1.118 (plan §8 34, ADR-0018 §3): its people a year, oldest first, for each year that has
+  // ended since its founding (up to the year it was abandoned), the latest hundred at most.
+  people_years: [PeopleYear] (id: 7);
+}
+
+// Wire 1.118 (plan §8 34, ADR-0018 §3): a settlement's people over one year, from its residents'
+// histories: residents at the year's start (just after its founding, in the year it was founded),
+// those born to it, those of it who died, those who came to live there and those who went, and
+// residents at the year's end, the next year's start. start + born - died + came - went = end.
+table PeopleYear {
+  // The calendar year.
+  year: long (id: 0);
+  // The minute the count begins: the year's first, or just after its founding.
+  from_minute: long (id: 1);
+  people_start: uint (id: 2);
+  born: uint (id: 3);
+  died: uint (id: 4);
+  came: uint (id: 5);
+  went: uint (id: 6);
+  people_end: uint (id: 7);
 }
 
 table Wealth {

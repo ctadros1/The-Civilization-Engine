@@ -14088,7 +14088,17 @@ and M6a gives rivers a daily flow.
         however much grain it holds (two Sedgestead households held 450 to 580 kg of grain and no
         seed in year 32). Read research 08-01 §1.5 and 08-02 §10 on seed got from one's own grain
         or from kin; then decide whether a household sets seed aside from its grain before the
-        window, borrows it, or neither. Small, then medium.
+        window, borrows it, or neither. Small, then medium. **Raised (2026-12-04): a cause of
+        world 2's fall.** A food-flow probe from the year-40 save (1 January to 15 July of year
+        43, person-days): the seedless households lived on gifts (1024 received 967 and ate
+        1,060; 1262 781 of 821; 911 305; 537 172, about 2,200 in all), given by the stocked ones
+        (914, 1474, 1205, 1543, 1686, 1750 and 1775 gave 150 to 635 each, about 2,900), whose
+        stores then ran out in July and whose children starved. A household that can never sow
+        again is a standing charge on its neighbours, and a lean year takes the givers down with
+        it. Research 08-02 §2.3: seed eaten is lost to the next sowing "unless seed is borrowed,
+        purchased or redistributed"; §3 names granaries and seed lenders. Brief first (seed from
+        one's own grain, then seed asked of kin and neighbours beyond their protected reserve,
+        then a common store's), then build.
     **Carried:** 30's eighth, done (2026-12-03); long run 47177094014 on `48a8e6ce` answered the
     fourth item (not due) and read the watched rows; its world 1's fall is being replayed.
     **Speed:** nothing over budget (bench 46681601317).

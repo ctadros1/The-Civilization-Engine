@@ -41,20 +41,24 @@ the boundary schema or an ADR, so each part is built as soon as the one before i
 
 **A. Seed from one's own grain (small).** On its review day within the crop's window for
 preparing ground, a household whose seed is short of what its plan still sows sets grain aside
-as seed, up to the shortfall and no more than the grain it holds. This is the threshing rule
+as seed, up to the shortfall and no more than the grain it holds beyond what it eats until its
+harvest, after its other food (research 08-02 §2.3: in a crisis seed is eaten, so grain that
+will be eaten is not sown; built so on 2026-12-04, after the first build took food grain and
+households living on it reconsidered on their outlook). This is the threshing rule
 (`seed_to_keep` from `plan_area_ha`) applied again at the window, less the area already sown,
 with no allowance for loss in store because sowing is now. The flows are counted as at
 threshing: got as seed, not as grain. It comes before the day's borrowing, so a household that
 puts its grain into seed borrows food against the harvest that seed will bring.
 
 **B. Seed asked of neighbours (medium).** On the same review day and in the same window, a
-household whose seed and grain together fall short of what its plan sows asks for the
-shortfall in the crop's grain, through the existing credit book (`weigh_borrowing`): the same
+household whose seed and spare grain together fall short of what its plan sows of the ground it
+holds unsown asks for the shortfall in the crop's grain (new ground its plan wants is not
+borrowed for: the window may close before it is broken), through the existing credit book (`weigh_borrowing`): the same
 lenders, regard, pledges, guarantors and beliefs, the same due day (a week after its harvest),
 but the good is the crop's grain and the amount is the seed short. Lenders lend from their spare
 grain only: `spare_food_kcal` already leaves out what is kept back, so another household's seed
 is never lent. A keeper that lends in its notes lends in them as before (they are redeemed in
-grain). Part A sets the lent grain aside as seed the same day. A seed loan is a `Loan` like
+grain). Part A sets the lent grain aside as seed at its next review in the window. A seed loan is a `Loan` like
 any other, so repaying, refusing, word of it and taking the pledge are unchanged.
 
 **C. Seed from the common store (later).** Under `LendFromStore`, the store lends grain for seed

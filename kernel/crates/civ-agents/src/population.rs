@@ -9047,8 +9047,8 @@ impl Population {
 
     /// Seed household `id` is short at the window for preparing ground, beyond what its grain
     /// would make up, kilograms (0 outside the window or under a tenth of a hectare's seed): what
-    /// its plan still sows, less the seed it holds and the grain it need not eat before its
-    /// harvest (brief `seed-for-sowing` §3 B).
+    /// its plan still sows of the ground it holds unsown, less the seed it holds and the grain it
+    /// need not eat before its harvest (brief `seed-for-sowing` §3 B).
     pub(super) fn seed_short_kg(&self, ctx: &Ctx, id: PermanentId, day: i64) -> f64 {
         let (now, params, goods) = (ctx.now, ctx.params, &ctx.catalog.goods);
         let ci = params.farm.crop;
@@ -9067,17 +9067,25 @@ impl Population {
         let Some(plan) = self.plan_sow_ha(ctx, hh, ci) else {
             return 0.0;
         };
-        let sown: f64 = self
-            .fields_of(ctx.land, id)
-            .filter(|f| usize::from(f.crop) == ci && f.stage == FieldStage::Sown)
-            .map(Field::area_ha)
-            .sum();
+        let (mut sown, mut unsown) = (0.0, 0.0);
+        for f in self.fields_of(ctx.land, id) {
+            if usize::from(f.crop) != ci {
+                continue;
+            }
+            match f.stage {
+                FieldStage::Sown => sown += f.area_ha(),
+                FieldStage::Fallow | FieldStage::Prepared => unsown += f.area_ha(),
+                FieldStage::Reaped => {}
+            }
+        }
         let stores = stores_now(x, now, params, goods);
         let need_day = x.members.len() as f64 * params.household.daily_kcal_per_person;
         let to_harvest = farm::days_to_harvest(crop, self.fields_of(ctx.land, id), day);
         let free = grain_for_seed(&stores, goods, crop, need_day, to_harvest);
         let seed = stores.get(crop.seed_good).copied().unwrap_or(0.0).max(0.0);
-        let short = (plan - sown).max(0.0) * crop.seed_kg_per_ha - seed - free;
+        // Only the ground it holds: new ground its plan wants is broken and sown from its own
+        // grain, not borrowed for (the window may close before it is ready).
+        let short = (plan - sown).clamp(0.0, unsown) * crop.seed_kg_per_ha - seed - free;
         if short < 0.1 * crop.seed_kg_per_ha {
             return 0.0;
         }

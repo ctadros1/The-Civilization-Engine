@@ -181,3 +181,31 @@ export function seasonOf(clock: Clock | null): Season | null {
   if (!clock || !w) return null;
   return { month: clock.month - 1, soil: w.soil, snowLineM: w.snowLineM };
 }
+
+/** How today's exposed fuel compares with an average day's, by their ratio: the kernel's own
+ * bands for "thatch drier than usual" and the like (`civ-sim` `frames::weather::dryness`), with
+ * one more for fuel far damper. */
+export function fuelWord(moisture: number, usual: number): string {
+  const r = moisture / usual;
+  if (r <= 0.5) return "tinder-dry, far drier than usual";
+  if (r <= 0.8) return "drier than usual";
+  if (r >= 2) return "far damper than usual";
+  if (r >= 1.25) return "damper than usual";
+  return "about as dry as usual";
+}
+
+/**
+ * Today's fire danger in words (wire 1.67; ADR-0022 §2, §14): how dry exposed fuel such as thatch
+ * is against the landscape's average day, "Thatch and dry fuel: drier than usual (moisture 9%
+ * against 14%)". The moisture is the water fuel holds as a share of its dry mass; the fire's rules
+ * need more heat to make a covering catch the damper it is. The moisture at which fuel no longer
+ * catches is the people's rule and not on the wire, so the words never say fuel cannot catch.
+ * "" when the host sent no moisture (a host before wire 1.67 sends 0); the bare figure when it
+ * sent no usual.
+ */
+export function fuelText(moisture: number, usual: number): string {
+  if (!(Number.isFinite(moisture) && moisture > 0)) return "";
+  const pct = (v: number) => `${Math.round(v * 100)}%`;
+  if (!(Number.isFinite(usual) && usual > 0)) return `Thatch and dry fuel: moisture ${pct(moisture)} today`;
+  return `Thatch and dry fuel: ${fuelWord(moisture, usual)} (moisture ${pct(moisture)} against ${pct(usual)})`;
+}

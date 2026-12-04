@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { compassFrom, nearestReach, riverPreview, stormPreview } from "../src/godtools.js";
+import { compassFrom, firePreview, nearestReach, riverPreview, stormPreview } from "../src/godtools.js";
 import type { DayWeather, Reach } from "../src/net/messages.js";
 
 const reach = (id: number, points: number[], dischargeM3s = 3.4): Reach => ({
@@ -59,5 +59,37 @@ describe("the observer's flood and storm", () => {
       "Today's wind will blow at 28 m/s from the north on every building; the world's own storms are unchanged.",
     );
     expect(stormPreview(45, 270, today)).not.toMatch(/torn|damage|lost/i);
+  });
+});
+
+describe("the Set-alight tool's preview", () => {
+  const today = {
+    windMs: 3.2,
+    windFromDeg: 268,
+    gustMs: 6.8,
+    fuelMoisture: 0.09,
+    fuelUsual: 0.14,
+    windWords: "a gentle breeze from the west; thatch drier than usual",
+  } as DayWeather;
+  const head =
+    "Click a building to set it alight: its covering catches, and whether the fire spreads is the wind's, " +
+    "the dryness's and the gaps'.";
+
+  it("says what a click does, and today's wind and fuel dryness, as facts of today", () => {
+    expect(firePreview(today)).toBe(
+      `${head} Today: 3 m/s from the west, gusts to 7 m/s. ` +
+        "Thatch and dry fuel: drier than usual (moisture 9% against 14%); " +
+        "the damper the fuel, the more heat a neighbour's covering needs to catch.",
+    );
+    expect(firePreview({ ...today, windMs: 0.2 })).toContain("Today: calm.");
+    expect(firePreview(today)).not.toMatch(/will spread|will burn|lost|forecast/i);
+  });
+
+  it("leaves out what the host did not send", () => {
+    expect(firePreview(null)).toBe(head);
+    // A host before wire 1.67: no wind, no fuel.
+    expect(firePreview({ ...today, windMs: 0, gustMs: 0, fuelMoisture: 0, fuelUsual: 0 })).toBe(head);
+    // Wind but no fuel figure.
+    expect(firePreview({ ...today, fuelMoisture: 0 })).toBe(`${head} Today: 3 m/s from the west, gusts to 7 m/s.`);
   });
 });

@@ -43,6 +43,19 @@ test("the observer sets a hut alight, and the map, chronicle and Incidents panel
     await expect(tool).toBeEnabled();
     await tool.click();
     await expect(tool).toHaveAttribute("aria-pressed", "true");
+    // Armed, it says what a click does and today's wind and fuel dryness, with nothing to send.
+    const preview = page.locator("#tool-preview");
+    await expect(preview).toBeVisible();
+    await expect(preview).toContainText("Click a building to set it alight");
+    await expect(preview).toContainText(/Thatch and dry fuel: [a-z ,-]+ \(moisture \d+% against \d+%\)/);
+    await expect(page.locator("#tool-preview-go")).toBeHidden();
+    // Cancel disarms it; armed again, it shows the same.
+    await preview.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(tool).toHaveAttribute("aria-pressed", "false");
+    await expect(preview).toBeHidden();
+    await tool.click();
+    await expect(tool).toHaveAttribute("aria-pressed", "true");
+    await expect(preview).toContainText("Thatch and dry fuel:");
     // Arming the tool may move the canvas, so find it, and the hut on it, only now.
     await page.waitForTimeout(300);
     const box = await page.locator("#map canvas").boundingBox();
@@ -54,6 +67,7 @@ test("the observer sets a hut alight, and the map, chronicle and Incidents panel
     await page.mouse.click(box.x + at.x, box.y + at.y);
     await expect(page.locator("#banner-text")).toContainText("The observer set alight the hut of");
     await expect(tool).toHaveAttribute("aria-pressed", "false");
+    await expect(preview).toBeHidden();
     // The map draws it burning, and the readout says how.
     await page.waitForFunction(
       (id) => window.__TCE__.map().roofs.some((r) => r.id === id && r.fire !== "none"),

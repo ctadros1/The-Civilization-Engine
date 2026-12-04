@@ -99,7 +99,7 @@ import {
   spreadText,
   yearRows,
 } from "./wealth.js";
-import { monthRows, yearRows as weatherYearRows } from "./weather.js";
+import { fuelText, monthRows, yearRows as weatherYearRows } from "./weather.js";
 import { HostError } from "./net/client.js";
 import { COMMAND_CONTROLS, handOverChoices, lockControls, mayCommand, roleWords } from "./viewers.js";
 import type {
@@ -121,7 +121,7 @@ import type {
   WorldInfo,
 } from "./net/messages.js";
 import { activityColour, cssColour, optionActivityName } from "./people.js";
-import { riverPreview, stormPreview } from "./godtools.js";
+import { firePreview, riverPreview, stormPreview } from "./godtools.js";
 import type { AppState, BuildingPage, FirmPage, Selection, Store } from "./state.js";
 
 export interface Actions {
@@ -682,7 +682,11 @@ export function bindUi(store: Store, actions: Actions): void {
   $<HTMLButtonElement>("send-storm").addEventListener("click", () => actions.previewStorm());
   const toolChoices = ["river-rise", "river-days", "storm-wind", "storm-from"].map((id) => $<HTMLSelectElement>(id));
   for (const c of toolChoices) c.addEventListener("change", () => renderToolPreview(store.state));
-  $<HTMLButtonElement>("tool-preview-cancel").addEventListener("click", () => actions.closeToolPreview());
+  $<HTMLButtonElement>("tool-preview-cancel").addEventListener("click", () => {
+    // The armed Set-alight tool shows its preview with nothing to send: Cancel disarms it.
+    if (!store.state.toolPreview && store.state.placingFire) actions.setPlacingFire(false);
+    else actions.closeToolPreview();
+  });
   $<HTMLButtonElement>("tool-preview-go").addEventListener("click", () => {
     const p = store.state.toolPreview;
     const [rise, days, wind, from] = toolChoices.map((c) => Number(c.value));
@@ -2806,6 +2810,9 @@ export function bindUi(store: Store, actions: Actions): void {
     const nodes: Node[] = [];
     if (w.today) {
       nodes.push(el("p", { className: "weather-today", text: `Today: ${w.today.words}.` }));
+      // Today's fire danger (wire 1.67): how dry thatch is against an average day.
+      const fuel = fuelText(w.today.fuelMoisture, w.today.fuelUsual);
+      if (fuel) nodes.push(el("p", { className: "weather-fuel", text: `${fuel}.` }));
     }
     if (w.drought) {
       nodes.push(el("p", { className: "weather-drought", text: `${w.drought}.` }));
@@ -3852,19 +3859,24 @@ export function bindUi(store: Store, actions: Actions): void {
   const commandControls = () =>
     document.querySelectorAll<HTMLButtonElement | HTMLSelectElement | HTMLInputElement>(COMMAND_CONTROLS);
   /** The flood, storm or removal about to be sent, in words that say only what is certain
-   * (ADR-0022 §14; wire 1.117). */
+   * (ADR-0022 §14; wire 1.117); and while the Set-alight tool is armed, what a click does and
+   * today's wind and fuel dryness (a click sets it alight, so it has nothing to send). */
   const toolPreviewBox = $("tool-preview");
   const renderToolPreview = (state: AppState) => {
     const p = state.toolPreview;
     const world = state.snapshot?.world ?? null;
-    toolPreviewBox.hidden = !p || !world;
-    if (!p || !world) return;
+    const fire = !p && state.placingFire;
+    toolPreviewBox.hidden = (!p && !fire) || !world;
+    if ((!p && !fire) || !world) return;
     const go = $<HTMLButtonElement>("tool-preview-go");
     go.disabled = state.connection.state !== "open";
+    go.hidden = fire;
     const choice = (id: string): number => Number($<HTMLSelectElement>(id).value);
-    $("river-choices").hidden = p.kind !== "river";
-    $("storm-choices").hidden = p.kind !== "storm";
-    if (p.kind === "river") {
+    $("river-choices").hidden = p?.kind !== "river";
+    $("storm-choices").hidden = p?.kind !== "storm";
+    if (!p) {
+      setText($("tool-preview-text"), firePreview(state.snapshot?.clock?.weather ?? null));
+    } else if (p.kind === "river") {
       const rise = choice("river-rise") || 10;
       const reach = { id: p.reach, widthM: p.widthM, dischargeM3s: p.dischargeM3s };
       const days = choice("river-days") || 3;

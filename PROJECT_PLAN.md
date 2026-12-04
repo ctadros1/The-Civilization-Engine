@@ -14005,7 +14005,11 @@ and M6a gives rivers a daily flow.
     side); whether the node3 bench times a harvest; ADR-0046 (proposed); §8 23's fourteenth to
     twenty-first; picking salvage only to sell (briefed 2026-12-04:
     `docs/briefs/salvage-trades.md`, option (a), picking to sell built as making a tool to sell,
-    recommended); giving up's slices 3 and 4; Unreal work.
+    recommended; its first reading taken the same day, `yield_probe --salvage` on the five
+    worlds' year-50 saves of the paired dashboard at room 96: no household's heap and no tip
+    holds a discarded good, so no tool wore through to scrap in fifty years, and the brief's
+    commonest loss does not yet arise in the dashboard's worlds); giving up's slices 3 and 4;
+    Unreal work.
 31. **What is open next, ranked (2026-12-03, made as 16 to 30 were, from a read-only survey on
     `07302a32` of §7's "Not yet" and "Left" lines, the ADRs' "Deferred" and "Revisit when" sections,
     plan §2's god tools against the wire and the web, the dashboard's grey rows and §9's coverage

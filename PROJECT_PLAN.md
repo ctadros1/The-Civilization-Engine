@@ -14200,7 +14200,9 @@ and M6a gives rivers a daily flow.
         that the tier misses some of the coast's politics; (b) have Claude rework whom the tier
         brings to weigh moves (a design change to ADR-0014 §4's tier, briefed first); or (c)
         revert `c893454e`, giving back the fix for ground prepared and lapsing unsown.
-        Claude's recommendation: (b), briefed; meanwhile nothing is promoted past the gate.
+        Claude's recommendation: (b), briefed in `docs/briefs/notables-tier-reach.md` (a weekly
+        rota of the other adults, one week in `k`, `k` set by the gate); meanwhile nothing is
+        promoted past the gate.
     **Carried:** 30's eighth, done (2026-12-03); long run 47177094014 on `48a8e6ce` answered the
     fourth item (not due) and read the watched rows; its world 1's fall is being replayed.
     **Speed:** nothing over budget (bench 46681601317).

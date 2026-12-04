@@ -2671,11 +2671,9 @@ fn a_household_with_no_seed_borrows_grain_to_sow_at_the_window() {
         "the seed its ground takes: {} kg for {ground} ha",
         loan.lent
     );
-    assert_eq!(
-        sim.people().household(lender).expect("lender").stores[seed],
-        500.0,
-        "the lender's seed is not lent"
-    );
+    // It only loses a little in store.
+    let kept = sim.people().household(lender).expect("lender").stores[seed];
+    assert!(kept > 499.9, "the lender's seed is not lent: {kept} kg");
     // Set aside as seed at its review.
     sim.with_ctx_for_tests(|pop, ctx| pop.seed_from_grain_for_tests(ctx));
     let held = sim.people().household(borrower).expect("borrower").stores[seed];

@@ -185,10 +185,6 @@ impl Population {
                 .filter(|h| !self.order.credit.owes(h.id) && !self.order.credit.guarantees(h.id))
                 .filter_map(|h| {
                     let spare = spare_food_kcal(h, now, params, goods);
-                    // Seed is lent in grain held, not in notes.
-                    if seed_short > 0.0 {
-                        return (spare > 1.0).then_some((h.id, spare, None));
-                    }
                     let notes = self.note_lending(ctx, h);
                     match notes {
                         Some((issue, kcal)) if kcal > spare && kcal > 1.0 => {

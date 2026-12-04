@@ -53,7 +53,8 @@ shortfall in the crop's grain, through the existing credit book (`weigh_borrowin
 lenders, regard, pledges, guarantors and beliefs, the same due day (a week after its harvest),
 but the good is the crop's grain and the amount is the seed short. Lenders lend from their spare
 grain only: `spare_food_kcal` already leaves out what is kept back, so another household's seed
-is never lent. Part A sets the lent grain aside as seed the same day. A seed loan is a `Loan` like
+is never lent. A keeper that lends in its notes lends in them as before (they are redeemed in
+grain). Part A sets the lent grain aside as seed the same day. A seed loan is a `Loan` like
 any other, so repaying, refusing, word of it and taking the pledge are unchanged.
 
 **C. Seed from the common store (later).** Under `LendFromStore`, the store lends grain for seed

@@ -2,9 +2,11 @@
 // of a building's construction shows from above, how its condition shows (a leaking roof darkens,
 // a ruin is bare posts, a burning roof glows and a burnt one is charred), how the readout names it, and which building lies under a point. A hut is round under a cone of thatch; a frame building is a rectangle of bays under a
 // gabled roof with its ridge. The shape comes from the kernel, which expands each building's
-// saved design; these are pure functions, so they can be tested without a renderer.
+// saved design; these are pure functions, so they can be tested without a renderer. A building's
+// page (plan §2, core loop 3) splits the readout's words into labelled parts.
 
-import type { BuildingInfo } from "./net/messages.js";
+import { formatSimMinute } from "./format.js";
+import type { BuildingInfo, HouseholdWealth, PersonBrief } from "./net/messages.js";
 
 /** The stages a building is drawn in, in the order the legend lists them. */
 export const BUILDING_LEGEND: { key: string; label: string; fill: number }[] = [
@@ -73,7 +75,7 @@ export function buildingWords(b: BuildingInfo): string {
 /** A building's program and shape: "hut of 30 m², room for 5", or a frame building's bays,
  * storeys, lofts and floor by use; a workshop's under its firm's name, "Wren's sickle workshop of
  * 2 bays". */
-function shapeWords(b: BuildingInfo): string {
+export function shapeWords(b: BuildingInfo): string {
   const name = b.firmName || b.program.toLowerCase();
   if (b.grammar !== "frame") {
     const size = b.floorM2 > 0 ? ` of ${Math.round(b.floorM2)} m², room for ${b.sleeps}` : "";
@@ -292,4 +294,91 @@ export function buildingAt(
     if (p && x >= p.x && x < p.x + p.w && y >= p.y && y < p.y + p.h) return b;
   }
   return null;
+}
+
+/** What each labelled part of a building's page holds (plan §2, core loop 3). */
+export type BuildingRowKey =
+  | "status"
+  | "begun"
+  | "fire"
+  | "condition"
+  | "upkeep"
+  | "stored"
+  | "style"
+  | "site"
+  | "records"
+  | "gas"
+  | "current"
+  | "road";
+
+/** One labelled part of a building's page: the kernel's words under a label. */
+export interface BuildingRow {
+  key: BuildingRowKey;
+  label: string;
+  text: string;
+}
+
+/** `text` without a leading "Label: " the kernel already wrote, its first letter raised. */
+function underLabel(text: string, label: string): string {
+  const prefix = `${label}: `;
+  const rest = text.startsWith(prefix) ? text.slice(prefix.length) : text;
+  return rest.charAt(0).toUpperCase() + rest.slice(1);
+}
+
+/** A building's page title: its workshop's name, or its program ("Hut"). */
+export function buildingTitle(b: BuildingInfo): string {
+  const name = b.firmName || b.program || "Building";
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
+/**
+ * A building's readout split into labelled parts for its page (plan §2: "why this house is
+ * stone"): how it stands, when it was begun, its fire, what shows of its condition, the upkeep
+ * under way, what is kept in it, how it was built and whose taste it followed, why its household
+ * built it there, the records kept in it, its gas, its current and the road line its household
+ * keeps. Every text is the kernel's; parts it leaves empty are left out. Nothing is decided here.
+ */
+export function buildingRows(b: BuildingInfo): BuildingRow[] {
+  const rows: BuildingRow[] = [];
+  const add = (key: BuildingRowKey, label: string, text: string) => {
+    if (text) rows.push({ key, label, text: underLabel(text, label) });
+  };
+  add("status", "Status", b.state === "ruin" ? `a ruin; ${b.status}` : b.status);
+  add("begun", "Begun", formatSimMinute(b.startedMinute));
+  add("fire", "Fire", b.fireWords);
+  add("condition", "Condition", b.state === "ruin" ? "" : b.symptoms);
+  add("upkeep", "Upkeep", b.upkeep);
+  add("stored", "Stored", b.stored);
+  add("style", "Style", b.style);
+  add("site", "Why here", b.site);
+  add("records", "Records", b.records);
+  add("gas", "Gas", b.gas);
+  add("current", "Current", b.wire);
+  add("road", "Road line", b.road);
+  return rows;
+}
+
+/** A household's name as the wealth measures give it ("Wren's household"), or null where they do
+ * not list it. */
+export function householdName(
+  households: readonly Pick<HouseholdWealth, "household" | "name">[],
+  id: number,
+): string | null {
+  return households.find((h) => h.household === id)?.name || null;
+}
+
+/** Whom a household's link selects: its eldest member living on the map (the lowest id among
+ * equals); null when nobody of it lives. */
+export function householdMember(
+  people: readonly Pick<PersonBrief, "id" | "household" | "ageYears">[],
+  household: number,
+): number | null {
+  let best: { id: number; ageYears: number } | null = null;
+  for (const p of people) {
+    if (p.household !== household) continue;
+    if (!best || p.ageYears > best.ageYears || (p.ageYears === best.ageYears && p.id < best.id)) {
+      best = p;
+    }
+  }
+  return best?.id ?? null;
 }

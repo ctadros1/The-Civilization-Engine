@@ -6,7 +6,11 @@ import {
   buildingKey,
   buildingLook,
   buildingMarks,
+  buildingRows,
+  buildingTitle,
   buildingWords,
+  householdMember,
+  householdName,
   underRoof,
   type Mark,
 } from "../src/buildings.js";
@@ -381,5 +385,89 @@ describe("buildings on the map", () => {
     expect(buildingAt(buildings, 96.6, 196.6)?.id).toBe(1);
     expect(buildingAt(buildings, 122, 200)?.id).toBe(2);
     expect(buildingAt(buildings, 110, 200)).toBeNull();
+  });
+});
+
+describe("a building's page", () => {
+  it("splits the readout into labelled parts, in order, leaving out what the kernel left empty", () => {
+    const b = hut({
+      // Year 2, 3 May at 06:30.
+      startedMinute: 525_600 + (31 + 28 + 31 + 30 + 2) * 1440 + 6 * 60 + 30,
+      status: "finished",
+      roofed: true,
+      stage: 5,
+      fire: "burnt",
+      fireId: 7,
+      fireWords: "burnt out at 02:45 on 3 May of year 2",
+      symptoms: "the thatch leaks",
+      upkeep: "mending the covering, 40% done",
+      stored: "loft over 1 bay: 1.2 t of 1.9 t, mostly grain",
+      style: "roof pitched 49°, walls 1.9 m to the eaves, after Bo's hut",
+      styleFrom: 9,
+      site: "chosen over 5 others: 34 hours less walking and levelling over 5 years than the next best",
+      gas: "Gas: 1 burner on Ada's main; lit until 22:40",
+      records: "Records: laying out by cord and stake, by Nell",
+      wire: "Current: 0.2 kW from Ada's station; lit until 22:40",
+      road: "Motor cart runs to Elmhollow: 1 a day",
+    });
+    expect(buildingRows(b)).toEqual([
+      { key: "status", label: "Status", text: "Finished" },
+      { key: "begun", label: "Begun", text: "Year 2 · May 3 · 06:30" },
+      { key: "fire", label: "Fire", text: "Burnt out at 02:45 on 3 May of year 2" },
+      { key: "condition", label: "Condition", text: "The thatch leaks" },
+      { key: "upkeep", label: "Upkeep", text: "Mending the covering, 40% done" },
+      { key: "stored", label: "Stored", text: "Loft over 1 bay: 1.2 t of 1.9 t, mostly grain" },
+      { key: "style", label: "Style", text: "Roof pitched 49°, walls 1.9 m to the eaves, after Bo's hut" },
+      {
+        key: "site",
+        label: "Why here",
+        text: "Chosen over 5 others: 34 hours less walking and levelling over 5 years than the next best",
+      },
+      // The kernel's own "Records: ", "Gas: " and "Current: " are not said twice.
+      { key: "records", label: "Records", text: "Laying out by cord and stake, by Nell" },
+      { key: "gas", label: "Gas", text: "1 burner on Ada's main; lit until 22:40" },
+      { key: "current", label: "Current", text: "0.2 kW from Ada's station; lit until 22:40" },
+      { key: "road", label: "Road line", text: "Motor cart runs to Elmhollow: 1 a day" },
+    ]);
+  });
+
+  it("shows a new hut's status and when it was begun, and nothing it does not have", () => {
+    const rows = buildingRows(hut({ status: "ground marked out", startedMinute: 0 }));
+    expect(rows.map((r) => r.key)).toEqual(["status", "begun"]);
+    expect(rows[1]!.text).toBe("Year 1 · Jan 1 · 00:00");
+  });
+
+  it("calls a ruin a ruin and leaves its symptoms to the status", () => {
+    const rows = buildingRows(hut({ state: "ruin", status: "fallen in", symptoms: "the posts are gone" }));
+    expect(rows[0]).toEqual({ key: "status", label: "Status", text: "A ruin; fallen in" });
+    expect(rows.some((r) => r.key === "condition")).toBe(false);
+  });
+
+  it("is titled by its workshop's name, else its program", () => {
+    expect(buildingTitle(hut())).toBe("Hut");
+    expect(buildingTitle(hut({ firm: 3, firmName: "Wren's sickle workshop" }))).toBe("Wren's sickle workshop");
+    expect(buildingTitle(longhouse())).toBe("Longhouse");
+  });
+
+  it("names its household from the wealth measures, or not at all", () => {
+    const households = [
+      { household: 2, name: "Wren's household" },
+      { household: 5, name: "Bo's household" },
+    ];
+    expect(householdName(households, 5)).toBe("Bo's household");
+    expect(householdName(households, 8)).toBeNull();
+    expect(householdName([], 2)).toBeNull();
+  });
+
+  it("links its household to its eldest member living, the lowest id among equals", () => {
+    const people = [
+      { id: 10, household: 2, ageYears: 30 },
+      { id: 11, household: 2, ageYears: 41 },
+      { id: 12, household: 3, ageYears: 70 },
+      { id: 13, household: 2, ageYears: 41 },
+    ];
+    expect(householdMember(people, 2)).toBe(11);
+    expect(householdMember(people, 3)).toBe(12);
+    expect(householdMember(people, 4)).toBeNull();
   });
 });

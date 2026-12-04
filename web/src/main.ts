@@ -12,7 +12,7 @@ import { hireText, sheavesText, tenureText } from "./fields.js";
 import { pathWords } from "./paths.js";
 import { HostClient, HostError } from "./net/client.js";
 import * as M from "./net/messages.js";
-import { Store, initialState, mergeEvents } from "./state.js";
+import { Store, initialState, mergeEvents, type BuildingPage } from "./state.js";
 import { bindUi } from "./ui.js";
 import { bankWords, flowWords, springWords, tipFillText } from "./water.js";
 import { planWords } from "./plans.js";
@@ -180,6 +180,29 @@ let buildingsTimer = 0;
 /** Least real time between fetches of the buildings while work moves on, milliseconds. */
 const BUILDINGS_REFRESH_MS = 500;
 
+/** The buildings as the host last listed them, and the world they belong to. */
+let shownBuildings: M.BuildingInfo[] = [];
+let buildingsWorld = "";
+
+/** Building `id`'s page from the buildings last listed, with the building its style followed
+ * while that still stands. */
+function buildingPage(id: number, error: string | null): BuildingPage {
+  const info = shownBuildings.find((b) => b.id === id) ?? null;
+  const from = info?.styleFrom ?? 0;
+  const followed = from !== 0 ? (shownBuildings.find((b) => b.id === from) ?? null) : null;
+  return { id, info, followed, error };
+}
+
+/** Opens building `id`'s page in the side panel, over whatever it shows (plan §2, core loop 3). */
+function openBuilding(id: number): void {
+  store.update({ building: buildingPage(id, null) });
+}
+
+/** Closes the building's page: the side panel shows again what it showed before. */
+function closeBuilding(): void {
+  if (store.state.building) store.update({ building: null });
+}
+
 /** Fetches the buildings when one was begun or its work moved on (at most twice a second). */
 async function syncBuildings(): Promise<void> {
   const s = store.state.snapshot;
@@ -187,8 +210,14 @@ async function syncBuildings(): Promise<void> {
   const worldKey = world ? `${store.state.epoch}:${world.worldId}` : "";
   const key = world && s.buildingsRev !== 0 ? `${worldKey}:${s.buildingsRev}` : "";
   if (key === buildingsKey || buildingsBusy) return;
+  if (worldKey !== buildingsWorld) {
+    // A building's page shown for one world is not kept for another.
+    buildingsWorld = worldKey;
+    if (store.state.building) store.update({ building: null });
+  }
   if (!key) {
     buildingsKey = "";
+    shownBuildings = [];
     map.setBuildings([]);
     return;
   }
@@ -210,10 +239,15 @@ async function syncBuildings(): Promise<void> {
   try {
     const { buildings } = await client.buildings();
     buildingsKey = key;
+    shownBuildings = buildings;
     map.setBuildings(buildings);
+    const page = store.state.building;
+    if (page) store.update({ building: buildingPage(page.id, null) });
     ok = true;
   } catch (e) {
     console.warn(`tce: the buildings could not be read: ${String(e)}`);
+    const page = store.state.building;
+    if (page) store.update({ building: { ...page, error: errorText(e) } });
   } finally {
     buildingsBusy = false;
   }
@@ -1354,6 +1388,8 @@ function select(id: number | null): void {
   map.setSelected(id);
   store.update({
     selected: id === null ? null : { id, info: null, error: null },
+    // A person chosen, or empty ground clicked, shows in place of a building's page.
+    building: null,
     // Following goes on with whoever is selected next, and ends with nobody selected.
     following: id !== null && store.state.following,
   });
@@ -1368,6 +1404,7 @@ function select(id: number | null): void {
 }
 
 map.onSelect = (id) => select(id);
+map.onBuilding = (b) => openBuilding(b.id);
 map.onUserMove = () => {
   if (!store.state.following) return;
   store.update({ following: false });
@@ -1545,6 +1582,8 @@ bindUi(store, {
   resolutionPins: () => [...resolution.pins].sort((a, b) => a - b),
   locate: (xM, yM) => lookAt(xM, yM, 1),
   openFirm,
+  openBuilding,
+  closeBuilding,
   setIncidentKind,
   moreIncidents: () => void moreIncidents(),
   openIncident,
@@ -1798,6 +1837,19 @@ map.onPlace = (xM, yM) => {
 };
 
 document.addEventListener("keydown", (event) => {
+  // A building's page closes on Escape, unless an armed map tool or an open dialog takes it.
+  const s = store.state;
+  const armed =
+    s.placing ||
+    s.placingDeposit ||
+    s.placingAgitator ||
+    s.placingFire ||
+    s.placingRiver ||
+    s.placingRemoval ||
+    s.placingWave;
+  if (event.key === "Escape" && s.building && !armed && !document.querySelector("dialog[open]")) {
+    closeBuilding();
+  }
   if (event.key === "Escape" && store.state.placing) setPlacing(false);
   if (event.key === "Escape" && store.state.placingDeposit) {
     setPlacingDeposit(false, store.state.depositGood, store.state.depositExposed);
@@ -2082,6 +2134,10 @@ const hooks = {
         })) ?? null,
       chronicle: s.chronicle.map((e) => e.spans.map((x) => x.text).join("")),
       following: s.following,
+      /** The building whose page is open (plan §2, core loop 3). */
+      building: s.building
+        ? { id: s.building.id, listed: s.building.info !== null, fireId: s.building.info?.fireId ?? 0 }
+        : null,
       selected: s.selected
         ? {
             id: s.selected.id,

@@ -161,13 +161,7 @@ impl Population {
         if let Some(ep) = self.floods.current_flood_episode_mut() {
             let flooded_bld = ctx.land.buildings.iter().filter(|b| b.days_wet > 0).count() as u32;
             ep.total_buildings = ep.total_buildings.max(flooded_bld);
-            let lost_fields = ctx
-                .land
-                .fields
-                .iter()
-                .filter(|f| f.submerged_days >= 5)
-                .count() as u32;
-            ep.total_fields_lost = ep.total_fields_lost.max(lost_fields);
+            // Its fields lost are counted as each drowned crop lapses (the day's field step).
         }
         for hw in self
             .floods

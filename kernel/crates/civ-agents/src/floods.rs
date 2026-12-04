@@ -85,7 +85,7 @@ pub struct FloodEpisode {
     pub total_spoiled_kg: f32,
     /// Total buildings inundated.
     pub total_buildings: u32,
-    /// Total fields lost (submerged >= 5 days).
+    /// Fields whose sown crop it drowned (five days under water), counted as each lapsed.
     pub total_fields_lost: u32,
 }
 

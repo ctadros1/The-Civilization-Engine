@@ -526,3 +526,49 @@ fn a_flood_bank_the_gathering_asks_for_is_laid_out_from_what_floods_cost_and_bui
     assert_eq!(gave_way(&sim), 1);
     assert!(land_ok(&sim), "{:?}", land_problems(&sim));
 }
+
+/// A sown crop five days under water is lost (the field lapses to fallow), and the flood that
+/// drowned it counts it among its fields lost. The field's count of days under water is reset
+/// as it lapses, so a tally read from that count after the day's field step found none (plan
+/// §8 31, third item: no long run ever showed a field lost).
+#[test]
+fn a_crop_drowned_five_days_is_counted_among_its_floods_fields_lost() {
+    use civ_land::FieldStage;
+    let mut sim = village(3);
+    sim.advance_minutes(40 * DAY).expect("advances");
+    let hearth = sim.land().settlements[0].hearth_m;
+    let reach = reach_near(&sim, hearth);
+    let bankfull = sim.land().floodplain.reaches[reach].bankfull_discharge_m3s as f32;
+    let natural = sim.land().reach_discharges[reach].max(bankfull);
+    sim.raise_river(reach, natural + 150.0, 6).expect("raise");
+    sim.advance_minutes(DAY).expect("advances");
+    assert!(
+        sim.people().floods.current_flood_episode().is_some(),
+        "the high water opened a flood episode"
+    );
+    // Every field a sown crop that has stood five days under water.
+    let now = sim.now();
+    let fields = sim.land().fields.len();
+    assert!(fields > 0, "the village has fields");
+    for f in &mut sim.land_mut_for_tests().fields {
+        f.stage = FieldStage::Sown;
+        f.sown_day = now.day_index() - 10;
+        f.stage_since = now;
+        f.submerged_days = 5;
+    }
+    sim.advance_minutes(DAY).expect("advances");
+    assert!(
+        sim.land().fields.iter().all(|f| f.stage != FieldStage::Sown),
+        "every drowned crop was lost"
+    );
+    let episode = sim
+        .people()
+        .floods
+        .flood_episodes
+        .last()
+        .expect("the episode");
+    assert_eq!(
+        episode.total_fields_lost as usize, fields,
+        "the flood counts every field it drowned"
+    );
+}

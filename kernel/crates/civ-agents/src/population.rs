@@ -10115,6 +10115,19 @@ impl Population {
         if released {
             self.fields_moved();
         }
+        // The flood that drowned them counts them, here, as they lapse: lapsing clears the
+        // field's days under water, so they cannot be read back from the ground later.
+        if !drowned.is_empty() {
+            let lost = u32::try_from(drowned.len()).unwrap_or(u32::MAX);
+            let floods = &mut self.floods;
+            let episode = match floods.flood_episodes.iter().position(|e| e.ended.is_none()) {
+                Some(i) => floods.flood_episodes.get_mut(i),
+                None => floods.flood_episodes.last_mut(),
+            };
+            if let Some(ep) = episode {
+                ep.total_fields_lost = ep.total_fields_lost.saturating_add(lost);
+            }
+        }
         for (h, loss) in drowned {
             if let Some(&hd) = self.hh_index.get(&h)
                 && let Some(x) = self.households.get_mut(hd)

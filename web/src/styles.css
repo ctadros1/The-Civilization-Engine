@@ -1102,6 +1102,92 @@ ul.rules li {
   font-size: 13px;
 }
 
+/* Settlements side by side (plan §2, "Comparison"): a column a settlement, the row names kept
+   in view while a wide table scrolls inside its own box. */
+.settlements-compare {
+  margin: 0 0 10px;
+}
+
+.compare-body {
+  margin-top: 8px;
+}
+
+.compare-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.compare-scroll:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+table.compare {
+  border-collapse: collapse;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  min-width: 100%;
+}
+
+table.compare caption {
+  text-align: left;
+  color: var(--muted);
+  padding: 4px 6px;
+}
+
+table.compare th,
+table.compare td {
+  text-align: left;
+  vertical-align: top;
+  padding: 3px 8px 3px 6px;
+  border-bottom: 1px solid var(--line);
+  min-width: 9em;
+  max-width: 16em;
+}
+
+table.compare thead th {
+  font-weight: 600;
+}
+
+table.compare th[scope="row"],
+table.compare .corner {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--panel);
+  color: var(--muted);
+  font-weight: 500;
+  min-width: 7em;
+}
+
+table.compare th.group {
+  position: static;
+  background: none;
+  color: var(--muted);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding-top: 8px;
+}
+
+table.compare th.group[scope="rowgroup"] {
+  min-width: 0;
+  max-width: none;
+}
+
+@media (max-width: 600px) {
+  table.compare th,
+  table.compare td {
+    min-width: 7em;
+  }
+  table.compare th[scope="row"],
+  table.compare .corner {
+    min-width: 5.5em;
+  }
+}
+
 .person-head {
   display: flex;
   align-items: baseline;

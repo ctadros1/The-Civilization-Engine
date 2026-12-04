@@ -82,6 +82,7 @@ import {
 } from "./incidents.js";
 import { PATH_LEGEND } from "./paths.js";
 import { neighbourSizes } from "./settlements.js";
+import { comparison, type Comparison } from "./compare.js";
 import {
   HOUSEHOLDS_SHOWN,
   giniLines,
@@ -1858,6 +1859,114 @@ export function bindUi(store: Store, actions: Actions): void {
     nodes.push(el("p", { className: "legend-title", text: "Paths" }), pathLegend);
     peopleBody.replaceChildren(...nodes);
   };
+
+  // ---- Settlements side by side (plan §2, "Comparison"; §8 33, ninth) ----------------------
+  // A column a settlement, joining what the observer already reads (`compare.ts`). Drawn in its
+  // own box beside the people list, so the list's redraws leave the toggle and the table alone.
+  const compareBox = $("settlements-compare");
+  const compareToggle = $<HTMLButtonElement>("compare-toggle");
+  const compareBody = $("compare-body");
+  let compareOpen = false;
+  let compareKey = "";
+  const compareTable = (c: Comparison): HTMLElement => {
+    const head = el(
+      "tr",
+      {},
+      el("td", { className: "corner" }),
+      ...c.columns.map((col) => {
+        const th = el(
+          "th",
+          {},
+          link(col.name, () => actions.focusSettlement(col.id)),
+          col.abandoned ? el("span", { className: "badge", text: "abandoned" }) : "",
+        );
+        th.scope = "col";
+        return th;
+      }),
+    );
+    const bodies = c.groups.map((g) => {
+      const heading = el("th", { className: "group", text: g.heading });
+      heading.scope = "rowgroup";
+      heading.colSpan = c.columns.length + 1;
+      return el(
+        "tbody",
+        {},
+        el("tr", {}, heading),
+        ...g.rows.map((r) => {
+          const label = el("th", { text: r.label });
+          label.scope = "row";
+          return el("tr", {}, label, ...r.cells.map((v) => el("td", { text: v || "—" })));
+        }),
+      );
+    });
+    const table = el(
+      "table",
+      { className: "compare" },
+      el("caption", { text: "Settlements side by side, as the panels last read them" }),
+      el("thead", {}, head),
+      ...bodies,
+    );
+    // Wide with many settlements: the table scrolls inside its own box, the page does not.
+    const scroller = el("div", { className: "compare-scroll" }, table);
+    scroller.tabIndex = 0;
+    scroller.setAttribute("role", "region");
+    scroller.setAttribute("aria-label", "Settlements side by side");
+    return scroller;
+  };
+  const renderCompare = (state: AppState) => {
+    const world = state.snapshot?.world ?? null;
+    const settlements = state.snapshot?.settlements ?? [];
+    const shown = world !== null && !state.selected && settlements.length >= 2;
+    compareBox.hidden = !shown;
+    compareToggle.setAttribute("aria-expanded", String(shown && compareOpen));
+    setText(compareToggle, compareOpen ? "Hide the comparison" : "Compare settlements");
+    compareBody.hidden = !shown || !compareOpen;
+    if (!shown || !compareOpen) {
+      if (compareKey !== "") {
+        compareKey = "";
+        compareBody.replaceChildren();
+      }
+      return;
+    }
+    const c = comparison({
+      settlements,
+      government: state.government,
+      wealth: state.wealth,
+      markets: state.markets,
+      firms: state.firms,
+      goods: state.welcome?.goods ?? [],
+    });
+    const errors = [
+      state.governmentError ? `the government: ${state.governmentError}` : "",
+      state.wealthError ? `the wealth measures: ${state.wealthError}` : "",
+      state.marketsError ? `the markets: ${state.marketsError}` : "",
+      state.firmsError ? `the workshops: ${state.firmsError}` : "",
+    ].filter((e) => e);
+    const key = JSON.stringify([c, errors]);
+    if (key === compareKey) return;
+    compareKey = key;
+    const nodes: Node[] = [compareTable(c)];
+    if (c.missing.length > 0) {
+      nodes.push(
+        el("p", { className: "empty", text: `Asking the host for ${c.missing.join(", ")}; their rows follow.` }),
+      );
+    }
+    if (errors.length > 0) {
+      nodes.push(el("p", { className: "note", text: `Not up to date: ${errors.join("; ")}.` }));
+    }
+    nodes.push(
+      el("p", {
+        className: "aside",
+        text: "Each row is what its own panel shows, in the kernel's words and measures, lined up. Water and other services are not yet told settlement by settlement.",
+      }),
+    );
+    compareBody.replaceChildren(...nodes);
+  };
+  compareToggle.addEventListener("click", () => {
+    compareOpen = !compareOpen;
+    compareKey = "";
+    renderCompare(store.state);
+  });
 
   const firmsPanel = $("firms-panel");
   /** Opens a workshop's page and brings the workshops panel into view. */
@@ -3766,6 +3875,7 @@ export function bindUi(store: Store, actions: Actions): void {
     renderBanner(state);
     renderMapState(state);
     renderPeople(state);
+    renderCompare(state);
     renderChronicle(state);
     renderMarkets(state);
     renderFirms(state);

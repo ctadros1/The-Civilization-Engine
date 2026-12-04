@@ -2043,6 +2043,37 @@ impl Population {
         days < to_harvest || days < params.household.short_food_days
     }
 
+    /// Whether household `household` cannot sow any of its unsown ground with the seed it holds,
+    /// in the window for preparing it (research 08-20 §1.1: the area sown is the least of the
+    /// land, the seed and the labour; seed is not shared, so none comes before sowing). Such a
+    /// household leaves its ground unprepared, short of seed before it is short of food.
+    fn seed_short(&self, ctx: &Ctx, household: PermanentId) -> bool {
+        let (now, params, goods) = (ctx.now, ctx.params, &ctx.catalog.goods);
+        let Some(crop) = ctx.catalog.crops.get(params.farm.crop) else {
+            return false;
+        };
+        if !crop.can_prepare(now.day_index()) {
+            return false;
+        }
+        let Some(x) = self.household(household) else {
+            return false;
+        };
+        let Some(smallest_ha) = self
+            .fields_of(ctx.land, household)
+            .filter(|f| f.stage != FieldStage::Sown)
+            .map(|f| f.area_ha())
+            .min_by(f64::total_cmp)
+        else {
+            return false;
+        };
+        let held = stores_now(x, now, params, goods)
+            .get(crop.seed_good)
+            .copied()
+            .unwrap_or(0.0)
+            .max(0.0);
+        held + 1e-9 < smallest_ha * crop.seed_kg_per_ha
+    }
+
     /// Whether settlement `settlement`'s food is short now or ran short within the last year: a
     /// lean year, as its people have seen it (the chronicle's, ADR-0013 §5).
     pub(super) fn lean_lately(&self, ctx: &Ctx, settlement: PermanentId) -> bool {
@@ -3653,6 +3684,13 @@ impl Population {
             .copied()
             .filter(|&h| self.pressed(ctx, h))
             .collect();
+        // Households that cannot sow any of their ground for want of seed, in the window for
+        // preparing it: what reaches them before hunger does.
+        let seedless: Vec<PermanentId> = households
+            .iter()
+            .copied()
+            .filter(|&h| self.seed_short(ctx, h))
+            .collect();
         let polity = &self.polities[pi];
         let unkept = polity
             .in_force(&ctx.catalog.policies, PolicyKind::CommonStore)
@@ -4125,6 +4163,8 @@ impl Population {
                             // And those who walk further for a closing nobody suspects any
                             // longer (backlog D).
                             .chain(&walk_for_closings)
+                            // And those that cannot sow any of their ground for want of seed.
+                            .chain(&seedless)
                             .filter_map(|&h| self.elder_of(h, now, params)),
                     )
                     // And whoever holds that a source sickens (M6a slice BA).

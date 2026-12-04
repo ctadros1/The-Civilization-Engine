@@ -249,6 +249,7 @@ When a report changes a decision, update `PROJECT_PLAN.md` and its decisions log
 | 11-14 | [Modern construction: iron and steel frames, reinforced concrete, glass, elevators and the tall building](11-architecture-construction/14-modern-construction.md) | Architecture and construction | Medium |
 | 12-10 | [Modern waste: refuse, collection, disposal, sewage treatment and industrial residues](12-services-infrastructure/10-modern-waste.md) | City services and infrastructure | Medium |
 | 03-08 | [Judging a failing source and searching for ore: depletion, giving up and prospecting](03-world/08-depletion-and-prospecting.md) | World and environment | Medium |
+| 03-09 | [Lightning on buildings: how often a building is struck and how often a strike burns it](03-world/09-lightning.md) | World and environment | Low |
 | 12-11 | [What leaks out of a worn sewer: exfiltration, how far it reaches and what it depends on](12-services-infrastructure/11-sewer-exfiltration.md) | City services and infrastructure | Medium |
 | 12-12 | [What a sewage farm's produce and its workers carry: crops, handling and the guidance](12-services-infrastructure/12-sewage-farm-exposure.md) | City services and infrastructure | Medium |
 
@@ -302,6 +303,7 @@ When a report changes a decision, update `PROJECT_PLAN.md` and its decisions log
 | 03-06 | [Ecology: vegetation, forests, wildlife and foraging yields](03-world/06-ecology-foraging.md) | M1 | High | Simulation |
 | 03-07 | [Natural hazards: frequency, magnitude and impact on settlements](03-world/07-natural-hazards.md) | M6 | Medium | Simulation |
 | 03-08 | [Judging a failing source and searching for ore: depletion, giving up and prospecting](03-world/08-depletion-and-prospecting.md) | M11 | Medium | Simulation |
+| 03-09 | [Lightning on buildings: how often a building is struck and how often a strike burns it](03-world/09-lightning.md) | M6 | Low | Simulation |
 
 ### 04. People: psychology, daily life and social behavior (13)
 

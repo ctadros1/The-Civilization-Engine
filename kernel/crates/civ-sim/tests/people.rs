@@ -3739,8 +3739,9 @@ fn threshing_is_offered_for_hire_only_for_sheaves_carried_home() {
 }
 
 /// A household with grain and no seed sets aside from its grain the seed its plan sows, in the
-/// window for preparing ground and not outside it, at least what its ground takes and no more than
-/// its grain holds, and nothing once its seed is enough (brief `seed-for-sowing` §3 A).
+/// window for preparing ground and not outside it, at least what its ground takes, nothing once
+/// its seed is enough, and none of the grain it will eat before its harvest (brief
+/// `seed-for-sowing` §3 A).
 #[test]
 fn a_household_with_grain_and_no_seed_sets_its_seed_aside_at_the_window() {
     let mut sim = new_world(3, 0);
@@ -3833,12 +3834,19 @@ fn a_household_with_grain_and_no_seed_sets_its_seed_aside_at_the_window() {
     );
     assert!(held(&sim, grain) > 9_990.0, "its grain is left as it was");
 
-    // Short of grain: all its grain, and no more.
-    set(&mut sim, 1.0, 0.0);
+    // Grain it will eat before its harvest is not put into seed (research 08-02 §2.3: in a
+    // crisis seed is eaten): with no other food, fifty kilograms stay grain.
+    for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+        if x.id == hh {
+            for (kg, g) in x.stores.iter_mut().zip(&rules.catalog.goods) {
+                if g.edible() {
+                    *kg = 0.0;
+                }
+            }
+        }
+    }
+    set(&mut sim, 50.0, 0.0);
     run(&mut sim);
-    assert!(
-        held(&sim, seed) <= 1.0 && held(&sim, seed) > 0.99,
-        "all its grain and no more"
-    );
-    assert!(held(&sim, grain).abs() < 1e-9);
+    assert_eq!(held(&sim, seed), 0.0, "grain to eat is not sown");
+    assert!(held(&sim, grain) > 49.0);
 }

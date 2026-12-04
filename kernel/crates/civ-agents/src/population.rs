@@ -1394,6 +1394,27 @@ fn manure_grain_per_kg(params: &PeopleParams, land: &LandParams, crop: &CropPara
 /// ([`Population::fields_near`]), metres.
 const FIELD_CELL_M: f64 = 500.0;
 
+/// Grain a household holding `stores` may put into seed, kilograms: what it holds beyond what it
+/// eats until its harvest, `to_harvest` days off, after its other food, at `need_day` kcal a
+/// day (brief `seed-for-sowing` §3 A; research 08-02 §2.3: in a crisis seed is eaten, so grain
+/// that will be eaten is not sown).
+fn grain_for_seed(
+    stores: &[f64],
+    goods: &[GoodDef],
+    crop: &CropParams,
+    need_day: f64,
+    to_harvest: f64,
+) -> f64 {
+    let grain = stores.get(crop.good).copied().unwrap_or(0.0).max(0.0);
+    let per_kg = goods.get(crop.good).map_or(0.0, |g| g.kcal_per_kg);
+    if per_kg <= 0.0 {
+        return grain;
+    }
+    let other = stock_kcal(stores, goods) - grain * per_kg;
+    let eaten = ((need_day * to_harvest - other).max(0.0) / per_kg).min(grain);
+    grain - eaten
+}
+
 /// Field work a capable adult gives on a day at a peak, against an ordinary day's.
 fn peak_ratio(params: &PeopleParams) -> f64 {
     params.farm.peak_work_hours_per_day / params.farm.work_hours_per_day.max(1e-9)
@@ -9026,7 +9047,8 @@ impl Population {
 
     /// Seed household `id` is short at the window for preparing ground, beyond what its grain
     /// would make up, kilograms (0 outside the window or under a tenth of a hectare's seed): what
-    /// its plan still sows, less the seed and grain it holds (brief `seed-for-sowing` §3 B).
+    /// its plan still sows, less the seed it holds and the grain it need not eat before its
+    /// harvest (brief `seed-for-sowing` §3 B).
     pub(super) fn seed_short_kg(&self, ctx: &Ctx, id: PermanentId, day: i64) -> f64 {
         let (now, params, goods) = (ctx.now, ctx.params, &ctx.catalog.goods);
         let ci = params.farm.crop;
@@ -9051,9 +9073,11 @@ impl Population {
             .map(Field::area_ha)
             .sum();
         let stores = stores_now(x, now, params, goods);
-        let held = |g: usize| stores.get(g).copied().unwrap_or(0.0).max(0.0);
-        let short =
-            (plan - sown).max(0.0) * crop.seed_kg_per_ha - held(crop.seed_good) - held(crop.good);
+        let need_day = x.members.len() as f64 * params.household.daily_kcal_per_person;
+        let to_harvest = farm::days_to_harvest(crop, self.fields_of(ctx.land, id), day);
+        let free = grain_for_seed(&stores, goods, crop, need_day, to_harvest);
+        let seed = stores.get(crop.seed_good).copied().unwrap_or(0.0).max(0.0);
+        let short = (plan - sown).max(0.0) * crop.seed_kg_per_ha - seed - free;
         if short < 0.1 * crop.seed_kg_per_ha {
             return 0.0;
         }
@@ -9080,8 +9104,9 @@ impl Population {
     /// Seed set aside from a household's own grain at the window (brief `seed-for-sowing` §3 A;
     /// research 08-02 §2.3, planning behaviour: the seed reserve comes first): on its review day
     /// while ground may be prepared for the crop, a household whose seed falls short of what its
-    /// plan still sows puts grain into seed, up to the shortfall and the grain it holds. Counted
-    /// as at threshing: got as seed, not as grain.
+    /// plan still sows puts grain into seed, up to the shortfall and the grain it holds beyond
+    /// what it eats until its harvest ([`grain_for_seed`]). Counted as at threshing: got as seed,
+    /// not as grain.
     /// `everyone`: every household now, whatever its review day (for tests).
     pub(super) fn seed_from_grain(&mut self, ctx: &Ctx, day: i64, everyone: bool) {
         let (now, params, goods) = (ctx.now, ctx.params, &ctx.catalog.goods);
@@ -9117,14 +9142,16 @@ impl Population {
                 continue;
             };
             let want = (plan - sown).max(0.0) * crop.seed_kg_per_ha;
+            let to_harvest = farm::days_to_harvest(crop, self.fields_of(ctx.land, id), day);
             let Some(x) = self.households.get_mut(hh) else {
                 continue;
             };
             let members = x.members.len();
             x.settle_stores(now, goods, &|d| fuel_per_day(params, members, d));
             x.stores.resize(goods.len(), 0.0);
-            let held = |g: usize| x.stores[g].max(0.0);
-            let to_seed = (want - held(crop.seed_good)).clamp(0.0, held(crop.good));
+            let need_day = members as f64 * params.household.daily_kcal_per_person;
+            let free = grain_for_seed(&x.stores, goods, crop, need_day, to_harvest);
+            let to_seed = (want - x.stores[crop.seed_good].max(0.0)).clamp(0.0, free);
             if to_seed <= 1e-9 {
                 continue;
             }

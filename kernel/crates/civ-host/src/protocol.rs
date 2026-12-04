@@ -382,10 +382,10 @@ pub struct SaveEntry {
     pub content_changed: bool,
     /// Why it cannot be loaded, or a remark.
     pub note: String,
-    /// The line it is on: 0 for the line its world began, `n` for branch `n` (wire 1.118).
+    /// The line it is on: 0 for the line its world began, `n` for branch `n` (wire 1.119).
     pub branch: u32,
     /// Where its branch left its parent line, from the branch's sidecar; `None` on the first line
-    /// and on a branch made before the sidecar was written (wire 1.118).
+    /// and on a branch made before the sidecar was written (wire 1.119).
     pub left: Option<crate::session::BranchOrigin>,
 }
 

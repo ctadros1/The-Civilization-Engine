@@ -14606,7 +14606,7 @@ and M6a gives rivers a daily flow.
        generations"): a branch folder keeps `branch.json` (the folder it left, the save it was
        loaded from, that save's generation and time); a loaded world's saves go on from the
        generation it was loaded from; the save list tells each save's line and where its branch
-       left (wire 1.118); the load dialog lists each world's first line with its branches
+       left (wire 1.119); the load dialog lists each world's first line with its branches
        indented under the save each left, "branch 2, from …". No save-format change.
     7. *The day's fire danger in the observer* (`DayWeather.fuel_moisture`, decoded and shown
        nowhere; web; small). **Built** (2026-12-04, `claude/fire-danger`; §9 "The day's fire
@@ -16602,7 +16602,7 @@ One line each. Don't re-litigate without a reason written next to the entry.
   headers and the container format are unchanged), and a loaded world's folder is numbered from
   the loaded save's generation + 1, so a branch left from g5 saves g6, g7 …, and a save's
   generation tells its place on its line; the first line, carried on in place, is numbered as
-  before. **The save list (wire 1.118):** `SaveEntry` appends `branch` (id 12: 0 for the first
+  before. **The save list (wire 1.119):** `SaveEntry` appends `branch` (id 12: 0 for the first
   line, n for the folder `-b<n>`, from the folder's name as `branch_dir_name` makes it),
   `parent_folder` (13), `from_generation` (14) and `from_sim_minute` (15), from the record ("" and
   0 without one). **The dialog:** `saveTree` (`web/src/savetree.ts`, pure) lists each world

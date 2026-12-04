@@ -1,6 +1,6 @@
 // The load dialog's saves as a tree (plan §2 core loop 7): each world's first line, then its
 // branches indented under the save each left. Pure: the kernel names the folders and tells each
-// save's line (wire 1.118); this only orders what it sent.
+// save's line (wire 1.119); this only orders what it sent.
 
 import { formatSimMinute } from "./format.js";
 import type { SaveEntry } from "./net/messages.js";
@@ -27,7 +27,7 @@ export function saveFolder(file: string): string {
 }
 
 /** A branch's heading: "branch 2, from Year 3 · Mar 14 · 06:00", or "branch 2" where the kernel
- * does not know where it left its line (a branch made before wire 1.118). */
+ * does not know where it left its line (a branch made before wire 1.119). */
 export function branchHeading(branch: number, fromGeneration: number, fromSimMinute: number): string {
   return fromGeneration > 0 ? `branch ${branch}, from ${formatSimMinute(fromSimMinute)}` : `branch ${branch}`;
 }

@@ -14295,7 +14295,12 @@ and M6a gives rivers a daily flow.
        built: whether and when is for a later item (§9 2026-12-04).
     9. *Arson by raiders: a brief.* It fell between `m6-war.md` and `m6-fire.md`, each sending it
        to the other; raids exist, and no raid lights a fire. Brief under standing authority; the
-       design is the owner's.
+       design is the owner's. **Briefed (2026-12-04): `docs/briefs/arson-by-raiders.md`.**
+       Claude's recommendation is (a): a band member whose side held the field weighs burning
+       the target household's building for their grievance, against their objection to harm
+       and the chance of being answered; the fire then follows the fire's own rules. It appends
+       a fire cause to saves and the wire and amends ADR-0022 and ADR-0023, so it waits on the
+       owner.
     10. *Grades for the Justice and Travel rows* (added to `docs/briefs/dashboard-grades.md`;
         the criteria are the owner's). Small.
     11. *Filter the chronicle* (plan §2: "filterable"), in the web over what is loaded, by kind and

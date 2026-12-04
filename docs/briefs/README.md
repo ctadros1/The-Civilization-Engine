@@ -54,6 +54,7 @@ plan wins. Check a brief's citations against the reports before relying on one.
 | [dashboard-grades.md](dashboard-grades.md) | §8 31 | Grades for the Floods and storms, Harvest margins and Land rows: for the owner |
 | [notables-tier-reach.md](notables-tier-reach.md) | §8 31 | Whom the notables' tier brings to weigh moves: a weekly rota of the rest, for the owner |
 | [precautionary-carryover.md](precautionary-carryover.md) | §8 32 | Food carried beyond the year: built and measured, no effect on world 1's fall; not adopted |
+| [arson-by-raiders.md](arson-by-raiders.md) | §8 32 | Raiders who set a fire: a band holding the field may burn for a grievance; proposed, the owner's choice |
 | [seed-for-sowing.md](seed-for-sowing.md) | §8 31 | Seed for a household that has none: from its own grain at the window, asked of neighbours as a loan in grain, later from the common store |
 | [protected-seed.md](protected-seed.md) | §8 31 | How much seed a household protects from the quern in hunger and keeps at threshing: the seed for the ground it means to crop, not for all the ground it holds |
 

@@ -150,6 +150,24 @@ const ONCE: [Behavior; 16] = [
     Behavior::Petition,
 ];
 
+/// The company a behaviour's work is done in, as [`Population::start_work`] sets it: `Some(true)`
+/// at the hearth, `Some(false)` among the household at home, `None` away from both.
+fn kept_among(b: Behavior) -> Option<bool> {
+    match b {
+        Behavior::Socialize | Behavior::Attend | Behavior::Petition | Behavior::Poll => Some(true),
+        Behavior::Eat
+        | Behavior::Rest
+        | Behavior::Play
+        | Behavior::Make
+        | Behavior::Try
+        | Behavior::Tend
+        | Behavior::Teach
+        | Behavior::Write
+        | Behavior::Read => Some(false),
+        _ => None,
+    }
+}
+
 fn behavior_of(ctx: &Ctx, c: &decide::Candidate) -> Option<Behavior> {
     ctx.catalog
         .activities
@@ -507,6 +525,9 @@ impl Population {
         self.resolving = true;
         for s in settlements {
             let mut company: Vec<(PermanentId, u32, u32)> = Vec::new();
+            // Each member's minutes from waking to the next midnight away from company and at the
+            // hearth, and that span: the company their relatedness eases toward until then.
+            let mut relating: Vec<(Handle<Person>, f64, f64, f64)> = Vec::new();
             let households: Vec<PermanentId> = self.households_in(s).map(|x| x.id).collect();
             for id in households {
                 let Some(hh) = self.household(id).cloned() else {
@@ -520,10 +541,12 @@ impl Population {
                     if !self.parked(h) {
                         continue;
                     }
-                    // The night, asleep to sunrise.
+                    // The night, asleep to sunrise, among the household as a night's sleep is
+                    // (the day before was settled at its own company, set when it was lived).
                     if let Some(p) = self.people.get_mut(h) {
                         settle(p, midnight, params);
                         p.asleep = true;
+                        p.company = params.social.household_quality as f32;
                         p.burn_kcal_min = burn_rate(p, midnight, params, sleep_par);
                         settle(p, wake, params);
                         p.asleep = false;
@@ -565,6 +588,7 @@ impl Population {
                         .find(|a| a.behavior == Behavior::Rest)
                         .map_or(NEEDS_DAY_PAR, |a| a.par);
                     let (mut par_minutes, mut active) = (0.0, 0.0);
+                    let (mut away, mut at_hearth) = (0.0, 0.0);
                     // Each half of the daylight is weighed at its start, the evening in the dark.
                     let parts = [
                         Some((&plan, daylight / 2.0, sunrise, noon)),
@@ -607,6 +631,13 @@ impl Population {
                                 .map_or(rest_par, |a| a.par);
                             par_minutes += par * minutes;
                             active += minutes;
+                            // Walks are kept alone, as a walk's step keeps them.
+                            away += (lasts - minutes).max(0.0);
+                            match behavior_of(ctx, cand).and_then(kept_among) {
+                                Some(true) => at_hearth += minutes,
+                                Some(false) => {}
+                                None => away += minutes,
+                            }
                             if behavior_of(ctx, cand) == Some(Behavior::Socialize) {
                                 let minutes = work_minutes(cand) * reps;
                                 let session = ctx
@@ -641,6 +672,7 @@ impl Population {
                     }
                     blocks.push(night(turn_in, MINUTES_PER_DAY));
                     self.day_blocks.insert(m, blocks);
+                    relating.push((h, away, at_hearth, (MINUTES_PER_DAY - sunrise) as f64));
                     let awake = (MINUTES_PER_DAY - sunrise).max(1) as f64;
                     let day_par =
                         (par_minutes + (awake - active).max(0.0) * rest_par) / awake.max(active);
@@ -693,6 +725,23 @@ impl Population {
             pool.dedup();
             for (me, minutes, sessions) in company {
                 self.keep_company(ctx, me, &pool, minutes, sessions);
+            }
+            // Relatedness eases toward the company the day kept (research 04-01 §2.3), as each
+            // step's company would have it in a Detailed day: the hearth's for its hours, with
+            // the day's pool there; the household's at home, at meals, for hours no block took
+            // and for the night's start; none away or walking. Set once the day is lived, it is
+            // settled from waking to the next midnight.
+            let social = &params.social;
+            let hearth_q =
+                (social.quality_per_companion * pool.len().saturating_sub(1) as f64).min(1.0);
+            for (h, away, at_hearth, span) in relating {
+                let away = away.min(span);
+                let at_hearth = at_hearth.min(span - away);
+                let home = span - away - at_hearth;
+                if let Some(p) = self.people.get_mut(h) {
+                    p.company = ((social.household_quality * home + hearth_q * at_hearth)
+                        / span.max(1.0)) as f32;
+                }
             }
         }
         self.resolving = false;

@@ -14511,7 +14511,15 @@ and M6a gives rivers a daily flow.
        twentieth; probe; small). **Bench dispatched (2026-12-04).**
     8. *Vital rates over fifty years, and ADR-0035's maternal-deaths condition* (§8 32's second;
        records; small). From the three paired dashboards; whether any birth is ever attended in
-       a dashboard world.
+       a dashboard world. **Read (2026-12-04, the room-48 dashboard, run 47403335895, all five
+       worlds passing):** 41 to 46 born and 27 to 31 died a thousand a year; 159 to 215 of a
+       thousand born died before one (research 05-01 §2.1: 150 to 300 for an agrarian
+       society); life expectancy at birth 31.7 to 34.9 years; each world's worst year 6.1 to
+       12.1 % of its people dying (05-02 puts a severe famine near 4.6 % excess); 9 mothers died
+       in 1,388 births. **No birth was attended in any world**, so ADR-0035's "revisit when
+       births attended change maternal deaths by more than the research's range" cannot be
+       checked in the dashboard's worlds: only the M10 demo, where midwifery is taught, can
+       show it. Records only; any grade stays the owner's.
     9. *Settlements side by side* (plan §2, "Comparison"; web; medium): regime, economy, style
        and services in one table from what the web already fetches. After 4 (both edit
        `ui.ts`). **Built (2026-12-04, `claude/compare-settlements`, an agent's; §9 "Settlements

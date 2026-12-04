@@ -789,3 +789,68 @@ fn a_bank_laid_across_the_grid_finds_its_borrow_pit_beside_it() {
     assert!(sim.land().banks.iter().any(|b| b.work == work));
     assert!(land_ok(&sim), "{:?}", land_problems(&sim));
 }
+
+/// The twenty-eighth coverage pass: a crop drowned while no flood is open (its high water gone
+/// down before it lapsed) is counted by the latest flood, and one drowned while a flood is open
+/// by that flood, not an earlier one that has ended.
+#[test]
+fn a_drowned_crop_is_counted_by_the_open_flood_else_the_latest() {
+    use civ_land::FieldStage;
+    let drown = |sim: &mut Sim| {
+        let now = sim.now();
+        for f in &mut sim.land_mut_for_tests().fields {
+            f.stage = FieldStage::Sown;
+            f.sown_day = now.day_index() - 10;
+            f.stage_since = now;
+            f.submerged_days = 5;
+        }
+    };
+    let lost = |sim: &Sim| -> Vec<u32> {
+        let floods = &sim.people().floods.flood_episodes;
+        floods.iter().map(|e| e.total_fields_lost).collect()
+    };
+    let mut sim = village(3);
+    sim.advance_minutes(40 * DAY).expect("advances");
+    let first = u32::try_from(sim.land().fields.len()).expect("few fields");
+    assert!(first > 0, "the village has fields");
+    // Floods that have ended, and no high water now: one is set down if none came.
+    assert!(sim.people().floods.current_flood_episode().is_none());
+    if lost(&sim).is_empty() {
+        let began = sim.now();
+        sim.people_mut_for_tests()
+            .floods
+            .flood_episodes
+            .push(civ_agents::floods::FloodEpisode {
+                origin: Default::default(),
+                id: 1,
+                settlement: None,
+                first_reach: 0,
+                began,
+                ended: Some(began),
+                peak_discharge: 0.0,
+                high_waters: Vec::new(),
+                total_spoiled_kg: 0.0,
+                total_buildings: 0,
+                total_fields_lost: 0,
+            });
+    }
+    let mut expected = lost(&sim);
+    drown(&mut sim);
+    sim.advance_minutes(DAY).expect("advances");
+    assert!(sim.people().floods.current_flood_episode().is_none());
+    *expected.last_mut().expect("a flood") += first;
+    assert_eq!(lost(&sim), expected, "the latest flood counts them");
+    // A flood opens; what it drowns is its own.
+    let hearth = sim.land().settlements[0].hearth_m;
+    let reach = reach_near(&sim, hearth);
+    let bankfull = sim.land().floodplain.reaches[reach].bankfull_discharge_m3s as f32;
+    let natural = sim.land().reach_discharges[reach].max(bankfull);
+    sim.raise_river(reach, natural + 150.0, 6).expect("raise");
+    sim.advance_minutes(DAY).expect("advances");
+    assert!(sim.people().floods.current_flood_episode().is_some());
+    let second = u32::try_from(sim.land().fields.len()).expect("few fields");
+    drown(&mut sim);
+    sim.advance_minutes(DAY).expect("advances");
+    expected.push(second);
+    assert_eq!(lost(&sim), expected, "the open flood counts them");
+}

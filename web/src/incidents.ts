@@ -51,6 +51,26 @@ export function chronicleKeeps(
   return true;
 }
 
+/** How many of a person's chronicle entries their inspector lists (the rest are counted). */
+export const PERSON_CHRONICLE_CAP = 20;
+
+/**
+ * A person's history in the chronicle (plan §2: "every entity has a history"), over the entries
+ * loaded: those with a person span naming `person`, newest first, the latest `cap` of them, and
+ * how many older ones were left out. A settlement or workshop sharing the id does not count.
+ */
+export function personChronicle<E extends Pick<ChronicleEntry, "seq" | "spans">>(
+  entries: readonly E[],
+  person: number,
+  cap: number = PERSON_CHRONICLE_CAP,
+): { shown: E[]; more: number } {
+  const named = entries
+    .filter((e) => e.spans.some((s) => s.kind === "person" && s.id === person))
+    .sort((a, b) => b.seq - a.seq);
+  const keep = Math.max(0, cap);
+  return { shown: named.slice(0, keep), more: Math.max(0, named.length - keep) };
+}
+
 /** "taking", "illness", "fire": the class a row carries. */
 export function kindClass(kind: number): string {
   return kind === 1

@@ -76,6 +76,7 @@ import {
   chronicleKeeps,
   curveBars,
   kindClass,
+  personChronicle,
   stepText,
   totalsLine,
 } from "./incidents.js";
@@ -956,6 +957,8 @@ export function bindUi(store: Store, actions: Actions): void {
   const peopleBody = $("people-body");
   let peopleKey = "";
   let renderedSelection: Selection | null | undefined;
+  /** The chronicle's length when the inspector was drawn: its history list follows new entries. */
+  let renderedSelectionChronicle = -1;
   const activityName = (welcome: Welcome | null, index: number) =>
     index === 0xffff
       ? "an activity no longer in the content"
@@ -1416,6 +1419,37 @@ export function bindUi(store: Store, actions: Actions): void {
     }
     return box;
   };
+  /**
+   * A person's history (plan §2: "every entity has a history … a timeline"): the chronicle entries
+   * loaded that name them, newest first, drawn as the chronicle panel draws them. Only what the
+   * web already holds; nothing is asked of the host.
+   */
+  const historyBlock = (state: AppState, p: PersonInfo): Node => {
+    const { shown, more } = personChronicle(state.chronicle, p.id);
+    const block = el("div", { className: "history" }, el("h4", { text: "In the chronicle" }));
+    if (shown.length === 0) {
+      block.append(
+        el("p", {
+          className: "empty",
+          text:
+            state.chronicle.length === 0
+              ? "Nothing has been recorded yet."
+              : "The chronicle loaded does not name them.",
+        }),
+      );
+      return block;
+    }
+    block.append(el("ol", { className: "chronicle" }, ...shown.map(chronicleItem)));
+    if (more > 0) {
+      block.append(
+        el("p", {
+          className: "history-more",
+          text: `${more} earlier ${more === 1 ? "entry names" : "entries name"} them.`,
+        }),
+      );
+    }
+    return block;
+  };
   const inspector = (state: AppState, sel: Selection): Node[] => {
     const welcome = state.welcome;
     const close = el("button", { className: "icon", text: "×" });
@@ -1565,6 +1599,7 @@ export function bindUi(store: Store, actions: Actions): void {
         ),
       );
     }
+    nodes.push(historyBlock(state, p));
     if (p.alive && p.places.length > 0) {
       nodes.push(
         el(
@@ -1676,11 +1711,12 @@ export function bindUi(store: Store, actions: Actions): void {
     if (world && sel) {
       // Following changes without a new selection: the button tells it in place.
       peopleBody.querySelector(".person-head .follow")?.setAttribute("aria-pressed", String(state.following));
-      if (renderedSelection === sel) return;
+      if (renderedSelection === sel && renderedSelectionChronicle === state.chronicle.length) return;
       // Not while a technique is being chosen: the list would be replaced under the pointer.
       if (introSelect?.isConnected && document.activeElement === introSelect) return;
       if (observerSelects.some((x) => x.isConnected && document.activeElement === x)) return;
       renderedSelection = sel;
+      renderedSelectionChronicle = state.chronicle.length;
       peopleKey = "";
       peopleBody.replaceChildren(...inspector(state, sel));
       return;
@@ -1830,6 +1866,50 @@ export function bindUi(store: Store, actions: Actions): void {
     firmsPanel.scrollIntoView({ block: "nearest" });
   };
 
+  /**
+   * A chronicle entry as a list item: its names link to the person, settlement or workshop, and
+   * the incident it tells of and where it happened can be opened and located. The chronicle panel
+   * and a person's history (the inspector) draw entries alike.
+   */
+  const chronicleItem = (e: ChronicleEntry): HTMLElement => {
+    const text = el("span", { className: "text" });
+    for (const span of e.spans) {
+      if (span.kind === "person") {
+        text.append(link(span.text, () => actions.focusPerson(span.id)));
+      } else if (span.kind === "settlement") {
+        text.append(link(span.text, () => actions.focusSettlement(span.id)));
+      } else if (span.kind === "firm") {
+        text.append(link(span.text, () => showFirm(span.id)));
+      } else {
+        text.append(span.text);
+      }
+    }
+    // Wire 1.65: the incident or outbreak it tells of opens its page; where it happened
+    // can be looked at. The camera moves only when asked.
+    const tools: (Node | string)[] = [];
+    if (e.link) {
+      const { kind, id } = e.link;
+      const open = link("Open", () => {
+        if (kind === 3) actions.openOutbreak(id);
+        else if (kind === 5) actions.openConflagration(id);
+        else if (kind === 12) actions.openQuake(id);
+        else if (kind === 7) actions.openFlood(id);
+        else if (kind === 9) actions.openStorm(id);
+        else actions.openIncident(kind, id);
+        $("incidents-panel").scrollIntoView({ block: "nearest" });
+      });
+      open.classList.add("chronicle-open");
+      tools.push(" ", open);
+    }
+    if (e.at) {
+      const [x, y] = e.at;
+      const locate = link("Locate", () => actions.locate(x, y));
+      locate.classList.add("chronicle-locate");
+      tools.push(" ", locate);
+    }
+    return el("li", {}, el("span", { className: "when", text: formatSimMinute(e.minute) }), text, ...tools);
+  };
+
   const chronicleList = $("chronicle");
   // The chronicle's filter (plan §2: "filterable"): by the incident an entry tells of and by a
   // settlement it names, over the entries loaded. The viewer's own choice, not the world's.
@@ -1887,46 +1967,7 @@ export function bindUi(store: Store, actions: Actions): void {
     const atEnd =
       refiltered ||
       chronicleList.scrollTop + chronicleList.clientHeight >= chronicleList.scrollHeight - 4;
-    chronicleList.replaceChildren(
-      ...shown.map((e) => {
-          const text = el("span", { className: "text" });
-          for (const span of e.spans) {
-            if (span.kind === "person") {
-              text.append(link(span.text, () => actions.focusPerson(span.id)));
-            } else if (span.kind === "settlement") {
-              text.append(link(span.text, () => actions.focusSettlement(span.id)));
-            } else if (span.kind === "firm") {
-              text.append(link(span.text, () => showFirm(span.id)));
-            } else {
-              text.append(span.text);
-            }
-          }
-          // Wire 1.65: the incident or outbreak it tells of opens its page; where it happened
-          // can be looked at. The camera moves only when asked.
-          const tools: (Node | string)[] = [];
-          if (e.link) {
-            const { kind, id } = e.link;
-            const open = link("Open", () => {
-              if (kind === 3) actions.openOutbreak(id);
-              else if (kind === 5) actions.openConflagration(id);
-              else if (kind === 12) actions.openQuake(id);
-              else if (kind === 7) actions.openFlood(id);
-              else if (kind === 9) actions.openStorm(id);
-              else actions.openIncident(kind, id);
-              $("incidents-panel").scrollIntoView({ block: "nearest" });
-            });
-            open.classList.add("chronicle-open");
-            tools.push(" ", open);
-          }
-          if (e.at) {
-            const [x, y] = e.at;
-            const locate = link("Locate", () => actions.locate(x, y));
-            locate.classList.add("chronicle-locate");
-            tools.push(" ", locate);
-          }
-          return el("li", {}, el("span", { className: "when", text: formatSimMinute(e.minute) }), text, ...tools);
-        }),
-    );
+    chronicleList.replaceChildren(...shown.map(chronicleItem));
     // A chronicle reads oldest first; follow new entries unless the reader scrolled back.
     if (atEnd) chronicleList.scrollTop = chronicleList.scrollHeight;
   };

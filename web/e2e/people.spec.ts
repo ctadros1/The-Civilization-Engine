@@ -96,6 +96,14 @@ test("a founding band lives on the map and explains itself", async ({ page }) =>
     await expect(inspector.locator(".kin")).toContainText("partner");
     // A grown founder brings skills.
     await expect(inspector).toContainText(/Skills.*(Milling|Baking) \d+%/);
+    // Their history (plan §2): the chronicle entries loaded that name them, or a line saying none
+    // does; a founding band's arrival names nobody.
+    const history = inspector.locator(".history");
+    await expect(history.locator("h4")).toHaveText("In the chronicle");
+    await expect(history.locator("li, p.empty").first()).toBeVisible();
+    if ((await history.locator("li").count()) === 0) {
+      await expect(history.locator("p.empty")).toHaveText("The chronicle loaded does not name them.");
+    }
 
     // Run the clock: the clock moves, decisions accumulate, and walkers move between snapshots.
     const start = (await state(page)).clock?.minute ?? 0;

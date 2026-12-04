@@ -69,6 +69,13 @@ test("the observer tells someone of an ideology, and a repeat adds nothing", asy
     await expect(lines.first()).toContainText("Blessed until");
     await expect(lines.first()).toContainText("illness or accident at 0.75 of what it was");
     await expect(page.locator("#chronicle")).toContainText(`One recorded influence: the observer blessed ${name} for 365 days`);
+    // Their history in the inspector (plan §2) lists both, newest first, their name a link.
+    const history = inspector.locator(".history li");
+    await expect(history.first()).toContainText(`One recorded influence: the observer blessed ${name} for 365 days`);
+    await expect(inspector.locator(".history")).toContainText(
+      `One recorded influence: the observer told ${name} of common provision.`,
+    );
+    await expect(history.first().getByRole("button", { name: name ?? "" })).toBeVisible();
 
     // An agitator, sent with the map tool to the village.
     // The settlement's link, the chronicle's first, centres the map on its hearth.

@@ -1180,6 +1180,7 @@ ul.rules li {
 
 .why h4,
 .kin h4,
+.history h4,
 .knows h4 {
   margin: 0 0 4px;
   font-size: 12px;
@@ -1232,6 +1233,19 @@ ul.rules li {
   border-top: 1px solid var(--line);
   padding-top: 8px;
   margin-top: 8px;
+}
+
+/* A person's history: the chronicle entries that name them, newest first. */
+.history {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+  margin-top: 8px;
+}
+
+.history .history-more {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 12px;
 }
 
 /* What a person holds against whom, what they have heard, and where they stand (M4c) */

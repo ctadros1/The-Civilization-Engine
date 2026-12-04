@@ -133,6 +133,13 @@ select {
   display: flex;
   gap: 6px;
   align-items: center;
+  /* On a narrow screen the controls wrap rather than widen the page. */
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.topbar select {
+  max-width: 100%;
 }
 
 .speeds button[aria-checked="true"] {

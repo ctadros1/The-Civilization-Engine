@@ -505,14 +505,56 @@ impl Population {
             .filter(|s| !self.held.contains(s))
             .collect();
         self.resolving = true;
+        // SCRATCH PROBE (claude/parallel-plan-probe, never merged): `CIV_PROBE_PLAN=reverse` lives
+        // households (and settlements) in reversed order; `compare` plans every member at the
+        // day's start first and compares each plan with the one the serial day makes.
+        let probe = std::env::var("CIV_PROBE_PLAN").unwrap_or_default();
+        let mut tally = ProbeTally::default();
+        let probe_all = std::time::Instant::now();
+        let (mut probe_plan_s, mut probe_snap_s) = (0.0f64, 0.0f64);
+        let mut settlements = settlements;
+        if probe == "reverse" {
+            settlements.reverse();
+        }
         for s in settlements {
             let mut company: Vec<(PermanentId, u32, u32)> = Vec::new();
-            let households: Vec<PermanentId> = self.households_in(s).map(|x| x.id).collect();
+            let mut households: Vec<PermanentId> = self.households_in(s).map(|x| x.id).collect();
+            if probe == "reverse" {
+                households.reverse();
+            }
+            let mut snap: BTreeMap<PermanentId, ProbePlans> = BTreeMap::new();
+            if probe == "compare" || probe == "snapshot" {
+                let t0 = std::time::Instant::now();
+                let noon = (sun.0 + sun.1) / 2;
+                for &id in &households {
+                    let Some(hh) = self.household(id).cloned() else {
+                        continue;
+                    };
+                    for &m in &hh.members {
+                        let Some(&h) = self.index.get(&m) else {
+                            continue;
+                        };
+                        if !self.parked(h) {
+                            continue;
+                        }
+                        let at = (
+                            midnight,
+                            wake,
+                            midnight.plus_minutes(noon),
+                            midnight.plus_minutes(sun.1 + 60),
+                        );
+                        let plans = self.probe_snapshot(ctx, h, at, sleep_par);
+                        snap.insert(m, plans);
+                    }
+                }
+                probe_snap_s += t0.elapsed().as_secs_f64();
+            }
             for id in households {
                 let Some(hh) = self.household(id).cloned() else {
                     continue;
                 };
                 let mut water_cand: Option<(Handle<Person>, decide::Candidate)> = None;
+                let mut first_member = true;
                 for &m in &hh.members {
                     let Some(&h) = self.index.get(&m) else {
                         continue;
@@ -529,13 +571,26 @@ impl Population {
                         p.asleep = false;
                         p.sleep_pressure = 0.0;
                     }
-                    let plan = self.plan_day(ctx, h, wake);
-                    // The afternoon is weighed as it stands at midday, the evening an hour after
-                    // sunset, in the dark (ADR-0032 §2, amended): what they weigh changes nobody's
-                    // needs.
+                    let t_plan = std::time::Instant::now();
                     let noon = (sun.0 + sun.1) / 2;
-                    let afternoon = self.plan_evening(ctx, h, midnight.plus_minutes(noon));
-                    let evening = self.plan_evening(ctx, h, midnight.plus_minutes(sun.1 + 60));
+                    // SCRATCH PROBE `snapshot`: the plans made at the day's start are lived.
+                    let kept = if probe == "snapshot" {
+                        snap.remove(&m)
+                    } else {
+                        None
+                    };
+                    let (plan, afternoon, evening) = if let Some([a, b, c]) = kept {
+                        (a, b, c)
+                    } else {
+                        let plan = self.plan_day(ctx, h, wake);
+                        // The afternoon is weighed as it stands at midday, the evening an hour
+                        // after sunset, in the dark (ADR-0032 §2, amended): what they weigh
+                        // changes nobody's needs.
+                        let afternoon = self.plan_evening(ctx, h, midnight.plus_minutes(noon));
+                        let evening = self.plan_evening(ctx, h, midnight.plus_minutes(sun.1 + 60));
+                        (plan, afternoon, evening)
+                    };
+                    probe_plan_s += t_plan.elapsed().as_secs_f64();
                     self.eat(ctx, h, id);
                     let Some(plan) = plan else {
                         continue;
@@ -546,6 +601,23 @@ impl Population {
                     let daylight = ((sun.1 - sun.0) as f64 - meals).max(0.0);
                     let evening_min =
                         (MINUTES_PER_DAY as f64 - sleep_min - meals - daylight).max(0.0);
+                    if let Some(sp) = snap.remove(&m) {
+                        let k = usize::from(!first_member);
+                        let live = [Some(&plan), afternoon.as_ref(), evening.as_ref()];
+                        let mins = [daylight / 2.0, daylight / 2.0, evening_min];
+                        for i in 0..3 {
+                            probe_compare(
+                                ctx,
+                                sp[i].as_ref(),
+                                live[i],
+                                mins[i],
+                                hh.home,
+                                k,
+                                &mut tally,
+                            );
+                        }
+                    }
+                    first_member = false;
                     if water_cand.is_none()
                         && let Some(c) = plan
                             .cands
@@ -696,6 +768,68 @@ impl Population {
             }
         }
         self.resolving = false;
+        if probe == "compare" {
+            eprintln!("probe day {}: {}", midnight.day_index(), tally.line());
+        }
+        if !probe.is_empty() {
+            eprintln!(
+                "probe timing day {}: household days {:.3} s, of which the three weighings {:.3} \
+                 s; day-start plans (compare only) {:.3} s",
+                midnight.day_index(),
+                probe_all.elapsed().as_secs_f64(),
+                probe_plan_s,
+                probe_snap_s
+            );
+        }
+    }
+
+    /// SCRATCH PROBE: person `h`'s three plans of the day as they would be made from the state at
+    /// the day's start, their needs put back as they were after.
+    fn probe_snapshot(
+        &mut self,
+        ctx: &mut Ctx,
+        h: Handle<Person>,
+        at: (SimTime, SimTime, SimTime, SimTime),
+        sleep_par: f64,
+    ) -> ProbePlans {
+        let (midnight, wake, noon, eve) = at;
+        let params = ctx.params;
+        let Some(kept) = self.people.get(h).map(|p| {
+            (
+                p.energy_kcal,
+                p.sleep_pressure,
+                p.relatedness,
+                p.needs_at,
+                p.asleep,
+                p.burn_kcal_min,
+            )
+        }) else {
+            return [None, None, None];
+        };
+        if let Some(p) = self.people.get_mut(h) {
+            settle(p, midnight, params);
+            p.asleep = true;
+            p.burn_kcal_min = burn_rate(p, midnight, params, sleep_par);
+            settle(p, wake, params);
+            p.asleep = false;
+            p.sleep_pressure = 0.0;
+        }
+        let plans = [
+            self.plan_day(ctx, h, wake),
+            self.plan_evening(ctx, h, noon),
+            self.plan_evening(ctx, h, eve),
+        ];
+        if let Some(p) = self.people.get_mut(h) {
+            (
+                p.energy_kcal,
+                p.sleep_pressure,
+                p.relatedness,
+                p.needs_at,
+                p.asleep,
+                p.burn_kcal_min,
+            ) = kept;
+        }
+        plans
     }
 
     /// Person `h` scored as they would stand at `at`, in the evening, with their needs then put
@@ -872,6 +1006,189 @@ impl Population {
             })
             .collect()
     }
+}
+
+/// SCRATCH PROBE: a member's three plans of the day.
+type ProbePlans = [Option<Planned>; 3];
+
+/// SCRATCH PROBE: how a day's plans made at its start compare with the serial day's.
+#[derive(Default)]
+struct ProbeTally {
+    /// By the member's place in their household: [first planned, later].
+    parts: [u64; 2],
+    identical: [u64; 2],
+    same_shares: [u64; 2],
+    differ: [u64; 2],
+    minutes: [f64; 2],
+    moved: [f64; 2],
+    /// Terms whose points differ, on options in both plans.
+    reasons: BTreeMap<String, [u64; 2]>,
+    /// Options whose score or steps differ (name), or found in only one plan (+name, -name).
+    behaviors: BTreeMap<String, [u64; 2]>,
+    /// The same, counted only where the shares differ.
+    shares_by: BTreeMap<String, [u64; 2]>,
+}
+
+impl ProbeTally {
+    fn line(&self) -> String {
+        let pct = |a: u64, b: u64| 100.0 * a as f64 / (b.max(1)) as f64;
+        let mut out = String::new();
+        for (k, who) in ["first", "later"].iter().enumerate() {
+            out.push_str(&format!(
+                "[{who}: {} parts, identical {:.1}%, same shares {:.1}%, shares differ {:.1}%, \
+                 minutes moved {:.2}% of {:.0}] ",
+                self.parts[k],
+                pct(self.identical[k], self.parts[k]),
+                pct(self.same_shares[k], self.parts[k]),
+                pct(self.differ[k], self.parts[k]),
+                100.0 * self.moved[k] / self.minutes[k].max(1.0),
+                self.minutes[k]
+            ));
+        }
+        let top = |m: &BTreeMap<String, [u64; 2]>| {
+            let mut v: Vec<_> = m
+                .iter()
+                .map(|(k, c)| (c[0] + c[1], k.clone(), *c))
+                .collect();
+            v.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+            v.iter()
+                .take(30)
+                .map(|(_, k, c)| format!("{k} {}/{}", c[0], c[1]))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        out.push_str(&format!(
+            "\n  terms: {}\n  options: {}\n  options where shares differ: {}",
+            top(&self.reasons),
+            top(&self.behaviors),
+            top(&self.shares_by)
+        ));
+        out
+    }
+}
+
+/// SCRATCH PROBE: compares plan `a` (made at the day's start) with `b` (the serial day's).
+fn probe_compare(
+    ctx: &Ctx,
+    a: Option<&Planned>,
+    b: Option<&Planned>,
+    minutes: f64,
+    home: (f32, f32),
+    k: usize,
+    t: &mut ProbeTally,
+) {
+    t.parts[k] += 1;
+    let (a, b) = match (a, b) {
+        (None, None) => {
+            t.identical[k] += 1;
+            return;
+        }
+        (Some(a), Some(b)) => (a, b),
+        _ => {
+            t.differ[k] += 1;
+            t.behaviors.entry("(no plan in one)".into()).or_default()[k] += 1;
+            return;
+        }
+    };
+    let same = a.cands.len() == b.cands.len()
+        && a.cands
+            .iter()
+            .zip(&b.cands)
+            .all(|(x, y)| x.scored == y.scored && x.steps == y.steps)
+        && format!("{:?}", a.site) == format!("{:?}", b.site);
+    if same {
+        t.identical[k] += 1;
+        let total: f64 = shares(ctx, b, minutes, home)
+            .iter()
+            .map(|&(i, r)| f64::from(work_minutes(&b.cands[i]) * r))
+            .sum();
+        t.minutes[k] += total;
+        return;
+    }
+    let name = |c: &decide::Candidate| behavior_of(ctx, c).map_or("?", |x| x.name()).to_owned();
+    let mut seen: Vec<String> = Vec::new();
+    for y in &b.cands {
+        match a
+            .cands
+            .iter()
+            .find(|x| x.scored.def == y.scored.def && x.scored.target == y.scored.target)
+        {
+            None => seen.push(format!("+{}", name(y))),
+            Some(x) => {
+                if x.scored != y.scored || x.steps != y.steps {
+                    seen.push(name(y));
+                    let sum = |c: &decide::Candidate| {
+                        let mut m: BTreeMap<String, f64> = BTreeMap::new();
+                        for term in &c.scored.terms {
+                            *m.entry(format!("{:?}", term.reason)).or_default() +=
+                                f64::from(term.points);
+                        }
+                        m
+                    };
+                    let (sx, sy) = (sum(x), sum(y));
+                    let mut keys: Vec<&String> = sx.keys().chain(sy.keys()).collect();
+                    keys.sort();
+                    keys.dedup();
+                    for r in keys {
+                        let d =
+                            sx.get(r).copied().unwrap_or(0.0) - sy.get(r).copied().unwrap_or(0.0);
+                        if d.abs() > 0.0 {
+                            t.reasons.entry(r.clone()).or_default()[k] += 1;
+                        }
+                    }
+                    if x.steps != y.steps {
+                        t.reasons.entry("(steps)".into()).or_default()[k] += 1;
+                    }
+                }
+            }
+        }
+    }
+    for x in &a.cands {
+        if !b
+            .cands
+            .iter()
+            .any(|y| x.scored.def == y.scored.def && x.scored.target == y.scored.target)
+        {
+            seen.push(format!("-{}", name(x)));
+        }
+    }
+    if format!("{:?}", a.site) != format!("{:?}", b.site) {
+        seen.push("(site)".into());
+    }
+    seen.sort();
+    seen.dedup();
+    for s in &seen {
+        t.behaviors.entry(s.clone()).or_default()[k] += 1;
+    }
+    let by = |p: &Planned| {
+        let mut m: BTreeMap<(u16, String), f64> = BTreeMap::new();
+        for (i, r) in shares(ctx, p, minutes, home) {
+            let c = &p.cands[i];
+            *m.entry((c.scored.def, format!("{:?}", c.scored.target)))
+                .or_default() += f64::from(work_minutes(c) * r);
+        }
+        m
+    };
+    let (ma, mb) = (by(a), by(b));
+    t.minutes[k] += mb.values().sum::<f64>();
+    if ma == mb {
+        t.same_shares[k] += 1;
+        return;
+    }
+    t.differ[k] += 1;
+    for s in &seen {
+        t.shares_by.entry(s.clone()).or_default()[k] += 1;
+    }
+    let mut keys: Vec<&(u16, String)> = ma.keys().chain(mb.keys()).collect();
+    keys.sort();
+    keys.dedup();
+    let moved: f64 = keys
+        .iter()
+        .map(|key| {
+            (ma.get(*key).copied().unwrap_or(0.0) - mb.get(*key).copied().unwrap_or(0.0)).abs()
+        })
+        .sum();
+    t.moved[k] += moved / 2.0;
 }
 
 /// Behaviours a household-resolved day lives apart from the shares: the night, meals and water.

@@ -99,10 +99,12 @@ fn reloaded(sim: &mut Sim) -> Sim {
     loaded
 }
 
-/// A lived village of seed 3, a high water raised on the reach beside it once its homes stand,
-/// lived through until it has gone down.
+/// A lived village of seed 22, a high water raised on the reach beside it once its homes stand,
+/// lived through until it has gone down. Seed 3's until 2026-12-04: its reach beside the hearth
+/// was a brook measured with the flow of the river it runs into; once it carried its own (§9,
+/// "Brooks carry their own flow"), its village's fields lay where every bank would stand.
 fn flooded_village() -> (Sim, PermanentId, usize) {
-    let mut sim = village(3);
+    let mut sim = village(22);
     sim.advance_minutes(40 * DAY).expect("advances");
     let all = households(&sim);
     let settlement = sim

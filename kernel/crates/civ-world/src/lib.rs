@@ -50,7 +50,7 @@ pub use validate::validate;
 
 /// Version of the generation algorithm. A world records it; bump it whenever a seed would produce
 /// a different world.
-pub const GENERATOR_VERSION: u32 = 1;
+pub const GENERATOR_VERSION: u32 = 2;
 /// Number of times the coarse context is refined; the coarse cell is `2^REFINEMENT_LEVELS` times
 /// the simulation cell.
 pub const REFINEMENT_LEVELS: u32 = 3;
@@ -682,6 +682,38 @@ mod tests {
         reloaded.drainage_area_m2.clear();
         reloaded.rebuild_derived();
         assert_eq!(reloaded.drainage_area_m2, map.drainage_area_m2);
+    }
+
+    #[test]
+    fn branches_carry_no_more_than_the_river_they_make() {
+        // Every reach ending at a confluence is measured on its own last cell, so the branches
+        // that meet there carry together no more than the reach they run into (with the trunk
+        // entering from beyond the map, its brooks are where measuring at the confluence showed).
+        let map = run(&small(11));
+        let mut into: Vec<f64> = vec![0.0; map.reaches.len()];
+        let mut junctions = 0;
+        for r in &map.reaches {
+            let (Terminus::Junction, Some(d)) = (r.terminus, r.downstream) else {
+                continue;
+            };
+            junctions += 1;
+            let own = r.cells[r.cells.len() - 2] as usize;
+            let own_km2 = f64::from(map.drainage_area_m2[own]) / 1.0e6;
+            assert!(
+                (f64::from(r.drainage_area_km2) - own_km2).abs() <= 1e-4 * own_km2,
+                "{r:?} against {own_km2} km² on its own last cell"
+            );
+            assert_eq!(r.cells.last(), map.reaches[d as usize].cells.first());
+            assert!(
+                r.discharge_m3s < map.reaches[d as usize].discharge_m3s,
+                "{r:?}"
+            );
+            into[d as usize] += f64::from(r.discharge_m3s);
+        }
+        assert!(junctions > 0);
+        for (r, &q) in map.reaches.iter().zip(&into) {
+            assert!(q <= f64::from(r.discharge_m3s) * 1.000_01, "{q} into {r:?}");
+        }
     }
 
     #[test]

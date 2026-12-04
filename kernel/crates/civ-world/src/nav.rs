@@ -22,7 +22,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use civ_core::FastMap;
 
 use crate::grid::{D8, D8_DIST};
-use crate::{WATER_LAKE, WATER_OCEAN, WATER_RIVER, WorldMap};
+use crate::{Terminus, WATER_LAKE, WATER_OCEAN, WATER_RIVER, WorldMap};
 
 /// How people walk. Authored in content.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -609,7 +609,14 @@ impl NavGrid {
                     .and_then(|d| d.get(reach_idx).copied())
                     .unwrap_or(reach.discharge_m3s);
                 if f64::from(discharge) <= params.ford_max_discharge_m3s {
-                    for &c in &reach.cells {
+                    // A reach ending at a confluence lists the confluence cell last, the next
+                    // reach's first: that reach's flow decides it, so a brook that can be waded
+                    // opens no ford across the river it runs into.
+                    let own = match reach.terminus {
+                        Terminus::Junction => &reach.cells[..reach.cells.len().saturating_sub(1)],
+                        _ => &reach.cells[..],
+                    };
+                    for &c in own {
                         let c = c as usize;
                         if map.water[c] == WATER_RIVER {
                             ground[c] = params.wading_factor as f32;
@@ -1987,6 +1994,48 @@ mod tests {
         let nav = NavGrid::new(&map, params());
         assert_eq!(
             nav.route(&map.elevation, 5 * 32 + 8, 5 * 32 + 24, &|_| 0.0, 100_000),
+            RouteResult::Unreachable
+        );
+    }
+
+    #[test]
+    fn a_brook_that_can_be_waded_opens_no_ford_across_the_river_it_joins() {
+        // A big river runs north to south down column 16; a brook from the west joins it at
+        // row 15. The brook's reach lists the confluence cell last, as extracted.
+        let mut map = flat(32, 32);
+        let river = |rows: std::ops::RangeInclusive<u32>| -> Vec<u32> {
+            rows.map(|y| y * 32 + 16).collect()
+        };
+        let brook: Vec<u32> = (0..16).map(|x| 15 * 32 + x).chain([15 * 32 + 16]).collect();
+        for &c in river(0..=31).iter().chain(&brook) {
+            map.water[c as usize] = WATER_RIVER;
+        }
+        let reach = |id, cells, downstream, terminus, q| RiverReach {
+            id,
+            cells,
+            downstream,
+            terminus,
+            order: 1,
+            discharge_m3s: q,
+            width_m: 4.0,
+            drainage_area_km2: 50.0,
+        };
+        map.reaches = vec![
+            reach(0, brook, Some(2), Terminus::Junction, 0.5),
+            reach(1, river(0..=15), Some(2), Terminus::Junction, 40.0),
+            reach(2, river(15..=31), None, Terminus::Outlet, 41.0),
+        ];
+        let nav = NavGrid::new(&map, params());
+        let confluence = 15 * 32 + 16;
+        assert!(!nav.walkable(confluence), "the confluence is the river's");
+        assert_eq!(nav.ground(15 * 32 + 15), 0.25, "the brook is waded");
+        // Across the brook on its own bank of the river, and never across the river.
+        assert!(matches!(
+            nav.route(&map.elevation, 10 * 32 + 8, 20 * 32 + 8, &|_| 0.0, 100_000),
+            RouteResult::Found(_)
+        ));
+        assert_eq!(
+            nav.route(&map.elevation, 10 * 32 + 8, 10 * 32 + 24, &|_| 0.0, 100_000),
             RouteResult::Unreachable
         );
     }

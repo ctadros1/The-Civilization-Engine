@@ -86,8 +86,15 @@ pub(crate) fn extract(input: &RiverInput, water: &mut [u8]) -> Vec<RiverReach> {
             cells.push(r as u32);
             cur = r;
         };
-        // Discharge where the reach leaves land (the last channel cell).
-        let last_land = cells
+        // Discharge where the reach leaves land: its own last channel cell, never the lake, sea or
+        // confluence cell it ends in. A confluence cell is the next reach's first, and its area
+        // holds the other branch too: measured there, a brook running into a big river carried
+        // the river's flow, and was as wide and as unfordable along its whole length.
+        let own = match terminus {
+            Terminus::Junction => &cells[..cells.len() - 1],
+            _ => &cells[..],
+        };
+        let last_land = own
             .iter()
             .rev()
             .map(|&c| c as usize)
@@ -245,5 +252,51 @@ mod tests {
                 .all(|r| r.order == 1 && r.downstream == Some(main.id))
         );
         assert!(water.iter().all(|&w| w == WATER_RIVER));
+    }
+
+    #[test]
+    fn a_brook_into_a_big_river_carries_its_own_flow() {
+        // A big river (cells 0-4, the map's trunk) takes in a brook (cells 5, 6) at cell 2.
+        //   0 -> 1 -> 2 -> 3 -> 4(outlet)
+        //             ^
+        //   5 -> 6 ---+
+        // The brook's flow is the area of its own last cell, not the confluence's, which holds
+        // the river's too (the M11 demo's Stonefield: a 2 km² brook measured at its confluence
+        // carried the trunk's 16.9 m³/s and could not be waded along its length).
+        let receivers_index: Vec<u32> = vec![1, 2, 3, 4, 4, 6, 2];
+        let receivers: Vec<u8> = vec![0, 0, 0, 0, RECEIVER_OUTLET, 0, 0];
+        let area = vec![1000.0, 1001.0, 1004.0, 1005.0, 1006.0, 1.0, 2.0];
+        let mut water = vec![0u8; 7];
+        let input = RiverInput {
+            w: 7,
+            receivers: &receivers,
+            receiver_index: &receivers_index,
+            area: &area,
+            lake_id: &[0; 7],
+            lakes: &[],
+            threshold_area: 1.0,
+            runoff: SECONDS_PER_YEAR,
+            width_coefficient: 1.0,
+        };
+        let reaches = extract(&input, &mut water);
+        assert_eq!(reaches.len(), 3);
+        let brook = reaches.iter().find(|r| r.cells[0] == 5).expect("brook");
+        let upper = reaches
+            .iter()
+            .find(|r| r.cells[0] == 0)
+            .expect("upper river");
+        let lower = reaches
+            .iter()
+            .find(|r| r.cells[0] == 2)
+            .expect("lower river");
+        assert_eq!(brook.cells, vec![5, 6, 2]);
+        assert_eq!(brook.terminus, Terminus::Junction);
+        assert_eq!(brook.downstream, Some(lower.id));
+        assert_eq!(brook.discharge_m3s, 2.0);
+        assert_eq!(brook.drainage_area_km2, 2.0e-6);
+        assert!((brook.width_m - 2.0f32.sqrt()).abs() < 1e-6);
+        assert_eq!(upper.discharge_m3s, 1001.0);
+        assert_eq!(lower.discharge_m3s, 1006.0);
+        assert!(brook.discharge_m3s + upper.discharge_m3s <= lower.discharge_m3s);
     }
 }

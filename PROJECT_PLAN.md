@@ -14140,7 +14140,12 @@ and M6a gives rivers a daily flow.
         the ground the household sows (its plan bounded by its hands, not raised to held ground,
         or the ground it sowed last), at threshing and in hunger alike; and whether seed kept for
         ground already sown this season stays protected until the harvest that replaces it. It
-        changes who eats, so a chain and a long run before promotion. Small to medium.
+        changes who eats, so a chain and a long run before promotion. Small to medium. **Brief
+        written (2026-12-04, `docs/briefs/protected-seed.md`):** one area, the plan without the
+        held-ground floor (never less than the ground begun), for both the seed kept at threshing
+        and the seed protected from the quern; seed for that ground stays protected even once
+        sown. Built after parts A and B of the twelfth are measured, so each replay reads one
+        change.
     **Carried:** 30's eighth, done (2026-12-03); long run 47177094014 on `48a8e6ce` answered the
     fourth item (not due) and read the watched rows; its world 1's fall is being replayed.
     **Speed:** nothing over budget (bench 46681601317).

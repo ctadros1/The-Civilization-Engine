@@ -36,6 +36,7 @@ plan wins. Check a brief's citations against the reports before relying on one.
 | [m11-building-waste.md](m11-building-waste.md) | M11 | Frames of steel and concrete and their materials, fire on metal; the heap's ash, residues as goods, tips, the refuse round, the destructor |
 | [m12-deliberator-viewers.md](m12-deliberator-viewers.md) | M12 | An optional model deliberator choosing among the kernel's moves, providers and the backend, saved answers; viewers beyond this machine with roles |
 | [seed-for-sowing.md](seed-for-sowing.md) | §8 31 | Seed for a household that has none: from its own grain at the window, asked of neighbours as a loan in grain, later from the common store |
+| [protected-seed.md](protected-seed.md) | §8 31 | How much seed a household protects from the quern in hunger and keeps at threshing: the seed for the ground it means to crop, not for all the ground it holds |
 
 The M4 briefs were written on 2026-10-07 for the M4 design (plan §9, "M4a design"); the M5
 briefs on 2026-10-09 for the M5 design (plan §9, "M5 design"); the M6 briefs on 2026-10-10 for

@@ -3737,3 +3737,108 @@ fn threshing_is_offered_for_hire_only_for_sheaves_carried_home() {
         "the sheaves carried home are threshed"
     );
 }
+
+/// A household with grain and no seed sets aside from its grain the seed its plan sows, in the
+/// window for preparing ground and not outside it, at least what its ground takes and no more than
+/// its grain holds, and nothing once its seed is enough (brief `seed-for-sowing` §3 A).
+#[test]
+fn a_household_with_grain_and_no_seed_sets_its_seed_aside_at_the_window() {
+    let mut sim = new_world(3, 0);
+    let rules = sim.rules().clone();
+    let ci = rules.people.farm.crop;
+    let crop = rules.catalog.crops[ci].clone();
+    let (grain, seed) = (crop.good, crop.seed_good);
+    assert_ne!(grain, seed, "the crop's seed is its own good");
+    while crop.can_prepare(sim.now().day_index()) {
+        sim.advance_minutes(24 * 60).expect("advances");
+    }
+    let hh = sim
+        .land()
+        .fields
+        .iter()
+        .filter(|f| usize::from(f.crop) == ci)
+        .map(|f| f.household)
+        .min()
+        .expect("a household with a field");
+    let set = |sim: &mut Sim, grain_kg: f64, seed_kg: f64| {
+        for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+            if x.id == hh {
+                x.stores[grain] = grain_kg;
+                x.stores[seed] = seed_kg;
+            }
+        }
+    };
+    let held = |sim: &Sim, g: usize| {
+        sim.people()
+            .household(hh)
+            .and_then(|x| x.stores.get(g).copied())
+            .unwrap_or(0.0)
+    };
+    let run = |sim: &mut Sim| sim.with_ctx_for_tests(|p, c| p.seed_from_grain_for_tests(c));
+
+    // Outside the window: nothing is set aside.
+    set(&mut sim, 10_000.0, 0.0);
+    run(&mut sim);
+    assert_eq!(
+        held(&sim, seed),
+        0.0,
+        "no seed is set aside outside the window"
+    );
+    assert_eq!(held(&sim, grain), 10_000.0);
+
+    // In the window: the plan's seed, out of its grain, no more than its ground takes.
+    for _ in 0..400 {
+        if crop.can_prepare(sim.now().day_index()) {
+            break;
+        }
+        sim.advance_minutes(24 * 60).expect("advances");
+    }
+    assert!(
+        crop.can_prepare(sim.now().day_index()),
+        "the window is open"
+    );
+    let ground: f64 = sim
+        .land()
+        .fields
+        .iter()
+        .filter(|f| f.household == hh && usize::from(f.crop) == ci)
+        .map(|f| f.area_ha())
+        .sum();
+    set(&mut sim, 10_000.0, 0.0);
+    run(&mut sim);
+    let (s, g) = (held(&sim, seed), held(&sim, grain));
+    assert!(s > 1.0, "seed is set aside from grain in the window: {s}");
+    // Its plan sows at least the ground it holds (`farm::plan_area_ha`), and no more than its
+    // need and hands allow: far short of all its grain.
+    assert!(
+        s + 1e-6 >= ground * crop.seed_kg_per_ha,
+        "at least what its ground takes: {s} kg for {ground} ha"
+    );
+    assert!(
+        s < 0.5 * 10_000.0,
+        "its plan's seed, not all its grain: {s} kg"
+    );
+    // Settling the stores first takes what they lost since they were last settled (a little).
+    assert!(
+        s + g <= 10_000.0 + 1e-6 && s + g > 9_990.0,
+        "grain becomes seed, no more and no less: {s} + {g}"
+    );
+
+    // Its seed enough: nothing more is set aside.
+    set(&mut sim, 10_000.0, s);
+    run(&mut sim);
+    assert!(
+        held(&sim, seed) <= s,
+        "nothing more once its seed is enough"
+    );
+    assert!(held(&sim, grain) > 9_990.0, "its grain is left as it was");
+
+    // Short of grain: all its grain, and no more.
+    set(&mut sim, 1.0, 0.0);
+    run(&mut sim);
+    assert!(
+        held(&sim, seed) <= 1.0 && held(&sim, seed) > 0.99,
+        "all its grain and no more"
+    );
+    assert!(held(&sim, grain).abs() < 1e-9);
+}

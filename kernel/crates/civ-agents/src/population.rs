@@ -9017,6 +9017,88 @@ impl Population {
         }
     }
 
+    /// Every household with grain puts what its seed is short into seed now, as at its review
+    /// day in the window (brief `seed-for-sowing` §3 A): for tests.
+    #[doc(hidden)]
+    pub fn seed_from_grain_for_tests(&mut self, ctx: &Ctx) {
+        self.seed_from_grain(ctx, ctx.now.day_index(), true);
+    }
+
+    /// Hectares the household at `hh` plans to sow of crop `ci` in its coming season: what its
+    /// people need, bounded by its ground and its hands ([`farm::plan_area_ha`]). The plan seed is
+    /// kept by, at threshing and again at the window.
+    fn plan_sow_ha(&self, ctx: &Ctx, hh: Handle<Household>, ci: usize) -> Option<f64> {
+        let (now, params, goods) = (ctx.now, ctx.params, &ctx.catalog.goods);
+        let crop = ctx.catalog.crops.get(ci)?;
+        let x = self.households.get(hh)?;
+        let area: f64 = self.fields_of(ctx.land, x.id).map(Field::area_ha).sum();
+        let kcal = goods.get(crop.good).map_or(0.0, |g| g.kcal_per_kg);
+        let expected =
+            farm::expected_yield_kg_ha(self.fields_of(ctx.land, x.id), crop, now.day_index());
+        let need = farm::need_area_ha(x.members.len(), params, crop, kcal, expected);
+        let labour = self.labour_per_day(&x.members, now, params);
+        let share = farm::plan_share(workable_share(ctx.land, ci), peak_ratio(params));
+        Some(farm::plan_area_ha(need, area, labour, share, crop))
+    }
+
+    /// Seed set aside from a household's own grain at the window (brief `seed-for-sowing` §3 A;
+    /// research 08-02 §2.3, planning behaviour: the seed reserve comes first): on its review day
+    /// while ground may be prepared for the crop, a household whose seed falls short of what its
+    /// plan still sows puts grain into seed, up to the shortfall and the grain it holds. Counted
+    /// as at threshing: got as seed, not as grain.
+    /// `everyone`: every household now, whatever its review day (for tests).
+    pub(super) fn seed_from_grain(&mut self, ctx: &Ctx, day: i64, everyone: bool) {
+        let (now, params, goods) = (ctx.now, ctx.params, &ctx.catalog.goods);
+        let ci = params.farm.crop;
+        let Some(crop) = ctx.catalog.crops.get(ci) else {
+            return;
+        };
+        if !crop.can_prepare(day) || crop.good == crop.seed_good {
+            return;
+        }
+        let review = i64::from(params.credit.review_days.max(1));
+        let due: Vec<Handle<Household>> = self
+            .households
+            .iter()
+            .filter(|(_, x)| {
+                x.settlement.is_some()
+                    && !x.members.is_empty()
+                    && (everyone || (x.id.get() as i64 + day).rem_euclid(review) == 0)
+                    && x.stores.get(crop.good).is_some_and(|&g| g > 1e-9)
+            })
+            .map(|(h, _)| h)
+            .collect();
+        for hh in due {
+            let Some(id) = self.households.get(hh).map(|x| x.id) else {
+                continue;
+            };
+            let sown: f64 = self
+                .fields_of(ctx.land, id)
+                .filter(|f| usize::from(f.crop) == ci && f.stage == FieldStage::Sown)
+                .map(Field::area_ha)
+                .sum();
+            let Some(plan) = self.plan_sow_ha(ctx, hh, ci) else {
+                continue;
+            };
+            let want = (plan - sown).max(0.0) * crop.seed_kg_per_ha;
+            let Some(x) = self.households.get_mut(hh) else {
+                continue;
+            };
+            let members = x.members.len();
+            x.settle_stores(now, goods, &|d| fuel_per_day(params, members, d));
+            x.stores.resize(goods.len(), 0.0);
+            let held = |g: usize| x.stores[g].max(0.0);
+            let to_seed = (want - held(crop.seed_good)).clamp(0.0, held(crop.good));
+            if to_seed <= 1e-9 {
+                continue;
+            }
+            x.stores[crop.good] -= to_seed;
+            x.stores[crop.seed_good] += to_seed;
+            x.flows.add(Flow::Got, crop.good, -to_seed);
+            x.flows.add(Flow::Got, crop.seed_good, to_seed);
+        }
+    }
+
     /// Applies `hours` of a capable adult's `task` on `field` by person `who` of `household`:
     /// seed comes out of the household's store, and threshed grain goes in, next season's seed
     /// first (the area it plans to sow at the crop's seed rate, with what the seed loses in store
@@ -9056,26 +9138,12 @@ impl Population {
             }
             return;
         }
-        let area: f64 = self
-            .fields_of(ctx.land, household)
-            .map(Field::area_ha)
-            .sum();
         // Seed for the coming season is set aside before any grain is eaten.
         let seed_wanted = {
-            let Some(x) = self.households.get(hh) else {
+            let Some(plan) = self.plan_sow_ha(ctx, hh, usize::from(ctx.land.fields[fi].crop))
+            else {
                 return;
             };
-            let kcal = goods.get(crop.good).map_or(0.0, |g| g.kcal_per_kg);
-            let expected = farm::expected_yield_kg_ha(
-                self.fields_of(ctx.land, household),
-                crop,
-                now.day_index(),
-            );
-            let need = farm::need_area_ha(x.members.len(), params, crop, kcal, expected);
-            let labour = self.labour_per_day(&x.members, now, params);
-            let share = workable_share(ctx.land, usize::from(ctx.land.fields[fi].crop));
-            let share = farm::plan_share(share, peak_ratio(params));
-            let plan = farm::plan_area_ha(need, area, labour, share, crop);
             let half_life = goods.get(crop.seed_good).map_or(0.0, |g| g.half_life_days);
             farm::seed_to_keep(plan, crop, half_life, now.day_index())
         };
@@ -10116,6 +10184,9 @@ impl Population {
         // Those that found a boat would save them more walking over its life than making it
         // takes begin one (M8b slice CO, third part).
         self.begin_boats(ctx);
+        // Households whose day it is and whose seed is short at the window put grain into seed,
+        // before they weigh borrowing (brief `seed-for-sowing` §3 A).
+        self.seed_from_grain(ctx, day, false);
         // Households whose day it is weigh borrowing, and loans due are paid (M7d slice CA).
         self.credit_day(ctx, day);
         // Households bring metal to their polity's mint (M7d slice CE2b).

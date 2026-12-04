@@ -14649,6 +14649,32 @@ and M6a gives rivers a daily flow.
     carried in the kernel's words; M6c's and M7's model expansions (appeal, secret ballots,
     foreign coin, sieges, truces), each a brief and an ADR amendment and not due; M8b's boats
     and beasts; Unreal's budgets.
+35. **What is open next, ranked (2026-12-04, a third read-only survey on `8f75ae0d`, after the
+    day's fixes: generator 2, the household day's company, the planning probe; checked as 33
+    and 34 were):**
+    1. *The chain and a long run on generator 2's head* (gate; small). **Dispatched
+       (2026-12-04):** chains on each head, a long run on `896a952f`.
+    2. *A confluence cell belongs to the reach it starts, everywhere* (defect; small; low gate
+       risk): contagion's `reach_cells`, a sewer's outfall and `ditch_site` give the cell to the
+       brook (reach ids rise with area), the fault `nav.rs` was mended of. **Started.**
+    3. *Why the household day ditches tens of times the minute's* (probe then fix; medium;
+       Gate C only). After the company fix lands.
+    4. *The household day turns in at the content's bedtime, not a fixed two hours*
+       (`TURN_IN_AFTER_SUNSET_MIN`; a NUDGE's revisit; small; Gate C only). After 3.
+    5. *The m11 demo on generator 2, read.* **Done (2026-12-04):** §9 "The m11 demo on
+       generator 2".
+    6. *Close the way round a river's end at the map's edge* (`ore-across-water.md`'s (a),
+       which the brief calls a fault whichever else is chosen: a defect fix; small to medium;
+       moderate gate risk). After 1's long run, so their effects can be told apart.
+    7. *The twenty-ninth coverage pass* (backlog E): the brooks' flow, the bank's completion,
+       the save branches, the day's web pages. After 2 and 6.
+    8. *ADR-0032's midnight preparation, measured before anything is built* (probe; small to
+       medium).
+    9. *Gate C's household side lives once a fixture* (tooling; small): its 20 runs are
+       identical. With the household-rest work.
+    10. *A grade proposed for Vital rates* (records; small; the choice is the owner's).
+    11. *A 50k workload benched against §4.4's target* (records; small to medium).
+    §8 34's first, sixth and eighth carry on (the sixth in flight).
 
 ---
 

@@ -13996,7 +13996,9 @@ and M6a gives rivers a daily flow.
     destination-crowding §7 ((f) with (a) recommended); unseen-neighbours §7 ((d) recommended);
     the two dashboard criteria; the notables tier's under-proposing (the criterion, or 20 runs a
     side); whether the node3 bench times a harvest; ADR-0046 (proposed); §8 23's fourteenth to
-    twenty-first; picking salvage only to sell; giving up's slices 3 and 4; Unreal work.
+    twenty-first; picking salvage only to sell (briefed 2026-12-04:
+    `docs/briefs/salvage-trades.md`, option (a), picking to sell built as making a tool to sell,
+    recommended); giving up's slices 3 and 4; Unreal work.
 31. **What is open next, ranked (2026-12-03, made as 16 to 30 were, from a read-only survey on
     `07302a32` of §7's "Not yet" and "Left" lines, the ADRs' "Deferred" and "Revisit when" sections,
     plan §2's god tools against the wire and the web, the dashboard's grey rows and §9's coverage

@@ -1,6 +1,7 @@
 # Brief: seed for a household that has none
 
-Status: **proposed** (2026-12-04). Plan §8 31, twelfth item ("a household with grain but no seed
+Status: **A and B built, not promoted** (2026-12-04, on verification; promotion waits on the
+notables' gate, plan §8 31, fifteenth item; C waits until B is measured in long runs). Plan §8 31, twelfth item ("a household with grain but no seed
 cannot sow"). Decided by Claude under standing owner authority: no part changes saved meaning,
 the boundary schema or an ADR, so each part is built as soon as the one before it is measured
 (§4).

@@ -1,6 +1,7 @@
 # Brief: when a hungry household weighs leaving
 
-Status: **proposed** (2026-11-29). Plan §8 27, sixth item, from the giving-up slice 1 run report's
+Status: **chosen and built** (proposed 2026-11-29; the owner chose option (a) on 2026-11-30, "go
+with your recommendations on all four briefs"; plan §9 "Four briefs decided by the owner"). Plan §8 27, sixth item, from the giving-up slice 1 run report's
 reason counts. Nothing here is built before the owner chooses (§5); the giving-up brief's slice-1
 choices of 2026-11-28 stand.
 

@@ -1,6 +1,7 @@
 # Brief: how much seed a household protects
 
-Status: **proposed** (2026-12-04). Plan §8 31, thirteenth item ("world 1's fall"). Decided by
+Status: **built, not promoted** (2026-12-04, on verification; Gate B passed, and promotion waits
+on the notables' gate, plan §8 31, fifteenth item). Plan §8 31, thirteenth item ("world 1's fall"). Decided by
 Claude under standing owner authority: no part changes saved meaning, the boundary schema or an
 ADR, so it is built once this brief is written, then measured (§4).
 

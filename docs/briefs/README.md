@@ -35,10 +35,29 @@ plan wins. Check a brief's citations against the reports before relying on one.
 | [m11-movement.md](m11-movement.md) | M11 | The combustion engine as a component, motor vehicles on the ways, transit as posted runs, the telegraph as messages between offices |
 | [m11-building-waste.md](m11-building-waste.md) | M11 | Frames of steel and concrete and their materials, fire on metal; the heap's ash, residues as goods, tips, the refuse round, the destructor |
 | [m12-deliberator-viewers.md](m12-deliberator-viewers.md) | M12 | An optional model deliberator choosing among the kernel's moves, providers and the backend, saved answers; viewers beyond this machine with roles |
+| [m10-power.md](m10-power.md) | M10 | Mechanical power as a local service (wheels, then engines), fuel as goods, iron at scale, the works |
+| [m10-rail-gas.md](m10-rail-gas.md) | M10 | Rail and gas light |
+| [m10-services.md](m10-services.md) | M10 | Capability rungs for industrial services; healthcare and education as full services |
+| [m10-money.md](m10-money.md) | M10 | Receipts, notes and fiat money: acceptance from onward exchange and from dues |
+| [backlog-c-salvage-sewage.md](backlog-c-salvage-sewage.md) | Backlog C | Salvage beyond recipes, the sewage farm, sewers that wear, block, break and are mended (ADR-0044) |
+| [giving-up-plans.md](giving-up-plans.md) | §8 24 to 31 | Giving up as a household's plan: when it reconsiders, where it goes; its unsourced priors read (§10) |
+| [bounded-hire.md](bounded-hire.md) | §8 24 | A seeker of work weighs the offers within reach of what it knows (farm hiring) |
+| [hungry-outlook.md](hungry-outlook.md) | §8 27 | A household whose outlook is short reconsiders its plan whatever its depletion (chosen and built) |
+| [tip-capacity.md](tip-capacity.md) | §8 28 | A tip's capacity from its footprint, a full tip, the `refuse_to_tip` law (chosen and built) |
+| [unseen-neighbours.md](unseen-neighbours.md) | §8 28 | Settlements seen from afar along a sight line; (a) built, the rest the owner's |
+| [carrying-sheaves.md](carrying-sheaves.md) | §8 28 | Sheaves carried home in loads before threshing (chosen and built) |
+| [destination-crowding.md](destination-crowding.md) | §8 29 | Where giving-up households crowd: for the owner |
+| [first-contact-research.md](first-contact-research.md) | §8 29 | Research note: how hamlets beyond daily reach first come to know each other |
+| [blessing-fortunes.md](blessing-fortunes.md) | §8 31 | Blessing or cursing a household's or a firm's fortunes: for the owner |
+| [remove-deposit.md](remove-deposit.md) | §8 31 | Removing a resource deposit as a god tool (built) |
+| [route-cache-across-wear.md](route-cache-across-wear.md) | §8 29 | Keeping routes across a day's wear (measured and dropped) |
+| [dashboard-grades.md](dashboard-grades.md) | §8 31 | Grades for the Floods and storms, Harvest margins and Land rows: for the owner |
+| [notables-tier-reach.md](notables-tier-reach.md) | §8 31 | Whom the notables' tier brings to weigh moves: a weekly rota of the rest, for the owner |
 | [seed-for-sowing.md](seed-for-sowing.md) | §8 31 | Seed for a household that has none: from its own grain at the window, asked of neighbours as a loan in grain, later from the common store |
 | [protected-seed.md](protected-seed.md) | §8 31 | How much seed a household protects from the quern in hunger and keeps at threshing: the seed for the ground it means to crop, not for all the ground it holds |
 
 The M4 briefs were written on 2026-10-07 for the M4 design (plan §9, "M4a design"); the M5
 briefs on 2026-10-09 for the M5 design (plan §9, "M5 design"); the M6 briefs on 2026-10-10 for
-the M6 design (plan §9, "M6 design"); the M7 briefs on 2026-10-15 for the M7 design; the M8 briefs on 2026-10-17 for the M8 design (plan §9, "M8 design"). The M5 briefs' bridges (in the settlements brief) are
+the M6 design (plan §9, "M6 design"); the M7 briefs on 2026-10-15 for the M7 design; the M8 briefs on 2026-10-17 for the M8 design (plan §9, "M8 design"). Briefs named for a
+plan §8 list were written under standing authority from 2026-11-01 on; each opens with its status. The M5 briefs' bridges (in the settlements brief) are
 designed with M5c's works.

@@ -283,7 +283,29 @@ impl Population {
         let chosen = eligible[k];
         let drawn = match (chosen.to, chosen.reach, party) {
             (None, ..) => Drawn::Stay { trapped },
-            (Some(_), Reach::Beyond | Reach::Unknown, _) => Drawn::Held,
+            (Some(to), Reach::Beyond | Reach::Unknown, _) => {
+                if std::env::var_os("TCE_HELD_PROBE").is_some() {
+                    let members = self.household(household).map_or(0, |h| h.members.len());
+                    let alts: Vec<String> = eligible
+                        .iter()
+                        .map(|p| {
+                            format!(
+                                "{:?}/{:?}/{:.0}min/pess {:.2}/v {:.2}/{}",
+                                p.to, p.reach, p.walk_min, p.pess, p.value, p.viable
+                            )
+                        })
+                        .collect();
+                    eprintln!(
+                        "HELD day {day} household {household} ({members} people) stay {stay:.2} stake {stake:.2} to {to:?} reach {:?} walk {:.0} min pess {:.2} viable {}; weighed: {}",
+                        chosen.reach,
+                        chosen.walk_min,
+                        chosen.pess,
+                        chosen.viable,
+                        alts.join(" | ")
+                    );
+                }
+                Drawn::Held
+            }
             (Some(to), Reach::Within, Some(party)) => {
                 let pulled: Vec<Pulled> = self
                     .pulling(ctx, household, &party, to)

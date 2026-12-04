@@ -553,7 +553,7 @@ try_gap_days = 7.0
 [ties]                           # what people remember of one another (ADR-0014); tuning values
 # Ties a person keeps (research 04-06 §2.2: 32-128 directed records; 04-11 §2.4: 16-64). When a
 # new one needs room, the least salient without a debt over `hold_help_h` is let go.
-room = 48
+room = 96
 # People at the hearth a session's company touches: never everyone present (04-04 §1.5, §5.3).
 companions = 3
 # Good and bad evidence a stranger starts from, each in every domain (04-06 §5.2's prior counts).

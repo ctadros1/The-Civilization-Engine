@@ -59,6 +59,8 @@ pub struct GenerationFile {
 pub struct SaveDir {
     dir: PathBuf,
     extension: String,
+    /// The generation an empty directory's first file gets.
+    first: u64,
 }
 
 impl SaveDir {
@@ -69,7 +71,16 @@ impl SaveDir {
         Ok(SaveDir {
             dir,
             extension: extension.to_owned(),
+            first: 1,
         })
+    }
+
+    /// Numbers generations from `first` (at least 1) rather than 1: a directory that continues
+    /// another's line, such as a world's branch, goes on from the generation it left. Files
+    /// already present still come first; nothing on disk changes.
+    pub fn numbered_from(mut self, first: u64) -> Self {
+        self.first = first.max(1);
+        self
     }
 
     /// The directory.
@@ -115,9 +126,11 @@ impl SaveDir {
         Ok(found)
     }
 
-    /// One more than the highest generation present (1 for an empty directory).
+    /// One more than the highest generation present, and never below the first number
+    /// ([`SaveDir::numbered_from`]; 1 unless set), which an empty directory gets.
     pub fn next_generation(&self) -> io::Result<u64> {
-        Ok(self.scan()?.last().map_or(1, |g| g.generation + 1))
+        let after = self.scan()?.last().map_or(0, |g| g.generation + 1);
+        Ok(after.max(self.first))
     }
 
     /// Publishes a new generation. Sets `info.generation` to the number it receives.

@@ -1056,6 +1056,26 @@ impl Engine {
                 return;
             }
         };
+        // A loaded world's saves go on from the generation it was loaded from, so a save's
+        // generation tells its place on its line, a branch's included.
+        let dir = match &origin {
+            Origin::Loaded(_) => dir.numbered_from(sim.generation() + 1),
+            Origin::Created => dir,
+        };
+        if branched && let Origin::Loaded(file) = &origin {
+            // Where the branch left its line, for the save browser's tree.
+            let record = session::BranchOrigin {
+                parent_folder: file
+                    .rsplit_once('/')
+                    .map_or_else(String::new, |(folder, _)| folder.to_owned()),
+                from_file: file.clone(),
+                from_generation: sim.generation(),
+                from_sim_minute: sim.now().minutes(),
+            };
+            if let Err(e) = record.write(dir.path()) {
+                tracing::warn!("the branch's record could not be written: {e}");
+            }
+        }
         if matches!(origin, Origin::Loaded(_)) {
             // A loaded world waits for the player.
             sim.set_paused(true);
@@ -1095,7 +1115,7 @@ impl Engine {
         self.last_error = None;
         // A branch opened and left without a save leaves no empty folder behind.
         if let Some(left) = left.filter(|l| *l != self.config.saves_root.join(&dir_name)) {
-            let _ = std::fs::remove_dir(left);
+            session::remove_if_unsaved(&left);
         }
         self.marker.world_dir = Some(dir_name.clone());
         self.marker.last_good = match &origin {
@@ -4398,5 +4418,114 @@ mod tests {
             "the unsaved branch left a folder"
         );
         assert!(h.dir.path().join(&b1).is_dir());
+    }
+
+    /// A branch keeps where it left its line beside its saves, and its generations go on from
+    /// the save it was loaded from; a branch of a branch records the branch it left.
+    #[test]
+    fn a_branch_records_where_it_left_and_goes_on_from_its_generation() {
+        let mut h = Harness::new(None, None);
+        h.create("Tree Valley");
+        h.live(3);
+        let first_line = h.engine.marker.world_dir.clone().expect("a world folder");
+        let saves = h.saves();
+        assert!(
+            saves.iter().all(|s| s.branch == 0 && s.left.is_none()),
+            "{saves:?}"
+        );
+        let older = saves[saves.len() - 2].clone();
+        h.load(&older.file);
+        let b1 = format!("{first_line}-b1");
+        assert_eq!(h.engine.marker.world_dir.as_deref(), Some(b1.as_str()));
+        let record = session::BranchOrigin::read(&h.dir.path().join(&b1)).expect("a record");
+        assert_eq!(
+            record,
+            session::BranchOrigin {
+                parent_folder: first_line.clone(),
+                from_file: older.file.clone(),
+                from_generation: older.generation,
+                from_sim_minute: older.sim_minute,
+            }
+        );
+
+        h.live(2);
+        let on_b1: Vec<protocol::SaveEntry> = h
+            .saves()
+            .into_iter()
+            .filter(|s| s.file.starts_with(&format!("{b1}/")))
+            .collect();
+        let mut generations: Vec<u64> = on_b1.iter().map(|s| s.generation).collect();
+        generations.sort_unstable();
+        assert_eq!(
+            generations,
+            vec![older.generation + 1, older.generation + 2],
+            "the branch goes on from the save it left"
+        );
+        assert!(
+            on_b1
+                .iter()
+                .all(|s| s.branch == 1 && s.left.as_ref() == Some(&record)),
+            "{on_b1:?}"
+        );
+
+        // A branch of the branch: loaded from b1's older save, it records b1 as the line left.
+        let b1_older = on_b1
+            .iter()
+            .min_by_key(|s| s.generation)
+            .cloned()
+            .expect("a save");
+        h.load(&b1_older.file);
+        let b2 = format!("{first_line}-b2");
+        assert_eq!(h.engine.marker.world_dir.as_deref(), Some(b2.as_str()));
+        h.live(1);
+        let on_b2: Vec<protocol::SaveEntry> = h
+            .saves()
+            .into_iter()
+            .filter(|s| s.file.starts_with(&format!("{b2}/")))
+            .collect();
+        assert_eq!(on_b2.len(), 1, "{on_b2:?}");
+        assert_eq!(on_b2[0].generation, b1_older.generation + 1);
+        assert_eq!(on_b2[0].branch, 2);
+        let left = on_b2[0].left.as_ref().expect("a record");
+        assert_eq!(left.parent_folder, b1);
+        assert_eq!(left.from_generation, b1_older.generation);
+    }
+
+    /// A branch made before the record was written lists as before; so does one whose record
+    /// cannot be read.
+    #[test]
+    fn a_branch_with_no_record_or_a_damaged_one_lists_as_before() {
+        let mut h = Harness::new(None, None);
+        h.create("Old Branch Valley");
+        h.live(2);
+        let first_line = h.engine.marker.world_dir.clone().expect("a world folder");
+        let oldest = h.files().last().cloned().expect("saves");
+        h.load(&oldest);
+        h.live(1);
+        let b1 = h.dir.path().join(format!("{first_line}-b1"));
+        let listed = h.files();
+
+        std::fs::remove_file(b1.join("branch.json")).expect("removes the record");
+        let saves = h.saves();
+        assert_eq!(
+            saves.iter().map(|s| s.file.clone()).collect::<Vec<_>>(),
+            listed
+        );
+        for s in &saves {
+            let on_branch = s.file.starts_with(&format!("{first_line}-b1/"));
+            assert_eq!(s.branch, u32::from(on_branch), "{s:?}");
+            assert_eq!(s.left, None, "{s:?}");
+        }
+
+        std::fs::write(b1.join("branch.json"), b"{ \"parent_folder\": 3").expect("writes");
+        let saves = h.saves();
+        assert_eq!(
+            saves.iter().map(|s| s.file.clone()).collect::<Vec<_>>(),
+            listed
+        );
+        assert!(saves.iter().all(|s| s.left.is_none()), "{saves:?}");
+        // The save list carries the line on the wire either way.
+        let bytes = protocol::save_list_response(&saves);
+        assert!(!bytes.is_empty());
     }
 }

@@ -18018,6 +18018,10 @@ impl<'a> SaveEntry<'a> {
   pub const VT_CONTENT_CHANGED: ::flatbuffers::VOffsetT = 22;
   pub const VT_NOTE: ::flatbuffers::VOffsetT = 24;
   pub const VT_WORLD_ID: ::flatbuffers::VOffsetT = 26;
+  pub const VT_BRANCH: ::flatbuffers::VOffsetT = 28;
+  pub const VT_PARENT_FOLDER: ::flatbuffers::VOffsetT = 30;
+  pub const VT_FROM_GENERATION: ::flatbuffers::VOffsetT = 32;
+  pub const VT_FROM_SIM_MINUTE: ::flatbuffers::VOffsetT = 34;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -18029,10 +18033,14 @@ impl<'a> SaveEntry<'a> {
     args: &'args SaveEntryArgs<'args>
   ) -> ::flatbuffers::WIPOffset<SaveEntry<'bldr>> {
     let mut builder = SaveEntryBuilder::new(_fbb);
+    builder.add_from_sim_minute(args.from_sim_minute);
+    builder.add_from_generation(args.from_generation);
     builder.add_size_bytes(args.size_bytes);
     builder.add_sim_minute(args.sim_minute);
     builder.add_created_unix_ms(args.created_unix_ms);
     builder.add_generation(args.generation);
+    if let Some(x) = args.parent_folder { builder.add_parent_folder(x); }
+    builder.add_branch(args.branch);
     if let Some(x) = args.world_id { builder.add_world_id(x); }
     if let Some(x) = args.note { builder.add_note(x); }
     if let Some(x) = args.kind { builder.add_kind(x); }
@@ -18129,6 +18137,34 @@ impl<'a> SaveEntry<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(SaveEntry::VT_WORLD_ID, None)}
   }
+  #[inline]
+  pub fn branch(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(SaveEntry::VT_BRANCH, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn parent_folder(&self) -> Option<&'a str> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(SaveEntry::VT_PARENT_FOLDER, None)}
+  }
+  #[inline]
+  pub fn from_generation(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(SaveEntry::VT_FROM_GENERATION, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn from_sim_minute(&self) -> i64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<i64>(SaveEntry::VT_FROM_SIM_MINUTE, Some(0)).unwrap()}
+  }
 }
 
 impl ::flatbuffers::Verifiable for SaveEntry<'_> {
@@ -18149,6 +18185,10 @@ impl ::flatbuffers::Verifiable for SaveEntry<'_> {
      .visit_field::<bool>("content_changed", Self::VT_CONTENT_CHANGED, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("note", Self::VT_NOTE, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("world_id", Self::VT_WORLD_ID, false)?
+     .visit_field::<u32>("branch", Self::VT_BRANCH, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("parent_folder", Self::VT_PARENT_FOLDER, false)?
+     .visit_field::<u64>("from_generation", Self::VT_FROM_GENERATION, false)?
+     .visit_field::<i64>("from_sim_minute", Self::VT_FROM_SIM_MINUTE, false)?
      .finish();
     Ok(())
   }
@@ -18166,6 +18206,10 @@ pub struct SaveEntryArgs<'a> {
     pub content_changed: bool,
     pub note: Option<::flatbuffers::WIPOffset<&'a str>>,
     pub world_id: Option<::flatbuffers::WIPOffset<&'a str>>,
+    pub branch: u32,
+    pub parent_folder: Option<::flatbuffers::WIPOffset<&'a str>>,
+    pub from_generation: u64,
+    pub from_sim_minute: i64,
 }
 impl<'a> Default for SaveEntryArgs<'a> {
   #[inline]
@@ -18183,6 +18227,10 @@ impl<'a> Default for SaveEntryArgs<'a> {
       content_changed: false,
       note: None,
       world_id: None,
+      branch: 0,
+      parent_folder: None,
+      from_generation: 0,
+      from_sim_minute: 0,
     }
   }
 }
@@ -18241,6 +18289,22 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> SaveEntryBuilder<'a, 'b, A> {
     self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(SaveEntry::VT_WORLD_ID, world_id);
   }
   #[inline]
+  pub fn add_branch(&mut self, branch: u32) {
+    self.fbb_.push_slot::<u32>(SaveEntry::VT_BRANCH, branch, 0);
+  }
+  #[inline]
+  pub fn add_parent_folder(&mut self, parent_folder: ::flatbuffers::WIPOffset<&'b  str>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(SaveEntry::VT_PARENT_FOLDER, parent_folder);
+  }
+  #[inline]
+  pub fn add_from_generation(&mut self, from_generation: u64) {
+    self.fbb_.push_slot::<u64>(SaveEntry::VT_FROM_GENERATION, from_generation, 0);
+  }
+  #[inline]
+  pub fn add_from_sim_minute(&mut self, from_sim_minute: i64) {
+    self.fbb_.push_slot::<i64>(SaveEntry::VT_FROM_SIM_MINUTE, from_sim_minute, 0);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> SaveEntryBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     SaveEntryBuilder {
@@ -18270,6 +18334,10 @@ impl ::core::fmt::Debug for SaveEntry<'_> {
       ds.field("content_changed", &self.content_changed());
       ds.field("note", &self.note());
       ds.field("world_id", &self.world_id());
+      ds.field("branch", &self.branch());
+      ds.field("parent_folder", &self.parent_folder());
+      ds.field("from_generation", &self.from_generation());
+      ds.field("from_sim_minute", &self.from_sim_minute());
       ds.finish()
   }
 }

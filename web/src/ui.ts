@@ -51,6 +51,7 @@ import {
   statementRows,
 } from "./firm.js";
 import { materialGoods, removalPreview } from "./deposits.js";
+import { saveTree } from "./savetree.js";
 import { introducible, knowRows, summaryText, techniqueRows } from "./knowledge.js";
 import { standingText, tieText } from "./standing.js";
 import {
@@ -529,7 +530,21 @@ export function bindUi(store: Store, actions: Actions): void {
       {},
       ...["World", "Save", "In-game time", "Written", "Size", ""].map((t) => el("th", { text: t })),
     );
-    const rows = saves.map((s) => {
+    // Each world's first line, its branches indented under the save each left (wire 1.118).
+    const indent = (cell: HTMLElement, depth: number) => {
+      if (depth > 0) cell.style.paddingLeft = `${8 + depth * 20}px`;
+    };
+    const rows = saveTree(saves).map((r) => {
+      if (r.kind === "line") {
+        const cell = el("td", { text: r.text });
+        cell.colSpan = 6;
+        indent(cell, r.depth);
+        const row = el("tr", { className: "line" }, cell);
+        row.dataset.depth = String(r.depth);
+        row.dataset.folder = r.folder;
+        return row;
+      }
+      const { save: s, depth } = r;
       const button = el("button", { text: "Load" });
       button.type = "button";
       button.disabled = !s.compatible || store.state.snapshot?.task != null;
@@ -553,24 +568,30 @@ export function bindUi(store: Store, actions: Actions): void {
       if (s.note) {
         save.append(el("span", { className: `sub ${s.compatible ? "warn" : "bad"}`, text: s.note }));
       }
-      return el(
+      const world = el(
+        "td",
+        {},
+        el("span", { text: s.worldName || "(unknown)" }),
+        el("span", {
+          className: "sub",
+          text: [s.worldId.slice(0, 8), s.branch > 0 ? `branch ${s.branch}` : saveLineText(s.file)]
+            .filter(Boolean)
+            .join(" · "),
+        }),
+      );
+      indent(world, depth);
+      const row = el(
         "tr",
         {},
-        el(
-          "td",
-          {},
-          el("span", { text: s.worldName || "(unknown)" }),
-          el("span", {
-            className: "sub",
-            text: [s.worldId.slice(0, 8), saveLineText(s.file)].filter(Boolean).join(" · "),
-          }),
-        ),
+        world,
         save,
         el("td", { text: s.compatible ? formatSimMinute(s.simMinute) : "—" }),
         el("td", { text: formatWhen(s.createdUnixMs) }),
         el("td", { text: formatBytes(s.sizeBytes) }),
         el("td", {}, button),
       );
+      row.dataset.depth = String(depth);
+      return row;
     });
     loadBody.replaceChildren(
       el("table", { className: "saves" }, el("thead", {}, head), el("tbody", {}, ...rows)),

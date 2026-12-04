@@ -10274,7 +10274,11 @@ struct SaveEntry FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_COMPATIBLE = 20,
     VT_CONTENT_CHANGED = 22,
     VT_NOTE = 24,
-    VT_WORLD_ID = 26
+    VT_WORLD_ID = 26,
+    VT_BRANCH = 28,
+    VT_PARENT_FOLDER = 30,
+    VT_FROM_GENERATION = 32,
+    VT_FROM_SIM_MINUTE = 34
   };
   const ::flatbuffers::String *file() const {
     return GetPointer<const ::flatbuffers::String *>(VT_FILE);
@@ -10312,6 +10316,18 @@ struct SaveEntry FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::String *world_id() const {
     return GetPointer<const ::flatbuffers::String *>(VT_WORLD_ID);
   }
+  uint32_t branch() const {
+    return GetField<uint32_t>(VT_BRANCH, 0);
+  }
+  const ::flatbuffers::String *parent_folder() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_PARENT_FOLDER);
+  }
+  uint64_t from_generation() const {
+    return GetField<uint64_t>(VT_FROM_GENERATION, 0);
+  }
+  int64_t from_sim_minute() const {
+    return GetField<int64_t>(VT_FROM_SIM_MINUTE, 0);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -10333,6 +10349,11 @@ struct SaveEntry FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            verifier.VerifyString(note()) &&
            VerifyOffset(verifier, VT_WORLD_ID) &&
            verifier.VerifyString(world_id()) &&
+           VerifyField<uint32_t>(verifier, VT_BRANCH, 4) &&
+           VerifyOffset(verifier, VT_PARENT_FOLDER) &&
+           verifier.VerifyString(parent_folder()) &&
+           VerifyField<uint64_t>(verifier, VT_FROM_GENERATION, 8) &&
+           VerifyField<int64_t>(verifier, VT_FROM_SIM_MINUTE, 8) &&
            verifier.EndTable();
   }
 };
@@ -10377,6 +10398,18 @@ struct SaveEntryBuilder {
   void add_world_id(::flatbuffers::Offset<::flatbuffers::String> world_id) {
     fbb_.AddOffset(SaveEntry::VT_WORLD_ID, world_id);
   }
+  void add_branch(uint32_t branch) {
+    fbb_.AddElement<uint32_t>(SaveEntry::VT_BRANCH, branch, 0);
+  }
+  void add_parent_folder(::flatbuffers::Offset<::flatbuffers::String> parent_folder) {
+    fbb_.AddOffset(SaveEntry::VT_PARENT_FOLDER, parent_folder);
+  }
+  void add_from_generation(uint64_t from_generation) {
+    fbb_.AddElement<uint64_t>(SaveEntry::VT_FROM_GENERATION, from_generation, 0);
+  }
+  void add_from_sim_minute(int64_t from_sim_minute) {
+    fbb_.AddElement<int64_t>(SaveEntry::VT_FROM_SIM_MINUTE, from_sim_minute, 0);
+  }
   explicit SaveEntryBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -10401,12 +10434,20 @@ inline ::flatbuffers::Offset<SaveEntry> CreateSaveEntry(
     bool compatible = false,
     bool content_changed = false,
     ::flatbuffers::Offset<::flatbuffers::String> note = 0,
-    ::flatbuffers::Offset<::flatbuffers::String> world_id = 0) {
+    ::flatbuffers::Offset<::flatbuffers::String> world_id = 0,
+    uint32_t branch = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> parent_folder = 0,
+    uint64_t from_generation = 0,
+    int64_t from_sim_minute = 0) {
   SaveEntryBuilder builder_(_fbb);
+  builder_.add_from_sim_minute(from_sim_minute);
+  builder_.add_from_generation(from_generation);
   builder_.add_size_bytes(size_bytes);
   builder_.add_sim_minute(sim_minute);
   builder_.add_created_unix_ms(created_unix_ms);
   builder_.add_generation(generation);
+  builder_.add_parent_folder(parent_folder);
+  builder_.add_branch(branch);
   builder_.add_world_id(world_id);
   builder_.add_note(note);
   builder_.add_kind(kind);
@@ -10436,13 +10477,18 @@ inline ::flatbuffers::Offset<SaveEntry> CreateSaveEntryDirect(
     bool compatible = false,
     bool content_changed = false,
     const char *note = nullptr,
-    const char *world_id = nullptr) {
+    const char *world_id = nullptr,
+    uint32_t branch = 0,
+    const char *parent_folder = nullptr,
+    uint64_t from_generation = 0,
+    int64_t from_sim_minute = 0) {
   auto file__ = file ? _fbb.CreateString(file) : 0;
   auto world_name__ = world_name ? _fbb.CreateString(world_name) : 0;
   auto label__ = label ? _fbb.CreateString(label) : 0;
   auto kind__ = kind ? _fbb.CreateString(kind) : 0;
   auto note__ = note ? _fbb.CreateString(note) : 0;
   auto world_id__ = world_id ? _fbb.CreateString(world_id) : 0;
+  auto parent_folder__ = parent_folder ? _fbb.CreateString(parent_folder) : 0;
   return tce::wire::CreateSaveEntry(
       _fbb,
       file__,
@@ -10456,7 +10502,11 @@ inline ::flatbuffers::Offset<SaveEntry> CreateSaveEntryDirect(
       compatible,
       content_changed,
       note__,
-      world_id__);
+      world_id__,
+      branch,
+      parent_folder__,
+      from_generation,
+      from_sim_minute);
 }
 
 struct SaveList FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {

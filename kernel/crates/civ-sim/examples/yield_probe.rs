@@ -17,12 +17,18 @@ use civ_land::soil::Limit;
 use civ_sim::{Sim, persist};
 
 fn main() -> ExitCode {
-    let saves: Vec<PathBuf> = std::env::args().skip(1).map(PathBuf::from).collect();
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let window = args.iter().any(|a| a == "--window");
+    let saves: Vec<PathBuf> = args
+        .iter()
+        .filter(|a| !a.starts_with("--"))
+        .map(PathBuf::from)
+        .collect();
     if saves.is_empty() {
         eprintln!("usage: yield_probe <save> [<save> ...]");
         return ExitCode::FAILURE;
     }
-    match run(&saves) {
+    match run(&saves, window) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("yield_probe: {e}");
@@ -40,15 +46,20 @@ struct Year {
     soil: u32,
 }
 
-fn run(saves: &[PathBuf]) -> Result<(), String> {
+fn run(saves: &[PathBuf], window: bool) -> Result<(), String> {
     let root = civ_content::find_content_root(Path::new(env!("CARGO_MANIFEST_DIR")))
         .ok_or("content/ is not above the crate")?;
     let content = civ_content::load(&root)
         .registry
         .ok_or("the content does not load")?;
     for save in saves {
-        let sim = persist::load(save, &content).map_err(|e| format!("{}: {e}", save.display()))?;
+        let mut sim =
+            persist::load(save, &content).map_err(|e| format!("{}: {e}", save.display()))?;
         println!("== {} ({})", sim.date(), save.display());
+        if window {
+            after_window(&mut sim, &content)?;
+            continue;
+        }
         for s in &sim.land().settlements {
             let people: usize = sim
                 .people()
@@ -168,4 +179,53 @@ fn plan_parts(sim: &Sim, content: &civ_content::ContentRegistry, s: PermanentId)
          {begun:.1}, planned {plan:.1}; hands bind in {bound} (workable {workable:.2}, share \
          {share:.2})"
     );
+}
+
+/// Lives `sim` to the day after its crop's sowing window closes and prints, per settlement, the
+/// plan's parts as the window opened (read at the load) against the ground sown this season.
+fn after_window(sim: &mut Sim, content: &civ_content::ContentRegistry) -> Result<(), String> {
+    use civ_core::time::{DAYS_PER_YEAR, MINUTES_PER_DAY};
+    use civ_land::fields::FieldStage;
+    let crop = content.catalog.crops.first().ok_or("no crop")?;
+    for s in sim.land().settlements.clone() {
+        println!("  {} as loaded:", s.name);
+        plan_parts(sim, content, s.id);
+    }
+    sim.set_speed(civ_sim::SPEED_MAX)
+        .map_err(|e| e.to_string())?;
+    if sim.now().minutes().rem_euclid(MINUTES_PER_DAY) != 0 {
+        sim.advance_to_midnight().map_err(|e| e.to_string())?;
+    }
+    let year = sim.now().day_index().div_euclid(DAYS_PER_YEAR);
+    let close = year * DAYS_PER_YEAR + i64::from(crop.sow_until_day) + 1;
+    while sim.now().day_index() <= close {
+        sim.advance_minutes(MINUTES_PER_DAY)
+            .map_err(|e| e.to_string())?;
+    }
+    println!("  after the window, {}:", sim.date());
+    for s in &sim.land().settlements {
+        let (mut sown, mut prepared, mut fallow) = (0.0, 0.0, 0.0);
+        for f in &sim.land().fields {
+            if sim
+                .people()
+                .household(f.household)
+                .and_then(|h| h.settlement)
+                != Some(s.id)
+            {
+                continue;
+            }
+            match f.stage {
+                FieldStage::Sown if f.sown_day >= year * DAYS_PER_YEAR => sown += f.area_ha(),
+                FieldStage::Prepared => prepared += f.area_ha(),
+                FieldStage::Fallow => fallow += f.area_ha(),
+                _ => {}
+            }
+        }
+        println!(
+            "    {}: sown this season {sown:.1} ha, prepared and unsown {prepared:.1}, fallow \
+             {fallow:.1}",
+            s.name
+        );
+    }
+    Ok(())
 }

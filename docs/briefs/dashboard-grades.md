@@ -1,4 +1,4 @@
-# Brief: grades for three report-only dashboard rows
+# Brief: grades for report-only dashboard rows
 
 Status: **proposed** (2026-12-04). Written by Claude under standing owner authority. The rows'
 criteria are the owner's, so nothing here changes a grade until the owner chooses. Source: plan
@@ -85,3 +85,44 @@ with tens; compact preindustrial settlements and districts with hundreds".
 - The floods row cites 03-07 §2 and §4 instead of 12-05 §2.
 - The zero fields lost is recorded in §8 as a probe to run: why no flood lies five days on a
   field in any lived world.
+
+## 5. Two more rows: Travel and Justice (added 2026-12-04)
+
+Added for plan §8 32, tenth item. As above, the criteria are the owner's; nothing changes a
+grade until the owner chooses. Both rows are gray today (`travel` and `justice` in
+`dashboard.rs`).
+
+| Row | Reading: 47107697757 | Reading: 47177094014 |
+|---|---|---|
+| Travel | averages a day: workshop households 37 min, farming 46, other 74, the young 12; all on foot; no waits | workshop 37, farming 43, other 44, the young 13; all on foot; no waits |
+| Justice | 3,404 cases before the gathering and 300 before forums; 3,314 of them for a breach of a stubble law; 2,215 found, 65 not found, 1,112 unheard, 294 lapsed, 10 settled, 8 withdrawn; 2.5 days to closure | 2,765 and 117; 2,472 for a stubble law; 2,062 found, 110 not found, 445 unheard, 242 lapsed, 16 settled, 8 withdrawn; 1 law struck down; 2.3 days |
+
+### Travel (12-05 §2.3)
+
+12-05 §2.3 gives 45–90 minutes a person a day as a *sensitivity range*, "never a compulsory
+allocation or hard cap", with low confidence, drawn from towns. A village's fields and water are
+near, so a shorter day is expected.
+
+- **Green:** every household group's average day lies between 15 and 180 minutes. That is twice
+  as wide as 12-05's range on each side: it catches people who never leave home or who walk most
+  of the day, not a village that walks less than a town.
+- **Amber:** any group outside it.
+- **The young, mode shares and waits stay reported.** Children's travel is not adults' (no
+  source gives theirs), and no source gives a share for the others in a village.
+- **Today:** green (37 to 74 minutes).
+
+### Justice (09-07 §1.1, §2.2)
+
+09-07 gives no rate at which villages go to law. Its one measured share (§2.2: of people with a
+legal problem, 17 % approached any third party, court or not) is for modern problems, not for
+breaches of a village law.
+
+- **Claude's recommendation: keep the row gray,** and add to its words the share of cases that
+  come from the one law most often broken.
+- **Why:** in both runs about 97 % of the gathering's cases are breaches of a stubble law (3,314
+  of 3,404, and 2,472 of 2,765). That reads as every breach seen becoming a case, where 09-07
+  §1.1's process has people ignore, avoid or negotiate first. It is a question for a probe (how
+  many breaches were seen, and how many were brought), not a grade.
+- **If the owner wants a grade anyway:** amber when one law accounts for more than half of all
+  cases in a world that passed more than one law, green otherwise. That would be amber today.
+

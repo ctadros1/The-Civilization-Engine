@@ -2469,7 +2469,7 @@ fn floods(worlds: &[WorldRun]) -> Row {
         "flood and storm episodes, high waters, buildings inundated, fields lost and stores spoiled",
         "reported",
     )
-    .source("research 12-05 §2; ADR-0022 §13");
+    .source("research 03-07 §2, §4; ADR-0022 §13");
     let mut all = FloodsSeen::default();
     for w in worlds {
         all.join(&w.floods);

@@ -14021,6 +14021,15 @@ and M6a gives rivers a daily flow.
        (checked). A fix that moves no figure today, since no dashboard world has an observer's
        flood. Report only: grades proposed for "Floods and storms", "Harvest margins" and "Land",
        whose criteria are the owner's. No save or wire change. Gates: chain. Small.
+       **Grades proposed** (2026-12-04, `docs/briefs/dashboard-grades.md`; the choice is the
+       owner's): Floods and storms green while floods spoil stores or cost fields, amber at 50
+       episodes or more with nothing lost; Harvest margins first reports each world's harvest,
+       then green while gleaning is 0.5–5 % of it (08-22 §3); Land green while every
+       settlement's footprint holds 1 to 1,000 people a hectare (10-08 §1.1). Done meanwhile:
+       the floods row cited research 12-05 §2 (urban mobility) and now cites 03-07 §2, §4.
+       **Found, a probe to run:** no flood lost a field in either long run that reached the
+       dashboard (1,275 episodes each over five worlds' fifty years): a field is lost after
+       five days under water, and none lay that long.
     4. *Banks and ditches in lived worlds, counted before trapped rain or multi-segment banks* **Answered: not due** (2026-12-03, see §9 "Long run 47177094014": no bank raised in any of the five worlds in fifty years; 374 ditches dug)
        (probe; item 1's leftovers). Count the banks and ditches built in the dashboard's five worlds
        and the M6 and M11 demos on a scratch branch. Build only where banks stand, as an ADR-0022

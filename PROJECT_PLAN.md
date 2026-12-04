@@ -14127,18 +14127,20 @@ and M6a gives rivers a daily flow.
         756 and 9 on 4 May). The outlook reviews from 2 May then found nothing to wait on: 14
         households made giving-up moves in two weeks, leaving 370 to 6,011 kg of goods behind,
         and those who stayed starved in June and July with the fields sown. The flood
-        (19 January) and spoilage are not the cause. **The open question:** seed is never eaten
-        here, so a village whose food runs out before the harvest starves or leaves with its
-        seed in store. Research 08-02 keeps next year's seed at threshing and lets the deficit
-        stand (§9.1: a harvest 30 % lower turns +190 kg into -458 kg after seed), but its crisis
-        rule (§2.3) is that households *can eat seed*, at the cost of the next sowing unless seed
-        is borrowed or redistributed (which `seed-for-sowing.md` part B now does), and its
-        planning keeps a *minimum viable* reserve first. So the likely change is not keeping
-        less at threshing but eating seed as a last resort: a household out of food eats its
-        seed beyond a minimum reserve before it weighs leaving, then the rest before it starves.
-        What "minimum" is (the ground it sowed last, or the seed for the ground its hands can
-        sow) is the brief's question. Brief first; it changes who eats, so a chain and a long
-        run before promotion. Small to medium.
+        (19 January) and spoilage are not the cause. **Why the seed was not eaten:** seed is
+        milled in hunger (`may_eat_reserve`, `make::available`) beyond `farm::protected_seed`,
+        the seed to sow *every field the household holds*, sown, fallow or lying idle, and
+        threshing keeps the plan's seed, `plan_area_ha`, which is never less than held ground.
+        Otterfield held 67 ha and sows about 40 to 45 a year (39.5 of 66.5 in year 47), so
+        protected seed was about 6,030 kg against 6,354 held on 1 January: almost none could be
+        milled, and once about 4,050 kg was sown the 2,300 kg left were all protected through
+        June and July while its people starved. Research 08-02 protects a *minimum viable*
+        reserve (planning behaviour) and lets seed be eaten in a crisis (§2.3); seed for ground
+        the household does not sow is neither. **To decide (brief first):** protect the seed for
+        the ground the household sows (its plan bounded by its hands, not raised to held ground,
+        or the ground it sowed last), at threshing and in hunger alike; and whether seed kept for
+        ground already sown this season stays protected until the harvest that replaces it. It
+        changes who eats, so a chain and a long run before promotion. Small to medium.
     **Carried:** 30's eighth, done (2026-12-03); long run 47177094014 on `48a8e6ce` answered the
     fourth item (not due) and read the watched rows; its world 1's fall is being replayed.
     **Speed:** nothing over budget (bench 46681601317).

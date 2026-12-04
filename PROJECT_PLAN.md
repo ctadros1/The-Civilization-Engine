@@ -14435,7 +14435,9 @@ and M6a gives rivers a daily flow.
         47403343031). **Read at 48 and 96 (2026-12-04; 128 still running):** at 96 adults hold 65
         to 96 ties at year 50, so the larger room fills. Room 48 passed every graded row; room
         96 failed Food prices in world 4 (grain dearer before the harvest by 0 log points over 71
-        harvests; a red seen at 48 in earlier runs too, §9 2026-12-02). Cases before the
+        harvests, stocks rising after all 71: the signature §9 2026-12-02 diagnosed, sellers at
+        `stock_anchor`'s one-year clamp, a third sample of that recurring red, whose grade is the
+        owner's, amber recommended). Cases before the
         gathering fell from 1,268 to 503 and stubble-law cases from 1,225 to 382: each witness
         weighs regard for the gleaner against bringing one, and more ties mean more regard.
         World 1 moved 2.4 a year against 0.5. Populations at year 50 were alike (144 to 192

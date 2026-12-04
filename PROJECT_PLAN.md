@@ -14270,7 +14270,21 @@ and M6a gives rivers a daily flow.
        Building giving up's slice 2 would add a save record and amend ADR-0018: briefed first.
     6. *Do households build anything but huts?* (probe). The M8 demo found no household frame
        (a new home waits until spare goods times `HOUSE_INVESTMENT_SHARE` pay for all of it);
-       not counted in the 50-year worlds since. Small.
+       not counted in the 50-year worlds since. Small. **Done (2026-12-04), answer no.** The
+       probe on scratch branch `claude/yield-probe` (`--buildings`) counted world 1 of the
+       dashboard (the 51-year run) in years 11, 40, 47 and 51:
+       - Every finished building in every one of those saves is a one-storey hut held by a
+         household: 31, 70, 79 and 110. No firm or polity holds one.
+       - One granary was begun by year 11 and never finished; it is gone by year 40. In year
+         51, 53 huts stand begun and unfinished, left by the fall (25 people live).
+       - Jointed framing, which every other program needs, is all but unknown: 2 of 93 living
+         know it in year 11, none of 102 in year 40, 2 of 25 in year 51. Roundhouse building is
+         known by about two thirds.
+       - Even a household that knows framing takes the cheapest design that covers its members
+         and goods (`better_base` in `build.rs`), and for a household that is a hut.
+       So huts are all there is because framing stays rare in a village of about 100 and a hut
+       is enough. No change proposed; it would be worth counting again in a world that grows
+       past a few hundred.
     7. *The room for ties: does it bind?* (report). ADR-0014's revisit is "binds for more than
        a tenth of adults"; only a whole-world count of ties let go exists. Small.
     8. *Lightning: a short research note.* ADR-0022 waits on a source for a lightning rate

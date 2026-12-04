@@ -14390,6 +14390,57 @@ and M6a gives rivers a daily flow.
     **Checked and left out:** every god tool of plan §2 has a builder and a caller in the web but
     blessing a firm (31's eighth); seasonal hands from afar (the owner's); glass, beasts and
     legumes are not in content, so their revisits are not due.
+33. **What is open next, ranked (2026-12-04, made as 16 to 32 were, from a read-only survey on
+    `ddfaa2e1` of §7's "Not yet" lines, the ADRs' "Deferred" and "Revisit when" sections, §8's
+    open questions, the dashboard's grey rows and plan §2 against the wire and the web; each
+    checked against §8 16 to 32, §9 and the briefs' index; claims read in code, not run, are
+    marked so. Worked in parallel where independent):**
+    1. *A branch from a save keeps the line the viewer left* (plan §2, core loop 7; build;
+       medium; no gate risk). Read in code: loading an older save installs it in the world's
+       own folder (`civ-host/src/engine.rs`, `world_dir_name`), the running world is kept only
+       as an autosave, and each autosave prunes all but the newest five
+       (`commons-persist/src/generations.rs`), so five autosaves after the load lose the state
+       left unless saved by hand: data loss on a core loop. Reproduce with a host test first.
+       **Started (2026-12-04, scratch `claude/save-branch`).**
+    2. *Why 1,275 floods in fifty years raised no flood bank* (§9, long run 47177094014; §8 31's
+       fourth; probe; small). Losses remembered, `flooded` holding, `build_bank` proposed, its
+       forecast, its vote: name the step where it stops. With 11.
+    3. *Do the other record caps bind, as the room for ties did?* (ADR-0016 and ADR-0003
+       "Revisit when"; probe; small): eight grievances, eight considerations a receipt keeps,
+       the chronicle's length against ADR-0003's 100,000.
+    4. *A person's history in the inspector* (plan §2, "every entity has a history"; web only;
+       small): the loaded chronicle's entries naming them, under the person. **Started
+       (2026-12-04, scratch `claude/person-history`).**
+    5. *The twenty-eighth coverage pass* (backlog E): preparing ground as far as the seed sows
+       (`c893454e`), the sheaves' remnant, a flood counting its drowned fields (`39c293dd`),
+       Gate B's Gini of worth (`2d311834`), the Vital rates row (`535bd03e`), Follow
+       (`c98c33aa`); the chronicle's filter was the twenty-seventh's.
+    6. *The NUDGEs of 2026-11-19 to 11-21 against their revisit conditions* (§9: the harvest
+       bid, the threshing and sowing deadlines, the stubble fine, `LEAN_FUEL_DAYS`; probe or
+       records; small to medium). Waits on 32's fourteenth's three paired dashboards.
+    7. *Speed: a node3 bench of today's head, and ADR-0029's and ADR-0030's cost conditions*
+       (bottleneck events against a tenth of an Accelerated day; site choice against a
+       twentieth; probe; small). **Bench dispatched (2026-12-04).**
+    8. *Vital rates over fifty years, and ADR-0035's maternal-deaths condition* (§8 32's second;
+       records; small). From the three paired dashboards; whether any birth is ever attended in
+       a dashboard world.
+    9. *Settlements side by side* (plan §2, "Comparison"; web; medium): regime, economy, style
+       and services in one table from what the web already fetches. After 4 (both edit
+       `ui.ts`).
+    10. *A world created with a chosen known-technology set* (plan §2, core loop 1; §9's
+        "start point configurable"; brief, then build; medium): `NewWorld` has no techniques;
+        brief whether a later start also needs tools, goods and buildings to match.
+    11. *Shared ditches: are 374 ditches many where one would serve?* (§9 "Left: shared ditches
+        and trapped rain"; probe; small). With 2.
+    12. *Gate C's household day: where the extra work comes from* (§8 32's fourth; ADR-0032
+        "Revisit when"; probe; medium; low gate risk): the excess by block and activity on both
+        fixtures; whether a prior closes it or ADR-0032's condition is met (then the owner's).
+    **Checked and left out:** the Epidemics row (a disease on a fixed day was decided against;
+    imports from off the map are giving up's slice 4, the owner's); the sewage farm (blocked);
+    §8 23's fourteenth to twenty-first (the owner's); people on the delta stream, trapped rain
+    and multi-segment banks (not due); following an army (following one of its people covers
+    it); settlement sizes (too few settlements to grade); ADR-0021's food route (met by
+    ADR-0045); main's `homelab.yml`.
 
 ---
 

@@ -22,6 +22,7 @@ fn main() -> ExitCode {
     let buildings = args.iter().any(|a| a == "--buildings");
     let ties = args.iter().any(|a| a == "--ties");
     let justice = args.iter().any(|a| a == "--justice");
+    let salvage = args.iter().any(|a| a == "--salvage");
     let live_years = args
         .iter()
         .position(|a| a == "--live")
@@ -46,7 +47,7 @@ fn main() -> ExitCode {
             None => ExitCode::FAILURE,
         };
     }
-    match run(&saves, window, buildings, ties, justice) {
+    match run(&saves, window, buildings, ties, justice, salvage) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("yield_probe: {e}");
@@ -70,6 +71,7 @@ fn run(
     buildings: bool,
     ties: bool,
     justice: bool,
+    salvage: bool,
 ) -> Result<(), String> {
     let root = civ_content::find_content_root(Path::new(env!("CARGO_MANIFEST_DIR")))
         .ok_or("content/ is not above the crate")?;
@@ -94,6 +96,10 @@ fn run(
         }
         if justice {
             count_justice(&sim, &content);
+            continue;
+        }
+        if salvage {
+            count_salvage(&sim, &content);
             continue;
         }
         for s in &sim.land().settlements {
@@ -519,4 +525,45 @@ fn count_justice(sim: &Sim, content: &civ_content::ContentRegistry) {
             );
         }
     }
+}
+
+/// What lies thrown away whole at the save (`docs/briefs/salvage-trades.md`, its first reading:
+/// does a lived world ever wear an iron tool through?): kilograms of each discarded good on the
+/// households' heaps and on the polities' tips, with the ash beside, and how many heaps hold any.
+fn count_salvage(sim: &Sim, content: &civ_content::ContentRegistry) {
+    let pop = sim.people();
+    let name = |g: u16| {
+        content
+            .catalog
+            .goods
+            .get(usize::from(g))
+            .map_or_else(|| format!("good {g}"), |x| x.id.clone())
+    };
+    let mut heaps: BTreeMap<String, f64> = BTreeMap::new();
+    let (mut with, mut ash) = (0usize, 0.0);
+    for (_, h) in pop.households.iter() {
+        if !h.midden.discards.is_empty() {
+            with += 1;
+        }
+        ash += h.midden.ash_kg;
+        for &(g, kg) in &h.midden.discards {
+            *heaps.entry(name(g)).or_default() += kg;
+        }
+    }
+    let mut tips: BTreeMap<String, f64> = BTreeMap::new();
+    let (mut n, mut tip_ash) = (0usize, 0.0);
+    for p in &pop.polities {
+        for t in &p.tips {
+            n += 1;
+            tip_ash += t.ash_kg;
+            for &(g, kg) in &t.discards {
+                *tips.entry(name(g)).or_default() += kg;
+            }
+        }
+    }
+    println!(
+        "  heaps: {} households, {with} with discards, ash {ash:.0} kg; discards {heaps:.1?}",
+        pop.households.len()
+    );
+    println!("  tips: {n}, ash {tip_ash:.0} kg; discards {tips:.1?}");
 }

@@ -55,6 +55,7 @@ struct Args {
     known: bool,
     stop_trade: bool,
     no_sights: bool,
+    ties_room: Option<usize>,
 }
 
 fn args() -> Args {
@@ -78,6 +79,7 @@ fn args() -> Args {
         known: false,
         stop_trade: false,
         no_sights: false,
+        ties_room: None,
     };
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
@@ -122,6 +124,7 @@ fn args() -> Args {
             "--groups" => a.groups = value.parse().expect("--groups N"),
             // The last N settlements household-resolved (M9a slice DF, ADR-0032 §1).
             "--household" => a.household = value.parse().expect("--household N"),
+            "--ties-room" => a.ties_room = Some(value.parse().expect("--ties-room N")),
             other => panic!("unknown flag {other}"),
         }
     }
@@ -147,6 +150,9 @@ fn main() {
     band.min_size = band.min_size.min(a.people);
     if a.no_sights {
         content.people.params.style.seen_most = 0;
+    }
+    if let Some(room) = a.ties_room {
+        content.people.params.ties.room = room;
     }
     let started = Instant::now();
     let mut sim = match &a.load {

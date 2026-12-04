@@ -249,25 +249,17 @@ fn holders(sim: &Sim) -> Vec<String> {
     pop.polities
         .iter()
         .flat_map(|p| &p.laws)
-        .filter(|l| l.outcome == Some(Outcome::Passed))
-        .filter_map(|l| {
-            let h = l.holder?;
-            let by = if l.sponsor == h {
-                "themselves".to_owned()
-            } else {
-                pop.name_of(l.sponsor)
-            };
-            let how = match pop.records.get(&h).map(|r| (r.died, r.left)) {
-                Some((Some(_), _)) => "died",
-                Some((_, Some(_))) => "left the valley",
-                _ => "holds it",
-            };
-            let day = l.decided.map_or(0, SimTime::day_index);
-            Some(format!(
-                "day {day}: {} named by {by}; {:?}, {how}",
-                pop.name_of(h),
-                l.status
-            ))
+        .map(|l| {
+            let day = l.decided.map_or(-1, |t| i64::from(t.day_index()));
+            format!(
+                "LAW {:?} outcome={:?} status={:?} proposed={} decided={} holder={}",
+                l.kind,
+                l.outcome,
+                l.status,
+                l.proposed.day_index(),
+                day,
+                l.holder.is_some()
+            )
         })
         .collect()
 }

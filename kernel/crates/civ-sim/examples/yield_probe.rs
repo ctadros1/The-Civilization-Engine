@@ -21,6 +21,7 @@ fn main() -> ExitCode {
     let window = args.iter().any(|a| a == "--window");
     let buildings = args.iter().any(|a| a == "--buildings");
     let ties = args.iter().any(|a| a == "--ties");
+    let justice = args.iter().any(|a| a == "--justice");
     let live_years = args
         .iter()
         .position(|a| a == "--live")
@@ -45,7 +46,7 @@ fn main() -> ExitCode {
             None => ExitCode::FAILURE,
         };
     }
-    match run(&saves, window, buildings, ties) {
+    match run(&saves, window, buildings, ties, justice) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("yield_probe: {e}");
@@ -63,7 +64,13 @@ struct Year {
     soil: u32,
 }
 
-fn run(saves: &[PathBuf], window: bool, buildings: bool, ties: bool) -> Result<(), String> {
+fn run(
+    saves: &[PathBuf],
+    window: bool,
+    buildings: bool,
+    ties: bool,
+    justice: bool,
+) -> Result<(), String> {
     let root = civ_content::find_content_root(Path::new(env!("CARGO_MANIFEST_DIR")))
         .ok_or("content/ is not above the crate")?;
     let content = civ_content::load(&root)
@@ -83,6 +90,10 @@ fn run(saves: &[PathBuf], window: bool, buildings: bool, ties: bool) -> Result<(
         }
         if ties {
             count_ties(&sim, &content);
+            continue;
+        }
+        if justice {
+            count_justice(&sim, &content);
             continue;
         }
         for s in &sim.land().settlements {
@@ -429,4 +440,83 @@ fn count_ties(sim: &Sim, content: &civ_content::ContentRegistry) {
         kept[n - 1],
         pop.ties.let_go
     );
+}
+
+/// Breaches known against cases brought, law by law (plan §8 32, tenth item;
+/// `docs/briefs/dashboard-grades.md` §5, Justice): each polity's laws with the breaches counted
+/// (`compliance.broken`, and broken unaware), and for a stubble law the breaches someone saw
+/// (`stubble_breaches`), how many became a case, how many lapsed unbrought past the days a taking
+/// is remembered, the witnesses a breach had, and the cases under the law by how they ended.
+fn count_justice(sim: &Sim, content: &civ_content::ContentRegistry) {
+    use civ_agents::crime::CaseStage;
+    let pop = sim.people();
+    let day = sim.now().day_index();
+    let remember = i64::from(content.people.params.crime.remember_days);
+    let name = |id: PermanentId| {
+        sim.land()
+            .settlements
+            .iter()
+            .find(|s| s.id == id)
+            .map_or_else(|| format!("{id:?}"), |s| s.name.clone())
+    };
+    let mut all_cases: BTreeMap<String, usize> = BTreeMap::new();
+    for c in &pop.order.cases {
+        let kind = pop
+            .polities
+            .iter()
+            .flat_map(|p| p.laws.iter())
+            .find(|l| l.id == c.law)
+            .map_or_else(|| "no law (a taking)".to_owned(), |l| format!("{:?}", l.kind));
+        *all_cases.entry(kind).or_default() += 1;
+    }
+    println!("  cases {} in all, by the law's kind: {all_cases:?}", pop.order.cases.len());
+    for p in &pop.polities {
+        println!("  polity of {}:", name(p.settlement));
+        for l in &p.laws {
+            let cases: Vec<_> = pop.order.cases.iter().filter(|c| c.law == l.id).collect();
+            if cases.is_empty() && l.compliance.broken == 0 && l.compliance.broken_unaware == 0 {
+                continue;
+            }
+            let mut stages: BTreeMap<String, usize> = BTreeMap::new();
+            for c in &cases {
+                *stages.entry(format!("{:?}", c.stage)).or_default() += 1;
+            }
+            println!(
+                "    {:?} ({:?}): broken {} known, {} unaware; {} cases {stages:?}",
+                l.kind,
+                l.status,
+                l.compliance.broken,
+                l.compliance.broken_unaware,
+                cases.len()
+            );
+            let seen: Vec<_> = p.stubble_breaches.iter().filter(|b| b.law == l.id).collect();
+            if seen.is_empty() {
+                continue;
+            }
+            let brought = seen.iter().filter(|b| b.case.is_some()).count();
+            let lapsed = seen
+                .iter()
+                .filter(|b| b.case.is_none() && b.day < day - remember)
+                .count();
+            let witnesses = seen.iter().map(|b| b.seen_by.len()).sum::<usize>() as f64 / seen.len() as f64;
+            let lag: Vec<i64> = seen
+                .iter()
+                .filter_map(|b| {
+                    let id = b.case?;
+                    pop.order.cases.iter().find(|c| c.id == id).map(|c| c.opened - b.day)
+                })
+                .collect();
+            let found = cases.iter().filter(|c| c.stage == CaseStage::Found).count();
+            println!(
+                "      seen {} of {} broken ({:.1} %); brought {brought} ({:.1} % of seen, {:.1} % of broken); unbrought past remembering {lapsed}; witnesses a breach {witnesses:.2}; days to bring mean {:.1}; found {found} ({:.1} % of broken)",
+                seen.len(),
+                l.compliance.broken,
+                100.0 * seen.len() as f64 / f64::from(l.compliance.broken.max(1)),
+                100.0 * brought as f64 / seen.len() as f64,
+                100.0 * brought as f64 / f64::from(l.compliance.broken.max(1)),
+                lag.iter().sum::<i64>() as f64 / lag.len().max(1) as f64,
+                100.0 * found as f64 / f64::from(l.compliance.broken.max(1)),
+            );
+        }
+    }
 }

@@ -14511,6 +14511,12 @@ and M6a gives rivers a daily flow.
        probe; medium): as built, planning is serial and each household's effects apply before
        the next is planned.
     10. *Culture priors for founding groups: a brief* (plan §2, core loop 1; brief; small).
+        **Briefed (2026-12-04, `docs/briefs/culture-priors.md`, an agent's; the owner's
+        choice):** today groups differ only in their way of building and by sampling; option (a)
+        recommended, a content `culture` per group offsetting the founders' value and norm means
+        within their spread, the default unchanged. Found on the way: a child's value is drawn
+        around the content's mean, so a group's offset halves each generation at the
+        heritability of 0.5 (`civ-agents/src/values.rs`, the child's draw); the brief says so.
     11. *Lightning as a fire cause: a brief* (ADR-0022 "Revisit when: a source gives a
         lightning rate", met by research 03-09; brief; small to medium). **Briefed (2026-12-04,
         `docs/briefs/lightning.md`, an agent's; the owner's choice):** option (a) recommended,

@@ -14139,6 +14139,10 @@ and M6a gives rivers a daily flow.
         failed once), and the seedless with neither wait on part C (a common store) or seed
         given rather than lent. **Decided by Claude under standing owner authority
         (2026-12-04):** promoted after the chain and a long run, as the brief says.
+        **Part C waits (2026-12-04):** the store lending for seed works through the polity's
+        store laws, which the notables' gate measures and which fail it from `c893454e` on (the
+        fifteenth item); built now, its effect could not be read from the gate. Taken up once the
+        owner has chosen there.
     13. *World 1's fall: seed kept for a growing plan while the food to reach the harvest was
         short* (probe; added 2026-12-04, from long run 47177094014's world 1). Otterfield (25
         households, 97 people) lost 76 dead and 21 gone in year 48, Heronhollow 28 more. **What

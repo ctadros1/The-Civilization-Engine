@@ -19,14 +19,29 @@ use civ_sim::{Sim, persist};
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let window = args.iter().any(|a| a == "--window");
+    let live_years = args
+        .iter()
+        .position(|a| a == "--live")
+        .and_then(|i| args.get(i + 1))
+        .and_then(|y| y.parse::<u32>().ok());
     let saves: Vec<PathBuf> = args
         .iter()
-        .filter(|a| !a.starts_with("--"))
+        .filter(|a| !a.starts_with("--") && a.parse::<u32>().is_err())
         .map(PathBuf::from)
         .collect();
     if saves.is_empty() {
         eprintln!("usage: yield_probe <save> [<save> ...]");
         return ExitCode::FAILURE;
+    }
+    if let Some(years) = live_years {
+        return match saves.first().map(|s| live(s, years)) {
+            Some(Ok(())) => ExitCode::SUCCESS,
+            Some(Err(e)) => {
+                eprintln!("yield_probe: {e}");
+                ExitCode::FAILURE
+            }
+            None => ExitCode::FAILURE,
+        };
     }
     match run(&saves, window) {
         Ok(()) => ExitCode::SUCCESS,
@@ -226,6 +241,93 @@ fn after_window(sim: &mut Sim, content: &civ_content::ContentRegistry) -> Result
              {fallow:.1}",
             s.name
         );
+    }
+    Ok(())
+}
+
+/// Lives the save `save` for `years` years, printing each calendar year per settlement: the
+/// ground sown that season (read the day after the window closes), and at the year's turn its
+/// people, its households' food in days, and the deaths of the year by cause.
+fn live(save: &Path, years: u32) -> Result<(), String> {
+    use civ_core::time::{DAYS_PER_YEAR, MINUTES_PER_DAY};
+    use civ_land::fields::FieldStage;
+    let root = civ_content::find_content_root(Path::new(env!("CARGO_MANIFEST_DIR")))
+        .ok_or("content/ is not above the crate")?;
+    let content = civ_content::load(&root)
+        .registry
+        .ok_or("the content does not load")?;
+    println!("carry_days {}", content.people.params.farm.carry_days);
+    let crop = content.catalog.crops.first().ok_or("no crop")?;
+    let mut sim = persist::load(save, &content).map_err(|e| format!("{}: {e}", save.display()))?;
+    sim.set_speed(civ_sim::SPEED_MAX)
+        .map_err(|e| e.to_string())?;
+    if sim.now().minutes().rem_euclid(MINUTES_PER_DAY) != 0 {
+        sim.advance_to_midnight().map_err(|e| e.to_string())?;
+    }
+    let end = sim.now().day_index() + i64::from(years) * DAYS_PER_YEAR;
+    let mut sown: BTreeMap<PermanentId, f64> = BTreeMap::new();
+    while sim.now().day_index() < end {
+        sim.advance_minutes(MINUTES_PER_DAY)
+            .map_err(|e| e.to_string())?;
+        let day = sim.now().day_index();
+        let doy = day.rem_euclid(DAYS_PER_YEAR);
+        let year = day.div_euclid(DAYS_PER_YEAR);
+        if doy == i64::from(crop.sow_until_day) + 1 {
+            sown.clear();
+            for f in &sim.land().fields {
+                if f.stage == FieldStage::Sown && f.sown_day >= year * DAYS_PER_YEAR {
+                    if let Some(s) = sim
+                        .people()
+                        .household(f.household)
+                        .and_then(|h| h.settlement)
+                    {
+                        *sown.entry(s).or_default() += f.area_ha();
+                    }
+                }
+            }
+        }
+        if doy != 0 {
+            continue;
+        }
+        let pop = sim.people();
+        println!("== {}", sim.date());
+        for s in &sim.land().settlements {
+            let (mut people, mut kcal) = (0usize, 0.0);
+            for (_, h) in pop.households.iter() {
+                if h.settlement == Some(s.id) {
+                    people += h.members.len();
+                    kcal += civ_agents::population::stores_now(
+                        h,
+                        sim.now(),
+                        &content.people.params,
+                        &content.catalog.goods,
+                    )
+                    .iter()
+                    .zip(&content.catalog.goods)
+                    .map(|(kg, g)| kg.max(0.0) * g.kcal_per_kg)
+                    .sum::<f64>();
+                }
+            }
+            let mut deaths: BTreeMap<String, u32> = BTreeMap::new();
+            for r in pop.records.values() {
+                if let Some((t, cause)) = r.died
+                    && t.day_index().div_euclid(DAYS_PER_YEAR) == year - 1
+                    && r.residence_at(t) == Some(s.id)
+                {
+                    *deaths.entry(format!("{cause:?}")).or_default() += 1;
+                }
+            }
+            let sown_ha = sown.get(&s.id).copied().unwrap_or(0.0);
+            if people == 0 && deaths.is_empty() && sown_ha == 0.0 {
+                continue;
+            }
+            let days = kcal
+                / (people.max(1) as f64 * content.people.params.household.daily_kcal_per_person);
+            println!(
+                "  {}: sown {sown_ha:.1} ha; {people} people, food {days:.0} days; died {:?}",
+                s.name, deaths
+            );
+        }
     }
     Ok(())
 }

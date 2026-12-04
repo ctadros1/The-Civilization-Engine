@@ -14106,7 +14106,39 @@ and M6a gives rivers a daily flow.
         from grain given to them in the window, where they had none; Sedgestead sows 44.8 and
         44.5 ha in years 42 and 43 against 43.0 and 39.5; year 43's dead 51 against 61 (36
         before either), moved or left 12 against 12. One sample, within the spread the A/B
-        already showed. Part B (seed lent in grain through the credit book) is next.
+        already showed. Part B (seed lent in grain through the credit book) is next. **Part A
+        revised and part B built (2026-12-04, same branch):** part A now takes only grain beyond
+        what the household eats until its harvest (`grain_for_seed`; the first build took food
+        grain and households living on it reconsidered on their outlook: research 08-02 §2.3, in
+        a crisis seed is eaten). Part B asks the seed short of the unsown ground it holds, in the
+        crop's grain, through `weigh_borrowing` (keepers lend in notes as before); new ground
+        the plan wants is not borrowed for. Tests: one each for A and B (B fails with the ask
+        off). A hiring test's fixture now sets its own premise (short of hands) rather than
+        finding it in the world. Replays of A and B together on worlds 1 and 2 are next.
+    13. *World 1's fall: seed kept for a growing plan while the food to reach the harvest was
+        short* (probe; added 2026-12-04, from long run 47177094014's world 1). Otterfield (25
+        households, 97 people) lost 76 dead and 21 gone in year 48, Heronhollow 28 more. **What
+        the probes show** (saves of 1 April years 47 and 48): on 1 January of year 48 Otterfield
+        held 8,620 kg of grain and 6,354 kg of seed, set aside at threshing for 45 ha (39.5 sown
+        in year 47). Reaching the August harvest takes about 15,000 kg, so the seed kept was
+        about the food short. By 2 April 20 of 25 households held 2 to 8 days of food, kept
+        alive by gifts from six (1883 gave 954 person-days from 1 January, 1251 545); the givers
+        were drained in the second half of April (1251 357 days on 2 April, 4 on 1 May; 1725
+        756 and 9 on 4 May). The outlook reviews from 2 May then found nothing to wait on: 14
+        households made giving-up moves in two weeks, leaving 370 to 6,011 kg of goods behind,
+        and those who stayed starved in June and July with the fields sown. The flood
+        (19 January) and spoilage are not the cause. **The open question:** seed is never eaten
+        here, so a village whose food runs out before the harvest starves or leaves with its
+        seed in store. Research 08-02 keeps next year's seed at threshing and lets the deficit
+        stand (§9.1: a harvest 30 % lower turns +190 kg into -458 kg after seed), but its crisis
+        rule (§2.3) is that households *can eat seed*, at the cost of the next sowing unless seed
+        is borrowed or redistributed (which `seed-for-sowing.md` part B now does), and its
+        planning keeps a *minimum viable* reserve first. So the likely change is not keeping
+        less at threshing but eating seed as a last resort: a household out of food eats its
+        seed beyond a minimum reserve before it weighs leaving, then the rest before it starves.
+        What "minimum" is (the ground it sowed last, or the seed for the ground its hands can
+        sow) is the brief's question. Brief first; it changes who eats, so a chain and a long
+        run before promotion. Small to medium.
     **Carried:** 30's eighth, done (2026-12-03); long run 47177094014 on `48a8e6ce` answered the
     fourth item (not due) and read the watched rows; its world 1's fall is being replayed.
     **Speed:** nothing over budget (bench 46681601317).

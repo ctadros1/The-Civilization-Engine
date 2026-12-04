@@ -3119,6 +3119,47 @@ fn hired_sowing_pays_from_the_spare_for_the_work_the_seed_allows_and_nothing_onc
             x.stores[crop.seed_good] = 2.0;
         }
     }
+    // Short of hands for the ground it has prepared: how much ground and how many hands the
+    // household has is the world's, so the premise is set rather than found. Its other fields are
+    // prepared too, and neighbours' ground is made its own and prepared until its hands fall
+    // short of sowing it.
+    let mut spare_ground: Vec<PermanentId> = sim
+        .land()
+        .fields
+        .iter()
+        .filter(|f| {
+            neighbours.contains(&f.household) && usize::from(f.crop) == rules.people.farm.crop
+        })
+        .map(|f| f.id)
+        .collect();
+    spare_ground.reverse();
+    loop {
+        sim.people_mut_for_tests().forget_views();
+        if sim
+            .with_ctx_for_tests(|pop, ctx| pop.field_hire_for_tests(ctx, employer))
+            .is_some()
+        {
+            break;
+        }
+        let more = spare_ground
+            .pop()
+            .expect("ground enough to be short of hands for");
+        for f in sim.land_mut_for_tests().fields.iter_mut() {
+            if f.id == more || (fields.contains(&f.id) && f.id != field) {
+                f.household = employer;
+                f.holder = civ_land::Party::Household(employer);
+                f.stage = civ_land::FieldStage::Prepared;
+                f.broken = true;
+                f.work_h = 0.0;
+            }
+        }
+        fields.push(more);
+    }
+    // The offer is for the first of its fields to sow, all prepared alike: the work is done there.
+    let field = sim
+        .with_ctx_for_tests(|pop, ctx| pop.field_hire(ctx, employer))
+        .map(|h| h.field)
+        .expect("it offers sowing");
     let hand = sim
         .people()
         .people

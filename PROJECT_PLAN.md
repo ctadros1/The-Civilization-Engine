@@ -14440,6 +14440,10 @@ and M6a gives rivers a daily flow.
     10. *A world created with a chosen known-technology set* (plan §2, core loop 1; §9's
         "start point configurable"; brief, then build; medium): `NewWorld` has no techniques;
         brief whether a later start also needs tools, goods and buildings to match.
+        **Briefed (2026-12-04, `docs/briefs/start-technology.md`, an agent's; the owner's
+        choice):** option (a) recommended, a content "start" adding techniques founders bring
+        (each with a share), chosen in the Create dialog, the default unchanged; tools already
+        follow knowledge at founding, and the rest is left to emerge.
     11. *Shared ditches: are 374 ditches many where one would serve?* (§9 "Left: shared ditches
         and trapped rain"; probe; small). With 2.
     12. *Gate C's household day: where the extra work comes from* (§8 32's fourth; ADR-0032

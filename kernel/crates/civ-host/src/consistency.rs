@@ -40,8 +40,10 @@ pub const SIZE: u32 = 768;
 pub const RUN_YEAR: i64 = 3;
 /// Runs in each mode from each fixture.
 /// Ten since 2026-11-01 (PROJECT_PLAN §9): five could not tell a few percent apart from one high
-/// sample at the coast's spread of the Gini of goods.
-pub const RUNS: usize = 10;
+/// sample at the coast's spread of the Gini of goods. Twenty since 2026-12-04: at ten, one run in
+/// which a household lent away its harvest's spare (a loan is goods out of its stores) moved the
+/// coast's mean past its tolerance.
+pub const RUNS: usize = 20;
 /// Detailed runs from each fixture when calibrating.
 pub const CALIBRATION_RUNS: usize = 8;
 /// Standard errors of the difference of two means of [`RUNS`] runs each, at the Detailed spread,

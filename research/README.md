@@ -1,6 +1,6 @@
 # Research topics
 
-179 deep-research topics across 16 domains, from the simulation engine to how each part of a society works. 169 are needed before v1 (M0–M8); the rest come after. Priorities: 100 High, 72 Medium, 7 Low.
+180 deep-research topics across 16 domains, from the simulation engine to how each part of a society works. 170 are needed before v1 (M0–M8); the rest come after. Priorities: 100 High, 72 Medium, 8 Low.
 
 ## Research files
 

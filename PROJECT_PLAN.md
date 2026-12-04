@@ -14268,6 +14268,15 @@ and M6a gives rivers a daily flow.
        47177094014, each in the collapsing world; 31's "Not due: as 30 left it" rests on 30's
        none. What each was, and whether a journey of more than a day would have saved anyone.
        Building giving up's slice 2 would add a save record and amend ADR-0018: briefed first.
+       **Probed (2026-12-04): none on today's code.** World 1 of the dashboard was lived again
+       from its year-46 save to year 51 with a trace on every plan held by the day's bound
+       (scratch branch `claude/yield-probe`, `TCE_HELD_PROBE`). The fall came as before:
+       Otterfield's 96 people moved to Rushford (12 people) in year 48, and 59 starved there
+       that year, though Rushford held 280 days of food on 1 January of year 49. No plan was
+       held by the bound: every move made was within a day's walk. The long runs' 5 and 9 were
+       on older code (`d02aa0c3`, `48a8e6ce`). So a journey of more than a day would not have
+       changed this fall; slice 2 is not needed for it, and the fall stays one of crowding a
+       small neighbour (the destination-crowding brief, the owner's).
     6. *Do households build anything but huts?* (probe). The M8 demo found no household frame
        (a new home waits until spare goods times `HOUSE_INVESTMENT_SHARE` pay for all of it);
        not counted in the 50-year worlds since. Small. **Done (2026-12-04), answer no.** The

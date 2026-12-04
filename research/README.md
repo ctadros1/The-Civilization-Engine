@@ -177,7 +177,7 @@ When a report changes a decision, update `PROJECT_PLAN.md` and its decisions log
 | 11-11 | [Fortifications: forms, costs and effectiveness](11-architecture-construction/11-fortifications.md) | Architecture and construction | Medium |
 | 06-06 | [Visual culture: emblems, flags, heraldry, clothing and ornament](06-culture-society/06-visual-culture.md) | Culture and society | Low |
 
-### M6: Towns & their troubles (21)
+### M6: Towns & their troubles (22)
 
 | ID | Topic | Domain | Priority |
 |---|---|---|---|
@@ -202,6 +202,7 @@ When a report changes a decision, update `PROJECT_PLAN.md` and its decisions log
 | 13-09 | [Social and economic consequences of war](13-diplomacy-war/09-war-consequences.md) | Diplomacy and war | Medium |
 | 14-05 | [Interior mapping and fake interiors](14-rendering/05-interior-mapping.md) | Unreal Engine rendering and pipeline | Medium |
 | 11-13 | [Interior layouts and room use](11-architecture-construction/13-interior-programs.md) | Architecture and construction | Low |
+| 03-09 | [Lightning on buildings: how often a building is struck and how often a strike burns it](03-world/09-lightning.md) | World and environment | Low |
 
 ### M7: Politics deepens (5)
 
@@ -249,7 +250,6 @@ When a report changes a decision, update `PROJECT_PLAN.md` and its decisions log
 | 11-14 | [Modern construction: iron and steel frames, reinforced concrete, glass, elevators and the tall building](11-architecture-construction/14-modern-construction.md) | Architecture and construction | Medium |
 | 12-10 | [Modern waste: refuse, collection, disposal, sewage treatment and industrial residues](12-services-infrastructure/10-modern-waste.md) | City services and infrastructure | Medium |
 | 03-08 | [Judging a failing source and searching for ore: depletion, giving up and prospecting](03-world/08-depletion-and-prospecting.md) | World and environment | Medium |
-| 03-09 | [Lightning on buildings: how often a building is struck and how often a strike burns it](03-world/09-lightning.md) | World and environment | Low |
 | 12-11 | [What leaks out of a worn sewer: exfiltration, how far it reaches and what it depends on](12-services-infrastructure/11-sewer-exfiltration.md) | City services and infrastructure | Medium |
 | 12-12 | [What a sewage farm's produce and its workers carry: crops, handling and the guidance](12-services-infrastructure/12-sewage-farm-exposure.md) | City services and infrastructure | Medium |
 

@@ -14240,6 +14240,19 @@ and M6a gives rivers a daily flow.
     3. *World 1's recurring fall: what remains of its cause* (probe). The protected seed is a
        part of it, not its cause (31's thirteenth); a fourth fall in five long runs. Read year
        47's sown area and yield against its mouths from the kept saves. Small to medium.
+       **Probed (2026-12-04, scratch `claude/yield-probe`, `yield_probe`; saves of long run
+       47177094014 on `48a8e6ce`):** a plan that covers one year and no more, met by two lean
+       seasons in a row. Otterfield's fields gave 860 to 940 kg/ha in years 40 to 45 and 590
+       and 529 in years 46 and 47 (the season limiting 137 of 141 and 150 of 155 fields), about
+       20.5 t a year against 25 t needed. Hands never bound the plan (they allowed 53 to 66 ha
+       against needs of 38 to 52; 0 to 6 households of 24 to 31 bound). Replayed on today's code
+       through the window, it sowed 39.5 of 46.0 ha planned in year 46 and 40.2 of 44.1 in year
+       47, with no prepared ground left unsown. A year below the plan's caution (0.8 of the
+       yield expected) came in 6 of years 22 to 47, about the 10th to 30th percentile the
+       content intends; two in a row come about once in twenty years, and nothing is planned to
+       carry food beyond one year. Research 08-20 (carryover rule; design prior 0 to 90 days of
+       a household's food beyond the interval between harvests) has a precautionary stock the
+       content does not. Next: item 13.
     4. *Gate C again: the household day against Detailed* (report only). Last run failed
        (2026-10-21, §7); the long suite runs `consistency` without `--household`, so six weeks of
        changes have not been checked there. Small; any fix it leads to is gated.
@@ -14262,6 +14275,12 @@ and M6a gives rivers a daily flow.
     11. *Filter the chronicle* (plan §2: "filterable"), in the web over what is loaded, by kind and
         settlement. No wire change. Small.
     12. *The camera follows the person selected* (plan §2). Web only. Small.
+    13. *A precautionary carryover: a brief* (added 2026-12-04 from the third item). Whether a
+        household plans to grow and keep some days of food beyond its year (08-20: 0 to 90 days,
+        a design prior), how it is kept apart from the year's food and the seed, and what it
+        costs in hands and ground. It changes who eats, so a brief, then a build measured by
+        replays from world 1's year-46 save and a long run; promoted only once item 15 of 31 is
+        decided. Medium.
     **The owner's (main's workflow):** the long suite stops at its first failing gate
     (`set -euo pipefail` over consistency, notables and dashboard), which is how the notables'
     failure went unseen behind Gate B's; running all three and failing at the end is a change

@@ -843,20 +843,28 @@ impl Land {
         self.flood_revision = self.flood_revision.wrapping_add(1);
     }
 
+    /// The deepest water today over any building or field (at its centre's cell), metres; 0
+    /// when none is under water. A flood episode keeps the deepest of its days (the record of
+    /// its peak depth).
+    pub fn deepest_flood_over_works(&self, map: &WorldMap) -> f32 {
+        let depths = &self.flood_depths;
+        let buildings = self.buildings.iter().map(|b| {
+            let (bx, by) = b.spec.footprint.centre();
+            flood_depth_at(depths, map, f64::from(bx) / 100.0, f64::from(by) / 100.0)
+        });
+        let fields = self.fields.iter().map(|f| {
+            let (fx, fy) = f.rect.centre_m();
+            flood_depth_at(depths, map, f64::from(fx), f64::from(fy))
+        });
+        buildings.chain(fields).fold(0.0, f32::max)
+    }
+
     /// Advances wet-building and submerged-crop exposure once per calendar day.
     fn flood_exposure_day(&mut self, map: &WorldMap) {
-        let cell_size = f64::from(map.cell_size_m).max(1e-3);
-        let mw = map.width as usize;
-        let mh = map.height as usize;
-
+        let depths = &self.flood_depths;
         for b in &mut self.buildings {
             let (bx, by) = b.spec.footprint.centre();
-            let cx =
-                ((f64::from(bx) / 100.0 / cell_size).floor() as usize).min(mw.saturating_sub(1));
-            let cy =
-                ((f64::from(by) / 100.0 / cell_size).floor() as usize).min(mh.saturating_sub(1));
-            let idx = cy * mw + cx;
-            let depth_m = self.flood_depths.get(idx).copied().unwrap_or(0.0);
+            let depth_m = flood_depth_at(depths, map, f64::from(bx) / 100.0, f64::from(by) / 100.0);
             if depth_m > 0.0 {
                 let depth_cm = (depth_m * 100.0).round().min(u16::MAX as f32) as u16;
                 b.last_flood_depth_cm = b.last_flood_depth_cm.max(depth_cm);
@@ -868,10 +876,7 @@ impl Land {
 
         for f in &mut self.fields {
             let (fx, fy) = f.rect.centre_m();
-            let cx = ((f64::from(fx) / cell_size).floor() as usize).min(mw.saturating_sub(1));
-            let cy = ((f64::from(fy) / cell_size).floor() as usize).min(mh.saturating_sub(1));
-            let idx = cy * mw + cx;
-            let depth_m = self.flood_depths.get(idx).copied().unwrap_or(0.0);
+            let depth_m = flood_depth_at(depths, map, f64::from(fx), f64::from(fy));
             if depth_m > 0.0 {
                 let depth_cm = (depth_m * 100.0).round().min(u16::MAX as f32) as u16;
                 f.last_flood_depth_cm = f.last_flood_depth_cm.max(depth_cm);
@@ -2042,6 +2047,17 @@ impl Land {
 /// hold `block` (stock, units; the stock at which the rate is half `max_rate`, units), as
 /// [`Land::gather_around`] takes it: at each of a dozen small steps the richest patch, at the rate
 /// its own stock gives. The stocks are drawn down as it goes.
+/// Today's flood depth at a point (metres) in `depths` (one per cell), read at the cell holding
+/// it, as a building's or a field's exposure reads it.
+fn flood_depth_at(depths: &[f32], map: &WorldMap, x_m: f64, y_m: f64) -> f32 {
+    let cell_size = f64::from(map.cell_size_m).max(1e-3);
+    let mw = map.width as usize;
+    let mh = map.height as usize;
+    let cx = ((x_m / cell_size).floor() as usize).min(mw.saturating_sub(1));
+    let cy = ((y_m / cell_size).floor() as usize).min(mh.saturating_sub(1));
+    depths.get(cy * mw + cx).copied().unwrap_or(0.0)
+}
+
 fn harvest_steps(block: &mut [(f64, f64)], max_rate: f64, efficiency: f64, hours: f64) -> f64 {
     const STEPS: u32 = 12;
     let dt = hours.max(0.0) / f64::from(STEPS);

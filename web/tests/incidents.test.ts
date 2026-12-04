@@ -5,6 +5,7 @@ import {
   INCIDENT_KINDS,
   chronicleKeeps,
   curveBars,
+  floodDepthLine,
   kindClass,
   stepText,
   stepWhen,
@@ -120,5 +121,16 @@ describe("the chronicle's filter", () => {
   it("covers every link code the kernel sends, once", () => {
     const codes = CHRONICLE_KINDS.flatMap((k) => k.codes ?? []).sort((a, b) => a - b);
     expect(codes).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+  });
+});
+
+describe("a flood's page", () => {
+  it("says the deepest water over a building or a field, and nothing when it reads 0", () => {
+    expect(floodDepthLine({ peakDepthM: 0.6234 })).toBe("Deepest water over a building or a field: 0.62 m");
+    expect(floodDepthLine({ peakDepthM: 1.5 })).toBe("Deepest water over a building or a field: 1.50 m");
+    expect(floodDepthLine({ peakDepthM: 0.001 })).toBe("Deepest water over a building or a field: under 0.01 m");
+    // None came over one, or the flood was saved before its depth was kept.
+    expect(floodDepthLine({ peakDepthM: 0 })).toBeNull();
+    expect(floodDepthLine({ peakDepthM: Number.NaN })).toBeNull();
   });
 });

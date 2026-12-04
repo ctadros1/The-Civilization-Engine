@@ -14483,6 +14483,19 @@ and M6a gives rivers a daily flow.
     12. *Gate C's household day: where the extra work comes from* (§8 32's fourth; ADR-0032
         "Revisit when"; probe; medium; low gate risk): the excess by block and activity on both
         fixtures; whether a prior closes it or ADR-0032's condition is met (then the owner's).
+        **Probed (2026-12-04, scratch `claude/gatec-split`, homelab run 47410629990: Gate C
+        with `--household`, each run's hours a person-day by behaviour; 20 runs a mode a
+        fixture):** the household day rests 1.5 hours less (Rest 2.39 against 3.91 and 2.53
+        against 4.11, −39 % on both fixtures, against a spread of 0.02) and spends it on
+        socializing (+0.83 and +0.92 h), farming (+0.20 and +0.33), sleep (+0.35 and +0.23) and
+        ditching (+0.04 and +0.08); walking, play, gathering, making and water are within a few
+        per cent. So Gate C's "work" excess is mostly farming and ditching, and its "leisure"
+        shortfall is rest lost net of socializing gained: the household day's blocks give
+        socializing and farming what the minute's gives rest. **Also found:** the 20 household
+        runs of each fixture are identical, figure for figure: the tie-break stream does not
+        reach the household-resolved day, so its side of Gate C has no spread and one run would
+        do. Next: read where the household day allots rest against socializing (the evening and
+        idle blocks) before any prior; the household day stays no default (ADR-0032 §5).
     **Checked and left out:** the Epidemics row (a disease on a fixed day was decided against;
     imports from off the map are giving up's slice 4, the owner's); the sewage farm (blocked);
     §8 23's fourteenth to twenty-first (the owner's); people on the delta stream, trapped rain

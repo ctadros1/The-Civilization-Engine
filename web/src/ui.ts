@@ -100,6 +100,7 @@ import {
   spreadText,
   yearRows,
 } from "./wealth.js";
+import { peopleChartLabel, peopleLine, peopleSummary, peopleYearRows } from "./settlement-page.js";
 import { fuelText, monthRows, yearRows as weatherYearRows } from "./weather.js";
 import { HostError } from "./net/client.js";
 import { COMMAND_CONTROLS, handOverChoices, lockControls, mayCommand, roleWords } from "./viewers.js";
@@ -156,6 +157,10 @@ export interface Actions {
   setFollowing(on: boolean): void;
   /** Centre the map on a settlement; under resolution by focus, it is lived in detail. */
   focusSettlement(id: number): void;
+  /** Open a settlement's page in the side panel and centre the map on it (plan §2, §8 34), or
+   * close it to show again what the panel showed before. */
+  openSettlement(id: number): void;
+  closeSettlement(): void;
   /** Settlements away from the focus lived by household, or not (wire 1.93, ADR-0032 §6). */
   setResolutionByFocus(on: boolean): void;
   /** Hold a settlement in detail under resolution by focus, or let it go. */
@@ -1519,7 +1524,7 @@ export function bindUi(store: Store, actions: Actions): void {
             "p",
             { className: "person-sub" },
             "Lives at ",
-            link(p.settlementName, () => actions.focusSettlement(p.settlement)),
+            link(p.settlementName, () => actions.openSettlement(p.settlement)),
           ),
         );
       }
@@ -1727,6 +1732,148 @@ export function bindUi(store: Store, actions: Actions): void {
     }
     return nodes;
   };
+  // ---- Line charts: the wealth panel's Ginis, a settlement's people a year -----------------
+  const LINE_W = 220;
+  const LINE_H = 48;
+  /** An SVG chart of `lines` (class, polyline points) in a LINE_W × LINE_H box, named `label`. */
+  const lineChart = (className: string, label: string, lines: [string, string][]): SVGSVGElement => {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", `0 0 ${LINE_W} ${LINE_H}`);
+    svg.setAttribute("class", className);
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", label);
+    for (const [key, points] of lines) {
+      const line = document.createElementNS(ns, "polyline");
+      line.setAttribute("points", points);
+      line.setAttribute("class", key);
+      svg.append(line);
+    }
+    return svg;
+  };
+
+  // ---- A settlement's page (plan §2, "every entity has a timeline"; §8 34) ---------------
+  /** The key of the settlement's page last drawn: it is drawn again only when what it shows
+   * changes. */
+  let renderedSettlementKey = "";
+  /** What a settlement's page shows, as plain data: its key is what it is memoized on. The words
+   * are the kernel's (its brief); the people a year and the Ginis are the wealth reply's. */
+  const settlementView = (state: AppState, id: number) => {
+    const s = state.snapshot?.settlements.find((x) => x.id === id) ?? null;
+    const wealth = state.wealth?.settlements.find((x) => x.settlement === id) ?? null;
+    return {
+      id,
+      brief: s,
+      bands: (state.snapshot?.bands ?? []).filter((b) => b.from === id).map((b) => b.words),
+      wealth,
+      wealthRead: state.wealth !== null,
+      wealthError: state.wealthError,
+      mapAvailable: state.mapAvailable,
+    };
+  };
+  const settlementPageNodes = (view: ReturnType<typeof settlementView>): Node[] => {
+    const close = el("button", { className: "icon", text: "×" });
+    close.type = "button";
+    close.setAttribute("aria-label", "Close the settlement's page");
+    close.title = "Close (Esc): back to what was shown before";
+    close.addEventListener("click", () => actions.closeSettlement());
+    const s = view.brief;
+    if (!s) {
+      return [
+        el("div", { className: "person-head settlement-head" }, el("h3", { text: "Settlement" }), close),
+        el("p", { className: "empty", text: "This settlement is not in this world." }),
+      ];
+    }
+    const nodes: Node[] = [
+      el("div", { className: "person-head settlement-head" }, el("h3", { text: s.name }), close),
+      el("p", {
+        className: "person-sub settlement-founded",
+        text: `Founded ${formatSimMinute(s.foundedMinute)}${s.founding ? `, ${s.founding}` : ""}.`,
+      }),
+    ];
+    const abandoned = s.abandonedMinute >= 0;
+    const now: (Node | string)[] = [
+      abandoned
+        ? `Abandoned ${formatSimMinute(s.abandonedMinute)}`
+        : `${s.population} ${s.population === 1 ? "person" : "people"} · food for ${formatDays(s.foodDays)}`,
+      s.harvestKg > 0 && !abandoned ? ` · harvest so far ${formatKg(s.harvestKg)}` : "",
+      s.foodShort && !abandoned ? el("span", { className: "badge warn", text: "short of food" }) : "",
+      s.householdResolved ? el("span", { className: "badge", text: "lived by household" }) : "",
+    ];
+    if (view.mapAvailable) now.push(" · ", link("Locate", () => actions.focusSettlement(s.id)));
+    nodes.push(el("p", { className: "settlement-now" }, ...now));
+    // Its brief's words, as the list of settlements gives them.
+    const words = el("div", { className: "settlement-words" });
+    if (s.year) words.append(el("p", { className: "since", text: `In the past year: ${s.year}.` }));
+    if (s.contacts) {
+      words.append(el("p", { className: "since contacts", text: `Between settlements, ${s.contacts}.` }));
+    }
+    for (const c of s.coalitions) words.append(el("p", { className: "since coalition", text: `${c}.` }));
+    if (s.style) words.append(el("p", { className: "since style", text: `Building: ${s.style}.` }));
+    for (const b of view.bands) words.append(el("p", { className: "since band", text: `${b}.` }));
+    if (words.childElementCount > 0) nodes.push(words);
+    // Its people a year (wire 1.118).
+    nodes.push(el("h4", { text: "People a year" }));
+    const w = view.wealth;
+    const years = w?.peopleYears ?? [];
+    if (years.length > 0) {
+      const { points, top } = peopleLine(years, LINE_W, LINE_H);
+      nodes.push(
+        el(
+          "figure",
+          { className: "gini-figure people-figure" },
+          lineChart("gini-chart people-chart", peopleChartLabel(years), [["people-line", points]]),
+          el(
+            "figcaption",
+            {},
+            el("span", { className: "key people-line", text: "people" }),
+            el("span", { className: "aside", text: ` · at each year's start, 0 to ${top}` }),
+          ),
+        ),
+        el("p", { className: "record people-summary", text: peopleSummary(years) }),
+      );
+      const head = el(
+        "tr",
+        {},
+        ...["Year", "At the start", "Born", "Died", "Came", "Went", "At the end"].map((h) =>
+          el("th", { text: h }),
+        ),
+      );
+      const rows = peopleYearRows(years).map((r) =>
+        el(
+          "tr",
+          {},
+          ...[r.year, r.start, r.born, r.died, r.came, r.went, r.end].map((v) => el("td", { text: v })),
+        ),
+      );
+      nodes.push(
+        el(
+          "div",
+          { className: "table-scroll" },
+          el("table", { className: "statements people-years" }, el("thead", {}, head), el("tbody", {}, ...rows)),
+        ),
+      );
+    } else if (view.wealthError && !view.wealthRead) {
+      nodes.push(el("p", { className: "form-error", text: `Its years could not be read: ${view.wealthError}` }));
+    } else if (!view.wealthRead) {
+      nodes.push(el("p", { className: "empty", text: "Asking the host…" }));
+    } else {
+      nodes.push(
+        el("p", {
+          className: "aside",
+          text: "Its people are counted at each year's end; none has ended here yet.",
+        }),
+      );
+    }
+    // Its wealth at each year's end, as the wealth panel draws it.
+    const gini = w ? giniChart(w) : null;
+    if (gini) nodes.push(el("h4", { text: "Wealth at each year's end" }), gini);
+    if (view.wealthError && view.wealthRead) {
+      nodes.push(el("p", { className: "note", text: `Not up to date: ${view.wealthError}` }));
+    }
+    return nodes;
+  };
+
   // ---- A building's page (plan §2, core loop 3) -----------------------------------------
   /** The key of the building's page last drawn: it is drawn again only when what it shows changes. */
   let renderedBuildingKey = "";
@@ -1785,7 +1932,7 @@ export function bindUi(store: Store, actions: Actions): void {
     ];
     if (view.settlement) {
       const { id, name: place } = view.settlement;
-      whose.push(" · at ", link(place, () => actions.focusSettlement(id)));
+      whose.push(" · at ", link(place, () => actions.openSettlement(id)));
     }
     if (view.mapAvailable) {
       const [x, y] = view.at;
@@ -1839,6 +1986,19 @@ export function bindUi(store: Store, actions: Actions): void {
     const world = state.snapshot?.world ?? null;
     const sel = state.selected;
     const page = state.building;
+    if (world && !page && state.settlementPage !== null) {
+      const view = settlementView(state, state.settlementPage);
+      const key = JSON.stringify(view);
+      if (key === renderedSettlementKey) return;
+      renderedSettlementKey = key;
+      renderedBuildingKey = "";
+      // What the panel showed before is drawn afresh when the page closes.
+      renderedSelection = undefined;
+      peopleKey = "";
+      peopleBody.replaceChildren(...settlementPageNodes(view));
+      return;
+    }
+    renderedSettlementKey = "";
     if (world && page) {
       const view = buildingView(state, page);
       const key = JSON.stringify(view);
@@ -1934,7 +2094,7 @@ export function bindUi(store: Store, actions: Actions): void {
       el(
         "p",
         {},
-        link(s.name, () => actions.focusSettlement(s.id)),
+        link(s.name, () => actions.openSettlement(s.id)),
         s.householdResolved ? el("span", { className: "badge", text: "lived by household" }) : "",
         byFocus && s.abandonedMinute < 0 ? pinButton(s.id) : "",
         ` · ${s.population} people · food for ${formatDays(s.foodDays)}`,
@@ -2019,7 +2179,7 @@ export function bindUi(store: Store, actions: Actions): void {
         const th = el(
           "th",
           {},
-          link(col.name, () => actions.focusSettlement(col.id)),
+          link(col.name, () => actions.openSettlement(col.id)),
           col.abandoned ? el("span", { className: "badge", text: "abandoned" }) : "",
         );
         th.scope = "col";
@@ -2128,7 +2288,7 @@ export function bindUi(store: Store, actions: Actions): void {
       if (span.kind === "person") {
         text.append(link(span.text, () => actions.focusPerson(span.id)));
       } else if (span.kind === "settlement") {
-        text.append(link(span.text, () => actions.focusSettlement(span.id)));
+        text.append(link(span.text, () => actions.openSettlement(span.id)));
       } else if (span.kind === "firm") {
         text.append(link(span.text, () => showFirm(span.id)));
       } else {
@@ -2276,7 +2436,7 @@ export function bindUi(store: Store, actions: Actions): void {
     const head = el(
       "p",
       { className: "market-head" },
-      link(m.settlementName || "A settlement", () => actions.focusSettlement(m.settlement)),
+      link(m.settlementName || "A settlement", () => actions.openSettlement(m.settlement)),
       m.money >= 0
         ? el("span", { className: "badge money", text: `money: ${name(m.money).toLowerCase()}` })
         : el("span", { className: "badge barter", text: "barter" }),
@@ -2599,26 +2759,14 @@ export function bindUi(store: Store, actions: Actions): void {
   // ---- Wealth ------------------------------------------------------------------------------
   const wealthBody = $("wealth-body");
   let wealthKey: unknown[] = [];
-  const LINE_W = 220;
-  const LINE_H = 48;
   const giniChart = (s: SettlementWealth): Node | null => {
     const lines = giniLines(s.history, LINE_W, LINE_H);
     if (!lines.goods) return null;
-    const ns = "http://www.w3.org/2000/svg";
-    const svg = document.createElementNS(ns, "svg");
-    svg.setAttribute("viewBox", `0 0 ${LINE_W} ${LINE_H}`);
-    svg.setAttribute("class", "gini-chart");
-    svg.setAttribute("role", "img");
-    svg.setAttribute(
-      "aria-label",
+    const svg = lineChart(
+      "gini-chart",
       `Ginis at the end of each year from year ${s.history[0]?.year} to year ${s.history.at(-1)?.year}`,
+      Object.entries(lines).map(([key, points]) => [`gini-${key}`, points]),
     );
-    for (const [key, points] of Object.entries(lines)) {
-      const line = document.createElementNS(ns, "polyline");
-      line.setAttribute("points", points);
-      line.setAttribute("class", `gini-${key}`);
-      svg.append(line);
-    }
     return el(
       "figure",
       { className: "gini-figure" },

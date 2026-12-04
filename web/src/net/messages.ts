@@ -1694,6 +1694,28 @@ export interface SettlementWealth {
    * households hold by whose issue. Empty where there is no coin.
    */
   coin: string[];
+  /**
+   * Wire 1.118 (plan §8 34): its people a year, oldest first, for each year ended since its
+   * founding, the latest hundred at most. Empty from an older host.
+   */
+  peopleYears: PeopleYear[];
+}
+
+/**
+ * Wire 1.118 (plan §8 34, ADR-0018 §3): a settlement's people over one year, from its residents'
+ * histories. `start + born - died + came - went = end`, and a year's end is the next one's start.
+ */
+export interface PeopleYear {
+  /** The calendar year. */
+  year: number;
+  /** The minute the count begins: the year's first, or just after its founding. */
+  fromMinute: number;
+  start: number;
+  born: number;
+  died: number;
+  came: number;
+  went: number;
+  end: number;
 }
 
 export interface WealthInfo {
@@ -4850,6 +4872,25 @@ function wealthSpread(s: W.WealthSpread): WealthSpread {
   };
 }
 
+function peopleYears(s: W.SettlementWealth): PeopleYear[] {
+  const out: PeopleYear[] = [];
+  for (let k = 0; k < s.peopleYearsLength(); k++) {
+    const y = s.peopleYears(k);
+    if (!y) continue;
+    out.push({
+      year: Number(y.year()),
+      fromMinute: Number(y.fromMinute()),
+      start: y.peopleStart(),
+      born: y.born(),
+      died: y.died(),
+      came: y.came(),
+      went: y.went(),
+      end: y.peopleEnd(),
+    });
+  }
+  return out;
+}
+
 function wealth(w: W.Wealth): WealthInfo {
   const settlements: SettlementWealth[] = [];
   for (let i = 0; i < w.settlementsLength(); i++) {
@@ -4887,6 +4928,7 @@ function wealth(w: W.Wealth): WealthInfo {
       history,
       loans: Array.from({ length: s.loansLength() }, (_, k) => s.loans(k) ?? ""),
       coin: Array.from({ length: s.coinLength() }, (_, k) => s.coin(k) ?? ""),
+      peopleYears: peopleYears(s),
     });
   }
   return { rev: Number(w.rev()), regimeName: w.regimeName() ?? "", settlements };

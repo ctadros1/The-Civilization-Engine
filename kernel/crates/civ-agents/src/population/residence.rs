@@ -124,6 +124,92 @@ impl Population {
         out
     }
 
+    /// Each settlement's accounts over each span between consecutive times of its list (sorted,
+    /// earliest first), in one pass over the records: the same as [`Self::accounts`] over each
+    /// span, without reading every record once a span. A settlement with fewer than two times
+    /// gets no spans.
+    pub fn accounts_between(
+        &self,
+        times: &BTreeMap<PermanentId, Vec<SimTime>>,
+    ) -> BTreeMap<PermanentId, Vec<Accounts>> {
+        let mut out: BTreeMap<PermanentId, Vec<Accounts>> = times
+            .iter()
+            .map(|(&s, t)| (s, vec![Accounts::default(); t.len().saturating_sub(1)]))
+            .collect();
+        // The span an instant falls in: from one time up to, not including, the next.
+        let span = |t: &[SimTime], at: SimTime| {
+            t.partition_point(|&b| b <= at)
+                .checked_sub(1)
+                .filter(|&k| k + 1 < t.len())
+        };
+        let mut lived: Vec<PermanentId> = Vec::new();
+        for r in self.records.values() {
+            lived.clear();
+            for stay in &r.residence {
+                if let Some(s) = stay.settlement
+                    && !lived.contains(&s)
+                {
+                    lived.push(s);
+                }
+            }
+            for &s in &lived {
+                let (Some(t), Some(acc)) = (times.get(&s), out.get_mut(&s)) else {
+                    continue;
+                };
+                if acc.is_empty() {
+                    continue;
+                }
+                // Residents at each time: only from their first stay on, and not after death.
+                let first = r.residence.first().map_or(SimTime::ZERO, |x| x.since);
+                let from = t.partition_point(|&b| b <= first);
+                for (k, &b) in t.iter().enumerate().skip(from) {
+                    if r.died.is_some_and(|(d, _)| d < b) {
+                        break;
+                    }
+                    if resident(r, s, b) {
+                        if let Some(a) = acc.get_mut(k) {
+                            a.start += 1;
+                        }
+                        if let Some(a) = k.checked_sub(1).and_then(|j| acc.get_mut(j)) {
+                            a.end += 1;
+                        }
+                    }
+                }
+                for (i, stay) in r.residence.iter().enumerate() {
+                    let Some(a) = span(t, stay.since).and_then(|k| acc.get_mut(k)) else {
+                        continue;
+                    };
+                    let before = i.checked_sub(1).and_then(|k| r.residence.get(k));
+                    let came_from = before.and_then(|b| b.settlement);
+                    if stay.settlement == Some(s) && before.is_none_or(|b| b.settlement != Some(s))
+                    {
+                        if stay.why == ResidenceWhy::Born {
+                            a.births += 1;
+                        } else {
+                            *a.arrivals.entry(came_from).or_default() += 1;
+                        }
+                    }
+                    if before.is_some_and(|b| b.settlement == Some(s)) && stay.settlement != Some(s)
+                    {
+                        *a.departures.entry(stay.settlement).or_default() += 1;
+                    }
+                }
+                if let Some((d, _)) = r.died
+                    && r.residence
+                        .iter()
+                        .take_while(|x| x.since <= d)
+                        .last()
+                        .and_then(|x| x.settlement)
+                        == Some(s)
+                    && let Some(a) = span(t, d).and_then(|k| acc.get_mut(k))
+                {
+                    a.deaths += 1;
+                }
+            }
+        }
+        out
+    }
+
     /// Living people whose household is in settlement `s`, as the world stands.
     pub fn residents(&self, s: PermanentId) -> u32 {
         self.people

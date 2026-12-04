@@ -145,6 +145,7 @@ export { OutbreakInfo } from './wire/outbreak-info.js';
 export { OutbreakRow } from './wire/outbreak-row.js';
 export { OutbreakSource } from './wire/outbreak-source.js';
 export { Paths } from './wire/paths.js';
+export { PeopleYear } from './wire/people-year.js';
 export { PersonBrief } from './wire/person-brief.js';
 export { PersonInfo } from './wire/person-info.js';
 export { PersonRef } from './wire/person-ref.js';

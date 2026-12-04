@@ -115,7 +115,7 @@ function spread(over: Partial<WealthSpread> = {}): WealthSpread {
 }
 
 function wealthOf(settlement: number, now: WealthSpread | null): SettlementWealth {
-  return { settlement, name: "", now, households: [], history: [], loans: [], coin: [] };
+  return { settlement, name: "", now, households: [], history: [], loans: [], coin: [], peopleYears: [] };
 }
 
 function market(over: Partial<MarketInfo> = {}): MarketInfo {

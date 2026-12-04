@@ -172,6 +172,22 @@ export function yearRows(history: WealthSpread[], shown = YEARS_SHOWN): YearRow[
 }
 
 /**
+ * Values from 0 to 1, evenly spaced across a `width` × `height` box, as SVG polyline points: 0 at
+ * the bottom, 1 at the top, clamped. A single value is drawn level across the box; none is empty.
+ */
+export function polylinePoints(values: number[], width: number, height: number): string {
+  if (values.length === 0) return "";
+  const xs = values.length === 1 ? [0, width] : values.map((_, i) => (i * width) / (values.length - 1));
+  const ys = values.length === 1 ? [values[0]!, values[0]!] : values;
+  return xs
+    .map((x, i) => {
+      const v = Math.min(1, Math.max(0, ys[i]!));
+      return `${x.toFixed(1)},${(height - v * height).toFixed(1)}`;
+    })
+    .join(" ");
+}
+
+/**
  * Each year's Ginis as SVG polyline points in a `width` × `height` box, on a fixed 0–1 scale so
  * that years and settlements compare: goods, land worked and floor area. Empty strings with
  * fewer than two years.
@@ -182,14 +198,8 @@ export function giniLines(
   height: number,
 ): { goods: string; worked: string; floor: string } {
   if (history.length < 2) return { goods: "", worked: "", floor: "" };
-  const step = width / (history.length - 1);
   const line = (pick: (y: WealthSpread) => number) =>
-    history
-      .map((y, i) => {
-        const g = Math.min(1, Math.max(0, pick(y)));
-        return `${(i * step).toFixed(1)},${(height - g * height).toFixed(1)}`;
-      })
-      .join(" ");
+    polylinePoints(history.map(pick), width, height);
   return {
     goods: line((y) => y.giniGoods),
     worked: line((y) => y.giniWorked),

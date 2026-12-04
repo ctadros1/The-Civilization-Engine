@@ -111,6 +111,10 @@ describe("the chronicle's filter", () => {
     expect(chronicleKeeps(entry(4, 3), 0, 9)).toBe(false);
     expect(chronicleKeeps(entry(0), 0, 9)).toBe(false);
     expect(chronicleKeeps(entry(4, 9), kind("Takings"), 9)).toBe(false);
+    // A person who shares the settlement's id does not name the settlement.
+    const person = entry(4, 3);
+    person.spans.push({ kind: "person", text: "Wren", id: 9 });
+    expect(chronicleKeeps(person, 0, 9)).toBe(false);
   });
 
   it("covers every link code the kernel sends, once", () => {

@@ -14401,7 +14401,11 @@ and M6a gives rivers a daily flow.
        as an autosave, and each autosave prunes all but the newest five
        (`commons-persist/src/generations.rs`), so five autosaves after the load lose the state
        left unless saved by hand: data loss on a core loop. Reproduce with a host test first.
-       **Started (2026-12-04, scratch `claude/save-branch`).**
+       **Reproduced and built (2026-12-04, `claude/save-branch`, an agent's; §9 "Loading an
+       older save branches the world into its own folder"):** the test lost the state left
+       (only g13 to g17 kept); a world loaded from any save but its folder's newest now lives on
+       in a branch folder (`<world>-<id8>-b<n>`) whose autosaves rotate alone, with no save,
+       wire or format change; the load dialog names a save's branch.
     2. *Why 1,275 floods in fifty years raised no flood bank* (§9, long run 47177094014; §8 31's
        fourth; probe; small). Losses remembered, `flooded` holding, `build_bank` proposed, its
        forecast, its vote: name the step where it stops. With 11.

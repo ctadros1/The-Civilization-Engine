@@ -24,6 +24,7 @@ fn main() -> ExitCode {
     let justice = args.iter().any(|a| a == "--justice");
     let salvage = args.iter().any(|a| a == "--salvage");
     let caps = args.iter().any(|a| a == "--caps");
+    let banks = args.iter().any(|a| a == "--banks");
     let live_years = args
         .iter()
         .position(|a| a == "--live")
@@ -48,7 +49,7 @@ fn main() -> ExitCode {
             None => ExitCode::FAILURE,
         };
     }
-    match run(&saves, window, buildings, ties, justice, salvage, caps) {
+    match run(&saves, window, buildings, ties, justice, salvage, caps, banks) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("yield_probe: {e}");
@@ -74,6 +75,7 @@ fn run(
     justice: bool,
     salvage: bool,
     caps: bool,
+    banks: bool,
 ) -> Result<(), String> {
     let root = civ_content::find_content_root(Path::new(env!("CARGO_MANIFEST_DIR")))
         .ok_or("content/ is not above the crate")?;
@@ -102,6 +104,10 @@ fn run(
         }
         if salvage {
             count_salvage(&sim, &content);
+            continue;
+        }
+        if banks {
+            count_banks(&mut sim);
             continue;
         }
         if caps {
@@ -616,4 +622,72 @@ fn count_caps(sim: &Sim, content: &civ_content::ContentRegistry) {
         pop.chronicle.len(),
         pop.chronicle.len() as f64 / 1000.0
     );
+}
+
+/// Why no flood bank (plan §8 33, second and eleventh items): per settlement, the households
+/// remembering a flood's loss and what they remember, whether a bank would repay its work there
+/// now (`public_bank`, which the `flooded` issue holds on), the banks and ditches standing.
+fn count_banks(sim: &mut Sim) {
+    use civ_land::earth::EarthKind;
+    let settlements: Vec<(PermanentId, String)> = sim
+        .land()
+        .settlements
+        .iter()
+        .map(|s| (s.id, s.name.clone()))
+        .collect();
+    let day = sim.now().day_index();
+    for (id, name) in settlements {
+        let bank = sim.with_ctx_for_tests(|pop, ctx| pop.public_bank_for_tests(ctx, id));
+        let pop = sim.people();
+        let homes: Vec<_> = pop
+            .households
+            .iter()
+            .filter(|(_, h)| h.settlement == Some(id) && !h.members.is_empty())
+            .map(|(_, h)| h)
+            .collect();
+        if homes.is_empty() {
+            continue;
+        }
+        let losing: Vec<_> = homes.iter().filter(|h| !h.flood_losses.is_empty()).collect();
+        let (mut kcal, mut hours, mut deepest, mut newest) = (0.0f64, 0.0f64, 0u16, i64::MIN);
+        let mut losses = 0usize;
+        for h in &losing {
+            for l in &h.flood_losses {
+                losses += 1;
+                kcal += f64::from(l.kcal);
+                hours += f64::from(l.hours);
+                deepest = deepest.max(l.depth_cm);
+                newest = newest.max(l.day);
+            }
+        }
+        let ids: Vec<PermanentId> = homes.iter().map(|h| h.id).collect();
+        let ditches = sim
+            .land()
+            .earthworks
+            .iter()
+            .filter(|e| e.kind == EarthKind::Ditch && ids.contains(&e.household))
+            .count();
+        let banks_standing = sim
+            .land()
+            .earthworks
+            .iter()
+            .filter(|e| e.kind == EarthKind::Bank && ids.contains(&e.household))
+            .count();
+        let verdict = match &bank {
+            Some((_, saves)) => format!(
+                "a bank would repay: saves {:.0} h a year over {} households",
+                saves.iter().map(|x| x.1).sum::<f64>(),
+                saves.len()
+            ),
+            None => "no bank repays its work".to_owned(),
+        };
+        println!(
+            "  {name}: {} households, {} remember flood losses ({losses} records, {:.0} kcal, {:.0} h, deepest {deepest} cm, newest {} days ago); {verdict}; banks {banks_standing}, ditches {ditches}",
+            homes.len(),
+            losing.len(),
+            kcal,
+            hours,
+            if newest == i64::MIN { -1 } else { day - newest }
+        );
+    }
 }

@@ -15548,6 +15548,7 @@ fn encode_floods(land: &Land, pop: &Population) -> Vec<u8> {
                     total_spoiled_kg: ep.total_spoiled_kg,
                     total_buildings: ep.total_buildings,
                     total_fields_lost: ep.total_fields_lost,
+                    peak_depth_m: ep.peak_depth_m,
                 },
             )
         })
@@ -15689,6 +15690,8 @@ fn decode_floods(
             total_spoiled_kg: ep.total_spoiled_kg(),
             total_buildings: ep.total_buildings(),
             total_fields_lost: ep.total_fields_lost(),
+            // Appended within saves 221; absent (0, unknown) in a save from before.
+            peak_depth_m: ep.peak_depth_m().max(0.0),
         });
     }
     for sd in root.storm_damages().iter().flatten() {

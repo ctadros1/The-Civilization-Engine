@@ -3,7 +3,7 @@
 // the observer only labels the layers, counts and draws.
 
 import { lawDayText } from "./government.js";
-import type { ChronicleEntry, IncidentStep, IncidentTotal, OutbreakInfo } from "./net/messages.js";
+import type { ChronicleEntry, FloodRow, IncidentStep, IncidentTotal, OutbreakInfo } from "./net/messages.js";
 
 /** The kinds the panel can show, by their wire code (0: every kind). */
 export const INCIDENT_KINDS: { code: number; label: string }[] = [
@@ -143,6 +143,18 @@ export function totalsLine(t: IncidentTotal): string {
     return `Shaken buildings: ${count(t.all, "fell or cracked", "fell or cracked")}${observer}`;
   }
   return `${t.all} in all`;
+}
+
+/**
+ * A flood's deepest water over a building or a field on any of its days (wire 1.69's
+ * `peak_depth_m`, kept by the kernel since plan §8 34's twelfth item): "Deepest water over a
+ * building or a field: 0.62 m". Null when it reads 0: none came over one, or the flood was saved
+ * before the depth was kept.
+ */
+export function floodDepthLine(r: Pick<FloodRow, "peakDepthM">): string | null {
+  if (!(r.peakDepthM > 0)) return null;
+  const metres = r.peakDepthM < 0.005 ? "under 0.01" : r.peakDepthM.toFixed(2);
+  return `Deepest water over a building or a field: ${metres} m`;
 }
 
 /** "14:05", a minute's time of day. */

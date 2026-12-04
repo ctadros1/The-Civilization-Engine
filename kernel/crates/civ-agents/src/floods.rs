@@ -87,6 +87,10 @@ pub struct FloodEpisode {
     pub total_buildings: u32,
     /// Fields whose sown crop it drowned (five days under water), counted as each lapsed.
     pub total_fields_lost: u32,
+    /// The deepest water it put over a building or a field (at its centre's cell) on any of its
+    /// days, metres; 0 when none was, or in a save from before it was kept (unknown). Kept for
+    /// the record only: nothing decides on it.
+    pub peak_depth_m: f32,
 }
 
 /// An incident of storm damage to a building (M6b slice BF).

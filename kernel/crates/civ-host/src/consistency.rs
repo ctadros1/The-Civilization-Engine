@@ -301,6 +301,24 @@ fn run(
     }
     out.failures = long.year_end(&sim, u32::try_from(RUN_YEAR).unwrap_or(3));
     out.values = aggregates(&sim);
+    // Diagnostic (scratch branch, never merged; plan §8 33, twelfth item): each behaviour's
+    // hours a person-day, to split Gate C's household-day excess by activity.
+    if std::env::var_os("TCE_TIME_SPLIT").is_some() {
+        let t = &sim.people().time_use;
+        let total: f64 = t.work.iter().sum::<f64>() + t.walking + t.waiting;
+        let h = |m: f64| if total > 0.0 { 24.0 * m / total } else { 0.0 };
+        let mut line = format!(
+            "split fixture={} mode={} stream={}",
+            fixture + 1,
+            if accelerated { "household" } else { "detailed" },
+            stream
+        );
+        for (b, m) in civ_agents::Behavior::ALL.iter().zip(t.work.iter()) {
+            line.push_str(&format!(" {b:?}={:.4}", h(*m)));
+        }
+        line.push_str(&format!(" walking={:.4} waiting={:.4}", h(t.walking), h(t.waiting)));
+        eprintln!("{line}");
+    }
     let start = SimTime::from_date(RUN_YEAR, 1, 1, 0, 0).map_or(0, |t| t.minutes());
     let year: Vec<_> = sim
         .people()

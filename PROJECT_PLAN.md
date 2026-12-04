@@ -14407,7 +14407,15 @@ and M6a gives rivers a daily flow.
        forecast, its vote: name the step where it stops. With 11.
     3. *Do the other record caps bind, as the room for ties did?* (ADR-0016 and ADR-0003
        "Revisit when"; probe; small): eight grievances, eight considerations a receipt keeps,
-       the chronicle's length against ADR-0003's 100,000.
+       the chronicle's length against ADR-0003's 100,000. **Probed (2026-12-04, scratch
+       `claude/yield-probe`, `--caps`; world 1's saves of long run 47177094014 at years 11, 40
+       and 46, and the 1,000-person bench at 180 days): none binds.** Grievances: 74 to 147 held
+       by 22 to 54 people, none at eight. Receipts: no kept decision's chosen option holds eight
+       considerations (so the cut never fell), and the ring of 64 is full for everyone, as a
+       ring is. The chronicle: 2,752, 15,930 and 19,520 entries (about 420 a year in a world of
+       about 100), so 100,000 is not reached in fifty years; nothing in the code enforces it, so
+       ADR-0003's "an error past 100k" is a revisit line, not a guard. The five worlds' figures
+       at fifty years come with 32's fourteenth's paired dashboards.
     4. *A person's history in the inspector* (plan §2, "every entity has a history"; web only;
        small): the loaded chronicle's entries naming them, under the person. **Started
        (2026-12-04, scratch `claude/person-history`).**

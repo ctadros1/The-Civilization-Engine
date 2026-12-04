@@ -14168,6 +14168,15 @@ and M6a gives rivers a daily flow.
         area sown unchanged (45.2 ha against 44.5 in year 48). Two samples, both fewer dead; it
         does not save Otterfield, which still empties in year 48, so the seed locked away was a
         part of world 1's fall, not its cause. Promoted after its chain and a long run.
+    14. *Should the observers show worth beside goods?* (added 2026-12-04, from §9 "Gate B
+        weighs the Gini of worth"). The wealth panel's Gini of goods counts a loan as the
+        lender's loss and the borrower's gain: on the coast fixture, the same year reads 0.09 or
+        0.14 depending on whether households or the common store lent the harvest's spare.
+        Households' measures now carry their net open claims (`claims_h`), used only by Gate B.
+        **To decide (the owner's, ADR-0007 §4 keeps wealth as separate quantities):** whether
+        the panel and the yearly record show worth (goods and claims) as a measure of its own,
+        which is a wire and save change, or keep goods alone and say in the panel's words that
+        loans are not counted. Small; a brief first if wanted.
     **Carried:** 30's eighth, done (2026-12-03); long run 47177094014 on `48a8e6ce` answered the
     fourth item (not due) and read the watched rows; its world 1's fall is being replayed.
     **Speed:** nothing over budget (bench 46681601317).

@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
 
-import { INCIDENT_KINDS, curveBars, kindClass, stepText, stepWhen, totalsLine } from "../src/incidents.js";
+import {
+  CHRONICLE_KINDS,
+  INCIDENT_KINDS,
+  chronicleKeeps,
+  curveBars,
+  kindClass,
+  stepText,
+  stepWhen,
+  totalsLine,
+} from "../src/incidents.js";
+import type { ChronicleEntry } from "../src/net/messages.js";
 
 const DAY = 1440;
 
@@ -69,5 +79,42 @@ describe("the Incidents panel's words", () => {
       { took: 1, onset: 0.5 },
     ]);
     expect(curveBars({ took: [], onset: [] })).toEqual([]);
+  });
+});
+
+describe("the chronicle's filter", () => {
+  const entry = (link: number, ...towns: number[]): Pick<ChronicleEntry, "link" | "spans"> => ({
+    link: link === 0 ? null : { kind: link, id: 7 },
+    spans: [
+      { kind: "text", text: "A fire at ", id: 0 },
+      ...towns.map((id) => ({ kind: "settlement" as const, text: `town ${id}`, id })),
+    ],
+  });
+  const kind = (label: string) => CHRONICLE_KINDS.findIndex((k) => k.label === label);
+
+  it("keeps every entry when nothing is chosen", () => {
+    expect(chronicleKeeps(entry(0), 0, 0)).toBe(true);
+    expect(chronicleKeeps(entry(5, 3), 0, 0)).toBe(true);
+  });
+
+  it("keeps an incident's kind, a building's fire and a conflagration alike", () => {
+    expect(chronicleKeeps(entry(4), kind("Fires"), 0)).toBe(true);
+    expect(chronicleKeeps(entry(5), kind("Fires"), 0)).toBe(true);
+    expect(chronicleKeeps(entry(1), kind("Fires"), 0)).toBe(false);
+    expect(chronicleKeeps(entry(0), kind("Fires"), 0)).toBe(false);
+    expect(chronicleKeeps(entry(0), kind("Not an incident"), 0)).toBe(true);
+    expect(chronicleKeeps(entry(12), kind("Earthquakes"), 0)).toBe(true);
+  });
+
+  it("keeps a settlement's entries only where they name it", () => {
+    expect(chronicleKeeps(entry(4, 3, 9), 0, 9)).toBe(true);
+    expect(chronicleKeeps(entry(4, 3), 0, 9)).toBe(false);
+    expect(chronicleKeeps(entry(0), 0, 9)).toBe(false);
+    expect(chronicleKeeps(entry(4, 9), kind("Takings"), 9)).toBe(false);
+  });
+
+  it("covers every link code the kernel sends, once", () => {
+    const codes = CHRONICLE_KINDS.flatMap((k) => k.codes ?? []).sort((a, b) => a - b);
+    expect(codes).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
   });
 });

@@ -1409,6 +1409,17 @@ button.link:hover {
   letter-spacing: 0.04em;
 }
 
+.chronicle-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.chronicle-filter select {
+  max-width: 100%;
+}
+
 .chronicle {
   list-style: none;
   margin: 0;

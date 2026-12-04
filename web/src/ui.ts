@@ -70,7 +70,15 @@ import {
   statusText,
 } from "./government.js";
 import { totalsText } from "./order.js";
-import { INCIDENT_KINDS, curveBars, kindClass, stepText, totalsLine } from "./incidents.js";
+import {
+  CHRONICLE_KINDS,
+  INCIDENT_KINDS,
+  chronicleKeeps,
+  curveBars,
+  kindClass,
+  stepText,
+  totalsLine,
+} from "./incidents.js";
 import { PATH_LEGEND } from "./paths.js";
 import { neighbourSizes } from "./settlements.js";
 import {
@@ -1808,15 +1816,64 @@ export function bindUi(store: Store, actions: Actions): void {
   };
 
   const chronicleList = $("chronicle");
+  // The chronicle's filter (plan §2: "filterable"): by the incident an entry tells of and by a
+  // settlement it names, over the entries loaded. The viewer's own choice, not the world's.
+  const chronicleKind = $<HTMLSelectElement>("chronicle-kind");
+  const chronicleSettlement = $<HTMLSelectElement>("chronicle-settlement");
+  CHRONICLE_KINDS.forEach((k, i) => {
+    const option = el("option", { text: k.label }) as HTMLOptionElement;
+    option.value = String(i);
+    chronicleKind.append(option);
+  });
+  let chronicleTowns = "";
   let renderedChronicle: ChronicleEntry[] | null = null;
+  let renderedFilter = "";
+  let lastChronicleState: AppState | null = null;
+  const refilter = () => {
+    if (lastChronicleState) {
+      renderedChronicle = null;
+      renderChronicle(lastChronicleState);
+    }
+  };
+  chronicleKind.addEventListener("change", refilter);
+  chronicleSettlement.addEventListener("change", refilter);
   const renderChronicle = (state: AppState) => {
-    if (renderedChronicle === state.chronicle) return;
+    lastChronicleState = state;
+    const towns = state.snapshot?.settlements ?? [];
+    const townsKey = towns.map((t) => `${t.id}:${t.name}`).join("|");
+    if (townsKey !== chronicleTowns) {
+      chronicleTowns = townsKey;
+      const keep = chronicleSettlement.value;
+      const every = el("option", { text: "Every settlement" }) as HTMLOptionElement;
+      every.value = "0";
+      chronicleSettlement.replaceChildren(
+        every,
+        ...towns.map((t) => {
+          const option = el("option", { text: t.name }) as HTMLOptionElement;
+          option.value = String(t.id);
+          return option;
+        }),
+      );
+      // A settlement no longer listed falls back to every one.
+      chronicleSettlement.value = towns.some((t) => String(t.id) === keep) ? keep : "0";
+    }
+    const kind = Number(chronicleKind.value) || 0;
+    const settlement = Number(chronicleSettlement.value) || 0;
+    const filter = `${kind}/${settlement}`;
+    if (renderedChronicle === state.chronicle && renderedFilter === filter) return;
+    const refiltered = renderedFilter !== filter;
     renderedChronicle = state.chronicle;
-    $("chronicle-empty").hidden = state.chronicle.length > 0;
+    renderedFilter = filter;
+    const shown = state.chronicle.filter((e) => chronicleKeeps(e, kind, settlement));
+    const empty = $("chronicle-empty");
+    empty.hidden = shown.length > 0;
+    empty.textContent =
+      state.chronicle.length === 0 ? "Nothing has been recorded yet." : "No entry loaded matches.";
     const atEnd =
+      refiltered ||
       chronicleList.scrollTop + chronicleList.clientHeight >= chronicleList.scrollHeight - 4;
     chronicleList.replaceChildren(
-      ...state.chronicle.map((e) => {
+      ...shown.map((e) => {
           const text = el("span", { className: "text" });
           for (const span of e.spans) {
             if (span.kind === "person") {

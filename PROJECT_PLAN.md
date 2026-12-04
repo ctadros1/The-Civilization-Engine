@@ -14309,7 +14309,12 @@ and M6a gives rivers a daily flow.
         breaches, a question for a probe (does every breach seen become a case?), not a grade.
         Waits on the owner with the other three rows.
     11. *Filter the chronicle* (plan §2: "filterable"), in the web over what is loaded, by kind and
-        settlement. No wire change. Small.
+        settlement. No wire change. Small. **Done (2026-12-04).** Two menus over the chronicle: the kind of
+        incident an entry tells of, from its wire 1.65 link (takings, illness and outbreaks,
+        fires, high water and floods, storms, waits, earthquakes, or none), and a settlement it
+        names. The wire carries no entry kind beyond the link, so an entry that tells of no
+        incident is kept by "Not an incident"; a finer split would need one (not proposed).
+        Unit tests in `incidents.test.ts`; the climate end-to-end test hides and shows its entry.
     12. *The camera follows the person selected* (plan §2). Web only. Small.
     13. *A precautionary carryover: a brief* (added 2026-12-04 from the third item). Whether a
         household plans to grow and keep some days of food beyond its year (08-20: 0 to 90 days,

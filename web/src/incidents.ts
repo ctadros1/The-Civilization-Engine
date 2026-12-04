@@ -3,7 +3,7 @@
 // the observer only labels the layers, counts and draws.
 
 import { lawDayText } from "./government.js";
-import type { IncidentStep, IncidentTotal, OutbreakInfo } from "./net/messages.js";
+import type { ChronicleEntry, IncidentStep, IncidentTotal, OutbreakInfo } from "./net/messages.js";
 
 /** The kinds the panel can show, by their wire code (0: every kind). */
 export const INCIDENT_KINDS: { code: number; label: string }[] = [
@@ -16,6 +16,40 @@ export const INCIDENT_KINDS: { code: number; label: string }[] = [
   { code: 10, label: "Waits at crossings and gates" },
   { code: 11, label: "Shaken buildings" },
 ];
+
+/**
+ * What the chronicle can be kept to, by the incident an entry tells of (wire 1.65's link; plan
+ * §2: "filterable", over what is loaded, with no wire change). Each choice keeps the link codes
+ * listed; `null` keeps every entry, and code 0 is an entry that tells of no incident.
+ */
+export const CHRONICLE_KINDS: { label: string; codes: number[] | null }[] = [
+  { label: "Every entry", codes: null },
+  { label: "Takings", codes: [1] },
+  { label: "Illness and outbreaks", codes: [2, 3] },
+  { label: "Fires", codes: [4, 5] },
+  { label: "High water and floods", codes: [6, 7] },
+  { label: "Storms", codes: [8, 9] },
+  { label: "Waits at crossings and gates", codes: [10] },
+  { label: "Earthquakes", codes: [11, 12] },
+  { label: "Not an incident", codes: [0] },
+];
+
+/**
+ * Whether the chronicle keeps entry `e` under choice `kind` (an index into `CHRONICLE_KINDS`)
+ * and settlement `settlement` (0: any; else only an entry that names it).
+ */
+export function chronicleKeeps(
+  e: Pick<ChronicleEntry, "link" | "spans">,
+  kind: number,
+  settlement: number,
+): boolean {
+  const codes = CHRONICLE_KINDS[kind]?.codes ?? null;
+  if (codes !== null && !codes.includes(e.link?.kind ?? 0)) return false;
+  if (settlement !== 0 && !e.spans.some((s) => s.kind === "settlement" && s.id === settlement)) {
+    return false;
+  }
+  return true;
+}
 
 /** "taking", "illness", "fire": the class a row carries. */
 export function kindClass(kind: number): string {

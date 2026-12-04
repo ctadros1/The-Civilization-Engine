@@ -69281,6 +69281,7 @@ impl<'a> FloodEpisodeSave<'a> {
   pub const VT_TOTAL_FIELDS_LOST: ::flatbuffers::VOffsetT = 22;
   pub const VT_ORIGIN_KNOWN: ::flatbuffers::VOffsetT = 24;
   pub const VT_OBSERVERS: ::flatbuffers::VOffsetT = 26;
+  pub const VT_PEAK_DEPTH_M: ::flatbuffers::VOffsetT = 28;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -69295,6 +69296,7 @@ impl<'a> FloodEpisodeSave<'a> {
     builder.add_ended(args.ended);
     builder.add_began(args.began);
     builder.add_settlement(args.settlement);
+    builder.add_peak_depth_m(args.peak_depth_m);
     if let Some(x) = args.observers { builder.add_observers(x); }
     builder.add_total_fields_lost(args.total_fields_lost);
     builder.add_total_buildings(args.total_buildings);
@@ -69392,6 +69394,13 @@ impl<'a> FloodEpisodeSave<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, u32>>>(FloodEpisodeSave::VT_OBSERVERS, None)}
   }
+  #[inline]
+  pub fn peak_depth_m(&self) -> f32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f32>(FloodEpisodeSave::VT_PEAK_DEPTH_M, Some(0.0)).unwrap()}
+  }
 }
 
 impl ::flatbuffers::Verifiable for FloodEpisodeSave<'_> {
@@ -69412,6 +69421,7 @@ impl ::flatbuffers::Verifiable for FloodEpisodeSave<'_> {
      .visit_field::<u32>("total_fields_lost", Self::VT_TOTAL_FIELDS_LOST, false)?
      .visit_field::<bool>("origin_known", Self::VT_ORIGIN_KNOWN, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, u32>>>("observers", Self::VT_OBSERVERS, false)?
+     .visit_field::<f32>("peak_depth_m", Self::VT_PEAK_DEPTH_M, false)?
      .finish();
     Ok(())
   }
@@ -69429,6 +69439,7 @@ pub struct FloodEpisodeSaveArgs<'a> {
     pub total_fields_lost: u32,
     pub origin_known: bool,
     pub observers: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, u32>>>,
+    pub peak_depth_m: f32,
 }
 impl<'a> Default for FloodEpisodeSaveArgs<'a> {
   #[inline]
@@ -69446,6 +69457,7 @@ impl<'a> Default for FloodEpisodeSaveArgs<'a> {
       total_fields_lost: 0,
       origin_known: false,
       observers: None,
+      peak_depth_m: 0.0,
     }
   }
 }
@@ -69504,6 +69516,10 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> FloodEpisodeSaveBuilder<'a, '
     self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(FloodEpisodeSave::VT_OBSERVERS, observers);
   }
   #[inline]
+  pub fn add_peak_depth_m(&mut self, peak_depth_m: f32) {
+    self.fbb_.push_slot::<f32>(FloodEpisodeSave::VT_PEAK_DEPTH_M, peak_depth_m, 0.0);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> FloodEpisodeSaveBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     FloodEpisodeSaveBuilder {
@@ -69533,6 +69549,7 @@ impl ::core::fmt::Debug for FloodEpisodeSave<'_> {
       ds.field("total_fields_lost", &self.total_fields_lost());
       ds.field("origin_known", &self.origin_known());
       ds.field("observers", &self.observers());
+      ds.field("peak_depth_m", &self.peak_depth_m());
       ds.finish()
   }
 }

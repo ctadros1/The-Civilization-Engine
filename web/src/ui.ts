@@ -83,6 +83,7 @@ import {
   INCIDENT_KINDS,
   chronicleKeeps,
   curveBars,
+  floodDepthLine,
   kindClass,
   personChronicle,
   stepText,
@@ -3529,6 +3530,8 @@ export function bindUi(store: Store, actions: Actions): void {
       el("p", { className: `${cls}-cause`, text: `${e.cause}.` }),
     ];
     if (e.weather) nodes.push(el("p", { className: `${cls}-weather`, text: `${capitalise(e.weather)}.` }));
+    const depth = "peakDepthM" in e.row ? floodDepthLine(e.row) : null;
+    if (depth) nodes.push(el("p", { className: "flood-depth", text: `${depth}.` }));
     nodes.push(
       layerBlock("layer-truth", "What it did (the kernel's truth)", e.summary),
       el("h4", {

@@ -78,6 +78,7 @@ impl Population {
                                 total_spoiled_kg: 0.0,
                                 total_buildings: 0,
                                 total_fields_lost: 0,
+                                peak_depth_m: 0.0,
                             });
                         new_id
                     };
@@ -162,6 +163,11 @@ impl Population {
             let flooded_bld = ctx.land.buildings.iter().filter(|b| b.days_wet > 0).count() as u32;
             ep.total_buildings = ep.total_buildings.max(flooded_bld);
             // Its fields lost are counted as each drowned crop lapses (the day's field step).
+            // The deepest water over a building or a field is kept as each day's depths are set:
+            // the land keeps depths only for the day (record only; nothing decides on it).
+            ep.peak_depth_m = ep
+                .peak_depth_m
+                .max(ctx.land.deepest_flood_over_works(ctx.map));
         }
         for hw in self
             .floods

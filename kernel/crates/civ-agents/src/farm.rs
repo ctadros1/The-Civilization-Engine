@@ -1459,6 +1459,37 @@ mod tests {
         );
     }
 
+    /// The twenty-eighth coverage pass: ground under way holds its seed even where fresh ground
+    /// lies nearer, and seed exactly enough for a field lets it be prepared.
+    #[test]
+    fn ground_under_way_holds_its_seed_and_seed_exactly_enough_prepares_a_field() {
+        let c = crop();
+        let fair = |_: &RectCm| None;
+        // One field prepared, one under way far off, one fresh nearby; seed for two fields.
+        let done = field(2, FieldStage::Prepared);
+        let mut started = field(3, FieldStage::Fallow);
+        started.work_h = 1.0;
+        let near = field(4, FieldStage::Fallow);
+        let walk = |f: &Field| Some(if f.id == started.id { 120.0 } else { 10.0 });
+        let mut v = view(&c, vec![&done, &started, &near], 60);
+        v.seed_kg = (done.area_ha() + started.area_ha()) * c.seed_kg_per_ha;
+        assert_eq!(
+            v.best(FieldTask::Prepare, 4.0, None, &walk, &fair)
+                .map(|o| o.field),
+            Ok(Some(started.id)),
+            "the seed is the ground under way's"
+        );
+        // Seed exactly enough for the prepared field and one more: that one is prepared.
+        let walk = |_: &Field| Some(10.0);
+        let mut v = view(&c, vec![&done, &near], 60);
+        v.seed_kg = (done.area_ha() + near.area_ha()) * c.seed_kg_per_ha;
+        assert_eq!(
+            v.best(FieldTask::Prepare, 4.0, None, &walk, &fair)
+                .map(|o| o.field),
+            Ok(Some(near.id))
+        );
+    }
+
     #[test]
     fn the_best_field_pays_most_food_per_hour_and_sowing_needs_seed() {
         let c = crop();

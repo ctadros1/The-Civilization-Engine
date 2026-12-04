@@ -4877,7 +4877,11 @@ impl Population {
             .people
             .get(h)
             .is_some_and(|p| may_eat_reserve(p, now, params));
-        let protected = farm::protected_seed(self.fields_of(ctx.land, hh_id), &ctx.catalog.crops);
+        let protected = if reserve_ok {
+            self.protected_seed_of(ctx, hh_id)
+        } else {
+            None
+        };
         let seed_kcal = if reserve_ok {
             let mut spare = stores.clone();
             if let Some((g, kg)) = protected
@@ -8154,8 +8158,11 @@ impl Population {
             * def.rate;
         let quality = skill.map_or(1.0, |(_, s)| interpolate(&s.quality, level));
         let reserve_ok = may_eat_reserve(p, now, params);
-        let protected =
-            farm::protected_seed(self.fields_of(ctx.land, household), &ctx.catalog.crops);
+        let protected = if reserve_ok {
+            self.protected_seed_of(ctx, household)
+        } else {
+            None
+        };
         let hours = f64::from(minutes) / 60.0;
         let mut units = make::units_in(recipe, f64::from(minutes), speed);
         // A powered recipe makes no more than its household's installations deliver over the
@@ -9099,14 +9106,34 @@ impl Population {
         let (now, params, goods) = (ctx.now, ctx.params, &ctx.catalog.goods);
         let crop = ctx.catalog.crops.get(ci)?;
         let x = self.households.get(hh)?;
-        let area: f64 = self.fields_of(ctx.land, x.id).map(Field::area_ha).sum();
+        let begun = farm::begun_ha(self.fields_of(ctx.land, x.id), ci);
         let kcal = goods.get(crop.good).map_or(0.0, |g| g.kcal_per_kg);
         let expected =
             farm::expected_yield_kg_ha(self.fields_of(ctx.land, x.id), crop, now.day_index());
         let need = farm::need_area_ha(x.members.len(), params, crop, kcal, expected);
         let labour = self.labour_per_day(&x.members, now, params);
         let share = farm::plan_share(workable_share(ctx.land, ci), peak_ratio(params));
-        Some(farm::plan_area_ha(need, area, labour, share, crop))
+        Some(farm::plan_area_ha(need, begun, labour, share, crop))
+    }
+
+    /// [`Self::protected_seed_of`]: for tests.
+    #[doc(hidden)]
+    pub fn protected_seed_for_tests(
+        &self,
+        ctx: &Ctx,
+        household: PermanentId,
+    ) -> Option<(usize, f64)> {
+        self.protected_seed_of(ctx, household)
+    }
+
+    /// The seed household `household` never eats, `(good, kg)`: its plan's ([`farm::protected_seed`];
+    /// brief `protected-seed`). Asked only of one hungry enough to eat the reserve
+    /// ([`may_eat_reserve`]), so a meal does not plan.
+    fn protected_seed_of(&self, ctx: &Ctx, household: PermanentId) -> Option<(usize, f64)> {
+        let ci = ctx.params.farm.crop;
+        let crop = ctx.catalog.crops.get(ci)?;
+        let hh = *self.hh_index.get(&household)?;
+        farm::protected_seed(crop, self.plan_sow_ha(ctx, hh, ci)?)
     }
 
     /// Seed set aside from a household's own grain at the window (brief `seed-for-sowing` §3 A;
@@ -9753,8 +9780,11 @@ impl Population {
         let want =
             (-f64::from(p.energy_kcal)).max(0.0) + day_kcal / 24.0 * params.energy.satiety_hours;
         let reserve_ok = may_eat_reserve(p, now, params);
-        let protected =
-            farm::protected_seed(self.fields_of(ctx.land, household), &ctx.catalog.crops);
+        let protected = if reserve_ok {
+            self.protected_seed_of(ctx, household)
+        } else {
+            None
+        };
         let Some(&hh) = self.hh_index.get(&household) else {
             return;
         };

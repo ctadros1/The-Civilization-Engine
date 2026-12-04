@@ -3779,6 +3779,94 @@ fn threshing_is_offered_for_hire_only_for_sheaves_carried_home() {
     );
 }
 
+/// The seed a household never eats is its plan's, not the seed for all the ground it holds
+/// (brief `protected-seed`; research 08-02, planning behaviour: a *minimum viable* reserve, and
+/// §6: the land held is not the land sown): ground it holds and rests raises it not at all, and
+/// ground it has begun this season is always within it.
+#[test]
+fn the_seed_protected_from_hunger_is_the_plans_not_all_the_ground_held() {
+    let mut sim = new_world(3, 0);
+    let rules = sim.rules().clone();
+    let ci = rules.people.farm.crop;
+    let crop = rules.catalog.crops[ci].clone();
+    // Lived until households hold more than one field of the crop between them.
+    for _ in 0..400 {
+        if sim
+            .land()
+            .fields
+            .iter()
+            .filter(|f| usize::from(f.crop) == ci)
+            .count()
+            > 1
+        {
+            break;
+        }
+        sim.advance_minutes(24 * 60).expect("advances");
+    }
+    let hh = sim
+        .land()
+        .fields
+        .iter()
+        .filter(|f| usize::from(f.crop) == ci)
+        .map(|f| f.household)
+        .min()
+        .expect("a household with a field");
+    let rest = |sim: &mut Sim| {
+        for f in sim.land_mut_for_tests().fields.iter_mut() {
+            if f.household == hh {
+                f.stage = civ_land::FieldStage::Fallow;
+                f.work_h = 0.0;
+            }
+        }
+    };
+    let protected = |sim: &mut Sim| {
+        let (g, kg) = sim
+            .with_ctx_for_tests(|p, c| p.protected_seed_for_tests(c, hh))
+            .expect("it plans ground");
+        assert_eq!(g, crop.seed_good, "the crop's seed");
+        kg
+    };
+    let held_ha = |sim: &Sim| -> f64 {
+        sim.land()
+            .fields
+            .iter()
+            .filter(|f| f.household == hh && usize::from(f.crop) == ci)
+            .map(|f| f.area_ha())
+            .sum()
+    };
+    rest(&mut sim);
+    let own = protected(&mut sim);
+    assert!(own > 0.0);
+    // Every other household's ground made its own, each field 5 ha, all resting: far more than
+    // it needs.
+    for f in sim.land_mut_for_tests().fields.iter_mut() {
+        if usize::from(f.crop) == ci {
+            f.household = hh;
+            f.holder = civ_land::Party::Household(hh);
+            f.rect.w = 22_361;
+            f.rect.h = 22_361;
+        }
+    }
+    rest(&mut sim);
+    let ha = held_ha(&sim);
+    let wide = protected(&mut sim);
+    assert!(
+        wide < 0.5 * ha * crop.seed_kg_per_ha,
+        "{wide} kg protected for {ha} ha held: the plan's, not the ground's"
+    );
+    // Ground begun this season is within it, however much: all of it prepared.
+    for f in sim.land_mut_for_tests().fields.iter_mut() {
+        if f.household == hh {
+            f.stage = civ_land::FieldStage::Prepared;
+        }
+    }
+    let begun = protected(&mut sim);
+    assert!(
+        begun + 1e-6 >= ha * crop.seed_kg_per_ha,
+        "{begun} kg protected for {ha} ha prepared"
+    );
+}
+
 /// A household with grain and no seed sets aside from its grain the seed its plan sows, in the
 /// window for preparing ground and not outside it, at least what its ground takes, nothing once
 /// its seed is enough, and none of the grain it will eat before its harvest (brief
@@ -3850,8 +3938,8 @@ fn a_household_with_grain_and_no_seed_sets_its_seed_aside_at_the_window() {
     run(&mut sim);
     let (s, g) = (held(&sim, seed), held(&sim, grain));
     assert!(s > 1.0, "seed is set aside from grain in the window: {s}");
-    // Its plan sows at least the ground it holds (`farm::plan_area_ha`), and no more than its
-    // need and hands allow: far short of all its grain.
+    // Its plan (`farm::plan_area_ha`) is its need as far as its hands allow, which here covers
+    // the ground it holds: far short of all its grain.
     assert!(
         s + 1e-6 >= ground * crop.seed_kg_per_ha,
         "at least what its ground takes: {s} kg for {ground} ha"

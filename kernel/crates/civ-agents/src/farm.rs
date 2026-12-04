@@ -123,35 +123,38 @@ pub fn expected_yield_kg_ha<'a>(
     }
 }
 
-/// Seed a household never eats, `(good, kg)`: what it takes to sow again the ground it already
-/// crops (research 08-02 §10: protect a minimum viable seed reserve first). Seed kept beyond it,
-/// for new ground, can be eaten in a crisis (§2.3). `None` when it crops no ground yet.
-pub fn protected_seed<'a>(
-    fields: impl Iterator<Item = &'a Field>,
-    crops: &[CropParams],
-) -> Option<(usize, f64)> {
-    let mut out: Option<(usize, f64)> = None;
-    for f in fields {
-        let Some(crop) = crops.get(usize::from(f.crop)) else {
-            continue;
-        };
-        let kg = f.area_ha() * crop.seed_kg_per_ha;
-        match &mut out {
-            Some((good, total)) if *good == crop.seed_good => *total += kg,
-            Some(_) => {}
-            None => out = Some((crop.seed_good, kg)),
-        }
-    }
-    out
+/// Seed a household never eats, `(good, kg)`: the seed for the ground it means to crop, its
+/// plan of `plan_ha` hectares ([`plan_area_ha`]; research 08-02, planning behaviour: protect a
+/// minimum viable seed reserve first). Seed kept beyond it, for ground it holds but rests, can be
+/// eaten in a crisis (§2.3; brief `protected-seed`). The seed for ground already sown this season
+/// stays protected: the next sowing's seed comes from the harvest it waits on. `None` when it
+/// plans no ground.
+pub fn protected_seed(crop: &CropParams, plan_ha: f64) -> Option<(usize, f64)> {
+    (plan_ha > 0.0).then(|| (crop.seed_good, plan_ha * crop.seed_kg_per_ha))
+}
+
+/// The ground of crop `crop` a household has begun this season, hectares: prepared, sown, or
+/// with preparing under way. Its plan is never less (brief `protected-seed`).
+pub fn begun_ha<'a>(fields: impl Iterator<Item = &'a Field>, crop: usize) -> f64 {
+    fields
+        .filter(|f| usize::from(f.crop) == crop)
+        .filter(|f| {
+            matches!(f.stage, FieldStage::Prepared | FieldStage::Sown)
+                || (f.stage == FieldStage::Fallow && f.work_h > 0.0)
+        })
+        .map(Field::area_ha)
+        .sum()
 }
 
 /// The area a household plans to sow in the coming season, hectares: what it needs, as far as
-/// its labour can prepare and sow in one sowing season, and never less than the fields it already
-/// crops (research 08-20 §1.1: the area sown is the least of the land, the seed and the labour).
+/// its labour can prepare and sow in one sowing season, and never less than the ground it has
+/// begun this season (`begun_ha`, [`begun_ha`]) (research 08-20 §1.1: the area sown is the least
+/// of the land, the seed and the labour; 08-02 §6: the land a household holds is not the land it
+/// sows, so ground it holds and rests is not planned; brief `protected-seed`).
 /// `plan_share` is the share of the season's days of ordinary work it counts on ([`plan_share`]).
 pub fn plan_area_ha(
     need_ha: f64,
-    held_ha: f64,
+    begun_ha: f64,
     labour_per_day: f64,
     plan_share: f64,
     crop: &CropParams,
@@ -160,7 +163,7 @@ pub fn plan_area_ha(
     let per_ha = (crop.prepare_h_per_ha + crop.sow_h_per_ha).max(1e-6);
     need_ha
         .min(labour_per_day * season * plan_share.clamp(0.0, 1.0) / per_ha)
-        .max(held_ha)
+        .max(begun_ha)
 }
 
 /// The share of a sowing season's days of ordinary field work a household counts on when it
@@ -1224,15 +1227,20 @@ mod tests {
     }
 
     #[test]
-    fn the_seed_to_sow_the_ground_already_cropped_is_protected() {
+    fn the_seed_for_the_ground_planned_is_protected_and_not_for_ground_rested() {
         let c = crop();
-        let a = field(2, FieldStage::Fallow);
-        let b = field(3, FieldStage::Sown);
-        // Two fields of 0.25 ha at 90 kg/ha.
-        let (good, kg) = protected_seed([&a, &b].into_iter(), &[c]).expect("crops ground");
+        // Half a hectare planned at 90 kg/ha.
+        let (good, kg) = protected_seed(&c, 0.5).expect("plans ground");
         assert_eq!(good, 1);
         assert!((kg - 45.0).abs() < 1e-9);
-        assert_eq!(protected_seed(std::iter::empty(), &[crop()]), None);
+        assert_eq!(protected_seed(&c, 0.0), None);
+        // Ground begun counts; ground resting does not, however much is held.
+        let rest = field(2, FieldStage::Fallow);
+        let sown = field(3, FieldStage::Sown);
+        let mut digging = field(4, FieldStage::Fallow);
+        digging.work_h = 1.0;
+        let ha = begun_ha([&rest, &sown, &digging].into_iter(), 0);
+        assert!((ha - 0.5).abs() < 1e-9, "the sown and the dug: {ha}");
     }
 
     #[test]
@@ -1252,7 +1260,7 @@ mod tests {
         assert_eq!(
             plan_area_ha(0.25, 0.5, 20.0, 1.0, &c),
             0.5,
-            "the fields it has"
+            "the ground it has begun"
         );
         // Threshed on day 236, sowing starts on day 80 of the next year: 209 days in store.
         let kept = seed_to_keep(1.0, &c, 1560.0, 236);

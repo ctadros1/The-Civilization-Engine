@@ -14512,7 +14512,10 @@ and M6a gives rivers a daily flow.
        the next is planned.
     10. *Culture priors for founding groups: a brief* (plan §2, core loop 1; brief; small).
     11. *Lightning as a fire cause: a brief* (ADR-0022 "Revisit when: a source gives a
-        lightning rate", met by research 03-09; brief; small to medium).
+        lightning rate", met by research 03-09; brief; small to medium). **Briefed (2026-12-04,
+        `docs/briefs/lightning.md`, an agent's; the owner's choice):** option (a) recommended,
+        thunder days from the weather, each roof's strike chance from its collection area, and
+        its catching by its covering and the day's fuel moisture; nobody blamed.
     12. *A flood's peak depth* (`FloodRow.peak_depth_m`, always 0; build; small): the deepest
         water of an episode kept as its days' depths are set.
     13. *Plan §4.4 and §4.6 against today's figures* (records; small): the 50k target's text

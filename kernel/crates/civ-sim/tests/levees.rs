@@ -832,6 +832,7 @@ fn a_drowned_crop_is_counted_by_the_open_flood_else_the_latest() {
                 total_spoiled_kg: 0.0,
                 total_buildings: 0,
                 total_fields_lost: 0,
+                peak_depth_m: 0.0,
             });
     }
     let mut expected = lost(&sim);

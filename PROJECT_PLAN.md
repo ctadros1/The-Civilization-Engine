@@ -14478,6 +14478,42 @@ and M6a gives rivers a daily flow.
     and multi-segment banks (not due); following an army (following one of its people covers
     it); settlement sizes (too few settlements to grade); ADR-0021's food route (met by
     ADR-0045); main's `homelab.yml`.
+34. **What is open next, ranked (2026-12-04, a second read-only survey on `eead749b`, where 33's
+    did not look: §7's later "Not yet" lines, the observer against the wire and plan §2, the
+    research index, and §4's budgets; each checked against §8 16 to 33, §9 and the briefs'
+    index. Items 1, 3, 4, 7 and 8 edit `web/src/ui.ts` and go one after another):**
+    1. *Services and a held settlement's regime in the comparison* (§9 "Settlements side by
+       side"; web, one wire append; medium): water and fire help per settlement from the
+       coverage query (`GetCoverage` takes a settlement), and held settlement ids appended to
+       `PolityLine`.
+    2. *The Create dialog's stale limit on founding groups* (`web/src/ui.ts` "Up to two more
+       bands"; the kernel allows 30; small).
+    3. *A building's page* (plan §2, core loop 3; web; medium): a map click selects only people;
+       a building is one line of words; `startedMinute` and `fireId` are decoded and unused.
+    4. *A settlement's page with its timeline* (plan §2, "every entity has a timeline"; wire and
+       web; medium): people a year from `Population::accounts`, no save change.
+    5. *Browser tests for what is shown and never tested* (web; small to medium): the Traffic
+       lens, a wait's row and page, Curse, the load dialog's branch label, Follow's other stops.
+    6. *Branches as a tree, and their generations* (§9 "Loading an older save branches", "Not
+       yet"; build; medium): where a branch left its line kept beside it, the dialog as a tree.
+    7. *The day's fire danger in the observer* (`DayWeather.fuel_moisture`, decoded and shown
+       nowhere; web; small).
+    8. *Travel in the observer* (§7 M8b CR, "Not yet: the tally in the observer"; wire and web;
+       medium).
+    9. *Household days planned in parallel: probe first* (ADR-0032 §2; §7 M9 DI "Not yet";
+       probe; medium): as built, planning is serial and each household's effects apply before
+       the next is planned.
+    10. *Culture priors for founding groups: a brief* (plan §2, core loop 1; brief; small).
+    11. *Lightning as a fire cause: a brief* (ADR-0022 "Revisit when: a source gives a
+        lightning rate", met by research 03-09; brief; small to medium).
+    12. *A flood's peak depth* (`FloodRow.peak_depth_m`, always 0; build; small): the deepest
+        water of an episode kept as its days' depths are set.
+    13. *Plan §4.4 and §4.6 against today's figures* (records; small): the 50k target's text
+        against the M9 gate as amended and the measured 100k figures.
+    **Checked and left out:** every indexed research report is written; wire numbers already
+    carried in the kernel's words; M6c's and M7's model expansions (appeal, secret ballots,
+    foreign coin, sieges, truces), each a brief and an ADR amendment and not due; M8b's boats
+    and beasts; Unreal's budgets.
 
 ---
 

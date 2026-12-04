@@ -19,6 +19,7 @@ use civ_sim::{Sim, persist};
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let window = args.iter().any(|a| a == "--window");
+    let buildings = args.iter().any(|a| a == "--buildings");
     let live_years = args
         .iter()
         .position(|a| a == "--live")
@@ -43,7 +44,7 @@ fn main() -> ExitCode {
             None => ExitCode::FAILURE,
         };
     }
-    match run(&saves, window) {
+    match run(&saves, window, buildings) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("yield_probe: {e}");
@@ -61,7 +62,7 @@ struct Year {
     soil: u32,
 }
 
-fn run(saves: &[PathBuf], window: bool) -> Result<(), String> {
+fn run(saves: &[PathBuf], window: bool, buildings: bool) -> Result<(), String> {
     let root = civ_content::find_content_root(Path::new(env!("CARGO_MANIFEST_DIR")))
         .ok_or("content/ is not above the crate")?;
     let content = civ_content::load(&root)
@@ -73,6 +74,10 @@ fn run(saves: &[PathBuf], window: bool) -> Result<(), String> {
         println!("== {} ({})", sim.date(), save.display());
         if window {
             after_window(&mut sim, &content)?;
+            continue;
+        }
+        if buildings {
+            count_buildings(&sim, &content);
             continue;
         }
         for s in &sim.land().settlements {
@@ -256,7 +261,6 @@ fn live(save: &Path, years: u32) -> Result<(), String> {
     let content = civ_content::load(&root)
         .registry
         .ok_or("the content does not load")?;
-    println!("carry_days {}", content.people.params.farm.carry_days);
     let crop = content.catalog.crops.first().ok_or("no crop")?;
     let mut sim = persist::load(save, &content).map_err(|e| format!("{}: {e}", save.display()))?;
     sim.set_speed(civ_sim::SPEED_MAX)
@@ -330,4 +334,63 @@ fn live(save: &Path, years: u32) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Buildings standing and finished at the save, by program and storeys, with who holds them: a
+/// household alone, a firm, or a polity (plan §8 32, sixth item: do households build anything
+/// but huts?). Unfinished ones are counted apart by program.
+fn count_buildings(sim: &Sim, content: &civ_content::ContentRegistry) {
+    let mut done: BTreeMap<(String, u8), (u32, u32, u32)> = BTreeMap::new();
+    let mut begun: BTreeMap<String, u32> = BTreeMap::new();
+    for b in &sim.land().buildings {
+        if !b.standing() {
+            continue;
+        }
+        if !b.finished() {
+            *begun.entry(b.spec.program.clone()).or_default() += 1;
+            continue;
+        }
+        let e = done
+            .entry((b.spec.program.clone(), b.spec.storeys))
+            .or_default();
+        if b.polity.is_some() {
+            e.2 += 1;
+        } else if b.firm.is_some() {
+            e.1 += 1;
+        } else {
+            e.0 += 1;
+        }
+    }
+    for ((program, storeys), (hh, firm, polity)) in &done {
+        println!(
+            "  {program}, {storeys} storeys: {hh} a household's, {firm} a firm's, {polity} a polity's"
+        );
+    }
+    if !begun.is_empty() {
+        println!("  begun, not finished: {begun:?}");
+    }
+    for name in [
+        "core:technique/roundhouse",
+        "core:technique/wood_shaping",
+        "core:technique/jointed_frame",
+    ] {
+        let Some(t) = content.catalog.technique_index(name) else {
+            continue;
+        };
+        let (mut alive, mut known, mut trying, mut most) = (0u32, 0u32, 0u32, 0.0f32);
+        for (_, p) in sim.people().people.iter() {
+            alive += 1;
+            match p.know(t) {
+                Some(k) if k.known => known += 1,
+                Some(k) => {
+                    trying += 1;
+                    most = most.max(k.hours);
+                }
+                None => {}
+            }
+        }
+        println!(
+            "  {name}: {known} of {alive} living know it; {trying} part-way, the most {most:.0} h"
+        );
+    }
 }

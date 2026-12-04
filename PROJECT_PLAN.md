@@ -14212,6 +14212,56 @@ and M6a gives rivers a daily flow.
     **Speed:** nothing over budget (bench 46681601317).
     **Not due:** as 30 left it.
     **Waiting on the owner (not ranked):** as in 30, unchanged.
+32. **What is open next, ranked (2026-12-04, made as 16 to 31 were, from a read-only survey on
+    `465aea11` of §7's open lines, the ADRs' "Deferred" and "Revisit when" sections, plan §2's
+    god tools against the wire and the web, and the dashboard's grey rows; its main claims were
+    checked by hand. Of 31, the eighth, the fourteenth, the fifteenth and the third's grades
+    wait on the owner; the thirteenth and the twelfth's part C wait on the fifteenth; the rest
+    are done. While the notables' gate holds promotion, simulation changes
+    are built and measured but not promoted):**
+    1. *The briefs' index and statuses brought up to date* (records only). `docs/briefs/README.md`
+       lists none of the newest briefs, and `hungry-outlook.md`, `seed-for-sowing.md` and
+       `protected-seed.md` still say "proposed" though each was built. Small.
+    2. *A vital-rates row on the dashboard, reported and not graded.* Crude births and deaths a
+       thousand, deaths before age one, life expectancy at birth, each world's worst year's share
+       of deaths, and maternal deaths with and without someone attending. None is on the
+       dashboard (checked: no such term in `dashboard.rs`); the Population row stays green while
+       a world falls from 106 to 25 in a year (research 05-02 puts a severe famine near 4.6 %
+       excess deaths), and ADR-0035's "revisit when births attended change maternal deaths by
+       more than the research's range" cannot be checked. Reported only; any grade is the
+       owner's. No save or wire change. Small to medium.
+    3. *World 1's recurring fall: what remains of its cause* (probe). The protected seed is a
+       part of it, not its cause (31's thirteenth); a fourth fall in five long runs. Read year
+       47's sown area and yield against its mouths from the kept saves. Small to medium.
+    4. *Gate C again: the household day against Detailed* (report only). Last run failed
+       (2026-10-21, §7); the long suite runs `consistency` without `--household`, so six weeks of
+       changes have not been checked there. Small; any fix it leads to is gated.
+    5. *Plans held by the day's bound* (probe). Five in long run 47107697757 and nine in
+       47177094014, each in the collapsing world; 31's "Not due: as 30 left it" rests on 30's
+       none. What each was, and whether a journey of more than a day would have saved anyone.
+       Building giving up's slice 2 would add a save record and amend ADR-0018: briefed first.
+    6. *Do households build anything but huts?* (probe). The M8 demo found no household frame
+       (a new home waits until spare goods times `HOUSE_INVESTMENT_SHARE` pay for all of it);
+       not counted in the 50-year worlds since. Small.
+    7. *The room for ties: does it bind?* (report). ADR-0014's revisit is "binds for more than
+       a tenth of adults"; only a whole-world count of ties let go exists. Small.
+    8. *Lightning: a short research note.* ADR-0022 waits on a source for a lightning rate
+       (`m6-fire.md`, open question 1). Small.
+    9. *Arson by raiders: a brief.* It fell between `m6-war.md` and `m6-fire.md`, each sending it
+       to the other; raids exist, and no raid lights a fire. Brief under standing authority; the
+       design is the owner's.
+    10. *Grades for the Justice and Travel rows* (added to `docs/briefs/dashboard-grades.md`;
+        the criteria are the owner's). Small.
+    11. *Filter the chronicle* (plan §2: "filterable"), in the web over what is loaded, by kind and
+        settlement. No wire change. Small.
+    12. *The camera follows the person selected* (plan §2). Web only. Small.
+    **The owner's (main's workflow):** the long suite stops at its first failing gate
+    (`set -euo pipefail` over consistency, notables and dashboard), which is how the notables'
+    failure went unseen behind Gate B's; running all three and failing at the end is a change
+    to `homelab.yml` on main.
+    **Checked and left out:** every god tool of plan §2 has a builder and a caller in the web but
+    blessing a firm (31's eighth); seasonal hands from afar (the owner's); glass, beasts and
+    legumes are not in content, so their revisits are not due.
 
 ---
 

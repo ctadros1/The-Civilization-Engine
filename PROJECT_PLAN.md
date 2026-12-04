@@ -14255,7 +14255,15 @@ and M6a gives rivers a daily flow.
        content does not. Next: item 13, which measured no effect (see there).
     4. *Gate C again: the household day against Detailed* (report only). Last run failed
        (2026-10-21, §7); the long suite runs `consistency` without `--household`, so six weeks of
-       changes have not been checked there. Small; any fix it leads to is gated.
+       changes have not been checked there. Small; any fix it leads to is gated. **Run**
+       (2026-12-04, `ef4a3305`, here, 20 runs a mode, 18.2 minutes): **fails, a little further
+       out than on 2026-10-21.** Valley against coast: work +9.3 % and +12.2 % (then +7.8 and
+       +10.9; 10 %), food days +6.7 and +6.3 (+4.9, +4.7; 4 %), leisure −6.2 and −6.3 (−5.4,
+       −5.7; 3 %), sleep +4.0 and +2.6 (+4.1, +2.4; 3 %), the Gini of goods −8.6 and −8.9 (−17 in
+       the valley; 8 %); people, walking, harvest, materials and roofs within. The household
+       day still works more, rests less and eats from fuller stores than the minute's; it
+       stays no default (ADR-0032 §5). Its causes are the household day's own (DI's first
+       part); no fix is taken now.
     5. *Plans held by the day's bound* (probe). Five in long run 47107697757 and nine in
        47177094014, each in the collapsing world; 31's "Not due: as 30 left it" rests on 30's
        none. What each was, and whether a journey of more than a day would have saved anyone.

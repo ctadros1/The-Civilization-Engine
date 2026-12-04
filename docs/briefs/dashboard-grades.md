@@ -125,6 +125,19 @@ breaches of a village law.
   the gleaner (`weigh_stubble_cases`), and only the keenest brings it. Whether that leaves the
   share 09-07 §1.1 leads one to expect (people ignore, avoid or negotiate first) is a question
   for a probe: breaches known (`compliance.broken`) against cases brought. Not a grade.
+- **The probe (2026-12-04, scratch `claude/yield-probe`, `yield_probe --justice`; world 1 of
+  long run 47177094014, its seat's polity as it stood when it emptied):** the 97 % is
+  structural, not a rate of going to law. Of the village laws broken, only a stubble law's
+  breach can become a case: the curfew was broken 7,739 times and the three laws refusing tips
+  1,185 to 1,811 times each, with no case under any (curfews keep no sanction by the forums'
+  design, §9's sixth answer; a refused tip is counted, not heard). Under the stubble law, of 277
+  breaches known, 129 (47 %) were seen by someone, 69 brought (54 % of those seen, 25 % of all),
+  60 left unbrought past the days a taking is remembered, and 23 found (8 % of all); a seen
+  breach had 3.2 witnesses, and a case came a mean 79 days after it. That most breaches never
+  reach a forum is what 09-07 §1.1 leads one to expect. So the row's words should name the share
+  as the one law with a way to a case, and a grade on one law's share would grade the design,
+  not the world. The five worlds' figures come with the paired dashboard runs of §8 32's
+  fourteenth item, whose saves are kept from year 44.
 - **If the owner wants a grade anyway:** amber when one law accounts for more than half of all
   cases in a world that passed more than one law, green otherwise. That would be amber today.
 

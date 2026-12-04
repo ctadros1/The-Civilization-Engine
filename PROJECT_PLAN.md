@@ -14323,7 +14323,13 @@ and M6a gives rivers a daily flow.
         often broken; about 97 % of the gathering's cases in both long runs are stubble-law
         breaches, a question for a probe (breaches known against cases brought; bringing is
         already weighed by each witness), not a grade.
-        Waits on the owner with the other three rows.
+        **Probed (2026-12-04, scratch `claude/yield-probe`, `--justice`; world 1 of long run
+        47177094014):** the share is structural. Only a stubble law's breach has a way to a case:
+        the curfew was broken 7,739 times and three tip laws 1,185 to 1,811 times each, none
+        brought (curfews keep no sanction, §9's forum answers, sixth). Of 277 stubble breaches,
+        47 % were seen, 25 % brought and 8 % found; 09-07 §1.1 expects most never to reach a
+        forum. The brief's §5 now says so; the five worlds' figures follow from item 14's
+        paired runs. Waits on the owner with the other three rows.
     11. *Filter the chronicle* (plan §2: "filterable"), in the web over what is loaded, by kind and
         settlement. No wire change. Small. **Done (2026-12-04).** Two menus over the chronicle: the kind of
         incident an entry tells of, from its wire 1.65 link (takings, illness and outbreaks,
@@ -14358,7 +14364,18 @@ and M6a gives rivers a daily flow.
         (time and memory), save size, and the notables' gate and Gate C on both fixtures. If 96
         or 128 costs little and changes the gates little, raising `room` is a content tuning
         within ADR-0014's range, logged in §9; if not, the tiering is the owner's (ADR-0014's
-        "the number or the tiering is revisited"). Medium.
+        "the number or the tiering is revisited"). Medium. **Measured so far (2026-12-04,
+        scratch `claude/ties-room`, `bench_village --ties-room`):** the notables' and
+        consistency fixtures (about 40 people, three years) cannot bind a room of 48, so both
+        gates are blind to it by construction (the notables' gate at 48 and 96 gave identical
+        figures, and passed). Where it binds: from world 1's year-40 save (about 105 people,
+        every adult at 48), a year at 96 or 128 left adults at about 93 ties (all they could
+        know) for +4 to 7 % time a day, +3 to 4 % peak memory and +1 % save size; a 1,000-person
+        world filled every adult's room within 180 days at 48 and at 128 alike, and 128 cost +4 %
+        time a day, +7 % peak memory and +14 % save size (7.3 to 8.3 MB). What the room changes
+        in a world is being read from three paired 50-year dashboards, one identity, rooms 48, 96
+        and 128 (scratch `claude/ties-dash-{48,96,128}`, homelab runs 47403335895, 47403339529,
+        47403343031).
     **The owner's (main's workflow):** the long suite stops at its first failing gate
     (`set -euo pipefail` over consistency, notables and dashboard), which is how the notables'
     failure went unseen behind Gate B's; running all three and failing at the end is a change

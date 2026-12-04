@@ -30,6 +30,10 @@ test("the clock and the weather panel tell the weather the world lives", async (
     expect(today).toMatch(/°C, /);
     // The panel: today, then the months, newest first, against the usual, then the years.
     await expect(panel).toContainText("Today:");
+    // Today's fire danger (wire 1.67): thatch's moisture against an average day's.
+    await expect(panel.locator(".weather-fuel")).toHaveText(
+      /^Thatch and dry fuel: [a-z ,-]+ \(moisture \d+% against \d+%\)\.$/,
+    );
     await expect(panel.locator(".weather-months tbody tr").first()).toContainText("May 1");
     await expect(panel.locator(".weather-months tbody tr")).toHaveCount(12);
     await expect(panel).toContainText("what it usually brings");

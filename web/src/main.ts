@@ -1681,6 +1681,8 @@ function setPlacingWave(on: boolean, households: number, days: number, months: n
  */
 function setPlacingFire(on: boolean): void {
   store.update({
+    // Armed, it shows its own preview (today's wind and fuel dryness) in place of any other.
+    ...(on ? { toolPreview: null } : {}),
     placingFire: on,
     placing: false,
     placingDeposit: false,

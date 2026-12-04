@@ -10862,6 +10862,50 @@ and M6a gives rivers a daily flow.
       proposed. Stonefield's nearest copper ore, 0.5 km from the hearth, is 7.8 hours' walk by
       the way there, so beyond a walk of 60 minutes like every other body. Report-only; nothing
       nudged.
+    - *Ore near on the map, far by the way: why Stonefield's copper 0.5 km off is hours' walk
+      (2026-12-04; backlog A)* (§9, "Brooks carry their own flow";
+      [brief](docs/briefs/ore-across-water.md)). **Probed** on the demo's world at its founding (a
+      probe example, not kept; 2,048 cells of 8 m): the straight line from Stonefield's hearth
+      (cell 995,212) to the body (971,269), 499 m, crosses the valley's river at (990,223) and
+      (990,224): reach 292, 16.9 m³/s mean and 16.4 m wide (1,605 of its 1,776 km² enter from beyond
+      the map), which nobody wades (`ford_max_discharge_m3s` 3) and nobody bridges (crossings are
+      sited where people wade; a log spans 8 m). With every river fordable the walk would be 14
+      minutes. The body is across real water, as M11d's ninth part found. **The hours are a walk
+      round the map's edge:** the fastest walk goes 8.5 km up the north bank to where the river
+      enters the map at (2046,85), steps round it through the map's last column (2047,85), and comes
+      back down the south bank. Beyond the map the river goes on, so that way does not exist; left
+      for the owner (the brief's option (a)). **A defect found on the way, fixed:** a reach ending at
+      a confluence was measured on the confluence cell, the next reach's first, whose area holds the
+      other branch too, so a brook running into the river carried the river's flow along its whole
+      length: brook 148 beside the body (2 km², 0.02 m³/s of its own) was recorded at 16.9 m³/s and
+      16.5 m wide and could be waded nowhere; on the demo's map 19 of the 284 reaches ending at a
+      confluence were unfordable only by that. Measured on its own last cell, with the confluence
+      cell left to the reach it starts, the walk to Stonefield's body is 6.9 hours, not 7.8 (the
+      demo's founding line now says so), Sedgehollow's buried body 1.7 km off 3.6 hours, not 3.9,
+      and Thorndale's 3.5 km off 1.4 as before. The bog ore moves more: Sedgehollow's rich patches
+      2.0-2.7 km out (46-52 units) come from 84-93 minutes' walk to 43-57, inside the 90-minute walk
+      of cutting bog ore (it held 0 of 2,096 kg of iron ore kept in run 154); Stonefield's rich
+      patches 554 m and 630 m off stay across the river (409 and 410 minutes, from 474). **Thorndale's
+      iron:** no detour. None of its bog-ore patches within 3 km is more than three times the
+      straight walk away, before the fix or after; the nearest lies 74 m off, the richest 1.3 km
+      (42 units, 25 minutes) and 2.5 km (43 units, 55 minutes) out; its copper body 3.5 km off is
+      1.4 hours' walk against 70 minutes in a straight line, wading one brook. Its iron and copper
+      are not a question of the way. **What would let a settlement reach ore across water:** the
+      brief weighs closing the way round at the edge, ferrying one's own across by dugout (ADR-0029
+      §5's part deferred since M8b, sited by the crossings people want rather than the wades they
+      make), longer spans, low water and swimming, and recommends the first two. **Tested:**
+      `simcheck`, civ-world's 63 (the three new among them, each failing before its fix); civ-sim's
+      crossings 4, banks 8, boats 10, determinism 1, ditches 3, levees 2 (seed 22), coal 14,
+      deposits 6, diffusion 10, fetch 29, giving_up 94, iron 5, metal 30, mills 4, people 55,
+      roundtrip 110, settlements 48, sewers 24, transit 16, water 8, ways 2, wells 14, all passing;
+      once rebased on "A bank laid across the grid finds its borrow pit beside it" (plan §8 33,
+      second), civ-world, levees (3, its new test on seed 3 among them), banks, ditches, fmt and
+      clippy again, all passing, and seed 3's flood-bank scene still finds no bank worth building;
+      the ten smoke worlds pass; `m11_world` founds (720 people, six settlements, saved and loaded);
+      fmt and clippy (`-D warnings`, civ-world and civ-sim, all targets) clean.
+      **Not yet:** the m11 demo lived again on this build (eight years, the homelab's); the owner's
+      choice on the brief; a bank given twice its work reading done 0.99999994 on levees' seed 21
+      (§9, same entry).
     - *Research 08-24, §7 (2026-11-20): the dishes' wood a kilogram, checked once built* (§9, "The
       dishes' figures checked"; §8 21, sixth). The figures the dish-skipping hearth charges were
       read again. **Groats hold:** USDA's plain oatmeal cooked with water is 71 kcal a 100 g against
@@ -16619,3 +16663,5 @@ One line each. Don't re-litigate without a reason written next to the entry.
 
 - **Flooding: water and walkability stay daily (2026-11-20; the owner's call; answers long run 67's and run 80's walking-grid question):** Decided by the owner (2026-11-20), relayed by the coordinator. The walking ground and its landmarks stay laid again for each day's flood depths. **Reason, the owner's words:** "Weekly walkability could leave flooded routes usable—or reopened routes blocked—for several days, changing travel, food access and survival." Option (a), the walking ground changing in coarser steps, is **declined**. Reducing or rebuilding the route structures incrementally, with today's water restrictions kept, is left for later (§8 22, third).
 - **"Moved" in the notables' gate means food moved by the polity (2026-11-20; the owner's acceptance criteria, relayed by the coordinator):** the notables' `moved` aggregate measures the polity's food collection and redistribution, not migration. In earlier entries, "moved" means food transfers. Its tolerance here is 95 %, recalibrated, against main's 25 %. From now on gate figures call it "food moved by the polity", and a change in behaviour is told apart from a changed acceptance criterion.
+
+- **Brooks carry their own flow (2026-12-04; backlog A, M11d's open question; `GENERATOR_VERSION` 2):** Decided by Claude under standing owner authority (2026-12-04). **The fault:** `rivers::extract` measured a reach ending at a confluence on the confluence cell, which is the next reach's first and drains the other branch too, so every brook running into a bigger river carried that river's flow, width and drainage area along its whole length, and everything that reads a reach's flow read it so: walking (no wading above 3 m³/s), floods (bankfull and transit), mills, ditches, contagion, crossings' spans and boats. Found probing why Stonefield's copper 0.5 km off was 7.8 hours' walk (§7, M11d, "ore near on the map, far by the way"): brook 148 beside the body, 2 km² and 0.02 m³/s of its own, was recorded at 16.9 m³/s and 16.5 m wide; 19 of the demo map's 284 reaches ending at a confluence were unfordable only by that. **The rule:** a reach's discharge, width and drainage area are its own last channel cell's, never the lake, sea or confluence cell it ends in; and the walking grid opens a fordable reach's own cells only, leaving the confluence cell to the reach it starts (otherwise every brook that can be waded would open a ford across the river it joins). **Reason:** a brook's flow is its own catchment's; the code's own comment said "the last channel cell". A fault in generation, so `civ_world::GENERATOR_VERSION` goes from 1 to 2; worlds saved before keep their reaches as generated (reaches are saved), with only the confluence cells' walking changed. No save, wire or content change. **Not the fault:** Stonefield's body itself lies across the valley's river (16.9 m³/s, 16.4 m wide), terrain; its 6.9 hours now are a walk round the river's entry at the map's edge, a way that does not exist beyond the map. Whether to close it, and how a settlement could cross such a river (ferrying one's own across, ADR-0029 §5, deferred since M8b), is the owner's: [ore-across-water](docs/briefs/ore-across-water.md), logged and passed over. Thorndale's iron and copper lie as near by the way as on the map. **Scene changed, and why:** levees' flood-bank scene moves from seed 3 to seed 22, its flood rule and every assertion as before. On seed 3 the reach by the hearth is a brook of 12 km² (0.1 m³/s of its own, recorded at 14.5); the raised flow had run on down the river and flooded homes there, and with the brook its real size the village's fields lie where every bank against the river would stand (all 156 candidate banks on ground not clear, whatever flood was raised on the brook, the river, or both). Seeds 1-40 were tried with the scene's own flood: seeds 21, 22 and 40 give its premises (some homes lose, not all; one flood does not repay a bank, five do), and 22 passes every assertion. Seed 21 fails one: a bank given twice its labour reads done 0.99999994, not 1.0 (`assert_eq` on an `f32`), recorded for a later look, not chased here. **Fail-before:** with the reach measured on the confluence cell, `a_brook_into_a_big_river_carries_its_own_flow` (civ-world rivers) and `branches_carry_no_more_than_the_river_they_make` (civ-world, a generated world) fail; with the walking grid opening a brook's confluence cell, `a_brook_that_can_be_waded_opens_no_ford_across_the_river_it_joins` (civ-world nav) fails. **Tested:** `simcheck`, civ-world's 63 (the three new among them, each failing before its fix); civ-sim's crossings 4, banks 8, boats 10, determinism 1, ditches 3, levees 2 (seed 22), coal 14, deposits 6, diffusion 10, fetch 29, giving_up 94, iron 5, metal 30, mills 4, people 55, roundtrip 110, settlements 48, sewers 24, transit 16, water 8, ways 2, wells 14, all passing; once rebased on "A bank laid across the grid finds its borrow pit beside it" (plan §8 33, second), civ-world, levees (3, its new test on seed 3 among them), banks, ditches, fmt and clippy again, all passing, and seed 3's flood-bank scene still finds no bank worth building; the ten smoke worlds pass; `m11_world` founds (720 people, six settlements, saved and loaded); fmt and clippy (`-D warnings`, civ-world and civ-sim, all targets) clean.

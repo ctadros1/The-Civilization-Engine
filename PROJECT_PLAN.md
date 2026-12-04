@@ -14432,7 +14432,19 @@ and M6a gives rivers a daily flow.
         time a day, +7 % peak memory and +14 % save size (7.3 to 8.3 MB). What the room changes
         in a world is being read from three paired 50-year dashboards, one identity, rooms 48, 96
         and 128 (scratch `claude/ties-dash-{48,96,128}`, homelab runs 47403335895, 47403339529,
-        47403343031).
+        47403343031). **Read at 48 and 96 (2026-12-04; 128 still running):** at 96 adults hold 65
+        to 96 ties at year 50, so the larger room fills. Room 48 passed every graded row; room
+        96 failed Food prices in world 4 (grain dearer before the harvest by 0 log points over 71
+        harvests; a red seen at 48 in earlier runs too, §9 2026-12-02). Cases before the
+        gathering fell from 1,268 to 503 and stubble-law cases from 1,225 to 382: each witness
+        weighs regard for the gleaner against bringing one, and more ties mean more regard.
+        World 1 moved 2.4 a year against 0.5. Populations at year 50 were alike (144 to 192
+        against 145 to 184). One paired sample only; a change of rule sends a world down another
+        path. **Decided by Claude under standing owner authority (2026-12-04): the room stays
+        48.** By this item's own test, 96 is not "changing the gates little" (a graded red, and
+        justice two-thirds smaller), so raising it is not content tuning; whether people should
+        know everyone in a village of a hundred, or be tiered (ADR-0014's revisit), is the
+        owner's. The cost side is small (above).
     **The owner's (main's workflow):** the long suite stops at its first failing gate
     (`set -euo pipefail` over consistency, notables and dashboard), which is how the notables'
     failure went unseen behind Gate B's; running all three and failing at the end is a change

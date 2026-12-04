@@ -530,7 +530,7 @@ export function bindUi(store: Store, actions: Actions): void {
       {},
       ...["World", "Save", "In-game time", "Written", "Size", ""].map((t) => el("th", { text: t })),
     );
-    // Each world's first line, its branches indented under the save each left (wire 1.118).
+    // Each world's first line, its branches indented under the save each left (wire 1.119).
     const indent = (cell: HTMLElement, depth: number) => {
       if (depth > 0) cell.style.paddingLeft = `${8 + depth * 20}px`;
     };

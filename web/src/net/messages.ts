@@ -722,15 +722,15 @@ export interface SaveEntry {
   compatible: boolean;
   contentChanged: boolean;
   note: string;
-  /** Wire 1.118: the line the save is on, 0 for the line its world began, n for branch n (0 from
+  /** Wire 1.119: the line the save is on, 0 for the line its world began, n for branch n (0 from
    * an older kernel). */
   branch: number;
-  /** Wire 1.118: the folder of the line its branch left ("" on a first line, for a branch made
-   * before 1.118, or from an older kernel). */
+  /** Wire 1.119: the folder of the line its branch left ("" on a first line, for a branch made
+   * before 1.119, or from an older kernel). */
   parentFolder: string;
-  /** Wire 1.118: the generation of the save its branch was loaded from (0 when unknown). */
+  /** Wire 1.119: the generation of the save its branch was loaded from (0 when unknown). */
   fromGeneration: number;
-  /** Wire 1.118: that save's simulation minute (0 when unknown). */
+  /** Wire 1.119: that save's simulation minute (0 when unknown). */
   fromSimMinute: number;
 }
 

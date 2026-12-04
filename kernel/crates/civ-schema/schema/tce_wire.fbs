@@ -928,11 +928,11 @@ table SaveEntry {
   content_changed: bool (id: 9);
   note: string (id: 10);
   world_id: string (id: 11);
-  // Wire 1.118: the line the save is on: 0 for the line a world began, n for its branch n (the
+  // Wire 1.119: the line the save is on: 0 for the line a world began, n for its branch n (the
   // folder `<world>-<id8>-b<n>`, begun by loading a save that was not its line's newest).
   branch: uint (id: 12);
-  // Wire 1.118: where a branch left its parent line, from the branch folder's `branch.json`:
-  // the folder it left ("" for the first line, or a branch made before 1.118), and the
+  // Wire 1.119: where a branch left its parent line, from the branch folder's `branch.json`:
+  // the folder it left ("" for the first line, or a branch made before 1.119), and the
   // generation and simulation minute of the save it was loaded from (0 when unknown). A branch's
   // generations go on from that save's.
   parent_folder: string (id: 13);

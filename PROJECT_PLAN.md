@@ -14280,7 +14280,10 @@ and M6a gives rivers a daily flow.
         a design prior), how it is kept apart from the year's food and the seed, and what it
         costs in hands and ground. It changes who eats, so a brief, then a build measured by
         replays from world 1's year-46 save and a long run; promoted only once item 15 of 31 is
-        decided. Medium.
+        decided. Medium. **Brief written** (2026-12-04,
+        `docs/briefs/precautionary-carryover.md`): option (a), the plan adds what the store will
+        lack of `carry_days` days at the next harvest, chosen by replay at 30, 60 and 90; built
+        next under standing authority, held for promotion.
     **The owner's (main's workflow):** the long suite stops at its first failing gate
     (`set -euo pipefail` over consistency, notables and dashboard), which is how the notables'
     failure went unseen behind Gate B's; running all three and failing at the end is a change

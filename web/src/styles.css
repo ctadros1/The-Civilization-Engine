@@ -1114,6 +1114,16 @@ ul.rules li {
   flex: 1;
 }
 
+.person-head .follow {
+  padding: 3px 9px;
+}
+
+.person-head .follow[aria-pressed="true"] {
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
+  color: #fff;
+}
+
 .person-sub {
   color: var(--muted);
   margin: 2px 0 8px;

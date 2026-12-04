@@ -73,6 +73,7 @@ const client = new HostClient(socketUrl(), {
     store.update({ snapshot, epoch });
     syncMap();
     map.setPeople(snapshot.people, snapshot.settlements, snapshot.clock, snapshot.bands);
+    followSelected();
     map.setSeason(seasonOf(snapshot.clock));
     void syncChronicle();
     void syncFields();
@@ -1351,7 +1352,12 @@ async function refreshPerson(force: boolean): Promise<void> {
 
 function select(id: number | null): void {
   map.setSelected(id);
-  store.update({ selected: id === null ? null : { id, info: null, error: null } });
+  store.update({
+    selected: id === null ? null : { id, info: null, error: null },
+    // Following goes on with whoever is selected next, and ends with nobody selected.
+    following: id !== null && store.state.following,
+  });
+  followSelected();
   if (id !== null) void refreshPerson(true);
   // The person selected is the one followed: their settlement is lived in detail.
   const follow = id ?? 0;
@@ -1362,6 +1368,26 @@ function select(id: number | null): void {
 }
 
 map.onSelect = (id) => select(id);
+map.onUserMove = () => {
+  if (!store.state.following) return;
+  store.update({ following: false });
+  followSelected();
+};
+
+/** Keeps the map centred on the person selected while following (plan §2), where the map draws
+ * them each frame, at the zoom the viewer chose; following ends when they are no longer among
+ * the people on the map. */
+function followSelected(): void {
+  const { following, selected, snapshot } = store.state;
+  const brief =
+    following && selected ? snapshot?.people.find((p) => p.id === selected.id) : undefined;
+  if (following && snapshot && !brief) store.update({ following: false });
+  if (PANELS_ONLY) {
+    if (brief) lookAt(brief.x, brief.y, 0);
+    return;
+  }
+  map.setFollowing(brief ? brief.id : null);
+}
 
 function syncMap(): void {
   if (!store.state.mapAvailable) return;
@@ -1495,6 +1521,10 @@ bindUi(store, {
     syncMap();
   },
   select,
+  setFollowing: (on) => {
+    store.update({ following: on && store.state.selected !== null });
+    followSelected();
+  },
   focusPerson: (id) => {
     select(id);
     const brief = store.state.snapshot?.people.find((p) => p.id === id);
@@ -2051,6 +2081,7 @@ const hooks = {
           fromElsewhere: m.recent.filter((t) => t.from !== 0).map((t) => t.text),
         })) ?? null,
       chronicle: s.chronicle.map((e) => e.spans.map((x) => x.text).join("")),
+      following: s.following,
       selected: s.selected
         ? {
             id: s.selected.id,

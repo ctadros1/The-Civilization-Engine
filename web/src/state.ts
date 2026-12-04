@@ -76,6 +76,9 @@ export interface AppState {
   dismissedError: string | null;
   /** The person being inspected. */
   selected: Selection | null;
+  /** The map keeps the person selected at its centre as they move (plan §2); the viewer's
+   * panning stops it. */
+  following: boolean;
   /** The map tool that sends a family where the map is clicked is armed. */
   placing: boolean;
   /** How many families the map tool sends together (1 to 20). */
@@ -176,6 +179,7 @@ export function initialState(): AppState {
     notice: null,
     dismissedError: null,
     selected: null,
+    following: false,
     placing: false,
     placeFamilies: 1,
     placingDeposit: false,

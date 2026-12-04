@@ -131,7 +131,36 @@ test("a founding band lives on the map and explains itself", async ({ page }) =>
     });
     expect((await state(page)).buildingsRev).toBeGreaterThan(0);
     await snap(page, "m1-running");
+
+    // The camera follows the person selected (plan §2): they stay at the centre of the view, at
+    // the zoom chosen, as they move. Measured once paused, as at 10× a walker moves a frame's
+    // worth between the frame that centred them and the measure.
+    const followButton = inspector.getByRole("button", { name: "Follow" });
+    await followButton.click();
+    await expect(followButton).toHaveAttribute("aria-pressed", "true");
+    const followed = (await state(page)).selected?.id;
+    const followFrom = (await state(page)).clock?.minute ?? 0;
+    await page.waitForFunction((m) => (window.__TCE__.state().clock?.minute ?? 0) > m + 240, followFrom, {
+      timeout: 120_000,
+    });
     await page.getByRole("button", { name: "Pause" }).click();
+    expect((await state(page)).following).toBe(true);
+    await page.waitForFunction(
+      (id) => {
+        const [w = 0, h = 0] = window.__TCE__.map().screen ?? [];
+        const p = window.__TCE__.peopleOnScreen().find((q) => q.id === id);
+        return p != null && Math.hypot(p.sx - w / 2, p.sy - h / 2) < 1.5;
+      },
+      followed,
+      { timeout: 10_000 },
+    );
+    // Dragging the map stops it.
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + 60, box.y + box.height / 2 + 40, { steps: 5 });
+    await page.mouse.up();
+    await expect(followButton).toHaveAttribute("aria-pressed", "false");
+    expect((await state(page)).following).toBe(false);
 
     // Closing the inspector returns to the summary, with the field legend.
     await page.getByRole("button", { name: "Close the inspector" }).click();

@@ -14315,7 +14315,11 @@ and M6a gives rivers a daily flow.
         names. The wire carries no entry kind beyond the link, so an entry that tells of no
         incident is kept by "Not an incident"; a finer split would need one (not proposed).
         Unit tests in `incidents.test.ts`; the climate end-to-end test hides and shows its entry.
-    12. *The camera follows the person selected* (plan §2). Web only. Small.
+    12. *The camera follows the person selected* (plan §2). Web only. Small. **Done (2026-12-04).** A Follow button in the
+        inspector keeps the map centred on the person where it draws them, each frame, at the
+        zoom the viewer chose. Dragging or arrow-panning the map stops it, as does choosing nobody
+        or the person leaving the map; choosing someone else follows them. The people end-to-end
+        test follows a walker through 240 minutes and finds them within 1.5 px of the centre.
     13. *A precautionary carryover: a brief* (added 2026-12-04 from the third item). Whether a
         household plans to grow and keep some days of food beyond its year (08-20: 0 to 90 days,
         a design prior), how it is kept apart from the year's food and the seed, and what it

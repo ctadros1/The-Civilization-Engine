@@ -355,6 +355,7 @@ export class MapView {
   private tripsInFlight = false;
   private colours: number[] = [];
   private selected: number | null = null;
+  private followId: number | null = null;
 
   status: MapStatus = { state: "empty", message: "" };
   onStatus: (status: MapStatus) => void = () => {};
@@ -362,6 +363,8 @@ export class MapView {
   onCamera: () => void = () => {};
   /** A click on the map: the person under it, or null for empty ground. */
   onSelect: (id: number | null) => void = () => {};
+  /** The viewer moved the camera themselves: dragged, panned with a key or fitted the map. */
+  onUserMove: () => void = () => {};
   /** A click on the map while placing (see `setPlacing`): where, metres. */
   onPlace: (xM: number, yM: number) => void = () => {};
   private placing = false;
@@ -977,6 +980,29 @@ export class MapView {
     this.selected = id;
   }
 
+  /** Keeps person `id` at the centre of the view, where they are drawn each frame, at the zoom
+   * the viewer chose; null stops. */
+  setFollowing(id: number | null): void {
+    this.followId = id;
+    this.cameraChanged = true;
+  }
+
+  /** Centres the view on the person followed, where they are drawn now. */
+  private keepFollowed(): void {
+    const app = this.app;
+    if (this.followId === null || !app) return;
+    const i = this.people.findIndex((p) => p.id === this.followId);
+    if (i < 0) return;
+    const [x, y] = this.drawnPositions()[i]!;
+    const s = this.scale;
+    const wx = app.screen.width / 2 - x * s;
+    const wy = app.screen.height / 2 - y * s;
+    if (Math.abs(wx - this.world.x) < 0.25 && Math.abs(wy - this.world.y) < 0.25) return;
+    this.world.position.set(wx, wy);
+    this.clampPosition();
+    this.cameraChanged = true;
+  }
+
   private async fetchTrips(): Promise<void> {
     const client = this.client;
     if (this.tripsInFlight || !client) return;
@@ -1300,6 +1326,7 @@ export class MapView {
     canvas.addEventListener("pointermove", (e) => {
       if (drag) {
         moved = Math.max(moved, Math.hypot(e.clientX - drag.x, e.clientY - drag.y));
+        if (moved >= 5) this.onUserMove();
         this.world.position.set(drag.wx + e.clientX - drag.x, drag.wy + e.clientY - drag.y);
         this.clampPosition();
         this.cameraChanged = true;
@@ -1350,6 +1377,7 @@ export class MapView {
       const action = keys[e.key];
       if (action) {
         e.preventDefault();
+        if (!"+=-".includes(e.key)) this.onUserMove();
         action();
       }
     });
@@ -1404,6 +1432,7 @@ export class MapView {
 
   private frame(): void {
     if (!this.info || !this.base) return;
+    this.keepFollowed();
     if (this.cameraChanged) {
       this.cameraChanged = false;
       const scale = this.scale;

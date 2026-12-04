@@ -141,6 +141,8 @@ export interface Actions {
   select(id: number | null): void;
   /** Inspect a person and centre the map on them. */
   focusPerson(id: number): void;
+  /** Keep the map centred on the person selected as they move, or stop. */
+  setFollowing(on: boolean): void;
   /** Centre the map on a settlement; under resolution by focus, it is lived in detail. */
   focusSettlement(id: number): void;
   /** Settlements away from the focus lived by household, or not (wire 1.93, ADR-0032 §6). */
@@ -1430,8 +1432,19 @@ export function bindUi(store: Store, actions: Actions): void {
       ];
     }
     const now = state.snapshot?.clock?.minute ?? 0;
+    const head: Node[] = [el("h3", { text: p.name })];
+    if (p.alive && state.mapAvailable) {
+      const follow = el("button", { className: "follow", text: "Follow" });
+      follow.type = "button";
+      follow.title = "Keep the map centred on them as they move; dragging the map stops it";
+      follow.setAttribute("aria-pressed", String(state.following));
+      follow.addEventListener("click", () =>
+        actions.setFollowing(follow.getAttribute("aria-pressed") !== "true"),
+      );
+      head.push(follow);
+    }
     const nodes: Node[] = [
-      el("div", { className: "person-head" }, el("h3", { text: p.name }), close),
+      el("div", { className: "person-head" }, ...head, close),
       el("p", {
         className: "person-sub",
         text: `${p.sex === "female" ? "Female" : "Male"} · ${formatPersonAge(p.ageYears)} · ${p.origin}`,
@@ -1661,6 +1674,8 @@ export function bindUi(store: Store, actions: Actions): void {
     const world = state.snapshot?.world ?? null;
     const sel = state.selected;
     if (world && sel) {
+      // Following changes without a new selection: the button tells it in place.
+      peopleBody.querySelector(".person-head .follow")?.setAttribute("aria-pressed", String(state.following));
       if (renderedSelection === sel) return;
       // Not while a technique is being chosen: the list would be replaced under the pointer.
       if (introSelect?.isConnected && document.activeElement === introSelect) return;

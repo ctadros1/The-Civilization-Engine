@@ -2,14 +2,24 @@ import { describe, expect, it } from "vitest";
 
 import {
   comparison,
+  drewByRightText,
+  fireHelpedText,
+  fireHelpNowText,
   goodsOfferedText,
+  heldBy,
+  livesUnderText,
   lawsInForceText,
   moneyText,
   polityAt,
+  waterReachText,
   workshopsText,
   type Comparison,
 } from "../src/compare.js";
 import type {
+  CoverageHome,
+  CoverageInfo,
+  CoverageSource,
+  FireHelp,
   FirmBrief,
   GoodInfo,
   GovernmentInfo,
@@ -88,6 +98,7 @@ function polity(over: Partial<PolityLine> = {}): PolityLine {
     elections: [],
     capture: [],
     projects: [],
+    held: [],
     ...over,
   };
 }
@@ -141,6 +152,57 @@ function firm(settlement: number, open: boolean): FirmBrief {
   return { settlement, open } as FirmBrief;
 }
 
+function source(kind: number, minutes: number | null, days = 0): CoverageSource {
+  return { name: "a source", x: 0, y: 0, kind, minutes, days };
+}
+
+function help(over: Partial<FireHelp> = {}): FireHelp {
+  return {
+    adultsNow: 2,
+    nearestWalkMin: 1,
+    unknownRoutes: 0,
+    waterAvailable: true,
+    fireEpisodes: 0,
+    helpedEpisodes: 0,
+    helpers: 0,
+    waterL: 0,
+    firstWorkMin: null,
+    observerEpisodes: 0,
+    ...over,
+  };
+}
+
+function home(settlement: number, over: Partial<CoverageHome> = {}): CoverageHome {
+  return {
+    household: 1,
+    name: "Bo's household",
+    x: 0,
+    y: 0,
+    settlement,
+    nearest: source(5, 0.5),
+    byRight: null,
+    drew: [source(5, 0.5, 30)],
+    words: [],
+    fireHelp: help(),
+    ...over,
+  };
+}
+
+function coverage(homes: CoverageHome[]): CoverageInfo {
+  return {
+    lens: 2,
+    title: "Help at a fire",
+    scope: "Every settlement",
+    periods: ["", "the past 30 days, today included"],
+    denominator: "",
+    homes,
+    limitMin: 60,
+    days: 30,
+    summary: [],
+    places: [],
+  };
+}
+
 function cells(c: Comparison, label: string): string[] {
   for (const g of c.groups) {
     const r = g.rows.find((x) => x.label === label);
@@ -174,8 +236,10 @@ describe("settlements side by side", () => {
     }),
   ];
 
+  const services = coverage([home(1), home(1, { nearest: source(1, 3), drew: [source(2, 3, 12)] }), home(2)]);
+
   it("has a column a settlement, in the snapshot's order", () => {
-    const c = comparison({ settlements: two, government, wealth, markets, firms: [], goods: GOODS });
+    const c = comparison({ settlements: two, government, wealth, markets, firms: [], goods: GOODS, services });
     expect(c.columns.map((x) => x.name)).toEqual(["Oakholt", "Elmhollow"]);
     expect(c.missing).toEqual([]);
     for (const g of c.groups) for (const r of g.rows) expect(r.cells).toHaveLength(2);
@@ -184,7 +248,38 @@ describe("settlements side by side", () => {
       "Government",
       "Wealth, under customary fields",
       "Economy",
+      "Services",
       "Building",
+    ]);
+  });
+
+  it("counts each settlement's homes for its services, from the lens's homes", () => {
+    const fire = home(2, { fireHelp: help({ adultsNow: 0, waterAvailable: false, fireEpisodes: 2, helpedEpisodes: 1 }) });
+    const away = home(9);
+    const c = comparison({
+      settlements: two,
+      government,
+      wealth,
+      markets,
+      firms: [],
+      goods: GOODS,
+      services: coverage([...services.homes, fire, away]),
+    });
+    expect(cells(c, "Water within reach")).toEqual([
+      "of 2 homes: 1 within a minute's walk, 1 within 5 minutes",
+      "of 2 homes: 2 within a minute's walk",
+    ]);
+    expect(cells(c, "Drew by right")).toEqual([
+      "1 of 2 homes drew at a well by right in the past 30 days",
+      "none of 2 homes drew at a well by right in the past 30 days",
+    ]);
+    expect(cells(c, "Help at a fire now")).toEqual([
+      "2 of 2 homes have an adult within five minutes; 2 have water by right or a stored load",
+      "1 of 2 homes have an adult within five minutes; 1 have water by right or a stored load",
+    ]);
+    expect(cells(c, "Fires helped")).toEqual([
+      "no fire reached a home in the past 30 days",
+      "1 of 2 times a fire reached a home, someone worked at it, in the past 30 days",
     ]);
   });
 
@@ -196,6 +291,7 @@ describe("settlements side by side", () => {
       markets,
       firms: [firm(1, true), firm(1, false), firm(2, true)],
       goods: GOODS,
+      services: null,
     });
     expect(cells(c, "People")).toEqual(["30", "25"]);
     expect(cells(c, "Food in store")).toEqual(["212 days", "4.2 days, short of food"]);
@@ -217,10 +313,10 @@ describe("settlements side by side", () => {
   });
 
   it("leaves out the rows of what is not read yet, and says so", () => {
-    const c = comparison({ settlements: two, government: null, wealth: null, markets: null, firms: null, goods: GOODS });
+    const c = comparison({ settlements: two, government: null, wealth: null, markets: null, firms: null, goods: GOODS, services: null });
     expect(c.groups.map((g) => g.heading)).toEqual(["People", "Building"]);
-    expect(c.missing).toEqual(["the government", "the wealth measures", "the markets", "the workshops"]);
-    const markets = comparison({ settlements: two, government, wealth, markets: null, firms: [], goods: GOODS });
+    expect(c.missing).toEqual(["the government", "the wealth measures", "the markets", "the workshops", "the services"]);
+    const markets = comparison({ settlements: two, government, wealth, markets: null, firms: [], goods: GOODS, services });
     expect(markets.missing).toEqual(["the markets"]);
     expect(markets.groups.find((g) => g.heading === "Economy")!.rows.map((r) => r.label)).toEqual(["Workshops"]);
   });
@@ -235,6 +331,7 @@ describe("settlements side by side", () => {
       markets: null,
       firms: null,
       goods: GOODS,
+      services: null,
     });
     expect(c.columns[0]!.abandoned).toBe(true);
     expect(cells(c, "People")[0]).toBe("none: abandoned Year 1 · Feb 10 · 00:00");
@@ -242,6 +339,29 @@ describe("settlements side by side", () => {
     expect(cells(c, "Decides by")[0]).toBe(
       "decides no more: taken in by Oakholt's polity on 9 June of year 12, by annexation",
     );
+    // Taken in, it lives under the polity that holds it (wire 1.120); without the taker's line it
+    // has no polity of its own.
+    expect(cells(c, "Lives under")[0]).toBe("no polity");
+    const taker = polity({
+      settlements: [
+        "Oakholt, its seat, since 1 January of year 1",
+        "Ashford, taken in on 9 June of year 12 from Ashford's polity, by annexation",
+      ],
+      held: [3],
+    });
+    const under = comparison({
+      settlements: [settlement(), left],
+      government: { minute: 0, polities: [taker, taken], sieges: [] },
+      wealth: null,
+      markets: null,
+      firms: null,
+      goods: GOODS,
+      services: null,
+    });
+    expect(cells(under, "Lives under")).toEqual([
+      "its own",
+      "Oakholt's polity (Council community): taken in on 9 June of year 12 from Ashford's polity, by annexation",
+    ]);
   });
 
   it("says a settlement has no polity before its first midnight", () => {
@@ -252,8 +372,10 @@ describe("settlements side by side", () => {
       markets: null,
       firms: null,
       goods: GOODS,
+      services: null,
     });
     expect(cells(c, "Called")).toEqual(["no polity", "no polity"]);
+    expect(cells(c, "Lives under")).toEqual(["no polity", "no polity"]);
     expect(cells(c, "Laws in force")).toEqual(["", ""]);
   });
 });
@@ -279,5 +401,37 @@ describe("the comparison's words", () => {
     expect(workshopsText([], 1)).toBe("none");
     expect(workshopsText([firm(1, false)], 1)).toBe("0 open, 1 closed");
     expect(workshopsText([firm(2, true)], 1)).toBe("none");
+  });
+
+  it("find who took a settlement in, and say whom it lives under", () => {
+    const taker = polity({ settlements: ["Oakholt, its seat, since …", "Bree, taken in on 3 May of year 4, by annexation"], held: [5] });
+    const gone = polity({ polity: 7, settlement: 8, ended: "taken in by …", held: [5] });
+    const g = { minute: 0, polities: [gone, taker], sieges: [] };
+    expect(heldBy(g, 5)).toEqual({ polity: taker, words: "Bree, taken in on 3 May of year 4, by annexation" });
+    expect(heldBy(g, 1)).toBeNull();
+    expect(heldBy({ ...g, polities: [gone] }, 5)).toBeNull();
+    expect(livesUnderText(g, 5, "Bree")).toBe("Oakholt's polity (Council community): taken in on 3 May of year 4, by annexation");
+    // The words kept whole when they do not begin with the settlement's name.
+    expect(livesUnderText(g, 5, "Brea")).toBe(
+      "Oakholt's polity (Council community): Bree, taken in on 3 May of year 4, by annexation",
+    );
+    expect(livesUnderText(g, 1, "Oakholt")).toBe("its own");
+    expect(livesUnderText(g, 8, "Ashford")).toBe("no polity");
+  });
+
+  it("count homes by water and help at a fire", () => {
+    expect(waterReachText([], 60)).toBe("no homes");
+    expect(waterReachText([home(1, { nearest: null }), home(1, { nearest: source(4, 20) })], 60)).toBe(
+      "of 2 homes: 1 farther, within an hour, 1 none within 60 minutes' walk",
+    );
+    expect(drewByRightText([], 30)).toBe("");
+    expect(drewByRightText([home(1, { drew: [source(1, 0.1, 30), source(2, 2, 3)] })], 30)).toBe(
+      "1 of 1 home drew at a well by right in the past 30 days",
+    );
+    expect(fireHelpNowText([home(1, { fireHelp: undefined })])).toBe("");
+    expect(fireHelpedText([home(1, { fireHelp: undefined })], 30)).toBe("");
+    expect(fireHelpedText([home(1, { fireHelp: help({ fireEpisodes: 1, helpedEpisodes: 1 }) })], 30)).toBe(
+      "1 of 1 time a fire reached a home, someone worked at it, in the past 30 days",
+    );
   });
 });

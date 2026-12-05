@@ -7,6 +7,7 @@ import type {
   BuildingInfo,
   ChronicleEntry,
   ConflagrationInfo,
+  CoverageInfo,
   DepositInfo,
   EventItem,
   FirmBrief,
@@ -94,6 +95,14 @@ export interface AppState {
    * timeline"; §8 34): a settlement's name opens it. Its page shows over the person inspector or
    * the list of people, which come back when it closes. */
   settlementPage: number | null;
+  /** The settlements side by side are shown (plan §2, "Comparison"): while they are, each home's
+   * water and help at a fire are read for them (§8 34, first item). */
+  compareOpen: boolean;
+  /** Every settlement's homes under the help-at-a-fire lens, with their water (null = not read
+   * yet, and while the comparison is not shown). */
+  services: CoverageInfo | null;
+  /** Why they could not be read. */
+  servicesError: string | null;
   /** The map keeps the person selected at its centre as they move (plan §2); the viewer's
    * panning stops it. */
   following: boolean;
@@ -199,6 +208,9 @@ export function initialState(): AppState {
     selected: null,
     building: null,
     settlementPage: null,
+    compareOpen: false,
+    services: null,
+    servicesError: null,
     following: false,
     placing: false,
     placeFamilies: 1,

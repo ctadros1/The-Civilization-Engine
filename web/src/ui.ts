@@ -162,6 +162,8 @@ export interface Actions {
    * close it to show again what the panel showed before. */
   openSettlement(id: number): void;
   closeSettlement(): void;
+  /** Show the settlements side by side, or hide them (their services are read while shown). */
+  setCompareOpen(open: boolean): void;
   /** Settlements away from the focus lived by household, or not (wire 1.93, ADR-0032 §6). */
   setResolutionByFocus(on: boolean): void;
   /** Hold a settlement in detail under resolution by focus, or let it go. */
@@ -2189,7 +2191,6 @@ export function bindUi(store: Store, actions: Actions): void {
   const compareBox = $("settlements-compare");
   const compareToggle = $<HTMLButtonElement>("compare-toggle");
   const compareBody = $("compare-body");
-  let compareOpen = false;
   let compareKey = "";
   const compareTable = (c: Comparison): HTMLElement => {
     const head = el(
@@ -2240,6 +2241,7 @@ export function bindUi(store: Store, actions: Actions): void {
     const world = state.snapshot?.world ?? null;
     const settlements = state.snapshot?.settlements ?? [];
     const shown = world !== null && !state.selected && settlements.length >= 2;
+    const compareOpen = state.compareOpen;
     compareBox.hidden = !shown;
     compareToggle.setAttribute("aria-expanded", String(shown && compareOpen));
     setText(compareToggle, compareOpen ? "Hide the comparison" : "Compare settlements");
@@ -2258,12 +2260,14 @@ export function bindUi(store: Store, actions: Actions): void {
       markets: state.markets,
       firms: state.firms,
       goods: state.welcome?.goods ?? [],
+      services: state.services,
     });
     const errors = [
       state.governmentError ? `the government: ${state.governmentError}` : "",
       state.wealthError ? `the wealth measures: ${state.wealthError}` : "",
       state.marketsError ? `the markets: ${state.marketsError}` : "",
       state.firmsError ? `the workshops: ${state.firmsError}` : "",
+      state.servicesError ? `the services: ${state.servicesError}` : "",
     ].filter((e) => e);
     const key = JSON.stringify([c, errors]);
     if (key === compareKey) return;
@@ -2280,14 +2284,14 @@ export function bindUi(store: Store, actions: Actions): void {
     nodes.push(
       el("p", {
         className: "aside",
-        text: "Each row is what its own panel shows, in the kernel's words and measures, lined up. Water and other services are not yet told settlement by settlement.",
+        text: "Each row is what its own panel shows, in the kernel's words and measures, lined up. Services count each settlement's homes as the Water and Help-at-a-fire lenses read them: water within reach on the paths as last surveyed, where they drew and who came to a fire over the past days, and who could come now.",
       }),
     );
     compareBody.replaceChildren(...nodes);
   };
   compareToggle.addEventListener("click", () => {
-    compareOpen = !compareOpen;
     compareKey = "";
+    actions.setCompareOpen(!store.state.compareOpen);
     renderCompare(store.state);
   });
 

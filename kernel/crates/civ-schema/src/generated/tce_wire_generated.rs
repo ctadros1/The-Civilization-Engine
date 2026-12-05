@@ -34340,6 +34340,7 @@ impl<'a> PolityLine<'a> {
   pub const VT_ELECTIONS: ::flatbuffers::VOffsetT = 60;
   pub const VT_CAPTURE: ::flatbuffers::VOffsetT = 62;
   pub const VT_PROJECTS: ::flatbuffers::VOffsetT = 64;
+  pub const VT_HELD: ::flatbuffers::VOffsetT = 66;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -34356,6 +34357,7 @@ impl<'a> PolityLine<'a> {
     builder.add_founded_minute(args.founded_minute);
     builder.add_settlement(args.settlement);
     builder.add_polity(args.polity);
+    if let Some(x) = args.held { builder.add_held(x); }
     if let Some(x) = args.projects { builder.add_projects(x); }
     if let Some(x) = args.capture { builder.add_capture(x); }
     if let Some(x) = args.elections { builder.add_elections(x); }
@@ -34603,6 +34605,13 @@ impl<'a> PolityLine<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<&'a str>>>>(PolityLine::VT_PROJECTS, None)}
   }
+  #[inline]
+  pub fn held(&self) -> Option<::flatbuffers::Vector<'a, u64>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, u64>>>(PolityLine::VT_HELD, None)}
+  }
 }
 
 impl ::flatbuffers::Verifiable for PolityLine<'_> {
@@ -34642,6 +34651,7 @@ impl ::flatbuffers::Verifiable for PolityLine<'_> {
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<ElectionLine>>>>("elections", Self::VT_ELECTIONS, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<&'_ str>>>>("capture", Self::VT_CAPTURE, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<&'_ str>>>>("projects", Self::VT_PROJECTS, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, u64>>>("held", Self::VT_HELD, false)?
      .finish();
     Ok(())
   }
@@ -34678,6 +34688,7 @@ pub struct PolityLineArgs<'a> {
     pub elections: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<ElectionLine<'a>>>>>,
     pub capture: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<&'a str>>>>,
     pub projects: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<&'a str>>>>,
+    pub held: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, u64>>>,
 }
 impl<'a> Default for PolityLineArgs<'a> {
   #[inline]
@@ -34714,6 +34725,7 @@ impl<'a> Default for PolityLineArgs<'a> {
       elections: None,
       capture: None,
       projects: None,
+      held: None,
     }
   }
 }
@@ -34848,6 +34860,10 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> PolityLineBuilder<'a, 'b, A> 
     self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(PolityLine::VT_PROJECTS, projects);
   }
   #[inline]
+  pub fn add_held(&mut self, held: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , u64>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(PolityLine::VT_HELD, held);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> PolityLineBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     PolityLineBuilder {
@@ -34896,6 +34912,7 @@ impl ::core::fmt::Debug for PolityLine<'_> {
       ds.field("elections", &self.elections());
       ds.field("capture", &self.capture());
       ds.field("projects", &self.projects());
+      ds.field("held", &self.held());
       ds.finish()
   }
 }

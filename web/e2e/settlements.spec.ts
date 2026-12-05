@@ -113,7 +113,20 @@ test("a world made with neighbours has a settlement for each group", async ({ pa
       await expect(cellsOf("People").nth(i)).toHaveText(/^\d+$/);
       await expect(cellsOf("Decides by").nth(i)).not.toHaveText("no polity");
       await expect(cellsOf("Style").nth(i)).toContainText("founded to build");
+      // Neither was taken in (wire 1.120): each lives under its own polity.
+      await expect(cellsOf("Lives under").nth(i)).toHaveText("its own");
     }
+    // Services (§8 34, first item): each settlement's homes as the lens reads them, asked for
+    // once the comparison is open.
+    const services = table.locator("tbody th[scope=rowgroup]", { hasText: /^Services$/ });
+    await expect(services).toHaveCount(1, { timeout: 30_000 });
+    for (let i = 0; i < 2; i++) {
+      await expect(cellsOf("Water within reach").nth(i)).toHaveText(/^of \d+ homes?: \d+ (within|farther|none)/);
+      await expect(cellsOf("Drew by right").nth(i)).toHaveText(/drew at a well by right in the past 30 days$/);
+      await expect(cellsOf("Help at a fire now").nth(i)).toHaveText(/^\d+ of \d+ homes? have an adult within five minutes/);
+      await expect(cellsOf("Fires helped").nth(i)).toHaveText(/in the past 30 days$/);
+    }
+    await expect(page.locator("#compare-body")).not.toContainText("Asking the host for");
     await page.locator("#compare-toggle").click();
     await expect(page.locator("#compare-body")).toBeHidden();
   } finally {

@@ -2497,6 +2497,10 @@ table PolityLine {
   // of 533 hours given by 4 households; stalled since 2 October of year 2, nobody having worked
   // on it since 30 May of year 2").
   projects: [string] (id: 30);
+  // Wire 1.120 (plan §8 34, first item; ADR-0023 §9): the settlements it took in, by id, in the
+  // order taken, each the one `settlements` words after its seat (`held[i]` is
+  // `settlements[i + 1]`); empty for none. A polity whose deciding closed keeps its list.
+  held: [ulong] (id: 31);
 }
 
 // One election of a council (wire 1.77, ADR-0024 §3), in words rendered by the kernel: which, when

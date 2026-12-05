@@ -97,6 +97,7 @@ const client = new HostClient(socketUrl(), {
     void syncLand();
     void syncWater();
     void syncLens();
+    void syncServices();
     void refreshPerson(false);
   },
   events: (items) => store.update({ events: mergeEvents(store.state.events, items) }),
@@ -564,6 +565,75 @@ async function syncLens(): Promise<void> {
   map.setLens(lensInfo, lensLayer);
   renderLegend();
   if (ok) void syncLens();
+}
+
+/** `epoch:world:day:waterRev` of the services read for the comparison, the world they belong to,
+ * and when they were asked for. */
+let servicesKey = "";
+let servicesWorld = "";
+let servicesBusy = false;
+let servicesAskedAt = -Infinity;
+/** An ask held back by the rate limit, so the last change is always fetched. */
+let servicesTimer = 0;
+/** Least real time between fetches of the services: each home's walk to water is searched. */
+const SERVICES_REFRESH_MS = 2000;
+
+/** The comparison is open and shown (a person inspected hides it). */
+function servicesWanted(): boolean {
+  return store.state.compareOpen && !store.state.selected;
+}
+
+/**
+ * Reads every settlement's homes under the help-at-a-fire lens while the comparison is shown
+ * (plan §8 34, first item): each home carries its water too, so one ask serves both. Again when
+ * the water changes and each day.
+ */
+async function syncServices(): Promise<void> {
+  const s = store.state.snapshot;
+  const world = s?.world;
+  const worldKey = world ? `${store.state.epoch}:${world.worldId}` : "";
+  if (worldKey !== servicesWorld || !servicesWanted()) {
+    servicesWorld = worldKey;
+    servicesKey = "";
+    if (store.state.services || store.state.servicesError) store.update({ services: null, servicesError: null });
+  }
+  if (!world || !servicesWanted()) return;
+  const day = Math.floor((s.clock?.minute ?? 0) / (24 * 60));
+  const key = `${worldKey}:${day}:${s.waterRev}`;
+  if (key === servicesKey || servicesBusy) return;
+  const now = performance.now();
+  const waited = now - servicesAskedAt;
+  if (waited < SERVICES_REFRESH_MS) {
+    if (!servicesTimer) {
+      servicesTimer = window.setTimeout(() => {
+        servicesTimer = 0;
+        void syncServices();
+      }, SERVICES_REFRESH_MS - waited);
+    }
+    return;
+  }
+  servicesBusy = true;
+  servicesAskedAt = now;
+  let ok = false;
+  try {
+    const services = await client.coverage(0, 2);
+    if (servicesWorld === worldKey && servicesWanted()) {
+      servicesKey = key;
+      store.update({ services, servicesError: null });
+      ok = true;
+    }
+  } catch (e) {
+    if (servicesWorld === worldKey && servicesWanted()) store.update({ servicesError: errorText(e) });
+  } finally {
+    servicesBusy = false;
+  }
+  if (ok) void syncServices();
+}
+
+/** Shows the settlements side by side, or hides them; their services are read while shown. */
+function setCompareOpen(open: boolean): void {
+  store.update({ compareOpen: open });
+  void syncServices();
 }
 
 /** The lens's legend: what it shows, over what, when and per what, its classes and its counts. */
@@ -1605,6 +1675,7 @@ bindUi(store, {
   closeBuilding,
   openSettlement,
   closeSettlement,
+  setCompareOpen,
   setIncidentKind,
   moreIncidents: () => void moreIncidents(),
   openIncident,

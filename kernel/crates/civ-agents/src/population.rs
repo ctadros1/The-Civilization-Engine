@@ -3902,107 +3902,127 @@ impl Population {
         };
         let goods = &catalog.goods;
         let reach = self.homes.get(&field_key).map(|f| &f.reach);
-        // The rules for building its builders keep (M6b slice BH), and the plots of the buildings
-        // that stand, which a new one keeps its distance from.
-        let kept_rules = self.rules_kept(ctx, hh);
-        let rule_rects: Vec<civ_land::RectCm> = if kept_rules.any() {
-            ctx.land
-                .buildings
-                .iter()
-                .filter(|b| b.standing())
-                .filter_map(|b| ctx.land.plots.iter().find(|p| p.id == b.plot))
-                .map(|p| p.rect)
-                .collect()
-        } else {
-            Vec::new()
-        };
-        // Other households' homes, which a home where fire is worked keeps its distance from
-        // (M8c slice CW).
-        let others_homes: Vec<civ_land::RectCm> = if kept_rules.fire_from.is_some() {
-            ctx.land
-                .buildings
-                .iter()
-                .filter(|b| b.household != hh.id && b.standing())
-                .filter(|b| catalog.is_dwelling(&b.spec.program))
-                .filter_map(|b| ctx.land.plots.iter().find(|p| p.id == b.plot))
-                .map(|p| p.rect)
-                .collect()
-        } else {
-            Vec::new()
-        };
-        // The plans in force its builders keep (M8c slice CT, third part), whose streets and
-        // public sites a new building keeps clear of.
-        let kept_plans = self.plans_kept(ctx, hh);
-        // And the parcels whose district allows only some uses (M8c slice CW).
-        let zoned = self.zoned_kept(ctx, hh);
-        // What every search for ground below reads of the household and the world besides its
-        // own arguments and the land's obstacles, word by word ([`Mix`]): the walking times it is
-        // reached by (its field home's cell and route revision) on the walking grid of these
-        // revisions, the hearth, the rules and plans its builders keep, the districts, the plots
-        // of the buildings and homes a rule keeps it from, and the marks on obstacles that change.
-        let searched = {
-            let mut m = Mix::new();
-            m.word(hh.id.get());
-            m.word(day as u64);
-            match self.homes.get(&field_key) {
-                Some(f) => {
-                    m.word(1);
-                    m.word(f.cell as u64);
-                    m.word(f.rev);
-                }
-                None => m.word(0),
-            }
-            m.word(u64::from(ctx.nav.revision()));
-            m.word(u64::from(ctx.nav.flood_revision()));
-            m.word(u64::from(ctx.nav.barrier_revision()));
-            m.word(ctx.nav.travel_revision());
-            m.point(hearth);
-            let rules::Kept {
-                roof_within,
-                walls,
-                gap,
-                fire_from,
-                midden_from,
-                storeys,
-                tied,
-                cased_min,
-            } = kept_rules;
-            for v in [roof_within, gap, fire_from, midden_from, cased_min] {
-                m.f64_opt(v);
-            }
-            m.hash(&(walls, storeys, tied));
-            m.word(kept_plans.len() as u64);
-            for l in &kept_plans {
-                m.rects(&l.streets);
-                m.rects(&l.sites.iter().map(|s| s.rect).collect::<Vec<_>>());
-            }
-            m.word(zoned.len() as u64);
-            for (r, uses) in &zoned {
-                m.rects(std::slice::from_ref(r));
-                m.word(u64::from(*uses));
-            }
-            m.rects(&rule_rects);
-            m.rects(&others_homes);
-            // The marks on the land's obstacles that change: whether each field a plan reserved
-            // keeps its ground, and whether each well is open, which a home's midden keeps from
-            // (the obstacles themselves are read by [`Population::home_ground`]).
-            let reserved: Vec<u64> = ctx
-                .land
-                .fields
-                .iter()
-                .enumerate()
-                .filter(|(_, f)| f.reserved.is_some())
-                .map(|(i, f)| ((i as u64) << 1) | u64::from(build::keeps_ground(f)))
-                .collect();
-            m.word(reserved.len() as u64);
-            for w in reserved {
-                m.word(w);
-            }
-            m.word(ctx.land.wells.list.len() as u64);
-            for (i, w) in ctx.land.wells.list.iter().enumerate() {
-                m.word(((i as u64) << 1) | u64::from(w.is_open()));
-            }
-            m
+        // All a search for ground reads of the rules, plans and buildings below, and its key,
+        // worked out when a search is first made, and then once (an exact cut, ADR-0028 §1; plan
+        // §8 36, eighteenth): most calls, from a household with a home that would build nothing
+        // new, make none. Each is a function of the world as it stands, which nothing here
+        // changes.
+        let inputs = std::cell::OnceCell::new();
+        let site_inputs = || {
+            inputs.get_or_init(|| {
+                // The rules for building its builders keep (M6b slice BH), and the plots of the
+                // buildings that stand, which a new one keeps its distance from.
+                let kept_rules = self.rules_kept(ctx, hh);
+                let rule_rects: Vec<civ_land::RectCm> = if kept_rules.any() {
+                    ctx.land
+                        .buildings
+                        .iter()
+                        .filter(|b| b.standing())
+                        .filter_map(|b| ctx.land.plots.iter().find(|p| p.id == b.plot))
+                        .map(|p| p.rect)
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                // Other households' homes, which a home where fire is worked keeps its distance
+                // from (M8c slice CW).
+                let others_homes: Vec<civ_land::RectCm> = if kept_rules.fire_from.is_some() {
+                    ctx.land
+                        .buildings
+                        .iter()
+                        .filter(|b| b.household != hh.id && b.standing())
+                        .filter(|b| catalog.is_dwelling(&b.spec.program))
+                        .filter_map(|b| ctx.land.plots.iter().find(|p| p.id == b.plot))
+                        .map(|p| p.rect)
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                // The plans in force its builders keep (M8c slice CT, third part), whose streets
+                // and public sites a new building keeps clear of.
+                let kept_plans = self.plans_kept(ctx, hh);
+                // And the parcels whose district allows only some uses (M8c slice CW).
+                let zoned = self.zoned_kept(ctx, hh);
+                // What every search for ground below reads of the household and the world besides
+                // its own arguments and the land's obstacles, word by word ([`Mix`]): the walking
+                // times it is reached by (its field home's cell and route revision) on the walking
+                // grid of these revisions, the hearth, the rules and plans its builders keep, the
+                // districts, the plots of the buildings and homes a rule keeps it from, and the
+                // marks on obstacles that change.
+                let searched = {
+                    let mut m = Mix::new();
+                    m.word(hh.id.get());
+                    m.word(day as u64);
+                    match self.homes.get(&field_key) {
+                        Some(f) => {
+                            m.word(1);
+                            m.word(f.cell as u64);
+                            m.word(f.rev);
+                        }
+                        None => m.word(0),
+                    }
+                    m.word(u64::from(ctx.nav.revision()));
+                    m.word(u64::from(ctx.nav.flood_revision()));
+                    m.word(u64::from(ctx.nav.barrier_revision()));
+                    m.word(ctx.nav.travel_revision());
+                    m.point(hearth);
+                    let rules::Kept {
+                        roof_within,
+                        walls,
+                        gap,
+                        fire_from,
+                        midden_from,
+                        storeys,
+                        tied,
+                        cased_min,
+                    } = kept_rules;
+                    for v in [roof_within, gap, fire_from, midden_from, cased_min] {
+                        m.f64_opt(v);
+                    }
+                    m.hash(&(walls, storeys, tied));
+                    m.word(kept_plans.len() as u64);
+                    for l in &kept_plans {
+                        m.rects(&l.streets);
+                        m.rects(&l.sites.iter().map(|s| s.rect).collect::<Vec<_>>());
+                    }
+                    m.word(zoned.len() as u64);
+                    for (r, uses) in &zoned {
+                        m.rects(std::slice::from_ref(r));
+                        m.word(u64::from(*uses));
+                    }
+                    m.rects(&rule_rects);
+                    m.rects(&others_homes);
+                    // The marks on the land's obstacles that change: whether each field a plan
+                    // reserved keeps its ground, and whether each well is open, which a home's
+                    // midden keeps from (the obstacles themselves are read by
+                    // [`Population::home_ground`]).
+                    let reserved: Vec<u64> = ctx
+                        .land
+                        .fields
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, f)| f.reserved.is_some())
+                        .map(|(i, f)| ((i as u64) << 1) | u64::from(build::keeps_ground(f)))
+                        .collect();
+                    m.word(reserved.len() as u64);
+                    for w in reserved {
+                        m.word(w);
+                    }
+                    m.word(ctx.land.wells.list.len() as u64);
+                    for (i, w) in ctx.land.wells.list.iter().enumerate() {
+                        m.word(((i as u64) << 1) | u64::from(w.is_open()));
+                    }
+                    m
+                };
+                (
+                    kept_rules,
+                    rule_rects,
+                    others_homes,
+                    kept_plans,
+                    zoned,
+                    searched,
+                )
+            })
         };
         // Where `choice` would stand, its door toward `toward`, if there is clear ground for it
         // within `max_m` of `from`: keeping the rules and plans its builders keep, if there is
@@ -4013,6 +4033,8 @@ impl Population {
                          from: (f32, f32),
                          max_m: f64,
                          obey_rules: bool| {
+            let (kept_rules, rule_rects, others_homes, kept_plans, zoned, searched) = site_inputs();
+            let kept_rules = *kept_rules;
             let program = &catalog.buildings[p];
             // Members as strong as what the settlement has seen of the techniques it would build
             // with calls for: its program's, and the walls and systems its people know (ADR-0031
@@ -4048,7 +4070,7 @@ impl Population {
             } else {
                 Default::default()
             };
-            let plans: &[&civ_land::plans::Layout] = if obey_rules { &kept_plans } else { &[] };
+            let plans: &[&civ_land::plans::Layout] = if obey_rules { kept_plans } else { &[] };
             let caution_thatch =
                 self.fire_caution_thatch(hh.settlement, ctx.now, &ctx.params.build.caution);
             let caution_wattle =
@@ -4256,7 +4278,7 @@ impl Population {
                              from: (f32, f32),
                              max_m: f64| {
             site_kept(choice, toward, firm, from, max_m, true).or_else(|| {
-                (kept_rules.any() || !kept_plans.is_empty())
+                (site_inputs().0.any() || !site_inputs().3.is_empty())
                     .then(|| site_kept(choice, toward, firm, from, max_m, false))
                     .flatten()
             })
@@ -4271,7 +4293,8 @@ impl Population {
         // people's walks suggest, each found weighed by its walks over the content's years and
         // its levelling, the cheapest taken with its receipt. About its old point first, farther
         // afield for a first home when nothing is clear near.
-        let places = self.goings_of(ctx, hh);
+        let places = std::cell::OnceCell::new();
+        let places = || places.get_or_init(|| self.goings_of(ctx, hh)).as_slice();
         let speed = ctx.nav.params().top_speed_ms().max(0.1);
         let years = ctx.params.build.site_years;
         // The parcel a plan's keeper would give it ([`Self::parcel_offer`]), worked out only when
@@ -4281,7 +4304,7 @@ impl Population {
         // Keeping the rules and plans its builders keep (`obey`) or, when no plot anywhere it
         // seeks one keeps them, as it would without them.
         let choose_home = |choice: (usize, build::Shape), first: bool, obey: bool| {
-            let anchors = siting::site_anchors(hh.home, &places);
+            let anchors = siting::site_anchors(hh.home, places());
             let mut found: Vec<(f64, NewHome)> = Vec::new();
             for (i, &from) in anchors.iter().enumerate() {
                 let Some((home, level_h)) =
@@ -4308,7 +4331,7 @@ impl Population {
                 if i > 0 && !near_hearth {
                     continue;
                 }
-                let hours = years * siting::walk_hours_year(at, &places, speed) + level_h;
+                let hours = years * siting::walk_hours_year(at, places(), speed) + level_h;
                 found.push((hours, home));
             }
             // The parcel a plan's keeper would give it, weighed as any plot is (M8c slice CU):
@@ -4364,7 +4387,7 @@ impl Population {
                     let at = build::centre_m(&home.spec);
                     if !found.iter().any(|(_, f)| build::centre_m(&f.spec) == at) {
                         let hours =
-                            years * siting::walk_hours_year(at, &places, speed) + level_h + fee_h;
+                            years * siting::walk_hours_year(at, places(), speed) + level_h + fee_h;
                         home.parcel = Some(given);
                         home.fee = o.fee;
                         found.push((hours, home));
@@ -4429,7 +4452,7 @@ impl Population {
             };
             // What its members would climb to the storeys they sleep on, on the trips they make,
             // over the same years (ADR-0042 §1).
-            let trips_year: f64 = places.iter().map(|p| p.1).sum();
+            let trips_year: f64 = places().iter().map(|p| p.1).sum();
             let climb_h = |shape: build::Shape| {
                 years * Self::design_climb_h_year(ctx, hh, program, shape, trips_year)
             };
@@ -4438,7 +4461,9 @@ impl Population {
             // breaking them is never weighed against one keeping them).
             let mut best: Option<(f64, NewHome)> = None;
             for obey in [true, false] {
-                if !obey && (best.is_some() || !(kept_rules.any() || !kept_plans.is_empty())) {
+                if !obey
+                    && (best.is_some() || !(site_inputs().0.any() || !site_inputs().3.is_empty()))
+                {
                     break;
                 }
                 for &shape in std::iter::once(&chosen).chain(&compact) {

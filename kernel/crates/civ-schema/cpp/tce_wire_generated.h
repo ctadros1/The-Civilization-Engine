@@ -447,6 +447,15 @@ struct HouseholdWealthBuilder;
 struct SettlementWealth;
 struct SettlementWealthBuilder;
 
+struct TravelYear;
+struct TravelYearBuilder;
+
+struct TravelGroup;
+struct TravelGroupBuilder;
+
+struct TravelTally;
+struct TravelTallyBuilder;
+
 struct PeopleYear;
 struct PeopleYearBuilder;
 
@@ -17562,7 +17571,8 @@ struct SettlementWealth FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_HISTORY = 12,
     VT_LOANS = 14,
     VT_COIN = 16,
-    VT_PEOPLE_YEARS = 18
+    VT_PEOPLE_YEARS = 18,
+    VT_TRAVEL = 20
   };
   uint64_t settlement() const {
     return GetField<uint64_t>(VT_SETTLEMENT, 0);
@@ -17588,6 +17598,9 @@ struct SettlementWealth FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::PeopleYear>> *people_years() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::PeopleYear>> *>(VT_PEOPLE_YEARS);
   }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::TravelYear>> *travel() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::TravelYear>> *>(VT_TRAVEL);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -17611,6 +17624,9 @@ struct SettlementWealth FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyOffset(verifier, VT_PEOPLE_YEARS) &&
            verifier.VerifyVector(people_years()) &&
            verifier.VerifyVectorOfTables(people_years()) &&
+           VerifyOffset(verifier, VT_TRAVEL) &&
+           verifier.VerifyVector(travel()) &&
+           verifier.VerifyVectorOfTables(travel()) &&
            verifier.EndTable();
   }
 };
@@ -17643,6 +17659,9 @@ struct SettlementWealthBuilder {
   void add_people_years(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::PeopleYear>>> people_years) {
     fbb_.AddOffset(SettlementWealth::VT_PEOPLE_YEARS, people_years);
   }
+  void add_travel(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::TravelYear>>> travel) {
+    fbb_.AddOffset(SettlementWealth::VT_TRAVEL, travel);
+  }
   explicit SettlementWealthBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -17663,9 +17682,11 @@ inline ::flatbuffers::Offset<SettlementWealth> CreateSettlementWealth(
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::WealthSpread>>> history = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> loans = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> coin = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::PeopleYear>>> people_years = 0) {
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::PeopleYear>>> people_years = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::TravelYear>>> travel = 0) {
   SettlementWealthBuilder builder_(_fbb);
   builder_.add_settlement(settlement);
+  builder_.add_travel(travel);
   builder_.add_people_years(people_years);
   builder_.add_coin(coin);
   builder_.add_loans(loans);
@@ -17690,13 +17711,15 @@ inline ::flatbuffers::Offset<SettlementWealth> CreateSettlementWealthDirect(
     const std::vector<::flatbuffers::Offset<tce::wire::WealthSpread>> *history = nullptr,
     const std::vector<::flatbuffers::Offset<::flatbuffers::String>> *loans = nullptr,
     const std::vector<::flatbuffers::Offset<::flatbuffers::String>> *coin = nullptr,
-    const std::vector<::flatbuffers::Offset<tce::wire::PeopleYear>> *people_years = nullptr) {
+    const std::vector<::flatbuffers::Offset<tce::wire::PeopleYear>> *people_years = nullptr,
+    const std::vector<::flatbuffers::Offset<tce::wire::TravelYear>> *travel = nullptr) {
   auto name__ = name ? _fbb.CreateString(name) : 0;
   auto households__ = households ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::HouseholdWealth>>(*households) : 0;
   auto history__ = history ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::WealthSpread>>(*history) : 0;
   auto loans__ = loans ? _fbb.CreateVector<::flatbuffers::Offset<::flatbuffers::String>>(*loans) : 0;
   auto coin__ = coin ? _fbb.CreateVector<::flatbuffers::Offset<::flatbuffers::String>>(*coin) : 0;
   auto people_years__ = people_years ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::PeopleYear>>(*people_years) : 0;
+  auto travel__ = travel ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::TravelYear>>(*travel) : 0;
   return tce::wire::CreateSettlementWealth(
       _fbb,
       settlement,
@@ -17706,7 +17729,347 @@ inline ::flatbuffers::Offset<SettlementWealth> CreateSettlementWealthDirect(
       history__,
       loans__,
       coin__,
-      people_years__);
+      people_years__,
+      travel__);
+}
+
+struct TravelYear FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef TravelYearBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_YEAR = 4,
+    VT_DAYS = 6,
+    VT_MINUTES_A_DAY = 8,
+    VT_GROUPS = 10,
+    VT_PURPOSES = 12,
+    VT_MODES = 14,
+    VT_WAITS = 16,
+    VT_WAITED_MIN = 18
+  };
+  int64_t year() const {
+    return GetField<int64_t>(VT_YEAR, 0);
+  }
+  uint32_t days() const {
+    return GetField<uint32_t>(VT_DAYS, 0);
+  }
+  float minutes_a_day() const {
+    return GetField<float>(VT_MINUTES_A_DAY, 0.0f);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::TravelGroup>> *groups() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::TravelGroup>> *>(VT_GROUPS);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::TravelTally>> *purposes() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::TravelTally>> *>(VT_PURPOSES);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::TravelTally>> *modes() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::TravelTally>> *>(VT_MODES);
+  }
+  uint32_t waits() const {
+    return GetField<uint32_t>(VT_WAITS, 0);
+  }
+  float waited_min() const {
+    return GetField<float>(VT_WAITED_MIN, 0.0f);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<int64_t>(verifier, VT_YEAR, 8) &&
+           VerifyField<uint32_t>(verifier, VT_DAYS, 4) &&
+           VerifyField<float>(verifier, VT_MINUTES_A_DAY, 4) &&
+           VerifyOffset(verifier, VT_GROUPS) &&
+           verifier.VerifyVector(groups()) &&
+           verifier.VerifyVectorOfTables(groups()) &&
+           VerifyOffset(verifier, VT_PURPOSES) &&
+           verifier.VerifyVector(purposes()) &&
+           verifier.VerifyVectorOfTables(purposes()) &&
+           VerifyOffset(verifier, VT_MODES) &&
+           verifier.VerifyVector(modes()) &&
+           verifier.VerifyVectorOfTables(modes()) &&
+           VerifyField<uint32_t>(verifier, VT_WAITS, 4) &&
+           VerifyField<float>(verifier, VT_WAITED_MIN, 4) &&
+           verifier.EndTable();
+  }
+};
+
+struct TravelYearBuilder {
+  typedef TravelYear Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_year(int64_t year) {
+    fbb_.AddElement<int64_t>(TravelYear::VT_YEAR, year, 0);
+  }
+  void add_days(uint32_t days) {
+    fbb_.AddElement<uint32_t>(TravelYear::VT_DAYS, days, 0);
+  }
+  void add_minutes_a_day(float minutes_a_day) {
+    fbb_.AddElement<float>(TravelYear::VT_MINUTES_A_DAY, minutes_a_day, 0.0f);
+  }
+  void add_groups(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::TravelGroup>>> groups) {
+    fbb_.AddOffset(TravelYear::VT_GROUPS, groups);
+  }
+  void add_purposes(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::TravelTally>>> purposes) {
+    fbb_.AddOffset(TravelYear::VT_PURPOSES, purposes);
+  }
+  void add_modes(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::TravelTally>>> modes) {
+    fbb_.AddOffset(TravelYear::VT_MODES, modes);
+  }
+  void add_waits(uint32_t waits) {
+    fbb_.AddElement<uint32_t>(TravelYear::VT_WAITS, waits, 0);
+  }
+  void add_waited_min(float waited_min) {
+    fbb_.AddElement<float>(TravelYear::VT_WAITED_MIN, waited_min, 0.0f);
+  }
+  explicit TravelYearBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<TravelYear> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<TravelYear>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<TravelYear> CreateTravelYear(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    int64_t year = 0,
+    uint32_t days = 0,
+    float minutes_a_day = 0.0f,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::TravelGroup>>> groups = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::TravelTally>>> purposes = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::TravelTally>>> modes = 0,
+    uint32_t waits = 0,
+    float waited_min = 0.0f) {
+  TravelYearBuilder builder_(_fbb);
+  builder_.add_year(year);
+  builder_.add_waited_min(waited_min);
+  builder_.add_waits(waits);
+  builder_.add_modes(modes);
+  builder_.add_purposes(purposes);
+  builder_.add_groups(groups);
+  builder_.add_minutes_a_day(minutes_a_day);
+  builder_.add_days(days);
+  return builder_.Finish();
+}
+
+struct TravelYear::Traits {
+  using type = TravelYear;
+  static auto constexpr Create = CreateTravelYear;
+};
+
+inline ::flatbuffers::Offset<TravelYear> CreateTravelYearDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    int64_t year = 0,
+    uint32_t days = 0,
+    float minutes_a_day = 0.0f,
+    const std::vector<::flatbuffers::Offset<tce::wire::TravelGroup>> *groups = nullptr,
+    const std::vector<::flatbuffers::Offset<tce::wire::TravelTally>> *purposes = nullptr,
+    const std::vector<::flatbuffers::Offset<tce::wire::TravelTally>> *modes = nullptr,
+    uint32_t waits = 0,
+    float waited_min = 0.0f) {
+  auto groups__ = groups ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::TravelGroup>>(*groups) : 0;
+  auto purposes__ = purposes ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::TravelTally>>(*purposes) : 0;
+  auto modes__ = modes ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::TravelTally>>(*modes) : 0;
+  return tce::wire::CreateTravelYear(
+      _fbb,
+      year,
+      days,
+      minutes_a_day,
+      groups__,
+      purposes__,
+      modes__,
+      waits,
+      waited_min);
+}
+
+struct TravelGroup FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef TravelGroupBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_NAME = 4,
+    VT_DAYS = 6,
+    VT_MINUTES_A_DAY = 8,
+    VT_MEDIAN = 10
+  };
+  const ::flatbuffers::String *name() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_NAME);
+  }
+  uint32_t days() const {
+    return GetField<uint32_t>(VT_DAYS, 0);
+  }
+  float minutes_a_day() const {
+    return GetField<float>(VT_MINUTES_A_DAY, 0.0f);
+  }
+  const ::flatbuffers::String *median() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_MEDIAN);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyOffset(verifier, VT_NAME) &&
+           verifier.VerifyString(name()) &&
+           VerifyField<uint32_t>(verifier, VT_DAYS, 4) &&
+           VerifyField<float>(verifier, VT_MINUTES_A_DAY, 4) &&
+           VerifyOffset(verifier, VT_MEDIAN) &&
+           verifier.VerifyString(median()) &&
+           verifier.EndTable();
+  }
+};
+
+struct TravelGroupBuilder {
+  typedef TravelGroup Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_name(::flatbuffers::Offset<::flatbuffers::String> name) {
+    fbb_.AddOffset(TravelGroup::VT_NAME, name);
+  }
+  void add_days(uint32_t days) {
+    fbb_.AddElement<uint32_t>(TravelGroup::VT_DAYS, days, 0);
+  }
+  void add_minutes_a_day(float minutes_a_day) {
+    fbb_.AddElement<float>(TravelGroup::VT_MINUTES_A_DAY, minutes_a_day, 0.0f);
+  }
+  void add_median(::flatbuffers::Offset<::flatbuffers::String> median) {
+    fbb_.AddOffset(TravelGroup::VT_MEDIAN, median);
+  }
+  explicit TravelGroupBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<TravelGroup> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<TravelGroup>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<TravelGroup> CreateTravelGroup(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    ::flatbuffers::Offset<::flatbuffers::String> name = 0,
+    uint32_t days = 0,
+    float minutes_a_day = 0.0f,
+    ::flatbuffers::Offset<::flatbuffers::String> median = 0) {
+  TravelGroupBuilder builder_(_fbb);
+  builder_.add_median(median);
+  builder_.add_minutes_a_day(minutes_a_day);
+  builder_.add_days(days);
+  builder_.add_name(name);
+  return builder_.Finish();
+}
+
+struct TravelGroup::Traits {
+  using type = TravelGroup;
+  static auto constexpr Create = CreateTravelGroup;
+};
+
+inline ::flatbuffers::Offset<TravelGroup> CreateTravelGroupDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    const char *name = nullptr,
+    uint32_t days = 0,
+    float minutes_a_day = 0.0f,
+    const char *median = nullptr) {
+  auto name__ = name ? _fbb.CreateString(name) : 0;
+  auto median__ = median ? _fbb.CreateString(median) : 0;
+  return tce::wire::CreateTravelGroup(
+      _fbb,
+      name__,
+      days,
+      minutes_a_day,
+      median__);
+}
+
+struct TravelTally FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef TravelTallyBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_NAME = 4,
+    VT_TRIPS = 6,
+    VT_MINUTES = 8,
+    VT_MINUTES_A_DAY = 10
+  };
+  const ::flatbuffers::String *name() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_NAME);
+  }
+  uint32_t trips() const {
+    return GetField<uint32_t>(VT_TRIPS, 0);
+  }
+  float minutes() const {
+    return GetField<float>(VT_MINUTES, 0.0f);
+  }
+  float minutes_a_day() const {
+    return GetField<float>(VT_MINUTES_A_DAY, 0.0f);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyOffset(verifier, VT_NAME) &&
+           verifier.VerifyString(name()) &&
+           VerifyField<uint32_t>(verifier, VT_TRIPS, 4) &&
+           VerifyField<float>(verifier, VT_MINUTES, 4) &&
+           VerifyField<float>(verifier, VT_MINUTES_A_DAY, 4) &&
+           verifier.EndTable();
+  }
+};
+
+struct TravelTallyBuilder {
+  typedef TravelTally Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_name(::flatbuffers::Offset<::flatbuffers::String> name) {
+    fbb_.AddOffset(TravelTally::VT_NAME, name);
+  }
+  void add_trips(uint32_t trips) {
+    fbb_.AddElement<uint32_t>(TravelTally::VT_TRIPS, trips, 0);
+  }
+  void add_minutes(float minutes) {
+    fbb_.AddElement<float>(TravelTally::VT_MINUTES, minutes, 0.0f);
+  }
+  void add_minutes_a_day(float minutes_a_day) {
+    fbb_.AddElement<float>(TravelTally::VT_MINUTES_A_DAY, minutes_a_day, 0.0f);
+  }
+  explicit TravelTallyBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<TravelTally> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<TravelTally>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<TravelTally> CreateTravelTally(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    ::flatbuffers::Offset<::flatbuffers::String> name = 0,
+    uint32_t trips = 0,
+    float minutes = 0.0f,
+    float minutes_a_day = 0.0f) {
+  TravelTallyBuilder builder_(_fbb);
+  builder_.add_minutes_a_day(minutes_a_day);
+  builder_.add_minutes(minutes);
+  builder_.add_trips(trips);
+  builder_.add_name(name);
+  return builder_.Finish();
+}
+
+struct TravelTally::Traits {
+  using type = TravelTally;
+  static auto constexpr Create = CreateTravelTally;
+};
+
+inline ::flatbuffers::Offset<TravelTally> CreateTravelTallyDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    const char *name = nullptr,
+    uint32_t trips = 0,
+    float minutes = 0.0f,
+    float minutes_a_day = 0.0f) {
+  auto name__ = name ? _fbb.CreateString(name) : 0;
+  return tce::wire::CreateTravelTally(
+      _fbb,
+      name__,
+      trips,
+      minutes,
+      minutes_a_day);
 }
 
 struct PeopleYear FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {

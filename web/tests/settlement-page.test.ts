@@ -1,12 +1,20 @@
 import { describe, expect, it } from "vitest";
 
-import type { PeopleYear } from "../src/net/messages.js";
+import type { PeopleYear, TravelYear } from "../src/net/messages.js";
 import {
+  formatMinutes,
   fromFounding,
   peopleChartLabel,
   peopleLine,
   peopleSummary,
   peopleYearRows,
+  travelCompareText,
+  travelGroupRows,
+  travelModesText,
+  travelPurposeRows,
+  travelSummary,
+  travelYearName,
+  yearOf,
 } from "../src/settlement-page.js";
 import { polylinePoints } from "../src/wealth.js";
 
@@ -71,5 +79,65 @@ describe("polyline points", () => {
     expect(polylinePoints([-1, 2], 10, 10)).toBe("0.0,10.0 10.0,0.0");
     expect(polylinePoints([0.5], 10, 10)).toBe("0.0,5.0 10.0,5.0");
     expect(polylinePoints([], 10, 10)).toBe("");
+  });
+});
+
+/** Year 3 so far of a farming village's travel, as the kernel words it (wire 1.121). */
+const travel: TravelYear = {
+  year: 3,
+  days: 1240,
+  minutesADay: 41.66,
+  groups: [
+    { name: "farming households", days: 900, minutesADay: 52.4, median: "45–60 min" },
+    { name: "the young", days: 340, minutesADay: 6.2, median: "under 15 min" },
+  ],
+  purposes: [
+    { name: "farm", trips: 610, minutes: 24800, minutesADay: 20 },
+    { name: "fetch water", trips: 1500, minutes: 9920, minutesADay: 8 },
+    { name: "gather", trips: 90, minutes: 3720, minutesADay: 3 },
+  ],
+  modes: [
+    { name: "on foot", trips: 2180, minutes: 37000, minutesADay: 29.8 },
+    { name: "by boat", trips: 20, minutes: 1440, minutesADay: 1.2 },
+  ],
+  waits: 3,
+  waitedMin: 12.4,
+};
+
+describe("a settlement's travel", () => {
+  it("names its year, so far while the clock is in it", () => {
+    expect(yearOf(0)).toBe(1);
+    expect(yearOf(YEAR - 1)).toBe(1);
+    expect(yearOf(2 * YEAR + 5)).toBe(3);
+    expect(travelYearName(travel, 3)).toBe("Year 3 so far");
+    expect(travelYearName(travel, 4)).toBe("Year 3");
+  });
+
+  it("says its minutes a day by group, by purpose and by mode, in the kernel's order", () => {
+    expect(formatMinutes(4.25)).toBe("4.3 min");
+    expect(formatMinutes(1204.4)).toBe("1,204 min");
+    expect(travelSummary(travel)).toBe("42 min a day on average, over 1,240 days its people lived there.");
+    expect(travelGroupRows(travel)).toEqual([
+      { group: "farming households", days: "900", minutes: "52 min", median: "45–60 min" },
+      { group: "the young", days: "340", minutes: "6.2 min", median: "under 15 min" },
+    ]);
+    expect(travelPurposeRows(travel).map((r) => [r.purpose, r.trips, r.minutes])).toEqual([
+      ["farm", "610", "20 min"],
+      ["fetch water", "1,500", "8.0 min"],
+      ["gather", "90", "3.0 min"],
+    ]);
+    expect(travelPurposeRows(travel, 1)).toHaveLength(1);
+    expect(travelModesText(travel)).toBe(
+      "Trips on foot 99% (2,180), by boat 1% (20); 3 waits at bottlenecks, 12 min in all.",
+    );
+    expect(travelModesText({ ...travel, modes: [], waits: 0 })).toBe("");
+  });
+
+  it("gives the comparison its latest year", () => {
+    expect(travelCompareText([{ ...travel, year: 2, minutesADay: 30 }, travel], 3)).toBe(
+      "42 min a day, year 3 so far; most for farm, 20 min",
+    );
+    expect(travelCompareText([{ ...travel, purposes: [] }], 4)).toBe("42 min a day, year 3");
+    expect(travelCompareText([], 3)).toBe("");
   });
 });

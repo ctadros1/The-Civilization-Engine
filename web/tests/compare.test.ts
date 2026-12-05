@@ -28,6 +28,7 @@ import type {
   PolityLine,
   SettlementBrief,
   SettlementWealth,
+  TravelYear,
   WealthInfo,
   WealthSpread,
 } from "../src/net/messages.js";
@@ -126,7 +127,7 @@ function spread(over: Partial<WealthSpread> = {}): WealthSpread {
 }
 
 function wealthOf(settlement: number, now: WealthSpread | null): SettlementWealth {
-  return { settlement, name: "", now, households: [], history: [], loans: [], coin: [], peopleYears: [] };
+  return { settlement, name: "", now, households: [], history: [], loans: [], coin: [], peopleYears: [], travel: [] };
 }
 
 function market(over: Partial<MarketInfo> = {}): MarketInfo {
@@ -239,7 +240,7 @@ describe("settlements side by side", () => {
   const services = coverage([home(1), home(1, { nearest: source(1, 3), drew: [source(2, 3, 12)] }), home(2)]);
 
   it("has a column a settlement, in the snapshot's order", () => {
-    const c = comparison({ settlements: two, government, wealth, markets, firms: [], goods: GOODS, services });
+    const c = comparison({ settlements: two, government, wealth, markets, firms: [], goods: GOODS, services, thisYear: 3 });
     expect(c.columns.map((x) => x.name)).toEqual(["Oakholt", "Elmhollow"]);
     expect(c.missing).toEqual([]);
     for (const g of c.groups) for (const r of g.rows) expect(r.cells).toHaveLength(2);
@@ -247,6 +248,7 @@ describe("settlements side by side", () => {
       "People",
       "Government",
       "Wealth, under customary fields",
+      "Travel",
       "Economy",
       "Services",
       "Building",
@@ -264,6 +266,7 @@ describe("settlements side by side", () => {
       firms: [],
       goods: GOODS,
       services: coverage([...services.homes, fire, away]),
+      thisYear: 3,
     });
     expect(cells(c, "Water within reach")).toEqual([
       "of 2 homes: 1 within a minute's walk, 1 within 5 minutes",
@@ -292,6 +295,7 @@ describe("settlements side by side", () => {
       firms: [firm(1, true), firm(1, false), firm(2, true)],
       goods: GOODS,
       services: null,
+      thisYear: 3,
     });
     expect(cells(c, "People")).toEqual(["30", "25"]);
     expect(cells(c, "Food in store")).toEqual(["212 days", "4.2 days, short of food"]);
@@ -313,12 +317,43 @@ describe("settlements side by side", () => {
   });
 
   it("leaves out the rows of what is not read yet, and says so", () => {
-    const c = comparison({ settlements: two, government: null, wealth: null, markets: null, firms: null, goods: GOODS, services: null });
+    const c = comparison({ settlements: two, government: null, wealth: null, markets: null, firms: null, goods: GOODS, services: null, thisYear: 3 });
     expect(c.groups.map((g) => g.heading)).toEqual(["People", "Building"]);
-    expect(c.missing).toEqual(["the government", "the wealth measures", "the markets", "the workshops", "the services"]);
-    const markets = comparison({ settlements: two, government, wealth, markets: null, firms: [], goods: GOODS, services });
+    expect(c.missing).toEqual([
+      "the government",
+      "the wealth measures",
+      "the travel tally",
+      "the markets",
+      "the workshops",
+      "the services",
+    ]);
+    const markets = comparison({ settlements: two, government, wealth, markets: null, firms: [], goods: GOODS, services, thisYear: 3 });
     expect(markets.missing).toEqual(["the markets"]);
     expect(markets.groups.find((g) => g.heading === "Economy")!.rows.map((r) => r.label)).toEqual(["Workshops"]);
+  });
+
+  it("gives each settlement's latest day of travel, from the wealth reply", () => {
+    const year: TravelYear = {
+      year: 3,
+      days: 600,
+      minutesADay: 41.7,
+      groups: [],
+      purposes: [
+        { name: "farm", trips: 300, minutes: 7200, minutesADay: 12 },
+        { name: "fetch water", trips: 900, minutes: 3000, minutesADay: 5 },
+      ],
+      modes: [],
+      waits: 0,
+      waitedMin: 0,
+    };
+    const travelled: WealthInfo = {
+      ...wealth,
+      settlements: [{ ...wealthOf(1, spread()), travel: [{ ...year, year: 2, minutesADay: 30 }, year] }, wealthOf(2, null)],
+    };
+    const c = comparison({ settlements: two, government, wealth: travelled, markets, firms: [], goods: GOODS, services, thisYear: 3 });
+    expect(cells(c, "A day's travel")).toEqual(["42 min a day, year 3 so far; most for farm, 12 min", "none counted"]);
+    const later = comparison({ settlements: two, government, wealth: travelled, markets, firms: [], goods: GOODS, services, thisYear: 4 });
+    expect(cells(later, "A day's travel")[0]).toBe("42 min a day, year 3; most for farm, 12 min");
   });
 
   it("tells an abandoned settlement and one whose polity was taken in", () => {
@@ -332,6 +367,7 @@ describe("settlements side by side", () => {
       firms: null,
       goods: GOODS,
       services: null,
+      thisYear: 3,
     });
     expect(c.columns[0]!.abandoned).toBe(true);
     expect(cells(c, "People")[0]).toBe("none: abandoned Year 1 · Feb 10 · 00:00");
@@ -357,6 +393,7 @@ describe("settlements side by side", () => {
       firms: null,
       goods: GOODS,
       services: null,
+      thisYear: 3,
     });
     expect(cells(under, "Lives under")).toEqual([
       "its own",
@@ -373,6 +410,7 @@ describe("settlements side by side", () => {
       firms: null,
       goods: GOODS,
       services: null,
+      thisYear: 3,
     });
     expect(cells(c, "Called")).toEqual(["no polity", "no polity"]);
     expect(cells(c, "Lives under")).toEqual(["no polity", "no polity"]);

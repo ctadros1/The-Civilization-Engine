@@ -3841,3 +3841,112 @@ fn a_settlement_s_people_a_year_sum_from_one_year_to_the_next() {
         "the family"
     );
 }
+
+/// A settlement's travel on the wire (plan §8 34, eighth item; M8b slice CR; wire 1.121): the
+/// tally's year before this one and this year so far, its days and minutes by group, purpose and
+/// mode as the tally holds them, an older year not sent.
+#[test]
+fn a_settlement_s_travel_is_the_tally_s_on_the_wire() {
+    use civ_agents::travel::{Mode, Occupation, band_words};
+    use civ_schema::{flatbuffers, wire};
+    let mut sim = world(3, 30, &[30]).expect("generates");
+    sim.advance_minutes(6 * 24 * 60).expect("lives");
+    let year = sim.date().year;
+    let ids: Vec<_> = sim.land().settlements.iter().map(|s| s.id).collect();
+    assert_eq!(ids.len(), 2);
+    // The first camp's tally as if it had lived the year before and the one before that.
+    {
+        let travel = &mut sim.people_mut_for_tests().travel;
+        let mut before = travel.years[&(year, ids[0])].clone();
+        before.days[Occupation::Fields as usize][3] += 10;
+        before.minutes[Occupation::Fields as usize] += 400.0;
+        travel.years.insert((year - 1, ids[0]), before.clone());
+        travel.years.insert((year - 2, ids[0]), before);
+    }
+    let bytes = civ_sim::frames::wealth::wealth_response(&sim);
+    let wealth = flatbuffers::root::<wire::Response>(&bytes)
+        .expect("decodes")
+        .body_as_wealth()
+        .expect("wealth");
+    let pop = sim.people();
+    let mut seen = 0;
+    for w in wealth.settlements().iter().flatten() {
+        let id = ids
+            .iter()
+            .copied()
+            .find(|s| s.get() == w.settlement())
+            .expect("a settlement");
+        let years: Vec<_> = w.travel().iter().flatten().collect();
+        let expected: Vec<i64> = if id == ids[0] {
+            vec![year - 1, year]
+        } else {
+            vec![year]
+        };
+        assert_eq!(years.iter().map(|y| y.year()).collect::<Vec<_>>(), expected);
+        for y in years {
+            let t = &pop.travel.years[&(y.year(), id)];
+            let days: u32 = t.days.iter().flatten().sum();
+            assert!(days > 0);
+            assert_eq!(y.days(), days);
+            let minutes: f64 = t.minutes.iter().sum();
+            assert!(minutes > 0.0, "its people went somewhere in six days");
+            let close = |a: f32, b: f64| (f64::from(a) - b).abs() <= 1e-3 * b.abs().max(1.0);
+            assert!(close(y.minutes_a_day(), minutes / f64::from(days)));
+            // Each group with a day, in the tally's order, with its mean and median day.
+            let groups: Vec<_> = y.groups().iter().flatten().collect();
+            let had: Vec<_> = Occupation::ALL
+                .iter()
+                .filter(|o| t.days[**o as usize].iter().sum::<u32>() > 0)
+                .collect();
+            assert_eq!(groups.len(), had.len());
+            for (g, o) in groups.iter().zip(had) {
+                let n: u32 = t.days[*o as usize].iter().sum();
+                assert_eq!(g.name(), Some(o.name()));
+                assert_eq!(g.days(), n);
+                assert!(close(
+                    g.minutes_a_day(),
+                    t.minutes[*o as usize] / f64::from(n)
+                ));
+                let median = t.median_band(*o).map(band_words).unwrap_or_default();
+                assert_eq!(g.median(), Some(median.as_str()));
+            }
+            assert_eq!(groups.iter().map(|g| g.days()).sum::<u32>(), days);
+            // Every purpose, the most minutes first, in words, a share of the day's minutes.
+            let purposes: Vec<_> = y.purposes().iter().flatten().collect();
+            assert_eq!(purposes.len(), t.purposes.len());
+            assert!(!purposes.is_empty());
+            for p in &purposes {
+                assert!(!p.name().unwrap_or("_").contains('_'), "{:?}", p.name());
+                assert!(close(
+                    p.minutes_a_day(),
+                    f64::from(p.minutes()) / f64::from(days)
+                ));
+            }
+            assert!(
+                purposes
+                    .windows(2)
+                    .all(|w| w[0].minutes() >= w[1].minutes())
+            );
+            let trips: u32 = t.purposes.values().map(|x| x.trips).sum();
+            assert_eq!(purposes.iter().map(|p| p.trips()).sum::<u32>(), trips);
+            // The modes with a trip, and the waits.
+            let modes: Vec<_> = y.modes().iter().flatten().collect();
+            let used: Vec<_> = Mode::ALL
+                .iter()
+                .zip(&t.modes)
+                .filter(|(_, x)| x.trips > 0)
+                .collect();
+            assert_eq!(modes.len(), used.len());
+            for (m, (mode, x)) in modes.iter().zip(used) {
+                assert_eq!(m.name(), Some(mode.name()));
+                assert_eq!(m.trips(), x.trips);
+            }
+            assert_eq!(y.waits(), t.waits.trips);
+            seen += 1;
+        }
+    }
+    assert_eq!(
+        seen, 3,
+        "two years of the first camp and this year of the second"
+    );
+}

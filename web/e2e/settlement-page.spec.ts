@@ -1,7 +1,8 @@
 // A settlement's page (plan §2, "History: every entity has a timeline"; §8 34, fourth item): a
 // settlement's name opens its page in the side panel and still centres the map on it; the page
-// gives the kernel's words for it, its people a year (wire 1.118) as a chart and a table, and its
-// wealth's Ginis at each year's end. Escape and the close button give back what was shown before.
+// gives the kernel's words for it, its people a year (wire 1.118) as a chart and a table, its
+// travel (wire 1.121) by group and purpose, and its wealth's Ginis at each year's end. Escape and
+// the close button give back what was shown before.
 
 import { expect, test, type Page } from "@playwright/test";
 
@@ -112,6 +113,35 @@ test("a settlement's name opens its page with its people a year", async ({ page 
       String(y1.end),
     ]);
     await expect(panel.locator(".people-summary")).toContainText(`${years[0]!.start} people became ${years[1]!.end}`);
+    // Its travel (wire 1.121): the year before and this year so far, newest first, each with its
+    // minutes a day by group and by purpose, the kernel's tally's.
+    const travel = state.wealth!.settlements.find((w) => w.id === first.id)!.travel;
+    console.log(`travel: ${JSON.stringify(travel)}`);
+    expect(travel.map((y) => y.year)).toEqual([2, 3]);
+    await expect(panel.getByRole("heading", { name: "Travel", exact: true })).toBeVisible();
+    const sections = panel.locator("section.travel-year");
+    await expect(sections).toHaveCount(2);
+    const latest = travel[1]!;
+    const minutes = (m: number) => (m < 10 ? m.toFixed(1) : Math.round(m).toLocaleString("en-US"));
+    await expect(sections.nth(0).locator(".travel-summary")).toHaveText(
+      `Year 3 so far: ${minutes(latest.minutesADay)} min a day on average, over ${latest.days.toLocaleString("en-US")} days its people lived there.`,
+    );
+    await expect(sections.nth(1).locator(".travel-summary")).toHaveText(/^Year 2: /);
+    expect(latest.days).toBeGreaterThan(0);
+    expect(latest.groups.reduce((n, g) => n + g.days, 0)).toBe(latest.days);
+    const groupRows = sections.nth(0).locator("table.travel-groups tbody tr");
+    await expect(groupRows).toHaveCount(latest.groups.length);
+    await expect(groupRows.first().locator("td").first()).toHaveText(latest.groups[0]!.name);
+    const year2 = travel[0]!;
+    expect(year2.purposes.length).toBeGreaterThan(0);
+    const purposeRows = sections.nth(1).locator("table.travel-purposes tbody tr");
+    await expect(purposeRows.first().locator("td")).toHaveText([
+      year2.purposes[0]!.name,
+      year2.purposes[0]!.trips.toLocaleString("en-US"),
+      `${minutes(year2.purposes[0]!.minutesADay)} min`,
+    ]);
+    await expect(sections.nth(1).locator(".travel-modes")).toContainText("Trips on foot");
+
     // Its wealth's Ginis at each year's end, as the wealth panel draws them.
     await expect(panel.getByRole("heading", { name: "Wealth at each year's end" })).toBeVisible();
     await expect(panel.locator("svg.gini-chart:not(.people-chart) polyline")).toHaveCount(3);

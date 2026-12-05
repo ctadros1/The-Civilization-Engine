@@ -1938,6 +1938,53 @@ table SettlementWealth {
   // Wire 1.118 (plan §8 34, ADR-0018 §3): its people a year, oldest first, for each year that has
   // ended since its founding (up to the year it was abandoned), the latest hundred at most.
   people_years: [PeopleYear] (id: 7);
+  // Wire 1.121 (plan §8 34, eighth item; M8b slice CR): its travel as the tally holds it, the
+  // year before this one and this year so far, oldest first; a year it counted no day of is left
+  // out.
+  travel: [TravelYear] (id: 8);
+}
+
+// Wire 1.121 (plan §8 34, eighth item; M8b slice CR, research 12-05 §4.1): a settlement's year of
+// travel as the tally (civ_agents::travel) holds it: its residents' days counted at midnight,
+// minutes a day travelled by what their household lives by and by purpose, trips by mode, and
+// waits at bottlenecks. A tally, read by nothing in the world.
+table TravelYear {
+  // The calendar year.
+  year: long (id: 0);
+  // Residents' days counted, and the minutes a day they travelled on average.
+  days: uint (id: 1);
+  minutes_a_day: float (id: 2);
+  // By what their household lives by, in the tally's order, those with a day counted.
+  groups: [TravelGroup] (id: 3);
+  // By purpose, the most minutes first.
+  purposes: [TravelTally] (id: 4);
+  // By mode, those with a trip, in the tally's order.
+  modes: [TravelTally] (id: 5);
+  // Waits at bottlenecks of a minute or more, and their minutes.
+  waits: uint (id: 6);
+  waited_min: float (id: 7);
+}
+
+// Wire 1.121: residents of one kind in a year of travel.
+table TravelGroup {
+  // "farming households", "workshop households", "other households", "the young".
+  name: string (id: 0);
+  // Their days counted, the minutes a day they travelled on average, and the band their median
+  // day fell in, in words ("none", "under 15 min", "15–30 min", "120 min or more").
+  days: uint (id: 1);
+  minutes_a_day: float (id: 2);
+  median: string (id: 3);
+}
+
+// Wire 1.121: trips of one purpose or mode in a year of travel.
+table TravelTally {
+  // A purpose, the behaviour of the activity gone for ("farm", "fetch water", "other"), or a mode
+  // ("on foot", "by boat", "by cart").
+  name: string (id: 0);
+  trips: uint (id: 1);
+  minutes: float (id: 2);
+  // Its minutes over every resident's day counted that year: a share of `minutes_a_day`.
+  minutes_a_day: float (id: 3);
 }
 
 // Wire 1.118 (plan §8 34, ADR-0018 §3): a settlement's people over one year, from its residents'

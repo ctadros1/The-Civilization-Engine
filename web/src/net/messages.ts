@@ -1714,6 +1714,52 @@ export interface SettlementWealth {
    * founding, the latest hundred at most. Empty from an older host.
    */
   peopleYears: PeopleYear[];
+  /**
+   * Wire 1.121 (plan §8 34, eighth item; M8b slice CR): its travel as the kernel's tally holds
+   * it, the year before this one and this year so far, oldest first; a year with no day counted
+   * is left out. Empty from an older host.
+   */
+  travel: TravelYear[];
+}
+
+/**
+ * Wire 1.121: a settlement's year of travel as the kernel's tally holds it: its residents' days
+ * counted at midnight and the minutes a day they travelled, by what their household lives by and
+ * by purpose; trips by mode; waits at bottlenecks.
+ */
+export interface TravelYear {
+  /** The calendar year. */
+  year: number;
+  /** Residents' days counted, and the minutes a day they travelled on average. */
+  days: number;
+  minutesADay: number;
+  /** By what their household lives by ("farming households", "the young"), those with a day. */
+  groups: TravelGroup[];
+  /** By purpose ("farm", "fetch water"), the most minutes first. */
+  purposes: TravelTally[];
+  /** By mode ("on foot", "by boat", "by cart"), those with a trip. */
+  modes: TravelTally[];
+  /** Waits at bottlenecks of a minute or more, and their minutes. */
+  waits: number;
+  waitedMin: number;
+}
+
+/** Wire 1.121: residents of one kind in a year of travel. */
+export interface TravelGroup {
+  name: string;
+  days: number;
+  minutesADay: number;
+  /** The band their median day fell in, in the kernel's words ("15–30 min"; "" with no day). */
+  median: string;
+}
+
+/** Wire 1.121: trips of one purpose or mode in a year of travel. */
+export interface TravelTally {
+  name: string;
+  trips: number;
+  minutes: number;
+  /** Its minutes over every resident's day counted that year. */
+  minutesADay: number;
 }
 
 /**
@@ -4910,6 +4956,44 @@ function peopleYears(s: W.SettlementWealth): PeopleYear[] {
   return out;
 }
 
+function travelTally(t: W.TravelTally): TravelTally {
+  return { name: t.name() ?? "", trips: t.trips(), minutes: t.minutes(), minutesADay: t.minutesADay() };
+}
+
+function travelYears(s: W.SettlementWealth): TravelYear[] {
+  const out: TravelYear[] = [];
+  for (let k = 0; k < s.travelLength(); k++) {
+    const y = s.travel(k);
+    if (!y) continue;
+    const groups: TravelGroup[] = [];
+    for (let j = 0; j < y.groupsLength(); j++) {
+      const g = y.groups(j);
+      if (g) groups.push({ name: g.name() ?? "", days: g.days(), minutesADay: g.minutesADay(), median: g.median() ?? "" });
+    }
+    const purposes: TravelTally[] = [];
+    for (let j = 0; j < y.purposesLength(); j++) {
+      const t = y.purposes(j);
+      if (t) purposes.push(travelTally(t));
+    }
+    const modes: TravelTally[] = [];
+    for (let j = 0; j < y.modesLength(); j++) {
+      const t = y.modes(j);
+      if (t) modes.push(travelTally(t));
+    }
+    out.push({
+      year: Number(y.year()),
+      days: y.days(),
+      minutesADay: y.minutesADay(),
+      groups,
+      purposes,
+      modes,
+      waits: y.waits(),
+      waitedMin: y.waitedMin(),
+    });
+  }
+  return out;
+}
+
 function wealth(w: W.Wealth): WealthInfo {
   const settlements: SettlementWealth[] = [];
   for (let i = 0; i < w.settlementsLength(); i++) {
@@ -4948,6 +5032,7 @@ function wealth(w: W.Wealth): WealthInfo {
       loans: Array.from({ length: s.loansLength() }, (_, k) => s.loans(k) ?? ""),
       coin: Array.from({ length: s.coinLength() }, (_, k) => s.coin(k) ?? ""),
       peopleYears: peopleYears(s),
+      travel: travelYears(s),
     });
   }
   return { rev: Number(w.rev()), regimeName: w.regimeName() ?? "", settlements };

@@ -778,12 +778,12 @@ fn adults_of(sim: &Sim) -> Vec<(PermanentId, PermanentId)> {
     adults
 }
 
-/// Plan §8 36, fourteenth (diagnosed 2026-12-05; fails until fixed): a council the gathering
-/// amended the custom to, whose first election everyone heard of and nobody stood for, is called
-/// again for too few sitting, and word of that election must reach someone, as the first's did.
-/// It is told at first hand only to those seated and those who stood last time
-/// (`call_election`, `ElectionWhy::TooFewSat`), here nobody, so nobody hears of it, nobody
-/// stands, and the next is called to nobody again, every `stand_days` for good. In homelab run
+/// Plan §8 36, fourteenth (2026-12-05): a council the gathering amended the custom to, whose
+/// first election everyone heard of and nobody stood for, is called again for too few sitting,
+/// and word of that election reaches someone, as the first's did: with nobody seated, its
+/// electorate is told at first hand. Before, it was told only to those seated and those who
+/// stood last time (`call_election`, `ElectionWhy::TooFewSat`), here nobody, so nobody heard of
+/// it, nobody stood, and the next was called to nobody again, every `stand_days` for good. In run
 /// 47462630699 this is why all 95 stubble cases of world 5 and 65 of world 1's 66 went unheard:
 /// the gathering's body was a council nobody sat in ("0 of 0 adults, where 1 were needed"),
 /// Willowfield's from year 4 to the end, through 1,134 elections nobody considered.
@@ -887,11 +887,12 @@ fn a_council_nobody_stood_for_is_called_again_to_someone() {
     );
 }
 
-/// Plan §8 36, fourteenth (diagnosed 2026-12-05; fails until fixed): a settlement founded from
-/// one under a council takes a copy of its body, with nobody seated and no law behind it
-/// (`found_settlement`); its first election, `ElectionWhy::Amendment`, is told at first hand to
-/// those at the gathering that amended the custom, here none, so nobody hears of it, nor of any
-/// called after it. In run 47462630699 none of the nine daughter polities of worlds 1, 3 and 5
+/// Plan §8 36, fourteenth (2026-12-05): a settlement founded from one under a council takes a
+/// copy of its body, with nobody seated and no law behind it (`found_settlement`); its first
+/// election, `ElectionWhy::Amendment`, reaches its electorate, told at first hand as nobody sits.
+/// Before, it was told only to those at the gathering that amended the custom, here none, so
+/// nobody heard of it, nor of any called after it. In run 47462630699 none of the nine daughter
+/// polities of worlds 1, 3 and 5
 /// ever seated anyone (9 to 1,054 elections each, every one considered by nobody), so nothing
 /// put to their gatherings could be heard or decided.
 #[test]

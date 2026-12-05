@@ -133,7 +133,7 @@ jobs:
           # on verification's head after generator 2 and the day's simulation fixes, so its rows
           # are read whatever an earlier gate does; saves kept from year 44 for the probes.
           mkdir -p "$RUNNER_TEMP/saves"
-          target/release/civ-host dashboard --identity 3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c \
+          target/release/civ-host dashboard --identity 5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d \
             --keep-saves "$RUNNER_TEMP/saves" --keep-from 44 --json "$RUNNER_TEMP/dashboard.json"
       - name: Keep gate reports
         if: always()

@@ -301,6 +301,61 @@ fn run(
     }
     out.failures = long.year_end(&sim, u32::try_from(RUN_YEAR).unwrap_or(3));
     out.values = aggregates(&sim);
+    // Diagnostic (scratch branch, never merged; plan §8 36, eighth item): how much of the
+    // walking is the one-minute floor on a walk whose true time is under a minute.
+    if civ_agents::population::walk_floor_on() {
+        let t = &sim.people().time_use;
+        let total: f64 = t.work.iter().sum::<f64>() + t.walking + t.waiting;
+        let h = |m: f64| if total > 0.0 { 24.0 * m / total } else { 0.0 };
+        let mut sum = [0.0f64; 9];
+        for row in &t.walk_floor {
+            for (s, x) in sum.iter_mut().zip(row) {
+                *s += x;
+            }
+        }
+        let mode = if accelerated { "household" } else { "detailed" };
+        eprintln!(
+            "floor fixture={} mode={mode} stream={stream} walking={:.4} \
+             walk_steps={:.0} counted={:.4} true={:.4} \
+             within_cell={:.0} counted={:.4} true={:.4} \
+             under_a_minute={:.0} counted={:.4} true={:.4} \
+             floor_excess={:.4} walking_without_floor={:.4} walking_without_rounding={:.4}",
+            fixture + 1,
+            h(t.walking),
+            sum[0],
+            h(sum[1]),
+            h(sum[2]),
+            sum[3],
+            h(sum[4]),
+            h(sum[5]),
+            sum[6],
+            h(sum[7]),
+            h(sum[8]),
+            h(sum[7] - sum[8]),
+            h(t.walking - (sum[7] - sum[8])),
+            h(t.walking - (sum[1] - sum[2])),
+        );
+        let mut line = format!("floorby fixture={} mode={mode}", fixture + 1);
+        for (i, row) in t.walk_floor.iter().enumerate() {
+            if row[0] == 0.0 {
+                continue;
+            }
+            let name = Behavior::ALL
+                .get(i)
+                .map_or("none".to_owned(), |b| format!("{b:?}"));
+            // purpose=all steps/hours counted; within-cell steps; under-a-minute steps/floor excess
+            line.push_str(&format!(
+                " {name}={:.0}/{:.4};in={:.0}/{:.4};sub={:.0}/{:.4}",
+                row[0],
+                h(row[1]),
+                row[3],
+                h(row[4]),
+                row[6],
+                h(row[7] - row[8]),
+            ));
+        }
+        eprintln!("{line}");
+    }
     let start = SimTime::from_date(RUN_YEAR, 1, 1, 0, 0).map_or(0, |t| t.minutes());
     let year: Vec<_> = sim
         .people()
@@ -477,6 +532,11 @@ pub fn run_gate(
     } else {
         RUNS
     };
+    // Diagnostic (scratch branch, never merged): `TCE_GATE_RUNS=n` lives n runs a side.
+    let runs_each = std::env::var("TCE_GATE_RUNS")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .map_or(runs_each, |n| n.max(1));
     // A household-resolved world draws nothing a tie-break stream orders (plan §8 33, twelfth:
     // Gate C's twenty household runs of a fixture were identical figure for figure, homelab run
     // 47410629990), so Gate C lives its compared side once a fixture; its spread is then 0, as

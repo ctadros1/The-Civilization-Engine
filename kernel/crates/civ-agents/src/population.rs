@@ -625,6 +625,17 @@ pub struct TimeUse {
     pub walking: f64,
     /// Minutes waiting, where a step could not begin.
     pub waiting: f64,
+    /// Diagnostic (scratch branch, never merged; plan §8 36, eighth item): walk steps by the
+    /// purpose of their activity, in [`Behavior::ALL`] order and one more for none, kept only
+    /// with `TCE_WALK_FLOOR` set: [all, within a cell, under a minute true] × [steps, minutes
+    /// counted, minutes true].
+    pub walk_floor: Vec<[f64; 9]>,
+}
+
+/// Diagnostic (scratch branch, never merged): whether `TCE_WALK_FLOOR` is set.
+pub fn walk_floor_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("TCE_WALK_FLOOR").is_some())
 }
 
 impl Default for TimeUse {
@@ -633,6 +644,7 @@ impl Default for TimeUse {
             work: [0.0; Behavior::ALL.len()],
             walking: 0.0,
             waiting: 0.0,
+            walk_floor: vec![[0.0; 9]; Behavior::ALL.len() + 1],
         }
     }
 }
@@ -7700,11 +7712,20 @@ impl Population {
         let Some(p) = self.people.get_mut(h) else {
             return;
         };
+        // Diagnostic (scratch branch, never merged): the walk's true minutes, and whether it
+        // stayed within a cell.
+        let mut walk_diag: Option<(f64, bool)> = None;
         match step {
             Some(Step::Walk { to }) => {
                 p.pos = to;
                 if let Some(trip) = p.trip.take() {
                     let map = ctx.map;
+                    if walk_floor_on()
+                        && let (Some(&a), Some(&b), Some(&m)) =
+                            (trip.points.first(), trip.points.last(), trip.minutes.last())
+                    {
+                        walk_diag = Some((f64::from(m), cell_of(map, a) == cell_of(map, b)));
+                    }
                     // As traced when it set off, unless its vertices have changed since.
                     let mut cells = WalkTrace::plain(&self.traces, map, &trip.points);
                     cells.retain(|&c| map.water[c as usize] == WATER_LAND);
@@ -8192,6 +8213,26 @@ impl Population {
         }
         // The time the step took.
         let took = (now.minutes() - started.minutes()).max(0) as f64;
+        if let Some((m, within)) = walk_diag {
+            let i = def
+                .as_ref()
+                .and_then(|d| Behavior::ALL.iter().position(|&x| x == d.behavior))
+                .unwrap_or(Behavior::ALL.len());
+            if let Some(row) = self.time_use.walk_floor.get_mut(i) {
+                let mut add = |k: usize| {
+                    row[k] += 1.0;
+                    row[k + 1] += took;
+                    row[k + 2] += m;
+                };
+                add(0);
+                if within {
+                    add(3);
+                }
+                if m < 1.0 {
+                    add(6);
+                }
+            }
+        }
         match step {
             Some(
                 Step::Walk { .. } | Step::Paddle { .. } | Step::Haul { .. } | Step::Ride { .. },

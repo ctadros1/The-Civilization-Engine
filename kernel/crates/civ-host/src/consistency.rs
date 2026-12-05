@@ -316,7 +316,37 @@ fn run(
         for (b, m) in civ_agents::Behavior::ALL.iter().zip(t.work.iter()) {
             line.push_str(&format!(" {b:?}={:.4}", h(*m)));
         }
-        line.push_str(&format!(" walking={:.4} waiting={:.4}", h(t.walking), h(t.waiting)));
+        line.push_str(&format!(
+            " walking={:.4} waiting={:.4}",
+            h(t.walking),
+            h(t.waiting)
+        ));
+        eprintln!("{line}");
+        // And walking by the purpose of the trip (the travel tally's minutes, set off on in the
+        // run's year), as hours a person-day of the walking above.
+        let mut by: std::collections::BTreeMap<u8, (u32, f64)> = Default::default();
+        for ((year, _), y) in &sim.people().travel.years {
+            if *year == RUN_YEAR {
+                for (code, tally) in &y.purposes {
+                    let e = by.entry(*code).or_default();
+                    e.0 += tally.trips;
+                    e.1 += tally.minutes;
+                }
+            }
+        }
+        let all: f64 = by.values().map(|v| v.1).sum();
+        let mut line = format!(
+            "walks fixture={} mode={}",
+            fixture + 1,
+            if accelerated { "household" } else { "detailed" }
+        );
+        for (code, (trips, minutes)) in &by {
+            let name = civ_agents::Behavior::ALL
+                .get(usize::from(*code))
+                .map_or("?".to_owned(), |b| format!("{b:?}"));
+            let share = if all > 0.0 { minutes / all } else { 0.0 };
+            line.push_str(&format!(" {name}={:.4}h/{trips}", h(t.walking) * share));
+        }
         eprintln!("{line}");
     }
     let start = SimTime::from_date(RUN_YEAR, 1, 1, 0, 0).map_or(0, |t| t.minutes());

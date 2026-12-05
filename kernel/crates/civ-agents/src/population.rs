@@ -3913,13 +3913,34 @@ impl Population {
                 // The rules for building its builders keep (M6b slice BH), and the plots of the
                 // buildings that stand, which a new one keeps its distance from.
                 let kept_rules = self.rules_kept(ctx, hh);
+                // Each plot by its id, the first of the land's with it, as a scan of the plots
+                // finds it (an exact cut, ADR-0028 §1: every standing building's plot was found
+                // by a scan of every plot).
+                let mut plots: FastMap<PermanentId, civ_land::RectCm> = FastMap::default();
+                if kept_rules.any() {
+                    for p in &ctx.land.plots {
+                        plots.entry(p.id).or_insert(p.rect);
+                    }
+                }
+                let plot_of = |b: &Building| {
+                    let rect = plots.get(&b.plot).copied();
+                    debug_assert_eq!(
+                        rect,
+                        ctx.land
+                            .plots
+                            .iter()
+                            .find(|p| p.id == b.plot)
+                            .map(|p| p.rect),
+                        "a plot found by its id differs from the one a scan finds"
+                    );
+                    rect
+                };
                 let rule_rects: Vec<civ_land::RectCm> = if kept_rules.any() {
                     ctx.land
                         .buildings
                         .iter()
                         .filter(|b| b.standing())
-                        .filter_map(|b| ctx.land.plots.iter().find(|p| p.id == b.plot))
-                        .map(|p| p.rect)
+                        .filter_map(plot_of)
                         .collect()
                 } else {
                     Vec::new()
@@ -3932,8 +3953,7 @@ impl Population {
                         .iter()
                         .filter(|b| b.household != hh.id && b.standing())
                         .filter(|b| catalog.is_dwelling(&b.spec.program))
-                        .filter_map(|b| ctx.land.plots.iter().find(|p| p.id == b.plot))
-                        .map(|p| p.rect)
+                        .filter_map(plot_of)
                         .collect()
                 } else {
                     Vec::new()

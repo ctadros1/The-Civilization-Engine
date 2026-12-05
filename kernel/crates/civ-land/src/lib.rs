@@ -2299,6 +2299,76 @@ mod tests {
     }
 
     #[test]
+    fn the_deepest_flood_over_works_is_read_at_each_ones_centre() {
+        // A flood keeps the deepest water over a building or a field on any of its days (plan §8
+        // 34, twelfth item): each read at its centre's cell, as wetting and drowning read it,
+        // never water over ground nobody built or sowed on.
+        let p = params();
+        let m = map();
+        let mut land = create(&p, 1, 0);
+        assert_eq!(
+            land.deepest_flood_over_works(&m),
+            0.0,
+            "nothing built or sown"
+        );
+        let id = |n| PermanentId::from_raw(n).expect("id");
+        // A hut whose centre stands at (12, 44) m, in cell (1, 5).
+        land.buildings.push(Building::new(
+            id(9),
+            id(2),
+            id(8),
+            civ_grammar::BuildingSpec {
+                program: "core:building/hut".into(),
+                version: civ_grammar::HUT_VERSION,
+                footprint: civ_grammar::Footprint::Round {
+                    x: 1200,
+                    y: 4400,
+                    radius: 300,
+                },
+                storeys: 1,
+                params: [0; civ_grammar::PARAMS],
+                materials: Vec::new(),
+                style_seed: 0,
+            },
+            SimTime::ZERO,
+        ));
+        // A field 10 m by 20 m whose centre is (25, 10) m, in cell (3, 1).
+        let mut field = fields::tests::field();
+        field.rect = RectCm {
+            x: 2000,
+            y: 0,
+            w: 1000,
+            h: 2000,
+        };
+        land.fields.push(field);
+        let cell = |x: usize, y: usize| y * m.width as usize + x;
+        land.flood_depths[cell(7, 7)] = 2.0; // deep water over nothing of anyone's
+        land.flood_depths[cell(2, 5)] = 1.5; // beside the hut's cell
+        assert_eq!(
+            land.deepest_flood_over_works(&m),
+            0.0,
+            "no work under water"
+        );
+        land.flood_depths[cell(1, 5)] = 0.4;
+        land.flood_depths[cell(3, 1)] = 0.3;
+        assert_eq!(land.deepest_flood_over_works(&m), 0.4, "over the hut");
+        land.flood_depths[cell(1, 5)] = 0.1;
+        assert_eq!(land.deepest_flood_over_works(&m), 0.3, "over the field");
+        // A work whose centre lies past the map's edge reads the edge's cell.
+        land.fields[0].rect.x = 7000;
+        land.flood_depths[cell(7, 1)] = 0.9;
+        assert_eq!(land.deepest_flood_over_works(&m), 0.9, "at the map's edge");
+        land.fields[0].rect.x = 2000;
+        land.fields[0].rect.y = 7000;
+        land.flood_depths[cell(3, 7)] = 0.8;
+        assert_eq!(
+            land.deepest_flood_over_works(&m),
+            0.8,
+            "at the map's south edge"
+        );
+    }
+
+    #[test]
     fn a_rule_with_keyed_ids_moves_no_other_id() {
         // M10a slice DS: clay placed alone and clay placed with a keyed rule after it take the
         // same ids, and the keyed rule takes none of the world's.

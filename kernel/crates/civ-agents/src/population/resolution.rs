@@ -983,6 +983,52 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_shared_behaviours_company_is_the_hearths_the_households_or_none_as_a_step_keeps_it() {
+        // The company a household-resolved day keeps for a behaviour's work is the company
+        // `start_work` gives the step (§9, "The household day keeps no company"): the hearth's
+        // for sitting with others and gatherings at it, the household's for work at home, none
+        // for work away from both.
+        let hearth = [
+            Behavior::Socialize,
+            Behavior::Attend,
+            Behavior::Petition,
+            Behavior::Poll,
+        ];
+        let home = [
+            Behavior::Eat,
+            Behavior::Rest,
+            Behavior::Play,
+            Behavior::Make,
+            Behavior::Try,
+            Behavior::Tend,
+            Behavior::Teach,
+            Behavior::Write,
+            Behavior::Read,
+        ];
+        for b in SHARED.into_iter().chain(APART) {
+            let want = if hearth.contains(&b) {
+                Some(true)
+            } else if home.contains(&b) {
+                Some(false)
+            } else {
+                None
+            };
+            assert_eq!(kept_among(b), want, "{b:?}");
+        }
+        for b in hearth.into_iter().chain(home) {
+            assert!(
+                SHARED.contains(&b) || APART.contains(&b),
+                "{b:?} is lived by a household day"
+            );
+        }
+        assert_eq!(
+            kept_among(Behavior::Farm),
+            None,
+            "a field is away from both"
+        );
+    }
+
     fn sleep_params() -> crate::params::SleepParams {
         crate::params::SleepParams {
             tau_awake_h: 18.0,

@@ -2782,6 +2782,63 @@ fn a_household_short_of_fuel_skips_its_porridge_and_burns_less_by_its_wood() {
     );
 }
 
+/// A household merged into another hands it its buildings, and the index of buildings by
+/// household knows at once (§9, "Three exact serial cuts in the household day": the index is
+/// checked against a scan of every building under debug assertions, so the plan of the household
+/// that took them, weighed straight after, must find them as the scan does).
+#[test]
+fn buildings_handed_over_in_a_merge_are_the_plans_of_the_household_that_took_them() {
+    let mut sim = new_world(3, 0);
+    let with_buildings = |sim: &Sim| -> Vec<PermanentId> {
+        let mut ids: Vec<PermanentId> = sim
+            .people()
+            .households
+            .iter()
+            .filter(|(_, x)| !x.members.is_empty())
+            .filter(|(_, x)| sim.land().buildings.iter().any(|b| b.household == x.id))
+            .map(|(_, x)| x.id)
+            .collect();
+        ids.sort_unstable();
+        ids
+    };
+    let mut days = 0;
+    while with_buildings(&sim).len() < 2 {
+        assert!(days < 120, "two households with a building within 120 days");
+        sim.advance_minutes(24 * 60).expect("advances");
+        days += 1;
+    }
+    let ids = with_buildings(&sim);
+    let (from, to) = (ids[0], ids[1]);
+    let member =
+        |sim: &Sim, h: PermanentId| sim.people().household(h).expect("household").members[0];
+    // Both weigh their plans first, so the index stands before the merge.
+    for h in [from, to] {
+        let m = member(&sim, h);
+        sim.with_ctx_for_tests(|pop, ctx| pop.decide_now_for_tests(ctx, m));
+    }
+    let theirs: Vec<PermanentId> = sim
+        .land()
+        .buildings
+        .iter()
+        .filter(|b| b.household == from)
+        .map(|b| b.id)
+        .collect();
+    assert!(!theirs.is_empty());
+    sim.with_ctx_for_tests(|pop, ctx| pop.merge_household_for_tests(ctx, from, to));
+    assert!(
+        theirs.iter().all(|&id| sim
+            .land()
+            .buildings
+            .iter()
+            .any(|b| b.id == id && b.household == to)),
+        "the buildings went to the household joined"
+    );
+    // Its plan weighed at once reads them from the index as a scan finds them.
+    let m = member(&sim, to);
+    sim.with_ctx_for_tests(|pop, ctx| pop.decide_now_for_tests(ctx, m));
+    sim.advance_minutes(60).expect("lives on");
+}
+
 /// The wood of dishes skipped while short of fuel (§8 20, eleventh) is owed back to the burn of
 /// the wood it was saved from (§8 21, third): a household merged into another passes its credit
 /// with its stores, and a credit saved mid-day loads as it was.

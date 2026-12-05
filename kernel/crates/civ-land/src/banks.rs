@@ -525,14 +525,35 @@ pub fn place_from_borrow(
         return Err("invalid bank construction or borrow source");
     }
 
-    let remaining = (bank.fill_m3() - f64::from(before.cut_m3)).max(0.0) / bank.compacted_per_bank;
+    // Finished, it is mended ([`mend`]), not built.
+    if before.done >= 1.0 {
+        return Ok(0.0);
+    }
+    let fill = bank.fill_m3();
+    let remaining = (fill - f64::from(before.cut_m3)).max(0.0) / bank.compacted_per_bank;
     let moved = bank_m3.min(remaining);
     if moved <= 0.0 {
         return Ok(0.0);
     }
-    let after_fill = (f64::from(before.cut_m3) + moved * bank.compacted_per_bank) as f32;
-    let after_done = (f64::from(after_fill) / bank.fill_m3()).min(1.0) as f32;
-    let delta = f64::from(after_fill) - f64::from(before.cut_m3);
+    // The earth that brings it within an `f32`'s rounding of its whole fill finishes it: its fill
+    // is kept as an `f32`, which cannot always hold the design's, so a bank all of whose earth
+    // is given could read 0.99999994 done, owing too little earth for an `f32` to add.
+    let reached = f64::from(before.cut_m3) + moved * bank.compacted_per_bank;
+    let finished = reached >= fill * (1.0 - f64::from(f32::EPSILON));
+    let (after_fill, after_done) = if finished {
+        (fill as f32, 1.0)
+    } else {
+        let kept = reached as f32;
+        (kept, (f64::from(kept) / fill) as f32)
+    };
+    // What the kept fill grew by, or, for the last of a bank left a rounding short, the earth it
+    // still owed, too little to show in an `f32`.
+    let kept = f64::from(after_fill) - f64::from(before.cut_m3);
+    let delta = if kept > 0.0 {
+        kept
+    } else {
+        moved * bank.compacted_per_bank
+    };
     let after = Earthwork {
         cut_m3: after_fill,
         done: after_done,
@@ -1023,5 +1044,110 @@ mod tests {
         works[0].done = 0.5;
         assert!(mend(&mut broken, &mut works, &map, &mut mended, 1.0, 1.0).is_err());
         assert_eq!(broken.mend_need(&works[0]), (0.0, 0.0));
+    }
+
+    /// A bank whose last earth is given is finished, though its fill is not an `f32`: a 1.48 m
+    /// bank's 140.6592 m³ is kept as 140.65919..., whose share of the whole reads 0.99999994,
+    /// and the earth then owed is too little for an `f32` to add, so it never finished, nor did
+    /// anything that waits on it (seed 21's flood bank, 2026-12-04).
+    #[test]
+    fn the_last_earth_finishes_a_bank_whose_fill_an_f32_cannot_hold() {
+        let map = crate::tests::map();
+        let id = |n| PermanentId::from_raw(n).expect("id");
+        let bank = BankSegment {
+            work: id(1),
+            borrow: id(2),
+            a: [24.0, 16.0],
+            b: [24.0, 40.0],
+            height_m: 1.48,
+            crest_width_m: 1.0,
+            side_run: 2.0,
+            compacted_per_bank: 0.9,
+            settlement_m: 0.0,
+            erosion_m: 0.0,
+            breached: false,
+            sediment_m3: 0.0,
+            piping: 0.0,
+            refill_m3: 0.0,
+        };
+        // The design reproduces the rounding: its whole fill, kept, is a share short of 1.
+        let fill = bank.fill_m3();
+        assert!(f64::from(fill as f32) < fill);
+        assert_eq!((f64::from(fill as f32) / fill) as f32, 0.999_999_94_f32);
+        let work = |n, kind, rect| Earthwork {
+            id: id(n),
+            kind,
+            rect,
+            level_cm: 0,
+            side_run_cm: 200,
+            plot: None,
+            deposit: None,
+            heap: None,
+            household: id(3),
+            cut_m3: 0.0,
+            done: 0.0,
+            version: EARTH_VERSION,
+            begun: SimTime::ZERO,
+        };
+        let fresh = [
+            work(
+                1,
+                EarthKind::Bank,
+                RectCm {
+                    x: 1700,
+                    y: 1600,
+                    w: 1400,
+                    h: 2400,
+                },
+            ),
+            work(
+                2,
+                EarthKind::Pit,
+                RectCm {
+                    x: 3400,
+                    y: 1600,
+                    w: 1000,
+                    h: 2400,
+                },
+            ),
+        ];
+        let blank = || GroundDelta::new(map.width, map.height, map.cell_size_m);
+        // All of its work given at once, more than it needs: finished, all its earth dug.
+        let mut works = fresh;
+        let mut ground = blank();
+        let dug = place_from_borrow(&bank, &mut works, &map, &mut ground, 1000.0).expect("places");
+        assert_eq!(works[0].done, 1.0);
+        assert!((dug - bank.borrow_m3()).abs() < 1e-4, "{dug}");
+        assert!((f64::from(works[1].cut_m3) - bank.borrow_m3()).abs() < 1e-4);
+        // Given in shares, the last of them finishes it.
+        let mut works = fresh;
+        let mut ground = blank();
+        let mut given = 0.0;
+        for _ in 0..7 {
+            let share = bank.borrow_m3() / 7.0;
+            given +=
+                place_from_borrow(&bank, &mut works, &map, &mut ground, share).expect("places");
+        }
+        given += place_from_borrow(&bank, &mut works, &map, &mut ground, 1.0).expect("places");
+        assert_eq!(works[0].done, 1.0);
+        assert!((given - bank.borrow_m3()).abs() < 1e-4, "{given}");
+        // A bank left a rounding short, as one saved before this was mended: the next earth
+        // given finishes it, owing next to nothing.
+        let mut works = fresh;
+        works[0].cut_m3 = fill as f32;
+        works[0].done = 0.999_999_94;
+        let mut ground = blank();
+        let dug = place_from_borrow(&bank, &mut works, &map, &mut ground, 1.0).expect("places");
+        assert_eq!(works[0].done, 1.0);
+        assert!(dug > 0.0 && dug < 1e-4, "{dug}");
+        // Finished, it takes no more earth (it is mended, not built) and stays finished, and
+        // what waits on it being finished does not wait.
+        let more = place_from_borrow(&bank, &mut works, &map, &mut ground, 5.0).expect("places");
+        assert_eq!((more, works[0].done), (0.0, 1.0));
+        let seeping = BankSegment {
+            piping: 0.5,
+            ..bank
+        };
+        assert!(seeping.mend_need(&works[0]).1 > 0.0);
     }
 }

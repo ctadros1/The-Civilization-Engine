@@ -14785,6 +14785,24 @@ and M6a gives rivers a daily flow.
         convergence** (world 1 Rushmere–Otterfield: a good flowed from the dearer settlement to
         the cheaper while the gap exceeded its band), a row that could not be read while food
         never traded; it is diagnosed before this is taken. The 5d pair (47510402131) follows.
+        **Diagnosed (2026-12-05, an agent's probe replaying the run's saves to the kilogram;
+        record on scratch `claude/price-flow`, `a0907b17`): plausible trade the row misjudges,
+        not a defect.** Red on two pairs: world 1 Rushmere–Otterfield (grain) and world 4
+        Hazelford–Otterdale (hoes, sickles, a spear; 327 trades). The grain bought "dearer" in
+        Otterfield in years 30 and 33 was bought by hungry households paying in ash, which only
+        Otterfield's sellers take; Rushmere's cheaper asks wanted firewood, tools or food the
+        buyers could not spare a load of, so by the buyer's own cost and walk Otterfield was the
+        cheaper (research 08-05 §1.4, ADR-0019 §2). World 4's tools went the right way within
+        their months; the row reads offers on each month's first day and nets by year. **The
+        row's measure, not the trade, is wrong in three ways:** its price is the cheapest ask
+        whatever the seller takes in payment; offers are read on the month's first day; flows
+        are netted by year. **For the owner (a dashboard criterion):** judge each purchase
+        across settlements against the deal open to its buyer at home at the time (preferred:
+        record with the purchase whether home offered a deal and its cost; at least: the
+        cheapest ask in a payment the buyers hold), month by month. Either changes the saved
+        convergence record (a save and schema version). **This fix stays held** while taking it
+        would put a red on every long run until that criterion is chosen; it is otherwise sound
+        (all 90 civ-sim targets, and food trading lifted populations in 4 of 5 worlds).
     13. *Three exact serial cuts the planning profile found* (§9 "ADR-0032's midnight
         preparation measured: not worth it", "Not closed"; speed, ADR-0028 §1; medium; no gate
         risk if digest-equal): the kept field site re-checked at each of ~29,000 weighings a day

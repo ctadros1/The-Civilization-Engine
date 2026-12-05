@@ -455,6 +455,11 @@ describe("the comparison's words", () => {
     );
     expect(livesUnderText(g, 1, "Oakholt")).toBe("its own");
     expect(livesUnderText(g, 8, "Ashford")).toBe("no polity");
+    // A taker not yet named is named alone; words the kernel did not send are not promised.
+    const unnamed = { ...g, polities: [{ ...taker, label: "" }] };
+    expect(livesUnderText(unnamed, 5, "Bree")).toBe("Oakholt's polity: taken in on 3 May of year 4, by annexation");
+    const unworded = { ...g, polities: [{ ...taker, settlements: ["Oakholt, its seat, since …"] }] };
+    expect(livesUnderText(unworded, 5, "Bree")).toBe("Oakholt's polity (Council community)");
   });
 
   it("count homes by water and help at a fire", () => {
@@ -462,6 +467,8 @@ describe("the comparison's words", () => {
     expect(waterReachText([home(1, { nearest: null }), home(1, { nearest: source(4, 20) })], 60)).toBe(
       "of 2 homes: 1 farther, within an hour, 1 none within 60 minutes' walk",
     );
+    // The walk searched is said in whole minutes.
+    expect(waterReachText([home(1, { nearest: null })], 59.6)).toBe("of 1 home: 1 none within 60 minutes' walk");
     expect(drewByRightText([], 30)).toBe("");
     expect(drewByRightText([home(1, { drew: [source(1, 0.1, 30), source(2, 2, 3)] })], 30)).toBe(
       "1 of 1 home drew at a well by right in the past 30 days",

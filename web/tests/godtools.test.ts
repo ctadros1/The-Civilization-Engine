@@ -84,6 +84,8 @@ describe("the Set-alight tool's preview", () => {
         "the damper the fuel, the more heat a neighbour's covering needs to catch.",
     );
     expect(firePreview({ ...today, windMs: 0.2 })).toContain("Today: calm.");
+    // Half a metre a second is wind, not calm.
+    expect(firePreview({ ...today, windMs: 0.5 })).toContain(" m/s from the west, gusts to 7 m/s.");
     expect(firePreview(today)).not.toMatch(/will spread|will burn|lost|forecast/i);
   });
 

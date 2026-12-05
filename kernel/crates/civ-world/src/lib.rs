@@ -745,6 +745,35 @@ mod tests {
     }
 
     #[test]
+    fn a_reach_into_a_lake_the_sea_or_a_basin_keeps_its_last_cell() {
+        // Only a confluence is the next reach's: no reach starts in a lake, the sea or a closed
+        // basin, so the cell a reach ends in there stays its own (a ditch may take its water in
+        // there, a sewer empty there), and an empty reach has none.
+        let reach = |cells: Vec<u32>, terminus| RiverReach {
+            id: 0,
+            cells,
+            downstream: None,
+            terminus,
+            order: 1,
+            discharge_m3s: 1.0,
+            width_m: 1.0,
+            drainage_area_km2: 1.0,
+        };
+        for terminus in [Terminus::Lake(1), Terminus::Outlet, Terminus::Sink] {
+            assert_eq!(
+                reach(vec![3, 4, 5], terminus).own_cells(),
+                &[3, 4, 5],
+                "{terminus:?}"
+            );
+        }
+        assert_eq!(
+            reach(vec![3, 4, 5], Terminus::Junction).own_cells(),
+            &[3, 4]
+        );
+        assert!(reach(Vec::new(), Terminus::Junction).own_cells().is_empty());
+    }
+
+    #[test]
     fn every_river_cell_is_one_reachs_own_and_a_confluence_the_reach_it_starts() {
         // The rule every reader of a cell's reach keeps (§9, "A confluence cell belongs to the
         // reach it starts"): a reach's own cells are its cells less a confluence it ends at, so

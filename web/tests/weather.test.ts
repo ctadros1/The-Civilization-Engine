@@ -114,6 +114,8 @@ describe("today's fire danger", () => {
     );
     expect(fuelText(0.2, 0.14)).toBe("Thatch and dry fuel: damper than usual (moisture 20% against 14%)");
     expect(fuelText(0.6, 0.14)).toBe("Thatch and dry fuel: far damper than usual (moisture 60% against 14%)");
+    // Whole per cents, to the nearest.
+    expect(fuelText(0.146, 0.137)).toBe("Thatch and dry fuel: about as dry as usual (moisture 15% against 14%)");
   });
 
   it("puts each band's edge where the kernel does", () => {
@@ -157,6 +159,7 @@ describe("today's fire danger", () => {
     expect(fuelText(0, 0.14)).toBe("");
     expect(fuelText(Number.NaN, 0.14)).toBe("");
     expect(fuelText(-0.1, 0.14)).toBe("");
+    expect(fuelText(Number.POSITIVE_INFINITY, 0.14)).toBe("");
     expect(fuelText(0.09, 0)).toBe("Thatch and dry fuel: moisture 9% today");
     expect(fuelText(0.09, Number.NaN)).toBe("Thatch and dry fuel: moisture 9% today");
     expect(fuelText(0.09, Number.POSITIVE_INFINITY)).toBe("Thatch and dry fuel: moisture 9% today");

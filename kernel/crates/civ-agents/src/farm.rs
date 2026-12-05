@@ -125,14 +125,29 @@ pub fn expected_yield_kg_ha<'a>(
     }
 }
 
-/// Seed a household never eats, `(good, kg)`: the seed for the ground it means to crop, its
-/// plan of `plan_ha` hectares ([`plan_area_ha`]; research 08-02, planning behaviour: protect a
-/// minimum viable seed reserve first). Seed kept beyond it, for ground it holds but rests, can be
-/// eaten in a crisis (§2.3; brief `protected-seed`). The seed for ground already sown this season
-/// stays protected: the next sowing's seed comes from the harvest it waits on. `None` when it
-/// plans no ground.
-pub fn protected_seed(crop: &CropParams, plan_ha: f64) -> Option<(usize, f64)> {
-    (plan_ha > 0.0).then_some((crop.seed_good, plan_ha * crop.seed_kg_per_ha))
+/// Seed a household never eats, `(good, kg)`: the seed for the ground it means to crop and has
+/// yet to sow before its next harvest (research 08-02, planning behaviour: protect a minimum
+/// viable seed reserve first). Its plan is `plan_ha` hectares ([`plan_area_ha`]), `sown_ha` of
+/// them sown already. Seed kept beyond it, for ground it holds but rests, can be eaten in a crisis
+/// (§2.3; brief `protected-seed`), and so can the seed for ground already sown (the brief's §5):
+/// while it can still sow on `day` it keeps the seed for its plan less that ground; once the
+/// window has closed on ground it has sown, nothing more is sown before that ground's harvest,
+/// which brings the next sowing's seed, and it keeps none. `None` when it plans no ground.
+pub fn protected_seed(
+    crop: &CropParams,
+    plan_ha: f64,
+    sown_ha: f64,
+    day: i64,
+) -> Option<(usize, f64)> {
+    if plan_ha <= 0.0 {
+        return None;
+    }
+    let to_sow = if sown_ha > 0.0 && !crop.can_sow(day) {
+        0.0
+    } else {
+        (plan_ha - sown_ha).max(0.0)
+    };
+    Some((crop.seed_good, to_sow * crop.seed_kg_per_ha))
 }
 
 /// The ground of crop `crop` a household has begun this season, hectares: prepared, sown, or
@@ -1245,10 +1260,10 @@ mod tests {
     fn the_seed_for_the_ground_planned_is_protected_and_not_for_ground_rested() {
         let c = crop();
         // Half a hectare planned at 90 kg/ha.
-        let (good, kg) = protected_seed(&c, 0.5).expect("plans ground");
+        let (good, kg) = protected_seed(&c, 0.5, 0.0, 70).expect("plans ground");
         assert_eq!(good, 1);
         assert!((kg - 45.0).abs() < 1e-9);
-        assert_eq!(protected_seed(&c, 0.0), None);
+        assert_eq!(protected_seed(&c, 0.0, 0.0, 70), None);
         // Ground begun counts; ground resting does not, however much is held.
         let rest = field(2, FieldStage::Fallow);
         let sown = field(3, FieldStage::Sown);
@@ -1256,6 +1271,24 @@ mod tests {
         digging.work_h = 1.0;
         let ha = begun_ha([&rest, &sown, &digging].into_iter(), 0);
         assert!((ha - 0.5).abs() < 1e-9, "the sown and the dug: {ha}");
+    }
+
+    /// The seed for ground already sown is not kept from the hungry (brief `protected-seed` §5):
+    /// in the window the plan less the ground sown is kept; past it, with ground sown, none; with
+    /// none sown, the plan's, whatever the day.
+    #[test]
+    fn the_seed_for_ground_already_sown_is_not_protected() {
+        let c = crop();
+        let kept = |plan, sown, day| protected_seed(&c, plan, sown, day).map(|(_, kg)| kg);
+        // In the window (days 80 to 125), 0.2 of 0.5 ha sown: the seed for the other 0.3.
+        assert!((kept(0.5, 0.2, 100).expect("plans") - 27.0).abs() < 1e-9);
+        assert_eq!(kept(0.5, 0.5, 100), Some(0.0), "all of it sown");
+        // Past the window, ground sown: none, however much of the plan is unsown.
+        assert_eq!(kept(0.5, 0.2, 126), Some(0.0));
+        assert_eq!(kept(0.5, 0.5, 200), Some(0.0));
+        // Nothing sown, before the window or after it: the plan's seed, for its next harvest.
+        assert!((kept(0.5, 0.0, 40).expect("plans") - 45.0).abs() < 1e-9);
+        assert!((kept(0.5, 0.0, 200).expect("plans") - 45.0).abs() < 1e-9);
     }
 
     #[test]

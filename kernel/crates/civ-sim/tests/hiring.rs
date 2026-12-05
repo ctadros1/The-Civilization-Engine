@@ -428,7 +428,8 @@ fn saves_and_goes_on_alike(sim: &mut Sim, minutes: i64) {
 /// The village most scenes share: world 3's founding band, joined by fourteen families on its
 /// first day, lived to the last week of the window for preparing ground; every household given a
 /// field beside its home if it has none and every field growing; saved once, loaded by each
-/// scene. With the founding band's households and the families', by id.
+/// scene. With the founding band's households and the families', by id. (The scenes of field
+/// work found by search use world 6's: [`SEARCH_SEED`].)
 struct Village {
     _dir: tempfile::TempDir,
     path: PathBuf,
@@ -438,8 +439,27 @@ struct Village {
 
 fn village() -> (Sim, &'static Village) {
     static VILLAGE: OnceLock<Village> = OnceLock::new();
-    let v = VILLAGE.get_or_init(|| {
-        let mut sim = world(3, 512, 30, Vec::new());
+    village_of(3, &VILLAGE)
+}
+
+/// The world of the scenes of field work found by search ([`found_by_search`]): world 6. On world
+/// 3, once its village's far bank across the valley's river was no longer reached round where the
+/// river enters the map (§9, "A river entering from beyond the map is not walked round"), a
+/// household set out to reap (in the threshing scene, to thresh) for the employer in the hour it
+/// came to count the employer a contact, so its search the hour before, which the scene reads,
+/// had not weighed it.
+const SEARCH_SEED: u64 = 6;
+
+/// [`village`] on world [`SEARCH_SEED`].
+fn search_village() -> (Sim, &'static Village) {
+    static VILLAGE: OnceLock<Village> = OnceLock::new();
+    village_of(SEARCH_SEED, &VILLAGE)
+}
+
+/// [`village`] on world `seed`, kept in `cell`.
+fn village_of(seed: u64, cell: &'static OnceLock<Village>) -> (Sim, &'static Village) {
+    let v = cell.get_or_init(|| {
+        let mut sim = world(seed, 512, 30, Vec::new());
         let mut band: Vec<PermanentId> =
             sim.people().households.iter().map(|(_, x)| x.id).collect();
         band.sort_unstable();
@@ -563,7 +583,7 @@ fn a_newcomer_without_kin_or_ties_finds_field_work_by_search() {
 /// exploration) go and do the work for hire within three days and are paid in grain, while none
 /// goes whose search that day does not weigh it.
 fn found_by_search(task: FieldTask, stage: impl Fn(&mut Sim, PermanentId)) {
-    let (mut sim, v) = village();
+    let (mut sim, v) = search_village();
     let employer = v.band[0];
     stage(&mut sim, employer);
     let o = offer(&mut sim, employer);
@@ -1243,14 +1263,17 @@ fn the_kept_list_of_employers_follows_each_change_as_a_loaded_world_reads_it() {
 }
 
 /// A ford closed by a flood (§6, inaccessible nearby work; the kept list's travel field): world
-/// 4's hearth has streams that can be waded within a walk (`crossings.rs`), and dry ground that
-/// only a ford reaches. An employer whose home and fields lie there, short of reapers, is weighed in its share of a newcomer's keyed
+/// 6's hearth has streams that can be waded within a walk, and dry ground that only a ford
+/// reaches. (On world 4 the newcomer's home lies across a ford from the hearth, which a flood of
+/// the fords left reachable only round where a swollen stream enters the map; with that way
+/// closed (§9, "A river entering from beyond the map is not walked round") the flood cuts the
+/// newcomer off from the hearth itself, the nearest ground it cuts, across no stream.) An employer whose home and fields lie there, short of reapers, is weighed in its share of a newcomer's keyed
 /// searches while the ford is open; when the stream swells past wading no walk reaches it, and it
 /// leaves the list and every search (the list built again for the walking grid's new revision,
 /// the debug check against one built afresh at every read); when the flood falls it comes back.
 #[test]
 fn a_ford_closed_by_a_flood_takes_the_far_bank_out_of_the_search_until_it_falls() {
-    let mut sim = world(4, 768, 30, Vec::new());
+    let mut sim = world(6, 768, 30, Vec::new());
     tweak(&mut sim);
     // Live until the band has marked out its first field, the one `furnish` copies: since new
     // ground is weighed with its harvest's carrying home (2026-12-01) that is on the third day
@@ -1369,7 +1392,11 @@ fn a_ford_closed_by_a_flood_takes_the_far_bank_out_of_the_search_until_it_falls(
 /// settlement alone would never weigh it.
 #[test]
 fn a_neighbours_reachable_employer_is_weighed_beside_idle_home_employers() {
-    let mut sim = world(3, 768, 30, vec![30]);
+    // World 6, whose two settlements reach each other on foot: on world 3 they stand on opposite
+    // banks of the valley's river, too big to wade, and reached each other only round where it
+    // enters the map, a way closed as not existing (§9, "A river entering from beyond the map is
+    // not walked round").
+    let mut sim = world(6, 768, 30, vec![30]);
     tweak(&mut sim);
     for _ in 0..200 {
         if sim.land().fields.len() >= 8 {

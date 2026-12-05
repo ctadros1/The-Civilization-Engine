@@ -1106,7 +1106,11 @@ fn a_first_home_saved_the_hour_kin_roof_it_and_the_hour_they_finish_it_goes_on_a
 /// A household with a home begun and its kin housed, whose one member of an age to build;
 /// lived to 10:00 of the next day: the world, the household, its kin, that member and its home.
 fn about_to_lose_its_builder() -> (Sim, PermanentId, PermanentId, PermanentId, PermanentId) {
-    let (mut sim, asker, others) = unhoused(3, 67.0, 30.0);
+    // World 2: on world 3 the village's far bank, across the valley's river, was reached only
+    // round where the river enters the map until that way was closed (§9, "A river entering from
+    // beyond the map is not walked round"), and with that land gone the asker was housed by the
+    // time its kin were, so it was never about to lose its builder.
+    let (mut sim, asker, others) = unhoused(2, 67.0, 30.0);
     let kin = others[0];
     make_kin(&mut sim, asker, kin);
     for _ in 0..365 {

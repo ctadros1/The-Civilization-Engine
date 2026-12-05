@@ -17,6 +17,12 @@ use civ_sim::{NewWorld, Sim, persist};
 
 const PRESET: &str = "core:worldgen/river_valley";
 const DAY: i64 = 24 * 60;
+/// A world whose two villages reach each other on foot, for the scenes where a band walks from
+/// one to the other. On worlds 3 and 12 they stand on opposite banks of the valley's river, too
+/// big to wade, which they once reached each other round where it enters the map; that way does
+/// not exist beyond the map and is closed (§9, "A river entering from beyond the map is not
+/// walked round"). On world 1 the walk is about 1.8 hours.
+const MET: u64 = 1;
 
 fn content() -> &'static ContentRegistry {
     static CONTENT: OnceLock<ContentRegistry> = OnceLock::new();
@@ -325,7 +331,7 @@ fn set_on_taking(sim: &mut Sim) {
 #[test]
 fn a_band_musters_walks_to_the_household_meets_whoever_stands_and_comes_home() {
     use civ_agents::war::BandStage;
-    let mut sim = two_villages(3, 30);
+    let mut sim = two_villages(MET, 30);
     sim.advance_minutes(DAY).expect("advances");
     let (a, b) = (sim.land().settlements[0].id, sim.land().settlements[1].id);
     let id = a_band(&mut sim, a, b, 5, 10);
@@ -469,7 +475,7 @@ fn who_stayed_home_loses_regard_those_about_see_the_band_and_all_there_know_of_t
     // keeps both claims.
     use civ_agents::war::BandStage;
     use civ_agents::word::ClaimKind;
-    let mut sim = two_villages(3, 30);
+    let mut sim = two_villages(MET, 30);
     set_on_taking(&mut sim);
     sim.advance_minutes(DAY).expect("advances");
     let (a, b) = (sim.land().settlements[0].id, sim.land().settlements[1].id);
@@ -695,7 +701,7 @@ fn a_band_a_law_sends_asks_each_household_and_the_law_lapses_when_it_is_home() {
     // keeps its share back; once the band is home the law has run its course.
     use civ_agents::polity::{LawStatus, PolicyKind};
     use civ_agents::war::BandStage;
-    let mut sim = two_villages(12, 30);
+    let mut sim = two_villages(MET, 30);
     sim.advance_minutes(DAY).expect("advances");
     let (a, b) = (sim.land().settlements[0].id, sim.land().settlements[1].id);
     let now = sim.now();
@@ -798,7 +804,7 @@ fn under_a_law_against_raiding_a_raid_comes_before_the_raiders_own_gathering() {
     // for the household raided; the case is heard where the raiders live, against the one who
     // led it.
     use civ_agents::polity::PolicyKind;
-    let mut sim = two_villages(3, 30);
+    let mut sim = two_villages(MET, 30);
     set_on_taking(&mut sim);
     sim.advance_minutes(DAY).expect("advances");
     let (a, b) = (sim.land().settlements[0].id, sim.land().settlements[1].id);
@@ -928,7 +934,7 @@ fn under_a_word_against_raiding_a_raid_comes_before_the_raiders_own_gathering() 
     // made on the other village, and did not go, may bring it before their own gathering under the
     // law that gave the word, as under a law against raiding; the word is kept in a save.
     use civ_agents::agreements::Clause;
-    let mut sim = two_villages(3, 30);
+    let mut sim = two_villages(MET, 30);
     set_on_taking(&mut sim);
     sim.advance_minutes(DAY).expect("advances");
     let (a, b) = (sim.land().settlements[0].id, sim.land().settlements[1].id);
@@ -1029,7 +1035,7 @@ fn a_word_binds_only_the_side_that_gave_it() {
     // The word of side 1 alone does not bind side 0's people: a raid by village 0 on village 1
     // goes before no gathering where no law against raiding is in force.
     use civ_agents::agreements::Clause;
-    let mut sim = two_villages(3, 30);
+    let mut sim = two_villages(MET, 30);
     set_on_taking(&mut sim);
     sim.advance_minutes(DAY).expect("advances");
     let (a, b) = (sim.land().settlements[0].id, sim.land().settlements[1].id);

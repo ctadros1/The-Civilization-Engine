@@ -1617,6 +1617,13 @@ fn a_motor_cart_passes_far_off_on_exactly_its_fuel_one_at_a_time_and_is_not_driv
     );
 }
 
+/// The world of the scenes where a hand of one settlement reaps for hire at another's: world 6,
+/// whose two settlements reach each other on foot (about two hours) and where no river too big
+/// to wade enters the map. On world 3 they stand on opposite banks of the valley's river, and
+/// reached each other only round where it enters the map, a way closed as not existing (§9, "A
+/// river entering from beyond the map is not walked round").
+const NEIGHBOURS_SEED: u64 = 6;
+
 /// §8 23, first (hired field work's "Not yet": reapers from other settlements): a household
 /// short of hands at the reaping, its ripe field lying within a session's walk of another
 /// settlement, is the paid work a hand of that settlement would go and do; the same field beyond
@@ -1627,7 +1634,7 @@ fn a_hand_of_a_neighbouring_settlement_reaps_for_hire_within_the_works_walk() {
     let mut sim = Sim::create_for_tests(
         &NewWorld {
             name: "Neighbours".to_owned(),
-            seed: 3,
+            seed: NEIGHBOURS_SEED,
             preset_id: "core:worldgen/river_valley".to_owned(),
             size_cells: 768,
             band_size: 30,
@@ -1778,7 +1785,7 @@ fn neighbours_scene() -> (
     let mut sim = Sim::create_for_tests(
         &NewWorld {
             name: "Neighbours".to_owned(),
-            seed: 3,
+            seed: NEIGHBOURS_SEED,
             preset_id: "core:worldgen/river_valley".to_owned(),
             size_cells: 768,
             band_size: 30,

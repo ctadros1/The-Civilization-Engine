@@ -31,6 +31,14 @@ fn content() -> &'static ContentRegistry {
     })
 }
 
+/// The world of the scenes where those drawn to hear a case come to the forum's sitting: world 8.
+/// On world 3, once its village's far bank across the valley's river was no longer reached round
+/// where the river enters the map (§9, "A river entering from beyond the map is not walked
+/// round"), the village's days went otherwise and nobody drawn came to the sitting the evening
+/// after a case was brought (a named hearer, those drawn by lot, a forum of several), so no case
+/// was heard by those who came.
+const SITTING_SEED: u64 = 8;
+
 fn world(seed: u64) -> Sim {
     let mut sim = Sim::create_for_tests(
         &NewWorld {
@@ -216,7 +224,7 @@ fn before_the_gathering(sim: &Sim, id: u32) -> bool {
 
 #[test]
 fn a_named_hearer_hears_a_case_alone_the_evening_after_it_is_brought() {
-    let mut sim = world(3);
+    let mut sim = world(SITTING_SEED);
     let hh = households(&sim);
     assert!(hh.len() >= 3, "three households: {hh:?}");
     let hearer = hh[2].1[0];
@@ -466,7 +474,7 @@ fn findings_are_remembered_and_recalled_as_far_as_the_forum_s_authority_goes() {
         ("core:policy/name_a_hearer", false),
         ("core:policy/hearer_by_precedent", true),
     ] {
-        let mut sim = world(3);
+        let mut sim = world(SITTING_SEED);
         let hh = households(&sim);
         let hearer = hh[2].1[0];
         law(&mut sim, template, Some(hearer));
@@ -535,7 +543,7 @@ fn findings_are_remembered_and_recalled_as_far_as_the_forum_s_authority_goes() {
 #[test]
 fn a_finding_grieved_blames_the_forum_and_findings_are_a_norm_of_their_own() {
     use civ_agents::word::Blamed;
-    let mut sim = world(3);
+    let mut sim = world(SITTING_SEED);
     let hh = households(&sim);
     let j = 3;
     let forum = law(&mut sim, "core:policy/name_a_hearer", Some(hh[2].1[0]));
@@ -624,7 +632,7 @@ fn offices(sim: &Sim) -> Vec<String> {
 fn a_hearer_drawn_by_lot_hears_for_a_term_and_is_not_drawn_again_at_once() {
     use civ_agents::ChronicleKind;
     use civ_agents::polity::Term;
-    let mut sim = world(3);
+    let mut sim = world(SITTING_SEED);
     let hh = households(&sim);
     assert!(hh.len() >= 4, "four households: {hh:?}");
     let policies = sim.rules().catalog.policies.clone();
@@ -1466,7 +1474,7 @@ fn a_petition_for_another_hearer_weighs_the_one_in_force_by_what_they_found() {
 /// nobody sat, it goes unheard, and the chronicle says so. All of it saves and loads exactly.
 #[test]
 fn a_forum_sits_the_evening_after_a_case_is_brought_and_hears_it_by_those_who_came() {
-    let mut sim = world(3);
+    let mut sim = world(SITTING_SEED);
     let hh = households(&sim);
     assert!(hh.len() >= 3, "three households: {hh:?}");
     let hearer = hh[2].1[0];

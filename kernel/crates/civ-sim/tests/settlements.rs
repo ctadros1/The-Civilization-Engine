@@ -2606,7 +2606,11 @@ fn households_that_come_to_a_hearth_together_spread_about_it_and_build_beyond_a_
     // movers) were set a degree an id apart, a few metres from each other, and looked for ground
     // only within 30 m of where they were set; some never built in nine years.
     let day = 24 * 60;
-    let mut sim = world(3, 30, &[30]).expect("generates");
+    // World 2: on world 3 the second village's hearth lies three minutes from where the valley's
+    // river, too big to wade, enters the map, and the ground about it across the river was
+    // reached round that entry, a way closed as not existing (§9, "A river entering from beyond
+    // the map is not walked round"); the movers set there never began a home.
+    let mut sim = world(2, 30, &[30]).expect("generates");
     for _ in 0..180 {
         sim.advance_minutes(day).expect("lives");
         let land = sim.land();

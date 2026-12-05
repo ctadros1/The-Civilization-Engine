@@ -274,7 +274,11 @@ fn a_band_a_law_sent_holds_the_village_it_took_the_field_at() {
     use civ_agents::places::PlaceHow;
     use civ_agents::polity::PolicyKind;
     use civ_agents::war::BandStage;
-    let mut sim = two_villages(12, 30);
+    // World 1, whose two villages reach each other on foot: on world 12 they stand on opposite
+    // banks of the valley's river, too big to wade, and reached each other only round where it
+    // enters the map, a way closed as not existing (§9, "A river entering from beyond the map is
+    // not walked round").
+    let mut sim = two_villages(1, 30);
     let (a, b) = (sim.land().settlements[0].id, sim.land().settlements[1].id);
     let pi = seated(&sim, a);
     let now = sim.now();

@@ -157,12 +157,15 @@ fn an_enclosure_change_that_bars_nothing_is_laid_once() {
 
 #[test]
 fn a_standing_line_is_climbed_slowly_an_open_gate_is_walked_through_and_a_shut_one_is_not() {
-    // A world whose way out leaves on the gate's side, so going round by the open gate is quicker
-    // than climbing the line (on generator 2's seed 3 the way out is short and straight, and a
-    // climb beats walking round to a gate on the far side).
+    // A ring small enough (three cells, 24 m) that going round by the open gate on the far side
+    // is quicker than climbing the line. Round a ring of eight cells a climb beats the walk round
+    // to the gate on flat ground: world 16's scene held only because its cell outside, 13 cells
+    // off, was a walk of 3.8 hours round where the valley's river enters the map (the way left
+    // on the gate's side), and no world of 1-80 held it once that way was closed (§9, "A river
+    // entering from beyond the map is not walked round").
     let mut sim = village(16);
     sim.advance_minutes(DAY).expect("lives");
-    let radius = 8.0 * sim.map().cell_size_m;
+    let radius = 3.0 * sim.map().cell_size_m;
     let (mut enclosure, home, outside) = site(&mut sim, radius);
     let (_, free) = route(&sim, home, outside).expect("the way out");
 
@@ -242,6 +245,13 @@ fn a_standing_line_is_climbed_slowly_an_open_gate_is_walked_through_and_a_shut_o
     assert!(gate.words().expect("words").contains("a gate, shut"));
     saves_and_goes_on_alike(&mut sim, DAY);
 }
+
+/// The world of the scenes where a band walks from one village up to the other's line: world 6,
+/// whose two villages reach each other on foot (about two hours) and where no river enters the
+/// map too big to wade. On world 3 they stand on opposite banks of the valley's river, and
+/// reached each other only round where it enters the map, a way closed as not existing (§9, "A
+/// river entering from beyond the map is not walked round").
+const BANDS_SEED: u64 = 6;
 
 /// Two villages of world `seed`, with a fixed identity.
 fn two_villages(seed: u64) -> Sim {
@@ -829,7 +839,7 @@ fn band(sim: &Sim, id: u32) -> civ_agents::war::Band {
 #[test]
 fn a_band_that_comes_up_to_a_shut_line_camps_outside_it_and_goes_in_by_a_gap() {
     use civ_agents::war::BandStage;
-    let mut sim = two_villages(3);
+    let mut sim = two_villages(BANDS_SEED);
     sim.advance_minutes(DAY).expect("lives");
     let (a, b) = (sim.land().settlements[0].id, sim.land().settlements[1].id);
     let law = sim.allocate_id_for_tests();
@@ -886,7 +896,7 @@ fn a_band_that_comes_up_to_a_shut_line_camps_outside_it_and_goes_in_by_a_gap() {
 #[test]
 fn a_band_camped_by_a_line_that_stays_shut_goes_home_one_by_one() {
     use civ_agents::war::BandStage;
-    let mut sim = two_villages(3);
+    let mut sim = two_villages(BANDS_SEED);
     sim.advance_minutes(DAY).expect("lives");
     let (a, b) = (sim.land().settlements[0].id, sim.land().settlements[1].id);
     let law = sim.allocate_id_for_tests();

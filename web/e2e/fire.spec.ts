@@ -47,7 +47,7 @@ test("the observer sets a hut alight, and the map, chronicle and Incidents panel
     const preview = page.locator("#tool-preview");
     await expect(preview).toBeVisible();
     await expect(preview).toContainText("Click a building to set it alight");
-    await expect(preview).toContainText(/Thatch and dry fuel: [a-z ,-]+ \(moisture \d+% against \d+%/);
+    await expect(preview).toContainText(/Thatch and dry fuel: [a-z ,-]+ \(moisture \d+% against \d+%(; fuel at \d+% or more does not catch)?\)/);
     await expect(page.locator("#tool-preview-go")).toBeHidden();
     // Cancel disarms it; armed again, it shows the same.
     await preview.getByRole("button", { name: "Cancel", exact: true }).click();

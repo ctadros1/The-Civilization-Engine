@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 /// The paths timed.
-pub const N: usize = 6;
+pub const N: usize = 9;
 /// Their names, in order.
 pub const NAMES: [&str; N] = [
     "bottleneck walkers (schedule_pass, reach_bottleneck, forget_traffic)",
@@ -18,6 +18,9 @@ pub const NAMES: [&str; N] = [
     "  find_site alone",
     "field candidates (breakable_in_reach)",
     "building site (new_building)",
+    "  via site_today (homes begun)",
+    "  via a plan's forecast (plans.rs)",
+    "  the search for ground, not kept (home_ground)",
 ];
 /// Bottlenecks for walkers.
 pub const WALK: usize = 0;
@@ -31,6 +34,12 @@ pub const FIND: usize = 3;
 pub const BREAK: usize = 4;
 /// `new_building`.
 pub const BUILD: usize = 5;
+/// `site_today`.
+pub const TODAY: usize = 6;
+/// A plan's forecast.
+pub const PLANS: usize = 7;
+/// `home_ground`'s search.
+pub const SEARCH: usize = 8;
 
 static NS: [AtomicU64; N] = [const { AtomicU64::new(0) }; N];
 static CALLS: [AtomicU64; N] = [const { AtomicU64::new(0) }; N];

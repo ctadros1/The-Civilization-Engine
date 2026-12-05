@@ -3702,6 +3702,7 @@ impl Population {
         labour_per_day: f64,
         home: Option<f64>,
     ) -> Option<NewHome> {
+        let _cost = crate::cost_split::time(crate::cost_split::TODAY);
         let day = ctx.now.day_index();
         let site = self.new_building(ctx, hh, hearth, field_key, labour_per_day, home);
         if site.as_ref().err() == Some(&Unbuilt::NoGround) {
@@ -3777,7 +3778,10 @@ impl Population {
             }
             return found;
         }
-        let found = search();
+        let found = {
+            let _cost = crate::cost_split::time(crate::cost_split::SEARCH);
+            search()
+        };
         let mut grounds = self
             .home_grounds
             .lock()

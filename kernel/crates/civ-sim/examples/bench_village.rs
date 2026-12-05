@@ -257,6 +257,11 @@ fn main() {
     let hire_before = sim.people().hire_tally();
     // SCRATCH (§8 36, seventh): the cost split, from the measured days only.
     let _ = civ_agents::cost_split::take();
+    let cost_skip: u32 = std::env::var("TCE_COST_SKIP")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
+    let mut cost_from = Instant::now();
     for day in 1..=a.days {
         let t = Instant::now();
         if day > a.profile_after && a.profile_after > 0 {
@@ -266,6 +271,10 @@ fn main() {
                 .expect("the world lives on");
         }
         let ms = t.elapsed().as_secs_f64() * 1000.0;
+        if day == cost_skip {
+            let _ = civ_agents::cost_split::take();
+            cost_from = Instant::now();
+        }
         days_ms.push(ms);
         if a.digest {
             for (p, list) in &sim.people().seen_away {
@@ -297,10 +306,13 @@ fn main() {
     let total = lived.elapsed().as_secs_f64();
     if civ_agents::cost_split::on() {
         let split = civ_agents::cost_split::take();
+        let days = a.days - cost_skip.min(a.days);
+        let total = cost_from.elapsed().as_secs_f64();
         println!(
-            "cost split over {} days, {:.1} ms a day; crossings {} (open {}), enclosures {}:",
-            a.days,
-            total * 1000.0 / f64::from(a.days),
+            "cost split over {} days after the first {}, {:.1} ms a day; crossings {} (open {}), enclosures {}:",
+            days,
+            cost_skip,
+            total * 1000.0 / f64::from(days),
             sim.land().crossings.list.len(),
             sim.land().crossings.list.iter().filter(|c| c.open()).count(),
             sim.land().enclosures.list.len(),
@@ -309,7 +321,7 @@ fn main() {
             println!(
                 "  {:<70} {:>9.2} ms a day {:>7.3} % {:>10} calls",
                 civ_agents::cost_split::NAMES[k],
-                *ns as f64 / 1e6 / f64::from(a.days),
+                *ns as f64 / 1e6 / f64::from(days),
                 *ns as f64 / 1e7 / total,
                 calls
             );

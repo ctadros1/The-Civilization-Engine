@@ -348,6 +348,7 @@ impl Population {
                 let hh = self.household(h)?;
                 let places = self.goings_of(ctx, hh);
                 let now = unhoused.binary_search(&h).is_ok().then(|| {
+                    let _cost = crate::cost_split::time(crate::cost_split::PLANS);
                     self.new_building(ctx, hh, Some(hearth), settlement, 24.0, None)
                         .ok()
                         .and_then(|site| {

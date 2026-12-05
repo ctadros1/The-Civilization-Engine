@@ -14659,7 +14659,12 @@ and M6a gives rivers a daily flow.
     day's fixes: generator 2, the household day's company, the planning probe; checked as 33
     and 34 were):**
     1. *The chain and a long run on generator 2's head* (gate; small). **Dispatched
-       (2026-12-04):** chains on each head, a long run on `896a952f`.
+       (2026-12-04):** chains on each head, a long run on `896a952f`. **Red (2026-12-05):**
+       chains 47442419971 (`16fea5d3`) and 47447867802 (`334d0725`) fail the checked optimized
+       tests: eleven civ-sim scenes in hiring, enclosures, gas, crime and bottlenecks, the
+       chain on `eead749b` before generator 2 green; the scenes' seed-made worlds changed with
+       the brooks' own flow (suspected; each is being confirmed and its premise re-established
+       without loosening an assertion, `claude/hiring-gen2` and `claude/scenes-gen2`).
     2. *A confluence cell belongs to the reach it starts, everywhere* (defect; small; low gate
        risk): contagion's `reach_cells`, a sewer's outfall and `ditch_site` give the cell to the
        brook (reach ids rise with area), the fault `nav.rs` was mended of. **Built

@@ -34,11 +34,16 @@ fn content() -> &'static ContentRegistry {
     })
 }
 
+/// World 2's village. On world 3 the village's far bank, across the valley's river, was reached
+/// only round where the river enters the map until that way was closed (§9, "A river entering
+/// from beyond the map is not walked round"); with that land gone the sessions given to carrying
+/// the field twenty minutes off came to 30.2 hours against the loads' 27.3, past the scene's
+/// tenth. World 2's village reaches nearly all its map either way.
 fn world() -> Sim {
     Sim::create_for_tests(
         &NewWorld {
             name: "Carrying".to_owned(),
-            seed: 3,
+            seed: 2,
             preset_id: PRESET.to_owned(),
             size_cells: 512,
             band_size: 30,

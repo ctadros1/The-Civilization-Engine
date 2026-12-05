@@ -136,6 +136,25 @@ pub struct RiverReach {
     pub drainage_area_km2: f32,
 }
 
+impl RiverReach {
+    /// The cells that are this reach's own: its [`RiverReach::cells`], less the last for a reach
+    /// ending at a confluence, which is the first of the reach it runs into and belongs to that
+    /// one. Every river cell is one reach's own. A lake or ocean cell a reach ends in is kept: no
+    /// reach starts there.
+    pub fn own_cells(&self) -> &[u32] {
+        own_cells(&self.cells, self.terminus)
+    }
+}
+
+/// The cells of a reach listing `cells` and ending at `terminus` that are its own (see
+/// [`RiverReach::own_cells`]).
+pub(crate) fn own_cells(cells: &[u32], terminus: Terminus) -> &[u32] {
+    match terminus {
+        Terminus::Junction => &cells[..cells.len().saturating_sub(1)],
+        _ => cells,
+    }
+}
+
 /// Upstream area entering the map at a cell from beyond its edge.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Inflow {
@@ -240,6 +259,15 @@ impl WorldMap {
     pub fn extent_m(&self) -> (f64, f64) {
         let c = f64::from(self.cell_size_m);
         (f64::from(self.width) * c, f64::from(self.height) * c)
+    }
+
+    /// The reach river cell `cell` is one of the own cells of ([`RiverReach::own_cells`]), if
+    /// any: a confluence cell is the reach's it starts, never a branch's that ends there.
+    pub fn reach_owning(&self, cell: u32) -> Option<u32> {
+        self.reaches
+            .iter()
+            .find(|r| r.own_cells().contains(&cell))
+            .map(|r| r.id)
     }
 
     /// The cell that `i` drains into; `i` itself for outlets and sinks.
@@ -714,6 +742,41 @@ mod tests {
         for (r, &q) in map.reaches.iter().zip(&into) {
             assert!(q <= f64::from(r.discharge_m3s) * 1.000_01, "{q} into {r:?}");
         }
+    }
+
+    #[test]
+    fn every_river_cell_is_one_reachs_own_and_a_confluence_the_reach_it_starts() {
+        // The rule every reader of a cell's reach keeps (§9, "A confluence cell belongs to the
+        // reach it starts"): a reach's own cells are its cells less a confluence it ends at, so
+        // each river cell is exactly one reach's, and a confluence is never a branch's.
+        let map = run(&small(11));
+        let mut owners = vec![0u32; map.cell_count()];
+        for r in &map.reaches {
+            for &c in r.own_cells() {
+                if map.water[c as usize] == WATER_RIVER {
+                    owners[c as usize] += 1;
+                }
+            }
+        }
+        for (c, &w) in map.water.iter().enumerate() {
+            if w == WATER_RIVER {
+                assert_eq!(owners[c], 1, "river cell {c}");
+            }
+        }
+        let mut confluences = 0;
+        for r in &map.reaches {
+            let (Terminus::Junction, Some(d)) = (r.terminus, r.downstream) else {
+                assert_eq!(r.own_cells(), &r.cells[..]);
+                continue;
+            };
+            confluences += 1;
+            let at = *r.cells.last().expect("a junction reach has cells");
+            assert_eq!(r.own_cells(), &r.cells[..r.cells.len() - 1]);
+            assert!(r.id < d, "ids rise with area: a branch is listed first");
+            assert_eq!(map.reach_owning(at), Some(d));
+            assert_eq!(map.reach_owning(r.cells[0]), Some(r.id));
+        }
+        assert!(confluences > 0);
     }
 
     #[test]

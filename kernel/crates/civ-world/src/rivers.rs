@@ -90,11 +90,7 @@ pub(crate) fn extract(input: &RiverInput, water: &mut [u8]) -> Vec<RiverReach> {
         // confluence cell it ends in. A confluence cell is the next reach's first, and its area
         // holds the other branch too: measured there, a brook running into a big river carried
         // the river's flow, and was as wide and as unfordable along its whole length.
-        let own = match terminus {
-            Terminus::Junction => &cells[..cells.len() - 1],
-            _ => &cells[..],
-        };
-        let last_land = own
+        let last_land = crate::own_cells(&cells, terminus)
             .iter()
             .rev()
             .map(|&c| c as usize)

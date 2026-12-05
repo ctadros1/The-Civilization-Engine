@@ -22,7 +22,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use civ_core::FastMap;
 
 use crate::grid::{D8, D8_DIST};
-use crate::{Terminus, WATER_LAKE, WATER_OCEAN, WATER_RIVER, WorldMap};
+use crate::{WATER_LAKE, WATER_OCEAN, WATER_RIVER, WorldMap};
 
 /// How people walk. Authored in content.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -612,11 +612,7 @@ impl NavGrid {
                     // A reach ending at a confluence lists the confluence cell last, the next
                     // reach's first: that reach's flow decides it, so a brook that can be waded
                     // opens no ford across the river it runs into.
-                    let own = match reach.terminus {
-                        Terminus::Junction => &reach.cells[..reach.cells.len().saturating_sub(1)],
-                        _ => &reach.cells[..],
-                    };
-                    for &c in own {
+                    for &c in reach.own_cells() {
                         let c = c as usize;
                         if map.water[c] == WATER_RIVER {
                             ground[c] = params.wading_factor as f32;

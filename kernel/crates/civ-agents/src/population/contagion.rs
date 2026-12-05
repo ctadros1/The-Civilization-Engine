@@ -25,12 +25,13 @@ struct Receptor {
 const LONGEST_TRAVEL_DAYS: f64 = 3650.0;
 
 impl Population {
-    /// River cells by their reach, derived from the map when first needed.
+    /// River cells by their reach, derived from the map when first needed: each reach's own
+    /// cells, so a confluence is the river's it starts, never a brook's that ends there.
     fn reach_cells(&mut self, map: &WorldMap) -> &BTreeMap<u32, u32> {
         self.reach_cells.get_or_insert_with(|| {
             let mut cells = BTreeMap::new();
             for r in &map.reaches {
-                for &c in &r.cells {
+                for &c in r.own_cells() {
                     if map.water.get(c as usize) == Some(&WATER_RIVER) {
                         cells.entry(c).or_insert(r.id);
                     }
@@ -888,5 +889,23 @@ impl Population {
                 .store_take(household, disease, (used / litres).min(1.0));
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_bank_at_a_confluence_loads_the_river_it_starts_not_the_brook() {
+        // What washes off a heap or midden at a confluence passes in the river below it, never
+        // in the brook that ends there, diluted by the brook's own small flow (§9, "A confluence
+        // cell belongs to the reach it starts").
+        let (map, confluence) = super::super::a_brook_joining_a_river();
+        let mut population = Population::new();
+        assert_eq!(population.bank_reach(&map, confluence), Some(2));
+        // Up the brook and up the river, each its own.
+        assert_eq!(population.bank_reach(&map, confluence - 1), Some(0));
+        assert_eq!(population.bank_reach(&map, confluence - 32), Some(1));
     }
 }

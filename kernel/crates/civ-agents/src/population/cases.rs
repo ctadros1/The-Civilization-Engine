@@ -1262,10 +1262,20 @@ impl Population {
             });
         let accuser_words = self.household_words(ctx, c.accuser);
         let accused_name = self.name_of(c.accused);
-        // The household that brought it, or the accused, is gone: nothing is heard.
+        // The household that brought it, or the accused, is gone: nothing is heard. One who
+        // lived here when it was brought, or since, and has left is no longer here to be heard;
+        // one who never lived here since is heard as of another settlement (M6c slice BI, below;
+        // §8 36, sixteenth: they lapsed with the rest, so the branch was never taken).
+        let brought = SimTime::from_minutes(c.opened * civ_core::time::MINUTES_PER_DAY);
+        let lived_here = self.records.get(&c.accused).is_some_and(|r| {
+            r.residence_at(brought) == Some(settlement)
+                || r.residence
+                    .iter()
+                    .any(|s| s.since >= brought && s.settlement == Some(settlement))
+        });
         let accused_hh = self.person(c.accused).map(|p| p.household).filter(|&h| {
             self.household(h)
-                .is_some_and(|x| x.settlement == Some(settlement))
+                .is_some_and(|x| x.settlement == Some(settlement) || !lived_here)
         });
         let (Some(accused_hh), true) = (accused_hh, self.household(c.accuser).is_some()) else {
             let why = match self.records.get(&c.accused) {

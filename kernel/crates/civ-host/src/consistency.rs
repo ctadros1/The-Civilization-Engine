@@ -295,6 +295,22 @@ fn run(
     }
     let mut long = LongRun::begin(&sim);
     let end = SimTime::from_date(RUN_YEAR + 1, 1, 1, 0, 0).map_or(0, |t| t.minutes());
+    // Diagnostic (scratch, never merged): `TCE_HARVEST_DIAG` lives the year a day at a time and
+    // prints each field's season and each behaviour's hours.
+    if std::env::var_os("TCE_HARVEST_DIAG").is_some() {
+        let tag = format!(
+            "fixture={} mode={} stream={stream}",
+            fixture + 1,
+            if accelerated { "household" } else { "detailed" }
+        );
+        if let Err(e) = harvest_diag(&mut sim, end, &tag) {
+            out.failures.push(format!("the clock stopped: {e}"));
+            return out;
+        }
+        out.values = aggregates(&sim);
+        out.seconds = started.elapsed().as_secs_f64();
+        return out;
+    }
     if let Err(e) = long.live_to(&mut sim, end) {
         out.failures.push(format!("the clock stopped: {e}"));
         return out;
@@ -317,6 +333,201 @@ fn run(
     );
     out.seconds = started.elapsed().as_secs_f64();
     out
+}
+
+/// Diagnostic (scratch, never merged): lives to `end` a day at a time, following every field's
+/// season by its midnight state, and prints a line a field and the hours by behaviour.
+fn harvest_diag(sim: &mut Sim, end: i64, tag: &str) -> Result<(), String> {
+    use civ_land::FieldStage;
+    use std::collections::BTreeMap;
+    #[derive(Default, Clone, Debug)]
+    struct Season {
+        hh: u64,
+        area: f64,
+        sown: i64,
+        ripe: i64,
+        reap_from: Option<i64>,
+        reap_to: Option<i64>,
+        reap_days: u32,
+        last_work: f32,
+        tend: f64,
+        tend_need: f64,
+        carried: Option<i64>,
+        threshed: Option<i64>,
+        sub: u16,
+        stage: Option<FieldStage>,
+    }
+    let year = i32::try_from(RUN_YEAR).unwrap_or(3);
+    let mut seen: BTreeMap<u64, Season> = BTreeMap::new();
+    // Per field: first seen, stage and broken then, the day broken, the day first prepared, and
+    // whether it was broken at the last midnight.
+    #[allow(clippy::type_complexity)]
+    let mut life: BTreeMap<u64, (i64, String, bool, Option<i64>, Option<i64>, bool)> =
+        BTreeMap::new();
+    let mut loss = 0.0;
+    while sim.now().minutes() < end {
+        let step = (end - sim.now().minutes()).min(civ_core::time::MINUTES_PER_DAY);
+        sim.advance_minutes(step).map_err(|e| e.to_string())?;
+        let day = sim.now().day_index();
+        let rules = sim.rules().clone();
+        let crops = &rules.catalog.crops;
+        for f in &sim.land().fields {
+            let l = life.entry(f.id.get()).or_insert_with(|| {
+                (
+                    day - 1,
+                    format!("{:?}", f.stage),
+                    f.broken,
+                    None,
+                    None,
+                    f.broken,
+                )
+            });
+            if f.broken && !l.5 {
+                l.3.get_or_insert(day - 1);
+            }
+            l.5 = f.broken;
+            if f.stage == FieldStage::Prepared {
+                l.4.get_or_insert(day - 1);
+            }
+            let e = seen.entry(f.id.get()).or_default();
+            e.hh = f.household.get();
+            e.area = f.area_ha();
+            let crop = crops.get(usize::from(f.crop));
+            if let Some(c) = crop {
+                loss = c.standing_loss_per_day;
+            }
+            match f.stage {
+                FieldStage::Sown => {
+                    if e.sown != f.sown_day {
+                        *e = Season {
+                            hh: e.hh,
+                            area: e.area,
+                            ..Season::default()
+                        };
+                        e.sown = f.sown_day;
+                    }
+                    if let Some(c) = crop {
+                        e.ripe = f.ripe_day(c);
+                        e.tend_need = c.tend_h_per_ha * f.area_ha();
+                    }
+                    e.tend = f64::from(f.tended_h);
+                    e.sub = f.submerged_days;
+                    if f.work_h > e.last_work && day > e.ripe {
+                        e.reap_from.get_or_insert(day - 1);
+                        e.reap_days += 1;
+                    }
+                    e.last_work = f.work_h;
+                }
+                FieldStage::Reaped => {
+                    if e.stage == Some(FieldStage::Sown) {
+                        e.reap_to = Some(day - 1);
+                        e.reap_from.get_or_insert(day - 1);
+                        e.reap_days += 1;
+                    }
+                    if f.sheaves_kg <= 0.0 && e.carried.is_none() && e.reap_to.is_some() {
+                        e.carried = Some(day - 1);
+                    }
+                }
+                FieldStage::Fallow | FieldStage::Prepared => {
+                    if e.stage == Some(FieldStage::Reaped) && e.threshed.is_none() {
+                        e.threshed = Some(day - 1);
+                    }
+                }
+            }
+            e.stage = Some(f.stage);
+        }
+    }
+    let day0 = SimTime::from_date(RUN_YEAR, 1, 1, 0, 0).map_or(0, |t| t.day_index());
+    let land = sim.land();
+    for f in &land.fields {
+        let taken: f64 = f
+            .soil
+            .record
+            .iter()
+            .filter(|r| r.year == year)
+            .map(|r| f64::from(r.kg_per_ha) * f.area_ha())
+            .sum();
+        let limit = f
+            .soil
+            .record
+            .iter()
+            .rfind(|r| r.year == year)
+            .map_or("-".to_owned(), |r| format!("{:?}", r.limit));
+        let Some(e) = seen.get(&f.id.get()) else {
+            continue;
+        };
+        let rel = |d: Option<i64>| d.map_or(-1, |d| d - day0);
+        eprintln!(
+            "diagfield {tag} field={} hh={} area={:.3} ground={:.3} sown={} ripe={} reap_from={} \
+             reap_to={} reap_days={} carried={} threshed={} tend={:.1}/{:.1} sub={} taken={:.1} \
+             limit={limit} late_loss={:.4}",
+            f.id.get(),
+            e.hh,
+            e.area,
+            f.ground,
+            e.sown - day0,
+            e.ripe - day0,
+            rel(e.reap_from),
+            rel(e.reap_to),
+            e.reap_days,
+            rel(e.carried),
+            rel(e.threshed),
+            e.tend,
+            e.tend_need,
+            e.sub,
+            taken,
+            e.reap_to
+                .map_or(0.0, |t| (loss * (t - e.ripe).max(0) as f64).min(1.0)),
+        );
+        if let Some(l) = life.get(&f.id.get()) {
+            let records: Vec<String> = f
+                .soil
+                .record
+                .iter()
+                .map(|r| format!("{}:{:.0}:{:?}", r.year, r.kg_per_ha, r.limit))
+                .collect();
+            eprintln!(
+                "diaglife {tag} field={} hh={} holder={:?} lease={} first_seen={} stage0={} \
+                 broken0={} broken_day={} prepared_day={} stage_end={:?} broken_end={} \
+                 clear_h_per_ha={:.0} fast_n={:.1} slow_n={:.1} supply_n={:.1} records={}",
+                f.id.get(),
+                f.household.get(),
+                f.holder,
+                f.lease.is_some(),
+                l.0 - day0,
+                l.1,
+                l.2,
+                rel(l.3),
+                rel(l.4),
+                f.stage,
+                f.broken,
+                f.clear_h_per_ha,
+                f.soil.fast_n,
+                f.soil.slow_n,
+                f.soil.supply_n,
+                records.join(","),
+            );
+        }
+    }
+    let t = &sim.people().time_use;
+    let total: f64 = t.work.iter().sum::<f64>() + t.walking + t.waiting;
+    let h = |m: f64| if total > 0.0 { 24.0 * m / total } else { 0.0 };
+    let mut line = format!(
+        "diaghours {tag} living={} walking={:.4} waiting={:.4}",
+        sim.people().living(),
+        h(t.walking),
+        h(t.waiting)
+    );
+    for (i, m) in t.work.iter().enumerate() {
+        if *m > 0.0 {
+            let name = Behavior::ALL
+                .get(i)
+                .map_or("none".to_owned(), |b| format!("{b:?}"));
+            line.push_str(&format!(" {name}={:.4}", h(*m)));
+        }
+    }
+    eprintln!("{line}");
+    Ok(())
 }
 
 /// A world's aggregates at the end of its run's year, in [`AGGREGATES`] order.
@@ -464,6 +675,27 @@ pub fn run_gate(
             .ok_or("a fixture was not made")??;
         fixtures.push(made);
     }
+    // Diagnostic (scratch, never merged): `TCE_FIXTURE_KEEP=dir` copies each fixture's save to
+    // `dir/fixture-n.save`; `TCE_FIXTURE_FROM=dir` lives the runs from those saves instead.
+    if let Some(keep) = std::env::var_os("TCE_FIXTURE_KEEP") {
+        let keep = PathBuf::from(keep);
+        std::fs::create_dir_all(&keep).map_err(|e| e.to_string())?;
+        for (i, (path, _)) in fixtures.iter().enumerate() {
+            std::fs::copy(path, keep.join(format!("fixture-{}.save", i + 1)))
+                .map_err(|e| e.to_string())?;
+        }
+    }
+    if let Some(from) = std::env::var_os("TCE_FIXTURE_FROM") {
+        let from = PathBuf::from(from);
+        for (i, f) in fixtures.iter_mut().enumerate() {
+            let dest = f.0.clone();
+            std::fs::copy(from.join(format!("fixture-{}.save", i + 1)), &dest)
+                .map_err(|e| e.to_string())?;
+            let sim = persist::load(&dest, content).map_err(|e| e.to_string())?;
+            f.1 = sim.people().living();
+            println!("fixture {} from {}", i + 1, from.display());
+        }
+    }
     for (i, (_, people)) in fixtures.iter().enumerate() {
         let (preset, seed) = FIXTURES[i];
         println!(
@@ -477,6 +709,11 @@ pub fn run_gate(
     } else {
         RUNS
     };
+    // Diagnostic (scratch branch, never merged): `TCE_GATE_RUNS=n` lives n runs a side.
+    let runs_each = std::env::var("TCE_GATE_RUNS")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .map_or(runs_each, |n| n.max(1));
     // A household-resolved world draws nothing a tie-break stream orders (plan §8 33, twelfth:
     // Gate C's twenty household runs of a fixture were identical figure for figure, homelab run
     // 47410629990), so Gate C lives its compared side once a fixture; its spread is then 0, as

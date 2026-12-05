@@ -89,6 +89,7 @@ struct Year {
     soil: u32,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run(
     saves: &[PathBuf],
     window: bool,
@@ -310,6 +311,7 @@ fn after_window(sim: &mut Sim, content: &civ_content::ContentRegistry) -> Result
 /// Lives the save `save` for `years` years, printing each calendar year per settlement: the
 /// ground sown that season (read the day after the window closes), and at the year's turn its
 /// people, its households' food in days, and the deaths of the year by cause.
+#[allow(clippy::collapsible_if)]
 fn live(save: &Path, years: u32) -> Result<(), String> {
     use civ_core::time::{DAYS_PER_YEAR, MINUTES_PER_DAY};
     use civ_land::fields::FieldStage;

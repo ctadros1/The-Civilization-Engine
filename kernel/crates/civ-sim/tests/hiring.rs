@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use civ_agents::HireOutcome;
+use civ_agents::decide::TradeWorth;
 use civ_agents::person::Target;
 use civ_content::ContentRegistry;
 use civ_core::PermanentId;
@@ -654,6 +655,54 @@ fn a_short_handed_thresher_among_many_employers_is_found_by_search() {
 #[test]
 fn a_short_handed_sower_among_many_employers_is_found_by_search() {
     found_by_search(FieldTask::Sow, |sim, e| fallow(sim, e, 5000.0));
+}
+
+/// A wage in grain is food to a household short of it (§9, "A wage in grain is food to a
+/// household short of it"): with every household's food gone, one whose search today finds work
+/// with the employer short of sowers weighs its pay as the food it brings (its kilocalories, so
+/// its hunger and its shortage count); given a year's grain, the same household weighs the same
+/// pay as goods worth so many hours of its own work. Until 2026-12-05 the shortage was read
+/// against the food a household keeps back of what it holds, never more than it holds, so no
+/// household was ever short and every wage was weighed as goods.
+#[test]
+fn a_household_whose_food_is_gone_weighs_a_wage_in_grain_as_food() {
+    let (mut sim, v) = village();
+    let employer = v.band[0];
+    fallow(&mut sim, employer, 5000.0);
+    assert!(
+        offer(&mut sim, employer).is_some_and(|o| o.0 == FieldTask::Sow),
+        "short of sowers"
+    );
+    let mut everyone: Vec<PermanentId> = sim
+        .people()
+        .households
+        .iter()
+        .map(|(_, x)| x.id)
+        .filter(|&h| h != employer)
+        .collect();
+    everyone.sort_unstable();
+    starve(&mut sim, &everyone);
+    let fields = fields_of(&sim, employer);
+    let at_employer = |sim: &mut Sim, h: PermanentId| {
+        job(sim, h).is_some_and(|(e, f, _)| e == employer && f.is_some_and(|f| fields.contains(&f)))
+    };
+    let seeker = everyone
+        .iter()
+        .copied()
+        .find(|&h| at_employer(&mut sim, h))
+        .expect("a household whose search today finds the sowing");
+    let worth = sim.with_ctx_for_tests(|pop, ctx| pop.job_worth_for_tests(ctx, seeker));
+    assert!(
+        matches!(worth, Some(TradeWorth::Food { kcal }) if kcal > 0.0),
+        "its food gone, the pay is food: {worth:?}"
+    );
+    set_grain(&mut sim, seeker, 5000.0);
+    assert!(at_employer(&mut sim, seeker), "the same work found");
+    let worth = sim.with_ctx_for_tests(|pop, ctx| pop.job_worth_for_tests(ctx, seeker));
+    assert!(
+        matches!(worth, Some(TradeWorth::Goods { hours }) if hours > 0.0),
+        "with a year's grain, the pay is goods: {worth:?}"
+    );
 }
 
 /// Changing vacancies (§6): what an employer offers is read when it is weighed, never kept with

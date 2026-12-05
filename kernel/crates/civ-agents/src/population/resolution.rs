@@ -296,6 +296,35 @@ fn shares(ctx: &Ctx, plan: &Planned, waking: f64, home: (f32, f32)) -> Vec<(usiz
             left -= 1;
         }
     }
+    // Diagnostic (scratch, never merged): each option's wanted repetitions against those given,
+    // with its length and probability, in the spring.
+    if let Some(tag) = crate::diag::tag() {
+        let doy = civ_land::day_of_year(ctx.now.day_index());
+        if (59..=125).contains(&doy) {
+            let mut list = String::new();
+            for (k, &i) in idx.iter().enumerate() {
+                let c = &plan.cands[i];
+                let task = ctx
+                    .catalog
+                    .activities
+                    .get(usize::from(c.scored.def))
+                    .and_then(|a| a.task);
+                list.push_str(&format!(
+                    " {:?}/{:?}:p{:.3}:T{:.0}:want{:.3}:got{}",
+                    behavior_of(ctx, c),
+                    task,
+                    probs[k],
+                    length(i),
+                    want[k],
+                    counts[k]
+                ));
+            }
+            eprintln!(
+                "diagwant {tag} day={doy} waking={waking:.0} total={total} opts={}",
+                list.trim()
+            );
+        }
+    }
     idx.into_iter()
         .zip(counts)
         .filter(|&(_, n)| n > 0)
@@ -646,7 +675,66 @@ impl Population {
                     let mut blocks = vec![night(0, sunrise)];
                     for (part, minutes_to_share, from, to) in parts.into_iter().flatten() {
                         let mut t = from;
-                        for (i, reps) in shares(ctx, part, minutes_to_share, hh.home) {
+                        let part_shares = shares(ctx, part, minutes_to_share, hh.home);
+                        // Diagnostic (scratch, never merged): the farm options a part weighed,
+                        // and the repetitions its shares gave them.
+                        if let Some(tag) = crate::diag::tag() {
+                            for (ci, c) in part.cands.iter().enumerate() {
+                                if behavior_of(ctx, c) != Some(Behavior::Farm) {
+                                    continue;
+                                }
+                                let task = ctx
+                                    .catalog
+                                    .activities
+                                    .get(usize::from(c.scored.def))
+                                    .and_then(|a| a.task);
+                                let reps = part_shares
+                                    .iter()
+                                    .find(|(k, _)| *k == ci)
+                                    .map_or(0, |(_, n)| *n);
+                                eprintln!(
+                                    "diagplan {tag} day={doy} part={from} hh={} who={} task={task:?} \
+                                     target={:?} total={:.3} work_min={} opt_min={:.1} reps={reps} \
+                                     share_min={minutes_to_share:.0}",
+                                    id.get(),
+                                    m.get(),
+                                    c.scored.target,
+                                    c.scored.total,
+                                    work_minutes(c),
+                                    option_minutes(ctx, c, hh.home),
+                                );
+                            }
+                        }
+                        if let Some(tag) = crate::diag::tag()
+                            && (59..=125).contains(&doy)
+                        {
+                            let mut used = 0.0;
+                            let mut list = String::new();
+                            for &(i, reps) in &part_shares {
+                                let c = &part.cands[i];
+                                let len = option_minutes(ctx, c, hh.home);
+                                used += len * f64::from(reps);
+                                let task = ctx
+                                    .catalog
+                                    .activities
+                                    .get(usize::from(c.scored.def))
+                                    .and_then(|a| a.task);
+                                list.push_str(&format!(
+                                    " {:?}/{:?}x{reps}:{len:.0}",
+                                    behavior_of(ctx, c),
+                                    task
+                                ));
+                            }
+                            eprintln!(
+                                "diagpart {tag} day={doy} part={from} hh={} who={} share_min={minutes_to_share:.0} \
+                                 used={used:.0} left={:.0} shares={}",
+                                id.get(),
+                                m.get(),
+                                (minutes_to_share - used).max(0.0),
+                                list.trim(),
+                            );
+                        }
+                        for (i, reps) in part_shares {
                             let cand = &part.cands[i];
                             let lasts = option_minutes(ctx, cand, hh.home) * f64::from(reps);
                             let start = t;

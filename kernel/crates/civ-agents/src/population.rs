@@ -6789,6 +6789,45 @@ impl Population {
         let totals: Vec<f32> = cands.iter().map(|c| c.scored.total).collect();
         let u = draw(ctx.seed, p);
         let (choice, probability, temperature) = decide::choose(&totals, &params.decision, u);
+        // Diagnostic (scratch, never merged): a Detailed decision in the spring, with its field
+        // options' scores and probabilities.
+        if let Some(tag) = crate::diag::tag() {
+            let doy = civ_land::day_of_year(ctx.now.day_index());
+            if (59..=125).contains(&doy) {
+                let probs = decide::probabilities(&totals, &params.decision);
+                let act = |c: &decide::Candidate| catalog.activities.get(usize::from(c.scored.def));
+                let mut farm = String::new();
+                for (i, c) in cands.iter().enumerate() {
+                    if let Some(a) = act(c)
+                        && a.behavior == Behavior::Farm
+                    {
+                        farm.push_str(&format!(
+                            " {:?}:{:.3}:{:.3}",
+                            a.task, c.scored.total, probs[i]
+                        ));
+                    }
+                }
+                let chosen = act(&cands[choice]);
+                let minutes: u32 = cands[choice]
+                    .steps
+                    .iter()
+                    .map(|s| match s {
+                        Step::Work { minutes } | Step::Wait { minutes } => *minutes,
+                        _ => 0,
+                    })
+                    .sum();
+                eprintln!(
+                    "diagdecide {tag} day={doy} min={} hh={} who={} chose={:?}/{:?} work_min={minutes} \
+                     p={probability:.3} farm={}",
+                    ctx.now.minutes() - ctx.now.day_index() * MINUTES_PER_DAY,
+                    hh.id.get(),
+                    p.id.get(),
+                    chosen.map(|a| a.behavior),
+                    chosen.and_then(|a| a.task),
+                    farm.trim(),
+                );
+            }
+        }
         // Leisure chosen in Accelerated mode lasts the run of sessions Detailed mode would live
         // before choosing something else, up to the next turn of the day (ADR-0011 §4).
         let block = match (
@@ -9493,7 +9532,31 @@ impl Population {
         let allow = ctx
             .land
             .allowance(ctx.land_params, &ctx.land.fields[fi], crop);
+        // Diagnostic (scratch, never merged).
+        let diag_before = crate::diag::tag().map(|t| {
+            let f = &ctx.land.fields[fi];
+            (t, f.task(crop, now.day_index()), f.stage, f.work_h)
+        });
         let done = ctx.land.fields[fi].work(crop, task, hours, now.day_index(), allow, seed, now);
+        if let Some((t, task_was, stage_was, work_was)) = diag_before {
+            let f = &ctx.land.fields[fi];
+            eprintln!(
+                "diagwork {t} day={} min={} hh={} who={} field={} task={task:?} hours={hours:.3} \
+                 effective={} stage_was={stage_was:?} work_was={work_was:.3} stage={:?} \
+                 work={:.3} need={:.3} finished={} resolving={} seed={seed:.2}",
+                civ_land::day_of_year(now.day_index()),
+                now.minutes() - now.day_index() * MINUTES_PER_DAY,
+                household.get(),
+                who.get(),
+                field.get(),
+                task_was == Some(task),
+                f.stage,
+                f.work_h,
+                f.stage_work_h(crop),
+                done.finished,
+                self.resolving,
+            );
+        }
         let mut stubble = None;
         // What reaping left lies on the field for gleaning (research 08-22), as the stock of the
         // resource that is what reaping leaves of the crop's good, if the land has one.

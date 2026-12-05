@@ -780,6 +780,34 @@ mod tests {
     }
 
     #[test]
+    fn rivers_enter_one_cell_in_from_the_edge_and_leave_from_it() {
+        // What the walking grid's closing of a big river's entry stands on (§9, "A river
+        // entering from beyond the map is not walked round"): water from beyond the map enters on
+        // its second ring, one cell from the edge, and a river leaves the map from an edge cell,
+        // so only an entry has ground between the river and the edge.
+        let map = run(&small(11));
+        let (w, h) = (map.width as usize, map.height as usize);
+        let edge = |c: usize| {
+            let (x, y) = (c % w, c / w);
+            x.min(w - 1 - x).min(y).min(h - 1 - y)
+        };
+        assert!(!map.inflows.is_empty());
+        for inflow in &map.inflows {
+            assert_eq!(edge(inflow.cell as usize), 1, "{inflow:?}");
+        }
+        let mut leaving = 0;
+        for r in &map.reaches {
+            let last = *r.cells.last().expect("a reach has cells") as usize;
+            if map.water[last] == WATER_RIVER && map.receivers[last] == RECEIVER_OUTLET {
+                assert_eq!(r.terminus, Terminus::Outlet);
+                assert_eq!(edge(last), 0, "{r:?}");
+                leaving += 1;
+            }
+        }
+        assert!(leaving > 0);
+    }
+
+    #[test]
     fn a_coast_puts_ocean_on_the_map() {
         let mut request = small(21);
         request.params.base_level_m = -40.0;

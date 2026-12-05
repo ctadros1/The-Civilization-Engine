@@ -7,7 +7,8 @@
 //! it, so the A* heuristic (straight-line distance at the top speed) stays admissible.
 //!
 //! Lakes and the sea cannot be walked. A river cell can be waded where its reach carries less than
-//! [`NavParams::ford_max_discharge_m3s`], slowly; bigger rivers cannot be crossed on foot.
+//! [`NavParams::ford_max_discharge_m3s`], slowly; bigger rivers cannot be crossed on foot, nor
+//! walked round where they enter from beyond the map's edge.
 //!
 //! Travel time (what advances the clock) and route choice are the same thing here: the cost of a
 //! step is the seconds it takes.
@@ -517,6 +518,40 @@ fn hash_ground(hash: &mut impl Hasher, ground: &[f32]) {
     }
 }
 
+/// Closes the cells between where a river nobody can wade enters the map from beyond its edge
+/// and that edge (`ground` as the rivers left it: 0 where a river cannot be waded). Beyond the
+/// map the river runs on, so no walk steps round its end through the cells it would cross to
+/// reach the edge (§9, "A river entering from beyond the map is not walked round"). Generation
+/// places an inflow on the map's second ring, so this is one cell, or a corner's three. A river
+/// leaving the map needs nothing: it leaves from an edge cell (water leaves only there or at the
+/// sea), so no ground lies beyond its end.
+fn close_round_entries(map: &WorldMap, ground: &mut [f32]) {
+    let (w, h) = (map.width as usize, map.height as usize);
+    for inflow in &map.inflows {
+        let c = inflow.cell as usize;
+        if map.water.get(c) != Some(&WATER_RIVER) || ground[c] > 0.0 {
+            continue;
+        }
+        let (x, y) = (c % w, c / w);
+        let edge = x.min(w - 1 - x).min(y).min(h - 1 - y);
+        // Towards each edge at the least distance: a line of cells, or the block to a corner.
+        let toward = |at: usize, side: usize| {
+            if at == edge {
+                0..=at
+            } else if side - 1 - at == edge {
+                at..=side - 1
+            } else {
+                at..=at
+            }
+        };
+        for cy in toward(y, h) {
+            for cx in toward(x, w) {
+                ground[cy * w + cx] = 0.0;
+            }
+        }
+    }
+}
+
 impl NavGrid {
     /// Derives walkability from a map.
     pub fn new(map: &WorldMap, params: NavParams) -> Self {
@@ -621,6 +656,7 @@ impl NavGrid {
                 }
             }
         }
+        close_round_entries(map, &mut ground);
         if let Some(depths) = flood_depths {
             for (i, &d) in depths.iter().enumerate() {
                 if let Some(g) = ground.get_mut(i) {
@@ -2032,6 +2068,87 @@ mod tests {
         ));
         assert_eq!(
             nav.route(&map.elevation, 10 * 32 + 8, 10 * 32 + 24, &|_| 0.0, 100_000),
+            RouteResult::Unreachable
+        );
+    }
+
+    /// A 32-cell map with a river carrying `discharge` m³/s that enters from beyond its edge at
+    /// `entry` (on the second ring, as generation places an inflow) and runs `step` by `step` to
+    /// the opposite edge, where it leaves.
+    fn entering_river(entry: (u32, u32), step: (i32, i32), discharge: f32) -> WorldMap {
+        let mut map = flat(32, 32);
+        let mut cells = Vec::new();
+        let (mut x, mut y) = (entry.0 as i32, entry.1 as i32);
+        while (0..32).contains(&x) && (0..32).contains(&y) {
+            cells.push(y as u32 * 32 + x as u32);
+            (x, y) = (x + step.0, y + step.1);
+        }
+        for &c in &cells {
+            map.water[c as usize] = WATER_RIVER;
+        }
+        map.inflows.push(crate::Inflow {
+            cell: cells[0],
+            area_m2: 1.0e9,
+        });
+        map.reaches.push(RiverReach {
+            id: 0,
+            cells,
+            downstream: None,
+            terminus: Terminus::Outlet,
+            order: 3,
+            discharge_m3s: discharge,
+            width_m: 12.0,
+            drainage_area_km2: 1000.0,
+        });
+        map
+    }
+
+    #[test]
+    fn a_river_too_big_to_wade_entering_from_beyond_the_map_is_not_walked_round() {
+        // From the east: it enters at (30, 10), one cell short of the edge, and runs west along
+        // row 10. Beyond the map it runs on, so the cell between it and the edge is its water.
+        let east = entering_river((30, 10), (-1, 0), 40.0);
+        let (north, south) = (5 * 32 + 15, 15 * 32 + 15);
+        let nav = NavGrid::new(&east, params());
+        assert!(!nav.walkable(10 * 32 + 31), "the river runs on to the edge");
+        assert!(nav.walkable(9 * 32 + 31) && nav.walkable(11 * 32 + 31));
+        assert_eq!(
+            nav.route(&east.elevation, north, south, &|_| 0.0, 100_000),
+            RouteResult::Unreachable,
+            "no way round the river's end"
+        );
+        // Swollen today beyond a ford, it is not walked round either.
+        let mut low = east.clone();
+        low.reaches[0].discharge_m3s = 1.0;
+        let swollen = NavGrid::with_decks_and_flood(&low, params(), &[], 0, Some(&[10.0]), None, 1);
+        assert_eq!(
+            swollen.route(&low.elevation, north, south, &|_| 0.0, 100_000),
+            RouteResult::Unreachable
+        );
+        // A river small enough to wade is waded, and the ground beside its end is dry ground.
+        let nav = NavGrid::new(&low, params());
+        assert_eq!(nav.ground(10 * 32 + 31), 1.0);
+        assert!(matches!(
+            nav.route(&low.elevation, north, south, &|_| 0.0, 100_000),
+            RouteResult::Found(_)
+        ));
+        // A crossing over it is a way across.
+        let decked = NavGrid::with_decks(&east, params(), &[(10 * 32 + 15, 1.0)], 1);
+        let route = found(decked.route(&east.elevation, north, south, &|_| 0.0, 100_000));
+        assert!(route.cells.contains(&(10 * 32 + 15)));
+
+        // From the north: it enters at (20, 1) and runs south down column 20.
+        let from_north = entering_river((20, 1), (0, 1), 40.0);
+        let nav = NavGrid::new(&from_north, params());
+        assert!(!nav.walkable(20));
+        assert_eq!(
+            nav.route(
+                &from_north.elevation,
+                5 * 32 + 10,
+                5 * 32 + 28,
+                &|_| 0.0,
+                100_000
+            ),
             RouteResult::Unreachable
         );
     }

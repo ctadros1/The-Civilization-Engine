@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use civ_agents::HireOutcome;
+use civ_agents::decide::TradeWorth;
 use civ_agents::person::Target;
 use civ_content::ContentRegistry;
 use civ_core::PermanentId;
@@ -656,6 +657,54 @@ fn a_short_handed_sower_among_many_employers_is_found_by_search() {
     found_by_search(FieldTask::Sow, |sim, e| fallow(sim, e, 5000.0));
 }
 
+/// A wage in grain is food to a household short of it (§9, "A wage in grain is food to a
+/// household short of it"): with every household's food gone, one whose search today finds work
+/// with the employer short of sowers weighs its pay as the food it brings (its kilocalories, so
+/// its hunger and its shortage count); given a year's grain, the same household weighs the same
+/// pay as goods worth so many hours of its own work. Until 2026-12-05 the shortage was read
+/// against the food a household keeps back of what it holds, never more than it holds, so no
+/// household was ever short and every wage was weighed as goods.
+#[test]
+fn a_household_whose_food_is_gone_weighs_a_wage_in_grain_as_food() {
+    let (mut sim, v) = village();
+    let employer = v.band[0];
+    fallow(&mut sim, employer, 5000.0);
+    assert!(
+        offer(&mut sim, employer).is_some_and(|o| o.0 == FieldTask::Sow),
+        "short of sowers"
+    );
+    let mut everyone: Vec<PermanentId> = sim
+        .people()
+        .households
+        .iter()
+        .map(|(_, x)| x.id)
+        .filter(|&h| h != employer)
+        .collect();
+    everyone.sort_unstable();
+    starve(&mut sim, &everyone);
+    let fields = fields_of(&sim, employer);
+    let at_employer = |sim: &mut Sim, h: PermanentId| {
+        job(sim, h).is_some_and(|(e, f, _)| e == employer && f.is_some_and(|f| fields.contains(&f)))
+    };
+    let seeker = everyone
+        .iter()
+        .copied()
+        .find(|&h| at_employer(&mut sim, h))
+        .expect("a household whose search today finds the sowing");
+    let worth = sim.with_ctx_for_tests(|pop, ctx| pop.job_worth_for_tests(ctx, seeker));
+    assert!(
+        matches!(worth, Some(TradeWorth::Food { kcal }) if kcal > 0.0),
+        "its food gone, the pay is food: {worth:?}"
+    );
+    set_grain(&mut sim, seeker, 5000.0);
+    assert!(at_employer(&mut sim, seeker), "the same work found");
+    let worth = sim.with_ctx_for_tests(|pop, ctx| pop.job_worth_for_tests(ctx, seeker));
+    assert!(
+        matches!(worth, Some(TradeWorth::Goods { hours }) if hours > 0.0),
+        "with a year's grain, the pay is goods: {worth:?}"
+    );
+}
+
 /// Changing vacancies (§6): what an employer offers is read when it is weighed, never kept with
 /// whom a search may weigh. A seeker's keyed searches find one employer short of reapers whenever
 /// they weigh it and nothing at another; once the first's reaping is covered and the second falls
@@ -915,13 +964,17 @@ fn a_detailed_save_mid_morning_at_the_harvest_lives_on_alike() {
     same(&sim, &loaded);
 }
 
-/// The world of a river too big to wade: world 5's village, twenty families sent, every
+/// The world of a river too big to wade: world 28's village, twenty families sent, every
 /// household given a field beside its home and every field growing; with its founding band's
 /// households and the newcomers', and the dry land within 2 km of the hearth (inside the work's
-/// straight line) that no walk reaches, across the river, nearest first.
+/// straight line) that no walk reaches, across the river, nearest first. World 28's hearth stands
+/// in the map's middle beside the valley's river (14.3 m³/s, against a ford's 3), its far bank
+/// 70 m off. World 5's until 2026-12-05: once brooks carried their own flow (§9, "Brooks carry
+/// their own flow"), every dry cell within 2 km of its hearth was reached round its river's entry
+/// at the map's edge, 1.4 km off (land 93 m across the river an hour's walk away).
 #[allow(clippy::type_complexity)]
 fn across_water() -> (Sim, Vec<PermanentId>, Vec<PermanentId>, Vec<(f32, f32)>) {
-    let mut sim = world(5, 512, 30, Vec::new());
+    let mut sim = world(28, 512, 30, Vec::new());
     tweak(&mut sim);
     sim.advance_minutes(DAY).expect("advances");
     let mut band: Vec<PermanentId> = sim.people().households.iter().map(|(_, x)| x.id).collect();
@@ -1412,10 +1465,12 @@ fn a_neighbours_reachable_employer_is_weighed_beside_idle_home_employers() {
 /// offers is on its other field, ripe longest, by its own settlement and beyond the walk. Whenever
 /// it is weighed it is passed over, never found and never spending a slot, lest a far one hide a
 /// near one (§6). Were another settlement's offer taken at any walk, the hand would be sent far
-/// from its own hearth for the work.
+/// from its own hearth for the work. On world 5; world 3's until 2026-12-05, when on generator 2
+/// (§9, "Brooks carry their own flow") no household of world 3 held two fields of the crop by the
+/// time its land held eight.
 #[test]
 fn a_neighbours_employer_listed_by_a_near_field_is_passed_over_for_work_beyond_the_walk() {
-    let mut sim = world(3, 768, 30, vec![30]);
+    let mut sim = world(5, 768, 30, vec![30]);
     tweak(&mut sim);
     for _ in 0..200 {
         if sim.land().fields.len() >= 8 {

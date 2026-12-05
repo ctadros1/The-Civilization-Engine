@@ -264,6 +264,13 @@ impl FireParams {
         Some(catch_kw * (1.0 - reference / x) / (1.0 - moisture.max(0.0) / x))
     }
 
+    /// Whether exposed fuel holding `moisture` of its dry mass can catch at all: below
+    /// `extinction_moisture`, by the same rule as [`Self::threshold`] (wire 1.122: the observer's
+    /// "too damp to catch").
+    pub fn catches_at(&self, moisture: f64) -> bool {
+        self.threshold(1.0, moisture).is_some()
+    }
+
     /// The chance a covering whose exposure is `store` against its threshold `threshold` catches
     /// within `minutes`.
     pub fn catch_chance(&self, store: f64, threshold: f64, minutes: f64) -> f64 {
@@ -894,6 +901,10 @@ pub(crate) mod tests {
         assert!(p.threshold(10.0, 0.25).expect("catches") > 15.0);
         assert_eq!(p.threshold(10.0, 0.4), None);
         assert_eq!(p.threshold(0.0, 0.1), None);
+        // Fuel catches below the moisture of extinction and not at or above it.
+        let x = p.extinction_moisture;
+        assert!(p.catches_at(0.0) && p.catches_at(x - 0.01));
+        assert!(!p.catches_at(x) && !p.catches_at(x + 0.01) && !p.catches_at(f64::NAN));
         // Dryness scales an ignition hazard the other way: 1 at the reference, more for drier
         // fuel, none at the moisture of extinction.
         assert!((p.ignition_scale(r) - 1.0).abs() < 1e-12);

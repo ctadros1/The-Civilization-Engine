@@ -218,37 +218,34 @@ impl Population {
         let to = [f64::from(fx), f64::from(fy)];
         let field_ground = civ_land::height_at(map, fx, fy);
         let mut best: Option<DitchPlan> = None;
-        for (r, reach) in map.reaches.iter().enumerate() {
-            for &c in &reach.cells {
-                let intake = [
-                    (f64::from(c % map.width) + 0.5) * cell,
-                    (f64::from(c / map.width) + 0.5) * cell,
-                ];
-                let length = (intake[0] - to[0]).hypot(intake[1] - to[1]);
-                if length <= 0.0 || length > dp.max_length_m {
-                    continue;
-                }
-                let water = civ_land::height_at(map, intake[0] as f32, intake[1] as f32);
-                let drop = water - field_ground + dp.depth_m / 2.0;
-                if drop / length < ctx.land_params.ditches.min_gradient {
-                    continue;
-                }
-                let net_h = gain_h * dp.life_years - dp.dig_hours(length);
-                if best.as_ref().is_some_and(|b| b.net_h >= net_h)
-                    || !line_clear(ctx, f.id, intake, to)
-                {
-                    continue;
-                }
-                best = Some(DitchPlan {
-                    field: f.id,
-                    reach: r as u32,
-                    intake,
-                    to,
-                    drop_m: drop,
-                    gain_h,
-                    net_h,
-                });
+        for (r, c) in intakes(map) {
+            let intake = [
+                (f64::from(c % map.width) + 0.5) * cell,
+                (f64::from(c / map.width) + 0.5) * cell,
+            ];
+            let length = (intake[0] - to[0]).hypot(intake[1] - to[1]);
+            if length <= 0.0 || length > dp.max_length_m {
+                continue;
             }
+            let water = civ_land::height_at(map, intake[0] as f32, intake[1] as f32);
+            let drop = water - field_ground + dp.depth_m / 2.0;
+            if drop / length < ctx.land_params.ditches.min_gradient {
+                continue;
+            }
+            let net_h = gain_h * dp.life_years - dp.dig_hours(length);
+            if best.as_ref().is_some_and(|b| b.net_h >= net_h) || !line_clear(ctx, f.id, intake, to)
+            {
+                continue;
+            }
+            best = Some(DitchPlan {
+                field: f.id,
+                reach: r,
+                intake,
+                to,
+                drop_m: drop,
+                gain_h,
+                net_h,
+            });
         }
         best
     }
@@ -402,4 +399,31 @@ pub(super) fn line_clear(ctx: &Ctx, field: PermanentId, a: [f64; 2], b: [f64; 2]
             && !ctx.land.wells.near(&point, 0)
             && !ctx.land.tips.near(&point, 0)
     })
+}
+
+/// The cells a ditch may take its water in at, each with the reach whose flow it draws: each
+/// reach's own cells, so a confluence draws the river it starts, never a brook that ends there.
+fn intakes(map: &WorldMap) -> impl Iterator<Item = (u32, u32)> + '_ {
+    map.reaches
+        .iter()
+        .enumerate()
+        .flat_map(|(r, reach)| reach.own_cells().iter().map(move |&c| (r as u32, c)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_ditch_taken_in_at_a_confluence_draws_the_river_it_starts() {
+        // A ditch whose intake is the confluence draws the river below it, never the brook
+        // that ends there (the first plan is kept on a tie, so a cell listed twice was the
+        // brook's).
+        let (map, confluence) = super::super::a_brook_joining_a_river();
+        let at: Vec<(u32, u32)> = intakes(&map).filter(|&(_, c)| c == confluence).collect();
+        assert_eq!(at, vec![(2, confluence)]);
+        // Every river cell is an intake once.
+        let river = map.water.iter().filter(|&&w| w == WATER_RIVER).count();
+        assert_eq!(intakes(&map).count(), river);
+    }
 }

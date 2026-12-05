@@ -232,6 +232,12 @@ export interface DayWeather {
   /** Rendered by the kernel: "a gentle breeze from the west-south-west, gusts to 7 m/s; thatch
    * drier than usual"; empty from an older host. */
   windWords: string;
+  /** The moisture at and above which exposed fuel does not catch at all, the people's fire rule
+   * (wire 1.122; ADR-0022 §14); 0 from an older host. */
+  fuelExtinction: number;
+  /** Whether today's fuel is too damp to catch, by the kernel's own rule: no covering catches
+   * from a neighbour's fire today (wire 1.122); false from an older host. */
+  fuelTooDamp: boolean;
 }
 
 /** One month's weather on the valley floor, beside what the month usually brings (wire 1.24). */
@@ -722,6 +728,16 @@ export interface SaveEntry {
   compatible: boolean;
   contentChanged: boolean;
   note: string;
+  /** Wire 1.119: the line the save is on, 0 for the line its world began, n for branch n (0 from
+   * an older kernel). */
+  branch: number;
+  /** Wire 1.119: the folder of the line its branch left ("" on a first line, for a branch made
+   * before 1.119, or from an older kernel). */
+  parentFolder: string;
+  /** Wire 1.119: the generation of the save its branch was loaded from (0 when unknown). */
+  fromGeneration: number;
+  /** Wire 1.119: that save's simulation minute (0 when unknown). */
+  fromSimMinute: number;
 }
 
 /** A walk: a route with the minutes after departure at each vertex (ADR-0003 §2). */
@@ -1247,6 +1263,11 @@ export interface PolityLine {
    * host).
    */
   projects: string[];
+  /**
+   * Wire 1.120 (plan §8 34, first item): the settlements it took in, by id, in the order taken;
+   * `held[i]` is the one `settlements[i + 1]` words ([] for none, and from an older host).
+   */
+  held: number[];
 }
 
 /** One election of a council (wire 1.77), in the kernel's words. */
@@ -1694,6 +1715,74 @@ export interface SettlementWealth {
    * households hold by whose issue. Empty where there is no coin.
    */
   coin: string[];
+  /**
+   * Wire 1.118 (plan §8 34): its people a year, oldest first, for each year ended since its
+   * founding, the latest hundred at most. Empty from an older host.
+   */
+  peopleYears: PeopleYear[];
+  /**
+   * Wire 1.121 (plan §8 34, eighth item; M8b slice CR): its travel as the kernel's tally holds
+   * it, the year before this one and this year so far, oldest first; a year with no day counted
+   * is left out. Empty from an older host.
+   */
+  travel: TravelYear[];
+}
+
+/**
+ * Wire 1.121: a settlement's year of travel as the kernel's tally holds it: its residents' days
+ * counted at midnight and the minutes a day they travelled, by what their household lives by and
+ * by purpose; trips by mode; waits at bottlenecks.
+ */
+export interface TravelYear {
+  /** The calendar year. */
+  year: number;
+  /** Residents' days counted, and the minutes a day they travelled on average. */
+  days: number;
+  minutesADay: number;
+  /** By what their household lives by ("farming households", "the young"), those with a day. */
+  groups: TravelGroup[];
+  /** By purpose ("farm", "fetch water"), the most minutes first. */
+  purposes: TravelTally[];
+  /** By mode ("on foot", "by boat", "by cart"), those with a trip. */
+  modes: TravelTally[];
+  /** Waits at bottlenecks of a minute or more, and their minutes. */
+  waits: number;
+  waitedMin: number;
+}
+
+/** Wire 1.121: residents of one kind in a year of travel. */
+export interface TravelGroup {
+  name: string;
+  days: number;
+  minutesADay: number;
+  /** The band their median day fell in, in the kernel's words ("15–30 min"; "" with no day). */
+  median: string;
+}
+
+/** Wire 1.121: trips of one purpose or mode in a year of travel. */
+export interface TravelTally {
+  name: string;
+  trips: number;
+  minutes: number;
+  /** Its minutes over every resident's day counted that year. */
+  minutesADay: number;
+}
+
+/**
+ * Wire 1.118 (plan §8 34, ADR-0018 §3): a settlement's people over one year, from its residents'
+ * histories. `start + born - died + came - went = end`, and a year's end is the next one's start.
+ */
+export interface PeopleYear {
+  /** The calendar year. */
+  year: number;
+  /** The minute the count begins: the year's first, or just after its founding. */
+  fromMinute: number;
+  start: number;
+  born: number;
+  died: number;
+  came: number;
+  went: number;
+  end: number;
 }
 
 export interface WealthInfo {
@@ -3947,6 +4036,10 @@ function saveEntries(list: W.SaveList): SaveEntry[] {
       compatible: s.compatible(),
       contentChanged: s.contentChanged(),
       note: s.note() ?? "",
+      branch: s.branch(),
+      parentFolder: s.parentFolder() ?? "",
+      fromGeneration: Number(s.fromGeneration()),
+      fromSimMinute: Number(s.fromSimMinute()),
     });
   }
   return out;
@@ -4080,6 +4173,8 @@ function dayWeather(w: W.DayWeather | null): DayWeather | null {
     fuelMoisture: w.fuelMoisture(),
     fuelUsual: w.fuelUsual(),
     windWords: w.windWords() ?? "",
+    fuelExtinction: w.fuelExtinction(),
+    fuelTooDamp: w.fuelTooDamp(),
   };
 }
 
@@ -4850,6 +4945,63 @@ function wealthSpread(s: W.WealthSpread): WealthSpread {
   };
 }
 
+function peopleYears(s: W.SettlementWealth): PeopleYear[] {
+  const out: PeopleYear[] = [];
+  for (let k = 0; k < s.peopleYearsLength(); k++) {
+    const y = s.peopleYears(k);
+    if (!y) continue;
+    out.push({
+      year: Number(y.year()),
+      fromMinute: Number(y.fromMinute()),
+      start: y.peopleStart(),
+      born: y.born(),
+      died: y.died(),
+      came: y.came(),
+      went: y.went(),
+      end: y.peopleEnd(),
+    });
+  }
+  return out;
+}
+
+function travelTally(t: W.TravelTally): TravelTally {
+  return { name: t.name() ?? "", trips: t.trips(), minutes: t.minutes(), minutesADay: t.minutesADay() };
+}
+
+function travelYears(s: W.SettlementWealth): TravelYear[] {
+  const out: TravelYear[] = [];
+  for (let k = 0; k < s.travelLength(); k++) {
+    const y = s.travel(k);
+    if (!y) continue;
+    const groups: TravelGroup[] = [];
+    for (let j = 0; j < y.groupsLength(); j++) {
+      const g = y.groups(j);
+      if (g) groups.push({ name: g.name() ?? "", days: g.days(), minutesADay: g.minutesADay(), median: g.median() ?? "" });
+    }
+    const purposes: TravelTally[] = [];
+    for (let j = 0; j < y.purposesLength(); j++) {
+      const t = y.purposes(j);
+      if (t) purposes.push(travelTally(t));
+    }
+    const modes: TravelTally[] = [];
+    for (let j = 0; j < y.modesLength(); j++) {
+      const t = y.modes(j);
+      if (t) modes.push(travelTally(t));
+    }
+    out.push({
+      year: Number(y.year()),
+      days: y.days(),
+      minutesADay: y.minutesADay(),
+      groups,
+      purposes,
+      modes,
+      waits: y.waits(),
+      waitedMin: y.waitedMin(),
+    });
+  }
+  return out;
+}
+
 function wealth(w: W.Wealth): WealthInfo {
   const settlements: SettlementWealth[] = [];
   for (let i = 0; i < w.settlementsLength(); i++) {
@@ -4887,6 +5039,8 @@ function wealth(w: W.Wealth): WealthInfo {
       history,
       loans: Array.from({ length: s.loansLength() }, (_, k) => s.loans(k) ?? ""),
       coin: Array.from({ length: s.coinLength() }, (_, k) => s.coin(k) ?? ""),
+      peopleYears: peopleYears(s),
+      travel: travelYears(s),
     });
   }
   return { rev: Number(w.rev()), regimeName: w.regimeName() ?? "", settlements };
@@ -5382,6 +5536,7 @@ function governmentInfo(w: W.Government): GovernmentInfo {
       }),
       capture: Array.from({ length: p.captureLength() }, (_, k) => p.capture(k) ?? ""),
       projects: Array.from({ length: p.projectsLength() }, (_, k) => p.projects(k) ?? ""),
+      held: Array.from({ length: p.heldLength() }, (_, k) => Number(p.held(k) ?? 0n)),
     });
   }
   const sieges: SiegeLine[] = [];

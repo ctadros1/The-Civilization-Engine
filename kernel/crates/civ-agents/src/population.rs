@@ -693,6 +693,9 @@ pub struct Population {
     /// Whether households may have been changed by hand since `settled` was last built
     /// ([`Population::forget_derived`]): it is built again before the world next advances.
     settled_stale: bool,
+    /// The households of each settlement that offer each good ([`market::OfferIndex`]).
+    /// Derived, never saved.
+    offer_index: std::sync::Mutex<market::OfferIndex>,
     homes: FastMap<PermanentId, HomeField>,
     /// The kinds of place gathering trips go to.
     places: Vec<Places>,
@@ -734,11 +737,16 @@ pub struct Population {
     /// large.
     drops: std::sync::Mutex<FastMap<(i32, i32, i32, i32), f64>>,
     /// Per household, the new ground it would mark out for a field, as found on a day against the
-    /// land as it then stood ([`site_inputs`]), with what that was read against ([`SiteStamp`]).
-    sites: FastMap<PermanentId, (i64, u64, Option<Site>, SiteStamp)>,
+    /// walking from home as it then stood ([`civ_land::Land::route_revision`]) and the land as it
+    /// then stood ([`site_inputs`]), with what that was read against ([`SiteStamp`]).
+    sites: FastMap<PermanentId, (i64, u64, u64, Option<Site>, SiteStamp)>,
     /// Counts every change to where households' homes stand: one founded or gone, or a home
     /// moved ([`SiteStamp`]). Derived.
     homes_moved: u64,
+    /// Per settlement, where its households' homes stand, in the order of its index
+    /// ([`Population::households_in`]), as they stood after `homes_moved` changes: read by every
+    /// field site's check ([`Population::site_homes`]) in place of every household. Derived.
+    settlement_homes: FastMap<PermanentId, (u64, Vec<(f32, f32)>)>,
     /// Per household with nothing under way, the building it would begin and where (a home, or a
     /// store or a workshop beside it), as found at its last plan ([`Population::site_today`]),
     /// on the day it was found. Derived.
@@ -815,6 +823,14 @@ pub struct Population {
     /// emptied when a field changes hands. Derived.
     field_index: FastMap<PermanentId, Vec<u32>>,
     fields_indexed: usize,
+    /// The buildings each household holds, by index into the land's buildings, in order, for the
+    /// first `buildings_indexed` of them, the last of which had the id `buildings_last`
+    /// ([`Self::buildings_of`]): buildings are only added at the end or taken out in place, so
+    /// while that one stands where it stood the index stands. Emptied when a building changes
+    /// hands. Derived.
+    building_index: FastMap<PermanentId, Vec<u32>>,
+    buildings_indexed: usize,
+    buildings_last: Option<PermanentId>,
     /// The first `fields_celled` fields by the square of [`FIELD_CELL_M`] their centre lies in
     /// ([`Self::fields_near`]): a field never moves or goes, so this is only added to, at
     /// midnight. Derived.
@@ -1066,8 +1082,9 @@ struct HomePlan {
 /// (`plans`), so theirs is the count with the last one's id, which a plot let go and another
 /// claimed the same day changes (the count alone stands); and the count of moves of households'
 /// homes; and the ground the household looks over, which its home's view can redraw within a day
-/// (floodwater changes what ground it can break, M6b slice BF). While these stand, a site found
-/// earlier in the day stands.
+/// (floodwater changes what ground it can break, M6b slice BF). While these stand, and the walking
+/// from home is what it was (the walk to each cell in reach, which a gate shut or a ford closed
+/// changes without moving that ground), a site found earlier in the day stands.
 type SiteStamp = (
     usize,
     (usize, Option<PermanentId>),
@@ -1122,6 +1139,25 @@ fn site_inputs(
     ground: Option<civ_land::RectCm>,
     homes: &[(f32, f32)],
 ) -> u64 {
+    site_inputs_near(land, ground, &homes_near(ground, homes))
+}
+
+/// The homes of `homes` near enough to `ground` to bear on a search for a field there, in order
+/// ([`farm::home_near_ground`]): one farther from the ground cannot change what it finds.
+fn homes_near(ground: Option<civ_land::RectCm>, homes: &[(f32, f32)]) -> Vec<(f32, f32)> {
+    homes
+        .iter()
+        .copied()
+        .filter(|&h| ground.is_some_and(|g| farm::home_near_ground(&g, h)))
+        .collect()
+}
+
+/// [`site_inputs`] with the homes near the ground already picked out ([`homes_near`]).
+fn site_inputs_near(
+    land: &civ_land::Land,
+    ground: Option<civ_land::RectCm>,
+    near: &[(f32, f32)],
+) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     let mut mix = |v: u64| {
         h ^= v;
@@ -1168,13 +1204,8 @@ fn site_inputs(
     // Only the homes near enough to bear on the search ([`farm::home_near_ground`]): one farther
     // from the ground cannot change what it finds, so a home made or moved there keeps the site
     // found (§8 24, seventh: an exact cut, ADR-0028 §1).
-    let near: Vec<(f32, f32)> = homes
-        .iter()
-        .copied()
-        .filter(|&h| ground.is_some_and(|g| farm::home_near_ground(&g, h)))
-        .collect();
     mix(near.len() as u64);
-    for &(x, y) in &near {
+    for &(x, y) in near {
         mix(u64::from(x.to_bits()) | (u64::from(y.to_bits()) << 32));
     }
     h
@@ -1881,11 +1912,13 @@ impl Population {
         if let Some(s) = settlement {
             self.settled.entry(s).or_default().insert(handle);
         }
+        self.offers_changed(handle);
         handle
     }
 
     /// Builds the settlement index from the households as they are.
     fn build_settled(&mut self) {
+        self.forget_offers();
         self.settled.clear();
         for (h, x) in self.households.iter() {
             if let Some(s) = x.settlement {
@@ -1907,6 +1940,7 @@ impl Population {
     /// Takes household `id` away, with its place in the indexes.
     pub(crate) fn take_household(&mut self, id: PermanentId) -> Option<Household> {
         let hd = self.hh_index.remove(&id)?;
+        self.offers_changed(hd);
         let gone = self.households.remove(hd)?;
         if let Some(s) = gone.settlement
             && let Some(set) = self.settled.get_mut(&s)
@@ -1997,6 +2031,8 @@ impl Population {
         self.steps.forget();
         self.priors.clear();
         self.sites.clear();
+        self.settlement_homes.clear();
+        self.buildings_moved();
         self.home_sites.clear();
         self.home_grounds
             .get_mut()
@@ -2698,6 +2734,8 @@ impl Population {
     pub fn forget_derived(&mut self) {
         self.forget_water_trips();
         self.sites.clear();
+        self.settlement_homes.clear();
+        self.buildings_moved();
         self.homes_moved += 1;
         self.at_hearth = None;
         self.known_pruned.clear();
@@ -2711,6 +2749,7 @@ impl Population {
             .clear();
         self.children_indexed = usize::MAX;
         self.settled_stale = true;
+        self.forget_offers();
     }
 
     /// Starts a person's life in the simulation: they decide what to do first.
@@ -2999,15 +3038,17 @@ impl Population {
     ) -> Option<Site> {
         let day = ctx.now.day_index();
         let home = self.homes.get(&field_key)?;
-        let (breakable, ground) = (&home.breakable, home.site_ground);
+        // The walking the cells in reach were timed on: a site found against other walking (a
+        // gate shut since, a ford closed) is found again.
+        let (ground, walked) = (home.site_ground, home.rev);
         let land: &civ_land::Land = ctx.land;
         let stamp = site_stamp(land, self.homes_moved, ground);
         let kept = self
             .sites
             .get(&hh.id)
-            .filter(|&&(seen, ..)| seen == day)
+            .filter(|&&(seen, on, ..)| seen == day && on == walked)
             .copied();
-        if let Some((_, read, site, at)) = kept
+        if let Some((_, _, read, site, at)) = kept
             && at == stamp
         {
             debug_assert_eq!(
@@ -3017,28 +3058,73 @@ impl Population {
             );
             return site;
         }
-        let homes = self.site_homes(land, hh);
-        let inputs = site_inputs(ctx.land, ground, &homes);
-        if let Some((_, at, site, _)) = kept
+        // The homes near enough its ground to bear on it, picked out once from its settlement's
+        // homes as kept since one last moved: what the site is keyed on, and all the search
+        // reads of homes (an exact cut, ADR-0028 §1: every home of the settlement was read from
+        // its household, then picked over twice, at every search).
+        let near = self.site_homes_near(land, hh, ground);
+        let inputs = site_inputs_near(land, ground, &near);
+        debug_assert_eq!(
+            inputs,
+            site_inputs(land, ground, &self.site_homes(land, hh)),
+            "the homes near a field site's ground differ from those of its settlement"
+        );
+        if let Some((_, _, at, site, _)) = kept
             && at == inputs
         {
-            self.sites.insert(hh.id, (day, inputs, site, stamp));
+            self.sites.insert(hh.id, (day, walked, inputs, site, stamp));
             return site;
         }
+        let breakable = &self.homes.get(&field_key)?.breakable;
+        let key = [ctx.seed, farm::PURPOSE_SITE, hh.id.get(), day as u64];
+        // Every candidate lies within the ground, so a home not near it is near none: the search
+        // finds the same among the homes near it as among all.
         let site = farm::find_site(
             ctx.map,
             ctx.nav,
             ctx.land,
             ctx.land_params,
             breakable,
-            &homes,
+            &near,
             ctx.params,
             crop,
-            &[ctx.seed, farm::PURPOSE_SITE, hh.id.get(), day as u64],
+            &key,
             hh.id,
         );
-        self.sites.insert(hh.id, (day, inputs, site, stamp));
+        debug_assert_eq!(
+            site,
+            farm::find_site(
+                ctx.map,
+                ctx.nav,
+                ctx.land,
+                ctx.land_params,
+                breakable,
+                &self.site_homes(land, hh),
+                ctx.params,
+                crop,
+                &key,
+                hh.id,
+            ),
+            "a home not near a field's ground bore on finding it"
+        );
+        self.sites.insert(hh.id, (day, walked, inputs, site, stamp));
         site
+    }
+
+    /// The new ground household `household` would mark out for a field now for the content's
+    /// crop, as its decisions find it ([`Population::site_for`]): its rectangle and the walk
+    /// there, minutes; for tests.
+    #[doc(hidden)]
+    pub fn field_site_for_tests(
+        &mut self,
+        ctx: &Ctx,
+        household: PermanentId,
+    ) -> Option<(civ_land::RectCm, f64)> {
+        let hh = self.household(household)?.clone();
+        let (field_key, _) = self.walking_field_of(ctx, (hh.id, hh.settlement, hh.home));
+        let crop = ctx.catalog.crops.get(ctx.params.farm.crop)?;
+        self.site_for(ctx, &hh, field_key, crop)
+            .map(|s| (s.rect, s.walk_min))
     }
 
     /// The fields household `household` works, in the land's order: those indexed, then any
@@ -3207,15 +3293,68 @@ impl Population {
         }
     }
 
+    /// Forgets the index of buildings by household: a building changed hands.
+    pub(crate) fn buildings_moved(&mut self) {
+        self.building_index.clear();
+        self.buildings_indexed = 0;
+        self.buildings_last = None;
+    }
+
+    /// Brings the index of buildings by household up to the land's buildings: those added since
+    /// are added to it, and it is made again if any it holds was taken out since.
+    fn index_buildings(&mut self, land: &civ_land::Land) {
+        let n = self.buildings_indexed;
+        let stands = n <= land.buildings.len()
+            && n.checked_sub(1).map(|i| land.buildings[i].id) == self.buildings_last;
+        if !stands {
+            self.buildings_moved();
+        }
+        for (i, b) in land
+            .buildings
+            .iter()
+            .enumerate()
+            .skip(self.buildings_indexed)
+        {
+            self.building_index
+                .entry(b.household)
+                .or_default()
+                .push(i as u32);
+        }
+        self.buildings_indexed = land.buildings.len();
+        self.buildings_last = land.buildings.last().map(|b| b.id);
+    }
+
+    /// The indices among the land's buildings of those of any of `households`, ascending: the
+    /// buildings a scan of them all finds of theirs, in its order (an exact cut, ADR-0028 §1:
+    /// a household's plan scanned every building of the world several times). The index must be
+    /// up to date ([`Self::index_buildings`]); checked against the scan under debug assertions.
+    fn buildings_of(&self, land: &civ_land::Land, households: &[PermanentId]) -> Vec<u32> {
+        debug_assert_eq!(self.buildings_indexed, land.buildings.len());
+        let mut out: Vec<u32> = households
+            .iter()
+            .filter_map(|h| self.building_index.get(h))
+            .flatten()
+            .copied()
+            .collect();
+        out.sort_unstable();
+        out.dedup();
+        debug_assert_eq!(
+            out,
+            (0..land.buildings.len() as u32)
+                .filter(|&i| households.contains(&land.buildings[i as usize].household))
+                .collect::<Vec<_>>(),
+            "a building changed hands without the index knowing"
+        );
+        out
+    }
+
     /// Where a new field for household `hh` keeps clear of: every home of its settlement (its
     /// own if it has none) and the settlement's hearth.
     fn site_homes(&self, land: &civ_land::Land, hh: &Household) -> Vec<(f32, f32)> {
         // Its settlement's households from the index, which lists them in the order a scan finds
         // them (M9b slice DJ); a household the index does not hold among them is looked for by
         // the scan, as before.
-        let indexed = hh
-            .settlement
-            .filter(|&s| self.households_in(s).any(|x| x.id == hh.id));
+        let indexed = self.settled_in(hh);
         let mut homes: Vec<(f32, f32)> = match indexed {
             Some(s) => self.households_in(s).map(|x| x.home).collect(),
             None => self
@@ -3236,20 +3375,90 @@ impl Population {
         homes
     }
 
+    /// The settlement whose index holds household `hh`, if its own does: looked up by its handle
+    /// rather than among every household of the settlement.
+    fn settled_in(&self, hh: &Household) -> Option<PermanentId> {
+        let indexed = hh.settlement.filter(|s| {
+            self.hh_index.get(&hh.id).is_some_and(|h| {
+                self.settled.get(s).is_some_and(|set| set.contains(h))
+                    && self.households.get(*h).is_some_and(|x| x.id == hh.id)
+            })
+        });
+        debug_assert_eq!(
+            indexed,
+            hh.settlement
+                .filter(|&s| self.households_in(s).any(|x| x.id == hh.id)),
+            "the index of households by settlement and by id disagree"
+        );
+        indexed
+    }
+
+    /// The homes of those a new field for household `hh` keeps clear of ([`Self::site_homes`])
+    /// near enough to `ground` to bear on a search there ([`homes_near`]), in order: its
+    /// settlement's homes read from those kept since the last change to where any home stands
+    /// (`homes_moved`) rather than from every household (an exact cut, ADR-0028 §1).
+    fn site_homes_near(
+        &mut self,
+        land: &civ_land::Land,
+        hh: &Household,
+        ground: Option<civ_land::RectCm>,
+    ) -> Vec<(f32, f32)> {
+        let Some(s) = self.settled_in(hh) else {
+            return homes_near(ground, &self.site_homes(land, hh));
+        };
+        let moved = self.homes_moved;
+        let stale = self
+            .settlement_homes
+            .get(&s)
+            .is_none_or(|(at, _)| *at != moved);
+        if stale {
+            let homes: Vec<(f32, f32)> = self.households_in(s).map(|x| x.home).collect();
+            self.settlement_homes.insert(s, (moved, homes));
+        }
+        let hearth = land
+            .settlements
+            .iter()
+            .filter(|x| x.id == s)
+            .map(|x| x.hearth_m);
+        let near: Vec<(f32, f32)> = self
+            .settlement_homes
+            .get(&s)
+            .map_or(&[][..], |(_, h)| h.as_slice())
+            .iter()
+            .copied()
+            .chain(hearth)
+            .filter(|&h| ground.is_some_and(|g| farm::home_near_ground(&g, h)))
+            .collect();
+        #[cfg(debug_assertions)]
+        {
+            let bits = |v: &[(f32, f32)]| -> Vec<(u32, u32)> {
+                v.iter().map(|h| (h.0.to_bits(), h.1.to_bits())).collect()
+            };
+            debug_assert_eq!(
+                bits(&near),
+                bits(&homes_near(ground, &self.site_homes(land, hh))),
+                "a home moved without `homes_moved` counting it"
+            );
+        }
+        near
+    }
+
     /// What each stage of `building` needs (expanded once per building), its first stage also
     /// `levelling_h` of levelling its plot (ADR-0010 §2).
     fn needs_of(
         &mut self,
         building: &Building,
         def: &crate::params::BuildingDef,
-        levelling_h: f64,
+        levelling_h: impl FnOnce() -> f64,
     ) -> Option<Vec<StageNeeds>> {
         if let Some(n) = self.stage_needs.get(&building.id) {
             return Some(n.clone());
         }
         let mut needs = build::stage_needs(&building.spec, def)?;
         if let Some(first) = needs.first_mut() {
-            first.labour_h += levelling_h;
+            // Worked out only when they are expanded (an exact cut, ADR-0028 §1: it reads every
+            // earthwork, at every plan of a building under way).
+            first.labour_h += levelling_h();
         }
         self.stage_needs.insert(building.id, needs.clone());
         Some(needs)
@@ -3274,14 +3483,23 @@ impl Population {
     /// condition, of all its standing buildings someone in it can work on
     /// ([`condition::repair_of`]). Wanted, like any building, by the roof deadline. `None` when
     /// nothing of its shows.
-    fn upkeep_plan(&mut self, ctx: &Ctx, hh: &Household) -> Option<HomePlan> {
+    /// `asking` are the households that asked it to mend for them, whose people may not
+    /// (research 11-04 §1.6): their buildings are weighed beside its own. `theirs` are the indices
+    /// of its buildings and theirs, ascending ([`Self::buildings_of`]).
+    fn upkeep_plan(
+        &mut self,
+        ctx: &Ctx,
+        hh: &Household,
+        asking: &[PermanentId],
+        theirs: &[u32],
+    ) -> Option<HomePlan> {
         let catalog = ctx.catalog;
-        // The households that asked it to mend for them, whose people may not (research 11-04
-        // §1.6): their buildings are weighed beside its own.
-        let asking = self.asking_to_mend(ctx, hh.id);
         // How far gone, the building's index and its program's.
         let mut best: Option<(f64, usize, usize)> = None;
-        for (i, b) in ctx.land.buildings.iter().enumerate() {
+        for (i, b) in theirs
+            .iter()
+            .map(|&i| (i as usize, &ctx.land.buildings[i as usize]))
+        {
             if (b.household != hh.id && !asking.contains(&b.household))
                 || !b.finished()
                 || !b.standing()
@@ -3346,12 +3564,19 @@ impl Population {
     ) -> Result<HomePlan, Reason> {
         let catalog = ctx.catalog;
         let dwelling = |b: &Building| catalog.is_dwelling(&b.spec.program);
+        // Its buildings, and those of the households asking it, from the index (an exact cut,
+        // ADR-0028 §1), in the order a scan of every building finds them.
+        self.index_buildings(ctx.land);
+        let own = self.buildings_of(ctx.land, &[hh.id]);
+        let buildings = |list: &[u32]| {
+            list.iter()
+                .map(|&i| &ctx.land.buildings[i as usize])
+                .collect::<Vec<_>>()
+        };
         // The floor of the finished home it lives in, if it has one (a ruin is none).
         let mut home: Option<f64> = None;
-        for b in ctx
-            .land
-            .buildings
-            .iter()
+        for b in buildings(&own)
+            .into_iter()
             .filter(|b| b.household == hh.id && b.finished() && b.standing() && dwelling(b))
         {
             let floor = build::floor_m2(&b.spec);
@@ -3360,14 +3585,18 @@ impl Population {
         // The households that asked it for help with their building work (research 11-04 §1.6):
         // a first home of theirs under way is worked on beside its own.
         let asking = self.asking_to_mend(ctx, hh.id);
+        let theirs = if asking.is_empty() {
+            own
+        } else {
+            let mut whose = asking.clone();
+            whose.push(hh.id);
+            self.buildings_of(ctx.land, &whose)
+        };
         // Its building under way that it can work on, a home first; one nobody in it can work on
         // waits, and holds nothing else up. Then a home under way of a household that asked it,
         // if someone of it may do the work.
-        let under_way = ctx
-            .land
-            .buildings
-            .iter()
-            // Whose it is first: the cheapest test, of every building in the world.
+        let under_way = buildings(&theirs)
+            .into_iter()
             .filter(|b| b.household == hh.id || asking.contains(&b.household))
             .filter(|b| {
                 !b.finished()
@@ -3380,7 +3609,7 @@ impl Population {
             let def = catalog
                 .building_index(&b.spec.program)
                 .ok_or(Reason::NoPlace)?;
-            let levelling = levelling_h(ctx.land, b.plot, ctx.params);
+            let levelling = || levelling_h(ctx.land, b.plot, ctx.params);
             let needs = self
                 .needs_of(b, &catalog.buildings[def], levelling)
                 .ok_or(Reason::NoPlace)?;
@@ -3396,7 +3625,7 @@ impl Population {
             });
         }
         // Then upkeep, before anything new.
-        if let Some(plan) = self.upkeep_plan(ctx, hh) {
+        if let Some(plan) = self.upkeep_plan(ctx, hh, &asking, &theirs) {
             return Ok(plan);
         }
         let unbuilt = if home.is_some() {
@@ -3584,8 +3813,10 @@ impl Population {
     ) -> Option<HomePlan> {
         let catalog = ctx.catalog;
         let day = ctx.now.day_index();
+        self.index_buildings(ctx.land);
         for &a in asking {
-            let housed = ctx.land.buildings.iter().any(|b| {
+            let housed = self.buildings_of(ctx.land, &[a]).iter().any(|&i| {
+                let b = &ctx.land.buildings[i as usize];
                 b.household == a
                     && catalog.is_dwelling(&b.spec.program)
                     && (!b.finished() || b.standing())
@@ -9542,7 +9773,7 @@ impl Population {
             return;
         }
         let levelling = levelling_h(ctx.land, ctx.land.buildings[bi].plot, params);
-        let Some(needs) = self.needs_of(&ctx.land.buildings[bi], def, levelling) else {
+        let Some(needs) = self.needs_of(&ctx.land.buildings[bi], def, || levelling) else {
             return;
         };
         let expansion = self.expansion_of(&ctx.land.buildings[bi], def);
@@ -10849,6 +11080,58 @@ impl Population {
                     .is_some_and(|q| techniques.iter().any(|&t| q.knows(t)))
             })
     }
+}
+
+/// A flat 32-cell map where a brook from the west (reach 0) joins a river running north to
+/// south down column 16 at row 15, the river's upper reach (1) ending there too and its lower
+/// (2) starting there, as generation lists them (ids rise with area); and the confluence cell.
+#[cfg(test)]
+fn a_brook_joining_a_river() -> (WorldMap, u32) {
+    use civ_world::{RiverReach, Terminus};
+    let (w, h) = (32u32, 32u32);
+    let n = (w * h) as usize;
+    let river =
+        |rows: std::ops::RangeInclusive<u32>| -> Vec<u32> { rows.map(|y| y * w + 16).collect() };
+    let confluence = 15 * w + 16;
+    let brook: Vec<u32> = (0..16).map(|x| 15 * w + x).chain([confluence]).collect();
+    let mut water = vec![WATER_LAND; n];
+    for &c in river(0..=31).iter().chain(&brook) {
+        water[c as usize] = WATER_RIVER;
+    }
+    let reach = |id, cells, downstream, terminus, q: f32| RiverReach {
+        id,
+        cells,
+        downstream,
+        terminus,
+        order: 1,
+        discharge_m3s: q,
+        width_m: q.sqrt(),
+        drainage_area_km2: q,
+    };
+    let map = WorldMap {
+        width: w,
+        height: h,
+        cell_size_m: 8.0,
+        sea_level_m: 0.0,
+        elevation: vec![100.0; n],
+        receivers: vec![8; n],
+        water,
+        lake_id: vec![0; n],
+        lakes: Vec::new(),
+        reaches: vec![
+            reach(0, brook, Some(2), Terminus::Junction, 0.5),
+            reach(1, river(0..=15), Some(2), Terminus::Junction, 40.0),
+            reach(2, river(15..=31), None, Terminus::Outlet, 41.0),
+        ],
+        inflows: Vec::new(),
+        climate: civ_world::Climate {
+            precipitation_mm_per_yr: 800.0,
+            evapotranspiration_mm_per_yr: 500.0,
+            lake_evaporation_mm_per_yr: 900.0,
+        },
+        drainage_area_m2: vec![64.0; n],
+    };
+    (map, confluence)
 }
 
 #[cfg(test)]

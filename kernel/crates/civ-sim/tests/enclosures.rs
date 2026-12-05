@@ -157,7 +157,10 @@ fn an_enclosure_change_that_bars_nothing_is_laid_once() {
 
 #[test]
 fn a_standing_line_is_climbed_slowly_an_open_gate_is_walked_through_and_a_shut_one_is_not() {
-    let mut sim = village(3);
+    // A world whose way out leaves on the gate's side, so going round by the open gate is quicker
+    // than climbing the line (on generator 2's seed 3 the way out is short and straight, and a
+    // climb beats walking round to a gate on the far side).
+    let mut sim = village(16);
     sim.advance_minutes(DAY).expect("lives");
     let radius = 8.0 * sim.map().cell_size_m;
     let (mut enclosure, home, outside) = site(&mut sim, radius);
@@ -949,4 +952,41 @@ fn a_band_camped_by_a_line_that_stays_shut_goes_home_one_by_one() {
         seen.len() >= 3,
         "they went home in more than one step: {seen:?}"
     );
+}
+
+/// A field site found earlier in the day is found again once the walk to its ground changes:
+/// here a village behind its palisade, each of its households raided by the other village's
+/// people, shuts its gates at dusk, so the ground outside the line is a climb away. Before, the
+/// site kept for the day was keyed on what lay on its ground and the box round the ground in
+/// reach, not on the walking to it, so the site found while the gates stood open stood once they
+/// were shut, where a world saved and loaded then found its ground against the walk as it is
+/// (ADR-0011 §5).
+#[test]
+fn a_field_site_kept_for_the_day_is_found_again_when_the_walk_to_its_ground_changes() {
+    let mut sim = two_villages(3);
+    sim.advance_minutes(DAY).expect("lives");
+    let (a, b) = (sim.land().settlements[0].id, sim.land().settlements[1].id);
+    let (raiders, raided_here) = (households_of(&sim, a), households_of(&sim, b));
+    let law = sim.allocate_id_for_tests();
+    raise_whole(&mut sim, b, law);
+    until(&mut sim, 21 * 60);
+    for &h in &raided_here {
+        raided(&mut sim, raiders[0], a, h, 5_000.0);
+    }
+    let household = raided_here[0];
+    let site =
+        |sim: &mut Sim| sim.with_ctx_for_tests(|pop, ctx| pop.field_site_for_tests(ctx, household));
+    let open = site(&mut sim).expect("ground for a field");
+    sim.with_ctx_for_tests(|pop, ctx| pop.keep_gates_for_tests(ctx));
+    sim.lay_decks_for_tests();
+    let shut = site(&mut sim).expect("ground for a field");
+    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("temp dir");
+    let saves =
+        commons_persist::SaveDir::create(dir.path(), civ_schema::SAVE_EXTENSION).expect("dir");
+    let saved =
+        persist::save(&mut sim, &saves, commons_persist::SaveKind::Manual, "site").expect("saves");
+    let mut loaded = persist::load(&saved.path, content()).expect("loads");
+    let found = site(&mut loaded).expect("ground for a field");
+    assert_ne!(found, open, "the walk to it changed what is found");
+    assert_eq!(shut, found, "as a world loaded now finds it");
 }

@@ -1,4 +1,4 @@
-# Brief: grades for three report-only dashboard rows
+# Brief: grades for report-only dashboard rows
 
 Status: **proposed** (2026-12-04). Written by Claude under standing owner authority. The rows'
 criteria are the owner's, so nothing here changes a grade until the owner chooses. Source: plan
@@ -85,3 +85,84 @@ with tens; compact preindustrial settlements and districts with hundreds".
 - The floods row cites 03-07 §2 and §4 instead of 12-05 §2.
 - The zero fields lost is recorded in §8 as a probe to run: why no flood lies five days on a
   field in any lived world.
+
+## 5. Two more rows: Travel and Justice (added 2026-12-04)
+
+Added for plan §8 32, tenth item. As above, the criteria are the owner's; nothing changes a
+grade until the owner chooses. Both rows are gray today (`travel` and `justice` in
+`dashboard.rs`).
+
+| Row | Reading: 47107697757 | Reading: 47177094014 |
+|---|---|---|
+| Travel | averages a day: workshop households 37 min, farming 46, other 74, the young 12; all on foot; no waits | workshop 37, farming 43, other 44, the young 13; all on foot; no waits |
+| Justice | 3,404 cases before the gathering and 300 before forums; 3,314 of them for a breach of a stubble law; 2,215 found, 65 not found, 1,112 unheard, 294 lapsed, 10 settled, 8 withdrawn; 2.5 days to closure | 2,765 and 117; 2,472 for a stubble law; 2,062 found, 110 not found, 445 unheard, 242 lapsed, 16 settled, 8 withdrawn; 1 law struck down; 2.3 days |
+
+### Travel (12-05 §2.3)
+
+12-05 §2.3 gives 45–90 minutes a person a day as a *sensitivity range*, "never a compulsory
+allocation or hard cap", with low confidence, drawn from towns. A village's fields and water are
+near, so a shorter day is expected.
+
+- **Green:** every household group's average day lies between 15 and 180 minutes. That is twice
+  as wide as 12-05's range on each side: it catches people who never leave home or who walk most
+  of the day, not a village that walks less than a town.
+- **Amber:** any group outside it.
+- **The young, mode shares and waits stay reported.** Children's travel is not adults' (no
+  source gives theirs), and no source gives a share for the others in a village.
+- **Today:** green (37 to 74 minutes).
+
+### Justice (09-07 §1.1, §2.2)
+
+09-07 gives no rate at which villages go to law. Its one measured share (§2.2: of people with a
+legal problem, 17 % approached any third party, court or not) is for modern problems, not for
+breaches of a village law.
+
+- **Claude's recommendation: keep the row gray,** and add to its words the share of cases that
+  come from the one law most often broken.
+- **Why:** in both runs about 97 % of the gathering's cases are breaches of a stubble law (3,314
+  of 3,404, and 2,472 of 2,765). Bringing one is already weighed: each grown witness weighs their
+  stance on the law and the norms they hold against the cost of reporting and their regard for
+  the gleaner (`weigh_stubble_cases`), and only the keenest brings it. Whether that leaves the
+  share 09-07 §1.1 leads one to expect (people ignore, avoid or negotiate first) is a question
+  for a probe: breaches known (`compliance.broken`) against cases brought. Not a grade.
+- **The probe (2026-12-04, scratch `claude/yield-probe`, `yield_probe --justice`; world 1 of
+  long run 47177094014, its seat's polity as it stood when it emptied):** the 97 % is
+  structural, not a rate of going to law. Of the village laws broken, only a stubble law's
+  breach can become a case: the curfew was broken 7,739 times and the three laws refusing tips
+  1,185 to 1,811 times each, with no case under any (curfews keep no sanction by the forums'
+  design, §9's sixth answer; a refused tip is counted, not heard). Under the stubble law, of 277
+  breaches known, 129 (47 %) were seen by someone, 69 brought (54 % of those seen, 25 % of all),
+  60 left unbrought past the days a taking is remembered, and 23 found (8 % of all); a seen
+  breach had 3.2 witnesses, and a case came a mean 79 days after it. That most breaches never
+  reach a forum is what 09-07 §1.1 leads one to expect. So the row's words should name the share
+  as the one law with a way to a case, and a grade on one law's share would grade the design,
+  not the world. The five worlds' figures come with the paired dashboard runs of §8 32's
+  fourteenth item, whose saves are kept from year 44.
+- **If the owner wants a grade anyway:** amber when one law accounts for more than half of all
+  cases in a world that passed more than one law, green otherwise. That would be amber today.
+
+
+## 6. One more row: Vital rates (added 2026-12-04; plan §8 35, tenth item)
+
+The row (built 2026-12-04, `535bd03e`) is gray. It is where a world that falls shows while
+Population stays green, so a grade has a use. Readings: the room-48 paired dashboard (run
+47403335895), all five worlds, fifty years.
+
+| Measure | Today | Research |
+|---|---|---|
+| Life expectancy at birth | 31.7 to 34.9 years | 20–35 for early farming, 25–40 established (05-01 §2.1; "calibration search ranges", not observed limits) |
+| Deaths before one, a thousand born | 159 to 215 | 150–300 (05-01 §2.1) |
+| A world's worst year, share of its people dying | 6.1 to 12.1 % against a mean of 2.7 to 3.1 % | a severe famine near 4.6 % excess deaths over months (05-02 §4.4, Somalia 2010–12) |
+| Mothers dead in childbirth | 9 in 1,388 births; none attended in any world | ADR-0035's revisit needs attended births: not checkable here |
+
+- **Claude's recommendation: grade the row on the worst year only,** and keep the rest reported.
+  - **Green:** in every world, the worst year's deaths are within its mean yearly deaths plus
+    05-02's severe-famine excess (about 4.6 points).
+  - **Amber:** any world beyond it: a year worse than the research's severe famine.
+  - **Why the worst year alone:** life expectancy and infant deaths are wide calibration ranges
+    that today's worlds sit inside; grading them would add a row that cannot fail for the
+    reasons that matter. The worst year is what the Population row misses (a world falling from
+    106 to 25 in a year stayed green).
+  - **Today:** amber (world 1: 12.1 % against 3.1 % + 4.6). The other four green.
+- **Not graded:** births attended and maternal deaths (no world attends a birth; only the M10
+  demo can test ADR-0035's condition).

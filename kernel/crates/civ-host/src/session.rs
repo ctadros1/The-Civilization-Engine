@@ -2,7 +2,10 @@
 //! the recovery offer, the save list, and safe resolution of save paths sent by clients.
 //!
 //! Layout: `<saves>/<world-slug>-<id8>/g##########-<kind>.tcesave`, plus `<saves>/.session.json`
-//! while a host is running.
+//! while a host is running. A world loaded from a save that was not its folder's newest lives on in
+//! a branch folder, `<world-slug>-<id8>-b<n>`, so its autosaves never prune the line it left
+//! (plan §2 core loop 7). A branch folder keeps `branch.json` beside its saves: where it left its
+//! parent line. Its generations go on from the save it was loaded from.
 
 use std::fs;
 use std::io;
@@ -18,6 +21,8 @@ use crate::protocol::{RecoveryOffer, SaveEntry};
 
 const MARKER: &str = ".session.json";
 const MARKER_TEMP: &str = ".session.json.tmp";
+const BRANCH: &str = "branch.json";
+const BRANCH_TEMP: &str = "branch.json.tmp";
 /// Most saves the save browser lists.
 pub const MAX_LISTED: usize = 500;
 
@@ -74,6 +79,55 @@ impl SessionMarker {
     }
 }
 
+/// Where a branch left its parent line (plan §2 core loop 7), kept in the branch folder's
+/// `branch.json`. It is a remark for the save browser, never needed to load a save: a branch made
+/// before it was written has none, and one that cannot be read is ignored.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BranchOrigin {
+    /// The folder of the line it left, relative to the saves root.
+    pub parent_folder: String,
+    /// The save it was loaded from, relative to the saves root.
+    pub from_file: String,
+    /// That save's generation: the branch's first save is the next.
+    pub from_generation: u64,
+    /// That save's simulation time, minutes.
+    pub from_sim_minute: i64,
+}
+
+impl BranchOrigin {
+    /// The record of branch folder `dir`; `None` if it has none or it cannot be read.
+    pub fn read(dir: &Path) -> Option<BranchOrigin> {
+        let text = fs::read_to_string(dir.join(BRANCH)).ok()?;
+        serde_json::from_str(&text).ok()
+    }
+
+    /// Writes the record into branch folder `dir` through a temp file and a rename, so it is
+    /// never half-written.
+    pub fn write(&self, dir: &Path) -> io::Result<()> {
+        let temp = dir.join(BRANCH_TEMP);
+        fs::write(
+            &temp,
+            serde_json::to_vec_pretty(self).map_err(io::Error::other)?,
+        )?;
+        fs::rename(&temp, dir.join(BRANCH))
+    }
+}
+
+/// Removes a world's folder left with no save in it (a branch opened and left unsaved), with its
+/// branch record. A folder holding any save, or anything else, stays.
+pub fn remove_if_unsaved(dir: &Path) {
+    if !dir.is_dir() {
+        return;
+    }
+    let unsaved = SaveDir::create(dir, SAVE_EXTENSION)
+        .and_then(|d| d.scan())
+        .is_ok_and(|files| files.is_empty());
+    if unsaved {
+        let _ = fs::remove_file(dir.join(BRANCH));
+        let _ = fs::remove_dir(dir);
+    }
+}
+
 /// `path` relative to `root`, with `/` separators; `None` if it is not under `root`.
 pub fn relative(root: &Path, path: &Path) -> Option<String> {
     let rel = path.strip_prefix(root).ok()?;
@@ -116,6 +170,59 @@ pub fn resolve(root: &Path, file: &str) -> Result<PathBuf, PathError> {
     }
 }
 
+/// The folder of a world's branch `n`, beside `base`, the folder its first line lives in.
+pub fn branch_dir_name(base: &str, n: u32) -> String {
+    format!("{base}-b{n}")
+}
+
+/// The branch a folder named by [`branch_dir_name`] holds: `n` for `<world>-<id8>-b<n>`, 0 for
+/// a world's first line and any other folder.
+pub fn branch_number(folder: &str) -> u32 {
+    let Some((base, n)) = folder.rsplit_once("-b") else {
+        return 0;
+    };
+    let id = base.rsplit_once('-').map_or("", |(_, id)| id);
+    let id_like = id.len() == 8 && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+    let number_like = !n.is_empty() && !n.starts_with('0') && n.bytes().all(|b| b.is_ascii_digit());
+    if id_like && number_like {
+        n.parse().unwrap_or(0)
+    } else {
+        0
+    }
+}
+
+/// The first branch folder of `base` not yet under `root`.
+pub fn new_branch_dir(root: &Path, base: &str) -> String {
+    let mut n = 1;
+    while root.join(branch_dir_name(base, n)).exists() {
+        n += 1;
+    }
+    branch_dir_name(base, n)
+}
+
+/// Whether `path` is the newest save in its folder, crash snapshots aside (they are kept for
+/// diagnosis, never lived on). Living on from the newest save carries its line on in place; from
+/// any other, the line's later saves would be pruned, so the world must branch. A folder that
+/// cannot be read counts as not newest.
+pub fn is_newest_in_folder(path: &Path) -> bool {
+    let (Some(dir), Some(name)) = (path.parent(), path.file_name().and_then(|n| n.to_str())) else {
+        return false;
+    };
+    let Ok(dir) = SaveDir::create(dir, SAVE_EXTENSION) else {
+        return false;
+    };
+    let Some((generation, _)) = dir.parse_file_name(name) else {
+        return false;
+    };
+    dir.scan().is_ok_and(|files| {
+        files
+            .iter()
+            .rev()
+            .find(|g| g.kind != SaveKind::Crash)
+            .is_some_and(|newest| newest.generation == generation)
+    })
+}
+
 /// Every save under `root`, newest first (at most [`MAX_LISTED`]). Reads headers and the `meta`
 /// section only.
 pub fn list_saves(root: &Path, content: &ContentRegistry) -> io::Result<Vec<SaveEntry>> {
@@ -138,6 +245,10 @@ pub fn list_saves(root: &Path, content: &ContentRegistry) -> io::Result<Vec<Save
             continue;
         }
         let dir = SaveDir::create(entry.path(), SAVE_EXTENSION)?;
+        let branch = branch_number(dir_name);
+        let left = (branch > 0)
+            .then(|| BranchOrigin::read(dir.path()))
+            .flatten();
         for generation in dir.scan()? {
             let Some(file_name) = generation.path.file_name().and_then(|n| n.to_str()) else {
                 continue;
@@ -157,6 +268,8 @@ pub fn list_saves(root: &Path, content: &ContentRegistry) -> io::Result<Vec<Save
                 compatible: summary.compatible,
                 content_changed: summary.content_changed,
                 note: summary.note,
+                branch,
+                left: left.clone(),
             });
         }
     }
@@ -275,6 +388,72 @@ mod tests {
             Some(SessionMarker::default()),
             "a damaged marker still means an unclean exit"
         );
+    }
+
+    #[test]
+    fn branch_folders_are_numbered_from_their_names() {
+        assert_eq!(branch_number("old-river-valley-3f9a12c0"), 0);
+        assert_eq!(branch_number("old-river-valley-3f9a12c0-b1"), 1);
+        assert_eq!(branch_number("world-abababab-b12"), 12);
+        assert_eq!(branch_number(&branch_dir_name("w-0123abcd", 7)), 7);
+        // Names that only look like a branch.
+        for folder in [
+            "plan-b-3f9a12c0",
+            "side-b2-3f9a12c0",
+            "w-3f9a12c0-b0",
+            "w-3f9a12c0-b01",
+            "w-3F9A12C0-b1",
+            "w-3f9a12c-b1",
+            "w-3f9a12c0-b",
+            "b1",
+        ] {
+            assert_eq!(branch_number(folder), 0, "{folder}");
+        }
+    }
+
+    #[test]
+    fn a_branch_record_round_trips_and_a_damaged_one_is_ignored() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let branch = dir.path();
+        assert_eq!(BranchOrigin::read(branch), None, "an older branch has none");
+        let origin = BranchOrigin {
+            parent_folder: "w-0123abcd".to_owned(),
+            from_file: "w-0123abcd/g0000000005-auto.tcesave".to_owned(),
+            from_generation: 5,
+            from_sim_minute: 1_234,
+        };
+        origin.write(branch).expect("writes");
+        assert_eq!(BranchOrigin::read(branch), Some(origin));
+        assert!(!branch.join(BRANCH_TEMP).exists());
+        fs::write(branch.join(BRANCH), b"{ not json").expect("write");
+        assert_eq!(BranchOrigin::read(branch), None);
+    }
+
+    #[test]
+    fn only_a_folder_with_no_save_is_removed() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let root = dir.path();
+        let unsaved = root.join("w-0123abcd-b1");
+        fs::create_dir_all(&unsaved).expect("mkdir");
+        BranchOrigin::default().write(&unsaved).expect("writes");
+        remove_if_unsaved(&unsaved);
+        assert!(
+            !unsaved.exists(),
+            "a branch left unsaved goes, record and all"
+        );
+
+        let saved = root.join("w-0123abcd-b2");
+        fs::create_dir_all(&saved).expect("mkdir");
+        BranchOrigin::default().write(&saved).expect("writes");
+        fs::write(saved.join("g0000000006-crash.tcesave"), b"x").expect("write");
+        remove_if_unsaved(&saved);
+        assert!(
+            saved.join(BRANCH).is_file(),
+            "a folder with a save keeps all"
+        );
+
+        remove_if_unsaved(&root.join("never-made"));
+        assert!(!root.join("never-made").exists(), "nothing is created");
     }
 
     #[test]

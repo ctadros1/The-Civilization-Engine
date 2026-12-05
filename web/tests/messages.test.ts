@@ -263,6 +263,10 @@ describe("decoders", () => {
     W.DayWeather.addFuelMoisture(b, 0.25);
     W.DayWeather.addFuelUsual(b, 0.125);
     W.DayWeather.addWindWords(b, windWords);
+    // Wire 1.122: the moisture of extinction and whether today's fuel stands at it (the kernel's
+    // verdict, decoded as sent).
+    W.DayWeather.addFuelExtinction(b, 0.25);
+    W.DayWeather.addFuelTooDamp(b, true);
     const weather = W.DayWeather.endDayWeather(b);
     W.Clock.startClock(b);
     W.Clock.addMinute(b, 85_320n);
@@ -329,6 +333,8 @@ describe("decoders", () => {
         fuelMoisture: 0.25,
         fuelUsual: 0.125,
         windWords: "a gentle breeze from the west, gusts to 7 m/s; thatch damp",
+        fuelExtinction: 0.25,
+        fuelTooDamp: true,
       },
       litHomes: 3,
       firstLampMinute: 4_000,
@@ -993,6 +999,28 @@ describe("decoders", () => {
     const loans = W.SettlementWealth.createLoansVector(b, [
       b.createString("Wren's household owes Mira's household 40 kg of grain, lent on 3 May of year 2, due on 9 September of year 2"),
     ]);
+    // Wire 1.118: its people a year.
+    const peopleYears = W.SettlementWealth.createPeopleYearsVector(b, [
+      W.PeopleYear.createPeopleYear(b, 1n, 87_000n, 30, 2, 1, 0, 0, 31),
+      W.PeopleYear.createPeopleYear(b, 2n, 525_600n, 31, 3, 2, 4, 1, 35),
+    ]);
+    // Wire 1.121: its travel, this year so far.
+    const group = W.TravelGroup.createTravelGroup(b, b.createString("farming households"), 40, 52.5, b.createString("45–60 min"));
+    const farm = W.TravelTally.createTravelTally(b, b.createString("farm"), 30, 1200, 30);
+    const foot = W.TravelTally.createTravelTally(b, b.createString("on foot"), 61, 2100, 52.5);
+    const travel = W.SettlementWealth.createTravelVector(b, [
+      W.TravelYear.createTravelYear(
+        b,
+        3n,
+        40,
+        52.5,
+        W.TravelYear.createGroupsVector(b, [group]),
+        W.TravelYear.createPurposesVector(b, [farm]),
+        W.TravelYear.createModesVector(b, [foot]),
+        2,
+        3.5,
+      ),
+    ]);
     W.SettlementWealth.startSettlementWealth(b);
     W.SettlementWealth.addSettlement(b, 3n);
     W.SettlementWealth.addName(b, place);
@@ -1000,6 +1028,8 @@ describe("decoders", () => {
     W.SettlementWealth.addHouseholds(b, households);
     W.SettlementWealth.addHistory(b, history);
     W.SettlementWealth.addLoans(b, loans);
+    W.SettlementWealth.addPeopleYears(b, peopleYears);
+    W.SettlementWealth.addTravel(b, travel);
     const settlement = W.SettlementWealth.endSettlementWealth(b);
     const regime = b.createString("Village fields");
     const list = W.Wealth.createSettlementsVector(b, [settlement]);
@@ -1020,6 +1050,22 @@ describe("decoders", () => {
     expect(s.history.map((y) => [y.year, y.giniGoods])).toEqual([
       [1, 0.25],
       [2, 0.5],
+    ]);
+    expect(s.peopleYears).toEqual([
+      { year: 1, fromMinute: 87_000, start: 30, born: 2, died: 1, came: 0, went: 0, end: 31 },
+      { year: 2, fromMinute: 525_600, start: 31, born: 3, died: 2, came: 4, went: 1, end: 35 },
+    ]);
+    expect(s.travel).toEqual([
+      {
+        year: 3,
+        days: 40,
+        minutesADay: 52.5,
+        groups: [{ name: "farming households", days: 40, minutesADay: 52.5, median: "45–60 min" }],
+        purposes: [{ name: "farm", trips: 30, minutes: 1200, minutesADay: 30 }],
+        modes: [{ name: "on foot", trips: 61, minutes: 2100, minutesADay: 52.5 }],
+        waits: 2,
+        waitedMin: 3.5,
+      },
     ]);
     expect(s.households).toEqual([
       {

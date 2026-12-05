@@ -90,6 +90,14 @@ pub(super) fn better_corner(nav: &civ_world::nav::NavGrid, a: u32, b: u32) -> u3
     }
 }
 
+/// The reach a crossing spanning water cells `cells` stands over: the first whose own cells hold
+/// one of them, so at a confluence the river it starts, never a brook that ends there.
+fn reach_under(map: &WorldMap, cells: &[u32]) -> Option<usize> {
+    map.reaches
+        .iter()
+        .position(|r| cells.iter().any(|cell| r.own_cells().contains(cell)))
+}
+
 /// The site at river cell `cell`, if a crossing could stand there.
 fn site_at(ctx: &Ctx, cell: u32) -> Option<Site> {
     let map = ctx.map;
@@ -107,11 +115,7 @@ fn site_at(ctx: &Ctx, cell: u32) -> Option<Site> {
     let banks = [[cell - 1, cell + 1], [cell - w, cell + w]]
         .into_iter()
         .find(|b| b.iter().all(|&c| land(c)))?;
-    let width_m = map
-        .reaches
-        .iter()
-        .find(|r| r.cells.contains(&cell))?
-        .width_m;
+    let width_m = map.reaches.get(reach_under(map, &[cell])?)?.width_m;
     Some(Site {
         cell,
         banks,
@@ -159,11 +163,7 @@ impl Population {
             let Some(def) = ctx.catalog.bridges.get(usize::from(c.system)) else {
                 continue;
             };
-            let reach_idx = ctx
-                .map
-                .reaches
-                .iter()
-                .position(|r| c.cells.iter().any(|cell| r.cells.contains(cell)));
+            let reach_idx = reach_under(ctx.map, &c.cells);
             if let Some(r) = reach_idx {
                 let q = ctx.land.reach_discharges.get(r).copied().unwrap_or(0.0);
                 let q_bf = ctx
@@ -1123,5 +1123,21 @@ impl Population {
         for who in dead {
             self.die(ctx, who, Cause::Fell);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_crossing_at_a_confluence_stands_over_the_river_it_starts() {
+        // A crossing at a confluence spans the river below it, as wide as that river and scoured
+        // by its flow, never the brook that ends there.
+        let (map, confluence) = super::super::a_brook_joining_a_river();
+        assert_eq!(reach_under(&map, &[confluence]), Some(2));
+        assert_eq!(reach_under(&map, &[confluence - 1]), Some(0));
+        assert_eq!(reach_under(&map, &[confluence - 32]), Some(1));
+        assert_eq!(reach_under(&map, &[0]), None, "dry land");
     }
 }

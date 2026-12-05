@@ -3,10 +3,10 @@
 //! hours of its own work, the walk included; and the trade settles through the ledger when the
 //! buyer arrives.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use civ_core::PermanentId;
 use civ_core::time::{DAYS_PER_YEAR, SimTime};
+use civ_core::{FastMap, Handle, PermanentId};
 use civ_land::LandParams;
 use civ_world::nav::TravelField;
 
@@ -148,6 +148,69 @@ struct Seller<'a> {
     firm: bool,
     walk_min: Option<f64>,
     weight: f64,
+}
+
+/// The households of each settlement that offer each good, as the settlement's index lists them
+/// ([`Population::households_in`]), so a buyer weighs only the neighbours offering something it
+/// may want ([`Population::find_deal`]; §8 35, thirteenth: an exact cut, ADR-0028 §1). Brought
+/// up to date at each read: a household whose offers changed, or that came or went, is listed
+/// again; made again from the settlements' index after that was ([`Population::forget_offers`]).
+/// Derived, never saved.
+#[derive(Debug, Default)]
+pub(super) struct OfferIndex {
+    built: bool,
+    /// Households to list again before the next read.
+    dirty: Vec<Handle<Household>>,
+    /// Per settlement, per good, the households of it offering it.
+    by_good: FastMap<PermanentId, BTreeMap<u16, BTreeSet<Handle<Household>>>>,
+    /// Per household listed, its settlement and the goods it is listed under.
+    listed: FastMap<Handle<Household>, (PermanentId, Vec<u16>)>,
+}
+
+impl OfferIndex {
+    fn unlist(&mut self, h: Handle<Household>) {
+        let Some((s, goods)) = self.listed.remove(&h) else {
+            return;
+        };
+        let Some(by_good) = self.by_good.get_mut(&s) else {
+            return;
+        };
+        for g in goods {
+            if let Some(set) = by_good.get_mut(&g) {
+                set.remove(&h);
+                if set.is_empty() {
+                    by_good.remove(&g);
+                }
+            }
+        }
+    }
+
+    fn list(&mut self, h: Handle<Household>, s: PermanentId, x: &Household) {
+        self.unlist(h);
+        if x.offers.is_empty() {
+            return;
+        }
+        let mut goods: Vec<u16> = x.offers.iter().map(|o| o.good).collect();
+        goods.sort_unstable();
+        goods.dedup();
+        let by_good = self.by_good.entry(s).or_default();
+        for &g in &goods {
+            by_good.entry(g).or_default().insert(h);
+        }
+        self.listed.insert(h, (s, goods));
+    }
+}
+
+/// Household `x` as a seller at its home, by its own offers.
+fn household_seller(x: &Household) -> Seller<'_> {
+    Seller {
+        id: x.id,
+        at: x.home,
+        offers: std::borrow::Cow::Borrowed(x.offers.as_slice()),
+        firm: false,
+        walk_min: None,
+        weight: 1.0,
+    }
 }
 
 /// A purchase as it stands: from whom, what, how much, and what it is paid with.
@@ -686,6 +749,18 @@ impl Population {
         })
     }
 
+    /// The food household `household` is short of and the food it keeps, kilocalories, from its
+    /// stores now ([`food_short`], as a buyer weighs food): for tests. Nothing for a household
+    /// that is not there.
+    #[doc(hidden)]
+    pub fn food_short_for_tests(&self, ctx: &Ctx, household: PermanentId) -> (f64, f64) {
+        self.household(household).map_or((0.0, 0.0), |hh| {
+            let stores = stores_now(hh, ctx.now, ctx.params, &ctx.catalog.goods);
+            let holding = self.holding_of(ctx, hh, &stores);
+            food_short(&ctx.catalog.goods, &holding, &stores)
+        })
+    }
+
     /// What a household keeps of each good and how much more of each it wants, from its
     /// `stores`: food to see it to its next harvest and its margin (pooled by energy), the tools
     /// its members' work needs and a spare, what the tools it lacks are made of, its firewood,
@@ -1074,6 +1149,9 @@ impl Population {
             if let Some(x) = self.household_mut_by_id(id) {
                 x.offers = rows;
             }
+            if let Some(&h) = self.hh_index.get(&id) {
+                self.offers_changed(h);
+            }
             self.money_refusals(ctx, id, settlement, &spare_money, &money_wanted);
             if let Some(t) = ask {
                 self.reports.telegrams.insert(id, t);
@@ -1239,6 +1317,79 @@ impl Population {
         rows
     }
 
+    /// Marks household `h`'s offers changed, or the household come or gone: it is listed again
+    /// in the index of offers before its next read ([`OfferIndex`]).
+    pub(super) fn offers_changed(&mut self, h: Handle<Household>) {
+        let index = self
+            .offer_index
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if index.built {
+            index.dirty.push(h);
+        }
+    }
+
+    /// Forgets the index of offers: it is made again from the households at its next read.
+    pub(super) fn forget_offers(&mut self) {
+        *self
+            .offer_index
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = OfferIndex::default();
+    }
+
+    /// The index of offers, brought up to date ([`OfferIndex`]).
+    fn offer_index_now(&self) -> std::sync::MutexGuard<'_, OfferIndex> {
+        let mut index = self.offer_index.lock().unwrap_or_else(|poisoned| {
+            // One left half brought up to date is made again.
+            let mut index = poisoned.into_inner();
+            index.built = false;
+            index
+        });
+        if !index.built {
+            *index = OfferIndex::default();
+            for (&s, set) in &self.settled {
+                for &h in set {
+                    if let Some(x) = self.households.get(h) {
+                        index.list(h, s, x);
+                    }
+                }
+            }
+            index.built = true;
+        } else if !index.dirty.is_empty() {
+            let dirty = std::mem::take(&mut index.dirty);
+            for h in dirty {
+                index.unlist(h);
+                if let Some(x) = self.households.get(h)
+                    && let Some(s) = x.settlement
+                    && self.settled.get(&s).is_some_and(|set| set.contains(&h))
+                {
+                    index.list(h, s, x);
+                }
+            }
+        }
+        index
+    }
+
+    /// Panics unless the index of offers lists, for settlement `s`, exactly the goods each
+    /// household of its index offers.
+    #[cfg(debug_assertions)]
+    fn check_offers(&self, index: &OfferIndex, s: PermanentId) {
+        let mut fresh: BTreeMap<u16, BTreeSet<Handle<Household>>> = BTreeMap::new();
+        for &h in self.settled.get(&s).into_iter().flatten() {
+            if let Some(x) = self.households.get(h) {
+                for o in &x.offers {
+                    fresh.entry(o.good).or_default().insert(h);
+                }
+            }
+        }
+        let none = BTreeMap::new();
+        assert_eq!(
+            index.by_good.get(&s).unwrap_or(&none),
+            &fresh,
+            "a household's offers changed without the index of offers knowing"
+        );
+    }
+
     /// The best purchase household `hh` can make with its `stores` as they stand: the offer in
     /// its settlement that saves it the most hours of its own work over getting the good itself,
     /// the walk there and back (`walk_min(seller)`, minutes one way) included, for a tool it
@@ -1255,52 +1406,97 @@ impl Population {
         known: Option<Known<'_>>,
     ) -> Option<Deal> {
         let settlement = hh.settlement?;
-        let here = |s: Option<PermanentId>| only.is_some() || s == Some(settlement);
-        // Its neighbours' offers, and those of the workshops among them (at their owners'
-        // homes), not its own: the one seller's at its door, else its settlement's.
-        let one = only.and_then(|s| self.household(s));
-        let near = only
-            .is_none()
-            .then(|| self.households_in(settlement))
-            .into_iter()
-            .flatten();
-        // Walked as the offers are weighed, not gathered into a list first (an exact cut,
-        // ADR-0028 §1: the list's growing was a sixth of the purchase's time).
-        let sellers = one
-            .into_iter()
-            .chain(near)
-            .filter(|x| x.id != hh.id && !x.offers.is_empty())
-            .map(|x| Seller {
-                id: x.id,
-                at: x.home,
-                offers: std::borrow::Cow::Borrowed(x.offers.as_slice()),
-                firm: false,
-                walk_min: None,
-                weight: 1.0,
+        let here = move |s: Option<PermanentId>| only.is_some() || s == Some(settlement);
+        // The workshops among them (at their owners' homes), not its own.
+        let firms = self
+            .firms
+            .iter()
+            .filter(move |f| {
+                f.is_open()
+                    && f.owner != hh.id
+                    && here(f.settlement)
+                    && !f.offers.is_empty()
+                    && only.is_none_or(|s| s == f.id)
             })
-            .chain(
-                self.firms
-                    .iter()
-                    .filter(|f| {
-                        f.is_open()
-                            && f.owner != hh.id
-                            && here(f.settlement)
-                            && !f.offers.is_empty()
-                            && only.is_none_or(|s| s == f.id)
-                    })
-                    .filter_map(|f| {
-                        let at = self.household(f.owner)?.home;
-                        Some(Seller {
-                            id: f.id,
-                            at,
-                            offers: std::borrow::Cow::Borrowed(f.offers.as_slice()),
-                            firm: true,
-                            walk_min: None,
-                            weight: 1.0,
-                        })
-                    }),
-            );
-        self.best_deal(ctx, hh, stores, sellers, walk_min, known)
+            .filter_map(|f| {
+                let at = self.household(f.owner)?.home;
+                Some(Seller {
+                    id: f.id,
+                    at,
+                    offers: std::borrow::Cow::Borrowed(f.offers.as_slice()),
+                    firm: true,
+                    walk_min: None,
+                    weight: 1.0,
+                })
+            });
+        // The one seller's at its door.
+        if only.is_some() {
+            let one = only.and_then(|s| self.household(s));
+            // Walked as the offers are weighed, not gathered into a list first (an exact cut,
+            // ADR-0028 §1: the list's growing was a sixth of the purchase's time).
+            let sellers = one
+                .into_iter()
+                .filter(|x| x.id != hh.id && !x.offers.is_empty())
+                .map(household_seller)
+                .chain(firms);
+            return self.best_deal(ctx, hh, stores, sellers, walk_min, known);
+        }
+        // Else its neighbours' offers, not its own, in the order of the settlement's index: only
+        // those of a neighbour offering a good it may want, from the index of offers (an exact
+        // cut, ADR-0028 §1: a buyer walked every offer of the settlement, most of them of goods
+        // it could take no offer of); the rest offer nothing it would weigh.
+        let mut firms = firms.peekable();
+        let anyone = {
+            let index = self.offer_index_now();
+            #[cfg(debug_assertions)]
+            self.check_offers(&index, settlement);
+            index.by_good.get(&settlement).is_some_and(|by_good| {
+                by_good.values().any(|set| {
+                    set.iter()
+                        .any(|&h| self.households.get(h).is_some_and(|x| x.id != hh.id))
+                })
+            })
+        };
+        if !anyone && firms.peek().is_none() {
+            return None;
+        }
+        let sellers = |open: &mut dyn FnMut(usize) -> bool| {
+            let mut picked: Vec<Handle<Household>> = Vec::new();
+            {
+                let index = self.offer_index_now();
+                for (&g, set) in index.by_good.get(&settlement).into_iter().flatten() {
+                    if open(usize::from(g)) {
+                        picked.extend(set.iter().copied());
+                    }
+                }
+            }
+            picked.sort_unstable();
+            picked.dedup();
+            // Every neighbour passed over offers only goods closed to it (each offer of which
+            // the purchase would pass over at once).
+            #[cfg(debug_assertions)]
+            for (h, x) in self
+                .settled
+                .get(&settlement)
+                .into_iter()
+                .flatten()
+                .filter_map(|&h| Some((h, self.households.get(h)?)))
+            {
+                if picked.binary_search(&h).is_err() {
+                    assert!(
+                        x.offers.iter().all(|o| !open(usize::from(o.good))),
+                        "a neighbour offering a good open to a buyer was passed over"
+                    );
+                }
+            }
+            picked
+                .into_iter()
+                .filter_map(|h| self.households.get(h))
+                .filter(|x| x.id != hh.id && !x.offers.is_empty())
+                .map(household_seller)
+                .chain(firms)
+        };
+        self.best_deal_among(ctx, hh, stores, sellers, walk_min, known)
     }
 
     /// The best of `sellers`' offers for household `hh` with its `stores`, as
@@ -1315,10 +1511,26 @@ impl Population {
         walk_min: &dyn Fn((f32, f32)) -> Option<f64>,
         known: Option<Known<'_>>,
     ) -> Option<Deal> {
-        let (params, goods) = (ctx.params, &ctx.catalog.goods);
-        let held = |g: usize| stores.get(g).copied().unwrap_or(0.0).max(0.0);
         let mut sellers = sellers.into_iter().peekable();
         sellers.peek()?;
+        self.best_deal_among(ctx, hh, stores, |_| sellers, walk_min, known)
+    }
+
+    /// The best offer for household `hh` with its `stores` of the sellers `sellers` gives, as
+    /// [`Population::best_deal`] weighs them, when there is at least one seller: `sellers` is
+    /// told which goods are open to the buyer (an offer of any other it passes over at once), so
+    /// it may leave out a seller offering none of them.
+    fn best_deal_among<'s, I: Iterator<Item = Seller<'s>>>(
+        &self,
+        ctx: &Ctx,
+        hh: &Household,
+        stores: &[f64],
+        sellers: impl FnOnce(&mut dyn FnMut(usize) -> bool) -> I,
+        walk_min: &dyn Fn((f32, f32)) -> Option<f64>,
+        known: Option<Known<'_>>,
+    ) -> Option<Deal> {
+        let (params, goods) = (ctx.params, &ctx.catalog.goods);
+        let held = |g: usize| stores.get(g).copied().unwrap_or(0.0).max(0.0);
         // Its own costs, worked out only once an offer is worth pricing (most are not).
         let own_costs_here = std::cell::OnceCell::new();
         let own_costs = known.map_or(&own_costs_here, |k| k.costs);
@@ -1332,7 +1544,7 @@ impl Population {
             }
         };
         // Food it is short of: what it keeps less what it has, by energy.
-        let (short_kcal, food_keep) = food_short(goods, &holding.keep, stores);
+        let (short_kcal, food_keep) = food_short(goods, holding, stores);
         let lean = if food_keep > 0.0 {
             short_kcal / food_keep
         } else {
@@ -1386,6 +1598,45 @@ impl Population {
         // settlement's offers went through these tests). Each is the first test of its kind
         // below; under debug assertions a closed good's offers go the slow way, and none may pass.
         let mut shut: Vec<Option<bool>> = vec![None; goods.len()];
+        // Whether good `g` is shut, reckoned at its first ask and kept in `shut`: a good not in
+        // the catalogue is, as every offer of it is passed over.
+        let shut_of =
+            |g: usize, shut: &mut [Option<bool>], tool_needs: &mut [Option<f64>]| -> bool {
+                let Some(d) = goods.get(g) else {
+                    return true;
+                };
+                if let Some(x) = shut[g] {
+                    return x;
+                }
+                let short_of =
+                    |g: usize| (holding.keep.get(g).copied().unwrap_or(0.0) - held(g)).max(0.0);
+                let x = if d.tool.is_some() {
+                    *tool_needs[g].get_or_insert_with(|| reckon_need(g)) <= 0.0
+                } else if d.purpose == GoodUse::Food && d.kcal_per_kg > 0.0 {
+                    short_kcal <= 0.0
+                } else if salvage(g) {
+                    short_of(g) <= 1e-6
+                } else if d.purpose == GoodUse::Material
+                    && d.fuel.is_none()
+                    && worked(g)
+                    && held(g) < holding.keep.get(g).copied().unwrap_or(0.0)
+                {
+                    false
+                } else if (d.purpose == GoodUse::Fuel
+                    && d.fuel.and_then(|f| f.technique).is_none_or(knows))
+                    || holding.works.get(g).is_some_and(|&w| w > 0.0)
+                {
+                    let works_short = short_of(g).min(holding.works.get(g).copied().unwrap_or(0.0));
+                    let hearth = d.purpose == GoodUse::Fuel
+                        && d.fuel.and_then(|f| f.technique).is_none_or(knows);
+                    (fuel_short <= 0.0 || !hearth) && works_short <= 0.0
+                } else {
+                    true
+                };
+                shut[g] = Some(x);
+                x
+            };
+        let sellers = sellers(&mut |g| !shut_of(g, &mut shut, &mut tool_needs));
         let mut best: Option<Deal> = None;
         for s in sellers {
             let (seller, at, firm) = (s.id, s.at, s.firm);
@@ -1400,40 +1651,7 @@ impl Population {
                 let Some(d) = goods.get(g) else {
                     continue;
                 };
-                let closed = match shut[g] {
-                    Some(x) => x,
-                    None => {
-                        let short_of = |g: usize| {
-                            (holding.keep.get(g).copied().unwrap_or(0.0) - held(g)).max(0.0)
-                        };
-                        let x = if d.tool.is_some() {
-                            *tool_needs[g].get_or_insert_with(|| reckon_need(g)) <= 0.0
-                        } else if d.purpose == GoodUse::Food && d.kcal_per_kg > 0.0 {
-                            short_kcal <= 0.0
-                        } else if salvage(g) {
-                            short_of(g) <= 1e-6
-                        } else if d.purpose == GoodUse::Material
-                            && d.fuel.is_none()
-                            && worked(g)
-                            && held(g) < holding.keep.get(g).copied().unwrap_or(0.0)
-                        {
-                            false
-                        } else if (d.purpose == GoodUse::Fuel
-                            && d.fuel.and_then(|f| f.technique).is_none_or(knows))
-                            || holding.works.get(g).is_some_and(|&w| w > 0.0)
-                        {
-                            let works_short =
-                                short_of(g).min(holding.works.get(g).copied().unwrap_or(0.0));
-                            let hearth = d.purpose == GoodUse::Fuel
-                                && d.fuel.and_then(|f| f.technique).is_none_or(knows);
-                            (fuel_short <= 0.0 || !hearth) && works_short <= 0.0
-                        } else {
-                            true
-                        };
-                        shut[g] = Some(x);
-                        x
-                    }
-                };
+                let closed = shut_of(g, &mut shut, &mut tool_needs);
                 if closed && !cfg!(debug_assertions) {
                     continue;
                 }
@@ -1890,6 +2108,9 @@ impl Population {
             self.note_sale(seller, now);
         } else if let Some(x) = self.household_mut_by_id(seller) {
             shrink(&mut x.offers);
+            if let Some(&h) = self.hh_index.get(&seller) {
+                self.offers_changed(h);
+            }
         }
         let trade = Trade {
             at: now,
@@ -2169,7 +2390,7 @@ impl Population {
             return Missed::NoLonger;
         };
         let holding = self.holding_of(ctx, hh, stores);
-        let (short_kcal, _) = food_short(goods, &holding.keep, stores);
+        let (short_kcal, _) = food_short(goods, &holding, stores);
         let held = |g: usize| stores.get(g).copied().unwrap_or(0.0).max(0.0);
         let wanted = |g: usize| {
             goods.get(g).is_some_and(|d| {
@@ -3311,15 +3532,14 @@ fn keep_made_of(
     }
 }
 
-pub(super) fn food_short(goods: &[GoodDef], keep: &[f64], stores: &[f64]) -> (f64, f64) {
+/// The food a household holding `holding` is short of, and the food it keeps, kilocalories:
+/// what it keeps to see it to its next harvest and its margin ([`Holding::food_keep`]) less what
+/// it holds, by energy. (Read until 2026-12-05 against what it keeps back of each food it holds,
+/// never more than it holds, so no household was ever short: a hungry buyer leaned nothing on
+/// what it would give for food, and every offer of food was closed to it.)
+pub(super) fn food_short(goods: &[GoodDef], holding: &Holding, stores: &[f64]) -> (f64, f64) {
     let food = stock_kcal(stores, goods);
-    let food_keep: f64 = goods
-        .iter()
-        .enumerate()
-        .filter(|(_, d)| d.purpose == GoodUse::Food && !d.kept_back())
-        .map(|(g, d)| keep[g].max(0.0) * d.kcal_per_kg)
-        .sum::<f64>()
-        .max(food);
+    let food_keep = holding.food_keep;
     ((food_keep - food).max(0.0), food_keep)
 }
 

@@ -23,11 +23,12 @@ another port. `?host=127.0.0.1:7421` in the page URL connects to a host directly
 | `src/net/messages.ts` | Builds commands and queries, decodes the host's payloads. The only module that touches generated code. |
 | `src/net/client.ts` | The WebSocket: handshake, correlation ids, reconnect with backoff. |
 | `src/map/` | Terrain shading with the season (`shade.ts`) and the PixiJS map with detail tiles, people, fields, huts, worn ground and trails (`view.ts`). |
-| `src/people.ts`, `src/fields.ts`, `src/buildings.ts`, `src/paths.ts` | How people, fields, buildings and paths look on the map and what lies under a point: pure functions, unit tested. Buildings are drawn from the shape the kernel expands, as marks (`buildingMarks`) the map only renders, and trails from the lines it traces; neither is designed here. |
+| `src/people.ts`, `src/fields.ts`, `src/buildings.ts`, `src/paths.ts` | How people, fields, buildings and paths look on the map and what lies under a point: pure functions, unit tested. Buildings are drawn from the shape the kernel expands, as marks (`buildingMarks`) the map only renders, and trails from the lines it traces; neither is designed here. A click on a building with nobody under the pointer opens its page in the People panel: the kernel's words in labelled parts (`buildingRows`), its household linked, its fire opening the fire's page; Escape or × gives back what the panel showed. |
 | `src/format.ts` | Numbers, distances and simulated times in words. |
 | `src/market.ts` | What the market panel says about amounts, terms, payments and the price history: pure functions, unit tested. Terms, trades and money come from the kernel; the panel only words and draws them. |
 | `src/firm.ts` | What the workshops panel says about a workshop's goods, holdings, monthly statements and hours: pure functions, unit tested. Records, wages and book lines come in words from the kernel. |
 | `src/wealth.ts` | What the wealth panel says about a settlement's measures, its households and its yearly history, and the Gini chart's lines: pure functions, unit tested. The measures are the kernel's. |
+| `src/settlement-page.ts` | What a settlement's page says about its people a year (wire 1.118) and its travel (wire 1.121): the tables' rows, the chart's line and their words, pure and unit tested. A settlement's name, wherever it is a link, opens its page in the People panel and centres the map on it, as the name always did; the page gives the kernel's words for it, its people a year as a chart and a table, and its Ginis at each year's end; Locate centres the map again, and Escape or × gives back what the panel showed. |
 | `src/knowledge.ts` | What the knowledge panel and the inspector say about who knows, is learning and has heard of each technique, and which techniques can be introduced to someone: pure functions, unit tested. States, sources and histories come in words from the kernel. |
 | `src/weather.ts` | What the weather panel says about the months and years lived against what each usually brings, and calendar years summed from their months: pure functions, unit tested. The weather and its words are the kernel's. |
 | `src/ui.ts`, `src/state.ts`, `src/main.ts` | Panels, dialogs, the store, and wiring. |
@@ -69,7 +70,12 @@ houses the floor under all a household's roofs and its room for goods (M3b slice
 only); the richest tenth's share of goods and who holds and works no land; a table and a chart
 of the Ginis at each year's end; and its households, the most goods a head first, with what
 they hold, work, let and rent, and their home's floor ("30 m², 45 m² in all" when stores or a
-workshop add to it).
+workshop add to it). The same reply carries each settlement's people a year (wire 1.118): for
+each year ended since its founding, its people at the year's start, born, died, came and went,
+and at its end, counted by the kernel from its residents' histories, and its travel (wire 1.121):
+the year before and this year so far, its residents' minutes a day by what their household lives
+by and by purpose, its trips by mode and its waits, from the kernel's tally; a settlement's page
+shows both, and the comparison of settlements the latest year's minutes a day.
 
 ## The knowledge panel
 

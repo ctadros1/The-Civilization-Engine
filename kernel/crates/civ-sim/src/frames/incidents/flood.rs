@@ -51,8 +51,8 @@ pub fn flood_row<'a>(
             began: e.began.minutes(),
             ended: e.ended.map_or(-1, |t| t.minutes()),
             peak_discharge_m3s: e.peak_discharge,
-            // Not recorded per episode: depths are kept per cell and building, day by day.
-            peak_depth_m: 0.0,
+            // The deepest water over a building or a field on any of its days; 0 unknown or none.
+            peak_depth_m: e.peak_depth_m,
             buildings_flooded: e.total_buildings,
             fields_submerged: e.total_fields_lost,
             spoiled_kg: e.total_spoiled_kg,

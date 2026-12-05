@@ -2831,12 +2831,20 @@ fn a_household_gone_to_fed_kin_walks_back_to_reap_the_crop_it_sowed() {
         same(&sim, &loaded);
     }
 
-    // By 85 days the crops are in: carried home, threshed, the grain in their stores, and the
+    // By 80 days the crops are in: carried home, threshed, the grain in their stores, and the
     // fields left as the households' that were. (Until 2026-11-30 this read 70 days: the sheaves
     // were threshed where they lay. Carrying them home is now walked, an hour each way from the
     // kin's settlement, 10 kg of grain a load: this world's field, reaped on day 65 as before,
     // is carried by day 74 and threshed by day 78, where before it was threshed by day 67.)
-    sim.advance_minutes(38 * 24 * 60).expect("lives");
+    // The fields are read after the crop is in and before the land is next reviewed, when who
+    // works them is the regime's (ADR-0007 §2). Until 2026-12-05 this read 85 days; once hungry
+    // households weighed a wage in grain as food (§9, "A wage in grain is food to a household
+    // short of it"), the first settlement's hungry hired out at the harvest for 1.4 t of grain
+    // where before they took 17 kg, and a household of the kin's settlement, with more kin living
+    // in the first and more ties there and a second raid heard of at home, moves to it on day 82.
+    // The move reviews both settlements' land, and the field, vacant ground under this regime,
+    // is taken up by a household short of land: the people who sowed it.
+    sim.advance_minutes(33 * 24 * 60).expect("lives");
     let pop = sim.people();
     let mut grain = 0.0;
     let mut households: Vec<civ_core::PermanentId> = Vec::new();
@@ -3737,5 +3745,216 @@ fn a_kept_field_site_is_keyed_on_the_homes_nearer_its_ground_than_a_field_keeps_
     assert_eq!(
         key(sim.land(), None, &[(1_100.0, 1_100.0)]),
         key(sim.land(), None, &[])
+    );
+}
+
+/// A settlement's people a year (plan §8 34, wire 1.118): for each year ended since its founding,
+/// its people at the start, born, died, came and went sum to its people at the end, the next
+/// year's start, and agree with the accounts read over each year on their own.
+#[test]
+fn a_settlement_s_people_a_year_sum_from_one_year_to_the_next() {
+    use civ_schema::{flatbuffers, wire};
+    let mut sim = world(3, 50, &[30]).expect("generates");
+    sim.advance_minutes(150 * 24 * 60).expect("lives");
+    // A family sent far from both camps founds a settlement in the middle of year 1.
+    let far = dry_ground_apart(&sim, 1200.0).expect("dry ground far from both camps");
+    let sent = sim.spawn_family(far).expect("a family arrives");
+    assert!(sent.founded, "far from both camps it makes its own");
+    // To February of year 3: years 1 and 2 have ended.
+    let to = SimTime::from_date(3, 2, 1, 0, 0).expect("a date");
+    sim.advance_minutes(to.minutes() - sim.now().minutes())
+        .expect("lives");
+    assert_eq!(sim.date().year, 3);
+    let bytes = civ_sim::frames::wealth::wealth_response(&sim);
+    let wealth = flatbuffers::root::<wire::Response>(&bytes)
+        .expect("decodes")
+        .body_as_wealth()
+        .expect("wealth");
+    let pop = sim.people();
+    let year_start = |y: i64| SimTime::from_date(y, 1, 1, 0, 0).expect("a date");
+    let mut firsts = Vec::new();
+    for w in wealth.settlements().iter().flatten() {
+        let s = sim
+            .land()
+            .settlements
+            .iter()
+            .find(|s| s.id.get() == w.settlement())
+            .expect("a settlement");
+        let years: Vec<_> = w.people_years().iter().flatten().collect();
+        assert_eq!(years.len(), 2, "{}: years 1 and 2", s.name);
+        assert_eq!(years[0].year(), 1);
+        assert_eq!(years[0].from_minute(), s.founded.minutes() + 1);
+        assert_eq!(years[1].year(), 2);
+        assert_eq!(years[1].from_minute(), year_start(2).minutes());
+        for (k, y) in years.iter().enumerate() {
+            let sum = i64::from(y.people_start()) + i64::from(y.born()) - i64::from(y.died())
+                + i64::from(y.came())
+                - i64::from(y.went());
+            assert_eq!(
+                sum,
+                i64::from(y.people_end()),
+                "{} year {}",
+                s.name,
+                y.year()
+            );
+            if let Some(next) = years.get(k + 1) {
+                assert_eq!(y.people_end(), next.people_start(), "{}", s.name);
+            }
+            // The same as the accounts over that span read on their own.
+            let a = pop.accounts(
+                s.id,
+                SimTime::from_minutes(y.from_minute()),
+                year_start(y.year() + 1),
+            );
+            assert_eq!(
+                (
+                    a.start,
+                    a.births,
+                    a.deaths,
+                    a.arrived(),
+                    a.departed(),
+                    a.end
+                ),
+                (
+                    y.people_start(),
+                    y.born(),
+                    y.died(),
+                    y.came(),
+                    y.went(),
+                    y.people_end()
+                ),
+                "{} year {}",
+                s.name,
+                y.year()
+            );
+        }
+        // The last year's end is who lived there as this year began.
+        let last = years[1];
+        assert_eq!(
+            last.people_end(),
+            pop.accounts(s.id, year_start(3), sim.now()).start,
+            "{}",
+            s.name
+        );
+        firsts.push((s.founding, years[0].people_start()));
+    }
+    // Its founders are its people at the start of the year it was founded.
+    firsts.sort_by_key(|f| std::cmp::Reverse(f.1));
+    assert_eq!(firsts.len(), 3, "both camps and the family's settlement");
+    assert_eq!(firsts[0], (Founding::Setup, 50));
+    assert_eq!(firsts[1], (Founding::Setup, 30));
+    assert_eq!(
+        firsts[2],
+        (Founding::Sent, sent.people.len() as u32),
+        "the family"
+    );
+}
+
+/// A settlement's travel on the wire (plan §8 34, eighth item; M8b slice CR; wire 1.121): the
+/// tally's year before this one and this year so far, its days and minutes by group, purpose and
+/// mode as the tally holds them, an older year not sent.
+#[test]
+fn a_settlement_s_travel_is_the_tally_s_on_the_wire() {
+    use civ_agents::travel::{Mode, Occupation, band_words};
+    use civ_schema::{flatbuffers, wire};
+    let mut sim = world(3, 30, &[30]).expect("generates");
+    sim.advance_minutes(6 * 24 * 60).expect("lives");
+    let year = sim.date().year;
+    let ids: Vec<_> = sim.land().settlements.iter().map(|s| s.id).collect();
+    assert_eq!(ids.len(), 2);
+    // The first camp's tally as if it had lived the year before and the one before that.
+    {
+        let travel = &mut sim.people_mut_for_tests().travel;
+        let mut before = travel.years[&(year, ids[0])].clone();
+        before.days[Occupation::Fields as usize][3] += 10;
+        before.minutes[Occupation::Fields as usize] += 400.0;
+        travel.years.insert((year - 1, ids[0]), before.clone());
+        travel.years.insert((year - 2, ids[0]), before);
+    }
+    let bytes = civ_sim::frames::wealth::wealth_response(&sim);
+    let wealth = flatbuffers::root::<wire::Response>(&bytes)
+        .expect("decodes")
+        .body_as_wealth()
+        .expect("wealth");
+    let pop = sim.people();
+    let mut seen = 0;
+    for w in wealth.settlements().iter().flatten() {
+        let id = ids
+            .iter()
+            .copied()
+            .find(|s| s.get() == w.settlement())
+            .expect("a settlement");
+        let years: Vec<_> = w.travel().iter().flatten().collect();
+        let expected: Vec<i64> = if id == ids[0] {
+            vec![year - 1, year]
+        } else {
+            vec![year]
+        };
+        assert_eq!(years.iter().map(|y| y.year()).collect::<Vec<_>>(), expected);
+        for y in years {
+            let t = &pop.travel.years[&(y.year(), id)];
+            let days: u32 = t.days.iter().flatten().sum();
+            assert!(days > 0);
+            assert_eq!(y.days(), days);
+            let minutes: f64 = t.minutes.iter().sum();
+            assert!(minutes > 0.0, "its people went somewhere in six days");
+            let close = |a: f32, b: f64| (f64::from(a) - b).abs() <= 1e-3 * b.abs().max(1.0);
+            assert!(close(y.minutes_a_day(), minutes / f64::from(days)));
+            // Each group with a day, in the tally's order, with its mean and median day.
+            let groups: Vec<_> = y.groups().iter().flatten().collect();
+            let had: Vec<_> = Occupation::ALL
+                .iter()
+                .filter(|o| t.days[**o as usize].iter().sum::<u32>() > 0)
+                .collect();
+            assert_eq!(groups.len(), had.len());
+            for (g, o) in groups.iter().zip(had) {
+                let n: u32 = t.days[*o as usize].iter().sum();
+                assert_eq!(g.name(), Some(o.name()));
+                assert_eq!(g.days(), n);
+                assert!(close(
+                    g.minutes_a_day(),
+                    t.minutes[*o as usize] / f64::from(n)
+                ));
+                let median = t.median_band(*o).map(band_words).unwrap_or_default();
+                assert_eq!(g.median(), Some(median.as_str()));
+            }
+            assert_eq!(groups.iter().map(|g| g.days()).sum::<u32>(), days);
+            // Every purpose, the most minutes first, in words, a share of the day's minutes.
+            let purposes: Vec<_> = y.purposes().iter().flatten().collect();
+            assert_eq!(purposes.len(), t.purposes.len());
+            assert!(!purposes.is_empty());
+            for p in &purposes {
+                assert!(!p.name().unwrap_or("_").contains('_'), "{:?}", p.name());
+                assert!(close(
+                    p.minutes_a_day(),
+                    f64::from(p.minutes()) / f64::from(days)
+                ));
+            }
+            assert!(
+                purposes
+                    .windows(2)
+                    .all(|w| w[0].minutes() >= w[1].minutes())
+            );
+            let trips: u32 = t.purposes.values().map(|x| x.trips).sum();
+            assert_eq!(purposes.iter().map(|p| p.trips()).sum::<u32>(), trips);
+            // The modes with a trip, and the waits.
+            let modes: Vec<_> = y.modes().iter().flatten().collect();
+            let used: Vec<_> = Mode::ALL
+                .iter()
+                .zip(&t.modes)
+                .filter(|(_, x)| x.trips > 0)
+                .collect();
+            assert_eq!(modes.len(), used.len());
+            for (m, (mode, x)) in modes.iter().zip(used) {
+                assert_eq!(m.name(), Some(mode.name()));
+                assert_eq!(m.trips(), x.trips);
+            }
+            assert_eq!(y.waits(), t.waits.trips);
+            seen += 1;
+        }
+    }
+    assert_eq!(
+        seen, 3,
+        "two years of the first camp and this year of the second"
     );
 }

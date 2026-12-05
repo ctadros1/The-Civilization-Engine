@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import type { Clock, WeatherMonth, WeatherReport } from "../src/net/messages.js";
 import {
+  fuelText,
+  fuelWord,
   monthRows,
   monthText,
   rainText,
@@ -100,5 +102,63 @@ describe("the season on the map", () => {
     expect(seasonOf(clock)).toEqual({ month: 1, soil: 0.95, snowLineM: 150 });
     expect(seasonOf({ ...clock, weather: null })).toBeNull();
     expect(seasonOf(null)).toBeNull();
+  });
+});
+
+describe("today's fire danger", () => {
+  it("says how dry thatch is against an average day, by the kernel's bands", () => {
+    expect(fuelText(0.09, 0.14)).toBe("Thatch and dry fuel: drier than usual (moisture 9% against 14%)");
+    expect(fuelText(0.14, 0.14)).toBe("Thatch and dry fuel: about as dry as usual (moisture 14% against 14%)");
+    expect(fuelText(0.05, 0.14)).toBe(
+      "Thatch and dry fuel: tinder-dry, far drier than usual (moisture 5% against 14%)",
+    );
+    expect(fuelText(0.2, 0.14)).toBe("Thatch and dry fuel: damper than usual (moisture 20% against 14%)");
+    expect(fuelText(0.6, 0.14)).toBe("Thatch and dry fuel: far damper than usual (moisture 60% against 14%)");
+  });
+
+  it("puts each band's edge where the kernel does", () => {
+    expect(fuelWord(0.5, 1)).toBe("tinder-dry, far drier than usual");
+    expect(fuelWord(0.51, 1)).toBe("drier than usual");
+    expect(fuelWord(0.8, 1)).toBe("drier than usual");
+    expect(fuelWord(0.81, 1)).toBe("about as dry as usual");
+    expect(fuelWord(1.24, 1)).toBe("about as dry as usual");
+    expect(fuelWord(1.25, 1)).toBe("damper than usual");
+    expect(fuelWord(1.99, 1)).toBe("damper than usual");
+    expect(fuelWord(2, 1)).toBe("far damper than usual");
+  });
+
+  it("never says fuel cannot catch unless the kernel says so: the page compares no figures", () => {
+    for (const m of [0.3, 0.35, 0.5, 0.6, 1]) {
+      expect(fuelText(m, 0.13)).not.toMatch(/catch|wet through|cannot/i);
+      // The moisture of extinction alone, without the kernel's verdict, says nothing more.
+      expect(fuelText(m, 0.13, false, 0.35)).not.toMatch(/catch|wet through|cannot/i);
+    }
+  });
+
+  it("says fuel is too damp to catch when the kernel says so (wire 1.122)", () => {
+    expect(fuelText(0.38, 0.14, true, 0.35)).toBe(
+      "Thatch and dry fuel: too damp to catch (moisture 38% against 14%; fuel at 35% or more does not catch)",
+    );
+    // Without a usual, the figure for today; without the moisture of extinction, no rule.
+    expect(fuelText(0.38, 0, true, 0.35)).toBe(
+      "Thatch and dry fuel: too damp to catch (moisture 38% today; fuel at 35% or more does not catch)",
+    );
+    expect(fuelText(0.38, 0.14, true, 0)).toBe("Thatch and dry fuel: too damp to catch (moisture 38% against 14%)");
+    expect(fuelText(0.38, 0.14, true, Number.NaN)).toBe(
+      "Thatch and dry fuel: too damp to catch (moisture 38% against 14%)",
+    );
+    // Still nothing without a moisture.
+    expect(fuelText(0, 0.14, true, 0.35)).toBe("");
+  });
+
+  it("says nothing without a moisture, and only the figure without a usual", () => {
+    // A host before wire 1.67 sends 0.
+    expect(fuelText(0, 0)).toBe("");
+    expect(fuelText(0, 0.14)).toBe("");
+    expect(fuelText(Number.NaN, 0.14)).toBe("");
+    expect(fuelText(-0.1, 0.14)).toBe("");
+    expect(fuelText(0.09, 0)).toBe("Thatch and dry fuel: moisture 9% today");
+    expect(fuelText(0.09, Number.NaN)).toBe("Thatch and dry fuel: moisture 9% today");
+    expect(fuelText(0.09, Number.POSITIVE_INFINITY)).toBe("Thatch and dry fuel: moisture 9% today");
   });
 });

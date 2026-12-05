@@ -181,6 +181,52 @@ impl BankSegment {
         }
     }
 
+    /// Whether `rect` comes closer than `gap_m` metres to the bank's footprint (the ground its
+    /// full trapezoid covers, seen from above), by separating axes: near a corner it may count
+    /// as near a rectangle a little farther. Unlike its [`BankSegment::envelope`], this follows
+    /// a bank laid across the grid: the ground beside such a bank lies within its envelope.
+    pub fn footprint_near(&self, rect: &crate::RectCm, gap_m: f64) -> bool {
+        let length = self.length_m();
+        let along = [
+            (self.b[0] - self.a[0]) / length,
+            (self.b[1] - self.a[1]) / length,
+        ];
+        let normal = [-along[1], along[0]];
+        let reach = self.crest_width_m / 2.0 + self.side_run * self.height_m;
+        let foot: Vec<[f64; 2]> = [self.a, self.b]
+            .iter()
+            .flat_map(|p| {
+                [-1.0, 1.0].map(|sign| {
+                    [
+                        p[0] + sign * normal[0] * reach,
+                        p[1] + sign * normal[1] * reach,
+                    ]
+                })
+            })
+            .collect();
+        let (x0, y0) = (f64::from(rect.x) / 100.0, f64::from(rect.y) / 100.0);
+        let (x1, y1) = (
+            x0 + f64::from(rect.w) / 100.0,
+            y0 + f64::from(rect.h) / 100.0,
+        );
+        let corners = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]];
+        let span = |points: &[[f64; 2]], axis: [f64; 2]| {
+            points
+                .iter()
+                .map(|p| p[0] * axis[0] + p[1] * axis[1])
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| {
+                    (lo.min(v), hi.max(v))
+                })
+        };
+        [[1.0, 0.0], [0.0, 1.0], along, normal]
+            .into_iter()
+            .all(|axis| {
+                let (a0, a1) = span(&foot, axis);
+                let (b0, b1) = span(&corners, axis);
+                a0 - gap_m < b1 && b0 - gap_m < a1
+            })
+    }
+
     /// The reserved envelope must contain the bank's full trapezoid, not just its line.
     pub fn inside_envelope(&self, rect: crate::RectCm) -> bool {
         let length = self.length_m();
@@ -531,7 +577,13 @@ pub fn place_from_borrow(
         return Ok(0.0);
     }
     let after_fill = (f64::from(before.cut_m3) + moved * bank.compacted_per_bank) as f32;
-    let after_done = (f64::from(after_fill) / bank.fill_m3()).min(1.0) as f32;
+    // The step that lays the last of its earth finishes it, as a ditch's does: a fill kept in 32
+    // bits can round just below the bank's, which left it at 0.99999994 done and never built.
+    let after_done = if moved >= remaining - 1e-9 {
+        1.0
+    } else {
+        (f64::from(after_fill) / bank.fill_m3()).min(1.0) as f32
+    };
     let delta = f64::from(after_fill) - f64::from(before.cut_m3);
     let after = Earthwork {
         cut_m3: after_fill,
@@ -703,6 +755,75 @@ mod tests {
         earth::{EARTH_VERSION, GroundDelta},
     };
     use civ_core::SimTime;
+
+    #[test]
+    fn a_bank_given_all_its_earth_is_done_whatever_its_fill_rounds_to() {
+        // 24.4 m of bank holds 146.4 m³, which a 32-bit fill rounds below: its share done read
+        // 0.99999994, so a bank given all its earth (or twice its labour) never counted as built.
+        let map = crate::tests::map();
+        let id = |n| PermanentId::from_raw(n).expect("id");
+        let bank = BankSegment {
+            work: id(1),
+            borrow: id(2),
+            a: [24.0, 16.0],
+            b: [24.0, 40.4],
+            height_m: 1.5,
+            crest_width_m: 1.0,
+            side_run: 2.0,
+            compacted_per_bank: 0.9,
+            settlement_m: 0.0,
+            erosion_m: 0.0,
+            breached: false,
+            sediment_m3: 0.0,
+            piping: 0.0,
+            refill_m3: 0.0,
+        };
+        let work = |n, kind, rect| Earthwork {
+            id: id(n),
+            kind,
+            rect,
+            level_cm: 0,
+            side_run_cm: 200,
+            plot: None,
+            deposit: None,
+            heap: None,
+            household: id(3),
+            cut_m3: 0.0,
+            done: 0.0,
+            version: EARTH_VERSION,
+            begun: SimTime::ZERO,
+        };
+        let mut works = [
+            work(
+                1,
+                EarthKind::Bank,
+                RectCm {
+                    x: 1700,
+                    y: 1600,
+                    w: 1400,
+                    h: 2500,
+                },
+            ),
+            work(
+                2,
+                EarthKind::Pit,
+                RectCm {
+                    x: 3400,
+                    y: 1600,
+                    w: 1000,
+                    h: 2500,
+                },
+            ),
+        ];
+        let mut ground = GroundDelta::new(map.width, map.height, map.cell_size_m);
+        assert!(place_from_borrow(&bank, &mut works, &map, &mut ground, 1000.0).is_ok());
+        assert_eq!(works[0].done, 1.0, "all its earth laid, the bank is built");
+        assert_eq!(
+            place_from_borrow(&bank, &mut works, &map, &mut ground, 10.0),
+            Ok(0.0),
+            "a built bank takes no more"
+        );
+    }
 
     #[test]
     fn construction_moves_borrow_earth_and_raises_a_trapezoid_without_free_fill() {

@@ -51,10 +51,17 @@ plan wins. Check a brief's citations against the reports before relying on one.
 | [blessing-fortunes.md](blessing-fortunes.md) | §8 31 | Blessing or cursing a household's or a firm's fortunes: for the owner |
 | [remove-deposit.md](remove-deposit.md) | §8 31 | Removing a resource deposit as a god tool (built) |
 | [route-cache-across-wear.md](route-cache-across-wear.md) | §8 29 | Keeping routes across a day's wear (measured and dropped) |
-| [dashboard-grades.md](dashboard-grades.md) | §8 31 | Grades for the Floods and storms, Harvest margins and Land rows: for the owner |
+| [dashboard-grades.md](dashboard-grades.md) | §8 31, 32, 35 | Grades for the Floods and storms, Harvest margins, Land, Travel, Justice and Vital rates rows: for the owner |
 | [notables-tier-reach.md](notables-tier-reach.md) | §8 31 | Whom the notables' tier brings to weigh moves: a weekly rota of the rest, for the owner |
+| [precautionary-carryover.md](precautionary-carryover.md) | §8 32 | Food carried beyond the year: built and measured, no effect on world 1's fall; not adopted |
+| [arson-by-raiders.md](arson-by-raiders.md) | §8 32 | Raiders who set a fire: a band holding the field may burn for a grievance; proposed, the owner's choice |
 | [seed-for-sowing.md](seed-for-sowing.md) | §8 31 | Seed for a household that has none: from its own grain at the window, asked of neighbours as a loan in grain, later from the common store |
+| [ore-across-water.md](ore-across-water.md) | Backlog A (M11d) | Ore near on the map but across a river nobody wades or bridges: the way round the map's edge, ferrying one's own across; for the owner |
 | [protected-seed.md](protected-seed.md) | §8 31 | How much seed a household protects from the quern in hunger and keeps at threshing: the seed for the ground it means to crop, not for all the ground it holds |
+| [salvage-trades.md](salvage-trades.md) | Backlog C | Salvage picked to sell: a household with no use for scrap or ash picks it when others of its settlement want it, as a tool is made to sell (ADR-0038 §6, ADR-0044 §2); proposed, the owner's choice |
+| [start-technology.md](start-technology.md) | §8 33 | A world created with a chosen known-technology set: a content start adds techniques (and skill ranges) to what founders bring, chosen in the Create dialog; tools follow by the existing rule, the rest emerges (plan §2, §9; ADR-0008 §1); proposed, the owner's choice |
+| [lightning.md](lightning.md) | §8 34 | Lightning as a cause of fire: thunder on warm wet days from the weather's own key, each roof struck by its collection area (IEC 62305-2, research 03-09), catching by its covering and the fuel's dryness; nobody to blame (ADR-0022 §3); proposed, the owner's choice |
+| [culture-priors.md](culture-priors.md) | §8 34 | Culture priors for founding groups: a content culture chosen per group in the Create dialog offsets the profile's priors (value and norm-endorsement means, the share bringing each ideology, the tradition its way of building is drawn around) for founders only; those born later draw as today (04-03 §2.3, 06-05 §3); proposed, the owner's choice |
 
 The M4 briefs were written on 2026-10-07 for the M4 design (plan §9, "M4a design"); the M5
 briefs on 2026-10-09 for the M5 design (plan §9, "M5 design"); the M6 briefs on 2026-10-10 for

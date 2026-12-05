@@ -1,6 +1,6 @@
 # Research topics
 
-179 deep-research topics across 16 domains, from the simulation engine to how each part of a society works. 169 are needed before v1 (M0–M8); the rest come after. Priorities: 100 High, 72 Medium, 7 Low.
+180 deep-research topics across 16 domains, from the simulation engine to how each part of a society works. 170 are needed before v1 (M0–M8); the rest come after. Priorities: 100 High, 72 Medium, 8 Low.
 
 ## Research files
 
@@ -177,7 +177,7 @@ When a report changes a decision, update `PROJECT_PLAN.md` and its decisions log
 | 11-11 | [Fortifications: forms, costs and effectiveness](11-architecture-construction/11-fortifications.md) | Architecture and construction | Medium |
 | 06-06 | [Visual culture: emblems, flags, heraldry, clothing and ornament](06-culture-society/06-visual-culture.md) | Culture and society | Low |
 
-### M6: Towns & their troubles (21)
+### M6: Towns & their troubles (22)
 
 | ID | Topic | Domain | Priority |
 |---|---|---|---|
@@ -202,6 +202,7 @@ When a report changes a decision, update `PROJECT_PLAN.md` and its decisions log
 | 13-09 | [Social and economic consequences of war](13-diplomacy-war/09-war-consequences.md) | Diplomacy and war | Medium |
 | 14-05 | [Interior mapping and fake interiors](14-rendering/05-interior-mapping.md) | Unreal Engine rendering and pipeline | Medium |
 | 11-13 | [Interior layouts and room use](11-architecture-construction/13-interior-programs.md) | Architecture and construction | Low |
+| 03-09 | [Lightning on buildings: how often a building is struck and how often a strike burns it](03-world/09-lightning.md) | World and environment | Low |
 
 ### M7: Politics deepens (5)
 
@@ -302,6 +303,7 @@ When a report changes a decision, update `PROJECT_PLAN.md` and its decisions log
 | 03-06 | [Ecology: vegetation, forests, wildlife and foraging yields](03-world/06-ecology-foraging.md) | M1 | High | Simulation |
 | 03-07 | [Natural hazards: frequency, magnitude and impact on settlements](03-world/07-natural-hazards.md) | M6 | Medium | Simulation |
 | 03-08 | [Judging a failing source and searching for ore: depletion, giving up and prospecting](03-world/08-depletion-and-prospecting.md) | M11 | Medium | Simulation |
+| 03-09 | [Lightning on buildings: how often a building is struck and how often a strike burns it](03-world/09-lightning.md) | M6 | Low | Simulation |
 
 ### 04. People: psychology, daily life and social behavior (13)
 

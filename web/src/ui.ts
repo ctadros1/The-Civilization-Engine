@@ -18,8 +18,16 @@ import {
   formatTools,
   litHomesText,
   formatWhen,
+  saveLineText,
 } from "./format.js";
-import { BUILDING_LEGEND } from "./buildings.js";
+import {
+  BUILDING_LEGEND,
+  buildingRows,
+  buildingTitle,
+  householdMember,
+  householdName,
+  shapeWords,
+} from "./buildings.js";
 import {
   amountText,
   askingText,
@@ -43,6 +51,7 @@ import {
   statementRows,
 } from "./firm.js";
 import { materialGoods, removalPreview } from "./deposits.js";
+import { saveTree } from "./savetree.js";
 import { introducible, knowRows, summaryText, techniqueRows } from "./knowledge.js";
 import { standingText, tieText } from "./standing.js";
 import {
@@ -70,9 +79,20 @@ import {
   statusText,
 } from "./government.js";
 import { totalsText } from "./order.js";
-import { INCIDENT_KINDS, curveBars, kindClass, stepText, totalsLine } from "./incidents.js";
+import {
+  CHRONICLE_KINDS,
+  INCIDENT_KINDS,
+  chronicleKeeps,
+  curveBars,
+  floodDepthLine,
+  kindClass,
+  personChronicle,
+  stepText,
+  totalsLine,
+} from "./incidents.js";
 import { PATH_LEGEND } from "./paths.js";
-import { neighbourSizes } from "./settlements.js";
+import { MAX_FOUNDING_GROUPS, neighbourSizes } from "./settlements.js";
+import { comparison, type Comparison } from "./compare.js";
 import {
   HOUSEHOLDS_SHOWN,
   giniLines,
@@ -81,7 +101,19 @@ import {
   spreadText,
   yearRows,
 } from "./wealth.js";
-import { monthRows, yearRows as weatherYearRows } from "./weather.js";
+import {
+  peopleChartLabel,
+  peopleLine,
+  peopleSummary,
+  peopleYearRows,
+  travelGroupRows,
+  travelModesText,
+  travelPurposeRows,
+  travelSummary,
+  travelYearName,
+  yearOf,
+} from "./settlement-page.js";
+import { fuelText, monthRows, yearRows as weatherYearRows } from "./weather.js";
 import { HostError } from "./net/client.js";
 import { COMMAND_CONTROLS, handOverChoices, lockControls, mayCommand, roleWords } from "./viewers.js";
 import type {
@@ -103,8 +135,8 @@ import type {
   WorldInfo,
 } from "./net/messages.js";
 import { activityColour, cssColour, optionActivityName } from "./people.js";
-import { riverPreview, stormPreview } from "./godtools.js";
-import type { AppState, FirmPage, Selection, Store } from "./state.js";
+import { firePreview, riverPreview, stormPreview } from "./godtools.js";
+import type { AppState, BuildingPage, FirmPage, Selection, Store } from "./state.js";
 
 export interface Actions {
   newWorld(args: {
@@ -133,8 +165,16 @@ export interface Actions {
   select(id: number | null): void;
   /** Inspect a person and centre the map on them. */
   focusPerson(id: number): void;
+  /** Keep the map centred on the person selected as they move, or stop. */
+  setFollowing(on: boolean): void;
   /** Centre the map on a settlement; under resolution by focus, it is lived in detail. */
   focusSettlement(id: number): void;
+  /** Open a settlement's page in the side panel and centre the map on it (plan §2, §8 34), or
+   * close it to show again what the panel showed before. */
+  openSettlement(id: number): void;
+  closeSettlement(): void;
+  /** Show the settlements side by side, or hide them (their services are read while shown). */
+  setCompareOpen(open: boolean): void;
   /** Settlements away from the focus lived by household, or not (wire 1.93, ADR-0032 §6). */
   setResolutionByFocus(on: boolean): void;
   /** Hold a settlement in detail under resolution by focus, or let it go. */
@@ -143,6 +183,10 @@ export interface Actions {
   resolutionPins(): number[];
   /** Open a workshop's page in the workshops panel (null goes back to the list). */
   openFirm(id: number | null): void;
+  /** Open a building's page in the side panel (plan §2, core loop 3), or close it to show again
+   * what the panel showed before. */
+  openBuilding(id: number): void;
+  closeBuilding(): void;
   /** Shows incidents of one kind in the Incidents panel: 0 every kind, 1 takings, 2 illness, 4
    * fires. */
   setIncidentKind(kind: number): void;
@@ -378,8 +422,9 @@ export function bindUi(store: Store, actions: Actions): void {
     );
     setText(
       $("nw-neighbours-hint"),
-      `Up to two more bands, each with its own people and way of building, camping where their ` +
-        `fields lie apart from the others'. Their sizes, separated by commas; blank for none.`,
+      `Up to ${MAX_FOUNDING_GROUPS - 1} more bands, each with its own people and way of building, ` +
+        `camping where their fields lie apart from the others'. Their sizes, separated by commas; ` +
+        `blank for none.`,
     );
     describePreset();
     describeRegime();
@@ -498,7 +543,21 @@ export function bindUi(store: Store, actions: Actions): void {
       {},
       ...["World", "Save", "In-game time", "Written", "Size", ""].map((t) => el("th", { text: t })),
     );
-    const rows = saves.map((s) => {
+    // Each world's first line, its branches indented under the save each left (wire 1.119).
+    const indent = (cell: HTMLElement, depth: number) => {
+      if (depth > 0) cell.style.paddingLeft = `${8 + depth * 20}px`;
+    };
+    const rows = saveTree(saves).map((r) => {
+      if (r.kind === "line") {
+        const cell = el("td", { text: r.text });
+        cell.colSpan = 6;
+        indent(cell, r.depth);
+        const row = el("tr", { className: "line" }, cell);
+        row.dataset.depth = String(r.depth);
+        row.dataset.folder = r.folder;
+        return row;
+      }
+      const { save: s, depth } = r;
       const button = el("button", { text: "Load" });
       button.type = "button";
       button.disabled = !s.compatible || store.state.snapshot?.task != null;
@@ -522,21 +581,30 @@ export function bindUi(store: Store, actions: Actions): void {
       if (s.note) {
         save.append(el("span", { className: `sub ${s.compatible ? "warn" : "bad"}`, text: s.note }));
       }
-      return el(
+      const world = el(
+        "td",
+        {},
+        el("span", { text: s.worldName || "(unknown)" }),
+        el("span", {
+          className: "sub",
+          text: [s.worldId.slice(0, 8), s.branch > 0 ? `branch ${s.branch}` : saveLineText(s.file)]
+            .filter(Boolean)
+            .join(" · "),
+        }),
+      );
+      indent(world, depth);
+      const row = el(
         "tr",
         {},
-        el(
-          "td",
-          {},
-          el("span", { text: s.worldName || "(unknown)" }),
-          el("span", { className: "sub", text: s.worldId.slice(0, 8) }),
-        ),
+        world,
         save,
         el("td", { text: s.compatible ? formatSimMinute(s.simMinute) : "—" }),
         el("td", { text: formatWhen(s.createdUnixMs) }),
         el("td", { text: formatBytes(s.sizeBytes) }),
         el("td", {}, button),
       );
+      row.dataset.depth = String(depth);
+      return row;
     });
     loadBody.replaceChildren(
       el("table", { className: "saves" }, el("thead", {}, head), el("tbody", {}, ...rows)),
@@ -654,7 +722,11 @@ export function bindUi(store: Store, actions: Actions): void {
   $<HTMLButtonElement>("send-storm").addEventListener("click", () => actions.previewStorm());
   const toolChoices = ["river-rise", "river-days", "storm-wind", "storm-from"].map((id) => $<HTMLSelectElement>(id));
   for (const c of toolChoices) c.addEventListener("change", () => renderToolPreview(store.state));
-  $<HTMLButtonElement>("tool-preview-cancel").addEventListener("click", () => actions.closeToolPreview());
+  $<HTMLButtonElement>("tool-preview-cancel").addEventListener("click", () => {
+    // The armed Set-alight tool shows its preview with nothing to send: Cancel disarms it.
+    if (!store.state.toolPreview && store.state.placingFire) actions.setPlacingFire(false);
+    else actions.closeToolPreview();
+  });
   $<HTMLButtonElement>("tool-preview-go").addEventListener("click", () => {
     const p = store.state.toolPreview;
     const [rise, days, wind, from] = toolChoices.map((c) => Number(c.value));
@@ -946,6 +1018,8 @@ export function bindUi(store: Store, actions: Actions): void {
   const peopleBody = $("people-body");
   let peopleKey = "";
   let renderedSelection: Selection | null | undefined;
+  /** The chronicle's length when the inspector was drawn: its history list follows new entries. */
+  let renderedSelectionChronicle = -1;
   const activityName = (welcome: Welcome | null, index: number) =>
     index === 0xffff
       ? "an activity no longer in the content"
@@ -1406,6 +1480,37 @@ export function bindUi(store: Store, actions: Actions): void {
     }
     return box;
   };
+  /**
+   * A person's history (plan §2: "every entity has a history … a timeline"): the chronicle entries
+   * loaded that name them, newest first, drawn as the chronicle panel draws them. Only what the
+   * web already holds; nothing is asked of the host.
+   */
+  const historyBlock = (state: AppState, p: PersonInfo): Node => {
+    const { shown, more } = personChronicle(state.chronicle, p.id);
+    const block = el("div", { className: "history" }, el("h4", { text: "In the chronicle" }));
+    if (shown.length === 0) {
+      block.append(
+        el("p", {
+          className: "empty",
+          text:
+            state.chronicle.length === 0
+              ? "Nothing has been recorded yet."
+              : "The chronicle loaded does not name them.",
+        }),
+      );
+      return block;
+    }
+    block.append(el("ol", { className: "chronicle" }, ...shown.map(chronicleItem)));
+    if (more > 0) {
+      block.append(
+        el("p", {
+          className: "history-more",
+          text: `${more} earlier ${more === 1 ? "entry names" : "entries name"} them.`,
+        }),
+      );
+    }
+    return block;
+  };
   const inspector = (state: AppState, sel: Selection): Node[] => {
     const welcome = state.welcome;
     const close = el("button", { className: "icon", text: "×" });
@@ -1422,8 +1527,19 @@ export function bindUi(store: Store, actions: Actions): void {
       ];
     }
     const now = state.snapshot?.clock?.minute ?? 0;
+    const head: Node[] = [el("h3", { text: p.name })];
+    if (p.alive && state.mapAvailable) {
+      const follow = el("button", { className: "follow", text: "Follow" });
+      follow.type = "button";
+      follow.title = "Keep the map centred on them as they move; dragging the map stops it";
+      follow.setAttribute("aria-pressed", String(state.following));
+      follow.addEventListener("click", () =>
+        actions.setFollowing(follow.getAttribute("aria-pressed") !== "true"),
+      );
+      head.push(follow);
+    }
     const nodes: Node[] = [
-      el("div", { className: "person-head" }, el("h3", { text: p.name }), close),
+      el("div", { className: "person-head" }, ...head, close),
       el("p", {
         className: "person-sub",
         text: `${p.sex === "female" ? "Female" : "Male"} · ${formatPersonAge(p.ageYears)} · ${p.origin}`,
@@ -1442,7 +1558,7 @@ export function bindUi(store: Store, actions: Actions): void {
             "p",
             { className: "person-sub" },
             "Lives at ",
-            link(p.settlementName, () => actions.focusSettlement(p.settlement)),
+            link(p.settlementName, () => actions.openSettlement(p.settlement)),
           ),
         );
       }
@@ -1544,6 +1660,7 @@ export function bindUi(store: Store, actions: Actions): void {
         ),
       );
     }
+    nodes.push(historyBlock(state, p));
     if (p.alive && p.places.length > 0) {
       nodes.push(
         el(
@@ -1649,15 +1766,366 @@ export function bindUi(store: Store, actions: Actions): void {
     }
     return nodes;
   };
+  // ---- Line charts: the wealth panel's Ginis, a settlement's people a year -----------------
+  const LINE_W = 220;
+  const LINE_H = 48;
+  /** An SVG chart of `lines` (class, polyline points) in a LINE_W × LINE_H box, named `label`. */
+  const lineChart = (className: string, label: string, lines: [string, string][]): SVGSVGElement => {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", `0 0 ${LINE_W} ${LINE_H}`);
+    svg.setAttribute("class", className);
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", label);
+    for (const [key, points] of lines) {
+      const line = document.createElementNS(ns, "polyline");
+      line.setAttribute("points", points);
+      line.setAttribute("class", key);
+      svg.append(line);
+    }
+    return svg;
+  };
+
+  // ---- A settlement's page (plan §2, "every entity has a timeline"; §8 34) ---------------
+  /** The key of the settlement's page last drawn: it is drawn again only when what it shows
+   * changes. */
+  let renderedSettlementKey = "";
+  /** What a settlement's page shows, as plain data: its key is what it is memoized on. The words
+   * are the kernel's (its brief); the people a year and the Ginis are the wealth reply's. */
+  const settlementView = (state: AppState, id: number) => {
+    const s = state.snapshot?.settlements.find((x) => x.id === id) ?? null;
+    const wealth = state.wealth?.settlements.find((x) => x.settlement === id) ?? null;
+    return {
+      id,
+      brief: s,
+      bands: (state.snapshot?.bands ?? []).filter((b) => b.from === id).map((b) => b.words),
+      wealth,
+      wealthRead: state.wealth !== null,
+      wealthError: state.wealthError,
+      mapAvailable: state.mapAvailable,
+      // The year the clock is in: its travel is "so far".
+      thisYear: yearOf(state.snapshot?.clock?.minute ?? 0),
+    };
+  };
+  const settlementPageNodes = (view: ReturnType<typeof settlementView>): Node[] => {
+    const close = el("button", { className: "icon", text: "×" });
+    close.type = "button";
+    close.setAttribute("aria-label", "Close the settlement's page");
+    close.title = "Close (Esc): back to what was shown before";
+    close.addEventListener("click", () => actions.closeSettlement());
+    const s = view.brief;
+    if (!s) {
+      return [
+        el("div", { className: "person-head settlement-head" }, el("h3", { text: "Settlement" }), close),
+        el("p", { className: "empty", text: "This settlement is not in this world." }),
+      ];
+    }
+    const nodes: Node[] = [
+      el("div", { className: "person-head settlement-head" }, el("h3", { text: s.name }), close),
+      el("p", {
+        className: "person-sub settlement-founded",
+        text: `Founded ${formatSimMinute(s.foundedMinute)}${s.founding ? `, ${s.founding}` : ""}.`,
+      }),
+    ];
+    const abandoned = s.abandonedMinute >= 0;
+    const now: (Node | string)[] = [
+      abandoned
+        ? `Abandoned ${formatSimMinute(s.abandonedMinute)}`
+        : `${s.population} ${s.population === 1 ? "person" : "people"} · food for ${formatDays(s.foodDays)}`,
+      s.harvestKg > 0 && !abandoned ? ` · harvest so far ${formatKg(s.harvestKg)}` : "",
+      s.foodShort && !abandoned ? el("span", { className: "badge warn", text: "short of food" }) : "",
+      s.householdResolved ? el("span", { className: "badge", text: "lived by household" }) : "",
+    ];
+    if (view.mapAvailable) now.push(" · ", link("Locate", () => actions.focusSettlement(s.id)));
+    nodes.push(el("p", { className: "settlement-now" }, ...now));
+    // Its brief's words, as the list of settlements gives them.
+    const words = el("div", { className: "settlement-words" });
+    if (s.year) words.append(el("p", { className: "since", text: `In the past year: ${s.year}.` }));
+    if (s.contacts) {
+      words.append(el("p", { className: "since contacts", text: `Between settlements, ${s.contacts}.` }));
+    }
+    for (const c of s.coalitions) words.append(el("p", { className: "since coalition", text: `${c}.` }));
+    if (s.style) words.append(el("p", { className: "since style", text: `Building: ${s.style}.` }));
+    for (const b of view.bands) words.append(el("p", { className: "since band", text: `${b}.` }));
+    if (words.childElementCount > 0) nodes.push(words);
+    // Its people a year (wire 1.118).
+    nodes.push(el("h4", { text: "People a year" }));
+    const w = view.wealth;
+    const years = w?.peopleYears ?? [];
+    if (years.length > 0) {
+      const { points, top } = peopleLine(years, LINE_W, LINE_H);
+      nodes.push(
+        el(
+          "figure",
+          { className: "gini-figure people-figure" },
+          lineChart("gini-chart people-chart", peopleChartLabel(years), [["people-line", points]]),
+          el(
+            "figcaption",
+            {},
+            el("span", { className: "key people-line", text: "people" }),
+            el("span", { className: "aside", text: ` · at each year's start, 0 to ${top}` }),
+          ),
+        ),
+        el("p", { className: "record people-summary", text: peopleSummary(years) }),
+      );
+      const head = el(
+        "tr",
+        {},
+        ...["Year", "At the start", "Born", "Died", "Came", "Went", "At the end"].map((h) =>
+          el("th", { text: h }),
+        ),
+      );
+      const rows = peopleYearRows(years).map((r) =>
+        el(
+          "tr",
+          {},
+          ...[r.year, r.start, r.born, r.died, r.came, r.went, r.end].map((v) => el("td", { text: v })),
+        ),
+      );
+      nodes.push(
+        el(
+          "div",
+          { className: "table-scroll" },
+          el("table", { className: "statements people-years" }, el("thead", {}, head), el("tbody", {}, ...rows)),
+        ),
+      );
+    } else if (view.wealthError && !view.wealthRead) {
+      nodes.push(el("p", { className: "form-error", text: `Its years could not be read: ${view.wealthError}` }));
+    } else if (!view.wealthRead) {
+      nodes.push(el("p", { className: "empty", text: "Asking the host…" }));
+    } else {
+      nodes.push(
+        el("p", {
+          className: "aside",
+          text: "Its people are counted at each year's end; none has ended here yet.",
+        }),
+      );
+    }
+    // Its travel, the year before and this year so far, as the kernel's tally holds it (wire 1.121).
+    nodes.push(el("h4", { text: "Travel" }));
+    const travel = w?.travel ?? [];
+    if (travel.length > 0) {
+      for (const y of [...travel].reverse()) {
+        const section = el(
+          "section",
+          { className: "travel-year" },
+          el("p", {
+            className: "record travel-summary",
+            text: `${travelYearName(y, view.thisYear)}: ${travelSummary(y)}`,
+          }),
+        );
+        const groups = travelGroupRows(y).map((r) =>
+          el("tr", {}, ...[r.group, r.days, r.minutes, r.median].map((v) => el("td", { text: v }))),
+        );
+        const purposes = travelPurposeRows(y).map((r) =>
+          el("tr", {}, ...[r.purpose, r.trips, r.minutes].map((v) => el("td", { text: v }))),
+        );
+        const head = (...hs: string[]) => el("thead", {}, el("tr", {}, ...hs.map((h) => el("th", { text: h }))));
+        section.append(
+          el(
+            "div",
+            { className: "table-scroll" },
+            el(
+              "table",
+              { className: "statements travel-groups" },
+              el("caption", { text: "By what their household lives by" }),
+              head("Who", "Days", "A day, on average", "Median day"),
+              el("tbody", {}, ...groups),
+            ),
+          ),
+        );
+        if (purposes.length > 0) {
+          section.append(
+            el(
+              "div",
+              { className: "table-scroll" },
+              el(
+                "table",
+                { className: "statements travel-purposes" },
+                el("caption", { text: "By what they went for" }),
+                head("Purpose", "Trips", "A day, over everyone's days"),
+                el("tbody", {}, ...purposes),
+              ),
+            ),
+          );
+        }
+        const modes = travelModesText(y);
+        if (modes) section.append(el("p", { className: "since travel-modes", text: modes }));
+        nodes.push(section);
+      }
+      nodes.push(
+        el("p", {
+          className: "aside",
+          text: "Each resident's day is counted at midnight, the minutes of every trip they set off on and of waits that lengthened one; a trip's minutes go to the purpose it set off for. Read with the wealth measures, so as of the month's start.",
+        }),
+      );
+    } else if (view.wealthError && !view.wealthRead) {
+      nodes.push(el("p", { className: "form-error", text: `Its travel could not be read: ${view.wealthError}` }));
+    } else if (!view.wealthRead) {
+      nodes.push(el("p", { className: "empty", text: "Asking the host…" }));
+    } else {
+      nodes.push(
+        el("p", {
+          className: "aside",
+          text: "No day of its people's travel is counted yet this year or last; each day is counted at midnight.",
+        }),
+      );
+    }
+    // Its wealth at each year's end, as the wealth panel draws it.
+    const gini = w ? giniChart(w) : null;
+    if (gini) nodes.push(el("h4", { text: "Wealth at each year's end" }), gini);
+    if (view.wealthError && view.wealthRead) {
+      nodes.push(el("p", { className: "note", text: `Not up to date: ${view.wealthError}` }));
+    }
+    return nodes;
+  };
+
+  // ---- A building's page (plan §2, core loop 3) -----------------------------------------
+  /** The key of the building's page last drawn: it is drawn again only when what it shows changes. */
+  let renderedBuildingKey = "";
+  /** What a building's page shows, as plain data: its key is what it is memoized on. Every text
+   * is the kernel's, split into labelled parts; names come from what the observer already holds. */
+  const buildingView = (state: AppState, page: BuildingPage) => {
+    const b = page.info;
+    if (!b) return { id: page.id, error: page.error, gone: true as const };
+    const households = (state.wealth?.settlements ?? []).flatMap((s) => s.households);
+    const settlement = state.snapshot?.settlements.find((s) => s.id === b.settlement) ?? null;
+    return {
+      id: b.id,
+      error: page.error,
+      gone: false as const,
+      title: buildingTitle(b),
+      shape: shapeWords(b),
+      rows: buildingRows(b),
+      at: [b.x, b.y] as [number, number],
+      household: {
+        id: b.household,
+        name: householdName(households, b.household),
+        member: householdMember(state.snapshot?.people ?? [], b.household),
+      },
+      settlement: settlement ? { id: settlement.id, name: settlement.name } : null,
+      firm: b.firm,
+      fireId: b.fireId,
+      styleFrom: b.styleFrom,
+      followed: page.followed ? { id: page.followed.id, name: buildingTitle(page.followed) } : null,
+      mapAvailable: state.mapAvailable,
+    };
+  };
+  const buildingPageNodes = (view: ReturnType<typeof buildingView>): Node[] => {
+    const close = el("button", { className: "icon", text: "×" });
+    close.type = "button";
+    close.setAttribute("aria-label", "Close the building's page");
+    close.title = "Close (Esc): back to what was shown before";
+    close.addEventListener("click", () => actions.closeBuilding());
+    if (view.gone) {
+      return [
+        el("div", { className: "person-head building-head" }, el("h3", { text: "Building" }), close),
+        view.error
+          ? el("p", { className: "form-error", text: `The buildings could not be read: ${view.error}` })
+          : el("p", { className: "empty", text: "This building is no longer on the map." }),
+      ];
+    }
+    const nodes: Node[] = [
+      el("div", { className: "person-head building-head" }, el("h3", { text: view.title }), close),
+      el("p", { className: "person-sub building-shape", text: capitalise(view.shape) }),
+    ];
+    // Its household (the link selects its eldest member), and where it stands.
+    const name = view.household.name ?? "Its household";
+    const member = view.household.member;
+    const whose: (Node | string)[] = [
+      member !== null ? link(name, () => actions.focusPerson(member)) : name,
+      member === null ? " (nobody of it lives now)" : "",
+    ];
+    if (view.settlement) {
+      const { id, name: place } = view.settlement;
+      whose.push(" · at ", link(place, () => actions.openSettlement(id)));
+    }
+    if (view.mapAvailable) {
+      const [x, y] = view.at;
+      whose.push(" · ", link("Locate", () => actions.locate(x, y)));
+    }
+    nodes.push(el("p", { className: "building-household" }, ...whose));
+    if (view.error) {
+      nodes.push(
+        el("p", { className: "form-error", text: `Not read again: ${view.error}. Shown as last read.` }),
+      );
+    }
+    const facts = el("dl", { className: "facts building-facts" });
+    const fireLink = () => {
+      const fire = view.fireId;
+      const open = link("Open the fire's page", () => {
+        actions.openIncident(4, fire);
+        $("incidents-panel").scrollIntoView({ block: "nearest" });
+      });
+      open.classList.add("building-fire-open");
+      return open;
+    };
+    for (const row of view.rows) {
+      const dd = el("dd", { text: row.text });
+      dd.dataset.part = row.key;
+      if (row.key === "fire" && view.fireId !== 0) dd.append(" ", fireLink());
+      if (row.key === "style" && view.styleFrom !== 0) {
+        const followed = view.followed;
+        dd.append(
+          " ",
+          followed
+            ? link(`Open the ${followed.name.toLowerCase()} it followed`, () => actions.openBuilding(followed.id))
+            : "(that building is gone)",
+        );
+      }
+      facts.append(el("dt", { text: row.label }), dd);
+    }
+    if (view.fireId !== 0 && !view.rows.some((r) => r.key === "fire")) {
+      facts.append(el("dt", { text: "Fire" }), el("dd", {}, fireLink()));
+    }
+    if (view.firm !== 0) {
+      const firm = view.firm;
+      facts.append(
+        el("dt", { text: "Workshop" }),
+        el("dd", {}, link("Open the workshop's page", () => showFirm(firm))),
+      );
+    }
+    nodes.push(facts);
+    return nodes;
+  };
   const renderPeople = (state: AppState) => {
     const world = state.snapshot?.world ?? null;
     const sel = state.selected;
+    const page = state.building;
+    if (world && !page && state.settlementPage !== null) {
+      const view = settlementView(state, state.settlementPage);
+      const key = JSON.stringify(view);
+      if (key === renderedSettlementKey) return;
+      renderedSettlementKey = key;
+      renderedBuildingKey = "";
+      // What the panel showed before is drawn afresh when the page closes.
+      renderedSelection = undefined;
+      peopleKey = "";
+      peopleBody.replaceChildren(...settlementPageNodes(view));
+      return;
+    }
+    renderedSettlementKey = "";
+    if (world && page) {
+      const view = buildingView(state, page);
+      const key = JSON.stringify(view);
+      if (key === renderedBuildingKey) return;
+      renderedBuildingKey = key;
+      // What the panel showed before is drawn afresh when the page closes.
+      renderedSelection = undefined;
+      peopleKey = "";
+      peopleBody.replaceChildren(...buildingPageNodes(view));
+      return;
+    }
+    renderedBuildingKey = "";
     if (world && sel) {
-      if (renderedSelection === sel) return;
+      // Following changes without a new selection: the button tells it in place.
+      peopleBody.querySelector(".person-head .follow")?.setAttribute("aria-pressed", String(state.following));
+      if (renderedSelection === sel && renderedSelectionChronicle === state.chronicle.length) return;
       // Not while a technique is being chosen: the list would be replaced under the pointer.
       if (introSelect?.isConnected && document.activeElement === introSelect) return;
       if (observerSelects.some((x) => x.isConnected && document.activeElement === x)) return;
       renderedSelection = sel;
+      renderedSelectionChronicle = state.chronicle.length;
       peopleKey = "";
       peopleBody.replaceChildren(...inspector(state, sel));
       return;
@@ -1732,7 +2200,7 @@ export function bindUi(store: Store, actions: Actions): void {
       el(
         "p",
         {},
-        link(s.name, () => actions.focusSettlement(s.id)),
+        link(s.name, () => actions.openSettlement(s.id)),
         s.householdResolved ? el("span", { className: "badge", text: "lived by household" }) : "",
         byFocus && s.abandonedMinute < 0 ? pinButton(s.id) : "",
         ` · ${s.population} people · food for ${formatDays(s.foodDays)}`,
@@ -1800,6 +2268,117 @@ export function bindUi(store: Store, actions: Actions): void {
     peopleBody.replaceChildren(...nodes);
   };
 
+  // ---- Settlements side by side (plan §2, "Comparison"; §8 33, ninth) ----------------------
+  // A column a settlement, joining what the observer already reads (`compare.ts`). Drawn in its
+  // own box beside the people list, so the list's redraws leave the toggle and the table alone.
+  const compareBox = $("settlements-compare");
+  const compareToggle = $<HTMLButtonElement>("compare-toggle");
+  const compareBody = $("compare-body");
+  let compareKey = "";
+  const compareTable = (c: Comparison): HTMLElement => {
+    const head = el(
+      "tr",
+      {},
+      el("td", { className: "corner" }),
+      ...c.columns.map((col) => {
+        const th = el(
+          "th",
+          {},
+          link(col.name, () => actions.openSettlement(col.id)),
+          col.abandoned ? el("span", { className: "badge", text: "abandoned" }) : "",
+        );
+        th.scope = "col";
+        return th;
+      }),
+    );
+    const bodies = c.groups.map((g) => {
+      const heading = el("th", { className: "group", text: g.heading });
+      heading.scope = "rowgroup";
+      heading.colSpan = c.columns.length + 1;
+      return el(
+        "tbody",
+        {},
+        el("tr", {}, heading),
+        ...g.rows.map((r) => {
+          const label = el("th", { text: r.label });
+          label.scope = "row";
+          return el("tr", {}, label, ...r.cells.map((v) => el("td", { text: v || "—" })));
+        }),
+      );
+    });
+    const table = el(
+      "table",
+      { className: "compare" },
+      el("caption", { text: "Settlements side by side, as the panels last read them" }),
+      el("thead", {}, head),
+      ...bodies,
+    );
+    // Wide with many settlements: the table scrolls inside its own box, the page does not.
+    const scroller = el("div", { className: "compare-scroll" }, table);
+    scroller.tabIndex = 0;
+    scroller.setAttribute("role", "region");
+    scroller.setAttribute("aria-label", "Settlements side by side");
+    return scroller;
+  };
+  const renderCompare = (state: AppState) => {
+    const world = state.snapshot?.world ?? null;
+    const settlements = state.snapshot?.settlements ?? [];
+    const shown = world !== null && !state.selected && settlements.length >= 2;
+    const compareOpen = state.compareOpen;
+    compareBox.hidden = !shown;
+    compareToggle.setAttribute("aria-expanded", String(shown && compareOpen));
+    setText(compareToggle, compareOpen ? "Hide the comparison" : "Compare settlements");
+    compareBody.hidden = !shown || !compareOpen;
+    if (!shown || !compareOpen) {
+      if (compareKey !== "") {
+        compareKey = "";
+        compareBody.replaceChildren();
+      }
+      return;
+    }
+    const c = comparison({
+      settlements,
+      government: state.government,
+      wealth: state.wealth,
+      markets: state.markets,
+      firms: state.firms,
+      goods: state.welcome?.goods ?? [],
+      services: state.services,
+      thisYear: yearOf(state.snapshot?.clock?.minute ?? 0),
+    });
+    const errors = [
+      state.governmentError ? `the government: ${state.governmentError}` : "",
+      state.wealthError ? `the wealth measures: ${state.wealthError}` : "",
+      state.marketsError ? `the markets: ${state.marketsError}` : "",
+      state.firmsError ? `the workshops: ${state.firmsError}` : "",
+      state.servicesError ? `the services: ${state.servicesError}` : "",
+    ].filter((e) => e);
+    const key = JSON.stringify([c, errors]);
+    if (key === compareKey) return;
+    compareKey = key;
+    const nodes: Node[] = [compareTable(c)];
+    if (c.missing.length > 0) {
+      nodes.push(
+        el("p", { className: "empty", text: `Asking the host for ${c.missing.join(", ")}; their rows follow.` }),
+      );
+    }
+    if (errors.length > 0) {
+      nodes.push(el("p", { className: "note", text: `Not up to date: ${errors.join("; ")}.` }));
+    }
+    nodes.push(
+      el("p", {
+        className: "aside",
+        text: "Each row is what its own panel shows, in the kernel's words and measures, lined up. Services count each settlement's homes as the Water and Help-at-a-fire lenses read them: water within reach on the paths as last surveyed, where they drew and who came to a fire over the past days, and who could come now.",
+      }),
+    );
+    compareBody.replaceChildren(...nodes);
+  };
+  compareToggle.addEventListener("click", () => {
+    compareKey = "";
+    actions.setCompareOpen(!store.state.compareOpen);
+    renderCompare(store.state);
+  });
+
   const firmsPanel = $("firms-panel");
   /** Opens a workshop's page and brings the workshops panel into view. */
   const showFirm = (id: number) => {
@@ -1807,54 +2386,108 @@ export function bindUi(store: Store, actions: Actions): void {
     firmsPanel.scrollIntoView({ block: "nearest" });
   };
 
+  /**
+   * A chronicle entry as a list item: its names link to the person, settlement or workshop, and
+   * the incident it tells of and where it happened can be opened and located. The chronicle panel
+   * and a person's history (the inspector) draw entries alike.
+   */
+  const chronicleItem = (e: ChronicleEntry): HTMLElement => {
+    const text = el("span", { className: "text" });
+    for (const span of e.spans) {
+      if (span.kind === "person") {
+        text.append(link(span.text, () => actions.focusPerson(span.id)));
+      } else if (span.kind === "settlement") {
+        text.append(link(span.text, () => actions.openSettlement(span.id)));
+      } else if (span.kind === "firm") {
+        text.append(link(span.text, () => showFirm(span.id)));
+      } else {
+        text.append(span.text);
+      }
+    }
+    // Wire 1.65: the incident or outbreak it tells of opens its page; where it happened
+    // can be looked at. The camera moves only when asked.
+    const tools: (Node | string)[] = [];
+    if (e.link) {
+      const { kind, id } = e.link;
+      const open = link("Open", () => {
+        if (kind === 3) actions.openOutbreak(id);
+        else if (kind === 5) actions.openConflagration(id);
+        else if (kind === 12) actions.openQuake(id);
+        else if (kind === 7) actions.openFlood(id);
+        else if (kind === 9) actions.openStorm(id);
+        else actions.openIncident(kind, id);
+        $("incidents-panel").scrollIntoView({ block: "nearest" });
+      });
+      open.classList.add("chronicle-open");
+      tools.push(" ", open);
+    }
+    if (e.at) {
+      const [x, y] = e.at;
+      const locate = link("Locate", () => actions.locate(x, y));
+      locate.classList.add("chronicle-locate");
+      tools.push(" ", locate);
+    }
+    return el("li", {}, el("span", { className: "when", text: formatSimMinute(e.minute) }), text, ...tools);
+  };
+
   const chronicleList = $("chronicle");
+  // The chronicle's filter (plan §2: "filterable"): by the incident an entry tells of and by a
+  // settlement it names, over the entries loaded. The viewer's own choice, not the world's.
+  const chronicleKind = $<HTMLSelectElement>("chronicle-kind");
+  const chronicleSettlement = $<HTMLSelectElement>("chronicle-settlement");
+  CHRONICLE_KINDS.forEach((k, i) => {
+    const option = el("option", { text: k.label }) as HTMLOptionElement;
+    option.value = String(i);
+    chronicleKind.append(option);
+  });
+  let chronicleTowns = "";
   let renderedChronicle: ChronicleEntry[] | null = null;
+  let renderedFilter = "";
+  let lastChronicleState: AppState | null = null;
+  const refilter = () => {
+    if (lastChronicleState) {
+      renderedChronicle = null;
+      renderChronicle(lastChronicleState);
+    }
+  };
+  chronicleKind.addEventListener("change", refilter);
+  chronicleSettlement.addEventListener("change", refilter);
   const renderChronicle = (state: AppState) => {
-    if (renderedChronicle === state.chronicle) return;
-    renderedChronicle = state.chronicle;
-    $("chronicle-empty").hidden = state.chronicle.length > 0;
-    const atEnd =
-      chronicleList.scrollTop + chronicleList.clientHeight >= chronicleList.scrollHeight - 4;
-    chronicleList.replaceChildren(
-      ...state.chronicle.map((e) => {
-          const text = el("span", { className: "text" });
-          for (const span of e.spans) {
-            if (span.kind === "person") {
-              text.append(link(span.text, () => actions.focusPerson(span.id)));
-            } else if (span.kind === "settlement") {
-              text.append(link(span.text, () => actions.focusSettlement(span.id)));
-            } else if (span.kind === "firm") {
-              text.append(link(span.text, () => showFirm(span.id)));
-            } else {
-              text.append(span.text);
-            }
-          }
-          // Wire 1.65: the incident or outbreak it tells of opens its page; where it happened
-          // can be looked at. The camera moves only when asked.
-          const tools: (Node | string)[] = [];
-          if (e.link) {
-            const { kind, id } = e.link;
-            const open = link("Open", () => {
-              if (kind === 3) actions.openOutbreak(id);
-              else if (kind === 5) actions.openConflagration(id);
-              else if (kind === 12) actions.openQuake(id);
-              else if (kind === 7) actions.openFlood(id);
-              else if (kind === 9) actions.openStorm(id);
-              else actions.openIncident(kind, id);
-              $("incidents-panel").scrollIntoView({ block: "nearest" });
-            });
-            open.classList.add("chronicle-open");
-            tools.push(" ", open);
-          }
-          if (e.at) {
-            const [x, y] = e.at;
-            const locate = link("Locate", () => actions.locate(x, y));
-            locate.classList.add("chronicle-locate");
-            tools.push(" ", locate);
-          }
-          return el("li", {}, el("span", { className: "when", text: formatSimMinute(e.minute) }), text, ...tools);
+    lastChronicleState = state;
+    const towns = state.snapshot?.settlements ?? [];
+    const townsKey = towns.map((t) => `${t.id}:${t.name}`).join("|");
+    if (townsKey !== chronicleTowns) {
+      chronicleTowns = townsKey;
+      const keep = chronicleSettlement.value;
+      const every = el("option", { text: "Every settlement" }) as HTMLOptionElement;
+      every.value = "0";
+      chronicleSettlement.replaceChildren(
+        every,
+        ...towns.map((t) => {
+          const option = el("option", { text: t.name }) as HTMLOptionElement;
+          option.value = String(t.id);
+          return option;
         }),
-    );
+      );
+      // A settlement no longer listed falls back to every one.
+      chronicleSettlement.value = towns.some((t) => String(t.id) === keep) ? keep : "0";
+    }
+    const kind = Number(chronicleKind.value) || 0;
+    const settlement = Number(chronicleSettlement.value) || 0;
+    const filter = `${kind}/${settlement}`;
+    if (renderedChronicle === state.chronicle && renderedFilter === filter) return;
+    const refiltered = renderedFilter !== filter;
+    renderedChronicle = state.chronicle;
+    renderedFilter = filter;
+    const shown = state.chronicle.filter((e) => chronicleKeeps(e, kind, settlement));
+    const empty = $("chronicle-empty");
+    empty.hidden = shown.length > 0;
+    empty.textContent =
+      state.chronicle.length === 0 ? "Nothing has been recorded yet." : "No entry loaded matches.";
+    const atEnd =
+      refiltered ||
+      chronicleList.scrollTop + chronicleList.clientHeight >= chronicleList.scrollHeight - 4;
+    chronicleList.replaceChildren(...shown.map(chronicleItem));
     // A chronicle reads oldest first; follow new entries unless the reader scrolled back.
     if (atEnd) chronicleList.scrollTop = chronicleList.scrollHeight;
   };
@@ -1912,7 +2545,7 @@ export function bindUi(store: Store, actions: Actions): void {
     const head = el(
       "p",
       { className: "market-head" },
-      link(m.settlementName || "A settlement", () => actions.focusSettlement(m.settlement)),
+      link(m.settlementName || "A settlement", () => actions.openSettlement(m.settlement)),
       m.money >= 0
         ? el("span", { className: "badge money", text: `money: ${name(m.money).toLowerCase()}` })
         : el("span", { className: "badge barter", text: "barter" }),
@@ -2235,26 +2868,14 @@ export function bindUi(store: Store, actions: Actions): void {
   // ---- Wealth ------------------------------------------------------------------------------
   const wealthBody = $("wealth-body");
   let wealthKey: unknown[] = [];
-  const LINE_W = 220;
-  const LINE_H = 48;
   const giniChart = (s: SettlementWealth): Node | null => {
     const lines = giniLines(s.history, LINE_W, LINE_H);
     if (!lines.goods) return null;
-    const ns = "http://www.w3.org/2000/svg";
-    const svg = document.createElementNS(ns, "svg");
-    svg.setAttribute("viewBox", `0 0 ${LINE_W} ${LINE_H}`);
-    svg.setAttribute("class", "gini-chart");
-    svg.setAttribute("role", "img");
-    svg.setAttribute(
-      "aria-label",
+    const svg = lineChart(
+      "gini-chart",
       `Ginis at the end of each year from year ${s.history[0]?.year} to year ${s.history.at(-1)?.year}`,
+      Object.entries(lines).map(([key, points]) => [`gini-${key}`, points]),
     );
-    for (const [key, points] of Object.entries(lines)) {
-      const line = document.createElementNS(ns, "polyline");
-      line.setAttribute("points", points);
-      line.setAttribute("class", `gini-${key}`);
-      svg.append(line);
-    }
     return el(
       "figure",
       { className: "gini-figure" },
@@ -2447,6 +3068,10 @@ export function bindUi(store: Store, actions: Actions): void {
     const nodes: Node[] = [];
     if (w.today) {
       nodes.push(el("p", { className: "weather-today", text: `Today: ${w.today.words}.` }));
+      // Today's fire danger (wire 1.67): how dry thatch is against an average day, and whether
+      // the kernel says it is too damp to catch (wire 1.122).
+      const fuel = fuelText(w.today.fuelMoisture, w.today.fuelUsual, w.today.fuelTooDamp, w.today.fuelExtinction);
+      if (fuel) nodes.push(el("p", { className: "weather-fuel", text: `${fuel}.` }));
     }
     if (w.drought) {
       nodes.push(el("p", { className: "weather-drought", text: `${w.drought}.` }));
@@ -3163,6 +3788,8 @@ export function bindUi(store: Store, actions: Actions): void {
       el("p", { className: `${cls}-cause`, text: `${e.cause}.` }),
     ];
     if (e.weather) nodes.push(el("p", { className: `${cls}-weather`, text: `${capitalise(e.weather)}.` }));
+    const depth = "peakDepthM" in e.row ? floodDepthLine(e.row) : null;
+    if (depth) nodes.push(el("p", { className: "flood-depth", text: `${depth}.` }));
     nodes.push(
       layerBlock("layer-truth", "What it did (the kernel's truth)", e.summary),
       el("h4", {
@@ -3493,19 +4120,24 @@ export function bindUi(store: Store, actions: Actions): void {
   const commandControls = () =>
     document.querySelectorAll<HTMLButtonElement | HTMLSelectElement | HTMLInputElement>(COMMAND_CONTROLS);
   /** The flood, storm or removal about to be sent, in words that say only what is certain
-   * (ADR-0022 §14; wire 1.117). */
+   * (ADR-0022 §14; wire 1.117); and while the Set-alight tool is armed, what a click does and
+   * today's wind and fuel dryness (a click sets it alight, so it has nothing to send). */
   const toolPreviewBox = $("tool-preview");
   const renderToolPreview = (state: AppState) => {
     const p = state.toolPreview;
     const world = state.snapshot?.world ?? null;
-    toolPreviewBox.hidden = !p || !world;
-    if (!p || !world) return;
+    const fire = !p && state.placingFire;
+    toolPreviewBox.hidden = (!p && !fire) || !world;
+    if ((!p && !fire) || !world) return;
     const go = $<HTMLButtonElement>("tool-preview-go");
     go.disabled = state.connection.state !== "open";
+    go.hidden = fire;
     const choice = (id: string): number => Number($<HTMLSelectElement>(id).value);
-    $("river-choices").hidden = p.kind !== "river";
-    $("storm-choices").hidden = p.kind !== "storm";
-    if (p.kind === "river") {
+    $("river-choices").hidden = p?.kind !== "river";
+    $("storm-choices").hidden = p?.kind !== "storm";
+    if (!p) {
+      setText($("tool-preview-text"), firePreview(state.snapshot?.clock?.weather ?? null));
+    } else if (p.kind === "river") {
       const rise = choice("river-rise") || 10;
       const reach = { id: p.reach, widthM: p.widthM, dischargeM3s: p.dischargeM3s };
       const days = choice("river-days") || 3;
@@ -3653,6 +4285,7 @@ export function bindUi(store: Store, actions: Actions): void {
     renderBanner(state);
     renderMapState(state);
     renderPeople(state);
+    renderCompare(state);
     renderChronicle(state);
     renderMarkets(state);
     renderFirms(state);

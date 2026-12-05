@@ -203,6 +203,50 @@ fn a_household_short_before_its_harvest_borrows_from_one_with_food_to_spare() {
     );
 }
 
+/// Each household's wealth at this instant: (goods, claims), hours of work.
+fn worth_of(sim: &Sim, h: PermanentId) -> (f64, f64) {
+    let rules = sim.rules();
+    let w = sim
+        .people()
+        .wealth(
+            &rules.catalog,
+            &rules.people,
+            &rules.land,
+            sim.land(),
+            sim.now(),
+        )
+        .into_iter()
+        .find(|w| w.household == h)
+        .expect("measured");
+    (w.goods_h, w.claims_h)
+}
+
+/// The twenty-eighth coverage pass (Gate B's Gini of worth, plan §9 2026-12-04): what a loan
+/// still owes is the lender's claim and the borrower's debt, valued at the grain's price in
+/// their settlement, the price its goods are valued at.
+#[test]
+fn an_open_loan_is_counted_in_the_lenders_and_the_borrowers_worth_at_the_grains_price() {
+    let mut sc = village();
+    let before = worth_of(&sc.sim, sc.borrower);
+    assert_eq!(before.1, 0.0, "no loan yet");
+    weigh(&mut sc.sim);
+    let (_, c) = loan_of(&sc.sim, sc.borrower);
+    let borrower = worth_of(&sc.sim, sc.borrower);
+    let lender = worth_of(&sc.sim, sc.lender);
+    // The grain's price, from what the grain lent added to the borrower's goods.
+    let price = (borrower.0 - before.0) / f64::from(c.lent);
+    assert!(price > 0.0 && (price - 1.0).abs() > 1e-3, "{price}");
+    let owed = c.left();
+    assert!(
+        (lender.1 - owed * price).abs() < 1e-6 * owed * price,
+        "{lender:?} for {owed} kg at {price}"
+    );
+    assert!(
+        (borrower.1 + owed * price).abs() < 1e-6 * owed * price,
+        "{borrower:?} for {owed} kg at {price}"
+    );
+}
+
 #[test]
 fn a_lender_that_believes_the_loan_too_likely_lost_refuses() {
     let mut sc = village();

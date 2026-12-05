@@ -133,6 +133,13 @@ select {
   display: flex;
   gap: 6px;
   align-items: center;
+  /* On a narrow screen the controls wrap rather than widen the page. */
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.topbar select {
+  max-width: 100%;
 }
 
 .speeds button[aria-checked="true"] {
@@ -687,6 +694,14 @@ dialog label {
   color: var(--warn);
 }
 
+/* A branch's heading in the load dialog's tree, above its saves. */
+.saves tr.line td {
+  font-size: 12px;
+  color: var(--muted);
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
 /* Market panel (M3a slice I) */
 #market-body {
   max-height: 360px;
@@ -1021,6 +1036,16 @@ h3.firm-head {
   background: #d8b445;
 }
 
+.gini-chart .people-line,
+.key.people-line::before {
+  stroke: #7fb3d5;
+  background: #7fb3d5;
+}
+
+.settlement-words p {
+  margin: 2px 0;
+}
+
 .gini-figure figcaption {
   font-size: 11px;
   color: var(--muted);
@@ -1102,6 +1127,92 @@ ul.rules li {
   font-size: 13px;
 }
 
+/* Settlements side by side (plan §2, "Comparison"): a column a settlement, the row names kept
+   in view while a wide table scrolls inside its own box. */
+.settlements-compare {
+  margin: 0 0 10px;
+}
+
+.compare-body {
+  margin-top: 8px;
+}
+
+.compare-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.compare-scroll:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+table.compare {
+  border-collapse: collapse;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  min-width: 100%;
+}
+
+table.compare caption {
+  text-align: left;
+  color: var(--muted);
+  padding: 4px 6px;
+}
+
+table.compare th,
+table.compare td {
+  text-align: left;
+  vertical-align: top;
+  padding: 3px 8px 3px 6px;
+  border-bottom: 1px solid var(--line);
+  min-width: 9em;
+  max-width: 16em;
+}
+
+table.compare thead th {
+  font-weight: 600;
+}
+
+table.compare th[scope="row"],
+table.compare .corner {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--panel);
+  color: var(--muted);
+  font-weight: 500;
+  min-width: 7em;
+}
+
+table.compare th.group {
+  position: static;
+  background: none;
+  color: var(--muted);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding-top: 8px;
+}
+
+table.compare th.group[scope="rowgroup"] {
+  min-width: 0;
+  max-width: none;
+}
+
+@media (max-width: 600px) {
+  table.compare th,
+  table.compare td {
+    min-width: 7em;
+  }
+  table.compare th[scope="row"],
+  table.compare .corner {
+    min-width: 5.5em;
+  }
+}
+
 .person-head {
   display: flex;
   align-items: baseline;
@@ -1112,6 +1223,16 @@ ul.rules li {
   margin: 0;
   font-size: 16px;
   flex: 1;
+}
+
+.person-head .follow {
+  padding: 3px 9px;
+}
+
+.person-head .follow[aria-pressed="true"] {
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
+  color: #fff;
 }
 
 .person-sub {
@@ -1170,6 +1291,7 @@ ul.rules li {
 
 .why h4,
 .kin h4,
+.history h4,
 .knows h4 {
   margin: 0 0 4px;
   font-size: 12px;
@@ -1222,6 +1344,19 @@ ul.rules li {
   border-top: 1px solid var(--line);
   padding-top: 8px;
   margin-top: 8px;
+}
+
+/* A person's history: the chronicle entries that name them, newest first. */
+.history {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+  margin-top: 8px;
+}
+
+.history .history-more {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 12px;
 }
 
 /* What a person holds against whom, what they have heard, and where they stand (M4c) */
@@ -1407,6 +1542,17 @@ button.link:hover {
   color: var(--muted);
   text-transform: uppercase;
   letter-spacing: 0.04em;
+}
+
+.chronicle-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.chronicle-filter select {
+  max-width: 100%;
 }
 
 .chronicle {
@@ -1639,6 +1785,10 @@ button.link:hover {
 .weather-today {
   margin: 0 0 6px;
   font-weight: 600;
+}
+
+.weather-fuel {
+  margin: 0 0 6px;
 }
 
 .weather-months,

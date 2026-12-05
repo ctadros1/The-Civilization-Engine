@@ -86,6 +86,54 @@ test("a world made with neighbours has a settlement for each group", async ({ pa
     await expect(page.locator("#government-body .relations").first()).toContainText(
       "Toward its neighbours:",
     );
+
+    // Settlements side by side (plan §2, "Comparison"; §8 33, ninth): a column a settlement,
+    // with each polity's custom and laws, wealth, market and style lined up from what the panels
+    // read.
+    const toggle = page.getByRole("button", { name: "Compare settlements" });
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await toggle.click();
+    await expect(page.locator("#compare-toggle")).toHaveAttribute("aria-expanded", "true");
+    const table = page.getByRole("table", { name: "Settlements side by side, as the panels last read them" });
+    await expect(table).toBeVisible();
+    const columns = table.locator("thead th[scope=col]");
+    await expect(columns).toHaveCount(2);
+    for (const settlement of s.settlements) {
+      await expect(columns.filter({ hasText: settlement.name })).toHaveCount(1);
+    }
+    const cellsOf = (row: string) =>
+      table
+        .locator("tbody tr")
+        .filter({ has: page.locator("th[scope=row]", { hasText: new RegExp(`^${row}$`) }) })
+        .locator("td");
+    for (const row of ["People", "Decides by", "Laws in force", "Goods", "Trades by", "Workshops", "Style"]) {
+      await expect(cellsOf(row)).toHaveCount(2);
+    }
+    for (let i = 0; i < 2; i++) {
+      await expect(cellsOf("People").nth(i)).toHaveText(/^\d+$/);
+      await expect(cellsOf("Decides by").nth(i)).not.toHaveText("no polity");
+      await expect(cellsOf("Style").nth(i)).toContainText("founded to build");
+      // Neither was taken in (wire 1.120): each lives under its own polity.
+      await expect(cellsOf("Lives under").nth(i)).toHaveText("its own");
+    }
+    // Services (§8 34, first item): each settlement's homes as the lens reads them, asked for
+    // once the comparison is open.
+    const services = table.locator("tbody th[scope=rowgroup]", { hasText: /^Services$/ });
+    await expect(services).toHaveCount(1, { timeout: 30_000 });
+    for (let i = 0; i < 2; i++) {
+      await expect(cellsOf("Water within reach").nth(i)).toHaveText(/^of \d+ homes?: \d+ (within|farther|none)/);
+      await expect(cellsOf("Drew by right").nth(i)).toHaveText(/drew at a well by right in the past 30 days$/);
+      await expect(cellsOf("Help at a fire now").nth(i)).toHaveText(/^\d+ of \d+ homes? have an adult within five minutes/);
+      await expect(cellsOf("Fires helped").nth(i)).toHaveText(/in the past 30 days$/);
+    }
+    await expect(page.locator("#compare-body")).not.toContainText("Asking the host for");
+    // Travel (wire 1.121), from the wealth reply: none counted yet when it was read, or this
+    // year's minutes a day so far.
+    for (let i = 0; i < 2; i++) {
+      await expect(cellsOf("A day's travel").nth(i)).toHaveText(/^(none counted|[\d.]+ min a day, year 1 so far.*)$/);
+    }
+    await page.locator("#compare-toggle").click();
+    await expect(page.locator("#compare-body")).toBeHidden();
   } finally {
     await host.stop();
   }

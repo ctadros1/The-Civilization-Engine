@@ -180,10 +180,26 @@
         <aside class="side">
           <section class="panel people-panel" aria-labelledby="people-heading">
             <h2 id="people-heading">People</h2>
+            <div class="settlements-compare" id="settlements-compare" hidden>
+              <button
+                type="button"
+                class="compare-toggle"
+                id="compare-toggle"
+                aria-expanded="false"
+                aria-controls="compare-body"
+              >
+                Compare settlements
+              </button>
+              <div class="compare-body" id="compare-body" hidden></div>
+            </div>
             <div class="panel-body" id="people-body"></div>
           </section>
           <section class="panel chronicle-panel" aria-labelledby="chronicle-heading">
             <h2 id="chronicle-heading">Chronicle</h2>
+            <div class="chronicle-filter">
+              <select id="chronicle-kind" aria-label="Show chronicle entries of"></select>
+              <select id="chronicle-settlement" aria-label="Show chronicle entries naming"></select>
+            </div>
             <ol class="chronicle" id="chronicle" aria-live="polite"></ol>
             <p class="empty" id="chronicle-empty">Nothing has been recorded yet.</p>
           </section>

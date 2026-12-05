@@ -1570,22 +1570,29 @@ fn a_plan_takes_the_fields_under_it_or_pays_their_holders_who_may_refuse() {
     saves_and_goes_on_alike(&mut sim, DAY);
 }
 
-/// A village with a plan in force whose bundle is `bundle`, and another household's home moved
-/// onto one of its streets and counted against it (M8c slice CV): the world, the polity's index,
-/// the plan's law, the household that built, the building and the plan's keeper.
-fn a_plan_built_over(
-    bundle: civ_agents::polity::Sanction,
-) -> (
+/// The world, the polity's index, the plan's law, the household that built, the building and the
+/// plan's keeper of [`a_plan_built_over`].
+type PlanBuiltOver = (
     Sim,
     usize,
     civ_core::PermanentId,
     civ_core::PermanentId,
     civ_core::PermanentId,
     civ_core::PermanentId,
-) {
+);
+
+/// A village with a plan in force whose bundle is `bundle`, and another household's home moved
+/// onto one of its streets and counted against it (M8c slice CV): the world, the polity's index,
+/// the plan's law, the household that built, the building and the plan's keeper.
+fn a_plan_built_over(bundle: civ_agents::polity::Sanction) -> PlanBuiltOver {
+    a_plan_built_over_in(3, bundle)
+}
+
+/// [`a_plan_built_over`] in a village of world `seed`.
+fn a_plan_built_over_in(seed: u64, bundle: civ_agents::polity::Sanction) -> PlanBuiltOver {
     use civ_agents::polity::{IssueKind, LawStatus, Outcome, PolicyKind};
     use civ_core::PermanentId;
-    let mut sim = village(3);
+    let mut sim = village(seed);
     sim.advance_minutes(2 * DAY).expect("lives");
     let settlement = sim.land().settlements[0].id;
     let pi = sim
@@ -1902,10 +1909,16 @@ fn a_building_found_on_a_plan_s_ground_may_stand_for_a_yearly_payment() {
     // saved and loaded alike.
     use civ_agents::crime::{CaseStage, Owed};
     use civ_agents::polity::{PlanOrder, Sanction};
-    let (mut sim, pi, _law, owner, building, _) = a_plan_built_over(Sanction {
-        yearly_days: 3.0,
-        ..Sanction::default()
-    });
+    // A village whose plan stands the year (on generator 2's seed 3 its people put a second plan
+    // in its place within the year, against a way built over, and a payment is owed only while
+    // the plan that let the building stand is in force).
+    let (mut sim, pi, _law, owner, building, _) = a_plan_built_over_in(
+        1,
+        Sanction {
+            yearly_days: 3.0,
+            ..Sanction::default()
+        },
+    );
     assert_eq!(heard(&mut sim, building), CaseStage::Found);
     let Some(PlanOrder::Regularised { since, kcal }) = sim.people().polities[pi]
         .encroachments

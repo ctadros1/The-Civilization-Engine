@@ -1670,13 +1670,7 @@ impl TravelSeen {
     /// In words: each occupation's median and mean day of travel, the purposes most minutes went
     /// to, the modes' shares of trips, and the waits.
     pub fn words(&self) -> String {
-        use civ_agents::travel::{DAY_BANDS_MIN, Mode, Occupation};
-        let band = |b: usize| match b {
-            0 => "none".to_owned(),
-            b if b >= DAY_BANDS_MIN.len() => format!("{:.0} min or more", DAY_BANDS_MIN[b - 1]),
-            1 => format!("under {:.0} min", DAY_BANDS_MIN[1]),
-            b => format!("{:.0}–{:.0} min", DAY_BANDS_MIN[b - 1], DAY_BANDS_MIN[b]),
-        };
+        use civ_agents::travel::{Mode, Occupation, band_words as band};
         let mut parts = Vec::new();
         for (o, occ) in Occupation::ALL.iter().enumerate() {
             let row = &self.days[o];
@@ -3863,6 +3857,193 @@ mod tests {
         let mut infants = deaths;
         infants[0] = 300;
         assert!(life_expectancy(&exposure, &infants) < e0 - 5.0);
+    }
+
+    /// The twenty-eighth coverage pass: the life table's arithmetic, worked by hand. Everyone
+    /// lives each age group whole until a group with deaths; the open group lives its inverse
+    /// rate, or five years with no deaths seen; nobody dies twice.
+    #[test]
+    fn a_life_table_is_worked_group_by_group() {
+        let last = AGE_FROM.len() - 1;
+        // No deaths: 85 years to the open group, and five more.
+        let none = life_expectancy(&[1.0; AGE_FROM.len()], &[0; AGE_FROM.len()]);
+        assert!((none - 90.0).abs() < 1e-9, "{none}");
+        // Deaths at a rate of 0.5 in the first year (those dying living a tenth of it), 0.25 in
+        // the next four (a year and a half), 0.1 from 40 to 45 (half of it) and 0.5 in the open
+        // group.
+        let mut exposure = [1.0; AGE_FROM.len()];
+        let mut deaths = [0; AGE_FROM.len()];
+        (exposure[0], deaths[0]) = (2.0, 1);
+        (exposure[1], deaths[1]) = (4.0, 1);
+        (exposure[9], deaths[9]) = (10.0, 1);
+        (exposure[last], deaths[last]) = (6.0, 3);
+        let q = |n: f64, a: f64, m: f64| n * m / (1.0 + (n - a) * m);
+        let mut alive = 1.0;
+        let mut lived = 0.0;
+        for (n, a, m) in [(1.0, 0.1, 0.5), (4.0, 1.5, 0.25)] {
+            let dying = alive * q(n, a, m);
+            lived += n * (alive - dying) + a * dying;
+            alive -= dying;
+        }
+        // 5 to 40 untouched.
+        lived += 35.0 * alive;
+        let dying = alive * q(5.0, 2.5, 0.1);
+        lived += 5.0 * (alive - dying) + 2.5 * dying;
+        alive -= dying;
+        // 45 to 85 untouched, then the open group at a rate of 0.5.
+        lived += 40.0 * alive + alive / 0.5;
+        let e0 = life_expectancy(&exposure, &deaths);
+        assert!((e0 - lived).abs() < 1e-9, "{e0} against {lived}");
+        // A rate so high everyone dies in the first year: they live a tenth of it, no less.
+        let mut infants = [0; AGE_FROM.len()];
+        infants[0] = 100;
+        let e0 = life_expectancy(&[1.0; AGE_FROM.len()], &infants);
+        assert!((e0 - 0.1).abs() < 1e-9, "{e0}");
+    }
+
+    /// The twenty-eighth coverage pass: a world's vital rates read from its people's records,
+    /// each person exposed from their coming or the run's start to their death, leaving or the
+    /// run's end.
+    #[test]
+    fn the_vital_rates_are_read_from_the_records_over_the_run() {
+        use civ_agents::{Cause, Origin, PersonRecord, ResidenceWhy, Sex, Stay};
+        use civ_core::SimTime;
+        let root = civ_content::find_content_root(Path::new(env!("CARGO_MANIFEST_DIR")))
+            .expect("content/ is above the crate");
+        let content = civ_content::load(&root).registry.expect("content loads");
+        let mut sim = Sim::create_for_tests(
+            &NewWorld {
+                name: "Vitals".into(),
+                seed: 1,
+                preset_id: PRESET.to_owned(),
+                size_cells: 512,
+                band_size: 30,
+                neighbours: Vec::new(),
+                neighbours_known: true,
+                regime_id: String::new(),
+            },
+            &content,
+            [9; 16],
+        )
+        .expect("world");
+        // A run of three and a half years to now: three whole years judge a worst year.
+        let y = MINUTES_PER_YEAR;
+        let end = sim.now().minutes();
+        let start = end - 7 * y / 2;
+        let at = |years: f64| SimTime::from_minutes(start + (years * y as f64) as i64);
+        let record =
+            |n: u64, born: f64, came: f64, died: Option<(f64, Cause)>, left: Option<f64>| {
+                PersonRecord {
+                    id: civ_core::PermanentId::from_raw(u64::MAX - n).expect("non-zero"),
+                    given: format!("P{n}"),
+                    sex: Sex::Female,
+                    born: at(born),
+                    died: died.map(|(t, c)| (at(t), c)),
+                    left: left.map(at),
+                    mother: None,
+                    father: None,
+                    origin: Origin::Founder,
+                    residence: vec![Stay {
+                        settlement: None,
+                        since: at(came),
+                        why: ResidenceWhy::Born,
+                    }],
+                }
+            };
+        let records = [
+            // Here before the run, through it: 3.5 years.
+            record(1, -30.0, -1.0, None, None),
+            // Dies in its second year: 1.5.
+            record(2, -20.0, -20.0, Some((1.5, Cause::Starvation)), None),
+            // Born the minute it began, dead within the year: 0.75, a birth judged and an
+            // infant death.
+            record(3, 0.0, 0.0, Some((0.75, Cause::Unspecified)), None),
+            // Born a year before its end: 1, a birth judged.
+            record(4, 2.5, 2.5, None, None),
+            // A mother dying in childbirth the minute the third year began: 2.
+            record(5, -25.0, -25.0, Some((2.0, Cause::Childbirth)), None),
+            // Leaves the world half way through the first year: 0.5.
+            record(6, -10.0, -10.0, None, Some(0.5)),
+            // Arrives as the third year begins: 1.5.
+            record(7, -40.0, 2.0, None, None),
+            // Died before the run: nothing.
+            record(8, -50.0, -50.0, Some((-0.5, Cause::Unspecified)), None),
+            // Two dying in the half year at the end, not a whole year: 3.25 and 3.375.
+            record(9, -60.0, -60.0, Some((3.25, Cause::Unspecified)), None),
+            record(10, -61.0, -61.0, Some((3.375, Cause::Unspecified)), None),
+            // Born in the third year and dying on its first birthday, not before it: a birth
+            // judged, no infant death.
+            record(11, 2.25, 2.25, Some((3.25, Cause::Unspecified)), None),
+            // Dying the minute the run ends: a death of the run.
+            record(12, -70.0, -70.0, Some((3.5, Cause::Unspecified)), None),
+        ];
+        let first_day = start.div_euclid(civ_core::time::MINUTES_PER_DAY);
+        let attended = |day: i64, lived: bool| civ_agents::sickness::BirthAttended {
+            attendant: civ_core::PermanentId::from_raw(1).expect("non-zero"),
+            household: civ_core::PermanentId::from_raw(1).expect("non-zero"),
+            day,
+            lived,
+        };
+        let pop = sim.people_mut_for_tests();
+        pop.records = records.iter().map(|r| (r.id, r.clone())).collect();
+        pop.sickness.attended = vec![
+            attended(first_day - 1, false),
+            attended(first_day, true),
+            attended(first_day + 400, false),
+            attended(first_day + 500, true),
+        ];
+        let seen = VitalsSeen::of(&sim, start);
+        assert_eq!(
+            seen,
+            VitalsSeen {
+                person_years: 21.875,
+                births: 3,
+                deaths: 7,
+                births_judged: 3,
+                infant_deaths: 1,
+                e0: None,
+                // Alive as each year began: 8, 6 and 5 (and 7 as the half year began); dying in
+                // it: 1, 1 and 1 (and 4).
+                worst_year: Some((3, 0.2)),
+                births_attended: 3,
+                maternal_deaths: 1,
+                maternal_attended: 1,
+            }
+        );
+        // Thirty deaths read a life table: thirty people aged 74.5 as the run began, two dying
+        // 0.4 years into it, in their age group, and 28 dying 0.9 years into it, half a year in
+        // it and 0.4 in the next; and a child of ten living on through the run.
+        let old: Vec<PersonRecord> = (0..30)
+            .map(|n| {
+                let died = if n < 2 { 0.4 } else { 0.9 };
+                record(
+                    100 + n,
+                    -74.5,
+                    -74.5,
+                    Some((died, Cause::Unspecified)),
+                    None,
+                )
+            })
+            .chain([record(200, -10.0, -10.0, None, None)])
+            .collect();
+        sim.people_mut_for_tests().records = old.iter().map(|r| (r.id, r.clone())).collect();
+        let seen = VitalsSeen::of(&sim, start);
+        assert_eq!(seen.deaths, LIFE_TABLE_DEATHS);
+        let mut exposure = [0.0; AGE_FROM.len()];
+        let mut deaths = [0; AGE_FROM.len()];
+        (exposure[3], exposure[15], exposure[16]) = (3.5, 14.8, 11.2);
+        (deaths[15], deaths[16]) = (2, 28);
+        let e0 = seen.e0.expect("a life table");
+        assert!(e0 > 70.0, "nobody died before seventy: {e0}");
+        assert!(
+            (e0 - life_expectancy(&exposure, &deaths)).abs() < 1e-6,
+            "{e0}"
+        );
+        assert_eq!(
+            seen.worst_year,
+            Some((1, 30.0 / 31.0)),
+            "thirty of 31 in the first year"
+        );
     }
 
     #[test]

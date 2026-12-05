@@ -3,6 +3,7 @@
 // the reach and its flow, the wind chosen and today's, and never forecasts what will be lost.
 
 import type { DayWeather, Reach } from "./net/messages.js";
+import { fuelText } from "./weather.js";
 
 /** How long the kernel lets a river rise last, days (`Sim::raise_river`). */
 export const RIVER_DAYS = { min: 1, max: 365 };
@@ -93,4 +94,35 @@ export function stormPreview(windMs: number, fromDeg: number, today: DayWeather 
     `Today's wind will blow at ${Math.round(windMs)} m/s from ${compassFrom(fromDeg)} on every building; ` +
     `the world's own storms are unchanged.${now}`
   );
+}
+
+/**
+ * The Set-alight tool's preview while it is armed (M6b slice BC; ADR-0022 §14): what a click does,
+ * and today's wind and fuel dryness, facts of today and not a forecast: "Click a building to set
+ * it alight: its covering catches, and whether the fire spreads is the wind's, the dryness's and
+ * the gaps'. Today: 3 m/s from the west, gusts to 7 m/s. Thatch and dry fuel: drier than usual
+ * (moisture 9% against 14%); the damper the fuel, the more heat a neighbour's covering needs to
+ * catch." The building clicked catches whatever the moisture (`People::set_fire`); its neighbours
+ * catch by the fire's thresholds, which rise with it. When the kernel says today's fuel is too damp
+ * to catch (wire 1.122), the preview says so: the building clicked still catches, but no
+ * neighbour's covering can catch from it today. `today` is the day's weather, null when not known.
+ */
+export function firePreview(today: DayWeather | null): string {
+  const head =
+    "Click a building to set it alight: its covering catches, and whether the fire spreads is " +
+    "the wind's, the dryness's and the gaps'.";
+  if (!today) return head;
+  const wind =
+    today.windMs >= 0.5
+      ? ` Today: ${today.windMs.toFixed(0)} m/s from ${compassFrom(today.windFromDeg)}, gusts to ${today.gustMs.toFixed(0)} m/s.`
+      : today.windMs > 0
+        ? " Today: calm."
+        : "";
+  const fuel = fuelText(today.fuelMoisture, today.fuelUsual, today.fuelTooDamp, today.fuelExtinction);
+  // Too damp to catch is the kernel's verdict (wire 1.122): certain for today, so said.
+  const then = today.fuelTooDamp
+    ? "the building clicked still catches, but no neighbour's covering can catch from it today."
+    : "the damper the fuel, the more heat a neighbour's covering needs to catch.";
+  const dry = fuel ? ` ${fuel}; ${then}` : "";
+  return `${head}${wind}${dry}`;
 }

@@ -768,3 +768,160 @@ fn a_household_resolved_day_lets_someone_learn_beside_a_knower_of_their_househol
         );
     }
 }
+
+/// The mean relatedness of settlement `s`'s residents, settled to now at the company they keep
+/// (a household-resolved person's needs stand at their waking, after now, and are left so).
+fn mean_relatedness(sim: &Sim, s: PermanentId) -> f64 {
+    let tau = sim.rules().people.social.tau_h;
+    let now = sim.now().minutes();
+    let ids = residents(sim, s);
+    let sum: f64 = ids
+        .iter()
+        .filter_map(|id| sim.people().person(*id))
+        .map(|p| {
+            civ_agents::needs::relatedness(
+                f64::from(p.relatedness),
+                f64::from(p.company),
+                (now - p.needs_at.minutes()) as f64,
+                tau,
+            )
+        })
+        .sum();
+    sum / ids.len().max(1) as f64
+}
+
+#[test]
+fn a_household_resolved_day_keeps_its_people_s_relatedness_as_a_detailed_day_does() {
+    // Plan §9, "The household day keeps no company": a day lived at midnight finds nobody at
+    // the hearth and each step left its company standing, so relatedness sank to about 0.06
+    // where Detailed people's stays near 0.5. Lived either way for three weeks (relatedness
+    // eases with a time constant of a day and a half), the settlement's mean must agree within
+    // 0.1: a fifth of the Detailed level, wide enough for what the household day approximates
+    // (the day's whole pool as company at the hearth, hours shared by expectation) and far
+    // narrower than the fault.
+    let s = second(&two_settlements());
+    let mut detailed = two_settlements();
+    detailed
+        .advance_minutes(21 * MINUTES_PER_DAY)
+        .expect("advances");
+    let mut resolved = two_settlements();
+    resolved.set_household_resolved([s]);
+    resolved
+        .advance_minutes(21 * MINUTES_PER_DAY)
+        .expect("advances");
+    assert_eq!(resolved.household_resolved(), &BTreeSet::from([s]));
+    let (d, r) = (
+        mean_relatedness(&detailed, s),
+        mean_relatedness(&resolved, s),
+    );
+    assert!(
+        (r - d).abs() <= 0.1,
+        "relatedness after three weeks: household-resolved {r:.3}, Detailed {d:.3}"
+    );
+}
+
+#[test]
+fn a_household_resolved_night_is_slept_among_the_household() {
+    // The night from midnight to waking is settled at the company a night's sleep keeps (the
+    // household's), as a Detailed sleep step sets it, not at whatever the day before left.
+    let mut sim = two_settlements();
+    let s = second(&sim);
+    sim.set_household_resolved([s]);
+    sim.advance_minutes(2 * MINUTES_PER_DAY + MINUTES_PER_DAY / 2)
+        .expect("advances");
+    let (tau, household) = {
+        let social = &sim.rules().people.social;
+        (social.tau_h, social.household_quality)
+    };
+    let before: Vec<_> = residents(&sim, s)
+        .into_iter()
+        .filter_map(|id| sim.people().person(id))
+        .map(|p| (p.id, p.relatedness, p.company, p.needs_at.minutes()))
+        .collect();
+    assert!(!before.is_empty());
+    // To the next noon: the midnight between lives the day, and nothing settles them after.
+    sim.advance_minutes(MINUTES_PER_DAY).expect("advances");
+    let now = sim.now().minutes();
+    let midnight = now - now.rem_euclid(MINUTES_PER_DAY);
+    let mut checked = 0;
+    for (id, r0, c0, at0) in before {
+        let Some(p) = sim.people().person(id) else {
+            continue;
+        };
+        let wake = p.needs_at.minutes();
+        assert!(
+            wake > midnight && wake < now,
+            "{} woke this morning",
+            p.given
+        );
+        let day = civ_agents::needs::relatedness(
+            f64::from(r0),
+            f64::from(c0),
+            (midnight - at0) as f64,
+            tau,
+        );
+        let night = civ_agents::needs::relatedness(day, household, (wake - midnight) as f64, tau);
+        assert!(
+            (f64::from(p.relatedness) - night).abs() < 1e-4,
+            "{}: relatedness {} at waking, {night} had the night been among the household",
+            p.given,
+            p.relatedness
+        );
+        checked += 1;
+    }
+    assert!(checked > 0);
+}
+
+#[test]
+fn a_household_resolved_person_wakes_with_the_sleep_pressure_the_night_leaves() {
+    // Plan §9, "The household day dug ditches by a morning of no effort": a household-resolved
+    // member was woken with no sleep pressure at all, which no night of the two-process model
+    // leaves (asleep it falls by a time constant, never to nought), so the sunrise weighing priced
+    // hard work at no effort and shared hours to it that a Detailed day never gives. Their
+    // pressure at waking must be the day before settled to midnight and the night asleep, as a
+    // night's sleep leaves it.
+    let mut sim = two_settlements();
+    let s = second(&sim);
+    sim.set_household_resolved([s]);
+    sim.advance_minutes(2 * MINUTES_PER_DAY + MINUTES_PER_DAY / 2)
+        .expect("advances");
+    let sleep = sim.rules().people.sleep.clone();
+    let before: Vec<_> = residents(&sim, s)
+        .into_iter()
+        .filter_map(|id| sim.people().person(id))
+        .map(|p| (p.id, p.sleep_pressure, p.needs_at.minutes()))
+        .collect();
+    assert!(!before.is_empty());
+    // To the next noon: the midnight between lives the day, and nothing settles them after.
+    sim.advance_minutes(MINUTES_PER_DAY).expect("advances");
+    let now = sim.now().minutes();
+    let midnight = now - now.rem_euclid(MINUTES_PER_DAY);
+    let mut checked = 0;
+    for (id, p0, at0) in before {
+        let Some(p) = sim.people().person(id) else {
+            continue;
+        };
+        let wake = p.needs_at.minutes();
+        assert!(
+            wake > midnight && wake < now,
+            "{} woke this morning",
+            p.given
+        );
+        let day = civ_agents::needs::sleep_pressure(
+            &sleep,
+            f64::from(p0),
+            (midnight - at0) as f64,
+            false,
+        );
+        let night = civ_agents::needs::sleep_pressure(&sleep, day, (wake - midnight) as f64, true);
+        assert!(night > 0.0, "{}: no night leaves no pressure", p.given);
+        assert!(
+            (f64::from(p.sleep_pressure) - night).abs() < 1e-4,
+            "{}: sleep pressure {} at waking, {night} as the night leaves it",
+            p.given,
+            p.sleep_pressure
+        );
+        checked += 1;
+    }
+    assert!(checked > 0);
+}

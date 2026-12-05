@@ -12,7 +12,7 @@ import { hireText, sheavesText, tenureText } from "./fields.js";
 import { pathWords } from "./paths.js";
 import { HostClient, HostError } from "./net/client.js";
 import * as M from "./net/messages.js";
-import { Store, initialState, mergeEvents } from "./state.js";
+import { Store, initialState, mergeEvents, type BuildingPage } from "./state.js";
 import { bindUi } from "./ui.js";
 import { bankWords, flowWords, springWords, tipFillText } from "./water.js";
 import { planWords } from "./plans.js";
@@ -73,6 +73,7 @@ const client = new HostClient(socketUrl(), {
     store.update({ snapshot, epoch });
     syncMap();
     map.setPeople(snapshot.people, snapshot.settlements, snapshot.clock, snapshot.bands);
+    followSelected();
     map.setSeason(seasonOf(snapshot.clock));
     void syncChronicle();
     void syncFields();
@@ -96,6 +97,7 @@ const client = new HostClient(socketUrl(), {
     void syncLand();
     void syncWater();
     void syncLens();
+    void syncServices();
     void refreshPerson(false);
   },
   events: (items) => store.update({ events: mergeEvents(store.state.events, items) }),
@@ -179,6 +181,50 @@ let buildingsTimer = 0;
 /** Least real time between fetches of the buildings while work moves on, milliseconds. */
 const BUILDINGS_REFRESH_MS = 500;
 
+/** The buildings as the host last listed them, and the world they belong to. */
+let shownBuildings: M.BuildingInfo[] = [];
+let buildingsWorld = "";
+
+/** Building `id`'s page from the buildings last listed, with the building its style followed
+ * while that still stands. */
+function buildingPage(id: number, error: string | null): BuildingPage {
+  const info = shownBuildings.find((b) => b.id === id) ?? null;
+  const from = info?.styleFrom ?? 0;
+  const followed = from !== 0 ? (shownBuildings.find((b) => b.id === from) ?? null) : null;
+  return { id, info, followed, error };
+}
+
+/** Opens building `id`'s page in the side panel, over whatever it shows (plan §2, core loop 3). */
+function openBuilding(id: number): void {
+  store.update({ building: buildingPage(id, null), settlementPage: null });
+}
+
+/** Closes the building's page: the side panel shows again what it showed before. */
+function closeBuilding(): void {
+  if (store.state.building) store.update({ building: null });
+}
+
+/** Centres the map on settlement `id`; under resolution by focus, it is lived in detail. */
+function focusSettlement(id: number): void {
+  const s = store.state.snapshot?.settlements.find((x) => x.id === id);
+  if (s) lookAt(s.x, s.y, 0.5);
+  resolution.focus = id;
+  if (store.state.snapshot?.clock?.resolutionByFocus) sendResolution(true);
+}
+
+/** Opens settlement `id`'s page in the side panel, over whatever it shows (plan §2, "every entity
+ * has a timeline"; §8 34), and centres the map on it as its name always has. */
+function openSettlement(id: number): void {
+  store.update({ settlementPage: id, building: null });
+  focusSettlement(id);
+  document.querySelector(".people-panel")?.scrollIntoView({ block: "nearest" });
+}
+
+/** Closes the settlement's page: the side panel shows again what it showed before. */
+function closeSettlement(): void {
+  if (store.state.settlementPage !== null) store.update({ settlementPage: null });
+}
+
 /** Fetches the buildings when one was begun or its work moved on (at most twice a second). */
 async function syncBuildings(): Promise<void> {
   const s = store.state.snapshot;
@@ -186,8 +232,14 @@ async function syncBuildings(): Promise<void> {
   const worldKey = world ? `${store.state.epoch}:${world.worldId}` : "";
   const key = world && s.buildingsRev !== 0 ? `${worldKey}:${s.buildingsRev}` : "";
   if (key === buildingsKey || buildingsBusy) return;
+  if (worldKey !== buildingsWorld) {
+    // A building's page shown for one world is not kept for another.
+    buildingsWorld = worldKey;
+    if (store.state.building) store.update({ building: null });
+  }
   if (!key) {
     buildingsKey = "";
+    shownBuildings = [];
     map.setBuildings([]);
     return;
   }
@@ -209,10 +261,15 @@ async function syncBuildings(): Promise<void> {
   try {
     const { buildings } = await client.buildings();
     buildingsKey = key;
+    shownBuildings = buildings;
     map.setBuildings(buildings);
+    const page = store.state.building;
+    if (page) store.update({ building: buildingPage(page.id, null) });
     ok = true;
   } catch (e) {
     console.warn(`tce: the buildings could not be read: ${String(e)}`);
+    const page = store.state.building;
+    if (page) store.update({ building: { ...page, error: errorText(e) } });
   } finally {
     buildingsBusy = false;
   }
@@ -510,6 +567,75 @@ async function syncLens(): Promise<void> {
   if (ok) void syncLens();
 }
 
+/** `epoch:world:day:waterRev` of the services read for the comparison, the world they belong to,
+ * and when they were asked for. */
+let servicesKey = "";
+let servicesWorld = "";
+let servicesBusy = false;
+let servicesAskedAt = -Infinity;
+/** An ask held back by the rate limit, so the last change is always fetched. */
+let servicesTimer = 0;
+/** Least real time between fetches of the services: each home's walk to water is searched. */
+const SERVICES_REFRESH_MS = 2000;
+
+/** The comparison is open and shown (a person inspected hides it). */
+function servicesWanted(): boolean {
+  return store.state.compareOpen && !store.state.selected;
+}
+
+/**
+ * Reads every settlement's homes under the help-at-a-fire lens while the comparison is shown
+ * (plan §8 34, first item): each home carries its water too, so one ask serves both. Again when
+ * the water changes and each day.
+ */
+async function syncServices(): Promise<void> {
+  const s = store.state.snapshot;
+  const world = s?.world;
+  const worldKey = world ? `${store.state.epoch}:${world.worldId}` : "";
+  if (worldKey !== servicesWorld || !servicesWanted()) {
+    servicesWorld = worldKey;
+    servicesKey = "";
+    if (store.state.services || store.state.servicesError) store.update({ services: null, servicesError: null });
+  }
+  if (!world || !servicesWanted()) return;
+  const day = Math.floor((s.clock?.minute ?? 0) / (24 * 60));
+  const key = `${worldKey}:${day}:${s.waterRev}`;
+  if (key === servicesKey || servicesBusy) return;
+  const now = performance.now();
+  const waited = now - servicesAskedAt;
+  if (waited < SERVICES_REFRESH_MS) {
+    if (!servicesTimer) {
+      servicesTimer = window.setTimeout(() => {
+        servicesTimer = 0;
+        void syncServices();
+      }, SERVICES_REFRESH_MS - waited);
+    }
+    return;
+  }
+  servicesBusy = true;
+  servicesAskedAt = now;
+  let ok = false;
+  try {
+    const services = await client.coverage(0, 2);
+    if (servicesWorld === worldKey && servicesWanted()) {
+      servicesKey = key;
+      store.update({ services, servicesError: null });
+      ok = true;
+    }
+  } catch (e) {
+    if (servicesWorld === worldKey && servicesWanted()) store.update({ servicesError: errorText(e) });
+  } finally {
+    servicesBusy = false;
+  }
+  if (ok) void syncServices();
+}
+
+/** Shows the settlements side by side, or hides them; their services are read while shown. */
+function setCompareOpen(open: boolean): void {
+  store.update({ compareOpen: open });
+  void syncServices();
+}
+
 /** The lens's legend: what it shows, over what, when and per what, its classes and its counts. */
 function renderLegend(): void {
   const box = byId("lens-legend");
@@ -748,11 +874,12 @@ async function syncWealth(): Promise<void> {
   const world = s?.world;
   const worldKey = world ? `${store.state.epoch}:${world.worldId}` : "";
   if (worldKey !== wealthWorld) {
-    // Another world's measures are not shown while this one's are read.
+    // Another world's measures are not shown while this one's are read, nor a settlement's page
+    // shown for it.
     wealthWorld = worldKey;
     wealthKey = "";
     wealthAskedAt = -Infinity;
-    store.update({ wealth: null, wealthError: null });
+    store.update({ wealth: null, wealthError: null, settlementPage: null });
   }
   if (!world) return;
   const key = `${worldKey}:${s.wealthRev}`;
@@ -1351,7 +1478,16 @@ async function refreshPerson(force: boolean): Promise<void> {
 
 function select(id: number | null): void {
   map.setSelected(id);
-  store.update({ selected: id === null ? null : { id, info: null, error: null } });
+  store.update({
+    selected: id === null ? null : { id, info: null, error: null },
+    // A person chosen, or empty ground clicked, shows in place of a building's or settlement's
+    // page.
+    building: null,
+    settlementPage: null,
+    // Following goes on with whoever is selected next, and ends with nobody selected.
+    following: id !== null && store.state.following,
+  });
+  followSelected();
   if (id !== null) void refreshPerson(true);
   // The person selected is the one followed: their settlement is lived in detail.
   const follow = id ?? 0;
@@ -1362,6 +1498,27 @@ function select(id: number | null): void {
 }
 
 map.onSelect = (id) => select(id);
+map.onBuilding = (b) => openBuilding(b.id);
+map.onUserMove = () => {
+  if (!store.state.following) return;
+  store.update({ following: false });
+  followSelected();
+};
+
+/** Keeps the map centred on the person selected while following (plan §2), where the map draws
+ * them each frame, at the zoom the viewer chose; following ends when they are no longer among
+ * the people on the map. */
+function followSelected(): void {
+  const { following, selected, snapshot } = store.state;
+  const brief =
+    following && selected ? snapshot?.people.find((p) => p.id === selected.id) : undefined;
+  if (following && snapshot && !brief) store.update({ following: false });
+  if (PANELS_ONLY) {
+    if (brief) lookAt(brief.x, brief.y, 0);
+    return;
+  }
+  map.setFollowing(brief ? brief.id : null);
+}
 
 function syncMap(): void {
   if (!store.state.mapAvailable) return;
@@ -1495,17 +1652,16 @@ bindUi(store, {
     syncMap();
   },
   select,
+  setFollowing: (on) => {
+    store.update({ following: on && store.state.selected !== null });
+    followSelected();
+  },
   focusPerson: (id) => {
     select(id);
     const brief = store.state.snapshot?.people.find((p) => p.id === id);
     if (brief) lookAt(brief.x, brief.y, 1);
   },
-  focusSettlement: (id) => {
-    const s = store.state.snapshot?.settlements.find((x) => x.id === id);
-    if (s) lookAt(s.x, s.y, 0.5);
-    resolution.focus = id;
-    if (store.state.snapshot?.clock?.resolutionByFocus) sendResolution(true);
-  },
+  focusSettlement,
   setResolutionByFocus: (on) => sendResolution(on),
   pinSettlement: (id, pinned) => {
     if (pinned) resolution.pins.add(id);
@@ -1515,6 +1671,11 @@ bindUi(store, {
   resolutionPins: () => [...resolution.pins].sort((a, b) => a - b),
   locate: (xM, yM) => lookAt(xM, yM, 1),
   openFirm,
+  openBuilding,
+  closeBuilding,
+  openSettlement,
+  closeSettlement,
+  setCompareOpen,
   setIncidentKind,
   moreIncidents: () => void moreIncidents(),
   openIncident,
@@ -1612,6 +1773,8 @@ function setPlacingWave(on: boolean, households: number, days: number, months: n
  */
 function setPlacingFire(on: boolean): void {
   store.update({
+    // Armed, it shows its own preview (today's wind and fuel dryness) in place of any other.
+    ...(on ? { toolPreview: null } : {}),
     placingFire: on,
     placing: false,
     placingDeposit: false,
@@ -1768,6 +1931,21 @@ map.onPlace = (xM, yM) => {
 };
 
 document.addEventListener("keydown", (event) => {
+  // A building's page, or a settlement's, closes on Escape, unless an armed map tool or an open
+  // dialog takes it.
+  const s = store.state;
+  const armed =
+    s.placing ||
+    s.placingDeposit ||
+    s.placingAgitator ||
+    s.placingFire ||
+    s.placingRiver ||
+    s.placingRemoval ||
+    s.placingWave;
+  if (event.key === "Escape" && !armed && !document.querySelector("dialog[open]")) {
+    if (s.building) closeBuilding();
+    else if (s.settlementPage !== null) closeSettlement();
+  }
   if (event.key === "Escape" && store.state.placing) setPlacing(false);
   if (event.key === "Escape" && store.state.placingDeposit) {
     setPlacingDeposit(false, store.state.depositGood, store.state.depositExposed);
@@ -1835,6 +2013,9 @@ const hooks = {
             months: s.weather.months.length,
             today: s.weather.today?.words ?? null,
             snowLineM: s.weather.today?.snowLineM ?? null,
+            // Wire 1.122: the moisture of extinction and the kernel's verdict on today's fuel.
+            fuelExtinction: s.weather.today?.fuelExtinction ?? null,
+            fuelTooDamp: s.weather.today?.fuelTooDamp ?? null,
             annualMm: s.weather.annualMm,
           }
         : null,
@@ -2017,6 +2198,11 @@ const hooks = {
               history: x.history.map((y) => y.year),
               holdingNone: x.now?.holdingNone ?? null,
               commonHa: x.now?.commonHa ?? null,
+              id: x.settlement,
+              /** Its people a year (wire 1.118). */
+              peopleYears: x.peopleYears,
+              /** Its travel, the year before and this year so far (wire 1.121). */
+              travel: x.travel,
             })),
           }
         : null,
@@ -2051,6 +2237,13 @@ const hooks = {
           fromElsewhere: m.recent.filter((t) => t.from !== 0).map((t) => t.text),
         })) ?? null,
       chronicle: s.chronicle.map((e) => e.spans.map((x) => x.text).join("")),
+      following: s.following,
+      /** The settlement whose page is open (plan §8 34). */
+      settlementPage: s.settlementPage,
+      /** The building whose page is open (plan §2, core loop 3). */
+      building: s.building
+        ? { id: s.building.id, listed: s.building.info !== null, fireId: s.building.info?.fireId ?? 0 }
+        : null,
       selected: s.selected
         ? {
             id: s.selected.id,

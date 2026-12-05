@@ -99,10 +99,12 @@ fn reloaded(sim: &mut Sim) -> Sim {
     loaded
 }
 
-/// A lived village of seed 3, a high water raised on the reach beside it once its homes stand,
-/// lived through until it has gone down.
+/// A lived village of seed 22, a high water raised on the reach beside it once its homes stand,
+/// lived through until it has gone down. Seed 3's until 2026-12-04: its reach beside the hearth
+/// was a brook measured with the flow of the river it runs into; once it carried its own (§9,
+/// "Brooks carry their own flow"), its village's fields lay where every bank would stand.
 fn flooded_village() -> (Sim, PermanentId, usize) {
-    let mut sim = village(3);
+    let mut sim = village(22);
     sim.advance_minutes(40 * DAY).expect("advances");
     let all = households(&sim);
     let settlement = sim
@@ -574,4 +576,282 @@ fn a_crop_drowned_five_days_is_counted_among_its_floods_fields_lost() {
         episode.total_fields_lost as usize, fields,
         "the flood counts every field it drowned"
     );
+}
+
+/// Today's deepest water over any field, read at the cell holding its centre (metres).
+fn deepest_over_fields(sim: &Sim) -> f32 {
+    let map = sim.map();
+    let cell = f64::from(map.cell_size_m);
+    let land = sim.land();
+    land.fields
+        .iter()
+        .map(|f| {
+            let (x, y) = f.rect.centre_m();
+            let cx = ((f64::from(x) / cell).floor() as usize).min(map.width as usize - 1);
+            let cy = ((f64::from(y) / cell).floor() as usize).min(map.height as usize - 1);
+            land.flood_depths[cy * map.width as usize + cx]
+        })
+        .fold(0.0, f32::max)
+}
+
+/// A flood keeps the deepest water it put over a building or a field on any of its days, as
+/// each day's depths are set (plan §8 34, twelfth item: the flood page's peak depth was always
+/// 0, as depths are kept per cell for the day only). It is saved with the episode and read on
+/// its page's row.
+#[test]
+fn a_flood_keeps_the_deepest_water_it_put_over_the_fields() {
+    let mut sim = village(3);
+    sim.advance_minutes(40 * DAY).expect("advances");
+    assert!(!sim.land().fields.is_empty(), "the village has fields");
+    let hearth = sim.land().settlements[0].hearth_m;
+    let reach = reach_near(&sim, hearth);
+    let bankfull = sim.land().floodplain.reaches[reach].bankfull_discharge_m3s as f32;
+    let natural = sim.land().reach_discharges[reach].max(bankfull);
+    sim.raise_river(reach, natural + 150.0, 6).expect("raise");
+    let peak = |sim: &Sim| {
+        sim.people()
+            .floods
+            .current_flood_episode()
+            .expect("the flood runs")
+            .peak_depth_m
+    };
+    let mut deepest = 0.0f32;
+    let mut last = 0.0f32;
+    for _ in 0..3 {
+        let today = deepest_over_fields(&sim);
+        deepest = deepest.max(today);
+        let p = peak(&sim);
+        assert!(
+            p >= today,
+            "its peak {p} m is at least today's deepest over a field, {today} m"
+        );
+        assert!(p >= last, "its peak never falls: {last} m, then {p} m");
+        last = p;
+        sim.advance_minutes(DAY).expect("advances");
+    }
+    assert!(deepest > 0.0, "the raised river put water over a field");
+    let p = peak(&sim);
+    assert!(
+        p > 0.0 && p >= deepest,
+        "peak {p} m, deepest over a field {deepest} m"
+    );
+    // On its page's row.
+    let id = sim
+        .people()
+        .floods
+        .current_flood_episode()
+        .expect("runs")
+        .id;
+    let bytes = civ_sim::frames::incidents::flood_response(&sim, id).expect("page");
+    let response =
+        civ_schema::flatbuffers::root::<civ_schema::wire::Response>(&bytes).expect("response");
+    let row = response
+        .body_as_flood_info()
+        .expect("flood info")
+        .row()
+        .expect("row");
+    assert_eq!(row.peak_depth_m(), p);
+    // Saved mid-flood, it loads as it was (every section's bytes alike) and goes on.
+    let mut loaded = reloaded(&mut sim);
+    assert_eq!(peak(&loaded), p);
+    loaded.advance_minutes(DAY).expect("advances");
+    assert!(peak(&loaded) >= p);
+}
+
+/// Where floods cost a household at a place that lies across the grid from the river, the bank
+/// that would keep it dry lies across the grid too, and its borrow pit beside its foot lies
+/// within the rectangle its earthwork reserves. The pit was tested against that rectangle, so
+/// every bank more than a few degrees off the grid's axes was refused for want of a pit, however
+/// free the ground (plan §8 33, second item: in long run 47177094014's world 1 no bank was
+/// raised in fifty years while households remembered millions of kcal lost to floods).
+#[test]
+fn a_bank_laid_across_the_grid_finds_its_borrow_pit_beside_it() {
+    let mut sim = village(3);
+    sim.advance_minutes(40 * DAY).expect("advances");
+    let all = households(&sim);
+    let settlement = sim
+        .people()
+        .household(all[0])
+        .and_then(|x| x.settlement)
+        .expect("settled");
+    let hearth = sim
+        .land()
+        .settlements
+        .iter()
+        .find(|s| s.id == settlement)
+        .expect("the settlement")
+        .hearth_m;
+    let map = sim.map().clone();
+    let cell_m = f64::from(map.cell_size_m);
+    let centre = |c: u32| {
+        [
+            (f64::from(c % map.width) + 0.5) * cell_m,
+            (f64::from(c / map.width) + 0.5) * cell_m,
+        ]
+    };
+    // The low places on a reach's floodplain, beyond the village's homes, whose nearest stretch
+    // of their river lies between 37 and 53 degrees off the grid's axes, nearest the hearth
+    // first.
+    let fp = &sim.land().floodplain;
+    let mut places: Vec<(f64, u32)> = (0..map.cell_count() as u32)
+        .filter(|&c| fp.cell_hand[c as usize] < 0.8)
+        .filter_map(|c| {
+            let river = map
+                .reaches
+                .iter()
+                .find(|r| r.id == fp.cell_reach[c as usize])?;
+            let t = centre(c);
+            let r = river.cells.iter().map(|&r| centre(r)).min_by(|a, b| {
+                let d = |p: &[f64; 2]| (p[0] - t[0]).hypot(p[1] - t[1]);
+                d(a).total_cmp(&d(b))
+            })?;
+            let (dx, dy) = ((t[0] - r[0]).abs(), (t[1] - r[1]).abs());
+            let dist = dx.hypot(dy);
+            let from_hearth = (t[0] - f64::from(hearth.0)).hypot(t[1] - f64::from(hearth.1));
+            (dist >= 3.0 * cell_m
+                && dist <= 15.0 * cell_m
+                && dx >= 0.6 * dist
+                && dy >= 0.6 * dist
+                && from_hearth > 100.0
+                && from_hearth < 3000.0)
+                .then_some((from_hearth, c))
+        })
+        .collect();
+    places.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    assert!(places.len() >= 10, "{}", places.len());
+    // One household remembers a costly flood at one such place at a time, half a metre deep.
+    let day = sim.now().day_index();
+    let mut found = None;
+    for &(_, cell) in places.iter().take(40) {
+        for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+            x.flood_losses.clear();
+            if x.id == all[0] {
+                x.flood_losses = vec![civ_agents::FloodLoss {
+                    day: day - 30,
+                    cell,
+                    depth_cm: 50,
+                    kcal: 20_000_000.0,
+                    hours: 0.0,
+                }];
+            }
+        }
+        if let Some(bank) =
+            sim.with_ctx_for_tests(|pop, ctx| pop.public_bank_for_tests(ctx, settlement))
+        {
+            found = Some(bank);
+            break;
+        }
+    }
+    let (site, saves) = found.expect("a bank across the grid worth its work at one of them");
+    assert_eq!(saves.len(), 1);
+    assert_eq!(saves[0].0, all[0]);
+    // It lies across the grid, and its pit lies within the rectangle it reserves, clear of its
+    // foot.
+    let (dx, dy) = ((site.b[0] - site.a[0]).abs(), (site.b[1] - site.a[1]).abs());
+    assert!(
+        dx > 0.25 * dx.hypot(dy) && dy > 0.25 * dx.hypot(dy),
+        "{site:?}"
+    );
+    assert!(site.pit.near(&site.envelope, 0), "{site:?}");
+    let seg = civ_land::banks::BankSegment {
+        work: all[0],
+        borrow: all[0],
+        a: site.a,
+        b: site.b,
+        height_m: site.height_m,
+        crest_width_m: site.crest_width_m,
+        side_run: site.side_run,
+        compacted_per_bank: site.compacted_per_bank,
+        settlement_m: 0.0,
+        erosion_m: 0.0,
+        breached: false,
+        sediment_m3: 0.0,
+        piping: 0.0,
+        refill_m3: 0.0,
+    };
+    assert!(!seg.footprint_near(&site.pit, 0.0), "{site:?}");
+    // Laid out as a law passed would lay it, the land is whole.
+    let pi = sim
+        .people()
+        .polities
+        .iter()
+        .position(|p| p.settlement == settlement)
+        .expect("a polity");
+    let law = PermanentId::from_raw(u64::MAX >> 8).expect("id");
+    sim.people_mut_for_tests().polities[pi]
+        .banks
+        .push((law, site));
+    sim.with_ctx_for_tests(|pop, ctx| pop.begin_public_bank_for_tests(ctx, pi, law));
+    let work = sim.people().polities[pi]
+        .bank_site_of(law)
+        .and_then(|s| s.work)
+        .expect("begun");
+    assert!(sim.land().banks.iter().any(|b| b.work == work));
+    assert!(land_ok(&sim), "{:?}", land_problems(&sim));
+}
+
+/// The twenty-eighth coverage pass: a crop drowned while no flood is open (its high water gone
+/// down before it lapsed) is counted by the latest flood, and one drowned while a flood is open
+/// by that flood, not an earlier one that has ended.
+#[test]
+fn a_drowned_crop_is_counted_by_the_open_flood_else_the_latest() {
+    use civ_land::FieldStage;
+    let drown = |sim: &mut Sim| {
+        let now = sim.now();
+        for f in &mut sim.land_mut_for_tests().fields {
+            f.stage = FieldStage::Sown;
+            f.sown_day = now.day_index() - 10;
+            f.stage_since = now;
+            f.submerged_days = 5;
+        }
+    };
+    let lost = |sim: &Sim| -> Vec<u32> {
+        let floods = &sim.people().floods.flood_episodes;
+        floods.iter().map(|e| e.total_fields_lost).collect()
+    };
+    let mut sim = village(3);
+    sim.advance_minutes(40 * DAY).expect("advances");
+    let first = u32::try_from(sim.land().fields.len()).expect("few fields");
+    assert!(first > 0, "the village has fields");
+    // Floods that have ended, and no high water now: one is set down if none came.
+    assert!(sim.people().floods.current_flood_episode().is_none());
+    if lost(&sim).is_empty() {
+        let began = sim.now();
+        sim.people_mut_for_tests()
+            .floods
+            .flood_episodes
+            .push(civ_agents::floods::FloodEpisode {
+                origin: Default::default(),
+                id: 1,
+                settlement: None,
+                first_reach: 0,
+                began,
+                ended: Some(began),
+                peak_discharge: 0.0,
+                high_waters: Vec::new(),
+                total_spoiled_kg: 0.0,
+                total_buildings: 0,
+                total_fields_lost: 0,
+                peak_depth_m: 0.0,
+            });
+    }
+    let mut expected = lost(&sim);
+    drown(&mut sim);
+    sim.advance_minutes(DAY).expect("advances");
+    assert!(sim.people().floods.current_flood_episode().is_none());
+    *expected.last_mut().expect("a flood") += first;
+    assert_eq!(lost(&sim), expected, "the latest flood counts them");
+    // A flood opens; what it drowns is its own.
+    let hearth = sim.land().settlements[0].hearth_m;
+    let reach = reach_near(&sim, hearth);
+    let bankfull = sim.land().floodplain.reaches[reach].bankfull_discharge_m3s as f32;
+    let natural = sim.land().reach_discharges[reach].max(bankfull);
+    sim.raise_river(reach, natural + 150.0, 6).expect("raise");
+    sim.advance_minutes(DAY).expect("advances");
+    assert!(sim.people().floods.current_flood_episode().is_some());
+    let second = u32::try_from(sim.land().fields.len()).expect("few fields");
+    drown(&mut sim);
+    sim.advance_minutes(DAY).expect("advances");
+    expected.push(second);
+    assert_eq!(lost(&sim), expected, "the open flood counts them");
 }

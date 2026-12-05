@@ -539,6 +539,34 @@ mod tests {
         assert_eq!(w.worth_h(), 0.0, "worth is never below nothing");
     }
 
+    /// The twenty-eighth coverage pass: a claim refused or lapsed, though not paid, is not
+    /// expected to be, so it is no one's worth.
+    #[test]
+    fn claims_refused_or_lapsed_are_not_counted() {
+        let claim = |n: u32, standing: Standing| Claim {
+            id: n,
+            creditor: id(2),
+            debtor: id(3),
+            good: 0,
+            lent: 40.0,
+            owed: 40.0,
+            paid: 0.0,
+            made: 0,
+            due: 100,
+            standing,
+            witnesses: [id(9), id(9)],
+            pledge: None,
+            answer: None,
+            asks: 0,
+            extensions: 0,
+            taken: None,
+            by_guarantor: 0.0,
+            recourse: None,
+        };
+        let net = net_claims(&[claim(1, Standing::Refused), claim(2, Standing::Lapsed)]);
+        assert!(net.is_empty(), "{net:?}");
+    }
+
     #[test]
     fn a_spread_counts_households_people_and_the_landless() {
         let hh = |n: u64, members: u32, held: f64, worked: f64, goods: f64, floor: f64| {

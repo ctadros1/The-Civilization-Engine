@@ -4115,6 +4115,9 @@ table FloodEpisodeSave {
   // Schema 96: provenance was not recorded in older snapshots.
   origin_known: bool (id: 10);
   observers: [uint] (id: 11);
+  // Appended within schema 221 (plan §8 34, twelfth item): the deepest water it put over a
+  // building or a field on any of its days, metres; 0 before it was kept (unknown).
+  peak_depth_m: float (id: 12);
 }
 
 table StormDamageSave {

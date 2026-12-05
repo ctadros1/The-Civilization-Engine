@@ -19,6 +19,8 @@ pub const PURPOSE_SITE: u64 = 0x7369_7465_3030_3031; // "site0001"
 const FIELD_GAP_CM: i32 = 200;
 /// Least distance between a new field and a home or the hearth, metres.
 const HOME_GAP_M: f32 = 15.0;
+/// [`HOME_GAP_M`] in whole centimetres.
+const HOME_GAP_CM: i32 = 1_500;
 /// Years over which new ground is weighed: clearing and breaking it is paid once, its crops come
 /// every year (research 10-01 §2.3: households plan two to five years ahead).
 const PLAN_YEARS: f64 = 3.0;
@@ -783,12 +785,19 @@ pub fn site_ground(map: &WorldMap, cells: &[(u32, f32)], params: &PeopleParams) 
 
 /// How far a home at `(hx, hy)` (metres) lies from `rect`, metres, measured on whole centimetres
 /// as [`find_site`] measures the gap a field keeps from a home.
-pub(crate) fn home_gap(rect: &RectCm, (hx, hy): (f32, f32)) -> f32 {
+pub(crate) fn home_gap(rect: &RectCm, h: (f32, f32)) -> f32 {
+    let (dx, dy) = home_offsets_cm(rect, h);
+    (dx as f32 / 100.0).hypot(dy as f32 / 100.0)
+}
+
+/// How far a home at `(hx, hy)` (metres) lies from `rect` along each axis, whole centimetres
+/// ([`home_gap`]).
+fn home_offsets_cm(rect: &RectCm, (hx, hy): (f32, f32)) -> (i32, i32) {
     let x = (hx * 100.0) as i32;
     let y = (hy * 100.0) as i32;
-    let dx = (rect.x - x).max(x - (rect.x + rect.w)).max(0) as f32 / 100.0;
-    let dy = (rect.y - y).max(y - (rect.y + rect.h)).max(0) as f32 / 100.0;
-    dx.hypot(dy)
+    let dx = (rect.x - x).max(x - (rect.x + rect.w)).max(0);
+    let dy = (rect.y - y).max(y - (rect.y + rect.h)).max(0);
+    (dx, dy)
 }
 
 /// Whether a home at `h` can bear on a search for a field on `ground` ([`site_ground`]): only a
@@ -796,7 +805,13 @@ pub(crate) fn home_gap(rect: &RectCm, (hx, hy): (f32, f32)) -> f32 {
 /// ([`find_site`]), and that box lies within `ground`, so a home this far or farther from
 /// `ground` cannot change what the search finds.
 pub(crate) fn home_near_ground(ground: &RectCm, h: (f32, f32)) -> bool {
-    home_gap(ground, h) < HOME_GAP_M
+    // A home farther than the gap along either axis is farther than it all told (the distance is
+    // never less than either offset), so its distance is not worked out (an exact cut, ADR-0028
+    // §1: every home of a settlement is asked at every search for a field).
+    let (dx, dy) = home_offsets_cm(ground, h);
+    let near = dx <= HOME_GAP_CM && dy <= HOME_GAP_CM && home_gap(ground, h) < HOME_GAP_M;
+    debug_assert_eq!(near, home_gap(ground, h) < HOME_GAP_M);
+    near
 }
 
 /// Whether `rect` comes within `reach_cm` of a body's centre `at_cm`: onto its outcrop, or
@@ -1456,6 +1471,37 @@ mod tests {
             v.best(FieldTask::Prepare, 4.0, None, &walk, &fair)
                 .map(|o| o.field),
             Ok(Some(new.id))
+        );
+    }
+
+    /// The twenty-eighth coverage pass: ground under way holds its seed even where fresh ground
+    /// lies nearer, and seed exactly enough for a field lets it be prepared.
+    #[test]
+    fn ground_under_way_holds_its_seed_and_seed_exactly_enough_prepares_a_field() {
+        let c = crop();
+        let fair = |_: &RectCm| None;
+        // One field prepared, one under way far off, one fresh nearby; seed for two fields.
+        let done = field(2, FieldStage::Prepared);
+        let mut started = field(3, FieldStage::Fallow);
+        started.work_h = 1.0;
+        let near = field(4, FieldStage::Fallow);
+        let walk = |f: &Field| Some(if f.id == started.id { 120.0 } else { 10.0 });
+        let mut v = view(&c, vec![&done, &started, &near], 60);
+        v.seed_kg = (done.area_ha() + started.area_ha()) * c.seed_kg_per_ha;
+        assert_eq!(
+            v.best(FieldTask::Prepare, 4.0, None, &walk, &fair)
+                .map(|o| o.field),
+            Ok(Some(started.id)),
+            "the seed is the ground under way's"
+        );
+        // Seed exactly enough for the prepared field and one more: that one is prepared.
+        let walk = |_: &Field| Some(10.0);
+        let mut v = view(&c, vec![&done, &near], 60);
+        v.seed_kg = (done.area_ha() + near.area_ha()) * c.seed_kg_per_ha;
+        assert_eq!(
+            v.best(FieldTask::Prepare, 4.0, None, &walk, &fair)
+                .map(|o| o.field),
+            Ok(Some(near.id))
         );
     }
 

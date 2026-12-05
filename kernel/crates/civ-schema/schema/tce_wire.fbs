@@ -252,6 +252,13 @@ table DayWeather {
   fuel_usual: float (id: 12);
   // Rendered by the kernel: "a gentle breeze from the west-south-west; thatch drier than usual".
   wind_words: string (id: 13);
+  // Wire 1.122 (plan §8 36, tenth item; ADR-0022 §14): the moisture at and above which exposed
+  // fuel does not catch at all (the people's `[fire]` extinction_moisture), and whether today's
+  // fuel stands there by the fire's own rule: if so, no covering catches from a neighbour's fire
+  // and no fire in use escapes today, though a covering the observer sets alight still burns.
+  // 0 and false from an older host.
+  fuel_extinction: float (id: 14);
+  fuel_too_damp: bool (id: 15);
 }
 
 table WorldInfo {
@@ -499,7 +506,8 @@ table NewWorld {
   // The property regime, by content id; empty = the content's default (M3a slice K).
   regime_id: string (id: 5);
   // People in each further founding group, a band of its own placed together with the first
-  // (wire 1.49, ADR-0018 §6); 0 = the content's default. At most two.
+  // (wire 1.49, ADR-0018 §6); 0 = the content's default. At most 29 (the kernel founds at most
+  // 30 groups in all, `MAX_FOUNDING_GROUPS`).
   neighbours: [uint] (id: 6);
   // Whether the founding groups know where each other camped when they arrive (wire 1.50,
   // ADR-0018 §6); otherwise each finds the others only by contact.
@@ -927,6 +935,16 @@ table SaveEntry {
   content_changed: bool (id: 9);
   note: string (id: 10);
   world_id: string (id: 11);
+  // Wire 1.119: the line the save is on: 0 for the line a world began, n for its branch n (the
+  // folder `<world>-<id8>-b<n>`, begun by loading a save that was not its line's newest).
+  branch: uint (id: 12);
+  // Wire 1.119: where a branch left its parent line, from the branch folder's `branch.json`:
+  // the folder it left ("" for the first line, or a branch made before 1.119), and the
+  // generation and simulation minute of the save it was loaded from (0 when unknown). A branch's
+  // generations go on from that save's.
+  parent_folder: string (id: 13);
+  from_generation: ulong (id: 14);
+  from_sim_minute: long (id: 15);
 }
 
 table SaveList {
@@ -1924,6 +1942,73 @@ table SettlementWealth {
   // issue ("Its households hold 243 pieces: 200 of Ashford's issue, 43 of Bree's, taken by weight
   // 10 % off"). Empty where there is no coin.
   coin: [string] (id: 6);
+  // Wire 1.118 (plan §8 34, ADR-0018 §3): its people a year, oldest first, for each year that has
+  // ended since its founding (up to the year it was abandoned), the latest hundred at most.
+  people_years: [PeopleYear] (id: 7);
+  // Wire 1.121 (plan §8 34, eighth item; M8b slice CR): its travel as the tally holds it, the
+  // year before this one and this year so far, oldest first; a year it counted no day of is left
+  // out.
+  travel: [TravelYear] (id: 8);
+}
+
+// Wire 1.121 (plan §8 34, eighth item; M8b slice CR, research 12-05 §4.1): a settlement's year of
+// travel as the tally (civ_agents::travel) holds it: its residents' days counted at midnight,
+// minutes a day travelled by what their household lives by and by purpose, trips by mode, and
+// waits at bottlenecks. A tally, read by nothing in the world.
+table TravelYear {
+  // The calendar year.
+  year: long (id: 0);
+  // Residents' days counted, and the minutes a day they travelled on average.
+  days: uint (id: 1);
+  minutes_a_day: float (id: 2);
+  // By what their household lives by, in the tally's order, those with a day counted.
+  groups: [TravelGroup] (id: 3);
+  // By purpose, the most minutes first.
+  purposes: [TravelTally] (id: 4);
+  // By mode, those with a trip, in the tally's order.
+  modes: [TravelTally] (id: 5);
+  // Waits at bottlenecks of a minute or more, and their minutes.
+  waits: uint (id: 6);
+  waited_min: float (id: 7);
+}
+
+// Wire 1.121: residents of one kind in a year of travel.
+table TravelGroup {
+  // "farming households", "workshop households", "other households", "the young".
+  name: string (id: 0);
+  // Their days counted, the minutes a day they travelled on average, and the band their median
+  // day fell in, in words ("none", "under 15 min", "15–30 min", "120 min or more").
+  days: uint (id: 1);
+  minutes_a_day: float (id: 2);
+  median: string (id: 3);
+}
+
+// Wire 1.121: trips of one purpose or mode in a year of travel.
+table TravelTally {
+  // A purpose, the behaviour of the activity gone for ("farm", "fetch water", "other"), or a mode
+  // ("on foot", "by boat", "by cart").
+  name: string (id: 0);
+  trips: uint (id: 1);
+  minutes: float (id: 2);
+  // Its minutes over every resident's day counted that year: a share of `minutes_a_day`.
+  minutes_a_day: float (id: 3);
+}
+
+// Wire 1.118 (plan §8 34, ADR-0018 §3): a settlement's people over one year, from its residents'
+// histories: residents at the year's start (just after its founding, in the year it was founded),
+// those born to it, those of it who died, those who came to live there and those who went, and
+// residents at the year's end, the next year's start. start + born - died + came - went = end.
+table PeopleYear {
+  // The calendar year.
+  year: long (id: 0);
+  // The minute the count begins: the year's first, or just after its founding.
+  from_minute: long (id: 1);
+  people_start: uint (id: 2);
+  born: uint (id: 3);
+  died: uint (id: 4);
+  came: uint (id: 5);
+  went: uint (id: 6);
+  people_end: uint (id: 7);
 }
 
 table Wealth {
@@ -2466,6 +2551,10 @@ table PolityLine {
   // of 533 hours given by 4 households; stalled since 2 October of year 2, nobody having worked
   // on it since 30 May of year 2").
   projects: [string] (id: 30);
+  // Wire 1.120 (plan §8 34, first item; ADR-0023 §9): the settlements it took in, by id, in the
+  // order taken, each the one `settlements` words after its seat (`held[i]` is
+  // `settlements[i + 1]`); empty for none. A polity whose deciding closed keeps its list.
+  held: [ulong] (id: 31);
 }
 
 // One election of a council (wire 1.77, ADR-0024 §3), in words rendered by the kernel: which, when

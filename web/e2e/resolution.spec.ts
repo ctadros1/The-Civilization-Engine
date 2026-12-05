@@ -46,6 +46,10 @@ test("settlements away from the chosen one are lived by household while the obse
     const names = (await page.evaluate(() => window.__TCE__.state().settlements)).map((s) => s.name);
     const body = page.locator("#people-body");
     await body.getByText(names[0]!, { exact: true }).first().click();
+    // The name also opens the settlement's page over the list (§9 "A settlement's page", wire
+    // 1.118); Escape gives the list back, whose badges the rest of this test reads.
+    await expect(body.getByRole("button", { name: "Close the settlement's page" })).toBeVisible();
+    await page.keyboard.press("Escape");
     await page.locator("#speeds").getByRole("radio", { name: "Max" }).click();
     const run = page.getByRole("button", { name: "Run", exact: true });
     if (await run.count()) {

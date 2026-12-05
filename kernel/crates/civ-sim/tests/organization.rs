@@ -65,6 +65,18 @@ fn households_of(sim: &Sim, s: PermanentId) -> Vec<PermanentId> {
     found.into_iter().map(|x| x.1).collect()
 }
 
+/// Household `h`'s food set to what it keeps to see it to its harvest, in provisions, none to
+/// spare: it wants food, but is not short of it, so it does not trade the sickles it holds to
+/// spare away at home for food (§9, "A hungry buyer is short of the food it keeps": until
+/// 2026-12-05 no household was ever short of food, and a seller holding 40 kg of provisions kept
+/// its sickles to offer; once one could be short, it traded them for food first).
+fn fed_to_its_keep(sim: &mut Sim, h: PermanentId) {
+    let (_, food_keep) = sim.with_ctx_for_tests(|pop, ctx| pop.food_short_for_tests(ctx, h));
+    let provisions = &sim.rules().catalog.goods[good(sim, "core:good/provisions")];
+    let kg = food_keep / provisions.kcal_per_kg;
+    set(sim, h, &[("core:good/provisions", kg)]);
+}
+
 /// Two settlements an hour and three quarters' walk apart (world 10, as `tests/fetch.rs` has
 /// them): a household of the second offers sickles nobody of the first holds or can make, and
 /// the largest household of the first has grain and provisions to pay with and holds a report
@@ -100,12 +112,9 @@ fn scene() -> Scene {
     set(
         &mut sim,
         seller,
-        &[
-            ("core:good/sickle", 14.0),
-            ("core:good/grain", 0.0),
-            ("core:good/provisions", 40.0),
-        ],
+        &[("core:good/sickle", 14.0), ("core:good/grain", 0.0)],
     );
+    fed_to_its_keep(&mut sim, seller);
     let offers = |sim: &Sim| {
         sim.people()
             .household(seller)
@@ -247,11 +256,8 @@ fn home_seller(sc: &mut Scene) -> PermanentId {
         .into_iter()
         .find(|&h| h != sc.buyer)
         .expect("another household");
-    set(
-        &mut sc.sim,
-        h,
-        &[("core:good/sickle", 14.0), ("core:good/provisions", 40.0)],
-    );
+    set(&mut sc.sim, h, &[("core:good/sickle", 14.0)]);
+    fed_to_its_keep(&mut sc.sim, h);
     // Its people know knapping again, as the seller's at the other door do: sickles are worth to
     // them what making them costs.
     let knapping = sc
@@ -321,11 +327,8 @@ fn one_whose_duty_would_pay_organizes_those_who_sell_the_same_goods() {
         }
         for h in [far, seller_home] {
             if !offers(&sc.sim, h) {
-                set(
-                    &mut sc.sim,
-                    h,
-                    &[("core:good/sickle", 14.0), ("core:good/provisions", 40.0)],
-                );
+                set(&mut sc.sim, h, &[("core:good/sickle", 14.0)]);
+                fed_to_its_keep(&mut sc.sim, h);
             }
         }
         sc.sim.advance_minutes(DAY).expect("advances");

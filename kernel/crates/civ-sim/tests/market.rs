@@ -210,6 +210,98 @@ fn a_household_short_of_a_tool_buys_one_from_a_neighbour_that_can_spare_it() {
     assert!(offers(&sim).iter().any(|(_, o)| !o.is_empty()));
 }
 
+/// Sets every food a household eats (not seed kept back) to nothing.
+fn starve(sim: &mut Sim, household: PermanentId) {
+    let goods = sim.rules().catalog.goods.clone();
+    let food: Vec<(&str, f64)> = goods
+        .iter()
+        .filter(|d| d.purpose == civ_agents::params::GoodUse::Food && !d.kept_back())
+        .map(|d| (d.id.as_str(), 0.0))
+        .collect();
+    set(sim, household, &food);
+}
+
+/// A hungry buyer is short of food (§9, "A hungry buyer is short of the food it keeps"): with its
+/// food gone, a household is short of all the food it keeps to see it to its next harvest and its
+/// margin; given a year's grain, of none. Until 2026-12-05 the shortage was read against what it
+/// keeps back of what it holds, never more than it holds, so no household was ever short of food:
+/// a hungry buyer leaned nothing on what it would give for food, and no food offer was open to it.
+#[test]
+fn a_household_whose_food_is_gone_is_short_of_the_food_it_keeps() {
+    let mut sim = new_world(3);
+    sim.advance_minutes(24 * 60).expect("advances");
+    let mut households: Vec<PermanentId> =
+        sim.people().households.iter().map(|(_, h)| h.id).collect();
+    households.sort_unstable();
+    let hh = households[0];
+    starve(&mut sim, hh);
+    let (short, keep) = sim.with_ctx_for_tests(|pop, ctx| pop.food_short_for_tests(ctx, hh));
+    assert!(
+        short > 0.0,
+        "its food gone, it is short of food: {short} of {keep} kcal"
+    );
+    assert!(keep > 0.0, "it keeps food to its harvest: {keep} kcal");
+    assert!(
+        (short - keep).abs() <= 1e-6 * keep,
+        "its food gone, it is short of all it keeps: {short} of {keep} kcal"
+    );
+    set(&mut sim, hh, &[("core:good/grain", 5000.0)]);
+    let (short, keep) = sim.with_ctx_for_tests(|pop, ctx| pop.food_short_for_tests(ctx, hh));
+    assert!(
+        keep > 0.0,
+        "it still keeps food to its harvest: {keep} kcal"
+    );
+    assert_eq!(short, 0.0, "with a year's grain it is short of none");
+}
+
+/// A hungry buyer buys food (§9, "A hungry buyer is short of the food it keeps"): with its food
+/// gone, a household at the door of a neighbour offering grain for firewood, which it holds far
+/// beyond its hearth's days, would buy grain, as much as one person carries. Before 2026-12-05 it was never
+/// short of food, and every offer of food was closed to it.
+#[test]
+fn a_household_whose_food_is_gone_buys_grain_at_a_neighbour_s_door() {
+    let mut sim = new_world(3);
+    sim.advance_minutes(24 * 60).expect("advances");
+    let goods = sim.rules().catalog.goods.clone();
+    let good = |id: &str| goods.iter().position(|d| d.id == id).expect(id);
+    let (grain, wood) = (good("core:good/grain"), good("core:good/firewood"));
+    let mut households: Vec<PermanentId> =
+        sim.people().households.iter().map(|(_, h)| h.id).collect();
+    households.sort_unstable();
+    let (buyer, seller) = (households[0], households[1]);
+    starve(&mut sim, buyer);
+    set(&mut sim, buyer, &[("core:good/firewood", 400.0)]);
+    let keep = sim.with_ctx_for_tests(|pop, ctx| pop.keep_for_tests(ctx, buyer));
+    assert!(
+        keep[wood] < 400.0,
+        "it keeps less firewood than it holds: {} kg",
+        keep[wood]
+    );
+    set(&mut sim, seller, &[("core:good/grain", 5000.0)]);
+    if let Some(x) = sim
+        .people_mut_for_tests()
+        .households
+        .iter_mut()
+        .map(|(_, x)| x)
+        .find(|x| x.id == seller)
+    {
+        x.offers = vec![Offer {
+            good: u16::try_from(grain).expect("a good"),
+            payment: u16::try_from(wood).expect("a good"),
+            price: 0.01,
+            units: 500.0,
+            ask_h: 0.01,
+        }];
+    }
+    let deal =
+        sim.with_ctx_for_tests(|pop, ctx| pop.neighbours_deal_for_tests(ctx, buyer, Some(seller)));
+    let carry = sim.rules().people.household.carry_kg;
+    assert!(
+        deal.is_some_and(|(g, units, _)| g == grain && units >= 1.0 && units <= carry + 1e-9),
+        "its food gone, it would buy grain: {deal:?}"
+    );
+}
+
 fn markets(sim: &Sim) -> Vec<Market> {
     let mut out = sim.people().markets.clone();
     out.sort_by_key(|m| m.settlement);

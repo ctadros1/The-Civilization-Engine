@@ -420,7 +420,7 @@ impl Population {
                 wanted.extend(make::serving(goods, t));
             }
         }
-        if food_short(goods, &holding.keep, stores).0 > 0.0 {
+        if food_short(goods, holding, stores).0 > 0.0 {
             wanted.extend(goods.iter().enumerate().filter_map(|(g, d)| {
                 (d.purpose == GoodUse::Food && d.kcal_per_kg > 0.0).then_some(g)
             }));

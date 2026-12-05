@@ -998,3 +998,134 @@ fn a_household_resolved_person_turns_in_when_the_content_s_sleep_gate_opens_for_
         assert!(checked > 0, "a night is shown (bedtime +{later_h} h)");
     }
 }
+
+#[test]
+fn a_household_resolved_block_whose_field_task_is_done_gives_its_minutes_to_the_next_block() {
+    // Plan §8 36, twenty-first (ADR-0032 §2): a block whose precondition no longer holds yields
+    // nothing and its minutes go to the household's next block. A field with a quarter of an
+    // hour of weeding left is done by the first repetition of a weeding block (an hour's work at
+    // the least); as built, the member lived the block's other repetitions idle at the weeded
+    // field, and members lived after them their own. With the field the only one in the world
+    // with work to do, the household day offers it at most one repetition's hours and shows one
+    // member at it.
+    let mut sim = two_settlements();
+    let s = second(&sim);
+    let first = sim.land().settlements[0].id;
+    let rules = sim.rules().clone();
+    let crop_i = rules.people.farm.crop;
+    sim.set_household_resolved([first, s]);
+    sim.advance_to_midnight().expect("advances");
+    assert_eq!(sim.household_resolved(), &BTreeSet::from([first, s]));
+    // A household of the settlement with a field of the crop and two grown members.
+    let now = sim.now();
+    let pop = sim.people();
+    let (household, field) = pop
+        .households
+        .iter()
+        .map(|(_, x)| x)
+        .filter(|x| x.settlement == Some(s))
+        .filter(|x| {
+            x.members
+                .iter()
+                .filter_map(|m| pop.person(*m))
+                .filter(|p| p.age_years(now) >= 16.0)
+                .count()
+                >= 2
+        })
+        .find_map(|x| {
+            sim.land()
+                .fields
+                .iter()
+                .find(|f| f.household == x.id && usize::from(f.crop) == crop_i)
+                .map(|f| (x.id, f.id))
+        })
+        .expect("a household with a field and two grown members");
+    let members = pop.household(household).expect("lives").members.clone();
+    // Every field sown today, so none is ripe in the day, and weeded, but the household's, with
+    // a quarter of an hour of weeding left.
+    let left_h = 0.25;
+    let day = sim.now().day_index() + 1;
+    let crops = rules.catalog.crops.clone();
+    for f in sim.land_mut_for_tests().fields.iter_mut() {
+        let Some(c) = crops.get(usize::from(f.crop)) else {
+            continue;
+        };
+        let weeding = c.tend_h_per_ha * f.area_ha();
+        f.stage = civ_land::FieldStage::Sown;
+        f.broken = true;
+        f.sown_day = day;
+        f.work_h = 0.0;
+        f.tended_h = if f.id == field {
+            weeding - left_h
+        } else {
+            weeding
+        } as f32;
+    }
+    let with_work: Vec<PermanentId> = sim
+        .land()
+        .fields
+        .iter()
+        .filter(|f| {
+            crops
+                .get(usize::from(f.crop))
+                .is_some_and(|c| f.task(c, day).is_some())
+        })
+        .map(|f| f.id)
+        .collect();
+    assert_eq!(with_work, vec![field], "the only field with work to do");
+    let tend = civ_land::FieldTask::ALL
+        .iter()
+        .position(|&t| t == civ_land::FieldTask::Tend)
+        .expect("weeding");
+    let offered = |sim: &Sim| sim.people().margins.field_h[tend];
+    let before = offered(&sim);
+    // The next midnight lives the day.
+    sim.advance_to_midnight().expect("advances");
+    let left = sim
+        .land()
+        .fields
+        .iter()
+        .find(|f| f.id == field)
+        .and_then(|f| f.task(&crops[usize::from(f.crop)], day));
+    assert_eq!(left, None, "the field is weeded");
+    // One repetition: the shortest weeding session at the pace of the most capable.
+    let most_capable = rules
+        .people
+        .capacity_by_age
+        .iter()
+        .map(|&(_, c)| c)
+        .fold(0.0, f64::max);
+    let one = rules
+        .catalog
+        .activities
+        .iter()
+        .filter(|a| a.task == Some(civ_land::FieldTask::Tend))
+        .map(|a| f64::from(a.min_minutes) / 60.0 * a.rate * most_capable)
+        .fold(left_h, f64::max);
+    let given = offered(&sim) - before;
+    assert!(
+        given <= one + 1e-9,
+        "{given:.3} h of weeding offered to a field with {left_h} h left: more than one \
+         repetition ({one:.3} h)"
+    );
+    // Only the member who weeded it is shown at it.
+    let tend_defs: Vec<u16> = rules
+        .catalog
+        .activities
+        .iter()
+        .enumerate()
+        .filter(|(_, a)| a.task == Some(civ_land::FieldTask::Tend))
+        .map(|(i, _)| i as u16)
+        .collect();
+    let at_field = members
+        .iter()
+        .filter(|&&m| {
+            (0..MINUTES_PER_DAY).step_by(10).any(|minute| {
+                sim.people()
+                    .day_block(m, sim.now().plus_minutes(minute))
+                    .is_some_and(|b| tend_defs.contains(&b.def))
+            })
+        })
+        .count();
+    assert_eq!(at_field, 1, "one member is shown weeding it");
+}

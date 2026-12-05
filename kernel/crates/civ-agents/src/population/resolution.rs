@@ -232,6 +232,44 @@ fn option_minutes(ctx: &Ctx, c: &decide::Candidate, home: (f32, f32)) -> f64 {
     (f64::from(work_minutes(c)) + walk).max(1.0)
 }
 
+/// Whether option `c` is lived at most once a day: a [`ONCE`] behaviour, or a claim to new
+/// ground, a home or a workshop.
+fn once(ctx: &Ctx, c: &decide::Candidate) -> bool {
+    behavior_of(ctx, c).is_some_and(|b| ONCE.contains(&b))
+        || matches!(
+            c.scored.target,
+            Target::NewField | Target::NewBuilding | Target::NewFirm
+        )
+}
+
+/// Whether nothing is left of what option `c` does (ADR-0032 §2, a block whose precondition no
+/// longer holds): field work on a field that no longer needs its task today, done by an earlier
+/// repetition or a member lived before (plan §8 36, twenty-first). Manuring is no stage's task
+/// and is never done so.
+fn task_done(ctx: &Ctx, c: &decide::Candidate) -> bool {
+    let Target::Field(field) = c.scored.target else {
+        return false;
+    };
+    let Some(def) = ctx.catalog.activities.get(usize::from(c.scored.def)) else {
+        return false;
+    };
+    let Some(task) = def.task.filter(|_| def.behavior == Behavior::Farm) else {
+        return false;
+    };
+    if task == FieldTask::Manure {
+        return false;
+    }
+    ctx.land
+        .fields
+        .iter()
+        .find(|f| f.id == field)
+        .and_then(|f| {
+            let crop = ctx.catalog.crops.get(usize::from(f.crop))?;
+            Some(f.task(crop, ctx.now.day_index()) != Some(task))
+        })
+        .unwrap_or(true)
+}
+
 /// How many times a day each option is lived (ADR-0032 §2): each option is chosen with the
 /// probability [`decide::choose`] would give it, and lasts its work and its walk there and back,
 /// so over `waking` minutes it is chosen `waking · p / Σ p·T` times. Only [`SHARED`] behaviours
@@ -266,13 +304,11 @@ fn shares(ctx: &Ctx, plan: &Planned, waking: f64, home: (f32, f32)) -> Vec<(usiz
         return Vec::new();
     }
     let cap = |i: usize| {
-        let c = &plan.cands[i];
-        let once = behavior_of(ctx, c).is_some_and(|b| ONCE.contains(&b))
-            || matches!(
-                c.scored.target,
-                Target::NewField | Target::NewBuilding | Target::NewFirm
-            );
-        if once { 1.0 } else { f64::INFINITY }
+        if once(ctx, &plan.cands[i]) {
+            1.0
+        } else {
+            f64::INFINITY
+        }
     };
     let want: Vec<f64> = idx
         .iter()
@@ -646,10 +682,50 @@ impl Population {
                     let mut blocks = vec![night(0, sunrise)];
                     for (part, minutes_to_share, from, to) in parts.into_iter().flatten() {
                         let mut t = from;
-                        for (i, reps) in shares(ctx, part, minutes_to_share, hh.home) {
+                        // Minutes of blocks whose task was done before they were all lived
+                        // (ADR-0032 §2): they go to the part's next block, as many whole
+                        // repetitions of it as they hold, and what is left at the part's end
+                        // to rest at home.
+                        let mut spare = 0.0;
+                        for (i, shared) in shares(ctx, part, minutes_to_share, hh.home) {
                             let cand = &part.cands[i];
-                            let lasts = option_minutes(ctx, cand, hh.home) * f64::from(reps);
+                            let one = option_minutes(ctx, cand, hh.home);
+                            let more = if once(ctx, cand) {
+                                0
+                            } else {
+                                (spare / one).floor() as u32
+                            };
+                            spare -= one * f64::from(more);
+                            let planned = shared + more;
                             let start = t;
+                            // Each repetition is enacted now, unless what it does is done, its
+                            // making's dark minutes counted to when it would have ended in the
+                            // day: within its part, as its block is, so an afternoon's making
+                            // that its shares round past sunset burns no lamp the observer is
+                            // not shown.
+                            let whole = one * f64::from(planned);
+                            let each = whole / f64::from(planned.max(1));
+                            let mut reps = 0;
+                            for k in 0..planned {
+                                if task_done(ctx, cand) {
+                                    spare += each * f64::from(planned - k);
+                                    break;
+                                }
+                                let ends =
+                                    (start + (each * f64::from(k + 1)).round() as i64).min(to);
+                                self.enact_end = Some(midnight.plus_minutes(ends));
+                                self.enact(ctx, h, cand, part.site, &hh);
+                                reps += 1;
+                            }
+                            self.enact_end = None;
+                            if reps == 0 {
+                                continue;
+                            }
+                            let lasts = if reps == planned {
+                                whole
+                            } else {
+                                each * f64::from(reps)
+                            };
                             let end = (t + lasts.round() as i64).min(to);
                             if end > t {
                                 blocks.push(DayBlock {
@@ -685,18 +761,6 @@ impl Population {
                                     .map_or(minutes, |a| a.min_minutes.max(1));
                                 company.push((m, minutes, (minutes / session.max(1)).max(1)));
                             }
-                            // Each repetition is enacted now, its making's dark minutes
-                            // counted to when it would have ended in the day: within its part, as
-                            // its block is, so an afternoon's making that its shares round past
-                            // sunset burns no lamp the observer is not shown.
-                            let each = lasts / f64::from(reps.max(1));
-                            for k in 0..reps {
-                                let ends =
-                                    (start + (each * f64::from(k + 1)).round() as i64).min(to);
-                                self.enact_end = Some(midnight.plus_minutes(ends));
-                                self.enact(ctx, h, cand, part.site, &hh);
-                            }
-                            self.enact_end = None;
                         }
                         if t < to {
                             blocks.push(DayBlock {

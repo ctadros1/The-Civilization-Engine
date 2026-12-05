@@ -66,5 +66,7 @@ describe("a person's history in the chronicle", () => {
       more: 22,
     });
     expect(personChronicle(entries, 1, 0)).toEqual({ shown: [], more: PERSON_CHRONICLE_CAP + 5 });
+    // A cap below none shows none, never all but the last few.
+    expect(personChronicle(entries, 1, -2)).toEqual({ shown: [], more: PERSON_CHRONICLE_CAP + 5 });
   });
 });

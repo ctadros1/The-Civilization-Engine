@@ -447,6 +447,7 @@ describe("a building's page", () => {
     expect(buildingTitle(hut())).toBe("Hut");
     expect(buildingTitle(hut({ firm: 3, firmName: "Wren's sickle workshop" }))).toBe("Wren's sickle workshop");
     expect(buildingTitle(longhouse())).toBe("Longhouse");
+    expect(buildingTitle(hut({ program: "" }))).toBe("Building");
   });
 
   it("names its household from the wealth measures, or not at all", () => {
@@ -457,6 +458,8 @@ describe("a building's page", () => {
     expect(householdName(households, 5)).toBe("Bo's household");
     expect(householdName(households, 8)).toBeNull();
     expect(householdName([], 2)).toBeNull();
+    // A household listed without a name is not named.
+    expect(householdName([{ household: 6, name: "" }], 6)).toBeNull();
   });
 
   it("links its household to its eldest member living, the lowest id among equals", () => {
@@ -469,5 +472,7 @@ describe("a building's page", () => {
     expect(householdMember(people, 2)).toBe(11);
     expect(householdMember(people, 3)).toBe(12);
     expect(householdMember(people, 4)).toBeNull();
+    // The lowest id among equals whatever order they are listed in.
+    expect(householdMember([...people].reverse(), 2)).toBe(11);
   });
 });

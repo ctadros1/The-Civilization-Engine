@@ -757,6 +757,191 @@ fn a_council_too_few_sat_for_is_called_again() {
     );
 }
 
+/// The settlement's adults, with their households, in id order.
+fn adults_of(sim: &Sim) -> Vec<(PermanentId, PermanentId)> {
+    let (now, adult) = (sim.now(), sim.rules().people.family.independent_age);
+    let settlement = sim.people().polities[0].settlement;
+    let mut adults: Vec<(PermanentId, PermanentId)> = sim
+        .people()
+        .people
+        .iter()
+        .map(|(_, p)| p)
+        .filter(|p| p.age_years(now) >= adult)
+        .filter(|p| {
+            sim.people()
+                .household(p.household)
+                .is_some_and(|x| x.settlement == Some(settlement))
+        })
+        .map(|p| (p.id, p.household))
+        .collect();
+    adults.sort_unstable();
+    adults
+}
+
+/// Plan §8 36, fourteenth (2026-12-05): a council the gathering amended the custom to, whose
+/// first election everyone heard of and nobody stood for, is called again for too few sitting,
+/// and word of that election reaches someone, as the first's did: with nobody seated, its
+/// electorate is told at first hand. Before, it was told only to those seated and those who
+/// stood last time (`call_election`, `ElectionWhy::TooFewSat`), here nobody, so nobody heard of
+/// it, nobody stood, and the next was called to nobody again, every `stand_days` for good. In run
+/// 47462630699 this is why all 95 stubble cases of world 5 and 65 of world 1's 66 went unheard:
+/// the gathering's body was a council nobody sat in ("0 of 0 adults, where 1 were needed"),
+/// Willowfield's from year 4 to the end, through 1,134 elections nobody considered.
+#[test]
+fn a_council_nobody_stood_for_is_called_again_to_someone() {
+    let mut sim = world_with(content(), 3);
+    sim.advance_minutes(DAY).expect("advances");
+    // Nobody stands at first (a test's setting).
+    sim.rules_mut_for_tests()
+        .expect("rules of its own")
+        .people
+        .elections
+        .sit_cost = 100.0;
+    let seats = Seats {
+        n: 5,
+        electorate: Membership::Adults,
+        method: SeatMethod::Election,
+        term_days: 360,
+        by_settlement: false,
+    };
+    let body = Body {
+        members: Membership::Seats,
+        quorum_share: 0.5,
+        pass: PassRule::MoreForThanAgainst,
+        seats: Some(seats),
+    };
+    let now = sim.now();
+    let adults = adults_of(&sim);
+    assert!(adults.len() > 10, "a village ({})", adults.len());
+    // The gathering amends the custom to the council, every adult there and for it (set down as
+    // if decided: the amendment is weighed elsewhere). Nobody seizes it.
+    let council = sim
+        .rules()
+        .catalog
+        .policies
+        .iter()
+        .position(|p| p.id == "core:policy/seat_a_council")
+        .expect("in core");
+    let kind = sim.rules().catalog.policies[council].kind;
+    let mut law = abstained(&sim, 0, &adults, now);
+    law.id = sim.allocate_id_for_tests();
+    law.policy = u16::try_from(council).expect("few policies");
+    law.kind = kind;
+    law.status = LawStatus::InForce;
+    law.outcome = Some(Outcome::Passed);
+    law.body = Some(body);
+    for r in &mut law.stances {
+        r.stance = Stance::Support;
+    }
+    {
+        let polity = &mut sim.people_mut_for_tests().polities[0];
+        polity.body = body;
+        polity.versions.push(CustomVersion {
+            body,
+            since: now,
+            law: Some(law.id),
+            seized_by: None,
+        });
+        polity.laws.push(law);
+    }
+    let stand_days = i64::from(sim.rules().people.elections.stand_days);
+    sim.advance_minutes((stand_days + 4) * DAY)
+        .expect("advances");
+    {
+        let polity = &sim.people().polities[0];
+        let e = polity.elections.first().expect("an election");
+        assert_eq!(e.why, ElectionWhy::Amendment);
+        assert_eq!(e.stage, ElectionStage::NoCandidates, "{:?}", e.stage);
+        assert!(
+            !e.considered.is_empty(),
+            "those at the amendment heard of the first election"
+        );
+        assert!(polity.seated.is_empty());
+    }
+    // Standing costs nothing now; the seats are called again within a stand's length of the last
+    // election's close, and those who hear of it may stand.
+    sim.rules_mut_for_tests()
+        .expect("rules of its own")
+        .people
+        .elections
+        .sit_cost = 0.0;
+    sim.advance_minutes((3 * stand_days + 6) * DAY)
+        .expect("advances");
+    let polity = &sim.people().polities[0];
+    let again: Vec<_> = polity
+        .elections
+        .iter()
+        .filter(|e| e.why == ElectionWhy::TooFewSat)
+        .map(|e| (e.id, e.stage, e.considered.len(), e.candidates.len()))
+        .collect();
+    assert!(!again.is_empty(), "the seats are called again");
+    assert!(
+        again.iter().any(|e| e.2 > 0),
+        "someone hears of an election called again for too few sitting \
+         ((id, stage, considered, stood): {again:?})"
+    );
+    assert!(
+        (polity.seated.len() as u32) >= body.quorum(5),
+        "enough sit: {:?}",
+        polity.seated
+    );
+}
+
+/// Plan §8 36, fourteenth (2026-12-05): a settlement founded from one under a council takes a
+/// copy of its body, with nobody seated and no law behind it (`found_settlement`); its first
+/// election, `ElectionWhy::Amendment`, reaches its electorate, told at first hand as nobody sits.
+/// Before, it was told only to those at the gathering that amended the custom, here none, so
+/// nobody heard of it, nor of any called after it. In run 47462630699 none of the nine daughter
+/// polities of worlds 1, 3 and 5
+/// ever seated anyone (9 to 1,054 elections each, every one considered by nobody), so nothing
+/// put to their gatherings could be heard or decided.
+#[test]
+fn a_council_taken_as_a_copy_with_no_law_calls_its_election_to_someone() {
+    let mut sim = world_with(content(), 3);
+    sim.advance_minutes(DAY).expect("advances");
+    // Standing costs nothing, so any who hear of it may stand (a test's setting).
+    sim.rules_mut_for_tests()
+        .expect("rules of its own")
+        .people
+        .elections
+        .sit_cost = 0.0;
+    let seats = Seats {
+        n: 5,
+        electorate: Membership::Adults,
+        method: SeatMethod::Lot,
+        term_days: 360,
+        by_settlement: false,
+    };
+    let body = Body {
+        members: Membership::Seats,
+        quorum_share: 0.5,
+        pass: PassRule::MoreForThanAgainst,
+        seats: Some(seats),
+    };
+    assert!(adults_of(&sim).len() > 10, "a village");
+    // As a daughter settlement's polity is founded: the body copied, no law, nobody seizing it.
+    {
+        let polity = &mut sim.people_mut_for_tests().polities[0];
+        polity.body = body;
+        for v in &mut polity.versions {
+            v.body = body;
+        }
+    }
+    let stand_days = i64::from(sim.rules().people.elections.stand_days);
+    sim.advance_minutes((stand_days + 4) * DAY)
+        .expect("advances");
+    let polity = &sim.people().polities[0];
+    let e = polity.elections.first().expect("an election is called");
+    assert_eq!(e.why, ElectionWhy::Amendment);
+    assert!(
+        !e.considered.is_empty(),
+        "someone hears of the council's first election ({:?}, considered {}, stood {})",
+        e.stage,
+        e.considered.len(),
+        e.candidates.len()
+    );
+}
+
 /// A law of the common store's template, decided today and turned down, at which `came` (person,
 /// household) each took no side: under any body nothing would have gone otherwise, so only the
 /// evenings weigh.

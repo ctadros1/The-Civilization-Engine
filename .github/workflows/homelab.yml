@@ -129,19 +129,20 @@ jobs:
         run: |
           set -euo pipefail
           cargo build --locked --release -p civ-host
-          target/release/civ-host smoke --years 10
-          target/release/civ-host consistency --json "$RUNNER_TEMP/consistency.json"
-          target/release/civ-host notables --json "$RUNNER_TEMP/notables.json"
-          target/release/civ-host dashboard --json "$RUNNER_TEMP/dashboard.json"
+          # Diagnostic (scratch branch, never merged; plan §8 35, eleventh item): a 50k workload,
+          # five settlements of 10,000 all household-resolved at Max, as gate100k is ten of them;
+          # time a day and peak memory against §4.4's one year a real minute and §4.6's 4 GB.
+          unset TCE_OBSERVATION_DIR
+          cargo build --locked --release -p civ-sim --example bench_village
+          target/release/examples/bench_village --people 10000 --groups 5 --size 2048 --known \
+            --max --household 5 --days 5 2>&1 | tee "$RUNNER_TEMP/bench50k.txt"
       - name: Keep gate reports
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: homelab-long-reports
           path: |
-            ${{ runner.temp }}/consistency.json
-            ${{ runner.temp }}/notables.json
-            ${{ runner.temp }}/dashboard.json
+            ${{ runner.temp }}/bench50k.txt
           if-no-files-found: ignore
           retention-days: 14
   # A milestone demo's long run (M10 slice EL; M11d), dispatched by the owner: the example's record is

@@ -749,6 +749,18 @@ impl Population {
         })
     }
 
+    /// The food household `household` is short of and the food it keeps, kilocalories, from its
+    /// stores now ([`food_short`], as a buyer weighs food): for tests. Nothing for a household
+    /// that is not there.
+    #[doc(hidden)]
+    pub fn food_short_for_tests(&self, ctx: &Ctx, household: PermanentId) -> (f64, f64) {
+        self.household(household).map_or((0.0, 0.0), |hh| {
+            let stores = stores_now(hh, ctx.now, ctx.params, &ctx.catalog.goods);
+            let holding = self.holding_of(ctx, hh, &stores);
+            food_short(&ctx.catalog.goods, &holding, &stores)
+        })
+    }
+
     /// What a household keeps of each good and how much more of each it wants, from its
     /// `stores`: food to see it to its next harvest and its margin (pooled by energy), the tools
     /// its members' work needs and a spare, what the tools it lacks are made of, its firewood,
@@ -1532,7 +1544,7 @@ impl Population {
             }
         };
         // Food it is short of: what it keeps less what it has, by energy.
-        let (short_kcal, food_keep) = food_short(goods, &holding.keep, stores);
+        let (short_kcal, food_keep) = food_short(goods, holding, stores);
         let lean = if food_keep > 0.0 {
             short_kcal / food_keep
         } else {
@@ -2378,7 +2390,7 @@ impl Population {
             return Missed::NoLonger;
         };
         let holding = self.holding_of(ctx, hh, stores);
-        let (short_kcal, _) = food_short(goods, &holding.keep, stores);
+        let (short_kcal, _) = food_short(goods, &holding, stores);
         let held = |g: usize| stores.get(g).copied().unwrap_or(0.0).max(0.0);
         let wanted = |g: usize| {
             goods.get(g).is_some_and(|d| {
@@ -3520,15 +3532,14 @@ fn keep_made_of(
     }
 }
 
-pub(super) fn food_short(goods: &[GoodDef], keep: &[f64], stores: &[f64]) -> (f64, f64) {
+/// The food a household holding `holding` is short of, and the food it keeps, kilocalories:
+/// what it keeps to see it to its next harvest and its margin ([`Holding::food_keep`]) less what
+/// it holds, by energy. (Read until 2026-12-05 against what it keeps back of each food it holds,
+/// never more than it holds, so no household was ever short: a hungry buyer leaned nothing on
+/// what it would give for food, and every offer of food was closed to it.)
+pub(super) fn food_short(goods: &[GoodDef], holding: &Holding, stores: &[f64]) -> (f64, f64) {
     let food = stock_kcal(stores, goods);
-    let food_keep: f64 = goods
-        .iter()
-        .enumerate()
-        .filter(|(_, d)| d.purpose == GoodUse::Food && !d.kept_back())
-        .map(|(g, d)| keep[g].max(0.0) * d.kcal_per_kg)
-        .sum::<f64>()
-        .max(food);
+    let food_keep = holding.food_keep;
     ((food_keep - food).max(0.0), food_keep)
 }
 

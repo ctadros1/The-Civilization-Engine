@@ -50,6 +50,15 @@ fn main() -> ExitCode {
             None => ExitCode::FAILURE,
         };
     }
+    if args.iter().any(|a| a == "--spoil") {
+        return match run_spoil(&saves) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("yield_probe: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     if findings {
         return match run_findings(&saves) {
             Ok(()) => ExitCode::SUCCESS,
@@ -892,6 +901,336 @@ fn count_banks(sim: &mut Sim) {
             kcal,
             hours,
             if newest == i64::MIN { -1 } else { day - newest }
+        );
+    }
+}
+
+fn run_spoil(saves: &[PathBuf]) -> Result<(), String> {
+    let root = civ_content::find_content_root(Path::new(env!("CARGO_MANIFEST_DIR")))
+        .ok_or("content/ is not above the crate")?;
+    let content = civ_content::load(&root)
+        .registry
+        .ok_or("the content does not load")?;
+    for save in saves {
+        let sim = persist::load(save, &content).map_err(|e| format!("{}: {e}", save.display()))?;
+        println!("== {} ({})", sim.date(), save.display());
+        count_spoil(&sim, &content);
+    }
+    Ok(())
+}
+
+/// The food household `h` keeps now on raised floors, in lofts and on other floors under its
+/// roofs, and in the open, kilograms (as `check_household_at` shares it out).
+fn food_by_room(sim: &Sim, content: &civ_content::ContentRegistry, h: PermanentId) -> [f64; 4] {
+    let pop = sim.people();
+    let goods = &content.catalog.goods;
+    let Some(x) = pop.household(h) else {
+        return [0.0; 4];
+    };
+    let mut room = [0.0; 3];
+    for b in sim.land().buildings.iter().filter(|b| b.household == h) {
+        for (a, v) in room
+            .iter_mut()
+            .zip(civ_agents::population::room_of(b, &content.catalog))
+        {
+            if v.is_finite() {
+                *a += v;
+            }
+        }
+    }
+    let stores = civ_agents::population::stores_now(x, sim.now(), &content.people.params, goods);
+    let fill = civ_agents::person::Keeping::fill(&stores, goods, room);
+    let kept = [0, 1, 2].map(|k| fill[k].iter().sum::<f64>());
+    let food: f64 = stores
+        .iter()
+        .zip(goods.iter())
+        .filter(|(_, g)| g.sheltered_half_life_days > 0.0)
+        .map(|(kg, _)| kg.max(0.0))
+        .sum();
+    [kept[0], kept[1], kept[2], food - kept.iter().sum::<f64>()]
+}
+
+/// Stores spoiled by floods (plan §8 36, third): the high waters that spoiled stores, by year
+/// and by reach (its order, mean flow, bankfull and drainage area); the households that
+/// remember a store lost to water (the last `memory_years`), with their home's height above
+/// drainage (HAND), its compartment's reach, the buildings of theirs the water has stood in and
+/// where their food lies now (raised floors, lofts, other floors, the open); and per settlement
+/// its buildings by the HAND of their cell.
+fn count_spoil(sim: &Sim, content: &civ_content::ContentRegistry) {
+    use civ_core::time::DAYS_PER_YEAR;
+    let pop = sim.people();
+    let land = sim.land();
+    let map = sim.map();
+    let fp = &land.floodplain;
+    let cell_of = |p: (f32, f32)| civ_agents::population::cell_of(map, p);
+    let hand = |c: usize| fp.cell_hand.get(c).copied().unwrap_or(f32::NAN);
+    let reach_of = |c: usize| fp.cell_reach.get(c).copied().unwrap_or(u32::MAX);
+    let year = |day: i64| day.div_euclid(DAYS_PER_YEAR) + 1;
+    let name = |s: Option<PermanentId>| {
+        s.and_then(|s| land.settlements.iter().find(|t| t.id == s))
+            .map_or_else(|| "-".to_owned(), |t| t.name.clone())
+    };
+    println!(
+        "  map {}x{} cells of {} m; {} reaches",
+        map.width,
+        map.height,
+        map.cell_size_m,
+        map.reaches.len()
+    );
+    let hws = &pop.floods.high_waters;
+    let total: f64 = hws.iter().map(|h| f64::from(h.spoiled_kg)).sum();
+    let spoiling = hws.iter().filter(|h| h.spoiled_kg > 0.0).count();
+    println!(
+        "  high waters {}, {} of them spoiled stores, {:.0} kg in all",
+        hws.len(),
+        spoiling,
+        total
+    );
+    let mut by_year: BTreeMap<i64, (u32, u32, f64)> = BTreeMap::new();
+    let mut by_reach: BTreeMap<u16, (u32, u32, f64, f32, Option<PermanentId>)> = BTreeMap::new();
+    for h in hws {
+        let y = by_year.entry(year(h.began.day_index())).or_default();
+        y.0 += 1;
+        let r = by_reach.entry(h.reach).or_default();
+        r.0 += 1;
+        r.3 = r.3.max(h.peak_discharge);
+        r.4 = r.4.or(h.settlement);
+        if h.spoiled_kg > 0.0 {
+            y.1 += 1;
+            y.2 += f64::from(h.spoiled_kg);
+            r.1 += 1;
+            r.2 += f64::from(h.spoiled_kg);
+        }
+    }
+    let years: Vec<String> = by_year
+        .iter()
+        .filter(|(_, v)| v.2 > 0.0)
+        .map(|(y, v)| format!("{y}: {:.0} kg in {} of {}", v.2, v.1, v.0))
+        .collect();
+    println!("  by year: {}", years.join("; "));
+    let mut reaches: Vec<_> = by_reach.iter().filter(|(_, v)| v.2 > 0.0).collect();
+    reaches.sort_by(|a, b| b.1.2.total_cmp(&a.1.2));
+    for (r, v) in reaches.iter().take(12) {
+        let rr = &map.reaches[usize::from(**r)];
+        let rh = fp.reaches.get(usize::from(**r));
+        println!(
+            "    reach {r} ({}): order {}, mean {:.2} m³/s, bankfull {:.2}, width {:.1} m, {:.1} km², {} own cells, terminus {:?}; {} high waters (peak {:.1}), {} spoiling, {:.0} kg ({:.1} %)",
+            name(v.4),
+            rr.order,
+            rr.discharge_m3s,
+            rh.map_or(f64::NAN, |x| x.bankfull_discharge_m3s),
+            rr.width_m,
+            rr.drainage_area_km2,
+            rr.own_cells().len(),
+            rr.terminus,
+            v.0,
+            v.3,
+            v.1,
+            v.2,
+            100.0 * v.2 / total.max(1e-9)
+        );
+    }
+    // Households remembering stores spoiled by water (a loss with no hours: a crop's has them).
+    let mut rows: Vec<(f64, String)> = Vec::new();
+    let mut all_kcal = 0.0;
+    for (_, h) in pop.households.iter() {
+        let lost: Vec<_> = h
+            .flood_losses
+            .iter()
+            .filter(|l| l.hours == 0.0 && l.kcal > 0.0)
+            .collect();
+        if lost.is_empty() {
+            continue;
+        }
+        let kcal: f64 = lost.iter().map(|l| f64::from(l.kcal)).sum();
+        all_kcal += kcal;
+        let mut cells: Vec<u32> = lost.iter().map(|l| l.cell).collect();
+        cells.sort_unstable();
+        cells.dedup();
+        let cells: Vec<String> = cells
+            .iter()
+            .map(|&c| {
+                format!(
+                    "{c} (HAND {:.2}, reach {})",
+                    hand(c as usize),
+                    reach_of(c as usize)
+                )
+            })
+            .collect();
+        let mine: Vec<_> = land
+            .buildings
+            .iter()
+            .filter(|b| b.household == h.id)
+            .collect();
+        let wet: Vec<String> = mine
+            .iter()
+            .filter(|b| b.last_flood_depth_cm > 0)
+            .map(|b| {
+                let c = cell_of(civ_agents::build::centre_m(&b.spec));
+                format!(
+                    "{} @{c} HAND {:.2} deepest {} cm, wet {}",
+                    b.spec.program,
+                    hand(c),
+                    b.last_flood_depth_cm,
+                    b.days_wet
+                )
+            })
+            .collect();
+        let room = food_by_room(sim, content, h.id);
+        let home = cell_of(h.home);
+        rows.push((
+            kcal,
+            format!(
+                "    hh {} ({}, {} people): {:.0} kcal (~{:.0} kg) over {} day-places, years {}-{}, deepest {} cm; home cell {home} HAND {:.2} reach {}; {} buildings, wet: [{}]; food now raised {:.0} kg, loft {:.0}, floor {:.0}, open {:.0}; loss cells {}",
+                h.id.get(),
+                name(h.settlement),
+                h.members.len(),
+                kcal,
+                kcal / 3340.0,
+                lost.len(),
+                year(lost.iter().map(|l| l.day).min().unwrap_or(0)),
+                year(lost.iter().map(|l| l.day).max().unwrap_or(0)),
+                lost.iter().map(|l| l.depth_cm).max().unwrap_or(0),
+                hand(home),
+                reach_of(home),
+                mine.len(),
+                wet.join("; "),
+                room[0],
+                room[1],
+                room[2],
+                room[3],
+                cells.join(", ")
+            ),
+        ));
+    }
+    println!(
+        "  households remembering stores spoiled by water: {} ({:.0} kcal, about {:.0} kg of grain)",
+        rows.len(),
+        all_kcal,
+        all_kcal / 3340.0
+    );
+    rows.sort_by(|a, b| b.0.total_cmp(&a.0));
+    for (_, line) in rows.iter().take(20) {
+        println!("{line}");
+    }
+    // The same losses by the reach whose compartment the loss cell drains to, apart from a
+    // drowned crop's (a cell some field's centre is in, now): whether that reach's floods are
+    // recorded at all (`floods_day` opens a high water only on a reach of bankfull 2 m³/s or
+    // more; the water and the spoiling come from every reach's excess).
+    let field_cells: std::collections::BTreeSet<usize> = land
+        .fields
+        .iter()
+        .map(|f| cell_of(f.rect.centre_m()))
+        .collect();
+    let mut by_loss_reach: BTreeMap<u32, (f64, usize, usize, f64)> = BTreeMap::new();
+    let (mut crop_kcal, mut crop_n) = (0.0, 0usize);
+    for (_, h) in pop.households.iter() {
+        for l in h.flood_losses.iter().filter(|l| l.kcal > 0.0) {
+            if l.hours > 0.0 || field_cells.contains(&(l.cell as usize)) {
+                crop_kcal += f64::from(l.kcal);
+                crop_n += 1;
+                continue;
+            }
+            let e = by_loss_reach.entry(reach_of(l.cell as usize)).or_default();
+            e.0 += f64::from(l.kcal);
+            e.1 += 1;
+            e.3 = e.3.max(f64::from(l.depth_cm));
+        }
+    }
+    for (r, e) in &mut by_loss_reach {
+        e.2 = hws.iter().filter(|h| u32::from(h.reach) == *r).count();
+    }
+    let (mut seen_kcal, mut unseen_kcal) = (0.0, 0.0);
+    for (r, e) in &by_loss_reach {
+        let rr = map.reaches.get(*r as usize);
+        let rh = fp.reaches.get(*r as usize);
+        let q_bf = rh.map_or(f64::NAN, |x| x.bankfull_discharge_m3s);
+        if q_bf >= 2.0 {
+            seen_kcal += e.0;
+        } else {
+            unseen_kcal += e.0;
+        }
+        println!(
+            "    stores lost by reach {r}: {:.0} kg of grain's kcal over {} day-places (deepest {:.0} cm); order {}, mean {:.3} m³/s, bankfull {:.3}, {:.1} km²; {} high waters on it{}",
+            e.0 / 3340.0,
+            e.1,
+            e.3,
+            rr.map_or(0, |x| x.order),
+            rr.map_or(f32::NAN, |x| x.discharge_m3s),
+            q_bf,
+            rr.map_or(f32::NAN, |x| x.drainage_area_km2),
+            e.2,
+            if q_bf >= 2.0 {
+                ""
+            } else {
+                " (below 2 m³/s bankfull: never recorded)"
+            }
+        );
+    }
+    println!(
+        "  remembered store losses: on recorded reaches ~{:.0} kg, on unrecorded ~{:.0} kg; drowned crops {:.0} kg over {crop_n}",
+        seen_kcal / 3340.0,
+        unseen_kcal / 3340.0,
+        crop_kcal / 3340.0
+    );
+    // Every settlement's buildings by the HAND of their cell, and its households' food by room.
+    for s in &land.settlements {
+        let ids: Vec<PermanentId> = pop
+            .households
+            .iter()
+            .filter(|(_, h)| h.settlement == Some(s.id) && !h.members.is_empty())
+            .map(|(_, h)| h.id)
+            .collect();
+        if ids.is_empty() {
+            continue;
+        }
+        let mut bands = [0u32; 5];
+        let mut wet = [0u32; 5];
+        for b in land.buildings.iter().filter(|b| ids.contains(&b.household)) {
+            let hd = hand(cell_of(civ_agents::build::centre_m(&b.spec)));
+            let i = if hd < 0.5 {
+                0
+            } else if hd < 1.0 {
+                1
+            } else if hd < 1.5 {
+                2
+            } else if hd < 3.0 {
+                3
+            } else {
+                4
+            };
+            bands[i] += 1;
+            if b.last_flood_depth_cm > 0 {
+                wet[i] += 1;
+            }
+        }
+        let hc = cell_of(s.hearth_m);
+        let mut kept = [0.0f64; 4];
+        for &h in &ids {
+            for (a, v) in kept.iter_mut().zip(food_by_room(sim, content, h)) {
+                *a += v;
+            }
+        }
+        println!(
+            "  {} ({} households; hearth cell {hc} HAND {:.2} reach {}): buildings by HAND <0.5 {} (wet {}), 0.5-1 {} ({}), 1-1.5 {} ({}), 1.5-3 {} ({}), >=3 {} ({}); food raised {:.0} kg, loft {:.0}, floor {:.0}, open {:.0}",
+            s.name,
+            ids.len(),
+            hand(hc),
+            reach_of(hc),
+            bands[0],
+            wet[0],
+            bands[1],
+            wet[1],
+            bands[2],
+            wet[2],
+            bands[3],
+            wet[3],
+            bands[4],
+            wet[4],
+            kept[0],
+            kept[1],
+            kept[2],
+            kept[3]
         );
     }
 }

@@ -127,10 +127,28 @@ describe("today's fire danger", () => {
     expect(fuelWord(2, 1)).toBe("far damper than usual");
   });
 
-  it("never says fuel cannot catch: that moisture is the people's rule, not on the wire", () => {
+  it("never says fuel cannot catch unless the kernel says so: the page compares no figures", () => {
     for (const m of [0.3, 0.35, 0.5, 0.6, 1]) {
       expect(fuelText(m, 0.13)).not.toMatch(/catch|wet through|cannot/i);
+      // The moisture of extinction alone, without the kernel's verdict, says nothing more.
+      expect(fuelText(m, 0.13, false, 0.35)).not.toMatch(/catch|wet through|cannot/i);
     }
+  });
+
+  it("says fuel is too damp to catch when the kernel says so (wire 1.122)", () => {
+    expect(fuelText(0.38, 0.14, true, 0.35)).toBe(
+      "Thatch and dry fuel: too damp to catch (moisture 38% against 14%; fuel at 35% or more does not catch)",
+    );
+    // Without a usual, the figure for today; without the moisture of extinction, no rule.
+    expect(fuelText(0.38, 0, true, 0.35)).toBe(
+      "Thatch and dry fuel: too damp to catch (moisture 38% today; fuel at 35% or more does not catch)",
+    );
+    expect(fuelText(0.38, 0.14, true, 0)).toBe("Thatch and dry fuel: too damp to catch (moisture 38% against 14%)");
+    expect(fuelText(0.38, 0.14, true, Number.NaN)).toBe(
+      "Thatch and dry fuel: too damp to catch (moisture 38% against 14%)",
+    );
+    // Still nothing without a moisture.
+    expect(fuelText(0, 0.14, true, 0.35)).toBe("");
   });
 
   it("says nothing without a moisture, and only the figure without a usual", () => {

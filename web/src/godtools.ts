@@ -103,8 +103,9 @@ export function stormPreview(windMs: number, fromDeg: number, today: DayWeather 
  * the gaps'. Today: 3 m/s from the west, gusts to 7 m/s. Thatch and dry fuel: drier than usual
  * (moisture 9% against 14%); the damper the fuel, the more heat a neighbour's covering needs to
  * catch." The building clicked catches whatever the moisture (`People::set_fire`); its neighbours
- * catch by the fire's thresholds, which rise with it. `today` is the day's weather, null when not
- * known.
+ * catch by the fire's thresholds, which rise with it. When the kernel says today's fuel is too damp
+ * to catch (wire 1.122), the preview says so: the building clicked still catches, but no
+ * neighbour's covering can catch from it today. `today` is the day's weather, null when not known.
  */
 export function firePreview(today: DayWeather | null): string {
   const head =
@@ -117,7 +118,11 @@ export function firePreview(today: DayWeather | null): string {
       : today.windMs > 0
         ? " Today: calm."
         : "";
-  const fuel = fuelText(today.fuelMoisture, today.fuelUsual);
-  const dry = fuel ? ` ${fuel}; the damper the fuel, the more heat a neighbour's covering needs to catch.` : "";
+  const fuel = fuelText(today.fuelMoisture, today.fuelUsual, today.fuelTooDamp, today.fuelExtinction);
+  // Too damp to catch is the kernel's verdict (wire 1.122): certain for today, so said.
+  const then = today.fuelTooDamp
+    ? "the building clicked still catches, but no neighbour's covering can catch from it today."
+    : "the damper the fuel, the more heat a neighbour's covering needs to catch.";
+  const dry = fuel ? ` ${fuel}; ${then}` : "";
   return `${head}${wind}${dry}`;
 }

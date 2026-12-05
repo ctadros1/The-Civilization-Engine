@@ -70,6 +70,8 @@ describe("the Set-alight tool's preview", () => {
     fuelMoisture: 0.09,
     fuelUsual: 0.14,
     windWords: "a gentle breeze from the west; thatch drier than usual",
+    fuelExtinction: 0.35,
+    fuelTooDamp: false,
   } as DayWeather;
   const head =
     "Click a building to set it alight: its covering catches, and whether the fire spreads is the wind's, " +
@@ -83,6 +85,18 @@ describe("the Set-alight tool's preview", () => {
     );
     expect(firePreview({ ...today, windMs: 0.2 })).toContain("Today: calm.");
     expect(firePreview(today)).not.toMatch(/will spread|will burn|lost|forecast/i);
+  });
+
+  it("says the fuel cannot catch, and what that means, when the kernel says it is too damp", () => {
+    const damp = { ...today, fuelMoisture: 0.38, fuelTooDamp: true };
+    expect(firePreview(damp)).toBe(
+      `${head} Today: 3 m/s from the west, gusts to 7 m/s. ` +
+        "Thatch and dry fuel: too damp to catch (moisture 38% against 14%; fuel at 35% or more does not catch); " +
+        "the building clicked still catches, but no neighbour's covering can catch from it today.",
+    );
+    // The page goes by the kernel's verdict, not by the figures.
+    expect(firePreview({ ...today, fuelMoisture: 0.38 })).not.toMatch(/too damp|cannot catch/);
+    expect(firePreview(damp)).not.toMatch(/will spread|will burn|lost|forecast/i);
   });
 
   it("leaves out what the host did not send", () => {

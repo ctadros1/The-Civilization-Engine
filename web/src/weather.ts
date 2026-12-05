@@ -198,14 +198,23 @@ export function fuelWord(moisture: number, usual: number): string {
  * Today's fire danger in words (wire 1.67; ADR-0022 §2, §14): how dry exposed fuel such as thatch
  * is against the landscape's average day, "Thatch and dry fuel: drier than usual (moisture 9%
  * against 14%)". The moisture is the water fuel holds as a share of its dry mass; the fire's rules
- * need more heat to make a covering catch the damper it is. The moisture at which fuel no longer
- * catches is the people's rule and not on the wire, so the words never say fuel cannot catch.
- * "" when the host sent no moisture (a host before wire 1.67 sends 0); the bare figure when it
- * sent no usual.
+ * need more heat to make a covering catch the damper it is. Only when the kernel says today's fuel
+ * is too damp to catch (`tooDamp`, wire 1.122, by its own rule) do the words say so, with the
+ * moisture of extinction when the host sent it: "Thatch and dry fuel: too damp to catch (moisture
+ * 38% against 14%; fuel at 35% or more does not catch)". The page never compares the figures
+ * itself. "" when the host sent no moisture (a host before wire 1.67 sends 0); the bare figure
+ * when it sent no usual.
  */
-export function fuelText(moisture: number, usual: number): string {
+export function fuelText(moisture: number, usual: number, tooDamp = false, extinction = 0): string {
   if (!(Number.isFinite(moisture) && moisture > 0)) return "";
   const pct = (v: number) => `${Math.round(v * 100)}%`;
-  if (!(Number.isFinite(usual) && usual > 0)) return `Thatch and dry fuel: moisture ${pct(moisture)} today`;
+  const hasUsual = Number.isFinite(usual) && usual > 0;
+  if (tooDamp) {
+    const against = hasUsual ? ` against ${pct(usual)}` : " today";
+    const rule =
+      Number.isFinite(extinction) && extinction > 0 ? `; fuel at ${pct(extinction)} or more does not catch` : "";
+    return `Thatch and dry fuel: too damp to catch (moisture ${pct(moisture)}${against}${rule})`;
+  }
+  if (!hasUsual) return `Thatch and dry fuel: moisture ${pct(moisture)} today`;
   return `Thatch and dry fuel: ${fuelWord(moisture, usual)} (moisture ${pct(moisture)} against ${pct(usual)})`;
 }

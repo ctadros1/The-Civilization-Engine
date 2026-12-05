@@ -6494,6 +6494,8 @@ impl<'a> DayWeather<'a> {
   pub const VT_FUEL_MOISTURE: ::flatbuffers::VOffsetT = 26;
   pub const VT_FUEL_USUAL: ::flatbuffers::VOffsetT = 28;
   pub const VT_WIND_WORDS: ::flatbuffers::VOffsetT = 30;
+  pub const VT_FUEL_EXTINCTION: ::flatbuffers::VOffsetT = 32;
+  pub const VT_FUEL_TOO_DAMP: ::flatbuffers::VOffsetT = 34;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -6505,6 +6507,7 @@ impl<'a> DayWeather<'a> {
     args: &'args DayWeatherArgs<'args>
   ) -> ::flatbuffers::WIPOffset<DayWeather<'bldr>> {
     let mut builder = DayWeatherBuilder::new(_fbb);
+    builder.add_fuel_extinction(args.fuel_extinction);
     if let Some(x) = args.wind_words { builder.add_wind_words(x); }
     builder.add_fuel_usual(args.fuel_usual);
     builder.add_fuel_moisture(args.fuel_moisture);
@@ -6519,6 +6522,7 @@ impl<'a> DayWeather<'a> {
     builder.add_min_c(args.min_c);
     builder.add_mean_c(args.mean_c);
     builder.add_precip_mm(args.precip_mm);
+    builder.add_fuel_too_damp(args.fuel_too_damp);
     builder.finish()
   }
 
@@ -6621,6 +6625,20 @@ impl<'a> DayWeather<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(DayWeather::VT_WIND_WORDS, None)}
   }
+  #[inline]
+  pub fn fuel_extinction(&self) -> f32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f32>(DayWeather::VT_FUEL_EXTINCTION, Some(0.0)).unwrap()}
+  }
+  #[inline]
+  pub fn fuel_too_damp(&self) -> bool {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<bool>(DayWeather::VT_FUEL_TOO_DAMP, Some(false)).unwrap()}
+  }
 }
 
 impl ::flatbuffers::Verifiable for DayWeather<'_> {
@@ -6643,6 +6661,8 @@ impl ::flatbuffers::Verifiable for DayWeather<'_> {
      .visit_field::<f32>("fuel_moisture", Self::VT_FUEL_MOISTURE, false)?
      .visit_field::<f32>("fuel_usual", Self::VT_FUEL_USUAL, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("wind_words", Self::VT_WIND_WORDS, false)?
+     .visit_field::<f32>("fuel_extinction", Self::VT_FUEL_EXTINCTION, false)?
+     .visit_field::<bool>("fuel_too_damp", Self::VT_FUEL_TOO_DAMP, false)?
      .finish();
     Ok(())
   }
@@ -6662,6 +6682,8 @@ pub struct DayWeatherArgs<'a> {
     pub fuel_moisture: f32,
     pub fuel_usual: f32,
     pub wind_words: Option<::flatbuffers::WIPOffset<&'a str>>,
+    pub fuel_extinction: f32,
+    pub fuel_too_damp: bool,
 }
 impl<'a> Default for DayWeatherArgs<'a> {
   #[inline]
@@ -6681,6 +6703,8 @@ impl<'a> Default for DayWeatherArgs<'a> {
       fuel_moisture: 0.0,
       fuel_usual: 0.0,
       wind_words: None,
+      fuel_extinction: 0.0,
+      fuel_too_damp: false,
     }
   }
 }
@@ -6747,6 +6771,14 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> DayWeatherBuilder<'a, 'b, A> 
     self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(DayWeather::VT_WIND_WORDS, wind_words);
   }
   #[inline]
+  pub fn add_fuel_extinction(&mut self, fuel_extinction: f32) {
+    self.fbb_.push_slot::<f32>(DayWeather::VT_FUEL_EXTINCTION, fuel_extinction, 0.0);
+  }
+  #[inline]
+  pub fn add_fuel_too_damp(&mut self, fuel_too_damp: bool) {
+    self.fbb_.push_slot::<bool>(DayWeather::VT_FUEL_TOO_DAMP, fuel_too_damp, false);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> DayWeatherBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     DayWeatherBuilder {
@@ -6778,6 +6810,8 @@ impl ::core::fmt::Debug for DayWeather<'_> {
       ds.field("fuel_moisture", &self.fuel_moisture());
       ds.field("fuel_usual", &self.fuel_usual());
       ds.field("wind_words", &self.wind_words());
+      ds.field("fuel_extinction", &self.fuel_extinction());
+      ds.field("fuel_too_damp", &self.fuel_too_damp());
       ds.finish()
   }
 }

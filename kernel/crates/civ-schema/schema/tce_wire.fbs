@@ -252,6 +252,13 @@ table DayWeather {
   fuel_usual: float (id: 12);
   // Rendered by the kernel: "a gentle breeze from the west-south-west; thatch drier than usual".
   wind_words: string (id: 13);
+  // Wire 1.122 (plan §8 36, tenth item; ADR-0022 §14): the moisture at and above which exposed
+  // fuel does not catch at all (the people's `[fire]` extinction_moisture), and whether today's
+  // fuel stands there by the fire's own rule: if so, no covering catches from a neighbour's fire
+  // and no fire in use escapes today, though a covering the observer sets alight still burns.
+  // 0 and false from an older host.
+  fuel_extinction: float (id: 14);
+  fuel_too_damp: bool (id: 15);
 }
 
 table WorldInfo {

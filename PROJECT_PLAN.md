@@ -14522,7 +14522,14 @@ and M6a gives rivers a daily flow.
        records; small to medium). Waits on 32's fourteenth's three paired dashboards.
     7. *Speed: a node3 bench of today's head, and ADR-0029's and ADR-0030's cost conditions*
        (bottleneck events against a tenth of an Accelerated day; site choice against a
-       twentieth; probe; small). **Bench dispatched (2026-12-04).**
+       twentieth; probe; small). **Bench dispatched (2026-12-04).** **Read (2026-12-05;
+       homelab 47406676533, node3, against M9's `31439f4e`, on `5c690c7d`, before generator 2):**
+       village500 1.108 (898 against 996 ms a day), three400 1.104, ten60 0.844, gate100k 1.058
+       (174 against 184 s a day); the last read (46524251091 on `c8b038ae`, 2026-12-01) was
+       1.128, 1.068, 0.843, 1.040: three400 about 3.6 points slower and gate100k about 1.8,
+       village500 2 faster, ten60 the same, within ADR-0028 §1's clause as before; each world's
+       people identical between base and new rounds. The two ADR cost conditions need a profile
+       of a day, not a bench; they stay open.
     8. *Vital rates over fifty years, and ADR-0035's maternal-deaths condition* (§8 32's second;
        records; small). From the three paired dashboards; whether any birth is ever attended in
        a dashboard world. **Read (2026-12-04, the room-48 dashboard, run 47403335895, all five

@@ -320,3 +320,17 @@ parallel: probed").
 - **Revisit when:** a household day is designed whose weighings read only the state at its start
   and a ledger of the day's claims (each household's members against their own earlier blocks),
   with Gate C run again; or a profile shows weighing far above two thirds of a day.
+
+## Note (2026-12-05, plan §8 35, eighth item): the midnight preparation measured, not worth it
+
+Decided by Claude under standing owner authority (2026-12-05); nothing that runs changes (plan
+§9, "ADR-0032's midnight preparation measured"). In a settlement of 10,000 household-resolved,
+what weighing reads that is a function of the state at midnight is small: field-site searches
+that would stand from midnight 1.9 % of a household day, building ground at most 0.8 %, travel
+fields under 0.3 %, and no route searches (a weighing reads the travel field; the blocks' routes
+are new pairs each day, and after a survey those asked before are about 1.3 % over a month).
+At most about 4 %, under 1.05× on four cores, against ADR-0028 §3's pool and its gate of equal
+digests at 1, 2, 4 and 8 workers: **not worth it**, and not built. "What may still run on every
+core" stands as allowed, not planned. Weighing was 51 % of a steady household day with the
+approximations on and 70 % with `--exact`, its scoring (the purchase's walk over every seller,
+paid work) the largest part, which reads what earlier households leave.

@@ -15116,6 +15116,14 @@ and M6a gives rivers a daily flow.
         weighed less often than every decision), which moves digests and is the owner's. The
         field candidates made daily (`breakable_in_reach`, 12.8 % of ten60's day) are a further
         exact cut for the sixth, outside ADR-0030's condition. Not built.
+    19. *The nightly's notables' gate at five runs a side* (for the owner; main's workflow is
+        the owner's): the nightly on `main` (`f619d501`, run 47537547866, 2026-12-05) failed
+        the gate on the coast's moved (−33.2 % against a 25 % tolerance) while its own
+        calibrated spread at five runs a side is 87.5 %: a difference inside the noise, not a
+        change (the gate passed at twenty runs a side on verification the same day, §9 "The
+        720-minute long run"). Recommendation: the nightly runs ten or more a side, or reports
+        a failure only where the difference passes its detectable bound, as Gate B's report
+        reads it.
     **Checked and left out:** the river-edge fix and ferrying, and the Price convergence
     criterion (the owner's); the rest of Gate C's walking gap (ADR-0032's finer household day,
     the owner's; 8 is the part that is not); the grey rows (too few settlements, no researched

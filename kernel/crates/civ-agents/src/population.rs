@@ -820,6 +820,14 @@ pub struct Population {
     /// emptied when a field changes hands. Derived.
     field_index: FastMap<PermanentId, Vec<u32>>,
     fields_indexed: usize,
+    /// The buildings each household holds, by index into the land's buildings, in order, for the
+    /// first `buildings_indexed` of them, the last of which had the id `buildings_last`
+    /// ([`Self::buildings_of`]): buildings are only added at the end or taken out in place, so
+    /// while that one stands where it stood the index stands. Emptied when a building changes
+    /// hands. Derived.
+    building_index: FastMap<PermanentId, Vec<u32>>,
+    buildings_indexed: usize,
+    buildings_last: Option<PermanentId>,
     /// The first `fields_celled` fields by the square of [`FIELD_CELL_M`] their centre lies in
     /// ([`Self::fields_near`]): a field never moves or goes, so this is only added to, at
     /// midnight. Derived.
@@ -2018,6 +2026,7 @@ impl Population {
         self.priors.clear();
         self.sites.clear();
         self.settlement_homes.clear();
+        self.buildings_moved();
         self.home_sites.clear();
         self.home_grounds
             .get_mut()
@@ -2720,6 +2729,7 @@ impl Population {
         self.forget_water_trips();
         self.sites.clear();
         self.settlement_homes.clear();
+        self.buildings_moved();
         self.homes_moved += 1;
         self.at_hearth = None;
         self.known_pruned.clear();
@@ -3276,6 +3286,61 @@ impl Population {
         }
     }
 
+    /// Forgets the index of buildings by household: a building changed hands.
+    pub(crate) fn buildings_moved(&mut self) {
+        self.building_index.clear();
+        self.buildings_indexed = 0;
+        self.buildings_last = None;
+    }
+
+    /// Brings the index of buildings by household up to the land's buildings: those added since
+    /// are added to it, and it is made again if any it holds was taken out since.
+    fn index_buildings(&mut self, land: &civ_land::Land) {
+        let n = self.buildings_indexed;
+        let stands = n <= land.buildings.len()
+            && n.checked_sub(1).map(|i| land.buildings[i].id) == self.buildings_last;
+        if !stands {
+            self.buildings_moved();
+        }
+        for (i, b) in land
+            .buildings
+            .iter()
+            .enumerate()
+            .skip(self.buildings_indexed)
+        {
+            self.building_index
+                .entry(b.household)
+                .or_default()
+                .push(i as u32);
+        }
+        self.buildings_indexed = land.buildings.len();
+        self.buildings_last = land.buildings.last().map(|b| b.id);
+    }
+
+    /// The indices among the land's buildings of those of any of `households`, ascending: the
+    /// buildings a scan of them all finds of theirs, in its order (an exact cut, ADR-0028 §1:
+    /// a household's plan scanned every building of the world several times). The index must be
+    /// up to date ([`Self::index_buildings`]); checked against the scan under debug assertions.
+    fn buildings_of(&self, land: &civ_land::Land, households: &[PermanentId]) -> Vec<u32> {
+        debug_assert_eq!(self.buildings_indexed, land.buildings.len());
+        let mut out: Vec<u32> = households
+            .iter()
+            .filter_map(|h| self.building_index.get(h))
+            .flatten()
+            .copied()
+            .collect();
+        out.sort_unstable();
+        out.dedup();
+        debug_assert_eq!(
+            out,
+            (0..land.buildings.len() as u32)
+                .filter(|&i| households.contains(&land.buildings[i as usize].household))
+                .collect::<Vec<_>>(),
+            "a building changed hands without the index knowing"
+        );
+        out
+    }
+
     /// Where a new field for household `hh` keeps clear of: every home of its settlement (its
     /// own if it has none) and the settlement's hearth.
     fn site_homes(&self, land: &civ_land::Land, hh: &Household) -> Vec<(f32, f32)> {
@@ -3377,14 +3442,16 @@ impl Population {
         &mut self,
         building: &Building,
         def: &crate::params::BuildingDef,
-        levelling_h: f64,
+        levelling_h: impl FnOnce() -> f64,
     ) -> Option<Vec<StageNeeds>> {
         if let Some(n) = self.stage_needs.get(&building.id) {
             return Some(n.clone());
         }
         let mut needs = build::stage_needs(&building.spec, def)?;
         if let Some(first) = needs.first_mut() {
-            first.labour_h += levelling_h;
+            // Worked out only when they are expanded (an exact cut, ADR-0028 §1: it reads every
+            // earthwork, at every plan of a building under way).
+            first.labour_h += levelling_h();
         }
         self.stage_needs.insert(building.id, needs.clone());
         Some(needs)
@@ -3409,14 +3476,23 @@ impl Population {
     /// condition, of all its standing buildings someone in it can work on
     /// ([`condition::repair_of`]). Wanted, like any building, by the roof deadline. `None` when
     /// nothing of its shows.
-    fn upkeep_plan(&mut self, ctx: &Ctx, hh: &Household) -> Option<HomePlan> {
+    /// `asking` are the households that asked it to mend for them, whose people may not
+    /// (research 11-04 §1.6): their buildings are weighed beside its own. `theirs` are the indices
+    /// of its buildings and theirs, ascending ([`Self::buildings_of`]).
+    fn upkeep_plan(
+        &mut self,
+        ctx: &Ctx,
+        hh: &Household,
+        asking: &[PermanentId],
+        theirs: &[u32],
+    ) -> Option<HomePlan> {
         let catalog = ctx.catalog;
-        // The households that asked it to mend for them, whose people may not (research 11-04
-        // §1.6): their buildings are weighed beside its own.
-        let asking = self.asking_to_mend(ctx, hh.id);
         // How far gone, the building's index and its program's.
         let mut best: Option<(f64, usize, usize)> = None;
-        for (i, b) in ctx.land.buildings.iter().enumerate() {
+        for (i, b) in theirs
+            .iter()
+            .map(|&i| (i as usize, &ctx.land.buildings[i as usize]))
+        {
             if (b.household != hh.id && !asking.contains(&b.household))
                 || !b.finished()
                 || !b.standing()
@@ -3481,12 +3557,19 @@ impl Population {
     ) -> Result<HomePlan, Reason> {
         let catalog = ctx.catalog;
         let dwelling = |b: &Building| catalog.is_dwelling(&b.spec.program);
+        // Its buildings, and those of the households asking it, from the index (an exact cut,
+        // ADR-0028 §1), in the order a scan of every building finds them.
+        self.index_buildings(ctx.land);
+        let own = self.buildings_of(ctx.land, &[hh.id]);
+        let buildings = |list: &[u32]| {
+            list.iter()
+                .map(|&i| &ctx.land.buildings[i as usize])
+                .collect::<Vec<_>>()
+        };
         // The floor of the finished home it lives in, if it has one (a ruin is none).
         let mut home: Option<f64> = None;
-        for b in ctx
-            .land
-            .buildings
-            .iter()
+        for b in buildings(&own)
+            .into_iter()
             .filter(|b| b.household == hh.id && b.finished() && b.standing() && dwelling(b))
         {
             let floor = build::floor_m2(&b.spec);
@@ -3495,14 +3578,18 @@ impl Population {
         // The households that asked it for help with their building work (research 11-04 §1.6):
         // a first home of theirs under way is worked on beside its own.
         let asking = self.asking_to_mend(ctx, hh.id);
+        let theirs = if asking.is_empty() {
+            own
+        } else {
+            let mut whose = asking.clone();
+            whose.push(hh.id);
+            self.buildings_of(ctx.land, &whose)
+        };
         // Its building under way that it can work on, a home first; one nobody in it can work on
         // waits, and holds nothing else up. Then a home under way of a household that asked it,
         // if someone of it may do the work.
-        let under_way = ctx
-            .land
-            .buildings
-            .iter()
-            // Whose it is first: the cheapest test, of every building in the world.
+        let under_way = buildings(&theirs)
+            .into_iter()
             .filter(|b| b.household == hh.id || asking.contains(&b.household))
             .filter(|b| {
                 !b.finished()
@@ -3515,7 +3602,7 @@ impl Population {
             let def = catalog
                 .building_index(&b.spec.program)
                 .ok_or(Reason::NoPlace)?;
-            let levelling = levelling_h(ctx.land, b.plot, ctx.params);
+            let levelling = || levelling_h(ctx.land, b.plot, ctx.params);
             let needs = self
                 .needs_of(b, &catalog.buildings[def], levelling)
                 .ok_or(Reason::NoPlace)?;
@@ -3531,7 +3618,7 @@ impl Population {
             });
         }
         // Then upkeep, before anything new.
-        if let Some(plan) = self.upkeep_plan(ctx, hh) {
+        if let Some(plan) = self.upkeep_plan(ctx, hh, &asking, &theirs) {
             return Ok(plan);
         }
         let unbuilt = if home.is_some() {
@@ -3719,8 +3806,10 @@ impl Population {
     ) -> Option<HomePlan> {
         let catalog = ctx.catalog;
         let day = ctx.now.day_index();
+        self.index_buildings(ctx.land);
         for &a in asking {
-            let housed = ctx.land.buildings.iter().any(|b| {
+            let housed = self.buildings_of(ctx.land, &[a]).iter().any(|&i| {
+                let b = &ctx.land.buildings[i as usize];
                 b.household == a
                     && catalog.is_dwelling(&b.spec.program)
                     && (!b.finished() || b.standing())
@@ -9677,7 +9766,7 @@ impl Population {
             return;
         }
         let levelling = levelling_h(ctx.land, ctx.land.buildings[bi].plot, params);
-        let Some(needs) = self.needs_of(&ctx.land.buildings[bi], def, levelling) else {
+        let Some(needs) = self.needs_of(&ctx.land.buildings[bi], def, || levelling) else {
             return;
         };
         let expansion = self.expansion_of(&ctx.land.buildings[bi], def);

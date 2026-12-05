@@ -25,6 +25,7 @@ fn main() -> ExitCode {
     let salvage = args.iter().any(|a| a == "--salvage");
     let caps = args.iter().any(|a| a == "--caps");
     let banks = args.iter().any(|a| a == "--banks");
+    let findings = args.iter().any(|a| a == "--findings");
     let live_years = args
         .iter()
         .position(|a| a == "--live")
@@ -49,7 +50,18 @@ fn main() -> ExitCode {
             None => ExitCode::FAILURE,
         };
     }
-    match run(&saves, window, buildings, ties, justice, salvage, caps, banks) {
+    if findings {
+        return match run_findings(&saves) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("yield_probe: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    match run(
+        &saves, window, buildings, ties, justice, salvage, caps, banks,
+    ) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("yield_probe: {e}");
@@ -485,10 +497,16 @@ fn count_justice(sim: &Sim, content: &civ_content::ContentRegistry) {
             .iter()
             .flat_map(|p| p.laws.iter())
             .find(|l| l.id == c.law)
-            .map_or_else(|| "no law (a taking)".to_owned(), |l| format!("{:?}", l.kind));
+            .map_or_else(
+                || "no law (a taking)".to_owned(),
+                |l| format!("{:?}", l.kind),
+            );
         *all_cases.entry(kind).or_default() += 1;
     }
-    println!("  cases {} in all, by the law's kind: {all_cases:?}", pop.order.cases.len());
+    println!(
+        "  cases {} in all, by the law's kind: {all_cases:?}",
+        pop.order.cases.len()
+    );
     for p in &pop.polities {
         println!("  polity of {}:", name(p.settlement));
         for l in &p.laws {
@@ -508,7 +526,11 @@ fn count_justice(sim: &Sim, content: &civ_content::ContentRegistry) {
                 l.compliance.broken_unaware,
                 cases.len()
             );
-            let seen: Vec<_> = p.stubble_breaches.iter().filter(|b| b.law == l.id).collect();
+            let seen: Vec<_> = p
+                .stubble_breaches
+                .iter()
+                .filter(|b| b.law == l.id)
+                .collect();
             if seen.is_empty() {
                 continue;
             }
@@ -517,12 +539,17 @@ fn count_justice(sim: &Sim, content: &civ_content::ContentRegistry) {
                 .iter()
                 .filter(|b| b.case.is_none() && b.day < day - remember)
                 .count();
-            let witnesses = seen.iter().map(|b| b.seen_by.len()).sum::<usize>() as f64 / seen.len() as f64;
+            let witnesses =
+                seen.iter().map(|b| b.seen_by.len()).sum::<usize>() as f64 / seen.len() as f64;
             let lag: Vec<i64> = seen
                 .iter()
                 .filter_map(|b| {
                     let id = b.case?;
-                    pop.order.cases.iter().find(|c| c.id == id).map(|c| c.opened - b.day)
+                    pop.order
+                        .cases
+                        .iter()
+                        .find(|c| c.id == id)
+                        .map(|c| c.opened - b.day)
                 })
                 .collect();
             let found = cases.iter().filter(|c| c.stage == CaseStage::Found).count();
@@ -538,6 +565,176 @@ fn count_justice(sim: &Sim, content: &civ_content::ContentRegistry) {
             );
         }
     }
+}
+
+/// `--findings`: each save's stubble findings (plan §8 36, twelfth (d)).
+fn run_findings(saves: &[PathBuf]) -> Result<(), String> {
+    let root = civ_content::find_content_root(Path::new(env!("CARGO_MANIFEST_DIR")))
+        .ok_or("content/ is not above the crate")?;
+    let content = civ_content::load(&root)
+        .registry
+        .ok_or("the content does not load")?;
+    for save in saves {
+        let sim = persist::load(save, &content).map_err(|e| format!("{}: {e}", save.display()))?;
+        println!("== {} ({})", sim.date(), save.display());
+        count_findings(&sim);
+    }
+    Ok(())
+}
+
+/// Sums of one or more stubble laws' findings.
+#[derive(Default)]
+struct Tally {
+    laws: u32,
+    broken: u64,
+    seen: usize,
+    brought: usize,
+    cases: usize,
+    found: usize,
+    repeat: usize,
+    households_found: usize,
+    households_breaching: usize,
+    breach_years: usize,
+    found_years: usize,
+    breach_years_found: usize,
+    first_year: Option<i64>,
+}
+
+impl Tally {
+    fn line(&self) -> String {
+        format!(
+            "broken {} (bouts); seen {} by {} households in {} household-years (first in year {:?}); brought {} ({:.1} % of seen); cases {}; found {} against {} households; findings a breaching household-year {:.3}; household-years found {} ({:.1} % of breaching ones), findings a household-year found {:.2}; a household's second or later finding under the law {} ({:.1} % of findings)",
+            self.broken,
+            self.seen,
+            self.households_breaching,
+            self.breach_years,
+            self.first_year,
+            self.brought,
+            100.0 * self.brought as f64 / self.seen.max(1) as f64,
+            self.cases,
+            self.found,
+            self.households_found,
+            self.found as f64 / self.breach_years.max(1) as f64,
+            self.found_years,
+            100.0 * self.breach_years_found as f64 / self.breach_years.max(1) as f64,
+            self.found as f64 / self.found_years.max(1) as f64,
+            self.repeat,
+            100.0 * self.repeat as f64 / self.found.max(1) as f64,
+        )
+    }
+
+    fn add(&mut self, o: &Tally) {
+        self.laws += o.laws;
+        self.broken += o.broken;
+        self.seen += o.seen;
+        self.brought += o.brought;
+        self.cases += o.cases;
+        self.found += o.found;
+        self.repeat += o.repeat;
+        self.households_found += o.households_found;
+        self.households_breaching += o.households_breaching;
+        self.breach_years += o.breach_years;
+        self.found_years += o.found_years;
+        self.breach_years_found += o.breach_years_found;
+        self.first_year = match (self.first_year, o.first_year) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+    }
+}
+
+/// Findings of stubble breaches by law and accused household (plan §8 36, twelfth (d); the
+/// stubble fine's `STUBBLE_FINDINGS_A_YEAR`): per law keeping the stubble, and summed over the
+/// world, the cases brought and found, the households found, the household-years with a breach
+/// someone saw (`stubble_breaches` records only those seen; an unseen breach is counted in
+/// `compliance.broken` alone, by bout, with no household), findings over those household-years,
+/// the share of findings that are a household's second or later under the same law, and the
+/// breaches broken, seen and brought. Neither cases nor breaches are pruned.
+fn count_findings(sim: &Sim) {
+    use civ_agents::crime::CaseStage;
+    use civ_agents::polity::PolicyKind;
+    use std::collections::BTreeSet;
+    let pop = sim.people();
+    let year = |day: i64| day.div_euclid(civ_core::time::DAYS_PER_YEAR) + 1;
+    let mut world = Tally::default();
+    let mut stages_all: BTreeMap<String, usize> = BTreeMap::new();
+    let mut unmatched_all = 0;
+    for p in &pop.polities {
+        for l in p.laws.iter().filter(|l| l.kind == PolicyKind::KeepStubble) {
+            let seen: Vec<_> = p
+                .stubble_breaches
+                .iter()
+                .filter(|b| b.law == l.id)
+                .collect();
+            let case_ids: BTreeSet<u32> = seen.iter().filter_map(|b| b.case).collect();
+            let mut cases: Vec<_> = pop.order.cases.iter().filter(|c| c.law == l.id).collect();
+            cases.sort_by_key(|c| c.id);
+            let unmatched = cases.iter().filter(|c| !case_ids.contains(&c.id)).count();
+            unmatched_all += unmatched;
+            let mut stages: BTreeMap<String, usize> = BTreeMap::new();
+            for c in &cases {
+                *stages.entry(format!("{:?}", c.stage)).or_default() += 1;
+                *stages_all.entry(format!("{:?}", c.stage)).or_default() += 1;
+            }
+            let found: Vec<_> = cases
+                .iter()
+                .filter(|c| c.stage == CaseStage::Found)
+                .collect();
+            // A household's second or later finding under this law, in the order cases opened.
+            let mut before: BTreeMap<PermanentId, usize> = BTreeMap::new();
+            let mut repeat = 0;
+            for c in &found {
+                let n = before.entry(c.accused_household).or_default();
+                if *n > 0 {
+                    repeat += 1;
+                }
+                *n += 1;
+            }
+            // The year of a finding: the year of the breach it was brought of (else opened).
+            let breach_day = |id: u32| seen.iter().find(|b| b.case == Some(id)).map(|b| b.day);
+            let found_years: BTreeSet<(PermanentId, i64)> = found
+                .iter()
+                .map(|c| {
+                    (
+                        c.accused_household,
+                        year(breach_day(c.id).unwrap_or(c.opened)),
+                    )
+                })
+                .collect();
+            let breach_years: BTreeSet<(PermanentId, i64)> =
+                seen.iter().map(|b| (b.household, year(b.day))).collect();
+            let breaching: BTreeSet<PermanentId> = seen.iter().map(|b| b.household).collect();
+            let t = Tally {
+                laws: 1,
+                broken: u64::from(l.compliance.broken),
+                seen: seen.len(),
+                brought: seen.iter().filter(|b| b.case.is_some()).count(),
+                cases: cases.len(),
+                found: found.len(),
+                repeat,
+                households_found: before.len(),
+                households_breaching: breaching.len(),
+                breach_years: breach_years.len(),
+                found_years: found_years.len(),
+                breach_years_found: found_years.intersection(&breach_years).count(),
+                first_year: seen.iter().map(|b| year(b.day)).min(),
+            };
+            println!(
+                "  law {:?} ({:?}) of the polity of {:?}: {}; cases {stages:?}, {unmatched} not from a recorded breach",
+                l.id,
+                l.status,
+                p.settlement,
+                t.line()
+            );
+            world.add(&t);
+        }
+    }
+    let other = pop.order.cases.len() - world.cases;
+    println!(
+        "  WORLD ({} stubble laws): {}; cases {stages_all:?}, {unmatched_all} not from a recorded breach; other cases in the record {other}",
+        world.laws,
+        world.line()
+    );
 }
 
 /// What lies thrown away whole at the save (`docs/briefs/salvage-trades.md`, its first reading:
@@ -606,7 +803,11 @@ fn count_caps(sim: &Sim, content: &civ_content::ContentRegistry) {
     for (_, p) in pop.people.iter() {
         most = most.max(p.receipts.len());
         receipts += p.receipts.len();
-        full += p.receipts.iter().filter(|r| r.chosen.terms.len() >= 8).count();
+        full += p
+            .receipts
+            .iter()
+            .filter(|r| r.chosen.terms.len() >= 8)
+            .count();
     }
     for (_, p) in pop.people.iter() {
         if p.receipts.len() == most && most > 0 {
@@ -648,7 +849,10 @@ fn count_banks(sim: &mut Sim) {
         if homes.is_empty() {
             continue;
         }
-        let losing: Vec<_> = homes.iter().filter(|h| !h.flood_losses.is_empty()).collect();
+        let losing: Vec<_> = homes
+            .iter()
+            .filter(|h| !h.flood_losses.is_empty())
+            .collect();
         let (mut kcal, mut hours, mut deepest, mut newest) = (0.0f64, 0.0f64, 0u16, i64::MIN);
         let mut losses = 0usize;
         for h in &losing {

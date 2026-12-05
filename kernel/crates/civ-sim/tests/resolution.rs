@@ -925,3 +925,76 @@ fn a_household_resolved_person_wakes_with_the_sleep_pressure_the_night_leaves() 
     }
     assert!(checked > 0);
 }
+
+/// The minute of the day sleep becomes an option for someone who woke at minute `wake` with
+/// pressure `waking` and stayed up: the first after sunset at which their pressure, weighted by
+/// the content's circadian gate, reaches the pressure a sleeper wakes at (a Detailed day's rule,
+/// `decide.rs`'s Sleep); midnight if none.
+fn sleep_gate_opens(
+    sleep: &civ_agents::params::SleepParams,
+    waking: f64,
+    wake: i64,
+    sun: (i64, i64),
+) -> i64 {
+    (sun.1..MINUTES_PER_DAY)
+        .find(|&m| {
+            civ_agents::needs::sleep_pressure(sleep, waking, (m - wake) as f64, false)
+                * civ_agents::needs::circadian(sleep, m, sun)
+                >= sleep.wake_pressure
+        })
+        .unwrap_or(MINUTES_PER_DAY)
+}
+
+#[test]
+fn a_household_resolved_person_turns_in_when_the_content_s_sleep_gate_opens_for_them() {
+    // Plan §8 35, fourth item (a NUDGE's revisit, §9 "Gate C's first evaluation and the household
+    // day's priors"): a household-resolved member turned in a fixed two hours after sunset,
+    // whatever the content's bedtime and however tired they were. A Detailed person may sleep
+    // once their sleep pressure, weighted by the circadian gate that opens over the hour before
+    // the content's bedtime, reaches the pressure a sleeper wakes at; the household day's night
+    // begins at that minute, reckoned from the pressure they woke with. Twice: at the content's
+    // bedtime, and at a bedtime moved two hours later, which the fixed offset never followed.
+    for later_h in [0.0, 2.0] {
+        let mut sim = two_settlements();
+        let s = second(&sim);
+        if later_h > 0.0 {
+            let rules = sim.rules_mut_for_tests().expect("rules of its own");
+            rules.people.sleep.bedtime_after_sunset_hours += later_h;
+        }
+        sim.set_household_resolved([s]);
+        // To a noon two days on: the midnight before lived the day, and nothing settles a
+        // member after waking, so their pressure is still the one they woke with.
+        sim.advance_minutes(2 * MINUTES_PER_DAY + MINUTES_PER_DAY / 2)
+            .expect("advances");
+        let rules = sim.rules().clone();
+        let sleep = &rules.people.sleep;
+        let now = sim.now();
+        let midnight = now.minutes() - now.minutes().rem_euclid(MINUTES_PER_DAY);
+        let doy = civ_land::day_of_year(now.day_index());
+        let sun = civ_agents::needs::daylight(rules.people.latitude_deg, doy);
+        let late = now.plus_minutes(MINUTES_PER_DAY - 1 - (now.minutes() - midnight));
+        let mut checked = 0;
+        for id in residents(&sim, s) {
+            let people = sim.people();
+            let Some(p) = people.person(id) else {
+                continue;
+            };
+            let Some(night) = people.day_block(id, late).filter(|b| b.asleep) else {
+                continue;
+            };
+            let wake = p.needs_at.minutes() - midnight;
+            let due = sleep_gate_opens(sleep, f64::from(p.sleep_pressure), wake, sun);
+            assert_eq!(
+                i64::from(night.from),
+                due,
+                "{} (bedtime {} h after sunset at {}): turned in at {}, the gate opens at {due}",
+                p.given,
+                sleep.bedtime_after_sunset_hours,
+                sun.1,
+                night.from
+            );
+            checked += 1;
+        }
+        assert!(checked > 0, "a night is shown (bedtime +{later_h} h)");
+    }
+}

@@ -13,15 +13,45 @@ const NEEDS_DAY_PAR: f64 = 1.6;
 /// activity restarted on load, or a newborn's or founder's first, has no steps and stands at 0).
 pub const PARKED_STEP: u8 = u8::MAX;
 
-/// The minutes after sunset a household-resolved day's people turn in: the middle of the four-hour
-/// evening a decision reads (a design prior, NUDGE in PROJECT_PLAN §9: a Detailed day's bedtimes
-/// spread over the evening as its choices do).
-const TURN_IN_AFTER_SUNSET_MIN: i64 = 120;
+/// The minute of the day a household-resolved member turns in, having woken at minute `wake` with
+/// sleep pressure `waking` and stayed up since: the first minute from sunset at which that
+/// pressure, risen awake, weighted by the content's circadian gate (open over the hour before its
+/// bedtime, [`needs::circadian`]) reaches the pressure a sleeper wakes at; midnight if it never
+/// does. It is the minute a Detailed day's sleep becomes an option (`decide.rs`'s Sleep,
+/// [`leisure_until`]; plan §9, "The household day turns in at the content's bedtime", which
+/// replaced a fixed two hours after sunset).
+fn turn_in_minute(
+    sleep: &crate::params::SleepParams,
+    waking: f64,
+    wake: i64,
+    sun: (i64, i64),
+) -> i64 {
+    let open = |m: i64| {
+        needs::sleep_pressure(sleep, waking, (m - wake) as f64, false)
+            * needs::circadian(sleep, m, sun)
+            >= sleep.wake_pressure
+    };
+    // After sunset the drive only rises (the pressure awake and the gate both do), so its first
+    // open minute is found by halves: shut at `lo`, open at `hi` or `hi` is midnight.
+    let mut lo = sun.1.clamp(0, MINUTES_PER_DAY);
+    if lo == MINUTES_PER_DAY || open(lo) {
+        return lo;
+    }
+    let mut hi = MINUTES_PER_DAY;
+    while hi - lo > 1 {
+        let mid = lo + (hi - lo) / 2;
+        if open(mid) {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    hi
+}
 
-/// Minutes of sleep a day: from turning in after sunset ([`TURN_IN_AFTER_SUNSET_MIN`]) to
-/// sunrise, within the content's sleep range.
-fn night_minutes(sleep: &crate::params::SleepParams, sun: (i64, i64)) -> f64 {
-    let turn_in = (sun.1 + TURN_IN_AFTER_SUNSET_MIN).min(MINUTES_PER_DAY);
+/// Minutes of sleep a day: from turning in at minute `turn_in` ([`turn_in_minute`]) to sunrise,
+/// within the content's sleep range.
+fn night_minutes(sleep: &crate::params::SleepParams, sun: (i64, i64), turn_in: i64) -> f64 {
     let night = (MINUTES_PER_DAY - turn_in + sun.0) as f64;
     night.clamp(sleep.min_hours * 60.0, sleep.max_hours * 60.0)
 }
@@ -504,9 +534,6 @@ impl Population {
             .iter()
             .find(|a| a.behavior == Behavior::Sleep)
             .map_or(1.0, |a| a.par);
-        // The night runs from turning in after sunset to sunrise.
-        let sleep_min = night_minutes(&params.sleep, sun);
-        let turn_in = (sun.1 + TURN_IN_AFTER_SUNSET_MIN).min(MINUTES_PER_DAY);
         let def_of = |b: Behavior| {
             ctx.catalog
                 .activities
@@ -546,7 +573,11 @@ impl Population {
                     // They wake with the sleep pressure the night leaves, as a Detailed sleeper
                     // does: asleep it falls by its time constant, never to nought, and the
                     // morning's weighing prices hard work's effort by it (plan §9, "The household
-                    // day dug ditches by a morning of no effort").
+                    // day dug ditches by a morning of no effort"). They turn in when, by that
+                    // pressure risen awake, the content's sleep gate opens for them, and the
+                    // night runs from then to sunrise (plan §9, "The household day turns in at
+                    // the content's bedtime").
+                    let mut turn_in = MINUTES_PER_DAY;
                     if let Some(p) = self.people.get_mut(h) {
                         settle(p, midnight, params);
                         p.asleep = true;
@@ -554,7 +585,11 @@ impl Population {
                         p.burn_kcal_min = burn_rate(p, midnight, params, sleep_par);
                         settle(p, wake, params);
                         p.asleep = false;
+                        let woke = wake.minutes() - midnight.minutes();
+                        turn_in =
+                            turn_in_minute(&params.sleep, f64::from(p.sleep_pressure), woke, sun);
                     }
+                    let sleep_min = night_minutes(&params.sleep, sun, turn_in);
                     let plan = self.plan_day(ctx, h, wake);
                     // The afternoon is weighed as it stands at midday, the evening an hour after
                     // sunset, in the dark (ADR-0032 §2, amended): what they weigh changes nobody's
@@ -948,13 +983,8 @@ mod tests {
         }
     }
 
-    /// Coverage (backlog E; ADR-0032 §2): a household-resolved night runs from two hours after
-    /// sunset to sunrise, within the content's sleep range: a winter's long night is cut to the
-    /// longest sleep, a summer's short one raised to the shortest, a spring night kept whole; a
-    /// sunset so late that turning in passes midnight turns in at midnight.
-    #[test]
-    fn a_household_resolved_night_runs_from_two_hours_after_sunset_to_sunrise_in_range() {
-        let sleep = crate::params::SleepParams {
+    fn sleep_params() -> crate::params::SleepParams {
+        crate::params::SleepParams {
             tau_awake_h: 18.0,
             tau_asleep_h: 4.0,
             wake_pressure: 0.1,
@@ -964,16 +994,88 @@ mod tests {
             nap_max_minutes: 60.0,
             day_factor: 0.3,
             bedtime_after_sunset_hours: 3.3,
+        }
+    }
+
+    /// Coverage (backlog E; ADR-0032 §2): a household-resolved night runs from turning in to
+    /// sunrise, within the content's sleep range: a winter's long night is cut to the longest
+    /// sleep, a summer's short one raised to the shortest, a spring night kept whole. (The turns
+    /// in are the old fixed two hours after sunset, now given: plan §9, "The household day turns
+    /// in at the content's bedtime".)
+    #[test]
+    fn a_household_resolved_night_runs_from_turning_in_to_sunrise_in_range() {
+        let sleep = sleep_params();
+        // Spring: sunrise 06:00, in at 20:00, up at 06:00, ten hours.
+        assert_eq!(night_minutes(&sleep, (360, 1080), 1200), 600.0);
+        // Winter: sunrise 08:00, in at 18:00, fourteen hours, cut to ten.
+        assert_eq!(night_minutes(&sleep, (480, 960), 1080), 600.0);
+        // Summer: sunrise 04:00, in at 23:00, five hours, raised to six.
+        assert_eq!(night_minutes(&sleep, (240, 1260), 1380), 360.0);
+        // In at midnight, up at 04:00, raised to six.
+        assert_eq!(night_minutes(&sleep, (240, 1410), MINUTES_PER_DAY), 360.0);
+        // Late spring: sunrise 05:00, in at 21:30, seven and a half hours, kept.
+        assert_eq!(night_minutes(&sleep, (300, 1170), 1290), 450.0);
+    }
+
+    /// Plan §9, "The household day turns in at the content's bedtime": a household-resolved
+    /// member turns in at the first minute from sunset that the sleep pressure they woke with,
+    /// risen awake, weighted by the circadian gate, reaches the pressure a sleeper wakes at (a
+    /// Detailed day's sleep becomes an option there); found by halves, it is the minute a scan
+    /// finds. The gate opens over the hour before the content's bedtime, so a later bedtime turns
+    /// them in later, and one who wakes more tired turns in no later; one already past the
+    /// threshold at sunset turns in at sunset, one never reaching it by midnight at midnight.
+    #[test]
+    fn a_household_resolved_member_turns_in_when_the_sleep_gate_opens() {
+        let scan = |s: &crate::params::SleepParams, waking: f64, wake: i64, sun: (i64, i64)| {
+            (sun.1..MINUTES_PER_DAY)
+                .find(|&m| {
+                    needs::sleep_pressure(s, waking, (m - wake) as f64, false)
+                        * needs::circadian(s, m, sun)
+                        >= s.wake_pressure
+                })
+                .unwrap_or(MINUTES_PER_DAY)
         };
-        // Spring: sunrise 06:00, sunset 18:00: in at 20:00, up at 06:00, ten hours.
-        assert_eq!(night_minutes(&sleep, (360, 1080)), 600.0);
-        // Winter: sunrise 08:00, sunset 16:00: in at 18:00, fourteen hours, cut to ten.
-        assert_eq!(night_minutes(&sleep, (480, 960)), 600.0);
-        // Summer: sunrise 04:00, sunset 21:00: in at 23:00, five hours, raised to six.
-        assert_eq!(night_minutes(&sleep, (240, 1260)), 360.0);
-        // A sunset at 23:30: in at midnight, not later, up at 04:00, raised to six.
-        assert_eq!(night_minutes(&sleep, (240, 1410)), 360.0);
-        // Late spring: sunrise 05:00, sunset 19:30: in at 21:30, seven and a half hours, kept.
-        assert_eq!(night_minutes(&sleep, (300, 1170)), 450.0);
+        let mut sleep = sleep_params();
+        sleep.day_factor = 0.15;
+        sleep.wake_pressure = 0.12;
+        for sun in [
+            (360, 1080),
+            (480, 960),
+            (240, 1260),
+            (240, 1410),
+            (300, 1170),
+        ] {
+            for waking in [0.0, 0.05, 0.12, 0.18, 0.3, 0.6] {
+                let at = turn_in_minute(&sleep, waking, sun.0, sun);
+                assert_eq!(at, scan(&sleep, waking, sun.0, sun), "{sun:?} {waking}");
+                assert!((sun.1..=MINUTES_PER_DAY).contains(&at));
+            }
+        }
+        // Spring, waking at 0.18: the gate opens within the hour before the content's bedtime
+        // (3.3 h after sunset), not two hours after sunset.
+        let sun = (360, 1080);
+        let at = turn_in_minute(&sleep, 0.18, sun.0, sun);
+        let bedtime = sun.1 + (sleep.bedtime_after_sunset_hours * 60.0).round() as i64;
+        assert!(at > bedtime - 60 && at <= bedtime, "in at {at}");
+        assert_ne!(at, sun.1 + 120);
+        // A bedtime two hours later turns them in about two hours later.
+        let mut later = sleep.clone();
+        later.bedtime_after_sunset_hours += 2.0;
+        let late = turn_in_minute(&later, 0.18, sun.0, sun);
+        assert!(
+            late > at + 90 && late <= at + 120,
+            "in at {late}, against {at}"
+        );
+        // More tired on waking, no later.
+        assert!(turn_in_minute(&sleep, 0.4, sun.0, sun) <= at);
+        // Past the threshold at sunset already: in at sunset.
+        let mut weary = sleep.clone();
+        weary.day_factor = 1.0;
+        assert_eq!(turn_in_minute(&weary, 0.6, sun.0, sun), sun.1);
+        // A sunset at 23:30 and a bedtime past midnight: in at midnight, not later.
+        assert_eq!(
+            turn_in_minute(&sleep, 0.0, 240, (240, 1410)),
+            MINUTES_PER_DAY
+        );
     }
 }

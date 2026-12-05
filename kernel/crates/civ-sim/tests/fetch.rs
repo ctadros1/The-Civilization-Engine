@@ -129,12 +129,16 @@ fn scene_in(seed: u64) -> Scene {
     set(
         &mut sim,
         seller,
-        &[
-            ("core:good/sickle", 14.0),
-            ("core:good/grain", 0.0),
-            ("core:good/provisions", 40.0),
-        ],
+        &[("core:good/sickle", 14.0), ("core:good/grain", 0.0)],
     );
+    // Its food only what it keeps to see it to its harvest, none to spare: it wants grain, but is
+    // not short of food. (Until 2026-12-05 no household was ever short of food; once one could be,
+    // a seller holding 40 kg traded its spare sickles away at home for food before it offered
+    // them: §9, "A hungry buyer is short of the food it keeps".)
+    let (_, food_keep) = sim.with_ctx_for_tests(|pop, ctx| pop.food_short_for_tests(ctx, seller));
+    let provisions = &sim.rules().catalog.goods[good(&sim, "core:good/provisions")];
+    let kg = food_keep / provisions.kcal_per_kg;
+    set(&mut sim, seller, &[("core:good/provisions", kg)]);
     let offers = |sim: &Sim| {
         sim.people()
             .household(seller)

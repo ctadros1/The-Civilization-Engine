@@ -534,10 +534,45 @@ struct HomeField {
     places: Vec<Vec<(u32, f32)>>,
     /// Walking times to every cell in reach, for fields.
     reach: TravelField,
-    /// The cells in reach where new ground could be broken, in cell order ([`farm::find_site`]).
-    breakable: Vec<(u32, f32)>,
-    /// The ground a search for a field among them looks at ([`farm::site_ground`]).
-    site_ground: Option<civ_land::RectCm>,
+    /// The cells in reach where new ground could be broken, in cell order ([`farm::find_site`]),
+    /// and the ground a search for a field among them looks at ([`farm::site_ground`]): worked out
+    /// when a household first looks for a field from here ([`HomeField::candidates`]), and kept
+    /// while the field is. They read only its walking times, which cells can be stood on (part
+    /// of the walking it was walked out on, `rev`) and the ground's water and habitat, which do
+    /// not change.
+    candidates: std::sync::OnceLock<FieldCandidates>,
+}
+
+/// The cells in reach where new ground could be broken, with their walking times, and the ground
+/// a search for a field among them looks at ([`HomeField::candidates`]).
+type FieldCandidates = (Vec<(u32, f32)>, Option<civ_land::RectCm>);
+
+impl HomeField {
+    /// The cells in reach where new ground could be broken and the ground a search for a field
+    /// among them looks at, worked out once for the field's walking times (an exact cut,
+    /// ADR-0028 §1; plan §8 36, eighteenth: they were made again each day for every home's field,
+    /// whether or not anyone looked for a field). Under debug assertions they are checked against
+    /// those worked out afresh.
+    fn candidates(&self, ctx: &Ctx) -> &FieldCandidates {
+        let fresh = || {
+            let breakable = farm::breakable_in_reach(
+                ctx.map,
+                ctx.nav,
+                ctx.land,
+                ctx.land_params,
+                &self.reach,
+                ctx.params,
+            );
+            let ground = farm::site_ground(ctx.map, &breakable, ctx.params);
+            (breakable, ground)
+        };
+        let kept = self.candidates.get_or_init(fresh);
+        debug_assert!(
+            *kept == fresh(),
+            "the cells where a field could be broken changed while its walking did not"
+        );
+        kept
+    }
 }
 
 /// What a household's members weigh at a decision whatever the person: the purchase it would
@@ -2973,23 +3008,15 @@ impl Population {
                 })
                 .collect()
         };
-        // Reuse walking times while refreshing the day's land and source facts.
+        // Reuse walking times while refreshing the day's land and source facts; the cells where a
+        // field could be broken are kept with the walking times ([`HomeField::candidates`]).
         if let Some(f) = self.homes.get_mut(&key)
             && f.cell == cell
             && f.rev == rev
         {
-            f.breakable = farm::breakable_in_reach(
-                ctx.map,
-                ctx.nav,
-                ctx.land,
-                ctx.land_params,
-                &f.reach,
-                ctx.params,
-            );
             f.springs =
                 springs_in_reach(ctx.land, &f.reach, f.water.map_or(f32::INFINITY, |w| w.1));
             f.places = places_in(&f.reach);
-            f.site_ground = farm::site_ground(ctx.map, &f.breakable, ctx.params);
             f.day = day;
             return;
         }
@@ -3003,14 +3030,6 @@ impl Population {
         let banks: Vec<(u32, f32)> = edges.collect();
         let springs = springs_in_reach(ctx.land, &field, water.map_or(f32::INFINITY, |w| w.1));
         let places = places_in(&field);
-        let breakable = farm::breakable_in_reach(
-            ctx.map,
-            ctx.nav,
-            ctx.land,
-            ctx.land_params,
-            &field,
-            ctx.params,
-        );
         self.homes.insert(
             key,
             HomeField {
@@ -3022,8 +3041,7 @@ impl Population {
                 springs,
                 places,
                 reach: field,
-                site_ground: farm::site_ground(ctx.map, &breakable, ctx.params),
-                breakable,
+                candidates: std::sync::OnceLock::new(),
             },
         );
     }
@@ -3040,7 +3058,7 @@ impl Population {
         let home = self.homes.get(&field_key)?;
         // The walking the cells in reach were timed on: a site found against other walking (a
         // gate shut since, a ford closed) is found again.
-        let (ground, walked) = (home.site_ground, home.rev);
+        let (ground, walked) = (home.candidates(ctx).1, home.rev);
         let land: &civ_land::Land = ctx.land;
         let stamp = site_stamp(land, self.homes_moved, ground);
         let kept = self
@@ -3075,7 +3093,7 @@ impl Population {
             self.sites.insert(hh.id, (day, walked, inputs, site, stamp));
             return site;
         }
-        let breakable = &self.homes.get(&field_key)?.breakable;
+        let breakable = &self.homes.get(&field_key)?.candidates(ctx).0;
         let key = [ctx.seed, farm::PURPOSE_SITE, hh.id.get(), day as u64];
         // Every candidate lies within the ground, so a home not near it is near none: the search
         // finds the same among the homes near it as among all.

@@ -14732,7 +14732,20 @@ and M6a gives rivers a daily flow.
        generator 2".
     6. *Close the way round a river's end at the map's edge* (`ore-across-water.md`'s (a),
        which the brief calls a fault whichever else is chosen: a defect fix; small to medium;
-       moderate gate risk). After 1's long run, so their effects can be told apart.
+       moderate gate risk). After 1's long run, so their effects can be told apart. **Built on
+       scratch `claude/edge-river` (2026-12-05, an agent's: `daf817e1` the walking grid closes
+       the edge cells beside an inflow nobody can wade, `2927e034` scenes re-established,
+       `1197dadb` its records), held off verification until measured:** wider than this item
+       supposed. The trunk enters too big to wade in 33 of river_valley's worlds 1-40 at 768
+       cells, so villages founded on opposite banks now never meet on foot (in the m11 world
+       Stonefield is cut off from the other five), and 29 scene tests in 10 files stood on the
+       way round and were moved to other seeds (one, the standing line, to a ring of 3 cells),
+       no assertion loosened; all 90 civ-sim targets, smoke and clippy pass. Its gate risk is
+       high: the notables' fixture is river_valley seed 1. Being measured by two paired
+       dashboards (scratch `claude/edge-river-dash-3c` and `-5d`, against 47462630699 and
+       47484855720). Whether settlements across water should be joined by ferrying
+       (`ore-across-water.md`'s option (b)) is the owner's; taking this fix without it isolates
+       such pairs.
     7. *The twenty-ninth coverage pass* (backlog E): the brooks' flow, the bank's completion,
        the save branches, the day's web pages. After 2 and 6.
     8. *ADR-0032's midnight preparation, measured before anything is built* (probe; small to

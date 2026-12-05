@@ -477,11 +477,16 @@ pub fn run_gate(
     } else {
         RUNS
     };
+    // A household-resolved world draws nothing a tie-break stream orders (plan §8 33, twelfth:
+    // Gate C's twenty household runs of a fixture were identical figure for figure, homelab run
+    // 47410629990), so Gate C lives its compared side once a fixture; its spread is then 0, as
+    // twenty identical runs gave. Gate B's Accelerated runs do differ by stream and keep them all.
+    let compared_each = if options.household { 1 } else { runs_each };
     let mut jobs = Vec::new();
     for f in 0..fixtures.len() {
         for k in 0..runs_each {
             jobs.push((f, false, k as u64 + 1));
-            if !options.calibrate {
+            if !options.calibrate && k < compared_each {
                 jobs.push((f, true, k as u64 + 1));
             }
         }

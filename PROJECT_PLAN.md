@@ -14743,7 +14743,12 @@ and M6a gives rivers a daily flow.
        no assertion loosened; all 90 civ-sim targets, smoke and clippy pass. Its gate risk is
        high: the notables' fixture is river_valley seed 1. Being measured by two paired
        dashboards (scratch `claude/edge-river-dash-3c` and `-5d`, against 47462630699 and
-       47484855720). Whether settlements across water should be joined by ferrying
+       47484855720). **3c read (2026-12-05, 47511231147, carrying the wage's fix too, so not a
+       clean pair with 47462630699):** the one red is Food prices in world 4 (stocks rising
+       after all 84 harvests: the clamp's signature, the owner's grade); the isolation shows:
+       Rushmere and Otterfield 0 trades and 0 trips (were 1 and 7), moves between settlements
+       146 against 376, 10 people left the map, people at year 50 106 to 185. The 5d pair
+       (47511236237) follows. Whether settlements across water should be joined by ferrying
        (`ore-across-water.md`'s option (b)) is the owner's; taking this fix without it isolates
        such pairs.
     7. *The twenty-ninth coverage pass* (backlog E): the brooks' flow, the bank's completion,

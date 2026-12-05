@@ -1081,15 +1081,11 @@ impl Population {
         debug_assert!(costs == self.own_costs_of(ctx, hh));
         debug_assert!(holding.keep == self.holding_of(ctx, hh, stores).keep);
         debug_assert!(holding.want == self.holding_of(ctx, hh, stores).want);
+        // Short of food: it holds less than it keeps to see it to its next harvest and its margin.
+        // (Read until 2026-12-05 against what it keeps back of what it holds, never more than it
+        // holds, so no household was ever short and a wage in food was weighed as goods.)
         let food = stock_kcal(stores, goods);
-        let food_keep: f64 = goods
-            .iter()
-            .enumerate()
-            .filter(|(_, d)| d.purpose == GoodUse::Food && !d.kept_back())
-            .map(|(g, d)| holding.keep[g].max(0.0) * d.kcal_per_kg)
-            .sum::<f64>()
-            .max(food);
-        let short = food_keep > food;
+        let short = holding.food_keep > food;
         // What `units` of good `p` paid bring the household: food it is short of, or goods at
         // what they are worth to it, with those hours to rank the work by.
         let worth_of = |p: usize, units: f64| {
@@ -1205,6 +1201,18 @@ impl Population {
         ctx: &Ctx,
         household: PermanentId,
     ) -> Option<(PermanentId, Option<PermanentId>, f64)> {
+        self.job_for_tests(ctx, household)
+            .map(|j| (j.firm, j.field, j.walk_min))
+    }
+
+    /// What the pay of the work [`Self::best_job_for_tests`] finds brings household `household`:
+    /// for tests.
+    #[doc(hidden)]
+    pub fn job_worth_for_tests(&mut self, ctx: &Ctx, household: PermanentId) -> Option<TradeWorth> {
+        self.job_for_tests(ctx, household).map(|j| j.worth)
+    }
+
+    fn job_for_tests(&mut self, ctx: &Ctx, household: PermanentId) -> Option<JobOption> {
         let hh = self.household(household)?.clone();
         let (key, _) = self.walking_field_of(ctx, (hh.id, hh.settlement, hh.home));
         self.refresh_kin();
@@ -1217,7 +1225,6 @@ impl Population {
             .map(|a| f64::from(a.max_minutes))
             .fold(0.0, f64::max);
         self.best_job(ctx, &hh, &stores, key, session_min, None)
-            .map(|j| (j.firm, j.field, j.walk_min))
     }
 
     /// How far in a straight line from home the paid work a household weighs looks for another

@@ -2831,12 +2831,20 @@ fn a_household_gone_to_fed_kin_walks_back_to_reap_the_crop_it_sowed() {
         same(&sim, &loaded);
     }
 
-    // By 85 days the crops are in: carried home, threshed, the grain in their stores, and the
+    // By 80 days the crops are in: carried home, threshed, the grain in their stores, and the
     // fields left as the households' that were. (Until 2026-11-30 this read 70 days: the sheaves
     // were threshed where they lay. Carrying them home is now walked, an hour each way from the
     // kin's settlement, 10 kg of grain a load: this world's field, reaped on day 65 as before,
     // is carried by day 74 and threshed by day 78, where before it was threshed by day 67.)
-    sim.advance_minutes(38 * 24 * 60).expect("lives");
+    // The fields are read after the crop is in and before the land is next reviewed, when who
+    // works them is the regime's (ADR-0007 §2). Until 2026-12-05 this read 85 days; once hungry
+    // households weighed a wage in grain as food (§9, "A wage in grain is food to a household
+    // short of it"), the first settlement's hungry hired out at the harvest for 1.4 t of grain
+    // where before they took 17 kg, and a household of the kin's settlement, with more kin living
+    // in the first and more ties there and a second raid heard of at home, moves to it on day 82.
+    // The move reviews both settlements' land, and the field, vacant ground under this regime,
+    // is taken up by a household short of land: the people who sowed it.
+    sim.advance_minutes(33 * 24 * 60).expect("lives");
     let pop = sim.people();
     let mut grain = 0.0;
     let mut households: Vec<civ_core::PermanentId> = Vec::new();

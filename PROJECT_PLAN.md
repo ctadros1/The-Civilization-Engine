@@ -14776,7 +14776,15 @@ and M6a gives rivers a daily flow.
         and its moved scenes (sellers fed to their keep; the hand-set reaper on world 1),
         assertions unchanged. Being measured by homelab run 47496763626 (the dashboard alone,
         identity 3c, against 47462630699); it is taken once that reads sound and the chain on
-        verification's head is green without it.
+        verification's head is green without it. **First pair read (2026-12-05, 47496763626,
+        identity 3c, carrying the wage's fix and this one, against 47462630699 with neither):**
+        food now trades, and it shows: people at year 50 147, 164, 119, 169 and 187 against 161,
+        166, 122, 128 and 124 (4 of 5 higher); Rushmere and Otterfield traded 50 times (196 hours
+        walked) against once; world 1 hired 2,479 reaping sessions against 1,028, and gleaning
+        fell, so the stubble law's cases fell from 2,465 to 250. **One graded red: Price
+        convergence** (world 1 Rushmere–Otterfield: a good flowed from the dearer settlement to
+        the cheaper while the gap exceeded its band), a row that could not be read while food
+        never traded; it is diagnosed before this is taken. The 5d pair (47510402131) follows.
     13. *Three exact serial cuts the planning profile found* (§9 "ADR-0032's midnight
         preparation measured: not worth it", "Not closed"; speed, ADR-0028 §1; medium; no gate
         risk if digest-equal): the kept field site re-checked at each of ~29,000 weighings a day

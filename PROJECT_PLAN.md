@@ -15163,6 +15163,18 @@ and M6a gives rivers a daily flow.
         Living the fraction (a last repetition shortened to fit its part, or shares in
         minutes, as ADR-0032 §2 first had them) changes the household day's model: ADR-0032's
         "finer household day", **the owner's**. No failing test; nothing changed.
+    21. *A household block's minutes left after its task is done* (defect against ADR-0032 §2;
+        small; Gate C only; found 2026-12-05 by the twentieth's probe): §2 says such minutes go
+        to the household's next block; as built a member repeats the finished option idle at
+        the field (541 h in the valley's spring). Align the code to §2 with a failing scene, and
+        measure on Gate C against its parent.
+    **The council fix measured and taken (2026-12-05; fourteenth):** the dashboard pair
+    47542007318 (`22f7ab42`) and 47542014067 (`c0b84f9b`), identity 3c: with the fix the
+    dashboard passed (no red; Price convergence red without it, a pair with 50 trades against
+    1), the notables' gate passed both; findings 161 → 487 (stubble 105 of 250 → 453 of 623),
+    regimes labelled 2 → 4, world 1's council 0 seats held → 4, born 1,328 → 1,437 and died 946
+    → 1,018, moves between settlements 330 → 199; unheard cases 189 → 185 (other causes, unread).
+    Taken onto verification (Claude, under standing owner authority).
     **Checked and left out:** the river-edge fix and ferrying, and the Price convergence
     criterion (the owner's); the rest of Gate C's walking gap (ADR-0032's finer household day,
     the owner's; 8 is the part that is not); the grey rows (too few settlements, no researched

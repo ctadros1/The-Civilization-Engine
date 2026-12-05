@@ -219,6 +219,43 @@ fn wider_gaps_still_air_or_damp_thatch_lose_fewer_huts() {
 }
 
 #[test]
+fn the_wire_says_when_fuel_is_too_damp_to_catch_and_then_no_neighbour_catches() {
+    use civ_schema::{flatbuffers, wire};
+    use civ_sim::frames::weather::weather_response;
+    // Today's fuel as the wire tells it (wire 1.122): the moisture of extinction and whether
+    // today's fuel stands at or above it.
+    let today = |sim: &Sim| -> (f32, f32, bool) {
+        let bytes = weather_response(sim);
+        let response = flatbuffers::root::<wire::Response>(&bytes).expect("decodes");
+        let t = response
+            .body_as_weather_report()
+            .and_then(|r| r.today())
+            .expect("today's weather");
+        (t.fuel_moisture(), t.fuel_extinction(), t.fuel_too_damp())
+    };
+    let x = content().people.params.fire.extinction_moisture;
+    assert!((0.3..0.4).contains(&x), "the people's rule: {x}");
+    // Huts a metre and a half apart in wind, their thatch past extinction: the one set alight
+    // burns, and no neighbour's covering catches from it.
+    let (mut sim, huts) = block(3, 2, 2, 1.5, 5.5, 0.36);
+    let (moisture, extinction, too_damp) = today(&sim);
+    assert!((f64::from(moisture) - 0.36).abs() < 1e-6);
+    assert!((f64::from(extinction) - x).abs() < 1e-6);
+    assert!(too_damp, "thatch at 0.36 is too damp to catch");
+    sim.set_fire(huts[0])
+        .expect("set alight whatever the moisture");
+    sim.advance_minutes(30).expect("advances");
+    assert_eq!(burned(&sim, &huts), 1, "only the hut set alight burned");
+    // Just under extinction, it can catch, and the wire says so.
+    set_day(&mut sim, 5.5, (x - 0.01) as f32);
+    assert!(!today(&sim).2);
+    // Just over it, it cannot. (The day keeps its moisture in single precision and the fire reads
+    // it widened, as the wire's verdict does, so 0.35 stored reads a hair under 0.35.)
+    set_day(&mut sim, 5.5, (x + 0.001) as f32);
+    assert!(today(&sim).2, "just over extinction nothing catches");
+}
+
+#[test]
 fn a_hut_burns_out_as_parts_its_goods_burn_and_what_is_left_is_weighed() {
     let mut sim = world(3);
     sim.advance_minutes(6 * 60).expect("advances");

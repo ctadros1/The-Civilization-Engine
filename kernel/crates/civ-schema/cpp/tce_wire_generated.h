@@ -4063,7 +4063,9 @@ struct DayWeather FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_GUST_MS = 24,
     VT_FUEL_MOISTURE = 26,
     VT_FUEL_USUAL = 28,
-    VT_WIND_WORDS = 30
+    VT_WIND_WORDS = 30,
+    VT_FUEL_EXTINCTION = 32,
+    VT_FUEL_TOO_DAMP = 34
   };
   float precip_mm() const {
     return GetField<float>(VT_PRECIP_MM, 0.0f);
@@ -4107,6 +4109,12 @@ struct DayWeather FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::String *wind_words() const {
     return GetPointer<const ::flatbuffers::String *>(VT_WIND_WORDS);
   }
+  float fuel_extinction() const {
+    return GetField<float>(VT_FUEL_EXTINCTION, 0.0f);
+  }
+  bool fuel_too_damp() const {
+    return GetField<uint8_t>(VT_FUEL_TOO_DAMP, 0) != 0;
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -4126,6 +4134,8 @@ struct DayWeather FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyField<float>(verifier, VT_FUEL_USUAL, 4) &&
            VerifyOffset(verifier, VT_WIND_WORDS) &&
            verifier.VerifyString(wind_words()) &&
+           VerifyField<float>(verifier, VT_FUEL_EXTINCTION, 4) &&
+           VerifyField<uint8_t>(verifier, VT_FUEL_TOO_DAMP, 1) &&
            verifier.EndTable();
   }
 };
@@ -4176,6 +4186,12 @@ struct DayWeatherBuilder {
   void add_wind_words(::flatbuffers::Offset<::flatbuffers::String> wind_words) {
     fbb_.AddOffset(DayWeather::VT_WIND_WORDS, wind_words);
   }
+  void add_fuel_extinction(float fuel_extinction) {
+    fbb_.AddElement<float>(DayWeather::VT_FUEL_EXTINCTION, fuel_extinction, 0.0f);
+  }
+  void add_fuel_too_damp(bool fuel_too_damp) {
+    fbb_.AddElement<uint8_t>(DayWeather::VT_FUEL_TOO_DAMP, static_cast<uint8_t>(fuel_too_damp), 0);
+  }
   explicit DayWeatherBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -4202,8 +4218,11 @@ inline ::flatbuffers::Offset<DayWeather> CreateDayWeather(
     float gust_ms = 0.0f,
     float fuel_moisture = 0.0f,
     float fuel_usual = 0.0f,
-    ::flatbuffers::Offset<::flatbuffers::String> wind_words = 0) {
+    ::flatbuffers::Offset<::flatbuffers::String> wind_words = 0,
+    float fuel_extinction = 0.0f,
+    bool fuel_too_damp = false) {
   DayWeatherBuilder builder_(_fbb);
+  builder_.add_fuel_extinction(fuel_extinction);
   builder_.add_wind_words(wind_words);
   builder_.add_fuel_usual(fuel_usual);
   builder_.add_fuel_moisture(fuel_moisture);
@@ -4218,6 +4237,7 @@ inline ::flatbuffers::Offset<DayWeather> CreateDayWeather(
   builder_.add_min_c(min_c);
   builder_.add_mean_c(mean_c);
   builder_.add_precip_mm(precip_mm);
+  builder_.add_fuel_too_damp(fuel_too_damp);
   return builder_.Finish();
 }
 
@@ -4241,7 +4261,9 @@ inline ::flatbuffers::Offset<DayWeather> CreateDayWeatherDirect(
     float gust_ms = 0.0f,
     float fuel_moisture = 0.0f,
     float fuel_usual = 0.0f,
-    const char *wind_words = nullptr) {
+    const char *wind_words = nullptr,
+    float fuel_extinction = 0.0f,
+    bool fuel_too_damp = false) {
   auto words__ = words ? _fbb.CreateString(words) : 0;
   auto wind_words__ = wind_words ? _fbb.CreateString(wind_words) : 0;
   return tce::wire::CreateDayWeather(
@@ -4259,7 +4281,9 @@ inline ::flatbuffers::Offset<DayWeather> CreateDayWeatherDirect(
       gust_ms,
       fuel_moisture,
       fuel_usual,
-      wind_words__);
+      wind_words__,
+      fuel_extinction,
+      fuel_too_damp);
 }
 
 struct WorldInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {

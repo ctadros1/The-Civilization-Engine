@@ -96,8 +96,18 @@ windWords(optionalEncoding?:any):string|Uint8Array|null {
   return offset ? this.bb!.__string(this.bb_pos + offset, optionalEncoding) : null;
 }
 
+fuelExtinction():number {
+  const offset = this.bb!.__offset(this.bb_pos, 32);
+  return offset ? this.bb!.readFloat32(this.bb_pos + offset) : 0.0;
+}
+
+fuelTooDamp():boolean {
+  const offset = this.bb!.__offset(this.bb_pos, 34);
+  return offset ? !!this.bb!.readInt8(this.bb_pos + offset) : false;
+}
+
 static startDayWeather(builder:flatbuffers.Builder) {
-  builder.startObject(14);
+  builder.startObject(16);
 }
 
 static addPrecipMm(builder:flatbuffers.Builder, precipMm:number) {
@@ -156,12 +166,20 @@ static addWindWords(builder:flatbuffers.Builder, windWordsOffset:flatbuffers.Off
   builder.addFieldOffset(13, windWordsOffset, 0);
 }
 
+static addFuelExtinction(builder:flatbuffers.Builder, fuelExtinction:number) {
+  builder.addFieldFloat32(14, fuelExtinction, 0.0);
+}
+
+static addFuelTooDamp(builder:flatbuffers.Builder, fuelTooDamp:boolean) {
+  builder.addFieldInt8(15, +fuelTooDamp, +false);
+}
+
 static endDayWeather(builder:flatbuffers.Builder):flatbuffers.Offset {
   const offset = builder.endObject();
   return offset;
 }
 
-static createDayWeather(builder:flatbuffers.Builder, precipMm:number, meanC:number, minC:number, maxC:number, snowMm:number, soil:number, wordsOffset:flatbuffers.Offset, snowLineM:number, windMs:number, windFromDeg:number, gustMs:number, fuelMoisture:number, fuelUsual:number, windWordsOffset:flatbuffers.Offset):flatbuffers.Offset {
+static createDayWeather(builder:flatbuffers.Builder, precipMm:number, meanC:number, minC:number, maxC:number, snowMm:number, soil:number, wordsOffset:flatbuffers.Offset, snowLineM:number, windMs:number, windFromDeg:number, gustMs:number, fuelMoisture:number, fuelUsual:number, windWordsOffset:flatbuffers.Offset, fuelExtinction:number, fuelTooDamp:boolean):flatbuffers.Offset {
   DayWeather.startDayWeather(builder);
   DayWeather.addPrecipMm(builder, precipMm);
   DayWeather.addMeanC(builder, meanC);
@@ -177,6 +195,8 @@ static createDayWeather(builder:flatbuffers.Builder, precipMm:number, meanC:numb
   DayWeather.addFuelMoisture(builder, fuelMoisture);
   DayWeather.addFuelUsual(builder, fuelUsual);
   DayWeather.addWindWords(builder, windWordsOffset);
+  DayWeather.addFuelExtinction(builder, fuelExtinction);
+  DayWeather.addFuelTooDamp(builder, fuelTooDamp);
   return DayWeather.endDayWeather(builder);
 }
 }

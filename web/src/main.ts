@@ -2013,6 +2013,9 @@ const hooks = {
             months: s.weather.months.length,
             today: s.weather.today?.words ?? null,
             snowLineM: s.weather.today?.snowLineM ?? null,
+            // Wire 1.122: the moisture of extinction and the kernel's verdict on today's fuel.
+            fuelExtinction: s.weather.today?.fuelExtinction ?? null,
+            fuelTooDamp: s.weather.today?.fuelTooDamp ?? null,
             annualMm: s.weather.annualMm,
           }
         : null,

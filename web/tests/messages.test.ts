@@ -263,6 +263,10 @@ describe("decoders", () => {
     W.DayWeather.addFuelMoisture(b, 0.25);
     W.DayWeather.addFuelUsual(b, 0.125);
     W.DayWeather.addWindWords(b, windWords);
+    // Wire 1.122: the moisture of extinction and whether today's fuel stands at it (the kernel's
+    // verdict, decoded as sent).
+    W.DayWeather.addFuelExtinction(b, 0.25);
+    W.DayWeather.addFuelTooDamp(b, true);
     const weather = W.DayWeather.endDayWeather(b);
     W.Clock.startClock(b);
     W.Clock.addMinute(b, 85_320n);
@@ -329,6 +333,8 @@ describe("decoders", () => {
         fuelMoisture: 0.25,
         fuelUsual: 0.125,
         windWords: "a gentle breeze from the west, gusts to 7 m/s; thatch damp",
+        fuelExtinction: 0.25,
+        fuelTooDamp: true,
       },
       litHomes: 3,
       firstLampMinute: 4_000,

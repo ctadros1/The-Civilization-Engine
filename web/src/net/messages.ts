@@ -232,6 +232,12 @@ export interface DayWeather {
   /** Rendered by the kernel: "a gentle breeze from the west-south-west, gusts to 7 m/s; thatch
    * drier than usual"; empty from an older host. */
   windWords: string;
+  /** The moisture at and above which exposed fuel does not catch at all, the people's fire rule
+   * (wire 1.122; ADR-0022 §14); 0 from an older host. */
+  fuelExtinction: number;
+  /** Whether today's fuel is too damp to catch, by the kernel's own rule: no covering catches
+   * from a neighbour's fire today (wire 1.122); false from an older host. */
+  fuelTooDamp: boolean;
 }
 
 /** One month's weather on the valley floor, beside what the month usually brings (wire 1.24). */
@@ -4167,6 +4173,8 @@ function dayWeather(w: W.DayWeather | null): DayWeather | null {
     fuelMoisture: w.fuelMoisture(),
     fuelUsual: w.fuelUsual(),
     windWords: w.windWords() ?? "",
+    fuelExtinction: w.fuelExtinction(),
+    fuelTooDamp: w.fuelTooDamp(),
   };
 }
 

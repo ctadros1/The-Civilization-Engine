@@ -3068,8 +3068,9 @@ export function bindUi(store: Store, actions: Actions): void {
     const nodes: Node[] = [];
     if (w.today) {
       nodes.push(el("p", { className: "weather-today", text: `Today: ${w.today.words}.` }));
-      // Today's fire danger (wire 1.67): how dry thatch is against an average day.
-      const fuel = fuelText(w.today.fuelMoisture, w.today.fuelUsual);
+      // Today's fire danger (wire 1.67): how dry thatch is against an average day, and whether
+      // the kernel says it is too damp to catch (wire 1.122).
+      const fuel = fuelText(w.today.fuelMoisture, w.today.fuelUsual, w.today.fuelTooDamp, w.today.fuelExtinction);
       if (fuel) nodes.push(el("p", { className: "weather-fuel", text: `${fuel}.` }));
     }
     if (w.drought) {

@@ -11,14 +11,18 @@ impl Population {
         let (_, origins) = ctx.land.river_flow_state(ctx.map, ctx.land_params, day);
         for (r, sources) in origins.iter().enumerate() {
             let q = ctx.land.reach_discharges.get(r).copied().unwrap_or(0.0);
-            let q_bf = ctx
+            // High water while the reach holds water beyond its banks: the excess its
+            // floodplain takes, whatever the reach's size, as the day's depths are set
+            // (`flood_depths`). Every water standing on a home, a field or a crossing's
+            // reach is then a high water's, and what it spoils or scours is counted to it.
+            // (Until 2026-12-05 only reaches holding 2 m³/s or more within their banks were
+            // watched: a brook's floods spoiled stores no record counted; plan §8 36, third.)
+            let is_high = ctx
                 .land
                 .floodplain
                 .reaches
                 .get(r)
-                .map(|rh| rh.bankfull_discharge_m3s)
-                .unwrap_or(0.0);
-            let is_high = q_bf >= 2.0 && f64::from(q) > q_bf;
+                .is_some_and(|rh| rh.excess_volume_m3(f64::from(q)) > 0.0);
 
             let active_idx = self
                 .floods

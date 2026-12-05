@@ -1537,7 +1537,15 @@ fn a_crop_nobody_is_left_to_reap_is_left_to_be_gleaned() {
 fn short_of_hands_at_the_harvest(
     pay_kg: f64,
 ) -> (Sim, PermanentId, Vec<PermanentId>, Vec<PermanentId>, usize) {
-    let mut sim = new_world(3, 0);
+    short_of_hands_at_the_harvest_in(3, pay_kg)
+}
+
+/// [`short_of_hands_at_the_harvest`] in world `seed`.
+fn short_of_hands_at_the_harvest_in(
+    seed: u64,
+    pay_kg: f64,
+) -> (Sim, PermanentId, Vec<PermanentId>, Vec<PermanentId>, usize) {
+    let mut sim = new_world(seed, 0);
     let rules = sim.rules().clone();
     let crop = rules.catalog.crops[rules.people.farm.crop].clone();
     let hire = rules
@@ -1800,7 +1808,10 @@ fn a_hand_set_out_by_hand_is_counted_against_the_offer(
 /// the offer is all the hours short, not what it can pay for.
 #[test]
 fn a_reaper_set_out_by_hand_after_the_list_was_made_is_counted_against_the_offer() {
-    let (sim, employer, neighbours, _, hire) = short_of_hands_at_the_harvest(5000.0);
+    // World 1: in world 3, since a hungry household could buy food (§9, "A hungry buyer is short
+    // of the food it keeps"), the neighbours' season of trade leaves every grown one of them out
+    // reaping for hire within the hour, and none is left to set out by hand.
+    let (sim, employer, neighbours, _, hire) = short_of_hands_at_the_harvest_in(1, 5000.0);
     a_hand_set_out_by_hand_is_counted_against_the_offer(
         sim,
         employer,

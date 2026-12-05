@@ -578,6 +578,10 @@ impl Population {
                     }
                     // The night, asleep to sunrise, among the household as a night's sleep is
                     // (the day before was settled at its own company, set when it was lived).
+                    // They wake with the sleep pressure the night leaves, as a Detailed sleeper
+                    // does: asleep it falls by its time constant, never to nought, and the
+                    // morning's weighing prices hard work's effort by it (plan §9, "The household
+                    // day dug ditches by a morning of no effort").
                     if let Some(p) = self.people.get_mut(h) {
                         settle(p, midnight, params);
                         p.asleep = true;
@@ -585,7 +589,6 @@ impl Population {
                         p.burn_kcal_min = burn_rate(p, midnight, params, sleep_par);
                         settle(p, wake, params);
                         p.asleep = false;
-                        p.sleep_pressure = 0.0;
                     }
                     let plan = self.plan_day(ctx, h, wake);
                     // The afternoon is weighed as it stands at midday, the evening an hour after

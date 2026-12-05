@@ -129,10 +129,10 @@ jobs:
         run: |
           set -euo pipefail
           cargo build --locked --release -p civ-host
-          target/release/civ-host smoke --years 10
-          target/release/civ-host consistency --json "$RUNNER_TEMP/consistency.json"
-          target/release/civ-host notables --json "$RUNNER_TEMP/notables.json"
-          target/release/civ-host dashboard --json "$RUNNER_TEMP/dashboard.json"
+          # Diagnostic (scratch, never merged): Gate C, the household day against Detailed
+          # (ADR-0032 §5), to measure the household day's turn-in at the content's bedtime
+          # (plan §8 35, fourth) against its parent.
+          target/release/civ-host consistency --household --json "$RUNNER_TEMP/consistency.json"
       - name: Keep gate reports
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

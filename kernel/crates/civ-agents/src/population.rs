@@ -10851,6 +10851,58 @@ impl Population {
     }
 }
 
+/// A flat 32-cell map where a brook from the west (reach 0) joins a river running north to
+/// south down column 16 at row 15, the river's upper reach (1) ending there too and its lower
+/// (2) starting there, as generation lists them (ids rise with area); and the confluence cell.
+#[cfg(test)]
+fn a_brook_joining_a_river() -> (WorldMap, u32) {
+    use civ_world::{RiverReach, Terminus};
+    let (w, h) = (32u32, 32u32);
+    let n = (w * h) as usize;
+    let river =
+        |rows: std::ops::RangeInclusive<u32>| -> Vec<u32> { rows.map(|y| y * w + 16).collect() };
+    let confluence = 15 * w + 16;
+    let brook: Vec<u32> = (0..16).map(|x| 15 * w + x).chain([confluence]).collect();
+    let mut water = vec![WATER_LAND; n];
+    for &c in river(0..=31).iter().chain(&brook) {
+        water[c as usize] = WATER_RIVER;
+    }
+    let reach = |id, cells, downstream, terminus, q: f32| RiverReach {
+        id,
+        cells,
+        downstream,
+        terminus,
+        order: 1,
+        discharge_m3s: q,
+        width_m: q.sqrt(),
+        drainage_area_km2: q,
+    };
+    let map = WorldMap {
+        width: w,
+        height: h,
+        cell_size_m: 8.0,
+        sea_level_m: 0.0,
+        elevation: vec![100.0; n],
+        receivers: vec![8; n],
+        water,
+        lake_id: vec![0; n],
+        lakes: Vec::new(),
+        reaches: vec![
+            reach(0, brook, Some(2), Terminus::Junction, 0.5),
+            reach(1, river(0..=15), Some(2), Terminus::Junction, 40.0),
+            reach(2, river(15..=31), None, Terminus::Outlet, 41.0),
+        ],
+        inflows: Vec::new(),
+        climate: civ_world::Climate {
+            precipitation_mm_per_yr: 800.0,
+            evapotranspiration_mm_per_yr: 500.0,
+            lake_evaporation_mm_per_yr: 900.0,
+        },
+        drainage_area_m2: vec![64.0; n],
+    };
+    (map, confluence)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

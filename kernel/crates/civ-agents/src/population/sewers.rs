@@ -109,11 +109,17 @@ impl Population {
             },
         )?;
         let outfall = *cells.last()?;
-        let reach = map.reaches.iter().find(|r| r.cells.contains(&outfall))?.id;
+        let reach = Self::outfall_reach(map, outfall)?;
         let length_m: f64 = civ_land::rail::runs(&cells, map.width, f64::from(map.cell_size_m))
             .iter()
             .sum();
         Some((cells, length_m, reach))
+    }
+
+    /// The reach a sewer emptying at river cell `outfall` empties into: the cell's own reach, so
+    /// at a confluence the river it starts, never a brook that ends there.
+    fn outfall_reach(map: &WorldMap, outfall: u32) -> Option<u32> {
+        map.reach_owning(outfall)
     }
 
     /// Whether cell `cell` lies on or beside one of `cells` (the eight neighbours' measure), as a
@@ -1525,5 +1531,19 @@ impl Population {
             self.contagion.add(m.to, m.disease, m.amount);
         }
         self.sewer_loads(ctx, day, &moves);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_sewer_emptying_at_a_confluence_empties_into_the_river_it_starts() {
+        let (map, confluence) = super::super::a_brook_joining_a_river();
+        assert_eq!(Population::outfall_reach(&map, confluence), Some(2));
+        assert_eq!(Population::outfall_reach(&map, confluence - 1), Some(0));
+        assert_eq!(Population::outfall_reach(&map, confluence - 32), Some(1));
+        assert_eq!(Population::outfall_reach(&map, 0), None, "dry land");
     }
 }

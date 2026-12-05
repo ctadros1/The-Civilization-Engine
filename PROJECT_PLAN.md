@@ -14705,6 +14705,11 @@ and M6a gives rivers a daily flow.
        chain on `eead749b` before generator 2 green; the scenes' seed-made worlds changed with
        the brooks' own flow (suspected; each is being confirmed and its premise re-established
        without loosening an assertion, `claude/hiring-gen2` and `claude/scenes-gen2`).
+       **Green again (2026-12-05, chain 47495742807 on `9c3f3913`):** every kernel and browser
+       test, after the scenes (§9 "Scenes on generator 2's worlds", "The hiring scenes on
+       generator 2"), the wage in grain (§9 "A wage in grain is food…") and the browser test
+       that closes the settlement's page first. Promotion waits on the 720-minute long run on
+       the head (the notables' gate's second sample on generator 2, and a finished dashboard).
        **Scenes (2026-12-05, `claude/scenes-gen2`):** confirmed, each passing at `279bb991^`
        and failing at `279bb991`; enclosures, gas, crime and bottlenecks' five lost premises
        re-established on other seeds, and the sixth, a save round trip, a fault mended at its

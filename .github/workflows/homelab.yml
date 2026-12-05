@@ -129,19 +129,21 @@ jobs:
         run: |
           set -euo pipefail
           cargo build --locked --release -p civ-host
-          target/release/civ-host smoke --years 10
-          target/release/civ-host consistency --json "$RUNNER_TEMP/consistency.json"
-          target/release/civ-host notables --json "$RUNNER_TEMP/notables.json"
-          target/release/civ-host dashboard --json "$RUNNER_TEMP/dashboard.json"
+          # Diagnostic (scratch branch, never merged): long run 47448393102's world 3 (identity
+          # 73603e5c…) fell from 103 to 8 people by year 15 on generator 2; lived again by its
+          # identity for 20 years, a save at each year's end from year 8, to read the fall.
+          mkdir -p "$RUNNER_TEMP/saves"
+          target/release/civ-host dashboard --only 3 --years 20 \
+            --identity 73603e5c8c4fc0cf95578f4cc976add8 \
+            --keep-saves "$RUNNER_TEMP/saves" --keep-from 8 --json "$RUNNER_TEMP/dashboard.json"
       - name: Keep gate reports
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: homelab-long-reports
           path: |
-            ${{ runner.temp }}/consistency.json
-            ${{ runner.temp }}/notables.json
             ${{ runner.temp }}/dashboard.json
+            ${{ runner.temp }}/saves
           if-no-files-found: ignore
           retention-days: 14
   # A milestone demo's long run (M10 slice EL; M11d), dispatched by the owner: the example's record is

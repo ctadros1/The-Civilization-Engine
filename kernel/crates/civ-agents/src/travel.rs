@@ -16,6 +16,17 @@ pub const DAY_BANDS_MIN: [f32; 7] = [f32::MIN_POSITIVE, 15.0, 30.0, 45.0, 60.0, 
 /// How many bands a day's travel falls in.
 pub const BANDS: usize = DAY_BANDS_MIN.len() + 1;
 
+/// Band `band` of a day's travel (see [`DAY_BANDS_MIN`]) in words: "none", "under 15 min",
+/// "15–30 min", "120 min or more".
+pub fn band_words(band: usize) -> String {
+    match band {
+        0 => "none".to_owned(),
+        b if b >= DAY_BANDS_MIN.len() => format!("{:.0} min or more", DAY_BANDS_MIN[b - 1]),
+        1 => format!("under {:.0} min", DAY_BANDS_MIN[1]),
+        b => format!("{:.0}–{:.0} min", DAY_BANDS_MIN[b - 1], DAY_BANDS_MIN[b]),
+    }
+}
+
 /// How someone goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Mode {
@@ -425,6 +436,11 @@ mod tests {
         assert_eq!(y.days[Occupation::Young as usize][0], 1);
         assert!((y.minutes[Occupation::Fields as usize] - 62.0).abs() < 1e-9);
         assert_eq!(y.median_band(Occupation::Fields), Some(1));
+        let words: Vec<String> = (0..BANDS).map(band_words).collect();
+        assert_eq!(words[0], "none");
+        assert_eq!(words[1], "under 15 min");
+        assert_eq!(words[2], "15–30 min");
+        assert_eq!(words[BANDS - 1], "120 min or more");
         assert!(t.today.is_empty());
         // The household holds its three member-days, too few yet to say what its days are.
         assert_eq!(

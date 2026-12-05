@@ -127,6 +127,11 @@ test("a world made with neighbours has a settlement for each group", async ({ pa
       await expect(cellsOf("Fires helped").nth(i)).toHaveText(/in the past 30 days$/);
     }
     await expect(page.locator("#compare-body")).not.toContainText("Asking the host for");
+    // Travel (wire 1.121), from the wealth reply: none counted yet when it was read, or this
+    // year's minutes a day so far.
+    for (let i = 0; i < 2; i++) {
+      await expect(cellsOf("A day's travel").nth(i)).toHaveText(/^(none counted|[\d.]+ min a day, year 1 so far.*)$/);
+    }
     await page.locator("#compare-toggle").click();
     await expect(page.locator("#compare-body")).toBeHidden();
   } finally {

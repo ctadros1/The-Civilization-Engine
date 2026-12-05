@@ -1670,13 +1670,7 @@ impl TravelSeen {
     /// In words: each occupation's median and mean day of travel, the purposes most minutes went
     /// to, the modes' shares of trips, and the waits.
     pub fn words(&self) -> String {
-        use civ_agents::travel::{DAY_BANDS_MIN, Mode, Occupation};
-        let band = |b: usize| match b {
-            0 => "none".to_owned(),
-            b if b >= DAY_BANDS_MIN.len() => format!("{:.0} min or more", DAY_BANDS_MIN[b - 1]),
-            1 => format!("under {:.0} min", DAY_BANDS_MIN[1]),
-            b => format!("{:.0}–{:.0} min", DAY_BANDS_MIN[b - 1], DAY_BANDS_MIN[b]),
-        };
+        use civ_agents::travel::{Mode, Occupation, band_words as band};
         let mut parts = Vec::new();
         for (o, occ) in Occupation::ALL.iter().enumerate() {
             let row = &self.days[o];

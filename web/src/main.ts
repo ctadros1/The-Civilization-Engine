@@ -2198,6 +2198,8 @@ const hooks = {
               id: x.settlement,
               /** Its people a year (wire 1.118). */
               peopleYears: x.peopleYears,
+              /** Its travel, the year before and this year so far (wire 1.121). */
+              travel: x.travel,
             })),
           }
         : null,

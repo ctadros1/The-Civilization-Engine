@@ -101,7 +101,18 @@ import {
   spreadText,
   yearRows,
 } from "./wealth.js";
-import { peopleChartLabel, peopleLine, peopleSummary, peopleYearRows } from "./settlement-page.js";
+import {
+  peopleChartLabel,
+  peopleLine,
+  peopleSummary,
+  peopleYearRows,
+  travelGroupRows,
+  travelModesText,
+  travelPurposeRows,
+  travelSummary,
+  travelYearName,
+  yearOf,
+} from "./settlement-page.js";
 import { fuelText, monthRows, yearRows as weatherYearRows } from "./weather.js";
 import { HostError } from "./net/client.js";
 import { COMMAND_CONTROLS, handOverChoices, lockControls, mayCommand, roleWords } from "./viewers.js";
@@ -1792,6 +1803,8 @@ export function bindUi(store: Store, actions: Actions): void {
       wealthRead: state.wealth !== null,
       wealthError: state.wealthError,
       mapAvailable: state.mapAvailable,
+      // The year the clock is in: its travel is "so far".
+      thisYear: yearOf(state.snapshot?.clock?.minute ?? 0),
     };
   };
   const settlementPageNodes = (view: ReturnType<typeof settlementView>): Node[] => {
@@ -1885,6 +1898,76 @@ export function bindUi(store: Store, actions: Actions): void {
         el("p", {
           className: "aside",
           text: "Its people are counted at each year's end; none has ended here yet.",
+        }),
+      );
+    }
+    // Its travel, the year before and this year so far, as the kernel's tally holds it (wire 1.121).
+    nodes.push(el("h4", { text: "Travel" }));
+    const travel = w?.travel ?? [];
+    if (travel.length > 0) {
+      for (const y of [...travel].reverse()) {
+        const section = el(
+          "section",
+          { className: "travel-year" },
+          el("p", {
+            className: "record travel-summary",
+            text: `${travelYearName(y, view.thisYear)}: ${travelSummary(y)}`,
+          }),
+        );
+        const groups = travelGroupRows(y).map((r) =>
+          el("tr", {}, ...[r.group, r.days, r.minutes, r.median].map((v) => el("td", { text: v }))),
+        );
+        const purposes = travelPurposeRows(y).map((r) =>
+          el("tr", {}, ...[r.purpose, r.trips, r.minutes].map((v) => el("td", { text: v }))),
+        );
+        const head = (...hs: string[]) => el("thead", {}, el("tr", {}, ...hs.map((h) => el("th", { text: h }))));
+        section.append(
+          el(
+            "div",
+            { className: "table-scroll" },
+            el(
+              "table",
+              { className: "statements travel-groups" },
+              el("caption", { text: "By what their household lives by" }),
+              head("Who", "Days", "A day, on average", "Median day"),
+              el("tbody", {}, ...groups),
+            ),
+          ),
+        );
+        if (purposes.length > 0) {
+          section.append(
+            el(
+              "div",
+              { className: "table-scroll" },
+              el(
+                "table",
+                { className: "statements travel-purposes" },
+                el("caption", { text: "By what they went for" }),
+                head("Purpose", "Trips", "A day, over everyone's days"),
+                el("tbody", {}, ...purposes),
+              ),
+            ),
+          );
+        }
+        const modes = travelModesText(y);
+        if (modes) section.append(el("p", { className: "since travel-modes", text: modes }));
+        nodes.push(section);
+      }
+      nodes.push(
+        el("p", {
+          className: "aside",
+          text: "Each resident's day is counted at midnight, the minutes of every trip they set off on and of waits that lengthened one; a trip's minutes go to the purpose it set off for. Read with the wealth measures, so as of the month's start.",
+        }),
+      );
+    } else if (view.wealthError && !view.wealthRead) {
+      nodes.push(el("p", { className: "form-error", text: `Its travel could not be read: ${view.wealthError}` }));
+    } else if (!view.wealthRead) {
+      nodes.push(el("p", { className: "empty", text: "Asking the host…" }));
+    } else {
+      nodes.push(
+        el("p", {
+          className: "aside",
+          text: "No day of its people's travel is counted yet this year or last; each day is counted at midnight.",
         }),
       );
     }
@@ -2261,6 +2344,7 @@ export function bindUi(store: Store, actions: Actions): void {
       firms: state.firms,
       goods: state.welcome?.goods ?? [],
       services: state.services,
+      thisYear: yearOf(state.snapshot?.clock?.minute ?? 0),
     });
     const errors = [
       state.governmentError ? `the government: ${state.governmentError}` : "",

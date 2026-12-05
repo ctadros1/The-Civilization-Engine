@@ -211,6 +211,123 @@ pub fn people_years(
         .collect()
 }
 
+/// The years of a settlement's travel sent: the year before this one and this year so far.
+pub const TRAVEL_YEARS_SENT: i64 = 2;
+
+/// Settlement `settlement`'s travel (plan §8 34, eighth item; M8b slice CR) as the tally holds it,
+/// for the [`TRAVEL_YEARS_SENT`] years up to `this_year`, oldest first: those it counted a day of.
+pub fn travel_years(
+    travel: &civ_agents::travel::Travel,
+    settlement: PermanentId,
+    this_year: i64,
+) -> Vec<(i64, &civ_agents::travel::TravelYear)> {
+    (this_year + 1 - TRAVEL_YEARS_SENT..=this_year)
+        .filter_map(|y| {
+            travel
+                .years
+                .get(&(y, settlement))
+                .filter(|t| t.days.iter().flatten().any(|&n| n > 0))
+                .map(|t| (y, t))
+        })
+        .collect()
+}
+
+/// A purpose of travel in words: the behaviour of the activity gone for ("farm", "fetch water"),
+/// or "other".
+fn purpose_words(code: u8) -> String {
+    civ_agents::params::Behavior::ALL
+        .get(usize::from(code))
+        .map_or("other", |b| b.name())
+        .replace('_', " ")
+}
+
+fn travel_info<'a>(
+    fbb: &mut FlatBufferBuilder<'a>,
+    year: i64,
+    t: &civ_agents::travel::TravelYear,
+) -> WIPOffset<wire::TravelYear<'a>> {
+    use civ_agents::travel::{Mode, Occupation, band_words};
+    let days: u32 = t.days.iter().flatten().sum();
+    let per_day = |minutes: f64| {
+        if days == 0 {
+            0.0
+        } else {
+            (minutes / f64::from(days)) as f32
+        }
+    };
+    let groups: Vec<_> = Occupation::ALL
+        .iter()
+        .enumerate()
+        .filter_map(|(o, occupation)| {
+            let n: u32 = t.days[o].iter().sum();
+            (n > 0).then_some((o, *occupation, n))
+        })
+        .collect();
+    let groups: Vec<_> = groups
+        .into_iter()
+        .map(|(o, occupation, n)| {
+            let name = fbb.create_string(occupation.name());
+            let median = fbb.create_string(
+                &t.median_band(occupation)
+                    .map_or_else(String::new, band_words),
+            );
+            wire::TravelGroup::create(
+                fbb,
+                &wire::TravelGroupArgs {
+                    name: Some(name),
+                    days: n,
+                    minutes_a_day: (t.minutes[o] / f64::from(n)) as f32,
+                    median: Some(median),
+                },
+            )
+        })
+        .collect();
+    let groups = fbb.create_vector(&groups);
+    let mut purposes: Vec<(String, civ_agents::travel::Tally)> = t
+        .purposes
+        .iter()
+        .map(|(&code, &tally)| (purpose_words(code), tally))
+        .collect();
+    purposes.sort_by(|a, b| b.1.minutes.total_cmp(&a.1.minutes).then(a.0.cmp(&b.0)));
+    let tally = |fbb: &mut FlatBufferBuilder<'a>, name: &str, x: &civ_agents::travel::Tally| {
+        let name = fbb.create_string(name);
+        wire::TravelTally::create(
+            fbb,
+            &wire::TravelTallyArgs {
+                name: Some(name),
+                trips: x.trips,
+                minutes: x.minutes as f32,
+                minutes_a_day: per_day(x.minutes),
+            },
+        )
+    };
+    let purposes: Vec<_> = purposes
+        .iter()
+        .map(|(name, x)| tally(fbb, name, x))
+        .collect();
+    let purposes = fbb.create_vector(&purposes);
+    let modes: Vec<_> = Mode::ALL
+        .iter()
+        .zip(&t.modes)
+        .filter(|(_, x)| x.trips > 0)
+        .map(|(mode, x)| tally(fbb, mode.name(), x))
+        .collect();
+    let modes = fbb.create_vector(&modes);
+    wire::TravelYear::create(
+        fbb,
+        &wire::TravelYearArgs {
+            year,
+            days,
+            minutes_a_day: per_day(t.minutes.iter().sum()),
+            groups: Some(groups),
+            purposes: Some(purposes),
+            modes: Some(modes),
+            waits: t.waits.trips,
+            waited_min: t.waits.minutes as f32,
+        },
+    )
+}
+
 /// A `Response` with every settlement's wealth measures: as they stand, each household's (the
 /// most goods per head first), and at the end of each year. A settlement with nobody left keeps
 /// its history.
@@ -294,6 +411,12 @@ pub fn wealth_response(sim: &Sim) -> Vec<u8> {
                 })
                 .collect();
             let people_years = fbb.create_vector(&people_years);
+            // Its travel, the year before and this year so far (wire 1.121).
+            let travel: Vec<_> = travel_years(&sim.people.travel, id, year)
+                .into_iter()
+                .map(|(y, t)| travel_info(&mut fbb, y, t))
+                .collect();
+            let travel = fbb.create_vector(&travel);
             wire::SettlementWealth::create(
                 &mut fbb,
                 &wire::SettlementWealthArgs {
@@ -305,6 +428,7 @@ pub fn wealth_response(sim: &Sim) -> Vec<u8> {
                     loans: Some(loans),
                     coin: Some(coin),
                     people_years: Some(people_years),
+                    travel: Some(travel),
                 },
             )
         })

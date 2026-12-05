@@ -9,6 +9,7 @@ import { REACH_BANDS, reachBand } from "./coverage.js";
 import { formatDays, formatPercent, formatSimMinute } from "./format.js";
 import { labelText, membersText } from "./government.js";
 import { paymentsText } from "./market.js";
+import { travelCompareText } from "./settlement-page.js";
 import type {
   CoverageHome,
   CoverageInfo,
@@ -58,6 +59,8 @@ export interface CompareSources {
   /** Every settlement's homes under the help-at-a-fire lens (lens 2, settlement 0), which carries
    * each home's water too (null = not read yet). */
   services: CoverageInfo | null;
+  /** The year the clock is in: a settlement's travel this year is "so far". */
+  thisYear: number;
 }
 
 /** The polity seated at `settlement`: the one still deciding, else the latest to end. */
@@ -264,8 +267,16 @@ export function comparison(src: CompareSources): Comparison {
         row("Floor area", columns, (c) => measure(c, "Floor area")),
       ],
     });
+    // Its travel rides on the wealth reply (wire 1.121).
+    const travel = new Map(wealth.settlements.map((w) => [w.settlement, w.travel]));
+    groups.push({
+      heading: "Travel",
+      rows: [
+        row("A day's travel", columns, (c) => travelCompareText(travel.get(c.id) ?? [], src.thisYear) || "none counted"),
+      ],
+    });
   } else {
-    missing.push("the wealth measures");
+    missing.push("the wealth measures", "the travel tally");
   }
 
   const markets = src.markets;

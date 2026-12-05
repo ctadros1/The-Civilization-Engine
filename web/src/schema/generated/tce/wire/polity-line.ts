@@ -298,8 +298,18 @@ projectsLength():number {
   return offset ? this.bb!.__vector_len(this.bb_pos + offset) : 0;
 }
 
+held(index: number):bigint|null {
+  const offset = this.bb!.__offset(this.bb_pos, 66);
+  return offset ? this.bb!.readUint64(this.bb!.__vector(this.bb_pos + offset) + index * 8) : BigInt(0);
+}
+
+heldLength():number {
+  const offset = this.bb!.__offset(this.bb_pos, 66);
+  return offset ? this.bb!.__vector_len(this.bb_pos + offset) : 0;
+}
+
 static startPolityLine(builder:flatbuffers.Builder) {
-  builder.startObject(31);
+  builder.startObject(32);
 }
 
 static addPolity(builder:flatbuffers.Builder, polity:bigint) {
@@ -618,12 +628,28 @@ static startProjectsVector(builder:flatbuffers.Builder, numElems:number) {
   builder.startVector(4, numElems, 4);
 }
 
+static addHeld(builder:flatbuffers.Builder, heldOffset:flatbuffers.Offset) {
+  builder.addFieldOffset(31, heldOffset, 0);
+}
+
+static createHeldVector(builder:flatbuffers.Builder, data:bigint[]):flatbuffers.Offset {
+  builder.startVector(8, data.length, 8);
+  for (let i = data.length - 1; i >= 0; i--) {
+    builder.addInt64(data[i]!);
+  }
+  return builder.endVector();
+}
+
+static startHeldVector(builder:flatbuffers.Builder, numElems:number) {
+  builder.startVector(8, numElems, 8);
+}
+
 static endPolityLine(builder:flatbuffers.Builder):flatbuffers.Offset {
   const offset = builder.endObject();
   return offset;
 }
 
-static createPolityLine(builder:flatbuffers.Builder, polity:bigint, settlement:bigint, nameOffset:flatbuffers.Offset, foundedMinute:bigint, customOffset:flatbuffers.Offset, members:number, storeOffset:flatbuffers.Offset, storeKg:number, lawsOffset:flatbuffers.Offset, gatheringLaw:bigint, gatheringMinute:bigint, gatheringPresent:number, officesOffset:flatbuffers.Offset, labelOffset:flatbuffers.Offset, labelModifiersOffset:flatbuffers.Offset, labelWhyOffset:flatbuffers.Offset, labelConfidence:number, gatheringCasesOffset:flatbuffers.Offset, customHistoryOffset:flatbuffers.Offset, bodyMembers:number, factionsOffset:flatbuffers.Offset, petitionsOffset:flatbuffers.Offset, refusalsOffset:flatbuffers.Offset, revoltsOffset:flatbuffers.Offset, coupsOffset:flatbuffers.Offset, relationsOffset:flatbuffers.Offset, settlementsOffset:flatbuffers.Offset, endedOffset:flatbuffers.Offset, electionsOffset:flatbuffers.Offset, captureOffset:flatbuffers.Offset, projectsOffset:flatbuffers.Offset):flatbuffers.Offset {
+static createPolityLine(builder:flatbuffers.Builder, polity:bigint, settlement:bigint, nameOffset:flatbuffers.Offset, foundedMinute:bigint, customOffset:flatbuffers.Offset, members:number, storeOffset:flatbuffers.Offset, storeKg:number, lawsOffset:flatbuffers.Offset, gatheringLaw:bigint, gatheringMinute:bigint, gatheringPresent:number, officesOffset:flatbuffers.Offset, labelOffset:flatbuffers.Offset, labelModifiersOffset:flatbuffers.Offset, labelWhyOffset:flatbuffers.Offset, labelConfidence:number, gatheringCasesOffset:flatbuffers.Offset, customHistoryOffset:flatbuffers.Offset, bodyMembers:number, factionsOffset:flatbuffers.Offset, petitionsOffset:flatbuffers.Offset, refusalsOffset:flatbuffers.Offset, revoltsOffset:flatbuffers.Offset, coupsOffset:flatbuffers.Offset, relationsOffset:flatbuffers.Offset, settlementsOffset:flatbuffers.Offset, endedOffset:flatbuffers.Offset, electionsOffset:flatbuffers.Offset, captureOffset:flatbuffers.Offset, projectsOffset:flatbuffers.Offset, heldOffset:flatbuffers.Offset):flatbuffers.Offset {
   PolityLine.startPolityLine(builder);
   PolityLine.addPolity(builder, polity);
   PolityLine.addSettlement(builder, settlement);
@@ -656,6 +682,7 @@ static createPolityLine(builder:flatbuffers.Builder, polity:bigint, settlement:b
   PolityLine.addElections(builder, electionsOffset);
   PolityLine.addCapture(builder, captureOffset);
   PolityLine.addProjects(builder, projectsOffset);
+  PolityLine.addHeld(builder, heldOffset);
   return PolityLine.endPolityLine(builder);
 }
 }

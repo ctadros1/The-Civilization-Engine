@@ -311,6 +311,8 @@ describe("the government on the wire", () => {
           "A granary raised together because the common store spoiled with no storehouse to keep it: proposed by Ada on 3 May of year 2; laid out on 9 May of year 2; 212 of 533 hours given by 4 households; stalled since 2 October of year 2, nobody having worked on it since 30 May of year 2.",
         ),
       ]),
+      // Wire 1.120: the settlement it took in, by id.
+      W.PolityLine.createHeldVector(b, [301n]),
     );
     const polities = W.Government.createPolitiesVector(b, [polity]);
     const siege = W.SiegeLine.createSiegeLine(
@@ -385,6 +387,7 @@ describe("the government on the wire", () => {
     ]);
     expect(p.settlements).toHaveLength(2);
     expect(p.settlements[1]).toContain("by annexation");
+    expect(p.held).toEqual([301]);
     expect(p.ended).toBe("");
     expect(p.capture).toEqual([
       "Talia's organization: 2 of the 3 laws passed since it was founded were proposed by its members; 5 stood for them, 2 of them its members",

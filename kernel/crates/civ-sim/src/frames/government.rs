@@ -1293,6 +1293,10 @@ pub fn government_response(sim: &Sim) -> Vec<u8> {
             .map(|w| fbb.create_string(w))
             .collect();
         let projects = fbb.create_vector(&projects);
+        // The settlements it took in, by id, each the one its words name after the seat (wire
+        // 1.120).
+        let held: Vec<u64> = polity.held.iter().map(|h| h.settlement.get()).collect();
+        let held = fbb.create_vector(&held);
         list.push(wire::PolityLine::create(
             &mut fbb,
             &wire::PolityLineArgs {
@@ -1327,6 +1331,7 @@ pub fn government_response(sim: &Sim) -> Vec<u8> {
                 elections: Some(elections),
                 capture: Some(capture),
                 projects: Some(projects),
+                held: Some(held),
             },
         ));
     }

@@ -1257,6 +1257,11 @@ export interface PolityLine {
    * host).
    */
   projects: string[];
+  /**
+   * Wire 1.120 (plan §8 34, first item): the settlements it took in, by id, in the order taken;
+   * `held[i]` is the one `settlements[i + 1]` words ([] for none, and from an older host).
+   */
+  held: number[];
 }
 
 /** One election of a council (wire 1.77), in the kernel's words. */
@@ -5438,6 +5443,7 @@ function governmentInfo(w: W.Government): GovernmentInfo {
       }),
       capture: Array.from({ length: p.captureLength() }, (_, k) => p.capture(k) ?? ""),
       projects: Array.from({ length: p.projectsLength() }, (_, k) => p.projects(k) ?? ""),
+      held: Array.from({ length: p.heldLength() }, (_, k) => Number(p.held(k) ?? 0n)),
     });
   }
   const sieges: SiegeLine[] = [];

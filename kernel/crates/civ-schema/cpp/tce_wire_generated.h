@@ -21329,7 +21329,8 @@ struct PolityLine FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_ENDED = 58,
     VT_ELECTIONS = 60,
     VT_CAPTURE = 62,
-    VT_PROJECTS = 64
+    VT_PROJECTS = 64,
+    VT_HELD = 66
   };
   uint64_t polity() const {
     return GetField<uint64_t>(VT_POLITY, 0);
@@ -21424,6 +21425,9 @@ struct PolityLine FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>> *projects() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>> *>(VT_PROJECTS);
   }
+  const ::flatbuffers::Vector<uint64_t> *held() const {
+    return GetPointer<const ::flatbuffers::Vector<uint64_t> *>(VT_HELD);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -21495,6 +21499,8 @@ struct PolityLine FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyOffset(verifier, VT_PROJECTS) &&
            verifier.VerifyVector(projects()) &&
            verifier.VerifyVectorOfStrings(projects()) &&
+           VerifyOffset(verifier, VT_HELD) &&
+           verifier.VerifyVector(held()) &&
            verifier.EndTable();
   }
 };
@@ -21596,6 +21602,9 @@ struct PolityLineBuilder {
   void add_projects(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> projects) {
     fbb_.AddOffset(PolityLine::VT_PROJECTS, projects);
   }
+  void add_held(::flatbuffers::Offset<::flatbuffers::Vector<uint64_t>> held) {
+    fbb_.AddOffset(PolityLine::VT_HELD, held);
+  }
   explicit PolityLineBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -21639,13 +21648,15 @@ inline ::flatbuffers::Offset<PolityLine> CreatePolityLine(
     ::flatbuffers::Offset<::flatbuffers::String> ended = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::ElectionLine>>> elections = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> capture = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> projects = 0) {
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> projects = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<uint64_t>> held = 0) {
   PolityLineBuilder builder_(_fbb);
   builder_.add_gathering_minute(gathering_minute);
   builder_.add_gathering_law(gathering_law);
   builder_.add_founded_minute(founded_minute);
   builder_.add_settlement(settlement);
   builder_.add_polity(polity);
+  builder_.add_held(held);
   builder_.add_projects(projects);
   builder_.add_capture(capture);
   builder_.add_elections(elections);
@@ -21712,7 +21723,8 @@ inline ::flatbuffers::Offset<PolityLine> CreatePolityLineDirect(
     const char *ended = nullptr,
     const std::vector<::flatbuffers::Offset<tce::wire::ElectionLine>> *elections = nullptr,
     const std::vector<::flatbuffers::Offset<::flatbuffers::String>> *capture = nullptr,
-    const std::vector<::flatbuffers::Offset<::flatbuffers::String>> *projects = nullptr) {
+    const std::vector<::flatbuffers::Offset<::flatbuffers::String>> *projects = nullptr,
+    const std::vector<uint64_t> *held = nullptr) {
   auto name__ = name ? _fbb.CreateString(name) : 0;
   auto custom__ = custom ? _fbb.CreateString(custom) : 0;
   auto store__ = store ? _fbb.CreateString(store) : 0;
@@ -21734,6 +21746,7 @@ inline ::flatbuffers::Offset<PolityLine> CreatePolityLineDirect(
   auto elections__ = elections ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::ElectionLine>>(*elections) : 0;
   auto capture__ = capture ? _fbb.CreateVector<::flatbuffers::Offset<::flatbuffers::String>>(*capture) : 0;
   auto projects__ = projects ? _fbb.CreateVector<::flatbuffers::Offset<::flatbuffers::String>>(*projects) : 0;
+  auto held__ = held ? _fbb.CreateVector<uint64_t>(*held) : 0;
   return tce::wire::CreatePolityLine(
       _fbb,
       polity,
@@ -21766,7 +21779,8 @@ inline ::flatbuffers::Offset<PolityLine> CreatePolityLineDirect(
       ended__,
       elections__,
       capture__,
-      projects__);
+      projects__,
+      held__);
 }
 
 struct ElectionLine FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {

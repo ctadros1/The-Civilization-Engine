@@ -1,12 +1,17 @@
 // Settlements side by side (plan §2's "Comparison" pillar; §8 33, ninth): one column a
 // settlement, joining what the observer already reads: the snapshot's settlements, each polity,
-// the wealth measures, the markets and the workshops. Pure functions; the kernel measures and
-// words everything, and this only lines the pieces up. Nothing here is a new figure.
+// the wealth measures, the markets and the workshops; and (§8 34, first item) each home's water
+// and help at a fire from the lens query, and the polity a settlement taken in lives under. Pure
+// functions; the kernel measures and words everything, and this only lines the pieces up and
+// counts homes. Nothing here is a new figure.
 
+import { REACH_BANDS, reachBand } from "./coverage.js";
 import { formatDays, formatPercent, formatSimMinute } from "./format.js";
 import { labelText, membersText } from "./government.js";
 import { paymentsText } from "./market.js";
 import type {
+  CoverageHome,
+  CoverageInfo,
   FirmBrief,
   GoodInfo,
   GovernmentInfo,
@@ -50,12 +55,93 @@ export interface CompareSources {
   markets: MarketInfo[] | null;
   firms: FirmBrief[] | null;
   goods: GoodInfo[];
+  /** Every settlement's homes under the help-at-a-fire lens (lens 2, settlement 0), which carries
+   * each home's water too (null = not read yet). */
+  services: CoverageInfo | null;
 }
 
 /** The polity seated at `settlement`: the one still deciding, else the latest to end. */
 export function polityAt(government: GovernmentInfo, settlement: number): PolityLine | null {
   const seated = government.polities.filter((p) => p.settlement === settlement);
   return seated.find((p) => !p.ended) ?? seated[seated.length - 1] ?? null;
+}
+
+/** The polity still deciding that took `settlement` in, with its words for it ("Ashford, taken in
+ * on 9 June of year 12 from Ashford's polity, by annexation"): null when none did (wire 1.120). */
+export function heldBy(
+  government: GovernmentInfo,
+  settlement: number,
+): { polity: PolityLine; words: string } | null {
+  for (const p of government.polities) {
+    if (p.ended || p.settlement === settlement) continue;
+    const i = p.held.indexOf(settlement);
+    if (i >= 0) return { polity: p, words: p.settlements[i + 1] ?? "" };
+  }
+  return null;
+}
+
+/** The polity `settlement` lives under: "its own", "no polity", or, taken in by another,
+ * "Oakholt's polity (Council community): taken in on 9 June of year 12 from Ashford's polity, by
+ * annexation", the kernel's words without the settlement's own name before them. */
+export function livesUnderText(government: GovernmentInfo, settlement: number, name: string): string {
+  const held = heldBy(government, settlement);
+  if (held) {
+    const label = held.polity.label ? ` (${held.polity.label})` : "";
+    const prefix = `${name}, `;
+    const how = held.words.startsWith(prefix) ? held.words.slice(prefix.length) : held.words;
+    return `${held.polity.name}'s polity${label}${how ? `: ${how}` : ""}`;
+  }
+  const own = polityAt(government, settlement);
+  return own && !own.ended ? "its own" : "no polity";
+}
+
+function homesWords(n: number): string {
+  return n === 1 ? "1 home" : `${n} homes`;
+}
+
+/** Could reach, in the Water lens's bands: "of 20 homes: 12 within a minute's walk, 6 within 5
+ * minutes, 2 none within 60 minutes' walk"; "no homes". */
+export function waterReachText(homes: CoverageHome[], limitMin: number): string {
+  if (homes.length === 0) return "no homes";
+  const bands = new Array<number>(REACH_BANDS.length).fill(0);
+  let none = 0;
+  for (const h of homes) {
+    const b = reachBand(h.nearest?.minutes ?? null);
+    if (b < 0) none += 1;
+    else bands[b]! += 1;
+  }
+  const parts = REACH_BANDS.map((b, i) => (bands[i]! > 0 ? `${bands[i]} ${b.label}` : "")).filter((x) => x);
+  if (none > 0) parts.push(`${none} none within ${Math.round(limitMin)} minutes' walk`);
+  return `of ${homesWords(homes.length)}: ${parts.join(", ")}`;
+}
+
+/** Did come, by right: "5 of 20 homes drew at a well by right in the past 30 days"; "" with no
+ * homes. A well by right is their polity's or their kin's (wire code 2). */
+export function drewByRightText(homes: CoverageHome[], days: number): string {
+  if (homes.length === 0) return "";
+  const n = homes.filter((h) => h.drew.some((s) => s.kind === 2)).length;
+  return `${n === 0 ? "none" : n} of ${homesWords(homes.length)} drew at a well by right in the past ${days} days`;
+}
+
+/** Help at a fire now, from the kernel's probe: "18 of 20 homes have an adult within five
+ * minutes; 15 have water by right or a stored load"; "" with no homes or no probe. */
+export function fireHelpNowText(homes: CoverageHome[]): string {
+  const probed = homes.filter((h) => h.fireHelp);
+  if (probed.length === 0) return "";
+  const adults = probed.filter((h) => h.fireHelp!.adultsNow > 0).length;
+  const water = probed.filter((h) => h.fireHelp!.waterAvailable).length;
+  return `${adults} of ${homesWords(probed.length)} have an adult within five minutes; ${water} have water by right or a stored load`;
+}
+
+/** Help at a fire that did come: "3 of 4 times a fire reached a home, someone worked at it, in the
+ * past 30 days"; "no fire reached a home in the past 30 days"; "" with no homes or no probe. */
+export function fireHelpedText(homes: CoverageHome[], days: number): string {
+  const probed = homes.filter((h) => h.fireHelp);
+  if (probed.length === 0) return "";
+  const fires = probed.reduce((n, h) => n + h.fireHelp!.fireEpisodes, 0);
+  const helped = probed.reduce((n, h) => n + h.fireHelp!.helpedEpisodes, 0);
+  if (fires === 0) return `no fire reached a home in the past ${days} days`;
+  return `${helped} of ${fires} time${fires === 1 ? "" : "s"} a fire reached a home, someone worked at it, in the past ${days} days`;
 }
 
 /** Laws in force: "none", "1 law", "3 laws". */
@@ -133,6 +219,7 @@ export function comparison(src: CompareSources): Comparison {
       heading: "Government",
       rows: [
         row("Called", columns, (c) => of(c, (p) => labelText(p) || "not yet named")),
+        row("Lives under", columns, (c) => livesUnderText(government, c.id, c.name)),
         row("Decides by", columns, (c) =>
           of(c, (p) => (p.ended ? `decides no more: ${p.ended}` : p.custom)),
         ),
@@ -213,6 +300,24 @@ export function comparison(src: CompareSources): Comparison {
     groups.push({ heading: "Economy", rows });
   } else {
     missing.push("the markets", "the workshops");
+  }
+
+  const services = src.services;
+  if (services) {
+    const homes = new Map<number, CoverageHome[]>(columns.map((c) => [c.id, []]));
+    for (const h of services.homes) homes.get(h.settlement)?.push(h);
+    const of = (c: CompareColumn) => homes.get(c.id) ?? [];
+    groups.push({
+      heading: "Services",
+      rows: [
+        row("Water within reach", columns, (c) => waterReachText(of(c), services.limitMin)),
+        row("Drew by right", columns, (c) => drewByRightText(of(c), services.days)),
+        row("Help at a fire now", columns, (c) => fireHelpNowText(of(c))),
+        row("Fires helped", columns, (c) => fireHelpedText(of(c), services.days)),
+      ],
+    });
+  } else {
+    missing.push("the services");
   }
 
   groups.push({

@@ -14749,7 +14749,16 @@ and M6a gives rivers a daily flow.
         `population/market.rs`'s `food_short` measures a household's shortage as
         `best_job`'s did, so it is always 0, and its callers are inert (a hungry buyer's lean,
         a second market reading, a check in `money.rs`). The same one-line fix would move market
-        prices, so it is measured on its own with a long run.
+        prices, so it is measured on its own with a long run. **Built on scratch
+        `claude/food-short` (2026-12-05, an agent's: `b1b16549` the fix, `03034374` three scenes
+        moved, `dcc15ca1` its §9 entry), held off verification until measured:** the fault was
+        wider than this item said: every food offer was closed to a hungry buyer
+        (`short_kcal <= 0`), so no household ever bought food from another, at a door or by
+        report, and money was never offered for food. All 90 civ-sim targets pass with the fix
+        and its moved scenes (sellers fed to their keep; the hand-set reaper on world 1),
+        assertions unchanged. Being measured by homelab run 47496763626 (the dashboard alone,
+        identity 3c, against 47462630699); it is taken once that reads sound and the chain on
+        verification's head is green without it.
     13. *Three exact serial cuts the planning profile found* (§9 "ADR-0032's midnight
         preparation measured: not worth it", "Not closed"; speed, ADR-0028 §1; medium; no gate
         risk if digest-equal): the kept field site re-checked at each of ~29,000 weighings a day

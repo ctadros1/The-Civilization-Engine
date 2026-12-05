@@ -14907,6 +14907,17 @@ and M6a gives rivers a daily flow.
         catch" exactly when the kernel says so.
     11. *The record caps and the room for ties at fifty years on generator 2* (records; small;
         homelab if the saves were not kept).
+        **Read (2026-12-05, `--caps` and `--ties` on each world's last save, year 51 month 4,
+        of 47462630699, generator 2):** ties: at the room of 48 75, 39, 73, 81 and 105 adults
+        (84, 37, 100, 100 and 100 %), as the three paired dashboards found when the room was
+        kept (§8 32's fourteenth). Receipts: the ring of 64 full for everyone, as a ring is; no
+        kept decision's chosen option holds eight considerations. The chronicle: 11,180 to
+        30,754 entries (11 to 31 % of ADR-0003's 100,000). **Grievances: the cap binds in world
+        5** (320 held by 45 people, 36 of them, 80 %, at the cap of eight; world 3 3 of 73;
+        worlds 1, 2 and 4 none): ADR-0016's "the caps on records bind measured behaviour" is
+        met for the first time. World 5 is the world whose council never sat after year 4
+        (fourteenth), so its unheard cases are the likely source; whether the cap changes a
+        choice is read after the council fix, before the cap is touched (fifteenth).
     12. *The NUDGE revisits the dashboard cannot read: one probe, one run* (probe; small to
         medium; homelab; added 2026-12-05 from the second). Counters on a scratch branch from
         the head, never saved and read by no decision (every save section's digest but `meta`
@@ -14973,6 +14984,10 @@ and M6a gives rivers a daily flow.
         2026-12-05 from 12 (d)): a case goes unheard when none of those drawn comes to the
         evening's sitting; whether that is the season (cases brought at the harvest, when the
         drawn are in the fields), the forum's rule, or a fault in the sitting's draw or pull.
+    15. *Whether the grievance cap changes choices where it binds* (probe; small; after
+        fourteenth's fix is measured): in world 5's saves, live a year from year 50 with the
+        cap at eight and at sixteen and compare joining, standing, voting and leaving; first
+        read whether the council fix's dashboard still has holders at the cap.
     **Checked and left out:** the river-edge fix and ferrying, and the Price convergence
     criterion (the owner's); the rest of Gate C's walking gap (ADR-0032's finer household day,
     the owner's; 8 is the part that is not); the grey rows (too few settlements, no researched

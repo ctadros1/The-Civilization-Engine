@@ -32,6 +32,7 @@ pub mod build;
 pub mod caution;
 pub mod climb;
 pub mod coin;
+pub mod cost_split;
 pub mod condition;
 pub mod consignments;
 pub mod contagion;

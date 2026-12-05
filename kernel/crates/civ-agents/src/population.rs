@@ -3036,6 +3036,7 @@ impl Population {
         field_key: PermanentId,
         crop: &CropParams,
     ) -> Option<Site> {
+        let _cost = crate::cost_split::time(crate::cost_split::FIELD);
         let day = ctx.now.day_index();
         let home = self.homes.get(&field_key)?;
         // The walking the cells in reach were timed on: a site found against other walking (a
@@ -3856,6 +3857,7 @@ impl Population {
         labour_per_day: f64,
         home: Option<f64>,
     ) -> Result<NewHome, Unbuilt> {
+        let _cost = crate::cost_split::time(crate::cost_split::BUILD);
         let catalog = ctx.catalog;
         let day = ctx.now.day_index();
         let programs = self.home_programs(ctx, &hh.members);

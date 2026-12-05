@@ -255,6 +255,8 @@ fn main() {
     let counts_before = sim.people().route_counts;
     let views_before = sim.people().view_counts;
     let hire_before = sim.people().hire_tally();
+    // SCRATCH (§8 36, seventh): the cost split, from the measured days only.
+    let _ = civ_agents::cost_split::take();
     for day in 1..=a.days {
         let t = Instant::now();
         if day > a.profile_after && a.profile_after > 0 {
@@ -293,6 +295,26 @@ fn main() {
         }
     }
     let total = lived.elapsed().as_secs_f64();
+    if civ_agents::cost_split::on() {
+        let split = civ_agents::cost_split::take();
+        println!(
+            "cost split over {} days, {:.1} ms a day; crossings {} (open {}), enclosures {}:",
+            a.days,
+            total * 1000.0 / f64::from(a.days),
+            sim.land().crossings.list.len(),
+            sim.land().crossings.list.iter().filter(|c| c.open()).count(),
+            sim.land().enclosures.list.len(),
+        );
+        for (k, (ns, calls)) in split.iter().enumerate() {
+            println!(
+                "  {:<70} {:>9.2} ms a day {:>7.3} % {:>10} calls",
+                civ_agents::cost_split::NAMES[k],
+                *ns as f64 / 1e6 / f64::from(a.days),
+                *ns as f64 / 1e7 / total,
+                calls
+            );
+        }
+    }
     if a.digest {
         use std::hash::{DefaultHasher, Hash, Hasher};
         for section in persist::encode_sections(&sim) {

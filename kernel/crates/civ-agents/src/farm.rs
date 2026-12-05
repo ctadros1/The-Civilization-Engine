@@ -748,6 +748,7 @@ pub fn breakable_in_reach(
     reach: &TravelField,
     params: &PeopleParams,
 ) -> Vec<(u32, f32)> {
+    let _cost = crate::cost_split::time(crate::cost_split::BREAK);
     let max_s = (params.farm.max_walk_minutes * 60.0) as f32;
     // Cells in reach, in a fixed order (the field's own order is not stable).
     let mut cells: Vec<(u32, f32)> = reach
@@ -841,6 +842,7 @@ pub fn find_site(
     key: &[u64],
     placeholder: PermanentId,
 ) -> Option<Site> {
+    let _cost = crate::cost_split::time(crate::cost_split::FIND);
     let w = map.width as usize;
     let habitat = |cell: usize| {
         let p = land.patches.of_cell(cell, map.width);

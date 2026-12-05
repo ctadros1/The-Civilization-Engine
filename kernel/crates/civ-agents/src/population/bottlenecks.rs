@@ -107,6 +107,7 @@ impl Population {
         from_min: f32,
         skip: Option<Facility>,
     ) {
+        let _cost = crate::cost_split::time(crate::cost_split::WALK);
         self.facilities_now(ctx);
         let Some(pending) = self
             .people
@@ -140,6 +141,7 @@ impl Population {
     /// A walker reaches the bottleneck their walk was bound for: they pass at its next free slot,
     /// and a wait of a minute or more holds them at its approach and re-times the rest of the walk.
     pub(super) fn reach_bottleneck(&mut self, ctx: &mut Ctx, h: Handle<Person>) {
+        let _cost = crate::cost_split::time(crate::cost_split::WALK);
         let now = ctx.now;
         let Some(p) = self.people.get(h) else {
             return;
@@ -211,6 +213,7 @@ impl Population {
     /// Lets go of facilities' directions nobody waits at, tallies long faded and waits households
     /// no longer hold (with the day's other forgetting).
     pub(super) fn forget_traffic(&mut self, ctx: &Ctx, day: i64) {
+        let _cost = crate::cost_split::time(crate::cost_split::WALK);
         let half = ctx.params.places.use_half_life_days;
         let now_s = ctx.now.minutes() as f64 * 60.0;
         let hh = &self.hh_index;

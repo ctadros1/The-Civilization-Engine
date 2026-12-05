@@ -262,6 +262,7 @@ impl Population {
         minutes: &mut Vec<f32>,
         from_door: bool,
     ) -> Option<f64> {
+        let _cost = crate::cost_split::time(crate::cost_split::CART);
         let narrow: Vec<bool> = cells
             .iter()
             .map(|&c| {

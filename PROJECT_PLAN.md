@@ -14883,6 +14883,13 @@ and M6a gives rivers a daily flow.
        the household day's company and sleep fixes, flood peak, fire danger and Travel.
     5. *The three serial cuts: gate100k's digests and node3's bench against M9* (speed; small;
        homelab; the bench on `00af50e9` dispatched 2026-12-05).
+       **Benched (2026-12-05, homelab 47532155746 on node3, `00af50e9` against M9's close
+       `31439f4e`):** village500 1.054, three400 1.170, ten60 0.940, gate100k 0.894 (against
+       1.108, 1.104, 0.844 and 1.058 before generator 2 and the cuts): the 100,000 a tenth
+       faster than M9, as the cuts' 15.7 % at 10,000 promised; three400 the slowest it has read,
+       on generator 2's other worlds (1,208 people against 1,209), so not comparable one to one;
+       no budget of §4.4 is crossed. gate100k's digests were not compared (the bench reads
+       time only): still open.
     6. *The next exact cuts §9 lists "Not closed"* (speed; medium; after 5): the purchase's
        walk of every offer and its sort, the field search's key, `find_site`'s homes,
        `mend_asks_today`'s scan of every building; each digest-equal, timed on the 10,000.

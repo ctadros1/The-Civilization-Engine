@@ -265,6 +265,13 @@ fn main() {
         }
         let ms = t.elapsed().as_secs_f64() * 1000.0;
         days_ms.push(ms);
+        // SCRATCH probe: the household day's timers, seconds and counts.
+        {
+            let (secs, counts) = civ_agents::probe::take();
+            let s: Vec<String> = secs.iter().map(|x| format!("{x:.4}")).collect();
+            let c: Vec<String> = counts.iter().map(u64::to_string).collect();
+            println!("probe {day} {:.4} | {} | {}", ms / 1000.0, s.join(" "), c.join(" "));
+        }
         if a.digest {
             for (p, list) in &sim.people().seen_away {
                 sights.extend(list.iter().map(|b| (p.get(), b.get())));

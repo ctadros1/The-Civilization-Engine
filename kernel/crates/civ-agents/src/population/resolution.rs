@@ -523,6 +523,25 @@ impl Population {
             .filter(|s| !self.held.contains(s))
             .collect();
         self.resolving = true;
+        // SCRATCH probe: each household's field-site inputs as the day starts.
+        crate::probe::new_day();
+        for &s in &settlements {
+            let ids: Vec<PermanentId> = self.households_in(s).map(|x| x.id).collect();
+            for id in ids {
+                let Some(hh) = self.household(id).cloned() else {
+                    continue;
+                };
+                // Timed (slots 6-8): the day's first use of the field is here, not in a weighing.
+                crate::probe::set_on(true);
+                let (field_key, _) = self.walking_field_of(ctx, (hh.id, hh.settlement, hh.home));
+                crate::probe::set_on(false);
+                let ground = self.homes.get(&field_key).and_then(|f| f.site_ground);
+                let homes = self.site_homes(ctx.land, &hh);
+                crate::probe::set_midnight_input(hh.id.get(), super::site_inputs(ctx.land, ground, &homes));
+            }
+        }
+        crate::probe::set_on(true);
+        let probe_day = crate::probe::t(0);
         for s in settlements {
             let mut company: Vec<(PermanentId, u32, u32)> = Vec::new();
             // Each member's minutes from waking to the next midnight away from company and at the
@@ -562,7 +581,7 @@ impl Population {
                     let noon = (sun.0 + sun.1) / 2;
                     let afternoon = self.plan_evening(ctx, h, midnight.plus_minutes(noon));
                     let evening = self.plan_evening(ctx, h, midnight.plus_minutes(sun.1 + 60));
-                    self.eat(ctx, h, id);
+                    { let _probe = crate::probe::t(17); self.eat(ctx, h, id); }
                     let Some(plan) = plan else {
                         continue;
                     };
@@ -718,6 +737,7 @@ impl Population {
                 }
             }
             // The works' machines whose crews came today run (M10a slice DT).
+            let probe_after = crate::probe::t(18);
             self.run_held_crews(ctx);
             // Those who worked beside a knower of their household learn by the hours both gave
             // (M10c slice EB).
@@ -734,6 +754,7 @@ impl Population {
             // the day's pool there; the household's at home, at meals, for hours no block took
             // and for the night's start; none away or walking. Set once the day is lived, it is
             // settled from waking to the next midnight.
+            drop(probe_after);
             let social = &params.social;
             let hearth_q =
                 (social.quality_per_companion * pool.len().saturating_sub(1) as f64).min(1.0);
@@ -748,6 +769,8 @@ impl Population {
             }
         }
         self.resolving = false;
+        drop(probe_day);
+        crate::probe::set_on(false);
     }
 
     /// Person `h` scored as they would stand at `at`, in the evening, with their needs then put
@@ -787,6 +810,7 @@ impl Population {
     /// Person `h` scored as at their first decision of the day at `wake` (ADR-0032 §2): what
     /// [`Self::decide`] would weigh, with nothing chosen, drawn or begun.
     fn plan_day(&mut self, ctx: &mut Ctx, h: Handle<Person>, wake: SimTime) -> Option<Planned> {
+        let _probe = crate::probe::t(1);
         let at = ctx.now;
         ctx.now = wake;
         self.planning = true;
@@ -807,6 +831,7 @@ impl Population {
         site: Option<Site>,
         hh: &Household,
     ) {
+        let _probe = crate::probe::t(13);
         self.take_up(ctx, h, cand, site, hh, None, None);
         let Some(version) = self.people.get(h).map(|p| p.act.version) else {
             return;

@@ -2877,6 +2877,7 @@ impl Population {
         ctx: &Ctx,
         (id, settlement, home): (PermanentId, Option<PermanentId>, (f32, f32)),
     ) -> (PermanentId, Option<(f32, f32)>) {
+        let _probe = crate::probe::t(6);
         let hearth = settlement.and_then(|s| {
             ctx.land
                 .settlements
@@ -2941,6 +2942,7 @@ impl Population {
             && f.cell == cell
             && f.rev == rev
         {
+            let _probe_day = crate::probe::t(8);
             f.breakable = farm::breakable_in_reach(
                 ctx.map,
                 ctx.nav,
@@ -2958,6 +2960,7 @@ impl Population {
         }
         let reach = Self::field_reach_seconds(ctx.catalog);
         let wear = &ctx.land.wear;
+        let _probe_new = crate::probe::t(7);
         let field = ctx
             .nav
             .travel_field(&ctx.map.elevation, cell, reach, &|c| wear.factor(c));
@@ -2999,6 +3002,7 @@ impl Population {
         field_key: PermanentId,
         crop: &CropParams,
     ) -> Option<Site> {
+        let _probe = crate::probe::t(2);
         let day = ctx.now.day_index();
         let home = self.homes.get(&field_key)?;
         // The walking the cells in reach were timed on: a site found against other walking (a
@@ -3029,6 +3033,7 @@ impl Population {
             self.sites.insert(hh.id, (day, walked, inputs, site, stamp));
             return site;
         }
+        let probe_fs = std::time::Instant::now();
         let site = farm::find_site(
             ctx.map,
             ctx.nav,
@@ -3041,6 +3046,7 @@ impl Population {
             &[ctx.seed, farm::PURPOSE_SITE, hh.id.get(), day as u64],
             hh.id,
         );
+        { let e = probe_fs.elapsed().as_secs_f64(); crate::probe::add(3, e); if crate::probe::midnight_input(hh.id.get()) == Some(inputs) { crate::probe::add(19, e); } }
         self.sites.insert(hh.id, (day, walked, inputs, site, stamp));
         site
     }
@@ -3364,6 +3370,7 @@ impl Population {
         field_key: PermanentId,
         labour_per_day: f64,
     ) -> Result<HomePlan, Reason> {
+        let _probe = crate::probe::t(4);
         let catalog = ctx.catalog;
         let dwelling = |b: &Building| catalog.is_dwelling(&b.spec.program);
         // The floor of the finished home it lives in, if it has one (a ruin is none).
@@ -3492,6 +3499,7 @@ impl Population {
         labour_per_day: f64,
         home: Option<f64>,
     ) -> Option<NewHome> {
+        let _probe = crate::probe::t(21);
         let day = ctx.now.day_index();
         let site = self.new_building(ctx, hh, hearth, field_key, labour_per_day, home);
         if site.as_ref().err() == Some(&Unbuilt::NoGround) {
@@ -3550,6 +3558,7 @@ impl Population {
                 })
         };
         if let Some(found) = kept {
+            crate::probe::add(20, 0.0);
             #[cfg(debug_assertions)]
             {
                 let fresh = search();
@@ -3567,7 +3576,7 @@ impl Population {
             }
             return found;
         }
-        let found = search();
+        let found = { let _probe = crate::probe::t(5); search() };
         let mut grounds = self
             .home_grounds
             .lock()
@@ -3602,6 +3611,7 @@ impl Population {
         hh: &Household,
         asking: &[PermanentId],
     ) -> Option<HomePlan> {
+        let _probe = crate::probe::t(22);
         let catalog = ctx.catalog;
         let day = ctx.now.day_index();
         for &a in asking {
@@ -4818,8 +4828,10 @@ impl Population {
         // hands (`fields_moved`), it was otherwise found afresh only at midnight, and every
         // decision until then read every field in the world instead (§8 24, seventh: an exact
         // cut, ADR-0028 §1; a function of the fields alone, and nothing when it is current).
+        let probe_ix = crate::probe::t(12);
         self.index_fields(ctx.land);
         self.index_hired(ctx);
+        drop(probe_ix);
         // A household that gave up moves today: its members take up the move (the giving-up
         // brief §3.4).
         if self.take_the_move(ctx, h) {
@@ -6396,6 +6408,7 @@ impl Population {
             Some(me) => self.visit_options(ctx, me, hh_id, field_key, visit_max_min, dark),
             None => Vec::new(),
         };
+        let probe_cand = crate::probe::t(10);
         let (cands, excluded) = decide::candidates(
             &catalog.activities,
             &params.decision,
@@ -6414,6 +6427,7 @@ impl Population {
             &take,
             &visits,
         );
+        drop(probe_cand);
         if ctx.approx.household_view {
             self.views.insert(hh_id, hh_view.kept());
         }
@@ -7071,6 +7085,7 @@ impl Population {
         key: (u32, u32),
         cache_max: usize,
     ) -> (Option<CachedRoute>, bool) {
+        let probe_asked = crate::probe::route_asked(key);
         let (from_cell, to_cell) = (key.0 as usize, key.1 as usize);
         let wear = &ctx.land.wear;
         let mut exhausted = false;
@@ -7086,6 +7101,7 @@ impl Population {
         match self.routes.get(&key) {
             Some(known) => (known.clone(), false),
             None => {
+                let probe_t0 = std::time::Instant::now();
                 // Planned on the paths as last surveyed; with no worn ground the search can
                 // assume off-trail walking everywhere and stays tight. Where people walk,
                 // landmarks bound it more tightly still (M5a slice AL).
@@ -7133,6 +7149,7 @@ impl Population {
                             let built = match spare {
                                 Some(i) => by_region.spare.remove(i).landmarks,
                                 None => {
+                                    let _probe = crate::probe::t(16);
                                     let trail = |c| wear.factor(c);
                                     std::sync::Arc::new(ctx.nav.landmarks(
                                         &ctx.map.elevation,
@@ -7174,6 +7191,7 @@ impl Population {
                     found.clone(),
                     cache_max,
                 );
+                { let e = probe_t0.elapsed().as_secs_f64(); crate::probe::add(if self.planning { 9 } else { 14 }, e); if probe_asked.0 { crate::probe::add(15, e); } if probe_asked.1 { crate::probe::add(23, e); } }
                 (found, exhausted)
             }
         }

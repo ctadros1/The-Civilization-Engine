@@ -230,6 +230,13 @@ impl Population {
         if let Some(by) = polity.versions.last().and_then(|v| v.seized_by) {
             first.push(by);
         }
+        // An election is the polity's business: with nobody seated, no member of the council is
+        // there to carry word of it, so its electorate is told at first hand (plan §8 36,
+        // fourteenth). Else, after an election nobody stood for, or for a council a settlement
+        // founded as a copy with no law behind it, nobody would ever hear of one again.
+        if polity.seated.is_empty() {
+            first.extend(self.electorate(ctx, pi, &seats).into_iter().map(|e| e.0));
+        }
         first.sort_unstable();
         first.dedup();
         let settlement = polity.settlement;

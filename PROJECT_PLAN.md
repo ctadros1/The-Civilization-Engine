@@ -14765,6 +14765,12 @@ and M6a gives rivers a daily flow.
        (47511236237) follows. Whether settlements across water should be joined by ferrying
        (`ore-across-water.md`'s option (b)) is the owner's; taking this fix without it isolates
        such pairs.
+       **5d read (2026-12-05, 47511236237, against 47484855720):** the dashboard passed (7
+       green, 3 amber, none red; Food prices green), and the isolation shows again: 89 moved
+       between settlements against 626, born 1,209 and died 853 against 1,310 and 985, the most
+       growth 2.1 times the founders against 2.4, attempts to take 27 against 300 (so Crime and
+       poverty went grey) and Neighbours amber against green. Two samples agree: the fix is
+       sound and its cost is the pairs it cuts off; it stays held on ferrying, the owner's.
     7. *The twenty-ninth coverage pass* (backlog E): the brooks' flow, the bank's completion,
        the save branches, the day's web pages. After 2 and 6.
     8. *ADR-0032's midnight preparation, measured before anything is built* (probe; small to

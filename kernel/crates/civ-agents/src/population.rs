@@ -693,6 +693,9 @@ pub struct Population {
     /// Whether households may have been changed by hand since `settled` was last built
     /// ([`Population::forget_derived`]): it is built again before the world next advances.
     settled_stale: bool,
+    /// The households of each settlement that offer each good ([`market::OfferIndex`]).
+    /// Derived, never saved.
+    offer_index: std::sync::Mutex<market::OfferIndex>,
     homes: FastMap<PermanentId, HomeField>,
     /// The kinds of place gathering trips go to.
     places: Vec<Places>,
@@ -1909,11 +1912,13 @@ impl Population {
         if let Some(s) = settlement {
             self.settled.entry(s).or_default().insert(handle);
         }
+        self.offers_changed(handle);
         handle
     }
 
     /// Builds the settlement index from the households as they are.
     fn build_settled(&mut self) {
+        self.forget_offers();
         self.settled.clear();
         for (h, x) in self.households.iter() {
             if let Some(s) = x.settlement {
@@ -1935,6 +1940,7 @@ impl Population {
     /// Takes household `id` away, with its place in the indexes.
     pub(crate) fn take_household(&mut self, id: PermanentId) -> Option<Household> {
         let hd = self.hh_index.remove(&id)?;
+        self.offers_changed(hd);
         let gone = self.households.remove(hd)?;
         if let Some(s) = gone.settlement
             && let Some(set) = self.settled.get_mut(&s)
@@ -2743,6 +2749,7 @@ impl Population {
             .clear();
         self.children_indexed = usize::MAX;
         self.settled_stale = true;
+        self.forget_offers();
     }
 
     /// Starts a person's life in the simulation: they decide what to do first.

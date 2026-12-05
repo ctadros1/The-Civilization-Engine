@@ -294,6 +294,7 @@ fn run(
         sim.set_household_resolved(all);
     }
     civ_agents::diag_scratch::reset();
+    civ_agents::diag_scratch::resetf();
     let mut long = LongRun::begin(&sim);
     let end = SimTime::from_date(RUN_YEAR + 1, 1, 1, 0, 0).map_or(0, |t| t.minutes());
     if let Err(e) = long.live_to(&mut sim, end) {
@@ -344,6 +345,20 @@ fn run(
             .map(|e| format!("{}:{:.2}", e.id.get(), e.done))
             .collect();
         line.push_str(&format!(" ditches=[{}]", open.join(",")));
+        let f = civ_agents::diag_scratch::getf;
+        for (k, name) in ["det", "morning", "afternoon"].iter().enumerate() {
+            let n = f(4 * k).max(1.0);
+            let tb = if k == 0 { 12 } else { 14 + 2 * (k - 1) };
+            line.push_str(&format!(
+                " {name}:n={} p_all={:.4} p_shared={:.4} sp={:.3} total={:.3} effort={:.3}",
+                f(4 * k),
+                f(4 * k + 1) / n,
+                f(4 * k + 2) / n,
+                f(4 * k + 3) / n,
+                f(tb) / n,
+                f(tb + 1) / n
+            ));
+        }
         eprintln!("{line}");
     }
     let start = SimTime::from_date(RUN_YEAR, 1, 1, 0, 0).map_or(0, |t| t.minutes());

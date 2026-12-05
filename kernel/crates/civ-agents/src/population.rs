@@ -6557,6 +6557,26 @@ impl Population {
         }
         let totals: Vec<f32> = cands.iter().map(|c| c.scored.total).collect();
         let u = draw(ctx.seed, p);
+        if let Some(k) = cands.iter().position(|c| {
+            catalog
+                .activities
+                .get(usize::from(c.scored.def))
+                .is_some_and(|a| a.behavior == Behavior::Ditch)
+        }) {
+            let probs = decide::probabilities(&totals, &params.decision);
+            crate::diag_scratch::addf(0, 1.0);
+            crate::diag_scratch::addf(1, probs[k]);
+            crate::diag_scratch::addf(3, f64::from(p.sleep_pressure));
+            crate::diag_scratch::addf(12, f64::from(cands[k].scored.total));
+            let effort: f32 = cands[k]
+                .scored
+                .terms
+                .iter()
+                .filter(|t| t.reason == Reason::Effort)
+                .map(|t| t.points)
+                .sum();
+            crate::diag_scratch::addf(13, f64::from(effort));
+        }
         let (choice, probability, temperature) = decide::choose(&totals, &params.decision, u);
         // Leisure chosen in Accelerated mode lasts the run of sessions Detailed mode would live
         // before choosing something else, up to the next turn of the day (ADR-0011 §4).

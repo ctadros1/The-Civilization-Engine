@@ -272,6 +272,41 @@ fn shares(ctx: &Ctx, plan: &Planned, waking: f64, home: (f32, f32)) -> Vec<(usiz
         .collect()
 }
 
+/// Diagnostic (scratch): the ditch option's probability over all options and over the shared.
+fn diag_ditch(ctx: &Ctx, plan: &Planned, base: usize, tbase: usize, sp: f64) {
+    let Some(k) = plan
+        .cands
+        .iter()
+        .position(|c| behavior_of(ctx, c) == Some(Behavior::Ditch))
+    else {
+        return;
+    };
+    let totals: Vec<f32> = plan.cands.iter().map(|c| c.scored.total).collect();
+    let probs = decide::probabilities(&totals, &ctx.params.decision);
+    let idx: Vec<usize> = (0..plan.cands.len())
+        .filter(|&i| {
+            behavior_of(ctx, &plan.cands[i])
+                .is_some_and(|b| SHARED.contains(&b) && !NOT_TAKEN.contains(&b))
+        })
+        .collect();
+    let st: Vec<f32> = idx.iter().map(|&i| plan.cands[i].scored.total).collect();
+    let sp_shared = decide::probabilities(&st, &ctx.params.decision);
+    let ps = idx.iter().position(|&i| i == k).map_or(0.0, |j| sp_shared[j]);
+    crate::diag_scratch::addf(base, 1.0);
+    crate::diag_scratch::addf(base + 1, probs[k]);
+    crate::diag_scratch::addf(base + 2, ps);
+    crate::diag_scratch::addf(base + 3, sp);
+    crate::diag_scratch::addf(tbase, f64::from(plan.cands[k].scored.total));
+    let effort: f32 = plan.cands[k]
+        .scored
+        .terms
+        .iter()
+        .filter(|t| t.reason == Reason::Effort)
+        .map(|t| t.points)
+        .sum();
+    crate::diag_scratch::addf(tbase + 1, f64::from(effort));
+}
+
 /// What a switch of resolution must leave as it found it (ADR-0032 §3): who lives, in which
 /// household, which households live where with whom, and who holds every field, building and
 /// workshop. Goods are checked by the books ([`unaccounted`]).
@@ -563,6 +598,11 @@ impl Population {
                     let Some(plan) = plan else {
                         continue;
                     };
+                    let sp = self.people.get(h).map_or(0.0, |p| f64::from(p.sleep_pressure));
+                    for (kk, part) in [Some(&plan), afternoon.as_ref()].into_iter().enumerate() {
+                        let Some(part) = part else { continue };
+                        diag_ditch(ctx, part, 4 * (kk + 1), 14 + 2 * kk, sp);
+                    }
                     let meals = 3.0 * f64::from(plan.meal_min);
                     // Daylight less the meals is the morning's to share; turning in less sunset the
                     // evening's.

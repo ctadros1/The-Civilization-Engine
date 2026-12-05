@@ -47,6 +47,23 @@ pub mod diag_scratch {
     pub fn get(i: usize) -> u64 {
         C[i].load(Ordering::Relaxed)
     }
+    /// Float accumulators: [k*4 + 0] count, +1 sum p (full set), +2 sum p (shared set), +3 sum
+    /// sleep pressure; k = 0 Detailed decisions offering a ditch, 1 household morning, 2
+    /// afternoon. Then 12.. sums of the ditch option's total and effort term by k (12+2k, 13+2k).
+    pub static F: std::sync::Mutex<[f64; 24]> = std::sync::Mutex::new([0.0; 24]);
+    pub fn addf(i: usize, x: f64) {
+        if let Ok(mut f) = F.lock() {
+            f[i] += x;
+        }
+    }
+    pub fn getf(i: usize) -> f64 {
+        F.lock().map_or(0.0, |f| f[i])
+    }
+    pub fn resetf() {
+        if let Ok(mut f) = F.lock() {
+            *f = [0.0; 24];
+        }
+    }
 }
 pub mod bridge;
 pub mod build;

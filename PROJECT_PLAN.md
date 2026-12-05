@@ -14834,6 +14834,44 @@ and M6a gives rivers a daily flow.
         time, timed against the parent (`a7f352a2`), not M9: the bench's ratios wait for node3;
         §9 "Three exact serial cuts in the household day".
     §8 34's first, sixth and eighth carry on (the sixth in flight).
+36. **What is open next, ranked (2026-12-05, a fourth read-only survey on `00af50e9`, after 35's
+    items were done, held or briefed but its fourth, being built):** none needs Unreal or an
+    owner's choice; 1, 3, 5 and 9 want a homelab runner, the rest run locally.
+    1. *The full M10 demo, fifteen years to a final save and load, on today's head* (records and
+       probe; medium; homelab). §7's M10 demo was cut at 11 of 15 years (40580457779, generator
+       1); read against ADR-0035's "Revisit when" and the NUDGEs revisited "when the M10 demo
+       shows" (mills, lines laid, lamps, engines at pits).
+    2. *The NUDGEs of 2026-11-19 to 21 against their revisit conditions* (records; small to
+       medium; §8 33's sixth, which waited on the paired dashboards now read): fuel hoarding,
+       iron by trade, the stubble bar's reach and fine, `LEAN_FUEL_DAYS`, the harvest bid, the
+       threshing and sowing deadlines; each marked holds or revisit due, with its figure.
+    3. *Stores spoiled by floods rose about five times on generator 2 (42.5 t against 8.4 t)*
+       (probe, a defect if one is found; small to medium; homelab for saves; §9 "unread, a
+       lead"): whose stores and why.
+    4. *The twenty-ninth coverage pass* (35's seventh, in flight), widened to the wage in grain,
+       the household day's company and sleep fixes, flood peak, fire danger and Travel.
+    5. *The three serial cuts: gate100k's digests and node3's bench against M9* (speed; small;
+       homelab; the bench on `00af50e9` dispatched 2026-12-05).
+    6. *The next exact cuts §9 lists "Not closed"* (speed; medium; after 5): the purchase's
+       walk of every offer and its sort, the field search's key, `find_site`'s homes,
+       `mend_asks_today`'s scan of every building; each digest-equal, timed on the 10,000.
+    7. *An Accelerated day profiled against ADR-0029's and ADR-0030's cost conditions* (probe;
+       small to medium; 33's seventh, "they stay open").
+    8. *How much of Detailed's walking is the one-minute floor on walks within a cell* (probe;
+       small; informs the owner's ADR-0032 call; any fix is high gate risk, as Detailed is Gate
+       C's reference).
+    9. *World 3's fall on `896a952f`, replayed on that build with yearly saves* (probe; medium;
+       homelab): destination crowding (the owner's brief) or a new cause.
+    10. *"Too damp to catch" in the fire-danger line and the Set-alight preview* (web, one wire
+        append; small): the extinction moisture is not on the wire, so the observer never says
+        fuel cannot catch, though ADR-0022 §14 allows a preview of what is certain.
+    11. *The record caps and the room for ties at fifty years on generator 2* (records; small;
+        homelab if the saves were not kept).
+    **Checked and left out:** the river-edge fix and ferrying, and the Price convergence
+    criterion (the owner's); the rest of Gate C's walking gap (ADR-0032's finer household day,
+    the owner's; 8 is the part that is not); the grey rows (too few settlements, no researched
+    rate, the owner's grades in `dashboard-grades.md`, or giving up's slice 4); ADR-0037,
+    0042, 0043 and 0044's revisits (checked 2026-11-21 and in the m11 demo; none holds).
 
 ---
 

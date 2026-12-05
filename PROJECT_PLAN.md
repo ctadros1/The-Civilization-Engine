@@ -14748,6 +14748,12 @@ and M6a gives rivers a daily flow.
         `best_job`'s did, so it is always 0, and its callers are inert (a hungry buyer's lean,
         a second market reading, a check in `money.rs`). The same one-line fix would move market
         prices, so it is measured on its own with a long run.
+    13. *Three exact serial cuts the planning profile found* (§9 "ADR-0032's midnight
+        preparation measured: not worth it", "Not closed"; speed, ADR-0028 §1; medium; no gate
+        risk if digest-equal): the kept field site re-checked at each of ~29,000 weighings a day
+        (about 4 % of a 10,000-person household day), `home_plan`'s scans of every building
+        (4-5 %), and the purchase search over every seller (`best_purchase`/`find_deal`, about
+        13 % by samples). Each an exact cut: digests equal on the bench worlds, timed against M9.
     §8 34's first, sixth and eighth carry on (the sixth in flight).
 
 ---

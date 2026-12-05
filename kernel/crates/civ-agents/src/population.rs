@@ -734,8 +734,9 @@ pub struct Population {
     /// large.
     drops: std::sync::Mutex<FastMap<(i32, i32, i32, i32), f64>>,
     /// Per household, the new ground it would mark out for a field, as found on a day against the
-    /// land as it then stood ([`site_inputs`]), with what that was read against ([`SiteStamp`]).
-    sites: FastMap<PermanentId, (i64, u64, Option<Site>, SiteStamp)>,
+    /// walking from home as it then stood ([`civ_land::Land::route_revision`]) and the land as it
+    /// then stood ([`site_inputs`]), with what that was read against ([`SiteStamp`]).
+    sites: FastMap<PermanentId, (i64, u64, u64, Option<Site>, SiteStamp)>,
     /// Counts every change to where households' homes stand: one founded or gone, or a home
     /// moved ([`SiteStamp`]). Derived.
     homes_moved: u64,
@@ -1066,8 +1067,9 @@ struct HomePlan {
 /// (`plans`), so theirs is the count with the last one's id, which a plot let go and another
 /// claimed the same day changes (the count alone stands); and the count of moves of households'
 /// homes; and the ground the household looks over, which its home's view can redraw within a day
-/// (floodwater changes what ground it can break, M6b slice BF). While these stand, a site found
-/// earlier in the day stands.
+/// (floodwater changes what ground it can break, M6b slice BF). While these stand, and the walking
+/// from home is what it was (the walk to each cell in reach, which a gate shut or a ford closed
+/// changes without moving that ground), a site found earlier in the day stands.
 type SiteStamp = (
     usize,
     (usize, Option<PermanentId>),
@@ -2999,15 +3001,17 @@ impl Population {
     ) -> Option<Site> {
         let day = ctx.now.day_index();
         let home = self.homes.get(&field_key)?;
-        let (breakable, ground) = (&home.breakable, home.site_ground);
+        // The walking the cells in reach were timed on: a site found against other walking (a
+        // gate shut since, a ford closed) is found again.
+        let (breakable, ground, walked) = (&home.breakable, home.site_ground, home.rev);
         let land: &civ_land::Land = ctx.land;
         let stamp = site_stamp(land, self.homes_moved, ground);
         let kept = self
             .sites
             .get(&hh.id)
-            .filter(|&&(seen, ..)| seen == day)
+            .filter(|&&(seen, on, ..)| seen == day && on == walked)
             .copied();
-        if let Some((_, read, site, at)) = kept
+        if let Some((_, _, read, site, at)) = kept
             && at == stamp
         {
             debug_assert_eq!(
@@ -3019,10 +3023,10 @@ impl Population {
         }
         let homes = self.site_homes(land, hh);
         let inputs = site_inputs(ctx.land, ground, &homes);
-        if let Some((_, at, site, _)) = kept
+        if let Some((_, _, at, site, _)) = kept
             && at == inputs
         {
-            self.sites.insert(hh.id, (day, inputs, site, stamp));
+            self.sites.insert(hh.id, (day, walked, inputs, site, stamp));
             return site;
         }
         let site = farm::find_site(
@@ -3037,8 +3041,24 @@ impl Population {
             &[ctx.seed, farm::PURPOSE_SITE, hh.id.get(), day as u64],
             hh.id,
         );
-        self.sites.insert(hh.id, (day, inputs, site, stamp));
+        self.sites.insert(hh.id, (day, walked, inputs, site, stamp));
         site
+    }
+
+    /// The new ground household `household` would mark out for a field now for the content's
+    /// crop, as its decisions find it ([`Population::site_for`]): its rectangle and the walk
+    /// there, minutes; for tests.
+    #[doc(hidden)]
+    pub fn field_site_for_tests(
+        &mut self,
+        ctx: &Ctx,
+        household: PermanentId,
+    ) -> Option<(civ_land::RectCm, f64)> {
+        let hh = self.household(household)?.clone();
+        let (field_key, _) = self.walking_field_of(ctx, (hh.id, hh.settlement, hh.home));
+        let crop = ctx.catalog.crops.get(ctx.params.farm.crop)?;
+        self.site_for(ctx, &hh, field_key, crop)
+            .map(|s| (s.rect, s.walk_min))
     }
 
     /// The fields household `household` works, in the land's order: those indexed, then any

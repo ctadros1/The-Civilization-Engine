@@ -8,6 +8,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
+use civ_agents::Behavior;
 use civ_agents::person::Flow;
 use civ_content::ContentRegistry;
 use civ_core::PermanentId;
@@ -924,4 +925,208 @@ fn a_household_resolved_person_wakes_with_the_sleep_pressure_the_night_leaves() 
         checked += 1;
     }
     assert!(checked > 0);
+}
+
+/// The blocks person `id`'s day was lived in, in order, as the observer is shown them; `sim`
+/// stands at the midnight that lived it.
+fn blocks_of(sim: &Sim, id: PermanentId) -> Vec<civ_agents::population::DayBlock> {
+    let midnight = sim.now();
+    let mut out: Vec<civ_agents::population::DayBlock> = Vec::new();
+    for m in 0..MINUTES_PER_DAY {
+        if let Some(b) = sim.people().day_block(id, midnight.plus_minutes(m))
+            && out.last() != Some(b)
+        {
+            out.push(*b);
+        }
+    }
+    out
+}
+
+/// Trips settlement `s`'s residents have set off on this year for any of `purposes`, and their
+/// minutes.
+fn trips_for(sim: &Sim, s: PermanentId, purposes: &[Behavior]) -> (u32, f64) {
+    let year = sim.now().date().year;
+    let Some(y) = sim.people().travel.years.get(&(year, s)) else {
+        return (0, 0.0);
+    };
+    purposes
+        .iter()
+        .filter_map(|b| Behavior::ALL.iter().position(|x| x == b))
+        .filter_map(|code| y.purposes.get(&(code as u8)))
+        .fold((0, 0.0), |(n, m), t| (n + t.trips, m + t.minutes))
+}
+
+/// The minutes person `id`'s walk from `from` to `to` is planned to take in `sim` now, as a
+/// step of their activity would set off on it.
+fn walk_minutes(sim: &mut Sim, id: PermanentId, from: (f32, f32), to: (f32, f32)) -> f64 {
+    if let Some((_, p)) = sim
+        .people_mut_for_tests()
+        .people
+        .iter_mut()
+        .find(|(_, p)| p.id == id)
+    {
+        p.pos = from;
+    }
+    assert!(sim.with_ctx_for_tests(|pop, ctx| pop.walk_for_tests(ctx, id, to)));
+    let p = sim.people().person(id).expect("lives");
+    (p.act.step_ends.minutes() - sim.now().minutes()) as f64
+}
+
+/// A stay away from home: who, from where (home), to where.
+type Stay = (PermanentId, (f32, f32), (f32, f32));
+
+/// Lives the second settlement's days household-resolved, `lead` days and then `days` more, and
+/// checks that each stay for `purposes` away from home walks out once and home once, however many
+/// repetitions its block holds: two trips a stay, of the minutes the walk there and back takes
+/// within a fifth. (A walk is timed by the route cached when it was first found, on the ground as
+/// it was then; the probe, a copy of the day's end, finds it afresh on ground worn since. A walk
+/// home left out or walked each repetition would be half or twice.) The stays are the day's trips
+/// from home to where blocks of `purposes` were shown, which also counts a block a full part
+/// leaves unshown. Returns the stays checked, the blocks shown on the days checked, and how many
+/// blocks lasted `at_least` minutes.
+fn one_stay_a_block(
+    purposes: &[Behavior],
+    lead: i64,
+    days: usize,
+    at_least: u16,
+) -> (usize, usize, usize) {
+    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("temp dir");
+    let mut sim = two_settlements();
+    let s = second(&sim);
+    sim.set_household_resolved([s]);
+    sim.advance_to_midnight().expect("advances");
+    if lead > 0 {
+        sim.advance_minutes(lead * MINUTES_PER_DAY)
+            .expect("advances");
+        sim.advance_to_midnight().expect("advances");
+    }
+    let catalog = sim.rules().catalog.clone();
+    let (mut blocks, mut shown_all, mut long) = (0usize, 0usize, 0usize);
+    for day in 0..days {
+        let before = trips_for(&sim, s, purposes);
+        sim.advance_to_midnight().expect("advances");
+        let after = trips_for(&sim, s, purposes);
+        let (trips, minutes) = (after.0 - before.0, after.1 - before.1);
+        let map = sim.map().clone();
+        let place = |at: (f32, f32)| {
+            civ_agents::travel::going_place(
+                civ_agents::population::cell_of(&map, at) as u32,
+                map.width,
+            )
+        };
+        // A household whose door stands in a flood is taken home to the hearth, as a weighing
+        // has it: its stays end there, and the day is not this check's.
+        let flooded = residents(&sim, s).iter().any(|&id| {
+            let people = sim.people();
+            let p = people.person(id).expect("lives");
+            let home = people.household(p.household).expect("household").home;
+            let cell = civ_agents::population::cell_of(&map, home);
+            sim.land().flood_depths.get(cell).is_some_and(|&d| d > 0.0)
+        });
+        // Where the blocks of these purposes shown were lived away from home, by place.
+        let mut places: std::collections::BTreeMap<u32, (f32, f32)> = Default::default();
+        let mut shown = 0usize;
+        for id in residents(&sim, s) {
+            let home = {
+                let people = sim.people();
+                let p = people.person(id).expect("lives");
+                people.household(p.household).expect("household").home
+            };
+            for b in blocks_of(&sim, id) {
+                let of = catalog
+                    .activities
+                    .get(usize::from(b.def))
+                    .map(|a| a.behavior);
+                if !b.asleep && of.is_some_and(|x| purposes.contains(&x)) && b.at != home {
+                    places.insert(place(b.at), b.at);
+                    shown += 1;
+                    if b.until - b.from >= at_least {
+                        long += 1;
+                    }
+                }
+            }
+        }
+        if flooded {
+            eprintln!("day {day}: a door stands in a flood");
+            continue;
+        }
+        // Each stay lived there sets off from home once (the day's trips from home, which count
+        // the blocks a full part leaves unshown as well): who, from where, to where.
+        let stays: Vec<Stay> = sim
+            .people()
+            .travel
+            .going_today
+            .iter()
+            .filter_map(|&(id, to)| {
+                let at = *places.get(&to)?;
+                let people = sim.people();
+                let p = people.person(id)?;
+                Some((id, people.household(p.household)?.home, at))
+            })
+            .collect();
+        assert!(
+            stays.len() >= shown,
+            "{shown} blocks of {purposes:?} shown away from home, {} set off for",
+            stays.len()
+        );
+        let mut probe = load(&save(&mut sim, dir.path(), &format!("probe-{day}")));
+        let due: f64 = stays
+            .iter()
+            .map(|&(id, home, at)| {
+                walk_minutes(&mut probe, id, home, at) + walk_minutes(&mut probe, id, at, home)
+            })
+            .sum();
+        eprintln!(
+            "day {day}: {shown} blocks of {purposes:?} shown away, {} stays, {trips} trips of \
+             {minutes:.0} minutes; there and back {due:.0}",
+            stays.len()
+        );
+        assert_eq!(
+            trips as usize,
+            2 * stays.len(),
+            "{} stays for {purposes:?} away from home walk out once and home once each, not in \
+             {trips} trips",
+            stays.len()
+        );
+        assert!(
+            (minutes - due).abs() <= 0.2 * due,
+            "{} blocks of {purposes:?} walked {minutes:.0} minutes; there and back is {due:.0}",
+            stays.len()
+        );
+        blocks += stays.len();
+        shown_all += shown;
+    }
+    (blocks, shown_all, long)
+}
+
+#[test]
+fn a_household_resolved_block_at_the_hearth_walks_out_once_and_home_once() {
+    // Plan §9, "The household day keeps no company" (the walk home from the hearth): a block at
+    // the hearth was lived as a trip from home a repetition and never walked back, as parking puts
+    // its taker home; a Detailed day chains its hearth sessions and walks home once. Its
+    // repetitions are lived in one stay: out once, its sessions back to back, home once.
+    let hearth = [
+        Behavior::Socialize,
+        Behavior::Attend,
+        Behavior::Poll,
+        Behavior::Petition,
+    ];
+    // Two sessions of an hour or more: a block of several repetitions. (A block at the hearth may
+    // be cut from view by a part its shares fill, so stays may outnumber the blocks shown.)
+    let (stays, _, long) = one_stay_a_block(&hearth, 0, 3, 120);
+    assert!(stays > 0, "they keep company at the hearth");
+    assert!(long > 0, "some block at the hearth holds several sessions");
+}
+
+#[test]
+fn a_household_resolved_block_at_a_field_away_walks_out_once_and_home_once() {
+    // As at the hearth, a field away from home is worked in one stay a block: out once, the
+    // block's sessions back to back, home once, not a trip there and back each session. Each
+    // block of hours a field away is shown here, so there is one stay to each block shown.
+    let (stays, shown, _) = one_stay_a_block(&[Behavior::Farm], 30, 20, u16::MAX);
+    assert!(stays > 0, "they work fields away from home");
+    assert_eq!(
+        stays, shown,
+        "one walk out from home to each block a field away"
+    );
 }

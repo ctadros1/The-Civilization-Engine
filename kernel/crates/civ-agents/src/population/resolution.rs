@@ -186,28 +186,129 @@ fn work_minutes(c: &decide::Candidate) -> u32 {
         .sum()
 }
 
-/// Minutes one repetition of option `c` takes from `home`: its work and its walks. Its walks are
-/// reckoned straight off trail from where each begins (an approximation the day's length only
-/// weighs; the travel field gives a walk's time when slice DI measures it).
-fn option_minutes(ctx: &Ctx, c: &decide::Candidate, home: (f32, f32)) -> f64 {
-    let speed = ctx.params.nav.tobler_ms(0.0) * ctx.params.nav.offtrail_factor * 60.0;
-    let mut at = home;
-    let mut walk = 0.0;
-    for s in &c.steps {
-        if let Step::Walk { to } = *s {
-            walk += f64::from((to.0 - at.0).hypot(to.1 - at.1)) / speed.max(1e-6);
-            at = to;
+/// What a block of option `c`'s repetitions takes (plan §9, "The household day keeps no
+/// company": the walk home from the hearth): its repetitions are lived in one stay, out once,
+/// their work back to back and home once, as a Detailed day chains sessions at the hearth or a
+/// field; but each load carried home (a deposit) is its own trip there and back.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Stay {
+    /// Minutes of work a repetition.
+    work: f64,
+    /// Minutes of walking there and home: the steps' walks, and the walk home when they leave
+    /// their taker away.
+    walks: f64,
+    /// Whether its repetitions are lived in one stay, not each its own trip.
+    one: bool,
+}
+
+impl Stay {
+    /// Option `c` set off on from `from` and ended at `home` (where a household's steps take
+    /// them home: its door, or the hearth while its home stands in a flood), its walks reckoned
+    /// straight at `speed` metres a minute from where each begins (an approximation the day's
+    /// length only weighs).
+    fn of(c: &decide::Candidate, from: (f32, f32), home: (f32, f32), speed: f64) -> Stay {
+        let leg = |a: (f32, f32), b: (f32, f32)| {
+            f64::from((b.0 - a.0).hypot(b.1 - a.1)) / speed.max(1e-6)
+        };
+        let mut at = from;
+        let mut walks = 0.0;
+        for s in &c.steps {
+            if let Step::Walk { to } = *s {
+                walks += leg(at, to);
+                at = to;
+            }
+        }
+        if at != home {
+            walks += leg(at, home);
+        }
+        let works = c
+            .steps
+            .iter()
+            .any(|s| matches!(s, Step::Work { .. } | Step::Wait { .. }));
+        let loads = c.steps.iter().any(|s| matches!(s, Step::Deposit));
+        Stay {
+            work: f64::from(work_minutes(c)),
+            walks,
+            one: works && !loads,
         }
     }
-    (f64::from(work_minutes(c)) + walk).max(1.0)
+
+    /// Minutes `n` repetitions take (`n` may be a fraction, as an expected count is): the walks
+    /// once a stay (a fraction of them for a fraction of one), or once each trip; a minute each at
+    /// least.
+    fn minutes(&self, n: f64) -> f64 {
+        let walks = if self.one { n.min(1.0) } else { n };
+        (n * self.work + walks * self.walks).max(n)
+    }
+}
+
+/// The straight walking speed off trail, metres a minute, that [`Stay::of`] reckons with.
+fn stay_speed(ctx: &Ctx) -> f64 {
+    ctx.params.nav.tobler_ms(0.0) * ctx.params.nav.offtrail_factor * 60.0
+}
+
+/// The expected repetitions of options chosen with probabilities `probs` whose blocks take
+/// `stays` (ADR-0032 §2): each is lived `k · p` times, `k` such that the minutes they take fill
+/// `waking`. With no walks, `k = waking / Σ p·T`, as a run of decisions would give it.
+fn repetitions(stays: &[Stay], probs: &[f64], waking: f64) -> Vec<f64> {
+    let fill = |k: f64| -> f64 { stays.iter().zip(probs).map(|(s, p)| s.minutes(k * p)).sum() };
+    let mass: f64 = probs.iter().sum();
+    if waking <= 0.0 || mass <= 0.0 {
+        return vec![0.0; probs.len()];
+    }
+    // Each repetition takes a minute at least, so `waking / Σ p` repetitions fill it or more.
+    let (mut lo, mut hi) = (0.0, waking / mass);
+    for _ in 0..64 {
+        let mid = 0.5 * (lo + hi);
+        if fill(mid) < waking {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    probs.iter().map(|p| hi * p).collect()
+}
+
+/// The steps of a repetition of a block lived in one stay, the `first` or `last` of it or both:
+/// the walks out for the first only, the work each time, and the walks after it for the last
+/// only, ending at `home` (where the household's steps take them home) if they end away.
+fn stay_steps(steps: &[Step], first: bool, last: bool, home: (f32, f32)) -> Vec<Step> {
+    let work = |s: &Step| matches!(s, Step::Work { .. } | Step::Wait { .. });
+    let (Some(a), Some(b)) = (steps.iter().position(work), steps.iter().rposition(work)) else {
+        return steps.to_vec();
+    };
+    let mut out = Vec::with_capacity(steps.len() + 1);
+    if first {
+        out.extend_from_slice(&steps[..a]);
+    }
+    out.extend_from_slice(&steps[a..=b]);
+    if last {
+        out.extend_from_slice(&steps[b + 1..]);
+        let ends = steps.iter().rev().find_map(|s| match *s {
+            Step::Walk { to } => Some(to),
+            _ => None,
+        });
+        if let Some(at) = ends
+            && at != home
+        {
+            out.push(Step::Walk { to: home });
+        }
+    }
+    out
 }
 
 /// How many times a day each option is lived (ADR-0032 §2): each option is chosen with the
-/// probability [`decide::choose`] would give it, and lasts its work and its walk there and back,
-/// so over `waking` minutes it is chosen `waking · p / Σ p·T` times. Only [`SHARED`] behaviours
+/// probability [`decide::choose`] would give it, and its repetitions take their work and the walk
+/// there and back once a stay ([`Stay`]), so over `waking` minutes it is chosen `k · p` times,
+/// `k` such that they fill `waking` ([`repetitions`]). Only [`SHARED`] behaviours
 /// count, [`ONCE`] at most once, and an option that lays claim to new ground, a home or a
 /// workshop once. Counts are rounded by largest remainder, ties to the earlier option.
-fn shares(ctx: &Ctx, plan: &Planned, waking: f64, home: (f32, f32)) -> Vec<(usize, u32)> {
+fn shares(
+    ctx: &Ctx,
+    plan: &Planned,
+    waking: f64,
+    (from, home): ((f32, f32), (f32, f32)),
+) -> Vec<(usize, u32)> {
     // Options moved by a boat or a cart wait for the journeys they make (slice DH lists them); a
     // ride on a line's train is lived in the block (M10b slice DX, fourth part).
     let moved = |c: &decide::Candidate| {
@@ -230,11 +331,12 @@ fn shares(ctx: &Ctx, plan: &Planned, waking: f64, home: (f32, f32)) -> Vec<(usiz
     }
     let totals: Vec<f32> = idx.iter().map(|&i| plan.cands[i].scored.total).collect();
     let probs = decide::probabilities(&totals, &ctx.params.decision);
-    let length = |i: usize| option_minutes(ctx, &plan.cands[i], home);
-    let per: f64 = idx.iter().zip(&probs).map(|(&i, p)| p * length(i)).sum();
-    if per <= 0.0 {
-        return Vec::new();
-    }
+    let speed = stay_speed(ctx);
+    let stays: Vec<Stay> = idx
+        .iter()
+        .map(|&i| Stay::of(&plan.cands[i], from, home, speed))
+        .collect();
+    let reps = repetitions(&stays, &probs, waking);
     let cap = |i: usize| {
         let c = &plan.cands[i];
         let once = behavior_of(ctx, c).is_some_and(|b| ONCE.contains(&b))
@@ -244,11 +346,7 @@ fn shares(ctx: &Ctx, plan: &Planned, waking: f64, home: (f32, f32)) -> Vec<(usiz
             );
         if once { 1.0 } else { f64::INFINITY }
     };
-    let want: Vec<f64> = idx
-        .iter()
-        .zip(&probs)
-        .map(|(&i, p)| (waking * p / per).min(cap(i)))
-        .collect();
+    let want: Vec<f64> = idx.iter().zip(&reps).map(|(&i, n)| n.min(cap(i))).collect();
     let mut counts: Vec<u32> = want.iter().map(|w| w.floor() as u32).collect();
     let total = want.iter().sum::<f64>().round() as u32;
     let mut order: Vec<usize> = (0..want.len()).collect();
@@ -494,6 +592,7 @@ impl Population {
             return;
         }
         let (midnight, params) = (ctx.now, ctx.params);
+        let speed = stay_speed(ctx);
         let doy = civ_land::day_of_year(midnight.day_index());
         let sun = needs::daylight(params.latitude_deg, doy);
         let sunrise = sun.0;
@@ -533,6 +632,9 @@ impl Population {
                 let Some(hh) = self.household(id).cloned() else {
                     continue;
                 };
+                // Where its members' steps take them home: its door, or the hearth while a flood
+                // stands at the door, as a weighing has it.
+                let back = Self::supply_at(ctx, &hh);
                 let mut water_cand: Option<(Handle<Person>, decide::Candidate)> = None;
                 for &m in &hh.members {
                     let Some(&h) = self.index.get(&m) else {
@@ -611,9 +713,10 @@ impl Population {
                     let mut blocks = vec![night(0, sunrise)];
                     for (part, minutes_to_share, from, to) in parts.into_iter().flatten() {
                         let mut t = from;
-                        for (i, reps) in shares(ctx, part, minutes_to_share, hh.home) {
+                        for (i, reps) in shares(ctx, part, minutes_to_share, (hh.home, back)) {
                             let cand = &part.cands[i];
-                            let lasts = option_minutes(ctx, cand, hh.home) * f64::from(reps);
+                            let stay = Stay::of(cand, hh.home, back, speed);
+                            let lasts = stay.minutes(f64::from(reps));
                             let start = t;
                             let end = (t + lasts.round() as i64).min(to);
                             if end > t {
@@ -653,13 +756,27 @@ impl Population {
                             // Each repetition is enacted now, its making's dark minutes
                             // counted to when it would have ended in the day: within its part, as
                             // its block is, so an afternoon's making that its shares round past
-                            // sunset burns no lamp the observer is not shown.
+                            // sunset burns no lamp the observer is not shown. A block lived in one
+                            // stay walks out with its first and home with its last, and its
+                            // taker stays where the work is between them; once a repetition
+                            // cannot be lived through (a walk with no way), the block ends there.
                             let each = lasts / f64::from(reps.max(1));
                             for k in 0..reps {
                                 let ends =
                                     (start + (each * f64::from(k + 1)).round() as i64).min(to);
                                 self.enact_end = Some(midnight.plus_minutes(ends));
-                                self.enact(ctx, h, cand, part.site, &hh);
+                                let last = k + 1 == reps;
+                                let steps = stay
+                                    .one
+                                    .then(|| stay_steps(&cand.steps, k == 0, last, back));
+                                let park = !stay.one || last;
+                                let lived = self.enact(ctx, h, cand, steps, part.site, &hh, park);
+                                if stay.one && !lived {
+                                    if !park {
+                                        self.park(ctx, h);
+                                    }
+                                    break;
+                                }
                             }
                             self.enact_end = None;
                         }
@@ -713,7 +830,7 @@ impl Population {
                                 _ => break,
                             }
                         }
-                        self.enact(ctx, h, &cand, None, &hh);
+                        self.enact(ctx, h, &cand, None, None, &hh, true);
                     }
                 }
             }
@@ -796,25 +913,41 @@ impl Population {
         self.planned.take()
     }
 
-    /// Takes up `cand` for person `h` and lives it at once through its steps: walks are walked
-    /// along their routes and end where they lead, work has its effect as at a step's end, loads
-    /// are banked; the person is parked again after.
+    /// Takes up `cand` for person `h` and lives it at once through its steps (or `steps` in their
+    /// place, one repetition of a block lived in one stay): walks are walked along their routes
+    /// and end where they lead, work has its effect as at a step's end, loads are banked; the
+    /// person is parked again after if `park`. Whether no walk was left without a way.
+    #[allow(clippy::too_many_arguments)]
     fn enact(
         &mut self,
         ctx: &mut Ctx,
         h: Handle<Person>,
         cand: &decide::Candidate,
+        steps: Option<Vec<Step>>,
         site: Option<Site>,
         hh: &Household,
-    ) {
+        park: bool,
+    ) -> bool {
+        let stayed;
+        let cand = match steps {
+            Some(steps) => {
+                stayed = decide::Candidate {
+                    scored: cand.scored.clone(),
+                    steps,
+                };
+                &stayed
+            }
+            None => cand,
+        };
         self.take_up(ctx, h, cand, site, hh, None, None);
         let Some(version) = self.people.get(h).map(|p| p.act.version) else {
-            return;
+            return false;
         };
+        let mut lived = true;
         let mut i = 0usize;
         loop {
             let Some(p) = self.people.get_mut(h) else {
-                return;
+                return false;
             };
             if p.act.version != version {
                 break;
@@ -829,6 +962,7 @@ impl Population {
                 // trip counted; what it schedules is spent when the person is parked again.
                 Step::Walk { to } => {
                     if !self.start_walk(ctx, h, to) {
+                        lived = false;
                         break;
                     }
                     // The walk took what it was planned to: its step is dated so.
@@ -872,7 +1006,10 @@ impl Population {
             }
             i += 1;
         }
-        self.park(ctx, h);
+        if park {
+            self.park(ctx, h);
+        }
+        lived
     }
     /// What a switch of resolution must leave unchanged (ADR-0032 §3).
     pub fn switch_invariants(&self, land: &Land) -> SwitchInvariants {
@@ -946,6 +1083,98 @@ mod tests {
         for b in ONCE {
             assert!(SHARED.contains(&b), "{b:?} is once a day but not shared");
         }
+    }
+
+    fn option(steps: Vec<Step>) -> decide::Candidate {
+        decide::Candidate {
+            scored: crate::history::Scored {
+                def: 0,
+                target: Target::None,
+                total: 0.0,
+                terms: Vec::new(),
+            },
+            steps,
+        }
+    }
+
+    /// Plan §9, "The household day keeps no company" (the walk home from the hearth): a block's
+    /// repetitions are lived in one stay, out once and home once, with the walk home its steps
+    /// leave out; a load carried home is a trip each.
+    #[test]
+    fn a_block_s_repetitions_walk_there_and_home_once_a_stay() {
+        let (home, hearth, field) = ((0.0, 0.0), (300.0, 400.0), (600.0, 800.0));
+        // 100 metres a minute: the hearth is five minutes off, the field ten.
+        let hour = Step::Work { minutes: 60 };
+        let at_hearth = option(vec![Step::Walk { to: hearth }, hour]);
+        let s = Stay::of(&at_hearth, home, home, 100.0);
+        assert_eq!(
+            s,
+            Stay {
+                work: 60.0,
+                walks: 10.0,
+                one: true
+            }
+        );
+        assert_eq!(s.minutes(1.0), 70.0, "there and back, not there alone");
+        assert_eq!(s.minutes(3.0), 190.0, "three sessions in one stay");
+        assert_eq!(s.minutes(0.5), 35.0, "half a stay, half its walks");
+        let afield = option(vec![
+            Step::Walk { to: field },
+            hour,
+            Step::Walk { to: home },
+        ]);
+        assert_eq!(Stay::of(&afield, home, home, 100.0).minutes(2.0), 140.0);
+        let gather = option(vec![
+            Step::Walk { to: field },
+            hour,
+            Step::Walk { to: home },
+            Step::Deposit,
+        ]);
+        let g = Stay::of(&gather, home, home, 100.0);
+        assert!(!g.one);
+        assert_eq!(g.minutes(2.0), 160.0, "a load home each trip");
+        // The steps: out with the first, home with the last, the work each time.
+        assert_eq!(
+            stay_steps(&at_hearth.steps, true, false, home),
+            vec![Step::Walk { to: hearth }, hour]
+        );
+        assert_eq!(stay_steps(&at_hearth.steps, false, false, home), vec![hour]);
+        assert_eq!(
+            stay_steps(&at_hearth.steps, false, true, home),
+            vec![hour, Step::Walk { to: home }]
+        );
+        assert_eq!(
+            stay_steps(&afield.steps, true, true, home),
+            afield.steps,
+            "one repetition walks its steps"
+        );
+        assert_eq!(
+            stay_steps(&at_hearth.steps, true, true, home),
+            vec![Step::Walk { to: hearth }, hour, Step::Walk { to: home }]
+        );
+        // A household whose door stands in a flood is taken home to the hearth: no walk on.
+        assert_eq!(
+            stay_steps(&at_hearth.steps, true, true, hearth),
+            at_hearth.steps
+        );
+        assert_eq!(Stay::of(&at_hearth, home, hearth, 100.0).walks, 5.0);
+        // The expected repetitions fill the minutes shared, walks once a stay.
+        let stays = [s, Stay::of(&option(vec![hour]), home, home, 100.0)];
+        let probs = [0.5, 0.5];
+        let n = repetitions(&stays, &probs, 400.0);
+        let filled: f64 = stays.iter().zip(&n).map(|(s, n)| s.minutes(*n)).sum();
+        assert!((filled - 400.0).abs() < 1e-6, "{filled}");
+        assert!(
+            (n[0] - n[1]).abs() < 1e-9 && (n[0] - 3.25).abs() < 1e-6,
+            "{n:?}"
+        );
+        // With no walks, as a run of decisions gives it: waking · p / Σ p·T.
+        let home_only = [stays[1], stays[1]];
+        let n = repetitions(&home_only, &[0.25, 0.75], 240.0);
+        assert!(
+            (n[0] - 1.0).abs() < 1e-9 && (n[1] - 3.0).abs() < 1e-9,
+            "{n:?}"
+        );
     }
 
     /// Coverage (backlog E; ADR-0032 §2): a household-resolved night runs from two hours after

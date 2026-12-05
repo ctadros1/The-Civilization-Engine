@@ -199,8 +199,6 @@ impl Population {
             begun: ctx.now,
         });
         ctx.land.ditches.push(ditch);
-        crate::diag_scratch::add(0, 1);
-        crate::diag_scratch::add(6, (dp.dig_hours(length) * 1000.0) as u64);
         let worth = (p.gain_h / dp.dig_hours(length).max(1e-6)) as f32;
         if let Some(x) = self.household_mut(household) {
             x.ditch_worth = worth;
@@ -327,7 +325,6 @@ impl Population {
         if e.done < 1.0 {
             return;
         }
-        crate::diag_scratch::add(1, 1);
         e.cut_m3 = total as f32;
         // A headrace is a ditch whose work an installation shares (M10a slice DR).
         let sentence = if ctx.land.installations.iter().any(|x| x.id == ditch) {

@@ -293,8 +293,6 @@ fn run(
         let all: Vec<_> = sim.land().settlements.iter().map(|s| s.id).collect();
         sim.set_household_resolved(all);
     }
-    civ_agents::diag_scratch::reset();
-    civ_agents::diag_scratch::resetf();
     let mut long = LongRun::begin(&sim);
     let end = SimTime::from_date(RUN_YEAR + 1, 1, 1, 0, 0).map_or(0, |t| t.minutes());
     if let Err(e) = long.live_to(&mut sim, end) {
@@ -303,64 +301,6 @@ fn run(
     }
     out.failures = long.year_end(&sim, u32::try_from(RUN_YEAR).unwrap_or(3));
     out.values = aggregates(&sim);
-    // Diagnostic (scratch branch, never merged; plan §8 33, twelfth item): each behaviour's
-    // hours a person-day, to split Gate C's household-day excess by activity.
-    if std::env::var_os("TCE_TIME_SPLIT").is_some() {
-        let t = &sim.people().time_use;
-        let total: f64 = t.work.iter().sum::<f64>() + t.walking + t.waiting;
-        let h = |m: f64| if total > 0.0 { 24.0 * m / total } else { 0.0 };
-        let mut line = format!(
-            "split fixture={} mode={} stream={}",
-            fixture + 1,
-            if accelerated { "household" } else { "detailed" },
-            stream
-        );
-        for (b, m) in civ_agents::Behavior::ALL.iter().zip(t.work.iter()) {
-            line.push_str(&format!(" {b:?}={:.4}", h(*m)));
-        }
-        line.push_str(&format!(" walking={:.4} waiting={:.4}", h(t.walking), h(t.waiting)));
-        // Relatedness and the company it eases toward, as last settled, over the living.
-        let (mut n, mut rel, mut com) = (0.0f64, 0.0f64, 0.0f64);
-        for (_, p) in sim.people().people.iter() {
-            n += 1.0;
-            rel += f64::from(p.relatedness);
-            com += f64::from(p.company);
-        }
-        line.push_str(&format!(
-            " relatedness={:.4} company={:.4}",
-            rel / n.max(1.0),
-            com / n.max(1.0)
-        ));
-        let g = civ_agents::diag_scratch::get;
-        line.push_str(&format!(
-            " ditch_begun={} ditch_done={} det_moved_min={} det_idle_min={} hh_moved_min={} \
-             hh_idle_min={} dig_h_begun={:.1} reps_m={} reps_a={} reps_e={} parts={} det_sessions={}",
-            g(0), g(1), g(2), g(3), g(4), g(5), g(6) as f64 / 1000.0, g(7), g(8), g(9), g(11), g(12)
-        ));
-        let open: Vec<String> = sim
-            .land()
-            .earthworks
-            .iter()
-            .filter(|e| e.kind == civ_land::earth::EarthKind::Ditch)
-            .map(|e| format!("{}:{:.2}", e.id.get(), e.done))
-            .collect();
-        line.push_str(&format!(" ditches=[{}]", open.join(",")));
-        let f = civ_agents::diag_scratch::getf;
-        for (k, name) in ["det", "morning", "afternoon"].iter().enumerate() {
-            let n = f(4 * k).max(1.0);
-            let tb = if k == 0 { 12 } else { 14 + 2 * (k - 1) };
-            line.push_str(&format!(
-                " {name}:n={} p_all={:.4} p_shared={:.4} sp={:.3} total={:.3} effort={:.3}",
-                f(4 * k),
-                f(4 * k + 1) / n,
-                f(4 * k + 2) / n,
-                f(4 * k + 3) / n,
-                f(tb) / n,
-                f(tb + 1) / n
-            ));
-        }
-        eprintln!("{line}");
-    }
     let start = SimTime::from_date(RUN_YEAR, 1, 1, 0, 0).map_or(0, |t| t.minutes());
     let year: Vec<_> = sim
         .people()
@@ -550,22 +490,6 @@ pub fn run_gate(
                 jobs.push((f, true, k as u64 + 1));
             }
         }
-    }
-    // Diagnostic (scratch, never merged): `TCE_GATE_JOBS=fixture:mode:runs` keeps only the first
-    // `runs` runs of that fixture (1-based) and mode (`d` or `h`), to measure one side locally;
-    // several separated by commas.
-    if let Ok(keep) = std::env::var("TCE_GATE_JOBS") {
-        let wanted: Vec<(usize, bool, u64)> = keep
-            .split(',')
-            .filter_map(|s| {
-                let mut it = s.split(':');
-                let f = it.next()?.parse::<usize>().ok()?.checked_sub(1)?;
-                let acc = it.next()? == "h";
-                let n = it.next()?.parse::<u64>().ok()?;
-                Some((f, acc, n))
-            })
-            .collect();
-        jobs.retain(|&(f, acc, k)| wanted.iter().any(|&(wf, wa, n)| wf == f && wa == acc && k <= n));
     }
     let next = AtomicUsize::new(0);
     let done: Mutex<Vec<Run>> = Mutex::new(Vec::new());

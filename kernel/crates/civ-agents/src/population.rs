@@ -6557,26 +6557,6 @@ impl Population {
         }
         let totals: Vec<f32> = cands.iter().map(|c| c.scored.total).collect();
         let u = draw(ctx.seed, p);
-        if let Some(k) = cands.iter().position(|c| {
-            catalog
-                .activities
-                .get(usize::from(c.scored.def))
-                .is_some_and(|a| a.behavior == Behavior::Ditch)
-        }) {
-            let probs = decide::probabilities(&totals, &params.decision);
-            crate::diag_scratch::addf(0, 1.0);
-            crate::diag_scratch::addf(1, probs[k]);
-            crate::diag_scratch::addf(3, f64::from(p.sleep_pressure));
-            crate::diag_scratch::addf(12, f64::from(cands[k].scored.total));
-            let effort: f32 = cands[k]
-                .scored
-                .terms
-                .iter()
-                .filter(|t| t.reason == Reason::Effort)
-                .map(|t| t.points)
-                .sum();
-            crate::diag_scratch::addf(13, f64::from(effort));
-        }
         let (choice, probability, temperature) = decide::choose(&totals, &params.decision, u);
         // Leisure chosen in Accelerated mode lasts the run of sessions Detailed mode would live
         // before choosing something else, up to the next turn of the day (ADR-0011 §4).
@@ -7889,14 +7869,6 @@ impl Population {
                         let eff = interpolate(&params.capacity_by_age, p.age_years(now)) * rate;
                         let hours = f64::from(minutes) / 60.0 * eff;
                         let (who, household) = (p.id, p.household);
-                        let open = ctx.land.earthworks.iter().any(|e| {
-                            e.id == ditch && e.household == household && e.done < 1.0
-                        });
-                        let diag = if self.resolving { 4 } else { 2 };
-                        crate::diag_scratch::add(diag + usize::from(!open), u64::from(minutes));
-                        if !self.resolving {
-                            crate::diag_scratch::add(12, 1);
-                        }
                         self.ditch_work(ctx, who, household, ditch, hours);
                         // Where they shed while they dig a ditch (ADR-0021 §4).
                         self.note_worked_ground(ctx, who, at, f64::from(minutes) / 60.0);

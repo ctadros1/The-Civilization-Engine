@@ -50,6 +50,21 @@ fn main() -> ExitCode {
             None => ExitCode::FAILURE,
         };
     }
+    if let Some(days) = args
+        .iter()
+        .position(|a| a == "--floods-live")
+        .and_then(|i| args.get(i + 1))
+        .and_then(|d| d.parse::<i64>().ok())
+    {
+        return match saves.first().map(|s| floods_live(s, days)) {
+            Some(Ok(())) => ExitCode::SUCCESS,
+            Some(Err(e)) => {
+                eprintln!("yield_probe: {e}");
+                ExitCode::FAILURE
+            }
+            None => ExitCode::FAILURE,
+        };
+    }
     if args.iter().any(|a| a == "--spoil") {
         return match run_spoil(&saves) {
             Ok(()) => ExitCode::SUCCESS,
@@ -88,6 +103,7 @@ struct Year {
     soil: u32,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run(
     saves: &[PathBuf],
     window: bool,
@@ -309,6 +325,7 @@ fn after_window(sim: &mut Sim, content: &civ_content::ContentRegistry) -> Result
 /// Lives the save `save` for `years` years, printing each calendar year per settlement: the
 /// ground sown that season (read the day after the window closes), and at the year's turn its
 /// people, its households' food in days, and the deaths of the year by cause.
+#[allow(clippy::collapsible_if)]
 fn live(save: &Path, years: u32) -> Result<(), String> {
     use civ_core::time::{DAYS_PER_YEAR, MINUTES_PER_DAY};
     use civ_land::fields::FieldStage;
@@ -1233,4 +1250,77 @@ fn count_spoil(sim: &Sim, content: &civ_content::ContentRegistry) {
             kept[3]
         );
     }
+}
+
+/// The flood record over `days` days lived from save `save` at Max (plan §8 36, third: what
+/// watching every reach above its banks adds): high waters opened (on reaches whose banks hold
+/// under 2 m³/s and the rest), flood episodes, chronicle entries, kilograms the high waters
+/// counted spoiled, and the store losses households remember (kcal as grain).
+fn floods_live(save: &Path, days: i64) -> Result<(), String> {
+    use civ_core::time::MINUTES_PER_DAY;
+    let root = civ_content::find_content_root(Path::new(env!("CARGO_MANIFEST_DIR")))
+        .ok_or("content/ is not above the crate")?;
+    let content = civ_content::load(&root)
+        .registry
+        .ok_or("the content does not load")?;
+    let mut sim = persist::load(save, &content).map_err(|e| format!("{}: {e}", save.display()))?;
+    sim.set_speed(civ_sim::SPEED_MAX)
+        .map_err(|e| e.to_string())?;
+    if sim.now().minutes().rem_euclid(MINUTES_PER_DAY) != 0 {
+        sim.advance_to_midnight().map_err(|e| e.to_string())?;
+    }
+    let counts = |sim: &Sim| {
+        let pop = sim.people();
+        let fp = &sim.land().floodplain;
+        let small = pop
+            .floods
+            .high_waters
+            .iter()
+            .filter(|h| {
+                fp.reaches
+                    .get(usize::from(h.reach))
+                    .is_some_and(|r| r.bankfull_discharge_m3s < 2.0)
+            })
+            .count();
+        let spoiled: f64 = pop
+            .floods
+            .high_waters
+            .iter()
+            .map(|h| f64::from(h.spoiled_kg))
+            .sum();
+        let remembered: f64 = pop
+            .households
+            .iter()
+            .flat_map(|(_, h)| h.flood_losses.iter())
+            .filter(|l| l.hours == 0.0)
+            .map(|l| f64::from(l.kcal))
+            .sum();
+        (
+            pop.floods.high_waters.len(),
+            small,
+            pop.floods.flood_episodes.len(),
+            pop.chronicle.len(),
+            spoiled,
+            remembered / 3340.0,
+        )
+    };
+    let a = counts(&sim);
+    let start = std::time::Instant::now();
+    sim.advance_minutes(days * MINUTES_PER_DAY)
+        .map_err(|e| e.to_string())?;
+    let b = counts(&sim);
+    println!(
+        "== {} after {days} days from {} ({:.0} s): high waters +{} (+{} on reaches under 2 m³/s bankfull), episodes +{}, chronicle +{} (now {}), spoiled counted +{:.0} kg, remembered store losses {:+.0} kg",
+        sim.date(),
+        save.display(),
+        start.elapsed().as_secs_f64(),
+        b.0 - a.0,
+        b.1 - a.1,
+        b.2 - a.2,
+        b.3 - a.3,
+        b.3,
+        b.4 - a.4,
+        b.5 - a.5
+    );
+    Ok(())
 }

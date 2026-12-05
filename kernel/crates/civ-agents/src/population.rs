@@ -7869,6 +7869,14 @@ impl Population {
                         let eff = interpolate(&params.capacity_by_age, p.age_years(now)) * rate;
                         let hours = f64::from(minutes) / 60.0 * eff;
                         let (who, household) = (p.id, p.household);
+                        let open = ctx.land.earthworks.iter().any(|e| {
+                            e.id == ditch && e.household == household && e.done < 1.0
+                        });
+                        let diag = if self.resolving { 4 } else { 2 };
+                        crate::diag_scratch::add(diag + usize::from(!open), u64::from(minutes));
+                        if !self.resolving {
+                            crate::diag_scratch::add(12, 1);
+                        }
                         self.ditch_work(ctx, who, household, ditch, hours);
                         // Where they shed while they dig a ditch (ADR-0021 §4).
                         self.note_worked_ground(ctx, who, at, f64::from(minutes) / 60.0);

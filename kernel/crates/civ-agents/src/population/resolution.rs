@@ -606,10 +606,16 @@ impl Population {
                         asleep: true,
                     };
                     let mut blocks = vec![night(0, sunrise)];
-                    for (part, minutes_to_share, from, to) in parts.into_iter().flatten() {
+                    for (pi, (part, minutes_to_share, from, to)) in
+                        parts.into_iter().enumerate().filter_map(|(i, x)| x.map(|x| (i, x)))
+                    {
                         let mut t = from;
                         for (i, reps) in shares(ctx, part, minutes_to_share, hh.home) {
                             let cand = &part.cands[i];
+                            if behavior_of(ctx, cand) == Some(Behavior::Ditch) {
+                                crate::diag_scratch::add(7 + pi, u64::from(reps));
+                                crate::diag_scratch::add(11, 1);
+                            }
                             let lasts = option_minutes(ctx, cand, hh.home) * f64::from(reps);
                             let start = t;
                             let end = (t + lasts.round() as i64).min(to);

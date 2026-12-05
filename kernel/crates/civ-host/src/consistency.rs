@@ -293,6 +293,7 @@ fn run(
         let all: Vec<_> = sim.land().settlements.iter().map(|s| s.id).collect();
         sim.set_household_resolved(all);
     }
+    civ_agents::diag_scratch::reset();
     let mut long = LongRun::begin(&sim);
     let end = SimTime::from_date(RUN_YEAR + 1, 1, 1, 0, 0).map_or(0, |t| t.minutes());
     if let Err(e) = long.live_to(&mut sim, end) {
@@ -329,6 +330,20 @@ fn run(
             rel / n.max(1.0),
             com / n.max(1.0)
         ));
+        let g = civ_agents::diag_scratch::get;
+        line.push_str(&format!(
+            " ditch_begun={} ditch_done={} det_moved_min={} det_idle_min={} hh_moved_min={} \
+             hh_idle_min={} dig_h_begun={:.1} reps_m={} reps_a={} reps_e={} parts={} det_sessions={}",
+            g(0), g(1), g(2), g(3), g(4), g(5), g(6) as f64 / 1000.0, g(7), g(8), g(9), g(11), g(12)
+        ));
+        let open: Vec<String> = sim
+            .land()
+            .earthworks
+            .iter()
+            .filter(|e| e.kind == civ_land::earth::EarthKind::Ditch)
+            .map(|e| format!("{}:{:.2}", e.id.get(), e.done))
+            .collect();
+        line.push_str(&format!(" ditches=[{}]", open.join(",")));
         eprintln!("{line}");
     }
     let start = SimTime::from_date(RUN_YEAR, 1, 1, 0, 0).map_or(0, |t| t.minutes());

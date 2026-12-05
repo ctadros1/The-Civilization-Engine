@@ -27,6 +27,27 @@
 #![forbid(unsafe_code)]
 
 pub mod agreements;
+/// Diagnostic (scratch, never merged): ditch counters.
+pub mod diag_scratch {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    /// 0 begun, 1 finished, 2 work minutes that moved a ditch on (Detailed), 3 that did not
+    /// (Detailed), 4 moved (household), 5 not moved (household), 6 dig hours x1000 of ditches
+    /// begun, 7 household ditch reps morning, 8 afternoon, 9 evening, 10 reps whose plan saw
+    /// left_h below one session's work, 11 member-parts choosing ditch, 12 Detailed ditch
+    /// sessions begun, 13 household minutes of reps after the ditch was done, 14 reviews.
+    pub static C: [AtomicU64; 16] = [const { AtomicU64::new(0) }; 16];
+    pub fn add(i: usize, n: u64) {
+        C[i].fetch_add(n, Ordering::Relaxed);
+    }
+    pub fn reset() {
+        for c in &C {
+            c.store(0, Ordering::Relaxed);
+        }
+    }
+    pub fn get(i: usize) -> u64 {
+        C[i].load(Ordering::Relaxed)
+    }
+}
 pub mod bridge;
 pub mod build;
 pub mod caution;

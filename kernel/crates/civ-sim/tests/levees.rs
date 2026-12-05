@@ -578,6 +578,112 @@ fn a_crop_drowned_five_days_is_counted_among_its_floods_fields_lost() {
     );
 }
 
+/// Water a brook puts over a home spoils what lies on its floor, and the flood that did it is
+/// recorded with what it spoiled (plan §8 36, third). The water and the spoiling come from any
+/// reach's flow above its banks, and `check_household_at` counts a store's loss to the open
+/// high water on its cell's reach. Until 2026-12-05 `floods_day` opened one only on a reach
+/// whose banks hold 2 m³/s or more, so a brook's flood spoiled stores no flood, episode or
+/// dashboard recorded: in the dashboards of 2026-12-04 and 05 about 28 t of what households
+/// remember on generator 2, and 65 t on generator 1.
+#[test]
+fn a_brook_that_floods_a_home_records_the_stores_it_spoiled() {
+    // Seed 3's village stands beside a brook (the reach by its hearth, banks holding 0.73 m³/s);
+    // lived until its homes have roofs to keep food under.
+    let mut sim = village(3);
+    sim.advance_minutes(40 * DAY).expect("advances");
+    for _ in 0..30 {
+        if sim.land().buildings.iter().any(|b| b.roofed()) {
+            break;
+        }
+        sim.advance_minutes(10 * DAY).expect("advances");
+    }
+    // The roofed home lowest above a brook (a reach whose banks hold less than 2 m³/s) whose
+    // floodplain it stands in.
+    let map = sim.map().clone();
+    let cell_of = |(x, y): (f32, f32)| {
+        let c = map.cell_size_m;
+        let cx = ((x / c).floor().max(0.0) as u32).min(map.width - 1);
+        let cy = ((y / c).floor().max(0.0) as u32).min(map.height - 1);
+        (cy * map.width + cx) as usize
+    };
+    let living = households(&sim);
+    let fp = &sim.land().floodplain;
+    let (household, cell, reach) = sim
+        .land()
+        .buildings
+        .iter()
+        .filter(|b| b.roofed() && living.contains(&b.household))
+        .map(|b| {
+            let c = cell_of(civ_agents::build::centre_m(&b.spec));
+            (b.household, c, fp.cell_reach[c] as usize)
+        })
+        .filter(|&(_, _, r)| {
+            fp.reaches
+                .get(r)
+                .is_some_and(|x| x.bankfull_discharge_m3s < 2.0)
+        })
+        .min_by(|a, b| fp.cell_hand[a.1].total_cmp(&fp.cell_hand[b.1]))
+        .expect("a home beside a brook");
+    let bankfull = fp.reaches[reach].bankfull_discharge_m3s;
+    // The brook raised until its water stands at that home.
+    let natural = sim.land().reach_discharges[reach].max(bankfull as f32);
+    for more in [1.0, 3.0, 10.0, 30.0, 100.0, 300.0] {
+        sim.raise_river(reach, natural + more, 6).expect("raise");
+        if sim.land().flood_depths[cell] > 0.0 {
+            break;
+        }
+    }
+    assert!(
+        sim.land().flood_depths[cell] > 0.0,
+        "the raised brook's water stands at the home"
+    );
+    let grain = content()
+        .catalog
+        .goods
+        .iter()
+        .position(|g| g.kcal_per_kg > 0.0 && g.sheltered_half_life_days > 0.0)
+        .expect("a food kept under a roof");
+    let now = sim.now();
+    {
+        let x = sim
+            .people_mut_for_tests()
+            .households
+            .iter_mut()
+            .find(|(_, h)| h.id == household)
+            .map(|(_, h)| h)
+            .expect("the household");
+        x.stores.fill(0.0);
+        x.stores[grain] = 200.0;
+        x.stores_at = now;
+    }
+    sim.advance_minutes(DAY).expect("advances");
+    let left = sim.people().household(household).expect("household").stores[grain];
+    assert!(
+        sim.land().flood_depths[cell] > 0.0 && left < 200.0 - 1.0,
+        "the water stood at the home and spoiled its floor's grain: {left} kg left"
+    );
+    let recorded: f32 = sim
+        .people()
+        .floods
+        .high_waters
+        .iter()
+        .filter(|h| usize::from(h.reach) == reach)
+        .map(|h| h.spoiled_kg)
+        .sum();
+    assert!(
+        recorded > 0.0,
+        "the brook's flood (bankfull {bankfull:.2} m³/s) spoiled {:.1} kg of a home's stores, \
+         and no high water on it records any ({} high waters on it)",
+        200.0 - left,
+        sim.people()
+            .floods
+            .high_waters
+            .iter()
+            .filter(|h| usize::from(h.reach) == reach)
+            .count()
+    );
+}
+
 /// Today's deepest water over any field, read at the cell holding its centre (metres).
 fn deepest_over_fields(sim: &Sim) -> f32 {
     let map = sim.map();

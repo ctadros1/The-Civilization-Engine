@@ -26,6 +26,7 @@ fn main() -> ExitCode {
     let caps = args.iter().any(|a| a == "--caps");
     let banks = args.iter().any(|a| a == "--banks");
     let findings = args.iter().any(|a| a == "--findings");
+    let unheard = args.iter().any(|a| a == "--unheard");
     let live_years = args
         .iter()
         .position(|a| a == "--live")
@@ -48,6 +49,15 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
             None => ExitCode::FAILURE,
+        };
+    }
+    if unheard {
+        return match run_unheard(&saves) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("yield_probe: {e}");
+                ExitCode::FAILURE
+            }
         };
     }
     if findings {
@@ -893,5 +903,247 @@ fn count_banks(sim: &mut Sim) {
             hours,
             if newest == i64::MIN { -1 } else { day - newest }
         );
+    }
+}
+
+/// `--unheard`: the cases of each save by polity, the law they were brought under (its kind)
+/// and their stage, with the forum in force, its seat, its holder (alive? where?), the month of
+/// the year they were brought and heard, and how many sat (plan §8 36, fourteenth).
+fn run_unheard(saves: &[PathBuf]) -> Result<(), String> {
+    let root = civ_content::find_content_root(Path::new(env!("CARGO_MANIFEST_DIR")))
+        .ok_or("content/ is not above the crate")?;
+    let content = civ_content::load(&root)
+        .registry
+        .ok_or("the content does not load")?;
+    for save in saves {
+        let sim = persist::load(save, &content).map_err(|e| format!("{}: {e}", save.display()))?;
+        println!("== {} ({})", sim.date(), save.display());
+        count_unheard(&sim, &content);
+    }
+    Ok(())
+}
+
+fn count_unheard(sim: &Sim, content: &civ_content::ContentRegistry) {
+    use civ_core::time::DAYS_PER_YEAR;
+    let pop = sim.people();
+    let policies = &content.catalog.policies;
+    let sname = |s: PermanentId| {
+        sim.land()
+            .settlements
+            .iter()
+            .find(|x| x.id == s)
+            .map_or(format!("{s:?}"), |x| x.name.clone())
+    };
+    let where_lives = |p: PermanentId| -> String {
+        match pop.person(p) {
+            Some(x) => {
+                let s = pop.household(x.household).and_then(|h| h.settlement);
+                format!(
+                    "alive, hh {:?}, of {}",
+                    x.household,
+                    s.map_or("-".into(), sname)
+                )
+            }
+            None => match pop.records.get(&p) {
+                Some(r) if r.died.is_some() => {
+                    format!("died {:?}", r.died.map(|d| d.0.day_index()))
+                }
+                Some(r) if r.left.is_some() => "left the valley".into(),
+                _ => "gone".into(),
+            },
+        }
+    };
+    for p in &pop.polities {
+        let held: Vec<String> = p.held.iter().map(|h| sname(h.settlement)).collect();
+        println!(
+            "  polity {:?} seat {} held {:?} ended {:?} hall {:?}",
+            p.id,
+            sname(p.settlement),
+            held,
+            p.ended.is_some(),
+            p.hall
+        );
+        if let Some(pi) = pop.polities.iter().position(|q| q.id == p.id) {
+            let members =
+                pop.body_members(&sim.land().fields, pi, sim.now(), &content.people.params);
+            println!(
+                "    body {:?} quorum {} pass {:?} seats {}; members now {}",
+                p.body.members,
+                p.body.quorum_share,
+                p.body.pass,
+                p.body.seats.is_some(),
+                members.len()
+            );
+        }
+        println!(
+            "    seats {:?}; seated {:?}",
+            p.body.seats,
+            p.seated
+                .iter()
+                .map(|x| (x.holder, x.since, x.until))
+                .collect::<Vec<_>>()
+        );
+        let mut el: BTreeMap<String, usize> = BTreeMap::new();
+        for e in &p.elections {
+            *el.entry(format!("{:?}/{:?}", e.why, e.stage)).or_default() += 1;
+        }
+        println!(
+            "    elections {} {el:?}; last {:?}",
+            p.elections.len(),
+            p.elections.last().map(|e| (
+                e.id,
+                e.why,
+                e.called,
+                e.stand_until,
+                e.poll_day,
+                e.stage,
+                e.considered.len()
+            ))
+        );
+        if std::env::var_os("PROBE_ELECTIONS").is_some() {
+            for e in &p.elections {
+                println!(
+                    "      election {} {:?} called {} (year {} doy {}) stand_until {} poll {} {:?} considered {} stood {}",
+                    e.id,
+                    e.why,
+                    e.called,
+                    e.called.div_euclid(DAYS_PER_YEAR) + 1,
+                    e.called.rem_euclid(DAYS_PER_YEAR),
+                    e.stand_until,
+                    e.poll_day,
+                    e.stage,
+                    e.considered.len(),
+                    e.candidates.len()
+                );
+            }
+        }
+        for l in p
+            .laws
+            .iter()
+            .filter(|l| l.body.is_some() && std::env::var_os("PROBE_AMEND").is_some())
+        {
+            println!(
+                "    amendment {:?} '{}' {:?} decided day {:?} (year {:?}) body {:?}",
+                l.id,
+                policies
+                    .get(usize::from(l.policy))
+                    .map_or("?", |d| d.id.as_str()),
+                l.status,
+                l.decided.map(|t| t.day_index()),
+                l.decided
+                    .map(|t| t.day_index().div_euclid(DAYS_PER_YEAR) + 1),
+                l.body.map(|b| b.members)
+            );
+        }
+        for l in p
+            .laws
+            .iter()
+            .filter(|l| l.kind == civ_agents::polity::PolicyKind::HearCases)
+        {
+            let def = policies.get(usize::from(l.policy));
+            println!(
+                "    forum law {:?} '{}' {:?} decided day {:?} seat {:?} panel {:?} holder {:?} ({})",
+                l.id,
+                def.map_or("?", |d| d.id.as_str()),
+                l.status,
+                l.decided.map(|t| t.day_index()),
+                def.and_then(|d| d.forum.as_ref()).map(|f| f.seat),
+                def.and_then(|d| d.forum.as_ref()).map(|f| f.panel),
+                l.holder,
+                l.holder.map_or("-".into(), where_lives)
+            );
+        }
+        if let Some(t) = &p.sitting {
+            println!(
+                "    sitting: law {:?} day {} cases {} drawn {:?} present {:?}",
+                t.law,
+                t.day,
+                t.cases.len(),
+                t.cases.iter().map(|c| c.1.len()).collect::<Vec<_>>(),
+                t.present
+            );
+        }
+        // Cases by the kind of law brought under, stage, and forum (none: the gathering).
+        let mut by: BTreeMap<(String, Option<PermanentId>, String), (usize, [u32; 12], [u32; 6])> =
+            BTreeMap::new();
+        for c in pop
+            .order
+            .cases
+            .iter()
+            .filter(|c| p.holds(Some(c.settlement)) || c.settlement == p.settlement)
+        {
+            let kind = p
+                .laws
+                .iter()
+                .find(|l| l.id == c.law)
+                .map_or("?".into(), |l| format!("{:?}", l.kind));
+            let e = by
+                .entry((kind, c.forum, format!("{:?}", c.stage)))
+                .or_insert((0, [0; 12], [0; 6]));
+            e.0 += 1;
+            let doy = c.opened.rem_euclid(DAYS_PER_YEAR);
+            e.1[((doy * 12) / DAYS_PER_YEAR) as usize] += 1;
+            let came = c.stances.len().min(4);
+            e.2[came] += 1;
+            if c.eligible == 0 {
+                e.2[5] += 1;
+            }
+        }
+        for ((kind, forum, stage), (n, months, came)) in by {
+            println!(
+                "    cases {kind} forum {forum:?} {stage}: {n}; by month brought {months:?}; sat 0..4+ then eligible 0: {came:?}"
+            );
+        }
+    }
+    // Words of the cases heard unheard, as the chronicle keeps them (first word pattern).
+    let mut words: BTreeMap<String, usize> = BTreeMap::new();
+    for e in pop
+        .chronicle
+        .iter()
+        .filter(|e| e.kind == civ_agents::history::ChronicleKind::CaseHeard)
+    {
+        let head: String = e
+            .name
+            .split_whitespace()
+            .take(4)
+            .collect::<Vec<_>>()
+            .join(" ");
+        *words.entry(head).or_default() += 1;
+    }
+    println!("  chronicle CaseHeard heads: {words:?}");
+    // Lapsed cases: did the accused live in the case's settlement when it was brought?
+    let (mut lapsed_home, mut lapsed_away) = (0, 0);
+    for c in pop
+        .order
+        .cases
+        .iter()
+        .filter(|c| c.stage == civ_agents::crime::CaseStage::Lapsed)
+    {
+        let at = civ_core::SimTime::from_minutes(c.opened * civ_core::time::MINUTES_PER_DAY + 1);
+        let lived = pop.records.get(&c.accused).and_then(|r| r.residence_at(at));
+        if lived == Some(c.settlement) {
+            lapsed_home += 1;
+        } else {
+            lapsed_away += 1;
+        }
+    }
+    println!(
+        "  lapsed: accused lived in the case's settlement when brought {lapsed_home}, elsewhere {lapsed_away}"
+    );
+    if std::env::var_os("PROBE_WORDS").is_some() {
+        for e in pop.chronicle.iter().filter(|e| {
+            e.kind == civ_agents::history::ChronicleKind::CaseHeard
+                && (e.name.starts_with("Too few")
+                    || e.name.starts_with("Nobody")
+                    || e.name.contains("was not heard"))
+        }) {
+            let d = e.at.day_index();
+            println!(
+                "    W day {d} (year {} doy {}) {}",
+                d.div_euclid(DAYS_PER_YEAR) + 1,
+                d.rem_euclid(DAYS_PER_YEAR),
+                e.name
+            );
+        }
     }
 }

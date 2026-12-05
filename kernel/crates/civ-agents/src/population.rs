@@ -3862,11 +3862,61 @@ impl Population {
         let carry = ctx.params.household.carry_kg;
         let home_choice = |current: Option<f64>| {
             let first = programs.first().and_then(|&p| catalog.buildings.get(p))?;
-            let (budget_h, time_h) = self.home_means(ctx, hh, first, labour_per_day, day);
             let need = build::HomeNeed {
                 residents: hh.members.len().max(1),
                 storage_kg: self.storage_need(ctx, hh),
             };
+            let time_h = Self::home_time_h(first, labour_per_day, day);
+            let stores = std::cell::OnceCell::new();
+            let stores = || stores.get_or_init(|| self.home_stores(ctx, hh)).as_slice();
+            let costs = std::cell::OnceCell::new();
+            let costs = || costs.get_or_init(|| self.own_costs_of(ctx, hh));
+            // A household with a home that no means would let build a new one (none larger by
+            // enough within the time it may give), or whose means could not pay for the least of
+            // those even were it to spare all it holds, builds none: what it keeps is not worked
+            // out (an exact cut, ADR-0028 §1; plan §8 36, eighteenth: its means were worked out
+            // in full at every decision of every household with a home).
+            if let Some(current) = current {
+                let least_h = build::new_home_least_h(
+                    &catalog.buildings,
+                    &programs,
+                    need,
+                    current,
+                    carry,
+                    time_h,
+                );
+                let short = least_h.is_none_or(|least_h| {
+                    Self::home_budget_bound(ctx, stores(), costs()) < least_h
+                });
+                if short {
+                    #[cfg(debug_assertions)]
+                    {
+                        let (budget_h, full_time_h) =
+                            self.home_means(ctx, hh, first, labour_per_day, day);
+                        debug_assert_eq!(time_h.to_bits(), full_time_h.to_bits());
+                        debug_assert!(
+                            least_h.is_none_or(|least_h| budget_h < least_h),
+                            "a household's means pay for more than they can at most: \
+                             {budget_h} against {least_h:?}"
+                        );
+                        debug_assert!(
+                            build::new_home(
+                                &catalog.buildings,
+                                &programs,
+                                need,
+                                current,
+                                carry,
+                                budget_h,
+                                time_h,
+                            )
+                            .is_none(),
+                            "a new home was passed over that its means pay for"
+                        );
+                    }
+                    return None;
+                }
+            }
+            let budget_h = self.home_budget_h(ctx, hh, stores(), costs());
             let chosen = match current {
                 None => {
                     build::first_home(&catalog.buildings, &programs, need, carry, budget_h, time_h)
@@ -4754,14 +4804,42 @@ impl Population {
         labour_per_day: f64,
         day: i64,
     ) -> (f64, f64) {
-        let goods = &ctx.catalog.goods;
-        let mut stores = stores_now(hh, ctx.now, ctx.params, goods);
-        // Reckoned without its provisions, which neither count nor cover what it keeps.
+        let stores = self.home_stores(ctx, hh);
+        let costs = self.own_costs_of(ctx, hh);
+        (
+            self.home_budget_h(ctx, hh, &stores, &costs),
+            Self::home_time_h(program, labour_per_day, day),
+        )
+    }
+
+    /// What household `hh` holds now as [`Self::home_means`] reckons it: without its provisions,
+    /// which neither count nor cover what it keeps.
+    fn home_stores(&self, ctx: &Ctx, hh: &Household) -> Vec<f64> {
+        let mut stores = stores_now(hh, ctx.now, ctx.params, &ctx.catalog.goods);
         if let Some(p) = stores.get_mut(ctx.params.band.provisions_good) {
             *p = 0.0;
         }
-        let costs = self.own_costs_of(ctx, hh);
-        let keep = self.holding_of(ctx, hh, &stores).keep;
+        stores
+    }
+
+    /// The time a home of `program` may take in all on day `day`, hours, for a household giving
+    /// `labour_per_day` ([`Self::home_means`]).
+    fn home_time_h(program: &crate::params::BuildingDef, labour_per_day: f64, day: i64) -> f64 {
+        let days = (build::roof_deadline(day, program.roof_by_day) - day).max(1) as f64;
+        labour_per_day * build::BUILD_LABOUR_SHARE * days * build::HOUSE_TIME_SHARE
+    }
+
+    /// What household `hh` can put into a home, hours ([`Self::home_means`]), from `stores`
+    /// ([`Self::home_stores`]) at its own `costs` ([`Self::own_costs_of`]).
+    fn home_budget_h(
+        &self,
+        ctx: &Ctx,
+        hh: &Household,
+        stores: &[f64],
+        costs: &[Option<f64>],
+    ) -> f64 {
+        let goods = &ctx.catalog.goods;
+        let keep = self.holding_of(ctx, hh, stores).keep;
         let spare_h: f64 = stores
             .iter()
             .enumerate()
@@ -4776,9 +4854,30 @@ impl Population {
                 }
             })
             .sum();
-        let days = (build::roof_deadline(day, program.roof_by_day) - day).max(1) as f64;
-        let time_h = labour_per_day * build::BUILD_LABOUR_SHARE * days * build::HOUSE_TIME_SHARE;
-        (build::HOUSE_INVESTMENT_SHARE * spare_h, time_h)
+        build::HOUSE_INVESTMENT_SHARE * spare_h
+    }
+
+    /// The most [`Self::home_budget_h`] can be from `stores` at `costs`: as if the household kept
+    /// nothing. What it keeps of a good is never less than nothing, so each good's spare hours are
+    /// never more than all it holds of it at its cost, and the sum, taken in the same order, never
+    /// more than theirs.
+    fn home_budget_bound(ctx: &Ctx, stores: &[f64], costs: &[Option<f64>]) -> f64 {
+        let goods = &ctx.catalog.goods;
+        let held_h: f64 = stores
+            .iter()
+            .enumerate()
+            .filter(|&(g, _)| goods.get(g).is_some_and(market::can_offer))
+            .map(|(g, &held)| {
+                let held = held.max(0.0);
+                let cost = costs.get(g).copied().flatten().unwrap_or(0.0);
+                if held > 0.0 && cost > 0.0 {
+                    held * cost
+                } else {
+                    0.0
+                }
+            })
+            .sum();
+        build::HOUSE_INVESTMENT_SHARE * held_h
     }
 
     /// Household `household` claims the ground for the hut it planned today and begins it: the

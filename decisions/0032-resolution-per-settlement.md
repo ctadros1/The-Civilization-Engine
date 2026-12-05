@@ -224,6 +224,9 @@ shared every waking hour by the morning's priorities and put work 10–16 % abov
 leisure 4–7 % below it on Gate C. The later weighings put each member's needs back as they found
 them. A day is still about three decisions a person, not fourteen. The night runs from turning in,
 two hours after sunset, to sunrise; the day's energy is each block at its activity's level.
+(2026-12-05: a member now turns in when the content's sleep gate opens for the pressure they woke
+with, the minute a Detailed day's sleep becomes an option, not two hours after sunset; plan §9,
+"The household day turns in at the content's bedtime".)
 
 ## Amendment (2026-10-21, M9b slice DK): focus is the observer's to turn on
 

@@ -173,6 +173,10 @@ fn main() {
     if a.max {
         sim.set_speed(SPEED_MAX).expect("Max is a speed");
     }
+    // SCRATCH (§8 36, seventh): a loaded world keeps its speed; TCE_SPEED sets another.
+    if let Some(s) = std::env::var("TCE_SPEED").ok().and_then(|s| s.parse::<f32>().ok()) {
+        sim.set_speed(s).expect("a speed");
+    }
     if a.exact {
         sim.set_approximations(civ_sim::Approximations::NONE);
     }
@@ -309,7 +313,8 @@ fn main() {
         let days = a.days - cost_skip.min(a.days);
         let total = cost_from.elapsed().as_secs_f64();
         println!(
-            "cost split over {} days after the first {}, {:.1} ms a day; crossings {} (open {}), enclosures {}:",
+            "cost split ({:?}) over {} days after the first {}, {:.1} ms a day; crossings {} (open {}), enclosures {}:",
+            sim.mode(),
             days,
             cost_skip,
             total * 1000.0 / f64::from(days),

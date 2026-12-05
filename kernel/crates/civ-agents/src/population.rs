@@ -740,6 +740,10 @@ pub struct Population {
     /// Counts every change to where households' homes stand: one founded or gone, or a home
     /// moved ([`SiteStamp`]). Derived.
     homes_moved: u64,
+    /// Per settlement, where its households' homes stand, in the order of its index
+    /// ([`Population::households_in`]), as they stood after `homes_moved` changes: read by every
+    /// field site's check ([`Population::site_homes`]) in place of every household. Derived.
+    settlement_homes: FastMap<PermanentId, (u64, Vec<(f32, f32)>)>,
     /// Per household with nothing under way, the building it would begin and where (a home, or a
     /// store or a workshop beside it), as found at its last plan ([`Population::site_today`]),
     /// on the day it was found. Derived.
@@ -1124,6 +1128,25 @@ fn site_inputs(
     ground: Option<civ_land::RectCm>,
     homes: &[(f32, f32)],
 ) -> u64 {
+    site_inputs_near(land, ground, &homes_near(ground, homes))
+}
+
+/// The homes of `homes` near enough to `ground` to bear on a search for a field there, in order
+/// ([`farm::home_near_ground`]): one farther from the ground cannot change what it finds.
+fn homes_near(ground: Option<civ_land::RectCm>, homes: &[(f32, f32)]) -> Vec<(f32, f32)> {
+    homes
+        .iter()
+        .copied()
+        .filter(|&h| ground.is_some_and(|g| farm::home_near_ground(&g, h)))
+        .collect()
+}
+
+/// [`site_inputs`] with the homes near the ground already picked out ([`homes_near`]).
+fn site_inputs_near(
+    land: &civ_land::Land,
+    ground: Option<civ_land::RectCm>,
+    near: &[(f32, f32)],
+) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     let mut mix = |v: u64| {
         h ^= v;
@@ -1170,13 +1193,8 @@ fn site_inputs(
     // Only the homes near enough to bear on the search ([`farm::home_near_ground`]): one farther
     // from the ground cannot change what it finds, so a home made or moved there keeps the site
     // found (§8 24, seventh: an exact cut, ADR-0028 §1).
-    let near: Vec<(f32, f32)> = homes
-        .iter()
-        .copied()
-        .filter(|&h| ground.is_some_and(|g| farm::home_near_ground(&g, h)))
-        .collect();
     mix(near.len() as u64);
-    for &(x, y) in &near {
+    for &(x, y) in near {
         mix(u64::from(x.to_bits()) | (u64::from(y.to_bits()) << 32));
     }
     h
@@ -1999,6 +2017,7 @@ impl Population {
         self.steps.forget();
         self.priors.clear();
         self.sites.clear();
+        self.settlement_homes.clear();
         self.home_sites.clear();
         self.home_grounds
             .get_mut()
@@ -2700,6 +2719,7 @@ impl Population {
     pub fn forget_derived(&mut self) {
         self.forget_water_trips();
         self.sites.clear();
+        self.settlement_homes.clear();
         self.homes_moved += 1;
         self.at_hearth = None;
         self.known_pruned.clear();
@@ -3003,7 +3023,7 @@ impl Population {
         let home = self.homes.get(&field_key)?;
         // The walking the cells in reach were timed on: a site found against other walking (a
         // gate shut since, a ford closed) is found again.
-        let (breakable, ground, walked) = (&home.breakable, home.site_ground, home.rev);
+        let (ground, walked) = (home.site_ground, home.rev);
         let land: &civ_land::Land = ctx.land;
         let stamp = site_stamp(land, self.homes_moved, ground);
         let kept = self
@@ -3021,25 +3041,54 @@ impl Population {
             );
             return site;
         }
-        let homes = self.site_homes(land, hh);
-        let inputs = site_inputs(ctx.land, ground, &homes);
+        // The homes near enough its ground to bear on it, picked out once from its settlement's
+        // homes as kept since one last moved: what the site is keyed on, and all the search
+        // reads of homes (an exact cut, ADR-0028 §1: every home of the settlement was read from
+        // its household, then picked over twice, at every search).
+        let near = self.site_homes_near(land, hh, ground);
+        let inputs = site_inputs_near(land, ground, &near);
+        debug_assert_eq!(
+            inputs,
+            site_inputs(land, ground, &self.site_homes(land, hh)),
+            "the homes near a field site's ground differ from those of its settlement"
+        );
         if let Some((_, _, at, site, _)) = kept
             && at == inputs
         {
             self.sites.insert(hh.id, (day, walked, inputs, site, stamp));
             return site;
         }
+        let breakable = &self.homes.get(&field_key)?.breakable;
+        let key = [ctx.seed, farm::PURPOSE_SITE, hh.id.get(), day as u64];
+        // Every candidate lies within the ground, so a home not near it is near none: the search
+        // finds the same among the homes near it as among all.
         let site = farm::find_site(
             ctx.map,
             ctx.nav,
             ctx.land,
             ctx.land_params,
             breakable,
-            &homes,
+            &near,
             ctx.params,
             crop,
-            &[ctx.seed, farm::PURPOSE_SITE, hh.id.get(), day as u64],
+            &key,
             hh.id,
+        );
+        debug_assert_eq!(
+            site,
+            farm::find_site(
+                ctx.map,
+                ctx.nav,
+                ctx.land,
+                ctx.land_params,
+                breakable,
+                &self.site_homes(land, hh),
+                ctx.params,
+                crop,
+                &key,
+                hh.id,
+            ),
+            "a home not near a field's ground bore on finding it"
         );
         self.sites.insert(hh.id, (day, walked, inputs, site, stamp));
         site
@@ -3233,9 +3282,7 @@ impl Population {
         // Its settlement's households from the index, which lists them in the order a scan finds
         // them (M9b slice DJ); a household the index does not hold among them is looked for by
         // the scan, as before.
-        let indexed = hh
-            .settlement
-            .filter(|&s| self.households_in(s).any(|x| x.id == hh.id));
+        let indexed = self.settled_in(hh);
         let mut homes: Vec<(f32, f32)> = match indexed {
             Some(s) => self.households_in(s).map(|x| x.home).collect(),
             None => self
@@ -3254,6 +3301,74 @@ impl Population {
                 .map(|s| s.hearth_m),
         );
         homes
+    }
+
+    /// The settlement whose index holds household `hh`, if its own does: looked up by its handle
+    /// rather than among every household of the settlement.
+    fn settled_in(&self, hh: &Household) -> Option<PermanentId> {
+        let indexed = hh.settlement.filter(|s| {
+            self.hh_index.get(&hh.id).is_some_and(|h| {
+                self.settled.get(s).is_some_and(|set| set.contains(h))
+                    && self.households.get(*h).is_some_and(|x| x.id == hh.id)
+            })
+        });
+        debug_assert_eq!(
+            indexed,
+            hh.settlement
+                .filter(|&s| self.households_in(s).any(|x| x.id == hh.id)),
+            "the index of households by settlement and by id disagree"
+        );
+        indexed
+    }
+
+    /// The homes of those a new field for household `hh` keeps clear of ([`Self::site_homes`])
+    /// near enough to `ground` to bear on a search there ([`homes_near`]), in order: its
+    /// settlement's homes read from those kept since the last change to where any home stands
+    /// (`homes_moved`) rather than from every household (an exact cut, ADR-0028 §1).
+    fn site_homes_near(
+        &mut self,
+        land: &civ_land::Land,
+        hh: &Household,
+        ground: Option<civ_land::RectCm>,
+    ) -> Vec<(f32, f32)> {
+        let Some(s) = self.settled_in(hh) else {
+            return homes_near(ground, &self.site_homes(land, hh));
+        };
+        let moved = self.homes_moved;
+        let stale = self
+            .settlement_homes
+            .get(&s)
+            .is_none_or(|(at, _)| *at != moved);
+        if stale {
+            let homes: Vec<(f32, f32)> = self.households_in(s).map(|x| x.home).collect();
+            self.settlement_homes.insert(s, (moved, homes));
+        }
+        let hearth = land
+            .settlements
+            .iter()
+            .filter(|x| x.id == s)
+            .map(|x| x.hearth_m);
+        let near: Vec<(f32, f32)> = self
+            .settlement_homes
+            .get(&s)
+            .map_or(&[][..], |(_, h)| h.as_slice())
+            .iter()
+            .copied()
+            .chain(hearth)
+            .filter(|&h| ground.is_some_and(|g| farm::home_near_ground(&g, h)))
+            .collect();
+        #[cfg(debug_assertions)]
+        {
+            let bits = |v: &[(f32, f32)]| -> Vec<(u32, u32)> {
+                v.iter().map(|h| (h.0.to_bits(), h.1.to_bits())).collect()
+            };
+            debug_assert_eq!(
+                bits(&near),
+                bits(&homes_near(ground, &self.site_homes(land, hh))),
+                "a home moved without `homes_moved` counting it"
+            );
+        }
+        near
     }
 
     /// What each stage of `building` needs (expanded once per building), its first stage also

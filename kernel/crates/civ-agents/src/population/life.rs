@@ -1323,6 +1323,7 @@ impl Population {
         {
             b.household = to;
         }
+        self.buildings_moved();
         self.sites.remove(&to);
         self.home_sites.remove(&to);
         let shelter =

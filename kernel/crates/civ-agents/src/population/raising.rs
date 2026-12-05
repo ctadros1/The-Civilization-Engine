@@ -465,7 +465,7 @@ impl Population {
         if ctx.land.buildings[bi].finished() {
             return;
         }
-        let Some(needs) = self.needs_of(&ctx.land.buildings[bi], def, 0.0) else {
+        let Some(needs) = self.needs_of(&ctx.land.buildings[bi], def, || 0.0) else {
             return;
         };
         let carry = ctx.params.household.carry_kg;

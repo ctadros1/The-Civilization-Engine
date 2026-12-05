@@ -157,7 +157,10 @@ fn an_enclosure_change_that_bars_nothing_is_laid_once() {
 
 #[test]
 fn a_standing_line_is_climbed_slowly_an_open_gate_is_walked_through_and_a_shut_one_is_not() {
-    let mut sim = village(3);
+    // A world whose way out leaves on the gate's side, so going round by the open gate is quicker
+    // than climbing the line (on generator 2's seed 3 the way out is short and straight, and a
+    // climb beats walking round to a gate on the far side).
+    let mut sim = village(16);
     sim.advance_minutes(DAY).expect("lives");
     let radius = 8.0 * sim.map().cell_size_m;
     let (mut enclosure, home, outside) = site(&mut sim, radius);

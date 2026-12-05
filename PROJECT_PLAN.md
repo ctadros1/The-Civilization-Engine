@@ -14957,6 +14957,11 @@ and M6a gives rivers a daily flow.
         same households again (98 %), and the record would raise the fine's weight there about
         tenfold. Built, it reads the household-years from the breaches seen, the only ones the
         record keeps by household. Not built here.
+    14. *Why every stubble case of world 5 went unheard, and 66 of 81 of world 1's* (probe; a
+        defect if one is found; small; local: the saves 47462630699 kept are read; added
+        2026-12-05 from 12 (d)): a case goes unheard when none of those drawn comes to the
+        evening's sitting; whether that is the season (cases brought at the harvest, when the
+        drawn are in the fields), the forum's rule, or a fault in the sitting's draw or pull.
     **Checked and left out:** the river-edge fix and ferrying, and the Price convergence
     criterion (the owner's); the rest of Gate C's walking gap (ADR-0032's finer household day,
     the owner's; 8 is the part that is not); the grey rows (too few settlements, no researched

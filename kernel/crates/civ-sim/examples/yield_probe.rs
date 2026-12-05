@@ -923,6 +923,7 @@ fn run_unheard(saves: &[PathBuf]) -> Result<(), String> {
     Ok(())
 }
 
+#[allow(clippy::type_complexity)]
 fn count_unheard(sim: &Sim, content: &civ_content::ContentRegistry) {
     use civ_core::time::DAYS_PER_YEAR;
     let pop = sim.people();

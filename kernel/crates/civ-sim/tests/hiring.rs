@@ -915,13 +915,17 @@ fn a_detailed_save_mid_morning_at_the_harvest_lives_on_alike() {
     same(&sim, &loaded);
 }
 
-/// The world of a river too big to wade: world 5's village, twenty families sent, every
+/// The world of a river too big to wade: world 28's village, twenty families sent, every
 /// household given a field beside its home and every field growing; with its founding band's
 /// households and the newcomers', and the dry land within 2 km of the hearth (inside the work's
-/// straight line) that no walk reaches, across the river, nearest first.
+/// straight line) that no walk reaches, across the river, nearest first. World 28's hearth stands
+/// in the map's middle beside the valley's river (14.3 m³/s, against a ford's 3), its far bank
+/// 70 m off. World 5's until 2026-12-05: once brooks carried their own flow (§9, "Brooks carry
+/// their own flow"), every dry cell within 2 km of its hearth was reached round its river's entry
+/// at the map's edge, 1.4 km off (land 93 m across the river an hour's walk away).
 #[allow(clippy::type_complexity)]
 fn across_water() -> (Sim, Vec<PermanentId>, Vec<PermanentId>, Vec<(f32, f32)>) {
-    let mut sim = world(5, 512, 30, Vec::new());
+    let mut sim = world(28, 512, 30, Vec::new());
     tweak(&mut sim);
     sim.advance_minutes(DAY).expect("advances");
     let mut band: Vec<PermanentId> = sim.people().households.iter().map(|(_, x)| x.id).collect();
@@ -1412,10 +1416,12 @@ fn a_neighbours_reachable_employer_is_weighed_beside_idle_home_employers() {
 /// offers is on its other field, ripe longest, by its own settlement and beyond the walk. Whenever
 /// it is weighed it is passed over, never found and never spending a slot, lest a far one hide a
 /// near one (§6). Were another settlement's offer taken at any walk, the hand would be sent far
-/// from its own hearth for the work.
+/// from its own hearth for the work. On world 5; world 3's until 2026-12-05, when on generator 2
+/// (§9, "Brooks carry their own flow") no household of world 3 held two fields of the crop by the
+/// time its land held eight.
 #[test]
 fn a_neighbours_employer_listed_by_a_near_field_is_passed_over_for_work_beyond_the_walk() {
-    let mut sim = world(3, 768, 30, vec![30]);
+    let mut sim = world(5, 768, 30, vec![30]);
     tweak(&mut sim);
     for _ in 0..200 {
         if sim.land().fields.len() >= 8 {

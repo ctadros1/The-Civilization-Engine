@@ -676,6 +676,21 @@ fn count_findings(sim: &Sim) {
                 *stages.entry(format!("{:?}", c.stage)).or_default() += 1;
                 *stages_all.entry(format!("{:?}", c.stage)).or_default() += 1;
             }
+            // Unheard cases by whether any member of the body was eligible to sit, by year opened
+            // (plan §8 36, fourteenth: no member eligible was the empty council's mark).
+            let mut unheard: BTreeMap<(i64, bool), usize> = BTreeMap::new();
+            for c in cases.iter().filter(|c| c.stage == CaseStage::Unheard) {
+                *unheard
+                    .entry((year(c.opened), c.eligible == 0))
+                    .or_default() += 1;
+            }
+            if !unheard.is_empty() {
+                let none: usize = unheard.iter().filter(|e| e.0.1).map(|e| e.1).sum();
+                let all: usize = unheard.values().sum();
+                println!(
+                    "    unheard {all}, {none} with no member eligible; by (year, none eligible): {unheard:?}"
+                );
+            }
             let found: Vec<_> = cases
                 .iter()
                 .filter(|c| c.stage == CaseStage::Found)

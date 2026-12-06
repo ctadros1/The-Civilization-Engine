@@ -9445,6 +9445,12 @@ impl Population {
         self.seed_from_grain(ctx, ctx.now.day_index(), true);
     }
 
+    /// [`Self::seed_short_kg`] today: for tests.
+    #[doc(hidden)]
+    pub fn seed_short_kg_for_tests(&self, ctx: &Ctx, id: PermanentId) -> f64 {
+        self.seed_short_kg(ctx, id, ctx.now.day_index())
+    }
+
     /// Seed household `id` is short at the window for preparing ground, beyond what its grain
     /// would make up, kilograms (0 outside the window or under a tenth of a hectare's seed): what
     /// its plan still sows of the ground it holds unsown, less the seed it holds and the grain it
@@ -9467,17 +9473,14 @@ impl Population {
         let Some(plan) = self.plan_sow_ha(ctx, hh, ci) else {
             return 0.0;
         };
-        let (mut sown, mut unsown) = (0.0, 0.0);
-        for f in self.fields_of(ctx.land, id) {
-            if usize::from(f.crop) != ci {
-                continue;
-            }
-            match f.stage {
-                FieldStage::Sown => sown += f.area_ha(),
-                FieldStage::Fallow | FieldStage::Prepared => unsown += f.area_ha(),
-                FieldStage::Reaped => {}
-            }
-        }
+        // A field part-sown has the seed for its sown part in it: that part is sown, not unsown.
+        let sown = farm::sown_ha(self.fields_of(ctx.land, id), crop, ci);
+        let held: f64 = self
+            .fields_of(ctx.land, id)
+            .filter(|f| usize::from(f.crop) == ci && f.stage != FieldStage::Reaped)
+            .map(Field::area_ha)
+            .sum();
+        let unsown = (held - sown).max(0.0);
         let stores = stores_now(x, now, params, goods);
         let need_day = x.members.len() as f64 * params.household.daily_kcal_per_person;
         let to_harvest = farm::days_to_harvest(crop, self.fields_of(ctx.land, id), day);
@@ -9527,11 +9530,8 @@ impl Population {
         let ci = ctx.params.farm.crop;
         let crop = ctx.catalog.crops.get(ci)?;
         let hh = *self.hh_index.get(&household)?;
-        let sown: f64 = self
-            .fields_of(ctx.land, household)
-            .filter(|f| usize::from(f.crop) == ci && f.stage == FieldStage::Sown)
-            .map(Field::area_ha)
-            .sum();
+        // A field part-sown has the seed for its sown part in it.
+        let sown = farm::sown_ha(self.fields_of(ctx.land, household), crop, ci);
         farm::protected_seed(
             crop,
             self.plan_sow_ha(ctx, hh, ci)?,
@@ -9572,11 +9572,8 @@ impl Population {
             let Some(id) = self.households.get(hh).map(|x| x.id) else {
                 continue;
             };
-            let sown: f64 = self
-                .fields_of(ctx.land, id)
-                .filter(|f| usize::from(f.crop) == ci && f.stage == FieldStage::Sown)
-                .map(Field::area_ha)
-                .sum();
+            // The ground still to sow: a field part-sown has the seed for its sown part in it.
+            let sown = farm::sown_ha(self.fields_of(ctx.land, id), crop, ci);
             let Some(plan) = self.plan_sow_ha(ctx, hh, ci) else {
                 continue;
             };

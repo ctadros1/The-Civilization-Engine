@@ -983,3 +983,123 @@ fn a_building_raised_together_keeps_its_dates_and_its_users_see_who_raised_it_or
         sim.people().polities[pi].raises
     );
 }
+
+/// Sitting at the hearth in the rain (§8 36, twenty-sixth; §9 "Sitting at the hearth in the
+/// rain"): a gathering held at the hearth in the open, no hall standing, loses `wet_attend` to
+/// rain (M8d slice DC), and sitting at that same hearth, under the same sky and in the same
+/// company, should lose it too. It does not: `Behavior::Socialize` carries no rain term, so on a
+/// wet evening the gathering falls to what sitting beside it is worth and those it would have
+/// drawn sit at the hearth instead. Failing until the rain weighs on the open hearth whatever is
+/// done there.
+#[test]
+fn rain_on_an_open_hearth_weighs_on_sitting_there_as_on_the_gathering_beside_it() {
+    use civ_agents::params::Behavior;
+    use civ_core::PermanentId;
+    let mut sim = village(5);
+    sim.advance_minutes(DAY).expect("advances");
+    let settlement = sim
+        .people()
+        .households
+        .iter()
+        .filter(|(_, x)| !x.members.is_empty())
+        .find_map(|(_, x)| x.settlement)
+        .expect("a settlement");
+    let pi = sim
+        .people()
+        .polities
+        .iter()
+        .position(|p| p.settlement == settlement)
+        .expect("a polity");
+    // The evening, a quarter hour into the gathering's sitting (from an hour before sunset).
+    let latitude = sim.rules().people.latitude_deg;
+    let sunset = |sim: &Sim| {
+        civ_agents::needs::daylight(latitude, civ_land::day_of_year(sim.now().day_index())).1
+    };
+    let into = sunset(&sim) - 60 + 15 - sim.now().minute_of_day();
+    sim.advance_minutes(if into > 0 { into } else { into + DAY })
+        .expect("advances");
+    assert_eq!(sim.now().minute_of_day(), sunset(&sim) - 45);
+    // A gathering called for tonight, at the hearth with no hall, and every adult has heard.
+    let params = sim.rules().people.clone();
+    {
+        let now = sim.now();
+        let pop = sim.people_mut_for_tests();
+        let p = &mut pop.polities[pi];
+        assert!(p.hall.is_none(), "held in the open");
+        p.gathering = Some(Gathering {
+            law: None,
+            day: now.day_index(),
+            stakes: Vec::new(),
+            present: Vec::new(),
+            cases: Vec::new(),
+        });
+        pop.hear_of_gatherings_called(now, &params);
+    }
+    let catalog = sim.rules().catalog.clone();
+    let def_of = |b: Behavior| {
+        catalog
+            .activities
+            .iter()
+            .position(|a| a.behavior == b)
+            .expect("authored") as u16
+    };
+    let (attend, sit) = (def_of(Behavior::Attend), def_of(Behavior::Socialize));
+    let now = sim.now();
+    let adults: Vec<PermanentId> = sim
+        .people()
+        .households
+        .iter()
+        .filter(|(_, x)| x.settlement == Some(settlement))
+        .flat_map(|(_, x)| x.members.clone())
+        .filter(|&m| {
+            sim.people()
+                .person(m)
+                .is_some_and(|p| p.age_years(now) >= params.family.independent_age + 2.0)
+        })
+        .collect();
+    // What a lonely adult weighs going to the hearth at, for the gathering and to sit: both
+    // stand among the options they weigh (their receipt keeps the four best).
+    let weigh = |sim: &mut Sim, m: PermanentId, wet: bool| -> Option<(f32, f32)> {
+        sim.land_mut_for_tests().weather.today.wet = wet;
+        for (_, p) in sim.people_mut_for_tests().people.iter_mut() {
+            if p.id == m {
+                p.relatedness = 0.0;
+            }
+        }
+        sim.with_ctx_for_tests(|pop, ctx| pop.decide_now_for_tests(ctx, m));
+        let r = sim.people().person(m)?.receipts.back()?.clone();
+        let totals: Vec<(u16, f32)> = std::iter::once((r.chosen.def, r.chosen.total))
+            .chain(r.runner_up.map(|s| (s.def, s.total)))
+            .chain(r.others.iter().copied())
+            .collect();
+        let of = |d: u16| totals.iter().find(|t| t.0 == d).map(|t| t.1);
+        Some((of(attend)?, of(sit)?))
+    };
+    let mut seen = None;
+    for &m in &adults {
+        // A first decision brings their needs up to now; the two after it differ in the rain.
+        sim.with_ctx_for_tests(|pop, ctx| pop.decide_now_for_tests(ctx, m));
+        if let (Some(dry), Some(wet)) = (weigh(&mut sim, m, false), weigh(&mut sim, m, true)) {
+            seen = Some((m, dry, wet));
+            break;
+        }
+    }
+    let (m, (attend_dry, sit_dry), (attend_wet, sit_wet)) =
+        seen.expect("an adult weighing both the gathering and the hearth tonight");
+    let wet_attend = sim.with_ctx_for_tests(|_, ctx| ctx.params.polity.wet_attend) as f32;
+    assert!(wet_attend > 0.0);
+    // The gathering at the open hearth loses the custom's pull to the rain (M8d slice DC).
+    assert!(
+        (attend_dry - attend_wet - wet_attend).abs() < 1e-4,
+        "{m}: the gathering {attend_dry} dry, {attend_wet} wet"
+    );
+    // Sitting at the same open hearth, in the same rain, loses it too: the place is one place.
+    assert!(
+        (sit_dry - sit_wet - wet_attend).abs() < 1e-4,
+        "{m}: sitting at the open hearth is {sit_dry} dry and {sit_wet} wet, where the gathering \
+         beside it loses {wet_attend} to the rain ({attend_dry} dry, {attend_wet} wet): on a wet \
+         evening the gathering is worth {} over sitting beside it, against {} on a dry one",
+        attend_wet - sit_wet,
+        attend_dry - sit_dry
+    );
+}

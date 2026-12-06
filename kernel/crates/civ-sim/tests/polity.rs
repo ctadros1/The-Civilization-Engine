@@ -1822,6 +1822,185 @@ fn a_household_short_of_food_proposes_to_keep_the_stubble_for_those_who_cannot_e
     assert_eq!(loaded.people().order.gleaners, kept);
 }
 
+/// The stubble fine weighed at the findings the polity's own record shows (plan §8 36,
+/// thirteenth; as a gleaner weighs findings over breakings, §8 21, run 84's red): with no breach
+/// of a law keeping the stubble on its record, a household whose able would glean on weighs the
+/// fine of `STUBBLE_FINDINGS_A_YEAR` findings a year; once the record shows breaches seen in some
+/// household-years, it weighs the fine at the polity's findings over those household-years, as
+/// the prior's fine scaled by them: dearer where findings are many, cheaper where few, and nothing
+/// where none was found. A case not found and a breach not brought count no finding. A household
+/// whose able did not glean weighs it as before.
+#[test]
+fn the_stubble_fine_is_weighed_at_the_findings_its_polity_s_record_shows() {
+    use civ_agents::crime::{Case, CaseStage};
+    use civ_agents::polity::{Sanction, StubbleBreach};
+    use civ_core::time::DAYS_PER_YEAR;
+    let mut sim = world_with(content(), 3);
+    sim.advance_minutes(30 * DAY).expect("advances");
+    let settlement = sim.people().polities[0].settlement;
+    let mut households: Vec<(civ_core::PermanentId, Vec<civ_core::PermanentId>)> = sim
+        .people()
+        .households
+        .iter()
+        .filter(|(_, x)| x.settlement == Some(settlement) && !x.members.is_empty())
+        .map(|(_, x)| (x.id, x.members.clone()))
+        .collect();
+    households.sort_unstable();
+    assert!(households.len() >= 2, "the settlement has households");
+    let (poor, able) = (households[0].clone(), households[1].clone());
+    // The poor household's others gleaned; the able household's able did.
+    let day = sim.now().day_index();
+    let mut g = vec![
+        civ_agents::crime::GleanedBy {
+            household: poor.0,
+            able_kg: 0.0,
+            other_kg: 100.0,
+            day,
+        },
+        civ_agents::crime::GleanedBy {
+            household: able.0,
+            able_kg: 150.0,
+            other_kg: 0.0,
+            day,
+        },
+    ];
+    g.sort_by_key(|x| x.household);
+    sim.people_mut_for_tests().order.gleaners = g;
+    let bundle = sim
+        .rules()
+        .catalog
+        .policies
+        .iter()
+        .find(|d| d.kind == PolicyKind::KeepStubble)
+        .and_then(|d| d.bundles.first().copied())
+        .expect("the core's stubble law names a bundle");
+    // Fines well under the year's gleaning the able would give up.
+    let fine = |days: f32| Sanction {
+        fine_days: days,
+        ..bundle
+    };
+    let gains = |sim: &mut Sim, sanction: Sanction| {
+        sim.with_ctx_for_tests(|pop, ctx| pop.stubble_gains_for_tests(ctx, settlement, sanction))
+    };
+    let gain_of = |g: &[(civ_core::PermanentId, f64)], h| {
+        g.iter().find(|x| x.0 == h).map_or(f64::NAN, |x| x.1)
+    };
+    let close = |a: f64, b: f64| (a - b).abs() <= 1e-9 * a.abs().max(b.abs()).max(1.0);
+    let unfined = gains(&mut sim, Sanction::default());
+    let prior = gains(&mut sim, fine(0.5));
+    assert!(
+        gain_of(&prior, able.0) > gain_of(&unfined, able.0) + 1e-9,
+        "with no record the able weigh the prior's fine: {prior:?} against {unfined:?}"
+    );
+    // The polity's record: breaches seen of the able household's, and cases of them.
+    let law = civ_core::PermanentId::from_raw(sim.ids().peek_next() + 1_000_000).expect("id");
+    let accused = able.1[0];
+    let by = poor.1[0];
+    let record = |sim: &mut Sim, breaches: &[(i64, Option<CaseStage>)]| {
+        let pop = sim.people_mut_for_tests();
+        pop.polities[0].stubble_breaches.clear();
+        pop.order.cases.retain(|c| c.law != law);
+        for &(years_ago, stage) in breaches {
+            let case = stage.map(|stage| {
+                let id = pop.order.cases.last().map_or(1, |c| c.id + 1);
+                pop.order.cases.push(Case {
+                    id,
+                    incident: 0,
+                    settlement,
+                    law,
+                    accuser: poor.0,
+                    by,
+                    accused,
+                    accused_household: able.0,
+                    kcal: 0.0,
+                    leads: vec![by],
+                    opened: day,
+                    stage,
+                    heard: None,
+                    eligible: 0,
+                    stances: Vec::new(),
+                    exiled: false,
+                    forum: None,
+                    challenge: None,
+                    tags: 0,
+                    departed: None,
+                    loan: None,
+                    building: None,
+                });
+                id
+            });
+            pop.polities[0].stubble_breaches.push(StubbleBreach {
+                day: day - years_ago * DAYS_PER_YEAR,
+                law,
+                person: accused,
+                household: able.0,
+                seen_by: vec![by],
+                case,
+            });
+        }
+    };
+    // Four findings in two household-years (a case not found and a breach not brought besides):
+    // two findings a breaching household-year, the prior's fine twice over.
+    record(
+        &mut sim,
+        &[
+            (0, Some(CaseStage::Found)),
+            (0, Some(CaseStage::Found)),
+            (0, None),
+            (1, Some(CaseStage::Found)),
+            (1, Some(CaseStage::Found)),
+            (1, Some(CaseStage::NotFound)),
+        ],
+    );
+    let many = gains(&mut sim, fine(0.5));
+    record(&mut sim, &[]);
+    let twice = gains(&mut sim, fine(1.0));
+    assert!(
+        close(gain_of(&many, able.0), gain_of(&twice, able.0)),
+        "two findings a household-year weigh as twice the prior's fine: {many:?} against {twice:?}"
+    );
+    assert!(
+        gain_of(&many, able.0) < gain_of(&prior, able.0) - 1e-9,
+        "dearer than the prior: {many:?} against {prior:?}"
+    );
+    // One finding in four household-years: a quarter of the prior's fine.
+    record(
+        &mut sim,
+        &[
+            (0, Some(CaseStage::Found)),
+            (1, None),
+            (2, Some(CaseStage::Unheard)),
+            (3, None),
+        ],
+    );
+    let few = gains(&mut sim, fine(0.5));
+    record(&mut sim, &[]);
+    let quarter = gains(&mut sim, fine(0.125));
+    assert!(
+        close(gain_of(&few, able.0), gain_of(&quarter, able.0)),
+        "a finding in four household-years weighs as a quarter of the prior's fine: {few:?} \
+         against {quarter:?}"
+    );
+    assert!(
+        gain_of(&few, able.0) > gain_of(&prior, able.0) + 1e-9,
+        "cheaper than the prior: {few:?} against {prior:?}"
+    );
+    // Breaches seen but none found: gleaning on is weighed to cost nothing.
+    record(&mut sim, &[(0, None), (1, Some(CaseStage::Unheard))]);
+    let none = gains(&mut sim, fine(0.5));
+    assert!(
+        gain_of(&none, able.0) > gain_of(&few, able.0) + 1e-9,
+        "{none:?} against {few:?}"
+    );
+    // The household whose able did not glean weighs it alike throughout.
+    for g in [&many, &few, &none] {
+        assert_eq!(
+            gain_of(g, poor.0).to_bits(),
+            gain_of(&prior, poor.0).to_bits()
+        );
+    }
+}
+
 /// A breach of the stubble law heard as a case (§8 19, seventh, slice 2; research 08-22 §1, §4: the
 /// bylaws' breaches came before the manor court, and their fines went to the court or the common
 /// purse): one who could earn gleans the polity's own stubble knowing the law; a neighbour gleaning

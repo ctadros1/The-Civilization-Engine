@@ -84,6 +84,7 @@ mod money;
 mod moving;
 mod norm;
 mod notes;
+mod nudges;
 mod opinion;
 mod payments;
 mod picking;
@@ -861,6 +862,9 @@ pub struct Population {
     pub margins: crate::ledger::Margins,
     /// How people spent their time (counters, not saved).
     pub time_use: TimeUse,
+    /// The NUDGE revisits' counters (§8 36, twelfth): counting only when switched on, never
+    /// saved, read by no decision.
+    pub nudges: crate::nudges::NudgeCounters,
     /// Every infection there has been (M6a slice AZ; ADR-0021 §5). Saved.
     pub sickness: crate::sickness::Sickness,
     /// What people shed, where it lies and where it went (M6a slice AZ, step two; ADR-0021
@@ -6183,6 +6187,12 @@ impl Population {
         let capacity = facts.capacity;
         let ready_target = params.household.ready_food_days.max(1e-6);
         let processed_target = params.household.processed_food_days.max(1e-6);
+        // Sessions of a recipe with a heat weighed against the fuel held, for the counters (§8 36,
+        // twelfth (b)): the recipe, how the fuel stood, and whether the hearth's keep held it
+        // back.
+        let counting_nudges = self.nudges.on;
+        let nudge_heat: std::cell::RefCell<Vec<(usize, Option<crate::nudges::HeatShort>, bool)>> =
+            std::cell::RefCell::default();
         let best_make = |def: usize,
                          _blocked: &[usize]|
          -> Result<MakeOption, (Reason, Option<usize>)> {
@@ -6438,7 +6448,49 @@ impl Population {
                 let with = |g: usize| have(g) + f.in_progress(g, out);
                 from_inputs = make::units_from_inputs(r, &with) + waiting;
             }
+            // For the counters (§8 36, twelfth (b)), a recipe with a heat that nothing but its
+            // fuel could keep from beginning: what it would make with fuel enough, and with the
+            // hearth's keep let go.
+            let heat = (counting_nudges
+                && r.inputs
+                    .iter()
+                    .chain(&r.session_inputs)
+                    .any(|&(g, _)| goods.get(g).is_some_and(crate::nudges::is_fuel))
+                && !(shop.is_none() && crew_of(goods, r) > 1)
+                && r.tools.iter().all(|&t| {
+                    free_tools.get(t).copied().unwrap_or(0.0) >= decide::MIN_TOOL
+                        || shop.is_some_and(|f| self.station_for(goods, f, t) >= decide::MIN_TOOL)
+                }))
+            .then(|| {
+                let wip = |g: usize| {
+                    shop.and_then(|f| self.firm(f))
+                        .filter(|f| f.lines.len() > 1)
+                        .map_or(0.0, |f| f.in_progress(g, out))
+                };
+                let free = |g: usize| {
+                    if goods.get(g).is_some_and(crate::nudges::is_fuel) {
+                        f64::INFINITY
+                    } else {
+                        have(g) + wip(g)
+                    }
+                };
+                let all =
+                    |g: usize| make::available(&stores, goods, g, reserve_ok, protected) + wip(g);
+                (
+                    make::units_from_inputs(r, &free) + waiting,
+                    make::units_from_inputs(r, &all) + waiting,
+                )
+            })
+            .filter(|&(free, _)| free > 1e-6);
+            let recipe_index = a.recipe.unwrap_or(usize::MAX);
             if from_inputs <= 1e-6 {
+                if let Some((_, all)) = heat {
+                    nudge_heat.borrow_mut().push((
+                        recipe_index,
+                        Some(crate::nudges::HeatShort::NotBegun),
+                        hearth_kept && all > from_inputs + 1e-6,
+                    ));
+                }
                 return Err((Reason::NoInputs, None));
             }
             // A machine that wants a crew is worked only at a works, whose bell brings its hands
@@ -6468,6 +6520,14 @@ impl Population {
             let units = from_inputs.min(wanted).min(by_time);
             if units.is_nan() || units <= 1e-6 {
                 return Err((Reason::NoInputs, None));
+            }
+            if let Some((free, all)) = heat {
+                let cut = from_inputs + 1e-6 < wanted.min(by_time).min(free);
+                nudge_heat.borrow_mut().push((
+                    recipe_index,
+                    cut.then_some(crate::nudges::HeatShort::CutShort),
+                    cut && hearth_kept && all > from_inputs + 1e-6,
+                ));
             }
             // With a setup each session (stacking a charcoal mound), splitting the work pays the
             // setup again, so a session is made as large as the shortfall calls for, up to the
@@ -6628,6 +6688,13 @@ impl Population {
         if ctx.approx.household_view {
             self.views.insert(hh_id, hh_view.kept());
         }
+        if counting_nudges {
+            let day = now.day_index();
+            for (recipe, short, held) in nudge_heat.take() {
+                let sold = self.nudges.fuel_out_lately(hh_id, day);
+                self.nudges.heat(hh_id, recipe, short, sold, held);
+            }
+        }
         // Work that needs a technique the person does not know is left out, unless a member of
         // their household who knows it is at that work there now: then they may work beside them
         // and learn it (ADR-0008 §4).
@@ -6694,10 +6761,22 @@ impl Population {
             .get(h)
             .and_then(|p| self.stubble_now(ctx, p, &hh));
         if let Some(points) = stubble {
+            // The share of each block's fields the polity holds, for the counters (§8 36,
+            // twelfth (c)).
+            let mut shares: Vec<usize> = Vec::new();
             for c in &mut cands {
                 if self.stubble_binds(ctx, &hh, c.scored.def, c.scored.target) {
                     decide::add_term(c, Reason::Stubble, -points);
+                    if self.nudges.on
+                        && let Some((r, pi)) = self.glean_of(ctx, hh.settlement, c.scored.def)
+                    {
+                        let share = self.stubble_share(ctx, pi, r, c.scored.target);
+                        shares.push(crate::nudges::NudgeCounters::share_quarter(share));
+                    }
                 }
+            }
+            for q in shares {
+                self.nudges.glean_weighed[q] += 1;
             }
         }
         // A law keeping the sick apart where they live (M10c slice EE, first part): going out of
@@ -6895,6 +6974,12 @@ impl Population {
                 cands[choice].scored.target,
             )
         {
+            if self.nudges.on
+                && let Some((r, pi)) = self.glean_of(ctx, hh.settlement, cands[choice].scored.def)
+            {
+                let share = self.stubble_share(ctx, pi, r, cands[choice].scored.target);
+                self.nudges.glean_chosen[crate::nudges::NudgeCounters::share_quarter(share)] += 1;
+            }
             self.stubble_breached(ctx, h, &hh, cands[choice].scored.target);
         }
         self.take_up(ctx, h, &cands[choice], site, &hh, block, Some(receipt));
@@ -8206,6 +8291,11 @@ impl Population {
                 }
             }
             Some(Step::Deposit) | None => {}
+        }
+        if self.nudges.on
+            && let Some(d) = def.as_ref()
+        {
+            self.nudge_step(who, d.behavior, took, now.day_index());
         }
         // A household's view of its options is out of date after its consequential steps
         // (ADR-0011 §4): work on a field or a building, making, trying; and every household's
@@ -10286,6 +10376,10 @@ impl Population {
     }
 
     pub fn on_day(&mut self, ctx: &mut Ctx) {
+        // The NUDGE revisits' counters, while switched on (§8 36, twelfth): they change nothing.
+        if self.nudges.on {
+            self.nudges_midnight(ctx);
+        }
         self.pay_for_work_given(ctx);
         self.close_travel_day(ctx);
         // What each money is worth to those who used it, afresh for the day (M10d slice EF).

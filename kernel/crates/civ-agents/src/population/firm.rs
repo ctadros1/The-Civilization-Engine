@@ -632,6 +632,10 @@ impl Population {
             })
             .collect();
         let put_in = legs.is_empty() || self.transfer(now, params, goods, &legs, Channel::Owner);
+        if self.nudges.on && put_in && (!made.is_empty() || started > 0.0) {
+            let kg = super::nudges::fuel_used(goods, &used);
+            self.nudge_works_burned(owner, kg);
+        }
         let worth = self.worth_to(ctx, owner);
         let keep = params.firm.book_entries;
         if let Some(f) = self.firm_mut(id) {

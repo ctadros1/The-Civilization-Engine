@@ -756,6 +756,119 @@ mod tests {
     };
     use civ_core::SimTime;
 
+    /// A bank from `a` to `b` reaching 3.5 m each side of its line (a 1 m crest, sides of 2 on 1,
+    /// 1.5 m high).
+    fn bank_line(a: [f64; 2], b: [f64; 2]) -> BankSegment {
+        let id = |n| PermanentId::from_raw(n).expect("id");
+        BankSegment {
+            work: id(1),
+            borrow: id(2),
+            a,
+            b,
+            height_m: 1.5,
+            crest_width_m: 1.0,
+            side_run: 2.0,
+            compacted_per_bank: 0.9,
+            settlement_m: 0.0,
+            erosion_m: 0.0,
+            breached: false,
+            sediment_m3: 0.0,
+            piping: 0.0,
+            refill_m3: 0.0,
+        }
+    }
+
+    /// The rectangle from `(x0, y0)` to `(x1, y1)`, metres.
+    fn rect_m(x0: f64, y0: f64, x1: f64, y1: f64) -> RectCm {
+        let cm = |v: f64| (v * 100.0).round() as i32;
+        RectCm {
+            x: cm(x0),
+            y: cm(y0),
+            w: cm(x1) - cm(x0),
+            h: cm(y1) - cm(y0),
+        }
+    }
+
+    #[test]
+    fn a_banks_footprint_is_its_trapezoid_seen_from_above_not_its_envelope() {
+        // Along the grid: the foot reaches 3.5 m each side of the line x = 10.
+        let straight = bank_line([10.0, 10.0], [10.0, 30.0]);
+        let beside = rect_m(14.0, 15.0, 16.0, 17.0);
+        assert!(
+            !straight.footprint_near(&beside, 0.0),
+            "0.5 m clear of its foot"
+        );
+        assert!(
+            straight.footprint_near(&beside, 1.0),
+            "within a metre of it"
+        );
+        assert!(straight.footprint_near(&rect_m(12.0, 15.0, 16.0, 17.0), 0.0));
+
+        // Across the grid, from (20, 20) to (40, 40): the ground beside its foot lies within its
+        // envelope, which is no test of it.
+        let across = bank_line([20.0, 20.0], [40.0, 40.0]);
+        let beside = rect_m(35.0, 21.0, 38.0, 24.0);
+        assert!(beside.near(&across.envelope(), 0), "within the envelope");
+        // Its nearest corner, (35, 24), lies 11/√2 = 7.78 m from the line, 4.28 m from the foot.
+        assert!(!across.footprint_near(&beside, 0.0));
+        assert!(!across.footprint_near(&beside, 4.0));
+        assert!(across.footprint_near(&beside, 4.5));
+        assert!(
+            across.footprint_near(&rect_m(29.0, 29.0, 31.0, 31.0), 0.0),
+            "on its line"
+        );
+        // Past its end, 1.53 m clear of the foot's extent along x but 5.66 m along its line.
+        let past = rect_m(44.0, 44.0, 46.0, 46.0);
+        assert!(!across.footprint_near(&past, 3.0));
+        assert!(across.footprint_near(&past, 6.0));
+        // Beyond its westmost corner, (17.53, 22.47): clear along x alone, though its line and
+        // its sides would not tell it apart.
+        assert!(!across.footprint_near(&rect_m(16.0, 21.5, 17.4, 23.5), 0.0));
+        assert!(across.footprint_near(&rect_m(16.0, 21.5, 17.6, 23.5), 0.0));
+    }
+
+    #[test]
+    fn a_bank_short_of_a_sliver_of_its_earth_is_not_yet_built() {
+        // Only the step that lays the last of its earth finishes it: one leaving a little undone
+        // leaves it a little undone.
+        let map = crate::tests::map();
+        let bank = bank_line([24.0, 16.0], [24.0, 40.4]);
+        let id = |n| PermanentId::from_raw(n).expect("id");
+        let work = |n, kind, rect| Earthwork {
+            id: id(n),
+            kind,
+            rect,
+            level_cm: 0,
+            side_run_cm: 200,
+            plot: None,
+            deposit: None,
+            heap: None,
+            household: id(3),
+            cut_m3: 0.0,
+            done: 0.0,
+            version: EARTH_VERSION,
+            begun: SimTime::ZERO,
+        };
+        let mut works = [
+            work(1, EarthKind::Bank, rect_m(17.0, 16.0, 31.0, 41.0)),
+            work(2, EarthKind::Pit, rect_m(34.0, 16.0, 44.0, 41.0)),
+        ];
+        let mut ground = GroundDelta::new(map.width, map.height, map.cell_size_m);
+        let all = bank.fill_m3() / bank.compacted_per_bank;
+        let dug =
+            place_from_borrow(&bank, &mut works, &map, &mut ground, all - 0.05).expect("lays it");
+        assert!((dug - (all - 0.05)).abs() < 1e-3, "{dug}");
+        assert!(
+            works[0].done < 1.0,
+            "{} done with 0.05 m³ to lay",
+            works[0].done
+        );
+        assert!(works[0].done > 0.99, "{}", works[0].done);
+        let last = place_from_borrow(&bank, &mut works, &map, &mut ground, 10.0).expect("lays it");
+        assert!(last > 0.0 && last < 0.1, "{last}");
+        assert_eq!(works[0].done, 1.0, "the last of it laid, the bank is built");
+    }
+
     #[test]
     fn a_bank_given_all_its_earth_is_done_whatever_its_fill_rounds_to() {
         // 24.4 m of bank holds 146.4 m³, which a 32-bit fill rounds below: its share done read

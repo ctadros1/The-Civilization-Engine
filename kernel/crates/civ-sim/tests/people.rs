@@ -2782,6 +2782,63 @@ fn a_household_short_of_fuel_skips_its_porridge_and_burns_less_by_its_wood() {
     );
 }
 
+/// A household merged into another hands it its buildings, and the index of buildings by
+/// household knows at once (§9, "Three exact serial cuts in the household day": the index is
+/// checked against a scan of every building under debug assertions, so the plan of the household
+/// that took them, weighed straight after, must find them as the scan does).
+#[test]
+fn buildings_handed_over_in_a_merge_are_the_plans_of_the_household_that_took_them() {
+    let mut sim = new_world(3, 0);
+    let with_buildings = |sim: &Sim| -> Vec<PermanentId> {
+        let mut ids: Vec<PermanentId> = sim
+            .people()
+            .households
+            .iter()
+            .filter(|(_, x)| !x.members.is_empty())
+            .filter(|(_, x)| sim.land().buildings.iter().any(|b| b.household == x.id))
+            .map(|(_, x)| x.id)
+            .collect();
+        ids.sort_unstable();
+        ids
+    };
+    let mut days = 0;
+    while with_buildings(&sim).len() < 2 {
+        assert!(days < 120, "two households with a building within 120 days");
+        sim.advance_minutes(24 * 60).expect("advances");
+        days += 1;
+    }
+    let ids = with_buildings(&sim);
+    let (from, to) = (ids[0], ids[1]);
+    let member =
+        |sim: &Sim, h: PermanentId| sim.people().household(h).expect("household").members[0];
+    // Both weigh their plans first, so the index stands before the merge.
+    for h in [from, to] {
+        let m = member(&sim, h);
+        sim.with_ctx_for_tests(|pop, ctx| pop.decide_now_for_tests(ctx, m));
+    }
+    let theirs: Vec<PermanentId> = sim
+        .land()
+        .buildings
+        .iter()
+        .filter(|b| b.household == from)
+        .map(|b| b.id)
+        .collect();
+    assert!(!theirs.is_empty());
+    sim.with_ctx_for_tests(|pop, ctx| pop.merge_household_for_tests(ctx, from, to));
+    assert!(
+        theirs.iter().all(|&id| sim
+            .land()
+            .buildings
+            .iter()
+            .any(|b| b.id == id && b.household == to)),
+        "the buildings went to the household joined"
+    );
+    // Its plan weighed at once reads them from the index as a scan finds them.
+    let m = member(&sim, to);
+    sim.with_ctx_for_tests(|pop, ctx| pop.decide_now_for_tests(ctx, m));
+    sim.advance_minutes(60).expect("lives on");
+}
+
 /// The wood of dishes skipped while short of fuel (§8 20, eleventh) is owed back to the burn of
 /// the wood it was saved from (§8 21, third): a household merged into another passes its credit
 /// with its stores, and a credit saved mid-day loads as it was.
@@ -3875,6 +3932,160 @@ fn the_seed_protected_from_hunger_is_the_plans_not_all_the_ground_held() {
     assert!(
         begun + 1e-6 >= ha * crop.seed_kg_per_ha,
         "{begun} kg protected for {ha} ha prepared"
+    );
+}
+
+/// Seed for ground already sown is eaten in a famine (brief `protected-seed` §5, the addendum of
+/// 2026-12-05; research 08-02 §2.3, 05-02 §1.5, 08-20: households eat seed in a crisis, at the
+/// cost of the next sowing). Past the sowing window, a household whose ground is all sown, its
+/// harvest some 60 days off, holds no food but the seed for that ground, a quern and firewood,
+/// and its members know how to grind and bake and have drawn half their bodies' reserve; the wild
+/// food about is gathered bare. Its next sowing's seed comes from the harvest it waits on, so it
+/// grinds the seed, bakes and eats. Before, the seed for ground sown stayed protected: the seed
+/// stayed whole while they starved (world 3's fall on `896a952f`, plan §9).
+#[test]
+fn a_starving_household_eats_the_seed_for_ground_already_sown_past_the_window() {
+    let mut sim = new_world(3, 0);
+    let rules = sim.rules().clone();
+    let params = rules.people.clone();
+    let ci = params.farm.crop;
+    let crop = rules.catalog.crops[ci].clone();
+    let goods = rules.catalog.goods.clone();
+    let index = |id: &str| goods.iter().position(|g| g.id == id).expect(id);
+    let (seed, flour, bread, wood, quern) = (
+        crop.seed_good,
+        index("core:good/flour"),
+        index("core:good/bread"),
+        index("core:good/firewood"),
+        index("core:good/quern"),
+    );
+    // Lived until the sowing window has closed and a household holds ground of the crop.
+    let year = civ_core::time::DAYS_PER_YEAR;
+    let past = |day: i64| {
+        let doy = day.rem_euclid(year);
+        doy > i64::from(crop.sow_until_day) && doy <= i64::from(crop.sow_until_day) + 30
+    };
+    for _ in 0..800 {
+        if past(sim.now().day_index())
+            && sim.land().fields.iter().any(|f| usize::from(f.crop) == ci)
+        {
+            break;
+        }
+        sim.advance_minutes(24 * 60).expect("advances");
+    }
+    let today = sim.now().day_index();
+    assert!(past(today), "past the sowing window");
+    let hh = sim
+        .land()
+        .fields
+        .iter()
+        .filter(|f| usize::from(f.crop) == ci)
+        .map(|f| f.household)
+        .min()
+        .expect("a household with a field");
+    // All its ground of the crop sown, ripe 60 days from now, tended.
+    let mut sown_ha = 0.0;
+    for f in sim.land_mut_for_tests().fields.iter_mut() {
+        if f.household == hh && usize::from(f.crop) == ci {
+            f.stage = civ_land::FieldStage::Sown;
+            f.sown_day = today + 60 - i64::from(crop.grow_days);
+            f.work_h = 0.0;
+            f.sheaves_kg = 0.0;
+            f.tended_h = 1.0e4;
+            sown_ha += f.area_ha();
+        }
+    }
+    let seed_kg = sown_ha * crop.seed_kg_per_ha;
+    assert!(seed_kg > 1.0, "seed for {sown_ha} ha sown");
+    let members = sim
+        .people()
+        .household(hh)
+        .expect("the household")
+        .members
+        .clone();
+    let now = sim.now();
+    for &m in &members {
+        let grown = sim
+            .people()
+            .person(m)
+            .is_some_and(|p| p.age_years(now) >= 12.0);
+        if grown {
+            for t in [
+                "core:technique/quern_grinding",
+                "core:technique/pounding",
+                "core:technique/hearth_baking",
+            ] {
+                let i = rules.catalog.technique_index(t).expect(t);
+                if !sim.people().person(m).is_some_and(|p| p.knows(i)) {
+                    sim.introduce_technique(m, t, false).expect("introduced");
+                }
+            }
+        }
+    }
+    {
+        let pop = sim.people_mut_for_tests();
+        for (_, p) in pop
+            .people
+            .iter_mut()
+            .filter(|(_, p)| members.contains(&p.id))
+        {
+            let reserve = population::reserve_kcal(p, now, &params);
+            p.energy_kcal = (-0.5 * reserve) as f32;
+            p.needs_at = now;
+        }
+        let x = pop
+            .households
+            .iter_mut()
+            .find(|(_, x)| x.id == hh)
+            .map(|(_, x)| x)
+            .expect("the household");
+        x.stores.iter_mut().for_each(|kg| *kg = 0.0);
+        x.stores[seed] = seed_kg;
+        x.stores[quern] = 1.0;
+        x.stores[wood] = 200.0;
+        x.stores_at = now;
+        pop.forget_views();
+    }
+    let gate = members.iter().all(|&m| {
+        sim.people()
+            .person(m)
+            .is_some_and(|p| population::may_eat_reserve(p, now, &params))
+    });
+    assert!(gate, "every member is hungry enough to eat seed");
+    let wild: Vec<usize> = rules
+        .land
+        .resources
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| ["wild_plants", "game", "fish"].contains(&r.id.as_str()))
+        .map(|(i, _)| i)
+        .collect();
+    for _ in 0..10 {
+        for &r in &wild {
+            sim.land_mut_for_tests().stocks[r]
+                .iter_mut()
+                .for_each(|s| *s = 0.0);
+        }
+        sim.advance_minutes(24 * 60).expect("lives");
+    }
+    let x = sim.people().household(hh).expect("their household");
+    let held = population::stores_now(x, sim.now(), &params, &goods);
+    let sown_still = sim
+        .land()
+        .fields
+        .iter()
+        .filter(|f| f.household == hh && usize::from(f.crop) == ci)
+        .all(|f| f.stage == civ_land::FieldStage::Sown);
+    assert!(sown_still, "its ground stays sown, the harvest to come");
+    assert!(
+        held[seed] < 0.9 * seed_kg,
+        "the seed for ground already sown stayed whole while they starved: {:.1} of {seed_kg:.1} kg",
+        held[seed]
+    );
+    assert!(x.flows.get(Flow::Made, flour) > 0.0, "no seed was ground");
+    assert!(
+        x.flows.get(Flow::Eaten, bread) + x.flows.get(Flow::Eaten, flour) > 0.0,
+        "nothing ground was eaten"
     );
 }
 

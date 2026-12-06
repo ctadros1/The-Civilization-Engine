@@ -658,6 +658,59 @@ fn a_flood_keeps_the_deepest_water_it_put_over_the_fields() {
     assert!(peak(&loaded) >= p);
 }
 
+/// A flood's peak depth is the deepest of its days' water over works, no more, and stays when the
+/// water falls: a six-day raise lived past its end, its peak read each day against the deepest
+/// water over any building or field that day (on its last day the water is off them).
+#[test]
+fn a_floods_peak_is_the_deepest_its_days_put_over_works_and_stays_as_the_water_falls() {
+    let mut sim = village(3);
+    sim.advance_minutes(40 * DAY).expect("advances");
+    let hearth = sim.land().settlements[0].hearth_m;
+    let reach = reach_near(&sim, hearth);
+    let bankfull = sim.land().floodplain.reaches[reach].bankfull_discharge_m3s as f32;
+    let natural = sim.land().reach_discharges[reach].max(bankfull);
+    sim.raise_river(reach, natural + 150.0, 6).expect("raise");
+    let id = sim
+        .people()
+        .floods
+        .current_flood_episode()
+        .expect("the flood runs")
+        .id;
+    let peak = |sim: &Sim| {
+        sim.people()
+            .floods
+            .flood_episodes
+            .iter()
+            .find(|e| e.id == id)
+            .expect("the episode")
+            .peak_depth_m
+    };
+    // Begun, it holds the water over works now (none yet), not more.
+    let mut seen = sim.land().deepest_flood_over_works(sim.map());
+    assert_eq!(
+        peak(&sim),
+        seen,
+        "a flood begins at the water over works now"
+    );
+    let mut fell = false;
+    for _ in 0..8 {
+        sim.advance_minutes(DAY).expect("advances");
+        let today = sim.land().deepest_flood_over_works(sim.map());
+        let open = sim
+            .people()
+            .floods
+            .current_flood_episode()
+            .is_some_and(|e| e.id == id);
+        if open {
+            fell |= today < seen;
+            seen = seen.max(today);
+        }
+        assert_eq!(peak(&sim), seen, "the deepest of its days so far");
+    }
+    assert!(seen > 0.0, "the raised river put water over a work");
+    assert!(fell, "the water fell while the flood ran");
+}
+
 /// Where floods cost a household at a place that lies across the grid from the river, the bank
 /// that would keep it dry lies across the grid too, and its borrow pit beside its foot lies
 /// within the rectangle its earthwork reserves. The pit was tested against that rectangle, so

@@ -138,6 +138,61 @@ describe("the saves as a tree", () => {
     expect(rows.filter((r) => r.kind === "line")).toHaveLength(2);
   });
 
+  it("orders worlds saved last at the same moment by their folder, whatever order they came in", () => {
+    const a = "aaa-0123abcd";
+    const b = "bbb-89abcdef";
+    const one = save(file(a, 1), 1, { createdUnixMs: 50, label: "a" });
+    const two = save(file(b, 1), 1, { createdUnixMs: 50, label: "b" });
+    expect(shape(saveTree([two, one]))).toEqual(["a", "b"]);
+    expect(shape(saveTree([one, two]))).toEqual(["a", "b"]);
+  });
+
+  it("lists two branches left from one save by their numbers", () => {
+    const rows = saveTree([save(file(W, 4), 4), branchSave(2, 5, W, 4), branchSave(1, 5, W, 4)]);
+    expect(shape(rows)).toEqual([
+      "g4",
+      `  [branch 1, from ${formatSimMinute(4 * DAY)}]`,
+      "  g5",
+      `  [branch 2, from ${formatSimMinute(4 * DAY)}]`,
+      "  g5",
+    ]);
+  });
+
+  it("keeps by its number at the first step a branch whose record names itself or a line not listed", () => {
+    // Branch 1's record names its own folder (damaged), branch 2's a line whose saves are all
+    // gone, branch 3 has none: each follows the first line in turn, never after the others.
+    const rows = saveTree([
+      save(file(W, 9), 9),
+      branchSave(3, 4, "", 0),
+      branchSave(2, 4, `${W}-b7`, 3),
+      branchSave(1, 4, `${W}-b1`, 3),
+    ]);
+    expect(shape(rows)).toEqual([
+      "g9",
+      `[branch 1, from ${formatSimMinute(3 * DAY)}]`,
+      "g4",
+      `[branch 2, from ${formatSimMinute(3 * DAY)}]`,
+      "g4",
+      "[branch 3]",
+      "g4",
+    ]);
+  });
+
+  it("lists branches whose records point in a circle by their numbers, whatever order they came in", () => {
+    const rows = saveTree([
+      save(file(W, 1), 1),
+      branchSave(2, 3, `${W}-b1`, 2),
+      branchSave(1, 3, `${W}-b2`, 2),
+    ]);
+    expect(shape(rows)).toEqual([
+      "g1",
+      `[branch 1, from ${formatSimMinute(2 * DAY)}]`,
+      "g3",
+      `  [branch 2, from ${formatSimMinute(2 * DAY)}]`,
+      "  g3",
+    ]);
+  });
+
   it("lists nothing for no saves", () => {
     expect(saveTree([])).toEqual([]);
   });

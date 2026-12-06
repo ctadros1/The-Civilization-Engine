@@ -9519,14 +9519,25 @@ impl Population {
         self.protected_seed_of(ctx, household)
     }
 
-    /// The seed household `household` never eats, `(good, kg)`: its plan's ([`farm::protected_seed`];
-    /// brief `protected-seed`). Asked only of one hungry enough to eat the reserve
+    /// The seed household `household` never eats, `(good, kg)`: its plan's, less the ground it
+    /// has sown, and none once the window has closed on ground sown ([`farm::protected_seed`];
+    /// brief `protected-seed`, §5). Asked only of one hungry enough to eat the reserve
     /// ([`may_eat_reserve`]), so a meal does not plan.
     fn protected_seed_of(&self, ctx: &Ctx, household: PermanentId) -> Option<(usize, f64)> {
         let ci = ctx.params.farm.crop;
         let crop = ctx.catalog.crops.get(ci)?;
         let hh = *self.hh_index.get(&household)?;
-        farm::protected_seed(crop, self.plan_sow_ha(ctx, hh, ci)?)
+        let sown: f64 = self
+            .fields_of(ctx.land, household)
+            .filter(|f| usize::from(f.crop) == ci && f.stage == FieldStage::Sown)
+            .map(Field::area_ha)
+            .sum();
+        farm::protected_seed(
+            crop,
+            self.plan_sow_ha(ctx, hh, ci)?,
+            sown,
+            ctx.now.day_index(),
+        )
     }
 
     /// Seed set aside from a household's own grain at the window (brief `seed-for-sowing` §3 A;

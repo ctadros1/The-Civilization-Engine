@@ -96,6 +96,18 @@ describe("save lines", () => {
     expect(saveLineText("plan-b-3f9a12c0/g0000000001-auto.tcesave")).toBe("");
     expect(saveLineText("side-b2-3f9a12c0/g0000000001-auto.tcesave")).toBe("");
     expect(saveLineText("g0000000001-manual.tcesave")).toBe("");
+    // Only as the kernel names a branch folder: a whole id of eight lower-case hex digits, then
+    // a number from 1 with no leading 0, ending the folder's name.
+    for (const folder of [
+      "w-3f9a12c0-b0",
+      "w-3f9a12c0-b01",
+      "w-3F9A12C0-b1",
+      "w-3f9a12c-b1",
+      "w-3f9a12c0-b",
+      "w-3f9a12c0-b1x",
+    ]) {
+      expect(saveLineText(`${folder}/g0000000001-auto.tcesave`), folder).toBe("");
+    }
   });
 });
 

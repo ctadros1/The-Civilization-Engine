@@ -405,6 +405,8 @@ mod tests {
             "w-3F9A12C0-b1",
             "w-3f9a12c-b1",
             "w-3f9a12c0-b",
+            "w-3f9a12c0a-b1",
+            "w-3f9a12c0-b1x",
             "b1",
         ] {
             assert_eq!(branch_number(folder), 0, "{folder}");
@@ -427,6 +429,34 @@ mod tests {
         assert!(!branch.join(BRANCH_TEMP).exists());
         fs::write(branch.join(BRANCH), b"{ not json").expect("write");
         assert_eq!(BranchOrigin::read(branch), None);
+    }
+
+    #[test]
+    fn a_folders_newest_save_is_its_newest_but_a_crash_snapshot() {
+        // Living on from the newest save carries its line on in place; a crash snapshot, kept
+        // for diagnosis and never lived on, is no save of the line's to keep it from branching.
+        let dir = tempfile::tempdir().expect("temp dir");
+        let world = dir.path().join("w-0123abcd");
+        fs::create_dir_all(&world).expect("mkdir");
+        let file = |name: &str| world.join(format!("{name}.{SAVE_EXTENSION}"));
+        for name in [
+            "g0000000001-auto",
+            "g0000000002-manual",
+            "g0000000003-crash",
+        ] {
+            fs::write(file(name), b"x").expect("write");
+        }
+        assert!(is_newest_in_folder(&file("g0000000002-manual")));
+        assert!(!is_newest_in_folder(&file("g0000000001-auto")));
+        assert!(!is_newest_in_folder(&file("g0000000003-crash")));
+        assert!(
+            !is_newest_in_folder(&file("not-a-save")),
+            "not a save's name"
+        );
+        // Once the line goes on past the snapshot, its newest save is the new one.
+        fs::write(file("g0000000004-auto"), b"x").expect("write");
+        assert!(is_newest_in_folder(&file("g0000000004-auto")));
+        assert!(!is_newest_in_folder(&file("g0000000002-manual")));
     }
 
     #[test]

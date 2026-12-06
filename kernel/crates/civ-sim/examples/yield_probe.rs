@@ -27,6 +27,7 @@ fn main() -> ExitCode {
     let banks = args.iter().any(|a| a == "--banks");
     let findings = args.iter().any(|a| a == "--findings");
     let fall = args.iter().any(|a| a == "--fall");
+    let dump = args.iter().any(|a| a == "--dump");
     let trace_days = args
         .iter()
         .position(|a| a == "--trace")
@@ -58,6 +59,16 @@ fn main() -> ExitCode {
     }
     if let Some(days) = trace_days {
         return match saves.first().map(|s| trace(s, days)) {
+            Some(Ok(())) => ExitCode::SUCCESS,
+            Some(Err(e)) => {
+                eprintln!("yield_probe: {e}");
+                ExitCode::FAILURE
+            }
+            None => ExitCode::FAILURE,
+        };
+    }
+    if dump {
+        return match saves.first().map(|s| run_dump(s)) {
             Some(Ok(())) => ExitCode::SUCCESS,
             Some(Err(e)) => {
                 eprintln!("yield_probe: {e}");
@@ -1248,6 +1259,27 @@ fn trace(save: &Path, days: u32) -> Result<(), String> {
                     sown_ha += f.area_ha();
                 }
             }
+            // PROBE_WATCH=<settlement>: each of its households, every day, before the day.
+            if let Ok(w) = std::env::var("PROBE_WATCH")
+                && h.settlement.is_some_and(|s| place_name(&sim, Some(s)) == w)
+            {
+                let dmax = h
+                    .members
+                    .iter()
+                    .filter_map(|&m| sim.people().person(m))
+                    .map(|p| {
+                        civ_agents::population::depleted(p, sim.now(), &content.people.params)
+                    })
+                    .fold(0.0f64, f64::max);
+                println!(
+                    "W day {} hh {} n {} dmax {dmax:.2} stock {stock:.1}d ready {ready:.1}d \
+                     seed {:.0}kg sown {sown_ha:.2} held {held_ha:.2}",
+                    sim.now().day_index(),
+                    h.id.get(),
+                    h.members.len(),
+                    seed * n / 3340.0
+                );
+            }
             for &m in &h.members {
                 person.insert(m, (h.id, h.members.len(), k, h.settlement));
                 if let Some(p) = sim.people().person(m) {
@@ -1464,6 +1496,70 @@ fn trace(save: &Path, days: u32) -> Result<(), String> {
                         .join(", ")
                 );
             }
+        }
+    }
+    Ok(())
+}
+
+/// Dumps a save's whole history as tab-separated lines for diffing two runs: `R` person records
+/// (id, born day, died day, cause, left day, origin, residence), `C` chronicle entries (day,
+/// kind, settlement, number, name, people) and `F` field harvest records (household,
+/// settlement, ha, year, kg/ha, limit). Days are day indices; nothing is lived.
+fn run_dump(save: &Path) -> Result<(), String> {
+    let root = civ_content::find_content_root(Path::new(env!("CARGO_MANIFEST_DIR")))
+        .ok_or("content/ is not above the crate")?;
+    let content = civ_content::load(&root)
+        .registry
+        .ok_or("the content does not load")?;
+    let sim = persist::load(save, &content).map_err(|e| format!("{}: {e}", save.display()))?;
+    println!("D\t{}\t{}", sim.date(), sim.now().day_index());
+    let pop = sim.people();
+    let sid = |s: Option<PermanentId>| s.map_or(String::from("-"), |s| place_name(&sim, Some(s)));
+    for r in pop.records.values() {
+        let res: Vec<String> = r
+            .residence
+            .iter()
+            .map(|s| format!("{}@{}:{:?}", sid(s.settlement), s.since.day_index(), s.why))
+            .collect();
+        println!(
+            "R\t{}\t{}\t{}\t{}\t{}\t{:?}\t{}",
+            r.id.get(),
+            r.born.day_index(),
+            r.died
+                .map_or(String::from("-"), |(t, _)| t.day_index().to_string()),
+            r.died.map_or("-", |(_, c)| c.key()),
+            r.left.map_or(String::from("-"), |t| t.day_index().to_string()),
+            r.origin,
+            res.join(" ")
+        );
+    }
+    for e in &pop.chronicle {
+        use civ_agents::ChronicleKind as K;
+        if matches!(e.kind, K::TechniqueLearned | K::Weather) {
+            continue;
+        }
+        println!(
+            "C\t{}\t{:?}\t{}\t{:.1}\t{}\t{}",
+            e.at.day_index(),
+            e.kind,
+            sid(e.settlement),
+            e.number,
+            e.name,
+            e.people.len()
+        );
+    }
+    for f in &sim.land().fields {
+        let s = sim.people().household(f.household).and_then(|h| h.settlement);
+        for r in &f.soil.record {
+            println!(
+                "F\t{}\t{}\t{:.3}\t{}\t{}\t{:?}",
+                f.household.get(),
+                sid(s),
+                f.area_ha(),
+                r.year,
+                r.kg_per_ha,
+                r.limit
+            );
         }
     }
     Ok(())

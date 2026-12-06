@@ -1100,6 +1100,38 @@ pub fn new_home(
     best.map(|(p, c, _)| (p, c.shape))
 }
 
+/// The fewest hours of work of the homes [`new_home`] could choose for a household living in a home
+/// of `current_m2` square metres, whatever its means: those at least [`REBUILD_GAIN`] larger in
+/// floor, with living floor for its members, taking no more than `time_h` hours. `None` when there
+/// is none: then `new_home` finds none at any budget, as it does at a budget below these hours.
+pub fn new_home_least_h(
+    buildings: &[BuildingDef],
+    programs: &[usize],
+    need: HomeNeed,
+    current_m2: f64,
+    carry_kg: f64,
+    time_h: f64,
+) -> Option<f64> {
+    let least = current_m2.max(0.0) * (1.0 + REBUILD_GAIN);
+    let mut fewest: Option<f64> = None;
+    for &p in programs {
+        let Some(def) = buildings.get(p) else {
+            continue;
+        };
+        for c in &def.shapes {
+            let h = c.hours(carry_kg);
+            if c.floor_m2 + 1e-9 < least
+                || coverage(def, c, &need) == 0
+                || h.partial_cmp(&time_h).is_none_or(std::cmp::Ordering::is_gt)
+            {
+                continue;
+            }
+            fewest = Some(fewest.map_or(h, |f| f.min(h)));
+        }
+    }
+    fewest
+}
+
 /// The shapes of program `def` on less ground than `chosen` that a household might build instead
 /// (M8d slice CZ, ADR-0031 §2: height weighed against ground): no less floor, covering `need` no
 /// worse, on fewer bays (the same width, more storeys or lofts), and `affordable` in their hours

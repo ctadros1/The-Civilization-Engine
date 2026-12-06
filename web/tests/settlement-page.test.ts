@@ -70,6 +70,9 @@ describe("a settlement's people a year", () => {
     );
     expect(peopleChartLabel([])).toBe("");
     expect(peopleSummary([])).toBe("");
+    // One person is one.
+    const one = { ...years[1]!, start: 1, born: 0, died: 0, came: 1, went: 0, end: 2 };
+    expect(peopleSummary([one])).toBe("Over 1 year: 0 born, 0 died, 1 came and 0 went; 1 person became 2.");
   });
 });
 
@@ -131,6 +134,20 @@ describe("a settlement's travel", () => {
       "Trips on foot 99% (2,180), by boat 1% (20); 3 waits at bottlenecks, 12 min in all.",
     );
     expect(travelModesText({ ...travel, modes: [], waits: 0 })).toBe("");
+  });
+
+  it("words its edges: ten minutes whole, nothing below none, one day, one wait, a group with no median", () => {
+    expect(formatMinutes(9.96)).toBe("10.0 min");
+    expect(formatMinutes(10)).toBe("10 min");
+    expect(formatMinutes(-3)).toBe("0.0 min");
+    expect(travelSummary({ ...travel, days: 1 })).toBe("42 min a day on average, over 1 day its people lived there.");
+    expect(travelModesText({ ...travel, modes: [], waits: 1, waitedMin: 4 })).toBe(
+      "1 wait at bottlenecks, 4.0 min in all.",
+    );
+    const groups = [{ name: "the old", days: 3, minutesADay: 0, median: "" }];
+    expect(travelGroupRows({ ...travel, groups })).toEqual([
+      { group: "the old", days: "3", minutes: "0.0 min", median: "–" },
+    ]);
   });
 
   it("gives the comparison its latest year", () => {

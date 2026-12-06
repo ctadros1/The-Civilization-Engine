@@ -9572,11 +9572,8 @@ impl Population {
             let Some(id) = self.households.get(hh).map(|x| x.id) else {
                 continue;
             };
-            let sown: f64 = self
-                .fields_of(ctx.land, id)
-                .filter(|f| usize::from(f.crop) == ci && f.stage == FieldStage::Sown)
-                .map(Field::area_ha)
-                .sum();
+            // The ground still to sow: a field part-sown has the seed for its sown part in it.
+            let sown = farm::sown_ha(self.fields_of(ctx.land, id), crop, ci);
             let Some(plan) = self.plan_sow_ha(ctx, hh, ci) else {
                 continue;
             };

@@ -4201,3 +4201,93 @@ fn a_household_with_grain_and_no_seed_sets_its_seed_aside_at_the_window() {
     assert_eq!(held(&sim, seed), 0.0, "grain to eat is not sown");
     assert!(held(&sim, grain) > 49.0);
 }
+
+/// The seed review sets aside seed for the ground still to sow (brief `seed-for-sowing` §3 A,
+/// "what its plan still sows", "less the area already sown"): a field whose sowing is under way
+/// holds the seed already sown into it (`Field::work` puts it in with the work, in proportion),
+/// so that part of it is sown and its seed is not set aside again.
+#[test]
+fn the_seed_review_counts_part_sown_ground_as_sown() {
+    let mut sim = new_world(3, 0);
+    let rules = sim.rules().clone();
+    let ci = rules.people.farm.crop;
+    let crop = rules.catalog.crops[ci].clone();
+    let (grain, seed) = (crop.good, crop.seed_good);
+    assert_ne!(grain, seed, "the crop's seed is its own good");
+    // Past the first window (its people break their first ground in it), then into the next.
+    while crop.can_prepare(sim.now().day_index()) {
+        sim.advance_minutes(24 * 60).expect("advances");
+    }
+    let hh = sim
+        .land()
+        .fields
+        .iter()
+        .filter(|f| usize::from(f.crop) == ci)
+        .map(|f| f.household)
+        .min()
+        .expect("a household with a field");
+    for _ in 0..400 {
+        if crop.can_prepare(sim.now().day_index()) {
+            break;
+        }
+        sim.advance_minutes(24 * 60).expect("advances");
+    }
+    assert!(
+        crop.can_prepare(sim.now().day_index()),
+        "the window is open"
+    );
+    let field = sim
+        .land()
+        .fields
+        .iter()
+        .filter(|f| f.household == hh && usize::from(f.crop) == ci)
+        .map(|f| f.id)
+        .min()
+        .expect("its field");
+    // Its field prepared, and `sown` of its sowing done (the seed for that share in its ground).
+    let review = |sim: &mut Sim, sown: f64| {
+        for f in sim.land_mut_for_tests().fields.iter_mut() {
+            if f.household == hh && usize::from(f.crop) == ci {
+                f.stage = civ_land::FieldStage::Fallow;
+                f.work_h = 0.0;
+            }
+            if f.id == field {
+                f.broken = true;
+                f.stage = civ_land::FieldStage::Prepared;
+                f.work_h = (sown * crop.sow_h_per_ha * f.area_ha()) as f32;
+            }
+        }
+        for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+            if x.id == hh {
+                x.stores[grain] = 10_000.0;
+                x.stores[seed] = 0.0;
+            }
+        }
+        sim.with_ctx_for_tests(|p, c| p.seed_from_grain_for_tests(c));
+        sim.people()
+            .household(hh)
+            .and_then(|x| x.stores.get(seed).copied())
+            .unwrap_or(0.0)
+    };
+    let ha = sim
+        .land()
+        .fields
+        .iter()
+        .find(|f| f.id == field)
+        .map(|f| f.area_ha())
+        .expect("its field");
+    let unsown = review(&mut sim, 0.0);
+    assert!(
+        unsown + 1e-6 >= ha * crop.seed_kg_per_ha,
+        "its plan sows at least the field begun: {unsown:.2} kg for {ha} ha"
+    );
+    // Half the field sown: the seed in its ground is not set aside again; its plan (the ground
+    // begun) is the same, so the seed set aside is the other half's less.
+    let half = review(&mut sim, 0.5);
+    let in_ground = 0.5 * ha * crop.seed_kg_per_ha;
+    assert!(
+        (unsown - half - in_ground).abs() < 1e-6,
+        "seed set aside again for the half already sown: {half:.2} kg with half sown, \
+         {unsown:.2} kg with none ({in_ground:.2} kg in its ground)"
+    );
+}

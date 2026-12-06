@@ -14868,6 +14868,18 @@ and M6a gives rivers a daily flow.
        probe; medium; homelab). §7's M10 demo was cut at 11 of 15 years (40580457779, generator
        1); read against ADR-0035's "Revisit when" and the NUDGEs revisited "when the M10 demo
        shows" (mills, lines laid, lamps, engines at pits).
+       **Run (2026-12-06, homelab 47535562667 on `ffc3cbee`, node3, 15 years, about 10 h; 6.38 s
+       a day at year 15):** finished, saved (24.9 MB) and loaded exactly (555 people against 555).
+       **None of M10's vocabulary was taken up**: no mill, engine, line, gas main or lamp, no M10
+       law, no note, in any settlement; the controls' workshops were older crafts. **The three
+       taught settlements emptied**: Stonefield 147 (year 4) → 79 → 44 → 2 → 0 (year 8),
+       Sedgehollow 174 (year 5) → 69 → 3 → 0, Thorndale 225 (year 6) → 186 → 8 → 29 → 0 (year
+       11), while the controls grew (Hazeldale 176, Elmbank 153, Hazelbrook 95 at year 15). The
+       revisit conditions of ADR-0035 and the M10 NUDGEs cannot be read in settlements that empty
+       before year 8: the falls come first. Being re-run on the head (`fa16ded9`: the council,
+       sown-seed and flood fixes) with its last save kept (scratch `claude/m10-saves`), to read
+       whether this is the giving-up cascade of world 3's fall (§9 "World 3's fall on
+       `896a952f` diagnosed") or another cause.
     2. *The NUDGEs of 2026-11-19 to 21 against their revisit conditions* (records; small to
        medium; §8 33's sixth, which waited on the paired dashboards now read): fuel hoarding,
        iron by trade, the stubble bar's reach and fine, `LEAN_FUEL_DAYS`, the harvest bid, the

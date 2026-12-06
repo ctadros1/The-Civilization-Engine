@@ -1,6 +1,8 @@
 # Welding scrap iron into bar: heating worn pieces to a welding heat and hammering them together,
 # a tenth lost to scale. Two hours and 4 kg of charcoal a kilogram of bar (ADR-0044 §1; a design
-# prior inside forging's 2-10 hours and 1-5 kg of charcoal a kilogram, research 07-05 §2.3).
+# prior inside forging's 2-10 hours and 1-5 kg of charcoal a kilogram, research 07-05 §2.3). The
+# tenth lost to scale is left as slag, as the finery counts the iron it burns (ADR-0038 §2; 07-05
+# §1.1; a design prior: the hammer scale and the hearth's cinder counted together).
 kind = "recipe"
 id = "core:recipe/forge_scrap"
 name = "Weld scrap into bar"
@@ -11,5 +13,5 @@ session_h = 0.0
 max_units = 2.0
 tools = []
 inputs = [{ good = "core:good/scrap_iron", amount = 1.1 }, { good = "core:good/charcoal", amount = 4.0 }]
-outputs = [{ good = "core:good/iron", amount = 1.0 }]
+outputs = [{ good = "core:good/iron", amount = 1.0 }, { good = "core:good/slag", amount = 0.1 }]
 session_inputs = []

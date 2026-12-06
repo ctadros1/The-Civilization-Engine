@@ -4291,3 +4291,114 @@ fn the_seed_review_counts_part_sown_ground_as_sown() {
          {unsown:.2} kg with none ({in_ground:.2} kg in its ground)"
     );
 }
+
+/// World 3 lived into its first sowing window until a household holds a field of the crop:
+/// the world, the crop, the household, its first field and the field's area.
+fn a_field_in_the_sowing_window() -> (Sim, civ_land::CropParams, PermanentId, PermanentId, f64) {
+    let mut sim = new_world(3, 0);
+    let rules = sim.rules().clone();
+    let ci = rules.people.farm.crop;
+    let crop = rules.catalog.crops[ci].clone();
+    for _ in 0..400 {
+        let day = sim.now().day_index();
+        if crop.can_sow(day) && sim.land().fields.iter().any(|f| usize::from(f.crop) == ci) {
+            break;
+        }
+        sim.advance_minutes(24 * 60).expect("advances");
+    }
+    let day = sim.now().day_index();
+    assert!(
+        crop.can_sow(day) && crop.can_prepare(day),
+        "the window is open"
+    );
+    let (hh, field, ha) = sim
+        .land()
+        .fields
+        .iter()
+        .filter(|f| usize::from(f.crop) == ci)
+        .min_by_key(|f| (f.household, f.id))
+        .map(|f| (f.household, f.id, f.area_ha()))
+        .expect("a household with a field");
+    (sim, crop, hh, field, ha)
+}
+
+/// Household `hh`'s ground of the crop resting, but `field` prepared with `sown` of its sowing
+/// done (the seed for that share in its ground), and the household holding no grain or seed.
+fn part_sown(
+    sim: &mut Sim,
+    crop: &civ_land::CropParams,
+    hh: PermanentId,
+    field: PermanentId,
+    sown: f64,
+) {
+    let ci = sim.rules().people.farm.crop;
+    for f in sim.land_mut_for_tests().fields.iter_mut() {
+        if f.household == hh && usize::from(f.crop) == ci {
+            f.stage = civ_land::FieldStage::Fallow;
+            f.work_h = 0.0;
+        }
+        if f.id == field {
+            f.broken = true;
+            f.stage = civ_land::FieldStage::Prepared;
+            f.work_h = (sown * crop.sow_h_per_ha * f.area_ha()) as f32;
+        }
+    }
+    for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+        if x.id == hh {
+            x.stores[crop.good] = 0.0;
+            x.stores[crop.seed_good] = 0.0;
+        }
+    }
+}
+
+/// Seed asked of neighbours is for the ground the plan still sows of the ground held unsown
+/// (brief `seed-for-sowing` §3 B): the part of a field already sown has its seed in the ground,
+/// so it is not asked for again (as the review, §3 A, does not set it aside again).
+#[test]
+fn seed_asked_of_neighbours_counts_part_sown_ground_as_sown() {
+    let (mut sim, crop, hh, field, ha) = a_field_in_the_sowing_window();
+    let short = |sim: &mut Sim, sown: f64| {
+        part_sown(sim, &crop, hh, field, sown);
+        sim.with_ctx_for_tests(|p, c| p.seed_short_kg_for_tests(c, hh))
+    };
+    let none = short(&mut sim, 0.0);
+    assert!(
+        none + 1e-6 >= ha * crop.seed_kg_per_ha,
+        "with no seed or grain it asks at least the field begun: {none:.2} kg for {ha} ha"
+    );
+    let half = short(&mut sim, 0.5);
+    let in_ground = 0.5 * ha * crop.seed_kg_per_ha;
+    assert!(
+        (none - half - in_ground).abs() < 1e-6,
+        "seed asked again for the half already sown: {half:.2} kg with half sown, \
+         {none:.2} kg with none ({in_ground:.2} kg in its ground)"
+    );
+}
+
+/// The seed kept from the hungry in the window is for the ground the plan still sows (brief
+/// `protected-seed` §3 and §5: its plan less the ground sown): the part of a field already sown
+/// has its seed in the ground, so it is not kept again.
+#[test]
+fn the_seed_protected_in_the_window_counts_part_sown_ground_as_sown() {
+    let (mut sim, crop, hh, field, ha) = a_field_in_the_sowing_window();
+    let kept = |sim: &mut Sim, sown: f64| {
+        part_sown(sim, &crop, hh, field, sown);
+        let (g, kg) = sim
+            .with_ctx_for_tests(|p, c| p.protected_seed_for_tests(c, hh))
+            .expect("it plans ground");
+        assert_eq!(g, crop.seed_good, "the crop's seed");
+        kg
+    };
+    let none = kept(&mut sim, 0.0);
+    assert!(
+        none + 1e-6 >= ha * crop.seed_kg_per_ha,
+        "the plan's seed, at least the field begun: {none:.2} kg for {ha} ha"
+    );
+    let half = kept(&mut sim, 0.5);
+    let in_ground = 0.5 * ha * crop.seed_kg_per_ha;
+    assert!(
+        (none - half - in_ground).abs() < 1e-6,
+        "seed kept again for the half already sown: {half:.2} kg with half sown, \
+         {none:.2} kg with none ({in_ground:.2} kg in its ground)"
+    );
+}

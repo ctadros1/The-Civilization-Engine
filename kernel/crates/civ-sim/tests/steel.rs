@@ -746,6 +746,7 @@ fn working_loads() -> civ_agents::structure::Loads {
         live_pa: 2000.0,
         infill_n: 0.0,
         casing_kg_m3: 0.0,
+        frame_kg_m3: 0.0,
     }
 }
 
@@ -1211,6 +1212,91 @@ fn a_cased_skeletons_posts_carry_its_casing_at_the_programs_figure() {
         assert!(c < b, "{c} against {b}");
         assert!((c - l).abs() < 1e-9 * l, "{c} against {l}");
         assert!(*c > 1.0, "a cased skeleton still stands: {c}");
+    }
+}
+
+#[test]
+fn a_skeletons_members_weigh_steel_at_the_programs_figure() {
+    use civ_agents::structure::{Loads, frame_kg_m3, group_timber, margin};
+    use civ_grammar::{GroupKind, frame_materials};
+    let sim = world(2);
+    let (_, home) = first_household(&sim);
+    let catalog = &sim.rules().catalog;
+    let def = workshop(&sim);
+    let civ_grammar::ProgramRules::Frame(r) = &def.rules else {
+        panic!("a frame program")
+    };
+    // The checks weigh a skeleton's members at the program's figure (steel's 7,850 kg/m³ over an
+    // I-section's share of the envelope), the one its frame stage reckons its steel at.
+    assert_eq!(frame_kg_m3(&def.rules), r.frame_kg_per_m3);
+    assert_eq!(r.frame_kg_per_m3, 1119.0);
+    let (timber, steel) = workshops(&sim, (home.0 + 40.0, home.1));
+    let e = civ_grammar::expand(&steel, &def.rules).expect("the skeleton expands");
+    let wood = civ_grammar::expand(&timber, &def.rules).expect("timber expands");
+    let frame = |g: &&civ_grammar::Group| g.material == Some(frame_materials::FRAME);
+    let stage_kg = e.stages[civ_grammar::Stage::Frame.index()].materials_kg
+        [usize::from(frame_materials::FRAME)];
+    let checked_kg: f64 =
+        e.groups.iter().filter(frame).map(envelope_m3).sum::<f64>() * r.frame_kg_per_m3;
+    // Over the members as their groups draw them; the frame stage reckons more (the posts' feet
+    // in the ground among it).
+    assert!(
+        checked_kg > 0.5 * stage_kg && checked_kg <= stage_kg,
+        "{checked_kg} against {stage_kg}"
+    );
+    let now = sim.now();
+    let check = |e: &civ_grammar::Expansion, g: &civ_grammar::Group, loads: Loads| {
+        let t = group_timber(&catalog.goods, def, g).expect("a material");
+        margin(g, &sound(g.id, now), e, &loads, &t).strength
+    };
+    // With nothing on it, a steel loft joist carries only itself: 1,119 kg a cubic metre of its
+    // envelope where it was weighed at oak's 760.
+    let unweighed = Loads::default();
+    let weighed = Loads {
+        frame_kg_m3: frame_kg_m3(&def.rules),
+        ..unweighed
+    };
+    let joist = *e
+        .groups
+        .iter()
+        .find(|g| g.kind == GroupKind::LoftJoists)
+        .expect("loft joists");
+    assert_eq!(joist.material, Some(frame_materials::FRAME));
+    let ratio = check(&e, &joist, unweighed) / check(&e, &joist, weighed);
+    assert!((ratio - 1119.0 / 760.0).abs() < 1e-9, "{ratio}");
+    // Under a working building's loads its members still stand, weighed as steel, and none has
+    // more to spare than when it was weighed as oak.
+    let working = Loads {
+        frame_kg_m3: frame_kg_m3(&def.rules),
+        ..working_loads()
+    };
+    for g in e
+        .groups
+        .iter()
+        .filter(|g| group_timber(&catalog.goods, def, g).is_some())
+    {
+        let m = check(&e, g, working);
+        assert!(m > 1.0, "{:?}: {m}", g.kind);
+        assert!(m <= check(&e, g, working_loads()), "{:?}", g.kind);
+    }
+    let posts = *e
+        .groups
+        .iter()
+        .find(|g| g.kind == GroupKind::Posts)
+        .expect("posts");
+    assert!(check(&e, &posts, working) < check(&e, &posts, working_loads()));
+    // The timber workshop's members weigh oak's, whatever the steel's figure.
+    for g in wood
+        .groups
+        .iter()
+        .filter(|g| group_timber(&catalog.goods, def, g).is_some())
+    {
+        assert_eq!(
+            check(&wood, g, weighed),
+            check(&wood, g, unweighed),
+            "{:?}",
+            g.kind
+        );
     }
 }
 

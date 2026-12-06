@@ -259,6 +259,10 @@ pub(super) struct Forecasts {
     /// What keeping the stubble for those who cannot earn the harvest wage would bring each
     /// household and cost it, kcal a year, by household id (§8 17, fourth, slice 2).
     stubble: Vec<(PermanentId, f64, f64)>,
+    /// Findings a year a household whose able glean on against a law keeping the stubble
+    /// expects to owe its fine for: the polity's own record, or the prior where it has none
+    /// (§8 36, thirteenth; `Population::stubble_findings_a_year`).
+    stubble_findings: f64,
 }
 
 /// What a household weighs a trade law by (M7c slice BV, ADR-0026 §1): its settlement's
@@ -719,16 +723,17 @@ impl Forecasts {
             // The stubble kept for those who cannot earn (§8 17, fourth, slice 2): what those who
             // could earn the harvest wage gleaned that its own who cannot would glean in their
             // place, less what its own who could earn gleaned. Where a finding fines (§8 20,
-            // seventh), its able may glean on and owe it instead: the fine of a finding a year
-            // (`STUBBLE_FINDINGS_A_YEAR`) in days of its own food, if that is the less.
+            // seventh), its able may glean on and owe it instead: the fine of the findings a year
+            // its polity's record shows (§8 36, thirteenth; `STUBBLE_FINDINGS_A_YEAR` where it
+            // has none) in days of its own food, if that is the less.
             Some(PolicyKind::KeepStubble) => {
                 let (gain, gave_up) = self
                     .stubble
                     .iter()
                     .find(|s| s.0 == h)
                     .map_or((0.0, 0.0), |s| (s.1, s.2));
-                let fine = f64::from(m.sanction.fine_days) * o.year_need / 365.0
-                    * super::stubble::STUBBLE_FINDINGS_A_YEAR;
+                let fine =
+                    f64::from(m.sanction.fine_days) * o.year_need / 365.0 * self.stubble_findings;
                 let cost = if m.sanction.fine_days > 0.0 {
                     gave_up.min(fine)
                 } else {
@@ -2516,6 +2521,13 @@ impl Population {
         };
         let worn = self.worn_bank(ctx, pi, households.len());
         let rules = self.rule_forecasts(ctx, pi, households);
+        let stubble = self.stubble_forecasts(ctx, households);
+        // The record is read only where the stubble law weighs at all.
+        let stubble_findings = if stubble.is_empty() {
+            super::stubble::STUBBLE_FINDINGS_A_YEAR
+        } else {
+            self.stubble_findings_a_year(pi)
+        };
         Forecasts {
             outlooks,
             belief,
@@ -2645,7 +2657,8 @@ impl Population {
             tips: self.tips_forecasts(ctx, households),
             rounds: self.rounds_forecasts(ctx, households),
             covers: self.cover_forecasts(ctx, pi, households),
-            stubble: self.stubble_forecasts(ctx, households),
+            stubble,
+            stubble_findings,
             adults: {
                 let mut a = adults.to_vec();
                 a.sort_unstable();

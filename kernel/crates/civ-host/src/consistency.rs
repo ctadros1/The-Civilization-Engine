@@ -303,7 +303,10 @@ fn run(
             fixture + 1,
             if accelerated { "household" } else { "detailed" }
         );
-        if let Err(e) = harvest_diag(&mut sim, end, &tag) {
+        civ_agents::diag::set(Some(tag.clone()));
+        let lived = harvest_diag(&mut sim, end, &tag);
+        civ_agents::diag::set(None);
+        if let Err(e) = lived {
             out.failures.push(format!("the clock stopped: {e}"));
             return out;
         }

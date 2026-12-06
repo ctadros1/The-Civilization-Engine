@@ -41,6 +41,22 @@ pub mod credit;
 pub mod crime;
 pub mod custody;
 pub mod decide;
+/// Diagnostic (scratch, never merged): a run's tag on its thread, set by Gate C's
+/// `TCE_HARVEST_DIAG`; field work and the household day's farm shares are printed while it is set.
+pub mod diag {
+    use std::cell::RefCell;
+    thread_local! {
+        static TAG: RefCell<Option<String>> = const { RefCell::new(None) };
+    }
+    /// Sets this thread's tag.
+    pub fn set(tag: Option<String>) {
+        TAG.with(|t| *t.borrow_mut() = tag);
+    }
+    /// This thread's tag.
+    pub fn tag() -> Option<String> {
+        TAG.with(|t| t.borrow().clone())
+    }
+}
 pub mod deliberation;
 pub mod demography;
 pub mod enclose;

@@ -270,6 +270,20 @@ fn task_done(ctx: &Ctx, c: &decide::Candidate) -> bool {
         .unwrap_or(true)
 }
 
+/// Diagnostic (scratch, never merged): an option in words, behaviour/task/target.
+fn diag_opt(ctx: &Ctx, c: &decide::Candidate) -> String {
+    let task = ctx
+        .catalog
+        .activities
+        .get(usize::from(c.scored.def))
+        .and_then(|a| a.task);
+    let target = match c.scored.target {
+        Target::Field(f) => format!("F{}", f.get()),
+        other => format!("{other:?}").chars().take(24).collect(),
+    };
+    format!("{:?}/{:?}/{target}", behavior_of(ctx, c), task)
+}
+
 /// How many times a day each option is lived (ADR-0032 §2): each option is chosen with the
 /// probability [`decide::choose`] would give it, and lasts its work and its walk there and back,
 /// so over `waking` minutes it is chosen `waking · p / Σ p·T` times. Only [`SHARED`] behaviours
@@ -330,6 +344,35 @@ fn shares(ctx: &Ctx, plan: &Planned, waking: f64, home: (f32, f32)) -> Vec<(usiz
         if f64::from(counts[k]) + 1.0 <= cap(idx[k]) {
             counts[k] += 1;
             left -= 1;
+        }
+    }
+    // Diagnostic (scratch, never merged): each option's wanted repetitions against those given,
+    // with its length and probability, in the spring.
+    if let Some(tag) = crate::diag::tag() {
+        let doy = civ_land::day_of_year(ctx.now.day_index());
+        if (59..=125).contains(&doy) {
+            let mut list = String::new();
+            for (k, &i) in idx.iter().enumerate() {
+                let c = &plan.cands[i];
+                let task = ctx
+                    .catalog
+                    .activities
+                    .get(usize::from(c.scored.def))
+                    .and_then(|a| a.task);
+                list.push_str(&format!(
+                    " {:?}/{:?}:p{:.3}:T{:.0}:want{:.3}:got{}",
+                    behavior_of(ctx, c),
+                    task,
+                    probs[k],
+                    length(i),
+                    want[k],
+                    counts[k]
+                ));
+            }
+            eprintln!(
+                "diagwant {tag} day={doy} waking={waking:.0} total={total} opts={}",
+                list.trim()
+            );
         }
     }
     idx.into_iter()
@@ -687,7 +730,66 @@ impl Population {
                         // repetitions of it as they hold, and what is left at the part's end
                         // to rest at home.
                         let mut spare = 0.0;
-                        for (i, shared) in shares(ctx, part, minutes_to_share, hh.home) {
+                        let part_shares = shares(ctx, part, minutes_to_share, hh.home);
+                        // Diagnostic (scratch, never merged): the farm options a part weighed,
+                        // and the repetitions its shares gave them.
+                        if let Some(tag) = crate::diag::tag() {
+                            for (ci, c) in part.cands.iter().enumerate() {
+                                if behavior_of(ctx, c) != Some(Behavior::Farm) {
+                                    continue;
+                                }
+                                let task = ctx
+                                    .catalog
+                                    .activities
+                                    .get(usize::from(c.scored.def))
+                                    .and_then(|a| a.task);
+                                let reps = part_shares
+                                    .iter()
+                                    .find(|(k, _)| *k == ci)
+                                    .map_or(0, |(_, n)| *n);
+                                eprintln!(
+                                    "diagplan {tag} day={doy} part={from} hh={} who={} task={task:?} \
+                                     target={:?} total={:.3} work_min={} opt_min={:.1} reps={reps} \
+                                     share_min={minutes_to_share:.0}",
+                                    id.get(),
+                                    m.get(),
+                                    c.scored.target,
+                                    c.scored.total,
+                                    work_minutes(c),
+                                    option_minutes(ctx, c, hh.home),
+                                );
+                            }
+                        }
+                        if let Some(tag) = crate::diag::tag()
+                            && (59..=125).contains(&doy)
+                        {
+                            let mut used = 0.0;
+                            let mut list = String::new();
+                            for &(i, reps) in &part_shares {
+                                let c = &part.cands[i];
+                                let len = option_minutes(ctx, c, hh.home);
+                                used += len * f64::from(reps);
+                                let task = ctx
+                                    .catalog
+                                    .activities
+                                    .get(usize::from(c.scored.def))
+                                    .and_then(|a| a.task);
+                                list.push_str(&format!(
+                                    " {:?}/{:?}x{reps}:{len:.0}",
+                                    behavior_of(ctx, c),
+                                    task
+                                ));
+                            }
+                            eprintln!(
+                                "diagpart {tag} day={doy} part={from} hh={} who={} share_min={minutes_to_share:.0} \
+                                 used={used:.0} left={:.0} shares={}",
+                                id.get(),
+                                m.get(),
+                                (minutes_to_share - used).max(0.0),
+                                list.trim(),
+                            );
+                        }
+                        for (i, shared) in part_shares {
                             let cand = &part.cands[i];
                             let one = option_minutes(ctx, cand, hh.home);
                             let more = if once(ctx, cand) {
@@ -718,6 +820,18 @@ impl Population {
                                 reps += 1;
                             }
                             self.enact_end = None;
+                            if let Some(tag) = crate::diag::tag() {
+                                eprintln!(
+                                    "diagblock {tag} day={doy} part={from} hh={} who={} opt={} \
+                                     one={one:.0} shared={shared} more={more} planned={planned} \
+                                     lived={reps} idle={} first_idle={} spare_after={spare:.0}",
+                                    id.get(),
+                                    m.get(),
+                                    diag_opt(ctx, cand),
+                                    planned - reps,
+                                    if reps < planned { i64::from(reps) } else { -1 },
+                                );
+                            }
                             if reps == 0 {
                                 continue;
                             }
@@ -761,6 +875,15 @@ impl Population {
                                     .map_or(minutes, |a| a.min_minutes.max(1));
                                 company.push((m, minutes, (minutes / session.max(1)).max(1)));
                             }
+                        }
+                        if let Some(tag) = crate::diag::tag() {
+                            eprintln!(
+                                "diagrest {tag} day={doy} part={from} hh={} who={} rest={} \
+                                 spare={spare:.0}",
+                                id.get(),
+                                m.get(),
+                                (to - t).max(0),
+                            );
                         }
                         if t < to {
                             blocks.push(DayBlock {

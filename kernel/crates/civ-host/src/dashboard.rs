@@ -203,6 +203,9 @@ pub struct WorldRun {
     /// The harvest's margins over the run: reaping hired, grain gleaned, fuel traded and the
     /// stubble laws (§8 18, first).
     pub margins: MarginsSeen,
+    /// The NUDGE revisits' counters over the run, in words (§8 36, twelfth): never saved, read by
+    /// no decision; reported, never graded.
+    pub nudges: String,
     /// What households that gave up did over the run (plan §8 29, fifth item): reported, never
     /// graded.
     pub giving_up: GivingUpSeen,
@@ -1912,6 +1915,8 @@ fn run_one(
     match created {
         Err(e) => world.failures.push(format!("generation failed: {e}")),
         Ok(mut sim) => {
+            // The NUDGE revisits' counters (§8 36, twelfth), from the first minute.
+            sim.set_nudge_counters(true);
             // Each world draws a fresh identity, which orders the events of an instant: kept, so
             // that a world seen to fail can be lived again exactly.
             world.identity = sim.meta().world_id_hex();
@@ -2061,6 +2066,7 @@ fn live(sim: &mut Sim, options: DashboardOptions, saves: Option<&Path>, world: &
     world.travel = TravelSeen::of(&sim.people().travel);
     world.land = LandSeen::of(sim);
     world.margins = MarginsSeen::of(sim);
+    world.nudges = sim.people().nudges.words();
     let name = |id| {
         sim.land()
             .settlements
@@ -2127,6 +2133,7 @@ pub fn grade(worlds: &[WorldRun], years: u32) -> Vec<Row> {
         travel(worlds),
         land(worlds),
         margins(worlds),
+        nudges(worlds),
     ]
 }
 
@@ -2169,6 +2176,31 @@ fn margins(worlds: &[WorldRun]) -> Row {
         .collect();
     let text = if parts.is_empty() {
         "no world was lived".to_owned()
+    } else {
+        format!("reported, not graded: {}", parts.join("; "))
+    };
+    row.graded(Grade::Gray, text)
+}
+
+/// The NUDGE revisits no other row reads (§8 36, twelfth (a) to (c) and (e)), each world: the
+/// hearth under a day's burning, recipes with a heat short of fuel and the works' fuel kept, the
+/// stubble bar's reach, and hired threshing and sowing against the window. Counters never saved
+/// and read by no decision: reported, never graded.
+fn nudges(worlds: &[WorldRun]) -> Row {
+    let row = Row::new(
+        "NUDGE revisits",
+        "the hearth under a day's burning; recipes with a heat short of fuel, works' fuel kept; \
+         the stubble bar's reach; hired threshing and sowing by the window's third, and its close",
+        "reported",
+    )
+    .source("plan §8 36, twelfth; §9 \"The NUDGEs of 2026-11-19 to 21 against their revisit conditions\"");
+    let parts: Vec<String> = worlds
+        .iter()
+        .filter(|w| !w.nudges.is_empty())
+        .map(|w| format!("world {}: {}", w.seed, w.nudges))
+        .collect();
+    let text = if parts.is_empty() {
+        "nothing was counted".to_owned()
     } else {
         format!("reported, not graded: {}", parts.join("; "))
     };
@@ -4101,6 +4133,7 @@ mod tests {
             "Land",
             "Harvest margins",
             "Vital rates",
+            "NUDGE revisits",
         ] {
             assert!(grey.contains(&name), "{name} grey: {grey:?}");
         }
@@ -4123,7 +4156,7 @@ mod tests {
         // Only population and the accounts are graded, both worlds keep their bands and no
         // settlement's accounts failed: a pass, but no grey row counts as one.
         assert!(dashboard.passed());
-        assert_eq!(dashboard.summary(), "2 passed, 21 not yet applicable");
+        assert_eq!(dashboard.summary(), "2 passed, 22 not yet applicable");
     }
 
     #[test]

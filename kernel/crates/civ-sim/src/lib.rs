@@ -1275,6 +1275,12 @@ impl Sim {
         self.people.every_adult_deliberates = !on;
     }
 
+    /// Switches the NUDGE revisits' counters on or off (§8 36, twelfth): a run setting, never
+    /// saved, read by no decision.
+    pub fn set_nudge_counters(&mut self, on: bool) {
+        self.people.nudges.on = on;
+    }
+
     /// Sets how notables choose their moves (ADR-0039 §3): rules alone, answers read back from
     /// saved ones, or a provider the host owns. A session setting, never saved: a loaded world
     /// is rule-only until set.

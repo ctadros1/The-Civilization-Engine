@@ -542,6 +542,13 @@ impl Population {
                 );
             }
             self.transfers.add(channel, l.good, moved);
+            if self.nudges.on
+                && moved > 0.0
+                && matches!(channel, Channel::Sale | Channel::Barter)
+                && crate::nudges::is_fuel(&goods[l.good])
+            {
+                self.nudge_fuel_out(l.from, now.day_index());
+            }
             // Coin moves issue by issue, the payer giving the oldest first (M7d slice CE).
             if let Some(m) = goods[l.good].money.as_ref().filter(|m| m.coin) {
                 // A payer who can assay gives the pieces holding least metal first (M7d slice

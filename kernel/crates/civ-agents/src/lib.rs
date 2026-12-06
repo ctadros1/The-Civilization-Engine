@@ -66,6 +66,7 @@ pub mod market;
 pub mod needs;
 pub mod norm;
 pub mod notes;
+pub mod nudges;
 pub mod opinion;
 pub mod params;
 pub mod person;

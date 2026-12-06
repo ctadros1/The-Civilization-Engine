@@ -26,6 +26,7 @@ fn main() -> ExitCode {
     let caps = args.iter().any(|a| a == "--caps");
     let banks = args.iter().any(|a| a == "--banks");
     let findings = args.iter().any(|a| a == "--findings");
+    let unheard = args.iter().any(|a| a == "--unheard");
     let live_years = args
         .iter()
         .position(|a| a == "--live")
@@ -40,6 +41,18 @@ fn main() -> ExitCode {
         eprintln!("usage: yield_probe <save> [<save> ...]");
         return ExitCode::FAILURE;
     }
+    if let Some(i) = args.iter().position(|a| a == "--gatherings") {
+        let seat = args.get(i + 1).cloned().unwrap_or_default();
+        let days: i64 = args.get(i + 2).and_then(|d| d.parse().ok()).unwrap_or(365);
+        return match saves.first().map(|s| live_gatherings(s, &seat, days)) {
+            Some(Ok(())) => ExitCode::SUCCESS,
+            Some(Err(e)) => {
+                eprintln!("yield_probe: {e}");
+                ExitCode::FAILURE
+            }
+            None => ExitCode::FAILURE,
+        };
+    }
     if let Some(years) = live_years {
         return match saves.first().map(|s| live(s, years)) {
             Some(Ok(())) => ExitCode::SUCCESS,
@@ -50,8 +63,8 @@ fn main() -> ExitCode {
             None => ExitCode::FAILURE,
         };
     }
-    if findings {
-        return match run_findings(&saves) {
+    if findings || unheard {
+        return match run_findings(&saves, unheard) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("yield_probe: {e}");
@@ -568,7 +581,7 @@ fn count_justice(sim: &Sim, content: &civ_content::ContentRegistry) {
 }
 
 /// `--findings`: each save's stubble findings (plan §8 36, twelfth (d)).
-fn run_findings(saves: &[PathBuf]) -> Result<(), String> {
+fn run_findings(saves: &[PathBuf], unheard: bool) -> Result<(), String> {
     let root = civ_content::find_content_root(Path::new(env!("CARGO_MANIFEST_DIR")))
         .ok_or("content/ is not above the crate")?;
     let content = civ_content::load(&root)
@@ -577,7 +590,11 @@ fn run_findings(saves: &[PathBuf]) -> Result<(), String> {
     for save in saves {
         let sim = persist::load(save, &content).map_err(|e| format!("{}: {e}", save.display()))?;
         println!("== {} ({})", sim.date(), save.display());
-        count_findings(&sim);
+        if unheard {
+            count_unheard(&sim, &content);
+        } else {
+            count_findings(&sim);
+        }
     }
     Ok(())
 }
@@ -908,5 +925,438 @@ fn count_banks(sim: &mut Sim) {
             hours,
             if newest == i64::MIN { -1 } else { day - newest }
         );
+    }
+}
+
+/// `--gatherings <settlement> <days>`: lives `days` from the save and, at each gathering of the
+/// polity seated at settlement `<settlement>` (its id's number) with cases before it, prints the
+/// body's members, who of them heard it was called (at midnight and by the evening), who came,
+/// and for each member who heard and did not come what they chose over it in the evening, from
+/// their receipts (plan §8 36, "Cases unheard with members eligible").
+fn live_gatherings(save: &Path, seat: &str, days: i64) -> Result<(), String> {
+    use civ_agents::crime::CaseStage;
+    use civ_agents::params::Behavior;
+    use civ_core::time::MINUTES_PER_DAY;
+    let root = civ_content::find_content_root(Path::new(env!("CARGO_MANIFEST_DIR")))
+        .ok_or("content/ is not above the crate")?;
+    let content = civ_content::load(&root)
+        .registry
+        .ok_or("the content does not load")?;
+    let params = &content.people.params;
+    let acts = &content.catalog.activities;
+    let attend: Vec<u16> = acts
+        .iter()
+        .enumerate()
+        .filter(|(_, a)| a.behavior == Behavior::Attend)
+        .map(|(i, _)| i as u16)
+        .collect();
+    let act_name = |i: u16| acts.get(usize::from(i)).map_or("?", |a| a.name.as_str());
+    let mut sim = persist::load(save, &content).map_err(|e| format!("{}: {e}", save.display()))?;
+    sim.set_speed(civ_sim::SPEED_MAX)
+        .map_err(|e| e.to_string())?;
+    if sim.now().minutes().rem_euclid(MINUTES_PER_DAY) != 0 {
+        sim.advance_to_midnight().map_err(|e| e.to_string())?;
+    }
+    let want = format!("PermanentId({seat})");
+    let end = sim.now().day_index() + days;
+    // Totals over gatherings with cases: members, heard by evening, came; heard and not come by
+    // what they chose.
+    let (mut tot_members, mut tot_heard, mut tot_came, mut tot_sittings) = (0, 0, 0, 0);
+    let mut chose_over: BTreeMap<String, usize> = BTreeMap::new();
+    while sim.now().day_index() < end {
+        let day = sim.now().day_index();
+        let pop = sim.people();
+        let Some(pi) = pop
+            .polities
+            .iter()
+            .position(|p| p.ended.is_none() && format!("{:?}", p.settlement) == want)
+        else {
+            sim.advance_minutes(MINUTES_PER_DAY)
+                .map_err(|e| e.to_string())?;
+            continue;
+        };
+        let today = pop.polities[pi]
+            .gathering
+            .as_ref()
+            .filter(|g| g.day == day && !g.cases.is_empty())
+            .map(|g| (g.cases.clone(), g.law));
+        let Some((cases, law)) = today else {
+            sim.advance_minutes(MINUTES_PER_DAY)
+                .map_err(|e| e.to_string())?;
+            continue;
+        };
+        let settlement = pop.polities[pi].settlement;
+        let hearth = sim
+            .land()
+            .settlements
+            .iter()
+            .find(|s| s.id == settlement)
+            .map(|s| s.hearth_m)
+            .unwrap_or_default();
+        let heard = |sim: &Sim, p: PermanentId| {
+            let pop = sim.people();
+            pop.word
+                .gathering(settlement, day)
+                .is_some_and(|c| pop.word.has_heard(p, c))
+        };
+        let members = pop.body_members(&sim.land().fields, pi, sim.now(), params);
+        let heard_midnight = members.iter().filter(|m| heard(&sim, m.0)).count();
+        let parties: Vec<PermanentId> = cases
+            .iter()
+            .filter_map(|&c| pop.order.case(c))
+            .flat_map(|c| [c.accuser, c.accused_household])
+            .collect();
+        let body = pop.polities[pi].body;
+        let hall = pop.polities[pi].hall.is_some();
+        let watchers = members
+            .iter()
+            .filter(|m| pop.polities[pi].watchers().any(|(h, _)| h == m.0))
+            .count();
+        let date = sim.date();
+        // The evening: up to the last minutes before midnight.
+        sim.advance_minutes(MINUTES_PER_DAY - 10)
+            .map_err(|e| e.to_string())?;
+        let wet = sim.land().weather.today.wet;
+        let pop = sim.people();
+        let present: Vec<PermanentId> = pop.polities[pi]
+            .gathering
+            .as_ref()
+            .map(|g| g.present.clone())
+            .unwrap_or_default();
+        let members_now = pop.body_members(&sim.land().fields, pi, sim.now(), params);
+        let came: Vec<_> = members
+            .iter()
+            .filter(|m| present.binary_search(&m.0).is_ok())
+            .collect();
+        let heard_evening: Vec<_> = members.iter().filter(|m| heard(&sim, m.0)).collect();
+        println!(
+            "== {date}: {} cases{}; body {:?} q{} {:?}; hall {hall}; wet {wet}; members {} ({} at the evening's end); heard at midnight {heard_midnight}, by evening {}; came {} of them ({} present in all); parties among members {}; watchers among members {watchers}",
+            cases.len(),
+            if law.is_some() { " and a law" } else { "" },
+            body.members,
+            body.quorum_share,
+            body.seats.map(|s| (s.n, s.electorate, s.method)),
+            members.len(),
+            members_now.len(),
+            heard_evening.len(),
+            came.len(),
+            present.len(),
+            members.iter().filter(|m| parties.contains(&m.1)).count(),
+        );
+        tot_sittings += 1;
+        tot_members += members.len();
+        tot_heard += heard_evening.len();
+        tot_came += came.len();
+        let since = sim.now().minutes() - (MINUTES_PER_DAY - 10) + 12 * 60;
+        for m in &members {
+            let Some(p) = pop.person(m.0) else {
+                continue;
+            };
+            let h = heard(&sim, m.0);
+            let c = present.binary_search(&m.0).is_ok();
+            let hh = pop.household(m.1);
+            let home = hh.map(|x| x.home).unwrap_or_default();
+            let far = ((home.0 - hearth.0).powi(2) + (home.1 - hearth.1).powi(2)).sqrt();
+            // The evening's choices: what they chose, and the gathering's total if it was there.
+            let mut chose: Vec<String> = Vec::new();
+            for r in p.receipts.iter().filter(|r| r.at.minutes() >= since) {
+                let t = r.at.date();
+                let att = if attend.contains(&r.chosen.def) {
+                    Some(r.chosen.total)
+                } else if r
+                    .runner_up
+                    .as_ref()
+                    .is_some_and(|s| attend.contains(&s.def))
+                {
+                    r.runner_up.as_ref().map(|s| s.total)
+                } else {
+                    r.others.iter().find(|o| attend.contains(&o.0)).map(|o| o.1)
+                };
+                let ex = r
+                    .excluded
+                    .iter()
+                    .find(|e| attend.contains(&e.0))
+                    .map(|e| format!("{:?}", e.1));
+                chose.push(format!(
+                    "{:02}:{:02} {} {:.2} (attend {}{})",
+                    t.hour,
+                    t.minute,
+                    act_name(r.chosen.def),
+                    r.chosen.total,
+                    att.map_or_else(|| "-".to_owned(), |a| format!("{a:.2}")),
+                    ex.map_or_else(String::new, |e| format!(" excluded {e}")),
+                ));
+                if h && !c && attend.contains(&r.chosen.def) {
+                    // chose to attend but never sat (arrived too late?)
+                }
+            }
+            if h && !c {
+                // The first choice of the evening at which the gathering was open to them, and
+                // what they chose over it; else that it never was.
+                let offered = p
+                    .receipts
+                    .iter()
+                    .filter(|r| r.at.minutes() >= since)
+                    .find(|r| {
+                        !attend.contains(&r.chosen.def)
+                            && (r
+                                .runner_up
+                                .as_ref()
+                                .is_some_and(|s| attend.contains(&s.def))
+                                || r.others.iter().any(|o| attend.contains(&o.0)))
+                    });
+                let key = match offered {
+                    Some(r) => format!("offered, chose {}", act_name(r.chosen.def)),
+                    None => "never offered (heard too late)".to_owned(),
+                };
+                *chose_over.entry(key).or_default() += 1;
+            }
+            println!(
+                "    {:?} age {:.0} hh {:?}{} home {:.0} m from the hearth; heard {h}; came {c}; {}",
+                m.0,
+                p.age_years(sim.now()),
+                m.1,
+                if parties.contains(&m.1) {
+                    " (party)"
+                } else {
+                    ""
+                },
+                far,
+                chose.join("; ")
+            );
+        }
+        sim.advance_minutes(10).map_err(|e| e.to_string())?;
+        let pop = sim.people();
+        let stages: Vec<String> = cases
+            .iter()
+            .filter_map(|&c| pop.order.case(c))
+            .map(|c| format!("{}:{:?} {}/{}", c.id, c.stage, c.counts().0, c.eligible))
+            .collect();
+        println!("    outcome {}", stages.join(", "));
+        let _ = CaseStage::Unheard;
+    }
+    println!(
+        "TOTAL sittings with cases {tot_sittings}; members {tot_members}; heard by evening {tot_heard}; came {tot_came}; heard and did not come, first choice after 17:00: {chose_over:?}"
+    );
+    Ok(())
+}
+
+/// `--unheard`: each polity whose stubble cases went unheard, its settlements and their adults,
+/// its body and forum laws, and each unheard case with its chronicle line (plan §8 36, "Cases
+/// unheard with members eligible").
+fn count_unheard(sim: &Sim, content: &civ_content::ContentRegistry) {
+    use civ_agents::crime::CaseStage;
+    use civ_agents::polity::PolicyKind;
+    let pop = sim.people();
+    let now = sim.now();
+    let params = &content.people.params;
+    let year = |day: i64| day.div_euclid(civ_core::time::DAYS_PER_YEAR) + 1;
+    let settlement = |id: PermanentId| sim.land().settlements.iter().find(|s| s.id == id);
+    let name =
+        |id: PermanentId| settlement(id).map_or_else(|| format!("{id:?}"), |s| s.name.clone());
+    let adults_of = |s: PermanentId| {
+        pop.people
+            .iter()
+            .filter(|(_, p)| p.age_years(now) >= params.family.independent_age)
+            .filter(|(_, p)| {
+                pop.household(p.household)
+                    .is_some_and(|x| x.settlement == Some(s))
+            })
+            .count()
+    };
+    for (pi, p) in pop.polities.iter().enumerate() {
+        let stubble: Vec<PermanentId> = p
+            .laws
+            .iter()
+            .filter(|l| l.kind == PolicyKind::KeepStubble)
+            .map(|l| l.id)
+            .collect();
+        let unheard: Vec<_> = pop
+            .order
+            .cases
+            .iter()
+            .filter(|c| stubble.contains(&c.law) && c.stage == CaseStage::Unheard)
+            .collect();
+        if unheard.is_empty() {
+            continue;
+        }
+        let seat = settlement(p.settlement)
+            .map(|s| s.hearth_m)
+            .unwrap_or_default();
+        println!(
+            "  polity {:?} of {} ({:?}), ended {:?}; seated {}; adults at the seat now {}",
+            p.id,
+            name(p.settlement),
+            p.settlement,
+            p.ended,
+            p.seated.len(),
+            adults_of(p.settlement)
+        );
+        println!("    body {:?}", p.body);
+        for h in &p.held {
+            let (x, y) = settlement(h.settlement)
+                .map(|s| s.hearth_m)
+                .unwrap_or_default();
+            let d = ((x - seat.0).powi(2) + (y - seat.1).powi(2)).sqrt();
+            println!(
+                "    holds {} ({:?}) since year {} ({:?} from {:?}); {} adults now; hearth {:.0} m from the seat's; abandoned {:?}",
+                name(h.settlement),
+                h.settlement,
+                year(h.since),
+                h.how,
+                h.from,
+                adults_of(h.settlement),
+                d,
+                settlement(h.settlement)
+                    .and_then(|s| s.abandoned)
+                    .map(|t| t.date())
+            );
+        }
+        let members = pop.body_members(&sim.land().fields, pi, now, params);
+        println!("    body members now {}", members.len());
+        for v in &p.versions {
+            println!("    custom version {v:?}");
+        }
+        for l in p
+            .laws
+            .iter()
+            .filter(|l| matches!(l.kind, PolicyKind::HearCases | PolicyKind::KeepStubble))
+        {
+            println!(
+                "    law {:?} {:?} {:?} decided {:?} holder {:?}",
+                l.id,
+                l.kind,
+                l.status,
+                l.decided.map(|t| t.date()),
+                l.holder
+            );
+        }
+        let mut by_year: BTreeMap<i64, (usize, BTreeMap<String, usize>)> = BTreeMap::new();
+        for c in &unheard {
+            let heard = c.heard.unwrap_or(now);
+            let line = pop
+                .chronicle
+                .iter()
+                .find(|e| {
+                    e.at == heard
+                        && e.settlement == Some(c.settlement)
+                        && e.people.contains(&c.accused)
+                })
+                .map(|e| e.name.clone())
+                .unwrap_or_else(|| "(no line)".to_owned());
+            let d = heard.date();
+            println!(
+                "    case {} opened y{} heard {}-{:02}-{:02} forum {:?} eligible {} came {} accused {:?} hh {:?} by {:?} | {}",
+                c.id,
+                year(c.opened),
+                d.year,
+                d.month,
+                d.day,
+                c.forum,
+                c.eligible,
+                c.stances.len(),
+                c.accused,
+                c.accused_household,
+                c.by,
+                line
+            );
+            let shape: String = line.chars().take(24).collect();
+            let e = by_year.entry(d.year).or_default();
+            e.0 += 1;
+            *e.1.entry(shape).or_default() += 1;
+        }
+        for (y, (n, shapes)) in by_year {
+            println!("    year {y}: {n} unheard; {shapes:?}");
+        }
+        // Unheard at the very midnight the custom changed: the gathering that sat amended its own
+        // body, and its cases were then counted against the new one.
+        let changed: Vec<_> = unheard
+            .iter()
+            .filter(|c| p.versions.iter().any(|v| Some(v.since) == c.heard))
+            .collect();
+        println!(
+            "    unheard at the midnight the custom changed: {} of {} ({} with members eligible); cases {:?}",
+            changed.len(),
+            unheard.len(),
+            changed.iter().filter(|c| c.eligible > 0).count(),
+            changed
+                .iter()
+                .map(|c| (c.id, c.counts().0, c.eligible))
+                .collect::<Vec<_>>()
+        );
+        // Every stubble case it sat on, by the month heard: found, not found, unheard (with and
+        // without a member eligible), and the share who came of those eligible.
+        let mut by_month: BTreeMap<u32, [usize; 4]> = BTreeMap::new();
+        let mut came_month: BTreeMap<u32, (u64, u64)> = BTreeMap::new();
+        for c in pop.order.cases.iter().filter(|c| stubble.contains(&c.law)) {
+            let Some(h) = c.heard else { continue };
+            let m = h.date().month;
+            let i = match c.stage {
+                CaseStage::Found => 0,
+                CaseStage::NotFound => 1,
+                CaseStage::Unheard if c.eligible > 0 => 2,
+                CaseStage::Unheard => 3,
+                _ => continue,
+            };
+            by_month.entry(u32::from(m)).or_default()[i] += 1;
+            let e = came_month.entry(u32::from(m)).or_default();
+            e.0 += c.counts().0 as u64;
+            e.1 += u64::from(c.eligible);
+        }
+        // And by year, in the harvest months (7 and 8) and out of them, with the body heard under.
+        let mut by_year: BTreeMap<(i64, bool, String), [usize; 4]> = BTreeMap::new();
+        for c in pop.order.cases.iter().filter(|c| stubble.contains(&c.law)) {
+            let Some(h) = c.heard else { continue };
+            let i = match c.stage {
+                CaseStage::Found => 0,
+                CaseStage::NotFound => 1,
+                CaseStage::Unheard if c.eligible > 0 => 2,
+                CaseStage::Unheard => 3,
+                _ => continue,
+            };
+            let body = p
+                .versions
+                .iter()
+                .rev()
+                .find(|v| v.since <= h)
+                .map(|v| v.body)
+                .unwrap_or(p.body);
+            let words = format!(
+                "{:?} q{}{}",
+                body.members,
+                body.quorum_share,
+                body.seats
+                    .map_or_else(String::new, |s| format!(" of {} by {:?}", s.n, s.method))
+            );
+            let d = h.date();
+            by_year
+                .entry((d.year, matches!(d.month, 7 | 8), words))
+                .or_default()[i] += 1;
+        }
+        for ((y, harvest, body), n) in &by_year {
+            println!(
+                "    year {y} {} under {body}: found {}, not found {}, unheard {} (+{} none eligible)",
+                if *harvest {
+                    "months 7-8"
+                } else {
+                    "other months"
+                },
+                n[0],
+                n[1],
+                n[2],
+                n[3]
+            );
+        }
+        for (m, n) in by_month {
+            let (came, of) = came_month.get(&m).copied().unwrap_or_default();
+            println!(
+                "    month {m}: found {}, not found {}, unheard {} (with members eligible) and {} (none); came {came} of {of} eligible ({:.0} %)",
+                n[0],
+                n[1],
+                n[2],
+                n[3],
+                100.0 * came as f64 / of.max(1) as f64
+            );
+        }
     }
 }

@@ -4098,9 +4098,13 @@ fn a_worn_tool_names_the_scrap_it_leaves() {
         .find(|r| r.id == "core:recipe/forge_scrap")
         .expect("welding scrap");
     assert_eq!(weld.inputs[0].0, scrap);
+    // Bar, and the tenth lost to scale left as slag (ADR-0038 §2).
     assert_eq!(
         weld.outputs,
-        vec![(index("core:good/iron").expect("bar"), 1.0)]
+        vec![
+            (index("core:good/iron").expect("bar"), 1.0),
+            (index("core:good/slag").expect("slag"), 0.1)
+        ]
     );
     for (body, needle) in [
         (axe.replace("kg = 0.6", "kg = 0.0"), "scrap.kg"),

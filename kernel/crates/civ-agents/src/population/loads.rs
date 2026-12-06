@@ -311,8 +311,8 @@ impl Population {
         let (x, y) = build::centre_m(&b.spec);
         let z = civ_land::height_at(ctx.map, x, y);
         let snow = snow_on_roof_pa(&ctx.land.weather, &ctx.land_params.weather, z, &e);
-        // A frame's mass infill weighs on its posts, and a cased skeleton's casing on its members
-        // (frame version 5): both in `loads_on`.
+        // A frame's mass infill weighs on its posts, and a skeleton's steel and its casing on its
+        // members (frame versions 4 and 5): all in `loads_on`.
         let loads = loads_on(b, &e, def, kept);
         let loads = Loads {
             peak_pa: if loads.covering_pa > 0.0 {
@@ -807,5 +807,6 @@ pub(super) fn loads_on(
         live_pa: LIVE_PA,
         infill_n: structure::infill_weight_n(e, &def.rules),
         casing_kg_m3: structure::casing_kg_m3(&b.spec, &def.rules),
+        frame_kg_m3: structure::frame_kg_m3(&def.rules),
     }
 }

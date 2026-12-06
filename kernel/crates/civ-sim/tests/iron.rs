@@ -239,12 +239,19 @@ fn a_smith_smelts_a_bloom_that_cools_overnight_then_forges_bar_and_an_iron_axe()
         "{} of a bloom of {units}",
         drawn[bloom]
     );
-    // Forging the bloom into bar loses a fifth of it.
+    // Forging the bloom into bar loses a fifth of it, hammered out as slag (ADR-0038 §2): the
+    // smelt's slag and the forging's lie in the smith's store.
+    let slag = good(&sim, "slag");
     work(&mut sim, "forge_bar", 480);
     let barred = stores(&sim);
     let made = barred[iron];
     assert!(made > 0.0, "bar was forged");
     assert!((drawn[bloom] - barred[bloom] - 1.25 * made).abs() < 1e-6);
+    assert!(
+        (barred[slag] - drawn[slag] - 0.25 * made).abs() < 1e-6,
+        "{} kg of slag for {made} kg of bar",
+        barred[slag] - drawn[slag]
+    );
     // With bar enough, an axe is forged and hafted.
     for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
         if x.id == hh {

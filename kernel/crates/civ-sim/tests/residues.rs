@@ -1,8 +1,8 @@
 //! The heap's ash and the works' residues (M11f, first part; ADR-0038 §2): what a hearth burns
 //! leaves its fuel's ash on the household's heap, which never decays, dungs no field and carries
 //! nothing to the water; what a recipe burns leaves `ash` in its maker's store; making gas leaves
-//! tar and liquor and the iron recipes slag, so mass closes within each recipe's stated loss; and a
-//! heap's ash saves and loads exactly.
+//! tar and liquor and the iron recipes slag (forging a bloom or scrap into bar too), so mass closes
+//! within each recipe's stated loss; and a heap's ash saves and loads exactly.
 
 use std::path::Path;
 use std::sync::OnceLock;
@@ -318,6 +318,45 @@ fn making_gas_leaves_tar_and_liquor_and_the_iron_recipes_slag_so_mass_closes() {
     // Charring keeps its wood's ash in the charcoal: a burn leaves none.
     let r = recipe(&sim, "burn_charcoal");
     assert_eq!(make::ash_left(&r, &goods, 10.0), 0.0);
+}
+
+#[test]
+fn forging_bar_from_a_bloom_or_from_scrap_leaves_what_the_bar_does_not_keep_as_slag() {
+    // M11f's "Not yet: forging's slag" (ADR-0038 §2; research 07-05 §1.1: unrecovered metal goes
+    // to slag, it does not vanish). Consolidating a bloom hammers out a fifth of it; welding scrap
+    // loses a tenth to scale, counted as slag as the finery counts what it burns.
+    let sim = world(3, 0);
+    let goods = sim.rules().catalog.goods.clone();
+    let [bloom, scrap, iron, slag] =
+        ["iron_bloom", "scrap_iron", "iron", "slag"].map(|g| good(&sim, g));
+    for (id, from, lost) in [
+        ("forge_bar", bloom, 0.25),
+        ("forge_bar_by_hammer", bloom, 0.25),
+        ("forge_scrap", scrap, 0.1),
+    ] {
+        let r = recipe(&sim, id);
+        assert_eq!(r.outputs[0], (iron, 1.0), "{id}: bar first");
+        assert!((gives(&r, slag) - lost).abs() < 1e-12, "{id}: slag");
+        assert!(
+            (takes(&r, from) - gives(&r, iron) - gives(&r, slag)).abs() < 1e-9,
+            "{id}: mass closes"
+        );
+        // Made, two units (a session's most by hand), the slag lies in the maker's store beside
+        // the bar.
+        let mut stores = vec![0.0; goods.len()];
+        for &(g, kg) in &r.inputs {
+            stores[g] = 2.0 * kg;
+        }
+        let units = make::apply(&r, &mut stores, &goods, 2.0, 1.0, false, None);
+        assert!((units - 2.0).abs() < 1e-9, "{id}: {units} units");
+        assert!((stores[iron] - 2.0).abs() < 1e-9, "{id}: bar");
+        assert!(
+            (stores[slag] - 2.0 * lost).abs() < 1e-9,
+            "{id}: {} kg of slag",
+            stores[slag]
+        );
+        assert!(stores[from].abs() < 1e-9, "{id}: nothing of its input left");
+    }
 }
 
 #[test]

@@ -13,7 +13,7 @@ use crate::crime::{
 };
 use crate::forum::{ForumDef, ForumSeat};
 use crate::polity::{
-    Gathering, LawStatus, Outcome as Decided, PolicyDef, PolicyKind, Sanction, Stance,
+    Body, Gathering, LawStatus, Outcome as Decided, PolicyDef, PolicyKind, Sanction, Stance,
 };
 
 /// Purpose tag for the lot that draws a forum's panel for a sitting (M7b slice BR).
@@ -1116,7 +1116,7 @@ impl Population {
             if challenge {
                 self.hear_challenge(ctx, pi, &sitters, drawn, &def, holder, id);
             } else {
-                self.hear_case(ctx, pi, &sitters, Some((&def, holder, drawn)), id);
+                self.hear_case(ctx, pi, &sitters, Some((&def, holder, drawn)), None, id);
             }
         }
     }
@@ -1223,11 +1223,13 @@ impl Population {
         heard_by: &[PermanentId],
         id: u32,
     ) {
-        self.hear_case(ctx, pi, heard_by, None, id);
+        self.hear_case(ctx, pi, heard_by, None, None, id);
     }
 
     /// Case `id` is heard at polity `pi` by those `heard_by` (ADR-0015 §4): at a gathering, who
-    /// came of its body's members; before a forum (M7b slice BR), those who sit in it. Each
+    /// came of its body's members; before a forum (M7b slice BR), those who sit in it. `sat` is
+    /// the gathering's body and its members as it opened, when the gathering gives them: its
+    /// cases are heard by the body that sat (§8 36, twenty-fifth). Each
     /// stands for a finding or against it, by what they believe (or make of the accounts told
     /// there), what their household stands to gain or lose by it, and their regard for the one
     /// who brought it against their regard for the accused; the body decides by its rule, a forum
@@ -1239,6 +1241,7 @@ impl Population {
         pi: usize,
         heard_by: &[PermanentId],
         forum: Option<(&ForumDef, Option<PermanentId>, usize)>,
+        sat: Option<(Body, &[(PermanentId, PermanentId)])>,
         id: u32,
     ) {
         let (now, params) = (ctx.now, ctx.params);
@@ -1395,8 +1398,17 @@ impl Population {
             }
             None => (gain, loss),
         };
-        // Its body's members now (M4c slice AF).
-        let members = self.body_members(&ctx.land.fields, pi, now, params);
+        // Its body and that body's members (M4c slice AF): those of the sitting that hears it, as
+        // the gathering opened, where it gives them (§8 36, twenty-fifth: the cases before a
+        // sitting are heard by the body that sat, an amendment it passes taking effect after
+        // them); else now.
+        let (body, members) = match sat {
+            Some((body, members)) => (body, members.to_vec()),
+            None => (
+                self.polities[pi].body,
+                self.body_members(&ctx.land.fields, pi, now, params),
+            ),
+        };
         // Its fact tags (M7b slice BS); and those there who can read read aloud the findings
         // their households keep written that they recall for it (ADR-0025's "Writing arrives").
         let tags = self.case_tags(ctx, pi, &c, outsider);
@@ -1478,7 +1490,6 @@ impl Population {
             })
             .collect();
         self.order.read_hearings += u32::from(page.get());
-        let body = self.polities[pi].body;
         // A council counts those seated (research 09-05 §1.4, §2.1); a forum, those who sit.
         let eligible = match forum {
             Some(_) => heard_by.len() as u32,

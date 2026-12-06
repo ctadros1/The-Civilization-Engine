@@ -5809,6 +5809,15 @@ impl Population {
             m.gatherings += 1;
             m.wet_gatherings += u32::from(wet);
         }
+        // The body that sits, and its members, as it opens: its cases are heard by them, though
+        // the law it decides first amend the custom (§8 36, twenty-fifth: only they could come,
+        // and a custom passed there takes effect after the cases before it).
+        let sat = (!g.cases.is_empty()).then(|| {
+            (
+                self.polities[pi].body,
+                self.body_members(&ctx.land.fields, pi, ctx.now, ctx.params),
+            )
+        });
         if let Some(law) = g.law {
             self.decide_law(ctx, pi, &g, law);
             // Those who came on a wet day to a gathering in the open gave their hours for nothing
@@ -5826,8 +5835,11 @@ impl Population {
                 self.polities[pi].measured_mut(year).wet_lost_h += hours;
             }
         }
+        let sat = sat
+            .as_ref()
+            .map(|(body, members)| (*body, members.as_slice()));
         for &case in &g.cases {
-            self.hear_case(ctx, pi, &g.present, None, case);
+            self.hear_case(ctx, pi, &g.present, None, sat, case);
         }
     }
 

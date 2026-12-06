@@ -14928,6 +14928,10 @@ and M6a gives rivers a daily flow.
        on generator 2's other worlds (1,208 people against 1,209), so not comparable one to one;
        no budget of §4.4 is crossed. gate100k's digests were not compared (the bench reads
        time only): still open.
+       **Benched again with site choice's four cuts (2026-12-06, homelab 47594996703 on node3,
+       `668520c5`, which also carries sown seed eaten in famine):** village500 1.047, three400
+       1.126, ten60 0.841 (the field candidates' cut), gate100k 0.883 against M9's close; every
+       workload faster than on `00af50e9`. gate100k's digests still not compared.
     6. *The next exact cuts §9 lists "Not closed"* (speed; medium; after 5): the purchase's
        walk of every offer and its sort, the field search's key, `find_site`'s homes,
        `mend_asks_today`'s scan of every building; each digest-equal, timed on the 10,000.

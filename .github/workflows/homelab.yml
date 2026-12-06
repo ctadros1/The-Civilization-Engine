@@ -177,7 +177,10 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: homelab-${{ inputs.demo }}-demo
-          path: ${{ runner.temp }}/demo.txt
+          # Diagnostic (scratch, never merged; plan §8 36, first): keep the demo's saves too.
+          path: |
+            ${{ runner.temp }}/demo.txt
+            ${{ runner.temp }}/demo-saves
           if-no-files-found: ignore
           retention-days: 30
   # M10's gate (plan §7: the bench within 10 % of M9's figures), dispatched by the owner: the base

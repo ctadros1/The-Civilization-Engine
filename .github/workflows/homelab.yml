@@ -130,7 +130,7 @@ jobs:
           set -euo pipefail
           cargo build --locked --release -p civ-host
           # Diagnostic (scratch, never merged; plan §8 36, thirtieth): the notables' gate and the
-          # dashboard alone, identity 3c, saves from year 44, the baseline of 2026-12-09 for the fixes after it
+          # dashboard alone, identity 3c, saves from year 44, with rain on the open hearth (f32c0f71), against claude/head-dash-1209
           # on verification's head f846999248d0485c01ea7daf2ea0faa4f85b56a1.
           mkdir -p "$RUNNER_TEMP/saves"
           target/release/civ-host notables --json "$RUNNER_TEMP/notables.json" || true

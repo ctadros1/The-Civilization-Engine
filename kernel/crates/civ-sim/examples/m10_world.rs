@@ -345,7 +345,14 @@ fn make(saves: &Path, groups: u32, people: u32, years: i64, size: u32) -> Result
             let label = format!("Year {}", day / DAYS_PER_YEAR);
             let yearly = persist::save(&mut sim, &dir, SaveKind::Manual, &label)
                 .map_err(|e| e.to_string())?;
-            say(format!("  saved {}", yearly.path.display()));
+            // The resolution is a setting no save keeps (ADR-0032 §1, §6): a replay must set it
+            // again (the probe's `--focus-first`), or it lives every settlement Detailed.
+            say(format!(
+                "  saved {} (focus {}; household-resolved {:?})",
+                yearly.path.display(),
+                settlement_name(&sim, first),
+                sim.household_resolved()
+            ));
         }
     }
     say(format!(

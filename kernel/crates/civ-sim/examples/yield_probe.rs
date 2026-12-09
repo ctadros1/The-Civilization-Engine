@@ -66,7 +66,11 @@ fn main() -> ExitCode {
         };
     }
     if let Some(days) = trace_days {
-        return match saves.first().map(|s| trace(s, days, check.as_deref())) {
+        let focus_first = args.iter().any(|a| a == "--focus-first");
+        return match saves
+            .first()
+            .map(|s| trace(s, days, check.as_deref(), focus_first))
+        {
             Some(Ok(())) => ExitCode::SUCCESS,
             Some(Err(e)) => {
                 eprintln!("yield_probe: {e}");
@@ -1191,7 +1195,30 @@ type Seen = (usize, f64, Option<PermanentId>, Option<PermanentId>, String);
 /// Lives `save` forward `days` days, day by day, printing each settlement's people, food and
 /// deaths, every move with the food of the household going, of the place it leaves and of the
 /// place it goes, and each settlement's food flows by month.
-fn trace(save: &Path, days: u32, check: Option<&Path>) -> Result<(), String> {
+/// Gives a loaded milestone-demo save back the resolution the demo lived it at, a setting no save
+/// keeps (ADR-0032 §1, §6: a world loaded is wholly Detailed until it is set again). The demos
+/// (m9, m10, m11) hold their first settlement in focus, so every other settlement lived in is
+/// household-resolved whenever more than `DETAILED_UP_TO` are; with the focus fixed, the policy's
+/// hysteresis never holds another one Detailed.
+fn restore_focus(sim: &mut Sim) {
+    let Some(first) = sim.land().settlements.first().map(|s| s.id) else {
+        return;
+    };
+    let lived: Vec<PermanentId> = sim
+        .land()
+        .settlements
+        .iter()
+        .filter(|s| s.abandoned.is_none())
+        .map(|s| s.id)
+        .collect();
+    sim.set_resolution_by_focus(true);
+    sim.set_focus(Some(first));
+    if lived.len() > civ_sim::DETAILED_UP_TO {
+        sim.set_household_resolved(lived.into_iter().filter(|&s| s != first));
+    }
+}
+
+fn trace(save: &Path, days: u32, check: Option<&Path>, focus_first: bool) -> Result<(), String> {
     use civ_agents::person::Flow;
     use civ_core::time::{DAYS_PER_YEAR, MINUTES_PER_DAY};
     let root = civ_content::find_content_root(Path::new(env!("CARGO_MANIFEST_DIR")))
@@ -1206,7 +1233,15 @@ fn trace(save: &Path, days: u32, check: Option<&Path>) -> Result<(), String> {
     if sim.now().minutes().rem_euclid(MINUTES_PER_DAY) != 0 {
         sim.advance_to_midnight().map_err(|e| e.to_string())?;
     }
-    println!("== trace from {} ({})", sim.date(), save.display());
+    if focus_first {
+        restore_focus(&mut sim);
+    }
+    println!(
+        "== trace from {} ({}); household-resolved {:?}",
+        sim.date(),
+        save.display(),
+        sim.household_resolved()
+    );
     let flows = [
         Flow::Got,
         Flow::Made,

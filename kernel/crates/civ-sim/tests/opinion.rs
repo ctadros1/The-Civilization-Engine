@@ -199,8 +199,19 @@ fn positions_are_anchored_in_each_households_lot_and_moved_by_talk() {
 fn how_far_talk_moved_someone_weighs_in_their_stance_and_the_record_says_so() {
     let mut sim = world_with(content(), 4);
     // To 10 April: positions were anchored on 1 April, and no first of the month comes before
-    // the gathering.
-    sim.advance_minutes(40 * DAY).expect("advances");
+    // the gathering. Lived under a dry sky (§8 36, twenty-sixth): since rain on the open hearth
+    // weighs on sitting there as on a gathering, this world lived with its own weather puts a
+    // law of its own before the gathering within the forty days, where this scene stages its
+    // own before an empty one.
+    let end = sim.now().minutes() + 40 * DAY;
+    while sim.now().minutes() < end {
+        let today = &mut sim.land_mut_for_tests().weather.today;
+        today.wet = false;
+        today.precip_mm = 0.0;
+        let to_midnight = DAY - sim.now().minute_of_day() + 1;
+        sim.advance_minutes(to_midnight.min(end - sim.now().minutes()))
+            .expect("advances");
+    }
     let store = sim
         .rules()
         .catalog

@@ -3309,11 +3309,16 @@ fn the_person_frame_names_the_field_work_done_for_hire() {
             info.doing().unwrap_or_default().to_owned(),
         )
     };
+    // At the work itself, not on a walk left from what they were doing before (§8 36,
+    // twenty-sixth: with rain on the open hearth this world's hand is walking home when the
+    // scene sets them to work).
     let set_act = |sim: &mut Sim, def: usize| {
         for (_, p) in sim.people_mut_for_tests().people.iter_mut() {
             if p.id == hand {
                 p.act.def = def as u16;
                 p.act.target = civ_agents::person::Target::Field(field);
+                p.act.steps = vec![civ_agents::person::Step::Work { minutes: 60 }];
+                p.act.step = 0;
             }
         }
     };

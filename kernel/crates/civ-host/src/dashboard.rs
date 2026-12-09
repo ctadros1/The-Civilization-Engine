@@ -2184,13 +2184,16 @@ fn margins(worlds: &[WorldRun]) -> Row {
 
 /// The NUDGE revisits no other row reads (§8 36, twelfth (a) to (c) and (e)), each world: the
 /// hearth under a day's burning, recipes with a heat short of fuel and the works' fuel kept, the
-/// stubble bar's reach, and hired threshing and sowing against the window. Counters never saved
-/// and read by no decision: reported, never graded.
+/// stubble bar's reach, and hired threshing and sowing against the window; and the thirtieth's
+/// (b) and (d): heated recipes the hearth's keep held back by trade, kind and how long, and
+/// threshers hired by the employer's sheaves and pay. Counters never saved and read by no
+/// decision: reported, never graded.
 fn nudges(worlds: &[WorldRun]) -> Row {
     let row = Row::new(
         "NUDGE revisits",
         "the hearth under a day's burning; recipes with a heat short of fuel, works' fuel kept; \
-         the stubble bar's reach; hired threshing and sowing by the window's third, and its close",
+         the stubble bar's reach; hired threshing and sowing by the window's third, and its close; \
+         the keep's hold by trade, kind and days; threshers by sheaves left and pay",
         "reported",
     )
     .source("plan §8 36, twelfth; §9 \"The NUDGEs of 2026-11-19 to 21 against their revisit conditions\"");

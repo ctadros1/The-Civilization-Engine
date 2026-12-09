@@ -6852,9 +6852,27 @@ impl Population {
         }
         if counting_nudges {
             let day = now.day_index();
+            // The household's trades (§8 36, thirtieth (b)): the lines of its open firms.
+            let lines: Vec<usize> = self
+                .firms
+                .iter()
+                .filter(|f| f.owner == hh_id && f.is_open())
+                .flat_map(|f| f.lines.iter().map(|&g| usize::from(g)))
+                .collect();
             for (recipe, short, held) in nudge_heat.take() {
                 let sold = self.nudges.fuel_out_lately(hh_id, day);
-                self.nudges.heat(hh_id, recipe, short, sold, held);
+                let r = ctx.catalog.recipes.get(recipe);
+                let trade = r.is_some_and(|r| r.outputs.iter().any(|(g, _)| lines.contains(g)));
+                let kind = r.map_or(3, |r| crate::nudges::kind_of(&ctx.catalog.goods, r));
+                let w = crate::nudges::Weighed {
+                    recipe,
+                    short,
+                    sold,
+                    held,
+                    trade,
+                    kind,
+                };
+                self.nudges.heat(hh_id, day, w);
             }
         }
         // Work that needs a technique the person does not know is left out, unless a member of

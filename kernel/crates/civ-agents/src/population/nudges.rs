@@ -7,8 +7,11 @@ use civ_core::PermanentId;
 use civ_core::time::DAYS_PER_YEAR;
 use civ_land::{FieldStage, FieldTask};
 
-use super::{Ctx, LEAN_FUEL_DAYS, Population, fuel_per_day, market, reapers, stores_now};
-use crate::nudges::{LEISURE, NudgeCounters, is_fuel, third};
+use super::{
+    Ctx, LEAN_FUEL_DAYS, Population, fuel_per_day, market, peak_ratio, reapers, stores_now,
+    workable_share,
+};
+use crate::nudges::{LEISURE, NudgeCounters, is_fuel, sheaf_band, third};
 use crate::params::Behavior;
 use crate::person::{Target, fuel_kg};
 
@@ -146,17 +149,9 @@ impl Population {
 
     /// (e) A session of hired field work at `task` gave `hours` today.
     pub(super) fn nudge_hired(&mut self, ctx: &Ctx, task: FieldTask, hours: f64) {
-        let Some(crop) = ctx.catalog.crops.get(ctx.params.farm.crop) else {
+        let Some(i) = Self::nudge_third(ctx) else {
             return;
         };
-        let day = ctx.now.day_index();
-        let left = if crop.can_prepare(day) {
-            crate::farm::sowing_days_left(crop, day)
-        } else {
-            0.0
-        };
-        let window = f64::from(crop.sow_until_day.saturating_sub(crop.prepare_from_day)) + 1.0;
-        let i = third(left, window);
         let n = &mut self.nudges;
         if task == FieldTask::Thresh {
             n.thresh_hired[i] += 1;
@@ -165,6 +160,50 @@ impl Population {
             n.sow_hired[i] += 1;
             n.sow_h[i] += hours;
         }
+    }
+
+    /// (e) The third of the window for preparing and sowing today falls in ([`THIRDS`]).
+    pub(super) fn nudge_third(ctx: &Ctx) -> Option<usize> {
+        let crop = ctx.catalog.crops.get(ctx.params.farm.crop)?;
+        let day = ctx.now.day_index();
+        let left = if crop.can_prepare(day) {
+            crate::farm::sowing_days_left(crop, day)
+        } else {
+            0.0
+        };
+        let window = f64::from(crop.sow_until_day.saturating_sub(crop.prepare_from_day)) + 1.0;
+        Some(third(left, window))
+    }
+
+    /// (thirtieth (d)) The band ([`SHEAF_BANDS`]) of household `employer`'s sheaves of the crop
+    /// still to thresh, in hours of threshing, against the hours its members give at a peak's
+    /// hours over the workable days left of the window, as its threshing offer weighs them
+    /// (`thresh_offer`); at least a day, as there.
+    pub(super) fn nudge_sheaves_band(&self, ctx: &Ctx, employer: PermanentId) -> usize {
+        let params = ctx.params;
+        let (Some(crop), Some(x)) = (
+            ctx.catalog.crops.get(params.farm.crop),
+            self.household(employer),
+        ) else {
+            return 0;
+        };
+        let day = ctx.now.day_index();
+        let thresh: f64 = ctx
+            .land
+            .fields
+            .iter()
+            .filter(|f| f.household == employer && usize::from(f.crop) == params.farm.crop)
+            .filter(|f| f.stage == FieldStage::Reaped)
+            .map(|f| crop.thresh_h_per_kg * f64::from(f.unthreshed_kg()))
+            .sum();
+        let left = if crop.can_prepare(day) {
+            crate::farm::sowing_days_left(crop, day)
+        } else {
+            0.0
+        };
+        let days = (left * workable_share(ctx.land, params.farm.crop)).max(1.0);
+        let own = self.labour_per_day(&x.members, ctx.now, params) * peak_ratio(params) * days;
+        sheaf_band(thresh, own)
     }
 
     /// (c) The share of the field area within the gathering block at `target` held by polity

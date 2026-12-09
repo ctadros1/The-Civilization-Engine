@@ -804,6 +804,13 @@ impl Population {
         if hours <= 1e-6 {
             return;
         }
+        // For the counters (§8 36, thirtieth (d)): the window's third and the employer's sheaves
+        // against its hours left, before this session threshes any.
+        let nudge = self
+            .nudges
+            .on
+            .then(|| Self::nudge_third(ctx).map(|t| (t, self.nudge_sheaves_band(ctx, employer))))
+            .flatten();
         self.field_work(ctx, who, employer, field, FieldTask::Thresh, hours);
         if self.nudges.on {
             self.nudge_hired(ctx, FieldTask::Thresh, hours);
@@ -817,8 +824,12 @@ impl Population {
             .and_then(|s| s.get(good).copied())
             .unwrap_or(0.0)
             .max(0.0);
-        let pay = (params.firm.wage_share / per_kg * hours).min(can);
+        let at_share = params.firm.wage_share / per_kg * hours;
+        let pay = at_share.min(can);
         if pay <= 1e-9 {
+            if let Some((t, band)) = nudge {
+                self.nudges.thresh_paid(t, band, 2, hours);
+            }
             return;
         }
         let leg = [Leg {
@@ -827,7 +838,18 @@ impl Population {
             good,
             amount: pay,
         }];
-        if self.transfer(now, params, goods, &leg, Channel::Wage) {
+        let paid = self.transfer(now, params, goods, &leg, Channel::Wage);
+        if let Some((t, band)) = nudge {
+            let how = if !paid {
+                2
+            } else if pay >= at_share * (1.0 - 1e-9) {
+                0
+            } else {
+                1
+            };
+            self.nudges.thresh_paid(t, band, how, hours);
+        }
+        if paid {
             let (wages, work) = (crate::ties::Act::WagesPaid, crate::ties::Act::WorkSeen);
             self.note_between(ctx, Some(who), worker, employer, wages, work, 0.0);
         }

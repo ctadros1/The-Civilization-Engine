@@ -1,13 +1,114 @@
 //! Counters for the NUDGE revisits no dashboard row could read (plan §8 36, twelfth): the hearth
 //! under a day's burning, recipes with a heat short of fuel, the works' fuel kept, the stubble
-//! bar's reach and hired threshing and sowing against the window. Kept only while switched on (a
-//! run setting), never saved, and read by no decision.
+//! bar's reach and hired threshing and sowing against the window; and, for its thirtieth (b) and
+//! (d), whom the hearth's keep holds back from a heated recipe and for how long, and the sheaves
+//! and pay behind threshers hired early. Kept only while switched on (a run setting), never
+//! saved, and read by no decision.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use civ_core::PermanentId;
+use civ_core::time::DAYS_PER_YEAR;
 
-use crate::params::{Behavior, GoodDef, GoodUse};
+use crate::params::{Behavior, GoodDef, GoodUse, RecipeDef};
+
+/// What a heated recipe's first output is, for the counters (§8 36, thirtieth (b)): fired clay
+/// (pots, bricks, tiles), metal (smelted, fined, forged, rolled or struck), lime (quicklime and
+/// clinker), or other (charcoal, coke, food, lamps, ...).
+pub const KINDS: [&str; 4] = ["pottery", "metal", "lime", "other"];
+
+/// The first outputs counted as each of [`KINDS`] but the last, by content id.
+const KIND_IDS: [&[&str]; 3] = [
+    &["core:good/pot", "core:good/brick", "core:good/roof_tile"],
+    &[
+        "core:good/copper",
+        "core:good/iron",
+        "core:good/iron_bloom",
+        "core:good/pig_iron",
+        "core:good/reinforcing_bar",
+        "core:good/steel_section",
+        "core:good/coin",
+    ],
+    &["core:good/quicklime", "core:good/cement_clinker"],
+];
+
+/// The index in [`KINDS`] of recipe `r`'s first output.
+pub fn kind_of(goods: &[GoodDef], r: &RecipeDef) -> usize {
+    let Some(id) = r
+        .outputs
+        .first()
+        .and_then(|&(g, _)| goods.get(g))
+        .map(|d| d.id.as_str())
+    else {
+        return 3;
+    };
+    KIND_IDS
+        .iter()
+        .position(|ids| ids.contains(&id))
+        .unwrap_or(3)
+}
+
+/// The bands of a household's sheaves, in hours of threshing, against its workable hours left in
+/// the window at a peak's hours (§8 36, thirtieth (d)).
+pub const SHEAF_BANDS: [&str; 3] = ["under 1/10", "1/10-1/2", "1/2 and over"];
+
+/// The band in [`SHEAF_BANDS`] of `thresh_h` hours of threshing against `own_h` hours left.
+pub fn sheaf_band(thresh_h: f64, own_h: f64) -> usize {
+    let r = if own_h > 0.0 {
+        thresh_h / own_h
+    } else {
+        f64::INFINITY
+    };
+    if r < 0.1 {
+        0
+    } else if r < 0.5 {
+        1
+    } else {
+        2
+    }
+}
+
+/// How a hired threshing session was paid: in full at the custom's share, less (the employer's
+/// grain short), or not at all.
+pub const PAID: [&str; 3] = ["at the custom's share", "below it", "unpaid"];
+
+/// A session of a recipe with a heat weighed by a household (§8 36, twelfth (b), thirtieth (b)).
+#[derive(Clone, Copy, Debug)]
+pub struct Weighed {
+    /// The recipe, by index in the catalog's recipes.
+    pub recipe: usize,
+    /// How it stood with its fuel.
+    pub short: Option<HeatShort>,
+    /// The household sold or bartered fuel in the [`FUEL_OUT_DAYS`] before.
+    pub sold: bool,
+    /// The hearth's keep held the fuel back.
+    pub held: bool,
+    /// The household owns an open firm with a line the recipe makes (its trade).
+    pub trade: bool,
+    /// Its first output's kind, an index into [`KINDS`].
+    pub kind: usize,
+}
+
+/// Runs of consecutive days a household and recipe stayed held back by the hearth's keep: how
+/// many, the days in them, the longest, and those of 7 and of 30 days or more.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Runs {
+    pub n: u64,
+    pub days: u64,
+    pub longest: u32,
+    pub of_7: u64,
+    pub of_30: u64,
+}
+
+impl Runs {
+    fn add(&mut self, len: u32) {
+        self.n += 1;
+        self.days += u64::from(len);
+        self.longest = self.longest.max(len);
+        self.of_7 += u64::from(len >= 7);
+        self.of_30 += u64::from(len >= 30);
+    }
+}
 
 /// What the counters call a third of the window for preparing and sowing: its first, middle and
 /// last third by the days left of it, and days outside it.
@@ -75,6 +176,18 @@ pub struct NudgeCounters {
     pub heat_short: [[[u64; 2]; 2]; 2],
     /// The households and recipes weighed today.
     pub heat_seen: BTreeSet<(PermanentId, usize)>,
+    /// (thirtieth (b)) Of those weighed, by whether the recipe is the household's trade and by
+    /// its kind ([`KINDS`]); and of those the hearth's keep held back, by [not begun, cut short]
+    /// too.
+    pub heat_by: [[u64; 4]; 2],
+    pub held_by: [[[u64; 4]; 2]; 2],
+    /// Per household and recipe held back, the last day it was, the days running to it, and
+    /// whether it was the household's trade on any of them.
+    pub held_run: BTreeMap<(PermanentId, usize), (i64, u32, bool)>,
+    /// Runs ended, by whether the recipe was the household's trade.
+    pub runs: [Runs; 2],
+    /// Per year, the households held back at least once, and those held back in their trade.
+    pub held_years: BTreeMap<i64, (BTreeSet<PermanentId>, BTreeSet<PermanentId>)>,
     /// Per household (or other holder), the last day it sold or bartered fuel.
     pub fuel_out: BTreeMap<PermanentId, i64>,
     /// (b) Household-quarters with fuel kept for open works: what the keep asked, what was held
@@ -101,6 +214,11 @@ pub struct NudgeCounters {
     pub thresh_h: [f64; 4],
     pub sow_hired: [u64; 4],
     pub sow_h: [f64; 4],
+    /// (thirtieth (d)) Hired threshing sessions and their hours by the third of the window, by
+    /// the employer's sheaves against its workable hours left ([`SHEAF_BANDS`]), by how they
+    /// were paid ([`PAID`]).
+    pub thresh_by: [[[u64; 3]; 3]; 4],
+    pub thresh_by_h: [[[f64; 3]; 3]; 4],
     /// (e) At the window's close, each settlement with fields of the crop: how many, those with
     /// sheaves unthreshed and their kilograms, those with prepared ground unsown and its
     /// hectares (ground under preparation apart), the able (of an age to work for hire) on the
@@ -148,25 +266,68 @@ impl NudgeCounters {
             .is_some_and(|&d| d <= day && day - d <= FUEL_OUT_DAYS)
     }
 
-    /// Counts a session of a recipe with a heat weighed today by household `h`, the first of the
-    /// day for that recipe: short of fuel as `short`, `sold` fuel lately, the hearth's keep
-    /// `held` it back.
-    pub fn heat(
-        &mut self,
-        h: PermanentId,
-        recipe: usize,
-        short: Option<HeatShort>,
-        sold: bool,
-        held: bool,
-    ) {
-        if !self.heat_seen.insert((h, recipe)) {
+    /// Counts a session of a recipe with a heat weighed today, `day`, by household `h`, the first
+    /// of the day for that recipe.
+    pub fn heat(&mut self, h: PermanentId, day: i64, w: Weighed) {
+        if !self.heat_seen.insert((h, w.recipe)) {
             return;
         }
         self.heat_weighed += 1;
-        if let Some(s) = short {
+        let (t, k) = (usize::from(w.trade), w.kind.min(3));
+        self.heat_by[t][k] += 1;
+        if let Some(s) = w.short {
             let i = usize::from(s == HeatShort::CutShort);
-            self.heat_short[i][usize::from(sold)][usize::from(held)] += 1;
+            self.heat_short[i][usize::from(w.sold)][usize::from(w.held)] += 1;
+            if w.held {
+                self.held_by[i][t][k] += 1;
+            }
         }
+        if !w.held {
+            return;
+        }
+        // A run of days held back goes on only from the day before; a day the recipe was not
+        // held back at its first weighing, or not weighed, ends it.
+        let e = self
+            .held_run
+            .entry((h, w.recipe))
+            .or_insert((day, 0, false));
+        if e.1 > 0 && e.0 == day - 1 {
+            e.1 += 1;
+            e.2 |= w.trade;
+        } else {
+            if e.1 > 0 {
+                self.runs[usize::from(e.2)].add(e.1);
+            }
+            *e = (day, 1, w.trade);
+        }
+        e.0 = day;
+        let y = self
+            .held_years
+            .entry(day.div_euclid(DAYS_PER_YEAR))
+            .or_default();
+        y.0.insert(h);
+        if w.trade {
+            y.1.insert(h);
+        }
+    }
+
+    /// The runs held back, those ended and those still running, by trade.
+    pub fn runs_now(&self) -> [Runs; 2] {
+        let mut r = self.runs;
+        for &(_, len, trade) in self.held_run.values() {
+            if len > 0 {
+                r[usize::from(trade)].add(len);
+            }
+        }
+        r
+    }
+
+    /// (thirtieth (d)) A hired threshing session of `hours` in third `third` ([`THIRDS`]), band
+    /// `band` ([`SHEAF_BANDS`]), paid as `paid` ([`PAID`]).
+    pub fn thresh_paid(&mut self, third: usize, band: usize, paid: usize, hours: f64) {
+        let (i, b, p) = (third.min(3), band.min(2), paid.min(2));
+        self.thresh_by[i][b][p] += 1;
+        self.thresh_by_h[i][b][p] += hours;
     }
 
     /// Closes the quarter of works' fuel now running.
@@ -285,7 +446,128 @@ impl NudgeCounters {
             self.able_days_left,
             each(self.unworked_h_left, self.able_days_left)
         );
-        format!("{a}; {b}; {c}; {e}")
+        format!(
+            "{a}; {b}; {c}; {e}; {}; {}",
+            self.words_held(),
+            self.words_thresh()
+        )
+    }
+
+    /// The thirtieth's (b) in words: heated recipes the hearth's keep held back, by trade and
+    /// kind, for how long and over how many households.
+    pub fn words_held(&self) -> String {
+        let by = |c: &[u64; 4]| {
+            KINDS
+                .iter()
+                .zip(c)
+                .map(|(k, n)| format!("{k} {n}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let side = |t: usize, name: &str| {
+            format!(
+                "{name}: weighed {}; held back, not begun {}; held back, cut short {}",
+                by(&self.heat_by[t]),
+                by(&self.held_by[0][t]),
+                by(&self.held_by[1][t])
+            )
+        };
+        let runs = self.runs_now();
+        let run = |r: &Runs, name: &str| {
+            format!(
+                "{name} {} runs ({} days), longest {} days, {} of 7 days or more, {} of 30 or more",
+                r.n, r.days, r.longest, r.of_7, r.of_30
+            )
+        };
+        let years: Vec<(usize, usize)> = self
+            .held_years
+            .values()
+            .map(|(a, t)| (a.len(), t.len()))
+            .collect();
+        let ever = |trade: bool| {
+            self.held_years
+                .values()
+                .flat_map(|(a, t)| if trade { t.iter() } else { a.iter() })
+                .collect::<BTreeSet<_>>()
+                .len()
+        };
+        let stat = |trade: bool| {
+            let v: Vec<usize> = years
+                .iter()
+                .map(|&(a, t)| if trade { t } else { a })
+                .collect();
+            let mean = if v.is_empty() {
+                0.0
+            } else {
+                v.iter().sum::<usize>() as f64 / v.len() as f64
+            };
+            format!(
+                "a year mean {mean:.1}, fewest {}, most {}",
+                v.iter().min().copied().unwrap_or(0),
+                v.iter().max().copied().unwrap_or(0)
+            )
+        };
+        format!(
+            "(30b) household-recipe-days a heated recipe was weighed with only fuel to stop it, \
+             and those the hearth's keep held back, by kind; {}; {}; runs of consecutive days a \
+             household and recipe stayed held back: {}; {}; households held back at least once \
+             in a year, over {} years with any: {} (ever {}), in their trade {} (ever {}); by \
+             year (all/in trade) {}",
+            side(
+                1,
+                "the household's trade (an open firm of its own makes the output)"
+            ),
+            side(0, "not its trade"),
+            run(&runs[1], "in its trade"),
+            run(&runs[0], "not"),
+            years.len(),
+            stat(false),
+            ever(false),
+            stat(true),
+            ever(true),
+            self.held_years
+                .iter()
+                .map(|(y, (a, t))| format!("{y}:{}/{}", a.len(), t.len()))
+                .collect::<Vec<_>>()
+                .join(" ")
+        )
+    }
+
+    /// The thirtieth's (d) in words: hired threshing sessions by the window's third, the
+    /// employer's sheaves against its workable hours left, and the pay.
+    pub fn words_thresh(&self) -> String {
+        let third = |i: usize| {
+            let n = &self.thresh_by[i];
+            let h = &self.thresh_by_h[i];
+            SHEAF_BANDS
+                .iter()
+                .enumerate()
+                .map(|(b, name)| {
+                    let paid = PAID
+                        .iter()
+                        .enumerate()
+                        .map(|(p, pn)| format!("{pn} {} ({:.0} h)", n[b][p], h[b][p]))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    format!(
+                        "sheaves {name} of the hours left {}: {paid}",
+                        n[b].iter().sum::<u64>()
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("; ")
+        };
+        format!(
+            "(30d) hired threshing sessions by the employer's sheaves in hours of threshing \
+             against its own workable hours left in the window at a peak's hours, and by pay \
+             (the wage is the custom's share by construction, paid less only where the \
+             employer's grain falls short): first third [{}]; middle [{}]; last [{}]; outside \
+             [{}]",
+            third(0),
+            third(1),
+            third(2),
+            third(3)
+        )
     }
 }
 
@@ -318,11 +600,74 @@ mod tests {
     fn a_recipe_is_counted_once_a_day_for_a_household() {
         let mut n = NudgeCounters::default();
         let h = PermanentId::from_raw(1).expect("an id");
-        n.heat(h, 2, Some(HeatShort::NotBegun), true, false);
-        n.heat(h, 2, None, false, false);
-        n.heat(h, 3, Some(HeatShort::CutShort), false, true);
+        let w = |recipe, short, sold, held| Weighed {
+            recipe,
+            short,
+            sold,
+            held,
+            trade: false,
+            kind: 3,
+        };
+        n.heat(h, 0, w(2, Some(HeatShort::NotBegun), true, false));
+        n.heat(h, 0, w(2, None, false, false));
+        n.heat(h, 0, w(3, Some(HeatShort::CutShort), false, true));
         assert_eq!(n.heat_weighed, 2);
         assert_eq!(n.heat_short[0][1][0], 1);
         assert_eq!(n.heat_short[1][0][1], 1);
+        assert_eq!(n.held_by[1][0][3], 1);
+    }
+
+    #[test]
+    fn runs_held_back_are_consecutive_days_and_years_count_households() {
+        let mut n = NudgeCounters::default();
+        let h = PermanentId::from_raw(1).expect("an id");
+        let g = PermanentId::from_raw(2).expect("an id");
+        let held = |trade| Weighed {
+            recipe: 4,
+            short: Some(HeatShort::NotBegun),
+            sold: false,
+            held: true,
+            trade,
+            kind: 0,
+        };
+        // Days 0 to 7 held back (a run of 8), day 8 not weighed, days 9 and 10 held (a run of 2).
+        for day in 0..=10 {
+            n.heat_seen.clear();
+            if day != 8 {
+                n.heat(h, day, held(true));
+            }
+        }
+        n.heat_seen.clear();
+        n.heat(g, DAYS_PER_YEAR, held(false));
+        let r = n.runs_now();
+        assert_eq!((r[1].n, r[1].longest, r[1].of_7, r[1].of_30), (2, 8, 1, 0));
+        assert_eq!((r[0].n, r[0].longest, r[0].days), (1, 1, 1));
+        assert_eq!(n.held_years.len(), 2);
+        assert_eq!(n.held_years[&0].1.len(), 1);
+        assert_eq!(n.held_by[0][1][0], 10);
+        let words = n.words();
+        assert!(
+            words.contains("(30b)") && words.contains("(30d)"),
+            "{words}"
+        );
+        assert!(
+            words.contains("longest 8 days, 1 of 7 days or more"),
+            "{words}"
+        );
+    }
+
+    #[test]
+    fn kinds_and_sheaf_bands() {
+        assert_eq!(sheaf_band(5.0, 100.0), 0);
+        assert_eq!(sheaf_band(10.0, 100.0), 1);
+        assert_eq!(sheaf_band(50.0, 100.0), 2);
+        assert_eq!(sheaf_band(1.0, 0.0), 2);
+        let mut n = NudgeCounters::default();
+        n.thresh_paid(0, 2, 0, 3.0);
+        assert_eq!(n.thresh_by[0][2][0], 1);
+        assert!(
+            n.words_thresh()
+                .contains("sheaves 1/2 and over of the hours left 1")
+        );
     }
 }

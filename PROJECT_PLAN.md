@@ -14881,6 +14881,58 @@ and M6a gives rivers a daily flow.
        sown-seed and flood fixes) with its last save kept (scratch `claude/m10-saves`), to read
        whether this is the giving-up cascade of world 3's fall (§9 "World 3's fall on
        `896a952f` diagnosed") or another cause.
+       **Read (2026-12-09; scratch `claude/m10-exodus`, the probe's `--exodus` built at
+       `83d4bb2b` on the last save of homelab 47604385480 on `2cb59b4b`, which loads there; its
+       year ends match the demo's lines; nothing changed):** the giving-up cascade, settlement to
+       settlement, controls as well as taught. Taught Thorndale held 144 to 159 from year 5. The
+       world fell from 850 (start of year 6) to 553 (start of year 12): 478 died, 345 of hunger
+       (255 of them within two years of a move), 45 left the map, 226 were born. The hunger
+       deaths fell in years 6, 7, 9 and 11, nearly all in June and July, before the harvest.
+       Floods and raids were not the cause. The floods were small and reached the settlements
+       that grew as well as those that emptied; Sedgewick had none. Raids took at most 2.8 t of
+       grain a year. Of the moves in years 6 to 11, 334 households (1,198 people) went by giving
+       up and 27 by a residence review. 136 of the 334 (41 %) went back to a place a member had
+       lived, and together they left 812 t of goods behind. Each exodus began within six days of
+       its settlement's food running short (1 to 2 days a head).
+       *Stonefield and Sedgehollow (years 6 to 8):* Stonefield reaped 29.3 t for 142 in year 5,
+       207 kg a head against the 255 a year's grain needs (the other five 242 to 266). It ran
+       short on day 1933, and 25 households went to Sedgehollow (days 1932 to 1983).
+       Sedgehollow ran short on day 1974, and 26 households went to Stonefield (days 1970 to
+       1991), 14 of them the newcomers going back. The same swap came again in the spring of
+       year 7. Both villages moved within the sowing window and reaped 2.0 and 3.5 t in year 7.
+       Of the 143 at Sedgehollow at the start of year 7, 48 starved after moving to Stonefield
+       and 69 lived after moving to Sedgewick.
+       *Sedgewick (years 7 to 9):* it reaped 46.1 t for 148 in year 6, then took in the swap's
+       leavers (148 → 262). It reaped 47.1 and 51.9 t for 262 and 277, 180 and 187 kg a head. It
+       ran short on day 2740 of year 8 (55 went back to Sedgehollow) and on day 3045 of year 9.
+       Then 36 households (113) went to Elmbank and 7 to Hazeldale, 19 left the map, and 45
+       starved at home in June and July. The harvest fell to 13.6 t.
+       *Elmbank (years 9 to 11):* it had reaped 47.6 t for 150, then took in Sedgewick's people
+       (151 → 291; 132 of 143 arrived after the sowing window). It reaped 57.5 and 57.4 t for 291
+       and 297, 198 and 193 kg a head, and ran short on day 3759 of year 11. Then 60 households
+       (206) went to Sedgewick, 36 of them going back. Sedgewick had reaped 11 to 13 t for about
+       50 and ran short on day 3781, and 20 of its households (70) went to Elmbank. Of the 297
+       at Elmbank at the start of year 11, a year later 47 were still there, 107 lived elsewhere
+       (61 at Hazeldale), 8 had left the map and 135 had died: 52 of hunger at home and 69 of
+       hunger after going to Sedgewick. Hazeldale took in the rest (185 → 279) and lived. It
+       reaped 66.7 t (239 kg a head) and then 88.2 t.
+       **Read as** item 9's mechanism (the owner's destination-crowding brief, §2 and §7).
+       Households weighed a fed neighbour by the share fed they believed there, not by what it
+       could spare or how many were going. The hosts then lived on one harvest for nearly twice
+       their people: their reaped grain grew 2 to 21 % while their people nearly doubled, and
+       they ran short a spring or two later. The new part is the swap. Two famished neighbours
+       traded households within weeks: one sighting of a place left for want of food still
+       leaves it believed a third fed, against the true spare at home. 41 % of moves went back,
+       as the brief measured, and each spring move left tonnes behind and the fields unsown.
+       **Not read** (a final save holds no stores): whether the outlook or the hungry hazard
+       opened the door; what the 812 t left behind were; why the hosts sowed so little for
+       their newcomers (seed left behind or eaten, arrivals after the window, ground near the
+       hearth); and the protected seed in the dying. A re-run with yearly saves and `--trace`
+       around days 1930, 2735, 3040 and 3755 would tell. **Fix direction (not built; the
+       owner's, as item 9's):** the brief's (f), then (a), and with them what a mover knows:
+       arrivals tell what they left, so a household does not go to a place whose people are
+       coming from it hungry (close to the brief's (b)). (d), weighing the goods left, would
+       slow the spring swaps.
     2. *The NUDGEs of 2026-11-19 to 21 against their revisit conditions* (records; small to
        medium; §8 33's sixth, which waited on the paired dashboards now read): fuel hoarding,
        iron by trade, the stubble bar's reach and fine, `LEAN_FUEL_DAYS`, the harvest bid, the

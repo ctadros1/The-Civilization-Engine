@@ -4333,3 +4333,31 @@ fn a_household_with_grain_and_no_seed_sets_its_seed_aside_at_the_window() {
     assert_eq!(held(&sim, seed), 0.0, "grain to eat is not sown");
     assert!(held(&sim, grain) > 49.0);
 }
+
+/// Ground is prepared in the window only as far as it can be sown before it closes (plan §8 36,
+/// thirtieth (a)): on the window's last day a household of one, its fields all lying fallow,
+/// broken, with seed for them, prepares none of them, since a quarter hectare is days of its
+/// member's work. Before, it spent the day preparing ground that lapsed at midnight.
+#[test]
+fn on_the_windows_last_day_a_household_prepares_no_ground_it_cannot_sow() {
+    let (mut sim, _, _, fields) = alone_at_the_sowing(1);
+    {
+        let land = sim.land_mut_for_tests();
+        for f in land.fields.iter_mut().filter(|f| fields.contains(&f.id)) {
+            f.stage = civ_land::FieldStage::Fallow;
+            f.broken = true;
+            f.work_h = 0.0;
+        }
+    }
+    sim.people_mut_for_tests().forget_views();
+    sim.advance_minutes(24 * 60 - 1).expect("advances");
+    let worked: Vec<(u64, civ_land::FieldStage, f32)> = sim
+        .land()
+        .fields
+        .iter()
+        .filter(|f| fields.contains(&f.id))
+        .filter(|f| f.stage != civ_land::FieldStage::Fallow || f.work_h > 0.0)
+        .map(|f| (f.id.get(), f.stage, f.work_h))
+        .collect();
+    assert!(worked.is_empty(), "ground prepared to lapse: {worked:?}");
+}

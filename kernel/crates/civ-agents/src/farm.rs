@@ -335,7 +335,7 @@ impl<'a> FarmView<'a> {
             }
             let left: f64 = cropping.iter().map(|f| to_sow_h(f, crop)).sum();
             let new = ha * (crop.break_h_per_ha + clear_h_per_ha + crop.sow_h_per_ha);
-            return left + new <= self.labour_per_day * sowing_days_left(crop, self.day) * share;
+            return self.fits_before_close(left + new);
         }
         let next: f64 = cropping.iter().map(|f| f.area_ha()).sum::<f64>() + ha;
         if self.seed_kg + 1e-9 < next * crop.seed_kg_per_ha {
@@ -350,6 +350,16 @@ impl<'a> FarmView<'a> {
         let spring = next * (crop.prepare_h_per_ha + crop.sow_h_per_ha);
         breaking <= self.labour_per_day * days_to_window(crop, self.day) * share
             && spring <= self.labour_per_day * window_days(crop) * share
+    }
+
+    /// Whether `hours` of preparing and sowing fit the work the household's hands can give before
+    /// the sowing window closes: its labour a day over the window's days left, at the share of
+    /// them it counts on when it plans ([`plan_share`]). New ground is marked out
+    /// ([`FarmView::wants_new_field`]), and ground prepared in the window ([`FarmView::best`]),
+    /// only as far as this allows.
+    fn fits_before_close(&self, hours: f64) -> bool {
+        let share = plan_share(self.workable_share, self.peak_ratio);
+        hours <= self.labour_per_day * sowing_days_left(self.crop, self.day) * share
     }
 
     /// Of `days` of the sowing window, those the ground can usually be worked.
@@ -573,7 +583,17 @@ impl<'a> FarmView<'a> {
             .filter(|f| to_sow(f))
             .map(|f| f.area_ha())
             .sum();
+        // And only as far as the household's hands can prepare and sow it before the window
+        // closes, the ground prepared or under way first, as new ground is marked out (plan §8 36,
+        // thirtieth (a)): prepared beyond them, it would lapse unsown, the work lost.
+        let committed_h: f64 = self
+            .fields
+            .iter()
+            .filter(|f| to_sow(f))
+            .map(|f| to_sow_h(f, crop))
+            .sum();
         let mut seedless = false;
+        let mut late = false;
         let consider = |option: FieldOption, best: &mut Option<(f64, FieldOption)>| {
             let walk_h = if option.at_home {
                 0.0
@@ -600,6 +620,12 @@ impl<'a> FarmView<'a> {
                 let others = committed_ha - if to_sow(f) { f.area_ha() } else { 0.0 };
                 if self.seed_kg + 1e-9 < (others + f.area_ha()) * crop.seed_kg_per_ha {
                     seedless = true;
+                    continue;
+                }
+                let own = to_sow_h(f, crop);
+                let others_h = committed_h - if to_sow(f) { own } else { 0.0 };
+                if !self.fits_before_close(others_h + own) {
+                    late = true;
                     continue;
                 }
             }
@@ -696,6 +722,7 @@ impl<'a> FarmView<'a> {
             None if let Some(why) = held_back => Err(why),
             None if task == FieldTask::Sow && any => Err(Reason::NoSeed),
             None if seedless => Err(Reason::NoSeed),
+            None if late => Err(Reason::Deadline),
             None if task == FieldTask::Prepare && self.fields.is_empty() => Err(Reason::NoPlace),
             None => Err(Reason::NoFieldWork),
         }
@@ -1507,6 +1534,62 @@ mod tests {
                 .map(|o| o.field),
             Ok(Some(new.id))
         );
+    }
+
+    /// In the window, ground is prepared only as far as the household's hands can prepare and sow
+    /// it before the window closes, the ground prepared or under way first, as new ground is
+    /// marked out (plan §8 36, thirtieth (a)). Before, a household went on preparing on the
+    /// window's last day ground that needed days of work more, and it lapsed unsown at midnight
+    /// (45 fields of 227 prepared and unsown at the closes replayed from 47607406345).
+    #[test]
+    fn ground_is_prepared_in_the_window_only_as_far_as_it_can_be_sown_before_it_closes() {
+        let c = crop();
+        let fair = |_: &RectCm| None;
+        let walk = |_: &Field| Some(10.0);
+        // A quarter hectare: 150 h to prepare and 30 to sow; 20 h of hands a day.
+        let fresh = field(2, FieldStage::Fallow);
+        let prepare = |v: &FarmView| {
+            v.best(FieldTask::Prepare, 4.0, None, &walk, &fair)
+                .map(|o| o.field)
+        };
+        // Nine days left (day 117, 180 h): all of it fits.
+        assert_eq!(prepare(&view(&c, vec![&fresh], 117)), Ok(Some(fresh.id)));
+        // The last day (20 h): it would lapse unsown.
+        assert_eq!(
+            prepare(&view(&c, vec![&fresh], 125)),
+            Err(Reason::Deadline),
+            "no time left to prepare and sow it"
+        );
+        // Nine days left with a prepared field's 30 h of sowing ahead of it: 210 h against 180.
+        let sowing = field(3, FieldStage::Prepared);
+        assert_eq!(
+            prepare(&view(&c, vec![&sowing, &fresh], 117)),
+            Err(Reason::Deadline),
+            "the ground prepared comes first"
+        );
+        // Sowing the prepared ground is not held back.
+        assert_eq!(
+            view(&c, vec![&sowing, &fresh], 125)
+                .best(FieldTask::Sow, 4.0, None, &walk, &fair)
+                .map(|o| o.field),
+            Ok(Some(sowing.id))
+        );
+        // Ground under way with 10 h of preparing and 30 of sowing left: on the last day it is
+        // let go; with two days left (40 h) it is finished.
+        let mut started = field(4, FieldStage::Fallow);
+        started.work_h = 140.0;
+        assert_eq!(
+            prepare(&view(&c, vec![&started], 125)),
+            Err(Reason::Deadline)
+        );
+        assert_eq!(
+            prepare(&view(&c, vec![&started], 124)),
+            Ok(Some(started.id))
+        );
+        // Out of the window, ground broken for the next has no close to beat.
+        let mut new = field(5, FieldStage::Fallow);
+        new.broken = false;
+        assert_eq!(prepare(&view(&c, vec![&new], 200)), Ok(Some(new.id)));
     }
 
     /// The twenty-eighth coverage pass: ground under way holds its seed even where fresh ground

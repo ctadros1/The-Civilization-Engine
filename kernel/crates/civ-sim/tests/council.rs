@@ -1388,3 +1388,197 @@ fn a_council_with_seats_left_empty_sits_on_a_quorum_of_those_seated() {
     let decided = sit(&mut sim, Vec::new());
     assert_eq!(decided.outcome, Some(Outcome::NoQuorum), "{decided:?}");
 }
+
+/// A council that sits on an amendment of its own custom and on a case at the one gathering
+/// (plan §8 36, "Cases unheard with members eligible": world 3's Alderstead, homelab 47542014067,
+/// case 75 in year 24, where all four councillors came, passed a gathering of the elders, and the
+/// stubble case before them was then counted against the 17 elders, 4 of 17 where 9 were needed;
+/// cases 333, 410 and 411 there and 14 to 16 at world 5's Willowfield alike). Only the council's
+/// members could come to that gathering (`gathering_facts` admits the body's members alone), so
+/// the case is heard by the body that sat: its quorum is counted against those seated, not
+/// against the members of a custom that was not in force while they were called and came.
+#[test]
+fn a_council_that_amends_its_custom_hears_the_cases_before_it_as_the_body_that_sat() {
+    let mut sim = world_with(content(), 3);
+    sim.advance_minutes(DAY).expect("advances");
+    let (now, adult) = (sim.now(), sim.rules().people.family.independent_age);
+    let (pi, settlement) = (0, sim.people().polities[0].settlement);
+    // One adult of each household, in household order.
+    let pop = sim.people();
+    let mut homes: Vec<_> = pop
+        .households
+        .iter()
+        .map(|(_, h)| h)
+        .filter(|h| h.settlement == Some(settlement))
+        .collect();
+    homes.sort_by_key(|h| h.id);
+    let adults: Vec<(PermanentId, PermanentId)> = homes
+        .iter()
+        .filter_map(|h| {
+            h.members
+                .iter()
+                .copied()
+                .find(|&m| pop.person(m).is_some_and(|p| p.age_years(now) >= adult))
+                .map(|m| (m, h.id))
+        })
+        .collect();
+    assert!(adults.len() >= 6, "{adults:?}");
+    let council = Body {
+        members: Membership::Seats,
+        quorum_share: 0.5,
+        pass: PassRule::MoreForThanAgainst,
+        seats: Some(Seats {
+            n: 3,
+            electorate: Membership::Adults,
+            method: SeatMethod::Lot,
+            term_days: 360,
+            by_settlement: false,
+        }),
+    };
+    // The amendment before it: a gathering of the adults, half of them to come.
+    let gathering = Body {
+        members: Membership::Adults,
+        quorum_share: 0.5,
+        pass: PassRule::MoreForThanAgainst,
+        seats: None,
+    };
+    let three: Vec<(PermanentId, PermanentId)> = adults.iter().copied().take(3).collect();
+    let policy_of = |kind: PolicyKind| {
+        sim.rules()
+            .catalog
+            .policies
+            .iter()
+            .position(|p| p.kind == kind)
+            .expect("in core") as u16
+    };
+    let (amend_policy, stubble_policy) = (
+        policy_of(PolicyKind::AmendBody),
+        policy_of(PolicyKind::KeepStubble),
+    );
+    let blank = |n: u64, policy: u16, sponsor: PermanentId| Law {
+        id: PermanentId::from_raw(sim.ids().peek_next() + 1_000_000 + n).expect("non-zero"),
+        policy,
+        kind: sim.rules().catalog.policies[usize::from(policy)].kind,
+        levy_share: 0.0,
+        holder: None,
+        relief_days: 0.0,
+        sanction: Default::default(),
+        hours: (0, 0),
+        status: LawStatus::Proposed,
+        sponsor,
+        proposed: now,
+        issue: IssueKind::Overruled,
+        meets_day: now.day_index(),
+        decided: None,
+        outcome: None,
+        eligible: 0,
+        stances: Vec::new(),
+        known: vec![(sponsor, now.day_index())],
+        compliance: Default::default(),
+        watch: Default::default(),
+        body: None,
+        ends: None,
+        agreement: None,
+        target: None,
+    };
+    let mut amend = blank(1, amend_policy, three[0].0);
+    amend.body = Some(gathering);
+    let mut stubble = blank(2, stubble_policy, three[1].0);
+    stubble.status = LawStatus::InForce;
+    stubble.issue = IssueKind::FoodShort;
+    stubble.decided = Some(now);
+    stubble.outcome = Some(Outcome::Passed);
+    let (amend_id, stubble_id) = (amend.id, stubble.id);
+    // Every household stands to gain by the amendment, so the councillors who come back it.
+    let mut stakes: Vec<(PermanentId, f32)> = sim
+        .people()
+        .households
+        .iter()
+        .map(|(_, h)| (h.id, 5.0))
+        .collect();
+    stakes.sort_by_key(|s| s.0);
+    let (by, accused) = (adults[3], adults[4]);
+    let pop = sim.people_mut_for_tests();
+    let case_id = pop.order.cases.last().map_or(1, |c| c.id + 1);
+    pop.order.cases.push(Case {
+        id: case_id,
+        incident: 0,
+        settlement,
+        law: stubble_id,
+        accuser: by.1,
+        by: by.0,
+        accused: accused.0,
+        accused_household: accused.1,
+        kcal: 0.0,
+        leads: vec![by.0],
+        opened: now.day_index(),
+        stage: CaseStage::Open,
+        heard: None,
+        eligible: 0,
+        stances: Vec::new(),
+        exiled: false,
+        forum: None,
+        challenge: None,
+        tags: 0,
+        departed: None,
+        loan: None,
+        building: None,
+    });
+    let p = &mut pop.polities[pi];
+    p.body = council;
+    p.versions.push(CustomVersion {
+        body: council,
+        since: now,
+        law: None,
+        seized_by: Some(three[0].0),
+    });
+    p.seated = three
+        .iter()
+        .enumerate()
+        .map(|(k, &(holder, _))| civ_agents::seats::Seat {
+            seat: k as u8,
+            holder,
+            since: now.day_index(),
+            until: now.day_index() + 360,
+            election: 1,
+        })
+        .collect();
+    p.laws.retain(|l| l.kind != PolicyKind::Plan);
+    p.laws.push(amend);
+    p.laws.push(stubble);
+    // The council's gathering tonight: its three members came, and they alone could.
+    p.gathering = Some(civ_agents::polity::Gathering {
+        law: Some(amend_id),
+        day: now.day_index(),
+        stakes,
+        present: three.iter().map(|m| m.0).collect(),
+        cases: vec![case_id],
+    });
+    sim.with_ctx_for_tests(|pop, ctx| pop.decide_gathering_for_tests(ctx, pi));
+    let pop = sim.people();
+    let passed = pop.polities[pi]
+        .laws
+        .iter()
+        .find(|l| l.id == amend_id)
+        .expect("kept");
+    assert_eq!(passed.outcome, Some(Outcome::Passed), "{passed:?}");
+    assert_eq!(passed.eligible, 3, "the council decided it: {passed:?}");
+    assert_eq!(pop.polities[pi].body, gathering, "the custom changed");
+    let members_now = pop.body_members(&sim.land().fields, pi, sim.now(), &sim.rules().people);
+    assert!(
+        members_now.len() > 6,
+        "the new body is the adults: {}",
+        members_now.len()
+    );
+    let case = pop.order.case(case_id).expect("kept");
+    // All three who sat came: the case before them is heard, counted against those seated.
+    assert_ne!(
+        case.stage,
+        CaseStage::Unheard,
+        "the case before the council that sat went unheard: {} came of {} counted, the adults of \
+         the custom it passed that evening, whom the council's custom kept from coming",
+        case.counts().0,
+        case.eligible
+    );
+    assert_eq!(case.eligible, 3, "{case:?}");
+}

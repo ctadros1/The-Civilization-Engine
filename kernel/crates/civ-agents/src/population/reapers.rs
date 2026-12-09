@@ -256,10 +256,13 @@ impl Population {
             }
         }
         let (field, _) = first?;
-        let days = (crate::farm::sowing_days_left(crop, day)
-            * super::workable_share(ctx.land, params.farm.crop))
-        .max(1.0);
-        let own = self.labour_per_day(&x.members, now, params) * peak_ratio(params) * days;
+        let own = crate::farm::own_hours_to_close(
+            crop,
+            day,
+            self.labour_per_day(&x.members, now, params),
+            super::workable_share(ctx.land, params.farm.crop),
+            peak_ratio(params),
+        );
         let mut short = (thresh + sow - own).min(thresh);
         if short < 0.5 {
             return None;
@@ -347,10 +350,13 @@ impl Population {
             }
         }
         let (field, fi) = first?;
-        let days = (crate::farm::sowing_days_left(crop, day)
-            * super::workable_share(ctx.land, params.farm.crop))
-        .max(1.0);
-        let own = self.labour_per_day(&x.members, now, params) * peak_ratio(params) * days;
+        let own = crate::farm::own_hours_to_close(
+            crop,
+            day,
+            self.labour_per_day(&x.members, now, params),
+            super::workable_share(ctx.land, params.farm.crop),
+            peak_ratio(params),
+        );
         let mut short = (sow + thresh - own).min(sow);
         if short < 0.5 {
             return None;

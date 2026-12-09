@@ -242,6 +242,24 @@ pub(crate) fn sowing_days_left(crop: &CropParams, day: i64) -> f64 {
     (i64::from(crop.sow_until_day) - doy + 1).max(0) as f64
 }
 
+/// Hours of preparing and sowing a household's own hands can give before the sowing window
+/// closes on `day`: `labour_per_day` at a peak's hours (`peak_ratio` of an ordinary day's) over
+/// the days left of the window that the ground can usually be worked (`workable_share` of them),
+/// never less than a day's (research 04-02 §1.3: the work left against the hours available before
+/// the deadline). Hired preparing, sowing and threshing are offered for what the work left exceeds
+/// it by (`reapers`), and in the window ground is prepared only as far as it allows
+/// ([`FarmView::best`]).
+pub(crate) fn own_hours_to_close(
+    crop: &CropParams,
+    day: i64,
+    labour_per_day: f64,
+    workable_share: f64,
+    peak_ratio: f64,
+) -> f64 {
+    let days = (sowing_days_left(crop, day) * workable_share).max(1.0);
+    labour_per_day * peak_ratio * days
+}
+
 /// Days from `day` until the crop's next window for preparing ground opens (0 within it).
 fn days_to_window(crop: &CropParams, day: i64) -> f64 {
     if crop.can_prepare(day) {
@@ -573,7 +591,25 @@ impl<'a> FarmView<'a> {
             .filter(|f| to_sow(f))
             .map(|f| f.area_ha())
             .sum();
+        // And only as far as the household's own hands can prepare and sow it before the window
+        // closes, at a peak's hours over the workable days left (the hours its hired preparing is
+        // reckoned against), the ground prepared or under way first (plan §8 36, thirtieth (a)):
+        // prepared beyond them, it would lapse unsown, the work lost.
+        let committed_h: f64 = self
+            .fields
+            .iter()
+            .filter(|f| to_sow(f))
+            .map(|f| to_sow_h(f, crop))
+            .sum();
+        let own_h = own_hours_to_close(
+            crop,
+            self.day,
+            self.labour_per_day,
+            self.workable_share,
+            self.peak_ratio,
+        );
         let mut seedless = false;
+        let mut late = false;
         let consider = |option: FieldOption, best: &mut Option<(f64, FieldOption)>| {
             let walk_h = if option.at_home {
                 0.0
@@ -600,6 +636,12 @@ impl<'a> FarmView<'a> {
                 let others = committed_ha - if to_sow(f) { f.area_ha() } else { 0.0 };
                 if self.seed_kg + 1e-9 < (others + f.area_ha()) * crop.seed_kg_per_ha {
                     seedless = true;
+                    continue;
+                }
+                let own = to_sow_h(f, crop);
+                let others_h = committed_h - if to_sow(f) { own } else { 0.0 };
+                if others_h + own > own_h {
+                    late = true;
                     continue;
                 }
             }
@@ -696,6 +738,7 @@ impl<'a> FarmView<'a> {
             None if let Some(why) = held_back => Err(why),
             None if task == FieldTask::Sow && any => Err(Reason::NoSeed),
             None if seedless => Err(Reason::NoSeed),
+            None if late => Err(Reason::Deadline),
             None if task == FieldTask::Prepare && self.fields.is_empty() => Err(Reason::NoPlace),
             None => Err(Reason::NoFieldWork),
         }
@@ -1507,6 +1550,80 @@ mod tests {
                 .map(|o| o.field),
             Ok(Some(new.id))
         );
+    }
+
+    /// In the window, ground is prepared only as far as the household's own hands can prepare and
+    /// sow it before the window closes, at a peak's hours over the workable days left (as its
+    /// hired preparing is reckoned), the ground prepared or under way first (plan §8 36, thirtieth
+    /// (a)). Before, a household went on preparing on the window's last day ground that needed
+    /// days of work more, and it lapsed unsown at midnight (45 fields of 227 prepared and unsown
+    /// at the closes replayed from 47607406345).
+    #[test]
+    fn ground_is_prepared_in_the_window_only_as_far_as_it_can_be_sown_before_it_closes() {
+        let c = crop();
+        let fair = |_: &RectCm| None;
+        let walk = |_: &Field| Some(10.0);
+        // A quarter hectare: 150 h to prepare and 30 to sow; 20 h of hands a day.
+        let fresh = field(2, FieldStage::Fallow);
+        let prepare = |v: &FarmView| {
+            v.best(FieldTask::Prepare, 4.0, None, &walk, &fair)
+                .map(|o| o.field)
+        };
+        // Nine days left (day 117, 180 h): all of it fits.
+        assert_eq!(prepare(&view(&c, vec![&fresh], 117)), Ok(Some(fresh.id)));
+        // The last day (20 h): it would lapse unsown.
+        assert_eq!(
+            prepare(&view(&c, vec![&fresh], 125)),
+            Err(Reason::Deadline),
+            "no time left to prepare and sow it"
+        );
+        // Nine days left with a prepared field's 30 h of sowing ahead of it: 210 h against 180.
+        let sowing = field(3, FieldStage::Prepared);
+        assert_eq!(
+            prepare(&view(&c, vec![&sowing, &fresh], 117)),
+            Err(Reason::Deadline),
+            "the ground prepared comes first"
+        );
+        // Sowing the prepared ground is not held back.
+        assert_eq!(
+            view(&c, vec![&sowing, &fresh], 125)
+                .best(FieldTask::Sow, 4.0, None, &walk, &fair)
+                .map(|o| o.field),
+            Ok(Some(sowing.id))
+        );
+        // Ground under way with 10 h of preparing and 30 of sowing left: on the last day it is
+        // let go; with two days left (40 h) it is finished.
+        let mut started = field(4, FieldStage::Fallow);
+        started.work_h = 140.0;
+        assert_eq!(
+            prepare(&view(&c, vec![&started], 125)),
+            Err(Reason::Deadline)
+        );
+        assert_eq!(
+            prepare(&view(&c, vec![&started], 124)),
+            Ok(Some(started.id))
+        );
+        // At a peak's hours, half again an ordinary day's: six days left (day 120) give 180 h, and
+        // the fresh field fits; at ordinary hours they would give 120. With the ground workable
+        // on half the days left, three days' work at a peak's hours do not.
+        let mut peak = view(&c, vec![&fresh], 120);
+        peak.peak_ratio = 1.5;
+        assert_eq!(prepare(&peak), Ok(Some(fresh.id)));
+        assert_eq!(
+            prepare(&view(&c, vec![&fresh], 120)),
+            Err(Reason::Deadline),
+            "120 h at ordinary hours"
+        );
+        peak.workable_share = 0.5;
+        assert_eq!(
+            prepare(&peak),
+            Err(Reason::Deadline),
+            "90 h on workable days"
+        );
+        // Out of the window, ground broken for the next has no close to beat.
+        let mut new = field(5, FieldStage::Fallow);
+        new.broken = false;
+        assert_eq!(prepare(&view(&c, vec![&new], 200)), Ok(Some(new.id)));
     }
 
     /// The twenty-eighth coverage pass: ground under way holds its seed even where fresh ground

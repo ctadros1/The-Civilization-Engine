@@ -14984,6 +14984,32 @@ and M6a gives rivers a daily flow.
        running world against its own save, loaded, over 60 days) before more is read from
        replays. Then why Elmbank's newcomers did not sow what they held. The fix direction is
        unchanged: the brief's (f) and (a), arrivals telling what they left, and (d).
+       **The continuity checked (2026-12-09, later; scratch `claude/m10-exodus` `dbccd8f6`, the
+       `continuity` example; this corrects the paragraph above):** most of the replays' gap was
+       the harness. The demo lives every settlement but its first household-resolved, by the
+       observer's focus (ADR-0032 §6). That setting is never saved: a loaded world is wholly
+       Detailed until it is set again (ADR-0032 §1). The traces above lived every settlement
+       Detailed.
+       In a demo-made world of 6 settlements (1,024 cells), its save loaded diverged from the
+       running world on the first day after the save, in 20 sections. Setting the focus again
+       was not enough, as the policy acts from the next midnight. With the household-resolved
+       settlements also set, the two went on alike for 60 days. A plain world (every settlement
+       Detailed) went on alike for 60 days too, as did a 2,048-cell demo world over its days
+       120 to 180. A year-5 save loaded twice went on alike for 110 days through the exodus.
+       The demo is also alike across machines: a local year 1 equals node1's in all 113
+       sections.
+       One gap remains. The year-5 save with the resolution set again (`--focus-first`)
+       follows the run's chronicle exactly to day 1932. On day 1933, Stonefield's food ran
+       short at 1.7339 days a head in the run and 1.7294 in the replay, and by the year's end
+       the replay held 825 people against 826, with Stonefield at 10 against 102. A
+       long-running world therefore holds something that no load rebuilds alike (ADR-0011 §4:
+       a cache is a pure function of saved state). It shows only after the run has lived
+       years and famine moves have begun. It is not yet found and has no failing test.
+       The year-15 replay with the resolution set again: 374 starved against the run's 355
+       (267 people at the year's end against 290). 75 households went by the hazard and 105
+       by the outlook. They left 85 t of thatch, 65 t of coal, 35 t of clay, 14 t of stone and
+       3.6 t of seed grain, and 21 of the 374 starved died in a household holding seed. The
+       readings above (doors, goods, sowing, seed) hold under the demo's own resolution.
     2. *The NUDGEs of 2026-11-19 to 21 against their revisit conditions* (records; small to
        medium; §8 33's sixth, which waited on the paired dashboards now read): fuel hoarding,
        iron by trade, the stubble bar's reach and fine, `LEAN_FUEL_DAYS`, the harvest bid, the

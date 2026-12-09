@@ -130,9 +130,9 @@ jobs:
           set -euo pipefail
           cargo build --locked --release -p civ-host
           # Diagnostic (scratch branch claude/nudge-counters-30, never merged; plan §8 36,
-          # thirtieth (b) and (d), on 7ad64dfe): the dashboard alone, identity 3c as 47462630699
+          # thirtieth (b) and (d), on 82f2830b): the dashboard alone, identity 3c as 47462630699
           # and 47597148220, its "NUDGE revisits" row the twelfth's counters (a) to (c) and (e)
-          # and the thirtieth's (30b) and (30d).
+          # and the thirtieth's (30b), with its split by recipe, and (30d).
           target/release/civ-host dashboard --identity 3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c \
             --json "$RUNNER_TEMP/dashboard.json" | tee "$RUNNER_TEMP/dashboard.txt"
       - name: Keep gate reports

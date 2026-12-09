@@ -6377,11 +6377,7 @@ impl Population {
             .filter_map(|c| self.order.case(c.0))
             .map(|c| pp.w_regard * regard_for(c.by).max(regard_for(c.accused)))
             .fold(0.0, f64::max);
-        let rained = if ctx.land.weather.today.wet && polity.hall.is_none() {
-            pp.wet_attend
-        } else {
-            0.0
-        };
+        let rained = self.rain_under(ctx, Some(pi));
         Some(GatheringFacts {
             points: pp.attend_base + pp.w_attend * stake - rained,
             minutes: (end - minute) as f64,
@@ -6435,12 +6431,26 @@ impl Population {
         let stake = law_stake.max(case_stake);
         // Rain keeps people from a gathering held in the open, no hall of the polity's standing
         // (M8d slice DC).
-        let rained = if ctx.land.weather.today.wet && polity.hall.is_none() {
-            pp.wet_attend
+        pp.attend_base + pp.w_attend * stake - self.rain_under(ctx, Some(pi))
+    }
+
+    /// What rain takes today from company at the hearth of `settlement`, points: sitting, a
+    /// petition, a poll or a visit there, as from a gathering held there (§8 36, twenty-sixth:
+    /// the hearth is one place under one sky). See [`Self::rain_under`].
+    pub(crate) fn hearth_rain(&self, ctx: &Ctx, settlement: PermanentId) -> f64 {
+        self.rain_under(ctx, self.polity_of(settlement))
+    }
+
+    /// What rain takes today from company at the hearth of polity `pi`, points (M8d slice DC's
+    /// `wet_attend`): nothing on a dry day, or where a hall of the polity's stands; the whole
+    /// of it at a hearth in the open, and at one no polity holds.
+    fn rain_under(&self, ctx: &Ctx, pi: Option<usize>) -> f64 {
+        let sheltered = pi.is_some_and(|pi| self.polities[pi].hall.is_some());
+        if ctx.land.weather.today.wet && !sheltered {
+            ctx.params.polity.wet_attend
         } else {
             0.0
-        };
-        pp.attend_base + pp.w_attend * stake - rained
+        }
     }
 
     /// A curfew in force where household `hh` lives and running at minute `minute` of the day

@@ -263,7 +263,19 @@ fn those_a_thin_gathering_overruled_propose_to_amend_the_custom_one_change_at_a_
 #[test]
 fn an_amendment_passed_changes_who_decides_and_is_kept_as_a_version() {
     let mut sim = world_with(content(), 4);
-    sim.advance_minutes(40 * DAY).expect("advances");
+    // Forty days lived under a dry sky (§8 36, twenty-sixth): since rain on the open hearth
+    // weighs on sitting there as on a gathering, this world lived with its own weather brings a
+    // change of the custom of its own before the gathering, passed within the forty days, where
+    // this scene stages its own before an empty one under the founding custom.
+    let end = sim.now().minutes() + 40 * DAY;
+    while sim.now().minutes() < end {
+        let today = &mut sim.land_mut_for_tests().weather.today;
+        today.wet = false;
+        today.precip_mm = 0.0;
+        let to_midnight = DAY - sim.now().minute_of_day() + 1;
+        sim.advance_minutes(to_midnight.min(end - sim.now().minutes()))
+            .expect("advances");
+    }
     let elders = elders(&sim);
     let amend_policy = policy_of(&sim, PolicyKind::AmendBody);
     let mut amend = law(&sim, 1, amend_policy, elders[0].0);

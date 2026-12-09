@@ -242,6 +242,24 @@ pub(crate) fn sowing_days_left(crop: &CropParams, day: i64) -> f64 {
     (i64::from(crop.sow_until_day) - doy + 1).max(0) as f64
 }
 
+/// Hours of preparing and sowing a household's own hands can give before the sowing window
+/// closes on `day`: `labour_per_day` at a peak's hours (`peak_ratio` of an ordinary day's) over
+/// the days left of the window that the ground can usually be worked (`workable_share` of them),
+/// never less than a day's (research 04-02 §1.3: the work left against the hours available before
+/// the deadline). Hired preparing, sowing and threshing are offered for what the work left exceeds
+/// it by (`reapers`), and in the window ground is prepared only as far as it allows
+/// ([`FarmView::best`]).
+pub(crate) fn own_hours_to_close(
+    crop: &CropParams,
+    day: i64,
+    labour_per_day: f64,
+    workable_share: f64,
+    peak_ratio: f64,
+) -> f64 {
+    let days = (sowing_days_left(crop, day) * workable_share).max(1.0);
+    labour_per_day * peak_ratio * days
+}
+
 /// Days from `day` until the crop's next window for preparing ground opens (0 within it).
 fn days_to_window(crop: &CropParams, day: i64) -> f64 {
     if crop.can_prepare(day) {
@@ -335,7 +353,7 @@ impl<'a> FarmView<'a> {
             }
             let left: f64 = cropping.iter().map(|f| to_sow_h(f, crop)).sum();
             let new = ha * (crop.break_h_per_ha + clear_h_per_ha + crop.sow_h_per_ha);
-            return self.fits_before_close(left + new);
+            return left + new <= self.labour_per_day * sowing_days_left(crop, self.day) * share;
         }
         let next: f64 = cropping.iter().map(|f| f.area_ha()).sum::<f64>() + ha;
         if self.seed_kg + 1e-9 < next * crop.seed_kg_per_ha {
@@ -350,16 +368,6 @@ impl<'a> FarmView<'a> {
         let spring = next * (crop.prepare_h_per_ha + crop.sow_h_per_ha);
         breaking <= self.labour_per_day * days_to_window(crop, self.day) * share
             && spring <= self.labour_per_day * window_days(crop) * share
-    }
-
-    /// Whether `hours` of preparing and sowing fit the work the household's hands can give before
-    /// the sowing window closes: its labour a day over the window's days left, at the share of
-    /// them it counts on when it plans ([`plan_share`]). New ground is marked out
-    /// ([`FarmView::wants_new_field`]), and ground prepared in the window ([`FarmView::best`]),
-    /// only as far as this allows.
-    fn fits_before_close(&self, hours: f64) -> bool {
-        let share = plan_share(self.workable_share, self.peak_ratio);
-        hours <= self.labour_per_day * sowing_days_left(self.crop, self.day) * share
     }
 
     /// Of `days` of the sowing window, those the ground can usually be worked.
@@ -583,15 +591,23 @@ impl<'a> FarmView<'a> {
             .filter(|f| to_sow(f))
             .map(|f| f.area_ha())
             .sum();
-        // And only as far as the household's hands can prepare and sow it before the window
-        // closes, the ground prepared or under way first, as new ground is marked out (plan §8 36,
-        // thirtieth (a)): prepared beyond them, it would lapse unsown, the work lost.
+        // And only as far as the household's own hands can prepare and sow it before the window
+        // closes, at a peak's hours over the workable days left (the hours its hired preparing is
+        // reckoned against), the ground prepared or under way first (plan §8 36, thirtieth (a)):
+        // prepared beyond them, it would lapse unsown, the work lost.
         let committed_h: f64 = self
             .fields
             .iter()
             .filter(|f| to_sow(f))
             .map(|f| to_sow_h(f, crop))
             .sum();
+        let own_h = own_hours_to_close(
+            crop,
+            self.day,
+            self.labour_per_day,
+            self.workable_share,
+            self.peak_ratio,
+        );
         let mut seedless = false;
         let mut late = false;
         let consider = |option: FieldOption, best: &mut Option<(f64, FieldOption)>| {
@@ -624,7 +640,7 @@ impl<'a> FarmView<'a> {
                 }
                 let own = to_sow_h(f, crop);
                 let others_h = committed_h - if to_sow(f) { own } else { 0.0 };
-                if !self.fits_before_close(others_h + own) {
+                if others_h + own > own_h {
                     late = true;
                     continue;
                 }
@@ -1536,11 +1552,12 @@ mod tests {
         );
     }
 
-    /// In the window, ground is prepared only as far as the household's hands can prepare and sow
-    /// it before the window closes, the ground prepared or under way first, as new ground is
-    /// marked out (plan §8 36, thirtieth (a)). Before, a household went on preparing on the
-    /// window's last day ground that needed days of work more, and it lapsed unsown at midnight
-    /// (45 fields of 227 prepared and unsown at the closes replayed from 47607406345).
+    /// In the window, ground is prepared only as far as the household's own hands can prepare and
+    /// sow it before the window closes, at a peak's hours over the workable days left (as its
+    /// hired preparing is reckoned), the ground prepared or under way first (plan §8 36, thirtieth
+    /// (a)). Before, a household went on preparing on the window's last day ground that needed
+    /// days of work more, and it lapsed unsown at midnight (45 fields of 227 prepared and unsown
+    /// at the closes replayed from 47607406345).
     #[test]
     fn ground_is_prepared_in_the_window_only_as_far_as_it_can_be_sown_before_it_closes() {
         let c = crop();
@@ -1585,6 +1602,23 @@ mod tests {
         assert_eq!(
             prepare(&view(&c, vec![&started], 124)),
             Ok(Some(started.id))
+        );
+        // At a peak's hours, half again an ordinary day's: six days left (day 120) give 180 h, and
+        // the fresh field fits; at ordinary hours they would give 120. With the ground workable
+        // on half the days left, three days' work at a peak's hours do not.
+        let mut peak = view(&c, vec![&fresh], 120);
+        peak.peak_ratio = 1.5;
+        assert_eq!(prepare(&peak), Ok(Some(fresh.id)));
+        assert_eq!(
+            prepare(&view(&c, vec![&fresh], 120)),
+            Err(Reason::Deadline),
+            "120 h at ordinary hours"
+        );
+        peak.workable_share = 0.5;
+        assert_eq!(
+            prepare(&peak),
+            Err(Reason::Deadline),
+            "90 h on workable days"
         );
         // Out of the window, ground broken for the next has no close to beat.
         let mut new = field(5, FieldStage::Fallow);

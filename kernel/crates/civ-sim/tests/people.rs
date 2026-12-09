@@ -4337,7 +4337,8 @@ fn a_household_with_grain_and_no_seed_sets_its_seed_aside_at_the_window() {
 /// Ground is prepared in the window only as far as it can be sown before it closes (plan §8 36,
 /// thirtieth (a)): on the window's last day a household of one, its fields all lying fallow,
 /// broken, with seed for them, prepares none of them, since a quarter hectare is days of its
-/// member's work. Before, it spent the day preparing ground that lapsed at midnight.
+/// member's work even at a peak's hours. Before, it spent the day preparing ground that lapsed at
+/// midnight.
 #[test]
 fn on_the_windows_last_day_a_household_prepares_no_ground_it_cannot_sow() {
     let (mut sim, _, _, fields) = alone_at_the_sowing(1);

@@ -2339,6 +2339,126 @@ fn a_household_whose_grain_only_feeds_it_to_the_harvest_hires_no_sowing() {
     );
 }
 
+/// Hired field work keeps the weather (ADR-0012 §5; plan §9, "Hired field work keeps the
+/// weather"): rain, snow lying or frost keep work that turns the soil off the ground, a hand hired
+/// for it as the household's own. A household short of hands at the sowing offers its preparing
+/// and sowing on a dry day; on a day wet from first to last it offers none, no neighbour sets out
+/// to work its ground for hire, nobody works it and no wage is paid. Before, a hand hired to sow
+/// worked through a wet day while the household's own sowing was held back by the wet ground.
+#[test]
+fn a_hired_hand_does_no_field_work_on_a_wet_day() {
+    let (mut sim, employer, neighbours, fields, hire) = short_of_hands_at_the_sowing(|x, grain| {
+        // The grain to pay with.
+        if let Some(kg) = x.stores.get_mut(grain) {
+            *kg = 600.0;
+        }
+    });
+    let rules = sim.rules().clone();
+    let crop = rules.catalog.crops[rules.people.farm.crop].clone();
+    let weather = rules.land.weather.clone();
+    // Today's rain, `precip_mm`, with no snow lying and the day well above freezing, so only the
+    // rain can keep anyone off the ground.
+    let set = |sim: &mut Sim, precip_mm: f64| {
+        let w = &mut sim.land_mut_for_tests().weather;
+        w.today.precip_mm = precip_mm as f32;
+        w.today.wet = precip_mm > 0.0;
+        w.snow_mm.iter_mut().for_each(|s| *s = 0.0);
+        let warm = (weather.frozen_below_c + 20.0) as f32;
+        w.today.mean_c = w.today.mean_c.max(warm);
+        w.today.max_c = w.today.max_c.max(w.today.mean_c);
+        sim.people_mut_for_tests().forget_views();
+    };
+    let at = sim
+        .land()
+        .fields
+        .iter()
+        .find(|f| fields.contains(&f.id))
+        .map(|f| f.rect.centre_m())
+        .expect("a field");
+    let unworkable = |sim: &Sim| sim.land().unworkable_at(&sim.rules().land, sim.map(), at);
+    let offer = |sim: &mut Sim| {
+        sim.with_ctx_for_tests(|pop, ctx| pop.field_hire_for_tests(ctx, employer))
+            .map(|(task, _, _)| task)
+    };
+    // The premise: dry, it offers preparing and sowing.
+    set(&mut sim, 0.0);
+    assert_eq!(unworkable(&sim), None, "the ground can be worked");
+    assert_eq!(
+        offer(&mut sim),
+        Some(civ_land::FieldTask::Sow),
+        "on a dry day it offers preparing and sowing"
+    );
+    // Wet: the same household, the same fields, the same day.
+    set(&mut sim, 2.0 * weather.wet_ground_mm);
+    assert_eq!(
+        unworkable(&sim),
+        Some(civ_land::Unworkable::Wet),
+        "the ground is too wet to work"
+    );
+    let wet = offer(&mut sim);
+    assert!(
+        wet.is_none_or(|task| !task.turns_soil()),
+        "on a wet day it offers no work that turns the soil: {wet:?}"
+    );
+    // Through the rest of the day, wet throughout, nobody works its ground for hire.
+    let worked = |sim: &Sim| -> f64 {
+        sim.land()
+            .fields
+            .iter()
+            .filter(|f| fields.contains(&f.id))
+            .map(|f| {
+                f64::from(f.work_h)
+                    + match f.stage {
+                        civ_land::FieldStage::Fallow => 0.0,
+                        _ => 1e6,
+                    }
+            })
+            .sum()
+    };
+    let (start, day) = (sim.now(), sim.now().day_index());
+    let before = worked(&sim);
+    let wages = sim
+        .people()
+        .transfers
+        .get(civ_agents::Channel::Wage, crop.good);
+    loop {
+        let left = civ_core::time::MINUTES_PER_DAY - sim.now().minute_of_day() - 1;
+        if left <= 0 {
+            break;
+        }
+        sim.advance_minutes(left.min(60)).expect("advances");
+        assert_eq!(sim.now().day_index(), day, "the same day");
+        set(&mut sim, 2.0 * weather.wet_ground_mm);
+    }
+    let hired: Vec<PermanentId> = sim
+        .people()
+        .people
+        .iter()
+        .filter(|(_, p)| neighbours.contains(&p.household))
+        .filter(|(_, p)| {
+            p.receipts.iter().any(|r| {
+                r.at >= start
+                    && usize::from(r.chosen.def) == hire
+                    && matches!(r.chosen.target, civ_agents::person::Target::Field(f)
+                        if fields.contains(&f))
+            })
+        })
+        .map(|(_, p)| p.id)
+        .collect();
+    assert!(
+        hired.is_empty(),
+        "nobody sets out to work the ground for hire on a wet day: {hired:?}"
+    );
+    assert_eq!(worked(&sim), before, "the ground is not worked");
+    assert_eq!(
+        sim.people()
+            .transfers
+            .get(civ_agents::Channel::Wage, crop.good),
+        wages,
+        "no wage is paid for it"
+    );
+}
+
 /// Fuel weighed with hunger (§8 18, sixth; research 08-23 §4, §6): a household short of both
 /// fuel and food it can eat as it is, whose grain waits on a fire, weighs firewood by the meals it
 /// makes possible, not only by the hours of gathering it saves. A grown woman alone, able to

@@ -339,14 +339,13 @@ impl TravelField {
         let mut x = (usize::MAX, 0);
         let mut y = (usize::MAX, 0);
         for &c in &self.reached {
+            // A reached cell lies in the box; its time read in place ([`TravelField::seconds_to`]).
             let c = c as usize;
-            let Some(s) = self.seconds_to(c) else {
-                break;
-            };
-            if s > max_s {
+            let (cx, cy) = (c % self.map_width, c / self.map_width);
+            let s = self.seconds[(cy - self.y0) * self.w + (cx - self.x0)];
+            if !s.is_finite() || s > max_s {
                 break;
             }
-            let (cx, cy) = (c % self.map_width, c / self.map_width);
             x = (x.0.min(cx), x.1.max(cx));
             y = (y.0.min(cy), y.1.max(cy));
         }

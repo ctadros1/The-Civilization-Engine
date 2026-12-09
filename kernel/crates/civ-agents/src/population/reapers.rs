@@ -805,6 +805,9 @@ impl Population {
             return;
         }
         self.field_work(ctx, who, employer, field, FieldTask::Thresh, hours);
+        if self.nudges.on {
+            self.nudge_hired(ctx, FieldTask::Thresh, hours);
+        }
         let used = f64::from(minutes) / 60.0 * (hours / full.max(1e-9));
         self.wear_tools(ctx, worker, &def.tools, used);
         let (now, params, goods) = (ctx.now, ctx.params, &ctx.catalog.goods);
@@ -996,6 +999,9 @@ impl Population {
         .min(full);
         if done <= 1e-6 {
             return;
+        }
+        if self.nudges.on {
+            self.nudge_hired(ctx, task, done);
         }
         let used = f64::from(minutes) / 60.0 * (done / (f64::from(minutes) / 60.0 * eff).max(1e-9));
         self.wear_tools(ctx, worker, &def.tools, used);

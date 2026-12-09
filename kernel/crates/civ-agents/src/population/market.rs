@@ -962,7 +962,7 @@ impl Population {
     /// kilograms: for each of its lines, the most any recipe making it that its members know asks
     /// of each good with a heat (charcoal, coal, coke) for a session at its most, for the days of
     /// fuel a hearth keeps. Nothing for a household with no workshop.
-    fn works_fuel_keep(
+    pub(super) fn works_fuel_keep(
         &self,
         ctx: &Ctx,
         hh: &Household,

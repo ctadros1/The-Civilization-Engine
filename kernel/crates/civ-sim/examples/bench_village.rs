@@ -24,7 +24,8 @@
 //! they see in other settlements (M5b slice AR). Each settlement's residents, plots, footprint and
 //! home plots are printed at the end (M8c slice CX). `--household N` makes the last N settlements
 //! household-resolved and lives to the next midnight before the measured days, so each measured
-//! day is a whole household day (M9b slice DJ); `--save-to` also prints each save section's bytes
+//! day is a whole household day (M9b slice DJ); `--nudges` counts the NUDGE revisits (plan §8 36,
+//! twelfth), printed with `--digest`; `--save-to` also prints each save section's bytes
 //! a person. Measure speed with `--release`: the simcheck profile's debug checks scan whole tables.
 
 use std::collections::BTreeMap;
@@ -55,6 +56,7 @@ struct Args {
     known: bool,
     stop_trade: bool,
     no_sights: bool,
+    nudges: bool,
 }
 
 fn args() -> Args {
@@ -78,6 +80,7 @@ fn args() -> Args {
         known: false,
         stop_trade: false,
         no_sights: false,
+        nudges: false,
     };
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
@@ -104,6 +107,11 @@ fn args() -> Args {
         // Nobody notes buildings seen elsewhere (M5b slice AR): the content's `seen_most` 0.
         if flag == "--no-sights" {
             a.no_sights = true;
+            continue;
+        }
+        // The NUDGE revisits' counters (§8 36, twelfth), printed with `--digest`.
+        if flag == "--nudges" {
+            a.nudges = true;
             continue;
         }
         let value = it.next().unwrap_or_default();
@@ -178,6 +186,9 @@ fn main() {
     }
     if a.stop_trade {
         sim.stop_trade_between(true);
+    }
+    if a.nudges {
+        sim.set_nudge_counters(true);
     }
     match a.only.as_str() {
         "" => {}
@@ -305,6 +316,9 @@ fn main() {
                 h.finish()
             );
         }
+    }
+    if a.digest && a.nudges {
+        println!("nudges: {}", sim.people().nudges.words());
     }
     if a.digest {
         // Field work given since the world began, by task (own and hired), and the carrying of

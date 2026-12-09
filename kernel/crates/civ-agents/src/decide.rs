@@ -81,6 +81,10 @@ pub struct Facts {
     /// Points they find in an evening at the hearth while an election they stand in runs, to
     /// tell that they stand and where (M7a slice BP, ADR-0024 §4); 0 when they stand in none.
     pub campaign: f64,
+    /// Points rain takes today from company at their settlement's hearth (§8 36, twenty-sixth):
+    /// sitting, a petition or a poll there, as from a gathering there (M8d slice DC's
+    /// `wet_attend`, already in [`Self::gathering`]'s points); 0 on a dry day or under a hall.
+    pub hearth_rain: f64,
     /// The round of the watch they keep, if they keep one and may walk it now (M4b slice AC).
     pub watch: Option<WatchFacts>,
     /// The round of the street lamps they light, if their polity names them its lamplighter and
@@ -601,6 +605,9 @@ pub struct VisitOption {
     pub walk_min: f64,
     /// Points: kin there, those they know there, and the hope of meeting someone.
     pub points: f64,
+    /// Points rain takes today from company at its hearth (§8 36, twenty-sixth): 0 on a dry day
+    /// or under a hall of its polity.
+    pub rain: f64,
 }
 
 /// A household whose store someone could take from (M4b slice AA, ADR-0015 §2), with what
@@ -2098,6 +2105,8 @@ pub fn candidates(
                 );
                 // One who stands tells the hearth so, and where they stand (M7a slice BP).
                 term(&mut terms, Reason::Campaign, f.campaign);
+                // Rain on a hearth in the open, as on a gathering held there.
+                term(&mut terms, Reason::Rain, -f.hearth_rain);
                 let steps = vec![
                     Step::Walk { to: hearth },
                     Step::Work {
@@ -2131,13 +2140,15 @@ pub fn candidates(
                     excluded.push((id, Reason::NoPetition));
                     continue;
                 };
-                // What joining the petition is worth to them, and the company of those who come.
+                // What joining the petition is worth to them, and the company of those who come,
+                // less the rain on a hearth in the open.
                 term(&mut terms, Reason::Petition, g.points);
                 term(
                     &mut terms,
                     Reason::Loneliness,
                     w.w_social * f.loneliness * f.evening.max(0.25),
                 );
+                term(&mut terms, Reason::Rain, -f.hearth_rain);
                 let steps = vec![
                     Step::Walk { to: hearth },
                     Step::Work {
@@ -2152,13 +2163,14 @@ pub fn candidates(
                     continue;
                 };
                 // What naming their choices is worth to them (M7a slice BO), and the company
-                // of those who come.
+                // of those who come, less the rain on a hearth in the open.
                 term(&mut terms, Reason::Poll, g.points);
                 term(
                     &mut terms,
                     Reason::Loneliness,
                     w.w_social * f.loneliness * f.evening.max(0.25),
                 );
+                term(&mut terms, Reason::Rain, -f.hearth_rain);
                 let steps = vec![
                     Step::Walk { to: hearth },
                     Step::Work {
@@ -2171,7 +2183,7 @@ pub fn candidates(
                 // Company at another settlement's hearth (M5a slice AM): reached before dark,
                 // home again the same day. Its company is worth what being alone makes it, as
                 // at home, and what those they would see there are to them; the walk there and
-                // back is its cost.
+                // back is its cost, and the rain on its hearth if it is in the open.
                 let mut any = false;
                 for v in visits() {
                     if f.daylight_left_min < v.walk_min {
@@ -2185,6 +2197,7 @@ pub fn candidates(
                         w.w_social * f.loneliness * f.evening.max(0.25),
                     );
                     term(&mut terms, Reason::Company, v.points);
+                    term(&mut terms, Reason::Rain, -v.rain);
                     term(
                         &mut terms,
                         Reason::Walking,
@@ -3104,6 +3117,7 @@ mod tests {
             petition: None,
             poll: None,
             campaign: 0.0,
+            hearth_rain: 0.0,
             hurt: false,
             ill: false,
             home_afire: false,
@@ -3333,6 +3347,7 @@ mod tests {
             hearth: (3000.0, 0.0),
             walk_min,
             points,
+            rain: 0.0,
         };
         let run = |f: &Facts, options: Vec<VisitOption>| {
             candidates(

@@ -340,6 +340,12 @@ fn make(saves: &Path, groups: u32, people: u32, years: i64, size: u32) -> Result
                 };
                 say(format!("  {} ({mark}): {words}", s.name));
             }
+            // Diagnostic (scratch, never merged; plan §8 36, first): a save at each year's end,
+            // so the exodus can be read and replayed year by year.
+            let label = format!("Year {}", day / DAYS_PER_YEAR);
+            let yearly = persist::save(&mut sim, &dir, SaveKind::Manual, &label)
+                .map_err(|e| e.to_string())?;
+            say(format!("  saved {}", yearly.path.display()));
         }
     }
     say(format!(

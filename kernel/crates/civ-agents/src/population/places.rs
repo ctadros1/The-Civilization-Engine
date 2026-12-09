@@ -274,6 +274,7 @@ impl Population {
                         hearth: s.hearth_m,
                         walk_min,
                         points: 0.0,
+                        rain: self.hearth_rain(ctx, s.id),
                     },
                     k.visited,
                 ));

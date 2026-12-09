@@ -259,6 +259,10 @@ pub(super) struct Forecasts {
     /// What keeping the stubble for those who cannot earn the harvest wage would bring each
     /// household and cost it, kcal a year, by household id (§8 17, fourth, slice 2).
     stubble: Vec<(PermanentId, f64, f64)>,
+    /// Findings a year a household whose able glean on against a law keeping the stubble
+    /// expects to owe its fine for: the polity's own record, or the prior where it has none
+    /// (§8 36, thirteenth; `Population::stubble_findings_a_year`).
+    stubble_findings: f64,
 }
 
 /// What a household weighs a trade law by (M7c slice BV, ADR-0026 §1): its settlement's
@@ -719,16 +723,17 @@ impl Forecasts {
             // The stubble kept for those who cannot earn (§8 17, fourth, slice 2): what those who
             // could earn the harvest wage gleaned that its own who cannot would glean in their
             // place, less what its own who could earn gleaned. Where a finding fines (§8 20,
-            // seventh), its able may glean on and owe it instead: the fine of a finding a year
-            // (`STUBBLE_FINDINGS_A_YEAR`) in days of its own food, if that is the less.
+            // seventh), its able may glean on and owe it instead: the fine of the findings a year
+            // its polity's record shows (§8 36, thirteenth; `STUBBLE_FINDINGS_A_YEAR` where it
+            // has none) in days of its own food, if that is the less.
             Some(PolicyKind::KeepStubble) => {
                 let (gain, gave_up) = self
                     .stubble
                     .iter()
                     .find(|s| s.0 == h)
                     .map_or((0.0, 0.0), |s| (s.1, s.2));
-                let fine = f64::from(m.sanction.fine_days) * o.year_need / 365.0
-                    * super::stubble::STUBBLE_FINDINGS_A_YEAR;
+                let fine =
+                    f64::from(m.sanction.fine_days) * o.year_need / 365.0 * self.stubble_findings;
                 let cost = if m.sanction.fine_days > 0.0 {
                     gave_up.min(fine)
                 } else {
@@ -2516,6 +2521,13 @@ impl Population {
         };
         let worn = self.worn_bank(ctx, pi, households.len());
         let rules = self.rule_forecasts(ctx, pi, households);
+        let stubble = self.stubble_forecasts(ctx, households);
+        // The record is read only where the stubble law weighs at all.
+        let stubble_findings = if stubble.is_empty() {
+            super::stubble::STUBBLE_FINDINGS_A_YEAR
+        } else {
+            self.stubble_findings_a_year(pi)
+        };
         Forecasts {
             outlooks,
             belief,
@@ -2645,7 +2657,8 @@ impl Population {
             tips: self.tips_forecasts(ctx, households),
             rounds: self.rounds_forecasts(ctx, households),
             covers: self.cover_forecasts(ctx, pi, households),
-            stubble: self.stubble_forecasts(ctx, households),
+            stubble,
+            stubble_findings,
             adults: {
                 let mut a = adults.to_vec();
                 a.sort_unstable();
@@ -5809,6 +5822,15 @@ impl Population {
             m.gatherings += 1;
             m.wet_gatherings += u32::from(wet);
         }
+        // The body that sits, and its members, as it opens: its cases are heard by them, though
+        // the law it decides first amend the custom (§8 36, twenty-fifth: only they could come,
+        // and a custom passed there takes effect after the cases before it).
+        let sat = (!g.cases.is_empty()).then(|| {
+            (
+                self.polities[pi].body,
+                self.body_members(&ctx.land.fields, pi, ctx.now, ctx.params),
+            )
+        });
         if let Some(law) = g.law {
             self.decide_law(ctx, pi, &g, law);
             // Those who came on a wet day to a gathering in the open gave their hours for nothing
@@ -5826,8 +5848,11 @@ impl Population {
                 self.polities[pi].measured_mut(year).wet_lost_h += hours;
             }
         }
+        let sat = sat
+            .as_ref()
+            .map(|(body, members)| (*body, members.as_slice()));
         for &case in &g.cases {
-            self.hear_case(ctx, pi, &g.present, None, case);
+            self.hear_case(ctx, pi, &g.present, None, sat, case);
         }
     }
 
@@ -6352,11 +6377,7 @@ impl Population {
             .filter_map(|c| self.order.case(c.0))
             .map(|c| pp.w_regard * regard_for(c.by).max(regard_for(c.accused)))
             .fold(0.0, f64::max);
-        let rained = if ctx.land.weather.today.wet && polity.hall.is_none() {
-            pp.wet_attend
-        } else {
-            0.0
-        };
+        let rained = self.rain_under(ctx, Some(pi));
         Some(GatheringFacts {
             points: pp.attend_base + pp.w_attend * stake - rained,
             minutes: (end - minute) as f64,
@@ -6410,12 +6431,26 @@ impl Population {
         let stake = law_stake.max(case_stake);
         // Rain keeps people from a gathering held in the open, no hall of the polity's standing
         // (M8d slice DC).
-        let rained = if ctx.land.weather.today.wet && polity.hall.is_none() {
-            pp.wet_attend
+        pp.attend_base + pp.w_attend * stake - self.rain_under(ctx, Some(pi))
+    }
+
+    /// What rain takes today from company at the hearth of `settlement`, points: sitting, a
+    /// petition, a poll or a visit there, as from a gathering held there (§8 36, twenty-sixth:
+    /// the hearth is one place under one sky). See [`Self::rain_under`].
+    pub(crate) fn hearth_rain(&self, ctx: &Ctx, settlement: PermanentId) -> f64 {
+        self.rain_under(ctx, self.polity_of(settlement))
+    }
+
+    /// What rain takes today from company at the hearth of polity `pi`, points (M8d slice DC's
+    /// `wet_attend`): nothing on a dry day, or where a hall of the polity's stands; the whole
+    /// of it at a hearth in the open, and at one no polity holds.
+    fn rain_under(&self, ctx: &Ctx, pi: Option<usize>) -> f64 {
+        let sheltered = pi.is_some_and(|pi| self.polities[pi].hall.is_some());
+        if ctx.land.weather.today.wet && !sheltered {
+            ctx.params.polity.wet_attend
         } else {
             0.0
-        };
-        pp.attend_base + pp.w_attend * stake - rained
+        }
     }
 
     /// A curfew in force where household `hh` lives and running at minute `minute` of the day

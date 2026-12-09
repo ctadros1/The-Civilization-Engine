@@ -987,10 +987,9 @@ fn a_building_raised_together_keeps_its_dates_and_its_users_see_who_raised_it_or
 /// Sitting at the hearth in the rain (§8 36, twenty-sixth; §9 "Sitting at the hearth in the
 /// rain"): a gathering held at the hearth in the open, no hall standing, loses `wet_attend` to
 /// rain (M8d slice DC), and sitting at that same hearth, under the same sky and in the same
-/// company, should lose it too. It does not: `Behavior::Socialize` carries no rain term, so on a
-/// wet evening the gathering falls to what sitting beside it is worth and those it would have
-/// drawn sit at the hearth instead. Failing until the rain weighs on the open hearth whatever is
-/// done there.
+/// company, loses it too. Before, `Behavior::Socialize` carried no rain term, so on a wet evening
+/// the gathering fell to what sitting beside it was worth and those it would have drawn sat at the
+/// hearth instead; now the rain weighs on the open hearth whatever is done there.
 #[test]
 fn rain_on_an_open_hearth_weighs_on_sitting_there_as_on_the_gathering_beside_it() {
     use civ_agents::params::Behavior;

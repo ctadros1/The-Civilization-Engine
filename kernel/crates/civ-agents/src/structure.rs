@@ -141,6 +141,12 @@ pub struct Loads {
     /// is the members' own weight, not a load, but rides here as the infill's does: the checks
     /// see only the expansion, which does not say whether its skeleton is cased.
     pub casing_kg_m3: f64,
+    /// What a steel skeleton's members weigh, kilograms a cubic metre of their envelope (frame
+    /// versions 4 and 5, ADR-0037 §4; [`frame_kg_m3`]): its program's `frame_kg_per_m3`, steel's
+    /// density over an I-section's share of the envelope, the figure its frame stage's steel is
+    /// reckoned at. 0 where not given, when they weigh timber's. It rides here as the casing's
+    /// does: the checks see only the expansion, which carries no program's figures.
+    pub frame_kg_m3: f64,
 }
 
 /// How near a group is to giving way under its loads.
@@ -246,15 +252,23 @@ pub fn group_timber(
 /// area (the design prior the core's concrete `[timber]` and its programs' figures follow).
 const CONCRETE_KG_M3: f64 = 6150.0;
 
-/// A member's own weight, newtons: a cast member's at concrete's density, any other's at
-/// timber's (a steel skeleton's too: ADR-0037's amendment of 2026-10-30), and a cased skeleton's
-/// member its casing besides, at `loads.casing_kg_m3` over the same envelope (ADR-0037 §5).
+/// A member's own weight, newtons: a cast member's at concrete's density, a steel skeleton's at
+/// `loads.frame_kg_m3` over its envelope (timber's where that is not given), with a cased
+/// skeleton's casing besides, at `loads.casing_kg_m3` over the same envelope (ADR-0037 §4–§5),
+/// and any other's at timber's.
 fn own_weight(g: &Group, loads: &Loads) -> f64 {
     use civ_grammar::frame::frame_materials::{CONCRETE, FRAME};
     let (area, _, _) = section(g);
     let density = match g.material {
         Some(CONCRETE) => CONCRETE_KG_M3,
-        Some(FRAME) => TIMBER_KG_M3 + loads.casing_kg_m3.max(0.0),
+        Some(FRAME) => {
+            let steel = if loads.frame_kg_m3 > 0.0 {
+                loads.frame_kg_m3
+            } else {
+                TIMBER_KG_M3
+            };
+            steel + loads.casing_kg_m3.max(0.0)
+        }
         _ => TIMBER_KG_M3,
     };
     area * f64::from(g.length_cm.max(0)) / 100.0 * density * G
@@ -269,6 +283,17 @@ pub fn casing_kg_m3(spec: &civ_grammar::BuildingSpec, rules: &civ_grammar::Progr
     let cased = spec.params.get(civ_grammar::frame_params::ENCASEMENT) == Some(&1);
     match rules {
         civ_grammar::ProgramRules::Frame(r) if cased => r.encasement_kg_per_m3.max(0.0),
+        _ => 0.0,
+    }
+}
+
+/// What a cubic metre of a steel skeleton's members' envelope weighs in program `rules`,
+/// kilograms ([`Loads::frame_kg_m3`]): its `frame_kg_per_m3`, the figure its frame stage's steel is
+/// reckoned at; 0 for a program without one. Only a skeleton's members (the `FRAME` slot's) read
+/// it, and the grammar refuses a skeleton in a program without the figure.
+pub fn frame_kg_m3(rules: &civ_grammar::ProgramRules) -> f64 {
+    match rules {
+        civ_grammar::ProgramRules::Frame(r) => r.frame_kg_per_m3.max(0.0),
         _ => 0.0,
     }
 }
@@ -615,8 +640,9 @@ pub const MASONRY_COHESION_SHARE: f64 = 0.054;
 /// cantilever against its share of the shear. Other groups carry nothing this way.
 ///
 /// The weight shaken is all [`weight_on_posts`] reckons, so a frame's mass infill
-/// (`loads.infill_n`) and a cased skeleton's casing (`loads.casing_kg_m3`) shake with it: more
-/// mass, more shear on its posts (ADR-0037's amendment of 2026-11-02). In a frame (a building
+/// (`loads.infill_n`), a skeleton's steel (`loads.frame_kg_m3`) and a cased skeleton's casing
+/// (`loads.casing_kg_m3`) shake with it: more mass, more shear on its posts (ADR-0037's
+/// amendment of 2026-11-02). In a frame (a building
 /// with posts) each storey's infill is held at each floor and bears only itself, as the daily
 /// check has it ([`margin`]): it stands its storey's height and no wall above weighs on it.
 /// `t` is the member's material as it is now: a caller passes a cast member's at its age
@@ -1686,6 +1712,67 @@ mod tests {
             assert_eq!(
                 weight_on_posts(&other, &cased),
                 weight_on_posts(&other, &bare)
+            );
+        }
+    }
+
+    #[test]
+    fn a_skeletons_members_weigh_their_steel_and_its_posts_carry_it() {
+        use civ_grammar::frame_materials::{CONCRETE, FRAME};
+        let e = framed(FRAME, false);
+        let unweighed = Loads {
+            covering_pa: 30.0 * G,
+            ..Loads::default()
+        };
+        let steel_kg_m3 = 1119.0;
+        let weighed = Loads {
+            frame_kg_m3: steel_kg_m3,
+            ..unweighed
+        };
+        // Given no figure, a skeleton's members weigh timber's, as before; given its program's,
+        // what stands on the posts weighs steel's: the floor's ten joists, over their envelope.
+        let floor = *e
+            .groups
+            .iter()
+            .find(|g| g.kind == GroupKind::FloorJoists)
+            .expect("a floor");
+        let (area, _, _) = section(&floor);
+        let more_n = area * 5.0 * (steel_kg_m3 - TIMBER_KG_M3) * G * 10.0;
+        assert!(more_n > 0.0);
+        let (held, passing) = weight_on_posts(&e, &unweighed);
+        let (held_steel, passing_steel) = weight_on_posts(&e, &weighed);
+        assert!(
+            (held_steel - held - more_n).abs() < 1e-9 * more_n,
+            "{held_steel} against {held} and {more_n}"
+        );
+        assert_eq!(passing, passing_steel);
+        // Its posts' margin falls by as much, and its joists bend more under their own steel.
+        let check = |g: &Group, loads: &Loads| margin(g, &sound(1.0), &e, loads, &steel()).strength;
+        let posts = e.groups[0];
+        assert!(
+            (check(&posts, &unweighed) / check(&posts, &weighed) - held_steel / held).abs() < 1e-9,
+            "{} against {}",
+            check(&posts, &unweighed),
+            check(&posts, &weighed)
+        );
+        assert!(check(&floor, &weighed) < check(&floor, &unweighed));
+        // A casing is weighed on the steel, not in place of it.
+        let cased = Loads {
+            casing_kg_m3: 2250.0,
+            ..weighed
+        };
+        let casing_n = area * 5.0 * 2250.0 * G * 10.0;
+        let (held_cased, _) = weight_on_posts(&e, &cased);
+        assert!(
+            (held_cased - held_steel - casing_n).abs() < 1e-9 * casing_n,
+            "{held_cased} against {held_steel} and {casing_n}"
+        );
+        // A timber or concrete frame's members weigh their own, whatever the steel's figure.
+        for slot in [0, CONCRETE] {
+            let other = framed(slot, false);
+            assert_eq!(
+                weight_on_posts(&other, &weighed),
+                weight_on_posts(&other, &unweighed)
             );
         }
     }

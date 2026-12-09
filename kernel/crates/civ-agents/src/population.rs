@@ -5423,6 +5423,7 @@ impl Population {
             petition: self.petition_facts(ctx, p.id, age, &hh, minute, evening_start),
             poll: self.poll_facts(ctx, p.id, age, &hh, minute, evening_start),
             campaign: self.campaign_points(ctx, p.id),
+            hearth_rain: hh.settlement.map_or(0.0, |s| self.hearth_rain(ctx, s)),
             watch: self.watch_facts(ctx, p.id, &hh, dark),
             light: self.light_facts(ctx, p.id, &hh, dark),
             rounds: self.rounds_facts(ctx, p.id, &hh, dark),

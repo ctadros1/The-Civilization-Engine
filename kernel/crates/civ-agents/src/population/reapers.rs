@@ -69,6 +69,15 @@ fn hired_on_field(ctx: &Ctx, p: &Person) -> Option<PermanentId> {
         .then_some(f)
 }
 
+/// Whether the weather keeps a hand hired for `task` off field `f` today: the rule a household's
+/// own field work keeps (ADR-0012 §5; `FarmView::best`), the same predicate at the same point,
+/// where the field to work is chosen. Only work that turns the soil waits for the ground
+/// ([`FieldTask::turns_soil`]: preparing and sowing); reaping and carrying go on in the weather,
+/// and threshing is done at home, as a household's own do (plan §9, 2026-10-05).
+fn kept_off(ctx: &Ctx, f: &Field, task: FieldTask) -> bool {
+    task.turns_soil() && super::ground_unworkable(ctx, &f.rect).is_some()
+}
+
 /// Whether someone `age` years old could earn the harvest wage (§8 17, fourth, slice 2; research
 /// 08-22 §1: the bylaws barred from gleaning anyone who could earn a penny a day): of an age to
 /// work for hire, as the content's work for hire allows.
@@ -247,6 +256,7 @@ impl Population {
                 ids.push(f.id);
                 // Only sheaves carried home are threshed; carrying is hired as reaping is.
                 if f.task(crop, day) == Some(FieldTask::Thresh)
+                    && !kept_off(ctx, f, FieldTask::Thresh)
                     && first.is_none_or(|(id, _)| f.id < id)
                 {
                     first = Some((f.id, fi));
@@ -339,7 +349,11 @@ impl Population {
                     }
                     sow += crate::farm::to_sow_h(f, crop);
                     ids.push(f.id);
-                    if first.is_none_or(|(id, _)| f.id < id) {
+                    // Its hours count against the window whatever today's weather; a hand is
+                    // offered only ground that can be worked today (ADR-0012 §5).
+                    if first.is_none_or(|(id, _)| f.id < id)
+                        && f.task(crop, day).is_none_or(|t| !kept_off(ctx, f, t))
+                    {
                         first = Some((f.id, fi));
                     }
                 }
@@ -556,7 +570,9 @@ impl Population {
                 let grace = Field::sheaves_grace_days(crop);
                 days = days.min((grace - (day - reaped) as f64).max(1.0));
                 ids.push(f.id);
-                if carry.is_none_or(|(r, id, _, _)| (reaped, f.id) < (r, id)) {
+                if !kept_off(ctx, f, FieldTask::Carry)
+                    && carry.is_none_or(|(r, id, _, _)| (reaped, f.id) < (r, id))
+                {
                     carry = Some((reaped, f.id, fi, h_per_kg));
                 }
                 continue;
@@ -569,7 +585,9 @@ impl Population {
             let ripe = f.ripe_day(crop);
             days = days.min((grace - (day - ripe) as f64).max(1.0));
             ids.push(f.id);
-            if first.is_none_or(|(r, id, _)| (ripe, f.id) < (r, id)) {
+            if !kept_off(ctx, f, FieldTask::Reap)
+                && first.is_none_or(|(r, id, _)| (ripe, f.id) < (r, id))
+            {
                 first = Some((ripe, f.id, fi));
             }
         }

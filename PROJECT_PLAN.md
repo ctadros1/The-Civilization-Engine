@@ -15639,6 +15639,64 @@ and M6a gives rivers a daily flow.
         to show. (d) *threshers hired early*: half are hired in the window's first third, where
         the deadline does not yet press; whether because sheaves are many or the wage is the
         reaping custom's share regardless; a read first, no change on the figure alone.
+        **(a) Read (2026-12-09; `claude/unsown-30a`, scratch diagnostics never merged: the
+        NUDGE counters with a probe log of steps, field work and seed set aside, and the probe's
+        `--unsown`, replaying each world's saves of years 45 to 50 of 47607406345 (`f8f0d250`,
+        identity 3c; each save is 1 April, day 90, inside the window) through the close at day
+        126; nothing changed):** the replay is exact (world 1 from year 45's save lived on to
+        year 46's: all 64 sections' digests but `meta` equal, simcheck against the run's
+        release). Six windows a world: prepared ground unsown at 60 of 65 settlement-closes,
+        56.75 ha in 227 fields, every one a quarter-hectare field, 37.3 ha of it already sown
+        (each prepared field's share sown, so 3.4 t of seed went into ground that lapsed whole,
+        about 56 kg a close); the counters' figures, about 1 ha a close and the able 1.7 to 3.7
+        h short of a 10-hour peak day by world, are near the run's (2.0 to 3.7). **Whose and
+        why, by field:** *closing mid-field with the holders at it*, 110 fields, 27.5 ha (79 %
+        sown on average, 6.2 h left each), their able members working 13.1 h that day (107 of
+        110 over 8 h) and sowing it; *prepared on the last two days and under half sown*, 45
+        fields, 11.25 ha (23 h left each, the holders at 14.1 h, all 45 over 8 h): the household
+        went on preparing, on the window's last morning, ground its hands could not sow by
+        midnight (world 1's two samples: Prepare urgency 4.8 and 5.6 at dawn, the work left over
+        the hands' hours, so about five days' work in one); *the last day unworkable*, 38
+        fields, 9.5 ha (rain or snow 20 hours or more of it); *a sliver*, 19 fields, 4.75 ha,
+        sown to 99.5 % or more (16 within 0.02 h of done), 13 of them brought there on the last
+        day by a session sized to finish the field that fell short, the sowing still in the
+        household's kept view and never finished; *not sown on the last day though it could
+        be*, 15 fields, 3.75 ha (90 % sown, 2.9 h left, the holders at 6.4 h; world 1's
+        household 923 left 1.4 h on a field 95 % sown, the option in its view all day at
+        urgency 0.08, and its people socialised and rested). **Seed:** no household held less
+        seed than its field's rest takes, in any of the 227 (the seed rules did not bind; the
+        protected seed and part-sown seed review do not reach the close). **Hire:** sowing was
+        offered on the last day for the holders of 82 of the 155 mid-field and late fields and
+        taken for 9, at a median 0.40 kg an hour (0.33 to 0.50, quartiles), against 2.5 to 3.8
+        for reaping; the settlements' other able had about 2.3 h of a peak day unworked each,
+        so the spare hours were neighbours', not the holders', and were offered at a wage they
+        did not take. One case in world 2 shows a hired hand sowing 11 h on a day too wet for
+        the household's own (hired field work does not ask the weather, ADR-0012 §5; one field
+        in 38). **With `8410954e` on top** (the twenty-ninth): 61 of 65 closes, 58.25 ha,
+        the same shares (mid-field 104 fields, late 55, wet 37, sliver 23, not sown 14), no
+        household short of seed: the fix does not bear on it. **Verdict:** the NUDGE's
+        condition holds in its letter, not its sense: ground is left at the close, but the
+        holders' hands are not idle, the seed is there, and the hours to spare are
+        neighbours', unhired at the custom's sowing wage. Three faults and two plausible
+        causes. *Faults:* a field part-sown at the close lapses whole, the seed already in it
+        and the crop it would grow lost (`Field::new_day`; seed goes in with the work in
+        proportion, `Field::work`, so the sown share is in the ground), two-thirds of the
+        ground counted; the sliver, a field done but for under a minute's work that is then
+        never finished (mechanism unread: a session's minutes are rounded to whole minutes,
+        `Field::work` finishes a stage only within 1e-6 h, and a remainder that small is not
+        then chosen); and preparing taken in the window's last days for ground that cannot be
+        sown before it closes (a household's own preparing asks the seed held,
+        not the hours left, where new ground asks both, `wants_new_field`). *Plausible:* the
+        weather, and a household sowing to the window's last evening (the plan is sized to the
+        window's hands). **Fix direction, not built:** the sliver first (small, a defect: a
+        field within a minute's work of sown is sown, or a session's minutes round up to the
+        work it finishes; a test, then a replay of these closes); then preparing in the window
+        taken only while preparing and sowing the field fit the hours the hands can give before
+        the close, as new ground's; the lapse of a part-sown field's sown share changes what a
+        field holds through the season (a stage or share kept in saves) and is the owner's,
+        with a research note on part-sown and late stands first. The sowing wage (the custom's share
+        of the field's whole expected crop over all its remaining hours, reaping and threshing
+        counted) is read with (d)'s threshing wage, not changed on this figure.
     31. *The thirtieth coverage pass* (backlog E; added 2026-12-06): the kernel changes taken
         onto verification since `42f06cdb` (the fourteenth, sixteenth, eighteenth, twentieth,
         twenty-first, third, twenty-seventh and twenty-eighth items above), each changed line

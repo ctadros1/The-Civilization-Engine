@@ -14933,6 +14933,57 @@ and M6a gives rivers a daily flow.
        arrivals tell what they left, so a household does not go to a place whose people are
        coming from it hungry (close to the brief's (b)). (d), weighing the goods left, would
        slow the spring swaps.
+       **Re-run with yearly saves (2026-12-09; homelab 48291158798 on `883bb6ed`, verification's
+       head with a save at each year's end; read by the probe's `--exodus` and `--trace`,
+       scratch `claude/m10-exodus` `3f188e28`; nothing changed):** the cascade appears again.
+       The yearly lines match the first run through year 8 and every move through year 9. The
+       head's changes show from year 9, and then Hazeldale and Elmbank traded households every
+       spring from year 11. In year 15, 355 people starved and the world fell from 638 to 290.
+       Of Hazeldale's 413 at the start of year 14, by the end of year 15 147 had starved at
+       home, 86 after going to Elmbank and 71 after going to Thornhollow.
+       **The replays do not follow the run.** A yearly save loaded and lived on in the release
+       build, as the demo was, gives the same path twice, but not the run's. From year 5's save,
+       two Stonefield households left the map on days 1925 and 1926, which the run never did.
+       A year later the replay held 756 people against the saved 826 (Stonefield 37 against
+       102, Sedgehollow 100 against 143), and 100 had starved against 42. Saving did not steer
+       the run: with a save each year, it matched the first run, which saved none. So a world
+       loaded on this head does not go on as it was going. World 3's replay on `896a952f` went
+       on exactly. This wants its own check before anything is read finely from a load.
+       The traces below are of sibling paths under the same rules, not the run's households.
+       **The doors.** In year 6's replay, 13 households went by the hungry hazard, 11 of them
+       Stonefield's (no food in stock, 25 days of seed a head, worn 0.33 to 0.65). 19 went by
+       the outlook, 13 of them Sedgehollow's (3.7 days of food a head and 14 of seed). In year
+       15's replay, to day 200, 79 households (269 people) went by the hazard and 75 (271) by
+       the outlook.
+       Those on the outlook held 3.4 days of food a head beside 39 days of seed, which neither
+       door counts (`stock_kcal` leaves out goods kept back). With the harvest more than 30
+       days off, the outlook weighs only the food in stock against the wait.
+       **What was left.** In year 6's replay, 32 households left 75 t: 32.8 t thatch, 28.2 t
+       stone, 8.5 t clay, 2.8 t timber, 0.6 t seed grain, and food for 1,089 person-days. The
+       812 t of the first read were the materials of homes, not food. In year 15 (each move's
+       five largest goods), the leavers left 92 t of coal, 87 t thatch, 34 t clay, 13 t stone
+       and 5.0 t of seed grain.
+       **The hosts' sowing.** At year 8's opening of the window in Sedgewick, the 32 households
+       moved in the year before (114 people) held 0.24 ha a head against the others' 0.51, and
+       8 kg of seed a head against 51. Planned 137 ha, begun 49.5. At the close it had sown
+       0.28 ha a head, and 22 of its 68 households sowed nothing; the controls sowed 0.42 to
+       0.48. Elmbank in year 10 was different. Its 44 newcomer households (146 people) held 84
+       ha and 6.3 t of seed at the opening, but sowed 0.26 ha a head against the others' 0.42,
+       and 10 of 38 sowed nothing. Hands allowed 187 ha against the 155 planned. So Sedgewick's
+       newcomers lacked ground and seed. Elmbank's held both and still sowed half, for a reason
+       these counts do not show.
+       **The protected seed among the dying.** 15 of the 100 starved in year 6's replay, and
+       35 of the 414 to day 200 in year 15's, died in a household holding seed (a median of
+       10 and 15 days a head). In year 15's replay, 386 of 410 had ground sown and 397 died
+       after day 125, most in June: they starved waiting for a harvest, with their store
+       eaten, given or left. The protection is a small part.
+       **Read as** the first read's cascade. In this world its door is as often the outlook,
+       read on food in stock alone, as the hungry hazard. The goods left are the house, and
+       the hosts' short sowing is newcomers without ground or seed (Sedgewick) or not sowing
+       what they hold (Elmbank, not explained). **Next:** a save-and-load continuity check (a
+       running world against its own save, loaded, over 60 days) before more is read from
+       replays. Then why Elmbank's newcomers did not sow what they held. The fix direction is
+       unchanged: the brief's (f) and (a), arrivals telling what they left, and (d).
     2. *The NUDGEs of 2026-11-19 to 21 against their revisit conditions* (records; small to
        medium; §8 33's sixth, which waited on the paired dashboards now read): fuel hoarding,
        iron by trade, the stubble bar's reach and fine, `LEAN_FUEL_DAYS`, the harvest bid, the

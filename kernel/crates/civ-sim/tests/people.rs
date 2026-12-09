@@ -2297,6 +2297,138 @@ fn a_household_hires_preparing_only_for_the_ground_its_seed_sows() {
     );
 }
 
+/// The first world at midnight with `days_left` days of the sowing window to run (1: its last
+/// day), its first household with a field of the crop left to one member, 30 years old (a full
+/// day's work an hour), with the seed and grain it needs; its fields all sown. Returns the world,
+/// the household, the member and the household's fields.
+fn alone_at_the_sowing(days_left: i64) -> (Sim, PermanentId, PermanentId, Vec<PermanentId>) {
+    let mut sim = new_world(3, 0);
+    let rules = sim.rules().clone();
+    let crop = rules.catalog.crops[rules.people.farm.crop].clone();
+    let left = |day: i64| {
+        i64::from(crop.sow_until_day) - day.rem_euclid(civ_core::time::DAYS_PER_YEAR) + 1
+    };
+    for _ in 0..400 {
+        let day = sim.now().day_index();
+        let held = sim
+            .land()
+            .fields
+            .iter()
+            .any(|f| usize::from(f.crop) == rules.people.farm.crop);
+        let midnight = until_hour(&sim, 0);
+        if held && midnight == 0 && crop.can_sow(day) && left(day) == days_left {
+            break;
+        }
+        sim.advance_minutes(if midnight == 0 { 24 * 60 } else { midnight })
+            .expect("advances");
+    }
+    let day = sim.now().day_index();
+    assert!(
+        crop.can_sow(day) && left(day) == days_left,
+        "{days_left} days of the sowing window left"
+    );
+    let hh = sim
+        .land()
+        .fields
+        .iter()
+        .filter(|f| usize::from(f.crop) == rules.people.farm.crop)
+        .map(|f| f.household)
+        .min()
+        .expect("a household with a field");
+    let now = sim.now();
+    let members = sim
+        .people()
+        .household(hh)
+        .map(|x| x.members.clone())
+        .expect("the household");
+    let worker = members
+        .iter()
+        .copied()
+        .max_by(|&a, &b| {
+            let age = |m| sim.people().person(m).map_or(0.0, |p| p.age_years(now));
+            age(a).total_cmp(&age(b)).then(b.cmp(&a))
+        })
+        .expect("a member");
+    for &m in members.iter().filter(|&&m| m != worker) {
+        sim.die_for_tests(m);
+    }
+    let fields: Vec<PermanentId> = {
+        let land = sim.land_mut_for_tests();
+        for f in land.fields.iter_mut().filter(|f| f.household == hh) {
+            f.stage = civ_land::FieldStage::Sown;
+            f.sown_day = day;
+            f.work_h = 0.0;
+            f.sheaves_kg = 0.0;
+        }
+        land.fields
+            .iter()
+            .filter(|f| f.household == hh)
+            .map(|f| f.id)
+            .collect()
+    };
+    let pop = sim.people_mut_for_tests();
+    if let Some((_, p)) = pop.people.iter_mut().find(|(_, p)| p.id == worker) {
+        p.born = civ_core::SimTime::from_minutes(now.minutes() - 30 * 365 * 1440);
+    }
+    if let Some((_, x)) = pop.households.iter_mut().find(|(_, x)| x.id == hh) {
+        x.stores[crop.seed_good] = 200.0;
+        x.stores[crop.good] = 2000.0;
+        x.stores_at = now;
+    }
+    pop.forget_views();
+    (sim, hh, worker, fields)
+}
+
+/// A field whose last sowing is a session's work is sown by it (plan §8 36, thirtieth (a)): on
+/// the window's last day, a household's field wants 100.3 minutes of its one member's sowing to
+/// be sown. Before, the session sized to finish it was rounded to 100 minutes, the field was left
+/// 0.005 h short of sown, nobody came back for so little, and at midnight it lapsed, its seed
+/// with it.
+#[test]
+fn a_field_whose_last_sowing_is_one_session_is_sown_by_it() {
+    let (mut sim, _, worker, fields) = alone_at_the_sowing(1);
+    let rules = sim.rules().clone();
+    let crop = rules.catalog.crops[rules.people.farm.crop].clone();
+    let field = fields[0];
+    let needed = {
+        let land = sim.land_mut_for_tests();
+        let f = land
+            .fields
+            .iter_mut()
+            .find(|f| f.id == field)
+            .expect("the field");
+        f.stage = civ_land::FieldStage::Prepared;
+        let needed = f.stage_work_h(&crop);
+        f.work_h = (needed - 100.3 / 60.0) as f32;
+        needed
+    };
+    sim.people_mut_for_tests().forget_views();
+    let pace = sim
+        .people()
+        .person(worker)
+        .map(|p| {
+            civ_agents::params::interpolate(&rules.people.capacity_by_age, p.age_years(sim.now()))
+        })
+        .expect("the worker");
+    assert!(
+        (pace - 1.0).abs() < 1e-9,
+        "a full hour's work an hour: {pace}"
+    );
+    sim.advance_minutes(24 * 60 - 1).expect("advances");
+    let f = sim
+        .land()
+        .fields
+        .iter()
+        .find(|f| f.id == field)
+        .expect("the field");
+    assert!(
+        f.stage == civ_land::FieldStage::Sown,
+        "{:?}, {:.6} h of {needed} h sown",
+        f.stage,
+        f.work_h
+    );
+}
+
 /// Hired sowing pays only from grain to spare (§8 21, twelfth, third slice; the coordinator's
 /// review of d5dd5b1): at the sowing the next harvest is months off, so a household short of hands
 /// pays its hands only from what it holds beyond the food that sees it to that harvest (the

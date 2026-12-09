@@ -39,10 +39,17 @@ fn main() -> ExitCode {
         .position(|a| a == "--live")
         .and_then(|i| args.get(i + 1))
         .and_then(|y| y.parse::<u32>().ok());
+    // `--check <save>`: after a trace, the save it should have reached, to compare against.
+    let check = args
+        .iter()
+        .position(|a| a == "--check")
+        .and_then(|i| args.get(i + 1))
+        .map(PathBuf::from);
     let saves: Vec<PathBuf> = args
         .iter()
         .filter(|a| !a.starts_with("--") && a.parse::<u32>().is_err())
         .map(PathBuf::from)
+        .filter(|p| Some(p) != check.as_ref())
         .collect();
     if saves.is_empty() {
         eprintln!("usage: yield_probe <save> [<save> ...]");
@@ -59,7 +66,7 @@ fn main() -> ExitCode {
         };
     }
     if let Some(days) = trace_days {
-        return match saves.first().map(|s| trace(s, days)) {
+        return match saves.first().map(|s| trace(s, days, check.as_deref())) {
             Some(Ok(())) => ExitCode::SUCCESS,
             Some(Err(e)) => {
                 eprintln!("yield_probe: {e}");
@@ -1184,7 +1191,7 @@ type Seen = (usize, f64, Option<PermanentId>, Option<PermanentId>, String);
 /// Lives `save` forward `days` days, day by day, printing each settlement's people, food and
 /// deaths, every move with the food of the household going, of the place it leaves and of the
 /// place it goes, and each settlement's food flows by month.
-fn trace(save: &Path, days: u32) -> Result<(), String> {
+fn trace(save: &Path, days: u32, check: Option<&Path>) -> Result<(), String> {
     use civ_agents::person::Flow;
     use civ_core::time::{DAYS_PER_YEAR, MINUTES_PER_DAY};
     let root = civ_content::find_content_root(Path::new(env!("CARGO_MANIFEST_DIR")))
@@ -1231,11 +1238,24 @@ fn trace(save: &Path, days: u32) -> Result<(), String> {
     let mut month_flows: BTreeMap<PermanentId, Vec<f64>> = BTreeMap::new();
     let mut tally = sim.people().giving_up_tally;
     let end = sim.now().day_index() + i64::from(days);
+    let goods = &content.catalog.goods;
+    let leave_at = content.people.params.household.leave_at_depletion;
+    // What the households that moved left, by good (stores before the day less those they
+    // arrived with), and by the door their decision came through.
+    let mut left_by_good = vec![0.0f64; goods.len()];
+    let mut doors: BTreeMap<String, (u32, u32)> = BTreeMap::new();
+    // The starved: how many, how many in a household holding seed, and that seed.
+    let (mut starved, mut starved_seed, mut starved_seed_kg) = (0u32, 0u32, 0.0f64);
     while sim.now().day_index() < end {
         // Before the day: each person's household, its food and settlement; each settlement's.
         let mut person: BTreeMap<PermanentId, Before> = BTreeMap::new();
         let mut detail: BTreeMap<PermanentId, String> = BTreeMap::new();
         let mut place: BTreeMap<PermanentId, (usize, f64)> = BTreeMap::new();
+        // Each household's stores, stock and seed in days a head, and mean depletion; and each
+        // person's household seed, kg.
+        type Held = (Vec<f64>, f64, f64, f64);
+        let mut held: BTreeMap<PermanentId, Held> = BTreeMap::new();
+        let mut seed_of: BTreeMap<PermanentId, f64> = BTreeMap::new();
         for (_, h) in sim.people().households.iter() {
             if h.members.is_empty() {
                 continue;
@@ -1259,6 +1279,17 @@ fn trace(save: &Path, days: u32) -> Result<(), String> {
                 if f.stage == civ_land::fields::FieldStage::Sown {
                     sown_ha += f.area_ha();
                 }
+            }
+            let worn = h
+                .members
+                .iter()
+                .filter_map(|m| sim.people().person(*m))
+                .map(|p| civ_agents::population::depleted(p, sim.now(), &content.people.params))
+                .sum::<f64>()
+                / h.members.len() as f64;
+            held.insert(h.id, (stores.clone(), stock, seed, worn));
+            for &m in &h.members {
+                seed_of.insert(m, seed * n / 3340.0);
             }
             for &m in &h.members {
                 person.insert(m, (h.id, h.members.len(), k, h.settlement));
@@ -1295,6 +1326,7 @@ fn trace(save: &Path, days: u32) -> Result<(), String> {
         let pop = sim.people();
         // Moves today, grouped by the household left.
         let mut moved: BTreeMap<PermanentId, Seen> = BTreeMap::new();
+        let mut mover: BTreeMap<PermanentId, PermanentId> = BTreeMap::new();
         let mut died: BTreeMap<(String, String), u32> = BTreeMap::new();
         for r in pop.records.values() {
             if let Some((t, cause)) = r.died
@@ -1313,6 +1345,12 @@ fn trace(save: &Path, days: u32) -> Result<(), String> {
                     .get(&r.id)
                     .map_or(-1.0, |p| p.2 / (p.1 as f64 * daily));
                 if cause == civ_agents::Cause::Starvation {
+                    starved += 1;
+                    let kg = seed_of.get(&r.id).copied().unwrap_or(0.0);
+                    if kg > 0.5 {
+                        starved_seed += 1;
+                        starved_seed_kg += kg;
+                    }
                     println!(
                         "{}-{} starved {}: {}",
                         t.day_index().div_euclid(DAYS_PER_YEAR),
@@ -1341,6 +1379,7 @@ fn trace(save: &Path, days: u32) -> Result<(), String> {
                 )
                 && let Some(&(h, n, k, from)) = person.get(&r.id)
             {
+                mover.entry(h).or_insert(r.id);
                 moved.entry(h).or_insert((
                     n,
                     k / (n as f64 * daily),
@@ -1350,15 +1389,67 @@ fn trace(save: &Path, days: u32) -> Result<(), String> {
                 ));
             }
         }
-        for (n, d, from, to, why) in moved.values() {
+        for (h, (n, d, from, to, why)) in &moved {
             let at = |s: &Option<PermanentId>| {
                 s.and_then(|s| place.get(&s))
                     .map_or(String::from("-"), |(p, k)| {
                         format!("{p} people {:.0} days", k / ((*p).max(1) as f64 * daily))
                     })
             };
+            // The door its decision came through, from the night before: the hungry hazard's
+            // (out of food, worn to `leave_at_depletion`) or the outlook's (food in hand).
+            let mut door = String::from("-");
+            let mut gone = String::new();
+            if let Some((stores, stock, seed, worn)) = held.get(h) {
+                door = if *stock < 1.0 {
+                    if *worn >= leave_at {
+                        "hungry hazard".into()
+                    } else {
+                        "out of food, not worn".into()
+                    }
+                } else {
+                    "outlook".into()
+                };
+                // What it holds now, where it went, against what it held.
+                let now = mover
+                    .get(h)
+                    .and_then(|m| pop.person(*m))
+                    .and_then(|p| pop.household(p.household))
+                    .map(|x| {
+                        civ_agents::population::stores_now(
+                            x,
+                            sim.now(),
+                            &content.people.params,
+                            goods,
+                        )
+                    })
+                    .unwrap_or_else(|| vec![0.0; goods.len()]);
+                let mut lost: Vec<(f64, usize)> = Vec::new();
+                for (g, kg) in stores.iter().enumerate() {
+                    let l = (kg.max(0.0) - now.get(g).copied().unwrap_or(0.0)).max(0.0);
+                    if why == "Moved" {
+                        left_by_good[g] += l;
+                    }
+                    if l > 0.5 {
+                        lost.push((l, g));
+                    }
+                }
+                lost.sort_by(|a, b| b.0.total_cmp(&a.0));
+                gone = format!(
+                    "; stock {stock:.1} days, seed {seed:.0} days, worn {worn:.2}; left {}",
+                    lost.iter()
+                        .take(5)
+                        .map(|(kg, g)| format!("{} {kg:.0} kg", goods[*g].name))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                );
+                let e = doors.entry(door.clone()).or_default();
+                e.0 += 1;
+                e.1 += *n as u32;
+            }
             println!(
-                "{label} move {why}: household of {n} with {d:.0} days a head, {} ({}) -> {} ({})",
+                "{label} move {why} ({door}): household of {n} with {d:.0} days a head, {} ({}) \
+                 -> {} ({}){gone}",
                 place_name(&sim, *from),
                 at(from),
                 place_name(&sim, *to),
@@ -1477,6 +1568,156 @@ fn trace(save: &Path, days: u32) -> Result<(), String> {
                 );
             }
         }
+        // At the sowing window's opening and close, and after it: what each settlement's
+        // households sowed, newcomers (moved in within the year) against those already there,
+        // with the ground they hold, their seed and their plans.
+        if let Some(crop) = content.catalog.crops.get(content.people.params.farm.crop)
+            && [
+                i64::from(crop.sow_from_day),
+                i64::from(crop.sow_until_day) + 1,
+                i64::from(crop.sow_until_day) + 30,
+            ]
+            .contains(&doy)
+        {
+            println!("== sowing at day {doy} ({label})");
+            for s in &sim.land().settlements {
+                // (households, people, ha held, ha sown, seed kg, with nothing sown)
+                let mut part = [[0.0f64; 6]; 2];
+                for (_, h) in pop.households.iter() {
+                    if h.settlement != Some(s.id) || h.members.is_empty() {
+                        continue;
+                    }
+                    let since = h
+                        .members
+                        .iter()
+                        .filter_map(|m| pop.records.get(m)?.residence.last())
+                        .filter(|st| st.why == civ_agents::ResidenceWhy::Moved)
+                        .map(|st| st.since.day_index())
+                        .max();
+                    let new = since.is_some_and(|d| day - d < DAYS_PER_YEAR);
+                    let st = civ_agents::population::stores_now(
+                        h,
+                        sim.now(),
+                        &content.people.params,
+                        goods,
+                    );
+                    let (mut ha, mut sown) = (0.0, 0.0);
+                    for f in sim.land().fields.iter().filter(|f| f.household == h.id) {
+                        ha += f.area_ha();
+                        if matches!(
+                            f.stage,
+                            civ_land::fields::FieldStage::Sown
+                                | civ_land::fields::FieldStage::Reaped
+                        ) {
+                            sown += f.area_ha();
+                        }
+                    }
+                    let p = &mut part[usize::from(new)];
+                    p[0] += 1.0;
+                    p[1] += h.members.len() as f64;
+                    p[2] += ha;
+                    p[3] += sown;
+                    p[4] += civ_agents::person::reserve_food_kcal(&st, goods) / 3340.0;
+                    p[5] += f64::from(u8::from(sown <= 0.0));
+                }
+                if part[0][0] + part[1][0] == 0.0 {
+                    continue;
+                }
+                for (i, who) in ["there before", "newcomers"].iter().enumerate() {
+                    let p = part[i];
+                    if p[0] == 0.0 {
+                        continue;
+                    }
+                    println!(
+                        "  {:<11} {who}: {} hh {} people; {:.1} ha held, {:.1} ha sown ({:.2} a \
+                         head); seed {:.0} kg; {} hh with nothing sown",
+                        s.name,
+                        p[0],
+                        p[1],
+                        p[2],
+                        p[3],
+                        p[3] / p[1].max(1.0),
+                        p[4],
+                        p[5]
+                    );
+                }
+                plan_parts(&sim, &content, s.id);
+            }
+        }
+    }
+    println!("== trace's moves by door (households, people): {doors:?}");
+    let mut left: Vec<(f64, usize)> = left_by_good
+        .iter()
+        .enumerate()
+        .map(|(g, kg)| (*kg, g))
+        .filter(|x| x.0 > 0.5)
+        .collect();
+    left.sort_by(|a, b| b.0.total_cmp(&a.0));
+    println!(
+        "== left by moving households: {:.0} kg; food {:.0} person-days: {}",
+        left.iter().map(|x| x.0).sum::<f64>(),
+        left.iter()
+            .map(|(kg, g)| kg * goods[*g].kcal_per_kg)
+            .sum::<f64>()
+            / daily,
+        left.iter()
+            .take(15)
+            .map(|(kg, g)| format!("{} {kg:.0}", goods[*g].name))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    println!(
+        "== starved {starved}; in a household holding seed {starved_seed} ({starved_seed_kg:.0} \
+         kg a member summed)"
+    );
+    if let Some(next) = check {
+        let other =
+            persist::load(next, &content).map_err(|e| format!("{}: {e}", next.display()))?;
+        let print = |what: &str, s: &Sim| {
+            let pop = s.people();
+            let kcal: f64 = pop
+                .households
+                .iter()
+                .map(|(_, h)| household_kcal(s, &content, h))
+                .sum();
+            let worn: f64 = pop
+                .households
+                .iter()
+                .flat_map(|(_, h)| h.members.iter())
+                .filter_map(|m| pop.person(*m))
+                .map(|p| civ_agents::population::depleted(p, s.now(), &content.people.params))
+                .sum();
+            let by: Vec<String> = s
+                .land()
+                .settlements
+                .iter()
+                .map(|x| {
+                    let n: usize = pop
+                        .households
+                        .iter()
+                        .filter(|(_, h)| h.settlement == Some(x.id))
+                        .map(|(_, h)| h.members.len())
+                        .sum();
+                    format!("{} {n}", x.name)
+                })
+                .collect();
+            println!(
+                "== check {what}: {}; living {}, households {}, records {}, chronicle {}, food \
+                 {:.6e} kcal, depletion summed {worn:.6}; {}",
+                s.date(),
+                pop.living(),
+                pop.households
+                    .iter()
+                    .filter(|(_, h)| !h.members.is_empty())
+                    .count(),
+                pop.records.len(),
+                pop.chronicle.len(),
+                kcal,
+                by.join(", ")
+            );
+        };
+        print("traced", &sim);
+        print("saved ", &other);
     }
     Ok(())
 }

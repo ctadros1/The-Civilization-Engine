@@ -145,30 +145,51 @@ impl Population {
     }
 
     /// Whether gleaning resource `r` at `target` is gleaning polity `pi`'s own stubble (§8 19,
-    /// seventh; research 08-22 §1): a field held by one of its households lies within the
-    /// gathering's block, whose gleanings these are.
+    /// seventh; §8 36, thirtieth (c); research 08-22 §1: the bylaws were the place's own, binding
+    /// its own fields' stubble): its households hold at least half the field area within the
+    /// gathering's block, whose gleanings these are. A block mostly a neighbour's is not the
+    /// polity's to keep. Ties go to the polity: on a block shared half and half, the bar binds.
+    /// A block with no field is no one's stubble.
     pub(super) fn own_stubble(&self, ctx: &Ctx, pi: usize, r: usize, target: Target) -> bool {
+        self.own_stubble_share(ctx, pi, r, target) >= 0.5
+    }
+
+    /// The share of the field area within the gathering block of resource `r` at `target` that
+    /// polity `pi`'s households work, counting the fields whose centres lie in the block; 0 with
+    /// no field there. The share the NUDGE revisits' counters read (§8 36, twelfth (c)). One pass
+    /// over the world's fields for each gleaning option the bar weighs, as the bar's reach made
+    /// before on any block without the polity's field (it stopped at the first such field
+    /// otherwise), so it is computed there, with nothing kept between weighings.
+    pub(super) fn own_stubble_share(&self, ctx: &Ctx, pi: usize, r: usize, target: Target) -> f64 {
         let Target::Patch(centre) = target else {
-            return false;
+            return 0.0;
         };
         let Some(res) = ctx.land_params.resources.get(r) else {
-            return false;
+            return 0.0;
         };
         let patches = &ctx.land.patches;
         let cols = patches.cols.max(1);
         let k = res.range_patches;
         let (cx, cy) = (centre % cols, centre / cols);
-        ctx.land.fields.iter().any(|f| {
+        let (mut all, mut own) = (0.0, 0.0);
+        for f in &ctx.land.fields {
             let (x, y) = f.rect.centre_m();
             let fp = patches.of_point(x, y) as u32;
             let (fx, fy) = (fp % cols, fp / cols);
-            fx.abs_diff(cx) <= k
-                && fy.abs_diff(cy) <= k
-                && self
-                    .household(f.household)
-                    .and_then(|x| x.settlement)
-                    .is_some_and(|s| self.polities[pi].holds(Some(s)))
-        })
+            if fx.abs_diff(cx) > k || fy.abs_diff(cy) > k {
+                continue;
+            }
+            let a = f.area_ha();
+            all += a;
+            if self
+                .household(f.household)
+                .and_then(|x| x.settlement)
+                .is_some_and(|s| self.polities[pi].holds(Some(s)))
+            {
+                own += a;
+            }
+        }
+        if all > 0.0 { own / all } else { 0.0 }
     }
 
     /// Person `h` of `hh`, who could earn the harvest wage and knows a law keeping the stubble,

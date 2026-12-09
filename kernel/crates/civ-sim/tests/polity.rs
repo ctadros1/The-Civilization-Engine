@@ -2001,6 +2001,183 @@ fn the_stubble_fine_is_weighed_at_the_findings_its_polity_s_record_shows() {
     }
 }
 
+/// The stubble bar binds only on a block whose field area the polity's own households hold the
+/// larger share of (plan §8 36, thirtieth (c); §9 "NUDGE: the stubble bar's reach"; research
+/// 08-22 §1: the bylaws were the place's own, binding its own fields' stubble). Two settlements,
+/// a law keeping the stubble in force in the first, known to one of its households who could
+/// earn the harvest wage. A field of that household and one of a household of the second are
+/// laid on ground with no other field near: where the neighbour's field is the larger, two
+/// thirds of the block, the gleaner is not barred; where the polity's is, they are; and at
+/// exactly half each the tie goes to the polity, and the bar binds. Ground with the neighbour's
+/// field alone is not the polity's either.
+#[test]
+fn the_stubble_bar_binds_only_where_the_polity_holds_the_larger_share_of_the_block_s_fields() {
+    use civ_agents::polity::{IssueKind, Sanction};
+    let mut sim = Sim::create_for_tests(
+        &NewWorld {
+            name: "Neighbours".to_owned(),
+            seed: 5,
+            preset_id: PRESET.to_owned(),
+            size_cells: 768,
+            band_size: 30,
+            neighbours: vec![30],
+            neighbours_known: true,
+            regime_id: String::new(),
+        },
+        content(),
+        [7; 16],
+    )
+    .expect("generates");
+    sim.advance_minutes(30 * DAY).expect("advances");
+    let now = sim.now();
+    let settlement_of =
+        |sim: &Sim, h: civ_core::PermanentId| sim.people().household(h).and_then(|x| x.settlement);
+    let (ours, theirs) = {
+        let p = &sim.people().polities;
+        let theirs = p
+            .iter()
+            .position(|x| x.settlement != p[0].settlement)
+            .expect("two settlements, a polity each");
+        (0, theirs)
+    };
+    let (a, b) = (
+        sim.people().polities[ours].settlement,
+        sim.people().polities[theirs].settlement,
+    );
+    // Our field, and the neighbour's, each a household's that works it.
+    let field_of = |sim: &Sim, s: civ_core::PermanentId| {
+        sim.land()
+            .fields
+            .iter()
+            .position(|f| settlement_of(sim, f.household) == Some(s))
+    };
+    let our_field = field_of(&sim, a).expect("a field of our polity's households");
+    let their_field = field_of(&sim, b).expect("a field of the neighbour's households");
+    let household = sim.land().fields[our_field].household;
+    let gleaner = sim
+        .people()
+        .household(household)
+        .expect("its household")
+        .members
+        .iter()
+        .copied()
+        .find(|&m| {
+            sim.people()
+                .person(m)
+                .is_some_and(|p| (20.0..=60.0).contains(&p.age_years(now)))
+        })
+        .expect("someone of an age to work for hire");
+    // The law in force at our polity, known to all.
+    let policy = sim
+        .rules()
+        .catalog
+        .policies
+        .iter()
+        .position(|d| d.kind == PolicyKind::KeepStubble)
+        .expect("the stubble law") as u16;
+    let law_id = civ_core::PermanentId::from_raw(sim.ids().peek_next() + 1_000_000).expect("id");
+    {
+        let pop = sim.people_mut_for_tests();
+        let mut known: Vec<_> = pop.people.iter().map(|(_, p)| (p.id, 0)).collect();
+        known.sort_unstable();
+        pop.polities[ours].laws.push(Law {
+            id: law_id,
+            policy,
+            kind: PolicyKind::KeepStubble,
+            levy_share: 0.0,
+            holder: None,
+            relief_days: 0.0,
+            sanction: Sanction::default(),
+            hours: (0, 0),
+            status: LawStatus::InForce,
+            sponsor: gleaner,
+            proposed: now,
+            issue: IssueKind::FoodShort,
+            meets_day: now.day_index(),
+            decided: Some(now),
+            outcome: Some(Outcome::Passed),
+            eligible: 0,
+            stances: Vec::new(),
+            known,
+            compliance: Default::default(),
+            watch: Default::default(),
+            body: None,
+            ends: None,
+            agreement: None,
+            target: None,
+        });
+    }
+    let points = sim.with_ctx_for_tests(|pop, ctx| pop.stubble_points_for_tests(ctx, gleaner));
+    assert!(points.is_some(), "the gleaner weighs the law");
+    let rules = sim.rules().clone();
+    let glean = rules
+        .catalog
+        .activities
+        .iter()
+        .position(|x| x.id == "core:activity/glean")
+        .expect("gleaning") as u16;
+    let r = rules
+        .land
+        .resources
+        .iter()
+        .position(|x| x.id == "gleanings")
+        .expect("gleanings");
+    let k = rules.land.resources[r].range_patches;
+    // Ground with no field within two blocks of it.
+    let patches = sim.land().patches.clone();
+    let cols = patches.cols;
+    let field_patches: Vec<u32> = sim
+        .land()
+        .fields
+        .iter()
+        .map(|f| {
+            let (x, y) = f.rect.centre_m();
+            patches.of_point(x, y) as u32
+        })
+        .collect();
+    let at = (0..cols * patches.rows)
+        .find(|&p| {
+            (p % cols) > 2 * k
+                && (p / cols) > 2 * k
+                && field_patches.iter().all(|&f| {
+                    (f % cols).abs_diff(p % cols) > 2 * k || (f / cols).abs_diff(p / cols) > 2 * k
+                })
+        })
+        .expect("ground with no field");
+    // Field `i` laid `w` by `h` cm with its centre in patch `at`.
+    let lay = |sim: &mut Sim, i: usize, w: i32, h: i32| {
+        let (x, y) = patches.centre_m(at as usize);
+        let rect = &mut sim.land_mut_for_tests().fields[i].rect;
+        (rect.x, rect.y, rect.w, rect.h) =
+            ((x * 100.0) as i32 - w / 2, (y * 100.0) as i32 - h / 2, w, h);
+    };
+    let binds = |sim: &mut Sim| {
+        sim.with_ctx_for_tests(|pop, ctx| {
+            pop.stubble_binds_for_tests(ctx, gleaner, glean, civ_agents::Target::Patch(at))
+        })
+    };
+    // The neighbour's field alone: not our stubble.
+    lay(&mut sim, their_field, 5_000, 5_000);
+    assert!(!binds(&mut sim), "the neighbour's field alone");
+    // Ours a quarter hectare, theirs half: we hold a third of the block.
+    lay(&mut sim, our_field, 5_000, 5_000);
+    lay(&mut sim, their_field, 5_000, 10_000);
+    assert!(
+        !binds(&mut sim),
+        "where the neighbour's fields are the larger share, the bar does not bind"
+    );
+    // Ours half a hectare, theirs a quarter: we hold two thirds.
+    lay(&mut sim, our_field, 5_000, 10_000);
+    lay(&mut sim, their_field, 5_000, 5_000);
+    assert!(
+        binds(&mut sim),
+        "where our fields are the larger share, it binds"
+    );
+    // A quarter each: the tie goes to the polity.
+    lay(&mut sim, our_field, 5_000, 5_000);
+    assert!(binds(&mut sim), "at exactly half, it binds");
+}
+
 /// A breach of the stubble law heard as a case (§8 19, seventh, slice 2; research 08-22 §1, §4: the
 /// bylaws' breaches came before the manor court, and their fines went to the court or the common
 /// purse): one who could earn gleans the polity's own stubble knowing the law; a neighbour gleaning

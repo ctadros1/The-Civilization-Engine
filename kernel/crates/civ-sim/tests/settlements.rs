@@ -2844,7 +2844,19 @@ fn a_household_gone_to_fed_kin_walks_back_to_reap_the_crop_it_sowed() {
     // in the first and more ties there and a second raid heard of at home, moves to it on day 82.
     // The move reviews both settlements' land, and the field, vacant ground under this regime,
     // is taken up by a household short of land: the people who sowed it.
-    sim.advance_minutes(33 * 24 * 60).expect("lives");
+    // Since 2026-12-09 they are read on the day the crop is in, at 78 days at the latest: with a
+    // session sized to finish a task doing all of it (§9, "The sliver and late preparing at the
+    // sowing window's close"), this world's field is reaped on day 62 and threshed by day 76,
+    // and on day 77 the land review gives the vacant ground to the people who sowed it.
+    for _ in 0..33 {
+        sim.advance_minutes(24 * 60).expect("lives");
+        if theirs
+            .iter()
+            .all(|&(id, _)| field(&sim, id).left_by.is_none())
+        {
+            break;
+        }
+    }
     let pop = sim.people();
     let mut grain = 0.0;
     let mut households: Vec<civ_core::PermanentId> = Vec::new();

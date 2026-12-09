@@ -1631,8 +1631,16 @@ pub fn candidates(
                     Reason::Effort,
                     -w.w_effort * (def.par - 1.0).max(0.0) * hours * f.sleep_pressure,
                 );
+                // A session sized to finish the task is rounded up to the whole minute that
+                // finishes it: rounded to the nearest, it fell up to half a minute short, and the
+                // sliver left was never come back to (plan §8 36, thirtieth (a)).
+                let whole = if minutes >= needed {
+                    minutes.ceil()
+                } else {
+                    minutes.round()
+                };
                 let work = Step::Work {
-                    minutes: minutes.round().max(1.0) as u32,
+                    minutes: whole.max(1.0) as u32,
                 };
                 let steps = if field.at_home {
                     let mut steps = walk_home_first(f);
@@ -3427,6 +3435,74 @@ mod tests {
                 .iter()
                 .any(|t| t.reason == Reason::Deadline)
         );
+    }
+
+    /// A session sized to finish a field's task does all of it (plan §8 36, thirtieth (a)): the
+    /// minutes it needs at the worker's pace are rounded up, not to the nearest. Before, 127.3
+    /// minutes were rounded to 127, and the work fell 0.0035 h short of the stage, a sliver nobody
+    /// came back to, so a field sown but for it lapsed at the window's close.
+    #[test]
+    fn a_session_sized_to_finish_a_field_does_all_its_work() {
+        let defs = vec![activity("sow", Behavior::Farm, Vec::new(), 1.0)];
+        let shop = Workshop {
+            free_tools: &[],
+            held_tools: &[],
+            best_make: &|_, _| Err((Reason::NoMaterials, None)),
+            makes_tool: &|_| false,
+            knows: &|_| true,
+        };
+        let pace = 0.7;
+        let f = Facts {
+            capacity: pace,
+            ..facts()
+        };
+        for needed in [127.3, 127.5, 127.9, 128.0, 45.2, 239.6] {
+            let hours_left = needed * pace / 60.0;
+            let option = FieldOption {
+                hours_left,
+                ..field()
+            };
+            let (cands, excluded) = candidates(
+                &defs,
+                &weights(),
+                &f,
+                &limits(),
+                &|_| None,
+                &|_| Ok(option),
+                None,
+                &|| None,
+                &|| None,
+                &|| Err(Reason::NoReport),
+                &|| None,
+                Err(Reason::Built),
+                &shop,
+                &|| Err(Reason::NoProblem),
+                &|| Err(Reason::WouldNotTake),
+                &Vec::new,
+            );
+            let sow = cands
+                .iter()
+                .find(|c| c.scored.def == 0)
+                .unwrap_or_else(|| panic!("a session to sow: {excluded:?}"));
+            let worked: u32 = sow
+                .steps
+                .iter()
+                .map(|s| match s {
+                    Step::Work { minutes } => *minutes,
+                    _ => 0,
+                })
+                .sum();
+            let done = f64::from(worked) / 60.0 * pace;
+            assert!(
+                done + 1e-9 >= hours_left,
+                "{worked} minutes do {done:.6} h of {hours_left:.6} h left ({needed} minutes needed)"
+            );
+            // Rounded up only to the minute that finishes it, and never past the authored range.
+            assert!(
+                f64::from(worked) < needed.max(30.0) + 1.0 && worked <= 240,
+                "{worked} minutes for {needed} needed"
+            );
+        }
     }
 
     #[test]

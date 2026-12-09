@@ -188,6 +188,12 @@ pub struct NudgeCounters {
     pub runs: [Runs; 2],
     /// Per year, the households held back at least once, and those held back in their trade.
     pub held_years: BTreeMap<i64, (BTreeSet<PermanentId>, BTreeSet<PermanentId>)>,
+    /// Per heated recipe (by index in the catalog's recipes): [weighed, held back and not
+    /// begun, held back and cut short], household-recipe-days.
+    pub by_recipe: BTreeMap<usize, [u64; 3]>,
+    /// The recipes' names as printed (their content ids without `core:recipe/`), set as each is
+    /// first weighed.
+    pub recipe_names: BTreeMap<usize, String>,
     /// Per household (or other holder), the last day it sold or bartered fuel.
     pub fuel_out: BTreeMap<PermanentId, i64>,
     /// (b) Household-quarters with fuel kept for open works: what the keep asked, what was held
@@ -275,11 +281,14 @@ impl NudgeCounters {
         self.heat_weighed += 1;
         let (t, k) = (usize::from(w.trade), w.kind.min(3));
         self.heat_by[t][k] += 1;
+        let per = self.by_recipe.entry(w.recipe).or_default();
+        per[0] += 1;
         if let Some(s) = w.short {
             let i = usize::from(s == HeatShort::CutShort);
             self.heat_short[i][usize::from(w.sold)][usize::from(w.held)] += 1;
             if w.held {
                 self.held_by[i][t][k] += 1;
+                per[1 + i] += 1;
             }
         }
         if !w.held {
@@ -512,7 +521,7 @@ impl NudgeCounters {
              and those the hearth's keep held back, by kind; {}; {}; runs of consecutive days a \
              household and recipe stayed held back: {}; {}; households held back at least once \
              in a year, over {} years with any: {} (ever {}), in their trade {} (ever {}); by \
-             year (all/in trade) {}",
+             year (all/in trade) {}; {}",
             side(
                 1,
                 "the household's trade (an open firm of its own makes the output)"
@@ -529,7 +538,61 @@ impl NudgeCounters {
                 .iter()
                 .map(|(y, (a, t))| format!("{y}:{}/{}", a.len(), t.len()))
                 .collect::<Vec<_>>()
-                .join(" ")
+                .join(" "),
+            self.words_by_recipe()
+        )
+    }
+
+    /// Most recipes [`Self::words_by_recipe`] names one by one.
+    pub const TOP_RECIPES: usize = 8;
+
+    /// The thirtieth's (b) by recipe: the [`Self::TOP_RECIPES`] most held back (held back and
+    /// not begun or cut short; ties by most weighed, then by index), each with its weighings and
+    /// the two held back, and the rest summed.
+    pub fn words_by_recipe(&self) -> String {
+        let mut rows: Vec<(usize, [u64; 3])> =
+            self.by_recipe.iter().map(|(&r, &c)| (r, c)).collect();
+        rows.sort_by(|a, b| {
+            (b.1[1] + b.1[2])
+                .cmp(&(a.1[1] + a.1[2]))
+                .then(b.1[0].cmp(&a.1[0]))
+                .then(a.0.cmp(&b.0))
+        });
+        let n = |c: &[u64; 3]| {
+            format!(
+                "weighed {}, held back not begun {}, cut short {}",
+                c[0], c[1], c[2]
+            )
+        };
+        let mut parts: Vec<String> = rows
+            .iter()
+            .take(Self::TOP_RECIPES)
+            .map(|(r, c)| {
+                let name = self
+                    .recipe_names
+                    .get(r)
+                    .cloned()
+                    .unwrap_or_else(|| format!("recipe {r}"));
+                format!("{name} ({})", n(c))
+            })
+            .collect();
+        let rest = &rows[rows.len().min(Self::TOP_RECIPES)..];
+        if !rest.is_empty() {
+            let mut sum = [0u64; 3];
+            for (_, c) in rest {
+                for (s, v) in sum.iter_mut().zip(c) {
+                    *s += v;
+                }
+            }
+            parts.push(format!("the other {} recipes ({})", rest.len(), n(&sum)));
+        }
+        format!(
+            "by recipe, most held back first: {}",
+            if parts.is_empty() {
+                "none".to_owned()
+            } else {
+                parts.join("; ")
+            }
         )
     }
 
@@ -654,6 +717,64 @@ mod tests {
             words.contains("longest 8 days, 1 of 7 days or more"),
             "{words}"
         );
+    }
+
+    #[test]
+    fn recipes_print_the_most_held_back_first_and_the_rest_summed() {
+        let mut n = NudgeCounters::default();
+        assert!(n.words().contains("by recipe, most held back first: none"));
+        // Recipe r is weighed by r + 1 households a day, held back (not begun) by r of them; the
+        // last also once cut short.
+        for r in 0..10usize {
+            n.recipe_names.insert(r, format!("r{r}"));
+            for x in 0..=r {
+                let h = PermanentId::from_raw(x as u64 + 1).expect("an id");
+                let held = x < r;
+                n.heat(
+                    h,
+                    0,
+                    Weighed {
+                        recipe: r,
+                        short: held.then_some(HeatShort::NotBegun),
+                        sold: false,
+                        held,
+                        trade: false,
+                        kind: 3,
+                    },
+                );
+            }
+        }
+        n.heat_seen.clear();
+        let h = PermanentId::from_raw(99).expect("an id");
+        let cut = Weighed {
+            recipe: 9,
+            short: Some(HeatShort::CutShort),
+            sold: false,
+            held: true,
+            trade: true,
+            kind: 3,
+        };
+        n.heat(h, 1, cut);
+        let words = n.words_by_recipe();
+        assert!(
+            words.starts_with(
+                "by recipe, most held back first: r9 (weighed 11, held back not begun 9, cut \
+                 short 1); r8 (weighed 9, held back not begun 8, cut short 0); r7"
+            ),
+            "{words}"
+        );
+        // Eight named (r9 to r2); r1 and r0 summed.
+        assert!(
+            words.contains("; r2 (weighed 3, held back not begun 2"),
+            "{words}"
+        );
+        assert!(
+            words
+                .ends_with("; the other 2 recipes (weighed 3, held back not begun 1, cut short 0)"),
+            "{words}"
+        );
+        assert!(!words.contains("r1 ("), "{words}");
+        assert!(n.words().contains(&words), "{words}");
     }
 
     #[test]

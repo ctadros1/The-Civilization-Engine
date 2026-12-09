@@ -6864,6 +6864,12 @@ impl Population {
                 let r = ctx.catalog.recipes.get(recipe);
                 let trade = r.is_some_and(|r| r.outputs.iter().any(|(g, _)| lines.contains(g)));
                 let kind = r.map_or(3, |r| crate::nudges::kind_of(&ctx.catalog.goods, r));
+                if let Some(r) = r
+                    && !self.nudges.recipe_names.contains_key(&recipe)
+                {
+                    let name = r.id.strip_prefix("core:recipe/").unwrap_or(&r.id);
+                    self.nudges.recipe_names.insert(recipe, name.to_owned());
+                }
                 let w = crate::nudges::Weighed {
                     recipe,
                     short,

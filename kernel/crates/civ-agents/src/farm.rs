@@ -1325,6 +1325,8 @@ mod tests {
         // In the window (days 80 to 125), 0.2 of 0.5 ha sown: the seed for the other 0.3.
         assert!((kept(0.5, 0.2, 100).expect("plans") - 27.0).abs() < 1e-9);
         assert_eq!(kept(0.5, 0.5, 100), Some(0.0), "all of it sown");
+        // More sown than it plans now (a plan cut since it sowed): none, not less than none.
+        assert_eq!(kept(0.5, 0.8, 100), Some(0.0), "more sown than planned");
         // Past the window, ground sown: none, however much of the plan is unsown.
         assert_eq!(kept(0.5, 0.2, 126), Some(0.0));
         assert_eq!(kept(0.5, 0.5, 200), Some(0.0));

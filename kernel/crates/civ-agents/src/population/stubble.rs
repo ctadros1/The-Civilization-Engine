@@ -16,7 +16,8 @@ use crate::polity::{LawStatus, PolicyKind};
 /// Findings of a breach a year that a household whose able glean on against a law keeping the
 /// stubble expects to owe the law's fine for (§8 20, seventh; research 08-22 §4: the bylaws were
 /// kept by the manor court, which fined those presented at its sitting): one, the harvest's
-/// gleaning heard once. A design prior.
+/// gleaning heard once. A design prior, weighed only where the polity's own record has no breach
+/// (§8 36, thirteenth; `Population::stubble_findings_a_year`).
 pub const STUBBLE_FINDINGS_A_YEAR: f64 = 1.0;
 
 impl Population {
@@ -68,6 +69,34 @@ impl Population {
         held.iter()
             .map(|&(h, a, o)| (h, able * o / others, a))
             .collect()
+    }
+
+    /// Findings a year that a household of polity `pi` whose able glean on against a law keeping
+    /// the stubble expects to owe the law's fine for (§8 36, thirteenth): the polity's own record,
+    /// as a gleaner reads findings over breakings (`stubble_sanction_points`): the breaches of its
+    /// stubble laws someone saw that were found, over the household-years with such a breach (a
+    /// household and calendar year; an unseen breach is kept by bout alone, with no household, so
+    /// this reads high). [`STUBBLE_FINDINGS_A_YEAR`] where the record has no breach.
+    pub(super) fn stubble_findings_a_year(&self, pi: usize) -> f64 {
+        use crate::crime::CaseStage;
+        use civ_core::time::DAYS_PER_YEAR;
+        use std::collections::BTreeSet;
+        let breaches = &self.polities[pi].stubble_breaches;
+        let years: BTreeSet<(PermanentId, i64)> = breaches
+            .iter()
+            .map(|b| (b.household, b.day.div_euclid(DAYS_PER_YEAR)))
+            .collect();
+        if years.is_empty() {
+            return STUBBLE_FINDINGS_A_YEAR;
+        }
+        let brought: BTreeSet<u32> = breaches.iter().filter_map(|b| b.case).collect();
+        let found = self
+            .order
+            .cases
+            .iter()
+            .filter(|c| c.stage == CaseStage::Found && brought.contains(&c.id))
+            .count();
+        found as f64 / years.len() as f64
     }
 
     /// Whether activity `def` at `target` by someone of `hh` is gleaning on its polity's own

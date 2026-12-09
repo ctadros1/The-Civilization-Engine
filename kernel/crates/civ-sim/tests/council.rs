@@ -376,6 +376,23 @@ fn a_council_is_elected_sits_as_the_body_and_is_elected_again_as_its_term_ends()
     let next = polity.elections.last().expect("another election");
     assert_eq!(next.why, ElectionWhy::TermEnding);
     assert!(next.id > 1);
+    // With its seats filled, word of it goes first to those who sit, and they carry it: its
+    // electorate is told at first hand only while nobody sits (plan §8 36, fourteenth).
+    let called = sim
+        .people()
+        .chronicle
+        .iter()
+        .rev()
+        .find(|c| c.kind == ChronicleKind::ElectionCalled && c.at.day_index() == next.called)
+        .expect("the election's calling is told");
+    assert!(
+        called
+            .people
+            .iter()
+            .all(|p| sitting.binary_search(p).is_ok()),
+        "told at first hand: {:?}, sitting {sitting:?}",
+        called.people
+    );
     assert!(
         !next.stage.open(),
         "called before the term ended, it is done by then ({:?})",

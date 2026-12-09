@@ -44,6 +44,22 @@ fn world_with(content: &ContentRegistry, seed: u64) -> Sim {
     .expect("generates")
 }
 
+/// Lives `minutes` under a dry sky: each day's weather set dry, with no rain, before it is lived
+/// (§8 36, twenty-sixth). Since rain on the open hearth weighs on sitting there as on a
+/// gathering, this world lived with its own weather puts a law of its own before the gathering
+/// within its first forty days, where these scenes stage their own before an empty one.
+fn live_dry(sim: &mut Sim, minutes: i64) {
+    let end = sim.now().minutes() + minutes;
+    while sim.now().minutes() < end {
+        let today = &mut sim.land_mut_for_tests().weather.today;
+        today.wet = false;
+        today.precip_mm = 0.0;
+        let to_midnight = DAY - sim.now().minute_of_day() + 1;
+        sim.advance_minutes(to_midnight.min(end - sim.now().minutes()))
+            .expect("advances");
+    }
+}
+
 /// Saves `sim`, loads it, and checks every section of the loaded world is the same, and that the
 /// two go on alike for `minutes`.
 fn saves_and_goes_on_alike(sim: &mut Sim, content: &ContentRegistry, minutes: i64) {
@@ -126,8 +142,8 @@ fn what_a_law_does_to_what_they_hold_dear_weighs_in_their_stance() {
     let stances_with = |security_v: f32| {
         let mut sim = world_with(content(), 4);
         // To 10 April: everyone holds their values, and no first of the month comes before the
-        // gathering.
-        sim.advance_minutes(40 * DAY).expect("advances");
+        // gathering; lived dry (see [`live_dry`]).
+        live_dry(&mut sim, 40 * DAY);
         let security = value_index(&sim, "core:value/security");
         let store = sim
             .rules()
@@ -253,7 +269,8 @@ fn what_a_law_does_to_what_they_hold_dear_weighs_in_their_stance() {
 #[test]
 fn a_petition_for_another_holder_weighs_nothing_of_its_template_s_values() {
     let mut sim = world_with(content(), 4);
-    sim.advance_minutes(40 * DAY).expect("advances");
+    // Lived dry (see [`live_dry`]).
+    live_dry(&mut sim, 40 * DAY);
     let security = value_index(&sim, "core:value/security");
     let hearer = sim
         .rules()

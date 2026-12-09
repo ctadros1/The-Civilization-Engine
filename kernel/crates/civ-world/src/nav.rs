@@ -331,6 +331,41 @@ impl TravelField {
             (c, self.seconds_to(c).unwrap_or(f32::INFINITY))
         })
     }
+
+    /// Every cell reached within `max_s` seconds with its travel time, in the order of the cells'
+    /// indices: the cells [`TravelField::iter`] gives up to the first beyond `max_s`, sorted by
+    /// cell, read row by row over the box they lie in rather than sorted (plan §8 36).
+    pub fn within_by_cell(&self, max_s: f32) -> Vec<(u32, f32)> {
+        let mut x = (usize::MAX, 0);
+        let mut y = (usize::MAX, 0);
+        for &c in &self.reached {
+            let c = c as usize;
+            let Some(s) = self.seconds_to(c) else {
+                break;
+            };
+            if s > max_s {
+                break;
+            }
+            let (cx, cy) = (c % self.map_width, c / self.map_width);
+            x = (x.0.min(cx), x.1.max(cx));
+            y = (y.0.min(cy), y.1.max(cy));
+        }
+        let mut out = Vec::new();
+        if x.0 > x.1 {
+            return out;
+        }
+        for row in y.0..=y.1 {
+            let first = (row - self.y0) * self.w;
+            for col in x.0..=x.1 {
+                let s = self.seconds[first + col - self.x0];
+                // Infinite where not reached.
+                if s.is_finite() && s <= max_s {
+                    out.push(((row * self.map_width + col) as u32, s));
+                }
+            }
+        }
+        out
+    }
 }
 
 /// The best time found to each cell and the cell it came from, during one route search.
@@ -2354,6 +2389,49 @@ mod tests {
         let field = nav.travel_field(&map.elevation, a, f32::MAX, &trail);
         let exact = field.seconds_to(b).expect("reached");
         assert!((r.total_seconds() - exact).abs() <= 1e-3 * exact);
+    }
+
+    #[test]
+    fn the_cells_within_a_time_by_cell_are_the_nearest_first_ones_sorted() {
+        // Hills, trails and unwalkable patches, fields from several cells near and at the
+        // map's edges: for limits short of, at and beyond the field's own, the cells read row by
+        // row are those read nearest first up to the limit, sorted by cell, times to the bit.
+        const N: usize = 96;
+        let mut map = flat(N as u32, N as u32);
+        let mut rng = Rng64::seed_from_u64(9);
+        for (c, z) in map.elevation.iter_mut().enumerate() {
+            let (x, y) = ((c % N) as f32, (c / N) as f32);
+            *z = 100.0 + 5.0 * (x / 7.0).sin() * (y / 9.0).cos() + (rng.next_f64() * 2.0) as f32;
+        }
+        let mut nav = NavGrid::new(&map, params());
+        for c in 0..N * N {
+            if rng.next_u64().is_multiple_of(9) {
+                nav.ground[c] = 0.0;
+            }
+        }
+        let trail = |c: usize| if (c / N) % 5 == 1 { 1.0 } else { 0.0 };
+        for from in [0, N / 2 * N + N / 2, 3 * N + N - 2, (N - 1) * N + 7] {
+            let field = nav.travel_field(&map.elevation, from, 300.0, &trail);
+            for max_s in [0.0, 30.0, 120.0, 299.5, 300.0, f32::INFINITY] {
+                let mut sorted: Vec<(u32, f32)> = field
+                    .iter()
+                    .take_while(|&(_, s)| s <= max_s)
+                    .map(|(c, s)| (c as u32, s))
+                    .collect();
+                sorted.sort_unstable_by_key(|c| c.0);
+                let bits = |v: &[(u32, f32)]| -> Vec<(u32, u32)> {
+                    v.iter().map(|&(c, s)| (c, s.to_bits())).collect()
+                };
+                assert_eq!(
+                    bits(&field.within_by_cell(max_s)),
+                    bits(&sorted),
+                    "from {from} within {max_s}"
+                );
+                let all = field.iter().filter(|&(_, s)| s <= max_s).count();
+                assert_eq!(sorted.len(), all, "nearest first, so none further on");
+            }
+        }
+        assert!(TravelField::default().within_by_cell(60.0).is_empty());
     }
 
     #[test]

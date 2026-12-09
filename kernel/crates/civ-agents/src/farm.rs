@@ -764,13 +764,11 @@ pub fn breakable_in_reach(
     params: &PeopleParams,
 ) -> Vec<(u32, f32)> {
     let max_s = (params.farm.max_walk_minutes * 60.0) as f32;
-    // Cells in reach, in a fixed order (the field's own order is not stable).
-    let mut cells: Vec<(u32, f32)> = reach
-        .iter()
-        .filter(|&(c, s)| s <= max_s && breakable(map, nav, land, land_params, c))
-        .map(|(c, s)| (c as u32, s))
-        .collect();
-    cells.sort_unstable_by_key(|c| c.0);
+    // Cells in reach, in a fixed order (the field's own order is not stable): those within a
+    // field's walk read in cell order over the box they lie in, not every cell a longer walk
+    // reaches read and then sorted (plan §8 36).
+    let mut cells = reach.within_by_cell(max_s);
+    cells.retain(|&(c, _)| breakable(map, nav, land, land_params, c as usize));
     cells
 }
 

@@ -1486,7 +1486,6 @@ fn peak_ratio(params: &PeopleParams) -> f64 {
     params.farm.peak_work_hours_per_day / params.farm.work_hours_per_day.max(1e-9)
 }
 
-/// Why the weather keeps people off the ground today, as a reason.
 /// Whether `b` is done in company at the hearth (ADR-0014 §2).
 fn is_company(b: Behavior) -> bool {
     matches!(
@@ -1499,6 +1498,16 @@ fn is_company(b: Behavior) -> bool {
     )
 }
 
+/// Why the ground at `r` cannot be worked today, if it cannot (ADR-0012 §5): rain, snow lying or
+/// frost, at its own height. Work that turns the soil waits for it ([`FieldTask::turns_soil`]),
+/// a household's own (`FarmView::best`) and a hand's hired for it (`reapers`) alike.
+fn ground_unworkable(ctx: &Ctx, r: &civ_land::RectCm) -> Option<Reason> {
+    ctx.land
+        .unworkable_at(ctx.land_params, ctx.map, r.centre_m())
+        .map(unworkable_reason)
+}
+
+/// Why the weather keeps people off the ground today, as a reason.
 fn unworkable_reason(why: civ_land::Unworkable) -> Reason {
     match why {
         civ_land::Unworkable::Wet => Reason::WetGround,
@@ -6224,11 +6233,7 @@ impl Population {
                 reach?.seconds_to(cell).map(|s| f64::from(s) / 60.0)
             };
             // Rain, snow or frost keep people off the ground today (ADR-0012 §5).
-            let weather = |r: &civ_land::RectCm| {
-                ctx.land
-                    .unworkable_at(ctx.land_params, map, r.centre_m())
-                    .map(unworkable_reason)
-            };
+            let weather = |r: &civ_land::RectCm| ground_unworkable(ctx, r);
             view.best(
                 task,
                 f64::from(a.max_minutes) / 60.0,

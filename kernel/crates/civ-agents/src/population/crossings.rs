@@ -261,6 +261,13 @@ impl Population {
     /// The travel field from household `x`'s settlement's hearth (from its home, for one without
     /// a hearth), as its people's decisions keep it, and its key.
     fn reach_of(&self, ctx: &Ctx, x: &Household) -> Option<(&TravelField, PermanentId)> {
+        let (key, _) = Self::reach_key(ctx, x);
+        self.homes.get(&key).map(|f| (&f.reach, key))
+    }
+
+    /// The key of household `x`'s travel field ([`Population::reach_of`]) and where it is walked
+    /// from: its settlement's hearth, or its home for one without a hearth.
+    fn reach_key(ctx: &Ctx, x: &Household) -> (PermanentId, (f32, f32)) {
         let hearth = x.settlement.and_then(|s| {
             ctx.land
                 .settlements
@@ -268,11 +275,10 @@ impl Population {
                 .find(|t| t.id == s)
                 .map(|t| t.hearth_m)
         });
-        let key = match (x.settlement, hearth) {
-            (Some(s), Some(_)) => s,
-            _ => x.id,
-        };
-        self.homes.get(&key).map(|f| (&f.reach, key))
+        match (x.settlement, hearth) {
+            (Some(s), Some(at)) => (s, at),
+            _ => (x.id, x.home),
+        }
     }
 
     /// How skilled at building crossings of system `def` household `x`'s people old enough to
@@ -333,6 +339,16 @@ impl Population {
             .iter()
             .find(|a| a.behavior == Behavior::Bridge)
         else {
+            return;
+        };
+        // The field it weighs from is brought up to date first, as a decision's is. Kept fields
+        // are never saved: one read as it stood was there in a world that had lived on and
+        // missing from its save loaded until someone of the settlement next decided, as a
+        // household-resolved settlement's people do only at midnight (ADR-0011 §1; plan §8 36,
+        // thirty-third).
+        let (key, origin) = Self::reach_key(ctx, x);
+        self.home_field(ctx, key, origin);
+        let Some(x) = self.household(household) else {
             return;
         };
         let Some((reach, _)) = self.reach_of(ctx, x) else {

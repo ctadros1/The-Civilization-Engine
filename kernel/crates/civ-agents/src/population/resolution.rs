@@ -847,6 +847,12 @@ impl Population {
             }
         }
         self.resolving = false;
+        // The views the day's weighings kept (ADR-0032's serial amendment) are set aside, as
+        // midnight's day of work set aside the day before's (ADR-0011 §4): kept, they were read by
+        // the household's first Detailed decision of the day (one moved since into a Detailed
+        // settlement), and a save made at this midnight, which never holds them, did not read
+        // them (plan §8 36, thirty-third).
+        self.forget_views();
     }
 
     /// Person `h` scored as they would stand at `at`, in the evening, with their needs then put

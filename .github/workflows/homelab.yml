@@ -211,24 +211,43 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
+  # Scratch (claude/keep-replay-inputs only, never merged): keeps the replay inputs of §8 36's
+  # thirtieth (a), artifact 15990233483 of run 47607406345, before it expires, re-uploaded with
+  # the longest retention the repository allows. GitHub-hosted, so it takes no homelab runner.
   routing:
     if: github.actor == 'ctadros1' && inputs.suite == 'routing-check'
-    runs-on: [self-hosted, Linux, X64, tce-ci, '${{ fromJSON(inputs.max_minutes || ''360'') > 360 && (inputs.runner == ''node3'' || inputs.runner == ''node1'') && inputs.runner || fromJSON(inputs.max_minutes || ''360'') > 360 && ''tce-auto-long'' || inputs.runner != ''tce-ci'' && inputs.runner || ''tce-auto'' }}']
-    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    timeout-minutes: 45
     steps:
-      - name: Verify assigned capacity
+      - name: Download artifact 15990233483 by id
         env:
-          DECLARED_BUDGET: ${{ inputs.max_minutes }}
-          HOLD_SECONDS: ${{ inputs.hold_seconds }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          case "$HOLD_SECONDS" in 0|30) ;; *) exit 2;; esac
-          if (( DECLARED_BUDGET > 360 )) && [[ "$RUNNER_NAME" == tce-ci-node4 ]]; then
-            echo 'Long-duration work must never route to node4.' >&2
-            exit 1
-          fi
-          printf 'Runner: %s\nHost: %s\nDeclared budget: %s minutes\n' "$RUNNER_NAME" "$(hostname)" "$DECLARED_BUDGET" | tee -a "$GITHUB_STEP_SUMMARY"
-          sleep "$HOLD_SECONDS"
+          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+            "https://api.github.com/repos/$REPO/actions/artifacts/15990233483" | tee "$RUNNER_TEMP/source.json"
+          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -o "$RUNNER_TEMP/src.zip" \
+            "https://api.github.com/repos/$REPO/actions/artifacts/15990233483/zip"
+          sha256sum "$RUNNER_TEMP/src.zip" | tee "$RUNNER_TEMP/src.zip.sha256"
+          mkdir -p "$RUNNER_TEMP/keep"
+          unzip -q "$RUNNER_TEMP/src.zip" -d "$RUNNER_TEMP/keep"
+          cp "$RUNNER_TEMP/source.json" "$RUNNER_TEMP/src.zip.sha256" "$RUNNER_TEMP/keep/"
+          rm "$RUNNER_TEMP/src.zip"
+          find "$RUNNER_TEMP/keep" -type f | wc -l
+          du -sh "$RUNNER_TEMP/keep"
+          echo "Repository's most retention days: ${GITHUB_RETENTION_DAYS:-unset}" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Keep it with the longest retention allowed
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: replay-inputs-47607406345
+          path: ${{ runner.temp }}/keep/
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 400
 
   world-view:
     if: github.actor == 'ctadros1' && inputs.suite == 'world-view'

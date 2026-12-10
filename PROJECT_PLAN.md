@@ -15945,6 +15945,64 @@ and M6a gives rivers a daily flow.
        (5's caveat stands): each newcomer's field work, its reasons when it did not sow, and its
        fields' walking. A fault if one shows; else plausible. Source: 36's first, "The hosts'
        sowing".
+       **Read (2026-12-10; scratch `claude/elmbank-sowing`, the probe's `--sowers Elmbank`,
+       `--reasons` and `--check` at `88577f82`, on 48291158798's year-9 save lived 68 days in
+       the release build with the demo's resolution set again; nothing changed; §9 "Elmbank's
+       newcomers sowed half: their ground lay beyond a field's walk"):** the replay follows the
+       run's chronicle exactly to entry 618 of 721 (day 3358, a lot drawn against a law decided
+       at settlement 1's gathering), has the run's five deaths, and of Elmbank's fields 100.0 ha
+       were sown in it and reaped by the run, 3.75 ha sown in it only and 0.5 ha reaped by the
+       run only. Its households are taken as they stood at the window's opening: 44 newcomers
+       (146 people, all from Sedgewick, moved on days 124 to 219 of the year before, none in
+       this window) and 34 others (145). The trace's 38 at the close counted six of them among
+       the others by then. The newcomers sowed 43.0 ha, 0.29 a head, against the others' 60.75,
+       0.42.
+       *The ground is far.* Of the newcomers' 84 ha, 27.75 lay within 2.1 km of their homes and
+       56.25 ha 5 to 15 km away: 39.5 ha by Sedgewick and Hazeldale, 92 to 133 minutes' walk
+       each way, and 16.75 ha by Sedgehollow and Stonefield, beyond the walk their decisions
+       read (144 minutes). They sowed 21.5 of the near 27.75 ha (77 %; the others 59 of 64,
+       92 %), 21.5 of the 39.5 and none of the 16.75. The others hold 18.25 ha far as well
+       (13.75 by Sedgehollow) and sowed 1.75 of it.
+       *The plan counts it.* A household plans and crops its whole holding: `cropping` ranks
+       fields by the grain an hour of their work brings, the walk not counted, and
+       `wants_new_field` is false once every field held would grow the need. The newcomers
+       planned 77.6 ha (0.53 a head) with 53 ha of the far ground among the fields cropped, and
+       none of Elmbank's 78 households wanted new ground at the opening.
+       *The hours went in walking.* The newcomers gave 247 hours a head to preparing and sowing
+       blocks against the others' 209, and as much to leisure (418 hours a head against 400),
+       but 26 % of those blocks was the walk (9,371 h, 64 h a head against 14): a hectare took
+       836 hours of blocks against 500. Hired sowing was no part: the newcomers offered it on 6
+       household-days and took in 60 h, the others on 163 and 310 h.
+       *The ten that sowed nothing.* Seven held 0 to 17 kg of seed, less than a field's 22.5 kg,
+       and 0 to 0.5 ha within 3 km; their options read `NoSeed` for preparing and `NoFieldWork`
+       for sowing, and no seed was set aside from grain or lent to them in the window (5 to 111
+       days of food a head, 0 to 217 kg of grain). Three held 47 to 68 kg but only ground 94 to
+       122 minutes away (two of one member giving 3 to 4 hours of field work a day: preparing
+       there was an option and never given a block) or beyond the walk read (all three fields
+       of one 14 km off: `NoFieldWork`).
+       Not the cause: arriving after the window, a plan not remade (each planned its need), seed
+       kept back (the protected seed was the plan's), hunger or work elsewhere.
+       **Read as a fault.** The land review gives a household short of land the vacant ground
+       nearest its home, with no bound (`review_land`; under holders it then holds it, ADR-0007
+       §1's first occupation). Once the exodus had left Sedgewick's, Sedgehollow's and
+       Stonefield's fields vacant, they went to Elmbank's newcomers 5 to 15 km off. Nothing in
+       field work applies the farthest walk to a field that the content authors
+       (`farm.max_walk_minutes`, 30, as `found::field_reach_m` reads it, and `prepare_field`'s
+       and `sow`'s 30 minutes). So the plan counts the far ground, no ground near home is broken,
+       and what can be reached is worked at two hours' walk each way. A field beyond the walk
+       read is left out with no reason of its own (`NoFieldWork`, or `NoSeed` for sowing).
+       The seedless newcomers are plausible: in a short settlement neither the seed brief's (A)
+       nor its (B) found grain to spare.
+       **Fix direction (not built; a fault under standing authority, measured before it is
+       taken):** the review gives vacant ground only within a field's walk of the taker's home,
+       and a household's cropping and its want of new ground count only fields within that walk,
+       so one whose ground lies beyond it marks out ground near home as far as its seed and hands
+       allow. Preparing and sowing keep to the authored walk; reaping a crop left standing is
+       excepted (`crops_go_with`), and a field beyond the walk read is left out as `Unreachable`.
+       First a scene of a household short of land with vacant ground only beyond the walk, then
+       this replay (Elmbank's sowing a head) and a dashboard pair, as for any change to who farms
+       where. Whether ground a household holds but cannot work goes back at a review is the
+       regime's question (ADR-0007), read with it.
     8. *The outlook counts no seed held for sowing* (probe, then a decision change; small; local).
        Households that left by the outlook held 3.4 days of food a head beside 39 days of seed
        (`stock_kcal` leaves out goods kept back), and with the harvest more than 30 days off the
@@ -18256,3 +18314,4 @@ One line each. Don't re-litigate without a reason written next to the entry.
   - **12. Smaller ADR-dependent choices, design only:** separate concrete proposals for delayed vehicle inheritance (explicit ownership and delivery states); wage agreements (favouring the terms accepted at the offer unless the contract is explicitly contingent); valuing durable assets over their useful lives, consistently; sewage-farm workers' exposure through a specified disease and exposure mechanism; and the other deferred service and infrastructure mechanisms. These are design assignments, not permission to build every deferred mechanism.
   - **Also:** fixes and measurements under standing authority go on. Late-preparing changes measured and rejected are not revived without new evidence. The stubble rule's half-block threshold (§8 36, thirtieth (c)) is a declared approximation to evaluate, not an established historical fact.
 - **Partially sown fields: design returned for approval (2026-12-10; §8 37, "For the owner"; the owner's decisions of 2026-12-10, item 2; records only, nothing built):** Written by Claude under that decision. [partial-sowing.md](docs/briefs/partial-sowing.md) proposes one field with a sown share kept at the close (its seed left in the ground, nothing refunded), counted as sown on its last sowing day with no new late-sowing or edge term, the unsown share lapsing as prepared ground does, work and yield scaled by the crop's area, and the harvest record kept per sown hectare; saves 222 (`Field` appends `unsown_share` and `record_unsown`), a lapsed field never revived, a field mid-sowing in an older save given the save's day as its sowing day and kept from the next close; ADR-0004 to be amended. The replay inputs (47607406345's artifact 15990233483, expiring 2026-12-20) are kept as artifact 16355438543 to 2027-03-10, copied by scratch run 48450629299 on `claude/keep-replay-inputs` (never to be merged). **Waiting on the owner:** the note's six open questions. **Reason:** the design comes back before the saved meaning changes.
+- **Elmbank's newcomers sowed half: their ground lay beyond a field's walk (2026-12-10; §8 37, seventh; probe only, nothing changed):** Decided by Claude under standing owner authority (2026-12-10). **Read from:** 48291158798's year-9 save, lived 68 days in the release build with the demo's resolution set again by the probe's `--sowers Elmbank` (scratch `claude/elmbank-sowing` `88577f82`); the replay follows the run's chronicle to entry 618 of 721, has its five deaths, and sowed 100.0 of the 100.5 ha of Elmbank's fields the run reaped, with 3.75 ha more. **Found:** the 44 newcomer households (146 people) sowed 0.29 ha a head against the others' 0.42. Of their 84 ha, 56.25 lay 5 to 15 km away: vacant fields of the places the exodus left, given by the land review nearest home with no bound. They sowed 77 % of their near ground, 54 % of the far ground in reach at 92 to 133 minutes' walk each way, and none of the 16.75 ha beyond it. Their plans counted it all (no household wanted new ground), and 26 % of their preparing and sowing hours were walking. Of the ten that sowed nothing, seven held less seed than a field takes and three held seed only for ground 94 minutes or more away. **Decided:** a fault, not plausible: the land review and the farm plan ignore the farthest walk to a field the content authors (`farm.max_walk_minutes`, `prepare_field` and `sow`'s 30 minutes). **Fix direction, not built:** vacant ground given only within a field's walk; cropping and new ground counting only fields within it; preparing and sowing kept to the authored walk (reaping a standing crop excepted); a scene, this replay and a dashboard pair before it is taken. **Reason:** the newcomers held ground and seed, but most of the ground was too far to farm, and the cause lies in the land review, not in the moves or the seed rules; changing who farms where is measured before it is taken.

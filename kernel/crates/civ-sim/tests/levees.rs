@@ -682,6 +682,42 @@ fn a_brook_that_floods_a_home_records_the_stores_it_spoiled() {
             .filter(|h| usize::from(h.reach) == reach)
             .count()
     );
+    // A high water is opened on a reach only while its water stands above its banks, on any
+    // reach, so each recorded peaked above its reach's banks.
+    let reaches = &sim.land().floodplain.reaches;
+    for h in &sim.people().floods.high_waters {
+        let banks = reaches[usize::from(h.reach)].bankfull_discharge_m3s;
+        assert!(
+            f64::from(h.peak_discharge) > banks,
+            "a high water on reach {} peaked at {} m³/s, within banks holding {banks}",
+            h.reach,
+            h.peak_discharge
+        );
+    }
+    // And however little above them: once its raise is over and its high water has ended, the
+    // brook raised a quarter above its banks has a high water again.
+    sim.advance_minutes(6 * DAY).expect("advances");
+    let open = |sim: &Sim| {
+        sim.people()
+            .floods
+            .high_waters
+            .iter()
+            .filter(|h| usize::from(h.reach) == reach && h.ended.is_none())
+            .count()
+    };
+    assert_eq!(
+        open(&sim),
+        0,
+        "the brook's raise is over and its water fallen"
+    );
+    sim.raise_river(reach, (1.25 * bankfull) as f32, 2)
+        .expect("raise");
+    sim.advance_minutes(DAY).expect("advances");
+    assert_eq!(
+        open(&sim),
+        1,
+        "the brook a quarter above its banks ({bankfull:.2} m³/s) has a high water"
+    );
 }
 
 /// Today's deepest water over any field, read at the cell holding its centre (metres).

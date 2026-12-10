@@ -185,6 +185,80 @@ fn more_means_never_give_less_floor() {
     assert!(gives(p, shape).1 >= 6.0 + 4.8 * 12.0);
 }
 
+/// The fewest hours of a new home (`new_home_least_h`, the bound a household with a home is
+/// passed over by before its means are worked out) are those at which `new_home` first finds
+/// one: at a budget of them it finds a home of them, a whisker below them none; and where there
+/// are none, it finds none at any budget.
+#[test]
+fn a_new_homes_fewest_hours_are_the_budget_new_home_first_finds_one_at() {
+    let (hut, longhouse) = (
+        program("core:building/hut"),
+        program("core:building/longhouse"),
+    );
+    let buildings = &content().catalog.buildings;
+    let hours = |p: usize, shape: Shape| {
+        buildings[p]
+            .shapes
+            .iter()
+            .find(|c| c.shape == shape)
+            .map(|c| c.hours(CARRY))
+            .expect("a shape of its program")
+    };
+    let mut found = 0;
+    for (programs, need) in [
+        (
+            vec![hut, longhouse],
+            HomeNeed {
+                residents: 5,
+                storage_kg: 1_000.0,
+            },
+        ),
+        (
+            vec![hut, longhouse],
+            HomeNeed {
+                residents: 12,
+                storage_kg: 2_500.0,
+            },
+        ),
+        (
+            vec![longhouse],
+            HomeNeed {
+                residents: 4,
+                storage_kg: 800.0,
+            },
+        ),
+    ] {
+        for current in [0.0, 10.0, 25.0, 40.0, 80.0, 150.0, 400.0] {
+            for time_h in [1e9, 400.0, 150.0, 60.0] {
+                let least =
+                    build::new_home_least_h(buildings, &programs, need, current, CARRY, time_h);
+                let at = |budget: f64| {
+                    build::new_home(buildings, &programs, need, current, CARRY, budget, time_h)
+                };
+                let Some(least) = least else {
+                    assert_eq!(
+                        at(1e12),
+                        None,
+                        "{current} m², {time_h} h: none at any budget"
+                    );
+                    continue;
+                };
+                found += 1;
+                let (p, shape) = at(least).unwrap_or_else(|| {
+                    panic!("{current} m², {time_h} h: a home at its fewest hours, {least}")
+                });
+                assert_eq!(hours(p, shape), least, "{current} m², {time_h} h");
+                assert_eq!(
+                    at(least * (1.0 - 1e-9)),
+                    None,
+                    "{current} m², {time_h} h: none below its fewest hours, {least}"
+                );
+            }
+        }
+    }
+    assert!(found > 10, "new homes within reach: {found}");
+}
+
 #[test]
 fn a_frame_home_stands_where_it_is_designed_with_its_door_toward_the_hearth() {
     let longhouse = program("core:building/longhouse");

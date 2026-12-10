@@ -5,6 +5,13 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
+# The scenes in tests/ are modules of one binary, `scenes` (plan §8 36): one harness shares its
+# threads among all of them, where a binary each ran one after another.
+autotests = false
+
+[[test]]
+name = "scenes"
+path = "tests/scenes.rs"
 
 [dependencies]
 civ-agents = { workspace = true }

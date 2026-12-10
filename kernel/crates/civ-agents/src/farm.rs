@@ -163,6 +163,27 @@ pub fn begun_ha<'a>(fields: impl Iterator<Item = &'a Field>, crop: usize) -> f64
         .sum()
 }
 
+/// The ground of crop `ci` a household has sown this season, hectares: its fields sown, and the
+/// share of a prepared field whose sowing is under way that its sowing has done (seed goes into
+/// the ground with the work, in proportion: [`Field::work`]), so that seed is in the ground.
+pub fn sown_ha<'a>(fields: impl Iterator<Item = &'a Field>, crop: &CropParams, ci: usize) -> f64 {
+    fields
+        .filter(|f| usize::from(f.crop) == ci)
+        .map(|f| match f.stage {
+            FieldStage::Sown => f.area_ha(),
+            FieldStage::Prepared => {
+                let all = f.stage_work_h(crop);
+                if all > 0.0 {
+                    f.area_ha() * (f64::from(f.work_h) / all).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                }
+            }
+            FieldStage::Fallow | FieldStage::Reaped => 0.0,
+        })
+        .sum()
+}
+
 /// The area a household plans to sow in the coming season, hectares: what it needs, as far as
 /// its labour can prepare and sow in one sowing season, and never less than the ground it has
 /// begun this season (`begun_ha`, [`begun_ha`]) (research 08-20 §1.1: the area sown is the least
@@ -764,13 +785,11 @@ pub fn breakable_in_reach(
     params: &PeopleParams,
 ) -> Vec<(u32, f32)> {
     let max_s = (params.farm.max_walk_minutes * 60.0) as f32;
-    // Cells in reach, in a fixed order (the field's own order is not stable).
-    let mut cells: Vec<(u32, f32)> = reach
-        .iter()
-        .filter(|&(c, s)| s <= max_s && breakable(map, nav, land, land_params, c))
-        .map(|(c, s)| (c as u32, s))
-        .collect();
-    cells.sort_unstable_by_key(|c| c.0);
+    // Cells in reach, in a fixed order (the field's own order is not stable): those within a
+    // field's walk read in cell order over the box they lie in, not every cell a longer walk
+    // reaches read and then sorted (plan §8 36).
+    let mut cells = reach.within_by_cell(max_s);
+    cells.retain(|&(c, _)| breakable(map, nav, land, land_params, c as usize));
     cells
 }
 
@@ -1273,6 +1292,27 @@ mod tests {
         assert!((ha - 0.5).abs() < 1e-9, "the sown and the dug: {ha}");
     }
 
+    /// Ground sown is the fields sown and the share of a field's sowing done, its seed in the
+    /// ground (brief `seed-for-sowing` §3 A: the window's seed is for the ground still to sow).
+    #[test]
+    fn ground_sown_counts_the_part_of_a_field_whose_sowing_is_under_way() {
+        let c = crop();
+        let sown = field(2, FieldStage::Sown);
+        let mut sowing = field(3, FieldStage::Prepared);
+        // A quarter hectare: a fifth of its sowing done.
+        sowing.work_h = (0.2 * c.sow_h_per_ha * sowing.area_ha()) as f32;
+        let prepared = field(4, FieldStage::Prepared);
+        let mut digging = field(5, FieldStage::Fallow);
+        digging.work_h = 1.0;
+        let reaped = field(6, FieldStage::Reaped);
+        let ha = sown_ha(
+            [&sown, &sowing, &prepared, &digging, &reaped].into_iter(),
+            &c,
+            0,
+        );
+        assert!((ha - 0.3).abs() < 1e-6, "0.25 sown and 0.05 sowing: {ha}");
+    }
+
     /// The seed for ground already sown is not kept from the hungry (brief `protected-seed` §5):
     /// in the window the plan less the ground sown is kept; past it, with ground sown, none; with
     /// none sown, the plan's, whatever the day.
@@ -1283,6 +1323,8 @@ mod tests {
         // In the window (days 80 to 125), 0.2 of 0.5 ha sown: the seed for the other 0.3.
         assert!((kept(0.5, 0.2, 100).expect("plans") - 27.0).abs() < 1e-9);
         assert_eq!(kept(0.5, 0.5, 100), Some(0.0), "all of it sown");
+        // More sown than it plans now (a plan cut since it sowed): none, not less than none.
+        assert_eq!(kept(0.5, 0.8, 100), Some(0.0), "more sown than planned");
         // Past the window, ground sown: none, however much of the plan is unsown.
         assert_eq!(kept(0.5, 0.2, 126), Some(0.0));
         assert_eq!(kept(0.5, 0.5, 200), Some(0.0));

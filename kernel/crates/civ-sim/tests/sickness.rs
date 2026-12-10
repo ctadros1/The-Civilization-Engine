@@ -1402,7 +1402,7 @@ fn smallpox_first_generation(seed: u64) -> (usize, usize) {
 }
 
 #[test]
-#[ignore = "a probe: cargo test --profile simcheck -p civ-sim --test sickness -- --ignored smallpox_r0 --nocapture"]
+#[ignore = "a probe: cargo test --profile simcheck -p civ-sim --test scenes -- --ignored sickness::smallpox_r0 --nocapture"]
 fn smallpox_r0() {
     let mut all = Vec::new();
     for seed in 1..=6 {
@@ -1415,7 +1415,7 @@ fn smallpox_r0() {
 }
 
 #[test]
-#[ignore = "a probe: cargo test --profile simcheck -p civ-sim --test sickness -- --ignored smallpox_fatality --nocapture"]
+#[ignore = "a probe: cargo test --profile simcheck -p civ-sim --test scenes -- --ignored sickness::smallpox_fatality --nocapture"]
 fn smallpox_fatality() {
     let (mut cases, mut died) = (0, 0);
     for seed in 1..=4 {

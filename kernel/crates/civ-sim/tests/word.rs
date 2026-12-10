@@ -344,83 +344,92 @@ fn an_empty_store_is_held_against_the_gathering_and_relief_redresses_it() {
 }
 
 #[test]
-fn a_levy_is_held_against_the_gathering_in_a_lean_year_and_not_in_an_ordinary_one() {
-    for lean in [false, true] {
-        let mut sim = world_with(content(), 3);
-        sim.advance_minutes(120 * DAY).expect("advances");
-        let known = adults(&sim);
-        let law = a_store(&mut sim, &known);
-        // A heavy levy, so that some who can pay it are left short of a year's food; and, for the
-        // lean year, a hungry spell before the harvest (its food runs short).
-        sim.people_mut_for_tests().polities[0].laws[0].levy_share = 0.4;
-        if lean {
-            empty_food(&mut sim);
-            sim.advance_minutes(2 * DAY).expect("the shortage is seen");
-        } else {
-            // This control has no remembered lean season. The test concerns that evidence,
-            // rather than whether a particular weather/harvest run was ordinary.
-            let settlement = sim.people().polities[0].settlement;
-            sim.people_mut_for_tests().chronicle.retain(|e| {
-                e.kind != civ_agents::ChronicleKind::FoodRanShort
-                    || e.settlement != Some(settlement)
-            });
-        }
-        // Keep prepared reserves above the half-year subsistence floor, and below a year's
-        // food, while the actual crop is harvested and taxed. A poor/flooded harvest otherwise
-        // leaves every household correctly unable to pay, testing none of the grievance rule.
-        let provisions = sim
-            .rules()
-            .catalog
-            .good_index("core:good/provisions")
-            .expect("provisions");
-        let kcal = sim.rules().catalog.goods[provisions].kcal_per_kg;
-        let need_day = sim.rules().people.household.daily_kcal_per_person;
-        for _ in 0..100 {
-            for (_, h) in sim.people_mut_for_tests().households.iter_mut() {
-                let reserve = 0.6 * 365.0 * h.members.len() as f64 * need_day / kcal;
-                h.stores[provisions] = h.stores[provisions].max(reserve);
-            }
-            sim.advance_minutes(DAY).expect("advances");
-        }
-        let pop = sim.people();
-        let c = pop.polities[0].laws[0].compliance;
-        assert!(c.complied > 0, "the threshers paid: {c:?}");
-        let settlement = pop.polities[0].settlement;
-        let ran_short = pop.chronicle.iter().any(|e| {
-            e.kind == civ_agents::ChronicleKind::FoodRanShort && e.settlement == Some(settlement)
+fn a_levy_is_held_against_the_gathering_in_a_lean_year() {
+    levy_in_a_year(true);
+}
+
+#[test]
+fn a_levy_is_not_held_against_the_gathering_in_an_ordinary_year() {
+    levy_in_a_year(false);
+}
+
+/// A heavy levy through a harvest, in a lean year or an ordinary one: held against the gathering
+/// in the one and not the other. Each year is its own world, so the two are tests of their own
+/// that run side by side (plan §8 36).
+fn levy_in_a_year(lean: bool) {
+    let mut sim = world_with(content(), 3);
+    sim.advance_minutes(120 * DAY).expect("advances");
+    let known = adults(&sim);
+    let law = a_store(&mut sim, &known);
+    // A heavy levy, so that some who can pay it are left short of a year's food; and, for the
+    // lean year, a hungry spell before the harvest (its food runs short).
+    sim.people_mut_for_tests().polities[0].laws[0].levy_share = 0.4;
+    if lean {
+        empty_food(&mut sim);
+        sim.advance_minutes(2 * DAY).expect("the shortage is seen");
+    } else {
+        // This control has no remembered lean season. The test concerns that evidence,
+        // rather than whether a particular weather/harvest run was ordinary.
+        let settlement = sim.people().polities[0].settlement;
+        sim.people_mut_for_tests().chronicle.retain(|e| {
+            e.kind != civ_agents::ChronicleKind::FoodRanShort || e.settlement != Some(settlement)
         });
-        let polity = pop.polities[0].id;
-        let levied: Vec<_> = pop
-            .word
-            .grievances
-            .iter()
-            .filter(|g| g.wrong == Wrong::LeanLevy)
-            .collect();
-        if lean {
-            assert!(ran_short, "the hungry spell is a lean year");
-            assert!(
-                !levied.is_empty(),
-                "a levy in a lean year left someone short: {c:?}"
-            );
+    }
+    // Keep prepared reserves above the half-year subsistence floor, and below a year's
+    // food, while the actual crop is harvested and taxed. A poor/flooded harvest otherwise
+    // leaves every household correctly unable to pay, testing none of the grievance rule.
+    let provisions = sim
+        .rules()
+        .catalog
+        .good_index("core:good/provisions")
+        .expect("provisions");
+    let kcal = sim.rules().catalog.goods[provisions].kcal_per_kg;
+    let need_day = sim.rules().people.household.daily_kcal_per_person;
+    for _ in 0..100 {
+        for (_, h) in sim.people_mut_for_tests().households.iter_mut() {
+            let reserve = 0.6 * 365.0 * h.members.len() as f64 * need_day / kcal;
+            h.stores[provisions] = h.stores[provisions].max(reserve);
         }
-        if !lean {
-            assert!(
-                !ran_short,
-                "the supplied control has no lean-season evidence"
-            );
-            assert!(
-                levied.is_empty(),
-                "an ordinary year's levy is the custom: {levied:?}"
-            );
-        }
-        for g in levied {
-            assert_eq!(g.issue, Grieved::Extraction, "{g:?}");
-            assert_eq!((g.blamed, g.law), (Blamed::Body(polity), law), "{g:?}");
-            assert!(g.harm_days > 0.0 && g.harm_days <= 0.4 * 365.0, "{g:?}");
-            assert!(pop.polities[0].laws[0].knows(g.holder));
-        }
-        if lean {
-            saves_and_goes_on_alike(&mut sim, content(), DAY);
-        }
+        sim.advance_minutes(DAY).expect("advances");
+    }
+    let pop = sim.people();
+    let c = pop.polities[0].laws[0].compliance;
+    assert!(c.complied > 0, "the threshers paid: {c:?}");
+    let settlement = pop.polities[0].settlement;
+    let ran_short = pop.chronicle.iter().any(|e| {
+        e.kind == civ_agents::ChronicleKind::FoodRanShort && e.settlement == Some(settlement)
+    });
+    let polity = pop.polities[0].id;
+    let levied: Vec<_> = pop
+        .word
+        .grievances
+        .iter()
+        .filter(|g| g.wrong == Wrong::LeanLevy)
+        .collect();
+    if lean {
+        assert!(ran_short, "the hungry spell is a lean year");
+        assert!(
+            !levied.is_empty(),
+            "a levy in a lean year left someone short: {c:?}"
+        );
+    }
+    if !lean {
+        assert!(
+            !ran_short,
+            "the supplied control has no lean-season evidence"
+        );
+        assert!(
+            levied.is_empty(),
+            "an ordinary year's levy is the custom: {levied:?}"
+        );
+    }
+    for g in levied {
+        assert_eq!(g.issue, Grieved::Extraction, "{g:?}");
+        assert_eq!((g.blamed, g.law), (Blamed::Body(polity), law), "{g:?}");
+        assert!(g.harm_days > 0.0 && g.harm_days <= 0.4 * 365.0, "{g:?}");
+        assert!(pop.polities[0].laws[0].knows(g.holder));
+    }
+    if lean {
+        saves_and_goes_on_alike(&mut sim, content(), DAY);
     }
 }

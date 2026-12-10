@@ -1399,6 +1399,72 @@ fn a_council_with_seats_left_empty_sits_on_a_quorum_of_those_seated() {
 /// against the members of a custom that was not in force while they were called and came.
 #[test]
 fn a_council_that_amends_its_custom_hears_the_cases_before_it_as_the_body_that_sat() {
+    let (sim, pi, amend_id, case_id, gathering) = a_council_amends_its_custom_with_a_case(0.5, 3);
+    let pop = sim.people();
+    let passed = pop.polities[pi]
+        .laws
+        .iter()
+        .find(|l| l.id == amend_id)
+        .expect("kept");
+    assert_eq!(passed.outcome, Some(Outcome::Passed), "{passed:?}");
+    assert_eq!(passed.eligible, 3, "the council decided it: {passed:?}");
+    assert_eq!(pop.polities[pi].body, gathering, "the custom changed");
+    let members_now = pop.body_members(&sim.land().fields, pi, sim.now(), &sim.rules().people);
+    assert!(
+        members_now.len() > 6,
+        "the new body is the adults: {}",
+        members_now.len()
+    );
+    let case = pop.order.case(case_id).expect("kept");
+    // All three who sat came: the case before them is heard, counted against those seated.
+    assert_ne!(
+        case.stage,
+        CaseStage::Unheard,
+        "the case before the council that sat went unheard: {} came of {} counted, the adults of \
+         the custom it passed that evening, whom the council's custom kept from coming",
+        case.counts().0,
+        case.eligible
+    );
+    assert_eq!(case.eligible, 3, "{case:?}");
+}
+
+/// The body that sat hears the cases before it by its own rule, not only against its own members
+/// (plan §8 36, twenty-fifth; thirty-first coverage pass): a council whose quorum is one of its
+/// three seats, one councillor come, passes a gathering of the adults half of whom must come; the
+/// case before it is heard at the council's quorum, one of three, not the new custom's two.
+#[test]
+fn a_council_that_amends_its_custom_hears_the_cases_before_it_at_its_own_quorum() {
+    let (sim, pi, amend_id, case_id, gathering) = a_council_amends_its_custom_with_a_case(0.3, 1);
+    let pop = sim.people();
+    let passed = pop.polities[pi]
+        .laws
+        .iter()
+        .find(|l| l.id == amend_id)
+        .expect("kept");
+    assert_eq!(passed.outcome, Some(Outcome::Passed), "{passed:?}");
+    assert_eq!(pop.polities[pi].body, gathering, "the custom changed");
+    assert_eq!(
+        gathering.quorum(3),
+        2,
+        "the new custom would want two of three"
+    );
+    let case = pop.order.case(case_id).expect("kept");
+    assert_eq!((case.counts().0, case.eligible), (1, 3), "{case:?}");
+    assert_ne!(
+        case.stage,
+        CaseStage::Unheard,
+        "the one councillor who came is the council's quorum: {case:?}"
+    );
+}
+
+/// The council scene of plan §8 36, twenty-fifth: three councillors seated by lot with
+/// `council_quorum` of them to come, an amendment before them to a gathering of the adults (half
+/// to come) and a case of the stubble law, the first `came` of the three come; the gathering
+/// decided. The world, the polity, the amendment, the case and the gathering's body.
+fn a_council_amends_its_custom_with_a_case(
+    council_quorum: f32,
+    came: usize,
+) -> (Sim, usize, PermanentId, u32, Body) {
     let mut sim = world_with(content(), 3);
     sim.advance_minutes(DAY).expect("advances");
     let (now, adult) = (sim.now(), sim.rules().people.family.independent_age);
@@ -1425,7 +1491,7 @@ fn a_council_that_amends_its_custom_hears_the_cases_before_it_as_the_body_that_s
     assert!(adults.len() >= 6, "{adults:?}");
     let council = Body {
         members: Membership::Seats,
-        quorum_share: 0.5,
+        quorum_share: council_quorum,
         pass: PassRule::MoreForThanAgainst,
         seats: Some(Seats {
             n: 3,
@@ -1546,39 +1612,14 @@ fn a_council_that_amends_its_custom_hears_the_cases_before_it_as_the_body_that_s
     p.laws.retain(|l| l.kind != PolicyKind::Plan);
     p.laws.push(amend);
     p.laws.push(stubble);
-    // The council's gathering tonight: its three members came, and they alone could.
+    // The council's gathering tonight: those of its three members who came, and they alone could.
     p.gathering = Some(civ_agents::polity::Gathering {
         law: Some(amend_id),
         day: now.day_index(),
         stakes,
-        present: three.iter().map(|m| m.0).collect(),
+        present: three.iter().take(came).map(|m| m.0).collect(),
         cases: vec![case_id],
     });
     sim.with_ctx_for_tests(|pop, ctx| pop.decide_gathering_for_tests(ctx, pi));
-    let pop = sim.people();
-    let passed = pop.polities[pi]
-        .laws
-        .iter()
-        .find(|l| l.id == amend_id)
-        .expect("kept");
-    assert_eq!(passed.outcome, Some(Outcome::Passed), "{passed:?}");
-    assert_eq!(passed.eligible, 3, "the council decided it: {passed:?}");
-    assert_eq!(pop.polities[pi].body, gathering, "the custom changed");
-    let members_now = pop.body_members(&sim.land().fields, pi, sim.now(), &sim.rules().people);
-    assert!(
-        members_now.len() > 6,
-        "the new body is the adults: {}",
-        members_now.len()
-    );
-    let case = pop.order.case(case_id).expect("kept");
-    // All three who sat came: the case before them is heard, counted against those seated.
-    assert_ne!(
-        case.stage,
-        CaseStage::Unheard,
-        "the case before the council that sat went unheard: {} came of {} counted, the adults of \
-         the custom it passed that evening, whom the council's custom kept from coming",
-        case.counts().0,
-        case.eligible
-    );
-    assert_eq!(case.eligible, 3, "{case:?}");
+    (sim, pi, amend_id, case_id, gathering)
 }

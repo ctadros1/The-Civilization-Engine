@@ -1311,6 +1311,23 @@ mod tests {
             0,
         );
         assert!((ha - 0.3).abs() < 1e-6, "0.25 sown and 0.05 sowing: {ha}");
+        // Another crop's ground, sown or sowing, is not this crop's.
+        let mut other = field(7, FieldStage::Sown);
+        other.crop = 1;
+        let mut other_sowing = sowing.clone();
+        other_sowing.crop = 1;
+        let with_other = sown_ha([&sown, &sowing, &other, &other_sowing].into_iter(), &c, 0);
+        assert!((with_other - 0.3).abs() < 1e-6, "{with_other}");
+        // A field worked past its sowing counts no more than its ground.
+        let mut over = field(8, FieldStage::Prepared);
+        over.work_h = (3.0 * c.sow_h_per_ha * over.area_ha()) as f32;
+        let ha = sown_ha([&over].into_iter(), &c, 0);
+        assert!((ha - 0.25).abs() < 1e-6, "its quarter hectare: {ha}");
+        // Where sowing takes no hours, a prepared field counts as unsown, not as a share of none.
+        let mut no_work = c.clone();
+        no_work.sow_h_per_ha = 0.0;
+        let ha = sown_ha([&sown, &sowing].into_iter(), &no_work, 0);
+        assert!((ha - 0.25).abs() < 1e-6, "the field sown alone: {ha}");
     }
 
     /// The seed for ground already sown is not kept from the hungry (brief `protected-seed` §5):

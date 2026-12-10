@@ -4373,6 +4373,17 @@ fn seed_asked_of_neighbours_counts_part_sown_ground_as_sown() {
         "seed asked again for the half already sown: {half:.2} kg with half sown, \
          {none:.2} kg with none ({in_ground:.2} kg in its ground)"
     );
+    // Ground reaped is not ground held unsown: with every field of the crop it holds reaped, it
+    // holds none to sow and asks none (its new ground is sown from its own grain).
+    part_sown(&mut sim, &crop, hh, field, 0.0);
+    let ci = sim.rules().people.farm.crop;
+    for f in sim.land_mut_for_tests().fields.iter_mut() {
+        if f.household == hh && usize::from(f.crop) == ci {
+            f.stage = civ_land::FieldStage::Reaped;
+        }
+    }
+    let reaped = sim.with_ctx_for_tests(|p, c| p.seed_short_kg_for_tests(c, hh));
+    assert_eq!(reaped, 0.0, "seed asked for ground reaped: {reaped:.2} kg");
 }
 
 /// The seed kept from the hungry in the window is for the ground the plan still sows (brief
@@ -4400,5 +4411,61 @@ fn the_seed_protected_in_the_window_counts_part_sown_ground_as_sown() {
         (none - half - in_ground).abs() < 1e-6,
         "seed kept again for the half already sown: {half:.2} kg with half sown, \
          {none:.2} kg with none ({in_ground:.2} kg in its ground)"
+    );
+}
+
+/// The ground a household seeks new fields on (`farm::breakable_in_reach`, read row by row over
+/// the box a field's walk lies in since plan §8 36, `c8b90857`): every cell its walking reaches
+/// within a field's walk that is dry, walkable and arable, in cell order, with its walking time to
+/// the bit. None beyond a field's walk, none on water or ground that cannot be broken, none left
+/// out; the walks read here reach both kinds of ground it must leave out.
+#[test]
+fn new_fields_are_sought_on_every_breakable_cell_within_a_field_s_walk_and_no_other() {
+    let sim = lived();
+    let (map, nav, land, rules) = (sim.map(), sim.nav(), sim.land(), sim.rules());
+    let params = &rules.people;
+    let max_s = (params.farm.max_walk_minutes * 60.0) as f32;
+    let breakable = |c: usize| {
+        let p = land.patches.of_cell(c, map.width);
+        map.water[c] == civ_world::WATER_LAND
+            && nav.walkable(c)
+            && land
+                .patches
+                .class
+                .get(p)
+                .and_then(|&k| rules.land.habitats.get(usize::from(k)))
+                .is_some_and(|h| h.arable)
+    };
+    let bits = |v: &[(u32, f32)]| -> Vec<(u32, u32)> {
+        v.iter().map(|&(c, s)| (c, s.to_bits())).collect()
+    };
+    let (mut left_out, mut beyond) = (0, 0);
+    assert!(!land.settlements.is_empty(), "a settlement");
+    for s in &land.settlements {
+        let from = population::cell_of(map, s.hearth_m);
+        // A walk twice a field's, on the trails as they lie.
+        let trail = |c: usize| land.wear.factor(c);
+        let reach = nav.travel_field(&map.elevation, from, 2.0 * max_s, &trail);
+        let got = civ_agents::farm::breakable_in_reach(map, nav, land, &rules.land, &reach, params);
+        let mut want: Vec<(u32, f32)> = reach
+            .iter()
+            .filter(|&(c, t)| t <= max_s && breakable(c))
+            .map(|(c, t)| (c as u32, t))
+            .collect();
+        want.sort_unstable_by_key(|x| x.0);
+        assert_eq!(bits(&got), bits(&want), "from {}", s.name);
+        left_out += reach
+            .iter()
+            .filter(|&(c, t)| t <= max_s && !breakable(c))
+            .count();
+        beyond += reach
+            .iter()
+            .filter(|&(c, t)| t > max_s && t.is_finite() && breakable(c))
+            .count();
+    }
+    assert!(
+        left_out > 0 && beyond > 0,
+        "the walks reach ground within a field's walk that cannot be broken ({left_out} cells) \
+         and ground that could beyond it ({beyond})"
     );
 }

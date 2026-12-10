@@ -1999,6 +1999,34 @@ fn the_stubble_fine_is_weighed_at_the_findings_its_polity_s_record_shows() {
             gain_of(&prior, poor.0).to_bits()
         );
     }
+    // Breaches of two households in the one year, each found: one finding a household-year, the
+    // prior's fine. A case found of another law, which no breach of the stubble brought, counts
+    // no finding of it.
+    record(&mut sim, &[(0, Some(CaseStage::Found))]);
+    let other_law = civ_core::PermanentId::from_raw(sim.ids().peek_next() + 2_000_000).expect("id");
+    let pop = sim.people_mut_for_tests();
+    let mut breach = pop.polities[0].stubble_breaches[0].clone();
+    let mut case = pop
+        .order
+        .case(breach.case.expect("brought"))
+        .expect("kept")
+        .clone();
+    case.id += 1;
+    (case.accuser, case.by, case.leads) = (able.0, accused, vec![accused]);
+    (case.accused, case.accused_household) = (by, poor.0);
+    (breach.person, breach.household) = (by, poor.0);
+    (breach.seen_by, breach.case) = (vec![accused], Some(case.id));
+    pop.order.cases.push(case.clone());
+    pop.polities[0].stubble_breaches.push(breach);
+    case.id += 1;
+    case.law = other_law;
+    pop.order.cases.push(case);
+    let both = gains(&mut sim, fine(0.5));
+    assert!(
+        close(gain_of(&both, able.0), gain_of(&prior, able.0)),
+        "two households' findings in one year weigh as the prior's fine: {both:?} against \
+         {prior:?}"
+    );
 }
 
 /// A breach of the stubble law heard as a case (§8 19, seventh, slice 2; research 08-22 §1, §4: the

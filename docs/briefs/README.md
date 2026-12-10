@@ -46,7 +46,8 @@ plan wins. Check a brief's citations against the reports before relying on one.
 | [tip-capacity.md](tip-capacity.md) | §8 28 | A tip's capacity from its footprint, a full tip, the `refuse_to_tip` law (chosen and built) |
 | [unseen-neighbours.md](unseen-neighbours.md) | §8 28 | Settlements seen from afar along a sight line; (a) built, the rest the owner's |
 | [carrying-sheaves.md](carrying-sheaves.md) | §8 28 | Sheaves carried home in loads before threshing (chosen and built) |
-| [destination-crowding.md](destination-crowding.md) | §8 29 | Where giving-up households crowd: for the owner |
+| [destination-crowding.md](destination-crowding.md) | §8 29 | Where giving-up households crowd: (f), (a) and (d) approved in principle (2026-12-10) |
+| [destination-crowding-calculation.md](destination-crowding-calculation.md) | §8 37 | The corrected crowding calculation: spare beyond the wait, room among believed claimants, goods left weighed once, belief records and their ageing; returned for approval |
 | [first-contact-research.md](first-contact-research.md) | §8 29 | Research note: how hamlets beyond daily reach first come to know each other |
 | [blessing-fortunes.md](blessing-fortunes.md) | §8 31 | Blessing or cursing a household's or a firm's fortunes: for the owner |
 | [remove-deposit.md](remove-deposit.md) | §8 31 | Removing a resource deposit as a god tool (built) |

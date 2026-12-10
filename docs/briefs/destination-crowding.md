@@ -1,8 +1,12 @@
 # Brief: where everyone goes at once, and what a move leaves behind
 
-Status: **proposed** (2026-11-30). This comes from measuring the hungry outlook (plan §9, "the hungry
-outlook's churn measured and fixed"). Nothing here is built until the owner chooses (§5). Both are
-properties of giving up's slice 1, not of the outlook rule, which only made them show.
+Status: **(f), (a) and (d) approved in principle by the owner (2026-12-10, decision 3); the
+corrected calculation is returned for final design approval** in
+[`destination-crowding-calculation.md`](destination-crowding-calculation.md). That brief
+replaces §4 (a)'s formula: (a) read neighbours' saved residence histories, which decision 3 rules
+out as hidden truth. Proposed 2026-11-30, from measuring the hungry outlook (plan §9, "the hungry
+outlook's churn measured and fixed"). Nothing here is built. Both are properties of giving up's
+slice 1, not of the outlook rule, which only made them show.
 
 ## 1. What was seen
 

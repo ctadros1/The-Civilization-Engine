@@ -7,6 +7,7 @@
 //! ```sh
 //! cargo run --profile simcheck -p civ-sim --example yield_probe -- <save> [<save> ...]
 //! cargo run --profile simcheck -p civ-sim --example yield_probe -- --exodus <m10 save>
+//! cargo run --release -p civ-sim --example yield_probe -- --sowers Elmbank --trace 68 [--reasons] <m10 year-9 save> --check <year-10 save>
 //! ```
 
 use std::collections::BTreeMap;
@@ -45,12 +46,34 @@ fn main() -> ExitCode {
         .position(|a| a == "--check")
         .and_then(|i| args.get(i + 1))
         .map(PathBuf::from);
+    // `--sowers <settlement>`: with `--trace <days>`, each household's sowing there.
+    let sowers_of = args
+        .iter()
+        .position(|a| a == "--sowers")
+        .and_then(|i| args.get(i + 1))
+        .cloned();
     let saves: Vec<PathBuf> = args
         .iter()
         .filter(|a| !a.starts_with("--") && a.parse::<u32>().is_err())
+        .filter(|a| Some(*a) != sowers_of.as_ref())
         .map(PathBuf::from)
         .filter(|p| Some(p) != check.as_ref())
         .collect();
+    if let (Some(name), Some(days), Some(save)) = (&sowers_of, trace_days, saves.first()) {
+        return match sowers(
+            save,
+            days,
+            check.as_deref(),
+            name,
+            args.iter().any(|a| a == "--reasons"),
+        ) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("yield_probe: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     if saves.is_empty() {
         eprintln!("usage: yield_probe <save> [<save> ...]");
         return ExitCode::FAILURE;
@@ -2236,6 +2259,661 @@ fn run_exodus(save: &Path) -> Result<(), String> {
             kg / 1000.0,
             people,
             kg / people.max(1) as f64
+        );
+    }
+    Ok(())
+}
+
+/// One household of the settlement read at the sowing window (plan §8 37, seventh): what it held
+/// and planned as the window opened, and what its people and hired hands did there day by day.
+#[derive(Default)]
+struct Sower {
+    members: usize,
+    labour: f64,
+    arrived: Option<i64>,
+    from: String,
+    home_to_hearth_m: f64,
+    daily: Vec<(i64, f64, f64)>,
+    minutes: BTreeMap<String, f64>,
+    hired_in_min: f64,
+    offered: Vec<(i64, f64, f64)>,
+    sown_this_season: f64,
+}
+
+/// Lives `save` `days` days with the demo's resolution restored (`restore_focus`), and for every
+/// household of settlement `name` prints, as the sowing window opens and at its close, the ground
+/// it holds (area, stage, walk from its home and the hearth, the settlement whose hearth is
+/// nearest), its seed and its plan; and through the window, each day, the hours its own fields
+/// were brought on, its members' blocks by activity, hired hands' blocks on its fields, and the
+/// sowing it offered for hire. Read only: nothing is changed.
+fn sowers(
+    save: &Path,
+    days: u32,
+    check: Option<&Path>,
+    name: &str,
+    reasons: bool,
+) -> Result<(), String> {
+    use civ_agents::farm;
+    use civ_core::SimTime;
+    use civ_core::time::{DAYS_PER_YEAR, MINUTES_PER_DAY};
+    use civ_land::fields::FieldStage;
+    let root = civ_content::find_content_root(Path::new(env!("CARGO_MANIFEST_DIR")))
+        .ok_or("content/ is not above the crate")?;
+    let content = civ_content::load(&root)
+        .registry
+        .ok_or("the content does not load")?;
+    let params = &content.people.params;
+    let goods = &content.catalog.goods;
+    let crop = content
+        .catalog
+        .crops
+        .get(params.farm.crop)
+        .ok_or("no crop")?
+        .clone();
+    let kcal = goods.get(crop.good).map_or(0.0, |g| g.kcal_per_kg);
+    let daily_kcal = params.household.daily_kcal_per_person;
+    let mut sim = persist::load(save, &content).map_err(|e| format!("{}: {e}", save.display()))?;
+    sim.set_speed(civ_sim::SPEED_MAX)
+        .map_err(|e| e.to_string())?;
+    if sim.now().minutes().rem_euclid(MINUTES_PER_DAY) != 0 {
+        sim.advance_to_midnight().map_err(|e| e.to_string())?;
+    }
+    restore_focus(&mut sim);
+    let begun = sim.now();
+    let mut sown_at_close: BTreeMap<PermanentId, f64> = BTreeMap::new();
+    let mut close_day = 0i64;
+    let mut place_fields: std::collections::BTreeSet<PermanentId> = Default::default();
+    let place = sim
+        .land()
+        .settlements
+        .iter()
+        .find(|s| s.name == name)
+        .map(|s| (s.id, s.hearth_m))
+        .ok_or("no such settlement")?;
+    println!(
+        "== sowers of {name} from {} ({}); household-resolved {:?}",
+        sim.date(),
+        save.display(),
+        sim.household_resolved()
+    );
+    let dist = |a: (f32, f32), b: (f32, f32)| f64::from(a.0 - b.0).hypot(f64::from(a.1 - b.1));
+    let to_sow = |f: &civ_land::Field| -> f64 {
+        let left = (f.stage_work_h(&crop) - f64::from(f.work_h)).max(0.0);
+        match f.stage {
+            FieldStage::Fallow => left + crop.sow_h_per_ha * f.area_ha(),
+            FieldStage::Prepared => left,
+            _ => 0.0,
+        }
+    };
+    let workable = sim
+        .land()
+        .climatology
+        .workable_share
+        .first()
+        .copied()
+        .unwrap_or(1.0);
+    let share = farm::plan_share(
+        workable,
+        params.farm.peak_work_hours_per_day / params.farm.work_hours_per_day.max(1e-9),
+    );
+    let mut book: BTreeMap<PermanentId, Sower> = BTreeMap::new();
+    let end = sim.now().day_index() + i64::from(days);
+    let (open, close) = (
+        i64::from(crop.sow_from_day),
+        i64::from(crop.sow_until_day) + 1,
+    );
+    let prepare = i64::from(crop.prepare_from_day);
+    // Describes household `h` now: its ground, seed, plan and hunger.
+    let describe = |sim: &Sim, h: &civ_agents::Household| -> String {
+        let day = sim.now().day_index();
+        let st = civ_agents::population::stores_now(h, sim.now(), params, goods);
+        let seed = st.get(crop.seed_good).copied().unwrap_or(0.0);
+        let grain = st.get(crop.good).copied().unwrap_or(0.0);
+        let n = h.members.len().max(1) as f64 * daily_kcal;
+        let stock = civ_agents::person::stock_kcal(&st, goods) / n;
+        let fields: Vec<&civ_land::Field> = sim
+            .land()
+            .fields
+            .iter()
+            .filter(|f| f.household == h.id)
+            .collect();
+        let held: f64 = fields.iter().map(|f| f.area_ha()).sum();
+        let expected = farm::expected_yield_kg_ha(fields.iter().copied(), &crop, day);
+        let need = farm::need_area_ha(h.members.len(), params, &crop, kcal, expected);
+        let cap: f64 = h
+            .members
+            .iter()
+            .filter_map(|m| sim.people().person(*m))
+            .map(|q| {
+                civ_agents::params::interpolate(&params.capacity_by_age, q.age_years(sim.now()))
+            })
+            .sum();
+        let labour = cap * params.farm.work_hours_per_day;
+        let begun = farm::begun_ha(fields.iter().copied(), params.farm.crop);
+        let plan = farm::plan_area_ha(need, begun, labour, share, &crop);
+        let sown: f64 = fields
+            .iter()
+            .filter(|f| f.stage == FieldStage::Sown)
+            .map(|f| f.area_ha())
+            .sum();
+        let protected = farm::protected_seed(&crop, plan, sown, day).map_or(0.0, |p| p.1);
+        let view = farm::FarmView {
+            crop: &crop,
+            kcal_per_kg: kcal,
+            fields: fields.clone(),
+            day,
+            labour_per_day: labour,
+            seed_kg: seed.max(0.0),
+            room: 0.5,
+            need_kg: farm::need_grain_kg(h.members.len(), params, kcal),
+            plan_yield_share: params.farm.plan_yield_share,
+            workable_share: workable,
+            peak_ratio: params.farm.peak_work_hours_per_day
+                / params.farm.work_hours_per_day.max(1e-9),
+            climatology: Some(&sim.land().climatology),
+            manuring: None,
+            carry_kg: params.household.carry_kg,
+            carry_load_min: params.farm.carry_load_min,
+        };
+        let cropping: Vec<PermanentId> = view.cropping().iter().map(|f| f.id).collect();
+        let worn = h
+            .members
+            .iter()
+            .filter_map(|m| sim.people().person(*m))
+            .map(|p| civ_agents::population::depleted(p, sim.now(), params))
+            .fold(0.0f64, f64::max);
+        let mut out = format!(
+            "{} people, labour {labour:.1} h/day; seed {seed:.0} kg (protected {protected:.0}), \
+             grain {grain:.0} kg, stock {stock:.0} days a head, most worn {worn:.2}; held \
+             {held:.2} ha, need {need:.2}, begun {begun:.2}, plan {plan:.2}, cropping {:.2} ha; \
+             fields:",
+            h.members.len(),
+            fields
+                .iter()
+                .filter(|f| cropping.contains(&f.id))
+                .map(|f| f.area_ha())
+                .sum::<f64>()
+        );
+        for f in &fields {
+            let c = f.rect.centre_m();
+            let near = sim
+                .land()
+                .settlements
+                .iter()
+                .min_by(|a, b| dist(a.hearth_m, c).total_cmp(&dist(b.hearth_m, c)))
+                .map_or("-".to_string(), |s| s.name.clone());
+            let holder = match f.holder {
+                civ_land::Party::Household(x) if x == h.id => "own".to_string(),
+                civ_land::Party::Household(x) => format!("hh{}", x.get()),
+                civ_land::Party::Settlement(_) => "settlement".to_string(),
+            };
+            out += &format!(
+                " [#{} {:.2} ha {:?} {:.0}h{} home {:.0} m, hearth {:.0} m, near {near}, \
+                 {holder}{}{}{}]",
+                f.id.get(),
+                f.area_ha(),
+                f.stage,
+                f.work_h,
+                if f.broken { "" } else { " unbroken" },
+                dist(h.home, c),
+                dist(place.1, c),
+                if f.left_by.is_some() { ", left_by" } else { "" },
+                if f.reserved.is_some() {
+                    ", reserved"
+                } else {
+                    ""
+                },
+                if cropping.contains(&f.id) {
+                    ", cropping"
+                } else {
+                    ", resting"
+                },
+            );
+        }
+        out
+    };
+    while sim.now().day_index() < end {
+        let day0 = sim.now().day_index();
+        let doy0 = day0.rem_euclid(DAYS_PER_YEAR);
+        let in_window = (prepare..=close).contains(&doy0);
+        // Before the day: each household of the place, and its fields' work to sow.
+        let mut before: BTreeMap<PermanentId, (PermanentId, f64)> = BTreeMap::new();
+        let mut field_of: Vec<(civ_land::RectCm, PermanentId)> = Vec::new();
+        if in_window {
+            let offers = sim.field_hire_offers();
+            for (_, h) in sim.people().households.iter() {
+                if h.settlement != Some(place.0) || h.members.is_empty() {
+                    continue;
+                }
+                let e = book.entry(h.id).or_default();
+                if e.members == 0 {
+                    e.members = h.members.len();
+                    e.home_to_hearth_m = dist(h.home, place.1);
+                    // The latest move among its members, and where from.
+                    for m in &h.members {
+                        let Some(r) = sim.people().records.get(m) else {
+                            continue;
+                        };
+                        let n = r.residence.len();
+                        if let Some(last) = r.residence.last()
+                            && last.why == civ_agents::ResidenceWhy::Moved
+                            && e.arrived.is_none_or(|d| last.since.day_index() > d)
+                        {
+                            e.arrived = Some(last.since.day_index());
+                            e.from = if n >= 2 {
+                                place_name(&sim, r.residence[n - 2].settlement)
+                            } else {
+                                "-".into()
+                            };
+                        }
+                    }
+                }
+                if let Some((_, o)) = offers.iter().find(|(x, _)| *x == h.id) {
+                    e.offered.push((doy0, o.hours, o.kg_per_hour));
+                }
+                e.labour = h
+                    .members
+                    .iter()
+                    .filter_map(|m| sim.people().person(*m))
+                    .map(|q| {
+                        civ_agents::params::interpolate(
+                            &params.capacity_by_age,
+                            q.age_years(sim.now()),
+                        )
+                    })
+                    .sum::<f64>();
+            }
+            for f in &sim.land().fields {
+                if book.contains_key(&f.household) {
+                    before.insert(f.id, (f.household, to_sow(f)));
+                    field_of.push((f.rect, f.household));
+                }
+            }
+            if doy0 == open {
+                place_fields = before.keys().copied().collect();
+            }
+            if doy0 == open || doy0 == close || doy0 == prepare + 1 {
+                println!("== {name} at day {doy0} ({})", sim.date());
+                for (_, h) in sim.people().households.iter() {
+                    if h.settlement != Some(place.0) || h.members.is_empty() {
+                        continue;
+                    }
+                    let e = book.get(&h.id);
+                    println!(
+                        "  hh{} (arrived {} from {}, home {:.0} m from the hearth): {}",
+                        h.id.get(),
+                        e.and_then(|e| e.arrived)
+                            .map_or("-".to_string(), |d| format!(
+                                "{}-{}",
+                                d.div_euclid(DAYS_PER_YEAR),
+                                d.rem_euclid(DAYS_PER_YEAR)
+                            )),
+                        e.map_or("-", |e| e.from.as_str()),
+                        e.map_or(0.0, |e| e.home_to_hearth_m),
+                        describe(&sim, h)
+                    );
+                }
+            }
+        }
+        // `--reasons`: what each household's own preparing and sowing options found today
+        // (`FarmView::best`, as the decision reads it, with the walks its people's decisions
+        // read): the field chosen, or the `Reason` none was. It borrows a context the way a
+        // test does, which lays the walking grid again: the run after it is a sibling path.
+        if reasons && (doy0 == open || doy0 == open + 20) {
+            let ids: Vec<PermanentId> = sim
+                .people()
+                .households
+                .iter()
+                .filter(|(_, h)| h.settlement == Some(place.0) && !h.members.is_empty())
+                .map(|(_, h)| h.id)
+                .collect();
+            let session = |task: civ_land::FieldTask| {
+                content
+                    .catalog
+                    .activities
+                    .iter()
+                    .filter(|a| a.task == Some(task))
+                    .map(|a| f64::from(a.max_minutes) / 60.0)
+                    .fold(0.0, f64::max)
+            };
+            let lines = sim.with_ctx_for_tests(|pop, ctx| {
+                let mut out = Vec::new();
+                for id in ids {
+                    let Some(h) = pop.household(id) else { continue };
+                    let day = ctx.now.day_index();
+                    let st = civ_agents::population::stores_now(h, ctx.now, params, goods);
+                    let seed = st.get(crop.seed_good).copied().unwrap_or(0.0).max(0.0);
+                    let fields: Vec<&civ_land::Field> =
+                        ctx.land.fields.iter().filter(|f| f.household == id).collect();
+                    let cap: f64 = h
+                        .members
+                        .iter()
+                        .filter_map(|m| pop.person(*m))
+                        .map(|q| {
+                            civ_agents::params::interpolate(&params.capacity_by_age, q.age_years(ctx.now))
+                        })
+                        .sum();
+                    let view = farm::FarmView {
+                        crop: &crop,
+                        kcal_per_kg: kcal,
+                        fields: fields.clone(),
+                        day,
+                        labour_per_day: cap * params.farm.work_hours_per_day,
+                        seed_kg: seed,
+                        room: 0.5,
+                        need_kg: farm::need_grain_kg(h.members.len(), params, kcal),
+                        plan_yield_share: params.farm.plan_yield_share,
+                        workable_share: workable,
+                        peak_ratio: params.farm.peak_work_hours_per_day
+                            / params.farm.work_hours_per_day.max(1e-9),
+                        climatology: Some(&ctx.land.climatology),
+                        manuring: None,
+                        carry_kg: params.household.carry_kg,
+                        carry_load_min: params.farm.carry_load_min,
+                    };
+                    let walk = |f: &civ_land::Field| pop.walk_to_field_for_tests(ctx, id, f.id);
+                    let dry = |_: &civ_land::RectCm| None;
+                    let cropping = view.cropping();
+                    let walks: Vec<String> = cropping
+                        .iter()
+                        .map(|f| walk(f).map_or("-".to_string(), |w| format!("{w:.0}")))
+                        .collect();
+                    let show = |r: Result<civ_agents::decide::FieldOption, civ_agents::Reason>| {
+                        match r {
+                            Ok(o) => format!(
+                                "field #{} walk {:.0} min, {:.0} kcal/h, {:.1} h left, urgency {:.2}",
+                                o.field.map_or(0, |f| f.get()),
+                                o.walk_min,
+                                o.kcal_per_hour,
+                                o.hours_left,
+                                o.urgency
+                            ),
+                            Err(why) => format!("none: {why:?}"),
+                        }
+                    };
+                    let prep = view.best(
+                        civ_land::FieldTask::Prepare,
+                        session(civ_land::FieldTask::Prepare),
+                        None,
+                        &walk,
+                        &dry,
+                    );
+                    let sow = view.best(
+                        civ_land::FieldTask::Sow,
+                        session(civ_land::FieldTask::Sow),
+                        None,
+                        &walk,
+                        &dry,
+                    );
+                    out.push(format!(
+                        "  hh{} seed {seed:.0} kg; cropping walks (min) [{}]; new ground wanted {}; \
+                         prepare: {}; sow: {}",
+                        id.get(),
+                        walks.join(" "),
+                        view.wants_new_field(
+                            params.farm.field_m * params.farm.field_m / 10_000.0,
+                            0.0
+                        ),
+                        show(prep),
+                        show(sow)
+                    ));
+                }
+                out
+            });
+            println!("== {name}'s own field options at day {doy0} (dry ground assumed)");
+            for l in lines {
+                println!("{l}");
+            }
+        }
+        sim.advance_minutes(MINUTES_PER_DAY)
+            .map_err(|e| e.to_string())?;
+        if !in_window {
+            continue;
+        }
+        // The day's field work on each household's own fields, hours to sow brought on.
+        let mut done: BTreeMap<PermanentId, f64> = BTreeMap::new();
+        for f in &sim.land().fields {
+            if let Some(&(hh, was)) = before.get(&f.id)
+                && hh == f.household
+            {
+                *done.entry(hh).or_default() += (was - to_sow(f)).max(0.0);
+            }
+        }
+        // Each member's blocks of the day just lived, by activity, sampled every five minutes;
+        // and anyone's work for hire on a field of the place's households.
+        let now = sim.now();
+        let probe_at = |m: PermanentId| -> Option<SimTime> {
+            for base in [now, now.plus_minutes(-MINUTES_PER_DAY)] {
+                if sim.people().day_block(m, base.plus_minutes(720)).is_some()
+                    || sim.people().day_block(m, base.plus_minutes(60)).is_some()
+                {
+                    return Some(base);
+                }
+            }
+            None
+        };
+        let mut hired: BTreeMap<PermanentId, f64> = BTreeMap::new();
+        for (_, h) in sim.people().households.iter() {
+            for &m in &h.members {
+                let Some(base) = probe_at(m) else { continue };
+                let mine = h.settlement == Some(place.0);
+                for k in (0..MINUTES_PER_DAY).step_by(5) {
+                    let Some(b) = sim.people().day_block(m, base.plus_minutes(k)) else {
+                        continue;
+                    };
+                    if b.asleep {
+                        continue;
+                    }
+                    let a = &content.catalog.activities[usize::from(b.def)];
+                    if a.behavior == civ_agents::Behavior::Hire {
+                        let x = (b.at.0 * 100.0) as i32;
+                        let y = (b.at.1 * 100.0) as i32;
+                        if let Some((_, owner)) = field_of
+                            .iter()
+                            .find(|(r, _)| x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h)
+                        {
+                            *hired.entry(*owner).or_default() += 5.0;
+                        }
+                    }
+                    if mine && let Some(e) = book.get_mut(&h.id) {
+                        *e.minutes.entry(a.name.clone()).or_default() += 5.0;
+                    }
+                }
+            }
+        }
+        let doy = sim.now().day_index().rem_euclid(DAYS_PER_YEAR);
+        for (id, e) in book.iter_mut() {
+            let d = done.get(id).copied().unwrap_or(0.0);
+            let hi = hired.get(id).copied().unwrap_or(0.0);
+            e.hired_in_min += hi;
+            e.daily.push((doy0, d, hi / 60.0));
+        }
+        if doy == close + 1 {
+            // Ground sown this season, by household.
+            for f in &sim.land().fields {
+                if f.stage == FieldStage::Sown
+                    && f.sown_day >= sim.now().day_index() - DAYS_PER_YEAR / 2
+                    && let Some(e) = book.get_mut(&f.household)
+                {
+                    e.sown_this_season += f.area_ha();
+                    sown_at_close.insert(f.id, f.area_ha());
+                    close_day = sim.now().day_index();
+                }
+            }
+            println!(
+                "== {name}'s households through the window (to {})",
+                sim.date()
+            );
+            for (id, e) in &book {
+                let alive = sim.people().household(*id).is_some();
+                let mins: Vec<String> = e
+                    .minutes
+                    .iter()
+                    .filter(|(_, m)| **m >= 60.0)
+                    .map(|(k, m)| format!("{k} {:.0}", m / 60.0))
+                    .collect();
+                let field_h: f64 = e.daily.iter().map(|d| d.1).sum();
+                println!(
+                    "  hh{}{} members {} capacity {:.2}, arrived {} from {}; sown {:.2} ha; own \
+                     fields brought on {field_h:.0} h, hired in {:.0} h; offered on {} days \
+                     (last {:?}); hours by activity: {}",
+                    id.get(),
+                    if alive { "" } else { " (gone)" },
+                    e.members,
+                    e.labour,
+                    e.arrived.map_or("-".to_string(), |d| format!(
+                        "{}-{}",
+                        d.div_euclid(DAYS_PER_YEAR),
+                        d.rem_euclid(DAYS_PER_YEAR)
+                    )),
+                    e.from,
+                    e.sown_this_season,
+                    e.hired_in_min / 60.0,
+                    e.offered.len(),
+                    e.offered.last(),
+                    mins.join(", ")
+                );
+                println!(
+                    "    daily field hours: {}",
+                    e.daily
+                        .iter()
+                        .map(|d| format!(
+                            "{}:{:.1}{}",
+                            d.0,
+                            d.1,
+                            if d.2 > 0.0 {
+                                format!("+{:.1}", d.2)
+                            } else {
+                                String::new()
+                            }
+                        ))
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                );
+            }
+        }
+    }
+    if let Some(next) = check {
+        let other =
+            persist::load(next, &content).map_err(|e| format!("{}: {e}", next.display()))?;
+        for (what, s) in [("replayed", &sim), ("saved", &other)] {
+            let pop = s.people();
+            let by: Vec<String> = s
+                .land()
+                .settlements
+                .iter()
+                .map(|x| {
+                    let n: usize = pop
+                        .households
+                        .iter()
+                        .filter(|(_, h)| h.settlement == Some(x.id))
+                        .map(|(_, h)| h.members.len())
+                        .sum();
+                    format!("{} {n}", x.name)
+                })
+                .collect();
+            println!(
+                "== check {what}: {}; living {}, records {}, chronicle {}; {}",
+                s.date(),
+                pop.living(),
+                pop.records.len(),
+                pop.chronicle.len(),
+                by.join(", ")
+            );
+        }
+        // The run's own record to the replay's day, read from the later save: the chronicle,
+        // deaths and moves dated from the load to now; and the fields of the place's households
+        // sown this window in the replay against those the run reaped the harvest after it.
+        let (from, until) = (begun, sim.now());
+        let chron = |s: &Sim| -> Vec<String> {
+            s.people()
+                .chronicle
+                .iter()
+                .filter(|c| c.at > from && c.at <= until)
+                .map(|c| {
+                    format!(
+                        "{} {:?} {:?} {:?}",
+                        c.at.minutes(),
+                        c.kind,
+                        c.settlement,
+                        c.people
+                    )
+                })
+                .collect()
+        };
+        let (a, b) = (chron(&sim), chron(&other));
+        let first = a.iter().zip(&b).position(|(x, y)| x != y);
+        println!(
+            "== check chronicle {}..{}: replayed {} entries, saved {}; first difference at entry \
+             {:?}: {:?} against {:?}",
+            from.day_index(),
+            until.day_index(),
+            a.len(),
+            b.len(),
+            first,
+            first.and_then(|i| a.get(i)),
+            first.and_then(|i| b.get(i))
+        );
+        type Ev = std::collections::BTreeSet<(i64, u64, String)>;
+        let events = |s: &Sim| -> (Ev, Ev) {
+            let (mut died, mut moved) = (Ev::new(), Ev::new());
+            for r in s.people().records.values() {
+                if let Some((t, cause)) = r.died
+                    && t > from
+                    && t <= until
+                {
+                    died.insert((t.minutes(), r.id.get(), format!("{cause:?}")));
+                }
+                for st in &r.residence {
+                    if st.since > from && st.since <= until {
+                        moved.insert((
+                            st.since.minutes(),
+                            r.id.get(),
+                            format!("{:?} {:?}", st.why, st.settlement),
+                        ));
+                    }
+                }
+            }
+            (died, moved)
+        };
+        let ((da, ma), (db, mb)) = (events(&sim), events(&other));
+        println!(
+            "== check deaths: replayed {}, saved {}, in both {}; residences begun: replayed {}, \
+             saved {}, in both {}; first death apart {:?}; first move apart {:?}",
+            da.len(),
+            db.len(),
+            da.intersection(&db).count(),
+            ma.len(),
+            mb.len(),
+            ma.intersection(&mb).count(),
+            da.symmetric_difference(&db).next(),
+            ma.symmetric_difference(&mb).next()
+        );
+        let year = civ_land::calendar_year(close_day);
+        let reaped: BTreeMap<PermanentId, f64> = other
+            .land()
+            .fields
+            .iter()
+            .filter(|f| f.soil.record.iter().any(|r| r.year == year))
+            .map(|f| (f.id, f.area_ha()))
+            .collect();
+        let (mut both, mut only_replay, mut only_run) = (0.0, 0.0, 0.0);
+        for (id, ha) in &sown_at_close {
+            if reaped.contains_key(id) {
+                both += ha;
+            } else {
+                only_replay += ha;
+            }
+        }
+        for (id, ha) in &reaped {
+            if place_fields.contains(id) && !sown_at_close.contains_key(id) {
+                only_run += ha;
+            }
+        }
+        println!(
+            "== check {name}'s fields (those its households worked at the window's opening): \
+             sown in the replay and reaped by the run in year {year} {both:.2} ha; sown in the \
+             replay only {only_replay:.2}; reaped by the run only {only_run:.2}"
         );
     }
     Ok(())

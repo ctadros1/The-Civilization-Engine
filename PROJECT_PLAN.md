@@ -15828,6 +15828,211 @@ and M6a gives rivers a daily flow.
     the owner's; 8 is the part that is not); the grey rows (too few settlements, no researched
     rate, the owner's grades in `dashboard-grades.md`, or giving up's slice 4); ADR-0037,
     0042, 0043 and 0044's revisits (checked 2026-11-21 and in the m11 demo; none holds).
+37. **What is open next, ranked (2026-12-10, a fifth read-only survey on `f15ed062`, after 36's):**
+    made as 32 to 36 were, from §7's "Not yet" lines, the ADRs' "Deferred" and "Revisit when",
+    §8 16 to 36, §9 from 2026-12-04, the briefs' statuses, the day's unmerged branches
+    (`claude/unsown-fix2` `c5898740`, `claude/hired-weather` `00418e39`, `claude/stubble-reach`
+    `32a0bc04`, `claude/hearth-rain` `5ed825db`, `claude/nudge-counters-30` `8bbb642d`) and the
+    repository's workflow runs to 2026-12-09 23:54 UTC; nothing was built or run for it. Order:
+    recurring reds first, then faults and gate-neutral work, then backlog B to E; Unreal (M2's
+    client, M12's close-up fidelity) skipped. "Owner's" marks a choice the standing authority
+    does not cover; those are gathered at the end. Kinds: fault, decision change, probe, design
+    addition, record, performance, coverage.
+    **36's items, as of now.** *Measured and taken:* 3 (a high water on every reach, `8639d5d1`),
+    13 (the stubble fine at the polity's record, `9e978ef7`), 14 (the council told to its
+    electorate), 16 (cases against outsiders heard), 21 (a block's spare minutes), 23 (sown seed
+    eaten in famine), 25 (the cases heard by the body that sat, `51aa7ffb`), 29 (the seed rules
+    count part-sown ground, `9813fbd8`). *Done:* 2, 4, 10 (too damp to catch), 11, 15 (closed:
+    the cap no longer binds), 17 and 22 (diagnosed, no fault; 22's "Next" built as 29), 18 (four
+    exact cuts; ADR-0030's condition under a twentieth everywhere), 27 (a skeleton weighed as
+    steel), 28 (forging's slag), 31 (the thirtieth coverage pass), 32 (the suite in 240 minutes,
+    its "Not yet" carried below). *Held until measured:* 26 (rain on the open hearth,
+    `claude/hearth-rain`), 30 (c) (the stubble bar's reach, `claude/stubble-reach`), 30 (a)'s
+    sliver (`8c9d4dc8`, `claude/unsown-fix2`), and 36's thirty-third (hired field work keeps the
+    weather, `0126f842`), recorded only on `claude/hired-weather`, not yet on verification.
+    *Open:* 1 (its continuity gap, in hand; Elmbank's sowing; the outlook's seed), 5 (gate100k's
+    digests), 6 (the remaining exact cuts), 7 (crossings and carts untested), 12 (f) (needs a
+    world that takes up M10), 24 (flood memory), 30 (a)'s late preparing (both forms dropped),
+    30 (b) and (d) (counters running), 32's "Not yet". *The owner's:* 1's and 9's fix (the
+    destination-crowding brief), 8 and 20 (ADR-0032's finer household day), 19 (main's nightly),
+    30 (a)'s part-sown lapse. *Dropped:* none outright; late preparing's two forms were measured
+    and not taken (`2ad7995c`), the item itself stays open. 36 is closed as superseded by this
+    item (§9, 2026-12-10).
+    1. *A green chain on verification's head* (record; small; homelab; recurring red). The last
+       green chain is 47628566918 on `83d4bb2b` (2026-12-06, node4). Four chains since were
+       cancelled: 48284950224 (`f8469992`, at node1's 240-minute limit, which 36's thirty-second
+       answered), 48287113517 (`a7ad8813`), 48305383806 (`995d4553`) and 48401035944 (`866d43ae`),
+       the last three cancelled after 1.8 to 3.8 hours, the cause not read here. 48432609024 on
+       `f15ed062` is queued. Five kernel changes have been taken since `83d4bb2b` with no chain
+       passed over them, so the chain on `f15ed062` is read before the next fix is taken. Needs:
+       the homelab. Source: workflow runs; §8 36's thirty-second.
+    2. *Main's nightly and weekly reds* (record; small; the owner's). The nightly ("Ten-year
+       smoke") on `main` (`f619d501`) failed every night from 2026-12-06 to 2026-12-09
+       (47668553683, 47902020472, 48131560597, 48405349865): the notables' gate on the coast,
+       moved −33.2 % against 25 %, every night (36's nineteenth: inside its own 87.5 % calibrated
+       spread at five runs a side); and on 12-06 and 12-08 a smoke world, "law N was not decided
+       by its body's rule" (river_valley 2, ria_coast 2), a check whose quorum fixes are on
+       verification and not on main (§8 22's fourth). **New:** the weekly fifty-year dashboard
+       (47670170304, 2026-12-06) was cancelled at 6 h 0 min on a GitHub-hosted runner, whose job
+       limit is six hours, while the dashboard alone took 21,656 s (6.02 h) in long run
+       47489989971: it cannot finish there as configured. Remedies, each main's workflow and so
+       the owner's: merge development into main (ends both nightly reds), run the weekly
+       dashboard on the homelab pool or split it by world, and the nightly gate at ten runs a
+       side or graded by its detectable bound (36's nineteenth). Source: workflow runs; README
+       "CI runner pool"; `f619d501`.
+    3. *The four held fixes measured, one pair at a time* (record, then taken or dropped; small
+       each; homelab; three are faults). Each a dashboard alone at identity 3c with the notables'
+       gate, read against 47607406345 (`f8f0d250`), which `f8469992` reproduces row for row (the
+       12-09 baseline 48285053970 was cancelled): (a) the sliver (`8c9d4dc8`, fault; 48400158695
+       running): the area sown and reaped, prepared ground unsown at the close, and Gate C's
+       valley fields reaped; (b) rain on the open hearth (`f32c0f71`, fault; 48351594443
+       queued): the cases and visits rows, wet gatherings' turnout and quorums; (c) the stubble
+       bar's reach (`f33ae356`, a NUDGE's remedy; 48357104449 queued): world 3's breaches seen,
+       brought and found; (d) hired field work keeps the weather (`0126f842`, fault; 48434814821
+       queued): hired hours and the area sown. All four were built on `f8469992`, before the seed
+       rules (`9813fbd8`) were taken; each cherry-picks onto `f15ed062` (to check when taken), and
+       the first taken changes the head the next is taken onto, so each after the first is taken
+       only with a green chain on the new head. Blocked by: 1 for taking. Source: 36's
+       twenty-sixth, thirtieth (a) and (c), thirty-third (on its branch).
+    4. *Gate C on the head after the seed rules* (probe; small; local, about 3 minutes a run).
+       Gate C's valley harvest has been out since the spare minutes (−4.3 % against 4 %), its
+       whole fall one field at a seed threshold set by the review counting part-sown ground as
+       unsown (36's twenty-second), which `9813fbd8` fixed; Gate C was not run for it. If back
+       within, record and close; if not, read the field that falls. Gate-neutral. Source: 36's
+       twenty-first, twenty-second, twenty-ninth.
+    5. *The save-continuity cache gap* (fault; medium; local; in hand). A year-5 save of the M10
+       demo, loaded with the resolution set again (`--focus-first`), follows the run's chronicle
+       to day 1932 and parts on day 1933 (Stonefield's food 1.7339 against 1.7294 days a head);
+       something a long-running world holds is not rebuilt alike on load, against ADR-0011 §4 (a
+       cache is a pure function of saved state). Find it, a failing test, a fix with no save
+       change if it is a cache. Needs: the kept saves (48291158798's artifact, to 2027-01-08).
+       Source: 36's first, "The continuity checked".
+    6. *Late preparing at the window's close* (fault, open; small to medium; local on kept
+       saves). Both forms (the hands at the plan's hours, then at a peak's) left ground unsown
+       but forwent more ground that would have been sown (−2.0 and −0.9 % of the area sown) and
+       were dropped by the rule set beforehand (`2ad7995c`). A third form, if tried, should leave
+       preparing free and put the household's sowing of ground already prepared ahead of new
+       preparing in the window's last days, measured by the same replay and rule; if it too
+       fails, record the loss as plausible (about 1 % of the window's ground) and close.
+       Needs: 47607406345's saves, whose artifact expires 2026-12-20. Source: 36's thirtieth (a),
+       `claude/unsown-fix2` `c5898740`.
+    7. *Why Elmbank's newcomers held ground and seed and sowed half* (probe; small to medium;
+       local on kept saves). In year 10 of the M10 exodus, Elmbank's 44 newcomer households (146
+       people) held 84 ha and 6.3 t of seed at the window's opening but sowed 0.26 ha a head
+       against the others' 0.42, and 10 of 38 sowed nothing, with hands for 187 ha against 155
+       planned. Read by `--trace` on 48291158798's year-9 save with the demo's resolution set
+       (5's caveat stands): each newcomer's field work, its reasons when it did not sow, and its
+       fields' walking. A fault if one shows; else plausible. Source: 36's first, "The hosts'
+       sowing".
+    8. *The outlook counts no seed held for sowing* (probe, then a decision change; small; local).
+       Households that left by the outlook held 3.4 days of food a head beside 39 days of seed
+       (`stock_kcal` leaves out goods kept back), and with the harvest more than 30 days off the
+       outlook weighs only food in stock against the wait. Read whether counting the protected
+       seed (as `may_eat_reserve` lets the hungry eat it) or the crop it would sow changes who
+       goes in the exodus's years. A change alters the rule the owner chose (hungry-outlook (a),
+       "food in hand") and belongs with the destination-crowding brief: the probe is Claude's,
+       the change the owner's. Source: 36's first, "The doors".
+    9. *The thirty-first coverage pass* (coverage; small to medium; local; backlog E): the kernel
+       changes taken since the thirtieth's scope, each changed line broken once against its
+       tests: `9e978ef7` (the stubble fine), `51aa7ffb` (the body that sat), `9813fbd8` (the seed
+       rules), `c8b90857` and `53f4be57` (a field's walk read row by row, `within_by_cell`), and
+       each of 3's fixes as it is taken. Source: §9 "The thirtieth coverage pass".
+    10. *The settlements binary's two two-year scenes, and node1's margin* (performance of the
+        tests; small to medium; local, then a chain). After `claude/test-speed` the two scenes
+        take about 1,000 s each, the debug check of the field-site candidates still about 70 % of
+        a larger world's later day, and node1's two test threads make its time the suite's over
+        two. Next places: that check's cost under debug, then fixtures shared by forking a lived
+        world (no `Sim` clone; a save and load is not shown to be the same scene, which 5 bears
+        on). Source: 36's thirty-second, "Not yet".
+    11. *30 (b) and (d) read* (probe; small; homelab 48351573470 running, `claude/nudge-counters-30`
+        `82f2830b`): whether the households the hearth's keep holds back are the potters and
+        smiths whose living the recipe is, and for how long; and why half the threshers are hired
+        in the window's first third. Then the sowing wage read with (d)'s threshing wage, no
+        change on the figure alone. Source: 36's thirtieth (b) and (d).
+    12. *gate100k's digests compared* (record; small; homelab): 36's fifth benched gate100k twice
+        (0.894, 0.883 against M9's close) but compared time only; whether the 100,000-person run
+        on the head still matches its expected digests after the serial and site-choice cuts.
+        Source: 36's fifth.
+    13. *The remaining exact cuts* (performance; medium; local): the purchase's walk of every
+        offer and its sort, the field search's key, `find_site`'s homes, `mend_asks_today`'s scan
+        of every building; each digest-equal on the bench worlds, timed on the 10,000. Source: 36's
+        sixth; §9 "Four exact cuts in site choice".
+    14. *Flood memory steering where a household builds* (design addition; medium; local, then a
+        dashboard pair): `FloodMemory` is saved and read by nothing; an ADR-0022 §8 amendment
+        first (a remembered depth weighed at a new home's or a rebuild's site, as fire caution
+        weighs coverings; food off a wet floor considered), then a scene. Within the standing
+        authority as an amendment of an accepted ADR. Source: 36's twenty-fourth.
+    15. *ADR-0029's bottleneck condition for crossings and carts* (probe; small to medium; local):
+        held at under 1.1 % of an Accelerated day in every measured world, but none had a crossing
+        in use or a cart haul; a world that has both, measured with the seventh's split. Source:
+        36's seventh.
+    16. *A notables' gate on both runs' spreads* (design addition to a gate's report; medium;
+        local, then a long run; backlog E): a difference graded by its detectable bound from both
+        sides' spreads, reported beside the fixed tolerances, which stay as they are while §8
+        22's fifth (does the tier under-propose) is the owner's. Source: §9 "The notables' gate
+        recalibrated" (2026-10-31); 36's nineteenth.
+    17. *Young concrete's stiffness* (record: a research note, then a design addition; small to
+        medium; backlog B): ADR-0037's last unblocked deferral, the stiffness of young concrete in
+        buckling and sway, waits on a research note giving a modulus by age (11-14 gives none).
+        Source: 36's twenty-seventh, "Left".
+    18. *Copper smelting's slag, rolling's crops and scale* (record: research, then a design
+        addition in content; small; backlog C): ADR-0038 §2's mass closing; no figure yet for the
+        ore's earth or what goes to the air, and crops are steel no recipe takes back. Source:
+        36's twenty-eighth, "Left".
+    19. *A skeleton's labour at timber's hours* (decision change; medium; backlog B): it would
+        change version 4 and 5 expansions, their goldens and saved buildings' stages, so an
+        ADR-0037 amendment first; no lived world builds a skeleton, so it is low. Source: 36's
+        twenty-seventh.
+    20. *Speed against §4's budgets* (performance; small; homelab): the three settlements of
+        1,000 against the ten-minute design budget (README's M5a row: 19.6 minutes), re-benched
+        on the head, as 36's fifth benched the others. Source: README; §9 2026-10-09 "Scale for
+        several settlements".
+    21. *The observer's states on the pages added 2026-12-04 and 05* (coverage of the observer;
+        small; web): a building's page, a settlement's page and its timeline, the comparison's
+        Services, Travel and a person's history, each checked for its empty, loading and error
+        state (plan §1 rule 2), a browser test where one is missing. Source: §8 34, items 1, 3, 4
+        and 8; backlog E.
+    22. *Held, not reachable now:* 36's twelfth (f) (iron by trade) and ADR-0035's "Revisit when"
+        with the M10 NUDGEs read on the M10 demo, which need a world that takes up M10's
+        vocabulary; in the fifteen-year demo the taught settlements emptied by year 8 in the
+        giving-up cascade, whose fix is the owner's (below).
+    **For the owner** (each a choice the standing authority does not cover):
+    - *Where hungry households go:* whether to take the destination-crowding brief's (f), (a)
+      and (d) (spare only food beyond one's own wait, divide a place's spare among those going,
+      weigh the goods a move leaves), with arrivals telling what they left, to stop the famine
+      swaps that emptied the M10 demo and world 3 (36's first and ninth; with 8 above).
+    - *A part-sown field at the window's close:* whether a field partly sown when the window
+      closes keeps its sown share and grows it, instead of lapsing whole with its seed, which
+      changes what a field holds in saves and wants a research note on late and part-sown stands
+      first (36's thirtieth (a)).
+    - *Main's workflows:* whether to merge development into main, move the weekly dashboard off
+      GitHub-hosted runners (it cannot finish in their six hours), and run the nightly notables'
+      gate at ten runs a side (2 above; 36's nineteenth).
+    - *The household day's finer model:* whether the household day may live part repetitions
+      and short walks as Detailed does (ADR-0032's "finer household day"), which closes most of
+      Gate C's walking and sowing gaps (36's eighth and twentieth).
+    - *Ferrying:* whether to build ferrying, on which the river-edge fix is held because without
+      it the fix cuts neighbouring settlements apart (§8 35's sixth; `ore-across-water.md`).
+    - *The dashboard's criteria:* whether Price convergence is judged per purchase and which
+      grades to give Vital rates, Floods and storms, Harvest margins and Land
+      (`dashboard-grades.md`; §8 23's sixteenth; §8 35's tenth).
+    - *Briefs awaiting a choice:* salvage picked to sell (backlog C, `salvage-trades.md`), a
+      chosen starting technology, culture priors for founding groups, lightning as a fire
+      cause, blessing a household's or firm's fortunes, arson by raiders, the notables tier's
+      reach, and giving up's later slices (each brief names its recommended option).
+    - *How sponsors propose:* whether to accept ADR-0046 and answer whether the notables tier
+      under-proposes (§8 14; §8 22's fifth).
+    - *The lean hearth:* whether to amend ADR-0033 so a meal is tied to its fuel, which the
+      NUDGE counters now say is due (2 to 7 households a world under a day's wood for a month or
+      more; §8 23's twentieth).
+    - *Mechanisms that need a new ADR:* the heir of a vehicle a way brings later, the sowing
+      wage read at the work, a durable weighed over its life, a sewage farm's workers' exposure,
+      and backlog D's new mechanisms (§8 23's fourteenth to twenty-first).
+    **Checked and left out:** §7's "Not yet" lines against §8 16 to 36 (the only §7 change since
+    36 marks forging's slag built); ADR-0040 to 0046's "Revisit when" (glass, beasts, legumes,
+    a food or handling route and a non-pathogen harm model are absent, so none is due); the
+    sewage farm's exposure (blocked, and the owner's); M2's client and M12's close-up fidelity
+    (Unreal).
 
 ---
 
@@ -18007,3 +18212,4 @@ One line each. Don't re-litigate without a reason written next to the entry.
 - **The thirtieth coverage pass: the council election told to its electorate, sown seed eaten in famine, a household block's spare minutes, the four exact site-choice cuts, a high water on every reach above its banks, cases against outsiders heard, the steel skeleton weighed as steel and forging's slag (2026-12-06; §8 36, thirty-first item; backlog E):** Decided by Claude under standing owner authority (2026-12-06). Each changed line since `42f06cdb` broken once (a flipped or loosened comparison, a dropped term, guard or call, a changed constant), against the targets that cover its file, and restored after with `git checkout`; branch `claude/coverage-30` from `83d4bb2b`. The kernel's breaks were run as one build with each break behind a temporary switch read from the environment (none committed; the sources restored with `git checkout` before the tests were committed), the content's by editing the recipe and restoring it. **The election told to its electorate (`2d474af3`), 4 breaks:** 3 caught by council's `a_council_nobody_stood_for_is_called_again_to_someone` and `a_council_taken_as_a_copy_with_no_law_calls_its_election_to_someone` (the telling dropped, its condition inverted, households told for persons). Not caught: the electorate told always, seats filled or not (run against council's five election scenes); now caught by widening `a_council_is_elected_sits_as_the_body_and_is_elected_again_as_its_term_ends` (the term-ending election's calling, in the chronicle, names only those sitting). **Sown seed eaten in famine (`c77d8a20`), 11 breaks:** 7 caught (farm's unit tests: no plan kept as none, the window closed without ground sown, the window inverted, closed only when all is sown, the plan kept once closed, the plan not less the ground sown; people's `a_starving_household_eats_the_seed_for_ground_already_sown_past_the_window`: the ground sown passed as none). Not caught: `max(0.0)` dropped (more sown than planned kept as less than none); now caught by widening `the_seed_for_ground_already_sown_is_not_protected` (civ-agents). Equivalent: the crop's filter dropped (core holds one crop). Left: every field of the crop counted as sown whatever its stage (the scene's ground is all sown; a field prepared and unsown past the window would show it, a second four-minute scene not built), and the day read 60 days on (both past the window in the scene). **A household block's spare minutes (`ce346375`), 18 breaks:** 2 caught by resolution's `a_household_resolved_block_whose_field_task_is_done_gives_its_minutes_to_the_next_block` (`task_done` never, the first repetition never checked). Equivalent: the farm behaviour's filter dropped (every core activity with a field task is a farm's), a block of no repetition lived not skipped (it adds no block and no minutes), each repetition's length times those lived for the whole. Left (13): manuring counted done, a field needing another task, a field gone, tomorrow's task, either half of `once` (also run against four more resolution scenes), and the spare's arithmetic (never reused, reused by a once-a-day block, rounded up, not spent, one repetition's only, the loop not stopped, a block shown at all its planned length). In the scene the block's other repetitions are another member's, so the spare goes to that member's next blocks, whose count the household's shares set and the observer is not shown apart; a bound of one session and its walks on the weeder's shown minutes was tried and caught nothing (dropped). As in the twenty-ninth pass, pinning them needs the day's arithmetic out of its loop. **The four exact site-choice cuts (`29c85abf`, `ed62a623`, `cffa638e`, `9da55493`), 15 breaks:** fast paths broken, their debug assertions must fire. A home's field candidates kept short of a cell fires "the cells where a field could be broken changed while its walking did not" (settlements' kept-field-site scenes); carried over to a home field made again never fired (those, two moving scenes and people's `a_household_grown_rich_builds_a_larger_home_beside_its_old_one_and_moves_in`: no scene seeks a field from a home field made again after it sought one), recorded. The home-means cut's time a month on fires its time check (upkeep's `a_ruin_shelters_nothing_and_its_household_builds_anew`); its bound halved or its least hours doubled never fired (homes, that ruin, the grown-rich scene: no scene holds a household with a home whose means lie between the wrong bound and the true one), recorded. `new_home_least_h` had no test: its coverage filter dropped, its time comparison inverted, the gain taken twice, its least halved and the most hours taken for the fewest were not caught (the three that err high fired no assertion in the ruin scene; the two that err low never can); now `a_new_homes_fewest_hours_are_the_budget_new_home_first_finds_one_at` (civ-sim `homes.rs`: the content's hut and longhouse, three needs, seven floors, four times: at a budget of the fewest hours `new_home` finds a home of them, a whisker below none, and none at any budget where there are none) catches all five. Plots by id: the index made only under a fire rule, or missing the first plot, fires "a plot found by its id differs from the one a scan finds" (rules); `or_insert` as `insert` equivalent (plot ids are unique). The lazy inputs carry no assertion of their own; the fallback reading the districts for the plans (two sites) not caught by rules: no scene keeps plans without rules where the search keeping them finds nothing; left. **A high water on every reach above its banks (`8639d5d1`), 4 breaks:** the old 2 m³/s rule caught by levees' `a_brook_that_floods_a_home_records_the_stores_it_spoiled`. Not caught: high with water within its banks (`>= 0`), high only past 10,000 m³ beyond them, high only past twice them; now caught by widening that test (every high water recorded peaked above its reach's banks; the brook's ends once its raise is over; the brook a quarter above its banks has one again). **Cases against outsiders heard (`4b26a38b`), 8 breaks:** 5 caught by raids' two case tests (lived-here always, never, as of a day a month on, the residence when brought dropped, the household's test `&&`). Not caught: dropping "came since", "since the day brought" or "here" in the residences since; now `a_case_is_heard_by_where_the_accused_lived_from_the_day_it_was_brought` (civ-sim `raids.rs`, three villages: one who left the day before it was brought is heard as an outsider, one of another who came after and went back lapses, one who moved to the third since is heard as an outsider) catches all three; the case helper now takes the taker's household. **The steel skeleton weighed as steel (`91fd95a9`), 8 breaks:** 7 caught (structure's unit test: timber always, a figure of none weighed as none, the casing dropped or in place of the steel, both; steel's `a_skeletons_members_weigh_steel_at_the_programs_figure`: timber added to the steel, `frame_kg_m3` none or halved). Left: `loads_on` passing no figure (the daily weighing's and the quake's loads are not exposed; the figure and the members' weight are pinned). **Forging's slag (`768195b8`), 7 content breaks:** each recipe's slag dropped or changed, and slag listed before the bar: all caught by residues' `forging_bar_from_a_bloom_or_from_scrap_leaves_what_the_bar_does_not_keep_as_slag`. **No fault found;** tests only. In all, 75 breaks: 36 caught or fired before, 39 not, 13 of those caught now by 2 tests added and 3 widened; 5 equivalent, 21 left as above. **Checks** (`simcheck`, `-j 2`): fmt; clippy `-D warnings` (civ-agents all targets; civ-sim raids, homes, levees, council); civ-agents' 342 lib tests; civ-sim raids (all), homes (all), levees' brook scene and council's term scene; all green. **Reason:** these changes were taken onto verification for the owner's gates; a break in them nobody would see.
 - **The kernel suite inside the chain's 240 minutes (2026-12-09; §8 36, thirty-second):** Decided by Claude under standing owner authority (2026-12-09). Homelab chain 48284950224 was cancelled at its 240-minute limit on node1, in the `settlements` binary; node4's green chain 47628566918 had run the simcheck suite in 159 minutes. **Measured first** (node4's log, each test's time worked out from libtest's order on its 8 test threads): 129 binaries one after another, 32,300 s of test time; civ-sim's 90 scene binaries took 9,170 s of wall for 31,900 s of it, each waiting on its own slowest scene while the other threads stood idle (`settlements` 1,097 s for 4,059, `faction` 462 for 937, `norm` 352 for 512, `ways` 309 for 352, `regimes` 274 for 301). Node4's own times replayed through one harness on 8 threads give 70 minutes. node1 runs 2 test threads (`docs/operations/github-runners.md`), so its time is about the test time over two: 266 minutes of node4's test time even in one binary, which is why it is cut too. **Profiled** (gdb stack samples of `bench_village` under simcheck, 30 people on seed 1, and of the scenes' two settlements): every sample of the 30-person world's first months, and of days 141-180, in `farm::breakable_in_reach`, which `HomeField::candidates` keeps once per home's walking times and, under debug assertions, works out afresh at every read to check the kept one; it read every cell a 144-minute walk reaches, dropped those beyond a field's 30, and sorted the rest. **Changed** (four commits on `claude/test-speed`): `fd32bb11` makes civ-sim's 90 test files modules of one test binary, `scenes` (`autotests = false`, `tests/scenes.rs`; run one file's with `--test scenes <file>::`; the two ignored probes' run lines say so), with no test changed, and one 250 MB executable where the 90 took 16 GB of `target/`; `c8b90857` adds `TravelField::within_by_cell`, the reached cells nearest first up to the first beyond the limit, read back row by row over the box they lie in (cell order, no sort), and `breakable_in_reach` uses it, with a civ-world test against the old reading for six limits from four starts; `53f4be57` reads each nearest-first time in place there; `349467a6` makes `word`'s levy test, which lived an ordinary year's world and then a lean year's, two tests calling one body. The debug check in `candidates` is unchanged and still runs at every read. No assertion, span, world or population changed. **Digests** (`bench_village --digest`, release, base `c99b4a4e` against each kernel commit): ten60 (40 days) and village500 (90 days) every section equal but `meta`, which holds the wall-clock creation time. **Before and after, locally** (simcheck, a shared 4-core box, load 7-11): `bench_village --people 30 --seed 1 --size 768 --days 60` 75.5 s against 14.2 s; two settlements of 50 for 60 days 49.5 s against 45.4 s for the last commit alone; each slowest scene before (its own old binary) and after (`scenes`), the two run at once: `ways` 655 → 249 s, `norm` 563 → 220, `regimes` 464 → 192, `polity` 613 → 304. **The whole suite** (`cargo test --workspace --locked --profile simcheck --no-fail-fast`, `-j 2`): 28 harnesses, 2,030 passed, 0 failed, 3 ignored (the three that were); `scenes` 1,128 passed in 167.6 minutes on 4 threads beside other agents' builds. **Per binary** (node4 before; after as node4-equivalent seconds, the local run's times over 1.85, the four poles' local-to-node4 ratio before, which the suite's heavier load makes pessimistic; old binary: before wall, its slowest scene → that scene after, its test time before → after): `settlements` 1,097, 1,035 → 1,079, 4,059 → 3,964; `people` 511, 315 → 204, 3,370 → 2,132; `faction` 462, 462 → 251, 937 → 492; `norm` 352, 352 → 189, 512 → 280; `word` 345, 345 → 89, 495 → 264; `fetch` 331, 301 → 119, 2,062 → 857; `credit` 324, 159 → 122, 1,837 → 1,444; `ways` 309, 309 → 125, 352 → 143; `polity` 306, 306 → 242, 1,144 → 942; `regimes` 274, 274 → 265, 301 → 295; `giving_up` 259, 216 → 85, 1,953 → 1,190; `bottlenecks` 248, 248 → 174; `telegraph` 244, 238 → 77; `resolution` 243, 154 → 130; `sewers` 226, 226 → 219. **Estimated:** civ-sim's test time 31,900 → about 21,700 s; replayed through `scenes` on 8 threads 50 minutes (node4, about 55 with the other harnesses, against 159), on 6 about 61 (node3), on 2 about 181 (node1, before its build). **Left:** `settlements`' two two-year scenes (`a_settlement_s_people_a_year_sum_from_one_year_to_the_next`, `nothing_passes_between_settlements_that_have_no_contact`, about 1,000 s each on node4) are no faster: in a world of 100 the debug check of `candidates` is still about 70 % of a later day's samples, and cutting it further means a cheaper `breakable` per cell, not fewer checks. Forking a lived world for scenes that share one (no `Sim` clone; a save and load is not shown to be the same scene for every test) was judged too risky to do now. **Reason:** the chain's 240-minute limit on node1 and node3, where the suite was cancelled.
 - **The seed review counts part-sown ground as sown (2026-12-06; §8 36, twenty-ninth, from the twenty-second's "Next, if wanted"; brief `seed-for-sowing` §3 A and B, brief `protected-seed` §3 and §5; built on `claude/seed-review`, `8410954e`, held until measured):** Decided by Claude under standing owner authority (2026-12-06), the review's fix first and then, on the same authority, the same fix in §3 B's seed asked and in the seed kept from the hungry, so that the three seed rules agree on what is sown. **What §3 A intends:** on its review day in the window a household whose seed is short of "what its plan still sows" sets grain aside as seed, "the threshing rule … applied again at the window, less the area already sown": seed for the ground still to sow. §3 B asks neighbours for what "its plan sows of the ground it holds unsown"; `protected-seed` §5 keeps from the hungry, while it can still sow, "its plan less the ground sown". **The fault:** all three took the ground sown as the fields at the Sown stage only (`seed_from_grain`; `seed_short_kg`, with every Fallow or Prepared field wholly unsown; `protected_seed_of`). A field stays Prepared until its sowing is finished, and `Field::work` puts the seed into the ground with each hour of sowing (`seed_kg_per_ha / sow_h_per_ha` a person-hour), so for a field part-sown the seed already in its ground was set aside again from grain at the review (9 to 12 kg in household 47, §9 "The valley's harvest fell by one field at a seed threshold"), asked for again of neighbours, and kept again from the hungry. **Built:** `farm::sown_ha` (next to `begun_ha`) counts the fields sown and, of a prepared field, the share of its sowing done (`work_h` over the stage's hours, which is the share of its seed sown). The review asks for its plan less that; §3 B's ground held unsown is the ground held (not reaped) less that, and it asks `(plan − sown).clamp(0, unsown)` as before; `protected_seed_of` passes it to `farm::protected_seed(crop, plan_ha, sown_ha, day)` (unchanged, from the sown-seed fix), so past the window a household with ground sown still keeps none. `Population::seed_short_kg_for_tests` is new, as the other seed hooks. **No coefficient.** **Tests:** three scenes in `civ-sim/tests/people.rs`, each its household's first field prepared and run with none of its sowing done and with half done (the plan the same, since prepared ground is begun), each failing before (the half field's seed asked or kept again) and passing (the difference is the half field's seed to 1e-6): `the_seed_review_counts_part_sown_ground_as_sown` (world 3 in its second window, 10 t of grain; 132.08 kg set aside both ways before, 11.25 kg in its ground), `seed_asked_of_neighbours_counts_part_sown_ground_as_sown` (world 3 in its first sowing window, no grain or seed; 22.50 kg asked both ways) and `the_seed_protected_in_the_window_counts_part_sown_ground_as_sown` (the same; 195.10 kg kept both ways). `farm`'s `ground_sown_counts_the_part_of_a_field_whose_sowing_is_under_way` (new) passes. With the review's fix alone, the civ-agents library and the civ-sim targets bottlenecks, carrying, credit, custody, ditches, faction, fetch, giving_up, hiring, homes, levees, market, metal, norm, organization, people, polity, regimes, resolution, settlements, sewers, sickness, soil, steel, telegraph, transit, water and word passed; with all three, the civ-agents library (343) and the seed targets people, giving_up, hiring, credit and settlements pass; clippy `-D warnings` on the workspace and fmt are clean; no assertion was loosened and no scene's premise moved. **To measure before it is kept:** it changes every world (less seed set aside and asked at the window and less kept from the hungry while sowing, so more grain eaten, lent or sold, and a field more or less where the seed held decides whether ground is prepared), so a dashboard pair, the verification head against `claude/seed-review` (`homelab.yml`, suite `long`, identity 3c; or `civ-host -- dashboard` on each), read for the area sown, seed set aside, borrowed and ground in hunger at the window, hunger deaths and moves; Gate C (household day) for the valley's fields reaped; then the notables' gate. What would show it wrong is ground left unsown for want of seed the old counting held. **Reason:** the seed already sown is in the ground, not owed, asked or kept again; §3 A, §3 B and `protected-seed` §5 each ask about the ground still to sow. **Measured and taken (2026-12-09):** decided by Claude under standing owner authority (2026-12-09). Homelab 48351584647 (`claude/seed-dash-1209`, `f8469992` with `8410954e`, dashboard alone, identity 3c) against 47607406345 (`f8f0d250`, whose dashboard `f8469992` reproduces row for row): no row red (7 passed, 3 amber, as before), the notables' gate passed; died 933 against 1,019 (−8.4 %), born 1,377 against 1,440, the worst year's dying lower in four worlds of five; people at year 50 848 against 825 (by world 183/197/169/151/148 against 173/165/144/166/177, run-to-run spread both ways); households moving with their households up in world 3 (182 against 73), not elsewhere. Read as the fix working: seed no longer kept twice, so more grain fed people. Gate C was not run for it; the chain's gates stand. Taken onto verification.
+- **§8 37 made; §8 36 closed as superseded (2026-12-10; a fifth read-only survey on `f15ed062`; records only, nothing built or run):** Decided by Claude under standing owner authority (2026-12-10). §8 37 ranks what is open from §7's "Not yet" lines, the ADRs' deferrals and revisits, §8 16 to 36, §9 from 2026-12-04, the briefs' statuses, the day's unmerged branches and the workflow runs to 2026-12-09, and gathers the owner's choices in one list. **36 is closed as superseded:** of its items, eight are measured and taken, twelve done, three held until measured on their branches (with its thirty-third, recorded only on `claude/hired-weather`), and the rest open or the owner's; every one still open is carried into 37 with its state as of now, so 36 is no longer the list to work from. Its text is left as written, so the branches that still add to it (`claude/hired-weather`, `claude/unsown-fix2`, `claude/stubble-reach`, `claude/hearth-rain`) merge without rewriting it. **Found on the way:** main's weekly fifty-year dashboard (47670170304) was cancelled at GitHub-hosted runners' six-hour job limit, and the dashboard alone takes about 6.0 h, so it cannot finish there (the owner's, with main's nightly reds); and no chain has passed on verification since `83d4bb2b` (four cancelled, one queued on `f15ed062`), so 37 puts that chain first. **Reason:** the backlog never runs dry, and a survey whose items are mostly done misleads the next session.

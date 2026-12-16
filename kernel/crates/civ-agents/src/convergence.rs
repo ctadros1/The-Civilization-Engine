@@ -1,7 +1,8 @@
 //! The convergence record (M5b slice AQ, ADR-0019 §7): monthly, per pair of settlements lived in,
 //! the asks and realised prices of each good offered in both, and what people of each carried
-//! home from the other's market. Saved, because markets' tallies fade and offers change; the
-//! dashboard's price convergence row and the demo read it.
+//! home from the other's market, each purchase with the deal its buyer had open at home then.
+//! Saved, because markets' tallies fade and offers change; the dashboard's price convergence row
+//! and the demo read it.
 
 use std::collections::BTreeMap;
 
@@ -23,6 +24,34 @@ pub struct GoodGap {
     pub least_h: [f32; 2],
 }
 
+/// One purchase at another settlement's door, with the deal its buyer had open at home at the
+/// time (schema 222; the owner's decisions of 2026-12-10, item 6: price convergence measured at
+/// the actual purchase).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Bought {
+    /// By index in the catalog's goods.
+    pub good: u16,
+    pub units: f32,
+    /// What the seller's terms said a unit was worth to it, hours of its own work.
+    pub ask_h: f32,
+    /// The same of the deal the buyer would have taken at home then for the good, by its own
+    /// weighing of its neighbours' offers it could pay for with what it held: `None` when no
+    /// neighbour offered it one.
+    pub home_h: Option<f32>,
+}
+
+impl Bought {
+    /// How much dearer the purchase was than the deal open to its buyer at home, points
+    /// (100 × ln(ask paid ÷ ask at home)): below 0 when it was the cheaper. `None` when no deal
+    /// was open at home, so the purchase is neither way, and when either ask is nothing, which
+    /// no gap in points can be taken of (the month's gaps leave such asks out too).
+    pub fn dearer_than_home(&self) -> Option<f64> {
+        let home = f64::from(self.home_h?);
+        let paid = f64::from(self.ask_h);
+        (home > 0.0 && paid > 0.0).then(|| 100.0 * (paid / home).ln())
+    }
+}
+
 /// What people of one settlement carried home from another's market in a month.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Carried {
@@ -32,6 +61,9 @@ pub struct Carried {
     pub walk_h: f32,
     /// Units bought, by good (in good order).
     pub goods: Vec<(u16, f32)>,
+    /// Each purchase, in the order made (schema 222). A record made before them has none, and
+    /// what it carried is not judged against a deal at home.
+    pub bought: Vec<Bought>,
 }
 
 /// The record, by month (see [`crate::market::month_of`]).
@@ -52,13 +84,15 @@ impl Convergence {
         c.walk_h += walk_h.max(0.0) as f32;
     }
 
-    /// People of `from` bought `units` of good `good` in `to`'s market in `month`.
-    pub fn carry(&mut self, month: u32, from: PermanentId, to: PermanentId, good: u16, units: f64) {
+    /// People of `from` made purchase `bought` in `to`'s market in `month`.
+    pub fn carry(&mut self, month: u32, from: PermanentId, to: PermanentId, bought: Bought) {
         let c = self.carried.entry((month, from, to)).or_default();
+        let good = bought.good;
         match c.goods.binary_search_by_key(&good, |&(g, _)| g) {
-            Ok(i) => c.goods[i].1 += units as f32,
-            Err(i) => c.goods.insert(i, (good, units as f32)),
+            Ok(i) => c.goods[i].1 += bought.units,
+            Err(i) => c.goods.insert(i, (good, bought.units)),
         }
+        c.bought.push(bought);
     }
 
     /// What is wrong with the record.
@@ -97,6 +131,15 @@ impl Convergence {
                     "month {month}: goods carried from {to} out of order"
                 ));
             }
+            if c.bought.iter().any(|b| {
+                !(b.units.is_finite() && b.units > 0.0 && b.ask_h.is_finite() && b.ask_h >= 0.0)
+                    || b.home_h.is_some_and(|h| !(h.is_finite() && h >= 0.0))
+                    || c.goods.binary_search_by_key(&b.good, |&(g, _)| g).is_err()
+            }) {
+                out.push(format!(
+                    "month {month}: a purchase from {to} of nothing, for nothing or not carried"
+                ));
+            }
         }
         out
     }
@@ -124,18 +167,38 @@ mod tests {
     #[test]
     fn trips_and_what_they_carried_add_up_by_month_and_direction() {
         let mut c = Convergence::default();
+        let bought = |good, units, home_h| Bought {
+            good,
+            units,
+            ask_h: 2.0,
+            home_h,
+        };
         c.trip(5, id(1), id(2), 3.5);
-        c.carry(5, id(1), id(2), 8, 20.0);
+        c.carry(5, id(1), id(2), bought(8, 20.0, None));
         c.trip(5, id(1), id(2), 3.0);
-        c.carry(5, id(1), id(2), 3, 1.0);
-        c.carry(5, id(1), id(2), 8, 10.0);
+        c.carry(5, id(1), id(2), bought(3, 1.0, Some(1.0)));
+        c.carry(5, id(1), id(2), bought(8, 10.0, Some(4.0)));
         c.trip(5, id(2), id(1), 3.0);
         let there = &c.carried[&(5, id(1), id(2))];
         assert_eq!(there.trips, 2);
         assert!((there.walk_h - 6.5).abs() < 1e-6);
         assert_eq!(there.goods, vec![(3, 1.0), (8, 30.0)]);
+        // Each purchase in the order made, with the deal open at home then.
+        let dearer: Vec<Option<f64>> = there.bought.iter().map(Bought::dearer_than_home).collect();
+        assert_eq!(dearer[0], None, "no deal open at home: neither way");
+        assert!((dearer[1].expect("open") - 100.0 * 2.0f64.ln()).abs() < 1e-9);
+        assert!((dearer[2].expect("open") + 100.0 * 2.0f64.ln()).abs() < 1e-9);
+        // An ask of nothing on either side is put in no points.
+        assert_eq!(bought(3, 1.0, Some(0.0)).dearer_than_home(), None);
         assert_eq!(c.carried[&(5, id(2), id(1))].goods, vec![]);
         assert!(c.problems().is_empty());
+        // A purchase of a good it did not carry is a fault of the record.
+        c.carried
+            .get_mut(&(5, id(1), id(2)))
+            .expect("there")
+            .bought
+            .push(bought(9, 1.0, None));
+        assert_eq!(c.problems().len(), 1, "{:?}", c.problems());
     }
 
     #[test]

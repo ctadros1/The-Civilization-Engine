@@ -1839,6 +1839,75 @@ impl Population {
         best
     }
 
+    /// The deal household `hh` would take at home now for good `good` with its `stores`, as it
+    /// weighs a purchase from its neighbours ([`Population::find_deal`]: an offer it can pay for
+    /// out of what it holds beyond its keep, saving it hours), the walk to a neighbour's door not
+    /// counted: what a buyer at another settlement's door had open to it at home (the price
+    /// convergence row, judged at the purchase). `None` when no neighbour offers it one.
+    fn home_deal_for(
+        &self,
+        ctx: &Ctx,
+        hh: &Household,
+        stores: &[f64],
+        good: usize,
+    ) -> Option<Deal> {
+        let settlement = hh.settlement?;
+        let g = u16::try_from(good).ok()?;
+        let of_good = |offers: &[Offer]| -> Vec<Offer> {
+            offers.iter().filter(|o| o.good == g).copied().collect()
+        };
+        let mut sellers: Vec<Seller<'_>> = Vec::new();
+        {
+            let index = self.offer_index_now();
+            let set = index.by_good.get(&settlement).and_then(|m| m.get(&g));
+            for &h in set.into_iter().flatten() {
+                if let Some(x) = self.households.get(h).filter(|x| x.id != hh.id) {
+                    sellers.push(Seller {
+                        id: x.id,
+                        at: x.home,
+                        offers: std::borrow::Cow::Owned(of_good(&x.offers)),
+                        firm: false,
+                        walk_min: None,
+                        weight: 1.0,
+                    });
+                }
+            }
+        }
+        for f in self
+            .firms
+            .iter()
+            .filter(|f| f.is_open() && f.owner != hh.id && f.settlement == Some(settlement))
+        {
+            let offers = of_good(&f.offers);
+            let Some(owner) = self.household(f.owner).filter(|_| !offers.is_empty()) else {
+                continue;
+            };
+            sellers.push(Seller {
+                id: f.id,
+                at: owner.home,
+                offers: std::borrow::Cow::Owned(offers),
+                firm: true,
+                walk_min: None,
+                weight: 1.0,
+            });
+        }
+        self.best_deal(ctx, hh, stores, sellers, &|_| Some(0.0), None)
+    }
+
+    /// The ask of the deal household `household` would take at home now for good `good`
+    /// ([`Self::home_deal_for`]), hours a unit: for tests.
+    #[doc(hidden)]
+    pub fn home_deal_for_tests(
+        &self,
+        ctx: &Ctx,
+        household: PermanentId,
+        good: usize,
+    ) -> Option<f64> {
+        let hh = self.household(household)?;
+        let stores = stores_now(hh, ctx.now, ctx.params, &ctx.catalog.goods);
+        self.home_deal_for(ctx, hh, &stores, good).map(|d| d.ask_h)
+    }
+
     /// The purchase a person of household `hh` could go and make, for the decision: see
     /// [`Population::find_deal`]. `reach` is the walking field from the household's home.
     pub(crate) fn best_purchase(
@@ -1933,6 +2002,15 @@ impl Population {
                 None => {}
             }
         }
+        // What one from elsewhere had open at home for the good it buys, as it stands now: the
+        // purchase is judged against it (the price convergence row; the owner's decisions of
+        // 2026-12-10, item 6). Read before anything changes hands.
+        let home_h = match &deal {
+            Some(d) if away && !self.stop_trade_between => self
+                .home_deal_for(ctx, hh, &stores, d.good)
+                .map(|h| h.ask_h as f32),
+            _ => None,
+        };
         let year = now.day_index().div_euclid(DAYS_PER_YEAR);
         // The walk there, by when the buyer set off; the walk home is as long (ADR-0019 §7).
         let month = crate::market::month_of(now);
@@ -2128,8 +2206,13 @@ impl Population {
         m.record_trade(trade, d.ask_h * d.units, mp.recent_trades);
         if away {
             self.contacts.bought(year, settlement, market);
-            self.convergence
-                .carry(month, settlement, market, d.good as u16, d.units);
+            let bought = crate::convergence::Bought {
+                good: d.good as u16,
+                units: d.units as f32,
+                ask_h: d.ask_h as f32,
+                home_h,
+            };
+            self.convergence.carry(month, settlement, market, bought);
             self.note_seen(buyer, market, seller, now.day_index());
             // An embargo on these doors, broken (M7c slice BV); and the duties owed on what was
             // bought.

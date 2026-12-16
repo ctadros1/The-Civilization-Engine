@@ -369,8 +369,12 @@ pub fn run(
                     .map_or_else(|| "-".to_owned(), |b| format!("{b:.0}")),
                 g.carried,
                 g.months,
-                if g.wrong_way > 0 {
-                    format!("; {} years the wrong way", g.wrong_way)
+                if g.bought_judged + g.bought_no_home > 0 || g.wrong_way > 0 {
+                    format!(
+                        "; at the purchase {} of {} judged dearer than at home beyond the band, {} \
+                         with none open at home; by the earlier measure {} years the wrong way",
+                        g.wrong_bought, g.bought_judged, g.bought_no_home, g.wrong_way
+                    )
                 } else {
                     String::new()
                 }
@@ -420,9 +424,9 @@ pub fn run(
         .failures
         .extend(twin_life.failures.into_iter().map(|f| format!("twin: {f}")));
     if row == Grade::Red {
-        outcome
-            .failures
-            .push("price convergence: a good flowed the wrong way".to_owned());
+        outcome.failures.push(
+            "price convergence: a good bought dearer than at home beyond the band".to_owned(),
+        );
     }
     for f in &outcome.failures {
         writeln!(out, "FAILED: {f}")?;

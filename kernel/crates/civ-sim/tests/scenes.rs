@@ -29,6 +29,7 @@ mod ditches;
 mod enclosures;
 mod faction;
 mod fetch;
+mod field_walk;
 mod fire;
 mod firms;
 mod forum;

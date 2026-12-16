@@ -34,159 +34,368 @@ Values marked **tuning** are design priors to be measured, not research figures.
 
 ## Part A. A boat or cart owed to an heir that a way would bring only later
 
+**Revised 2026-12-16 after the owner's decision.** Plan §9, "The owner's decisions on the designs
+of 2026-12-16", item 3: "revise the vehicle-inheritance design … so that temporary
+inaccessibility does not erase ownership and taking possession does not automatically erase an
+heir's claim; return the revised design before implementation". This part replaces the first
+proposal of the same day. **Nothing here is built, and no kernel code changed.**
+
+What changed from the first proposal:
+
+- **A right is made for every boat or cart that does not pass whole**, however far it stands and
+  whatever the day's water, ways or fuel. Before, one beyond a fetch's walk was nobody's at once.
+- **Nothing lapses by distance or by time.** Before, the claim lapsed when the heir moved beyond
+  the walk.
+- **Taking a vehicle up no longer ends the right.** The first proposal's recommended answer to
+  its question 2 ("a household that could use the vehicle where it stands takes it, and the claim
+  lapses") is withdrawn, as the owner rejected it.
+- **Holding a vehicle and having the right to it are two records.** Each party learns of the
+  other only by word. The heir may demand the vehicle back or let it go; a case before a gathering
+  is a second stage, outlined here and returned separately (A3.7).
+- **A household that moves away keeps its right to what it leaves** (the first proposal's
+  question 4). It is the same case under the owner's rule, so it is in the design, not a question.
+- **The "measure first" counter is kept**, widened to the new cases (A6).
+
 ### A1. The gap as recorded
 
 - **Plan §7, backlog D, ninth item (2026-11-02), "Not yet":** "a boat or cart that a way would
   bring only later passing then". The same line's motor cart to an heir far off was built on
-  2026-11-21 (§9, "A motor cart to an heir far off"). Its "one being made" passing far off is
-  not covered here.
+  2026-11-21 (§9, "A motor cart to an heir far off").
 - **§8 23, fourteenth:** "the heir would have to be kept beside the vehicle, a saved field.
   **Needs the owner's decision** (a save-format change)."
 - **Item 12's wording:** "delayed vehicle inheritance (explicit ownership and delivery states)".
 
-**What the code does now** (read 2026-12-16 on `claude/claude-verification`, `04469e57`):
+**What the code does now.** Read 2026-12-16 at `72a2f88f` on `claude/claude-verification`; the
+vehicle code is as it was at `04469e57`.
 
-- `merge_household` (`civ-agents/src/population/life.rs`, about line 1245) calls
-  `Population::vehicles_pass` (`population/boating.rs`) when a household is no more and its
-  people join another.
-- In the same settlement (`near`), every boat and cart passes.
-- To an heir in another settlement, a made boat or cart passes only when **both** of these hold
-  **on that day**:
-  - it stands within a fetch's walk of the heir's home (`fetch_range_m`: the *Fetch* activity's
-    `max_walk_minutes`, at an off-trail pace);
-  - a way brings it today: `way_home` for a boat or cart (the quickest way by water to a bank
-    that floats it, or for its wheels to the door), or `drive_home` for a motor cart, whose fuel
-    the heir must hold, reckoned across its motor carts.
-- **Otherwise it stays in the gone household's name.** That makes it nobody's. It weathers as
-  made things do (`Boats::age`, the `nobodys` closure in `civ-sim/src/lib.rs`'s day cadence). Any
-  household that would make one may take it up (`nobodys_vehicle`, at `begin_boats`). The heir
-  gets no second chance.
-- **The heir is not recorded anywhere.** The saved vehicle (`BoatSave`, `tce_save.fbs` about line
-  4228, used by both the `boats` and `carts` sections) has its owner but no heir. The history's
-  `gone_households` / `gone_whose` (backlog D, twenty-third item) keep only whose household it
-  had been, for the chronicle's words.
-- **Why the "today" test can fail and later pass:**
-  - ADR-0029 §5: "Low water closes reaches; there is no season by calendar". A reach closed on
-    the day of the death may open with the next rise.
-  - A cart's way may be cut that day, as `cart_way` finds it.
+- **At a death.** `merge_household` (`civ-agents/src/population/life.rs`, about line 1245) calls
+  `Population::vehicles_pass` (`population/boating.rs`, about line 1291) when a household is no
+  more and its people join another.
+  - In the same settlement (`near`), every boat and cart passes, made or being made.
+  - To an heir in another settlement, a made boat or cart passes only when **both** hold **on that
+    day**: it stands within a fetch's walk of the heir's home (`fetch_range_m`), and a way brings
+    it today (`way_home`; or `drive_home` for a motor cart, with the fuel held by the heir,
+    reckoned across its motor carts).
+  - **Otherwise it stays in the gone household's name, which makes it nobody's.** That covers one
+    beyond the walk, one no way brings today, one whose fuel the heir lacks today, and one being
+    made.
+- **At a move.** `vehicles_move` (`boating.rs`, about line 1534, called from `moving.rs` about
+  line 528) takes along the made boats and carts a way brings to the new home today. The rest
+  stay in the old household's name, which is no more: nobody's.
+- **Nobody's vehicles.** They weather as made things do (`Boats::age`, with the `nobodys` closure
+  in `civ-sim/src/lib.rs`'s day cadence, about line 1951). Any household that would make one may
+  take one up instead (`nobodys_vehicle` at `begin_boats`; `nobodys_usable` finds those it could
+  use where they stand). Taken up, it is the taker's outright (`owner` rewritten), and the
+  chronicle says so (`tell_taken_up`).
+- **No heir and no right is recorded anywhere.** The saved vehicle (`BoatSave`, `tce_save.fbs`
+  about line 4228, for the `boats`, `carts` and `wagons` sections) has its owner only. The history's
+  `gone_households` keep, for the chronicle's words, whose household a gone one had been.
+- **Why "today" can fail and later pass:**
+  - ADR-0029 §5: "Low water closes reaches; there is no season by calendar".
+  - A cart's way may be cut that day (`cart_way`).
   - A motor cart's heir may lack the fuel that day and hold it a month later.
 
 ### A2. Research basis
 
-- **04-13 §1.1:** "every asset needs a rights holder and a rights type. Distinguish ownership,
-  management, use…". Transfer the deceased's transferable rights; the physical estate can be
-  preserved while its manager changes.
-- **04-13 §5.2:**
-  - first, establish the estate boundary;
-  - "Missing heirs require explicit fallback rules rather than disappearing property";
-  - fourth, "Separate the recognized claim from possession".
-- **04-13 §4, "Formal rights should not always equal effective control":** recognized claims,
-  assets actually received and assets controlled can diverge.
-- **08-09 §1.2:** claims form by possession and first use. The frontier rule already takes up
-  what nobody holds (backlog D, eleventh item).
-- **ADR-0029 §2:** a vehicle "is made by a recipe, owned, stands where it was left, and wears as
-  tools do". **§5:** whether a reach carries a boat is a daily condition.
-
-No report gives a time after which an unclaimed inheritance lapses. So no timer is proposed.
+- **Rights apart from control.**
+  - 04-13 §1.1: "Every asset needs a rights holder and a rights type. Distinguish ownership,
+    management, use…". Transfer only the deceased's transferable rights.
+  - 04-13 §5.2, fourth step: "Separate the recognized claim from possession. Disputes should
+    depend on the size of the discrepancy, evidence, local authority, relationships, and coercive
+    capacity."
+  - 04-13 §4, "Formal rights should not always equal effective control": recognized claims,
+    assets actually received and assets controlled "should converge under effective enforcement
+    but can diverge".
+  - 08-09 §1.1: the rights in the bundle (use, exclusion, succession, duration and termination,
+    recognition) can belong to **different parties**. §5.1 keeps three layers apart: recognized
+    claims, actual control and use, and agent beliefs; "neither should automatically become
+    common knowledge".
+  - ADR-0007 §1 already keeps a field's holder and its user apart.
+- **Absence does not end ownership.** 05-06 §1.1: keep "property claims" apart from physical
+  location; "A refugee can lose access to a home without immediately relinquishing its
+  ownership." The kernel already cites 05-06 §1.4 and §5.3 for crops that go on belonging to a
+  household that moved (`crops_go_with`).
+- **Missing heirs need an explicit fallback.** 04-13 §5.2, second step: "Missing heirs require
+  explicit fallback rules rather than disappearing property". 08-09 §1.1's succession row: "the
+  village recovers abandoned holdings".
+- **Possession is how claims form where nobody holds one.** 08-09 §1.2: first possession and first
+  use. This still governs a vehicle with no right on it (backlog D, eleventh item).
+- **Taking what is owed is not taking what is nobody's.** 06-05 §5.1: "Ownership and entitlement
+  must enter the context. Taking grain from a household store, a public reserve, an abandoned
+  building … should not automatically trigger an identical 'theft' judgment." 08-09 §5.4:
+  "Unauthorized actions should remain possible where agents can attempt them, with expected
+  consequences rather than an invisible universal prohibition."
+- **What the wronged party can do.** 09-07 §1.1: recognition of a wrong is against "the agent's
+  understood norms and recognized rights", and the choice of response includes "private
+  bargaining, avoidance, forum shopping, or abandonment despite a strong claim". 09-07 §1.2:
+  "Restitution returns an item."
+- **The kernel's own machinery.** ADR-0015 §1 (truth, beliefs and cases apart; no choice reads an
+  incident), §2 (the moral filter before a taking), §3 (let go, demand, report) and §5 (an
+  obligation has a debtor, a beneficiary and a standing); ADR-0016 §3 (shared claims, heard by
+  contact, several retellings one source); ADR-0029 §2 (a vehicle "is made by a recipe, owned,
+  stands where it was left") and §5.
+- **No timer.** No report gives a time after which an unclaimed or unheld inheritance lapses, and
+  04-13 §6 finds "no defensible universal rates" for disputes. A right here ends only by events
+  (A3.4).
 
 ### A3. The design
 
-**Ownership and delivery as separate states.** A boat or cart is in one of four states. Two are
-new, two exist now:
+#### A3.1 Holding and the right, on the vehicle
 
-| State | Owner | Heir | Who may use it | How it leaves the state |
+- **`owner` keeps its present meaning in code:** the household that holds the vehicle. Using,
+  fetching, wear, the making rule (a household holding one makes none, `begin_boats`:
+  `list.of(household)`) and the chronicle's "took up" all read it unchanged.
+- **New: `owed_to: Option<PermanentId>`** on `civ_land::boats::Boat`, for boats and carts: the
+  living household whose the vehicle is by right while another household, or nobody, holds it.
+  It is never the holder itself. Wagons never carry one: they pass with their line
+  (`lines_pass`).
+- **Why the right does not simply become `owner`.** A household that holds a vehicle makes none,
+  and 2026-11-02's §9 entry gave that as the reason for the "today" test: "an heir far off given a
+  boat it cannot reach would never make its own". A right that is not holding does not count in
+  the making rule, so an heir may make its own while its right stands. The making rule is
+  unchanged for every household.
+
+Five states, three of them as now:
+
+| State | `owner` (holds it) | `owed_to` (its right) | Who uses it | How it leaves the state |
 |---|---|---|---|---|
-| **Held, at home** (exists) | a living household | none | its owner | used, moved, passes at a death |
-| **Held, standing away** (exists) | a living household | none | its owner, once fetched (`vehicle_fetch_facts`) | fetched home |
-| **Owed, awaiting a way** (new) | the gone household | a living household | nobody | passes to the heir on a day a way brings it; or the claim lapses (below) |
-| **Nobody's** (exists) | the gone household | none | whoever takes it up | taken up, or weathers away |
+| **Held, at home** (exists) | a living household | none | its holder | used, moved, passes at a death or move |
+| **Held, standing away** (exists) | a living household | none | its holder, once fetched (`vehicle_fetch_facts`) | fetched home |
+| **Owed, unheld** (new) | a household no more | a living household | nobody | delivered (A3.3); taken up by another (A3.5); the right ends (A3.4) |
+| **Owed, held by another** (new) | a living household, not the right's | a living household | its holder | given back (A3.6); let go by the right's holder; its holder ends (A3.5) |
+| **Nobody's** (exists) | a household no more | none | whoever takes it up | taken up; weathers away |
 
-- **Chosen: the claim is kept beside the vehicle; ownership passes on delivery.** This is the
-  heir field §8 23 named: `Boat.heir: Option<PermanentId>`, on boats and carts alike.
-- **Rejected: ownership passes at once, with the vehicle marked undeliverable.**
-  - A household makes no boat or cart while it holds one (`begin_boats`: `list.of(household)`),
-    and 2026-11-02's §9 entry gives this as the reason for the "today" test: "an heir far off
-    given a boat it cannot reach would never make its own".
-  - Some reaches never open: ADR-0029 §5's amendment found the steepest upstream reaches always
-    closed. Ownership at once would need the making rule changed to count only boats that can be
-    brought, every day, for every household.
-  - It would also need a rule for when to give up a boat that is never brought, which no research
-    provides.
+#### A3.2 When a right is made, and how it follows its household
 
-**When a claim is made.** In `vehicles_pass`, for an heir in another settlement, a made boat or
-cart that stands within a fetch's walk of the heir's home, but that no way brings today (or whose
-drive home needs fuel the heir does not hold), gets `heir = to`. Its owner stays `from`, as now.
+- **At a passing far off** (`vehicles_pass`, `to` in another settlement): every boat or cart that
+  `from` held outright (`owed_to` none) and that does not pass today gets `owed_to = to`. That is
+  each one beyond a fetch's walk, each one no way brings today, each motor cart whose fuel `to`
+  lacks, and each one being made. Its `owner` stays `from`, as now.
+- **In the same settlement:** as now. Everything passes whole.
+- **At a move** (`vehicles_move`): every boat or cart the household held outright and leaves
+  behind, made or being made, gets `owed_to` = the moved household's new id. A giving-up move's
+  `only` list changes nothing here: what it leaves is still its own.
+- **A vehicle `from` held under another's right.** Holding is not a right, so only holding passes
+  (04-13 §1.1). It passes to `to` in holding by the same near-or-fetchable rule; otherwise it is
+  owed, unheld. Its `owed_to` is never rewritten to `to`.
+- **A right `from` held follows `to`, wherever `to` lives**, at a merge or a move. One helper
+  rewrites `owed_to` from `from` to `to` in both places, as the vehicle would itself have passed.
+- **When the right and the holding meet** (the right follows to the household that holds the
+  vehicle), `owed_to` is cleared: it is that household's outright.
 
-- Beyond a fetch's walk: as now. No claim is made; it is nobody's.
-- One being made: as now. No claim is made; that is its own "Not yet".
-- Wagons: as now. They pass with their line (`lines_pass`).
+#### A3.3 Delivery: holding passes to the right's holder
 
-**When an owed vehicle passes.** Each day, after vehicles age (the same cadence), every vehicle
-with an heir is tested by the same rule `vehicles_pass` uses: within a fetch's walk of the heir's
-home, and `way_home` today, or `drive_home` with the heir holding the fuel across its motor carts.
+Each day, after vehicles age (the same cadence), each vehicle with a right is tested if it is
+unheld, or held by a household that has agreed to give it back (A3.6):
 
-- Where the test passes, `owner = heir` and `heir = None`. It stands where it is, held away. The
-  existing *Fetch* option (`vehicle_fetch_facts`, `decide::VehicleFetch`) then brings it home by
-  the heir's own weighing, as any vehicle standing away is brought.
-- Owed vehicles are few, so the daily test is cheap. Its cost is measured (A6).
+- **A made one:** within a fetch's walk of the right holder's home, and `way_home` today, or
+  `drive_home` with the fuel held across its motor carts: the test `vehicles_pass` uses.
+- **One being made:** where the right's holder could work on it where it stands
+  (`nobodys_usable`'s rule for one being made: a boat within where a household draws one up, a
+  cart within the walk its work allows).
 
-**When a claim lapses** (the vehicle becomes nobody's: `heir = None`):
+Where the test holds, `owner = owed_to` and `owed_to = None`. The vehicle stands where it is, held
+away, and the existing *Fetch* option brings it home by the household's own weighing. Owed
+vehicles are few, so the daily test is cheap; its cost is measured (A6).
 
-- **The heir household ends with nobody to continue it.** Where the heir's people join another
-  household, or the heir moves whole (a new id, `vehicles_move`), the claim follows to that
-  household: one helper rewrites `heir` from `from` to `to` in both places, as the vehicle itself
-  would have passed.
-- **The heir's home is now beyond a fetch's walk** (it moved, or the claim followed a merge far
-  off).
-- **Another household takes it up** (A8, question 2). Recommended: the claim does not stop taking
-  up (04-13 §4; 08-09 §1.2). A neighbour who could use the boat where it stands takes it, by its
-  own weighing at `nobodys_vehicle`, as now. The chronicle says it was owed to the heir.
-- **It weathers past use.** `Boats::age` removes it as now: a made boat ages whoever holds it.
+#### A3.4 When a right ends
 
-**Beliefs, not hidden truth.** The heir knows where the vehicle is: its people are the gone
-household's people, and what people know goes with them (ADR-0008; `merge_household` brings what
-they knew of places). Whether a way brings it today is read as the existing passing and fetch
-read it (`way_home`, `drive_home`). The delivery test adds no knowledge the existing rule does not
-already use. The fetch remains the heir's own weighing.
+Only by these events:
 
-**Words.** The chronicle says, for example:
+1. **Delivered or given back** (A3.3, A3.6): the right and the holding meet.
+2. **The vehicle is no more.** `Boats::age` removes it when worn past use, the only way a vehicle
+   goes today. Any later destruction (a fire, a flood) would end the right the same way.
+3. **The right's holder lets it go**, by a decision with its own receipt (A3.6).
+4. **The heir line ends.** The right's holder is no more and its people join nobody: everyone of
+   it died (`dissolve` with no heir). This is the explicit fallback 04-13 §5.2 asks for, and it is
+   how a household's own vehicles go now. Unheld, the vehicle is nobody's, and taken up by first
+   use (08-09 §1.2). Held, it is its holder's outright. The alternative, passing the right to
+   the last member's nearest kin's households as a dividing regime passes fields (ADR-0007 §2), is
+   question 6.
 
-- at the death: "Bo's household's boat, drawn up at the ford, is Cai's household's once the water
-  carries it home";
-- at passing: "…passed to Cai's household, the river carrying it now";
-- at a lapse: "…owed to Cai's household, was taken up by Dee's household", or "…is nobody's now".
+**What does not end a right:** distance, a reach closed for any length of time, a cart's way cut,
+fuel lacking, the right's holder moving anywhere, another household taking the vehicle up, a
+refused demand, and the passing of time.
 
-The inspector's vehicle page says "owed to Cai's household". Optionally the vehicles layer
-(`frames/vehicles.rs`) appends the heir. The web only shows the words.
+#### A3.5 Taking up an owed vehicle, and what the taker knows
 
-**Household resolution (ADR-0032).** Passing and the daily test are land and household records,
-not an executor's. A *Fetch* is never taken in a household-resolved settlement (`NOT_TAKEN`). An
-owed vehicle that passes there stays held away until the settlement is Detailed again, as any
-vehicle standing away does now.
+**Who knows a vehicle is owed.** An appended claim kind (ADR-0016 §3), *owed*: `subject` the
+right's holder, and an appended `vehicle`.
+
+- It is made when the right is made.
+- At first hand it is held by the people of the household that left the vehicle, wherever they
+  now live, and, as a household's sickness is at a death (`ClaimKind::Sickness`: "known to its kin
+  at a death"), by that household's close kin.
+- It is told as held news (`held_news`): at home and at the hearth while held. It travels by
+  contact only: the household at midnight, company at the hearth, shared work, a gathering.
+  Several retellings of one origin are one source.
+- A holder lets it go once the vehicle is no more: nothing is told of a thing that is not there.
+  This is housekeeping; no choice reads an owed claim except through its vehicle (below).
+
+**Taking up in good faith.** No one of the household has heard the owed claim. The household
+takes it up as now: `nobodys_usable` finds it, and `nobodys_vehicle`'s worth test weighs it. It is
+the holder now. **The right stands.**
+
+**Taking up knowing.** Someone of the household holds the owed claim for that vehicle. Taking it
+up is then a taking of what is owed (06-05 §5.1), possible and with consequences (08-09 §5.4):
+
+- The household's chooser (its elder, as for a response to a taking) meets ADR-0015 §2's moral
+  filter first: at or above the content's `objection_filter`, it is not taken, and the receipt
+  says so. The household may then make its own, as now.
+- Below the filter, the same worth test decides.
+- **The right stands** either way. A knowing taking and a good-faith one differ in the chooser's
+  filter, in what a case could find (A3.7), and in the counters (A6). The truth of whether the
+  taker knew is the receipt's; no other household's choice reads it.
+
+**Word of the taking.** A second appended claim kind, *taken up*: `subject` the taking household,
+and `vehicle`. Its members hold it at first hand. It is told as held news while that household
+holds the vehicle: a boat in a household's use is seen and spoken of.
+
+**The holder's own end.** When a household holding an owed vehicle is no more, the holding passes
+by A3.2's rule and the right is unchanged. A holder that later hears the owed claim does not give
+the vehicle back of itself; it answers a demand (A3.6).
+
+#### A3.6 What the right's holder can do
+
+**How it learns.** A household knows its own rights, as it knows its fields' holding: the right
+is its own state. **Who holds the vehicle is belief:** it learns it when one of its members hears
+a *taken up* claim naming a vehicle owed to it. Nothing else tells it. A right's holder that
+never hears never acts, and the right stands.
+
+**It chooses once for each vehicle and holder.** Its elder lets it go or demands it back (at
+stage 2, also brings a case, A3.7). It is weighed as a response to a food taking
+(`demand_points`):
+
+- **What is at stake:** the vehicle's worth to the household, the walking it saves over the life it
+  has left at the household's own reckoning (as the fetch values a vehicle), in days of its food
+  at its own worth of food in hours (`value.rs`);
+- **against** the chooser's regard for the holder's elder (ties).
+
+The draw is keyed, as the food response's is, and the receipt is saved.
+
+**Letting it go.** The right ends (A3.4, 3): the vehicle is the holder's outright. This is the
+explicit abandonment: a decision with its own reasons, recorded with its receipt.
+
+**A demand.** The holder answers once, as a demand for food is answered (`comply_points`): the
+share of its settlement's households it knows hold the owed claim, and its regard for the right's
+holder, against what giving the vehicle back costs it (its worth to the holder, in its days of
+food).
+
+- **It agrees.** It gives the vehicle back on the first day the right's holder could bring it
+  (A3.3's test). Until then it keeps and uses it in trust; the agreement is saved. Giving it up at
+  once would leave it unheld and idle wherever the right's holder cannot reach it (question 4).
+- **It refuses.** The right stands, and the holder keeps the vehicle. No second demand is made
+  of the same holder; one may be made of a later holder. At stage 2 a refusal may go on to a case.
+- **The holder is no more** before giving it back: the agreement lapses, as an obligation does
+  when its debtor's household is no more (ADR-0015 §5). The holding passes as A3.5 says.
+
+**Not proposed:**
+
+- taking it back unasked: a seizure would be a taking in its own right (ADR-0015 §2), needing
+  its own incident kind;
+- a fetch from beyond the *Fetch* activity's walk;
+- a grievance on a refusal: ADR-0016 §2 names the events that raise one, one by one, and this
+  design adds none.
+
+#### A3.7 Cases: a second stage, outlined only
+
+Returned as its own design after stage 1 is built and measured (question 2):
+
+- A refused demand may go on to a case where the right holder's chooser knows of a law against
+  taking in force, as `weigh_case_after_demand` does for food.
+- The case names the vehicle (an appended `vehicle` on `Case`, incident 0, as `loan` and
+  `building` were appended). The gathering or a forum hears it as any case, from what the case
+  holds: the accusation and its leads.
+- **Its finding's restitution is the vehicle**, given back as in A3.6. The law's compensation and
+  fine apply only where a lead says the holder knew the vehicle was owed when it took it up:
+  someone who told the owed claim to one of the holder's household before the taking. The hearing
+  records keep who told whom, and when. A holder in good faith gives back only (09-07 §1.2; 06-05
+  §5.1).
+- It needs an amendment to ADR-0015 §4 and §5 (a finding that moves a vehicle; a refused one
+  carried out by the watch), and scenes of its own.
+
+#### A3.8 Beliefs, not hidden truth
+
+| Who decides | What it reads |
+|---|---|
+| The delivery test (A3.3) | The day's water, ways and fuel, as `vehicles_pass` reads them now: a declared approximation, unchanged. |
+| A taker (A3.5) | Its members' hearing records: whether any heard the owed claim. Never `owed_to`. |
+| The right's holder (A3.6) | Its own rights, as household state; who holds the vehicle only from a *taken up* claim heard. |
+| A holder answering a demand | The demand itself (the right's holder tells it), and its own beliefs and ties. |
+| The chronicle and the inspector | The truth, labelled as such (ADR-0015 §7). They decide nothing. |
+
+#### A3.9 Words
+
+The chronicle says, for example:
+
+- **A right made at a death:** "Bo's household's dugout, drawn up at the ford, is Cai's
+  household's by right, until the water carries it home." Beyond the walk: "…, drawn up far from
+  Cai's household's home, is Cai's household's by right."
+- **A right made at a move:** "Eda's household left its handcart at its old door; it is still Eda's
+  household's."
+- **Delivered:** "…passed to Cai's household, the river carrying it now."
+- **Taken up:** "Dee's household took up a dugout owed to Cai's household, drawn up on the bank
+  40 m from its home."
+- **A demand:** "Cai's household asked Dee's household for the dugout owed to it." Then "Dee's
+  household agreed to give it back" or "would not give it up".
+- **Let go:** "Cai's household let Dee's household keep the dugout owed to it."
+- **The heir line ended:** "The dugout owed to Cai's household, which is no more, is nobody's now."
+
+The inspector's vehicle page says "held by Dee's household; owed to Cai's household". A household's
+page lists what is owed to it and who it has heard holds it, labelled as heard. Optionally the
+vehicles layer (`frames/vehicles.rs`) appends the right. The web only shows the words.
+
+#### A3.10 Household resolution (ADR-0032)
+
+- Passing, moving, the daily test, taking up, demands and their answers are household records at
+  their own cadences, not an executor's.
+- A *Fetch* beyond the settlement is never taken in a household-resolved settlement
+  (`NOT_TAKEN`). A vehicle delivered there stays held away until the settlement is Detailed
+  again, as any vehicle standing away does now.
+- Word moves through hearth company as ADR-0032 §2 already has it.
+- **The switch invariants are extended:** the same `owed_to` on every vehicle across a switch.
 
 ### A4. Saves and schema
 
-- **`SAVE_SCHEMA_VERSION`:** the next free number when built (224 if it follows partial sowing
-  and crowding). A new `Schema::V2xx` in `persist/agents.rs`, the previous number mapped as 220
-  and 221 are now.
-- **`tce_save.fbs`, table `BoatSave`, appended:** `heir: ulong (id: 11)`, 0 for none. Both the
-  `boats` and `carts` sections use `BoatSave`, so one field serves both.
-- **Domain:** `civ_land::boats::Boat.heir: Option<PermanentId>`. Schema types stay in civ-sim
-  (ADR-0001).
+- **`SAVE_SCHEMA_VERSION`: the next free number when built.** 222 is claimed by price at purchase,
+  and 223 and 224 by partial sowing and the corrected crowding calculation. (The note's opening
+  paragraph on saves predates these claims.) A new `Schema::V2xx` in `persist/agents.rs`, the
+  previous number mapped as the earlier ones are.
+- **`tce_save.fbs`, appended fields only:**
+  - **`BoatSave`:** `owed_to: ulong (id: 11)`, 0 for none. The `boats`, `carts` and `wagons`
+    sections share `BoatSave`; a wagon's is always 0.
+  - **`ClaimSave`** (section `word`): `vehicle: ulong (id: 13)`, 0 for none. Two appended claim
+    kinds: 13 *owed*, 14 *taken up*.
+  - **`Order`** (the takings section): `vehicle_demands: [VehicleDemandSave] (id: 28)`. Each is
+    the vehicle, the right's holder, the holder, the chooser, the day, the choice (0 let go, 1
+    demanded; 2 kept for stage 2's case), its points, the answer's points, and the standing (0
+    open, 1 agreed, 2 given back, 3 refused, 4 lapsed). A table of its own because `ResponseSave2`
+    and `ObligationSave2` are fixed structs of food by incident: a vehicle in them would need two
+    new struct versions for one new kind.
+- **Domain types:** `civ_land::boats::Boat.owed_to`; `civ_agents::word::ClaimKind::{Owed,
+  TakenUp}` and `Claim.vehicle`; `civ_agents::crime::VehicleDemand` in `Order`. Schema types stay
+  in civ-sim (ADR-0001).
 - **Refusal, never repair** (ADR-0002 §2). A save of the new number is refused when:
-  - a vehicle has an heir and its owner is a living household;
-  - its heir is not a living household;
-  - its heir is set on a vehicle not yet made.
-- **Migration from older saves:** every vehicle loads with no heir.
-  - This is the truth: the old rule never made a claim.
-  - **Nothing is revived.** A vehicle the old rule left nobody's stays nobody's. The gone
-    household's record does not name whom its people joined, so no heir can be rebuilt, and none
-    is guessed.
-- **Round trip:** save → load → save keeps a claim exactly.
-- **The gone-household record** (`gone_households`, dropped monthly once nothing stands in its
-  name) needs no change. An owed vehicle stands in the gone household's name, so the record that
-  names whose it had been is kept while the claim stands.
-- **No content change.** No new value: no timer, no range. The walk is the *Fetch* activity's.
+  - a vehicle's `owed_to` is its `owner`;
+  - a vehicle's `owed_to` is not a living household;
+  - a wagon has an `owed_to`;
+  - a claim of kind *owed* or *taken up* names no vehicle, or a claim of another kind names one;
+  - a demand open or agreed names a vehicle that is no more, or whose `owed_to` is not the
+    demand's right's holder. Closed demands are history and may outlive their vehicle.
+- **Migration from older saves.** Every vehicle loads with no right, and no claim or demand names
+  a vehicle. That is the truth of the old rule: it never made a right, and nobody held word of
+  one.
+  - **Nothing is revived** (recommended; question 5). The gone-household record keeps whose
+    household a gone one had been, so a right could be rebuilt for a nobody's vehicle whose kept
+    person still lives. But it would cover only vehicles still unheld: those taken up since cannot
+    be traced, because the record is forgotten once nothing stands in the gone household's name.
+    And it would create rights that nobody in the world holds word of.
+- **Round trip:** save → load → save keeps every right, claim and demand exactly.
+- **The gone-household record** needs no change. An owed, unheld vehicle stands in the gone
+  household's name, or the moved household's old id, so the record that names whose it had been
+  is kept while it stands.
+- **No content change.** No timer and no range: the walk is the *Fetch* activity's, and the
+  weighing reuses the takings' `objection_filter`, `demand_points` and `comply_points` weights.
 
 ### A5. Acceptance scenes
 
@@ -194,87 +403,153 @@ Each fails with the rule off and passes with it on, unless it says otherwise.
 
 1. **Way open today (unchanged).** The existing boats scene (world 34, two settlements): the made
    boat and cart pass and are fetched exactly as before. It passes with the rule off too.
-2. **Reach closed today, open later.** As scene 1, but the reach between the boat's bank and the
-   heir's nearest bank is too low that day. Passes when:
-   - at the death, the boat is still the gone household's, with the heir named;
-   - the heir may begin its own boat meanwhile, by its own weighing;
-   - nobody takes the owed boat up while nobody else could use it;
-   - on the first day the reach carries it, it passes to the heir, standing where it was;
-   - someone of the heir's fetches it home (a paddle);
-   - the chronicle says each step.
-3. **Beyond a fetch's walk.** No claim is made; it is nobody's at once, as now.
-4. **Motor cart, fuel later.** The heir holds no coal at the death, so the cart is owed. When the
+2. **Reach closed today, open later.**
+   - At the death, the boat is still the gone household's, owed to the heir.
+   - The heir may begin its own boat meanwhile, by its own weighing.
+   - On the first day the reach carries it, it passes to the heir, standing where it was, and
+     someone of the heir fetches it home (a paddle).
+   - The chronicle says each step.
+3. **Beyond a fetch's walk.** A right is made (before: nobody's at once). It is never delivered
+   while the heir lives far off. Then the heir's people join a household within the walk, and it
+   is delivered on the first day the test holds.
+4. **The heir moves far off.** The heir moves whole beyond the walk while its right stands. The
+   right follows to its new id and stands (before: it lapsed).
+5. **Motor cart, fuel later.** The heir holds no coal at the death, so the cart is owed. When the
    heir holds the drive's coal, it passes, and is driven home with that coal burned. With two
    owed motor carts and fuel for one drive, one passes.
-5. **Taken up first.** A household of the old settlement that would make a boat finds the owed
-   one where it could use it. It takes it up (the recommended rule), the claim lapses, and the
-   words say whose it was owed to. Under question 2's alternative, it does not take it up.
-6. **The claim follows.** The heir's people join a third household of the heir's settlement, and
-   the claim names that household. Then the third household's people move away beyond the walk,
-   and the claim lapses.
-7. **The heir line ends.** Everyone of the heir household dies with nobody to join: the claim
-   lapses, and the boat is nobody's.
-8. **Weathered.** An owed boat that never passes is removed at the end of its life, as any made
-   boat is.
-9. **Saves.**
-   - A save on a day an owed boat waits, loaded and lived to the day it passes, matches the world
-     lived straight through in every section's digest. Save → load → save is exact.
-   - An older save loads with no heir anywhere and lives exactly as before.
-   - The refusals in A4 each refuse.
-10. **Household-resolved.** The owed boat passes while its heir's settlement is household-resolved
-    and stays held away. It is fetched once the settlement is Detailed.
-11. **Nothing else moves.** A world with no vehicles keeps every digest. The notables' gate shows
-    0 of 40 runs changed, as the ninth item's slices did.
+6. **Taken up in good faith.** A neighbour that has not heard the owed claim takes the boat up.
+   - The right stands, and the vehicle page says "held by …; owed to …".
+   - Until a member of the heir hears the *taken up* claim, the heir does nothing.
+   - Once one hears, the heir chooses, with a receipt:
+     - **6a.** It demands, and the holder agrees while the heir could bring it: given back that
+       day, then fetched.
+     - **6b.** It demands, and the holder agrees while no way brings it: kept and used in trust,
+       given back on the first day the test holds.
+     - **6c.** It demands, and the holder refuses: the right stands, and no second demand is made.
+       Later the holder's people join a household far off: the boat is owed and unheld again, and
+       delivered to the heir when the test holds.
+     - **6d.** It lets it go: the right ends, and the boat is the holder's outright.
+7. **Taken up knowing.** A household one of whose members heard the owed claim would take the
+   boat up:
+   - its elder's objection above the filter: not taken, with a receipt, and it makes its own;
+   - below the filter: taken, and the right stands.
+   - The counters tell knowing takings from good-faith ones.
+8. **A household moves away**, leaving its handcart at its old door: the right is the moved
+   household's. A neighbour takes the cart up, and the right stands.
+9. **The right follows.**
+   - The heir's people join a third household, anywhere: the right names that household.
+   - The heir's people join the household that holds the boat: right and holding meet, and the
+     boat is that household's outright.
+10. **The heir line ends.** Everyone of the heir household dies with nobody to join:
+    - the right ends;
+    - an unheld boat is nobody's;
+    - a held one is its holder's outright.
+11. **Weathered.** An owed boat is removed at the end of its life, as any made boat is. An open or
+    agreed demand on it lapses, and those who held its claims let them go.
+12. **Saves.**
+    - A save on a day an owed boat waits, and one on a day an agreed demand waits, each loaded and
+      lived to the day the boat passes, match the world lived straight through in every section's
+      digest. Save → load → save is exact.
+    - An older save loads with no right anywhere. Until the first passing far off or move after
+      the load, it lives exactly as the previous build lived it.
+    - Each refusal in A4 refuses.
+13. **Household-resolved.** The owed boat is delivered while its heir's settlement is
+    household-resolved, and stays held away. It is fetched once the settlement is Detailed. A
+    demand made there is answered as any.
+14. **Nothing else moves.** A world with no vehicles keeps every digest. The notables' gate shows
+    no run changed, as the ninth item's slices did.
 
 ### A6. What to measure
 
-- **First, whether it happens at all (report only, before building).** A `Margins` counter, never
-  saved, read on the five dashboard worlds and the kept saves of 47607406345, of vehicles left
-  nobody's at a passing in four kinds:
+**First, whether it happens at all (report only, before building).** A `Margins` counter, never
+saved, read on the five dashboard worlds over fifty years and on the kept saves of 47607406345:
+
+- vehicles that do not pass whole at a passing far off, by kind:
   - beyond a fetch's walk;
   - within it, but no way today;
   - within it, but no fuel;
-  - being made.
+  - being made;
+- vehicles left behind at a move, by the same kinds;
+- of the vehicles taken up (`VehicleTakenUp`), how many were taken while someone of the household
+  that left them still lived in another household: a right the revised rule would have left
+  standing against the taker;
+- of those, how many takers' households held a tie to such a person: a rough bound on how often
+  a taking would be knowing.
 
-  The 2026-11-22 lived-world samples (§7, "The 2026-11-21 behaviour slices in lived worlds: two
-  50-year samples") counted, in both runs of the dashboard's five worlds, no motor cart passed far
-  off and no boat or cart nobody held taken up. They did not count vehicles left for want of a way
-  today. If the second and third kinds are zero across the dashboard's fifty years, the mechanism
-  has little value now (question 1).
-- **Once built:**
-  - claims made, passed, lapsed and by which cause;
-  - the days owed;
-  - the daily test's cost on the node3 bench;
-  - the dashboard pair.
+The 2026-11-22 lived-world samples (§7, "The 2026-11-21 behaviour slices in lived worlds: two
+50-year samples") counted no motor cart passed far off and no boat or cart nobody held taken up,
+in both runs of the dashboard's five worlds. They did not count vehicles left at a passing or a
+move. If every kind is zero across the dashboard's fifty years, the mechanism has little value now
+(question 1).
+
+**Once built:**
+
+- rights made, by cause: passing far off, by kind; move;
+- delivered, with the days owed;
+- taken up in good faith; taken up knowing; not taken at the filter;
+- demands: made, agreed, given back, refused, lapsed; rights let go;
+- rights ended, by cause: the heir line ended, the vehicle worn;
+- rights standing at each year's end;
+- the daily test's cost on the node3 bench;
+- the dashboard pair, and the notables' gate.
 
 ### A7. Risks
 
-- **A claim nobody can fulfil.** A boat on a reach that never opens is owed for its whole life
-  (twelve years for the dugout). Under the recommended rule, a neighbour can still take it up, so
-  nothing is held idle against a local's need. Under the alternative, it may lie unused for twelve
-  years.
-- **Two boats.** An heir that made its own while one was owed holds two once the owed one passes.
-  This already happens when a near heir inherits while holding one (`vehicles_pass` does not check
-  what the heir holds). A household holding two makes none, as now.
-- **Approximation declared:** whether a way brings it is tested once a day, not hour by hour.
+- **A right nobody can fulfil.** An heir far off, or a reach that never opens, leaves a right
+  standing for the vehicle's whole life (twelve years for the dugout). Its cost is one field and a
+  claim per vehicle, and vehicles are few. Unlike the first proposal's alternative, nothing lies
+  idle against a local's need: a neighbour may take it up, and the right stands.
+- **Many more rights than the first proposal.** Every vehicle that does not pass whole now carries
+  one, and every move that leaves one. The held-news telling grows with them. Both are measured
+  (A6).
+- **Few demands.** Word rarely crosses settlements, so most takings will be in good faith and many
+  heirs will never hear. Many rights may end only by wear. That is an outcome, not a failure; the
+  measurement shows how often each ending happens.
+- **Kept in trust for long.** A holder that agreed may keep the vehicle until the test holds,
+  perhaps for its whole life.
+- **Two vehicles.** An heir that made its own while one was owed holds two once the owed one
+  passes. This already happens when a near heir inherits while holding one. A household holding
+  two makes none, as now.
+- **The knowing taking is a filter only.** Below the filter every chooser takes when the worth
+  test passes; at or above it, none does. A softer weighing would need weights of its own for
+  vehicles (tuning). The share of knowing takings stopped at the filter is measured.
+- **Approximations declared:**
+  - whether a way brings it is tested once a day, not hour by hour, from the day's water, ways
+    and fuel, as the passing does now;
+  - owed claims are let go when their vehicle is no more, as housekeeping;
+  - the chronicle names rights the people may not know of: it is the observer's truth, and the
+    inspector labels truth and belief apart.
 - **Small value.** The mechanism may rarely fire (A6). That is why the measurement comes first.
 
 ### A8. Questions for the owner
 
-1. **Measure first:** build the A6 counter first, and the mechanism only if the second and third
-   kinds occur in lived worlds. **Recommended.**
-2. **Does a claim stop taking up?**
-   - **(a), recommended:** no. A household that could use the vehicle where it stands takes it,
-     and the claim lapses, as recognized right and effective control may diverge (04-13 §4).
-   - **(b):** yes, while the heir lives and the claim stands. The vehicle may then lie unused for
-     its whole life where no way ever opens.
-3. **Ownership on delivery** (a claim beside the vehicle, recommended) or **ownership at once**
-   with an undeliverable state, which changes the making rule for every household.
-4. **A household that moves away** (backlog D, twenty-fifth item) also leaves in its old name the
-   vehicles no way brings that day. Should the same claim be made for them, with the moved
-   household as heir? It is the same record and test. **Recommended:** yes, in the same slice,
-   since leaving behind what it could take later is the same odd case.
-5. **Where it is written:** an amendment to ADR-0029 §2 (recommended), or a new ADR.
+1. **Measure first:** build the A6 counter first, and the mechanism only if vehicles are left
+   behind at passings far off or moves in lived worlds. **Recommended.**
+2. **Cases now or later?**
+   - **(a), recommended:** stage 1 only: demands, agreements and letting go, with a refused demand
+     leaving the right standing. The case route (A3.7) returns as its own design once stage 1 is
+     measured.
+   - **(b):** both stages in one slice.
+3. **May a household take up a vehicle it knows is owed?**
+   - **(a), recommended:** yes, behind ADR-0015 §2's moral filter, the right standing (06-05 §5.1;
+     08-09 §5.4).
+   - **(b):** no. A right known bars taking up. The vehicle may then lie unused where its heir
+     cannot bring it and every neighbour has heard.
+4. **A demand agreed while the heir cannot bring the vehicle:**
+   - **(a), recommended:** the holder keeps it and uses it in trust until the heir could bring it.
+   - **(b):** the holder gives it up at once, to stand unheld and idle until then.
+5. **Older saves:**
+   - **(a), recommended:** no right is revived.
+   - **(b):** revive a right where the gone-household record's kept person still lives and the
+     vehicle is still unheld. It is partial: taken-up vehicles cannot be traced.
+6. **The heir line ending with nobody to continue it:**
+   - **(a), recommended:** the right ends with the household, as the household's own vehicles go
+     now (04-13 §5.2's explicit fallback).
+   - **(b):** the right passes to its last member's nearest kin's households, as fields pass under
+     a regime that divides (ADR-0007 §2). Vehicles have never followed that rule.
+7. **Where it is written:** amendments to ADR-0029 §2 (a vehicle is held, and may be owed to
+   another) and ADR-0015 §3 and §5 (a response and a demand may name a vehicle) (recommended), or a
+   new ADR.
 
 ---
 
@@ -946,9 +1221,10 @@ a rate.
 
 ## Order and cost
 
-- **A:** measure first (A6's counter, report only), then one slice in civ-land, civ-agents and
-  civ-sim: the heir field, passing, the daily test, lapses, words, the schema and refusals.
-  **Small to medium.**
+- **A** (revised 2026-12-16): measure first (A6's counter, report only), then stage 1 in
+  civ-land, civ-agents and civ-sim: the right on the vehicle, passing and moving, the daily test,
+  two claim kinds, taking up in good faith or knowing, demands and their answers, words, the
+  schema and refusals. **Medium.** Stage 2, cases (A3.7), returns as its own design.
 - **B:** measure first (B6's probe, report only), then one slice: `JobOption` and `Activity`, five
   payment functions, counters, the schema and refusals. **Small.**
 - **C:** one function, about twenty call sites, two content values and their diagnostics, scenes

@@ -53,6 +53,7 @@ mod modes;
 mod money;
 mod norm;
 mod observation;
+mod old_saves;
 mod opinion;
 mod organization;
 mod patronage;

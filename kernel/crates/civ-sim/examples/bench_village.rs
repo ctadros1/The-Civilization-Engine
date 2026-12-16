@@ -187,6 +187,25 @@ fn durables(sim: &Sim) {
         land.wires.lines.len(),
         land.enclosures.list.len(),
     );
+    // Which of the works it chose, where a cheaper one weighs better over fewer years: wells'
+    // depths and work, and ditches' lengths.
+    let wells = &land.wells.list;
+    let n = wells.len().max(1) as f64;
+    let ditch_m: f64 = land
+        .ditches
+        .iter()
+        .map(|d| (d.a[0] - d.b[0]).hypot(d.a[1] - d.b[1]))
+        .sum();
+    println!(
+        "works chosen: wells {:.2} m deep on average (target), {:.1} h worked in all, {} with \
+         mending owed, {} covered; ditches {:.0} m in all ({:.1} m each)",
+        wells.iter().map(|w| f64::from(w.target_m)).sum::<f64>() / n,
+        wells.iter().map(|w| f64::from(w.work_h)).sum::<f64>(),
+        wells.iter().filter(|w| w.mend_h > 0.0).count(),
+        wells.iter().filter(|w| w.covered).count(),
+        ditch_m,
+        ditch_m / land.ditches.len().max(1) as f64,
+    );
     use civ_agents::polity::{LawStatus, PolicyKind as K};
     let mut laws: BTreeMap<String, (u32, u32)> = BTreeMap::new();
     for l in sim.people().polities.iter().flat_map(|p| p.laws.iter()) {

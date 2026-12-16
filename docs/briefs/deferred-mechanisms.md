@@ -11,7 +11,9 @@ items):
 - **B.** a hired hand paid the wage agreed at the offer, not the wage read at the work;
 - **C.** a durable valued over its discounted life, consistently, wherever a decision weighs one.
 
-**Nothing here is built, and no kernel code changed.** A sewage farm's workers' exposure (§8 23,
+**Nothing here is built, and no kernel code changed**, except part C, since built as an
+experiment behind a switch that is off by default (C9, C10; the owner's decisions on the designs
+of 2026-12-16, item 4). A sewage farm's workers' exposure (§8 23,
 eighteenth; research 12-12) is also in item 12's list. It was left out of the first version of
 this note and is added as **Part D** under the owner's decisions of 2026-12-16, item 5 (plan §9,
 "The owner's decisions on the designs of 2026-12-16"): "prepare the design if permitted".
@@ -978,6 +980,126 @@ No wire change.
    research suggests ("vary by person and domain") but which would need saved traits.
 5. **Whether β applies at all:** 04-07 gives β for effort, and these decisions trade effort. The
    alternative is `r` alone (β = 1), which weighs ten-year works at 0.79 rather than 0.71.
+
+### C9. The experiment, as built (2026-12-16)
+
+The owner's decisions on the designs of 2026-12-16, item 4: "Keep lifetime discounting
+experimental, with current defaults unchanged. Compare its effects before proposing adoption."
+Built on `claude/discounting-exp` from verification `19103edd`, behind a switch that is off by
+default. No ADR is written and nothing is adopted: C8's questions stay open.
+
+- **The function:** `civ_agents::valuation::ValuationParams::durable_years`, exactly C3's. With
+  the switch off (`r` 0, β 1) it returns the life itself, bit for bit, so every call site gives
+  today's numbers.
+- **Where it applies:** every read of a life C1's table names, and four the table missed:
+  telegraph lines (`telegraph.rs`, as wire lines), pumping engines (`engines.rs`: a pit's engine
+  weighed over the years its rated hours last), buildings raised together (`raising.rs`: the
+  horizon a raise's share is spread over, one of the vote's seven arms) and boat and cart wishes
+  (`market.rs`, which feed `begin_boats`). The public works (`PublicWell`, `PublicWay`,
+  `PublicBank`, `WornBank`, `PublicSite`, `PublicEnclosure`, `PublicRaise`, and the wagon line,
+  wire current and sewer as `PublicWay`s) hold their `life` already discounted where they are
+  made, so their pooled worth and the vote's `share / life` read it as it is. A wagon line's
+  yearly charge for its wagon (`wagons.rs`, `(labour + material) / life`) is spread over
+  `durable_years(life)`, as a vote's share is. Worn vehicles (`vehicle_fetch_facts`'s worth and
+  `nobodys_vehicle`) and a sewer's remaining life use `durable_years` of the life left (C3); with
+  the switch off the worn-vehicle arithmetic is kept in its old order so the numbers are the same
+  to the bit.
+- **Left out, as C3 says or as decided here:** homes and plans (`build.site_years`, a horizon of
+  need, not a life); stores (`store_horizon_days`); a rule for building's horizon (`rules.rs`,
+  `[rules] horizon_years`: a rule weighed over years, not a durable's life; recorded in plan §9);
+  a sewer's cells wearing out (`sewers_month`, physical wear, not a weighing); tools' wear in
+  workshops (hours of use, not years). The large tool's pull (C8 question 2) and a survival or
+  tenure term (question 3) are not built.
+- **The switch:** the people profile's optional `[valuation]` table (`discount_rate_per_year`,
+  `present_bias`; strict TOML; refused outside [0, 1) and (0, 1] as `E3001`, the range code every
+  people-profile value uses, rather than new codes). The core content does not carry it, so its
+  semantic fingerprint, and every save's `content` section, are unchanged; it takes no content API
+  number while it is an experiment. For runs, the command lines set it without touching the
+  content: `civ-host dashboard --discounting on` (or `RATE,BIAS`, e.g. `0.02,1` for C6's
+  sensitivity runs), `civ-host notables --discounting on`, and `bench_village --discounting on`.
+  `on` is 04-07 §2.2's priors, `r` 0.05 and β 0.9; no other coefficient was added. The switch is
+  not saved: a save kept from such a run loads under the content's own weighing.
+- **Checks:** `durable_years` against C5 scene 2 (and the table in C3 to 0.005); the switch off is
+  the life to the bit; a check that lists every read of a life in the population's sources and
+  fails on one neither weighed through `durable_years` nor listed with its reason (C5 scene 3's
+  check); the content table's ranges and strictness; the command lines' parsing; and a scene for
+  a well dug together (C5 scenes 3 and 4: at 1.3 times its labour over its life it is worth
+  proposing with the switch off and not with it on; at four times it is either way, weighed over
+  `durable_years` of the same life; every household's gain on the vote is lower with it on and
+  unchanged with it off).
+- **The switch off:** `bench_village --digest` on ten60 (`--seed 1 --people 60 --groups 10 --size
+  2048 --known --max --household 10 --days 40`, 113 sections) and village500 (`--people 500
+  --days 90`, 65 sections), simcheck profile: every section equal to `19103edd`'s but `meta`.
+
+### C10. Experiment, first comparison (2026-12-16)
+
+Facts and numbers only; no adoption is proposed here. Local runs of `bench_village --digest`
+(release build of `claude/discounting-exp`), 400 days each, the switch off, on (`--discounting
+on`: `r` 0.05, β 0.9), and a near-off control (`--discounting 0,0.999`: every life weighed at
+0.999 of itself) to tell the switch's effect from a run that merely parts by chance. One seed per
+world, one run per setting: these are two worlds, not a sample.
+
+**The control.** In both worlds the near-off run was the off run exactly: every section equal but
+`meta`. So the differences below come from the discounting, not from two runs parting by chance.
+
+**ten60** (`--seed 1 --people 60 --groups 10 --size 2048 --known --max --household 10`, ten
+settlements, household-resolved, at Max). The runs part within the first 50 days.
+
+| At day 400 | Off | On | Change |
+|---|---|---|---|
+| Wells begun / open | 110 / 74 | 100 / 71 | −9 % / −4 % |
+| Wells' mean target depth | 1.94 m | 1.87 m | −4 % |
+| Hours worked on wells, in all | 4,309.9 | 4,235.8 | −2 % |
+| Ditches dug | 35 | 33 | −6 % |
+| Ditch length, in all (each) | 4,118 m (117.6 m) | 3,704 m (112.2 m) | −10 % (−5 %) |
+| Crossings standing | 3 | 3 | 0 |
+| Crossing laws proposed / passed | 103 / 0 | 72 / 0 | −30 % / 0 |
+| People | 634 | 629 | −0.8 % |
+| Fields | 958 | 945 | −1.4 % |
+| Ditch digging, hours a person-day | 0.018 | 0.016 | |
+| Water walk, minutes each way (mean of households) | 0.13 | 0.13 | 0 |
+
+**village500** (`--people 500`, one settlement of 500). The runs part after about day 200.
+
+| At day 400 | Off | On | Change |
+|---|---|---|---|
+| Wells begun / open | 113 / 106 | 113 / 106 | 0 |
+| Wells' mean target depth | 2.06 m | 2.06 m | 0 |
+| Hours worked on wells, in all | 6,717.5 | 6,712.8 | −0.1 % |
+| Ditches dug | 55 | 55 | 0 |
+| Ditch length, in all (each) | 7,395 m (134.5 m) | 7,441 m (135.3 m) | +0.6 % |
+| Works laws proposed | none | none | |
+| People | 522 | 521 | |
+| Fields | 567 | 561 | −1.1 % |
+| Preparing ground, hours given | 257,537 | 256,624 | −0.4 % |
+
+**What the numbers say, as facts.**
+
+- In these 400 days only three of C1's kinds occur at all: wells, ditches and (in ten60) crossings
+  proposed to the gathering. No way, passing place, flood bank, mill, engine, main, line, boat,
+  cart, wagon, palisade, sewer or raised building was begun in either world with the switch off or
+  on, so those kinds are not compared here; the fifty-year dashboard is where they appear.
+- Where works occur, the discounting moved fewer of them than C3's table suggests a ten-year work
+  at 1.4 times its labour would. Wells are cheap against the walking they save (in the
+  scene's village, a well dug together with every household's walk set to a quarter hour each way
+  saved about 2,800 times its 41 hours over a 17-year life), so a factor of 0.33 to 0.7 seldom
+  turns one down; it changes which site, depth and length is best more than whether to build: wells begun fell by a tenth in ten60 and not at all in
+  village500, and the works chosen were shallower and shorter in ten60 (ditch length −10 %) and
+  about the same in village500 (+0.6 %).
+- The largest move is in the gathering: crossing proposals in ten60 fell from 103 to 72, none
+  passing either way. A crossing is weighed over a bridge's life (up to 100 years, C3's cap), where
+  the factor is smallest (0.18 at 100 years).
+- Population and farming moved by about one per cent, through the works' timing and the hours
+  they took, not by any rule of their own.
+- Nothing was measured of saving, stores or credit: part C does not touch them (stores are weighed
+  by `store_horizon_days`, loans by their own terms).
+
+**Still to run** (C6): a dashboard pair, five valleys over fifty years, with the switch off and on
+(`civ-host dashboard` and `civ-host dashboard --discounting on`), read for the counts above and
+for the kinds that appear only later (ways, banks, mills, engines, boats and carts), for water
+and sickness, floods, travel and the economy rows, and Gate B and C; the notables' gate
+(`civ-host notables --discounting on`); and C6's sensitivity runs (`--discounting 0.02,0.9`,
+`0.10,0.9`, `0.05,1`).
 
 ---
 

@@ -1,4 +1,4 @@
-# Brief: three deferred mechanisms, as designs
+# Brief: four deferred mechanisms, as designs
 
 Status: **design only, returned for approval** (2026-12-16). The owner's decisions of 2026-12-10,
 item 12 (plan §9, "The owner's decisions on the review of 2026-12-10"), asked for separate,
@@ -12,18 +12,21 @@ items):
 - **C.** a durable valued over its discounted life, consistently, wherever a decision weighs one.
 
 **Nothing here is built, and no kernel code changed.** A sewage farm's workers' exposure (§8 23,
-eighteenth; research 12-12) is also in item 12's list. It needs a disease and exposure route of
-its own and is handled separately, not in this note.
+eighteenth; research 12-12) is also in item 12's list. It was left out of the first version of
+this note and is added as **Part D** under the owner's decisions of 2026-12-16, item 5 (plan §9,
+"The owner's decisions on the designs of 2026-12-16"): "prepare the design if permitted".
 
 **Saves.** Saves are at schema 221. Partial sowing (`partial-sowing.md`) and the corrected
 crowding calculation (`destination-crowding-calculation.md`) already claim 222 and 223. A and B
 each change what a saved record means, so each takes a later number of its own, the next free one
 when it is built (224 and 225 if both follow those two, in the order built). C changes no save.
+D appends a list of pending doses and takes the next free number too (D4).
 
 **ADRs.** A would amend ADR-0029 §2 (vehicles owned and standing where left). B would amend
 ADR-0006 §5 (a firm's wage offers), with field hire under it. C needs a new ADR: a new decision
 principle (§9, "A want weighed over years, deferred: needs an ADR"), at the next free number
-(0047 when this was written). The plan's budget is about three ADRs a milestone (§1 rule 7).
+(0047 when this was written). D would amend ADR-0021 §4–§5 (§8 23, eighteenth). The plan's
+budget is about three ADRs a milestone (§1 rule 7).
 
 Values marked **tuning** are design priors to be measured, not research figures.
 
@@ -703,6 +706,244 @@ No wire change.
 
 ---
 
+## Part D. Sewage-farm workers' exposure
+
+Added 2026-12-16 under the owner's decisions of that day, item 5. Design only: nothing is built.
+It stays at the level of the kernel's existing abstractions (loads at nodes, doses, the day's one
+draw) and cites the research by section; it adds no disease detail.
+
+### D1. The gap as recorded
+
+- **ADR-0044 §4:** a sewage farm's disease loads go to `Node::Field` (contagion code 8), "which
+  washes and seeps from the field's place by the links a tip uses". "Suspicion is unchanged:
+  people tally water sources, not fields."
+- **ADR-0044 §7** defers "produce and workers' exposure on a farm (no food or handling route)".
+  Its "Revisit when": "A food or handling route exists". ADR-0045's food route met it.
+- **Plan §9, "Research 12-12" (2026-11-19):** "the workers' half needs a new disease route (a
+  model decision under ADR-0021, likely an amendment)".
+- **Plan §9, "A sewage farm's exposure blocked, not built" (2026-11-19):** no existing route
+  carries hands and soil, and that milestone's ADR budget was spent. *Revisit when* "the owner
+  takes up ADR-0021's routes".
+- **§8 23, eighteenth:** "a new disease route, by hands and soil. **Needs an ADR (the owner's)**,
+  an ADR-0021 amendment." §8 37 lists it under "Mechanisms that need a new ADR".
+- **ADR-0021 §4–§5:** loads move between places by four routes, each move recorded. Exposure is
+  summed over routes each day and drawn once. "No choice reads an episode's acquisition record, a
+  source's load, or anyone's infection beyond what is seen."
+
+**What the code does now:**
+
+- **The load on a field.** `Node::Field(field)` (`contagion.rs`) holds two kinds of load, not told
+  apart:
+  - what a sewer's farm takes (`sewer_loads`, `population/sewers.rs`; `How::Carried`);
+  - what someone shedding by water sheds while working the field (`contagion_day`, from the
+    `worked` list; `How::Shed`; ADR-0021 §4).
+
+  It decays by its disease's `decay_per_day`, and washes and seeps toward wells and banks as a
+  heap does.
+- **Who works a field.** `end_step` (`population.rs`) calls `note_worked` in two places: a member's
+  own field work (`Behavior::Farm`, any task) and hire on a field (`Behavior::Hire`,
+  `Target::Field`). The household-resolved day (ADR-0032) lives each step through `enact`, which
+  ends it with `end_step`, so both resolutions pass there.
+- **What `note_worked` keeps.** Only the hours of those shedding by water (`sheds_by_water`). The
+  list (`Population::worked`, saved in the sickness section) places shedding on the field. It
+  never makes a dose.
+- **The routes that dose** (`population/sickness.rs`): the household, company at the hearth, the
+  sickhouse, water drunk (`water_doses`) and food eaten (`contagion.eaten`, ADR-0045). None reads
+  a field's load. A field's load reaches people only once it has washed or seeped into a well or
+  a river and been drawn.
+- **Routes in content** (`DiseaseRoute`, `params.rs`): `water`, `household`, `company`. The
+  core's two enteric diseases pass by water and household.
+
+So a farm's own workers are exposed to it only as anyone drawing water below it is.
+
+### D2. Research basis
+
+- **12-12 §3:** those who work a farm watered with untreated sewage carry more than those who eat
+  its produce, and what carries it is hands and soil, "the handling route ADR-0044 deferred". Its
+  figures are modern, regional, for diseases the core does not author, and reached by search
+  summary; none is load-bearing.
+- **12-12 §5**, qualitatively: it depends on treatment before the field, the time since the last
+  watering, how the work is done, and how long the load lasts in soil.
+- **12-12 §6:** "Hours worked on a loaded field dose the worker by the field's load (*design
+  prior*, unquantified here)." Barriers a polity may make come later, "after a route exists".
+- **05-07 §3–§4:** no grounded hazard between co-workers; shared sources dominate, and a contact
+  hazard scaled from the household rate would count them twice. So workers reach each other only
+  through what lies in the field, never through a hazard between people.
+- **ADR-0045** is the pattern: a load on a thing people handle is taken by the share handled, held
+  as a dose and drawn at midnight, for diseases that pass by water, with no new `DiseaseRoute`.
+
+The research gives the shape (a dose by the hours on a loaded field, from that field's load), not
+a rate.
+
+### D3. The design
+
+**An hour's work on a loaded field takes a share of that field's load as a dose.**
+
+- **Who.** Whoever's step ends with work counted by `note_worked`'s two calls: the field's
+  household's own members at any task, and hands hired onto it. Nobody else: not neighbours, not
+  those who eat its grain, not members who stayed home.
+- **Where.** A new call beside each `note_worked`, `handle_field(ctx, who, field, hours)`, with
+  `hours` the minutes worked over 60, as `note_worked` takes them. It returns at once unless the
+  contagion holds a load at `Node::Field(field)` (one map test first, as ADR-0045's hooks test for
+  an empty food map).
+- **The dose.** For each disease with a load there that passes by water:
+
+  `dose = load × min(1, hours × handled_m2_per_h / (area_ha × 10,000))`
+
+  The load's spread over the field (`Field::area_ha`), times the ground an hour of field work
+  brings to hand (`handled_m2_per_h`, a content value, **tuning**; below).
+- **Conserved.** The dose is taken from the field's load (`Contagion::take`), as eating takes from
+  a stock and drinking from a store. Nothing is created.
+- **Drawn at midnight.** The dose waits in a list beside `eaten`: `handled`, of (person, the
+  field's node, disease, dose). The day's exposure adds it as a hazard of its size (a dose is a
+  hazard of one, ADR-0021 §5), summed with every other route and drawn once.
+- **The record.** A case taken mostly this way is `Acquired::Field { field }`, an appended
+  acquisition code (36). Words: "took it working" and the field's words. The incidents panel
+  already names a field as a sewage farm where a sewer is led onto it.
+- **The route.** **No new `DiseaseRoute`.** A disease that passes by water passes to those who
+  work a field from the field's load, as ADR-0045 lets it pass by food. A disease that does not
+  pass by water never lies on a field. A `soil` route key is the alternative (question 2).
+- **Which load.** The field's whole load, whatever put it there: a sewer's farm, or someone
+  shedding who worked it. One node, one rule. The second is small, since the ill are kept from
+  work (ADR-0021 §5), and it is counted apart (D6).
+- **The value.** `[contamination] handled_m2_per_h`. In code it defaults to 0, no dose, so content
+  that omits it lives exactly as today. The core sets a **tuning** value from D6's probe,
+  oriented by 12-12 §3's direction (those who work a farm carry more than their neighbours), never
+  targeted. If it is set to meet a figure, the setting is a `NUDGE:` in §9, as `food_share` was.
+
+**Beliefs, not truth.**
+
+- **Workers do not know the risk and cannot weigh it.** No choice reads a load or an acquisition
+  record (ADR-0021 §5). A household takes a sewer's flow for its soil (`would_farm`) and a hand
+  weighs a field's offer by its wage. Neither reads a dose, and neither changes.
+- **What people see is unchanged:** someone abed, a death among kin (ADR-0021 §6). Suspicion
+  tallies water sources only, so a farm household's sickness is tallied against where it draws.
+  Its people may suspect their well, and a polity may close it, wrongly. That belief comes from
+  what was seen, as ADR-0021 intends; it is reported, never corrected.
+- **Learning that a field sickens** would be a tally of fields as sources are tallied: of the
+  households a person knows that worked a farmed field, how many had sickness lately. It needs a
+  saved claim kind and is a separate design, after lived outbreaks show farm cases (ADR-0021 §6
+  waits "until a lived outbreak shows what people would need them for"; question 5). A polity's
+  barriers (12-12 §6) would follow from that, not from this.
+
+### D4. Saves and schema
+
+- **`SAVE_SCHEMA_VERSION`:** the next free number when built, after partial sowing's 222, the
+  crowding calculation's 223, and whichever of the ferry's stage 1, A and B are built first. A
+  new `Schema::V2xx`.
+- **`tce_save.fbs`, table `ContagionSave`, appended:** `handled: [EatenSave] (id: 8)`, today's
+  doses taken working loaded fields, drawn at midnight; absent while empty. The struct is
+  `eaten`'s, its source a field's node.
+- **The acquisition code 36** is appended to the codes the sickness section already stores (an
+  episode's `acquired` and `source`). No schema field.
+- **Why a new number.** A build without the list would ignore it and silently lose a day's pending
+  doses. The bump makes it refuse instead (ADR-0002 §2), as B's does. An episode coded 36 it would
+  refuse as an unknown code in any case.
+- **Refusal:** a `handled` entry whose node is not a field, whose person is unknown, whose disease
+  is out of range, or whose dose is negative or not finite.
+- **Migration:** none needed. An older save has no pending dose; the next work on a loaded field
+  doses as built.
+- **Round trip:** exact with doses pending.
+- **Content:** API +1 for `handled_m2_per_h`, strict, with a diagnostic for a negative or
+  non-finite value, documented in `content/README.md`.
+- **No wire change.** The acquisition is told in words, as food's is. The dashboard's epidemic
+  counts gain the arm (the match there is exhaustive).
+- **ADR:** an amendment to ADR-0021 §4–§5: a dose from a field's load to those who work it, and a
+  field as an acquisition record. It lifts ADR-0044 §7's deferral for workers only; produce stays
+  deferred. Written once approved, not here.
+
+### D5. Acceptance scenes
+
+1. **No load, nothing moves.** A world with no disease, and one with disease but no load on any
+   field, keep every section's digest (but `meta` and the content fingerprint).
+2. **The value at 0.** A world with a loaded farm and `handled_m2_per_h` 0 lives exactly as the
+   build before.
+3. **A farm's own worker.** A sewer is led onto a field, a silent shedder upstream is connected,
+   and the field holds a load. A member of the farm's household works it four hours.
+   - Their pending dose equals the formula.
+   - The field's load falls by the same amount.
+   - At midnight the dose is in their exposure; if taken, the record is `Acquired::Field` naming
+     the field.
+4. **A hired hand.** A hand hired to reap the same field takes the dose for their hours. Their own
+   household's members, who stayed home, take none this way.
+5. **Neighbours.** A household beside the farm that never works it takes no field dose. It is
+   exposed only by water drawn, as now.
+6. **Two workers, one load.** Two working the same hours take doses in the order their steps end,
+   the second from what the first left.
+7. **Area.** The same load and hours on a field twice the area give half the dose.
+8. **Not by water.** A disease that does not pass by water is never on a field and never dosed
+   this way.
+9. **Choices unchanged.** Two worlds alike but for a field's load make the same choices (who farms,
+   who is hired, at what wage) until the first infection drawn.
+10. **Saves.**
+    - Saved with doses pending, loaded and lived on, it matches the world lived straight through.
+    - Save → load → save is exact.
+    - An older save loads with none pending.
+    - Each refusal refuses; code 36 round-trips.
+11. **Household-resolved.** The same work lived household-resolved gives the same doses. To be
+    checked in the slice: at which midnight a resolved day's doses are drawn.
+12. **Accounting.** For each disease, what was carried and shed onto a field equals what lies
+    there, plus what washed, seeped and decayed, plus what was handled.
+
+### D6. What to measure
+
+- **First, report only (before building):** a probe on the head that changes nothing. At each
+  field work step it sums the would-be dose for a sweep of `handled_m2_per_h` values, by worker
+  and by whether a sewer is led onto the field. Read on:
+  - a scene world with a sewer, its farm and an outbreak brought upstream by the observer's plague
+    tool;
+  - any kept world where a sewer is led onto a field. §8 19's sixth item records that no fixture
+    keeps a sewage farm over three years, so the lived effect may be nil; the probe says how often
+    a load and a worker meet at all.
+
+  Choose the value from it, recorded in §9 and flagged as tuning.
+- **Once built:**
+  - cases by acquisition, the field arm apart, and on fields no sewer is led onto apart;
+  - over an outbreak, the share of farm households' people taken against others in the same
+    settlement (oriented by 12-12 §3's direction, not graded);
+  - sources suspected and closed in settlements with a farm;
+  - Gate B (ADR-0011 §5, which covers cases), the notables' gate, and a dashboard pair, measured
+    alone.
+
+### D7. Risks
+
+- **The value decides everything.** A farm can take a whole sewer's flow, so a value set too high
+  takes every worker in every outbreak; too low, nothing shows. Probe first, and a `NUDGE:` if it
+  is pinned to a figure.
+- **The figures are not the core's diseases'.** 12-12 §3's figures are for other diseases in a
+  modern setting. Only their direction is used.
+- **Ordinary fields.** Reading the whole node also doses those who work a field a silent shedder
+  worked: a small route between field workers through the soil. 05-07 §4 found no grounded
+  hazard between co-workers, but this is a conserved load, not a hazard between people. It is
+  counted apart; question 3 can restrict it to farmed fields.
+- **Misattribution.** A farm household's sickness is tallied against its water, so a polity may
+  close a source that is not the cause. Plausible, and reported; never corrected by authoring.
+- **Plot check.** Nothing names an outcome. No hazard is authored for farms or for any kind of
+  worker; doses follow the load, the hours and the area.
+- **Old saves:** none pending on load (declared).
+- **Other ground** (`Node::Ground`: a pit, a gathering block or a way someone shedding worked) is
+  the same physics and is left out (question 6).
+
+### D8. Questions for the owner
+
+1. **Adopt the route** as an amendment to ADR-0021 §4–§5, lifting ADR-0044 §7's deferral for
+   workers; produce stays deferred. **Recommended.**
+2. **The gate:** diseases that pass by water pass to those who work a loaded field (recommended,
+   as ADR-0045's food route), or a new `soil` route key in content (a content API change that lets
+   a disease opt in or out).
+3. **Which load:** the field's whole load (recommended), or only while a sewer is led onto the
+   field.
+4. **The value:** `handled_m2_per_h` set from D6's probe as a tuning value, oriented by 12-12 §3's
+   direction (recommended), or 0 in the core until a disease that lasts in soil is authored.
+5. **Beliefs:** workers neither know nor weigh the risk now (recommended). A tally of fields as
+   sources, and a polity's barriers (12-12 §6), come later as their own design, once lived
+   outbreaks show farm cases.
+6. **Other ground worked** (`Node::Ground`): not now (recommended), or the same rule in the same
+   slice.
+7. **Measure first:** run D6's probe before building. **Recommended.**
+
+---
+
 ## Order and cost
 
 - **A:** measure first (A6's counter, report only), then one slice in civ-land, civ-agents and
@@ -712,6 +953,9 @@ No wire change.
   payment functions, counters, the schema and refusals. **Small.**
 - **C:** one function, about twenty call sites, two content values and their diagnostics, scenes
   per kind. **Medium,** and the largest behavioural change of the three.
+- **D:** measure first (D6's probe, report only), then one slice in civ-agents, civ-content and
+  civ-sim: two hooks, the pending list, an acquisition code, a content value, words, the schema
+  and refusals, with the ADR-0021 amendment. **Small.**
 
 Each is taken alone with its own dashboard pair, after partial sowing and the crowding
 calculation, in the order the owner chooses.

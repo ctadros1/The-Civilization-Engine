@@ -269,6 +269,16 @@ fn starve(sim: &mut Sim, hs: &[PermanentId]) {
     sim.people_mut_for_tests().forget_views();
 }
 
+/// No workshop hires now: every workshop's wage offer withdrawn, so the fields' work is the only
+/// paid work to be had (§8 36, twenty-sixth: with rain on the open hearth the village lives its
+/// year otherwise, and a workshop of its own posts a wage on the day the scenes are staged).
+fn no_workshop_hires(sim: &mut Sim) {
+    for f in sim.people_mut_for_tests().firms.iter_mut() {
+        f.wage = None;
+    }
+    sim.people_mut_for_tests().forget_views();
+}
+
 fn fields_of(sim: &Sim, e: PermanentId) -> Vec<PermanentId> {
     sim.land()
         .fields
@@ -682,6 +692,8 @@ fn a_household_whose_food_is_gone_weighs_a_wage_in_grain_as_food() {
         .collect();
     everyone.sort_unstable();
     starve(&mut sim, &everyone);
+    // The pay weighed is the sowing's: no workshop hires (see [`no_workshop_hires`]).
+    no_workshop_hires(&mut sim);
     let fields = fields_of(&sim, employer);
     let at_employer = |sim: &mut Sim, h: PermanentId| {
         job(sim, h).is_some_and(|(e, f, _)| e == employer && f.is_some_and(|f| fields.contains(&f)))
@@ -815,6 +827,8 @@ fn an_employer_that_cannot_pay_is_weighed_and_not_hired() {
     let employer = v.band[0];
     let seeker = newcomer(&mut sim);
     ripe(&mut sim, employer, 0.0);
+    // Nor is there work at a workshop (see [`no_workshop_hires`]).
+    no_workshop_hires(&mut sim);
     assert!(
         offer(&mut sim, employer).is_none(),
         "nothing it can pay for"

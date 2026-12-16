@@ -35,8 +35,8 @@ use crate::params::{
     RegimeDef, interpolate,
 };
 use crate::person::{
-    Activity, Batch, Flow, Flows, Household, KnownPatch, Load, Person, Step, Target, Trip,
-    food_kcal, fuel_kg, reserve_food_kcal, stock_kcal,
+    Activity, Batch, Flow, Flows, HearthBurn, Household, KnownPatch, Load, Person, Step, Target,
+    Trip, burn_fuel, food_kcal, fuel_kg, reserve_food_kcal, stock_kcal,
 };
 
 mod apart;
@@ -687,6 +687,18 @@ pub struct WaterDraws {
     pub litres: f64,
 }
 
+/// Meals eaten by a fire lit for them, below the wood of the household's next day of meals
+/// (ADR-0033 §1, amended 2026-12-16; counters, not saved, read by no decision: for the record).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct HearthsLit {
+    /// Meals eaten by a fire lit for them.
+    pub meals: u64,
+    /// The wood their dishes took, kilograms of the first fuel.
+    pub dish_wood_kg: f64,
+    /// The kcal eaten at them.
+    pub kcal: f64,
+}
+
 /// What a gathering activity is expected to bring from each patch on one day, at equilibrium
 /// (see [`Land::typical_yields`]). Derived.
 #[derive(Debug, Default)]
@@ -913,6 +925,8 @@ pub struct Population {
     reach_cells: Option<BTreeMap<u32, u32>>,
     /// Water drawn, by the kind of place (counters, not saved; M6a slice AY).
     pub water_draws: WaterDraws,
+    /// Meals by a fire lit for them (counters, not saved; ADR-0033 §1, amended 2026-12-16).
+    pub hearths_lit: HearthsLit,
     /// Each settlement's market (slice I).
     pub markets: Vec<crate::market::Market>,
     /// Every firm there has been, open and closed, in the order they were founded (slice J).
@@ -1745,6 +1759,37 @@ pub fn fuel_per_day(params: &PeopleParams, members: usize, day: i64) -> f64 {
     params.household.fuel_kg_per_person_day[m] * members as f64
 }
 
+/// The hearth of a household of `members` (ADR-0033 §1, amended 2026-12-16): the fire kept in
+/// burns [`fuel_per_day`], and the wood of its next day of meals is its reserve
+/// ([`reserve_wood_kg`]), which the fire kept in leaves when it is less than a day's burning.
+#[derive(Clone, Copy, Debug)]
+pub struct HomeHearth<'a> {
+    params: &'a PeopleParams,
+    members: usize,
+}
+
+/// The hearth of a household of `members` by the profile `params`.
+pub fn home_hearth(params: &PeopleParams, members: usize) -> HomeHearth<'_> {
+    HomeHearth { params, members }
+}
+
+impl HomeHearth<'_> {
+    /// The kcal its members eat in a day: the profile's need a person, times members.
+    fn meals_kcal(&self) -> f64 {
+        self.members as f64 * self.params.household.daily_kcal_per_person
+    }
+}
+
+impl HearthBurn for HomeHearth<'_> {
+    fn kg_on(&self, day: i64) -> f64 {
+        fuel_per_day(self.params, self.members, day)
+    }
+
+    fn reserve_kg(&self, stores: &[f64], goods: &[GoodDef]) -> f64 {
+        reserve_wood_kg(stores, goods, LEAN_FUEL_DAYS * self.meals_kcal())
+    }
+}
+
 /// Least food, in days of one person's need, that must be about to spoil for a household to keep
 /// it by a recipe that preserves (a tuning value).
 pub const MIN_PRESERVE_DAYS: f64 = 0.5;
@@ -1756,8 +1801,7 @@ pub fn stores_now(
     params: &PeopleParams,
     goods: &[GoodDef],
 ) -> Vec<f64> {
-    let members = h.members.len();
-    h.stores_at_time(now, goods, &|d| fuel_per_day(params, members, d))
+    h.stores_by_hearth(now, goods, &home_hearth(params, h.members.len()))
 }
 
 /// Goods not accounted for between two readings of the books, each `(held, flows)`: `(good,
@@ -2242,7 +2286,7 @@ impl Population {
             .and_then(|&hd| self.households.get_mut(hd))
         {
             let members = x.members.len().max(1);
-            x.settle_stores(now, &catalog.goods, &|d| fuel_per_day(params, members, d));
+            x.settle_stores(now, &catalog.goods, &home_hearth(params, members));
             (x.sheltered, x.keeping) =
                 shelter_with(&self.letting.lets, land, catalog, params, household);
         }
@@ -5259,8 +5303,7 @@ impl Population {
         let member_count = hh.members.len().max(1);
         let members = member_count as f64;
         let kcal_day = members * params.household.daily_kcal_per_person;
-        let fuel_day = |d: i64| fuel_per_day(params, member_count, d);
-        let stores = hh.stores_at_time(now, goods, &fuel_day);
+        let stores = hh.stores_by_hearth(now, goods, &home_hearth(params, member_count));
         // Food ready to eat (bread, meat, berries), and all the household has to live on (grain
         // and flour count, made ready by a recipe).
         let (food_all, food_raw) = food_kcal(&stores, goods);
@@ -8454,7 +8497,7 @@ impl Population {
             return;
         };
         let members = x.members.len().max(1);
-        x.settle_stores(now, goods, &|d| fuel_per_day(params, members, d));
+        x.settle_stores(now, goods, &home_hearth(params, members));
         x.stores.resize(goods.len(), 0.0);
         let before = x.stores.clone();
         for (g, kg) in make::wear(&mut x.stores, goods, tools, hours) {
@@ -8591,7 +8634,7 @@ impl Population {
                 .and_then(|&hd| self.households.get_mut(hd))
             {
                 let members = x.members.len().max(1);
-                x.settle_stores(now, goods, &|d| fuel_per_day(params, members, d));
+                x.settle_stores(now, goods, &home_hearth(params, members));
                 x.stores.resize(goods.len(), 0.0);
                 let before = x.stores.clone();
                 for (g, kg) in make::wear(&mut x.stores, goods, &recipe.tools, hours) {
@@ -8641,7 +8684,7 @@ impl Population {
             .and_then(|&hd| self.households.get_mut(hd))
         {
             let members = x.members.len().max(1);
-            x.settle_stores(now, goods, &|d| fuel_per_day(params, members, d));
+            x.settle_stores(now, goods, &home_hearth(params, members));
             x.stores.resize(goods.len(), 0.0);
             let before = x.stores.clone();
             let aside: Vec<f64> = hearth_kept
@@ -9583,7 +9626,7 @@ impl Population {
                 continue;
             };
             let members = x.members.len();
-            x.settle_stores(now, goods, &|d| fuel_per_day(params, members, d));
+            x.settle_stores(now, goods, &home_hearth(params, members));
             x.stores.resize(goods.len(), 0.0);
             let need_day = members as f64 * params.household.daily_kcal_per_person;
             let free = grain_for_seed(&x.stores, goods, crop, need_day, to_harvest);
@@ -9650,7 +9693,7 @@ impl Population {
             return;
         };
         let members = x.members.len().max(1);
-        x.settle_stores(now, goods, &|d| fuel_per_day(params, members, d));
+        x.settle_stores(now, goods, &home_hearth(params, members));
         x.stores.resize(goods.len(), 0.0);
         let seed = x
             .stores
@@ -9847,7 +9890,7 @@ impl Population {
             return;
         };
         let members = x.members.len().max(1);
-        x.settle_stores(now, goods, &|d| fuel_per_day(params, members, d));
+        x.settle_stores(now, goods, &home_hearth(params, members));
         x.stores.resize(goods.len(), 0.0);
         let labour_h = needs.labour_h;
         let work = HomeWork::mend(needs, f64::from(repair.work_h));
@@ -9962,7 +10005,7 @@ impl Population {
             return;
         };
         let members = x.members.len().max(1);
-        x.settle_stores(now, goods, &|d| fuel_per_day(params, members, d));
+        x.settle_stores(now, goods, &home_hearth(params, members));
         x.stores.resize(goods.len(), 0.0);
         let work = HomeWork::of(&ctx.land.buildings[bi], needs);
         let Some(stage) = work.needs() else {
@@ -10047,7 +10090,7 @@ impl Population {
             && let Some(o) = self.households.get_mut(od)
         {
             let members = o.members.len().max(1);
-            o.settle_stores(now, goods, &|d| fuel_per_day(params, members, d));
+            o.settle_stores(now, goods, &home_hearth(params, members));
             o.stores.resize(goods.len(), 0.0);
         }
         if done.finished == Some(Stage::Finish)
@@ -10194,7 +10237,7 @@ impl Population {
         };
         let goods = &ctx.catalog.goods;
         let members = hh.members.len().max(1);
-        hh.settle_stores(now, goods, &|d| fuel_per_day(params, members, d));
+        hh.settle_stores(now, goods, &home_hearth(params, members));
         hh.stores.resize(goods.len(), 0.0);
         // The seed to sow the ground already cropped is set aside before the meal.
         let set_aside =
@@ -10207,9 +10250,21 @@ impl Population {
         // its dearest boiled dishes last (§8 20, eleventh; research 08-23 §4, 08-24): the wood
         // of the dishes it so skips, which its daily burn holds, is not burned.
         let held = fuel_kg(&hh.stores, goods);
-        let lean =
-            held > 0.0 && held < LEAN_FUEL_DAYS * fuel_per_day(params, members, now.day_index());
-        let take = if lean {
+        let day = LEAN_FUEL_DAYS * fuel_per_day(params, members, now.day_index());
+        let lean = held > 0.0 && held < day;
+        // Down to the wood of its next day of meals, less than a day's burning, its fire is no
+        // longer kept in but lit for the meal (ADR-0033 §1, amended 2026-12-16): each dish eaten
+        // takes its own wood, and none is credited, as no burn runs for it to lessen.
+        let lit = lean && {
+            let reserve = home_hearth(params, members).reserve_kg(&hh.stores, goods);
+            held <= reserve && reserve < day
+        };
+        let mut dish_wood = 0.0;
+        let take = if lit {
+            let (take, wood) = eat_lit_from(&mut hh.stores, goods, want, reserve_ok);
+            dish_wood = wood;
+            take
+        } else if lean {
             let mut usual = hh.stores.clone();
             eat_from(&mut usual, goods, want, reserve_ok);
             let take = eat_from_by(&mut hh.stores, goods, want, reserve_ok, true);
@@ -10243,6 +10298,18 @@ impl Population {
         };
         if let Some((g, kg)) = set_aside {
             hh.stores[g] += kg;
+        }
+        // The dishes' wood burned at the meal, once: no burn of the fire kept in runs below the
+        // reserve, so none of it is in a burn too (ADR-0033 §1 amended, "Counted once").
+        if dish_wood > 0.0 {
+            let flows = &mut hh.flows;
+            let ash = burn_fuel(&mut hh.stores, goods, dish_wood, &mut |g, kg| {
+                flows.add(Flow::Burned, g, kg);
+            });
+            hh.midden.ash_kg += ash;
+            self.hearths_lit.meals += 1;
+            self.hearths_lit.dish_wood_kg += dish_wood;
+            self.hearths_lit.kcal += take;
         }
         if !eaten.is_empty() {
             let who = self.people.get(h).map(|p| p.id);
@@ -10328,7 +10395,7 @@ impl Population {
             return;
         };
         let members = x.members.len().max(1);
-        x.settle_stores(now, goods, &|d| fuel_per_day(params, members, d));
+        x.settle_stores(now, goods, &home_hearth(params, members));
         x.stores.resize(goods.len(), 0.0);
         let target = params.household.food_target_days
             * members as f64
@@ -10758,6 +10825,46 @@ pub fn eat_from_by(
     reserve: bool,
     lean: bool,
 ) -> f64 {
+    eat_by_wood(stores, goods, want, reserve, lean, None)
+}
+
+/// The wood of a household's next meals of `want` kcal from `stores`, kilograms of the first fuel
+/// (ADR-0033 §1, amended 2026-12-16): eaten in its short order ([`eat_from_by`], `lean`, nothing
+/// kept back), each kilogram eaten cooked at its `cook_wood_kg`. Reads only the stores given.
+pub fn reserve_wood_kg(stores: &[f64], goods: &[GoodDef], want: f64) -> f64 {
+    if want <= 0.0 {
+        return 0.0;
+    }
+    let mut after = stores.to_vec();
+    eat_from_by(&mut after, goods, want, false, true);
+    stores
+        .iter()
+        .zip(&after)
+        .zip(goods)
+        .map(|((b, a), g)| (b - a).max(0.0) * g.cook_wood_kg)
+        .sum()
+}
+
+/// A meal by a fire lit for it (ADR-0033 §1, amended 2026-12-16): up to `want` kcal in the short
+/// order ([`eat_from_by`], `lean`), each dish taking its `cook_wood_kg` a kilogram from the fuel
+/// held, and no more of it eaten than that fuel cooks. Returns the kcal taken and the wood its
+/// dishes take, kilograms of the first fuel; the wood is not taken from `stores`.
+pub fn eat_lit_from(stores: &mut [f64], goods: &[GoodDef], want: f64, reserve: bool) -> (f64, f64) {
+    let held = fuel_kg(stores, goods);
+    let mut left = held;
+    let taken = eat_by_wood(stores, goods, want, reserve, true, Some(&mut left));
+    (taken, (held - left).max(0.0))
+}
+
+/// [`eat_from_by`], with the cooked dishes held to the wood in `wood`, which they draw down.
+fn eat_by_wood(
+    stores: &mut [f64],
+    goods: &[GoodDef],
+    want: f64,
+    reserve: bool,
+    lean: bool,
+    mut wood: Option<&mut f64>,
+) -> f64 {
     let fire = fuel_kg(stores, goods) > 0.0;
     let wood_per_kcal = |g: &GoodDef| {
         if lean && g.cooked() && g.kcal_per_kg > 0.0 {
@@ -10795,7 +10902,16 @@ pub fn eat_from_by(
             break;
         }
         let have = stores[g].max(0.0) * goods[g].kcal_per_kg;
-        let take = have.min(need);
+        let mut take = have.min(need);
+        let cook = goods[g].cook_wood_kg;
+        if let Some(wood) = wood.as_deref_mut()
+            && goods[g].cooked()
+            && cook > 0.0
+        {
+            // No more of the dish than the wood left cooks.
+            take = take.min(wood.max(0.0) / cook * goods[g].kcal_per_kg);
+            *wood = (*wood - take / goods[g].kcal_per_kg * cook).max(0.0);
+        }
         stores[g] -= take / goods[g].kcal_per_kg;
         taken += take;
     }
@@ -11601,5 +11717,36 @@ mod tests {
         let mut only = vec![0.0, 2.0, 0.0, 5.0, 0.0];
         assert_eq!(eat_from_by(&mut only, &goods, 1500.0, false, true), 1500.0);
         assert!((only[1] - 1.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn the_wood_of_the_next_meals_and_a_meal_by_a_fire_lit_for_it() {
+        // ADR-0033 §1, amended 2026-12-16: the reserve is the wood of the meals eaten in the
+        // short order, what needs no fire first; a meal by a fire lit for it eats as the lean
+        // meal does, but no more of a dish than the fuel held cooks, and gives the wood taken.
+        let mut goods = goods();
+        goods[1].cook_wood_kg = 0.75;
+        // 600 kcal of berries first, then 2,400 of meat: 1.6 kg at 0.75.
+        let stores = vec![0.0, 4.0, 1.0, 0.5, 0.0];
+        assert!((reserve_wood_kg(&stores, &goods, 3000.0) - 1.2).abs() < 1e-12);
+        assert_eq!(reserve_wood_kg(&stores, &goods, 0.0), 0.0);
+        assert_eq!(
+            reserve_wood_kg(&[5.0, 4.0, 0.0, 0.5, 0.0], &goods, 3000.0),
+            0.0
+        );
+        // Its 0.5 kg cooks 2/3 kg of meat: 1,000 kcal after the berries' 600.
+        let mut lit = stores.clone();
+        let (kcal, wood) = eat_lit_from(&mut lit, &goods, 3000.0, false);
+        assert!((kcal - 1600.0).abs() < 1e-9 && (wood - 0.5).abs() < 1e-12);
+        assert!((lit[1] - (4.0 - 2.0 / 3.0)).abs() < 1e-12 && lit[2] == 0.0);
+        assert_eq!(lit[3], 0.5, "the wood is the caller's to burn");
+        // With wood to spare, as the lean meal to the bit.
+        let (mut a, mut b) = (stores.clone(), stores.clone());
+        a[3] = 5.0;
+        b[3] = 5.0;
+        let (ta, wa) = eat_lit_from(&mut a, &goods, 1500.0, false);
+        let tb = eat_from_by(&mut b, &goods, 1500.0, false, true);
+        assert_eq!((ta.to_bits(), a), (tb.to_bits(), b));
+        assert!((wa - 0.75 * 900.0 / 1500.0).abs() < 1e-12);
     }
 }

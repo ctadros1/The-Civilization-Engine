@@ -317,7 +317,7 @@ impl Population {
             return;
         };
         let members = o.members.len().max(1);
-        o.settle_stores(now, goods, &|d| fuel_per_day(params, members, d));
+        o.settle_stores(now, goods, &home_hearth(params, members));
         o.stores.resize(goods.len(), 0.0);
         // The engine itself, whole, among the owner's things.
         // An engine that burns one named fuel is not set at a pit (M11b, first part).

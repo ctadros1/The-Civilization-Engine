@@ -140,7 +140,7 @@ impl Population {
             && let Some(x) = self.households.get_mut(hd)
         {
             let members = x.members.len().max(1);
-            x.settle_stores(now, goods, &|d| fuel_per_day(params, members, d));
+            x.settle_stores(now, goods, &home_hearth(params, members));
             x.stores.resize(goods.len(), 0.0);
         }
         let mut room_all = [0.0; 3];
@@ -201,7 +201,7 @@ impl Population {
             && let Some(x) = self.households.get_mut(hd)
         {
             let members = x.members.len().max(1);
-            x.settle_stores(now, goods, &|d| fuel_per_day(params, members, d));
+            x.settle_stores(now, goods, &home_hearth(params, members));
             x.stores.resize(goods.len(), 0.0);
         }
         let mine: Vec<usize> = ctx

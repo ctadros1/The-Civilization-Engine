@@ -679,9 +679,7 @@ impl Population {
         for &h in &r.homes {
             if let Some(x) = self.household_mut(h) {
                 let members = x.members.len().max(1);
-                x.settle_stores(ctx.now, &catalog.goods, &|d| {
-                    fuel_per_day(params, members, d)
-                });
+                x.settle_stores(ctx.now, &catalog.goods, &home_hearth(params, members));
             }
         }
         for i in 0..n {
@@ -854,7 +852,7 @@ impl Population {
         let params = ctx.params;
         if let Some(x) = self.household_mut(operator) {
             let members = x.members.len().max(1);
-            x.settle_stores(ctx.now, goods, &|d| fuel_per_day(params, members, d));
+            x.settle_stores(ctx.now, goods, &home_hearth(params, members));
             x.stores.resize(goods.len(), 0.0);
             for &(g, kg) in &out {
                 let g = usize::from(g);

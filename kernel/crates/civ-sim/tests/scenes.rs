@@ -14,6 +14,7 @@ mod closure;
 mod coal;
 mod collector;
 mod contagion;
+mod cooking;
 mod council;
 mod credit;
 mod crime;

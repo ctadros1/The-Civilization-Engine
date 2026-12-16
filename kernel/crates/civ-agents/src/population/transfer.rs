@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use civ_core::{PermanentId, SimTime};
 
-use super::{Population, fuel_per_day};
+use super::{Population, home_hearth};
 use crate::ledger::{Channel, Leg};
 use crate::params::{GoodDef, PeopleParams};
 use crate::person::Flow;
@@ -341,7 +341,7 @@ impl Population {
             Holder::Household(hd) => {
                 if let Some(x) = self.households.get_mut(hd) {
                     let members = x.members.len().max(1);
-                    x.settle_stores(now, goods, &|d| fuel_per_day(params, members, d));
+                    x.settle_stores(now, goods, &home_hearth(params, members));
                     x.stores.resize(goods.len(), 0.0);
                 }
             }

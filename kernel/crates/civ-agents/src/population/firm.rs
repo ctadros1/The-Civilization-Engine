@@ -7,7 +7,7 @@
 use civ_core::{Handle, PermanentId, SimTime};
 use civ_land::PlotUse;
 
-use super::{Ctx, Population, cell_of, fuel_per_day, stores_now};
+use super::{Ctx, Population, cell_of, home_hearth, stores_now};
 use crate::decide::{JobOption, TradeWorth};
 use crate::firm::{BookKind, Entry, Exit, Firm, WageOffer};
 use crate::history::ChronicleKind;
@@ -560,7 +560,7 @@ impl Population {
             return;
         };
         let members = x.members.len().max(1);
-        x.settle_stores(now, goods, &|d| fuel_per_day(params, members, d));
+        x.settle_stores(now, goods, &home_hearth(params, members));
         x.stores.resize(goods.len(), 0.0);
         // Goods in progress (M10a slice DQ): what another of its lines made is taken from its own
         // stock before its owners put any in.

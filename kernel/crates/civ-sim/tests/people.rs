@@ -2297,12 +2297,17 @@ fn a_household_hires_preparing_only_for_the_ground_its_seed_sows() {
     );
 }
 
-/// The first world at midnight with `days_left` days of the sowing window to run (1: its last
+/// World 2 at the first midnight with `days_left` days of the sowing window to run (1: its last
 /// day), its first household with a field of the crop left to one member, 30 years old (a full
 /// day's work an hour), with the seed and grain it needs; its fields all sown. Returns the world,
-/// the household, the member and the household's fields.
+/// the household, the member and the household's fields. Not world 3: its village stands 14
+/// minutes from where the valley's river, too big to wade, enters the map, and reached its far
+/// bank only round that entry, a way that does not exist beyond the map and is closed (§9, "A
+/// river entering from beyond the map is not walked round"); its months to the sowing then go
+/// otherwise, and on the window's last day the one member works at a building all day rather
+/// than sowing. World 2's village reaches nearly all its map either way.
 fn alone_at_the_sowing(days_left: i64) -> (Sim, PermanentId, PermanentId, Vec<PermanentId>) {
-    let mut sim = new_world(3, 0);
+    let mut sim = new_world(2, 0);
     let rules = sim.rules().clone();
     let crop = rules.catalog.crops[rules.people.farm.crop].clone();
     let left = |day: i64| {

@@ -386,7 +386,7 @@ pub struct LongRun {
 }
 
 /// Each settlement's accounts over a run, summed over its settlements (ADR-0018 §3).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Moves {
     /// Children born.
     pub births: u32,

@@ -286,6 +286,68 @@ pub struct Margins {
     /// order (own and hired): what sessions gave, which may pass what the task took (carrying's
     /// took `carried_h`).
     pub field_h: [f64; 7],
+    /// Sessions of work for hire paid as agreed at the offer, by [`WageKind`] (the fixed-wage
+    /// candidate, ADR-0006 §5 as amended 2026-12-16).
+    pub agreed: [AgreedWages; WageKind::ALL.len()],
+}
+
+/// Work for hire, by what the session was taken up for: field work by its task when offered,
+/// or work at a workshop. Indexes [`Margins::agreed`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WageKind {
+    Reap = 0,
+    Carry = 1,
+    Thresh = 2,
+    /// Preparing ground and sowing, offered together.
+    Sow = 3,
+    Workshop = 4,
+}
+
+impl WageKind {
+    /// Every kind, in index order.
+    pub const ALL: [WageKind; 5] = [
+        WageKind::Reap,
+        WageKind::Carry,
+        WageKind::Thresh,
+        WageKind::Sow,
+        WageKind::Workshop,
+    ];
+
+    /// The kind of field work offered as `task`, if it is offered for hire.
+    pub fn of_task(task: civ_land::FieldTask) -> Option<WageKind> {
+        use civ_land::FieldTask;
+        match task {
+            FieldTask::Reap => Some(WageKind::Reap),
+            FieldTask::Carry => Some(WageKind::Carry),
+            FieldTask::Thresh => Some(WageKind::Thresh),
+            FieldTask::Prepare | FieldTask::Sow => Some(WageKind::Sow),
+            _ => None,
+        }
+    }
+}
+
+/// What sessions of one kind of work for hire were promised and paid (research 08-10 §2.4:
+/// wages promised, accrued and paid kept apart), counted only for sessions taken up on an
+/// agreement. Pay is in units of the goods agreed (kilograms of grain for field work). Counters
+/// for reports, never saved; no decision reads them.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct AgreedWages {
+    /// Sessions taken up, and at acceptance the hours of their work steps and the pay those
+    /// hours would earn at the agreed rate, as the worker weighed it.
+    pub taken: u32,
+    pub promised_h: f64,
+    pub promised: f64,
+    /// Sessions paid, the hours of a capable adult's work paid for, and the pay.
+    pub paid_sessions: u32,
+    pub paid_h: f64,
+    pub paid: f64,
+    /// What the rate read at the work (the rule before agreements) would have paid for the same
+    /// hours, and the sessions where that rate or good differed from the agreed one.
+    pub read_at_work: f64,
+    pub drifted: u32,
+    /// Pay the employer could not make at the agreed rate: field work stopped short of what the
+    /// hand would otherwise have done, nothing owed; a workshop's wage owed as a claim.
+    pub short: f64,
 }
 
 #[cfg(test)]

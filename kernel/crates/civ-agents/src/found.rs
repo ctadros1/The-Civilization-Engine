@@ -853,6 +853,7 @@ fn add_family(
                 step_started: now,
                 step_ends: now,
                 version: 0,
+                agreed: None,
             },
             trip: None,
             carrying: Load::default(),

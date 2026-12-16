@@ -87,6 +87,7 @@ mod trade_law;
 mod transit;
 mod upkeep;
 mod values;
+mod wages;
 mod water;
 mod ways;
 mod weather;

@@ -4057,6 +4057,20 @@ table CarriedSave {
   // Indices into PlacesSave.goods, and the units of each bought.
   goods: [uint] (id: 5);
   units: [float] (id: 6);
+  // Schema 222 (the price convergence row measured at the purchase): each purchase, in the order
+  // made, with the deal its buyer had open at home. None in a save made before them.
+  bought: [BoughtSave] (id: 7);
+}
+
+// One purchase at another settlement's door (schema 222).
+table BoughtSave {
+  // Index into PlacesSave.goods.
+  good: uint (id: 0);
+  units: float (id: 1);
+  // The ask paid, hours of the seller's own work a unit.
+  ask_h: float (id: 2);
+  // The ask of the deal its buyer would have taken at home then, hours a unit (-1: none open).
+  home_h: float = -1 (id: 3);
 }
 
 // Schema 55 (M5a slice AO): households gathered to found a settlement. `lacking`: 0 nothing,

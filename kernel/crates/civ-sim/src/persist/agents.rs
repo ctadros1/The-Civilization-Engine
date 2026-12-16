@@ -133,8 +133,8 @@ use super::{
     SCHEMA_V195, SCHEMA_V196, SCHEMA_V197, SCHEMA_V198, SCHEMA_V199, SCHEMA_V200, SCHEMA_V201,
     SCHEMA_V202, SCHEMA_V203, SCHEMA_V204, SCHEMA_V205, SCHEMA_V206, SCHEMA_V207, SCHEMA_V208,
     SCHEMA_V209, SCHEMA_V210, SCHEMA_V211, SCHEMA_V212, SCHEMA_V213, SCHEMA_V214, SCHEMA_V215,
-    SCHEMA_V216, SCHEMA_V217, SCHEMA_V218, SCHEMA_V219, SCHEMA_V220, finish, section, section_root,
-    single_chunk, unreadable,
+    SCHEMA_V216, SCHEMA_V217, SCHEMA_V218, SCHEMA_V219, SCHEMA_V220, SCHEMA_V221, finish, section,
+    section_root, single_chunk, unreadable,
 };
 use crate::{Rules, Sim, SimEvent};
 
@@ -723,6 +723,9 @@ enum Schema {
     /// Impressions dated and how they came, exits known and pending moves (the giving-up brief,
     /// slice 1: the `places` section).
     V221,
+    /// Each purchase between settlements kept with the deal its buyer had open at home (the
+    /// price convergence row measured at the purchase: the `places` section).
+    V222,
 }
 
 /// Decodes and checks the people-and-land sections of a save of schema version `version` (2 or
@@ -930,7 +933,8 @@ pub(super) fn decode<R: Read + Seek>(
         | SCHEMA_V210 | SCHEMA_V211 | SCHEMA_V212 | SCHEMA_V213 | SCHEMA_V214 | SCHEMA_V215
         | SCHEMA_V216 | SCHEMA_V217 | SCHEMA_V218 | SCHEMA_V219 => Schema::V186,
         SCHEMA_V220 => Schema::V220,
-        SAVE_SCHEMA_VERSION => Schema::V221,
+        SCHEMA_V221 => Schema::V221,
+        SAVE_SCHEMA_VERSION => Schema::V222,
         other => {
             return Err(LoadError::Incompatible(format!(
                 "world schema version {other} has no people-and-land decoder"
@@ -6181,7 +6185,8 @@ fn carried(
         | Schema::V182
         | Schema::V186
         | Schema::V220
-        | Schema::V221 => {
+        | Schema::V221
+        | Schema::V222 => {
             match p.carry_good() {
                 -1 => (None, 0.0),
                 i => match usize::try_from(i).ok().and_then(|i| goods.get(i)) {
@@ -6587,7 +6592,8 @@ fn decode_households(
             | Schema::V182
             | Schema::V186
             | Schema::V220
-            | Schema::V221 => {
+            | Schema::V221
+            | Schema::V222 => {
                 let saved: Vec<f64> = h.stores().map(|v| v.iter().collect()).unwrap_or_default();
                 if saved.len() != goods.len() {
                     return Err(LoadError::Malformed(format!(
@@ -11608,6 +11614,23 @@ fn encode_places(people: &Population, goods: &[&str]) -> Vec<u8> {
             let units: Vec<f32> = c.goods.iter().map(|&(_, u)| u).collect();
             let ids = fbb.create_vector(&ids);
             let units = fbb.create_vector(&units);
+            // Each purchase with the deal open at home (schema 222), written only when any was.
+            let bought: Vec<_> = c
+                .bought
+                .iter()
+                .map(|b| {
+                    save::BoughtSave::create(
+                        &mut fbb,
+                        &save::BoughtSaveArgs {
+                            good: u32::from(b.good),
+                            units: b.units,
+                            ask_h: b.ask_h,
+                            home_h: b.home_h.unwrap_or(-1.0),
+                        },
+                    )
+                })
+                .collect();
+            let bought = (!bought.is_empty()).then(|| fbb.create_vector(&bought));
             save::CarriedSave::create(
                 &mut fbb,
                 &save::CarriedSaveArgs {
@@ -11618,6 +11641,7 @@ fn encode_places(people: &Population, goods: &[&str]) -> Vec<u8> {
                     walk_h: c.walk_h,
                     goods: Some(ids),
                     units: Some(units),
+                    bought,
                 },
             )
         })
@@ -12337,6 +12361,22 @@ fn decode_places(bytes: &[u8], rules: &Rules, schema: Schema) -> Result<PlacesDe
             }
         }
         goods.sort_by_key(|&(g, _)| g);
+        // Each purchase with the deal its buyer had open at home (schema 222). A save made before
+        // them kept none: what it carried is not judged against a deal at home, never guessed.
+        let mut bought = Vec::new();
+        if schema >= Schema::V222 {
+            for b in c.bought().iter().flatten() {
+                let what = || format!("a month {} purchase", c.month());
+                if let Some(good) = saved_good(&report_goods, b.good(), what)? {
+                    bought.push(civ_agents::convergence::Bought {
+                        good,
+                        units: b.units(),
+                        ask_h: b.ask_h(),
+                        home_h: (b.home_h() >= 0.0).then_some(b.home_h()),
+                    });
+                }
+            }
+        }
         convergence.carried.insert(
             (
                 c.month(),
@@ -12347,6 +12387,7 @@ fn decode_places(bytes: &[u8], rules: &Rules, schema: Schema) -> Result<PlacesDe
                 trips: c.trips(),
                 walk_h: c.walk_h(),
                 goods,
+                bought,
             },
         );
     }

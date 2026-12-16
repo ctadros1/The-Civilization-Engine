@@ -2340,9 +2340,11 @@ fn moves(worlds: &[WorldRun]) -> Row {
 
 /// Price convergence between settlements (M5b slice AQ, ADR-0019 §7; the M5 trade brief's
 /// proposal, see [`crate::trade`]): per pair, the goods traded between them, each against the band
-/// what carrying it costs would leave; red only for a good flowing the wrong way beyond the band.
-/// Grey for a pair with fewer than 30 purchases between them, and for a world of one settlement.
-/// What was carried, the trips and their hours are shown, not graded.
+/// what carrying it costs would leave; red only for a good bought across the pair dearer than the
+/// deal open to its buyer at home, beyond the band, judged at each purchase (the owner's decisions
+/// of 2026-12-10, item 6). Grey for a pair with fewer than 30 purchases between them, and for a
+/// world of one settlement. What was carried, the trips and their hours are shown, not graded, and
+/// so is the earlier measure (years of net flow against the month's first cheapest asks).
 fn convergence(worlds: &[WorldRun]) -> Row {
     let row = Row::new(
         "Price convergence",
@@ -2363,7 +2365,10 @@ fn convergence(worlds: &[WorldRun]) -> Row {
                 .judged()
                 .map(|x| {
                     format!(
-                        "gap {:.0} against a band of {:.0}{}{}",
+                        "gap {:.0} against a band of {:.0}{}{}; at the purchase, {} of {} \
+                         judged dearer than the deal open at home beyond the band ({} months), \
+                         {} with none open at home{}; by the earlier measure {} years the wrong \
+                         way",
                         x.gap,
                         x.band,
                         x.paid_gap
@@ -2375,7 +2380,21 @@ fn convergence(worlds: &[WorldRun]) -> Row {
                             )
                         } else {
                             String::new()
-                        }
+                        },
+                        x.wrong_bought,
+                        x.bought_judged,
+                        x.wrong_months,
+                        x.bought_no_home,
+                        if x.carried_unjudged > 0.0 {
+                            format!(
+                                ", {:.1} units not judged (carried before purchases were \
+                                 kept, or at an ask of nothing)",
+                                x.carried_unjudged
+                            )
+                        } else {
+                            String::new()
+                        },
+                        x.wrong_way
                     )
                 })
                 .collect();
@@ -3174,7 +3193,7 @@ mod tests {
     fn the_price_convergence_row_is_grey_without_enough_trade_and_takes_the_worst_pair() {
         use crate::trade::{GoodSeen, PairSeen};
         let id = |n| civ_core::PermanentId::from_raw(n).expect("non-zero");
-        let pair = |trades, gap, band, wrong_way| PairSeen {
+        let pair = |trades, gap, band, wrong_bought| PairSeen {
             a: id(1),
             b: id(2),
             trades,
@@ -3189,8 +3208,13 @@ mod tests {
                 paid_months: 0,
                 band,
                 carried: 12.0,
-                wrong_way,
+                wrong_way: 0,
                 carried_unasked: 0.0,
+                bought_judged: 12,
+                bought_no_home: 0,
+                wrong_bought,
+                wrong_months: wrong_bought,
+                carried_unjudged: 0.0,
             }],
         };
         let named = |p| ("Oakholt".to_owned(), "Elmhollow".to_owned(), p);
@@ -3211,11 +3235,32 @@ mod tests {
         let mut v = world(2, &[40]);
         v.trade = vec![named(pair(40, 40.0, 10.0, 0))];
         assert_eq!(convergence(&[w.clone(), v.clone()]).grade, Grade::Amber);
+        // The earlier measure's wrong years are shown, and grade nothing (the owner's decisions
+        // of 2026-12-10, item 6: measured at the purchase).
+        let mut earlier = pair(40, 40.0, 10.0, 0);
+        earlier.goods[0].wrong_way = 2;
+        v.trade = vec![named(earlier)];
+        let row = convergence(&[w.clone(), v.clone()]);
+        assert_eq!(row.grade, Grade::Amber);
+        assert!(
+            row.text
+                .contains("by the earlier measure 2 years the wrong way"),
+            "{}",
+            row.text
+        );
         v.trade = vec![named(pair(40, 40.0, 10.0, 1))];
         let row = convergence(&[w, v]);
         assert_eq!(row.grade, Grade::Red);
         assert!(
             row.text.contains("world 2 Oakholt–Elmhollow: RED"),
+            "{}",
+            row.text
+        );
+        assert!(
+            row.text.contains(
+                "at the purchase, 1 of 12 judged dearer than the deal open at home beyond the \
+                 band (1 months)"
+            ),
             "{}",
             row.text
         );

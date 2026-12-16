@@ -1101,6 +1101,171 @@ fn a_month_of_trade_between_settlements_is_kept_on_record() {
     saves_and_goes_on_alike(&mut sim, DAY / 2);
 }
 
+/// `neighbour` offers one sickle at home for `price` of good `payment`, asking `ask_h` hours, and
+/// holds sickles to sell (set again each half hour of a scene: its neighbours may buy it, and its
+/// review would post its own terms).
+fn offer_sickle_at_home(
+    sim: &mut Sim,
+    neighbour: PermanentId,
+    sickle: usize,
+    payment: usize,
+    price: f32,
+    ask_h: f32,
+) {
+    set(sim, neighbour, &[("core:good/sickle", 3.0)]);
+    let h = sim
+        .people_mut_for_tests()
+        .households
+        .iter_mut()
+        .map(|(_, h)| h)
+        .find(|h| h.id == neighbour)
+        .expect("neighbour");
+    h.offers.retain(|o| usize::from(o.good) != sickle);
+    h.offers.push(civ_agents::market::Offer {
+        good: u16::try_from(sickle).expect("a good"),
+        payment: u16::try_from(payment).expect("a good"),
+        price,
+        units: 1.0,
+        ask_h,
+    });
+}
+
+/// The purchases people of `from` made at `to`'s doors, all months, each with the month's walk
+/// hours and units carried.
+fn purchases(
+    sim: &Sim,
+    from: PermanentId,
+    to: PermanentId,
+) -> Vec<(civ_agents::convergence::Bought, f32, f32)> {
+    sim.people()
+        .convergence
+        .carried
+        .iter()
+        .filter(|((_, f, t), _)| (*f, *t) == (from, to))
+        .flat_map(|(_, c)| {
+            let units: f32 = c.goods.iter().map(|&(_, u)| u).sum();
+            c.bought.iter().map(move |b| (*b, c.walk_h, units))
+        })
+        .collect()
+}
+
+/// The price convergence row measured at the purchase (the owner's decisions of 2026-12-10, item
+/// 6; §9, "Grain bought dearer by the sellers' asks is bought cheaper by what the buyer pays
+/// with"): a neighbour at home asks less for a sickle than the other settlement's seller, but
+/// wants ash, which the buyer holds none of; the buyer walks to the other settlement and buys
+/// there, paying with what that seller takes. By the cheapest asks it bought from the dearer
+/// settlement; by the deal open to it at home it had none, so the purchase is kept with no deal
+/// at home: neither way, as the grain of world 1, paid in ash only the other settlement's sellers
+/// took, was.
+#[test]
+fn a_buyer_whose_neighbours_want_payment_it_lacks_buys_elsewhere_with_no_deal_open_at_home() {
+    let Scene {
+        mut sim,
+        a,
+        b,
+        seller,
+        buyer,
+        sickle,
+        ..
+    } = scene();
+    let ash = good(&sim, "core:good/ash");
+    let neighbour = households_of(&sim, a)[1];
+    set(&mut sim, buyer, &[("core:good/ash", 0.0)]);
+    let home_ask = 0.5;
+    offer_sickle_at_home(&mut sim, neighbour, sickle, ash, 1.0, home_ask);
+    let none_at_home =
+        sim.with_ctx_for_tests(|pop, ctx| pop.home_deal_for_tests(ctx, buyer, sickle));
+    assert_eq!(none_at_home, None, "no deal at home it can pay for");
+    plant_reports(&mut sim, buyer, seller, sickle);
+    let mut bought = Vec::new();
+    for _ in 0..10 * 48 {
+        offer_sickle_at_home(&mut sim, neighbour, sickle, ash, 1.0, home_ask);
+        sim.advance_minutes(30).expect("advances");
+        bought = purchases(&sim, a, b);
+        if !bought.is_empty() {
+            break;
+        }
+    }
+    let (b0, _, _) = *bought
+        .first()
+        .expect("the buyer fetched a sickle from the other settlement");
+    assert_eq!(usize::from(b0.good), sickle);
+    assert!(
+        b0.ask_h > home_ask,
+        "by the cheapest asks, bought from the dearer: {b0:?}"
+    );
+    assert_eq!(b0.home_h, None, "no deal was open to it at home: {b0:?}");
+    assert_eq!(b0.dearer_than_home(), None, "neither way");
+    assert!(sim.people().problems(u64::MAX, usize::MAX).is_empty());
+}
+
+/// And the other way: a buyer on its way to the other settlement's seller, whose neighbour at
+/// home has meanwhile come to offer a sickle for grain it holds to spare, at a tenth of the ask
+/// it pays there. The purchase is kept with the deal open to it at home, and it is dearer than
+/// that deal beyond the band carrying a sickle there leaves: what the row grades red. Saved and
+/// loaded, the purchase is kept as it was.
+#[test]
+fn a_buyer_who_could_have_bought_cheaper_at_home_is_kept_with_the_deal_it_had_open() {
+    let Scene {
+        mut sim,
+        a,
+        b,
+        seller,
+        buyer,
+        sickle,
+        ..
+    } = scene();
+    let grain = good(&sim, "core:good/grain");
+    let neighbour = households_of(&sim, a)[1];
+    let fetch = sim
+        .rules()
+        .catalog
+        .activities
+        .iter()
+        .position(|x| x.id == "core:activity/fetch")
+        .expect("fetch") as u16;
+    plant_reports(&mut sim, buyer, seller, sickle);
+    let asked = held_of(&sim, buyer, seller, sickle)
+        .iter()
+        .map(|r| r.ask_h)
+        .fold(f32::INFINITY, f32::min);
+    assert!(asked.is_finite() && asked > 0.0);
+    let home_ask = asked / 10.0;
+    let (mut set_off, mut bought) = (false, Vec::new());
+    for _ in 0..10 * 48 {
+        if set_off {
+            offer_sickle_at_home(&mut sim, neighbour, sickle, grain, 1.0, home_ask);
+        }
+        sim.advance_minutes(30).expect("advances");
+        let pop = sim.people();
+        set_off |= pop
+            .household(buyer)
+            .expect("buyer")
+            .members
+            .iter()
+            .any(|&m| pop.person(m).is_some_and(|p| p.act.def == fetch));
+        bought = purchases(&sim, a, b);
+        if !bought.is_empty() {
+            break;
+        }
+    }
+    assert!(set_off, "someone set out");
+    let (b0, walk_h, units) = *bought
+        .first()
+        .expect("the buyer fetched a sickle from the other settlement");
+    assert_eq!(usize::from(b0.good), sickle);
+    let home = b0.home_h.expect("a deal open at home");
+    assert!((home - home_ask).abs() < 1e-6, "{b0:?}");
+    let dearer = b0.dearer_than_home().expect("judged");
+    // The row's band (civ_host::trade), reckoned from this month's carrying alone: 100 × ln(1 +
+    // hours walked a unit carried ÷ the price), the price between the two asks, plus 5.
+    let price = f64::from(b0.ask_h + home) / 2.0;
+    let band = 100.0 * (1.0 + f64::from(walk_h) / f64::from(units) / price).ln() + 5.0;
+    assert!(dearer > band, "{dearer} points dearer, band {band}: {b0:?}");
+    assert!(sim.people().problems(u64::MAX, usize::MAX).is_empty());
+    saves_and_goes_on_alike(&mut sim, DAY / 2);
+}
+
 #[test]
 fn the_twin_harness_stops_purchases_between_settlements() {
     // ADR-0019 §8: the demo's twin. Set in memory, never in content or a save: nobody buys from a

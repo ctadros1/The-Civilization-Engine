@@ -1130,6 +1130,22 @@ fn offer_sickle_at_home(
     });
 }
 
+/// No household of settlement `s` but `neighbour` offers a sickle: the scene's one deal at home is
+/// the neighbour's (§8 36, twenty-sixth: with rain on the open hearth the camp lives its weeks
+/// otherwise and another household of it comes to offer a sickle for what the buyer holds).
+fn only_neighbour_offers_sickle_at_home(
+    sim: &mut Sim,
+    s: PermanentId,
+    neighbour: PermanentId,
+    sickle: usize,
+) {
+    for (_, h) in sim.people_mut_for_tests().households.iter_mut() {
+        if h.settlement == Some(s) && h.id != neighbour {
+            h.offers.retain(|o| usize::from(o.good) != sickle);
+        }
+    }
+}
+
 /// The purchases people of `from` made at `to`'s doors, all months, each with the month's walk
 /// hours and units carried.
 fn purchases(
@@ -1173,6 +1189,7 @@ fn a_buyer_whose_neighbours_want_payment_it_lacks_buys_elsewhere_with_no_deal_op
     set(&mut sim, buyer, &[("core:good/ash", 0.0)]);
     let home_ask = 0.5;
     offer_sickle_at_home(&mut sim, neighbour, sickle, ash, 1.0, home_ask);
+    only_neighbour_offers_sickle_at_home(&mut sim, a, neighbour, sickle);
     let none_at_home =
         sim.with_ctx_for_tests(|pop, ctx| pop.home_deal_for_tests(ctx, buyer, sickle));
     assert_eq!(none_at_home, None, "no deal at home it can pay for");
@@ -1180,6 +1197,7 @@ fn a_buyer_whose_neighbours_want_payment_it_lacks_buys_elsewhere_with_no_deal_op
     let mut bought = Vec::new();
     for _ in 0..10 * 48 {
         offer_sickle_at_home(&mut sim, neighbour, sickle, ash, 1.0, home_ask);
+        only_neighbour_offers_sickle_at_home(&mut sim, a, neighbour, sickle);
         sim.advance_minutes(30).expect("advances");
         bought = purchases(&sim, a, b);
         if !bought.is_empty() {

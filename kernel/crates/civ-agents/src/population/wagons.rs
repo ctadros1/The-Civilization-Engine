@@ -329,7 +329,7 @@ impl Population {
         // wagon spares over its life are more than it takes.
         if let Some((home_end, saves_h_year, cost_h)) = self.public_wagon(ctx, household, vehicle) {
             if ctx.land.wagons.of(household).next().is_none() {
-                if saves_h_year * def.life_years > cost_h {
+                if saves_h_year * ctx.params.valuation.durable_years(def.life_years) > cost_h {
                     self.begin_wagon(ctx, household, vehicle, home_end, saves_h_year);
                 }
                 return;
@@ -356,7 +356,7 @@ impl Population {
         let Some(r) = self.line_reckoning(ctx, household, vehicle) else {
             return;
         };
-        if r.saves_h_year * def.life_years <= r.cost_h {
+        if r.saves_h_year * ctx.params.valuation.durable_years(def.life_years) <= r.cost_h {
             return;
         }
         let Some(params) = ctx.land_params.track else {
@@ -704,7 +704,8 @@ impl Population {
             else {
                 continue;
             };
-            let wagon_year = (def.labour_h + def.material_kg * timber_h) / def.life_years.max(1.0);
+            let wagon_year = (def.labour_h + def.material_kg * timber_h)
+                / ctx.params.valuation.durable_years(def.life_years).max(1.0);
             let mut saves: Vec<(PermanentId, f64)> = diggers
                 .iter()
                 .filter_map(|(x, days)| {
@@ -723,7 +724,7 @@ impl Population {
             let line = super::way_works::PublicWay {
                 cell: pit_cell,
                 labour_h: f64::from(track.labour_h),
-                life: def.life_years,
+                life: ctx.params.valuation.durable_years(def.life_years),
                 saves,
                 households: ours.len(),
             };
@@ -959,7 +960,7 @@ impl Population {
             } else {
                 labour_h
             };
-            if saves_h_year * def.life_years > cost_h {
+            if saves_h_year * ctx.params.valuation.durable_years(def.life_years) > cost_h {
                 return Some((way.id, home_end, saves_h_year));
             }
         }

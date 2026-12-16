@@ -232,7 +232,8 @@ impl Population {
             if drop / length < ctx.land_params.ditches.min_gradient {
                 continue;
             }
-            let net_h = gain_h * dp.life_years - dp.dig_hours(length);
+            let net_h =
+                gain_h * ctx.params.valuation.durable_years(dp.life_years) - dp.dig_hours(length);
             if best.as_ref().is_some_and(|b| b.net_h >= net_h) || !line_clear(ctx, f.id, intake, to)
             {
                 continue;

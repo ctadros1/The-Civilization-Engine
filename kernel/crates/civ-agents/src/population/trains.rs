@@ -1193,7 +1193,9 @@ impl Population {
         let Some(r) = self.engine_reckoning(ctx, household, vehicle) else {
             return;
         };
-        if (r.saves_h_year - r.coal_h_year) * def.life_years <= r.cost_h {
+        if (r.saves_h_year - r.coal_h_year) * ctx.params.valuation.durable_years(def.life_years)
+            <= r.cost_h
+        {
             return;
         }
         self.begin_wagon(ctx, household, vehicle, r.pit_end, r.saves_h_year);

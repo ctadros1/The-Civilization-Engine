@@ -414,6 +414,11 @@ struct NotablesArgs {
     /// Also write the report as JSON to this file.
     #[arg(long)]
     json: Option<PathBuf>,
+    /// Weigh every durable over its discounted life (the deferred-mechanisms brief's part C, an
+    /// experiment): `on` for research 04-07 §2.2's priors (0.05 a year, present bias 0.9), or
+    /// RATE,BIAS. The content is otherwise as loaded; off by default.
+    #[arg(long, value_name = "on|RATE,BIAS")]
+    discounting: Option<String>,
 }
 
 #[derive(Args)]
@@ -449,6 +454,12 @@ struct DashboardArgs {
     /// world's last years with the chronicle example.
     #[arg(long)]
     keep_from: Option<u32>,
+    /// Weigh every durable over its discounted life (the deferred-mechanisms brief's part C, an
+    /// experiment): `on` for research 04-07 §2.2's priors (0.05 a year, present bias 0.9), or
+    /// RATE,BIAS (e.g. `0.02,1`). The content is otherwise as loaded; off by default. Saves kept
+    /// do not hold the switch: one loaded lives on under the content's own weighing.
+    #[arg(long, value_name = "on|RATE,BIAS")]
+    discounting: Option<String>,
 }
 
 #[derive(Args)]
@@ -820,7 +831,10 @@ fn save_verify(args: SaveArgs) -> anyhow::Result<ExitCode> {
 fn run_notables(args: NotablesArgs) -> anyhow::Result<ExitCode> {
     use civ_host::{consistency, notables};
     let layout = paths::locate(args.folders.content, None, None)?;
-    let content = commands::load_content(&layout.content)?;
+    let content = with_discounting(
+        commands::load_content(&layout.content)?,
+        args.discounting.as_deref(),
+    )?;
     let threads = args.threads.unwrap_or_else(|| {
         std::thread::available_parallelism()
             .map_or(1, std::num::NonZero::get)
@@ -924,10 +938,32 @@ fn run_consistency(args: ConsistencyArgs) -> anyhow::Result<ExitCode> {
     })
 }
 
+/// Content with the discounting switch the command line gives applied (the deferred-mechanisms
+/// brief's part C, an experiment), and says so.
+fn with_discounting(
+    mut content: civ_content::ContentRegistry,
+    switch: Option<&str>,
+) -> anyhow::Result<civ_content::ContentRegistry> {
+    if let Some(text) = switch {
+        let v = civ_agents::valuation::ValuationParams::parse(text)
+            .map_err(|e| anyhow::anyhow!("--discounting: {e}"))?;
+        content.people.params.valuation = v;
+        println!(
+            "durables weighed over their discounted lives (an experiment): rate {} a year, \
+             present bias {}",
+            v.discount_rate_per_year, v.present_bias
+        );
+    }
+    Ok(content)
+}
+
 fn run_dashboard(args: DashboardArgs) -> anyhow::Result<ExitCode> {
     use civ_host::dashboard;
     let layout = paths::locate(args.folders.content, None, None)?;
-    let content = commands::load_content(&layout.content)?;
+    let content = with_discounting(
+        commands::load_content(&layout.content)?,
+        args.discounting.as_deref(),
+    )?;
     println!(
         "Sanity dashboard (plan §4.7): {} worlds of {} at {}² cells, each its first month by the \
          minute and then {} years a day at a time at Max, checked at every year's end",
@@ -1088,6 +1124,45 @@ mod tests {
             panic!("serve --viewers lan parses");
         };
         assert_eq!(args.viewers, ViewersArg::Lan);
+    }
+
+    // The deferred-mechanisms brief's part C, an experiment: off unless the dashboard or the
+    // notables' gate is asked for it, and applied to the content they run on when asked.
+    #[test]
+    fn discounting_is_off_unless_asked_for() {
+        use civ_agents::valuation::ValuationParams;
+        let Ok(Cli {
+            command: Some(Command::Dashboard(args)),
+        }) = Cli::try_parse_from(["civ-host", "dashboard"])
+        else {
+            panic!("dashboard parses");
+        };
+        assert_eq!(args.discounting, None);
+        let Ok(Cli {
+            command: Some(Command::Dashboard(args)),
+        }) = Cli::try_parse_from(["civ-host", "dashboard", "--discounting", "on"])
+        else {
+            panic!("dashboard --discounting on parses");
+        };
+        assert_eq!(args.discounting.as_deref(), Some("on"));
+        let Ok(Cli {
+            command: Some(Command::Notables(args)),
+        }) = Cli::try_parse_from(["civ-host", "notables", "--discounting", "0.02,1"])
+        else {
+            panic!("notables --discounting parses");
+        };
+        assert_eq!(args.discounting.as_deref(), Some("0.02,1"));
+        let root = civ_content::find_content_root(std::path::Path::new(env!("CARGO_MANIFEST_DIR")))
+            .expect("content/ is above the crate");
+        let content = civ_content::load(&root)
+            .registry
+            .expect("the content loads");
+        assert_eq!(content.people.params.valuation, ValuationParams::OFF);
+        let content = with_discounting(content, None).expect("off");
+        assert_eq!(content.people.params.valuation, ValuationParams::OFF);
+        let content = with_discounting(content, Some("on")).expect("on");
+        assert_eq!(content.people.params.valuation, ValuationParams::PRIORS);
+        assert!(with_discounting(content, Some("0.05")).is_err());
     }
 
     #[test]

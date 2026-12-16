@@ -93,6 +93,45 @@ pub(crate) struct PeopleFile {
     pub letting: LettingFile,
     /// How long people take to climb to the storeys they live on (ADR-0042 §1; content API 214).
     pub climbing: ClimbingFile,
+    /// How future years of a durable's savings are weighed (deferred-mechanisms brief, part C;
+    /// an experiment, with no content API number until adopted). Optional: absent, the switch
+    /// is off (no discounting).
+    #[serde(default)]
+    pub valuation: Option<ValuationFile>,
+}
+
+/// How future years of a durable's savings are weighed against work now (deferred-mechanisms
+/// brief, part C; an experiment, with no content API number until adopted). See
+/// [`civ_agents::valuation::ValuationParams`].
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ValuationFile {
+    pub discount_rate_per_year: f64,
+    pub present_bias: f64,
+}
+
+impl ValuationFile {
+    fn params(&self) -> civ_agents::valuation::ValuationParams {
+        civ_agents::valuation::ValuationParams {
+            discount_rate_per_year: self.discount_rate_per_year,
+            present_bias: self.present_bias,
+        }
+    }
+
+    fn problems(&self, p: &mut Vec<String>) {
+        let r = self.discount_rate_per_year;
+        if !(r.is_finite() && (0.0..1.0).contains(&r)) {
+            p.push(format!(
+                "`valuation.discount_rate_per_year` must be at least 0 and below 1 (got {r})"
+            ));
+        }
+        let b = self.present_bias;
+        if !(b.is_finite() && b > 0.0 && b <= 1.0) {
+            p.push(format!(
+                "`valuation.present_bias` must be above 0 and at most 1 (got {b})"
+            ));
+        }
+    }
 }
 
 /// How long people take to climb a storey by a stair (ADR-0042 §1; content API 214). See
@@ -2950,6 +2989,10 @@ impl PeopleFile {
             credit: self.credit.params(),
             letting: self.letting.params(),
             climbing: self.climbing.params(),
+            valuation: self.valuation.as_ref().map_or(
+                civ_agents::valuation::ValuationParams::OFF,
+                ValuationFile::params,
+            ),
             relations: civ_agents::views::RelationsParams {
                 prior: self.relations.prior,
                 half_life_days: self.relations.half_life_days,
@@ -3001,6 +3044,9 @@ impl PeopleFile {
         self.credit.problems(&mut p);
         self.letting.problems(&mut p);
         self.climbing.problems(&mut p);
+        if let Some(v) = &self.valuation {
+            v.problems(&mut p);
+        }
         if !(self.places.sight_m.is_finite() && (0.0..=10_000.0).contains(&self.places.sight_m)) {
             p.push(format!(
                 "`places.sight_m` must be between 0 and 10000 (got {})",

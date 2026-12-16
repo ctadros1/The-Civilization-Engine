@@ -45,8 +45,9 @@ const HEARTH_SPOT_M: f64 = 4.0;
 pub(crate) struct PublicWell {
     /// What it would dig.
     pub(crate) site: crate::polity::WellSite,
-    /// The years its lining would last, at the quality the settlement's people would lay it on
-    /// average.
+    /// The years its savings are weighed over: its lining's life, at the quality the
+    /// settlement's people would lay it on average, discounted as the people weigh the future
+    /// (`ValuationParams::durable_years`; the life itself with the switch off).
     pub(crate) life: f64,
     /// The hours of walking a year it would save each household, by household id.
     pub(crate) saves: Vec<(PermanentId, f64)>,
@@ -674,7 +675,7 @@ impl Population {
                 } else {
                     LONGEST_LIFE_YEARS
                 };
-                let saved_h = year_h * life;
+                let saved_h = year_h * params.valuation.durable_years(life);
                 let labour_h = f64::from(w.depth_m) * def.lining_h_per_m;
                 if labour_h <= 0.0 || saved_h <= labour_h {
                     out.push((w.id, WellWeighed::NotWorth { saved_h, labour_h }));
@@ -957,7 +958,7 @@ impl Population {
                 LONGEST_LIFE_YEARS
             };
             let year_h = loads_a_year * (source.trip_min() - trip).max(0.0) / 60.0;
-            let saved_h = year_h * life;
+            let saved_h = year_h * params.valuation.durable_years(life);
             let labour_h = f64::from(w.depth_m) * def.lining_h_per_m;
             if labour_h <= 0.0 || saved_h <= labour_h {
                 return WellWeighed::NotWorth { saved_h, labour_h };
@@ -1040,7 +1041,7 @@ impl Population {
                 LONGEST_LIFE_YEARS
             };
             let year_h = loads_a_year * (source.trip_min() - trip).max(0.0) / 60.0;
-            let saved_h = year_h * life;
+            let saved_h = year_h * params.valuation.durable_years(life);
             let labour = target * def.h_per_m(dig_h_per_m3);
             if saved_h > labour {
                 if best.is_none_or(|b| saved_h - labour > b.4 - b.3) {
@@ -1225,7 +1226,7 @@ impl Population {
                     target_m: target as f32,
                     labour_h: (target * def.h_per_m(dig_h_per_m3)) as f32,
                 },
-                life,
+                life: params.valuation.durable_years(life),
                 saves,
                 households: homes.len(),
             };

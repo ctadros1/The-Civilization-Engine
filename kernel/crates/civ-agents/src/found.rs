@@ -1891,6 +1891,7 @@ pub(crate) mod tests {
             credit: crate::credit::CreditParams::default(),
             letting: crate::letting::LettingParams::default(),
             climbing: crate::climb::ClimbParams::default(),
+            valuation: crate::valuation::ValuationParams::OFF,
             farm: FarmParams {
                 crop: 0,
                 grain_share: 0.75,

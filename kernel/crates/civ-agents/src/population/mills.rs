@@ -567,7 +567,10 @@ fn mill_site(
                 let can_kg = kw * MILL_HOURS_A_DAY * DAYS_PER_YEAR as f64 / r.kwh_per_unit * per;
                 let gain_h = saved * kg_year.min(can_kg);
                 let dig_h = dp.dig_hours(length);
-                let net_h = (gain_h - MILL_UPKEEP_H) * dp.life_years - dig_h - wheel_h;
+                let net_h = (gain_h - MILL_UPKEEP_H)
+                    * ctx.params.valuation.durable_years(dp.life_years)
+                    - dig_h
+                    - wheel_h;
                 if net_h <= 0.0 || best.as_ref().is_some_and(|p| p.net_h >= net_h) {
                     continue;
                 }

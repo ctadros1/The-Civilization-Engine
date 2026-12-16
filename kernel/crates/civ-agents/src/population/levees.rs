@@ -29,7 +29,9 @@ const PIT_GAP_M: f64 = 2.0;
 #[derive(Clone, Debug)]
 pub(crate) struct PublicBank {
     pub(crate) site: BankSite,
-    /// The years it would keep water out, over which its work is reckoned.
+    /// The years it would keep water out, over which its work is reckoned, discounted as the
+    /// people weigh the future (`ValuationParams::durable_years`; the life itself with the
+    /// switch off).
     pub(crate) life: f64,
     /// The hours a year it would save each household that remembers a loss it would have kept
     /// out, by household id.
@@ -71,6 +73,7 @@ pub(crate) struct WornBank {
     /// The cell at its middle: the site a move to keep it names.
     pub(crate) cell_at: u32,
     pub(crate) mend_h: f64,
+    /// The years a mended bank is reckoned over, discounted as [`PublicBank::life`].
     pub(crate) life: f64,
     pub(crate) households: usize,
     /// What each household reckoned, when it was proposed, the bank would save it a year,
@@ -439,7 +442,7 @@ impl Population {
         site.labour_h = seg.borrow_m3() * lp.hours_per_m3(ctx.params.digging.h_per_m3, haul, speed);
         Some(PublicBank {
             site,
-            life: lp.life_years,
+            life: ctx.params.valuation.durable_years(lp.life_years),
             saves,
             households,
         })
@@ -703,7 +706,10 @@ impl Population {
                 built: *l,
                 cell_at: bank_cell(ctx.map, s),
                 mend_h: self.mend_hours(ctx, s, seg, e).0,
-                life: ctx.params.levees.life_years,
+                life: ctx
+                    .params
+                    .valuation
+                    .durable_years(ctx.params.levees.life_years),
                 households: households.max(1),
                 saves: polity
                     .bank_saves

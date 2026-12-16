@@ -25,7 +25,11 @@
 //! home plots are printed at the end (M8c slice CX). `--household N` makes the last N settlements
 //! household-resolved and lives to the next midnight before the measured days, so each measured
 //! day is a whole household day (M9b slice DJ); `--save-to` also prints each save section's bytes
-//! a person. Measure speed with `--release`: the simcheck profile's debug checks scan whole tables.
+//! a person. `--discounting on` (or `RATE,BIAS`, e.g. `0.02,1`) weighs every durable over its
+//! discounted life (the deferred-mechanisms brief's part C, an experiment; `on` is research
+//! 04-07 §2.2's priors, 0.05 a year and 0.9), the content itself unchanged; off by default;
+//! `--digest` then also prints the durable works standing and the laws proposed for works.
+//! Measure speed with `--release`: the simcheck profile's debug checks scan whole tables.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -55,6 +59,7 @@ struct Args {
     known: bool,
     stop_trade: bool,
     no_sights: bool,
+    discounting: Option<civ_agents::valuation::ValuationParams>,
 }
 
 fn args() -> Args {
@@ -78,6 +83,7 @@ fn args() -> Args {
         known: false,
         stop_trade: false,
         no_sights: false,
+        discounting: None,
     };
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
@@ -122,10 +128,102 @@ fn args() -> Args {
             "--groups" => a.groups = value.parse().expect("--groups N"),
             // The last N settlements household-resolved (M9a slice DF, ADR-0032 §1).
             "--household" => a.household = value.parse().expect("--household N"),
+            // Durables weighed over their discounted lives (deferred-mechanisms brief, part C).
+            "--discounting" => {
+                a.discounting = Some(
+                    civ_agents::valuation::ValuationParams::parse(&value)
+                        .unwrap_or_else(|e| panic!("--discounting: {e}")),
+                );
+            }
             other => panic!("unknown flag {other}"),
         }
     }
     a
+}
+
+/// The durable works standing or begun, and the laws proposed for works, by kind: what weighing
+/// a durable over its discounted life (the deferred-mechanisms brief's part C) would change.
+fn durables(sim: &Sim) {
+    let land = sim.land();
+    let open = land.wells.list.iter().filter(|w| w.is_open()).count();
+    let banks: std::collections::BTreeSet<_> = land.banks.iter().map(|b| b.work).collect();
+    let mut by_keeper: BTreeMap<&str, usize> = BTreeMap::new();
+    for w in &land.ways.list {
+        for s in &w.segments {
+            let k = match s.keeper {
+                civ_land::ways::Keeper::Household(_) => "household",
+                civ_land::ways::Keeper::Polity(_) => "polity",
+                civ_land::ways::Keeper::Nobody => "nobody",
+            };
+            *by_keeper.entry(k).or_default() += 1;
+        }
+    }
+    let made =
+        |b: &civ_land::boats::Boats| (b.list.iter().filter(|v| v.made()).count(), b.list.len());
+    let (boats, carts, wagons) = (made(&land.boats), made(&land.carts), made(&land.wagons));
+    println!(
+        "durables: wells {} begun, {open} open; crossings {}; flood banks {}; ditches {}; mills \
+         {}; engines {}; ways {} ({} segments: {by_keeper:?}); boats {}/{}, carts \
+         {}/{}, wagons {}/{} made of begun; gas mains {}; wire lines {}; enclosures {}",
+        land.wells.list.len(),
+        land.crossings.list.len(),
+        banks.len(),
+        land.ditches.len(),
+        land.installations.len(),
+        land.engines.len(),
+        land.ways.list.len(),
+        land.ways
+            .list
+            .iter()
+            .map(|w| w.segments.len())
+            .sum::<usize>(),
+        boats.0,
+        boats.1,
+        carts.0,
+        carts.1,
+        wagons.0,
+        wagons.1,
+        land.gas.mains.len(),
+        land.wires.lines.len(),
+        land.enclosures.list.len(),
+    );
+    use civ_agents::polity::{LawStatus, PolicyKind as K};
+    let mut laws: BTreeMap<String, (u32, u32)> = BTreeMap::new();
+    for l in sim.people().polities.iter().flat_map(|p| p.laws.iter()) {
+        if matches!(
+            l.kind,
+            K::BuildCrossing
+                | K::DigWell
+                | K::BuildBank
+                | K::KeepBank
+                | K::BuildWay
+                | K::BuildLine
+                | K::LayCurrent
+                | K::LaySewer
+                | K::RaiseBuilding
+                | K::Enclose
+        ) {
+            let e = laws.entry(format!("{:?}", l.kind)).or_default();
+            e.0 += 1;
+            e.1 += u32::from(!matches!(
+                l.status,
+                LawStatus::Proposed | LawStatus::Rejected
+            ));
+        }
+    }
+    let homes = sim
+        .people()
+        .households
+        .iter()
+        .filter(|(_, h)| !h.members.is_empty())
+        .map(|(_, h)| f64::from(h.water_walk_min))
+        .collect::<Vec<_>>();
+    println!(
+        "works laws (proposed, passed): {laws:?}; water walk {:.2} min a way on average over {} \
+         households",
+        homes.iter().sum::<f64>() / homes.len().max(1) as f64,
+        homes.len()
+    );
 }
 
 /// One simulated day, where a profiler can see it alone.
@@ -147,6 +245,13 @@ fn main() {
     band.min_size = band.min_size.min(a.people);
     if a.no_sights {
         content.people.params.style.seen_most = 0;
+    }
+    if let Some(v) = a.discounting {
+        content.people.params.valuation = v;
+        println!(
+            "durables weighed over their discounted lives: rate {} a year, present bias {}",
+            v.discount_rate_per_year, v.present_bias
+        );
     }
     let started = Instant::now();
     let mut sim = match &a.load {
@@ -336,6 +441,7 @@ fn main() {
             h(t.walking),
             h(t.waiting)
         );
+        durables(&sim);
         // Visits between settlements (M5a slice AM).
         let (visits, minutes, marriages, moved) = sim
             .people()

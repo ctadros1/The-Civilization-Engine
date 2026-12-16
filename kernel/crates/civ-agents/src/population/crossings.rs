@@ -40,7 +40,9 @@ pub(crate) struct PublicSite {
     pub(crate) site: crate::polity::CrossingSite,
     /// Hours a wade there takes over walking the deck.
     pub(crate) hours_a_wade: f64,
-    /// The years it would last, at the quality the settlement's people would lay it on average.
+    /// The years its savings are weighed over: the years it would last, at the quality the
+    /// settlement's people would lay it on average, discounted as the people weigh the future
+    /// (`ValuationParams::durable_years`; the life itself with the switch off).
     pub(crate) life: f64,
     /// Each household's wades there a year, by household id.
     pub(crate) wades: Vec<(PermanentId, f64)>,
@@ -431,7 +433,13 @@ impl Population {
                 };
                 let quality =
                     crate::condition::expected_quality(self.crossing_skill(ctx, x, def), spread);
-                let life = life_years(def, &timber, span, diameter_cm, quality);
+                let life = ctx.params.valuation.durable_years(life_years(
+                    def,
+                    &timber,
+                    span,
+                    diameter_cm,
+                    quality,
+                ));
                 let saved_h = wades * wade_saving_s(ctx, site.banks[0], site.cell, def.deck_factor)
                     / 3600.0
                     * life;
@@ -574,7 +582,13 @@ impl Population {
                     .sum::<f64>()
                     / homes.len().max(1) as f64;
                 let quality = crate::condition::expected_quality(skill, spread);
-                let life = life_years(def, &timber, site.width_m, diameter_cm, quality);
+                let life = ctx.params.valuation.durable_years(life_years(
+                    def,
+                    &timber,
+                    site.width_m,
+                    diameter_cm,
+                    quality,
+                ));
                 let p = PublicSite {
                     site: crate::polity::CrossingSite {
                         cell,
@@ -835,13 +849,13 @@ impl Population {
             self.crossing_skill(ctx, x, def),
             ctx.params.build.quality_spread,
         );
-        let life = life_years(
+        let life = ctx.params.valuation.durable_years(life_years(
             def,
             &timber,
             f64::from(c.span_m),
             f64::from(c.diameter_cm),
             quality,
-        );
+        ));
         let saved_h = wades * wade_saving_s(ctx, c.banks[0], cell, def.deck_factor) / 3600.0 * life;
         Some(CrossingFacts {
             crossing: c.id,

@@ -237,7 +237,7 @@ impl Population {
             let gain_h = bail_h - kwh * fuel_h_per_kwh;
             let run_h = kwh / power.rated_kw.max(1e-9);
             let years = (life_h / run_h.max(1e-9)).min(MAX_ENGINE_YEARS);
-            let net_h = gain_h * years - engine_h;
+            let net_h = gain_h * ctx.params.valuation.durable_years(years) - engine_h;
             if net_h > 0.0 && best.is_none_or(|(_, n)| net_h > n) {
                 best = Some((b.work, net_h));
             }

@@ -2355,3 +2355,24 @@ grain an hour of carrying and threshing brings in. Sheaves at the field lose the
 since reaping (the grace a standing crop has before a quarter is lost); those carried home lose
 nothing. The core's value: 2 minutes (no report gives it; it keeps a field beside the home from
 carrying for nothing).
+
+**An experiment, within content API 243** (a durable valued over its discounted life;
+`docs/briefs/deferred-mechanisms.md` part C; the owner's decisions on the designs of 2026-12-16,
+item 4: experimental, current defaults unchanged). The people profile may carry an optional
+`[valuation]` table; the core content does not, so its people weigh every durable as before. It
+takes no content API number while it is an experiment (adopted, it would take the next):
+
+| Key | Meaning |
+|---|---|
+| `discount_rate_per_year` | The long-run discount rate `r`, a year, continuously compounded (at least 0, below 1). Research 04-07 §2.2's design prior: 0.05, sensitivity range 0 to 0.20. |
+| `present_bias` | Present bias `β`, applied once to the whole future stream (above 0, at most 1). Research 04-07 §2.2: 0.9 for effort and immediate consumption, range 0.8 to 1.0 (Augenblick et al. 2015: 0.888 for real effort). |
+
+With it, every decision that weighs a durable's yearly saving over its life (wells, crossings,
+flood banks, ditches, mills, ways and passing places, gas mains, wire and telegraph lines, pumping
+engines, engines on rails, wagon lines, boats and carts, palisades, sewers, buildings raised
+together, and a polity's vote on any of them) weighs it over `durable_years(L) = β (1 −
+e^{−rL}) / r` years (`β L` when `r` is 0) instead of `L`, and the labour now against it,
+undiscounted; a worn vehicle's or a sewer's remaining life is discounted as a life of its own.
+Absent, or `r` 0 and `β` 1, the weighing is exactly today's. `civ-host dashboard --discounting on`
+(or `RATE,BIAS`), `civ-host notables --discounting on` and `bench_village --discounting on` set it
+for a run without changing the content.

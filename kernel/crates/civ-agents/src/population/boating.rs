@@ -675,9 +675,18 @@ impl Population {
             }
         }
         let reach = &self.homes.get(&field_key)?.reach;
+        // Worn, the walking it saves over the life it has left: discounted, as the years that
+        // life is weighed over (deferred-mechanisms brief, part C); undiscounted, as a share of
+        // the whole life's.
         let worth = |v: &Boat, def: &crate::params::VehicleDef| {
-            (f64::from(v.saves_h_year) * def.life_years).max(def.labour_h)
-                * (1.0 - f64::from(v.wear)).max(0.0)
+            let left = (1.0 - f64::from(v.wear)).max(0.0);
+            let val = &ctx.params.valuation;
+            if val.discounts() {
+                (f64::from(v.saves_h_year) * val.durable_years(def.life_years * left))
+                    .max(def.labour_h * left)
+            } else {
+                (f64::from(v.saves_h_year) * def.life_years).max(def.labour_h) * left
+            }
         };
         let fetch = |v: &Boat, at: (f32, f32)| {
             let def = vehicle(v)?;
@@ -783,12 +792,21 @@ impl Population {
         made_only: bool,
     ) -> Option<PermanentId> {
         let def = ctx.catalog.vehicles.get(vehicle)?;
-        let life_h = f64::from(saves_h_year) * def.life_years;
+        let val = &ctx.params.valuation;
+        let life_h = f64::from(saves_h_year) * val.durable_years(def.life_years);
         let new_net = life_h - def.labour_h;
         let mut best: Option<(f64, PermanentId)> = None;
         for v in self.nobodys_usable(ctx, household, vehicle, made_only) {
-            let net = life_h * (1.0 - f64::from(v.wear)).max(0.0)
-                - f64::from(v.labour_h - v.work_h).max(0.0);
+            let left = (1.0 - f64::from(v.wear)).max(0.0);
+            // The walking it saves over the life it has left (deferred-mechanisms brief, part C:
+            // discounted, the years that life is weighed over; undiscounted, a share of the
+            // whole life's).
+            let worth = if val.discounts() {
+                f64::from(saves_h_year) * val.durable_years(def.life_years * left)
+            } else {
+                life_h * left
+            };
+            let net = worth - f64::from(v.labour_h - v.work_h).max(0.0);
             if net + 1e-9 >= new_net
                 && best.is_none_or(|(b, id)| net > b || (net == b && v.id < id))
             {
@@ -949,7 +967,8 @@ impl Population {
                 &ctx.land.boats
             };
             if list.of(household).next().is_some()
-                || f64::from(saves_h_year) * def.life_years <= def.labour_h
+                || f64::from(saves_h_year) * ctx.params.valuation.durable_years(def.life_years)
+                    <= def.labour_h
             {
                 continue;
             }
@@ -1124,7 +1143,8 @@ impl Population {
             at: ctx.land.rivers.centre(b.at),
             walk_min: f64::from(secs) / 60.0,
             left_h: f64::from(b.labour_h - b.work_h).max(0.0),
-            saves_per_hour: f64::from(b.saves_h_year) * def.life_years
+            saves_per_hour: f64::from(b.saves_h_year)
+                * ctx.params.valuation.durable_years(def.life_years)
                 / f64::from(b.labour_h).max(1.0),
             full: b.crew.0 == ctx.now.day_index() && u32::from(b.crew.1) >= def.crew,
         })
@@ -1152,7 +1172,8 @@ impl Population {
             at,
             walk_min: metres / pace / 60.0,
             left_h: f64::from(c.labour_h - c.work_h).max(0.0),
-            saves_per_hour: f64::from(c.saves_h_year) * def.life_years
+            saves_per_hour: f64::from(c.saves_h_year)
+                * ctx.params.valuation.durable_years(def.life_years)
                 / f64::from(c.labour_h).max(1.0),
             full: c.crew.0 == ctx.now.day_index() && u32::from(c.crew.1) >= def.crew,
         })

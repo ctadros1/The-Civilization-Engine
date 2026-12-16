@@ -4625,3 +4625,46 @@ fn the_core_carries_sheaves_home_and_bounds_the_loading() {
         report.diagnostics
     );
 }
+
+// The deferred-mechanisms brief's part C, an experiment (the owner's decisions on the designs of
+// 2026-12-16, item 4): the people profile's `[valuation]` is optional, absent in the core content
+// (the switch off, today's weighing), read where authored, and its numbers are checked.
+#[test]
+fn a_valuation_table_is_optional_read_where_authored_and_checks_its_numbers() {
+    use civ_agents::valuation::ValuationParams;
+    let preset = real_preset();
+    let people = real("people/early_farmers.toml");
+    let reg = registry(load_fixture(&[("worldgen/river_valley.toml", &preset)]));
+    assert_eq!(reg.people.params.valuation, ValuationParams::OFF);
+    let with = |r: &str, b: &str| {
+        format!("{people}\n[valuation]\ndiscount_rate_per_year = {r}\npresent_bias = {b}\n")
+    };
+    let reg = registry(load_fixture(&[
+        ("worldgen/river_valley.toml", &preset),
+        ("people/early_farmers.toml", &with("0.05", "0.9")),
+    ]));
+    assert_eq!(reg.people.params.valuation, ValuationParams::PRIORS);
+    for (r, b, needle) in [
+        ("-0.01", "0.9", "valuation.discount_rate_per_year"),
+        ("1.0", "0.9", "valuation.discount_rate_per_year"),
+        ("nan", "0.9", "valuation.discount_rate_per_year"),
+        ("0.05", "0.0", "valuation.present_bias"),
+        ("0.05", "1.2", "valuation.present_bias"),
+    ] {
+        let report = load_fixture(&[
+            ("worldgen/river_valley.toml", &preset),
+            ("people/early_farmers.toml", &with(r, b)),
+        ]);
+        assert_eq!(codes(&report), vec!["E3001"], "{needle}: {r}, {b}");
+        assert!(report.diagnostics[0].message.contains(needle), "{needle}");
+    }
+    // Strict: an unknown key in it is an error, as everywhere.
+    let report = load_fixture(&[
+        ("worldgen/river_valley.toml", &preset),
+        (
+            "people/early_farmers.toml",
+            &format!("{}horizon = 3\n", with("0.05", "0.9")),
+        ),
+    ]);
+    assert!(!codes(&report).is_empty() && !codes(&report).contains(&"E3001"));
+}

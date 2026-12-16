@@ -29,8 +29,10 @@ use civ_land::ways::{CART, Keeper, RAIL, Rank, Segment, Surface, WALK, Way};
 
 /// Where the settlement's people could clear a passing place together (M8b slice CQ, third
 /// part): the cell at a single-cart stretch's middle, the hours clearing it takes, the years
-/// they reckon it lasts, the hours of waiting a year it would spare each household that holds
-/// waits there (by household), and how many households would share its work.
+/// they reckon it lasts (discounted as the people weigh the future,
+/// `ValuationParams::durable_years`; the life itself with the switch off), the hours of waiting
+/// a year it would spare each household that holds waits there (by household), and how many
+/// households would share its work.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct PublicWay {
     pub cell: u32,
@@ -184,7 +186,7 @@ impl Population {
             }
             let saved_h = crate::uses::per_year(f64::from(l.hours), half)
                 * PASSING_SPARES
-                * works.passing_life_years;
+                * ctx.params.valuation.durable_years(works.passing_life_years);
             let gain = saved_h - labour_h;
             if gain > 0.0 && best.is_none_or(|(_, g)| gain > g) {
                 best = Some((l.cell, gain));
@@ -208,8 +210,9 @@ impl Population {
             if walk_min > f64::from(act.max_walk_minutes) {
                 continue;
             }
-            let gain =
-                crate::uses::per_year(f64::from(l.hours), half) * works.passing_life_years - lay_h;
+            let gain = crate::uses::per_year(f64::from(l.hours), half)
+                * ctx.params.valuation.durable_years(works.passing_life_years)
+                - lay_h;
             if gain > 0.0 {
                 approach.push(l.cell);
                 approach_gain += gain;
@@ -413,7 +416,10 @@ impl Population {
             }
         }
         let labour_h = Self::passing_labour_h(ctx);
-        let life = ctx.land_params.way_works.passing_life_years;
+        let life = ctx
+            .params
+            .valuation
+            .durable_years(ctx.land_params.way_works.passing_life_years);
         let mut best: Option<PublicWay> = None;
         for (cell, saves) in by_cell {
             // One grown over asks only its clearing again.
@@ -586,14 +592,14 @@ impl Population {
                     .sum();
                 (
                     f64::from(tread) * metres * works.clear_h_m2,
-                    rough * works.passing_life_years,
+                    rough * ctx.params.valuation.durable_years(works.passing_life_years),
                 )
             } else {
                 (
                     f64::from(s.corridor_m - tread).max(0.1) * metres * works.clear_h_m2,
                     self.width_hours_a_year(ctx, x.id, cell, day)
                         * PASSING_SPARES
-                        * works.passing_life_years,
+                        * ctx.params.valuation.durable_years(works.passing_life_years),
                 )
             };
             let (at, walk_min) = walk_of(cell);
@@ -605,7 +611,8 @@ impl Population {
                     let wagon = ctx.land.wagons.of(x.id).next().and_then(|c| {
                         let def = ctx.catalog.vehicles.get(usize::from(c.vehicle))?;
                         Some(
-                            f64::from(c.saves_h_year) * def.life_years
+                            f64::from(c.saves_h_year)
+                                * ctx.params.valuation.durable_years(def.life_years)
                                 / (f64::from(t.labour_h) + f64::from(c.labour_h)).max(1.0),
                         )
                     });
@@ -730,7 +737,7 @@ impl Population {
             walk_min,
             left_h,
             saves_per_hour: f64::from(polity.way_saves_of(law.id, x.id))
-                * match law.kind {
+                * ctx.params.valuation.durable_years(match law.kind {
                     // A line's spared hours last a wagon's life (M10b slice DX, third part).
                     PolicyKind::BuildLine => Self::wagon_vehicle(ctx)
                         .and_then(|v| ctx.catalog.vehicles.get(v))
@@ -744,7 +751,7 @@ impl Population {
                         .wire
                         .map_or(works.passing_life_years, |w| w.life_years),
                     _ => works.passing_life_years,
-                }
+                })
                 / site.labour_h.max(1e-6),
             duty,
             full: false,
@@ -1171,7 +1178,7 @@ impl Population {
                 .filter(|s| self.household(s.1).is_some_and(|x| !x.members.is_empty()))
                 .map(|s| f64::from(s.2))
                 .sum();
-            if spared * works.passing_life_years <= wanted {
+            if spared * ctx.params.valuation.durable_years(works.passing_life_years) <= wanted {
                 continue;
             }
             let cell = grown

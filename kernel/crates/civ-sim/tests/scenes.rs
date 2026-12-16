@@ -24,6 +24,7 @@ mod deposits;
 mod destructor;
 mod determinism;
 mod diffusion;
+mod discounting;
 mod discovery;
 mod ditches;
 mod enclosures;

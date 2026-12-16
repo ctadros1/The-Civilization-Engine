@@ -353,7 +353,10 @@ impl Population {
             let way = super::way_works::PublicWay {
                 cell: head,
                 labour_h: length_m * f64::from(def.lay_h_m),
-                life: f64::from(def.life_years),
+                life: ctx
+                    .params
+                    .valuation
+                    .durable_years(f64::from(def.life_years)),
                 saves,
                 households: ours.len(),
             };
@@ -1438,8 +1441,12 @@ impl Population {
                     .map(|x| self.sewer_spared_h(ctx, def, x, &deaths))
                     .sum()
             };
-            let life_left = f64::from(def.life_years)
-                * (1.0 - s.worst().map_or(0.0, |w| f64::from(w.1))).max(0.0);
+            // The years left of its life, weighed as the people weigh the future (the years left
+            // themselves with the switch off).
+            let life_left = ctx.params.valuation.durable_years(
+                f64::from(def.life_years)
+                    * (1.0 - s.worst().map_or(0.0, |w| f64::from(w.1))).max(0.0),
+            );
             let (mut reline, mut clear, mut hours) = (false, 0.0, 0.0);
             if s.broken.is_some() && !s.reline {
                 let metres = Self::collapsed_metres(ctx.map, s) - f64::from(s.relined_m);

@@ -348,7 +348,7 @@ impl Population {
                 let line = super::way_works::PublicWay {
                     cell: to,
                     labour_h: length_m * params.lay_h_m,
-                    life: params.life_years,
+                    life: ctx.params.valuation.durable_years(params.life_years),
                     saves,
                     households: ours.len(),
                 };
@@ -542,7 +542,9 @@ impl Population {
                 cells,
             });
         }
-        let net = |r: &LineReckoning| r.worth_h_year * params.life_years - r.cost_h;
+        let net = |r: &LineReckoning| {
+            r.worth_h_year * ctx.params.valuation.durable_years(params.life_years) - r.cost_h
+        };
         out.sort_by(|a, b| net(b).total_cmp(&net(a)).then(a.to.cmp(&b.to)));
         out
     }
@@ -568,7 +570,8 @@ impl Population {
         let Some(best) = self.wire_line_reckonings(ctx, station).into_iter().next() else {
             return;
         };
-        if best.worth_h_year * params.life_years <= best.cost_h {
+        if best.worth_h_year * ctx.params.valuation.durable_years(params.life_years) <= best.cost_h
+        {
             return;
         }
         let Some(from) = self
@@ -618,7 +621,8 @@ impl Population {
             at,
             walk_min: f64::from((at.0 - x.home.0).hypot(at.1 - x.home.1)) / pace / 60.0,
             left_h: (l.length_m - l.laid_m).max(0.0) * params.lay_h_m,
-            saves_per_hour: l.worth_h * params.life_years / labour_h.max(1e-6),
+            saves_per_hour: l.worth_h * ctx.params.valuation.durable_years(params.life_years)
+                / labour_h.max(1e-6),
             duty: 0.0,
             full: false,
         })

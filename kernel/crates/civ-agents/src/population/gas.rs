@@ -521,7 +521,9 @@ impl Population {
                 cells,
             });
         }
-        let net = |r: &MainReckoning| r.worth_h_year * params.life_years - r.cost_h;
+        let net = |r: &MainReckoning| {
+            r.worth_h_year * ctx.params.valuation.durable_years(params.life_years) - r.cost_h
+        };
         out.sort_by(|a, b| net(b).total_cmp(&net(a)).then(a.to.cmp(&b.to)));
         out
     }
@@ -537,7 +539,8 @@ impl Population {
         let Some(best) = self.main_reckonings(ctx, works).into_iter().next() else {
             return;
         };
-        if best.worth_h_year * params.life_years <= best.cost_h {
+        if best.worth_h_year * ctx.params.valuation.durable_years(params.life_years) <= best.cost_h
+        {
             return;
         }
         if let Some(main) = self.begin_main(ctx, works, best.to)
@@ -575,7 +578,9 @@ impl Population {
             at,
             walk_min: f64::from((at.0 - x.home.0).hypot(at.1 - x.home.1)) / pace / 60.0,
             left_h: f64::from(m.length_m - m.laid_m).max(0.0) * params.lay_h_m,
-            saves_per_hour: f64::from(m.worth_h) * params.life_years / labour_h.max(1e-6),
+            saves_per_hour: f64::from(m.worth_h)
+                * ctx.params.valuation.durable_years(params.life_years)
+                / labour_h.max(1e-6),
             duty: 0.0,
             full: false,
         })

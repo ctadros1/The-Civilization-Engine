@@ -20,7 +20,9 @@ use civ_land::enclosures::{Enclosure, ring};
 pub(crate) struct PublicEnclosure {
     /// What it would raise.
     pub(crate) site: EnclosureSite,
-    /// The years a household reckons its posts stand.
+    /// The years a household reckons its posts stand, discounted as the people weigh the future
+    /// (`ValuationParams::durable_years`; the life itself with the switch off): its share of the
+    /// work is spread over them.
     pub(crate) life: f64,
     /// For each household, by id: the food a year it believes the line would keep from people of
     /// other settlements, kcal, and the hours a year its people would walk round to a gate (both
@@ -121,7 +123,7 @@ impl Population {
                 labour_h: (std::f64::consts::TAU * radius * ep.palisade_h_per_m) as f32,
                 work: None,
             },
-            life: ep.life_years,
+            life: ctx.params.valuation.durable_years(ep.life_years),
             keeps,
             households: homes.len(),
         })

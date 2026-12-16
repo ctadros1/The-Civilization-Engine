@@ -1122,12 +1122,9 @@ impl Population {
             // hours it would keep beyond the walk's on the best of them.
             for w in wish {
                 let saves_h_year = w.gain_h * DAYS_PER_YEAR as f64 / review_days as f64;
-                if ctx
-                    .catalog
-                    .vehicles
-                    .get(w.vehicle)
-                    .is_some_and(|v| saves_h_year * v.life_years > v.labour_h)
-                {
+                if ctx.catalog.vehicles.get(w.vehicle).is_some_and(|v| {
+                    saves_h_year * ctx.params.valuation.durable_years(v.life_years) > v.labour_h
+                }) {
                     self.boat_wishes
                         .push((id, w.vehicle, w.at, saves_h_year as f32));
                 }

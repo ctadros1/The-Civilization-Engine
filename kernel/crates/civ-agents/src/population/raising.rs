@@ -266,7 +266,7 @@ impl Population {
                 policy: k as u16,
                 program: r.program,
                 labour_h,
-                life: rp.horizon_years,
+                life: ctx.params.valuation.durable_years(rp.horizon_years),
                 averted_kcal: loss * rp.avoided_share / households.len().max(1) as f64,
                 households: households.len(),
             });

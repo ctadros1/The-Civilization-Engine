@@ -63,9 +63,27 @@ fn feed(sim: &mut Sim, h: PermanentId, kg: f64) {
     x.stores[grain] = kg;
 }
 
-/// A village of world 4, lived until a household holds a sown field: that household, its food gone, is
-/// to borrow; the largest other household, holding 3000 kg of grain and every other household's
-/// fields, can lend; every other household holds no food and no field.
+/// Lives `minutes` under a dry sky: each day's weather set dry, with no rain, before it is lived
+/// (§8 36, twenty-sixth). Since rain on the open hearth weighs on sitting there as on a
+/// gathering, world 4 lived with its own weather has its largest household sow first, and the
+/// lender it asks, believing the loan too likely lost for so many mouths against one sown field,
+/// refuses it; under a dry sky another sows first and the largest lends, as [`village`] stages.
+fn live_dry(sim: &mut Sim, minutes: i64) {
+    let end = sim.now().minutes() + minutes;
+    while sim.now().minutes() < end {
+        let today = &mut sim.land_mut_for_tests().weather.today;
+        today.wet = false;
+        today.precip_mm = 0.0;
+        let to_midnight = DAY - sim.now().minute_of_day() + 1;
+        sim.advance_minutes(to_midnight.min(end - sim.now().minutes()))
+            .expect("lives");
+    }
+}
+
+/// A village of world 4, lived dry (see [`live_dry`]) until a household holds a sown field: that
+/// household, its food gone, is to borrow; the largest other household, holding 3000 kg of grain
+/// and every other household's fields, can lend; every other household holds no food and no
+/// field.
 fn village() -> Scene {
     let mut sim = Sim::create_for_tests(
         &NewWorld {
@@ -85,7 +103,7 @@ fn village() -> Scene {
     let grain = sim.rules().catalog.crops[0].good;
     let mut borrower = None;
     for _ in 0..120 {
-        sim.advance_minutes(DAY).expect("lives");
+        live_dry(&mut sim, DAY);
         let fields = &sim.land().fields;
         borrower = sim
             .people()

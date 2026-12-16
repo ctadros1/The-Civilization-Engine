@@ -516,10 +516,15 @@ fn a_workshop_posts_a_wage_and_pays_those_who_take_the_work() {
         }
     };
     let start = held(sim.people());
+    // What its workshop has paid in wages, by its own books, as the hours it hired are (§8 36,
+    // twenty-sixth: with rain on the open hearth another workshop of this village pays its own
+    // hands in grain before this one does, and every workshop's wages summed were then that
+    // one's, set against this one's hours).
     let paid_out = |sim: &Sim| {
         sim.people()
             .firms
             .iter()
+            .filter(|f| f.owner == maker)
             .flat_map(|f| f.books.months.iter())
             .map(|m| m.amount(BookKind::Wages, grain as u16))
             .sum::<f32>()

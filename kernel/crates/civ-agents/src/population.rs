@@ -7888,6 +7888,19 @@ impl Population {
             (Some(Step::Work { .. }), Some(d)) => self.technique_for(ctx, d, act_target, household),
             _ => None,
         };
+        // The boat a paddle ends in: found as it was as they pushed off, from the bank they
+        // pushed off from.
+        let paddled = match step {
+            Some(Step::Paddle { .. }) => self
+                .people
+                .get(h)
+                .and_then(|p| p.trip.as_ref()?.points.first().copied())
+                .and_then(|at| {
+                    let from = cell_of(ctx.map, at) as u32;
+                    self.paddled_boat(ctx, (who, act_target, household), from)
+                }),
+            _ => None,
+        };
         let Some(p) = self.people.get_mut(h) else {
             return;
         };
@@ -8344,11 +8357,10 @@ impl Population {
             },
             Some(Step::Paddle { to }) => {
                 p.pos = civ_land::boating::RiverGraph::centre(&ctx.land.rivers, to);
-                if let Some(trip) = p.trip.take() {
-                    let from = trip.points.first().map(|&at| cell_of(ctx.map, at) as u32);
-                    if let Some(from) = from {
-                        Self::paddled(ctx, household, (from, to));
-                    }
+                if p.trip.take().is_some()
+                    && let Some(boat) = paddled
+                {
+                    Self::paddled(ctx, boat, to);
                 }
             }
             Some(Step::Haul { to }) => {

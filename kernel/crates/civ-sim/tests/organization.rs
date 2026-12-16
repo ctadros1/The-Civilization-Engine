@@ -65,6 +65,18 @@ fn households_of(sim: &Sim, s: PermanentId) -> Vec<PermanentId> {
     found.into_iter().map(|x| x.1).collect()
 }
 
+/// Household `h`'s food set to what it keeps to see it to its harvest, in provisions, none to
+/// spare: it wants food, but is not short of it, so it does not trade the sickles it holds to
+/// spare away at home for food (§9, "A hungry buyer is short of the food it keeps": until
+/// 2026-12-05 no household was ever short of food, and a seller holding 40 kg of provisions kept
+/// its sickles to offer; once one could be short, it traded them for food first).
+fn fed_to_its_keep(sim: &mut Sim, h: PermanentId) {
+    let (_, food_keep) = sim.with_ctx_for_tests(|pop, ctx| pop.food_short_for_tests(ctx, h));
+    let provisions = &sim.rules().catalog.goods[good(sim, "core:good/provisions")];
+    let kg = food_keep / provisions.kcal_per_kg;
+    set(sim, h, &[("core:good/provisions", kg)]);
+}
+
 /// Two settlements an hour and three quarters' walk apart (world 10, as `tests/fetch.rs` has
 /// them): a household of the second offers sickles nobody of the first holds or can make, and
 /// the largest household of the first has grain and provisions to pay with and holds a report
@@ -100,12 +112,9 @@ fn scene() -> Scene {
     set(
         &mut sim,
         seller,
-        &[
-            ("core:good/sickle", 14.0),
-            ("core:good/grain", 0.0),
-            ("core:good/provisions", 40.0),
-        ],
+        &[("core:good/sickle", 14.0), ("core:good/grain", 0.0)],
     );
+    fed_to_its_keep(&mut sim, seller);
     let offers = |sim: &Sim| {
         sim.people()
             .household(seller)
@@ -247,11 +256,8 @@ fn home_seller(sc: &mut Scene) -> PermanentId {
         .into_iter()
         .find(|&h| h != sc.buyer)
         .expect("another household");
-    set(
-        &mut sc.sim,
-        h,
-        &[("core:good/sickle", 14.0), ("core:good/provisions", 40.0)],
-    );
+    set(&mut sc.sim, h, &[("core:good/sickle", 14.0)]);
+    fed_to_its_keep(&mut sc.sim, h);
     // Its people know knapping again, as the seller's at the other door do: sickles are worth to
     // them what making them costs.
     let knapping = sc
@@ -306,6 +312,31 @@ fn one_whose_duty_would_pay_organizes_those_who_sell_the_same_goods() {
     let mut sc = scene();
     assert!(until_bought(&mut sc, 10), "a purchase away");
     let seller_home = home_seller(&mut sc);
+    // The seller at the other settlement's door offers sickles still, as this one does: either
+    // sold out in the meantime is stocked again until both offer.
+    let far = households_of(&sc.sim, sc.b)[0];
+    let sickle = sc.sickle;
+    let offers = |sim: &Sim, h: PermanentId| {
+        sim.people()
+            .household(h)
+            .is_some_and(|x| x.offers.iter().any(|o| usize::from(o.good) == sickle))
+    };
+    for _ in 0..8 {
+        if offers(&sc.sim, far) && offers(&sc.sim, seller_home) {
+            break;
+        }
+        for h in [far, seller_home] {
+            if !offers(&sc.sim, h) {
+                set(&mut sc.sim, h, &[("core:good/sickle", 14.0)]);
+                fed_to_its_keep(&mut sc.sim, h);
+            }
+        }
+        sc.sim.advance_minutes(DAY).expect("advances");
+    }
+    assert!(
+        offers(&sc.sim, far) && offers(&sc.sim, seller_home),
+        "both offer sickles"
+    );
     let founder = adult_of(&sc.sim, seller_home);
     // What a duty on tools would bring the founder's household, against what organizing costs.
     let points = sc
@@ -580,8 +611,19 @@ fn a_recognized_organization_s_members_owe_no_duty_on_its_goods() {
     assert!(until_bought(&mut sc, 10), "a purchase away");
     let c = compliance_of(&sc.sim, duty);
     assert_eq!(c.complied + c.evaded, 1, "{c:?}");
-    // Recognized by its polity, it owes none.
+    // Recognized by its polity, it owes none. Its member keeps belonging through the scene's
+    // days: the scene is about the duty a recognized organization's members are spared, not
+    // about whether belonging is worth it to one whose household sells no tools, who gives it up
+    // at their monthly review and leaves it with nobody, ended (2026-12-01: with carrying
+    // counted in the work a field still needs, the trip to the seller came six days on, after
+    // that review on the fourth, where it had come on the scene's first day).
     let mut sc = scene();
+    sc.sim
+        .rules_mut_for_tests()
+        .expect("rules of its own")
+        .people
+        .faction
+        .leave_margin = 1e9;
     let buyer = adult_of(&sc.sim, sc.buyer);
     let org = organization(&mut sc, buyer, Admit::Open, Decides::Organizer);
     let duty = law(&mut sc.sim, sc.a, "core:policy/duty_on_tools", 0.5, None);

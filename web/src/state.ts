@@ -4,10 +4,15 @@
 import type { MapStatus } from "./map/view.js";
 import type { ConnectionStatus } from "./net/client.js";
 import type {
+  BuildingInfo,
   ChronicleEntry,
   ConflagrationInfo,
+  CoverageInfo,
+  DepositInfo,
   EventItem,
   FirmBrief,
+  FloodInfo,
+  StormInfo,
   FirmInfo,
   GovernmentInfo,
   OrderInfo,
@@ -21,6 +26,7 @@ import type {
   Snapshot,
   StandingInfo,
   WealthInfo,
+  Viewers,
   WeatherReport,
   Welcome,
 } from "./net/messages.js";
@@ -44,9 +50,31 @@ export interface FirmPage {
   error: string | null;
 }
 
+/** The building whose page is open in the side panel (plan §2, core loop 3), as the host last
+ * listed it: `info` is null once it is no longer listed; `followed` is the building its style
+ * followed, while that still stands; `error` is why the buildings could not be read again. The
+ * page shows over the person inspector or the list of people, which come back when it closes. */
+export interface BuildingPage {
+  id: number;
+  info: BuildingInfo | null;
+  followed: BuildingInfo | null;
+  error: string | null;
+}
+
+/** What the observer's flood or storm is about to do, shown before it is sent (ADR-0022 §14):
+ * the reach chosen on the map, with its width, mean flow and the rivers' flow today against their
+ * mean (null when not known); or a storm, whose strength and direction are chosen beside it. */
+export type ToolPreview =
+  | { kind: "river"; reach: number; widthM: number; dischargeM3s: number; flow: number | null }
+  | { kind: "storm" }
+  | { kind: "deposit"; deposit: DepositInfo; pit: boolean };
+
 export interface AppState {
   connection: ConnectionStatus;
   welcome: Welcome | null;
+  /** Who watches and who drives, as the host last said (wire 1.110, ADR-0039 §6); null until it
+   * says, and from a host that says nothing of roles. */
+  viewers: Viewers | null;
   snapshot: Snapshot | null;
   /** World epoch of the latest snapshot (ADR-0001). */
   epoch: number;
@@ -61,6 +89,23 @@ export interface AppState {
   dismissedError: string | null;
   /** The person being inspected. */
   selected: Selection | null;
+  /** The building whose page is open (a map click on a building with nobody under the pointer). */
+  building: BuildingPage | null;
+  /** The settlement whose page is open in the side panel (plan §2, "every entity has a
+   * timeline"; §8 34): a settlement's name opens it. Its page shows over the person inspector or
+   * the list of people, which come back when it closes. */
+  settlementPage: number | null;
+  /** The settlements side by side are shown (plan §2, "Comparison"): while they are, each home's
+   * water and help at a fire are read for them (§8 34, first item). */
+  compareOpen: boolean;
+  /** Every settlement's homes under the help-at-a-fire lens, with their water (null = not read
+   * yet, and while the comparison is not shown). */
+  services: CoverageInfo | null;
+  /** Why they could not be read. */
+  servicesError: string | null;
+  /** The map keeps the person selected at its centre as they move (plan §2); the viewer's
+   * panning stops it. */
+  following: boolean;
   /** The map tool that sends a family where the map is clicked is armed. */
   placing: boolean;
   /** How many families the map tool sends together (1 to 20). */
@@ -133,8 +178,17 @@ export interface AppState {
   conflagrationPage: { id: number; info: ConflagrationInfo | null; error: string | null } | null;
   /** A shaking's page, when one is open in the panel (wire 1.91). */
   quakePage: { id: number; info: QuakeInfo | null; error: string | null } | null;
+  /** A flood's page and a storm's, when one is open in the panel (wire 1.69). */
+  floodPage: { id: number; info: FloodInfo | null; error: string | null } | null;
+  stormPage: { id: number; info: StormInfo | null; error: string | null } | null;
   /** The map tool that sets alight the building clicked is armed (M6b slice BC). */
   placingFire: boolean;
+  /** The map tool that chooses the river reach clicked to raise is armed (wire 1.69). */
+  placingRiver: boolean;
+  /** The map tool that chooses the deposit clicked, to preview its removal, is armed (wire 1.117). */
+  placingRemoval: boolean;
+  /** The flood, storm or removal about to be sent, shown for the observer to send or cancel. */
+  toolPreview: ToolPreview | null;
 }
 
 export const MAX_EVENTS = 300;
@@ -143,6 +197,7 @@ export function initialState(): AppState {
   return {
     connection: { state: "connecting", attempt: 1 },
     welcome: null,
+    viewers: null,
     snapshot: null,
     epoch: 0,
     events: [],
@@ -151,6 +206,12 @@ export function initialState(): AppState {
     notice: null,
     dismissedError: null,
     selected: null,
+    building: null,
+    settlementPage: null,
+    compareOpen: false,
+    services: null,
+    servicesError: null,
+    following: false,
     placing: false,
     placeFamilies: 1,
     placingDeposit: false,
@@ -187,7 +248,12 @@ export function initialState(): AppState {
     outbreakPage: null,
     conflagrationPage: null,
     quakePage: null,
+    floodPage: null,
+    stormPage: null,
     placingFire: false,
+    placingRiver: false,
+    placingRemoval: false,
+    toolPreview: null,
   };
 }
 

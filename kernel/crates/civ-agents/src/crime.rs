@@ -726,6 +726,119 @@ pub struct Order {
     /// When a lamp was first lit for work in the world (M10b slice DU; ADR-0034 §9): from then
     /// on the dark shortens sight where no lamp's light falls.
     pub lamp_first_lit: Option<SimTime>,
+    /// Findings written down, in the order written (ADR-0025's "Writing arrives"; research 09-07
+    /// §1.5, §6.4: oral memory keeps a selective few, writing expands persistence and reach).
+    pub written: Vec<WrittenFinding>,
+    /// Hearings at which one who sat recalled a finding they held only on the page, not by word
+    /// (ADR-0025's "Writing arrives"): for the record. Saved.
+    pub read_hearings: u32,
+    /// Each finding read aloud from the page at a hearing (ADR-0025's "Writing arrives"; §8 19,
+    /// first): by whom, at which case's hearing, and when, in the order read. For the record:
+    /// no decision reads it. Saved.
+    pub read_aloud: Vec<ReadAloud>,
+    /// Grain gleaned, all told and by households short of food (research 08-22): for the
+    /// record. Saved.
+    pub gleaned: Gleaned,
+    /// What each household's people gleaned, fading, by those who could earn the harvest wage and
+    /// by the others (§8 17, fourth, slice 2), in household order: what a law keeping the stubble
+    /// for those who cannot earn is weighed by. Saved.
+    pub gleaners: Vec<GleanedBy>,
+}
+
+/// A finding read aloud from the page at a hearing (ADR-0025's "Writing arrives"): the case heard,
+/// the case whose finding was read, who read it and the day.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReadAloud {
+    pub case: u32,
+    pub finding: u32,
+    pub reader: PermanentId,
+    pub day: i64,
+}
+
+/// What a household's people gleaned (research 08-22 §1, §4: the bylaws barred those who could
+/// earn the harvest wage), kilograms, fading: by those of an age to work for hire, and by the
+/// others, reckoned to `day`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GleanedBy {
+    pub household: PermanentId,
+    pub able_kg: f64,
+    pub other_kg: f64,
+    pub day: i64,
+}
+
+impl GleanedBy {
+    /// What it holds faded to `day`, at `half_life_days`: (able, others), kilograms.
+    pub fn at(&self, day: i64, half_life_days: f64) -> (f64, f64) {
+        let f = f64::from(crate::uses::fading(day - self.day, half_life_days));
+        (self.able_kg * f, self.other_kg * f)
+    }
+}
+
+impl Order {
+    /// Someone of `household` gleaned `kg` on `day`, one who could earn the harvest wage or not;
+    /// the record fades at `half_life_days`, and what has faded to almost nothing is let go.
+    pub fn glean(
+        &mut self,
+        household: PermanentId,
+        able: bool,
+        kg: f64,
+        day: i64,
+        half_life_days: f64,
+    ) {
+        let at = match self
+            .gleaners
+            .binary_search_by_key(&household, |g| g.household)
+        {
+            Ok(at) => at,
+            Err(at) => {
+                self.gleaners.insert(
+                    at,
+                    GleanedBy {
+                        household,
+                        able_kg: 0.0,
+                        other_kg: 0.0,
+                        day,
+                    },
+                );
+                at
+            }
+        };
+        let g = &mut self.gleaners[at];
+        let (able_kg, other_kg) = g.at(day, half_life_days);
+        *g = GleanedBy {
+            household,
+            able_kg: able_kg + if able { kg } else { 0.0 },
+            other_kg: other_kg + if able { 0.0 } else { kg },
+            day: g.day.max(day),
+        };
+        self.gleaners.retain(|g| {
+            let (a, o) = g.at(day, half_life_days);
+            a + o >= 0.01
+        });
+    }
+}
+
+/// Grain gleaned from what reaping left (research 08-22 §3), kilograms: all of it, and what
+/// households short of food gleaned (food held below a year's need).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Gleaned {
+    pub kg: f64,
+    pub short_kg: f64,
+}
+
+/// A finding written down by one of those who heard the case, kept by their household as a
+/// record of a technique is (M10c slice EC): it outlasts the word of it, passes when the household
+/// joins another, and is left behind when the household is no more. Saved.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WrittenFinding {
+    /// The case found or not.
+    pub case: u32,
+    /// The household that keeps it.
+    pub holder: PermanentId,
+    /// Who wrote it.
+    pub writer: PermanentId,
+    /// The day written.
+    pub made: i64,
 }
 
 /// How someone at a household met one of the watch come to take what a gathering's finding owed

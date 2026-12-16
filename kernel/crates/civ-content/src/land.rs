@@ -59,6 +59,10 @@ pub(crate) struct LandFile {
     /// out lays no main.
     #[serde(default)]
     pub gas_main: Option<GasMainFile>,
+    /// What laying a line of current takes and how it carries (content API 202, M11a). A profile
+    /// that leaves it out lays no line.
+    #[serde(default)]
+    pub wire: Option<WireFile>,
 }
 
 /// What laying a gas main takes (content API 173) and how long one lasts (174): see
@@ -70,6 +74,20 @@ pub(crate) struct GasMainFile {
     pub good_kg_m: f64,
     pub lay_h_m: f64,
     pub capacity_kg_h: f32,
+    pub life_years: f64,
+}
+
+/// What laying a line of current takes and how it carries (content API 202): see
+/// [`civ_land::wire::WireParams`].
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct WireFile {
+    pub good: String,
+    pub good_kg_m: f64,
+    pub lay_h_m: f64,
+    pub rating_kw: f64,
+    pub voltage_v: f64,
+    pub ohm_per_m: f64,
     pub life_years: f64,
 }
 
@@ -130,6 +148,10 @@ pub(crate) struct ContaminationFile {
     pub capture_share: f64,
     pub min_gradient: f64,
     pub drink_l_per_day: f64,
+    /// What of an hour's shedding goes onto food its maker makes (content API 233; ADR-0045);
+    /// absent, none.
+    #[serde(default)]
+    pub food_share: f64,
 }
 
 impl ContaminationFile {
@@ -143,6 +165,7 @@ impl ContaminationFile {
             capture_share: self.capture_share,
             min_gradient: self.min_gradient,
             drink_l_per_day: self.drink_l_per_day,
+            food_share: self.food_share,
         }
     }
 
@@ -156,6 +179,7 @@ impl ContaminationFile {
             ("capture_share", self.capture_share, 0.0, 1.0),
             ("min_gradient", self.min_gradient, 0.0, 1.0),
             ("drink_l_per_day", self.drink_l_per_day, 0.0, 30.0),
+            ("food_share", self.food_share, 0.0, 1.0),
         ] {
             if !(v.is_finite() && (least..=most).contains(&v)) {
                 p.push(format!(
@@ -593,6 +617,10 @@ pub(crate) struct Resource {
     pub range_patches: u32,
     pub max_rate_per_hour: f64,
     pub half_rate_stock_per_ha: f64,
+    /// Its stock is what reaping leaves of a crop whose good it is (research 08-22); absent,
+    /// not.
+    #[serde(default)]
+    pub reaped: bool,
     /// Exactly one of `plant`, `animal` and `deposit`.
     pub plant: Option<Plant>,
     pub animal: Option<Animal>,
@@ -664,6 +692,7 @@ impl LandFile {
                 growth: r.growth()?,
                 max_rate_per_hour: r.max_rate_per_hour,
                 half_rate_stock_per_ha: r.half_rate_stock_per_ha,
+                reaped: r.reaped,
             });
         }
         Some(LandParams {
@@ -774,6 +803,18 @@ impl LandFile {
                     lay_h_m: g.lay_h_m,
                     capacity_kg_h: g.capacity_kg_h,
                     life_years: g.life_years,
+                }),
+                None => None,
+            },
+            wire: match &self.wire {
+                Some(w) => Some(civ_land::wire::WireParams {
+                    voltage_v: w.voltage_v,
+                    ohm_per_m: w.ohm_per_m,
+                    good: good_index(&w.good)?,
+                    good_kg_m: w.good_kg_m,
+                    lay_h_m: w.lay_h_m,
+                    rating_kw: w.rating_kw,
+                    life_years: w.life_years,
                 }),
                 None => None,
             },
@@ -938,6 +979,22 @@ impl LandFile {
                 if !(v.is_finite() && v > lo && v <= hi) {
                     p.push(format!(
                         "`gas_main.{field}` must be above {lo} and at most {hi}"
+                    ));
+                }
+            }
+        }
+        if let Some(w) = &self.wire {
+            for (field, v, lo, hi) in [
+                ("good_kg_m", w.good_kg_m, 0.0, 1_000.0),
+                ("lay_h_m", w.lay_h_m, 0.0, 1_000.0),
+                ("rating_kw", w.rating_kw, 0.0, 100_000.0),
+                ("voltage_v", w.voltage_v, 0.0, 1_000_000.0),
+                ("ohm_per_m", w.ohm_per_m, 0.0, 1.0),
+                ("life_years", w.life_years, 0.0, 1_000.0),
+            ] {
+                if !(v.is_finite() && v > lo && v <= hi) {
+                    p.push(format!(
+                        "`wire.{field}` must be above {lo} and at most {hi}"
                     ));
                 }
             }

@@ -38,6 +38,13 @@ test("the observer changes the climate, and the weather panel tells of it", asyn
     await expect(page.locator("#chronicle")).toContainText(
       "One recorded influence: the observer changed the climate: the climate grows 4.0 °C warmer and wet days bring 30% less rain, from tomorrow.",
     );
+    // The chronicle can be kept to one kind of incident (plan §2: "filterable"): the climate's
+    // entry tells of none, so keeping to fires hides it, and every entry brings it back.
+    await page.getByLabel("Show chronicle entries of").selectOption({ label: "Fires" });
+    await expect(page.locator("#chronicle")).not.toContainText("the observer changed the climate");
+    await page.getByLabel("Show chronicle entries of").selectOption({ label: "Not an incident" });
+    await expect(page.locator("#chronicle")).toContainText("the observer changed the climate");
+    await page.getByLabel("Show chronicle entries of").selectOption({ label: "Every entry" });
   } finally {
     await host.stop();
   }

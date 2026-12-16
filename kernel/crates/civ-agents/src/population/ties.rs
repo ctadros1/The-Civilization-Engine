@@ -52,6 +52,19 @@ impl Population {
         );
     }
 
+    /// [`Population::note_tie`]: for tests.
+    #[doc(hidden)]
+    pub fn note_tie_for_tests(
+        &mut self,
+        ctx: &Ctx,
+        holder: PermanentId,
+        to: PermanentId,
+        act: Act,
+        units: f64,
+    ) {
+        self.note_tie(ctx, holder, to, act, units, 0.0);
+    }
+
     /// Records an act between households `a` and `b`: `who` (or else the member who stands for
     /// `a`, [`Population::elder_of`]) sees `b`'s elder do `seen_by_a`, and `b`'s elder sees them
     /// do `seen_by_b`; `help_h` hours of help pass from `b` to `a` (negative: from `a` to `b`).
@@ -116,17 +129,21 @@ impl Population {
             }
             at
         });
-        let Some(there) = at.get_mut(&s) else {
-            return Vec::new();
+        // A hearth the list has no entry for has nobody present, but is still met below: whether
+        // it has an entry is the list's history (a world loaded has none for a hearth nobody has
+        // come to since), never saved state (ADR-0011 §1; plan §8 36, thirty-third).
+        let mut out: Vec<PermanentId> = match at.get_mut(&s) {
+            Some(there) => {
+                let people = &self.people;
+                there.retain(|&(_, h)| {
+                    people
+                        .get(h)
+                        .is_some_and(|q| q.act.target == hearth && present(q))
+                });
+                there.iter().map(|&(q, _)| q).filter(|&q| q != me).collect()
+            }
+            None => Vec::new(),
         };
-        let people = &self.people;
-        there.retain(|&(_, h)| {
-            people
-                .get(h)
-                .is_some_and(|q| q.act.target == hearth && present(q))
-        });
-        let mut out: Vec<PermanentId> =
-            there.iter().map(|&(q, _)| q).filter(|&q| q != me).collect();
         // At a household-resolved settlement's hearth its people are met as they stand parked
         // (ADR-0032 §4).
         if self.resolved_settlement(s) {

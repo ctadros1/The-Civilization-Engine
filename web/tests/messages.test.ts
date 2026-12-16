@@ -165,6 +165,38 @@ describe("builders", () => {
     expect([body.strength(), body.settlement()]).toEqual([0.3499999940395355, 7n]);
   });
 
+  it("builds the command that removes what is left in a deposit (wire 1.117)", () => {
+    const command = W.Command.getRootAsCommand(bb(M.removeDeposit(431)));
+    expect(command.bodyType()).toBe(W.CommandBody.RemoveDeposit);
+    const body = command.body(new W.RemoveDeposit()) as W.RemoveDeposit;
+    expect(body.deposit()).toBe(431n);
+  });
+
+  it("reads no removal from a deposit an older kernel sends (before wire 1.117)", () => {
+    const b = new flatbuffers.Builder(128);
+    W.DepositInfo.startDepositInfo(b);
+    W.DepositInfo.addId(b, 9n);
+    W.DepositInfo.addLeftKg(b, 500);
+    const info = W.DepositInfo.endDepositInfo(b);
+    const list = W.Deposits.createDepositsVector(b, [info]);
+    const deposits = W.Deposits.createDeposits(b, 3n, list);
+    b.finish(W.Response.createResponse(b, W.ResponseBody.Deposits, deposits));
+    const body = M.decodeResponse(b.asUint8Array());
+    if (body.kind !== "deposits") throw new Error(body.kind);
+    expect(body.deposits.deposits[0]).toMatchObject({ id: 9, leftKg: 500, removedKg: 0 });
+  });
+
+  it("builds the observer's flood and storm (wire 1.69)", () => {
+    const river = W.Command.getRootAsCommand(bb(M.raiseRiver(12, 34.5, 3)));
+    expect(river.bodyType()).toBe(W.CommandBody.RaiseRiver);
+    const r = river.body(new W.RaiseRiver()) as W.RaiseRiver;
+    expect([r.reach(), r.dischargeM3s(), r.days()]).toEqual([12, 34.5, 3]);
+    const storm = W.Command.getRootAsCommand(bb(M.sendStorm(45, 270)));
+    expect(storm.bodyType()).toBe(W.CommandBody.SendStorm);
+    const st = storm.body(new W.SendStorm()) as W.SendStorm;
+    expect([st.windSpeedMs(), st.directionDeg()]).toEqual([45, 270]);
+  });
+
   it("builds the observer's agitator and a blessing or curse", () => {
     const sent = W.Command.getRootAsCommand(bb(M.sendAgitator(120, 340, 1)));
     expect(sent.bodyType()).toBe(W.CommandBody.SendAgitator);
@@ -231,6 +263,10 @@ describe("decoders", () => {
     W.DayWeather.addFuelMoisture(b, 0.25);
     W.DayWeather.addFuelUsual(b, 0.125);
     W.DayWeather.addWindWords(b, windWords);
+    // Wire 1.122: the moisture of extinction and whether today's fuel stands at it (the kernel's
+    // verdict, decoded as sent).
+    W.DayWeather.addFuelExtinction(b, 0.25);
+    W.DayWeather.addFuelTooDamp(b, true);
     const weather = W.DayWeather.endDayWeather(b);
     W.Clock.startClock(b);
     W.Clock.addMinute(b, 85_320n);
@@ -297,6 +333,8 @@ describe("decoders", () => {
         fuelMoisture: 0.25,
         fuelUsual: 0.125,
         windWords: "a gentle breeze from the west, gusts to 7 m/s; thatch damp",
+        fuelExtinction: 0.25,
+        fuelTooDamp: true,
       },
       litHomes: 3,
       firstLampMinute: 4_000,
@@ -710,6 +748,7 @@ describe("decoders", () => {
     const site = b.createString("chosen over 5 others: 34 hours less walking and levelling over 5 years than the next best");
     const gas = b.createString("Gas: 1 burner on Ada's main; lit until 22:40");
     const records = b.createString("Records: laying out by cord and stake, by Nell");
+    const current = b.createString("Current: 0.2 kW from Ada's station; lit until 22:40");
     const group = W.GroupInfo.createGroupInfo(
       b,
       0x0700,
@@ -764,6 +803,7 @@ describe("decoders", () => {
     W.BuildingInfo.addSite(b, site);
     W.BuildingInfo.addGas(b, gas);
     W.BuildingInfo.addRecords(b, records);
+    W.BuildingInfo.addWire(b, current);
     const info = W.BuildingInfo.endBuildingInfo(b);
     const list = W.Buildings.createBuildingsVector(b, [info]);
     const buildings = W.Buildings.createBuildings(b, 77n, list);
@@ -838,9 +878,24 @@ describe("decoders", () => {
           site: "chosen over 5 others: 34 hours less walking and levelling over 5 years than the next best",
           gas: "Gas: 1 burner on Ada's main; lit until 22:40",
           records: "Records: laying out by cord and stake, by Nell",
+          wire: "Current: 0.2 kW from Ada's station; lit until 22:40",
+          road: "",
         },
       ],
     });
+  });
+
+  it("decodes a field from a kernel before wire 1.115 as offering no hire", () => {
+    const b = new flatbuffers.Builder(64);
+    W.FieldInfo.startFieldInfo(b);
+    W.FieldInfo.addId(b, 5n);
+    const field = W.FieldInfo.endFieldInfo(b);
+    const list = W.Fields.createFieldsVector(b, [field]);
+    const fields = W.Fields.createFields(b, 1n, list);
+    const body = M.decodeResponse(finish(b, W.Response.createResponse(b, W.ResponseBody.Fields, fields)));
+    if (body.kind !== "fields") throw new Error(body.kind);
+    const f = body.fields[0]!;
+    expect([f.hireTask, f.hireHours, f.hireKgPerHour, f.hireGood]).toEqual([0, 0, 0, -1]);
   });
 
   it("builds a fields query and decodes the fields", () => {
@@ -866,6 +921,12 @@ describe("decoders", () => {
     W.FieldInfo.addLeaseShare(b, 0.25);
     W.FieldInfo.addWaterHad(b, 0.75);
     W.FieldInfo.addSoilWater(b, 0.5);
+    W.FieldInfo.addHireTask(b, W.HiredTask.Reap);
+    W.FieldInfo.addHireHours(b, 12.5);
+    W.FieldInfo.addHireKgPerHour(b, 0.75);
+    W.FieldInfo.addHireGood(b, 2);
+    W.FieldInfo.addSheavesKg(b, 400);
+    W.FieldInfo.addHomeKg(b, 150);
     const field = W.FieldInfo.endFieldInfo(b);
     const list = W.Fields.createFieldsVector(b, [field]);
     const fields = W.Fields.createFields(b, 99n, list);
@@ -891,7 +952,7 @@ describe("decoders", () => {
           woodland: false,
           ripe: false,
           expectedKg: 220,
-          sheavesKg: 0,
+          sheavesKg: 400,
           harvests: 1,
           status: "growing; ripe in about 20 days",
           holder: 8,
@@ -901,6 +962,13 @@ describe("decoders", () => {
           // Wire 1.24: the water its crop has had, and its root zone's.
           waterHad: 0.75,
           soilWater: 0.5,
+          // Wire 1.115: the reaping its household would hire for it now.
+          hireTask: 1,
+          hireHours: 12.5,
+          hireKgPerHour: 0.75,
+          hireGood: 2,
+          // Wire 1.116: of its sheaves, those carried home.
+          homeKg: 150,
         },
       ],
     });
@@ -931,6 +999,28 @@ describe("decoders", () => {
     const loans = W.SettlementWealth.createLoansVector(b, [
       b.createString("Wren's household owes Mira's household 40 kg of grain, lent on 3 May of year 2, due on 9 September of year 2"),
     ]);
+    // Wire 1.118: its people a year.
+    const peopleYears = W.SettlementWealth.createPeopleYearsVector(b, [
+      W.PeopleYear.createPeopleYear(b, 1n, 87_000n, 30, 2, 1, 0, 0, 31),
+      W.PeopleYear.createPeopleYear(b, 2n, 525_600n, 31, 3, 2, 4, 1, 35),
+    ]);
+    // Wire 1.121: its travel, this year so far.
+    const group = W.TravelGroup.createTravelGroup(b, b.createString("farming households"), 40, 52.5, b.createString("45–60 min"));
+    const farm = W.TravelTally.createTravelTally(b, b.createString("farm"), 30, 1200, 30);
+    const foot = W.TravelTally.createTravelTally(b, b.createString("on foot"), 61, 2100, 52.5);
+    const travel = W.SettlementWealth.createTravelVector(b, [
+      W.TravelYear.createTravelYear(
+        b,
+        3n,
+        40,
+        52.5,
+        W.TravelYear.createGroupsVector(b, [group]),
+        W.TravelYear.createPurposesVector(b, [farm]),
+        W.TravelYear.createModesVector(b, [foot]),
+        2,
+        3.5,
+      ),
+    ]);
     W.SettlementWealth.startSettlementWealth(b);
     W.SettlementWealth.addSettlement(b, 3n);
     W.SettlementWealth.addName(b, place);
@@ -938,6 +1028,8 @@ describe("decoders", () => {
     W.SettlementWealth.addHouseholds(b, households);
     W.SettlementWealth.addHistory(b, history);
     W.SettlementWealth.addLoans(b, loans);
+    W.SettlementWealth.addPeopleYears(b, peopleYears);
+    W.SettlementWealth.addTravel(b, travel);
     const settlement = W.SettlementWealth.endSettlementWealth(b);
     const regime = b.createString("Village fields");
     const list = W.Wealth.createSettlementsVector(b, [settlement]);
@@ -958,6 +1050,22 @@ describe("decoders", () => {
     expect(s.history.map((y) => [y.year, y.giniGoods])).toEqual([
       [1, 0.25],
       [2, 0.5],
+    ]);
+    expect(s.peopleYears).toEqual([
+      { year: 1, fromMinute: 87_000, start: 30, born: 2, died: 1, came: 0, went: 0, end: 31 },
+      { year: 2, fromMinute: 525_600, start: 31, born: 3, died: 2, came: 4, went: 1, end: 35 },
+    ]);
+    expect(s.travel).toEqual([
+      {
+        year: 3,
+        days: 40,
+        minutesADay: 52.5,
+        groups: [{ name: "farming households", days: 40, minutesADay: 52.5, median: "45–60 min" }],
+        purposes: [{ name: "farm", trips: 30, minutes: 1200, minutesADay: 30 }],
+        modes: [{ name: "on foot", trips: 61, minutes: 2100, minutesADay: 52.5 }],
+        waits: 2,
+        waitedMin: 3.5,
+      },
     ]);
     expect(s.households).toEqual([
       {
@@ -1036,7 +1144,7 @@ describe("decoders", () => {
     const b = new flatbuffers.Builder(256);
     const knownBy = W.DepositInfo.createKnownByVector(b, [12n]);
     const finds = W.DepositInfo.createFindsVector(b, [b.createString("found by Ash of Alderford in year 3")]);
-    const info = W.DepositInfo.createDepositInfo(b, 431n, 1, 2366.5, 3355.25, 12, true, 0, 1.2, 0.6, 975000, 125, knownBy, finds);
+    const info = W.DepositInfo.createDepositInfo(b, 431n, 1, 2366.5, 3355.25, 12, true, 0, 1.2, 0.6, 0, 125, knownBy, finds, 974875);
     const list = W.Deposits.createDepositsVector(b, [info]);
     const deposits = W.Deposits.createDeposits(b, 77n, list);
     const body = M.decodeResponse(finish(b, W.Response.createResponse(b, W.ResponseBody.Deposits, deposits)));
@@ -1054,8 +1162,9 @@ describe("decoders", () => {
         coverM: 0,
         thicknessM: expect.closeTo(1.2, 5) as number,
         quality: expect.closeTo(0.6, 5) as number,
-        leftKg: 975000,
+        leftKg: 0,
         takenKg: 125,
+        removedKg: 974875,
         knownBy: [12],
         finds: ["found by Ash of Alderford in year 3"],
       },
@@ -1321,7 +1430,16 @@ describe("decoders", () => {
     const lampWords = b.createString("Street lamp of Ashford, set by its law to light the streets; burning until 05:42.");
     const lamp = W.StreetLampInfo.createStreetLampInfo(b, 30, 12, true, lampWords);
     const lamps = W.Ways.createLampsVector(b, [lamp]);
-    const ways = W.Ways.createWays(b, 5n, list, mains, lamps);
+    // Wire 1.107: a line of current a quarter strung.
+    const currentPoints = W.CurrentLineInfo.createPointsVector(b, [10, 20, 50, 20]);
+    const currentWords = b.createString("Line of current of 40 m from Ada's station, 25% strung.");
+    const current = W.CurrentLineInfo.createCurrentLineInfo(b, 91n, 7n, currentPoints, 40, 0.25, 6, false, 0, 0, currentWords, false);
+    // Wire 1.108: a telegraph wire, strung.
+    const wirePoints = W.CurrentLineInfo.createPointsVector(b, [10, 30, 90, 30]);
+    const wireWords = b.createString("Telegraph wire of 80 m from Ada's office to Bran's at Elmhollow, strung.");
+    const telegraph = W.CurrentLineInfo.createCurrentLineInfo(b, 92n, 7n, wirePoints, 80, 1, 0, false, 0, 0, wireWords, true);
+    const currents = W.Ways.createCurrentsVector(b, [current, telegraph]);
+    const ways = W.Ways.createWays(b, 5n, list, mains, lamps, currents);
     const body = M.decodeResponse(finish(b, W.Response.createResponse(b, W.ResponseBody.Ways, ways)));
     expect(body.kind).toBe("ways");
     if (body.kind !== "ways") return;
@@ -1402,12 +1520,46 @@ describe("decoders", () => {
           words: "Street lamp of Ashford, set by its law to light the streets; burning until 05:42.",
         },
       ],
+      currents: [
+        {
+          id: 91,
+          station: 7,
+          points: [
+            [10, 20],
+            [50, 20],
+          ],
+          lengthM: 40,
+          laid: 0.25,
+          ratingKw: 6,
+          broken: false,
+          homes: 0,
+          lit: 0,
+          words: "Line of current of 40 m from Ada's station, 25% strung.",
+          telegraph: false,
+        },
+        {
+          id: 92,
+          station: 7,
+          points: [
+            [10, 30],
+            [90, 30],
+          ],
+          lengthM: 80,
+          laid: 1,
+          ratingKw: 0,
+          broken: false,
+          homes: 0,
+          lit: 0,
+          words: "Telegraph wire of 80 m from Ada's office to Bran's at Elmhollow, strung.",
+          telegraph: true,
+        },
+      ],
     });
     const query = W.Query.getRootAsQuery(new flatbuffers.ByteBuffer(M.getWays()));
     expect(query.bodyType()).toBe(W.QueryBody.GetWays);
   });
 
-  it("decodes the wells, springs, places drawn at today and water mills, and builds their query", () => {
+  it("decodes the wells, springs, places drawn at today, water mills and tips' ground, and builds their query", () => {
     const b = new flatbuffers.Builder(256);
     const system = b.createString("Timber-lined well");
     const words = b.createString("Ada's household's timber-lined well, being dug: 2.0 of 4.5 m");
@@ -1426,7 +1578,10 @@ describe("decoders", () => {
     const millWords = b.createString("Ada's household's water mill, a fall of 0.7 m: 0.2 kW today of its 3 kW");
     const mill = W.MillInfo.createMillInfo(b, 40n, 310, 420, 0.7, 0.25, 3, true, 7n, millWords);
     const mills = W.Water.createMillsVector(b, [mill]);
-    const water = W.Water.createWater(b, 33n, wells, springs, 0.5, banks, flooded, mills);
+    const tipWords = b.createString("The tip north of the hearth holds 1.2 t, 300 kg of it ash, from 6 households; on 200 m²");
+    const tip = W.TipInfo.createTipInfo(b, 41n, 250, 180, 14, 14, false, 1200, 400, tipWords, 12.5, 392);
+    const tips = W.Water.createTipsVector(b, [tip]);
+    const water = W.Water.createWater(b, 33n, wells, springs, 0.5, banks, flooded, mills, tips);
     const body = M.decodeResponse(finish(b, W.Response.createResponse(b, W.ResponseBody.Water, water)));
     expect(body.kind).toBe("water");
     if (body.kind !== "water") return;
@@ -1466,6 +1621,22 @@ describe("decoders", () => {
           dug: true,
           household: 7,
           words: "Ada's household's water mill, a fall of 0.7 m: 0.2 kW today of its 3 kW",
+        },
+      ],
+      tips: [
+        {
+          id: 41,
+          x: 250,
+          y: 180,
+          wM: 14,
+          hM: 14,
+          covered: false,
+          tippedKg: 1200,
+          openKg: 400,
+          words: "The tip north of the hearth holds 1.2 t, 300 kg of it ash, from 6 households; on 200 m²",
+          // Wire 1.116: how full it is, in cubic metres.
+          filledM3: 12.5,
+          capacityM3: 392,
         },
       ],
     });
@@ -1511,6 +1682,8 @@ describe("decoders", () => {
       outbreak: 1,
       open: true,
       conflagration: 0,
+      flood: 0,
+      storm: 0,
       quake: 0,
     };
     // The list, with where the next page goes on from.
@@ -1569,6 +1742,8 @@ describe("decoders", () => {
           words: "A fire at Hazelford since 02:14 on 3 May of year 2: 4 buildings caught so far; it burns",
         },
       ],
+      floods: [],
+      storms: [],
       quakes: [],
     });
     // An incident's page: its steps and links, and its layers kept apart.
@@ -1809,6 +1984,150 @@ describe("decoders", () => {
     expect((q.body(new W.GetQuake()) as W.GetQuake).id()).toBe(2);
   });
 
+  it("decodes floods and storms in the incidents and their pages, and builds their queries (wire 1.69)", () => {
+    const row = (b: flatbuffers.Builder, kind: number, id: number): flatbuffers.Offset => {
+      const who = b.createString(kind === 6 ? "Reach 12" : "The hut of Ada's household");
+      const happened = b.createString(
+        kind === 6 ? "rose to peak discharge 90.0 m³/s (stage 0.00 m)" : "covering torn under wind speed 45.0 m/s",
+      );
+      const known = b.createString("No sightings recorded");
+      const polity = b.createString("No gathering was told of it");
+      W.IncidentRow.startIncidentRow(b);
+      W.IncidentRow.addKind(b, kind);
+      W.IncidentRow.addId(b, id);
+      W.IncidentRow.addMinute(b, 1440n * 400n);
+      W.IncidentRow.addAt(b, W.Vec2.createVec2(b, 120, 340));
+      W.IncidentRow.addWho(b, 77n);
+      W.IncidentRow.addWhoName(b, who);
+      W.IncidentRow.addHappened(b, happened);
+      W.IncidentRow.addKnown(b, known);
+      W.IncidentRow.addPolity(b, polity);
+      W.IncidentRow.addObserver(b, 4);
+      if (kind === 6) W.IncidentRow.addFlood(b, 2);
+      else W.IncidentRow.addStorm(b, 3);
+      return W.IncidentRow.endIncidentRow(b);
+    };
+    const floodWords = "Flood on reach 12 at Hazelford, from 3 May of year 2: peak discharge 90.0 m³/s; 2 buildings flooded";
+    const stormWords = "Storm at Hazelford, from 3 May of year 2: peak wind speed 45.0 m/s; 4 buildings damaged; it runs";
+    const flood = {
+      id: 2,
+      reach: 12,
+      settlement: 5,
+      began: 1440 * 400,
+      ended: 1440 * 403,
+      peakDischargeM3s: 90,
+      peakDepthM: 0,
+      buildingsFlooded: 2,
+      fieldsSubmerged: 1,
+      spoiledKg: 12.5,
+      observer: 4,
+      words: floodWords,
+    };
+    const storm = {
+      id: 3,
+      settlement: 5,
+      began: 1440 * 400,
+      ended: -1,
+      peakWindSpeedMs: 45,
+      buildingsDamaged: 4,
+      observer: 4,
+      words: stormWords,
+    };
+    const floodRow = (b: flatbuffers.Builder) =>
+      W.FloodRow.createFloodRow(b, 2, 12, 5n, 1440n * 400n, 1440n * 403n, 90, 0, 2, 1, 12.5, 4, b.createString(floodWords));
+    const stormRow = (b: flatbuffers.Builder) =>
+      W.StormRow.createStormRow(b, 3, 5n, 1440n * 400n, -1n, 45, 4, 4, b.createString(stormWords));
+    // The list carries each flood and storm beside their rows.
+    let b = new flatbuffers.Builder(1024);
+    const rows = W.Incidents.createRowsVector(b, [row(b, 8, 1), row(b, 6, 1)]);
+    const totals = W.Incidents.createTotalsVector(b, [
+      W.IncidentTotal.createIncidentTotal(b, 6, 1, 1, 0, 1),
+      W.IncidentTotal.createIncidentTotal(b, 8, 4, 4, 0, 4),
+    ]);
+    const floods = W.Incidents.createFloodsVector(b, [floodRow(b)]);
+    const storms = W.Incidents.createStormsVector(b, [stormRow(b)]);
+    W.Incidents.startIncidents(b);
+    W.Incidents.addMinute(b, 1440n * 401n);
+    W.Incidents.addRows(b, rows);
+    W.Incidents.addTotals(b, totals);
+    W.Incidents.addFloods(b, floods);
+    W.Incidents.addStorms(b, storms);
+    const list = W.Incidents.endIncidents(b);
+    let body = M.decodeResponse(finish(b, W.Response.createResponse(b, W.ResponseBody.Incidents, list)));
+    expect(body.kind).toBe("incidents");
+    if (body.kind !== "incidents") return;
+    expect(body.incidents.floods).toEqual([flood]);
+    expect(body.incidents.storms).toEqual([storm]);
+    expect(body.incidents.rows.map((r) => [r.kind, r.id, r.flood, r.storm, r.whoName])).toEqual([
+      [8, 1, 0, 3, "The hut of Ada's household"],
+      [6, 1, 2, 0, "Reach 12"],
+    ]);
+    // A flood's page: its cause, what it did, and its high waters.
+    b = new flatbuffers.Builder(1024);
+    let r = floodRow(b);
+    let cause = b.createString("Affected by 1 recorded observer input(s): [4]");
+    let link = W.IncidentLink.createIncidentLink(b, 0, 0, 4n, b.createString("brought by the observer"));
+    let weather = b.createString("Weather at peak flow was not recorded");
+    let incidents = W.FloodInfo.createIncidentsVector(b, [row(b, 6, 1)]);
+    let summary = W.FloodInfo.createSummaryVector(b, [b.createString("Total buildings flooded: 2")]);
+    W.FloodInfo.startFloodInfo(b);
+    W.FloodInfo.addRow(b, r);
+    W.FloodInfo.addCause(b, cause);
+    W.FloodInfo.addCauseLink(b, link);
+    W.FloodInfo.addWeather(b, weather);
+    W.FloodInfo.addIncidents(b, incidents);
+    W.FloodInfo.addSummary(b, summary);
+    let info = W.FloodInfo.endFloodInfo(b);
+    body = M.decodeResponse(finish(b, W.Response.createResponse(b, W.ResponseBody.FloodInfo, info)));
+    expect(body.kind).toBe("flood");
+    if (body.kind !== "flood") return;
+    expect(body.flood.row).toEqual(flood);
+    expect(body.flood.cause).toBe("Affected by 1 recorded observer input(s): [4]");
+    expect(body.flood.causeLink).toEqual({ relation: "caused_by", target: "influence", id: 4, words: "brought by the observer" });
+    expect(body.flood.weather).toBe("Weather at peak flow was not recorded");
+    expect(body.flood.incidents.map((x) => [x.kind, x.id, x.flood])).toEqual([[6, 1, 2]]);
+    expect(body.flood.summary).toEqual(["Total buildings flooded: 2"]);
+    // A storm's page: its cause, its wind, and the coverings it tore.
+    b = new flatbuffers.Builder(1024);
+    r = stormRow(b);
+    cause = b.createString("Affected by 1 recorded observer input(s): [4]");
+    link = W.IncidentLink.createIncidentLink(b, 0, 0, 4n, b.createString("sent by the observer"));
+    weather = b.createString("peak wind speed 45.0 m/s");
+    incidents = W.StormInfo.createIncidentsVector(b, [row(b, 8, 1), row(b, 8, 2)]);
+    summary = W.StormInfo.createSummaryVector(b, [b.createString("Buildings damaged: 4")]);
+    W.StormInfo.startStormInfo(b);
+    W.StormInfo.addRow(b, r);
+    W.StormInfo.addCause(b, cause);
+    W.StormInfo.addCauseLink(b, link);
+    W.StormInfo.addWeather(b, weather);
+    W.StormInfo.addIncidents(b, incidents);
+    W.StormInfo.addSummary(b, summary);
+    info = W.StormInfo.endStormInfo(b);
+    body = M.decodeResponse(finish(b, W.Response.createResponse(b, W.ResponseBody.StormInfo, info)));
+    expect(body.kind).toBe("storm");
+    if (body.kind !== "storm") return;
+    expect(body.storm.row).toEqual(storm);
+    expect(body.storm.weather).toBe("peak wind speed 45.0 m/s");
+    expect(body.storm.incidents.map((x) => [x.kind, x.id, x.storm])).toEqual([
+      [8, 1, 3],
+      [8, 2, 3],
+    ]);
+    expect(body.storm.summary).toEqual(["Buildings damaged: 4"]);
+    // A page with no row reads as an empty one rather than failing.
+    b = new flatbuffers.Builder(64);
+    W.StormInfo.startStormInfo(b);
+    info = W.StormInfo.endStormInfo(b);
+    body = M.decodeResponse(finish(b, W.Response.createResponse(b, W.ResponseBody.StormInfo, info)));
+    expect(body.kind === "storm" && body.storm.row.ended).toBe(-1);
+    // The queries.
+    const fq = W.Query.getRootAsQuery(new flatbuffers.ByteBuffer(M.getFlood(2)));
+    expect(fq.bodyType()).toBe(W.QueryBody.GetFlood);
+    expect((fq.body(new W.GetFlood()) as W.GetFlood).id()).toBe(2);
+    const sq = W.Query.getRootAsQuery(new flatbuffers.ByteBuffer(M.getStorm(3)));
+    expect(sq.bodyType()).toBe(W.QueryBody.GetStorm);
+    expect((sq.body(new W.GetStorm()) as W.GetStorm).id()).toBe(3);
+  });
+
   it("decodes a raster tile response", () => {
     const b = new flatbuffers.Builder(64);
     const data = W.RasterTile.createDataVector(b, new Uint8Array([1, 0, 2, 0]));
@@ -1853,8 +2172,13 @@ describe("decoders", () => {
     const text = e.createString("Saved");
     const event = W.Event.createEvent(e, 7n, 85_320n, 1n, W.EventKind.Saved, text);
     const list = W.Events.createEventsVector(e, [event]);
-    const events = M.decodeEvents(finish(e, W.Events.createEvents(e, list)));
+    // Wire 1.110 gave Events a table field, so flatc no longer writes Events.createEvents.
+    W.Events.startEvents(e);
+    W.Events.addEvents(e, list);
+    const payload = finish(e, W.Events.endEvents(e));
+    const events = M.decodeEvents(payload);
     expect(events).toEqual([{ id: 7, simMinute: 85_320, unixMs: 1, kind: "saved", text: "Saved" }]);
+    expect(M.decodeEventsViewers(payload)).toBeNull();
   });
 });
 

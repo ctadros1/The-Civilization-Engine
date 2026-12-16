@@ -151,12 +151,16 @@ impl Population {
         self.note_abandoned(ctx);
         // Price reports too old to act on are let go, and those of a household's own market
         // (it moved there) or of a household that is no more (M5b slice AP); errands with them.
-        if !self.reports.held.is_empty() || !self.reports.errands.is_empty() {
+        if !self.reports.held.is_empty()
+            || !self.reports.errands.is_empty()
+            || !self.reports.telegrams.is_empty()
+        {
             let homes: BTreeMap<PermanentId, Option<Option<PermanentId>>> = self
                 .reports
                 .held
                 .keys()
                 .chain(self.reports.errands.keys())
+                .chain(self.reports.telegrams.keys())
                 .map(|&h| (h, self.household(h).map(|x| x.settlement)))
                 .collect();
             let max_age = ctx.params.reports.max_age_days;
@@ -376,6 +380,8 @@ impl Population {
             x.members.push(id);
         }
         self.sort_members(household);
+        // Its members changed: it sees its options afresh (ADR-0011 §4).
+        self.members_changed(household);
         if let Some(m) = self.person_mut(mother) {
             m.repro = Repro::Recovering {
                 until: now.plus_minutes(minutes_of_days(recovery)),
@@ -459,6 +465,45 @@ impl Population {
         self.emptied.clear();
     }
 
+    /// `mother` gives birth now, as a pregnancy come to term ends at a day's end (the father the
+    /// one she conceived by, else her partner): for tests that need a birth into her household
+    /// at a given instant. Births in a world come from conceptions. The child, if one was born.
+    #[doc(hidden)]
+    pub fn give_birth_for_tests(
+        &mut self,
+        ctx: &mut Ctx,
+        mother: PermanentId,
+    ) -> Option<PermanentId> {
+        let m = self.person(mother)?;
+        let father = match m.repro {
+            Repro::Pregnant { father, .. } => father,
+            _ => m.partner,
+        };
+        let household = m.household;
+        let before: Vec<PermanentId> = self.household(household)?.members.clone();
+        self.birth(ctx, mother, father, ctx.now.day_index());
+        self.care_for_households(ctx);
+        self.emptied.clear();
+        self.household(household)?
+            .members
+            .iter()
+            .copied()
+            .find(|c| !before.contains(c))
+    }
+
+    /// `woman` and `man` become partners now and settle as the pairing at a day's end has a
+    /// couple settle ([`Population::unite`]): for tests that need a marriage, and someone moving
+    /// between households, at a given instant. Unions in a world come from people finding each
+    /// other.
+    #[doc(hidden)]
+    pub fn marry_for_tests(&mut self, ctx: &mut Ctx, woman: PermanentId, man: PermanentId) {
+        self.unmatched.remove(&woman);
+        self.unmatched.remove(&man);
+        self.unite(ctx, woman, man);
+        self.care_for_households(ctx);
+        self.emptied.clear();
+    }
+
     /// Someone dies: they leave their household (what they carried stays with it), their partner
     /// is widowed, a mother nursing them can conceive again soon, and the chronicle notes it.
     pub(crate) fn die(&mut self, ctx: &mut Ctx, id: PermanentId, cause: Cause) {
@@ -480,12 +525,16 @@ impl Population {
         let Some(p) = self.people.remove(h) else {
             return;
         };
-        // What they saw elsewhere goes with them (M5b slice AR).
+        // What they saw elsewhere goes with them (M5b slice AR); their faction, at once.
         self.seen_away.remove(&id);
+        self.drop_from_faction(id);
         let at = p.position_at(now.minutes() as f64);
         let age = p.age_years(now);
         let mut settlement = None;
         let mut emptied = false;
+        // Its members change: the household sees its options afresh (ADR-0011 §4), as a save
+        // made now would have it see them.
+        self.members_changed(household);
         if let Some(x) = self.household_mut(household) {
             x.members.retain(|m| *m != id);
             if let Some(g) = p.carrying.good.map(usize::from)
@@ -543,10 +592,20 @@ impl Population {
         self.check_loss(ctx, settlement, &[(id, p.knows)], None);
     }
 
+    /// `id` is no longer in the world (dead, or gone off the map): they leave their faction at
+    /// once, counted as leaving, as [`Population::keep_factions`] counts those it lets go.
+    /// Before, they stayed a member until the next midnight, so someone killed after the day's
+    /// factions were kept was a dead member until then (long run 82, world 5, year 38).
+    pub(super) fn drop_from_faction(&mut self, id: PermanentId) {
+        if self.factions.leave(id).is_some() {
+            self.factions.left += 1;
+        }
+    }
+
     /// `id` is sent from the valley by a gathering's finding (M4b slice AB, ADR-0015 §5): they
     /// leave their household as the dead do (what they carried stays with it; their partner is
-    /// left without them), their record says when they left, and the chronicle notes it as a
-    /// leaving. A household left with no one is cared for at the day's end.
+    /// left without them), their record says when they left, and the chronicle tells that they
+    /// were sent away and left the valley. A household left with no one is cared for at the day's end.
     pub(crate) fn exile(&mut self, ctx: &mut Ctx, id: PermanentId) {
         let now = ctx.now;
         let Some(household) = self.person(id).map(|p| p.household) else {
@@ -564,6 +623,9 @@ impl Population {
         let at = p.position_at(now.minutes() as f64);
         let mut settlement = None;
         let mut emptied = false;
+        // Its members change: the household sees its options afresh (ADR-0011 §4), as a save
+        // made now would have it see them.
+        self.members_changed(household);
         if let Some(x) = self.household_mut(household) {
             x.members.retain(|m| *m != id);
             if let Some(g) = p.carrying.good.map(usize::from)
@@ -591,6 +653,8 @@ impl Population {
                     r.left = Some(now);
                 }
                 self.note_residence(id, None, now, ResidenceWhy::Exiled);
+                // Gone from the world, they leave their faction at once.
+                self.drop_from_faction(id);
             }
         }
         if let Some(q) = p.partner {
@@ -610,7 +674,7 @@ impl Population {
                 .unwrap_or_default();
             self.chronicle_push(
                 now,
-                ChronicleKind::Left,
+                ChronicleKind::Exiled,
                 vec![id],
                 settlement,
                 Some(at),
@@ -636,7 +700,7 @@ impl Population {
             }
             let heir = self.kin_household(ctx, last, household, false);
             let heirs = self.heir_households(last, household, heir);
-            self.dissolve(ctx, household, heir, &heirs);
+            self.dissolve(ctx, household, heir, &heirs, last);
         }
         let grown = ctx.params.family.independent_age;
         let mut ids: Vec<PermanentId> = self.households.iter().map(|(_, x)| x.id).collect();
@@ -680,9 +744,12 @@ impl Population {
     /// households withdraw). Each day such a household goes with a chance that weighs the wait to
     /// its next harvest that its food, what others could spare and any relief it may ask for would
     /// not cover, against what its fields should bring, which leaving gives up ([`leave_chance`];
-    /// M4a slice Z). They go together and take what they carry; their fields and huts stand
-    /// abandoned.
+    /// M4a slice Z). When it fires, the household reconsiders tonight among staying, the places it
+    /// knows and the exits it knows (the giving-up brief, slice 1: [`Population::reconsider_all`]);
+    /// a move it chooses is walked the next day, and what it cannot carry is left.
     fn departures(&mut self, ctx: &mut Ctx, day: i64) {
+        // Moves decided on earlier nights that nobody is still to set off on or making end.
+        self.moves_at_midnight(ctx, day);
         let (now, params, goods) = (ctx.now, ctx.params, &ctx.catalog.goods);
         let h = &params.household;
         let crop = ctx.catalog.crops.get(params.farm.crop);
@@ -691,26 +758,43 @@ impl Population {
         // Per settlement, what its households could spare and how many are out of food, worked
         // out when first needed today.
         let mut villages: Vec<(PermanentId, f64, usize)> = Vec::new();
+        // Households whose hazard fires tonight, or whose outlook is short on a night they may
+        // weigh it, with what staying covers and what their fields should bring (the giving-up
+        // brief §3.1; the hungry-outlook brief, option (a)).
+        let mut firing: Vec<(PermanentId, f64, f64)> = Vec::new();
+        let gp = &params.giving_up;
         for household in ids {
             let Some(x) = self.household(household) else {
                 continue;
             };
-            if x.members.is_empty() {
+            // A household on the move is weighing nothing more.
+            if x.members.is_empty() || self.moves.contains_key(&household) {
                 continue;
             }
             let need = x.members.len() as f64 * h.daily_kcal_per_person;
             let food = stock_kcal(&stores_now(x, now, params, goods), goods);
-            if food >= need {
-                continue;
-            }
-            let worn: f64 = x
-                .members
-                .iter()
-                .filter_map(|m| self.person(*m))
-                .map(|p| depleted(p, now, params))
-                .sum::<f64>()
-                / x.members.len() as f64;
-            if worn < h.leave_at_depletion {
+            // The hazard's door: out of food, and its members worn into their reserve.
+            let hungry = food < need && {
+                let worn: f64 = x
+                    .members
+                    .iter()
+                    .filter_map(|m| self.person(*m))
+                    .map(|p| depleted(p, now, params))
+                    .sum::<f64>()
+                    / x.members.len() as f64;
+                worn >= h.leave_at_depletion
+            };
+            // The outlook's door, whatever its depletion, for a household with food in hand (one
+            // out of food is the hazard's, as before): open only on the nights of its own phase,
+            // and only once it has lived where it is for `outlook_review_days`, so it weighs its
+            // outlook at most once in that period, a move between included (a move makes a new
+            // household, and with it a new phase).
+            let review = food >= need
+                && outlook_night(ctx.seed, household, day, gp.outlook_review_days)
+                && self
+                    .lived_here_since(household)
+                    .is_some_and(|since| (day - since) as f64 >= gp.outlook_review_days);
+            if !hungry && !review {
                 continue;
             }
             let fields = || self.fields_of(ctx.land, household);
@@ -741,6 +825,9 @@ impl Population {
                 },
                 None => (0.0, 1),
             };
+            // Others' spare: a household with food in hand counts its own once, as its food (one
+            // out of food has none to spare).
+            let spare = (spare - spare_food_kcal(x, now, params, goods)).max(0.0);
             let short = short.max(1) as f64;
             let relief = settlement
                 .and_then(|s| self.polity_of(s))
@@ -760,21 +847,32 @@ impl Population {
                 });
             let wait = crop.map_or(365.0, |c| farm::days_to_harvest(c, fields(), day));
             let reach = (food + (spare + relief) / short) / need.max(1.0);
-            let gap = 1.0 - reach / wait.max(1.0);
+            let covers = reach / wait.max(1.0);
+            // Its outlook is short: what it holds and may be spared covers less than
+            // `outlook_short` of its need over the wait.
+            let outlook = review && covers < gp.outlook_short;
+            if !hungry && !outlook {
+                continue;
+            }
             let stake = self
                 .outlook(ctx, household)
                 .map_or(0.0, |o| o.harvest / o.year_need.max(1.0));
-            let chance = leave_chance(gap, stake, h);
-            if life_rng(ctx.seed, household, day, Draw::Leave).next_f64() >= chance {
+            let fires = hungry && {
+                let chance = leave_chance(1.0 - covers, stake, h);
+                life_rng(ctx.seed, household, day, Draw::Leave).next_f64() < chance
+            };
+            if !fires && !outlook {
                 continue;
             }
-            // They go to a settlement they know that draws them, if one does (M5a slice AN),
-            // and else beyond the map.
-            self.refresh_kin();
-            match self.refuge(ctx, household) {
-                Some(to) => self.relocate(ctx, household, to),
-                None => self.leave(ctx, household),
+            if !fires {
+                self.giving_up_tally.on_outlook += 1;
             }
+            // It reconsiders tonight, staying among its plans (the giving-up brief §3.1): what
+            // staying covers of its need over the wait is the hazard's own `1 - gap`.
+            firing.push((household, covers.min(1.0), stake));
+        }
+        if !firing.is_empty() {
+            self.reconsider_all(ctx, &firing);
         }
     }
 
@@ -802,7 +900,7 @@ impl Population {
 
     /// Household `household` leaves the world: its people are no longer simulated, their
     /// records say when they left, and its land stands abandoned.
-    fn leave(&mut self, ctx: &mut Ctx, household: PermanentId) {
+    pub(super) fn leave(&mut self, ctx: &mut Ctx, household: PermanentId) {
         let now = ctx.now;
         let Some(x) = self.household(household) else {
             return;
@@ -817,6 +915,7 @@ impl Population {
                 continue;
             };
             self.seen_away.remove(m);
+            self.drop_from_faction(*m);
             gone.push((*m, p.knows.clone()));
             if let Some(r) = self.records.get_mut(m) {
                 r.left = Some(now);
@@ -1028,7 +1127,9 @@ impl Population {
     /// Household `from` joins household `to`: its members, stores, water, what it knows of the
     /// land, and its plots and buildings, and with `fields` its fields too (when its people move
     /// with them; the fields of a household that is no more go by the regime's succession rule
-    /// instead). `from` is no more.
+    /// instead), what it has in transit, and its boats and carts, its lines with their wagons and
+    /// the works it keeps where its people can reach them ([`Population::vehicles_pass`],
+    /// [`Population::lines_pass`], [`Population::works_pass`]). `from` is no more.
     fn merge_household(
         &mut self,
         ctx: &mut Ctx,
@@ -1040,6 +1141,7 @@ impl Population {
         if from == to || self.household(to).is_none() {
             return;
         }
+        let elder = self.elder_of(from, ctx.now, ctx.params);
         self.settle_household(ctx, from);
         self.settle_household(ctx, to);
         // Its records pass with its buildings (M10c slice EC, second part).
@@ -1068,6 +1170,14 @@ impl Population {
             &legs,
             Channel::Inherit,
         );
+        // And the wood of the dishes it skipped, owed back to the burn, with its wood (§8 21,
+        // third).
+        let credit = self.household(from).map_or(0.0, |x| x.fuel_credit_kg);
+        if credit > 0.0
+            && let Some(x) = self.household_mut(to)
+        {
+            x.fuel_credit_kg += credit;
+        }
         // What its people knew of other places goes with them (ADR-0018 §4).
         let home = self.household(to).and_then(|x| x.settlement);
         self.known_places.bring(from, to, home);
@@ -1080,6 +1190,24 @@ impl Population {
         self.homes_moved += 1;
         self.flows_gone.absorb(&gone.flows);
         let settlement = self.household(to).and_then(|x| x.settlement);
+        // Its boats and carts pass where its people can reach them (backlog D, third item).
+        let near = settlement.is_some() && gone.settlement == settlement;
+        // Its people taken in by a household of another settlement come to live there, as a
+        // household moving does: contact that carries what they know (M5b slice AR). One
+        // marrying in is counted as a marriage.
+        if why != ResidenceWhy::Married
+            && !gone.members.is_empty()
+            && let (Some(left), Some(to_s)) = (gone.settlement, settlement)
+            && left != to_s
+        {
+            let year = ctx
+                .now
+                .day_index()
+                .div_euclid(civ_core::time::DAYS_PER_YEAR);
+            self.contacts
+                .moved(year, left, to_s, gone.members.len() as u32);
+        }
+        let door = cell_of(ctx.map, gone.home) as u32;
         for m in &gone.members {
             if let Some(p) = self.person_mut(*m) {
                 p.household = to;
@@ -1114,6 +1242,22 @@ impl Population {
         }
         self.sort_members(to);
         self.hand_over_land(ctx, from, Some(to), fields);
+        self.vehicles_pass(ctx, (from, to), near, door);
+        self.lines_pass(ctx, (from, to), near);
+        if near {
+            self.works_pass(ctx, (from, to));
+        }
+        // Whose what did not pass had been: its elder when its people went. Kept before its road
+        // line passes or ends, so that an ending can say whose it was.
+        self.note_gone(ctx, from, elder);
+        // And for its road line, whose motor cart may have gone to an heir far off without it
+        // (backlog D, ninth item's "Not yet").
+        if let Some(e) = elder
+            && ctx.land.runs.roads.iter().any(|l| l.operator == from)
+        {
+            self.keep_whose(from, e);
+        }
+        self.road_lines_pass(ctx, (from, to), near);
     }
 
     /// The land of household `from` passes to `to`, or, with no one to take it, stays as it is
@@ -1152,6 +1296,15 @@ impl Population {
         for p in ctx.land.plots.iter_mut().filter(|p| p.household == from) {
             p.household = to;
         }
+        // The platforms levelling them go with them (backlog D, fourth item).
+        for e in ctx
+            .land
+            .earthworks
+            .iter_mut()
+            .filter(|e| e.household == from && e.kind == civ_land::earth::EarthKind::Platform)
+        {
+            e.household = to;
+        }
         // And its wells (M6a slice AY, step three).
         for w in ctx
             .land
@@ -1170,11 +1323,74 @@ impl Population {
         {
             b.household = to;
         }
+        self.buildings_moved();
         self.sites.remove(&to);
         self.home_sites.remove(&to);
-        let shelter = super::shelter_of(ctx.land, ctx.catalog, ctx.params, to);
+        let shelter =
+            super::shelter_with(&self.letting.lets, ctx.land, ctx.catalog, ctx.params, to);
         if let Some(x) = self.household_mut(to) {
             (x.sheltered, x.keeping) = shelter;
+        }
+    }
+
+    /// Household `from` is no more and its people joined household `to` of the settlement `from`
+    /// lived in (backlog D, fourth item): what `from` made and keeps on the land there passes to
+    /// `to`, as its boats and carts do, where its people can still reach it. Its footbridges that
+    /// stand or have fallen; the stretches of way it keeps, built as wide as they are to be; its
+    /// pits and their heaps, and its ditches and banks once dug; the engines it set at pits; and
+    /// its water wheels whose headraces are dug. What is still being made stays as it is: a
+    /// footbridge being built is taken over by a household whose wades repay it, the heir among
+    /// them, and a way, ditch, bank or headrace not yet finished stays its own, as it did, since
+    /// the work left was weighed by `from`'s own reckoning (what its trips lost, what its fields
+    /// lacked). A line of track passes with its wagons ([`Population::lines_pass`]). Nothing
+    /// passes to a household of another settlement.
+    fn works_pass(&mut self, ctx: &mut Ctx, (from, to): (PermanentId, PermanentId)) {
+        use civ_land::crossings::{CrossingOwner, CrossingState};
+        use civ_land::earth::EarthKind;
+        use civ_land::ways::{Keeper, RAIL};
+        let land = &mut *ctx.land;
+        for c in land.crossings.list.iter_mut().filter(|c| {
+            c.owner == CrossingOwner::Household(from)
+                && !matches!(c.state, CrossingState::Building { .. })
+        }) {
+            // Who owns a crossing does not change any route, so the revision routes follow
+            // stays as it is; the observer's panel reads the owner itself.
+            c.owner = CrossingOwner::Household(to);
+        }
+        let mut ways = false;
+        for w in land.ways.list.iter_mut().filter(|w| w.modes & RAIL == 0) {
+            for s in w
+                .segments
+                .iter_mut()
+                .filter(|s| s.keeper == Keeper::Household(from) && s.built_m + 1e-3 >= s.corridor_m)
+            {
+                s.keeper = Keeper::Household(to);
+                ways = true;
+            }
+        }
+        if ways {
+            land.ways.changed();
+        }
+        // A wheel's headrace is an earthwork of the wheel's own id: once dug, it passes with it.
+        let ready: Vec<PermanentId> = (0..land.installations.len())
+            .filter(|&i| land.installations[i].owner == from && land.installation_ready(i))
+            .map(|i| land.installations[i].id)
+            .collect();
+        for x in land
+            .installations
+            .iter_mut()
+            .filter(|x| ready.contains(&x.id))
+        {
+            x.owner = to;
+        }
+        for e in land.earthworks.iter_mut().filter(|e| {
+            e.household == from
+                && (matches!(e.kind, EarthKind::Pit | EarthKind::Spoil) || e.done >= 1.0)
+        }) {
+            e.household = to;
+        }
+        for e in land.engines.iter_mut().filter(|e| e.owner == from) {
+            e.owner = to;
         }
     }
 
@@ -1193,11 +1409,18 @@ impl Population {
         household: PermanentId,
         heir: Option<PermanentId>,
         heirs: &[PermanentId],
+        last: PermanentId,
     ) {
         let settlement = self.household(household).and_then(|x| x.settlement);
         self.succeed(ctx, household, heirs);
         match heir {
-            Some(to) => self.merge_household(ctx, household, to, false, ResidenceWhy::TakenIn),
+            Some(to) => {
+                // Whose what does not pass had been: the last of it, kept before the merge so that
+                // its road line's ending can say so, and forgotten if nothing is left in its name.
+                self.keep_whose(household, last);
+                self.merge_household(ctx, household, to, false, ResidenceWhy::TakenIn);
+                self.forget_unheld(ctx, household);
+            }
             None => {
                 self.settle_household(ctx, household);
                 if let Some(mut gone) = self.take_household(household) {
@@ -1212,6 +1435,8 @@ impl Population {
                 }
                 self.records_left(household);
                 self.hand_over_land(ctx, household, None, false);
+                // Whose what it leaves in its name had been: the last of it.
+                self.note_gone(ctx, household, Some(last));
             }
         }
         if let Some(s) = settlement {
@@ -1658,6 +1883,9 @@ impl Population {
         self.transfer(ctx.now, ctx.params, goods, &legs, Channel::Allocation);
         let mut water = 0.0;
         let mut known = Vec::new();
+        // Both households' members change: they see their options afresh (ADR-0011 §4).
+        self.members_changed(from);
+        self.members_changed(to);
         if let Some(x) = self.household_mut(from) {
             water = x.water_l * share;
             x.water_l -= water;
@@ -1724,6 +1952,7 @@ impl Population {
             settlement: natal.settlement,
             stores: vec![0.0; ctx.catalog.goods.len()],
             stores_at: ctx.now,
+            fuel_credit_kg: 0.0,
             water_l: 0.0,
             water_at: ctx.now,
             water_use_l: 0.0,

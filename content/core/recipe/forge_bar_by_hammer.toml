@@ -2,7 +2,8 @@
 # an hour and a half and 5 kg of charcoal a kilogram of bar against six hours and 8 kg by hand
 # (research 07-05 §2.3's 6-20 person-hours a kilogram by hand; a powered hammer and blast cut both,
 # 07-06 §4.1), 1 kWh of the wheel's work a kilogram. Its two hands are its crew: a missing one
-# idles it. Tuning values within the envelope.
+# idles it. Tuning values within the envelope. As by hand, the fifth of the bloom the bar does not
+# keep is hammered out as slag (ADR-0038 §2; 07-05 §1.1).
 kind = "recipe"
 id = "core:recipe/forge_bar_by_hammer"
 name = "Forge bar iron under a water hammer"
@@ -14,5 +15,5 @@ max_units = 0.0
 kwh_per_unit = 1.0
 tools = ["core:good/water_wheel", "core:good/tilt_hammer"]
 inputs = [{ good = "core:good/iron_bloom", amount = 1.25 }, { good = "core:good/charcoal", amount = 5.0 }]
-outputs = [{ good = "core:good/iron", amount = 1.0 }]
+outputs = [{ good = "core:good/iron", amount = 1.0 }, { good = "core:good/slag", amount = 0.25 }]
 session_inputs = []

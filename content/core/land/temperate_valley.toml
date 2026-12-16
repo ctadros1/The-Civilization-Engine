@@ -161,6 +161,11 @@ link_radius_m = 30.0             # 03-02 §1.6's 15-30 m setbacks: how far a lin
 capture_share = 0.1              # what of the soaked load reaches its receptors before decay
 min_gradient = 0.005             # the water table's least slope (03-02 §1.6's example: 0.01)
 drink_l_per_day = 3.0            # of the household's water each person drinks a day
+food_share = 0.55                # of an hour's shedding, what goes onto food its maker makes
+                                 # (ADR-0045 slice 4): calibrated so that a silent carrier of the
+                                 # core's heaviest silent shedder (dysentery, 200 doses a day)
+                                 # baking four hours for a meal 310 eat gives research 05-07 §2's
+                                 # 5.8 % luncheon attack rate (a NUDGE, plan §9)
 
 [groundwater]
 recharge_share = 0.5             # tuning: the research gives no partition for this landscape
@@ -431,6 +436,34 @@ half_rate_stock_per_ha = 10.0
 # new body takes a permanent id after the founders' and would move every later id in every world.
 stock_per_ha = [0.0, 30.0, 3.0, 0.0, 0.0]
 
+# What reaping leaves on a field (research 08-22, gleaning): the ears and grain dropped as the crop
+# is cut, bound and carried, laid down on the field's patch as it is reaped (`reaped`), and
+# gathered by anyone in reach who finds it worth the stooping, as the poor of a place gleaned.
+[[resource]]
+id = "gleanings"
+name = "Gleanings"
+good = "core:good/grain"
+unit_kg = 1.0
+discrete = false
+in_water = false
+range_patches = 1
+reaped = true
+# NUDGE (2026-11-19): about 1 kg an hour on fresh stubble (research 08-22 §3: derived from one
+# parish's 1787 estimate, highly uncertain), and half that once a patch holds 5 kg a hectare: a
+# field gleaned over leaves little worth stooping for. Design priors.
+max_rate_per_hour = 1.0
+half_rate_stock_per_ha = 5.0
+
+[resource.plant]
+# Nothing grows: its stock is only what reaping leaves.
+production_per_ha_yr = [0.0, 0.0, 0.0, 0.0, 0.0]
+# NUDGE (2026-11-19): what nobody gleans goes to birds, mice and sprouting in about a month, as
+# wild plant food left standing does (research 08-22 §2: the gleaning season ran from the carrying
+# until the stubble was grazed or ploughed, a few weeks at most). A design prior.
+loss_per_day = 0.03
+season = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+follows_water = false
+
 # Deposits: bodies in the ground, placed once from the seed and never renewed (ADR-0010 §1;
 # content API 18), beside the loose stone and flint above. The research says where they lie only
 # in words (03-05 §1.1-1.2): clay in floodplains and old channels, often under cover; stone where
@@ -592,3 +625,18 @@ application = 0.6
 # The least fall of its bed, metres a metre (research 11-12 §2.3: small earthen canals about
 # 0.05-0.2 %).
 min_gradient = 0.0005
+
+# A line of current (content API 202, M11a third part; ADR-0036 §3): direct current at 110 V
+# (Edison's systems of the 1880s, research 07-13 §5.2 E05), a copper conductor of about 35 mm² out
+# and back, 0.62 kg and 0.001 ohms a metre (0.017 ohm mm² a metre for copper), strung on poles at
+# half an hour's work a metre, passing 6 kW (design priors; the conductor carries more, the
+# voltage drop over a few hundred metres bounds it), and serving some forty years (a tuning
+# value). Nothing lays a line yet.
+[wire]
+good = "core:good/copper"
+good_kg_m = 0.62
+lay_h_m = 0.5
+rating_kw = 6.0
+voltage_v = 110.0
+ohm_per_m = 0.001
+life_years = 40.0

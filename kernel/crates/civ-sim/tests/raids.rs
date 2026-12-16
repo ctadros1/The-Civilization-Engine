@@ -312,6 +312,16 @@ fn a_band(sim: &mut Sim, a: PermanentId, b: PermanentId, n: usize, muster_hour: 
     id
 }
 
+/// A band set on taking: its people stand against whoever stands at the household until they
+/// have taken (the scene's matter is what follows a taking, not whether one is made).
+fn set_on_taking(sim: &mut Sim) {
+    sim.rules_mut_for_tests()
+        .expect("rules of its own")
+        .people
+        .bands
+        .will_band = 8.0;
+}
+
 #[test]
 fn a_band_musters_walks_to_the_household_meets_whoever_stands_and_comes_home() {
     use civ_agents::war::BandStage;
@@ -460,6 +470,7 @@ fn who_stayed_home_loses_regard_those_about_see_the_band_and_all_there_know_of_t
     use civ_agents::war::BandStage;
     use civ_agents::word::ClaimKind;
     let mut sim = two_villages(3, 30);
+    set_on_taking(&mut sim);
     sim.advance_minutes(DAY).expect("advances");
     let (a, b) = (sim.land().settlements[0].id, sim.land().settlements[1].id);
     let id = a_band(&mut sim, a, b, 5, 10);
@@ -788,6 +799,7 @@ fn under_a_law_against_raiding_a_raid_comes_before_the_raiders_own_gathering() {
     // led it.
     use civ_agents::polity::PolicyKind;
     let mut sim = two_villages(3, 30);
+    set_on_taking(&mut sim);
     sim.advance_minutes(DAY).expect("advances");
     let (a, b) = (sim.land().settlements[0].id, sim.land().settlements[1].id);
     let law = a_raid_law(&mut sim, a, PolicyKind::AgainstRaiding, None, None);
@@ -917,6 +929,7 @@ fn under_a_word_against_raiding_a_raid_comes_before_the_raiders_own_gathering() 
     // law that gave the word, as under a law against raiding; the word is kept in a save.
     use civ_agents::agreements::Clause;
     let mut sim = two_villages(3, 30);
+    set_on_taking(&mut sim);
     sim.advance_minutes(DAY).expect("advances");
     let (a, b) = (sim.land().settlements[0].id, sim.land().settlements[1].id);
     let (agreement, law) = a_word(&mut sim, a, b, vec![Clause::NoRaids { from: 0 }]);
@@ -1017,6 +1030,7 @@ fn a_word_binds_only_the_side_that_gave_it() {
     // goes before no gathering where no law against raiding is in force.
     use civ_agents::agreements::Clause;
     let mut sim = two_villages(3, 30);
+    set_on_taking(&mut sim);
     sim.advance_minutes(DAY).expect("advances");
     let (a, b) = (sim.land().settlements[0].id, sim.land().settlements[1].id);
     a_word(&mut sim, a, b, vec![Clause::NoRaids { from: 1 }]);
@@ -1065,4 +1079,342 @@ fn a_word_binds_only_the_side_that_gave_it() {
         !pop.order.cases.iter().any(|c| c.incident == incident),
         "nobody brought it: their own polity gave no word"
     );
+}
+
+/// A taking from the first household of `a` by an adult of the first other household of `from`,
+/// under a law against taking in force at `a` (its harshest bundle, which sends the one found
+/// from the valley), and a case for it brought before `a`'s gathering by an adult of the
+/// household taken from, every adult of `a` believing the taker took: the case's id, the taker
+/// and their household.
+fn a_case_against_taking(
+    sim: &mut Sim,
+    a: PermanentId,
+    from: PermanentId,
+) -> (u32, PermanentId, PermanentId) {
+    use civ_agents::polity::PolicyKind;
+    let law = a_raid_law(sim, a, PolicyKind::AgainstTaking, None, None);
+    let held = households_of(sim, a)[0];
+    let taker_hh = households_of(sim, from)
+        .into_iter()
+        .find(|&h| h != held && !adults_in(sim, h).is_empty())
+        .expect("another household with an adult");
+    let (case, taker) = a_case_against_taking_by(sim, a, law, taker_hh);
+    (case, taker, taker_hh)
+}
+
+/// The adults of household `h` now, in id order.
+fn adults_in(sim: &Sim, h: PermanentId) -> Vec<PermanentId> {
+    let (now, grown) = (sim.now(), sim.rules().people.family.independent_age);
+    let pop = sim.people();
+    let mut out: Vec<PermanentId> = pop
+        .household(h)
+        .expect("household")
+        .members
+        .iter()
+        .copied()
+        .filter(|&m| pop.person(m).is_some_and(|p| p.age_years(now) >= grown))
+        .collect();
+    out.sort_unstable();
+    out
+}
+
+/// As [`a_case_against_taking`], under law `law` of `a`, by the first adult of household
+/// `taker_hh`, wherever it lives: the case's id and the taker.
+fn a_case_against_taking_by(
+    sim: &mut Sim,
+    a: PermanentId,
+    law: PermanentId,
+    taker_hh: PermanentId,
+) -> (u32, PermanentId) {
+    use civ_agents::crime::{Case, CaseStage};
+    let held = households_of(sim, a)[0];
+    let day = sim.now().day_index();
+    let now = sim.now();
+    let taker = adults_in(sim, taker_hh)[0];
+    let by = adults_in(sim, held)[0];
+    let at_a = adults_at(sim, a);
+    let from = sim
+        .people()
+        .household(taker_hh)
+        .and_then(|x| x.settlement)
+        .expect("the taker lives in a settlement");
+    let pop = sim.people_mut_for_tests();
+    let across = (from != a).then_some(from);
+    let (incident, case) = {
+        let order = &mut pop.order;
+        let incident = order.incidents.last().map_or(1, |i| i.id + 1);
+        order.incidents.push(Incident {
+            id: incident,
+            at: now,
+            actor: taker,
+            actor_household: taker_hh,
+            target: held,
+            place: (0.0, 0.0),
+            outcome: Outcome::Taken,
+            goods: Vec::new(),
+            kcal: 5_000.0,
+            seen_by: vec![by],
+            noticed: true,
+            food_days: f32::NAN,
+            richer: f32::NAN,
+            across,
+        });
+        order.amounts.push(KnownAmount {
+            household: held,
+            incident,
+            kcal: 5_000.0,
+            lost: true,
+            day,
+        });
+        let case = order.cases.last().map_or(1, |c| c.id + 1);
+        order.cases.push(Case {
+            id: case,
+            incident,
+            settlement: a,
+            law,
+            accuser: held,
+            by,
+            accused: taker,
+            accused_household: taker_hh,
+            kcal: 5_000.0,
+            leads: vec![by],
+            opened: day,
+            stage: CaseStage::Open,
+            heard: None,
+            eligible: 0,
+            stances: Vec::new(),
+            exiled: false,
+            forum: None,
+            challenge: None,
+            tags: 0,
+            departed: None,
+            loan: None,
+            building: None,
+        });
+        (incident, case)
+    };
+    sim.with_ctx_for_tests(|pop, ctx| {
+        for &holder in &at_a {
+            pop.come_to_believe_for_tests(
+                ctx,
+                Belief {
+                    holder,
+                    incident,
+                    taker: Some(taker),
+                    source: Source::Told,
+                    from: Some(by),
+                    origin: Some(by),
+                    day,
+                },
+            );
+        }
+    });
+    (case, taker)
+}
+
+/// Every adult living in settlement `s` now, in id order.
+fn adults_at(sim: &Sim, s: PermanentId) -> Vec<PermanentId> {
+    let (now, grown) = (sim.now(), sim.rules().people.family.independent_age);
+    let pop = sim.people();
+    let mut out: Vec<PermanentId> = pop
+        .people
+        .iter()
+        .filter(|(_, p)| p.age_years(now) >= grown)
+        .filter(|(_, p)| pop.household(p.household).and_then(|x| x.settlement) == Some(s))
+        .map(|(_, p)| p.id)
+        .collect();
+    out.sort_unstable();
+    out
+}
+
+/// Polity `s`'s gathering hears case `case` now, every adult living there coming: the case and
+/// the chronicle's words of its hearing.
+fn heard_at(sim: &mut Sim, s: PermanentId, case: u32) -> (civ_agents::crime::Case, String) {
+    let pi = sim
+        .people()
+        .polities
+        .iter()
+        .position(|p| p.settlement == s)
+        .expect("its polity");
+    let heard = adults_at(sim, s);
+    sim.with_ctx_for_tests(|pop, ctx| pop.hear_case_for_tests(ctx, pi, &heard, case));
+    let c = sim
+        .people()
+        .order
+        .cases
+        .iter()
+        .find(|c| c.id == case)
+        .cloned()
+        .expect("the case");
+    let words = sim
+        .people()
+        .chronicle
+        .iter()
+        .rev()
+        .find(|e| e.kind == civ_agents::ChronicleKind::CaseHeard && e.people.contains(&c.accused))
+        .map(|e| e.name.clone())
+        .expect("the hearing is told");
+    (c, words)
+}
+
+#[test]
+fn a_case_against_one_of_another_settlement_is_heard_and_binds_nobody_there() {
+    // §8 36, sixteenth (ADR-0023 §2, M6c slice BI: "their gathering may hear a case against an
+    // outsider, but its finding binds nobody there"). A household of `a` brings a case against
+    // one of `b` who took from it: `a`'s gathering hears it and finds, and the taker's household
+    // owes what the law imposes; but the gathering cannot send from the valley one who does not
+    // live in it. Before the fix every such case lapsed "no longer lived there", though the
+    // accused had never lived there.
+    use civ_agents::crime::{CaseStage, CaseTags};
+    let mut sim = two_villages(3, 30);
+    sim.advance_minutes(DAY).expect("advances");
+    let (a, b) = (sim.land().settlements[0].id, sim.land().settlements[1].id);
+    let (case, taker, taker_hh) = a_case_against_taking(&mut sim, a, b);
+    let (c, words) = heard_at(&mut sim, a, case);
+    assert_ne!(
+        c.stage,
+        CaseStage::Lapsed,
+        "a case against one who never lived there is heard: {words}"
+    );
+    assert!(
+        c.tags & CaseTags::OUTSIDER != 0,
+        "heard as an outsider's: {c:?}"
+    );
+    assert_eq!(c.stage, CaseStage::Found, "{words}; {c:?}");
+    // The finding is owed by the taker's household, of the other settlement.
+    let pop = sim.people();
+    let owed: Vec<_> = pop
+        .order
+        .obligations
+        .iter()
+        .filter(|o| o.case == Some(case))
+        .collect();
+    assert!(!owed.is_empty(), "the law's bundle is owed: {words}");
+    assert!(owed.iter().all(|o| o.debtor == taker_hh), "{owed:?}");
+    // The bundle sends the one found from the valley, but not one who does not live in it.
+    assert!(!c.exiled, "{c:?}");
+    assert!(pop.person(taker).is_some(), "the outsider is not sent away");
+    assert!(
+        pop.records.get(&taker).is_some_and(|r| r.left.is_none()),
+        "{:?}",
+        pop.records.get(&taker)
+    );
+    assert_eq!(
+        pop.household(taker_hh).and_then(|x| x.settlement),
+        Some(b),
+        "the taker still lives where they did"
+    );
+}
+
+#[test]
+fn a_case_against_one_who_has_since_left_the_settlement_lapses() {
+    // The other side of §8 36, sixteenth: one who lived in `a` when the case was brought, and
+    // whose household has since moved to `b`, is no longer there to be heard; the case lapses
+    // "no longer lived there", as it did before.
+    use civ_agents::crime::CaseStage;
+    let mut sim = two_villages(3, 30);
+    sim.advance_minutes(DAY).expect("advances");
+    let (a, b) = (sim.land().settlements[0].id, sim.land().settlements[1].id);
+    let (case, taker, taker_hh) = a_case_against_taking(&mut sim, a, a);
+    sim.advance_minutes(60).expect("advances");
+    sim.with_ctx_for_tests(|pop, ctx| pop.relocate_for_tests(ctx, taker_hh, b));
+    let pop = sim.people();
+    assert_eq!(
+        pop.person(taker)
+            .and_then(|p| pop.household(p.household))
+            .and_then(|x| x.settlement),
+        Some(b),
+        "the taker's household lives in `b` now"
+    );
+    let (c, words) = heard_at(&mut sim, a, case);
+    assert_eq!(c.stage, CaseStage::Lapsed, "{words}");
+    assert!(words.contains("no longer lived there"), "{words}");
+}
+
+/// Three villages of `band`, founded apart and unknown to each other, with a fixed identity.
+fn three_villages(seed: u64, band: u32) -> Sim {
+    Sim::create_for_tests(
+        &NewWorld {
+            name: "Neighbours".to_owned(),
+            seed,
+            preset_id: PRESET.to_owned(),
+            size_cells: 768,
+            band_size: band,
+            neighbours: vec![band, band],
+            neighbours_known: false,
+            regime_id: String::new(),
+        },
+        content(),
+        [7; 16],
+    )
+    .expect("generates")
+}
+
+#[test]
+fn a_case_is_heard_by_where_the_accused_lived_from_the_day_it_was_brought() {
+    // §8 36, sixteenth, by its residences: the accused is no longer there to be heard only if
+    // they lived in the gathering's settlement when the case was brought, or came there since,
+    // and live there no longer; anyone else is heard as one of another settlement. One who moved
+    // out of `a` the day before the case was brought is heard as an outsider; one of `b` who came
+    // to `a` after it was brought and went back is gone; one of `b` who moved to `c` since, and
+    // never lived in `a`, is still heard as an outsider.
+    use civ_agents::crime::{CaseStage, CaseTags};
+    use civ_agents::polity::PolicyKind;
+    let mut sim = three_villages(3, 30);
+    sim.advance_minutes(DAY).expect("advances");
+    let [a, b, c] = [0, 1, 2].map(|i| sim.land().settlements[i].id);
+    let law = a_raid_law(&mut sim, a, PolicyKind::AgainstTaking, None, None);
+    let held = households_of(&sim, a)[0];
+    let with_adults = |sim: &Sim, s: PermanentId| -> Vec<PermanentId> {
+        households_of(sim, s)
+            .into_iter()
+            .filter(|&h| h != held && !adults_in(sim, h).is_empty())
+            .collect()
+    };
+    let household_of =
+        |sim: &Sim, p: PermanentId| sim.people().person(p).map(|p| p.household).expect("lives");
+    let move_to = |sim: &mut Sim, h: PermanentId, to: PermanentId| {
+        sim.with_ctx_for_tests(|pop, ctx| pop.relocate_for_tests(ctx, h, to));
+    };
+    // Left `a` for `b` a day before the case was brought.
+    let left = adults_in(&sim, with_adults(&sim, a)[0])[0];
+    let from_a = household_of(&sim, left);
+    move_to(&mut sim, from_a, b);
+    sim.advance_minutes(DAY).expect("advances");
+    let left_hh = household_of(&sim, left);
+    let (before, _) = a_case_against_taking_by(&mut sim, a, law, left_hh);
+    // Two households of `b`, cases against each brought today.
+    let of_b: Vec<PermanentId> = with_adults(&sim, b)
+        .into_iter()
+        .filter(|&h| h != left_hh)
+        .collect();
+    let (came, came_taker) = a_case_against_taking_by(&mut sim, a, law, of_b[0]);
+    let (away, away_taker) = a_case_against_taking_by(&mut sim, a, law, of_b[1]);
+    sim.advance_minutes(60).expect("advances");
+    let (came_hh, away_hh) = (
+        household_of(&sim, came_taker),
+        household_of(&sim, away_taker),
+    );
+    move_to(&mut sim, came_hh, a);
+    move_to(&mut sim, away_hh, c);
+    sim.advance_minutes(60).expect("advances");
+    let came_hh = household_of(&sim, came_taker);
+    move_to(&mut sim, came_hh, b);
+    let lives_in = |sim: &Sim, p: PermanentId| {
+        sim.people()
+            .household(household_of(sim, p))
+            .and_then(|x| x.settlement)
+    };
+    assert_eq!(lives_in(&sim, left), Some(b));
+    assert_eq!(lives_in(&sim, came_taker), Some(b));
+    assert_eq!(lives_in(&sim, away_taker), Some(c));
+    let (heard, words) = heard_at(&mut sim, a, before);
+    assert_eq!(heard.stage, CaseStage::Found, "left before: {words}");
+    assert!(heard.tags & CaseTags::OUTSIDER != 0, "{heard:?}");
+    let (heard, words) = heard_at(&mut sim, a, came);
+    assert_eq!(heard.stage, CaseStage::Lapsed, "came and went: {words}");
+    assert!(words.contains("no longer lived there"), "{words}");
+    let (heard, words) = heard_at(&mut sim, a, away);
+    assert_eq!(heard.stage, CaseStage::Found, "moved elsewhere: {words}");
+    assert!(heard.tags & CaseTags::OUTSIDER != 0, "{heard:?}");
 }

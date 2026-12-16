@@ -334,8 +334,10 @@ impl Population {
             receipt: None,
             allotted: None,
         });
+        let settlement = self.household(keeper).and_then(|h| h.settlement);
         ctx.land.buildings.push(Building {
             polity: Some(self.polities[pi].id),
+            settlement,
             ..Building::new(id, keeper, plot, spec, ctx.now)
         });
         if let Some(s) = self.polities[pi].raises.iter_mut().find(|s| s.0 == law) {
@@ -463,7 +465,7 @@ impl Population {
         if ctx.land.buildings[bi].finished() {
             return;
         }
-        let Some(needs) = self.needs_of(&ctx.land.buildings[bi], def, 0.0) else {
+        let Some(needs) = self.needs_of(&ctx.land.buildings[bi], def, || 0.0) else {
             return;
         };
         let carry = ctx.params.household.carry_kg;

@@ -706,6 +706,7 @@ impl Sim {
             id,
             body,
             taken_kg: 0.0,
+            removed_kg: 0.0,
         });
         let nearest = self
             .land
@@ -734,6 +735,63 @@ impl Sim {
         );
         self.dirty = true;
         Ok(id)
+    }
+
+    /// The observer takes what is left in deposit `id` out of the ground (god tool, ADR-0010 §1,
+    /// amended 2026-12-03). The body stays, with nothing left in it, so pits, heaps, what people
+    /// know of it and the chronicle keep their references; a pit on it yields nothing more, as at
+    /// a body people worked out. One recorded influence, told in the chronicle with the kilograms.
+    /// Returns the influence's number. Refused for an id that is not a body and for a body
+    /// already empty.
+    pub fn remove_deposit(&mut self, id: civ_core::PermanentId) -> Result<u32, String> {
+        let i = self
+            .land
+            .deposits
+            .iter()
+            .position(|d| d.id == id)
+            .ok_or_else(|| format!("there is no deposit {id}"))?;
+        let d = self.land.deposits[i];
+        let left = d.left_kg();
+        if left <= 0.0 {
+            return Err("that deposit has nothing left in it to remove".to_owned());
+        }
+        self.land.deposits[i].removed_kg += left;
+        let at = (
+            (d.body.at_cm.0 as f64 / 100.0) as f32,
+            (d.body.at_cm.1 as f64 / 100.0) as f32,
+        );
+        let nearest = self.land.settlements.iter().min_by(|a, b| {
+            let d = |s: &civ_land::Settlement| (s.hearth_m.0 - at.0).hypot(s.hearth_m.1 - at.1);
+            d(a).total_cmp(&d(b))
+        });
+        let what = self
+            .rules
+            .catalog
+            .goods
+            .get(usize::from(d.body.good))
+            .map_or_else(|| "a deposit".to_owned(), |g| g.name.to_lowercase());
+        let near = nearest.map_or_else(|| "there".to_owned(), |s| format!("near {}", s.name));
+        let words = format!("{left:.0} kg of {what} left {near}");
+        let settlement = nearest.map(|s| s.id);
+        let now = self.now();
+        let kg = left.round().min(f64::from(u32::MAX)) as u32;
+        let record = self.people.influences.add(
+            now,
+            civ_agents::influence::InfluenceKind::DepositRemoved,
+            id,
+            kg,
+        );
+        self.people.chronicle_push(
+            now,
+            civ_agents::history::ChronicleKind::DepositRemoved,
+            Vec::new(),
+            settlement,
+            Some(at),
+            f64::from(record),
+            words,
+        );
+        self.dirty = true;
+        Ok(record)
     }
 
     /// The observer sends `families` families to the world's first settlement, for runs of
@@ -1217,6 +1275,24 @@ impl Sim {
         self.people.every_adult_deliberates = !on;
     }
 
+    /// Sets how notables choose their moves (ADR-0039 §3): rules alone, answers read back from
+    /// saved ones, or a provider the host owns. A session setting, never saved: a loaded world
+    /// is rule-only until set.
+    pub fn set_deliberation(&mut self, mode: civ_agents::deliberation::DeliberationMode) {
+        self.people.deliberation.mode = mode;
+    }
+
+    /// How notables choose their moves now (ADR-0039 §3).
+    pub fn deliberation(&self) -> &civ_agents::deliberation::DeliberationMode {
+        &self.people.deliberation.mode
+    }
+
+    /// The model's answers saved so far (ADR-0039 §4), for replay with
+    /// [`civ_agents::deliberation::DeliberationMode::Recorded`].
+    pub fn saved_answers(&self) -> &civ_agents::deliberation::Answers {
+        &self.people.deliberation.answers
+    }
+
     /// Redraws the scheduler's tie-break stream from `seed` (with the world's seed), so that the
     /// events of an instant from now on fall in another order: a test's hook for several lives of
     /// one world from one save (ADR-0011 §5, Gate B). A world never does it.
@@ -1382,6 +1458,15 @@ impl Sim {
         &mut self.land
     }
 
+    /// The map, to set up ground for a test (a ridge raised, ground levelled). Nothing derived from
+    /// it is rebuilt: the walking grid, drainage and water keep what they were made from, so a test
+    /// that goes on living, or saves, puts the map back as it was first.
+    #[doc(hidden)]
+    pub fn map_mut_for_tests(&mut self) -> &mut WorldMap {
+        self.people.forget_derived();
+        Arc::make_mut(&mut self.map)
+    }
+
     /// A fresh permanent id, for something a test sets up by hand (a firm, say).
     #[doc(hidden)]
     pub fn allocate_id_for_tests(&mut self) -> civ_core::PermanentId {
@@ -1436,6 +1521,7 @@ impl Sim {
         }
         let mut b = civ_land::Building {
             stage,
+            settlement: self.people.household(household).and_then(|h| h.settlement),
             ..civ_land::Building::new(id, household, plot, spec, now)
         };
         if let Ok(e) = civ_grammar::expand(&b.spec, &def.rules) {
@@ -1484,6 +1570,43 @@ impl Sim {
                 .schedule(at, PHASE_AGENT, SimEvent::Agent(event));
         }
         self.dirty = true;
+    }
+
+    /// What each household working a field would hire of field work now
+    /// ([`Population::field_hire`]), by household, oldest id first: for the observer's fields
+    /// (wire 1.115). Read only: the context is only lent by shared reference, so nothing changes,
+    /// nothing is scheduled and the world is not marked dirty. It takes `&mut self` only because
+    /// a context holds the land and the id counter mutably.
+    pub fn field_hire_offers(&mut self) -> Vec<(civ_core::PermanentId, civ_agents::FieldHire)> {
+        let mut households: Vec<civ_core::PermanentId> =
+            self.land.fields.iter().map(|f| f.household).collect();
+        households.sort_unstable();
+        households.dedup();
+        if households.is_empty() {
+            return Vec::new();
+        }
+        let now = self.now();
+        let approx = self.approximations_now();
+        let mut pending = Vec::new();
+        let ctx = Ctx {
+            now,
+            seed: self.meta.seed,
+            map: &self.map,
+            nav: &self.nav,
+            land: &mut self.land,
+            land_params: &self.rules.land,
+            params: &self.rules.people,
+            catalog: &self.rules.catalog,
+            regime: &self.regime,
+            ids: &mut self.ids,
+            schedule: &mut pending,
+            approx,
+        };
+        let people = &self.people;
+        households
+            .into_iter()
+            .filter_map(|h| people.field_hire(&ctx, h).map(|o| (h, o)))
+            .collect()
     }
 
     /// Runs `f` on the people with a context for now, as a day's events would (for a test that
@@ -1550,6 +1673,75 @@ impl Sim {
                 approx,
             };
             self.people.exile_for_tests(&mut ctx, person);
+        }
+        for (at, event) in pending {
+            let _ = self
+                .scheduler
+                .schedule(at, PHASE_AGENT, SimEvent::Agent(event));
+        }
+        self.dirty = true;
+    }
+
+    /// `mother` gives birth now (for a test that needs a birth into her household at a given
+    /// instant; see [`Population::give_birth_for_tests`]). The child, if one was born.
+    #[doc(hidden)]
+    pub fn give_birth_for_tests(
+        &mut self,
+        mother: civ_core::PermanentId,
+    ) -> Option<civ_core::PermanentId> {
+        let now = self.now();
+        let approx = self.approximations_now();
+        let mut pending = Vec::new();
+        let child = {
+            let mut ctx = Ctx {
+                now,
+                seed: self.meta.seed,
+                map: &self.map,
+                nav: &self.nav,
+                land: &mut self.land,
+                land_params: &self.rules.land,
+                params: &self.rules.people,
+                catalog: &self.rules.catalog,
+                regime: &self.regime,
+                ids: &mut self.ids,
+                schedule: &mut pending,
+                approx,
+            };
+            self.people.give_birth_for_tests(&mut ctx, mother)
+        };
+        for (at, event) in pending {
+            let _ = self
+                .scheduler
+                .schedule(at, PHASE_AGENT, SimEvent::Agent(event));
+        }
+        self.dirty = true;
+        child
+    }
+
+    /// `woman` and `man` marry now and settle as a couple does (for a test that needs a marriage,
+    /// and someone moving between households, at a given instant; see
+    /// [`Population::marry_for_tests`]).
+    #[doc(hidden)]
+    pub fn marry_for_tests(&mut self, woman: civ_core::PermanentId, man: civ_core::PermanentId) {
+        let now = self.now();
+        let approx = self.approximations_now();
+        let mut pending = Vec::new();
+        {
+            let mut ctx = Ctx {
+                now,
+                seed: self.meta.seed,
+                map: &self.map,
+                nav: &self.nav,
+                land: &mut self.land,
+                land_params: &self.rules.land,
+                params: &self.rules.people,
+                catalog: &self.rules.catalog,
+                regime: &self.regime,
+                ids: &mut self.ids,
+                schedule: &mut pending,
+                approx,
+            };
+            self.people.marry_for_tests(&mut ctx, woman, man);
         }
         for (at, event) in pending {
             let _ = self
@@ -1747,16 +1939,19 @@ impl Sim {
                         // The day that just ended is complete.
                         land.advance_to_day(&rules.land, map, at.day_index() - 1);
                         // Boats, carts and wagons age a day; those past use are gone (M8b slices
-                        // CO and CP, M10b slice DV).
+                        // CO and CP, M10b slice DV). A boat or cart being made ages too once its
+                        // household is no more (backlog D, eleventh item); a wagon stays with
+                        // its line.
                         let vehicles = &rules.catalog.vehicles;
                         let life = |v: u16| {
                             vehicles
                                 .get(usize::from(v))
                                 .map_or(1.0, civ_agents::params::VehicleDef::life_days)
                         };
-                        land.boats.age(life);
-                        land.carts.age(life);
-                        land.wagons.age(life);
+                        let nobodys = |owner| people.household(owner).is_none();
+                        land.boats.age(life, nobodys);
+                        land.carts.age(life, nobodys);
+                        land.wagons.age(life, |_| false);
                         refresh_nav(nav, map, rules, land);
                         let mut ctx = Ctx {
                             now: at,

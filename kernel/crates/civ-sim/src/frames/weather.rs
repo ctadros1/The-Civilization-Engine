@@ -143,6 +143,9 @@ pub fn day_weather<'a>(
     let usual = sim.land.climatology.fuel_moisture_mean;
     let wind = fbb.create_string(&wind_words(&w.today, usual));
     let t = &w.today;
+    // Whether today's fuel is too damp to catch, by the fire's own rule (wire 1.122).
+    let fire = &sim.rules.people.fire;
+    let too_damp = t.fuel_moisture.is_finite() && !fire.catches_at(f64::from(t.fuel_moisture));
     wire::DayWeather::create(
         fbb,
         &wire::DayWeatherArgs {
@@ -160,6 +163,8 @@ pub fn day_weather<'a>(
             fuel_moisture: t.fuel_moisture,
             fuel_usual: usual as f32,
             wind_words: Some(wind),
+            fuel_extinction: fire.extinction_moisture as f32,
+            fuel_too_damp: too_damp,
         },
     )
 }

@@ -74,11 +74,20 @@ export async function demoPage(
 }
 
 /**
+ * The world identity a test's world is made with unless it names its own. The identity orders the
+ * events of an instant, so a world made without one draws a fresh one and lives a different life
+ * each run; a test asserting what emerges was then left to chance (chain 47063502998,
+ * 2026-12-03). With one identity, each test's world is the same every run.
+ */
+export const TEST_IDENTITY = "fc93fe8711a5b61bb38d2b7a54e04d02";
+
+/**
  * Makes a world with `civ-host new` in `saves` (for example lived some days), and waits up to
- * `timeoutMs`.
+ * `timeoutMs`. The world is made with [`TEST_IDENTITY`] unless `args` names an `--identity`.
  */
 export function makeWorld(saves: string, args: string[], timeoutMs = 120_000): void {
-  const done = spawnSync(hostBinary(), ["new", "--saves", saves, ...args], {
+  const identity = args.includes("--identity") ? [] : ["--identity", TEST_IDENTITY];
+  const done = spawnSync(hostBinary(), ["new", "--saves", saves, ...args, ...identity], {
     cwd: repo,
     encoding: "utf8",
     timeout: timeoutMs,
@@ -100,6 +109,23 @@ export function makeWorkshopWorld(saves: string): void {
   );
   if (done.status !== 0) {
     throw new Error(`workshop_world failed (${done.status}):\n${done.stdout}\n${done.stderr}`);
+  }
+}
+
+/**
+ * Makes a village whose walkers waited at its palisade's gates in `saves`, with the `wait_world`
+ * example of civ-sim (a village this small never waits a quarter of an hour at its own gates'
+ * pace, so the example slows them for two days, as `tests/bottlenecks.rs` does), and waits.
+ * Needs cargo.
+ */
+export function makeWaitWorld(saves: string): void {
+  const done = spawnSync(
+    "cargo",
+    ["run", "--release", "--quiet", "-p", "civ-sim", "--example", "wait_world", "--", saves],
+    { cwd: path.join(repo, "kernel"), encoding: "utf8", timeout: 600_000 },
+  );
+  if (done.status !== 0) {
+    throw new Error(`wait_world failed (${done.status}):\n${done.stdout}\n${done.stderr}`);
   }
 }
 

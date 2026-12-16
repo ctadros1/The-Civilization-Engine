@@ -17,7 +17,7 @@ use crate::params::{LandHolder, LandUse, RegimeDef, Succession};
 /// threshed and no work begun on its next crop, so a crop and the work put into it stay with the
 /// household that did it.
 pub(super) fn between_crops(f: &Field) -> bool {
-    f.stage == FieldStage::Fallow && f.sheaves_kg <= 0.0 && f.work_h <= 0.0
+    f.stage == FieldStage::Fallow && f.unthreshed_kg() <= 0.0 && f.work_h <= 0.0
 }
 
 fn distance_m(a: (f32, f32), b: (f32, f32)) -> f64 {
@@ -59,7 +59,122 @@ fn divide(areas: &[f64], heirs: usize) -> Vec<usize> {
     out
 }
 
+/// Whether a field worked only for the standing crop of a household that moved away is done
+/// with: its crop is in, or lost, and the field lies between crops. It is then left as that
+/// household's (`left_by`), as it would have been had the household left it bare: who works it
+/// next is the regime's, at the settlement's next review (ADR-0007 §2). Returns whether it was.
+pub(super) fn crop_brought_in(f: &mut Field) -> bool {
+    match f.left_by {
+        Some(left) if between_crops(f) => {
+            f.household = left;
+            f.left_by = None;
+            true
+        }
+        _ => false,
+    }
+}
+
 impl Population {
+    /// A crop left standing by a household that is no more, with no heir to take it with the
+    /// field (`succeed`): once it is ripe, what it would give is left on the ground as gleanings
+    /// for anyone in reach (research 08-22 §1: what the harvest leaves is the poor's; 05-06 §1.4,
+    /// §5.3: a household comes back to reap only with surviving property rights, which one no
+    /// more has not), and the field lies between crops for the regime's next review. Those of the
+    /// settlement nearest know it stands there, as they know any place's yield. A household that
+    /// moved away keeps its crop (`crops_go_with`), and one that inherits a field its crop.
+    pub(super) fn crops_left_standing(&mut self, ctx: &mut Ctx) {
+        let day = ctx.now.day_index();
+        // Who would know each, what they would have seen, and how long they remember it.
+        type Seen = (PermanentId, (u16, u32, f64, f64, i64), f64);
+        let mut seen: Vec<Seen> = Vec::new();
+        for fi in 0..ctx.land.fields.len() {
+            let f = &ctx.land.fields[fi];
+            if f.stage != FieldStage::Sown || self.household(f.household).is_some() {
+                continue;
+            }
+            let Some(crop) = ctx.catalog.crops.get(usize::from(f.crop)) else {
+                continue;
+            };
+            if day < f.ripe_day(crop) {
+                continue;
+            }
+            let Some(r) = ctx
+                .land_params
+                .resources
+                .iter()
+                .position(|res| res.reaped && res.good == crop.good)
+            else {
+                continue;
+            };
+            let allow = ctx.land.allowance(ctx.land_params, f, crop);
+            let (_, kg, _) = f.harvest_kg(crop, day, allow);
+            let at = f.rect.centre_m();
+            let p = ctx.land.patches.of_point(at.0, at.1);
+            let unit = ctx.land_params.resources[r].unit_kg.max(1e-9);
+            if let Some(stock) = ctx.land.stocks.get_mut(r).and_then(|s| s.get_mut(p)) {
+                *stock += (kg / unit) as f32;
+            }
+            let f = &mut ctx.land.fields[fi];
+            f.stage = FieldStage::Fallow;
+            f.work_h = 0.0;
+            (f.sheaves_kg, f.home_kg) = (0.0, 0.0);
+            f.stage_since = ctx.now;
+            self.fields_moved();
+            // Who would know: the households of the settlement whose hearth is nearest.
+            let Some(s) = ctx
+                .land
+                .settlements
+                .iter()
+                .filter(|s| s.abandoned.is_none())
+                .min_by(|a, b| distance_m(a.hearth_m, at).total_cmp(&distance_m(b.hearth_m, at)))
+                .map(|s| s.id)
+            else {
+                continue;
+            };
+            let Some(knower) = self
+                .households
+                .iter()
+                .find(|(_, x)| x.settlement == Some(s) && !x.members.is_empty())
+                .map(|(_, x)| x.id)
+            else {
+                continue;
+            };
+            let range = ctx.land_params.resources[r].range_patches;
+            let centre = super::block_centre(&ctx.land.patches, range, p);
+            let units = ctx
+                .land
+                .yield_around(ctx.land_params, r, centre as usize, 1.0, 1.0);
+            let memory = ctx.land_params.resources[r].memory_days();
+            seen.push((knower, (r as u16, centre, units, 1.0, day), memory));
+        }
+        for (knower, s, memory) in seen {
+            self.remember_patch(knower, s, None, memory);
+        }
+    }
+
+    /// Household `from` moves to another settlement as household `to` (ADR-0018 §5): the fields
+    /// it works with a crop standing or sheaves waiting go with it for that crop alone (research
+    /// 05-06 §1.4, §5.3: migrants return to reap, with surviving property rights; 08-09 §1.1:
+    /// the right to take a crop is distinct from holding the ground). A crop and the work put
+    /// into it stay with those who did it, as they do at a review (`between_crops`); whether
+    /// they walk back to reap it is weighed as any field work is, the walk counted. Who holds
+    /// the ground does not change, and once the crop is in the field is left as `from`'s.
+    pub(super) fn crops_go_with(&mut self, ctx: &mut Ctx, from: PermanentId, to: PermanentId) {
+        let mut moved = false;
+        for f in ctx.land.fields.iter_mut().filter(|f| {
+            f.household == from
+                && (f.stage == FieldStage::Sown
+                    || (f.stage == FieldStage::Reaped && f.unthreshed_kg() > 0.0))
+        }) {
+            f.left_by = f.left_by.or(Some(from));
+            f.household = to;
+            moved = true;
+        }
+        if moved {
+            self.fields_moved();
+        }
+    }
+
     /// What is wrong with who holds and works the land of `land` under `regime` (nothing, in a
     /// sound world; ADR-0007 §2, §3): every holder is a settlement of the world or a household
     /// that was once in it (`next_id` is the next id to be allocated), of the kind the regime
@@ -101,6 +216,20 @@ impl Population {
                             f.id, regime.name
                         ));
                     }
+                }
+            }
+            // A field worked for a crop come back for is left once the crop is in.
+            if let Some(left) = f.left_by {
+                if left == f.household {
+                    out.push(format!(
+                        "field {} was left by the household working it",
+                        f.id
+                    ));
+                } else if between_crops(f) {
+                    out.push(format!(
+                        "field {} is still worked for household {left}'s crop, which is in",
+                        f.id
+                    ));
                 }
             }
             if let Some(lease) = f.lease {
@@ -153,7 +282,7 @@ impl Population {
     /// Under allocation by need, a field whose household is no more; under holders, ground whose
     /// holder is no household of the living (it left, died out with no heir, or the ground went
     /// back to the settlement).
-    fn vacant(&self, regime_use: LandUse, f: &Field) -> bool {
+    pub(super) fn vacant(&self, regime_use: LandUse, f: &Field) -> bool {
         match regime_use {
             LandUse::Need => self.household(f.household).is_none(),
             LandUse::Holder => match f.holder {
@@ -377,7 +506,7 @@ impl Population {
             .map(|(i, _)| i)
             .collect();
         let held: f64 = own.iter().map(|&i| ctx.land.fields[i].rect.area_ha()).sum();
-        own.retain(|&i| ctx.land.fields[i].sheaves_kg <= 0.0);
+        own.retain(|&i| ctx.land.fields[i].unthreshed_kg() <= 0.0);
         own.sort_by(|&a, &b| {
             let (fa, fb) = (&ctx.land.fields[a], &ctx.land.fields[b]);
             distance_m(fa.rect.centre_m(), home)

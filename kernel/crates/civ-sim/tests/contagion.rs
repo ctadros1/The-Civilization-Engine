@@ -805,8 +805,27 @@ fn the_incidents_list_every_case_and_an_outbreak_s_page_traces_the_well_its_wate
     // what the polity did, whether or not anyone still suspects it.
     {
         use civ_agents::polity::{IssueKind, Law, LawStatus, Outcome as Decided, PolicyKind};
+        // The river nearest the household's home, where no well is dug and no spring rises.
         let (home, _) = household(&sim, h);
-        let elsewhere = cell_of(sim.map(), home) as u32;
+        let (w, cs) = (sim.map().width, sim.map().cell_size_m);
+        let elsewhere = (0..sim.map().water.len())
+            .filter(|&c| sim.map().water[c] == civ_world::WATER_RIVER)
+            .filter(|&c| sim.land().wells.list.iter().all(|x| x.cell as usize != c))
+            .filter(|&c| {
+                let p = sim.land().patches.of_cell(c, w);
+                sim.land().water.aquifer.seep[p].is_none_or(|(s, _)| s as usize != c)
+            })
+            .min_by(|&a, &b| {
+                let d = |c: usize| {
+                    let (x, y) = (
+                        ((c as u32 % w) as f32 + 0.5) * cs,
+                        ((c as u32 / w) as f32 + 0.5) * cs,
+                    );
+                    (x - home.0).hypot(y - home.1)
+                };
+                d(a).total_cmp(&d(b))
+            })
+            .expect("a river") as u32;
         let policy = sim
             .rules()
             .catalog
@@ -977,6 +996,70 @@ fn the_water_lens_reads_each_home_s_nearest_water_and_the_days_its_people_drew_w
     assert!(coverage::coverage_response(&sim, None, 9).is_none());
 }
 
+/// The well's household, under a rule keeping new homes thirty metres from open wells (M8c slice
+/// CW, ADR-0030 §6), its people going nowhere from home, so it seeks a plot about its home alone,
+/// beside its own well: it lays its home on clear ground farther afield that keeps the rule, as a
+/// first home is laid when nothing is clear near, rather than on ground near that breaks it. A plot
+/// breaking a rule its builders keep is laid only where none it seeks keeps it. Before, ground near
+/// its old point breaking the rule was taken before ground farther afield keeping it was sought,
+/// and a plot breaking it about one point was weighed against plots keeping it about others.
+#[test]
+fn a_home_breaks_a_siting_rule_only_where_no_ground_it_seeks_keeps_it() {
+    let (mut sim, owner, well) = an_open_well();
+    let k = sim
+        .rules()
+        .catalog
+        .policies
+        .iter()
+        .position(|d| d.id == "core:policy/works_wrought_wells")
+        .expect("the rule") as u16;
+    let settlement = sim
+        .people()
+        .household(owner)
+        .and_then(|x| x.settlement)
+        .expect("settled");
+    let pi = sim
+        .people()
+        .polities
+        .iter()
+        .position(|p| p.holds(Some(settlement)))
+        .expect("its polity");
+    let (_, members) = household(&sim, owner);
+    sim.with_ctx_for_tests(|pop, ctx| pop.enact_rule_for_tests(ctx, pi, k, members[0]));
+    let kept = sim.with_ctx_for_tests(|pop, ctx| pop.rules_kept_for_tests(ctx, owner));
+    assert_eq!(kept.midden_from, Some(30.0), "{kept:?}");
+    let rect = sim.land().wells.get(well).expect("the well").rect;
+    // Its old point at its well's mouth, so no plot within the thirty metres a home is moved to
+    // find clear ground keeps the rule.
+    let home = rect.centre_m();
+    let pop = sim.people_mut_for_tests();
+    for (_, x) in pop.households.iter_mut() {
+        if x.id == owner {
+            x.home = home;
+        }
+    }
+    for m in &members {
+        pop.travel.goings.remove(m);
+    }
+    let spec = sim
+        .with_ctx_for_tests(|pop, ctx| pop.first_home_for_tests(ctx, owner))
+        .expect("ground for a home");
+    let rules = sim.rules().clone();
+    let def = rules
+        .catalog
+        .building_index(&spec.program)
+        .map(|i| &rules.catalog.buildings[i])
+        .expect("its program");
+    let plot = civ_agents::build::plot_rect(&spec, def);
+    let gap = civ_agents::rules::gap_m(&plot, &rect);
+    let (x, y) = civ_agents::build::centre_m(&spec);
+    assert!(
+        gap >= 30.0,
+        "it laid its home {gap:.1} m from the well, {:.0} m from its old point",
+        (x - home.0).hypot(y - home.1)
+    );
+}
+
 #[test]
 fn a_rule_keeps_new_homes_and_their_middens_from_the_wells() {
     // M8c slice CW (ADR-0030 §6): a rule for building over a heap's seepage to a well. In force,
@@ -1069,4 +1152,1225 @@ fn a_rule_keeps_new_homes_and_their_middens_from_the_wells() {
         "a rule for building: a new home and its midden must stand 30 m from every open well, of \
          what is begun from its day"
     );
+}
+
+/// Shedding where people work (ADR-0021 §4: an infected person's shedding goes to the ground
+/// where they work, otherwise to their heap): someone shedding by water who worked a field
+/// yesterday sheds that share of the day there, by the hours worked over the day's 24, and the
+/// rest to their household's heap, the day's shedding whole; the field then washes and seeps as a
+/// heap does, from its own place. Someone not shedding is not kept, and the hours kept save and
+/// load exactly.
+#[test]
+fn someone_shedding_who_worked_a_field_sheds_that_share_of_the_day_there() {
+    let mut sim = village(6);
+    let d = cholera(&sim);
+    let def = sim.rules().catalog.diseases[usize::from(d)].clone();
+    // A household and a field it works, once the band has broken one.
+    for _ in 0..24 {
+        if !sim.land().fields.is_empty() {
+            break;
+        }
+        sim.advance_minutes(5 * DAY).expect("lives");
+    }
+    let (h, field) = households(&sim)
+        .into_iter()
+        .find_map(|h| {
+            sim.land()
+                .fields
+                .iter()
+                .find(|f| f.household == h)
+                .map(|f| (h, f.id))
+        })
+        .expect("a household working a field");
+    let (_, members) = household(&sim, h);
+    let (who, other) = (members[0], members.get(1).copied());
+    let note = |sim: &mut Sim, p: PermanentId, hours: f64| {
+        sim.with_ctx_for_tests(|pop, ctx| pop.note_worked_for_tests(ctx, p, field, hours));
+    };
+    // Not shedding, nobody is kept.
+    note(&mut sim, who, 8.0);
+    assert!(sim.people().worked.is_empty());
+    // Shedding without symptoms from today, as a silent carrier who still works.
+    let day = sim.now().day_index();
+    sim.people_mut_for_tests().sickness.add(
+        who,
+        Some(h),
+        d,
+        day,
+        Acquired::Observer { influence: 0 },
+        civ_agents::sickness::Course {
+            shed_from: day,
+            shed_until: day + 30,
+            ill_from: day,
+            ill_until: day,
+            severe: false,
+            immune_until: day + 365,
+        },
+    );
+    note(&mut sim, who, 6.0);
+    note(&mut sim, who, 2.0);
+    if let Some(o) = other {
+        note(&mut sim, o, 8.0);
+    }
+    assert_eq!(
+        sim.people().worked,
+        vec![(who, field, 8.0)],
+        "only the shedder, summed"
+    );
+    let loaded = reloaded(&mut sim);
+    assert_eq!(loaded.people().worked, sim.people().worked);
+    // Midnight: a third of the day's shedding to the field, the rest to the heap.
+    sim.land_mut_for_tests().water.last_surplus_mm = 0.0;
+    let today = sim.now().day_index();
+    sim.with_ctx_for_tests(|pop, ctx| pop.contagion_day_for_tests(ctx));
+    let c = &sim.people().contagion;
+    let shed = |to: Node| -> f64 {
+        c.moves
+            .iter()
+            .filter(|m| m.day == today && m.how == How::Shed && m.to == to)
+            .map(|m| m.amount)
+            .sum()
+    };
+    let daily = def.shed_silent_per_day;
+    let (there, home) = (shed(Node::Field(field)), shed(Node::Midden(h)));
+    assert!(
+        (there - daily * 8.0 / 24.0).abs() < 1e-9,
+        "{there} at the field of {daily}"
+    );
+    assert!(
+        (there + home - daily).abs() < 1e-9,
+        "the day's shedding whole"
+    );
+    // The field holds it, less what soaks in toward wells and rivers the same day.
+    let seep = sim.rules().land.contamination.seep_per_day;
+    let held = c.load(Node::Field(field), d);
+    assert!(
+        (held - there * (1.0 - seep)).abs() < 1e-9,
+        "{held} held of {there}"
+    );
+    assert!(sim.people().worked.is_empty(), "drawn at midnight");
+    // Lived on, the day's field work keeps their hours there by the evening.
+    let mut kept = None;
+    for _ in 0..20 {
+        to_morning(&mut sim, 20 * 60);
+        if let Some(w) = sim.people().worked.iter().find(|w| w.0 == who) {
+            kept = Some(*w);
+            break;
+        }
+    }
+    let (_, worked_field, hours) = kept.expect("a day's field work kept");
+    assert!(hours > 0.0 && sim.land().fields.iter().any(|f| f.id == worked_field));
+}
+
+/// Shedding where people work, on other ground (ADR-0021 §4, slice 2): someone shedding by water
+/// who worked at a pit, a gathering block or a way sheds that share of the day into the ground of
+/// the cell they worked on, by its hours over 24, the rest to their heap; that ground then washes
+/// and seeps as a heap does, from the cell's middle. Hours worked off the land are not kept. The
+/// hours kept save and load exactly, and a lived day's work keeps them.
+#[test]
+fn someone_shedding_who_worked_other_ground_sheds_that_share_of_the_day_there() {
+    let mut sim = village(6);
+    let d = cholera(&sim);
+    let daily = sim.rules().catalog.diseases[usize::from(d)].shed_silent_per_day;
+    let h = households(&sim)[0];
+    let (home, members) = household(&sim, h);
+    let who = members[0];
+    let day = sim.now().day_index();
+    sim.people_mut_for_tests().sickness.add(
+        who,
+        Some(h),
+        d,
+        day,
+        Acquired::Observer { influence: 0 },
+        civ_agents::sickness::Course {
+            shed_from: day,
+            shed_until: day + 60,
+            ill_from: day,
+            ill_until: day,
+            severe: false,
+            immune_until: day + 365,
+        },
+    );
+    // A land cell 40 m from home, and the nearest cell off the land, if any.
+    let map = sim.map();
+    let land_at = (0..16)
+        .map(|k| f32::from(k as u8) * std::f32::consts::PI / 8.0)
+        .map(|a| (home.0 + 40.0 * a.cos(), home.1 + 40.0 * a.sin()))
+        .find(|&at| map.water[cell_of(map, at)] == civ_world::WATER_LAND)
+        .expect("land near home");
+    let water_at = (0..map.water.len())
+        .find(|&c| map.water[c] != civ_world::WATER_LAND)
+        .map(|c| civ_agents::population::cell_centre(map, c));
+    let cell = cell_of(map, land_at) as u32;
+    let note = |sim: &mut Sim, at: (f32, f32), hours: f64| {
+        sim.with_ctx_for_tests(|pop, ctx| pop.note_worked_ground_for_tests(ctx, who, at, hours));
+    };
+    note(&mut sim, land_at, 4.0);
+    note(&mut sim, land_at, 2.0);
+    if let Some(w) = water_at {
+        note(&mut sim, w, 5.0);
+    }
+    assert_eq!(
+        sim.people().worked_ground,
+        vec![(who, cell, 6.0)],
+        "land only, summed"
+    );
+    let loaded = reloaded(&mut sim);
+    assert_eq!(loaded.people().worked_ground, sim.people().worked_ground);
+    sim.land_mut_for_tests().water.last_surplus_mm = 0.0;
+    let today = sim.now().day_index();
+    sim.with_ctx_for_tests(|pop, ctx| pop.contagion_day_for_tests(ctx));
+    let c = &sim.people().contagion;
+    let shed = |to: Node| -> f64 {
+        c.moves
+            .iter()
+            .filter(|m| m.day == today && m.how == How::Shed && m.to == to)
+            .map(|m| m.amount)
+            .sum()
+    };
+    let (there, at_home) = (shed(Node::Ground(cell)), shed(Node::Midden(h)));
+    assert!(
+        (there - daily * 6.0 / 24.0).abs() < 1e-9,
+        "{there} on the ground of {daily}"
+    );
+    assert!(
+        (there + at_home - daily).abs() < 1e-9,
+        "the day's shedding whole"
+    );
+    let seep = sim.rules().land.contamination.seep_per_day;
+    let held = c.load(Node::Ground(cell), d);
+    assert!(
+        (held - there * (1.0 - seep)).abs() < 1e-9,
+        "{held} held of {there}"
+    );
+    assert!(sim.people().worked_ground.is_empty(), "drawn at midnight");
+    // It saves and loads with the ground's load.
+    let loaded = reloaded(&mut sim);
+    assert_eq!(loaded.people().contagion, sim.people().contagion);
+    // Lived on, a day's gathering, digging or work on a way keeps their hours by the evening.
+    let mut kept = None;
+    for _ in 0..30 {
+        to_morning(&mut sim, 20 * 60);
+        if let Some(w) = sim.people().worked_ground.iter().find(|w| w.0 == who) {
+            kept = Some(*w);
+            break;
+        }
+    }
+    let (_, worked_cell, hours) = kept.expect("a day's work on the ground kept");
+    assert!(hours > 0.0);
+    assert_eq!(sim.map().water[worked_cell as usize], civ_world::WATER_LAND);
+}
+
+/// Shedding where people work, slice 3 (ADR-0021 §4): the outdoor work that kept no hours now
+/// keeps them, through the same call: here, a household digging its well, all its people shedding
+/// silently, keeps hours on the well's ground by the evening of a day's digging. And on the cell of
+/// their own home they are at home: nothing is kept there, so they shed into their heap.
+#[test]
+fn shedders_digging_a_well_keep_their_hours_there_and_none_at_home() {
+    let mut sim = village(6);
+    let (h, well) = a_well_begun(&mut sim);
+    let d = cholera(&sim);
+    let (home, members) = household(&sim, h);
+    let day = sim.now().day_index();
+    for &m in &members {
+        sim.people_mut_for_tests().sickness.add(
+            m,
+            Some(h),
+            d,
+            day,
+            Acquired::Observer { influence: 0 },
+            civ_agents::sickness::Course {
+                shed_from: day,
+                shed_until: day + 60,
+                ill_from: day,
+                ill_until: day,
+                severe: false,
+                immune_until: day + 365,
+            },
+        );
+    }
+    // At home: nothing kept.
+    sim.with_ctx_for_tests(|pop, ctx| pop.note_worked_ground_for_tests(ctx, members[0], home, 3.0));
+    assert!(
+        sim.people().worked_ground.is_empty(),
+        "at home, nothing kept"
+    );
+    // The well begun beside the home lies on the home's own cell, where digging is at home; set
+    // it on the land 24 m off, and a day's digging there keeps the diggers' hours on its ground.
+    let home_cell = cell_of(sim.map(), home) as u32;
+    let w = *sim.land().wells.get(well).expect("the well");
+    let moved = (1..8i32)
+        .map(|k| (k * 800, 0))
+        .chain((1..8i32).map(|k| (0, k * 800)))
+        .map(|(dx, dy)| {
+            let mut r = w.rect;
+            r.x += dx;
+            r.y += dy;
+            r
+        })
+        .find(|r| {
+            let c = cell_of(sim.map(), r.centre_m());
+            c as u32 != home_cell
+                && sim.map().water[c] == civ_world::WATER_LAND
+                && (r.centre_m().0 - home.0).hypot(r.centre_m().1 - home.1) <= 30.0
+        })
+        .expect("land beside the home");
+    let at = cell_of(sim.map(), moved.centre_m()) as u32;
+    for x in &mut sim.land_mut_for_tests().wells.list {
+        if x.id == well {
+            x.rect = moved;
+            x.cell = at;
+        }
+    }
+    let mut kept = None;
+    for _ in 0..30 {
+        to_morning(&mut sim, 20 * 60);
+        if let Some(k) = sim
+            .people()
+            .worked_ground
+            .iter()
+            .find(|k| members.contains(&k.0) && k.1 == at)
+        {
+            kept = Some(*k);
+            break;
+        }
+        if sim.land().wells.get(well).is_some_and(|w| w.is_open()) {
+            break;
+        }
+    }
+    let (who, _, hours) = kept.expect("hours kept at the well");
+    assert!(members.contains(&who) && hours > 0.0);
+}
+
+/// A silent carrier from today in household `h`: its first member, shedding cholera for 60 days.
+fn a_silent_carrier(sim: &mut Sim, h: PermanentId) -> PermanentId {
+    let d = cholera(sim);
+    let who = household(sim, h).1[0];
+    let day = sim.now().day_index();
+    sim.people_mut_for_tests().sickness.add(
+        who,
+        Some(h),
+        d,
+        day,
+        Acquired::Observer { influence: 0 },
+        civ_agents::sickness::Course {
+            shed_from: day,
+            shed_until: day + 60,
+            ill_from: day,
+            ill_until: day,
+            severe: false,
+            immune_until: day + 365,
+        },
+    );
+    who
+}
+
+/// Today's shedding moves to node `to`, doses.
+fn shed_to(sim: &Sim, day: i64, to: Node) -> f64 {
+    sim.people()
+        .contagion
+        .moves
+        .iter()
+        .filter(|m| m.day == day && m.how == How::Shed && m.to == to)
+        .map(|m| m.amount)
+        .sum()
+}
+
+/// Shedding where people work, slice 4 (ADR-0021 §4): at another household's home (teaching,
+/// study, writing or reading there) that home's heap takes the share, its heap being the node
+/// the kernel keeps for a home's ground; the hours save and load exactly. Tending stays on its own
+/// route: a carrier who tends another household keeps no hours, and all the day's shedding goes
+/// to their own heap, nothing counted twice.
+#[test]
+fn at_another_s_home_its_heap_takes_the_share_and_tending_keeps_none() {
+    let mut sim = village(6);
+    let d = cholera(&sim);
+    let daily = sim.rules().catalog.diseases[usize::from(d)].shed_silent_per_day;
+    let hh = households(&sim);
+    let (h, host) = (hh[0], hh[1]);
+    let who = a_silent_carrier(&mut sim, h);
+    let (host_home, _) = household(&sim, host);
+    // Three hours at the host's home, as a learner or teacher there.
+    sim.with_ctx_for_tests(|pop, ctx| pop.note_worked_ground_for_tests(ctx, who, host_home, 3.0));
+    assert_eq!(sim.people().worked_homes, vec![(who, host, 3.0)]);
+    assert!(sim.people().worked_ground.is_empty(), "not the ground");
+    let loaded = reloaded(&mut sim);
+    assert_eq!(loaded.people().worked_homes, sim.people().worked_homes);
+    sim.land_mut_for_tests().water.last_surplus_mm = 0.0;
+    let today = sim.now().day_index();
+    sim.with_ctx_for_tests(|pop, ctx| pop.contagion_day_for_tests(ctx));
+    let (there, home) = (
+        shed_to(&sim, today, Node::Midden(host)),
+        shed_to(&sim, today, Node::Midden(h)),
+    );
+    assert!(
+        (there - daily * 3.0 / 24.0).abs() < 1e-9,
+        "{there} at the host's heap"
+    );
+    assert!(
+        (there + home - daily).abs() < 1e-9,
+        "the day's shedding whole"
+    );
+    assert!(sim.people().worked_homes.is_empty(), "drawn at midnight");
+    // Tending the host's people: no hours kept, and all of the next day's shedding at home.
+    sim.advance_minutes(DAY).expect("lives");
+    sim.people_mut_for_tests().worked_ground.clear();
+    sim.people_mut_for_tests().worked_homes.clear();
+    sim.people_mut_for_tests().worked.clear();
+    sim.with_ctx_for_tests(|pop, ctx| pop.tended_for_tests(ctx, who, host, 120));
+    let p = sim.people();
+    assert!(
+        p.worked.is_empty() && p.worked_ground.is_empty() && p.worked_homes.is_empty(),
+        "tending keeps no hours"
+    );
+    // (The day lived has had its own midnight: what it shed is counted apart.)
+    let today = sim.now().day_index();
+    let anywhere = |sim: &Sim| -> f64 {
+        sim.people()
+            .contagion
+            .moves
+            .iter()
+            .filter(|m| m.day == today && m.how == How::Shed && m.from == Node::Person(who))
+            .map(|m| m.amount)
+            .sum()
+    };
+    let (home0, all0) = (shed_to(&sim, today, Node::Midden(h)), anywhere(&sim));
+    sim.with_ctx_for_tests(|pop, ctx| pop.contagion_day_for_tests(ctx));
+    let home = shed_to(&sim, today, Node::Midden(h)) - home0;
+    let all = anywhere(&sim) - all0;
+    assert!((home - daily).abs() < 1e-9, "{home}: all at home");
+    assert!((all - daily).abs() < 1e-9, "{all}: once");
+}
+
+/// Shedding where people work, slice 4: work in another settlement sheds into the ground there,
+/// and while it lasts it counts toward what is left of the disease with the settlement whose
+/// hearth lies nearest it, not the worker's own.
+#[test]
+fn work_in_another_settlement_sheds_there_and_counts_with_its_hearth() {
+    let mut sim = Sim::create_for_tests(
+        &NewWorld {
+            name: "Neighbours".to_owned(),
+            seed: 3,
+            preset_id: PRESET.to_owned(),
+            size_cells: 768,
+            band_size: 30,
+            neighbours: vec![0],
+            neighbours_known: true,
+            regime_id: String::new(),
+        },
+        content(),
+        [9; 16],
+    )
+    .expect("generates");
+    assert_eq!(sim.land().settlements.len(), 2);
+    let d = cholera(&sim);
+    let daily = sim.rules().catalog.diseases[usize::from(d)].shed_silent_per_day;
+    let h = households(&sim)[0];
+    let ours = sim
+        .people()
+        .household(h)
+        .expect("home")
+        .settlement
+        .expect("ours");
+    let theirs = sim
+        .land()
+        .settlements
+        .iter()
+        .find(|s| s.id != ours)
+        .cloned()
+        .expect("the other");
+    let who = a_silent_carrier(&mut sim, h);
+    // Four hours on land beside the other settlement's hearth, away from any home there.
+    let map = sim.map();
+    let at = (0..16)
+        .map(|k| f32::from(k as u8) * std::f32::consts::PI / 8.0)
+        .map(|a| {
+            (
+                theirs.hearth_m.0 + 24.0 * a.cos(),
+                theirs.hearth_m.1 + 24.0 * a.sin(),
+            )
+        })
+        .find(|&at| {
+            let c = cell_of(map, at);
+            map.water[c] == civ_world::WATER_LAND
+                && !households(&sim)
+                    .iter()
+                    .any(|&x| cell_of(map, household(&sim, x).0) == c)
+        })
+        .expect("open land by their hearth");
+    let cell = cell_of(map, at) as u32;
+    sim.with_ctx_for_tests(|pop, ctx| pop.note_worked_ground_for_tests(ctx, who, at, 4.0));
+    assert_eq!(sim.people().worked_ground, vec![(who, cell, 4.0)]);
+    sim.land_mut_for_tests().water.last_surplus_mm = 0.0;
+    let today = sim.now().day_index();
+    let left = |sim: &mut Sim, s| {
+        sim.with_ctx_for_tests(|pop, ctx| pop.disease_left_for_tests(ctx, d, Some(s)))
+    };
+    let (ours0, theirs0) = (left(&mut sim, ours), left(&mut sim, theirs.id));
+    sim.with_ctx_for_tests(|pop, ctx| pop.contagion_day_for_tests(ctx));
+    let there = shed_to(&sim, today, Node::Ground(cell));
+    assert!(
+        (there - daily * 4.0 / 24.0).abs() < 1e-9,
+        "{there} shed there"
+    );
+    let held = sim.people().contagion.load(Node::Ground(cell), d);
+    assert!(held > 0.0);
+    let theirs1 = left(&mut sim, theirs.id);
+    let ours1 = left(&mut sim, ours);
+    eprintln!("theirs {theirs0:.2} -> {theirs1:.2}; ours {ours0:.2} -> {ours1:.2}; held {held:.2}");
+    assert!(
+        theirs1 - theirs0 >= held - 1e-9,
+        "counted with the hearth nearest: {theirs0} -> {theirs1}"
+    );
+    // Ours holds the rest of the day at the heap, not the ground there.
+    let at_home = sim.people().contagion.load(Node::Midden(h), d);
+    assert!(
+        (ours1 - ours0 - at_home).abs() < 1e-6 + 1e-9 * ours1,
+        "{ours0} -> {ours1}, heap {at_home}"
+    );
+}
+
+/// Household `h`'s stores set to hold only `kg` of each of `held` (good id, kg) of food, every
+/// other food at none.
+fn food_only(sim: &mut Sim, h: PermanentId, held: &[(usize, f64)]) {
+    let goods = sim.rules().catalog.goods.clone();
+    for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+        if x.id == h {
+            x.stores.resize(goods.len(), 0.0);
+            for (g, d) in goods.iter().enumerate() {
+                if d.edible() {
+                    x.stores[g] = 0.0;
+                }
+            }
+            for &(g, kg) in held {
+                x.stores[g] = kg;
+            }
+        }
+    }
+}
+
+/// The load of `d` on every food node, got or made here, doses.
+fn food_load(sim: &Sim, d: u16) -> f64 {
+    sim.people()
+        .contagion
+        .loads
+        .iter()
+        .filter(|((n, dd), _)| *dd == d && matches!(n, Node::Food { .. } | Node::MadeFood { .. }))
+        .map(|(_, &l)| l)
+        .sum()
+}
+
+/// Food that carries what its maker shed, slice 1 (ADR-0045): a silent carrier baking for a
+/// workshop puts `food_share` of their hours' shedding onto its bread, taken ahead from the next
+/// midnight's shedding; selling half the bread to another household moves half the load with it;
+/// a member who eats there takes the share of the load they ate, a dose drawn at midnight, and
+/// with enough of a dose takes the disease by food, named as that household's bread. A stock
+/// lowered by a path the route does not handle loses its load in proportion; one raised is
+/// diluted; nothing is ever made. Every state saves and loads exactly.
+#[test]
+fn a_carrier_s_bread_carries_its_load_to_those_who_buy_and_eat_it() {
+    let mut sim = village(6);
+    let d = cholera(&sim);
+    let daily = sim.rules().catalog.diseases[usize::from(d)].shed_silent_per_day;
+    let share = sim.rules().land.contamination.food_share;
+    assert!(share > 0.0, "the core's food share");
+    let rules = sim.rules().clone();
+    let good = |id: &str| {
+        rules
+            .catalog
+            .goods
+            .iter()
+            .position(|g| g.id == id)
+            .expect(id)
+    };
+    let (bread, flour, firewood) = (
+        good("core:good/bread"),
+        good("core:good/flour"),
+        good("core:good/firewood"),
+    );
+    let bake = rules
+        .catalog
+        .activities
+        .iter()
+        .position(|a| a.id == "core:activity/bake_bread")
+        .expect("baking");
+    let hh = households(&sim);
+    let (owner, buyer) = (hh[0], hh[1]);
+    let baker = a_silent_carrier(&mut sim, owner);
+    let firm = sim
+        .with_ctx_for_tests(|pop, ctx| pop.found_firm_for_tests(ctx, owner, baker, bread))
+        .expect("a bakery");
+    for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+        if x.id == owner {
+            x.stores.resize(rules.catalog.goods.len(), 0.0);
+            x.stores[flour] = 20.0;
+            x.stores[firewood] = 20.0;
+        }
+    }
+    assert!(food_load(&sim, d) == 0.0 && !sim.people().contagion.food_loaded());
+    // An hour's baking: a tenth of an hour's shedding goes onto the bakery's bread.
+    sim.with_ctx_for_tests(|pop, ctx| pop.firm_make_for_tests(ctx, baker, bake, 60, firm));
+    let firm_bread = sim.people().firm(firm).expect("open").stores[bread];
+    assert!(firm_bread > 0.0, "bread made");
+    let made = daily / 24.0 * share;
+    // Its baker is of the household whose workshop it is: the load is "made here" (slice 2).
+    let on_firm = sim.people().contagion.load(
+        Node::MadeFood {
+            holder: firm,
+            good: bread as u16,
+        },
+        d,
+    );
+    assert!(
+        (on_firm - made).abs() < 1e-12,
+        "{on_firm} on the bread of {made}"
+    );
+    assert_eq!(
+        sim.people().contagion.owed.get(&(baker, d)).copied(),
+        Some(made),
+        "taken ahead from the next midnight's shedding"
+    );
+    // Half the bread sold to the buyer moves half the load.
+    let sold = firm_bread / 2.0;
+    food_only(&mut sim, buyer, &[]);
+    assert!(
+        sim.with_ctx_for_tests(|pop, ctx| pop.transfer_for_tests(ctx, firm, buyer, bread, sold))
+    );
+    let theirs = Node::Food {
+        holder: buyer,
+        good: bread as u16,
+    };
+    let at_buyer = sim.people().contagion.load(theirs, d);
+    assert!((at_buyer - made / 2.0).abs() < 1e-12, "{at_buyer}");
+    assert!((food_load(&sim, d) - made).abs() < 1e-12, "conserved");
+    let loaded = reloaded(&mut sim);
+    assert_eq!(loaded.people().contagion, sim.people().contagion);
+    // A member eats a quarter of the buyer's bread: a quarter of its load is their dose.
+    let eater = household(&sim, buyer).1[0];
+    let stock = sim.people().household(buyer).expect("buyer").stores[bread];
+    sim.with_ctx_for_tests(|pop, ctx| pop.eat_for_tests(ctx, eater));
+    let left = sim.people().household(buyer).expect("buyer").stores[bread];
+    let ate = stock - left;
+    assert!(ate > 0.0, "ate bread");
+    let eaten: Vec<_> = sim.people().contagion.eaten.clone();
+    assert_eq!(eaten.len(), 1);
+    let (who, dd, dose, source) = eaten[0];
+    assert_eq!((who, dd, source), (eater, d, theirs));
+    assert!((dose - at_buyer * ate / stock).abs() < 1e-12, "{dose}");
+    assert!(
+        (food_load(&sim, d) + dose - made).abs() < 1e-12,
+        "what is on food and what was eaten is what was made"
+    );
+    let loaded = reloaded(&mut sim);
+    assert_eq!(loaded.people().contagion, sim.people().contagion);
+    // A stock lowered by a path the route does not handle loses its load in proportion; one
+    // raised is diluted; neither makes any.
+    let before = food_load(&sim, d);
+    for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+        if x.id == buyer {
+            x.stores[bread] /= 2.0;
+        }
+    }
+    let other = household(&sim, buyer).1.get(1).copied().unwrap_or(eater);
+    sim.with_ctx_for_tests(|pop, ctx| pop.eat_for_tests(ctx, other));
+    assert!(
+        food_load(&sim, d) < before,
+        "lost with the food, never made"
+    );
+    let at_buyer = sim.people().contagion.load(theirs, d);
+    let stock = sim.people().household(buyer).expect("buyer").stores[bread];
+    for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+        if x.id == buyer {
+            x.stores[bread] = stock * 4.0;
+        }
+    }
+    sim.with_ctx_for_tests(|pop, ctx| pop.eat_for_tests(ctx, eater));
+    assert!(
+        sim.people().contagion.load(theirs, d) <= at_buyer,
+        "diluted, not made"
+    );
+    // The baker's next midnight: the day's shedding less what went onto the bread ahead.
+    let today = sim.now().day_index();
+    sim.land_mut_for_tests().water.last_surplus_mm = 0.0;
+    sim.people_mut_for_tests().contagion.eaten.clear();
+    sim.with_ctx_for_tests(|pop, ctx| pop.contagion_day_for_tests(ctx));
+    let shed: f64 = sim
+        .people()
+        .contagion
+        .moves
+        .iter()
+        .filter(|m| m.day == today && m.how == How::Shed && m.from == Node::Person(baker))
+        .map(|m| m.amount)
+        .sum();
+    assert!(
+        (shed - (daily - made)).abs() < 1e-9,
+        "{shed} shed of {daily}"
+    );
+    assert!(sim.people().contagion.owed.is_empty());
+    // With a heavy load on the buyer's bread, the one who eats it takes the disease by food.
+    let stock = sim.people().household(buyer).expect("buyer").stores[bread];
+    sim.people_mut_for_tests()
+        .contagion
+        .food_add(theirs, d, 1.0e6, stock);
+    let victim = household(&sim, buyer).1.last().copied().expect("someone");
+    sim.with_ctx_for_tests(|pop, ctx| pop.eat_for_tests(ctx, victim));
+    assert!(sim.people().contagion.eaten.iter().any(|e| e.0 == victim));
+    let reloaded_now = reloaded(&mut sim);
+    assert_eq!(reloaded_now.people().contagion, sim.people().contagion);
+    to_morning(&mut sim, 60);
+    let took = sim
+        .people()
+        .sickness
+        .episodes()
+        .iter()
+        .find(|e| e.person == victim)
+        .map(|e| e.acquired);
+    assert_eq!(
+        took,
+        Some(civ_agents::sickness::Acquired::Food { source: theirs }),
+        "taken by food"
+    );
+    assert!(sim.people().contagion.eaten.is_empty(), "drawn at midnight");
+}
+
+/// Food that carries what its maker shed, slice 2 (ADR-0045): a household's own prepared food is
+/// "made here": its own people who eat it take no dose, the load leaving with what they ate; sold
+/// or given to a neighbour, the load goes with it as food got from elsewhere, and the neighbour's
+/// people who eat it are dosed. A workshop's bread follows who made it: made by its owners'
+/// people it stays theirs when they draw it, undosed; made by someone hired, it doses its owners
+/// as any buyer. Every state saves and loads exactly.
+#[test]
+fn a_household_s_own_bread_doses_its_neighbours_and_not_its_own() {
+    let mut sim = village(6);
+    let d = cholera(&sim);
+    let rules = sim.rules().clone();
+    let good = |id: &str| {
+        rules
+            .catalog
+            .goods
+            .iter()
+            .position(|g| g.id == id)
+            .expect(id)
+    };
+    let (bread, flour, firewood) = (
+        good("core:good/bread"),
+        good("core:good/flour"),
+        good("core:good/firewood"),
+    );
+    let bake = rules
+        .catalog
+        .activities
+        .iter()
+        .position(|a| a.id == "core:activity/bake_bread")
+        .expect("baking");
+    let hh = households(&sim);
+    let (home, neighbour, other) = (hh[0], hh[1], hh[2]);
+    let baker = a_silent_carrier(&mut sim, home);
+    let stock = |sim: &mut Sim, h: PermanentId, flour_kg: f64| {
+        for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+            if x.id == h {
+                x.stores.resize(rules.catalog.goods.len(), 0.0);
+                x.stores[flour] = flour_kg;
+                x.stores[firewood] = 20.0;
+            }
+        }
+    };
+    stock(&mut sim, home, 20.0);
+    food_only(&mut sim, home, &[(flour, 20.0)]);
+    stock(&mut sim, home, 20.0);
+    // An hour's baking at home: the load is the household's own.
+    sim.with_ctx_for_tests(|pop, ctx| pop.make_work_for_tests(ctx, baker, bake, 60));
+    let made_here = Node::MadeFood {
+        holder: home,
+        good: bread as u16,
+    };
+    let on = sim.people().contagion.load(made_here, d);
+    assert!(on > 0.0, "the home's bread carries its baker's load");
+    assert_eq!(
+        sim.people().contagion.load(
+            Node::Food {
+                holder: home,
+                good: bread as u16
+            },
+            d
+        ),
+        0.0
+    );
+    let loaded = reloaded(&mut sim);
+    assert_eq!(loaded.people().contagion, sim.people().contagion);
+    // One of its own eats it: no dose, and the load leaves with what they ate.
+    let own = household(&sim, home).1.last().copied().expect("someone");
+    let kg = sim.people().household(home).expect("home").stores[bread];
+    sim.with_ctx_for_tests(|pop, ctx| pop.eat_for_tests(ctx, own));
+    let left = sim.people().household(home).expect("home").stores[bread];
+    assert!(left < kg, "they ate bread");
+    assert!(
+        sim.people().contagion.eaten.is_empty(),
+        "no dose to its own"
+    );
+    let on_left = sim.people().contagion.load(made_here, d);
+    assert!((on_left - on * left / kg).abs() < 1e-12, "{on_left}");
+    // Given to a neighbour: the load goes as food got from elsewhere, and doses who eats it.
+    food_only(&mut sim, neighbour, &[]);
+    let give = left / 2.0;
+    assert!(sim.with_ctx_for_tests(|pop, ctx| pop.transfer_for_tests(ctx, home, neighbour, bread, give)));
+    let got = Node::Food {
+        holder: neighbour,
+        good: bread as u16,
+    };
+    let at_neighbour = sim.people().contagion.load(got, d);
+    assert!(
+        (at_neighbour - on_left / 2.0).abs() < 1e-12,
+        "{at_neighbour}"
+    );
+    assert_eq!(
+        sim.people().contagion.load(
+            Node::MadeFood {
+                holder: neighbour,
+                good: bread as u16
+            },
+            d
+        ),
+        0.0
+    );
+    let eater = household(&sim, neighbour).1[0];
+    sim.with_ctx_for_tests(|pop, ctx| pop.eat_for_tests(ctx, eater));
+    assert!(
+        sim.people()
+            .contagion
+            .eaten
+            .iter()
+            .any(|e| e.0 == eater && e.3 == got),
+        "the neighbour is dosed"
+    );
+    let loaded = reloaded(&mut sim);
+    assert_eq!(loaded.people().contagion, sim.people().contagion);
+    sim.people_mut_for_tests().contagion.eaten.clear();
+    // A workshop's bread: made by its owners' own baker, drawn back undosed; made by a hired
+    // baker of another household, it doses the owners as any buyer.
+    let firm = sim
+        .with_ctx_for_tests(|pop, ctx| pop.found_firm_for_tests(ctx, home, baker, bread))
+        .expect("a bakery");
+    stock(&mut sim, home, 20.0);
+    for (by, own_made) in [(baker, true), (a_silent_carrier(&mut sim, other), false)] {
+        stock(&mut sim, home, 20.0);
+        sim.with_ctx_for_tests(|pop, ctx| pop.firm_make_for_tests(ctx, by, bake, 60, firm));
+        let kg = sim.people().firm(firm).expect("open").stores[bread];
+        assert!(kg > 0.0, "bread made");
+        food_only(&mut sim, home, &[]);
+        assert!(
+            sim.with_ctx_for_tests(|pop, ctx| pop.transfer_for_tests(ctx, firm, home, bread, kg))
+        );
+        let node = |made: bool| {
+            if made {
+                Node::MadeFood {
+                    holder: home,
+                    good: bread as u16,
+                }
+            } else {
+                Node::Food {
+                    holder: home,
+                    good: bread as u16,
+                }
+            }
+        };
+        assert!(
+            sim.people().contagion.load(node(own_made), d) > 0.0,
+            "{own_made}"
+        );
+        let eater = household(&sim, home).1[0];
+        sim.with_ctx_for_tests(|pop, ctx| pop.eat_for_tests(ctx, eater));
+        assert_eq!(
+            sim.people().contagion.eaten.iter().any(|e| e.0 == eater),
+            !own_made,
+            "dosed only from bread someone else made"
+        );
+        sim.people_mut_for_tests().contagion.eaten.clear();
+        food_only(&mut sim, home, &[]);
+    }
+}
+
+/// Food that carries what its maker shed, slice 3 (ADR-0045): the common store and relief, end
+/// to end through the ledger. A carrier's household bakes; its bread paid into the polity's store
+/// (as a duty in kind is, by the same `transfer`) carries the load there as food got from
+/// elsewhere, its own household's "made here" mark gone with it; the store's relief to a
+/// household short of food hands the load on with the bread, less what spoiled in the store; and
+/// one of the relieved household who eats it is dosed. Every state saves and loads exactly.
+#[test]
+fn bread_a_carrier_baked_reaches_the_relieved_through_the_common_store() {
+    use civ_agents::polity::{IssueKind, Law, LawStatus, Outcome, PolicyKind};
+    let mut sim = village(6);
+    // Once the band has settled and keeps a polity.
+    for _ in 0..30 {
+        if !sim.people().polities.is_empty() {
+            break;
+        }
+        sim.advance_minutes(DAY).expect("lives");
+    }
+    assert!(!sim.people().polities.is_empty(), "a polity");
+    let d = cholera(&sim);
+    let rules = sim.rules().clone();
+    let good = |id: &str| {
+        rules
+            .catalog
+            .goods
+            .iter()
+            .position(|g| g.id == id)
+            .expect(id)
+    };
+    let (bread, flour, firewood) = (
+        good("core:good/bread"),
+        good("core:good/flour"),
+        good("core:good/firewood"),
+    );
+    let bake = rules
+        .catalog
+        .activities
+        .iter()
+        .position(|a| a.id == "core:activity/bake_bread")
+        .expect("baking");
+    let store_law = rules
+        .catalog
+        .policies
+        .iter()
+        .position(|p| p.kind == PolicyKind::CommonStore)
+        .expect("a common store") as u16;
+    let hh = households(&sim);
+    let (home, needy) = (hh[0], hh[1]);
+    let baker = a_silent_carrier(&mut sim, home);
+    // The polity keeps a common store by law, holding nothing yet.
+    let now = sim.now();
+    let id = sim.allocate_id_for_tests();
+    let polity = {
+        let pop = sim.people_mut_for_tests();
+        let p = &mut pop.polities[0];
+        for l in &mut p.laws {
+            if l.status == LawStatus::InForce && l.kind == PolicyKind::CommonStore {
+                l.status = LawStatus::Lapsed;
+            }
+        }
+        p.laws.push(Law {
+            id,
+            policy: store_law,
+            kind: PolicyKind::CommonStore,
+            levy_share: 0.1,
+            holder: None,
+            relief_days: 5.0,
+            sanction: Default::default(),
+            hours: (0, 0),
+            status: LawStatus::InForce,
+            sponsor: baker,
+            proposed: now,
+            issue: IssueKind::FoodShort,
+            meets_day: now.day_index(),
+            decided: Some(now),
+            outcome: Some(Outcome::Passed),
+            eligible: 0,
+            stances: Vec::new(),
+            known: Vec::new(),
+            compliance: Default::default(),
+            watch: Default::default(),
+            body: None,
+            ends: None,
+            agreement: None,
+            target: None,
+        });
+        p.stores = vec![0.0; rules.catalog.goods.len()];
+        p.stores_at = now;
+        p.id
+    };
+    // A carrier's hour of baking at home.
+    for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+        if x.id == home {
+            x.stores.resize(rules.catalog.goods.len(), 0.0);
+            x.stores[flour] = 20.0;
+            x.stores[firewood] = 20.0;
+        }
+    }
+    sim.with_ctx_for_tests(|pop, ctx| pop.make_work_for_tests(ctx, baker, bake, 60));
+    let kg = sim.people().household(home).expect("home").stores[bread];
+    let made = food_load(&sim, d);
+    assert!(kg > 0.0 && made > 0.0, "loaded bread at home");
+    // All of it paid into the store: there it is food got from elsewhere.
+    assert!(
+        sim.with_ctx_for_tests(|pop, ctx| pop.transfer_for_tests(ctx, home, polity, bread, kg))
+    );
+    let in_store = Node::Food {
+        holder: polity,
+        good: bread as u16,
+    };
+    assert!((sim.people().contagion.load(in_store, d) - made).abs() < 1e-12);
+    assert_eq!(
+        sim.people().contagion.load(
+            Node::MadeFood {
+                holder: polity,
+                good: bread as u16
+            },
+            d
+        ),
+        0.0
+    );
+    let loaded = reloaded(&mut sim);
+    assert_eq!(loaded.people().contagion, sim.people().contagion);
+    // A household with no food asks for relief: the store hands out bread, and the load with it.
+    food_only(&mut sim, needy, &[]);
+    sim.advance_minutes(60).expect("lives");
+    sim.with_ctx_for_tests(|pop, ctx| pop.give_relief_for_tests(ctx, polity, needy));
+    let given = sim.people().household(needy).expect("needy").stores[bread];
+    assert!(given > 0.0, "relieved with bread");
+    let theirs = Node::Food {
+        holder: needy,
+        good: bread as u16,
+    };
+    let at_needy = sim.people().contagion.load(theirs, d);
+    assert!(at_needy > 0.0, "the load came with it");
+    assert!(
+        food_load(&sim, d) <= made + 1e-12,
+        "never more than was made: {} of {made}",
+        food_load(&sim, d)
+    );
+    let loaded = reloaded(&mut sim);
+    assert_eq!(loaded.people().contagion, sim.people().contagion);
+    // One of the relieved household eats it, and is dosed.
+    let eater = household(&sim, needy).1[0];
+    sim.with_ctx_for_tests(|pop, ctx| pop.eat_for_tests(ctx, eater));
+    assert!(
+        sim.people()
+            .contagion
+            .eaten
+            .iter()
+            .any(|e| e.0 == eater && e.1 == d && e.3 == theirs && e.2 > 0.0),
+        "dosed with the store's bread"
+    );
+    let loaded = reloaded(&mut sim);
+    assert_eq!(loaded.people().contagion, sim.people().contagion);
+}
+
+/// What is left of a disease with a settlement counts the food someone shedding made that its
+/// people, workshops and store hold (ADR-0045), got or made here, so an outbreak there does not
+/// close while loaded food remains; food held elsewhere is not counted with it.
+#[test]
+fn loaded_food_counts_toward_what_is_left_of_a_disease_where_it_is_held() {
+    let mut sim = village(6);
+    let d = cholera(&sim);
+    let bread = sim
+        .rules()
+        .catalog
+        .goods
+        .iter()
+        .position(|g| g.id == "core:good/bread")
+        .expect("bread") as u16;
+    let h = households(&sim)[0];
+    let settlement = sim
+        .people()
+        .household(h)
+        .expect("home")
+        .settlement
+        .expect("a settlement");
+    food_only(&mut sim, h, &[(usize::from(bread), 10.0)]);
+    let left = |sim: &mut Sim, s: Option<PermanentId>| {
+        sim.with_ctx_for_tests(|pop, ctx| pop.disease_left_for_tests(ctx, d, s))
+    };
+    let before = left(&mut sim, Some(settlement));
+    for (node, amount) in [
+        (
+            Node::Food {
+                holder: h,
+                good: bread,
+            },
+            30.0,
+        ),
+        (
+            Node::MadeFood {
+                holder: h,
+                good: bread,
+            },
+            12.0,
+        ),
+    ] {
+        sim.people_mut_for_tests()
+            .contagion
+            .food_add(node, d, amount, 10.0);
+    }
+    let after = left(&mut sim, Some(settlement));
+    assert!((after - before - 42.0).abs() < 1e-9, "{before} -> {after}");
+    assert!((left(&mut sim, None) - after).abs() < 1e-9 || left(&mut sim, None) >= after);
+    // Held by nobody of the settlement (an id that is no holder), it counts only in the total.
+    let nobody = sim.allocate_id_for_tests();
+    sim.people_mut_for_tests().contagion.food_add(
+        Node::Food {
+            holder: nobody,
+            good: bread,
+        },
+        d,
+        5.0,
+        1.0,
+    );
+    assert!((left(&mut sim, Some(settlement)) - after).abs() < 1e-9);
+}
+
+/// The calibration of `food_share` (ADR-0045 slice 4; research 05-07 §2): one carrier prepares a
+/// meal for a crowd, after the Michigan luncheon (a carrier who helped prepare most of the food,
+/// 310 who ate, 18 who took typhoid: 5.8 %). Typhoid is not in the core content; its silent
+/// carrier is stood for by bacillary dysentery's (200 doses a day), the core's heaviest silent
+/// shedder, and the preparing by four hours' baking for a workshop (an estimate: 05-07 gives no
+/// hours). Each of 310 people outside the carrier's household eats an even share of the bread,
+/// and the night's draw is counted. The expected attack rate, 1 − e^(−dose) averaged over those
+/// who ate, lands within half a point of 5.8 %, and the realized one within the binomial spread of
+/// 310 draws (5.8 % ± 2.7 points, two standard errors).
+#[test]
+fn a_carrier_s_meal_for_a_crowd_of_310_gives_about_the_luncheon_s_attack_rate() {
+    let root = civ_content::find_content_root(Path::new(env!("CARGO_MANIFEST_DIR")))
+        .expect("content/ is above the crate");
+    let mut content = civ_content::load(&root)
+        .registry
+        .expect("the core content loads");
+    let band = &mut content.people.params.band;
+    band.max_size = band.max_size.max(340);
+    let mut sim = Sim::create_for_tests(
+        &NewWorld {
+            name: "Luncheon".to_owned(),
+            seed: 6,
+            preset_id: PRESET.to_owned(),
+            size_cells: 768,
+            band_size: 340,
+            neighbours: Vec::new(),
+            neighbours_known: true,
+            regime_id: String::new(),
+        },
+        &content,
+        [7; 16],
+    )
+    .expect("generates");
+    let rules = sim.rules().clone();
+    let d = rules
+        .catalog
+        .diseases
+        .iter()
+        .position(|x| x.id == "core:disease/bacillary_dysentery")
+        .expect("dysentery") as u16;
+    let good = |id: &str| {
+        rules
+            .catalog
+            .goods
+            .iter()
+            .position(|g| g.id == id)
+            .expect(id)
+    };
+    let (bread, flour, firewood) = (
+        good("core:good/bread"),
+        good("core:good/flour"),
+        good("core:good/firewood"),
+    );
+    let bake = rules
+        .catalog
+        .activities
+        .iter()
+        .position(|a| a.id == "core:activity/bake_bread")
+        .expect("baking");
+    let hh = households(&sim);
+    let home = hh[0];
+    let (_, members) = household(&sim, home);
+    let carrier = members[0];
+    let day = sim.now().day_index();
+    sim.people_mut_for_tests().sickness.add(
+        carrier,
+        Some(home),
+        d,
+        day,
+        Acquired::Observer { influence: 0 },
+        civ_agents::sickness::Course {
+            shed_from: day,
+            shed_until: day + 60,
+            ill_from: day,
+            ill_until: day,
+            severe: false,
+            immune_until: day + 365,
+        },
+    );
+    let firm = sim
+        .with_ctx_for_tests(|pop, ctx| pop.found_firm_for_tests(ctx, home, carrier, bread))
+        .expect("a bakery");
+    for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+        if x.id == home {
+            x.stores.resize(rules.catalog.goods.len(), 0.0);
+            x.stores[flour] = 50.0;
+            x.stores[firewood] = 50.0;
+        }
+    }
+    // Four hours' baking, in two sessions.
+    for _ in 0..2 {
+        sim.with_ctx_for_tests(|pop, ctx| pop.firm_make_for_tests(ctx, carrier, bake, 120, firm));
+    }
+    let made = sim.people().firm(firm).expect("open").stores[bread];
+    let share = rules.land.contamination.food_share;
+    let shed = rules.catalog.diseases[usize::from(d)].shed_silent_per_day;
+    let load: f64 = sim
+        .people()
+        .contagion
+        .loads
+        .iter()
+        .filter(|((n, dd), _)| *dd == d && matches!(n, Node::Food { .. } | Node::MadeFood { .. }))
+        .map(|(_, &l)| l)
+        .sum();
+    assert!((load - shed * 4.0 / 24.0 * share).abs() < 1e-9, "{load}");
+    // 310 people of other households each eat an even share of it.
+    let crowd: Vec<(PermanentId, PermanentId)> = hh
+        .iter()
+        .filter(|&&h| h != home)
+        .flat_map(|&h| household(&sim, h).1.into_iter().map(move |p| (h, p)))
+        .take(310)
+        .collect();
+    assert_eq!(crowd.len(), 310, "a crowd of 310");
+    let portion = made / 310.0;
+    for &(h, p) in &crowd {
+        food_only(&mut sim, h, &[]);
+        assert!(
+            sim.with_ctx_for_tests(|pop, ctx| pop.transfer_for_tests(ctx, firm, h, bread, portion))
+        );
+        sim.with_ctx_for_tests(|pop, ctx| pop.eat_for_tests(ctx, p));
+    }
+    let doses: Vec<f64> = crowd
+        .iter()
+        .map(|&(_, p)| {
+            sim.people()
+                .contagion
+                .eaten
+                .iter()
+                .filter(|e| e.0 == p && e.1 == d)
+                .map(|e| e.2)
+                .sum()
+        })
+        .collect();
+    let expected = doses.iter().map(|x| 1.0 - (-x).exp()).sum::<f64>() / 310.0;
+    to_morning(&mut sim, 60);
+    let took = crowd
+        .iter()
+        .filter(|&&(_, p)| {
+            sim.people().sickness.episodes().iter().any(|e| {
+                e.person == p && e.disease == d && matches!(e.acquired, Acquired::Food { .. })
+            })
+        })
+        .count();
+    let realized = took as f64 / 310.0;
+    eprintln!(
+        "food_share {share}: {load:.2} doses on {made:.1} kg of bread; expected attack rate \
+         {:.2} %, realized {took} of 310 ({:.2} %), against the luncheon's 5.8 %",
+        100.0 * expected,
+        100.0 * realized
+    );
+    assert!((expected - 0.058).abs() < 0.005, "expected {expected}");
+    assert!((realized - 0.058).abs() < 0.027, "realized {realized}");
+    // The observer words a case taken this way by the food and the stock it was eaten from (no
+    // further back: ADR-0045 keeps no provenance beyond the holder).
+    if let Some(&(_, p)) = crowd.iter().find(|&&(_, p)| {
+        sim.people()
+            .sickness
+            .episodes()
+            .iter()
+            .any(|e| e.person == p && matches!(e.acquired, Acquired::Food { .. }))
+    }) {
+        let words = civ_sim::frames::sickness::sickness_words(&sim, p).join(" ");
+        assert!(words.contains("took it eating bread held by"), "{words}");
+    }
 }

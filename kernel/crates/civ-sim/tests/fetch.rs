@@ -129,12 +129,16 @@ fn scene_in(seed: u64) -> Scene {
     set(
         &mut sim,
         seller,
-        &[
-            ("core:good/sickle", 14.0),
-            ("core:good/grain", 0.0),
-            ("core:good/provisions", 40.0),
-        ],
+        &[("core:good/sickle", 14.0), ("core:good/grain", 0.0)],
     );
+    // Its food only what it keeps to see it to its harvest, none to spare: it wants grain, but is
+    // not short of food. (Until 2026-12-05 no household was ever short of food; once one could be,
+    // a seller holding 40 kg traded its spare sickles away at home for food before it offered
+    // them: §9, "A hungry buyer is short of the food it keeps".)
+    let (_, food_keep) = sim.with_ctx_for_tests(|pop, ctx| pop.food_short_for_tests(ctx, seller));
+    let provisions = &sim.rules().catalog.goods[good(&sim, "core:good/provisions")];
+    let kg = food_keep / provisions.kcal_per_kg;
+    set(&mut sim, seller, &[("core:good/provisions", kg)]);
     let offers = |sim: &Sim| {
         sim.people()
             .household(seller)
@@ -159,10 +163,16 @@ fn scene_in(seed: u64) -> Scene {
         );
     }
     let buyer = households_of(&sim, a)[0];
+    // Fed, and with firewood for weeks: what it would buy at the seller's door for its own need is
+    // only what the scene is about (fuel is bought elsewhere too since §8 19, eighth).
     set(
         &mut sim,
         buyer,
-        &[("core:good/grain", 3000.0), ("core:good/provisions", 60.0)],
+        &[
+            ("core:good/grain", 3000.0),
+            ("core:good/provisions", 60.0),
+            ("core:good/firewood", 400.0),
+        ],
     );
     let knapping = sim
         .rules()
@@ -284,11 +294,11 @@ fn saves_and_goes_on_alike(sim: &mut Sim, minutes: i64) {
         persist::save(sim, &saves, commons_persist::SaveKind::Manual, "fetch").expect("saves");
     let mut loaded = persist::load(&saved.path, content()).expect("loads");
     // Rules are never saved: a loaded world goes by the content's. What a scene set for its own
-    // ends (the walk weighed lightly, say) is set again on the world loaded.
-    loaded
-        .rules_mut_for_tests()
-        .expect("rules of its own")
-        .people = sim.rules().people.clone();
+    // ends (the walk weighed lightly, say, or a cart's puller weakened) is set again on the world
+    // loaded.
+    let rules = loaded.rules_mut_for_tests().expect("rules of its own");
+    rules.people = sim.rules().people.clone();
+    rules.catalog = sim.rules().catalog.clone();
     let same = |a: &Sim, b: &Sim| {
         let (a, b) = (persist::encode_sections(a), persist::encode_sections(b));
         assert_eq!(a.len(), b.len());
@@ -303,6 +313,127 @@ fn saves_and_goes_on_alike(sim: &mut Sim, minutes: i64) {
     sim.advance_minutes(minutes).expect("advances");
     loaded.advance_minutes(minutes).expect("advances");
     same(sim, &loaded);
+}
+
+/// Fuel fetched from another settlement (§8 19, eighth; the 2026-11-19 fuel-at-market entry's "Not
+/// yet"): a household with no firewood, whose grain waits on a fire and whose neighbours offer
+/// none, told that a household of the other settlement offers firewood, weighs going for it as
+/// any good fetched from elsewhere is weighed, the walk there and back with it, and finds it its
+/// best purchase there; at the seller's door it buys a carried load. Before, fuel was bought only
+/// from neighbours, and no purchase elsewhere was weighed. (Whether someone goes is the day's
+/// choice: able to gather wood nearby, this household's people mostly do.)
+#[test]
+fn a_household_with_no_firewood_weighs_fetching_it_from_another_settlement_by_report() {
+    let Scene {
+        mut sim,
+        a,
+        seller,
+        buyer,
+        ..
+    } = scene();
+    let wood = good(&sim, "core:good/firewood");
+    let foods: Vec<String> = sim
+        .rules()
+        .catalog
+        .goods
+        .iter()
+        .filter(|g| g.purpose == civ_agents::params::GoodUse::Food && g.id != "core:good/grain")
+        .map(|g| g.id.clone())
+        .collect();
+    // Nobody at home has firewood to offer; the buyer has none, and nothing to eat but grain.
+    let cold = |sim: &mut Sim| {
+        for h in households_of(sim, a) {
+            set(sim, h, &[("core:good/firewood", 0.0)]);
+            if let Some(x) = sim
+                .people_mut_for_tests()
+                .households
+                .iter_mut()
+                .map(|(_, x)| x)
+                .find(|x| x.id == h)
+            {
+                x.offers.retain(|o| usize::from(o.good) != wood);
+            }
+        }
+        let empty: Vec<(&str, f64)> = foods.iter().map(|f| (f.as_str(), 0.0)).collect();
+        set(sim, buyer, &empty);
+    };
+    cold(&mut sim);
+    // The seller has firewood to spare and offers it, holding the tools it keeps: its terms are
+    // asked in what it wants, and a seller short of a tool asks that tool, which a buyer from
+    // elsewhere seldom holds to spare. The scene is about the fetch, not the seller's tools (§8
+    // 21, seventh: a world moved by fuel weighed with hunger left this seller 0.2 of a hoe short,
+    // and it asked hoes for its wood instead of grain). It holds a quarter of a tool beyond what
+    // it keeps, less than it would offer: stocked to the keep alone, the wear of the day before its
+    // next review of its offers left it a hair short of a hoe (2026-12-01: once carrying counted
+    // in the work a field still needs, it had gathered no firewood of its own to spare by its
+    // review of the first week, so its wood was first offered at the next, which asked hoes).
+    let stocked = |sim: &mut Sim| {
+        set(sim, seller, &[("core:good/firewood", 600.0)]);
+        let keep = sim.with_ctx_for_tests(|pop, ctx| pop.keep_for_tests(ctx, seller));
+        let tools: Vec<usize> = sim
+            .rules()
+            .catalog
+            .goods
+            .iter()
+            .enumerate()
+            .filter(|(_, d)| d.tool.is_some())
+            .map(|(g, _)| g)
+            .collect();
+        if let Some(x) = sim
+            .people_mut_for_tests()
+            .households
+            .iter_mut()
+            .map(|(_, x)| x)
+            .find(|x| x.id == seller)
+        {
+            for g in tools {
+                x.stores[g] = x.stores[g].max(keep.get(g).copied().unwrap_or(0.0) + 0.25);
+            }
+        }
+    };
+    stocked(&mut sim);
+    for _ in 0..8 {
+        if sim
+            .people()
+            .household(seller)
+            .is_some_and(|h| h.offers.iter().any(|o| usize::from(o.good) == wood))
+        {
+            break;
+        }
+        sim.advance_minutes(DAY).expect("advances");
+        cold(&mut sim);
+        stocked(&mut sim);
+    }
+    // What the seller offers is its firewood alone: the scene is about fuel.
+    let only_firewood = |sim: &mut Sim| {
+        if let Some(x) = sim
+            .people_mut_for_tests()
+            .households
+            .iter_mut()
+            .map(|(_, x)| x)
+            .find(|x| x.id == seller)
+        {
+            x.offers.retain(|o| usize::from(o.good) == wood);
+        }
+    };
+    only_firewood(&mut sim);
+    plant_reports(&mut sim, buyer, seller, wood);
+    // Its best purchase elsewhere is the firewood, the walk there and back weighed with it.
+    let fetch = sim.with_ctx_for_tests(|pop, ctx| pop.best_fetch_for_tests(ctx, buyer));
+    let (g, from, walk_min) = fetch.expect("a purchase elsewhere worth the walk");
+    assert_eq!((g, from), (wood, seller), "{fetch:?}");
+    assert!(
+        walk_min > 30.0,
+        "the other settlement is a walk away: {walk_min}"
+    );
+    // At the seller's door it buys firewood, as much as one person carries.
+    let at_door =
+        sim.with_ctx_for_tests(|pop, ctx| pop.neighbours_deal_for_tests(ctx, buyer, Some(seller)));
+    let carry = sim.rules().people.household.carry_kg;
+    assert!(
+        at_door.is_some_and(|(g, units, _)| g == wood && units >= 1.0 && units <= carry + 1e-9),
+        "{at_door:?}"
+    );
 }
 
 #[test]
@@ -558,8 +689,10 @@ fn a_trip_by_a_report_gone_stale_buys_nothing_and_is_counted_with_why() {
     } = scene();
     past_midnight(&mut sim);
     plant_reports(&mut sim, buyer, seller, sickle);
-    assert!(held_of(&sim, buyer, seller, sickle).len() >= 2);
-    // The seller now asks more for a sickle than the buyer holds of anything.
+    let as_they_were = held_of(&sim, buyer, seller, sickle);
+    assert!(as_they_were.len() >= 2);
+    // The seller now asks more for a sickle, and for whatever else it offers, than the buyer
+    // holds of anything.
     let dear = |sim: &mut Sim| {
         let pop = sim.people_mut_for_tests();
         let (_, h) = pop
@@ -567,11 +700,7 @@ fn a_trip_by_a_report_gone_stale_buys_nothing_and_is_counted_with_why() {
             .iter_mut()
             .find(|(_, h)| h.id == seller)
             .expect("seller");
-        for o in h
-            .offers
-            .iter_mut()
-            .filter(|o| usize::from(o.good) == sickle)
-        {
+        for o in h.offers.iter_mut() {
             o.price = 1e6;
         }
     };
@@ -603,9 +732,9 @@ fn a_trip_by_a_report_gone_stale_buys_nothing_and_is_counted_with_why() {
         "{held:?}"
     );
 
-    // Told again of the terms it went by, it walks to a seller who has sold out.
+    // Told again of the terms it went by, each day until it goes (word that the seller has none
+    // left may reach it first from others who went), it walks to a seller who has sold out.
     past_midnight(&mut sim);
-    plant_reports_as_they_were(&mut sim, buyer, seller, sickle);
     let sold_out = |sim: &mut Sim| {
         let pop = sim.people_mut_for_tests();
         let (_, h) = pop
@@ -617,6 +746,17 @@ fn a_trip_by_a_report_gone_stale_buys_nothing_and_is_counted_with_why() {
         h.stores[sickle] = 0.0;
     };
     for _ in 0..10 {
+        let day = sim.now().day_index();
+        for r in &as_they_were {
+            sim.people_mut_for_tests().reports.note(
+                buyer,
+                PriceReport {
+                    day,
+                    how: ReportHow::Told,
+                    ..*r
+                },
+            );
+        }
         sold_out(&mut sim);
         sim.advance_minutes(DAY).expect("advances");
         if contact(&sim, a, b).1[Missed::SoldOut as usize] > 0 {
@@ -698,29 +838,6 @@ fn a_trip_to_a_seller_who_holds_less_than_its_terms_say_is_counted_and_not_made_
     // Nobody of the household goes back for what is not there.
     sim.advance_minutes(3 * DAY).expect("advances");
     assert_eq!(contact(&sim, a, b).1, [1, 0, 0, 0]);
-}
-
-/// A report `household` is told today of `seller`'s sickles at the terms it took for provisions
-/// as the scene began.
-fn plant_reports_as_they_were(
-    sim: &mut Sim,
-    household: PermanentId,
-    seller: PermanentId,
-    sickle: usize,
-) {
-    let day = sim.now().day_index();
-    let held = held_of(sim, household, seller, sickle)[0];
-    let provisions = good(sim, "core:good/provisions") as u16;
-    sim.people_mut_for_tests().reports.note(
-        household,
-        PriceReport {
-            payment: provisions,
-            price: 3.0,
-            day,
-            how: ReportHow::Told,
-            ..held
-        },
-    );
 }
 
 #[test]
@@ -816,13 +933,13 @@ fn an_ask_anchors_on_what_replacing_the_good_from_elsewhere_would_cost() {
     let (seller, offer) = households_of(&worlds[0], a)
         .into_iter()
         .find_map(|h| {
-            // A good it has plenty of, so it still offers it at its next review.
-            let o = *worlds[0]
-                .people()
-                .household(h)?
-                .offers
-                .iter()
-                .find(|o| o.units >= 5.0)?;
+            // A good it has plenty of, so it still offers it at its next review: not a fuel,
+            // burned day by day (offered since §8 17, fifth).
+            let goods = &worlds[0].rules().catalog.goods;
+            let o = *worlds[0].people().household(h)?.offers.iter().find(|o| {
+                o.units >= 5.0
+                    && goods[usize::from(o.good)].purpose != civ_agents::params::GoodUse::Fuel
+            })?;
             Some((h, o))
         })
         .expect("a household of the first settlement offers something");
@@ -936,6 +1053,14 @@ fn a_month_of_trade_between_settlements_is_kept_on_record() {
     for g in &gaps {
         assert!(g.ask_h.iter().all(|&x| x > 0.0), "{g:?}");
         assert!(g.paid_h.iter().all(|&x| x == -1.0 || x > 0.0), "{g:?}");
+        // And the cheapest seller's ask in each, no more than the median.
+        assert!(
+            g.least_h
+                .iter()
+                .zip(g.ask_h)
+                .all(|(&l, a)| l > 0.0 && l <= a),
+            "{g:?}"
+        );
     }
     assert!(sim.people().problems(u64::MAX, usize::MAX).is_empty());
     // The market panel says so (wire 1.55): in the first settlement's market, the asks there and
@@ -2426,9 +2551,10 @@ fn a_household_lays_a_way_where_its_carts_drag_on_worn_trail_and_its_carts_then_
     );
     // Saved and loaded while it is being laid, the world goes on alike.
     saves_and_goes_on_alike(&mut sim, 60);
-    // Its people clear it until it is a tread wide.
+    // Its people clear it until it is a tread wide, within the year, as the field work and the
+    // rest of the household's life leave them time.
     let mut worked = false;
-    for _ in 0..200 * 24 * 6 {
+    for _ in 0..365 * 24 * 6 {
         sim.advance_minutes(10).expect("advances");
         worked |= sim.people().people.iter().any(|(_, p)| {
             p.household == buyer && p.act.target == civ_agents::person::Target::Way(way.id)
@@ -2625,6 +2751,8 @@ fn a_household_makes_a_passing_place_where_its_carts_wait_and_two_carts_then_pas
         .cart_going(sim.map(), middle, &wheels)
         .expect("wheels go there");
     assert!(!wheels.single_file(room), "{room}");
+    // A household's own passing place is not the chronicle's: only one a gathering asked for.
+    assert!(way_entries(&sim).is_empty());
     assert!(sim.people().problems(u64::MAX, usize::MAX).is_empty());
 }
 
@@ -2803,4 +2931,984 @@ fn a_passing_place_the_gathering_asks_for_is_cleared_by_the_households_shares_of
         .expect("wheels go there");
     assert!(!wheels.single_file(room), "{room}");
     assert!(sim.people().problems(u64::MAX, usize::MAX).is_empty());
+}
+
+/// The chronicle's entries about ways, oldest first.
+fn way_entries(sim: &Sim) -> Vec<civ_agents::ChronicleEvent> {
+    sim.people()
+        .chronicle
+        .iter()
+        .filter(|e| e.kind == civ_agents::ChronicleKind::Way)
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn a_passing_place_the_gathering_asked_for_is_told_in_the_chronicle_once_it_is_cleared() {
+    use civ_agents::polity::{LawStatus, Outcome, PolicyKind};
+    let (mut sim, buyer, _seller, _handcart, middle) = carts_wait_scene(20);
+    let settlement = sim
+        .people()
+        .household(buyer)
+        .and_then(|x| x.settlement)
+        .expect("the buyer's settlement");
+    let pi = sim
+        .people()
+        .polities
+        .iter()
+        .position(|p| p.holds(Some(settlement)))
+        .expect("its polity");
+    let (_, labour_h, _) = sim
+        .with_ctx_for_tests(|pop, ctx| pop.public_way_for_tests(ctx, settlement))
+        .expect("a passing place to clear together");
+    // Its people propose the passing place, as the gathering's test above has it, and it passes.
+    sim.people_mut_for_tests().every_adult_deliberates = true;
+    let mut proposed = None;
+    for _ in 0..12 {
+        {
+            let pop = sim.people_mut_for_tests();
+            pop.polities[pi].gathering = None;
+            for l in &mut pop.polities[pi].laws {
+                if l.status == LawStatus::Proposed {
+                    l.status = LawStatus::Rejected;
+                }
+            }
+        }
+        sim.with_ctx_for_tests(|pop, ctx| pop.review_for_tests(ctx, settlement));
+        match sim.people().polities[pi].agenda().cloned() {
+            Some(l) if l.kind == PolicyKind::BuildWay => {
+                proposed = Some(l.id);
+                break;
+            }
+            Some(_) => continue,
+            None => break,
+        }
+    }
+    let id = proposed.expect("a passing place proposed");
+    {
+        let pop = sim.people_mut_for_tests();
+        pop.every_adult_deliberates = false;
+        let p = &mut pop.polities[pi];
+        p.gathering = None;
+        let l = p.laws.iter_mut().find(|l| l.id == id).expect("the law");
+        l.status = LawStatus::InForce;
+        l.outcome = Some(Outcome::Passed);
+    }
+    sim.with_ctx_for_tests(|pop, ctx| pop.begin_public_way_for_tests(ctx, pi, id));
+    let way = sim.people().polities[pi]
+        .way_site_of(id)
+        .and_then(|s| s.work)
+        .expect("the polity's passing place laid out");
+    // Laid out, and a share of it cleared by the buyer's household: nothing is told yet.
+    assert!(way_entries(&sim).is_empty());
+    sim.with_ctx_for_tests(|pop, ctx| pop.way_work_for_tests(ctx, buyer, way, 0.4 * labour_h));
+    let width = |sim: &Sim| {
+        let w = sim
+            .land()
+            .ways
+            .list
+            .iter()
+            .find(|w| w.id == way)
+            .expect("the passing place")
+            .segments[0]
+            .clone();
+        (w.built_m, w.corridor_m)
+    };
+    let (built, corridor) = width(&sim);
+    assert!(built + 1e-3 < corridor, "{built} of {corridor}");
+    assert!(way_entries(&sim).is_empty());
+    // Another household of the settlement gives the rest: cleared to two carts' width, it is
+    // told once, naming the elder of the household that finished it, at the place and the
+    // polity's seat, with how far it lies from the hearth.
+    let other = sim
+        .people()
+        .households
+        .iter()
+        .map(|(_, x)| x)
+        .find(|x| x.id != buyer && x.settlement == Some(settlement) && !x.members.is_empty())
+        .map(|x| x.id)
+        .expect("another household there");
+    sim.with_ctx_for_tests(|pop, ctx| pop.way_work_for_tests(ctx, other, way, labour_h));
+    let (built, corridor) = width(&sim);
+    assert!(built + 1e-3 >= corridor, "{built} of {corridor}");
+    let told = way_entries(&sim);
+    assert_eq!(told.len(), 1, "{told:?}");
+    let e = &told[0];
+    let seat = sim.people().polities[pi].settlement;
+    assert_eq!(e.settlement, Some(seat));
+    assert_eq!(
+        e.number,
+        f64::from(civ_agents::WayStep::PassingPlaceCleared as u8)
+    );
+    let at = civ_agents::population::cell_centre(sim.map(), middle as usize);
+    assert_eq!(e.place, Some(at));
+    assert_eq!(e.people.len(), 1, "{e:?}");
+    let elder = e.people[0];
+    assert!(
+        sim.people()
+            .household(other)
+            .is_some_and(|x| x.members.contains(&elder)),
+        "{e:?}"
+    );
+    let hearth = sim
+        .land()
+        .settlements
+        .iter()
+        .find(|s| s.id == seat)
+        .expect("the seat");
+    let from = f64::from(at.0 - hearth.hearth_m.0).hypot(f64::from(at.1 - hearth.hearth_m.1));
+    assert_eq!(
+        e.name,
+        format!(
+            "{}'s people cleared the passing place their gathering agreed to, {from:.0} m from \
+             the hearth, {}'s household finishing it: it is {corridor:.1} m wide, and two carts \
+             can pass there.",
+            hearth.name,
+            sim.people().name_of(elder)
+        )
+    );
+    // Work offered on it now clears nothing and tells nothing more.
+    sim.with_ctx_for_tests(|pop, ctx| pop.way_work_for_tests(ctx, buyer, way, labour_h));
+    assert_eq!(way_entries(&sim).len(), 1);
+    // It saves and loads exactly, the entry with it.
+    saves_and_goes_on_alike(&mut sim, 60);
+    assert_eq!(way_entries(&sim).len(), 1);
+    assert!(sim.people().problems(u64::MAX, usize::MAX).is_empty());
+}
+
+/// A passing place the gathering asked for in [`carts_wait_scene`], laid out and cleared to its
+/// full width, the buyer's household giving 40 % of its work and another of the settlement the
+/// rest (backlog D, sixth item's scene): the world, the buyer, the other household, the polity's
+/// index, the law, the way, its cell and the hours clearing it took.
+#[allow(clippy::type_complexity)]
+fn cleared_public_passing_place() -> (
+    Sim,
+    PermanentId,
+    PermanentId,
+    usize,
+    PermanentId,
+    PermanentId,
+    u32,
+    f64,
+) {
+    use civ_agents::polity::{LawStatus, Outcome, PolicyKind};
+    let (mut sim, buyer, _seller, _handcart, middle) = carts_wait_scene(20);
+    let settlement = sim
+        .people()
+        .household(buyer)
+        .and_then(|x| x.settlement)
+        .expect("the buyer's settlement");
+    let pi = sim
+        .people()
+        .polities
+        .iter()
+        .position(|p| p.holds(Some(settlement)))
+        .expect("its polity");
+    let (_, labour_h, _) = sim
+        .with_ctx_for_tests(|pop, ctx| pop.public_way_for_tests(ctx, settlement))
+        .expect("a passing place to clear together");
+    sim.people_mut_for_tests().every_adult_deliberates = true;
+    let mut proposed = None;
+    for _ in 0..12 {
+        {
+            let pop = sim.people_mut_for_tests();
+            pop.polities[pi].gathering = None;
+            for l in &mut pop.polities[pi].laws {
+                if l.status == LawStatus::Proposed {
+                    l.status = LawStatus::Rejected;
+                }
+            }
+        }
+        sim.with_ctx_for_tests(|pop, ctx| pop.review_for_tests(ctx, settlement));
+        match sim.people().polities[pi].agenda().cloned() {
+            Some(l) if l.kind == PolicyKind::BuildWay => {
+                proposed = Some(l.id);
+                break;
+            }
+            Some(_) => continue,
+            None => break,
+        }
+    }
+    let law = proposed.expect("a passing place proposed");
+    {
+        let pop = sim.people_mut_for_tests();
+        pop.every_adult_deliberates = false;
+        let p = &mut pop.polities[pi];
+        p.gathering = None;
+        let l = p.laws.iter_mut().find(|l| l.id == law).expect("the law");
+        l.status = LawStatus::InForce;
+        l.outcome = Some(Outcome::Passed);
+    }
+    sim.with_ctx_for_tests(|pop, ctx| pop.begin_public_way_for_tests(ctx, pi, law));
+    let way = sim.people().polities[pi]
+        .way_site_of(law)
+        .and_then(|s| s.work)
+        .expect("the polity's passing place laid out");
+    let other = sim
+        .people()
+        .households
+        .iter()
+        .map(|(_, x)| x)
+        .find(|x| x.id != buyer && x.settlement == Some(settlement) && !x.members.is_empty())
+        .map(|x| x.id)
+        .expect("another household there");
+    sim.with_ctx_for_tests(|pop, ctx| pop.way_work_for_tests(ctx, buyer, way, 0.4 * labour_h));
+    sim.with_ctx_for_tests(|pop, ctx| pop.way_work_for_tests(ctx, other, way, labour_h));
+    (sim, buyer, other, pi, law, way, middle, labour_h)
+}
+
+/// Way `way`'s first segment.
+fn first_segment(sim: &Sim, way: PermanentId) -> civ_land::ways::Segment {
+    sim.land()
+        .ways
+        .list
+        .iter()
+        .find(|w| w.id == way)
+        .expect("the way")
+        .segments[0]
+        .clone()
+}
+
+/// The world's ways at the turn of the year in which every way kept today has lain unkept the
+/// wild cover's whole years (backlog D, fourteenth item), as the land turns them.
+fn grow_over(sim: &mut Sim) {
+    let years = sim.rules().land.soil.regrown_years;
+    let kept_year = sim
+        .land()
+        .ways
+        .list
+        .iter()
+        .flat_map(|w| &w.segments)
+        .map(|s| civ_land::calendar_year(s.kept))
+        .max()
+        .expect("a way");
+    let year = kept_year + years as i32 + 1;
+    let tread = civ_land::carting::TRAIL_TREAD_M as f32;
+    sim.land_mut_for_tests().ways.regrow(years, year, tread);
+}
+
+#[test]
+fn a_passing_place_the_gathering_asked_for_grows_over_unkept_and_its_clearing_again_is_asked() {
+    use civ_agents::polity::LawStatus;
+    let (mut sim, buyer, other, pi, law, way, middle, labour_h) = cleared_public_passing_place();
+    assert_eq!(way_entries(&sim).len(), 1, "cleared, and told so");
+    let asked = |sim: &Sim| {
+        sim.people().polities[pi]
+            .way_site_of(law)
+            .expect("the site")
+            .labour_h
+    };
+    let given = |sim: &Sim| sim.people().polities[pi].way_given_all(law);
+    assert!((given(&sim) - labour_h).abs() < 1e-3, "{}", given(&sim));
+    // Looked over while it stands cleared, nothing is asked.
+    sim.with_ctx_for_tests(|pop, ctx| pop.way_keeping_reviews_for_tests(ctx, pi));
+    assert_eq!(asked(&sim), labour_h);
+    assert_eq!(way_entries(&sim).len(), 1);
+    // Unkept the wild cover's years, its margin grows over: a trail's tread again, its built
+    // width standing, and two carts no longer pass there.
+    grow_over(&mut sim);
+    let s = first_segment(&sim, way);
+    assert!(s.grown_over(), "{s:?}");
+    assert_eq!((s.usable_m, s.built_m), (1.2, 2.0));
+    let handcart = sim
+        .rules()
+        .catalog
+        .vehicle_index("core:vehicle/handcart")
+        .expect("a handcart");
+    let walk = sim.rules().people.nav.tobler_ms(0.0);
+    let wheels = sim.rules().catalog.vehicles[handcart].wheels(0.0, walk);
+    let room = |sim: &Sim| {
+        sim.land()
+            .cart_going(sim.map(), middle, &wheels)
+            .expect("wheels go there")
+            .1
+    };
+    assert!(wheels.single_file(room(&sim)), "{}", room(&sim));
+    // Looked over, its clearing again is asked: the law's work grows by it, each household's
+    // share with it, and it is told, at the place and the seat, naming nobody.
+    sim.with_ctx_for_tests(|pop, ctx| pop.way_keeping_reviews_for_tests(ctx, pi));
+    let again_h = f64::from(s.built_m - s.usable_m)
+        * f64::from(sim.map().cell_size_m)
+        * sim.rules().land.way_works.clear_h_m2;
+    assert!((again_h - labour_h).abs() < 1e-3, "{again_h} {labour_h}");
+    assert!(
+        (asked(&sim) - (given(&sim) + again_h)).abs() < 1e-6,
+        "{} {}",
+        asked(&sim),
+        given(&sim)
+    );
+    let told = way_entries(&sim);
+    assert_eq!(told.len(), 2, "{told:?}");
+    let e = &told[1];
+    let seat = sim.people().polities[pi].settlement;
+    let at = civ_agents::population::cell_centre(sim.map(), middle as usize);
+    assert_eq!(
+        e.number,
+        f64::from(civ_agents::WayStep::PassingPlaceOvergrown as u8)
+    );
+    assert_eq!((e.settlement, e.place), (Some(seat), Some(at)));
+    assert!(e.people.is_empty(), "{e:?}");
+    let hearth = sim
+        .land()
+        .settlements
+        .iter()
+        .find(|t| t.id == seat)
+        .expect("the seat")
+        .clone();
+    let from = f64::from(at.0 - hearth.hearth_m.0).hypot(f64::from(at.1 - hearth.hearth_m.1));
+    assert_eq!(
+        e.name,
+        format!(
+            "{}'s people found the passing place their gathering agreed to grown over, {from:.0} \
+             m from the hearth: clearing it again wants {again_h:.0} hours of work, each \
+             household asked its share.",
+            hearth.name
+        )
+    );
+    // Looked over again, nothing more is asked or told: it is asked once until done.
+    let before = asked(&sim);
+    sim.with_ctx_for_tests(|pop, ctx| pop.way_keeping_reviews_for_tests(ctx, pi));
+    assert_eq!(asked(&sim), before);
+    assert_eq!(way_entries(&sim).len(), 2);
+    // Saved and loaded while it is asked, the world goes on alike.
+    saves_and_goes_on_alike(&mut sim, 60);
+    // Half of it cleared again by the buyer's household tells nothing; it is kept that day.
+    sim.with_ctx_for_tests(|pop, ctx| pop.way_work_for_tests(ctx, buyer, way, 0.5 * again_h));
+    let s = first_segment(&sim, way);
+    assert!((s.usable_m - 1.6).abs() < 1e-3 && s.built_m == 2.0, "{s:?}");
+    assert_eq!(s.kept, sim.now().day_index());
+    assert_eq!(way_entries(&sim).len(), 2);
+    // The other household clears the rest: two carts pass there again, all that was asked has
+    // been given, and it is told once, naming the elder of the household that finished it.
+    sim.with_ctx_for_tests(|pop, ctx| pop.way_work_for_tests(ctx, other, way, again_h));
+    let s = first_segment(&sim, way);
+    assert!((s.usable_m - 2.0).abs() < 1e-3 && s.built_m == 2.0, "{s:?}");
+    assert!(!wheels.single_file(room(&sim)), "{}", room(&sim));
+    assert!(
+        (given(&sim) - asked(&sim)).abs() < 1e-3,
+        "{} {}",
+        given(&sim),
+        asked(&sim)
+    );
+    let told = way_entries(&sim);
+    assert_eq!(told.len(), 3, "{told:?}");
+    let e = &told[2];
+    assert_eq!(
+        e.number,
+        f64::from(civ_agents::WayStep::PassingPlaceClearedAgain as u8)
+    );
+    assert_eq!((e.settlement, e.place), (Some(seat), Some(at)));
+    assert_eq!(e.people.len(), 1, "{e:?}");
+    let elder = e.people[0];
+    assert!(
+        sim.people()
+            .household(other)
+            .is_some_and(|x| x.members.contains(&elder)),
+        "{e:?}"
+    );
+    assert_eq!(
+        e.name,
+        format!(
+            "{}'s people cleared the passing place their gathering agreed to again, {from:.0} m \
+             from the hearth, {}'s household finishing it: it had grown over, and two carts can \
+             pass there again.",
+            hearth.name,
+            sim.people().name_of(elder)
+        )
+    );
+    // More work clears and tells nothing, and the look over asks nothing.
+    let before = (given(&sim), asked(&sim));
+    sim.with_ctx_for_tests(|pop, ctx| pop.way_work_for_tests(ctx, buyer, way, again_h));
+    sim.with_ctx_for_tests(|pop, ctx| pop.way_keeping_reviews_for_tests(ctx, pi));
+    assert_eq!((given(&sim), asked(&sim)), before);
+    assert_eq!(way_entries(&sim).len(), 3);
+    saves_and_goes_on_alike(&mut sim, 60);
+    // With the law that cleared it no longer in force, a passing place grown over again is not
+    // looked over: nobody asks its clearing.
+    grow_over(&mut sim);
+    assert!(first_segment(&sim, way).grown_over());
+    {
+        let pop = sim.people_mut_for_tests();
+        let l = pop.polities[pi]
+            .laws
+            .iter_mut()
+            .find(|l| l.id == law)
+            .expect("the law");
+        l.status = LawStatus::Superseded;
+    }
+    let before = asked(&sim);
+    sim.with_ctx_for_tests(|pop, ctx| pop.way_keeping_reviews_for_tests(ctx, pi));
+    assert_eq!(asked(&sim), before);
+    assert_eq!(way_entries(&sim).len(), 3);
+    assert!(sim.people().problems(u64::MAX, usize::MAX).is_empty());
+}
+
+#[test]
+fn a_passing_place_grown_over_after_its_law_ended_is_cleared_again_under_a_new_one() {
+    // Backlog D, the fourteenth item's "Not yet": a passing place whose law has ended grows over
+    // and nobody keeps it, but its carts still wait there. A new law's site may name it: the
+    // clearing again it wants, not a new passing place, and its work clears the way that stands.
+    use civ_agents::polity::{LawStatus, Outcome, PolicyKind};
+    let (mut sim, buyer, other, pi, law, way, middle, _) = cleared_public_passing_place();
+    let settlement = sim.people().polities[pi].settlement;
+    grow_over(&mut sim);
+    {
+        let pop = sim.people_mut_for_tests();
+        let l = pop.polities[pi]
+            .laws
+            .iter_mut()
+            .find(|l| l.id == law)
+            .expect("the law");
+        l.status = LawStatus::Superseded;
+    }
+    let s = first_segment(&sim, way);
+    assert!(s.grown_over(), "{s:?}");
+    let again_h = f64::from(s.built_m - s.usable_m)
+        * f64::from(sim.map().cell_size_m)
+        * sim.rules().land.way_works.clear_h_m2;
+    // Where they could clear one together: the grown-over place, at what clearing it again takes.
+    let (cell, labour_h, saves) = sim
+        .with_ctx_for_tests(|pop, ctx| pop.public_way_for_tests(ctx, settlement))
+        .expect("the grown-over passing place to clear together again");
+    assert_eq!(cell, middle);
+    assert!((labour_h - again_h).abs() < 1e-6, "{labour_h} {again_h}");
+    assert!(saves.iter().any(|s| s.0 == buyer), "{saves:?}");
+    // A new law proposed for it and passed lays out nothing new: its work is the way that stands.
+    let ways_before = sim.land().ways.list.len();
+    sim.people_mut_for_tests().every_adult_deliberates = true;
+    let mut proposed = None;
+    for _ in 0..12 {
+        {
+            let pop = sim.people_mut_for_tests();
+            pop.polities[pi].gathering = None;
+            for l in &mut pop.polities[pi].laws {
+                if l.status == LawStatus::Proposed {
+                    l.status = LawStatus::Rejected;
+                }
+            }
+        }
+        sim.with_ctx_for_tests(|pop, ctx| pop.review_for_tests(ctx, settlement));
+        match sim.people().polities[pi].agenda().cloned() {
+            Some(l) if l.kind == PolicyKind::BuildWay => {
+                proposed = Some(l.id);
+                break;
+            }
+            Some(_) => continue,
+            None => break,
+        }
+    }
+    let new_law = proposed.expect("a new law for the passing place proposed");
+    assert_ne!(new_law, law);
+    let site = sim.people().polities[pi]
+        .way_site_of(new_law)
+        .expect("its site");
+    assert_eq!(site.cell, middle);
+    assert!((site.labour_h - again_h).abs() < 1e-6, "{site:?}");
+    {
+        let pop = sim.people_mut_for_tests();
+        pop.every_adult_deliberates = false;
+        let p = &mut pop.polities[pi];
+        p.gathering = None;
+        let l = p
+            .laws
+            .iter_mut()
+            .find(|l| l.id == new_law)
+            .expect("the law");
+        l.status = LawStatus::InForce;
+        l.outcome = Some(Outcome::Passed);
+    }
+    sim.with_ctx_for_tests(|pop, ctx| pop.begin_public_way_for_tests(ctx, pi, new_law));
+    assert_eq!(
+        sim.people().polities[pi]
+            .way_site_of(new_law)
+            .and_then(|s| s.work),
+        Some(way)
+    );
+    assert_eq!(
+        sim.land().ways.list.len(),
+        ways_before,
+        "nothing new laid out"
+    );
+    // Its households clear it again under the new law, told as cleared again.
+    let told = way_entries(&sim).len();
+    sim.with_ctx_for_tests(|pop, ctx| pop.way_work_for_tests(ctx, buyer, way, 0.5 * again_h));
+    sim.with_ctx_for_tests(|pop, ctx| pop.way_work_for_tests(ctx, other, way, again_h));
+    let s = first_segment(&sim, way);
+    assert!(
+        !s.grown_over() && (s.usable_m - s.built_m).abs() < 1e-3,
+        "{s:?}"
+    );
+    assert!(
+        (sim.people().polities[pi].way_given_all(new_law) - again_h).abs() < 1e-3,
+        "the hours given to the new law"
+    );
+    let entries = way_entries(&sim);
+    assert_eq!(entries.len(), told + 1, "{entries:?}");
+    assert_eq!(
+        entries.last().map(|e| e.number),
+        Some(f64::from(
+            civ_agents::WayStep::PassingPlaceClearedAgain as u8
+        ))
+    );
+    // Under the new law in force, nothing more is offered there.
+    assert!(
+        sim.with_ctx_for_tests(|pop, ctx| pop.public_way_for_tests(ctx, settlement))
+            .is_none_or(|(c, _, _)| c != middle)
+    );
+    saves_and_goes_on_alike(&mut sim, 60);
+}
+
+/// The fourteenth coverage pass (§8 21; the passing place cleared again under a new law,
+/// b5d7f80): a lapsed passing place where another keeper's way also runs is not the polity's to
+/// clear again; and a second law naming the cell while one in force keeps it lays out nothing and
+/// takes no work.
+#[test]
+fn a_lapsed_passing_place_beside_another_keepers_way_or_one_a_law_keeps_is_not_cleared_again() {
+    use civ_agents::polity::{LawStatus, WaySite};
+    use civ_land::ways::{CART, Keeper, Rank, Segment, Surface, WALK, Way};
+    let lapse = |sim: &mut Sim, pi: usize, law: PermanentId| {
+        grow_over(sim);
+        let l = sim.people_mut_for_tests().polities[pi]
+            .laws
+            .iter_mut()
+            .find(|l| l.id == law)
+            .expect("the law");
+        l.status = LawStatus::Superseded;
+    };
+    // Beside a household's way at the same cell: nothing offered there.
+    let (mut sim, buyer, _, pi, law, way, middle, _) = cleared_public_passing_place();
+    let settlement = sim.people().polities[pi].settlement;
+    lapse(&mut sim, pi, law);
+    assert!(first_segment(&sim, way).grown_over());
+    let today = sim.now().day_index();
+    let theirs = sim.allocate_id_for_tests();
+    {
+        let land = sim.land_mut_for_tests();
+        land.ways.add(Way {
+            id: theirs,
+            begun: today,
+            segments: vec![Segment {
+                cells: vec![middle],
+                corridor_m: 1.2,
+                built_m: 1.2,
+                usable_m: 1.2,
+                surface: Surface::Cleared,
+                keeper: Keeper::Household(buyer),
+                kept: today,
+            }],
+            modes: WALK | CART,
+            trips: 0.0,
+            trips_day: today,
+            rank: Rank::Lane,
+            track: None,
+        });
+        land.ways.changed();
+    }
+    assert!(
+        sim.with_ctx_for_tests(|pop, ctx| pop.public_way_for_tests(ctx, settlement))
+            .is_none_or(|(c, _, _)| c != middle),
+        "another keeper's way runs there"
+    );
+    // A second law for the cell while one in force keeps it: nothing laid out, no work its own.
+    let (mut sim, _, _, pi, law, way, middle, labour_h) = cleared_public_passing_place();
+    lapse(&mut sim, pi, law);
+    let first = sim.allocate_id_for_tests();
+    let second = sim.allocate_id_for_tests();
+    for (id, site) in [
+        (
+            first,
+            WaySite {
+                cell: middle,
+                labour_h,
+                work: Some(way),
+            },
+        ),
+        (
+            second,
+            WaySite {
+                cell: middle,
+                labour_h,
+                work: None,
+            },
+        ),
+    ] {
+        let p = &mut sim.people_mut_for_tests().polities[pi];
+        let mut l = p
+            .laws
+            .iter()
+            .find(|l| l.id == law)
+            .cloned()
+            .expect("the law");
+        l.id = id;
+        l.status = LawStatus::InForce;
+        p.laws.push(l);
+        p.ways.push((id, site));
+    }
+    let ways = sim.land().ways.list.len();
+    sim.with_ctx_for_tests(|pop, ctx| pop.begin_public_way_for_tests(ctx, pi, second));
+    assert_eq!(
+        sim.people().polities[pi]
+            .way_site_of(second)
+            .and_then(|s| s.work),
+        None
+    );
+    assert_eq!(sim.land().ways.list.len(), ways, "nothing laid out");
+    let settlement = sim.people().polities[pi].settlement;
+    assert!(
+        sim.with_ctx_for_tests(|pop, ctx| pop.public_way_for_tests(ctx, settlement))
+            .is_none_or(|(c, _, _)| c != middle),
+        "kept by the law in force"
+    );
+}
+
+#[test]
+fn a_households_own_passing_place_grown_over_is_cleared_again_by_its_people_where_its_carts_wait() {
+    let (mut sim, buyer, _seller, handcart, middle) = carts_wait_scene(20);
+    sim.with_ctx_for_tests(|pop, ctx| pop.review_way_work_for_tests(ctx, buyer));
+    let way = sim
+        .land()
+        .ways
+        .list
+        .iter()
+        .find(|w| {
+            w.segments
+                .iter()
+                .any(|s| s.keeper == civ_land::ways::Keeper::Household(buyer))
+        })
+        .map(|w| w.id)
+        .expect("a passing place begun");
+    sim.with_ctx_for_tests(|pop, ctx| pop.way_work_for_tests(ctx, buyer, way, 100.0));
+    assert!((first_segment(&sim, way).usable_m - 2.0).abs() < 1e-3);
+    // Unkept, it grows over; its household holds the waits that made it worth making.
+    grow_over(&mut sim);
+    assert!(first_segment(&sim, way).grown_over());
+    let walk = sim.rules().people.nav.tobler_ms(0.0);
+    let wheels = sim.rules().catalog.vehicles[handcart].wheels(0.0, walk);
+    let room = |sim: &Sim| {
+        sim.land()
+            .cart_going(sim.map(), middle, &wheels)
+            .expect("wheels go there")
+            .1
+    };
+    assert!(wheels.single_file(room(&sim)), "{}", room(&sim));
+    // It holds no new work back, and none is begun where it runs.
+    sim.with_ctx_for_tests(|pop, ctx| pop.review_way_work_for_tests(ctx, buyer));
+    assert_eq!(sim.land().ways.list.len(), 1);
+    // Saved and loaded while it is grown over, the world goes on alike.
+    saves_and_goes_on_alike(&mut sim, 60);
+    // Its people clear it again until it is two carts wide.
+    let mut worked = false;
+    for _ in 0..20 * 24 * 6 {
+        sim.advance_minutes(10).expect("advances");
+        worked |= sim.people().people.iter().any(|(_, p)| {
+            p.household == buyer && p.act.target == civ_agents::person::Target::Way(way)
+        });
+        if !first_segment(&sim, way).grown_over() {
+            break;
+        }
+    }
+    assert!(worked, "someone of the household worked on it");
+    let s = first_segment(&sim, way);
+    assert!((s.usable_m - 2.0).abs() < 1e-3 && s.built_m == 2.0, "{s:?}");
+    assert!(!wheels.single_file(room(&sim)), "{}", room(&sim));
+    // A household's own passing place is still not the chronicle's.
+    assert!(way_entries(&sim).is_empty());
+    assert!(sim.people().problems(u64::MAX, usize::MAX).is_empty());
+    // Saved and loaded in the very minute it is seen cleared, the world goes on alike.
+    saves_and_goes_on_alike(&mut sim, 60);
+}
+
+/// Lives `sim` on minute by minute to the end of `minutes` and `after` minutes more, saving it at
+/// each minute of `minutes`, and checks that each world loaded from those saves is, `after`
+/// minutes on, the same in every section as the world it was saved from.
+fn saved_each_minute_goes_on_alike(
+    sim: &mut Sim,
+    minutes: std::ops::RangeInclusive<i64>,
+    after: i64,
+) {
+    use std::hash::{Hash, Hasher};
+    let digest = |sim: &Sim| -> Vec<(String, u64)> {
+        persist::encode_sections(sim)
+            .iter()
+            .map(|x| {
+                let mut h = std::collections::hash_map::DefaultHasher::new();
+                x.bytes.hash(&mut h);
+                (format!("{}#{}", x.tag, x.index), h.finish())
+            })
+            .collect()
+    };
+    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("temp dir");
+    let saves =
+        commons_persist::SaveDir::create(dir.path(), civ_schema::SAVE_EXTENSION).expect("dir");
+    let (first, last) = (*minutes.start(), *minutes.end());
+    assert!(
+        sim.now().minutes() <= first,
+        "{} {first}",
+        sim.now().minutes()
+    );
+    sim.advance_minutes(first - sim.now().minutes())
+        .expect("advances");
+    let mut saved = Vec::new();
+    let mut lived = std::collections::BTreeMap::new();
+    while sim.now().minutes() <= last + after {
+        let m = sim.now().minutes();
+        if minutes.contains(&m) {
+            let save = persist::save(sim, &saves, commons_persist::SaveKind::Manual, "fetch")
+                .expect("saves");
+            saved.push((m, save.path));
+        }
+        if minutes.contains(&(m - after)) {
+            lived.insert(m, digest(sim));
+        }
+        sim.advance_minutes(1).expect("advances");
+    }
+    for (m, path) in saved {
+        let mut loaded = persist::load(&path, content()).expect("loads");
+        let rules = loaded.rules_mut_for_tests().expect("rules of its own");
+        rules.people = sim.rules().people.clone();
+        rules.catalog = sim.rules().catalog.clone();
+        for _ in 0..after {
+            loaded.advance_minutes(1).expect("advances");
+        }
+        let differ: Vec<String> = digest(&loaded)
+            .into_iter()
+            .zip(&lived[&(m + after)])
+            .filter(|(a, b)| a.1 != b.1)
+            .map(|(a, _)| a.0)
+            .collect();
+        assert!(
+            differ.is_empty(),
+            "saved at minute {m}, {after} minutes on: {differ:?} differ"
+        );
+    }
+}
+
+/// Backlog D's fourteenth item found a world saved in the minute a household's people finish
+/// clearing its passing place loading with the scheduler three events behind. The cause was a
+/// walker between two bottlenecks when it was saved: a world loaded knew no bottleneck until
+/// someone set off on a new walk, so the next one the walker would reach was never scheduled.
+/// And a household's walk to the water, read as its water was brought home, was read from a
+/// walking field a world loaded had not yet laid out. Saved in any minute as its people finish,
+/// the world goes on alike.
+#[test]
+fn a_world_saved_in_any_minute_as_a_households_people_finish_their_passing_place_goes_on_alike() {
+    let (mut sim, buyer, _seller, _handcart, _middle) = carts_wait_scene(20);
+    sim.with_ctx_for_tests(|pop, ctx| pop.review_way_work_for_tests(ctx, buyer));
+    let way = sim
+        .land()
+        .ways
+        .list
+        .iter()
+        .find(|w| {
+            w.segments
+                .iter()
+                .any(|s| s.keeper == civ_land::ways::Keeper::Household(buyer))
+        })
+        .map(|w| w.id)
+        .expect("a passing place begun");
+    // Its people finish it a little over three hours on: the minutes saved are those about it.
+    let start = sim.now().minutes();
+    let (first, last) = (start + 188, start + 202);
+    let cleared = |sim: &Sim| {
+        let s = first_segment(sim, way);
+        s.built_m + 1e-3 >= s.corridor_m
+    };
+    sim.advance_minutes(first - start).expect("advances");
+    assert!(!cleared(&sim), "{:?}", first_segment(&sim, way));
+    saved_each_minute_goes_on_alike(&mut sim, first..=last, 30);
+    assert!(cleared(&sim), "{:?}", first_segment(&sim, way));
+    assert!(sim.people().problems(u64::MAX, usize::MAX).is_empty());
+}
+
+#[test]
+fn a_households_long_way_for_its_carts_is_told_once_cleared_and_a_short_one_is_not() {
+    use civ_land::ways::{CART, Keeper, Rank, Segment, Surface, WALK, Way};
+    let (sc, _stone) = wheels_scene();
+    let Scene { mut sim, buyer, .. } = sc;
+    let today = sim.now().day_index();
+    let home = sim.people().household(buyer).expect("household").home;
+    let start = civ_agents::population::cell_of(sim.map(), home) as u32;
+    let cell_m = f64::from(sim.map().cell_size_m);
+    let rate = sim.rules().land.way_works.clear_h_m2;
+    let tread = civ_land::carting::TRAIL_TREAD_M as f32;
+    let from = civ_agents::population::LAID_FROM_M;
+    let lay = |sim: &mut Sim, cells: Vec<u32>| {
+        let id = sim.allocate_id_for_tests();
+        sim.land_mut_for_tests().ways.add(Way {
+            id,
+            begun: today,
+            segments: vec![Segment {
+                cells,
+                corridor_m: tread,
+                built_m: from,
+                usable_m: from,
+                surface: Surface::Cleared,
+                keeper: Keeper::Household(buyer),
+                kept: today,
+            }],
+            modes: WALK | CART,
+            trips: 0.0,
+            trips_day: today,
+            rank: Rank::Lane,
+            track: None,
+        });
+        id
+    };
+    let work_h = |n: usize| f64::from(tread - from) * cell_m * n as f64 * rate;
+    let entries_before = way_entries(&sim).len();
+    // Short of a village's walk from hearth to edge: cleared, it tells nothing.
+    let short_n = (f64::from(civ_land::ways::BY_SETTLEMENT_M) / cell_m) as usize - 1;
+    let short = lay(&mut sim, (start..start + short_n as u32).collect());
+    sim.with_ctx_for_tests(|pop, ctx| pop.way_work_for_tests(ctx, buyer, short, work_h(short_n)));
+    assert!((first_segment(&sim, short).usable_m - tread).abs() < 1e-3);
+    assert_eq!(way_entries(&sim).len(), entries_before);
+    // As long as that: half cleared, nothing; cleared, it is told once, naming the household's
+    // elder, at its first cell and its settlement.
+    let long_n = (f64::from(civ_land::ways::BY_SETTLEMENT_M) / cell_m).ceil() as usize + 1;
+    let first = start + short_n as u32;
+    let long = lay(&mut sim, (first..first + long_n as u32).collect());
+    sim.with_ctx_for_tests(|pop, ctx| {
+        pop.way_work_for_tests(ctx, buyer, long, 0.5 * work_h(long_n))
+    });
+    assert_eq!(way_entries(&sim).len(), entries_before);
+    sim.with_ctx_for_tests(|pop, ctx| pop.way_work_for_tests(ctx, buyer, long, work_h(long_n)));
+    assert!((first_segment(&sim, long).built_m - tread).abs() < 1e-3);
+    let told = way_entries(&sim);
+    assert_eq!(told.len(), entries_before + 1, "{told:?}");
+    let e = told.last().expect("an entry");
+    assert_eq!(
+        e.number,
+        f64::from(civ_agents::WayStep::ApproachCleared as u8)
+    );
+    let settlement = sim.people().household(buyer).and_then(|x| x.settlement);
+    assert_eq!(e.settlement, settlement);
+    assert_eq!(
+        e.place,
+        Some(civ_agents::population::cell_centre(
+            sim.map(),
+            first as usize
+        ))
+    );
+    assert_eq!(e.people.len(), 1, "{e:?}");
+    let elder = e.people[0];
+    assert!(
+        sim.people()
+            .household(buyer)
+            .is_some_and(|x| x.members.contains(&elder)),
+        "{e:?}"
+    );
+    let metres = cell_m * long_n as f64;
+    assert_eq!(
+        e.name,
+        format!(
+            "{}'s household finished clearing the way it laid for its carts near home: \
+             {metres:.0} m of ground cleared to a trail's tread, where its loaded carts dragged \
+             before.",
+            sim.people().name_of(elder)
+        )
+    );
+    // More work tells nothing more.
+    sim.with_ctx_for_tests(|pop, ctx| pop.way_work_for_tests(ctx, buyer, long, work_h(long_n)));
+    assert_eq!(way_entries(&sim).len(), entries_before + 1);
+    saves_and_goes_on_alike(&mut sim, 60);
+}
+
+/// Fuel fetched to sell again (§8 20, second; §7, "Fuel fetched from other settlements", "Not
+/// yet": no scene showed it): since §8 19, eighth, fuel is fetched to sell at home as any good is.
+/// The buyer, holding what it keeps of firewood and a little more, has heard of the seller's
+/// firewood in the other settlement; its neighbours are on record as wanting firewood nobody at
+/// home offers. At its review it plans the errand. With fuel kept to where it was gathered, as
+/// before, it plans none.
+#[test]
+fn a_household_fetches_firewood_to_sell_at_home_where_its_neighbours_want_it() {
+    let Scene {
+        mut sim,
+        a,
+        b,
+        seller,
+        buyer,
+        ..
+    } = scene();
+    let wood = good(&sim, "core:good/firewood");
+    let rules = sim.rules_mut_for_tests().expect("rules of its own");
+    rules.people.decision.w_walk_hour = 0.5;
+    rules.people.reports.share_told = 0.0;
+    // The seller has firewood to spare and offers it, and only it.
+    set(&mut sim, seller, &[("core:good/firewood", 600.0)]);
+    let offers_wood = |sim: &Sim| {
+        sim.people()
+            .household(seller)
+            .is_some_and(|h| h.offers.iter().any(|o| usize::from(o.good) == wood))
+    };
+    for _ in 0..8 {
+        if offers_wood(&sim) {
+            break;
+        }
+        sim.advance_minutes(DAY).expect("advances");
+        set(&mut sim, seller, &[("core:good/firewood", 600.0)]);
+    }
+    assert!(offers_wood(&sim), "the seller offers its firewood");
+    if let Some(x) = sim
+        .people_mut_for_tests()
+        .households
+        .iter_mut()
+        .map(|(_, x)| x)
+        .find(|x| x.id == seller)
+    {
+        x.offers.retain(|o| usize::from(o.good) == wood);
+    }
+    plant_reports(&mut sim, buyer, seller, wood);
+    // Nobody at home offers firewood, and the buyer's hands have their tools: a trip is for the
+    // errand alone. What it keeps of firewood is learnt from what it offers of plenty.
+    let none_at_home = |sim: &mut Sim| {
+        for h in households_of(sim, a) {
+            if let Some(x) = sim
+                .people_mut_for_tests()
+                .households
+                .iter_mut()
+                .map(|(_, x)| x)
+                .find(|x| x.id == h)
+            {
+                x.offers.retain(|o| usize::from(o.good) != wood);
+            }
+        }
+    };
+    set(&mut sim, buyer, &[("core:good/hoe", 10.0)]);
+    review_holding_with(&mut sim, buyer, 20.0, |sim| {
+        set(sim, buyer, &[("core:good/firewood", 400.0)]);
+    });
+    let spare = offered(&sim, buyer, wood);
+    assert!(
+        spare > 1.0,
+        "it offers the firewood it holds beyond its keep"
+    );
+    let keep = 400.0 - f64::from(spare);
+    none_at_home(&mut sim);
+    let day = sim.now().day_index();
+    let pop = sim.people_mut_for_tests();
+    let goods = pop
+        .markets
+        .first()
+        .map_or(0, |m| m.sold.len())
+        .max(wood + 1);
+    if !pop.markets.iter().any(|m| m.settlement == a) {
+        pop.markets
+            .push(civ_agents::market::Market::new(a, goods, day));
+    }
+    pop.markets
+        .iter_mut()
+        .find(|m| m.settlement == a)
+        .expect("the buyer's market")
+        .record_unmet(wood, 40.0, 40.0 * 2.0);
+    // At its next review, holding what it keeps and a little (the hearth burns some of it before
+    // the review settles its stores), it plans to fetch firewood to sell.
+    review_holding_with(&mut sim, buyer, 20.0, |sim| {
+        set(sim, buyer, &[("core:good/firewood", keep + 2.0)]);
+        none_at_home(sim);
+    });
+    let errand = sim.people().reports.errands.get(&buyer).copied();
+    let errand = errand.expect("an errand to fetch firewood is planned");
+    assert_eq!((errand.seller, errand.market), (seller, b), "{errand:?}");
+    assert_eq!(usize::from(errand.good), wood, "{errand:?}");
+    assert!(errand.units >= 1.0, "{errand:?}");
 }

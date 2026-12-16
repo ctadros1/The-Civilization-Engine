@@ -26,6 +26,10 @@ pub const PURPOSE_FACTION_THRESHOLD: u64 = 0x6661_6374_7468_7265; // "factthre"
 /// Purpose tag for whether someone is a free-rider at a petition (research 04-10 §1.4).
 pub const PURPOSE_FREE_RIDER: u64 = 0x6672_6565_7269_6465; // "freeride"
 
+/// A petition's demand and each household's stake in it, as `Population::petition_demand` gives
+/// it.
+pub type PetitionDemand = (MoveOption, Vec<(PermanentId, f32)>);
+
 impl Population {
     /// Midnight: memberships of those no longer here are let go, factions whose organizer is gone
     /// pass on or end, and those whose day it is review where they belong, in id order.
@@ -768,6 +772,7 @@ impl Population {
                     walk_min,
                     at,
                     kcal,
+                    fuel_kg: 0.0,
                 })
             })
             .max_by(|a, b| {
@@ -849,7 +854,11 @@ impl Population {
     /// households forecast most for, if they forecast it to bring them anything. Against an
     /// office, another holder in place of the one in it: whom its organizer would name, as anyone
     /// proposing a keeper does (themselves if their roof would do, or whoever under one they
-    /// regard most; for the watch, any adult), never the holder blamed. With it, what each
+    /// regard most; for the watch, any adult), never the holder blamed. Against a forum of one
+    /// holder, likewise another hearer in place of the one hearing cases, before their term is
+    /// out if they hold one (backlog D; research 09-02 §8.6: tenure ends by removal as well as by
+    /// its term; 09-14 §1.2: London's citizens could remove their sheriffs, and §1.5: who may
+    /// dismiss an officeholder is a body and a procedure); any adult may hear. With it, what each
     /// household of the settlement forecasts it would bring them, gain units. With `asked`, the
     /// demand as that petition called it, whatever it is forecast to bring.
     fn petition_demand(
@@ -858,6 +867,20 @@ impl Population {
         pi: usize,
         faction: PermanentId,
         asked: Option<&Petition>,
+    ) -> Option<(MoveOption, Vec<(PermanentId, f32)>)> {
+        self.petition_weighed(ctx, pi, faction, asked, None)
+    }
+
+    /// [`Self::petition_demand`], telling `weighed`, for a forum asked of afresh, what an end and
+    /// another hearer would each bring the faction's members on average (`None` for one not
+    /// open to it): what its choice is made by.
+    fn petition_weighed(
+        &self,
+        ctx: &Ctx,
+        pi: usize,
+        faction: PermanentId,
+        asked: Option<&Petition>,
+        weighed: Option<&std::cell::Cell<(Option<f64>, Option<f64>)>>,
     ) -> Option<(MoveOption, Vec<(PermanentId, f32)>)> {
         let (now, params) = (ctx.now, ctx.params);
         let policies = &ctx.catalog.policies;
@@ -873,6 +896,12 @@ impl Population {
                     && l.status == LawStatus::InForce
                     && matches!(l.kind, PolicyKind::KeepStore | PolicyKind::KeepWatch)
                     && l.holder.is_some()
+            })?,
+            // A forum (backlog D): one of one holder may have another hearer in place of the one
+            // in it, as a keeper may; any forum may be recalled, ended with none in its place, so
+            // that the gathering hears cases again (§8 17, third).
+            Blamed::Forum(forum) => polity.laws.iter().find(|l| {
+                l.id == forum && l.status == LawStatus::InForce && l.kind == PolicyKind::HearCases
             })?,
             _ => return None,
         };
@@ -914,9 +943,13 @@ impl Population {
         let held = |h: PermanentId| fc.gain(&blank, h, policies, params);
         let w = params.polity.w_gain;
         // Another holder for the office (M4c slice AH).
-        if law.kind != PolicyKind::CommonStore {
+        let replace = |asked: Option<&Petition>| -> Option<(MoveOption, Vec<(PermanentId, f32)>)> {
             let incumbent = law.holder?;
+            // An office filled by lot names nobody: the lot draws another among those who put
+            // their names in once it passes (M7a slice BN), as any proposal of it does.
+            let by_lot = def.tenure.is_some_and(|t| t.by_lot);
             let nominee = match asked {
+                _ if by_lot => incumbent,
                 Some(p) => p.nominee?,
                 None => {
                     let (day, tp) = (now.day_index(), &params.ties);
@@ -925,8 +958,10 @@ impl Population {
                         .iter()
                         .filter(|&&(c, h)| {
                             c != incumbent
-                                && (law.kind == PolicyKind::KeepWatch
-                                    || self.household(h).is_some_and(|x| x.sheltered))
+                                && (matches!(
+                                    law.kind,
+                                    PolicyKind::KeepWatch | PolicyKind::HearCases
+                                ) || self.household(h).is_some_and(|x| x.sheltered))
                         })
                         .map(|&(c, _)| {
                             let r = if c == organizer {
@@ -940,21 +975,87 @@ impl Population {
                         .1
                 }
             };
-            if nominee == incumbent || !adults.iter().any(|a| a.0 == nominee) {
+            if !by_lot && (nominee == incumbent || !adults.iter().any(|a| a.0 == nominee)) {
                 return None;
             }
             let m = MoveOption {
-                nominee: Some(nominee),
+                nominee: (!by_lot).then_some(nominee),
                 ..blank
             };
+            // Weighed against the one in it as any law put in place of another is: for a forum,
+            // each case the hearer in force heard at what they found, as the record has it, not
+            // at what their stance would make of it (backlog D: the two part where they
+            // abstained, which finds nothing).
             let stakes = households
                 .iter()
                 .map(|&h| {
-                    let gain = fc.gain(&m, h, policies, params) - held(h);
+                    let gain = fc.replacing(&m, &blank, law.id, h, policies, params);
                     (h, (w * gain) as f32)
                 })
                 .collect();
-            return Some((m, stakes));
+            Some((m, stakes))
+        };
+        // A forum: recalled, ended with none in its place, so that the gathering hears cases again
+        // (§8 17, third; research 09-02 §3.6: removal; ADR-0025 §1: a case before no forum goes
+        // to the gathering), weighed by each household as an end to a law is, what it brings
+        // turned about; or, for one of one holder, another hearer in place of the one in it. The
+        // faction asks for whichever brings its members more, an end only if it brings them any.
+        if law.kind == PolicyKind::HearCases {
+            let one_holder = law.holder.is_some()
+                && def
+                    .forum
+                    .as_ref()
+                    .is_some_and(|d| d.seat == crate::forum::ForumSeat::Holder);
+            let end = policies
+                .iter()
+                .position(|d| d.kind == PolicyKind::Repeal)
+                .map(|r| MoveOption {
+                    policy: r as u16,
+                    levy_share: 0.0,
+                    nominee: None,
+                    ..blank
+                });
+            let ended = |m: MoveOption| {
+                let stakes: Vec<(PermanentId, f32)> = households
+                    .iter()
+                    .map(|&h| (h, (-w * held(h)) as f32))
+                    .collect();
+                (m, stakes)
+            };
+            if let Some(p) = asked {
+                return match end {
+                    Some(m) if p.policy == m.policy => Some(ended(m)),
+                    _ if one_holder => replace(asked),
+                    _ => None,
+                };
+            }
+            let mean = |st: &[(PermanentId, f32)]| {
+                theirs
+                    .iter()
+                    .map(|h| {
+                        st.iter()
+                            .find(|s| s.0 == *h)
+                            .map_or(0.0, |s| f64::from(s.1))
+                    })
+                    .sum::<f64>()
+                    / theirs.len() as f64
+            };
+            let instead = if one_holder { replace(None) } else { None };
+            let recall = end.map(ended);
+            if let Some(w) = weighed {
+                w.set((
+                    recall.as_ref().map(|r| mean(&r.1)),
+                    instead.as_ref().map(|i| mean(&i.1)),
+                ));
+            }
+            let recall = recall.filter(|(_, st)| mean(st) > 1e-9);
+            return match (recall, instead) {
+                (Some(r), Some(i)) => Some(if mean(&r.1) > mean(&i.1) { r } else { i }),
+                (r, i) => r.or(i),
+            };
+        }
+        if law.kind != PolicyKind::CommonStore {
+            return replace(asked);
         }
         let gain = |share: f64, h: PermanentId| {
             let m = MoveOption {
@@ -1545,6 +1646,7 @@ impl Population {
             }
         }
         polity.body = body;
+        polity.lapse_seats_beyond_custom();
         polity.versions.push(CustomVersion {
             body,
             since: now,
@@ -1798,6 +1900,32 @@ impl Population {
             < fp.free_ride_share;
         let grievance = self.keenness(ctx, person, f.against);
         attend_points(grievance, member, regard, expect, rider, fp)
+    }
+
+    /// [`Population::petition_demand`] for faction `faction` of polity `pi`: for tests.
+    #[doc(hidden)]
+    pub fn petition_demand_for_tests(
+        &self,
+        ctx: &Ctx,
+        pi: usize,
+        faction: PermanentId,
+    ) -> Option<(MoveOption, Vec<(PermanentId, f32)>)> {
+        self.petition_demand(ctx, pi, faction, None)
+    }
+
+    /// [`Population::petition_demand`] for faction `faction` of polity `pi`, with what an end of
+    /// the forum it stands against and another hearer would each bring its members on average:
+    /// for tests.
+    #[doc(hidden)]
+    pub fn petition_weighed_for_tests(
+        &self,
+        ctx: &Ctx,
+        pi: usize,
+        faction: PermanentId,
+    ) -> (Option<PetitionDemand>, (Option<f64>, Option<f64>)) {
+        let weighed = std::cell::Cell::new((None, None));
+        let chosen = self.petition_weighed(ctx, pi, faction, None, Some(&weighed));
+        (chosen, weighed.get())
     }
 
     /// The refusal of law `law`'s levy at `settlement` that `person`, threshing now, has heard of

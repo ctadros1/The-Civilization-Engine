@@ -4,17 +4,8 @@
 
 import type { CoverageHome, CoverageInfo, CoveragePlace, CoverageSource } from "./net/messages.js";
 
-/** The lens's layers: none, *could reach*, *did come*. */
+/** The lens's layers, as the Lens select in `index.html` offers them (its option values). */
 export type LensLayer = "" | "reach" | "came" | "help-now" | "help-came" | "traffic";
-
-export const LENS_LAYERS: { value: LensLayer; label: string }[] = [
-  { value: "", label: "No lens" },
-  { value: "reach", label: "Water: could reach" },
-  { value: "came", label: "Water: did come" },
-  { value: "help-now", label: "Help at a fire: now" },
-  { value: "help-came", label: "Help at a fire: did come" },
-  { value: "traffic", label: "Traffic: waits at crossings and gates" },
-];
 
 /** The kernel lens a layer uses. */
 export function lensId(layer: LensLayer): number {

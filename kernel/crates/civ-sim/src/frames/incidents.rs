@@ -111,6 +111,20 @@ fn day_text(day: i64) -> String {
     day_words(SimTime::from_minutes(day * MINUTES_PER_DAY))
 }
 
+/// What an observer's hazard was, in words: "The observer raised the river (recorded influence
+/// 3)", or with more than one input, "(recorded influences 3 and 5)".
+fn observer_cause(what: &str, observers: &[u32]) -> String {
+    let ids: Vec<String> = observers.iter().map(u32::to_string).collect();
+    match &ids[..] {
+        [] => what.to_owned(),
+        [one] => format!("{what} (recorded influence {one})"),
+        [rest @ .., last] => format!(
+            "{what} (recorded influences {} and {last})",
+            rest.join(", ")
+        ),
+    }
+}
+
 /// "1 account", "3 accounts".
 fn plural(n: usize, one: &str, many: &str) -> String {
     if n == 1 {
@@ -441,6 +455,9 @@ fn illness_happened(sim: &Sim, e: &Episode) -> String {
                 " in company at the hearth with {}",
                 sim.people().name_of(person)
             )
+        }
+        Acquired::Food { source } => {
+            format!(" eating {}", super::sickness::food_words(sim, source))
         }
     };
     let c = &e.course;
@@ -1197,6 +1214,12 @@ fn caught_link(sim: &Sim, e: &Episode) -> Link {
             },
             format!("caught in water drawn at {}", source_words(sim, source)),
         ),
+        Acquired::Food { source } => Link(
+            CAUSED_BY,
+            TO_SOURCE,
+            0,
+            format!("caught eating {}", super::sickness::food_words(sim, source)),
+        ),
     }
 }
 
@@ -1478,10 +1501,62 @@ fn node_words(sim: &Sim, node: Node) -> String {
     match node {
         Node::Midden(h) => format!("the heap of {}", super::people::household_name(sim, h)),
         Node::Person(p) => sim.people.name_of(p),
+        // A tip (M11f, second part; ADR-0038 §3), by where it lies.
+        Node::Tip(t) => sim
+            .people
+            .polities
+            .iter()
+            .find_map(|p| Some((p, p.tips.iter().find(|x| x.id == t)?)))
+            .map_or_else(
+                || "a tip".to_owned(),
+                |(p, x)| super::government::tip_words(sim, p, x),
+            ),
         Node::Store(h) => format!(
             "the stored water of {}",
             super::people::household_name(sim, h)
         ),
+        // Refuse drawn to be burned (M11f, fourth part; ADR-0038 §5).
+        Node::Refuse(h) => format!(
+            "the refuse held by {}",
+            super::people::household_name(sim, h)
+        ),
+        // A sewer's settling tank (ADR-0041 §4).
+        Node::Sewer(_) => "a sewer's settling tank".to_owned(),
+        // A sewage farm (ADR-0044 §4), or a field someone shedding worked (ADR-0021 §4), by whose
+        // field it is.
+        Node::Field(f) => {
+            let farm = sim
+                .people
+                .polities
+                .iter()
+                .flat_map(|p| p.sewers.iter())
+                .any(|s| s.farm == Some(f));
+            sim.land.fields.iter().find(|x| x.id == f).map_or_else(
+                || {
+                    if farm {
+                        "a field a sewer was led onto".to_owned()
+                    } else {
+                        "a field".to_owned()
+                    }
+                },
+                |x| {
+                    let whose = super::people::household_name(sim, x.household);
+                    if farm {
+                        format!("the field of {whose} a sewer is led onto")
+                    } else {
+                        format!("the field of {whose}")
+                    }
+                },
+            )
+        }
+        // Ground someone shedding worked (ADR-0021 §4).
+        Node::Ground(_) => "ground where someone worked".to_owned(),
+        // Food someone shedding made (ADR-0045): got from elsewhere, or made at home.
+        Node::Food { .. } => super::sickness::food_words(sim, node),
+        Node::MadeFood { holder, good } => {
+            let got = super::sickness::food_words(sim, Node::Food { holder, good });
+            format!("{got}, made there")
+        }
         other => source_words(sim, other),
     }
 }
@@ -1513,7 +1588,7 @@ fn fouled_lines(sim: &Sim, o: &Outbreak, key: SourceKey) -> Vec<String> {
     for m in sim.people.contagion.moves.iter().filter(|m| {
         m.disease == o.disease
             && into(m.to)
-            && (m.how == How::Runoff || m.how == How::Arrived)
+            && (m.how == How::Runoff || m.how == How::Arrived || m.how == How::Carried)
             && m.day >= since
             && m.day <= until
     }) {
@@ -1536,6 +1611,9 @@ fn fouled_lines(sim: &Sim, o: &Outbreak, key: SourceKey) -> Vec<String> {
         .map(|(&(from, how), &(_, doses))| {
             let way = if how == How::Runoff.code() {
                 "washed from"
+            } else if how == How::Carried.code() {
+                // Into a river only a sewer carries (ADR-0041 §2).
+                "carried by a sewer from"
             } else {
                 "seeped through the ground from"
             };
@@ -1781,6 +1859,10 @@ pub fn outbreak_response(sim: &Sim, id: u32, limit: usize) -> Option<Vec<u8>> {
                 2,
                 format!("in water drawn at {}", source_words(sim, source)),
             ),
+            Acquired::Food { source } => (
+                6,
+                format!("eating {}", super::sickness::food_words(sim, source)),
+            ),
         };
         *ways.entry(way).or_default() += 1;
     }
@@ -1986,6 +2068,20 @@ pub fn chronicle_link(sim: &Sim, e: &ChronicleEvent) -> Option<(u8, u32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_observers_hazard_names_its_recorded_influences_in_words() {
+        assert_eq!(
+            observer_cause("The observer raised the river", &[3]),
+            "The observer raised the river (recorded influence 3)"
+        );
+        assert_eq!(
+            observer_cause("The observer sent the storm", &[3, 5, 9]),
+            "The observer sent the storm (recorded influences 3, 5 and 9)"
+        );
+        assert_eq!(plural(1, "building", "buildings"), "1 building");
+        assert_eq!(plural(0, "field", "fields"), "0 fields");
+    }
 
     #[test]
     fn a_load_reads_in_doses_and_less_than_one_says_so() {

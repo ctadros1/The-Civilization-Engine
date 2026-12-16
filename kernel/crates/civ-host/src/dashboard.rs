@@ -98,6 +98,15 @@ pub struct DashboardOptions {
     /// together with the others (ADR-0018 §6): [`GROUPS`] from M5a; 1 is the dashboard of M3c to
     /// M4.
     pub groups: u32,
+    /// Live only the world of this seed, to see one again. `None` for the dashboard itself.
+    pub only: Option<u64>,
+    /// Make the worlds with this identity rather than a fresh one each. An identity orders the
+    /// events of an instant, so only the same seed, build and identity live the same world again:
+    /// with `only` and the identity a world's line printed, that world lives again exactly.
+    pub identity: Option<[u8; 16]>,
+    /// With kept saves, also keep one at the end of every year from this one, to read a world's
+    /// last years closely. `None` keeps only every tenth year's.
+    pub keep_from: Option<u32>,
 }
 
 /// Founding groups a dashboard world is made with (M5a slice AK).
@@ -111,6 +120,9 @@ pub type Seen = (Grade, String);
 pub struct WorldRun {
     /// Seed.
     pub seed: u64,
+    /// The identity it was made with, in hex (`--identity` makes it again); empty when it was
+    /// never made.
+    pub identity: String,
     /// The property regime it lived under.
     pub regime: String,
     /// Seconds to make and live it.
@@ -188,6 +200,252 @@ pub struct WorldRun {
     pub floods: FloodsSeen,
     /// The observer's shakings and what they did (M8d slice DA).
     pub shaking: ShakingSeen,
+    /// The harvest's margins over the run: reaping hired, grain gleaned, fuel traded and the
+    /// stubble laws (§8 18, first).
+    pub margins: MarginsSeen,
+    /// What households that gave up did over the run (plan §8 29, fifth item): reported, never
+    /// graded.
+    pub giving_up: GivingUpSeen,
+    /// Its births, deaths and the ages they came at over the run (plan §8 32, second item):
+    /// reported, never graded.
+    pub vitals: VitalsSeen,
+}
+
+/// A world's giving-up counts over its run (the brief's §6 metrics, never targeted): households
+/// that reconsidered, those on their outlook alone, plans held by the day's bound, moves made,
+/// households that left the map, and vehicles set to be pulled or driven and those that came.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct GivingUpSeen {
+    pub reconsidered: u64,
+    pub on_outlook: u64,
+    pub held_by_bound: u64,
+    pub moved: u64,
+    pub left_map: u64,
+    pub vehicles_pulled: u64,
+    pub vehicles_came: u64,
+}
+
+impl GivingUpSeen {
+    /// What world `sim` has counted since it was made.
+    pub fn of(sim: &Sim) -> GivingUpSeen {
+        let t = sim.people().giving_up_tally;
+        GivingUpSeen {
+            reconsidered: t.reconsidered,
+            on_outlook: t.on_outlook,
+            held_by_bound: t.held_by_bound,
+            moved: t.moved,
+            left_map: t.left_map,
+            vehicles_pulled: t.vehicles_pulled,
+            vehicles_came: t.vehicles_came,
+        }
+    }
+}
+
+/// A world's vital rates over its run, from its people's records (plan §8 32, second item):
+/// reported, never graded. Exposure runs from when each person came into the world (born, founded
+/// or arrived) or the run's start, to their death, their leaving the map or the run's end.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct VitalsSeen {
+    /// Years lived in the world over the run, everyone together.
+    pub person_years: f64,
+    /// Children born, and deaths, over the run.
+    pub births: u32,
+    pub deaths: u32,
+    /// Children born at least a year before the run's end, and those of them who died before
+    /// they were one.
+    pub births_judged: u32,
+    pub infant_deaths: u32,
+    /// Life expectancy at birth from the run's deaths and exposure by age (a period life table),
+    /// when the run saw deaths enough to read one.
+    pub e0: Option<f64>,
+    /// The run's year with the largest share of its people dying: (year, deaths over the people
+    /// living as it began).
+    pub worst_year: Option<(u32, f64)>,
+    /// Births someone attended over the run, mothers who died in childbirth, and of those the
+    /// mothers someone attended.
+    pub births_attended: u32,
+    pub maternal_deaths: u32,
+    pub maternal_attended: u32,
+}
+
+/// Fewest deaths over a run for a life table to be read from them.
+pub const LIFE_TABLE_DEATHS: u32 = 30;
+
+/// Age groups of the life table, in years from birth: their lower bounds (the last is open).
+const AGE_FROM: [f64; 19] = [
+    0.0, 1.0, 5.0, 10.0, 15.0, 20.0, 25.0, 30.0, 35.0, 40.0, 45.0, 50.0, 55.0, 60.0, 65.0, 70.0,
+    75.0, 80.0, 85.0,
+];
+
+impl VitalsSeen {
+    /// What world `sim` lived from minute `start` to now.
+    pub fn of(sim: &Sim, start: i64) -> VitalsSeen {
+        let pop = sim.people();
+        let end = sim.now().minutes();
+        let year = MINUTES_PER_YEAR as f64;
+        let mut out = VitalsSeen::default();
+        let mut exposure = [0.0f64; AGE_FROM.len()];
+        let mut died_at = [0u32; AGE_FROM.len()];
+        let years = usize::try_from((end - start).max(0) / MINUTES_PER_YEAR + 1).unwrap_or(1);
+        let mut deaths_in = vec![0u32; years];
+        let mut alive_at = vec![0u32; years];
+        for r in pop.records.values() {
+            let born = r.born.minutes();
+            let came = r.residence.first().map_or(born, |s| s.since.minutes());
+            let death = r.died.map(|(t, _)| t.minutes());
+            let gone = [death, r.left.map(|t| t.minutes())]
+                .into_iter()
+                .flatten()
+                .min()
+                .unwrap_or(end);
+            let (from, to) = (came.max(start), gone.min(end));
+            if to <= from {
+                continue;
+            }
+            out.person_years += (to - from) as f64 / year;
+            for (y, alive) in alive_at.iter_mut().enumerate() {
+                let t = start + y as i64 * MINUTES_PER_YEAR;
+                *alive += u32::from(from <= t && t < to);
+            }
+            // Exposure by age group.
+            let (a0, a1) = ((from - born) as f64 / year, (to - born) as f64 / year);
+            for (g, lo) in AGE_FROM.iter().enumerate() {
+                let hi = AGE_FROM.get(g + 1).copied().unwrap_or(f64::INFINITY);
+                let span = a1.min(hi) - a0.max(*lo);
+                if span > 0.0 {
+                    exposure[g] += span;
+                }
+            }
+            if born >= start {
+                out.births += 1;
+                if born + MINUTES_PER_YEAR <= end {
+                    out.births_judged += 1;
+                    if death.is_some_and(|d| d < born + MINUTES_PER_YEAR) {
+                        out.infant_deaths += 1;
+                    }
+                }
+            }
+            if let Some((d, cause)) = r.died
+                && (start..=end).contains(&d.minutes())
+            {
+                out.deaths += 1;
+                let age = (d.minutes() - born) as f64 / year;
+                let g = AGE_FROM.iter().rposition(|lo| age >= *lo).unwrap_or(0);
+                died_at[g] += 1;
+                let y = usize::try_from((d.minutes() - start) / MINUTES_PER_YEAR).unwrap_or(0);
+                if let Some(n) = deaths_in.get_mut(y) {
+                    *n += 1;
+                }
+                if cause == civ_agents::Cause::Childbirth {
+                    out.maternal_deaths += 1;
+                }
+            }
+        }
+        let first_day = start.div_euclid(civ_core::time::MINUTES_PER_DAY);
+        for a in pop.sickness.attended.iter().filter(|a| a.day >= first_day) {
+            out.births_attended += 1;
+            out.maternal_attended += u32::from(!a.lived);
+        }
+        // Only whole years judge a worst year.
+        let whole = usize::try_from((end - start).max(0) / MINUTES_PER_YEAR).unwrap_or(0);
+        out.worst_year = (0..whole)
+            .filter_map(|y| {
+                let alive = *alive_at.get(y)?;
+                (alive > 0).then(|| (y as u32 + 1, f64::from(deaths_in[y]) / f64::from(alive)))
+            })
+            .fold(None, |best: Option<(u32, f64)>, x| {
+                if best.is_none_or(|b| x.1 > b.1) {
+                    Some(x)
+                } else {
+                    best
+                }
+            });
+        if out.deaths >= LIFE_TABLE_DEATHS {
+            out.e0 = Some(life_expectancy(&exposure, &died_at));
+        }
+        out
+    }
+
+    /// Deaths a thousand person-years, and births.
+    pub fn crude(&self) -> Option<(f64, f64)> {
+        (self.person_years > 0.0).then(|| {
+            (
+                1000.0 * f64::from(self.births) / self.person_years,
+                1000.0 * f64::from(self.deaths) / self.person_years,
+            )
+        })
+    }
+
+    /// In words, for its world's part of the row.
+    pub fn words(&self) -> String {
+        let Some((cbr, cdr)) = self.crude() else {
+            return "nobody lived in it".to_owned();
+        };
+        let mut parts = vec![format!(
+            "{} born and {} died in {:.0} person-years ({cbr:.0} and {cdr:.0} a thousand)",
+            self.births, self.deaths, self.person_years
+        )];
+        if self.births_judged > 0 {
+            parts.push(format!(
+                "{:.0} of a thousand born died before one ({} of {})",
+                1000.0 * f64::from(self.infant_deaths) / f64::from(self.births_judged),
+                self.infant_deaths,
+                self.births_judged
+            ));
+        }
+        parts.push(match self.e0 {
+            Some(e) => format!("life expectancy at birth {e:.1} years"),
+            None => format!("too few deaths for a life table (under {LIFE_TABLE_DEATHS})"),
+        });
+        if let Some((y, share)) = self.worst_year {
+            parts.push(format!(
+                "its worst year {y}, {:.1} % of its people dying",
+                100.0 * share
+            ));
+        }
+        let unattended = self.births.saturating_sub(self.births_attended);
+        parts.push(format!(
+            "{} mothers died in childbirth: {} of {} births attended, {} of {} not",
+            self.maternal_deaths,
+            self.maternal_attended,
+            self.births_attended,
+            self.maternal_deaths.saturating_sub(self.maternal_attended),
+            unattended
+        ));
+        parts.join(", ")
+    }
+}
+
+/// Life expectancy at birth from exposure in years and deaths by the age groups of [`AGE_FROM`]:
+/// each group's death rate made a probability of dying within it, those dying living half of it
+/// (a tenth of the first year, and a year and a half of the next four, as in high-mortality
+/// tables), the open group living as long as its rate allows.
+pub fn life_expectancy(exposure: &[f64; AGE_FROM.len()], deaths: &[u32; AGE_FROM.len()]) -> f64 {
+    let last = AGE_FROM.len() - 1;
+    let (mut alive, mut lived) = (1.0f64, 0.0f64);
+    for g in 0..=last {
+        let m = if exposure[g] > 0.0 {
+            f64::from(deaths[g]) / exposure[g]
+        } else {
+            0.0
+        };
+        if g == last {
+            // With no deaths seen in the open group, five more years each.
+            lived += if m > 0.0 { alive / m } else { alive * 5.0 };
+            break;
+        }
+        let n = AGE_FROM[g + 1] - AGE_FROM[g];
+        let a = match g {
+            0 => 0.1,
+            1 => 1.5,
+            _ => n / 2.0,
+        };
+        let q = (n * m / (1.0 + (n - a) * m)).min(1.0);
+        let dying = alive * q;
+        lived += n * (alive - dying) + a * dying;
+        alive -= dying;
+    }
+    lived
 }
 
 /// A world's infections over a run, and each outbreak's cases against the source most of its
@@ -311,7 +569,8 @@ impl EpidemicsSeen {
                 civ_agents::sickness::Acquired::Household { .. }
                 | civ_agents::sickness::Acquired::Company { .. }
                 | civ_agents::sickness::Acquired::Inoculated { .. }
-                | civ_agents::sickness::Acquired::Sickhouse { .. } => {}
+                | civ_agents::sickness::Acquired::Sickhouse { .. }
+                | civ_agents::sickness::Acquired::Food { .. } => {}
             }
         }
     }
@@ -468,7 +727,8 @@ impl ShakingSeen {
     }
 }
 
-/// The floods and storms a world saw (M6b slice BF).
+/// The floods and storms a world saw (M6b slice BF), the observer's left out (ADR-0022 §14:
+/// statistics leave them out by origin) and counted apart.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct FloodsSeen {
     pub flood_episodes: u32,
@@ -478,54 +738,83 @@ pub struct FloodsSeen {
     pub spoiled_kg: f32,
     pub storm_episodes: u32,
     pub storm_damages: u32,
+    /// High waters and storm damages an observer's raised river or sent storm had a hand in,
+    /// left out of the counts above.
+    pub observer_high_waters: u32,
+    pub observer_storm_damages: u32,
+    /// Flood bank segments people raised (each begun, finished or not), those breached now, and
+    /// irrigation ditches dug (plan §8 31, fourth item: are any built in lived worlds?).
+    pub bank_segments: u32,
+    pub banks_breached: u32,
+    pub ditches: u32,
 }
 
 impl FloodsSeen {
-    /// Counts `sim`'s floods and storms since it was made.
+    /// Counts `sim`'s floods and storms since it was made, but for those any observer input
+    /// changed. A record from an old snapshot, whose source is unknown, is counted.
     pub fn count(&mut self, sim: &Sim) {
         let floods = &sim.people().floods;
-        self.flood_episodes = floods.flood_episodes.len() as u32;
-        self.high_waters = floods.high_waters.len() as u32;
-        self.storm_episodes = floods.storm_episodes.len() as u32;
-        self.storm_damages = floods.storm_damages.len() as u32;
-
-        let ep_bld: u32 = floods
+        let own = |o: &civ_agents::floods::Origin| o.observers.is_empty();
+        let episodes: Vec<_> = floods
             .flood_episodes
             .iter()
-            .map(|e| e.total_buildings)
-            .sum();
-        let hw_bld: u32 = floods
+            .filter(|e| own(&e.origin))
+            .collect();
+        let high: Vec<_> = floods
             .high_waters
             .iter()
-            .map(|hw| hw.buildings_flooded)
-            .sum();
-        let land_bld = sim
-            .land()
-            .buildings
+            .filter(|h| own(&h.origin))
+            .collect();
+        self.flood_episodes = episodes.len() as u32;
+        self.high_waters = high.len() as u32;
+        self.storm_episodes = floods
+            .storm_episodes
             .iter()
-            .filter(|b| b.last_flood_depth_cm > 0)
+            .filter(|e| own(&e.origin))
             .count() as u32;
+        self.storm_damages = floods
+            .storm_damages
+            .iter()
+            .filter(|d| own(&d.origin))
+            .count() as u32;
+        self.observer_high_waters = floods.high_waters.len() as u32 - self.high_waters;
+        self.observer_storm_damages = floods.storm_damages.len() as u32 - self.storm_damages;
+        let land = sim.land();
+        self.bank_segments = land.banks.len() as u32;
+        self.banks_breached = land.banks.iter().filter(|b| b.breached).count() as u32;
+        self.ditches = land.ditches.len() as u32;
+
+        // What the ground still shows cannot say whose flood it was, so it is read only when no
+        // observer's flood came.
+        let ground =
+            self.observer_high_waters == 0 && floods.flood_episodes.iter().all(|e| own(&e.origin));
+        let ep_bld: u32 = episodes.iter().map(|e| e.total_buildings).sum();
+        let hw_bld: u32 = high.iter().map(|hw| hw.buildings_flooded).sum();
+        let land_bld = if ground {
+            sim.land()
+                .buildings
+                .iter()
+                .filter(|b| b.last_flood_depth_cm > 0)
+                .count() as u32
+        } else {
+            0
+        };
         self.buildings_flooded = ep_bld.max(hw_bld).max(land_bld);
 
-        let ep_fields: u32 = floods
-            .flood_episodes
-            .iter()
-            .map(|e| e.total_fields_lost)
-            .sum();
-        let land_fields = sim
-            .land()
-            .fields
-            .iter()
-            .filter(|f| f.submerged_days >= 5)
-            .count() as u32;
+        let ep_fields: u32 = episodes.iter().map(|e| e.total_fields_lost).sum();
+        let land_fields = if ground {
+            sim.land()
+                .fields
+                .iter()
+                .filter(|f| f.submerged_days >= 5)
+                .count() as u32
+        } else {
+            0
+        };
         self.fields_lost = ep_fields.max(land_fields);
 
-        let ep_spoil: f32 = floods
-            .flood_episodes
-            .iter()
-            .map(|e| e.total_spoiled_kg)
-            .sum();
-        let hw_spoil: f32 = floods.high_waters.iter().map(|hw| hw.spoiled_kg).sum();
+        let ep_spoil: f32 = episodes.iter().map(|e| e.total_spoiled_kg).sum();
+        let hw_spoil: f32 = high.iter().map(|hw| hw.spoiled_kg).sum();
         self.spoiled_kg = ep_spoil.max(hw_spoil);
     }
 
@@ -537,6 +826,11 @@ impl FloodsSeen {
         self.spoiled_kg += o.spoiled_kg;
         self.storm_episodes += o.storm_episodes;
         self.storm_damages += o.storm_damages;
+        self.observer_high_waters += o.observer_high_waters;
+        self.observer_storm_damages += o.observer_storm_damages;
+        self.bank_segments += o.bank_segments;
+        self.banks_breached += o.banks_breached;
+        self.ditches += o.ditches;
     }
 }
 
@@ -739,6 +1033,14 @@ pub struct CrimeSeen {
     pub seen: Ranked,
     /// Those brought before a gathering.
     pub cases: Ranked,
+    /// Grain gleaned from what reaping left, kilograms, and what households short of food
+    /// gleaned (research 08-22): what the poor got without taking.
+    pub gleaned_kg: f64,
+    pub gleaned_short_kg: f64,
+    /// Breaches of a stubble law seen (§8 20, first; research 08-22 §1, §4: gleaning against the
+    /// bylaws), and those brought as cases.
+    pub stubble_breaches: u32,
+    pub stubble_brought: u32,
 }
 
 /// A world's cases and challenges (M7b slice BU): by forum or gathering, how each closed.
@@ -763,13 +1065,25 @@ pub struct JusticeSeen {
     /// Days from brought to closed, summed over the closed, and how many closed.
     pub days: i64,
     pub closed: u32,
+    /// Findings written down and still kept (ADR-0025's "Writing arrives"), and the hearings at
+    /// which one who sat recalled a finding they held only on the page.
+    pub written: u32,
+    pub read_hearings: u32,
+    /// Of the cases, those brought for a breach of a stubble law, and those of them found (§8 21,
+    /// first; research 08-22 §1, §4): counted apart from the other cases.
+    pub breach_cases: u32,
+    pub breach_found: u32,
 }
 
 impl JusticeSeen {
     /// The tally of `order`'s cases.
     pub fn of(order: &civ_agents::crime::Order) -> JusticeSeen {
         use civ_agents::crime::CaseStage;
-        let mut j = JusticeSeen::default();
+        let mut j = JusticeSeen {
+            written: order.written.len() as u32,
+            read_hearings: order.read_hearings,
+            ..JusticeSeen::default()
+        };
         for c in &order.cases {
             if c.challenge.is_some() {
                 j.challenges += 1;
@@ -799,6 +1113,23 @@ impl JusticeSeen {
         j
     }
 
+    /// Counts the cases of `order` brought for `breaches` of a stubble law, and those found
+    /// (§8 21, first). The polities keep every breach, with its case, so a run's end reads them
+    /// all.
+    pub fn count_breaches<'a>(
+        &mut self,
+        order: &civ_agents::crime::Order,
+        breaches: impl IntoIterator<Item = &'a civ_agents::polity::StubbleBreach>,
+    ) {
+        for id in breaches.into_iter().filter_map(|b| b.case) {
+            let Some(c) = order.cases.iter().find(|c| c.id == id) else {
+                continue;
+            };
+            self.breach_cases += 1;
+            self.breach_found += u32::from(c.stage == civ_agents::crime::CaseStage::Found);
+        }
+    }
+
     fn join(&mut self, o: &JusticeSeen) {
         self.gathering += o.gathering;
         self.forum += o.forum;
@@ -813,11 +1144,16 @@ impl JusticeSeen {
         self.departed += o.departed;
         self.days += o.days;
         self.closed += o.closed;
+        self.written += o.written;
+        self.read_hearings += o.read_hearings;
+        self.breach_cases += o.breach_cases;
+        self.breach_found += o.breach_found;
     }
 
     /// In words: "12 cases before the gathering, 4 before forums; 7 found, 5 not found, 1
     /// unheard, 0 lapsed, 2 settled, 1 withdrawn; 1 challenge, 1 law struck down; 1 departure;
-    /// 2.3 days to closure on average".
+    /// 2.3 days to closure on average; 3 findings written and kept, 1 hearing recalled one only
+    /// from the page".
     pub fn words(&self) -> String {
         let days = if self.closed > 0 {
             format!(
@@ -827,10 +1163,19 @@ impl JusticeSeen {
         } else {
             "none closed".to_owned()
         };
+        // Said only where a stubble law's breach was brought, as few worlds keep one.
+        let breaches = match self.breach_cases {
+            0 => String::new(),
+            n => format!(
+                " ({n} of them for a breach of a stubble law, {} found)",
+                self.breach_found
+            ),
+        };
         format!(
-            "{} cases before the gathering, {} before forums; {} found, {} not found, {} \
-             unheard, {} lapsed, {} settled, {} withdrawn; {} challenges, {} laws struck down; \
-             {} departures; {days}",
+            "{} cases before the gathering, {} before forums{breaches}; {} found, {} not found, \
+             {} unheard, {} lapsed, {} settled, {} withdrawn; {} challenges, {} laws struck down; \
+             {} departures; {days}; {} findings written and kept, {} hearings recalled one only \
+             from the page",
             self.gathering,
             self.forum,
             self.found,
@@ -842,6 +1187,8 @@ impl JusticeSeen {
             self.challenges,
             self.struck,
             self.departed,
+            self.written,
+            self.read_hearings,
         )
     }
 }
@@ -849,7 +1196,11 @@ impl JusticeSeen {
 impl CrimeSeen {
     /// The tally of `order`'s incidents.
     pub fn of(order: &civ_agents::crime::Order) -> CrimeSeen {
-        let mut c = CrimeSeen::default();
+        let mut c = CrimeSeen {
+            gleaned_kg: order.gleaned.kg,
+            gleaned_short_kg: order.gleaned.short_kg,
+            ..CrimeSeen::default()
+        };
         for i in &order.incidents {
             c.attempts.add(i.richer);
             if i.outcome == civ_agents::crime::Outcome::Taken {
@@ -865,15 +1216,32 @@ impl CrimeSeen {
         c
     }
 
+    /// Counts `breaches` of a stubble law: each kept is one seen, and those with a case were
+    /// brought (§8 20, first). The polities keep every one, so a run's end reads them all.
+    pub fn count_breaches<'a>(
+        &mut self,
+        breaches: impl IntoIterator<Item = &'a civ_agents::polity::StubbleBreach>,
+    ) {
+        for b in breaches {
+            self.stubble_breaches += 1;
+            self.stubble_brought += u32::from(b.case.is_some());
+        }
+    }
+
     fn join(&mut self, other: &CrimeSeen) {
         self.attempts.join(other.attempts);
         self.takings.join(other.takings);
         self.seen.join(other.seen);
         self.cases.join(other.cases);
+        self.gleaned_kg += other.gleaned_kg;
+        self.gleaned_short_kg += other.gleaned_short_kg;
+        self.stubble_breaches += other.stubble_breaches;
+        self.stubble_brought += other.stubble_brought;
     }
 
     /// In words: "34 attempts, 0.71 of their neighbours richer on average; 12 takings (0.68), 8
-    /// seen (0.70), 3 brought as cases (0.80)".
+    /// seen (0.70), 3 brought as cases (0.80); 120 kg gleaned, 80 kg of it by households short of
+    /// food".
     pub fn words(&self) -> String {
         let one = |r: &Ranked, one: &str, many: &str, none: &str| {
             let what = if r.n == 1 { one } else { many };
@@ -894,8 +1262,30 @@ impl CrimeSeen {
             ),
             None => "no attempts".to_owned(),
         };
+        let gleaned = if self.gleaned_kg > 0.0 {
+            format!(
+                "{:.0} kg gleaned, {:.0} kg of it by households short of food",
+                self.gleaned_kg, self.gleaned_short_kg
+            )
+        } else {
+            "nothing gleaned".to_owned()
+        };
+        // Said only where a stubble law was broken, as few worlds keep one.
+        let breaches = match self.stubble_breaches {
+            0 => String::new(),
+            n => format!(
+                "; {n} {} of a stubble law seen, {} brought as {}",
+                if n == 1 { "breach" } else { "breaches" },
+                self.stubble_brought,
+                if self.stubble_brought == 1 {
+                    "a case"
+                } else {
+                    "cases"
+                }
+            ),
+        };
         format!(
-            "{attempts}; {}, {}, {}",
+            "{attempts}; {}, {}, {}; {gleaned}{breaches}",
             one(&self.takings, "taking", "takings", "no takings"),
             one(&self.seen, "seen", "seen", "none seen"),
             one(
@@ -905,6 +1295,117 @@ impl CrimeSeen {
                 "none brought as cases"
             ),
         )
+    }
+}
+
+/// A world's harvest margins over a run (§8 18, first): what a long run measures of the
+/// newest livelihoods, which the notables' gate cannot (gleaning, research 08-22; reaping hired at
+/// the harvest, research 08-10 §1.3; fuel at market, research 08-16 §1.4). Reported, never graded:
+/// no tolerance until a run is seen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+pub struct MarginsSeen {
+    /// Sessions of reaping hired, their hours and their pay, kilograms of grain.
+    pub reapings: u32,
+    pub reaped_h: f64,
+    pub reaped_paid_kg: f64,
+    /// Grain gleaned, kilograms, by those who could earn the harvest wage and by the others.
+    pub gleaned_able_kg: f64,
+    pub gleaned_other_kg: f64,
+    /// Fuel that changed hands for money and in barter, kilograms.
+    pub fuel_sold_kg: f64,
+    pub fuel_bartered_kg: f64,
+    /// Laws keeping the stubble for those who cannot earn: proposed, passed, and in force at the
+    /// end, as the polities' records hold them.
+    pub stubble_proposed: u32,
+    pub stubble_passed: u32,
+    pub stubble_in_force: u32,
+}
+
+impl MarginsSeen {
+    /// The margins of `sim` since its counters began.
+    pub fn of(sim: &Sim) -> MarginsSeen {
+        use civ_agents::ledger::Channel;
+        use civ_agents::params::GoodUse;
+        use civ_agents::polity::{LawStatus, Outcome, PolicyKind};
+        let people = sim.people();
+        let m = people.margins;
+        let mut seen = MarginsSeen {
+            reapings: m.reapings,
+            reaped_h: m.reaped_h,
+            reaped_paid_kg: m.reaped_paid_kg,
+            gleaned_able_kg: m.gleaned_able_kg,
+            gleaned_other_kg: m.gleaned_other_kg,
+            ..MarginsSeen::default()
+        };
+        for (g, d) in sim.rules().catalog.goods.iter().enumerate() {
+            if d.purpose == GoodUse::Fuel {
+                seen.fuel_sold_kg += people.transfers.get(Channel::Sale, g);
+                seen.fuel_bartered_kg += people.transfers.get(Channel::Barter, g);
+            }
+        }
+        for law in people.polities.iter().flat_map(|p| p.laws.iter()) {
+            if law.kind != PolicyKind::KeepStubble {
+                continue;
+            }
+            seen.stubble_proposed += 1;
+            seen.stubble_passed += u32::from(law.outcome == Some(Outcome::Passed));
+            seen.stubble_in_force += u32::from(law.status == LawStatus::InForce);
+        }
+        seen
+    }
+
+    /// In words: "12 sessions of reaping hired, 30 h, paid 45 kg of grain; 120 kg gleaned, 20 kg
+    /// of it by those who could earn the harvest wage; 60 kg of fuel sold, 15 kg bartered; 2 laws
+    /// keeping the stubble proposed, 1 passed, 1 in force".
+    pub fn words(&self) -> String {
+        let reaping = if self.reapings == 0 {
+            "no reaping hired".to_owned()
+        } else {
+            format!(
+                "{} {} of reaping hired, {:.0} h, paid {:.0} kg of grain",
+                self.reapings,
+                if self.reapings == 1 {
+                    "session"
+                } else {
+                    "sessions"
+                },
+                self.reaped_h,
+                self.reaped_paid_kg
+            )
+        };
+        let gleaned = self.gleaned_able_kg + self.gleaned_other_kg;
+        let gleaning = if gleaned > 0.0 {
+            format!(
+                "{gleaned:.0} kg gleaned, {:.0} kg of it by those who could earn the harvest wage",
+                self.gleaned_able_kg
+            )
+        } else {
+            "nothing gleaned".to_owned()
+        };
+        let fuel = if self.fuel_sold_kg + self.fuel_bartered_kg > 0.0 {
+            format!(
+                "{:.0} kg of fuel sold, {:.0} kg bartered",
+                self.fuel_sold_kg, self.fuel_bartered_kg
+            )
+        } else {
+            "no fuel traded".to_owned()
+        };
+        let stubble = if self.stubble_proposed == 0 {
+            "no law keeping the stubble proposed".to_owned()
+        } else {
+            format!(
+                "{} {} keeping the stubble proposed, {} passed, {} in force",
+                self.stubble_proposed,
+                if self.stubble_proposed == 1 {
+                    "law"
+                } else {
+                    "laws"
+                },
+                self.stubble_passed,
+                self.stubble_in_force
+            )
+        };
+        format!("{reaping}; {gleaning}; {fuel}; {stubble}")
     }
 }
 
@@ -1169,13 +1670,7 @@ impl TravelSeen {
     /// In words: each occupation's median and mean day of travel, the purposes most minutes went
     /// to, the modes' shares of trips, and the waits.
     pub fn words(&self) -> String {
-        use civ_agents::travel::{DAY_BANDS_MIN, Mode, Occupation};
-        let band = |b: usize| match b {
-            0 => "none".to_owned(),
-            b if b >= DAY_BANDS_MIN.len() => format!("{:.0} min or more", DAY_BANDS_MIN[b - 1]),
-            1 => format!("under {:.0} min", DAY_BANDS_MIN[1]),
-            b => format!("{:.0}–{:.0} min", DAY_BANDS_MIN[b - 1], DAY_BANDS_MIN[b]),
-        };
+        use civ_agents::travel::{Mode, Occupation, band_words as band};
         let mut parts = Vec::new();
         for (o, occ) in Occupation::ALL.iter().enumerate() {
             let row = &self.days[o];
@@ -1341,19 +1836,18 @@ pub fn run(
     let started = Instant::now();
     let next = AtomicUsize::new(0);
     let results = Mutex::new(Vec::new());
+    let seeds: Vec<u64> = options
+        .only
+        .map_or_else(|| (1..=WORLDS).collect(), |s| vec![s]);
     let workers = std::thread::available_parallelism()
         .map_or(1, |n| n.get())
-        .min(WORLDS as usize)
+        .min(seeds.len())
         .max(1);
     std::thread::scope(|scope| {
         for _ in 0..workers {
             scope.spawn(|| {
-                loop {
-                    let i = next.fetch_add(1, Ordering::Relaxed) as u64;
-                    if i >= WORLDS {
-                        break;
-                    }
-                    let world = run_one(content, options, i + 1, saves);
+                while let Some(&seed) = seeds.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    let world = run_one(content, options, seed, saves);
                     report(&world);
                     results
                         .lock()
@@ -1401,29 +1895,31 @@ fn run_one(
         regime: regime.1,
         ..WorldRun::default()
     };
-    let created = Sim::create(
-        &NewWorld {
-            name: format!("Dashboard {seed}"),
-            seed,
-            preset_id: PRESET.to_owned(),
-            size_cells: options.size,
-            band_size: 0,
-            neighbours: vec![0; options.groups.saturating_sub(1) as usize],
-            neighbours_known: false,
-            regime_id: regime.0,
-        },
-        content,
-        &mut |_| {},
-        &AtomicBool::new(false),
-    );
+    let request = NewWorld {
+        name: format!("Dashboard {seed}"),
+        seed,
+        preset_id: PRESET.to_owned(),
+        size_cells: options.size,
+        band_size: 0,
+        neighbours: vec![0; options.groups.saturating_sub(1) as usize],
+        neighbours_known: false,
+        regime_id: regime.0,
+    };
+    let created = match options.identity {
+        Some(id) => Sim::create_for_tests(&request, content, id),
+        None => Sim::create(&request, content, &mut |_| {}, &AtomicBool::new(false)),
+    };
     match created {
         Err(e) => world.failures.push(format!("generation failed: {e}")),
         Ok(mut sim) => {
+            // Each world draws a fresh identity, which orders the events of an instant: kept, so
+            // that a world seen to fail can be lived again exactly.
+            world.identity = sim.meta().world_id_hex();
             world
                 .failures
                 .extend(smoke::check_people(&mut sim, content));
             if world.failures.is_empty() {
-                live(&mut sim, options.years, saves, &mut world);
+                live(&mut sim, options, saves, &mut world);
             }
         }
     }
@@ -1459,7 +1955,8 @@ pub(crate) fn count_failures(sim: &Sim, world: &mut WorldRun) {
 
 /// Lives the world its years a day at a time at Max, from the first midnight after its first
 /// month, checking each year's end.
-fn live(sim: &mut Sim, years: u32, saves: Option<&Path>, world: &mut WorldRun) {
+fn live(sim: &mut Sim, options: DashboardOptions, saves: Option<&Path>, world: &mut WorldRun) {
+    let years = options.years;
     let to_max = sim
         .set_speed(SPEED_MAX)
         .map_err(|e| e.to_string())
@@ -1494,7 +1991,7 @@ fn live(sim: &mut Sim, years: u32, saves: Option<&Path>, world: &mut WorldRun) {
                 regimes_of(sim).into_iter().map(|(name, _)| name).collect(),
             ));
         }
-        if y % 10 == 0
+        if (y % 10 == 0 || options.keep_from.is_some_and(|from| y >= from))
             && let Some(dir) = &dir
         {
             let kept = SaveDir::create(dir, SAVE_EXTENSION)
@@ -1522,7 +2019,20 @@ fn live(sim: &mut Sim, years: u32, saves: Option<&Path>, world: &mut WorldRun) {
     }
     world.gini = by_year.into_iter().map(|(y, (g, p))| (y, g, p)).collect();
     world.crime = CrimeSeen::of(&sim.people().order);
+    world.crime.count_breaches(
+        sim.people()
+            .polities
+            .iter()
+            .flat_map(|p| &p.stubble_breaches),
+    );
     world.justice = JusticeSeen::of(&sim.people().order);
+    world.justice.count_breaches(
+        &sim.people().order,
+        sim.people()
+            .polities
+            .iter()
+            .flat_map(|p| &p.stubble_breaches),
+    );
     world.water = WaterSeen::of(sim);
     world.fires.count(sim);
     world.floods.count(sim);
@@ -1537,6 +2047,8 @@ fn live(sim: &mut Sim, years: u32, saves: Option<&Path>, world: &mut WorldRun) {
         .collect();
     world.accounting = run.accounting.clone();
     world.moves = run.moves;
+    world.giving_up = GivingUpSeen::of(sim);
+    world.vitals = VitalsSeen::of(sim, start);
     world.contacts = sim
         .people()
         .contacts
@@ -1548,6 +2060,7 @@ fn live(sim: &mut Sim, years: u32, saves: Option<&Path>, world: &mut WorldRun) {
     world.between = Between::of(sim);
     world.travel = TravelSeen::of(&sim.people().travel);
     world.land = LandSeen::of(sim);
+    world.margins = MarginsSeen::of(sim);
     let name = |id| {
         sim.land()
             .settlements
@@ -1592,6 +2105,7 @@ fn live(sim: &mut Sim, years: u32, saves: Option<&Path>, world: &mut WorldRun) {
 pub fn grade(worlds: &[WorldRun], years: u32) -> Vec<Row> {
     vec![
         population(worlds, years),
+        vitals(worlds),
         food_prices(worlds),
         gini(worlds),
         firm_sizes(worlds),
@@ -1612,7 +2126,53 @@ pub fn grade(worlds: &[WorldRun], years: u32) -> Vec<Row> {
         regimes(worlds),
         travel(worlds),
         land(worlds),
+        margins(worlds),
     ]
+}
+
+/// Births, deaths and the ages they came at, each world (plan §8 32, second item): reported,
+/// never graded. What the Population row cannot show: a world can keep its band while a fifth of
+/// it dies in a year.
+fn vitals(worlds: &[WorldRun]) -> Row {
+    let row = Row::new(
+        "Vital rates",
+        "births and deaths a thousand person-years, deaths before one, life expectancy at birth, \
+         the worst year's deaths, mothers dying in childbirth attended and not",
+        "reported",
+    )
+    .source("research 05-01 §2.1, 05-02 (a severe famine near 4.6 % excess deaths), 05-05 §1.5; ADR-0035");
+    let parts: Vec<String> = worlds
+        .iter()
+        .map(|w| format!("world {}: {}", w.seed, w.vitals.words()))
+        .collect();
+    let text = if parts.is_empty() {
+        "no world was lived".to_owned()
+    } else {
+        format!("reported, not graded: {}", parts.join("; "))
+    };
+    row.graded(Grade::Gray, text)
+}
+
+/// Reaping hired, grain gleaned by who could earn and who could not, fuel traded and the laws
+/// keeping the stubble (§8 18, first), each world: reported, never graded, with no tolerance
+/// until a long run is seen. What the notables' gate cannot measure of the newest livelihoods.
+fn margins(worlds: &[WorldRun]) -> Row {
+    let row = Row::new(
+        "Harvest margins",
+        "reaping hired, gleaning by who could earn, fuel sold and bartered, stubble laws",
+        "reported",
+    )
+    .source("research 08-10 §1.3, 08-16 §1.4, 08-22 §1, §4");
+    let parts: Vec<String> = worlds
+        .iter()
+        .map(|w| format!("world {}: {}", w.seed, w.margins.words()))
+        .collect();
+    let text = if parts.is_empty() {
+        "no world was lived".to_owned()
+    } else {
+        format!("reported, not graded: {}", parts.join("; "))
+    };
+    row.graded(Grade::Gray, text)
 }
 
 /// Densities, what was paid for ground, plans' shares and reckoned values (M8c slice CX,
@@ -1803,11 +2363,19 @@ fn convergence(worlds: &[WorldRun]) -> Row {
                 .judged()
                 .map(|x| {
                     format!(
-                        "gap {:.0} against a band of {:.0}{}",
+                        "gap {:.0} against a band of {:.0}{}{}",
                         x.gap,
                         x.band,
                         x.paid_gap
-                            .map_or_else(String::new, |p| format!(" (realised {p:.0})"))
+                            .map_or_else(String::new, |p| format!(" (realised {p:.0})")),
+                        if x.carried_unasked > 0.0 {
+                            format!(
+                                ", {:.1} of {:.1} units carried while one offered none",
+                                x.carried_unasked, x.carried
+                            )
+                        } else {
+                            String::new()
+                        }
                     )
                 })
                 .collect();
@@ -2130,7 +2698,7 @@ fn floods(worlds: &[WorldRun]) -> Row {
         "flood and storm episodes, high waters, buildings inundated, fields lost and stores spoiled",
         "reported",
     )
-    .source("research 12-05 §2; ADR-0022 §13");
+    .source("research 03-07 §2, §4; ADR-0022 §13");
     let mut all = FloodsSeen::default();
     for w in worlds {
         all.join(&w.floods);
@@ -2145,6 +2713,22 @@ fn floods(worlds: &[WorldRun]) -> Row {
         all.storm_episodes,
         all.storm_damages,
     );
+    let text = if all.bank_segments + all.ditches == 0 {
+        text
+    } else {
+        format!(
+            "{text}; {} flood bank segments raised ({} breached), {} irrigation ditches dug",
+            all.bank_segments, all.banks_breached, all.ditches,
+        )
+    };
+    let text = if all.observer_high_waters + all.observer_storm_damages == 0 {
+        text
+    } else {
+        format!(
+            "{text}; left out, the observer's: {} high waters, {} storm damages",
+            all.observer_high_waters, all.observer_storm_damages,
+        )
+    };
     row.graded(Grade::Gray, text)
 }
 
@@ -2522,6 +3106,9 @@ pub fn format_world(w: &WorldRun) -> String {
     } else {
         how.push(format!("FAILED: {}", w.failures.join("; ")));
     }
+    if !w.identity.is_empty() {
+        how.push(format!("identity {}", w.identity));
+    }
     format!(
         "{:<6} {:<15} {:>8.0} {:>8} {:>26}  {}",
         w.seed,
@@ -2603,6 +3190,7 @@ mod tests {
                 band,
                 carried: 12.0,
                 wrong_way,
+                carried_unasked: 0.0,
             }],
         };
         let named = |p| ("Oakholt".to_owned(), "Elmhollow".to_owned(), p);
@@ -2889,6 +3477,67 @@ mod tests {
     }
 
     #[test]
+    fn every_month_lived_counts_its_buildings_once_the_last_of_a_call_too() {
+        // The failures row's years (research 11-06 §2.4): a year lived from a month's first day
+        // stands twelve months, and a call ending on a month's first day counts the month that
+        // began there, as the next call does not.
+        let root = civ_content::find_content_root(Path::new(env!("CARGO_MANIFEST_DIR")))
+            .expect("content/ is above the crate");
+        let content = civ_content::load(&root).registry.expect("content loads");
+        let mut sim = Sim::create_for_tests(
+            &NewWorld {
+                name: "Building-years".into(),
+                seed: 2,
+                preset_id: PRESET.to_owned(),
+                size_cells: 512,
+                band_size: 30,
+                neighbours: Vec::new(),
+                neighbours_known: false,
+                regime_id: String::new(),
+            },
+            &content,
+            [5; 16],
+        )
+        .expect("world");
+        sim.set_speed(SPEED_MAX).expect("Max");
+        sim.advance_to_midnight().expect("midnight");
+        let mut run = LongRun::begin(&sim);
+        let first_of = |sim: &Sim, months: i64| {
+            let d = sim.now().date();
+            let m = i64::from(d.month) - 1 + months;
+            civ_core::SimTime::from_date(
+                d.year + m.div_euclid(12),
+                (m.rem_euclid(12) + 1) as u8,
+                1,
+                0,
+                0,
+            )
+            .expect("a date")
+            .minutes()
+        };
+        // Lived until huts stand, to a month's first day.
+        let mut months = 0;
+        while smoke::lived_buildings(&sim) == 0 && months < 14 {
+            let to = first_of(&sim, 1);
+            run.live_to(&mut sim, to).expect("lives");
+            months += 1;
+        }
+        assert!(
+            smoke::lived_buildings(&sim) > 0,
+            "huts stand within {months} months"
+        );
+        // One month, ending on the next month's first day: its buildings are counted.
+        let before = run.lived_building_months;
+        let to = first_of(&sim, 1);
+        run.live_to(&mut sim, to).expect("lives");
+        assert_eq!(
+            run.lived_building_months - before,
+            smoke::lived_buildings(&sim),
+            "the month that began as the call ended is counted"
+        );
+    }
+
+    #[test]
     fn a_lived_run_counts_what_the_observer_brought_and_judges_its_outbreak() {
         let root = civ_content::find_content_root(Path::new(env!("CARGO_MANIFEST_DIR")))
             .expect("content/ is above the crate");
@@ -2940,6 +3589,154 @@ mod tests {
             "{}",
             row.text
         );
+    }
+
+    /// What the harvest margins row reads from a world (the ninth coverage pass, §8 18, third):
+    /// the counters as they stand, fuel by sale and barter and no other good, and the laws
+    /// keeping the stubble on record, passed and in force each counted by its own mark.
+    #[test]
+    fn the_harvest_margins_are_read_from_the_counters_the_fuel_traded_and_the_laws_on_record() {
+        use civ_agents::ledger::Channel;
+        use civ_agents::params::GoodUse;
+        use civ_agents::polity::{IssueKind, Law, LawStatus, Outcome, PolicyKind};
+        let root = civ_content::find_content_root(Path::new(env!("CARGO_MANIFEST_DIR")))
+            .expect("content/ is above the crate");
+        let content = civ_content::load(&root).registry.expect("content loads");
+        let mut sim = Sim::create_for_tests(
+            &NewWorld {
+                name: "Margins".into(),
+                seed: 1,
+                preset_id: PRESET.to_owned(),
+                size_cells: 512,
+                band_size: 30,
+                neighbours: Vec::new(),
+                neighbours_known: true,
+                regime_id: String::new(),
+            },
+            &content,
+            [9; 16],
+        )
+        .expect("world");
+        // A month on, the settlement has its polity; what it has done so far is the base.
+        sim.advance_minutes(30 * 24 * 60).expect("advances");
+        let base = MarginsSeen::of(&sim);
+        let rules = sim.rules().clone();
+        let goods = &rules.catalog.goods;
+        let fuel = goods
+            .iter()
+            .position(|g| g.purpose == GoodUse::Fuel)
+            .expect("a fuel");
+        let food = goods
+            .iter()
+            .position(|g| g.purpose == GoodUse::Food)
+            .expect("a food");
+        let policy = rules
+            .catalog
+            .policies
+            .iter()
+            .position(|p| p.kind == PolicyKind::KeepStubble)
+            .expect("the core keeps the stubble") as u16;
+        let now = sim.now();
+        let ids: Vec<civ_core::PermanentId> = (1..=3)
+            .map(|n| civ_core::PermanentId::from_raw(u64::MAX - n).expect("non-zero"))
+            .collect();
+        let pop = sim.people_mut_for_tests();
+        let sponsor = pop
+            .people
+            .iter()
+            .next()
+            .map(|(_, p)| p.id)
+            .expect("someone");
+        let law = |id, status, outcome| Law {
+            id,
+            policy,
+            kind: PolicyKind::KeepStubble,
+            levy_share: 0.0,
+            holder: None,
+            relief_days: 0.0,
+            sanction: Default::default(),
+            hours: (0, 0),
+            status,
+            sponsor,
+            proposed: now,
+            issue: IssueKind::FoodShort,
+            meets_day: now.day_index(),
+            decided: Some(now),
+            outcome,
+            eligible: 0,
+            stances: Vec::new(),
+            known: Vec::new(),
+            compliance: Default::default(),
+            watch: Default::default(),
+            body: None,
+            ends: None,
+            agreement: None,
+            target: None,
+        };
+        let polity = pop.polities.first_mut().expect("a polity");
+        polity
+            .laws
+            .push(law(ids[0], LawStatus::InForce, Some(Outcome::Passed)));
+        polity
+            .laws
+            .push(law(ids[1], LawStatus::Superseded, Some(Outcome::Passed)));
+        polity
+            .laws
+            .push(law(ids[2], LawStatus::Rejected, Some(Outcome::Failed)));
+        pop.transfers.add(Channel::Sale, fuel, 10.0);
+        pop.transfers.add(Channel::Barter, fuel, 5.0);
+        pop.transfers.add(Channel::Gift, fuel, 7.0);
+        pop.transfers.add(Channel::Sale, food, 100.0);
+        pop.margins = civ_agents::ledger::Margins::default();
+        pop.margins.reapings = 2;
+        pop.margins.reaped_h = 3.5;
+        pop.margins.reaped_paid_kg = 4.0;
+        pop.margins.gleaned_able_kg = 1.0;
+        pop.margins.gleaned_other_kg = 6.0;
+        let seen = MarginsSeen::of(&sim);
+        assert_eq!(
+            seen,
+            MarginsSeen {
+                reapings: 2,
+                reaped_h: 3.5,
+                reaped_paid_kg: 4.0,
+                gleaned_able_kg: 1.0,
+                gleaned_other_kg: 6.0,
+                fuel_sold_kg: base.fuel_sold_kg + 10.0,
+                fuel_bartered_kg: base.fuel_bartered_kg + 5.0,
+                stubble_proposed: base.stubble_proposed + 3,
+                stubble_passed: base.stubble_passed + 2,
+                stubble_in_force: base.stubble_in_force + 1,
+            }
+        );
+    }
+
+    #[test]
+    fn the_harvest_margins_row_reports_each_world_and_is_never_graded() {
+        let mut worlds = vec![world(1, &[40]), world(2, &[40])];
+        worlds[0].margins = MarginsSeen {
+            reapings: 12,
+            reaped_h: 30.4,
+            reaped_paid_kg: 45.0,
+            gleaned_able_kg: 20.0,
+            gleaned_other_kg: 100.0,
+            fuel_sold_kg: 60.0,
+            fuel_bartered_kg: 15.0,
+            stubble_proposed: 2,
+            stubble_passed: 1,
+            stubble_in_force: 1,
+        };
+        let row = margins(&worlds);
+        assert_eq!(row.grade, Grade::Gray);
+        assert_eq!(
+            row.text,
+            "reported, not graded: world 1: 12 sessions of reaping hired, 30 h, paid 45 kg of \
+             grain; 120 kg gleaned, 20 kg of it by those who could earn the harvest wage; 60 kg \
+             of fuel sold, 15 kg bartered; 2 laws keeping the stubble proposed, 1 passed, 1 in \
+             force; world 2: no reaping hired; nothing gleaned; no fuel traded; no law keeping \
+             the stubble proposed"
+        );
+        assert_eq!(margins(&[]).text, "no world was lived");
     }
 
     #[test]
@@ -3050,6 +3847,233 @@ mod tests {
     }
 
     #[test]
+    fn a_life_table_of_a_constant_rate_lives_about_its_inverse() {
+        // A death rate of 0.03 a year at every age lives about 33 years on average.
+        let exposure = [1000.0; AGE_FROM.len()];
+        let deaths = [30; AGE_FROM.len()];
+        let e0 = life_expectancy(&exposure, &deaths);
+        assert!((30.0..36.0).contains(&e0), "{e0}");
+        // Deaths among infants only take years off.
+        let mut infants = deaths;
+        infants[0] = 300;
+        assert!(life_expectancy(&exposure, &infants) < e0 - 5.0);
+    }
+
+    /// The twenty-eighth coverage pass: the life table's arithmetic, worked by hand. Everyone
+    /// lives each age group whole until a group with deaths; the open group lives its inverse
+    /// rate, or five years with no deaths seen; nobody dies twice.
+    #[test]
+    fn a_life_table_is_worked_group_by_group() {
+        let last = AGE_FROM.len() - 1;
+        // No deaths: 85 years to the open group, and five more.
+        let none = life_expectancy(&[1.0; AGE_FROM.len()], &[0; AGE_FROM.len()]);
+        assert!((none - 90.0).abs() < 1e-9, "{none}");
+        // Deaths at a rate of 0.5 in the first year (those dying living a tenth of it), 0.25 in
+        // the next four (a year and a half), 0.1 from 40 to 45 (half of it) and 0.5 in the open
+        // group.
+        let mut exposure = [1.0; AGE_FROM.len()];
+        let mut deaths = [0; AGE_FROM.len()];
+        (exposure[0], deaths[0]) = (2.0, 1);
+        (exposure[1], deaths[1]) = (4.0, 1);
+        (exposure[9], deaths[9]) = (10.0, 1);
+        (exposure[last], deaths[last]) = (6.0, 3);
+        let q = |n: f64, a: f64, m: f64| n * m / (1.0 + (n - a) * m);
+        let mut alive = 1.0;
+        let mut lived = 0.0;
+        for (n, a, m) in [(1.0, 0.1, 0.5), (4.0, 1.5, 0.25)] {
+            let dying = alive * q(n, a, m);
+            lived += n * (alive - dying) + a * dying;
+            alive -= dying;
+        }
+        // 5 to 40 untouched.
+        lived += 35.0 * alive;
+        let dying = alive * q(5.0, 2.5, 0.1);
+        lived += 5.0 * (alive - dying) + 2.5 * dying;
+        alive -= dying;
+        // 45 to 85 untouched, then the open group at a rate of 0.5.
+        lived += 40.0 * alive + alive / 0.5;
+        let e0 = life_expectancy(&exposure, &deaths);
+        assert!((e0 - lived).abs() < 1e-9, "{e0} against {lived}");
+        // A rate so high everyone dies in the first year: they live a tenth of it, no less.
+        let mut infants = [0; AGE_FROM.len()];
+        infants[0] = 100;
+        let e0 = life_expectancy(&[1.0; AGE_FROM.len()], &infants);
+        assert!((e0 - 0.1).abs() < 1e-9, "{e0}");
+    }
+
+    /// The twenty-eighth coverage pass: a world's vital rates read from its people's records,
+    /// each person exposed from their coming or the run's start to their death, leaving or the
+    /// run's end.
+    #[test]
+    fn the_vital_rates_are_read_from_the_records_over_the_run() {
+        use civ_agents::{Cause, Origin, PersonRecord, ResidenceWhy, Sex, Stay};
+        use civ_core::SimTime;
+        let root = civ_content::find_content_root(Path::new(env!("CARGO_MANIFEST_DIR")))
+            .expect("content/ is above the crate");
+        let content = civ_content::load(&root).registry.expect("content loads");
+        let mut sim = Sim::create_for_tests(
+            &NewWorld {
+                name: "Vitals".into(),
+                seed: 1,
+                preset_id: PRESET.to_owned(),
+                size_cells: 512,
+                band_size: 30,
+                neighbours: Vec::new(),
+                neighbours_known: true,
+                regime_id: String::new(),
+            },
+            &content,
+            [9; 16],
+        )
+        .expect("world");
+        // A run of three and a half years to now: three whole years judge a worst year.
+        let y = MINUTES_PER_YEAR;
+        let end = sim.now().minutes();
+        let start = end - 7 * y / 2;
+        let at = |years: f64| SimTime::from_minutes(start + (years * y as f64) as i64);
+        let record =
+            |n: u64, born: f64, came: f64, died: Option<(f64, Cause)>, left: Option<f64>| {
+                PersonRecord {
+                    id: civ_core::PermanentId::from_raw(u64::MAX - n).expect("non-zero"),
+                    given: format!("P{n}"),
+                    sex: Sex::Female,
+                    born: at(born),
+                    died: died.map(|(t, c)| (at(t), c)),
+                    left: left.map(at),
+                    mother: None,
+                    father: None,
+                    origin: Origin::Founder,
+                    residence: vec![Stay {
+                        settlement: None,
+                        since: at(came),
+                        why: ResidenceWhy::Born,
+                    }],
+                }
+            };
+        let records = [
+            // Here before the run, through it: 3.5 years.
+            record(1, -30.0, -1.0, None, None),
+            // Dies in its second year: 1.5.
+            record(2, -20.0, -20.0, Some((1.5, Cause::Starvation)), None),
+            // Born the minute it began, dead within the year: 0.75, a birth judged and an
+            // infant death.
+            record(3, 0.0, 0.0, Some((0.75, Cause::Unspecified)), None),
+            // Born a year before its end: 1, a birth judged.
+            record(4, 2.5, 2.5, None, None),
+            // A mother dying in childbirth the minute the third year began: 2.
+            record(5, -25.0, -25.0, Some((2.0, Cause::Childbirth)), None),
+            // Leaves the world half way through the first year: 0.5.
+            record(6, -10.0, -10.0, None, Some(0.5)),
+            // Arrives as the third year begins: 1.5.
+            record(7, -40.0, 2.0, None, None),
+            // Died before the run: nothing.
+            record(8, -50.0, -50.0, Some((-0.5, Cause::Unspecified)), None),
+            // Two dying in the half year at the end, not a whole year: 3.25 and 3.375.
+            record(9, -60.0, -60.0, Some((3.25, Cause::Unspecified)), None),
+            record(10, -61.0, -61.0, Some((3.375, Cause::Unspecified)), None),
+            // Born in the third year and dying on its first birthday, not before it: a birth
+            // judged, no infant death.
+            record(11, 2.25, 2.25, Some((3.25, Cause::Unspecified)), None),
+            // Dying the minute the run ends: a death of the run.
+            record(12, -70.0, -70.0, Some((3.5, Cause::Unspecified)), None),
+        ];
+        let first_day = start.div_euclid(civ_core::time::MINUTES_PER_DAY);
+        let attended = |day: i64, lived: bool| civ_agents::sickness::BirthAttended {
+            attendant: civ_core::PermanentId::from_raw(1).expect("non-zero"),
+            household: civ_core::PermanentId::from_raw(1).expect("non-zero"),
+            day,
+            lived,
+        };
+        let pop = sim.people_mut_for_tests();
+        pop.records = records.iter().map(|r| (r.id, r.clone())).collect();
+        pop.sickness.attended = vec![
+            attended(first_day - 1, false),
+            attended(first_day, true),
+            attended(first_day + 400, false),
+            attended(first_day + 500, true),
+        ];
+        let seen = VitalsSeen::of(&sim, start);
+        assert_eq!(
+            seen,
+            VitalsSeen {
+                person_years: 21.875,
+                births: 3,
+                deaths: 7,
+                births_judged: 3,
+                infant_deaths: 1,
+                e0: None,
+                // Alive as each year began: 8, 6 and 5 (and 7 as the half year began); dying in
+                // it: 1, 1 and 1 (and 4).
+                worst_year: Some((3, 0.2)),
+                births_attended: 3,
+                maternal_deaths: 1,
+                maternal_attended: 1,
+            }
+        );
+        // Thirty deaths read a life table: thirty people aged 74.5 as the run began, two dying
+        // 0.4 years into it, in their age group, and 28 dying 0.9 years into it, half a year in
+        // it and 0.4 in the next; and a child of ten living on through the run.
+        let old: Vec<PersonRecord> = (0..30)
+            .map(|n| {
+                let died = if n < 2 { 0.4 } else { 0.9 };
+                record(
+                    100 + n,
+                    -74.5,
+                    -74.5,
+                    Some((died, Cause::Unspecified)),
+                    None,
+                )
+            })
+            .chain([record(200, -10.0, -10.0, None, None)])
+            .collect();
+        sim.people_mut_for_tests().records = old.iter().map(|r| (r.id, r.clone())).collect();
+        let seen = VitalsSeen::of(&sim, start);
+        assert_eq!(seen.deaths, LIFE_TABLE_DEATHS);
+        let mut exposure = [0.0; AGE_FROM.len()];
+        let mut deaths = [0; AGE_FROM.len()];
+        (exposure[3], exposure[15], exposure[16]) = (3.5, 14.8, 11.2);
+        (deaths[15], deaths[16]) = (2, 28);
+        let e0 = seen.e0.expect("a life table");
+        assert!(e0 > 70.0, "nobody died before seventy: {e0}");
+        assert!(
+            (e0 - life_expectancy(&exposure, &deaths)).abs() < 1e-6,
+            "{e0}"
+        );
+        assert_eq!(
+            seen.worst_year,
+            Some((1, 30.0 / 31.0)),
+            "thirty of 31 in the first year"
+        );
+    }
+
+    #[test]
+    fn the_vital_rates_row_reports_each_world_and_is_never_graded() {
+        let mut w = world(3, &[40]);
+        w.vitals = VitalsSeen {
+            person_years: 400.0,
+            births: 16,
+            deaths: 12,
+            births_judged: 10,
+            infant_deaths: 2,
+            e0: None,
+            worst_year: Some((7, 0.125)),
+            births_attended: 6,
+            maternal_deaths: 2,
+            maternal_attended: 1,
+        };
+        let row = vitals(&[w]);
+        assert_eq!(row.grade, Grade::Gray);
+        assert_eq!(
+            row.text,
+            "reported, not graded: world 3: 16 born and 12 died in 400 person-years (40 and 30 a \
+             thousand), 200 of a thousand born died before one (2 of 10), too few deaths for a \
+             life table (under 30), its worst year 7, 12.5 % of its people dying, 2 mothers died \
+             in childbirth: 1 of 6 births attended, 1 of 10 not"
+        );
+        assert_eq!(vitals(&[]).text, "no world was lived");
+    }
+
+    #[test]
     fn rows_without_enough_to_judge_are_grey_say_why_and_never_pass() {
         let worlds = vec![world(1, &[40]), world(2, &[40])];
         let rows = grade(&worlds, 1);
@@ -3075,6 +4099,8 @@ mod tests {
             "Floods and storms",
             "Regimes",
             "Land",
+            "Harvest margins",
+            "Vital rates",
         ] {
             assert!(grey.contains(&name), "{name} grey: {grey:?}");
         }
@@ -3097,7 +4123,7 @@ mod tests {
         // Only population and the accounts are graded, both worlds keep their bands and no
         // settlement's accounts failed: a pass, but no grey row counts as one.
         assert!(dashboard.passed());
-        assert_eq!(dashboard.summary(), "2 passed, 19 not yet applicable");
+        assert_eq!(dashboard.summary(), "2 passed, 21 not yet applicable");
     }
 
     #[test]
@@ -3152,6 +4178,69 @@ mod tests {
             "{}",
             all.words()
         );
+        // Findings written and still kept, and hearings that recalled one only from the page
+        // (ADR-0025's "Writing arrives").
+        let written = civ_agents::crime::WrittenFinding {
+            case: 1,
+            holder: id(9),
+            writer: id(10),
+            made: 13,
+        };
+        let order = Order {
+            written: vec![written, written],
+            read_hearings: 1,
+            ..order
+        };
+        let j = JusticeSeen::of(&order);
+        assert_eq!((j.written, j.read_hearings), (2, 1));
+        let mut all = JusticeSeen::default();
+        all.join(&j);
+        all.join(&j);
+        assert!(
+            all.words().ends_with(
+                "4 findings written and kept, 2 hearings recalled one only from the page"
+            ),
+            "{}",
+            all.words()
+        );
+        assert!(
+            !all.words().contains("stubble"),
+            "said only where a breach was brought: {}",
+            all.words()
+        );
+        // Cases brought for breaches of a stubble law, counted apart, with those found, read
+        // from the breaches the polities keep and summed over the worlds (§8 21, first); a breach
+        // never brought, or whose case is not in the order, is not counted.
+        let breach = |case: Option<u32>| civ_agents::polity::StubbleBreach {
+            day: 10,
+            law: id(7),
+            person: id(8),
+            household: id(9),
+            seen_by: Vec::new(),
+            case,
+        };
+        let mut j = JusticeSeen::of(&order);
+        j.count_breaches(
+            &order,
+            &[
+                breach(Some(1)),
+                breach(Some(3)),
+                breach(None),
+                breach(Some(99)),
+            ],
+        );
+        assert_eq!((j.breach_cases, j.breach_found), (2, 1));
+        let mut all = JusticeSeen::default();
+        all.join(&j);
+        all.join(&j);
+        assert!(
+            all.words().starts_with(
+                "2 cases before the gathering, 6 before forums (4 of them for a breach of a \
+                 stubble law, 2 found); 4 found"
+            ),
+            "{}",
+            all.words()
+        );
     }
 
     #[test]
@@ -3165,6 +4254,7 @@ mod tests {
             spoiled_kg: 85.5,
             storm_episodes: 1,
             storm_damages: 3,
+            ..FloodsSeen::default()
         };
         let mut b = world(2, &[40]);
         b.floods = FloodsSeen {
@@ -3175,12 +4265,129 @@ mod tests {
             spoiled_kg: 14.5,
             storm_episodes: 2,
             storm_damages: 4,
+            ..FloodsSeen::default()
         };
         let row = floods(&[a, b]);
         assert_eq!(row.grade, Grade::Gray);
         assert_eq!(
             row.text,
             "3 flood episodes (7 high waters); 6 buildings inundated, 1 fields lost, 100 kg spoiled; 3 storm episodes (7 damages)"
+        );
+    }
+
+    #[test]
+    fn the_floods_row_says_what_of_the_observers_it_left_out() {
+        let mut a = world(1, &[40]);
+        a.floods = FloodsSeen {
+            high_waters: 1,
+            observer_high_waters: 2,
+            observer_storm_damages: 1,
+            ..FloodsSeen::default()
+        };
+        assert_eq!(
+            floods(&[a]).text,
+            "0 flood episodes (1 high waters); 0 buildings inundated, 0 fields lost, 0 kg spoiled; \
+             0 storm episodes (0 damages); left out, the observer's: 2 high waters, 1 storm damages"
+        );
+    }
+
+    #[test]
+    fn floods_and_storms_the_observer_had_a_hand_in_are_left_out() {
+        // ADR-0022 §14: statistics leave the observer's hazards out by origin.
+        use civ_agents::floods::{HighWater, Origin, StormDamage};
+        let root = civ_content::find_content_root(Path::new(env!("CARGO_MANIFEST_DIR")))
+            .expect("content/ is above the crate");
+        let content = civ_content::load(&root).registry.expect("content loads");
+        let mut sim = Sim::create_for_tests(
+            &NewWorld {
+                name: "Floods counted".into(),
+                seed: 2,
+                preset_id: PRESET.to_owned(),
+                size_cells: 512,
+                band_size: 30,
+                neighbours: Vec::new(),
+                neighbours_known: false,
+                regime_id: String::new(),
+            },
+            &content,
+            [5; 16],
+        )
+        .expect("world");
+        let now = sim.now();
+        let high = |id: u32, origin: Origin, buildings: u32| HighWater {
+            origin,
+            id,
+            reach: 0,
+            settlement: None,
+            at: (0.0, 0.0),
+            began: now,
+            ended: Some(now),
+            peak_discharge: 100.0,
+            peak_stage: 1.0,
+            episode: None,
+            buildings_flooded: buildings,
+            fields_flooded: 0,
+            spoiled_kg: 10.0 * buildings as f32,
+            scoured_crossings: 0,
+        };
+        let storm = |id: u32, origin: Origin| StormDamage {
+            origin,
+            id,
+            building: civ_core::PermanentId::from_raw(1).expect("id"),
+            household: civ_core::PermanentId::from_raw(1).expect("id"),
+            settlement: None,
+            at: (0.0, 0.0),
+            time: now,
+            wind_speed_ms: 30.0,
+            uplift_pa: 550.0,
+            episode: None,
+        };
+        {
+            let floods = &mut sim.people_mut_for_tests().floods;
+            floods
+                .high_waters
+                .push(high(1, Origin::recorded(Vec::new()), 2));
+            floods
+                .high_waters
+                .push(high(2, Origin::recorded(vec![7]), 9));
+            floods
+                .storm_damages
+                .push(storm(1, Origin::recorded(vec![8])));
+            floods.storm_damages.push(storm(2, Origin::default()));
+        }
+        let mut seen = FloodsSeen::default();
+        seen.count(&sim);
+        assert_eq!(seen.high_waters, 1);
+        assert_eq!(seen.buildings_flooded, 2);
+        assert_eq!(seen.spoiled_kg, 20.0);
+        assert_eq!(seen.observer_high_waters, 1);
+        // An old snapshot's damage, whose source is unknown, is counted.
+        assert_eq!(seen.storm_damages, 1);
+        assert_eq!(seen.observer_storm_damages, 1);
+        assert_eq!(
+            (seen.bank_segments, seen.banks_breached, seen.ditches),
+            (
+                sim.land().banks.len() as u32,
+                0,
+                sim.land().ditches.len() as u32
+            )
+        );
+    }
+
+    #[test]
+    fn the_floods_row_says_what_banks_and_ditches_were_made() {
+        let mut a = world(1, &[40]);
+        a.floods = FloodsSeen {
+            bank_segments: 3,
+            banks_breached: 1,
+            ditches: 2,
+            ..FloodsSeen::default()
+        };
+        assert_eq!(
+            floods(&[a]).text,
+            "0 flood episodes (0 high waters); 0 buildings inundated, 0 fields lost, 0 kg spoiled; \
+             0 storm episodes (0 damages); 3 flood bank segments raised (1 breached), 2 irrigation \
+             ditches dug"
         );
     }
 
@@ -3242,6 +4449,43 @@ mod tests {
             "{}",
             row.text
         );
+        assert!(row.text.ends_with("nothing gleaned"), "{}", row.text);
+        // What the poor got without taking (research 08-22): gleaning, all told and by those
+        // short of food, summed over the worlds; the grade is the attempts' alone.
+        a.crime.gleaned_kg = 30.0;
+        a.crime.gleaned_short_kg = 20.0;
+        b.crime.gleaned_kg = 10.0;
+        let row = crime(&[a.clone(), b.clone()]);
+        assert_eq!(row.grade, Grade::Green, "{}", row.text);
+        assert!(
+            row.text
+                .ends_with("40 kg gleaned, 20 kg of it by households short of food"),
+            "{}",
+            row.text
+        );
+        // Breaches of a stubble law, seen and brought, read from what the polities keep and
+        // summed over the worlds (§8 20, first); said only where there were any.
+        let breach = |case: Option<u32>| civ_agents::polity::StubbleBreach {
+            day: 10,
+            law: civ_core::PermanentId::from_raw(7).expect("an id"),
+            person: civ_core::PermanentId::from_raw(8).expect("an id"),
+            household: civ_core::PermanentId::from_raw(9).expect("an id"),
+            seen_by: Vec::new(),
+            case,
+        };
+        a.crime.count_breaches(&[breach(Some(3)), breach(None)]);
+        b.crime.count_breaches(&[breach(None)]);
+        assert_eq!((a.crime.stubble_breaches, a.crime.stubble_brought), (2, 1));
+        let row = crime(&[a.clone(), b.clone()]);
+        assert_eq!(row.grade, Grade::Green, "{}", row.text);
+        assert!(
+            row.text.ends_with(
+                "20 kg of it by households short of food; 3 breaches of a stubble law seen, 1 \
+                 brought as a case"
+            ),
+            "{}",
+            row.text
+        );
         // From the richer, or from any household alike: the wrong direction.
         b.crime.attempts = ranked(40, 0.2);
         assert_eq!(crime(&[a.clone(), b.clone()]).grade, Grade::Red);
@@ -3290,5 +4534,44 @@ mod tests {
         assert_eq!(moves(&[w.clone()]).grade, Grade::Amber, "0.3 is too few");
         w.between.moved = 150;
         assert_eq!(moves(&[w]).grade, Grade::Amber, "15 is too many, never red");
+    }
+
+    #[test]
+    fn only_lives_the_one_world_asked_and_keeps_its_years_from_keep_from() {
+        // To read a collapse again (plan §9): one seed lives alone, and a save is kept at the end
+        // of every year from `keep_from`, not only every tenth.
+        let root = civ_content::find_content_root(Path::new(env!("CARGO_MANIFEST_DIR")))
+            .expect("content/ is above the crate");
+        let content = civ_content::load(&root).registry.expect("content loads");
+        let saves = tempfile::tempdir().expect("temp dir");
+        let report = run(
+            &content,
+            DashboardOptions {
+                size: 256,
+                years: 1,
+                groups: 1,
+                only: Some(3),
+                keep_from: Some(1),
+                identity: Some([0x5a; 16]),
+            },
+            Some(saves.path()),
+            &|_| {},
+        );
+        let seeds: Vec<u64> = report.worlds.iter().map(|w| w.seed).collect();
+        assert_eq!(seeds, vec![3], "only world 3 lived");
+        // Made with the identity asked, and the identity kept and printed, so that a world seen
+        // to fail can be made again exactly.
+        assert_eq!(report.worlds[0].identity, "5a".repeat(16));
+        assert!(
+            format_world(&report.worlds[0]).ends_with(&format!("identity {}", "5a".repeat(16))),
+            "{}",
+            format_world(&report.worlds[0])
+        );
+        assert_eq!(
+            report.worlds[0].saves.len(),
+            1,
+            "year 1's save kept, though not a tenth year: {:?}",
+            report.worlds[0].failures
+        );
     }
 }

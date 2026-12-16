@@ -27,6 +27,7 @@ pub fn water_rev(sim: &Sim) -> u64 {
     let mills = &sim.land.installations;
     if wells.is_empty()
         && mills.is_empty()
+        && sim.land.tips.list.is_empty()
         && !sim.land.water.aquifer.seep.iter().any(Option::is_some)
         && !has_flood
     {
@@ -56,7 +57,32 @@ pub fn water_rev(sim: &Sim) -> u64 {
     for (i, m) in mills.iter().enumerate() {
         (m.id.get(), m.owner.get(), sim.land.installation_ready(i)).hash(&mut hasher);
     }
+    // Tips' ground (wire 1.113): opened, tipped on, covered.
+    for g in &sim.land.tips.list {
+        let tip = sim
+            .people
+            .polities
+            .iter()
+            .flat_map(|p| p.tips.iter())
+            .find(|t| t.id == g.id);
+        (
+            g.id.get(),
+            g.rect,
+            tip.map(|t| (t.tipped_kg().to_bits(), t.covered_kg.to_bits())),
+        )
+            .hash(&mut hasher);
+    }
     hasher.finish() | 1
+}
+
+/// How full a tip is, in words to follow its line: "; full, 120 of its 120 m³", or "; 12 of its
+/// 120 m³ filled" (ADR-0038's amendment of 2026-11-30).
+pub fn tip_fill_words(f: &civ_agents::population::TipFill) -> String {
+    if f.full() {
+        format!("; full, {:.0} of its {:.0} m³", f.filled_m3, f.capacity_m3)
+    } else {
+        format!("; {:.0} of its {:.0} m³ filled", f.filled_m3, f.capacity_m3)
+    }
 }
 
 /// Water mill `i` in the kernel's words, as `GetWater` lists it: "Ada's household's water mill,
@@ -295,6 +321,46 @@ pub fn water_response(sim: &Sim) -> Vec<u8> {
         ));
     }
     let mills = fbb.create_vector(&mills);
+    // Every tip's ground, with its tip's words (wire 1.113).
+    let mut tips = Vec::with_capacity(sim.land.tips.list.len());
+    for g in &sim.land.tips.list {
+        let Some((polity, t)) = sim
+            .people
+            .polities
+            .iter()
+            .find_map(|p| p.tips.iter().find(|t| t.id == g.id).map(|t| (p, t)))
+        else {
+            continue;
+        };
+        let (w_m, h_m) = (g.rect.w as f32 / 100.0, g.rect.h as f32 / 100.0);
+        // How full it is (ADR-0038's amendment of 2026-11-30), in the words and, since wire
+        // 1.116, in numbers.
+        let full = civ_agents::population::tip_fill(&sim.rules.catalog, &sim.land, polity, t);
+        let fill = full.as_ref().map(tip_fill_words).unwrap_or_default();
+        let words = fbb.create_string(&format!(
+            "{}{fill}; on {:.0} m²",
+            super::government::tip_line(sim, polity, t),
+            w_m * h_m
+        ));
+        tips.push(wire::TipInfo::create(
+            &mut fbb,
+            &wire::TipInfoArgs {
+                id: g.id.get(),
+                x: g.rect.x as f32 / 100.0 + w_m / 2.0,
+                y: g.rect.y as f32 / 100.0 + h_m / 2.0,
+                w_m,
+                h_m,
+                covered: t.covered(),
+                tipped_kg: t.tipped_kg() as f32,
+                open_kg: t.open_kg() as f32,
+                words: Some(words),
+                // A tip with no ground holds nothing and never fills: capacity 0.
+                filled_m3: full.as_ref().map_or(0.0, |f| f.filled_m3 as f32),
+                capacity_m3: full.as_ref().map_or(0.0, |f| f.capacity_m3 as f32),
+            },
+        ));
+    }
+    let tips = fbb.create_vector(&tips);
     let body = wire::Water::create(
         &mut fbb,
         &wire::WaterArgs {
@@ -305,6 +371,7 @@ pub fn water_response(sim: &Sim) -> Vec<u8> {
             banks: Some(banks),
             flooded: Some(flooded),
             mills: Some(mills),
+            tips: Some(tips),
         },
     );
     response(fbb, wire::ResponseBody::Water, body)

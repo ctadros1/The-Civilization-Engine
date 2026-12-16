@@ -172,6 +172,17 @@ pub(crate) fn case_words(sim: &Sim, incident: u32) -> String {
         .map_or_else(String::new, |c| case_text(sim, c))
 }
 
+/// A case in words, as the observer reads it: for tests.
+#[doc(hidden)]
+pub fn case_text_for_tests(sim: &Sim, case: u32) -> Option<String> {
+    sim.people
+        .order
+        .cases
+        .iter()
+        .find(|c| c.id == case)
+        .map(|c| case_text(sim, c))
+}
+
 /// A challenge of a law under a limit, in words (M7b slice BU): who challenged what before whom,
 /// and how it closed.
 pub(crate) fn challenge_text(sim: &Sim, c: &civ_agents::crime::Case) -> String {
@@ -278,8 +289,17 @@ pub(crate) fn case_text(sim: &Sim, c: &civ_agents::crime::Case) -> String {
     };
     let accused = pop.name_of(c.accused);
     // What it says they did: took, or built on ground a plan reserves (M8c slice CV).
+    // Or gleaned the stubble a law keeps for those who cannot earn (§8 19, seventh, slice 2).
+    let stubble = pop
+        .polities
+        .iter()
+        .flat_map(|p| &p.laws)
+        .find(|l| l.id == c.law)
+        .is_some_and(|l| l.kind == civ_agents::polity::PolicyKind::KeepStubble);
     let did = if c.building.is_some() {
         format!("{accused}'s household built on ground the plan reserves")
+    } else if stubble {
+        format!("{accused} gleaned the stubble the law keeps for those who cannot earn")
     } else {
         format!("{accused} took")
     };
@@ -308,6 +328,29 @@ pub(crate) fn case_text(sim: &Sim, c: &civ_agents::crime::Case) -> String {
         Some(n) => format!("{decided}; it departed from case {n}, of the same facts"),
         None => decided,
     };
+    // Its finding written down, and by whose household it is kept (ADR-0025's "Writing
+    // arrives"; §8 18's observer pass): what later hearings may read when the word is gone.
+    let decided = match pop.order.written.iter().find(|w| w.case == c.id) {
+        Some(w) => format!(
+            "{decided}; {} wrote its finding down, kept by {}",
+            pop.name_of(w.writer),
+            super::people::household_name(sim, w.holder)
+        ),
+        None => decided,
+    };
+    // Findings read aloud from the page at its hearing (§8 19, first).
+    let decided = pop
+        .order
+        .read_aloud
+        .iter()
+        .filter(|r| r.case == c.id)
+        .fold(decided, |d, r| {
+            format!(
+                "{d}; {} read aloud the finding of case {}",
+                pop.name_of(r.reader),
+                r.finding
+            )
+        });
     // Time to closure (M7b slice BR).
     let decided = match c.closure_days() {
         Some(d) if c.stage != CaseStage::Open => format!(

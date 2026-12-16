@@ -1,0 +1,136 @@
+# Brief: culture priors for founding groups
+
+Status: **proposed** (2026-12-04), the owner's choice. Written by Claude under standing owner
+authority for plan §8 34, tenth item. Plan §2 (core loop 1) promises "founding groups (count,
+size, culture priors)"; no ADR, brief or §9 entry says what culture priors are. It would add a
+content kind, wire and saved fields, and amend ADR-0018 §6, so nothing is built until the owner
+chooses. Knowledge and skills are left to `start-technology.md`, which it sits beside.
+
+## 1. The gap
+
+- **Creation takes no culture.** `NewWorld` carries the first band's size, each further group's,
+  and whether they know each other's camps, nothing else per group (`tce_wire.fbs:492-508`,
+  `civ-sim/src/lib.rs:97-117`); the dialog takes the sizes as one field (`web/index.html:289-292`).
+- **One profile for everyone.** Content allows exactly one people profile (`civ-content`
+  `lib.rs:84`, checked at `:615-631`, E3004). Every founder of every group draws from it.
+- **What differs between groups today:** size, site (chosen jointly, ADR-0018 §6), kin (within
+  the band only) and **the way of building**: each band's tradition is drawn once, keyed by the
+  settlement it founds, around the profile's `[style]` tradition, and each household strays a
+  little from it (`style.rs:20-52`, `found.rs:757`, `:1079-1084`; `early_farmers.toml:444-467`);
+  the founding way is saved (`persist/agents.rs:1454-1458`). The dialog's "each with its own
+  people and way of building" (`web/src/ui.ts:392-397`) is true in that sense only.
+- **Drawn per person, alike for every group:** personality, a standard normal fixed in code
+  (`found.rs:821-828`); skills from each skill's `founder_level` (`:878-883`); techniques from
+  `[knowledge]` (`:884-891`); the objection to taking from `[crime]` (`:895-900`); a name from the
+  one list (`early_farmers.toml:8`). On the first midnight, each value about its content mean
+  (`population/values.rs:16-34`; all three 0, spread 0.8), each norm's endorsement
+  (`population/norm.rs:22-61`; means 0 and 0.4) and each ideology at its `founders` share
+  (`population/ideology.rs:47-53`; 0.1). Groups differ in these by sampling only.
+- **Descendants regress to the content's mean.** A child's value, endorsement or objection is
+  standardised about the content's mean and pulled toward its parents' by heritability
+  (`values.rs:96-112`, `norm.rs:235-257`): a group's offset would halve each generation at 0.5.
+
+## 2. What the research says
+
+- **Within-group variation exceeds between-group** (04-03 §3.3), so offsets stay small beside
+  each spread; **no biological differences between cultures** by default (04-03 §2.3's table).
+- **Differences are learned, never an inherited tag.** Country differences "should not become
+  inherited ethnic traits" (06-05 §3); "do not inherit an ideology identifier" (04-03 §5.2).
+  Culture names summarise agents and never overwrite them (04-05 §5.1; plan §9, M5b design (7):
+  cultures stay derived). A prior on how founders are drawn is consistent with all three.
+- **Permeability is per domain** (04-05 §1.7): migrants keep some practices and take up others.
+  A culture is separate priors (values, norms, ideologies, building), not one vector.
+- **Tightness is an output before an input** (06-05 §1.7, §5.5), and no culture "intrinsically
+  suppresses violence" (04-09 §3.1): a culture shifts what people endorse, never a sanction
+  multiplier, expectations (beliefs learned from acts) or the objection to taking.
+- **Style comes from specific causes, not regional temperaments** (11-02 §3, §5.1): a group's
+  tradition is what its builders bring; what follows is the M5b rules' drift.
+- **Entrants change an opinion stock with no one converting** (06-04 §1.7); initial conditions
+  are a scenario mode, said openly (02-07 §4.E's table).
+- **Silent:** no report gives how far founding groups' values, endorsements, ideologies or
+  traditions differ. Every culture's numbers are authoring priors (as 04-05 §2.3, 06-05 §2.2 and
+  11-02 §2.2 call theirs).
+
+## 3. Options
+
+### (a) A content culture per group that offsets the profile's priors (Claude's recommendation)
+
+A content kind, `culture`, offsets each value's mean and each norm's endorsement mean, sets each
+ideology's founder share and the tradition its band's way is drawn around. The Create dialog
+chooses one per group; none chosen is today's group.
+
+- **Founders only.** Everyone who arrived with the band, its children too, draws with the same
+  keyed stream about the shifted mean; anyone born here, or sent later from the wider world,
+  draws about the content's, pulled toward their parents'. Whether a difference lasts is the
+  world's: kin, marriage across groups, ideologies told at the hearth, buildings copied, laws.
+- **Paired by construction.** Draws keep their keys, so one seed with and without a culture gives
+  the same people with shifted holdings: a value becomes `tanh(atanh(v) + offset)`.
+- **Against:** a value's offset fades in two generations at today's heritability, so worlds
+  diverge less than the label suggests. That is the honest reading of 04-03 §5.2 and 06-05 §3.
+
+### (b) Several people profiles, one per group (lifting E3004)
+
+**For:** anything can differ: crop, diet, fertility, every weight. **Against:** the profile is
+1,695 lines of physiology, farming, polity, crime and fire rules. Every system would read the
+profile of a person's group, a flag carried by each person and their children (06-05 §3; ADR-0018
+forbids "a settlement-wide flag copied to arrivals"); groups would differ in biology (04-03
+§2.3); each profile needs its own tuning. The largest change.
+
+### (c) Leave groups as drawn
+
+Record in §9 that a group's culture is its drawn way of building, and correct plan §2's words.
+**For:** no change. **Against:** the promise stays unmet, and groups stay samples of one people.
+
+## 4. If the owner chooses (a)
+
+- **Content** (API 243 to 244). `kind = "culture"`: `name`, `description`, optional `values`
+  (value id to an offset of its mean), `norms` (norm id to an offset of its endorsement mean),
+  `ideologies` (id to a founder share) and `tradition` (any of `[style]`'s seven traits). The
+  validator refuses an unknown id (E2006), an offset beyond the value's or norm's spread, so groups
+  overlap (04-03 §3.3), a share outside [0, 1] and a trait outside its programs' limits (E3001).
+  Core ships one, `upland_folk` (priors chosen to be visible, a claim about no people): pitch 52°,
+  eaves 1.7 m, more lime-wash; autonomy +0.4; `gathering_binds` −0.5; `own_say` one in four.
+- **Kernel.** `NewWorld.cultures` (one per group, first band first; empty = the profile's) goes
+  with the sizes to `found_bands` (`civ-sim/src/lib.rs:481-486, :571`); a band's way draws about
+  its culture's tradition. `Population::founding_cultures` (settlement to culture) serves the
+  first-midnight draws: a person whose first stay is `ResidenceWhy::Founder` there draws under its
+  offsets, standardising parents about the same mean. An unknown culture, or more than groups, is
+  refused before work begins, as a regime is (`civ-host/src/engine.rs:773-785`); a save whose
+  content lost one draws what is left with the profile's. Host and dashboard: `--cultures a,b`.
+- **Wire** (1.117 to 1.118, appended; if the start brief lands first, each id moves up one):
+  `NewWorld.cultures: [string]` (id 8); `Welcome.cultures` (id 22), each with id, name,
+  description and its offsets in words; `SettlementBrief.founding_culture` (id 15), empty for none.
+- **Saves.** `Meta.cultures` (id 14), settlement and culture per group that named one, written only
+  then (a default world's bytes are unchanged); `founding_cultures` rebuilt from it on load. Saves
+  222, or within 221 while unreleased; older saves load as the default.
+- **Web.** Under the sizes, a select per group ("as the people profile" first), its hint naming
+  what each shifts; the settlement page gains "Founded by", beside its founding way.
+- **ADR.** Amend ADR-0018 §6's first point: "Each is a band of its own: its own founding way of
+  building (keyed by band), kin only within it, and, when the world is created with one, a content
+  culture whose priors its founders are drawn under: value and norm-endorsement means, the share
+  bringing each ideology, and the tradition its way is drawn around. A culture is a prior on how
+  founders are drawn, never a state: those born later or sent from the wider world draw about the
+  content's priors, pulled toward their parents', and a settlement's culture stays derived."
+- **Tests.**
+  - **Default unchanged:** `determinism`; every section's digest equal to the parent's on
+    village500, three400, ten60 and gate100k (`bench_village --digest`); smoke unchanged.
+  - **Paired:** seed 1, two groups, the second under `upland_folk`: the first group equals the
+    default world's; the second's founders are the same people, autonomy at `tanh(atanh(v) +
+    0.4)`, the founding way moved by the tradition's difference; a child born later draws about
+    the content's mean. The same choices twice give equal digests.
+  - **Saves:** saved before and after the first midnight, loaded, holdings match an unbroken run;
+    a 221 save loads as the default; host and validator refuse an unknown culture.
+  - **Web:** the dialog sends a culture per group; the settlement page shows it (unit and e2e).
+- **Measure.** The dashboard's five valleys (two groups each, `dashboard.rs:113`), default against
+  the second group under `upland_folk`, fifty years: per settlement and decade, each value's mean
+  among founders and among those born there, holders of `own_say`, laws passed, new buildings'
+  pitch against both founding ways, and the Neighbours row. Expect values to fade by the
+  grandchildren and roofs to last longer; any result is a reading, and nothing is tuned toward it.
+
+## 5. Not in this brief
+
+Techniques and skills per group (`start-technology.md` §5 defers them); personality offsets
+(04-03 §2.3); the objection to taking (04-09 §3.1); name lists per group (a naming rule for
+children first, 06-07 §1.1); crops, diet, fertility and other profile numbers ((b)); values
+passing between adults (ADR-0016 §4 draws them at birth); families or agitators the observer sends
+with a culture; a culture as a stored, drifting entity (plan §9, M5b design (7)).

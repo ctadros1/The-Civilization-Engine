@@ -1,0 +1,132 @@
+# Brief: a world created with a chosen known-technology set
+
+Status: **proposed** (2026-12-04), the owner's choice. Written by Claude under standing owner
+authority for plan §8 33, tenth item. Plan §2 (core loop 1) promises "the known-technology set at
+founding (default: early agrarian)", and §9 "start point configurable as a known-technology set".
+It would add a content kind, a wire field and a saved field, and amend ADR-0008 §1, so nothing is
+built until the owner chooses.
+
+## 1. The gap
+
+- **Creation takes no techniques.** `NewWorld` carries a seed, preset, size, name, band size,
+  regime and neighbours, and nothing about knowledge, on the wire (`tce_wire.fbs:492-508`) and in
+  the kernel (`civ-sim/src/lib.rs:97-117`). The Create dialog matches it (`web/index.html:258-290`,
+  `web/src/ui.ts:118-131`).
+- **Founders' knowledge is one list.** The single people profile (exactly one is allowed:
+  `civ-content` E3004) gives fifteen techniques with a share each
+  (`content/core/people/early_farmers.toml:503-525`). Each founder draws once per entry, in order,
+  keyed by seed and person (`civ-agents/src/knowledge.rs:248-273`, `found.rs:884-891`). A band
+  brings at least one knower of each (`population/knowledge.rs:954`, `found.rs:1076-1079`).
+- **Tools already follow knowledge; nothing else does.** A household brings provisions, seed for
+  the profile's one crop, and the tools its founders' known work needs, but fixed ones (an oven),
+  which it builds (`found.rs:696-731`, `make.rs:90-113`). No other goods, building, field or
+  institution exist at founding. Skills are drawn from each skill's `founder_level`, not from what
+  is known; smithing's is `[0.0, 0.0]` (`skill/smithing.toml:11`).
+- **The god tool teaches one person after founding** (`tce_wire.fbs:553-558`,
+  `civ-sim/src/lib.rs:861`), as the observer's, with no prerequisites (ADR-0008 §6).
+- **The list is read later too:** by families and waves the observer sends (`add_family`), and on
+  loading a save from older content (`persist/agents.rs:1047-1057`).
+- **Content has no plough or bronze.** Founders bring 15 of 59 techniques; later ones include
+  firing, copper smelting, the bloomery, forging, wheels and writing. `requires` (alternative
+  routes, each a set) gates only discovery and a school's first lesson (`knowledge.rs:189-204`,
+  `population/knowledge.rs:395-413`).
+
+## 2. What the research says
+
+- **Knowledge is held by people, never by a society** (07-02 §1.1: do not set
+  `civilization.knows_iron = true`; ADR-0008's forbidden list). A start must give knowledge to
+  founders, person by person, as the profile does now.
+- **Learning skips the discovery chain** (07-03 §3.3). Prerequisites are discovery requirements,
+  separate from operating requirements (07-03 §3.4): knowing smelting does not supply ore, fuel or
+  a furnace, and losing fuel stops production, not understanding. One may work a material without
+  extracting it (07-05, opening).
+- **Migrants carry practised routines; whether an industry follows depends on inputs, equipment
+  and successors** (07-02 §1.2, the Huguenot case). Founders with a later set are such migrants.
+- **No complete package arrives at once** (07-04 §3.3, early farming: not "a complete
+  cereal-plough-cattle package"; 07-04 §1.2: not "plough = +30 %"). 07-05 rejects "Stone,
+  Bronze, Iron" upgrades, and 07-03 §5 a universal rank.
+- **Initialize adults with substantial practical knowledge** (06-08 §3), but a specialised stage
+  takes 500-5,000 hours to learn (07-02 §2.3), so few would carry one; the profile already gives
+  laying out to one founder in ten, an authoring prior (10-04 §4).
+- **Creating resources or institutions without causes is a scenario mode, said openly**
+  (02-07 §4.E's table), not a hidden correction.
+- **Silent:** no report gives the shares of founders who would know a later craft, the skill
+  they would bring, or which sets go together. Every start's shares are authoring priors.
+
+## 3. Options
+
+### (a) A content start that adds knowledge only (Claude's recommendation)
+
+A new content kind, `start`, lists techniques founders bring besides the people profile's, each
+with a share, and may give a founder skill range for a skill its work needs. The Create dialog
+chooses one; none chosen is today's world.
+
+- **What follows by existing rules:** at least one knower of each; the tools that known work needs
+  (`found.rs:712`), so smelters bring what smelting takes but no copper; the settlement's record
+  saying founders brought it; children learning it at home; families sent later drawing the same
+  set, as people of the wider world.
+- **What emerges:** ore found or not, a kiln or furnace built when worth it, fields broken, metal
+  made, offices and laws. A start with no ore near may never smelt, which is a correct outcome.
+- **No closure over prerequisites:** closing over an OR of routes has the engine pick one, and a
+  learner needs none (07-03 §3.3). Each start lists what it means, with its reason.
+- **Against:** a later world looks early for years. That is the point: the set is knowledge, never
+  an era (ADR-0008, Consequences).
+
+### (b) A start package: knowledge, goods, buildings, fields and institutions
+
+**For:** a later start looks later at once. **Against:** it authors a world state: stores of
+metal, kilns standing, fields broken, offices held, each needing a place, an owner, a condition
+and a history nobody lived. Institutions set at creation break plan §2's "never institutions
+directly" and 02-07 §4.E. The largest change, to founding, saves and validation alike.
+
+### (c) The god tool after founding
+
+Teach founders one by one with `IntroduceTechnique`. **For:** no creation change. **Against:** the
+source reads "the observer", the tools are already chosen, families sent later do not know it,
+and the plan promises it at creation.
+
+## 4. If the owner chooses (a)
+
+- **Content** (API 243 to 244). `kind = "start"`: `name`, `description`, `founders` (as the
+  profile's `[knowledge]` founders) and optional `skills` (a skill with its `founder_level`). The
+  validator refuses an unknown technique or skill, one the profile already gives, a share outside
+  (0, 1] and a range outside [0, 1]. Core ships one, kilns and copper: firing, charcoal burning,
+  copper smelting (one founder in ten) and the jointed frame, smithing `[0.2, 0.6]` (priors).
+- **Kernel.** `NewWorld.start_id` (empty = the profile's founders) and `WorldMeta.start_id`.
+  `Rules::of(content)` becomes `Rules::of(content, start)` (`civ-sim/src/lib.rs:248, :540`;
+  `persist.rs:870`): the start's founders appended after the profile's, so every default draw
+  stays aligned and a later world's founders know at least what the same seed's do. A skill range
+  is drawn from its own keyed stream, so no other skill's level moves. An unknown start is refused
+  before work begins, as a regime is (`civ-host/src/engine.rs:773-783`); a save whose start the
+  content lost loads with the profile's founders, as a regime falls back (`lib.rs:1158`).
+  Host: `--start` beside `--regime`.
+- **Wire** (1.117 to 1.118, appended): `NewWorld.start_id` (id 8); `Welcome.starts` (id 22), each
+  with id, name, description and its techniques by index into `Welcome.techniques`;
+  `WorldInfo.start_id` and `start_name` (ids 23, 24).
+- **Saves.** `Meta.start_id` (id 14), written only when one is chosen (a default world's bytes are
+  unchanged); saves 222, or within 221 while unreleased; older saves load as the default.
+- **Web.** A "Known techniques" select under Land tenure, the default first, its hint naming what
+  the start adds; the world panel gains a "Founders brought" row.
+- **ADR.** Amend ADR-0008 §1: "The people profile's `[knowledge]` table, and the start a world is
+  created with (a content kind adding techniques and skill ranges), give the share of grown
+  founders who know each technique. A start is a set people carry, never an era: it gates nothing."
+- **Tests.**
+  - **Default unchanged:** `determinism` passes, and every section's digest equals the parent's
+    on village500, three400, ten60 and gate100k (`bench_village --digest`); smoke unchanged.
+  - **A later set:** a world with the core start has a founder knowing copper smelting in every
+    settlement, recorded as brought; households carry smelting's tools; no building or field
+    exists at founding; each default technique is known by the same founders as the same seed's
+    default world. The same seed and start twice give equal digests.
+  - **Saves:** a save and load keeps the start, and a family sent after loading knows its set; a
+    221 save loads as the default; an unknown start is refused by host and validator.
+  - **Web:** the dialog sends the start and the world panel shows it (unit and e2e).
+- **Measure.** A paired run, default and kilns and copper, ten years: the first copper smelted,
+  the first kiln built, whether ore was found. None is a correct reading.
+
+## 5. Not in this brief
+
+Starts per founding group (a group knowing what its neighbour does not: diffusion's demo); starts
+knowing less than early farmers (foragers need a crop choice; `[farm] crop` is one); the plough,
+draft animals and bronze (not in the content, 07-03 §5's content horizon); goods, buildings,
+fields and institutions at founding ((b)); a god tool teaching a whole settlement; starts for
+families sent by the observer that differ from the world's.

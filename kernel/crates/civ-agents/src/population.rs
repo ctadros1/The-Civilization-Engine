@@ -12,7 +12,7 @@ use std::sync::Arc;
 use civ_core::time::{DAYS_PER_YEAR, MINUTES_PER_DAY};
 use civ_core::{FastMap, GenTable, Handle, IdAllocator, PermanentId, Rng64, SimTime};
 use civ_grammar::{BuildingSpec, Expansion, Stage, StageNeeds};
-use civ_land::paths::{CellBox, cells_along};
+use civ_land::paths::{CellBox, cells_along, with_corners};
 use civ_land::{
     Building, CropParams, Field, FieldSoil, FieldStage, FieldTask, Land, LandParams, Party, Plot,
 };
@@ -23,7 +23,7 @@ use crate::build::{self, HomeWork};
 use crate::condition;
 use crate::decide::{
     self, BuildOption, Facts, FieldOption, GiverOption, Limits, MakeOption, MakeWorth, PatchOption,
-    WaterOption,
+    ProspectWalk, WaterOption,
 };
 use crate::farm::{self, FarmView, Site};
 use crate::history::{ChronicleEvent, ChronicleKind, PersonRecord, Reason, Receipt, Union};
@@ -47,6 +47,7 @@ mod contagion;
 mod crime;
 mod crossings;
 mod deposits;
+mod destructor;
 mod digging;
 mod ditches;
 mod duties;
@@ -60,6 +61,8 @@ mod floods;
 mod force;
 mod founding;
 mod gas;
+mod giving_up;
+pub use giving_up::{PlanView, outlook_night};
 mod holds;
 mod ideology;
 mod influence;
@@ -73,6 +76,7 @@ mod licences;
 mod life;
 mod loads;
 mod market;
+mod mending;
 mod middens;
 mod mills;
 mod mint;
@@ -82,20 +86,42 @@ mod norm;
 mod notes;
 mod opinion;
 mod payments;
+mod picking;
+mod rounds;
+mod search;
+mod sewers;
+mod telegraph;
+mod tips;
 mod trains;
+mod transit;
 mod wagons;
 mod war;
 mod way_works;
+mod wires;
 pub use crime::TakeProbe;
+pub use destructor::{REFUSE, engine_evening_kg};
+pub use fire::softening;
+pub use founding::FoundParts;
 pub use payments::Burden;
+pub use picking::PickPlace;
+pub use polity::{SitPools, Sitters};
 pub use resolution::{DayBlock, NOT_TAKEN, SwitchInvariants};
+pub use rounds::{MAX_ROUND_HOMES, ROUND_EVERY_DAYS};
+pub use search::{HireTally, Outcome as HireOutcome, PURPOSE_HIRE};
 pub use sickhouse::sickhouse_bed_m2;
+pub use telegraph::{TELEGRAM_FEE_FOOD_DAYS, TelegraphReckoning};
+pub use tips::{TIP_M2_PER_PERSON, TipFill, tip_fill};
+pub use transit::{RoadRide, road_departures};
 mod credit;
 mod custody;
+mod letting;
+mod lifts;
 mod patronage;
 mod places;
 mod polity;
 mod privileges;
+mod reapers;
+pub use reapers::{FieldHire, HARVEST_BID_PER_DAY};
 mod register;
 mod relations;
 mod residence;
@@ -104,6 +130,7 @@ mod rules;
 mod school;
 mod sickness;
 mod stewardship;
+mod stubble;
 mod suspicion;
 mod terms;
 mod values;
@@ -112,7 +139,9 @@ mod wells;
 pub use wells::WellWeighed;
 mod word;
 
-pub use deposits::{DepositKnown, FIND_M};
+pub use deposits::{
+    DepositKnown, FIND_M, GroundLooked, LOOKED_BLOCK_M, Prospect, looked_block, looked_block_cells,
+};
 pub use influence::{PURPOSE_IDEOLOGY_HEARD, Reached};
 pub use loads::{
     DIES_IN_RUIN, DIES_UNDER_FLOOR, DIES_UNDER_ROOF, LIVE_PA, SNOW_TOLD_PA, SPILLED,
@@ -182,6 +211,35 @@ struct RegionLandmarks {
     wear_rev: u32,
     regions: Vec<CellBox>,
     built: Vec<Option<(std::sync::Arc<civ_world::nav::Landmarks>, CellBox)>>,
+    /// Landmarks let go since the regions were drawn because ground they read changed, newest
+    /// first, at most [`SPARE_LANDMARKS`]: taken up again where that ground comes back as it was
+    /// (a ford a flood closed opens again), as landmarks over the same ground are the same.
+    spare: Vec<SpareLandmarks>,
+}
+
+/// Landmarks let go ([`RegionLandmarks::spare`]): of the region at `region`, with the digests of
+/// the tiles they read ([`NavGrid::tile_digests`]) as they were built on.
+#[derive(Debug)]
+struct SpareLandmarks {
+    region: usize,
+    digests: Vec<u64>,
+    landmarks: std::sync::Arc<civ_world::nav::Landmarks>,
+}
+
+/// Most landmarks kept to be taken up again ([`RegionLandmarks::spare`]). Each is the same as
+/// the landmarks it saves building, so how many changes how fast the world lives, never what
+/// happens; each holds 64 bytes a cell of its region.
+const SPARE_LANDMARKS: usize = 3;
+
+/// The digests in `digests` (one a tile of `tile` cells, `tiles_x` to a row) of the tiles that
+/// cells of `reads` lie in, row by row.
+fn digests_read(digests: &[u64], (tile, tiles_x): (usize, usize), reads: CellBox) -> Vec<u64> {
+    let ((x0, y0), (x1, y1)) = reads;
+    let tile = tile.max(1);
+    (y0 / tile..=y1 / tile)
+        .flat_map(|ty| (x0 / tile..=x1 / tile).map(move |tx| ty * tiles_x + tx))
+        .map(|k| digests.get(k).copied().unwrap_or(0))
+        .collect()
 }
 /// Fewest routes the route cache keeps in each of its two generations: when the newer is full it
 /// becomes the older, and the older is let go. A route found again is the route let go (the same
@@ -217,6 +275,115 @@ type AtHearth = Vec<(PermanentId, Handle<Person>)>;
 /// and seconds to each.
 type CachedRoute = std::sync::Arc<(Vec<(f32, f32)>, Vec<f32>)>;
 
+/// The cells a walk along `points` passes over, worked out when it set off: as
+/// [`civ_land::paths::cells_along`] lists them (`plain`, what its end wears) and with the cell it
+/// goes by at each corner on the walking grid it set off on (`along`, what its start steps onto
+/// and wades). Both follow from the vertices, the map and that grid's ground alone, so a walk
+/// whose vertices are the very same, bit for bit, on a map of the same size (and, for `along`, a
+/// grid of the same walking costs) reads them here rather than tracing them again: the same
+/// cells in the same order. Derived, never saved.
+#[derive(Debug)]
+struct WalkTrace {
+    points: Vec<(f32, f32)>,
+    /// The map's width, height and cell size (its bits).
+    map: (u32, u32, u32),
+    /// The walking grid's [`NavGrid::travel_revision`], which `along`'s corners were picked on.
+    travel: u64,
+    plain: Arc<[u32]>,
+    along: Arc<[u32]>,
+}
+
+impl WalkTrace {
+    /// The map's measures as a trace keeps them.
+    fn map_of(map: &WorldMap) -> (u32, u32, u32) {
+        (map.width, map.height, map.cell_size_m.to_bits())
+    }
+
+    /// Whether this trace was worked out for a walk along `points` on `map`: every vertex equal
+    /// bit for bit.
+    fn is_for(&self, map: &WorldMap, points: &[(f32, f32)]) -> bool {
+        self.map == Self::map_of(map)
+            && self.points.len() == points.len()
+            && self
+                .points
+                .iter()
+                .zip(points)
+                .all(|(a, b)| a.0.to_bits() == b.0.to_bits() && a.1.to_bits() == b.1.to_bits())
+    }
+
+    /// The cells a walk along `points` on `map` passes over, with the cell it goes by at each
+    /// corner on `nav` ([`civ_land::paths::cells_along_by`] with
+    /// [`crossings::better_corner`]): `traces`' under `key` if worked out for these very
+    /// vertices on a grid of these walking costs, else traced and kept there (all of them let go
+    /// first once `most` are kept).
+    fn along(
+        traces: &mut FastMap<(u32, u32), WalkTrace>,
+        key: (u32, u32),
+        points: &[(f32, f32)],
+        (map, nav): (&WorldMap, &NavGrid),
+        most: usize,
+    ) -> Arc<[u32]> {
+        let travel = nav.travel_revision();
+        let corner = |a, b| crossings::better_corner(nav, a, b);
+        if let Some(t) = traces.get(&key)
+            && t.travel == travel
+            && t.is_for(map, points)
+        {
+            debug_assert_eq!(
+                *t.along,
+                civ_land::paths::cells_along_by(
+                    points,
+                    map.cell_size_m,
+                    map.width,
+                    map.height,
+                    corner
+                )[..],
+                "a kept walk's cells differ from those traced afresh"
+            );
+            return t.along.clone();
+        }
+        let plain = cells_along(points, map.cell_size_m, map.width, map.height);
+        let along: Arc<[u32]> = with_corners(&plain, map.width, corner).into();
+        if traces.len() >= most {
+            traces.clear();
+        }
+        let trace = WalkTrace {
+            points: points.to_vec(),
+            map: Self::map_of(map),
+            travel,
+            plain: plain.into(),
+            along: along.clone(),
+        };
+        traces.insert(key, trace);
+        along
+    }
+
+    /// The cells a walk along `points` on `map` passed over, as
+    /// [`civ_land::paths::cells_along`] lists them: what [`WalkTrace::along`] kept when it set
+    /// off, if its vertices are as they were then, else traced now.
+    fn plain(
+        traces: &FastMap<(u32, u32), WalkTrace>,
+        map: &WorldMap,
+        points: &[(f32, f32)],
+    ) -> Vec<u32> {
+        let kept = points.first().zip(points.last()).and_then(|(&a, &b)| {
+            let t = traces.get(&(cell_of(map, a) as u32, cell_of(map, b) as u32))?;
+            t.is_for(map, points).then(|| t.plain.to_vec())
+        });
+        match kept {
+            Some(cells) => {
+                debug_assert_eq!(
+                    cells,
+                    cells_along(points, map.cell_size_m, map.width, map.height),
+                    "a kept walk's cells differ from those traced afresh"
+                );
+                cells
+            }
+            None => cells_along(points, map.cell_size_m, map.width, map.height),
+        }
+    }
+}
+
 /// Something a person scheduled.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum AgentEvent {
@@ -248,6 +415,9 @@ pub enum AgentEvent {
     /// Gas is lit at dusk (M10b slice DY, third part): each main's evening is checked and its
     /// connections lit or not. Pending each day while any main is laid.
     Gas,
+    /// A telegram's step is due (M11c): each telegram whose step is due is sent, answered or
+    /// delivered. Pending while any telegram is.
+    Telegraph,
     /// A walker reaches a bottleneck on their walk (M8b slice CN, ADR-0029 §4).
     Pass {
         /// Who.
@@ -364,10 +534,45 @@ struct HomeField {
     places: Vec<Vec<(u32, f32)>>,
     /// Walking times to every cell in reach, for fields.
     reach: TravelField,
-    /// The cells in reach where new ground could be broken, in cell order ([`farm::find_site`]).
-    breakable: Vec<(u32, f32)>,
-    /// The ground a search for a field among them looks at ([`farm::site_ground`]).
-    site_ground: Option<civ_land::RectCm>,
+    /// The cells in reach where new ground could be broken, in cell order ([`farm::find_site`]),
+    /// and the ground a search for a field among them looks at ([`farm::site_ground`]): worked out
+    /// when a household first looks for a field from here ([`HomeField::candidates`]), and kept
+    /// while the field is. They read only its walking times, which cells can be stood on (part
+    /// of the walking it was walked out on, `rev`) and the ground's water and habitat, which do
+    /// not change.
+    candidates: std::sync::OnceLock<FieldCandidates>,
+}
+
+/// The cells in reach where new ground could be broken, with their walking times, and the ground
+/// a search for a field among them looks at ([`HomeField::candidates`]).
+type FieldCandidates = (Vec<(u32, f32)>, Option<civ_land::RectCm>);
+
+impl HomeField {
+    /// The cells in reach where new ground could be broken and the ground a search for a field
+    /// among them looks at, worked out once for the field's walking times (an exact cut,
+    /// ADR-0028 §1; plan §8 36, eighteenth: they were made again each day for every home's field,
+    /// whether or not anyone looked for a field). Under debug assertions they are checked against
+    /// those worked out afresh.
+    fn candidates(&self, ctx: &Ctx) -> &FieldCandidates {
+        let fresh = || {
+            let breakable = farm::breakable_in_reach(
+                ctx.map,
+                ctx.nav,
+                ctx.land,
+                ctx.land_params,
+                &self.reach,
+                ctx.params,
+            );
+            let ground = farm::site_ground(ctx.map, &breakable, ctx.params);
+            (breakable, ground)
+        };
+        let kept = self.candidates.get_or_init(fresh);
+        debug_assert!(
+            *kept == fresh(),
+            "the cells where a field could be broken changed while its walking did not"
+        );
+        kept
+    }
 }
 
 /// What a household's members weigh at a decision whatever the person: the purchase it would
@@ -490,6 +695,8 @@ struct Prior {
     per_patch: Vec<f32>,
     /// The most of `per_patch`: no patch is expected to bring more.
     most: f32,
+    /// What `per_patch` was worked out from, to give it again while that is as it was.
+    kept: civ_land::KeptYields,
 }
 
 /// Every person and household of a world.
@@ -505,6 +712,11 @@ pub struct Population {
     pub chronicle: Vec<ChronicleEvent>,
     /// Every couple there has been, oldest first (research 04-08 §5.1).
     pub unions: Vec<Union>,
+    /// Households that are no more and left a boat, cart, wagon or line in their name (backlog
+    /// D, twenty-third item), each with the person whose household it was: its elder when it went,
+    /// or the last of it. Sorted by household, kept while something stands in its name. Saved
+    /// with the history.
+    pub gone_households: Vec<(PermanentId, PermanentId)>,
     /// The last trip id handed out.
     pub next_trip: u64,
     index: FastMap<PermanentId, Handle<Person>>,
@@ -516,6 +728,9 @@ pub struct Population {
     /// Whether households may have been changed by hand since `settled` was last built
     /// ([`Population::forget_derived`]): it is built again before the world next advances.
     settled_stale: bool,
+    /// The households of each settlement that offer each good ([`market::OfferIndex`]).
+    /// Derived, never saved.
+    offer_index: std::sync::Mutex<market::OfferIndex>,
     homes: FastMap<PermanentId, HomeField>,
     /// The kinds of place gathering trips go to.
     places: Vec<Places>,
@@ -524,9 +739,16 @@ pub struct Population {
     routes: FastMap<(u32, u32), Option<CachedRoute>>,
     /// The generation of routes before `routes`; one walked again moves back into `routes`.
     routes_old: FastMap<(u32, u32), Option<CachedRoute>>,
+    /// The last walk's trace for each (from cell, to cell) walked between, for the next walk
+    /// along the very same vertices and for its own end ([`WalkTrace`]). Derived: let go with
+    /// the routes, and whenever it holds as many as a generation of them.
+    traces: FastMap<(u32, u32), WalkTrace>,
     /// The paths survey and crossings the routes were planned on
     /// ([`civ_land::Land::route_revision`]).
     routes_rev: u64,
+    /// The seconds of each step route searches have taken on the paths and
+    /// crossings of `routes_rev`, let go with the routes. Derived.
+    steps: civ_world::nav::StepSeconds,
     /// Times the route cache was cleared for a new revision of the paths, and times it was full
     /// and began a new generation (M8a slice CJ's measurement). Not saved.
     pub route_counts: (u64, u64),
@@ -544,15 +766,42 @@ pub struct Population {
     route_tiles: Vec<u64>,
     /// Per activity, what a trip is expected to bring from each patch today.
     priors: Vec<Prior>,
+    /// How far the ground drops across each plot a site search has weighed, metres, by its
+    /// rectangle: the bed's height is the map's, which never changes while a world lives, so this
+    /// is that drop again, not worked out afresh. Derived, never saved; emptied when it grows
+    /// large.
+    drops: std::sync::Mutex<FastMap<(i32, i32, i32, i32), f64>>,
     /// Per household, the new ground it would mark out for a field, as found on a day against the
-    /// land as it then stood ([`site_inputs`]), with what that was read against ([`SiteStamp`]).
-    sites: FastMap<PermanentId, (i64, u64, Option<Site>, SiteStamp)>,
+    /// walking from home as it then stood ([`civ_land::Land::route_revision`]) and the land as it
+    /// then stood ([`site_inputs`]), with what that was read against ([`SiteStamp`]).
+    sites: FastMap<PermanentId, (i64, u64, u64, Option<Site>, SiteStamp)>,
     /// Counts every change to where households' homes stand: one founded or gone, or a home
     /// moved ([`SiteStamp`]). Derived.
     homes_moved: u64,
+    /// Per settlement, where its households' homes stand, in the order of its index
+    /// ([`Population::households_in`]), as they stood after `homes_moved` changes: read by every
+    /// field site's check ([`Population::site_homes`]) in place of every household. Derived.
+    settlement_homes: FastMap<PermanentId, (u64, Vec<(f32, f32)>)>,
     /// Per household with nothing under way, the building it would begin and where (a home, or a
-    /// store or a workshop beside it), as found on a day.
+    /// store or a workshop beside it), as found at its last plan ([`Population::site_today`]),
+    /// on the day it was found. Derived.
     home_sites: FastMap<PermanentId, (i64, Option<NewHome>)>,
+    /// The day's searches for a building's ground, each under all it reads but the land's
+    /// obstacles ([`Mix`]) and a mark of those ([`LandMark`]), with the day they were made
+    /// ([`Population::home_ground`]). Derived, never saved.
+    home_grounds: std::sync::Mutex<HomeGrounds>,
+    /// Those who may be on their way to draw a load of water, by the cell they draw at
+    /// ([`Population::loads_promised`]): everyone whose activity was on its way to draw there when
+    /// the day's list was made from all the people, and everyone who has taken up such an
+    /// activity since ([`Population::take_up`]), each at most once. Some have drawn since or done
+    /// something else; each read keeps those still on their way. Derived, never saved.
+    water_trips: std::sync::Mutex<WaterTrips>,
+    /// The day's asks for help with mending (research 11-04 §1.6): worked out once a day, saved.
+    mend_asks: MendAsks,
+    /// Per household helping another with a first home (help with mending's asks), the day and
+    /// the household whose home its plan begins, when its plan that day is to begin one: the
+    /// home its people set to work on is that household's. Derived, as `home_sites` is.
+    first_home_for: FastMap<PermanentId, (i64, PermanentId)>,
     /// Per building, what each of its stages needs (its design never changes). Derived.
     stage_needs: FastMap<PermanentId, Vec<StageNeeds>>,
     /// Per building, its expansion (its design never changes). Derived.
@@ -609,6 +858,32 @@ pub struct Population {
     /// emptied when a field changes hands. Derived.
     field_index: FastMap<PermanentId, Vec<u32>>,
     fields_indexed: usize,
+    /// The buildings each household holds, by index into the land's buildings, in order, for the
+    /// first `buildings_indexed` of them, the last of which had the id `buildings_last`
+    /// ([`Self::buildings_of`]): buildings are only added at the end or taken out in place, so
+    /// while that one stands where it stood the index stands. Emptied when a building changes
+    /// hands. Derived.
+    building_index: FastMap<PermanentId, Vec<u32>>,
+    buildings_indexed: usize,
+    buildings_last: Option<PermanentId>,
+    /// The first `fields_celled` fields by the square of [`FIELD_CELL_M`] their centre lies in
+    /// ([`Self::fields_near`]): a field never moves or goes, so this is only added to, at
+    /// midnight. Derived.
+    field_cells: FastMap<(i64, i64), Vec<u32>>,
+    fields_celled: usize,
+    /// Everyone who may be out for hire on a field, by row: those found so at midnight or when
+    /// the list was found missing, and whoever has taken up hired field work since
+    /// ([`Self::hired_set_out`] reads these in place of every person). `None` until made.
+    /// Derived.
+    hired_hands: Option<Vec<Handle<Person>>>,
+    /// Counts every change of who works a field ([`Self::fields_moved`]): what the kept pools of
+    /// employers a seeker of field work explores read it by ([`search::HirePool`]). Derived.
+    field_moves: u64,
+    /// Per travel field, the employers a seeker of field work on it may explore, with what they
+    /// were built on (bounded hiring, the owner's decisions of 2026-11-26). Derived, never saved.
+    hire_pools: search::HirePools,
+    /// What the search for field work has done, for the record (never saved).
+    hire_counts: search::HireCounts,
     /// Everyone's children on record, in id order, as of the first `children_indexed` records
     /// ([`Self::refresh_kin`]). Derived.
     children: FastMap<PermanentId, Vec<PermanentId>>,
@@ -617,6 +892,8 @@ pub struct Population {
     pub flows_gone: Flows,
     /// What moved between households, by channel (counters, not saved).
     pub transfers: crate::ledger::Transfers,
+    /// Reaping hired and grain gleaned, for the record (counters, not saved; §8 18, first).
+    pub margins: crate::ledger::Margins,
     /// How people spent their time (counters, not saved).
     pub time_use: TimeUse,
     /// Every infection there has been (M6a slice AZ; ADR-0021 §5). Saved.
@@ -664,6 +941,17 @@ pub struct Population {
     /// Who tended at a sickhouse today, and which (M10c slice EE, fourth part): the day's
     /// exposure of its carers, drawn at midnight.
     pub staffed: Vec<(PermanentId, PermanentId)>,
+    /// Who worked which field today, and for how many hours, kept only for those shedding a
+    /// disease that passes by water (ADR-0021 §4: shedding goes to the ground where they work):
+    /// at midnight their day's shedding is shared between those fields and their heap.
+    pub worked: Vec<(PermanentId, PermanentId, f32)>,
+    /// Likewise the hours they worked on other ground today, by map cell: at a pit or a deposit,
+    /// a gathering block, or a way under work (ADR-0021 §4).
+    pub worked_ground: Vec<(PermanentId, u32, f32)>,
+    /// And the hours they worked at another household's home today (teaching, study, writing or
+    /// reading there, or work on it), by that household: its heap is that home's ground
+    /// (ADR-0021 §4).
+    pub worked_homes: Vec<(PermanentId, PermanentId, f32)>,
     /// What each money is worth to each household from its use as money, by household and money
     /// (M10d slice EF, first part; ADR-0035 §12): built at midnight.
     pub money: Vec<crate::market::MoneyBelief>,
@@ -676,6 +964,8 @@ pub struct Population {
     pub fire_trust: Vec<crate::caution::FireTrust>,
     /// The deposits each settlement knows, in the order they were found (ADR-0010 §1).
     pub deposits_known: Vec<DepositKnown>,
+    /// The ground each settlement's prospectors have looked over (ADR-0043 §2).
+    pub ground_looked: deposits::GroundLooked,
     /// What each person remembers of others (ADR-0014).
     pub ties: crate::ties::Ties,
     /// Each settlement's standing as worked out on the first of the month (ADR-0014 §3).
@@ -686,6 +976,9 @@ pub struct Population {
     /// review, not only the notables and those an issue reaches. A run setting for the gate that
     /// checks the tier, never saved; off unless set.
     pub every_adult_deliberates: bool,
+    /// How notables choose their moves, and the model's answers saved so far (ADR-0039 §2–§4):
+    /// the mode is a session setting, never saved; the answers are saved.
+    pub deliberation: crate::deliberation::Deliberation,
     /// Takings, what people believe of them, and what households owe for them (ADR-0015).
     pub order: crate::crime::Order,
     /// What people have heard and the grievances they hold (M4c slice AE, ADR-0016).
@@ -716,6 +1009,11 @@ pub struct Population {
     pub leanings: BTreeMap<PermanentId, crate::places::Leaning>,
     /// Households that review where to live at the next midnight, an event having prompted it.
     pub review_due: BTreeSet<PermanentId>,
+    /// The moves of households that gave up, decided at a midnight and made on the day after it
+    /// (the giving-up brief §9.3(b)), by household. Saved.
+    pub moves: BTreeMap<PermanentId, crate::giving_up::PendingMove>,
+    /// What came of the plans households that gave up weighed: counters, never saved.
+    pub giving_up_tally: crate::giving_up::GivingUpTally,
     /// Every coalition gathered to found a settlement, in the order gathered (M5a slice AO).
     pub coalitions: Vec<crate::places::Coalition>,
     /// What each household believes other settlements' sellers offer (M5b slice AP, ADR-0019
@@ -771,6 +1069,8 @@ pub struct Population {
     pub kept_flows: crate::person::Flows,
     /// Notes written and the purses holding them (M10d slice EH).
     pub notes: crate::notes::Notes,
+    /// Rooms let, asking rents and the lets begun lately (ADR-0040).
+    pub letting: crate::letting::Letting,
     /// Each cell a facility lies on, with it and its passage width, in cell order, and the
     /// crossings' and enclosures' revisions it stands for. Derived.
     facilities: Vec<(u32, crate::traffic::Facility, f32)>,
@@ -811,24 +1111,87 @@ struct HomePlan {
     deadline: i64,
 }
 
-/// Whether what [`site_inputs`] reads may have changed, cheaply: fields, plots and earthworks are
-/// only ever added, and none is moved, so their counts say whether any has been; and the count
-/// of moves of households' homes; and the ground the household looks over, which its home's view
-/// can redraw within a day (floodwater changes what ground it can break, M6b slice BF). While
-/// these stand, a site found earlier in the day stands.
-type SiteStamp = (usize, usize, usize, u64, Option<civ_land::RectCm>);
+/// Whether what [`site_inputs`] reads may have changed, cheaply: fields, earthworks, deposits,
+/// wells and tips are only ever added, and none is moved, so their counts say whether any has
+/// been; plots are added too, but one is let go when a plan's finding takes its building down
+/// (`plans`), so theirs is the count with the last one's id, which a plot let go and another
+/// claimed the same day changes (the count alone stands); and the count of moves of households'
+/// homes; and the ground the household looks over, which its home's view can redraw within a day
+/// (floodwater changes what ground it can break, M6b slice BF). While these stand, and the walking
+/// from home is what it was (the walk to each cell in reach, which a gate shut or a ford closed
+/// changes without moving that ground), a site found earlier in the day stands.
+type SiteStamp = (
+    usize,
+    (usize, Option<PermanentId>),
+    usize,
+    usize,
+    usize,
+    usize,
+    u64,
+    Option<civ_land::RectCm>,
+);
+
+/// What a field site kept for the day is read against ([`SiteStamp`]), on `land` after
+/// `homes_moved` moves of homes, for a household looking over `ground`.
+fn site_stamp(
+    land: &civ_land::Land,
+    homes_moved: u64,
+    ground: Option<civ_land::RectCm>,
+) -> SiteStamp {
+    (
+        land.fields.len(),
+        (land.plots.len(), land.plots.last().map(|x| x.id)),
+        land.earthworks.len(),
+        land.deposits.len(),
+        land.wells.list.len(),
+        land.tips.list.len(),
+        homes_moved,
+        ground,
+    )
+}
+
+/// Whether a field site kept on `before` is read against the same as one on `after`
+/// ([`site_stamp`]), for a household looking over `ground`: for tests.
+#[doc(hidden)]
+pub fn site_stamp_stands_for_tests(
+    before: &civ_land::Land,
+    after: &civ_land::Land,
+    ground: Option<civ_land::RectCm>,
+) -> bool {
+    site_stamp(before, 0, ground) == site_stamp(after, 0, ground)
+}
 
 /// What finding new ground for a field reads that can change within a day, as one number: the
-/// fields, plots and earthworks laid out on `ground` (the ground the search looks at,
-/// [`farm::site_ground`]; elsewhere they cannot change what it finds) and the homes and hearth it
-/// keeps clear of. A site found earlier in the day is kept only while this is the same, so a world
-/// saved and loaded within a day finds the same ground as one lived straight on (ADR-0011 §5; a
-/// site kept from before a neighbour's field was marked out made the two differ about one world
-/// in a hundred).
+/// fields, plots, earthworks, wells, tips and bodies showing at the surface on `ground` (the
+/// ground the search looks at, [`farm::site_ground`]; elsewhere they cannot change what it
+/// finds) and the homes and hearth near enough to it to keep a field off
+/// ([`farm::home_near_ground`]). A site found earlier in the day is kept only while this is the
+/// same, so a world saved and loaded within a day finds the same ground as one lived straight on
+/// (ADR-0011 §5; a site kept from before a neighbour's field was marked out made the two differ
+/// about one world in a hundred).
 fn site_inputs(
     land: &civ_land::Land,
     ground: Option<civ_land::RectCm>,
     homes: &[(f32, f32)],
+) -> u64 {
+    site_inputs_near(land, ground, &homes_near(ground, homes))
+}
+
+/// The homes of `homes` near enough to `ground` to bear on a search for a field there, in order
+/// ([`farm::home_near_ground`]): one farther from the ground cannot change what it finds.
+fn homes_near(ground: Option<civ_land::RectCm>, homes: &[(f32, f32)]) -> Vec<(f32, f32)> {
+    homes
+        .iter()
+        .copied()
+        .filter(|&h| ground.is_some_and(|g| farm::home_near_ground(&g, h)))
+        .collect()
+}
+
+/// [`site_inputs`] with the homes near the ground already picked out ([`homes_near`]).
+fn site_inputs_near(
+    land: &civ_land::Land,
+    ground: Option<civ_land::RectCm>,
+    near: &[(f32, f32)],
 ) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     let mut mix = |v: u64| {
@@ -840,10 +1203,31 @@ fn site_inputs(
     let fields = land.fields.iter().map(|f| f.rect).filter(on);
     let plots = land.plots.iter().map(|p| p.rect).filter(on);
     let works = land.earthworks.iter().map(|w| w.rect).filter(on);
+    // Wells and tips, which a new field keeps clear of as of a field ([`farm::find_site`]).
+    let wells = land.wells.list.iter().map(|w| w.rect).filter(on);
+    let tips = land.tips.list.iter().map(|t| t.rect).filter(on);
+    // Bodies showing at the surface, which fields keep off, by the square round each.
+    let outcrops = land
+        .deposits
+        .iter()
+        .filter(|d| d.body.exposed)
+        .map(|d| {
+            let r = d.body.radius_cm;
+            civ_land::RectCm {
+                x: (d.body.at_cm.0 - i64::from(r)) as i32,
+                y: (d.body.at_cm.1 - i64::from(r)) as i32,
+                w: 2 * r,
+                h: 2 * r,
+            }
+        })
+        .filter(on);
     for (list, rects) in [
         (1u64, fields.collect::<Vec<_>>()),
         (2, plots.collect()),
         (3, works.collect()),
+        (4, outcrops.collect()),
+        (5, wells.collect()),
+        (6, tips.collect()),
     ] {
         mix(list);
         mix(rects.len() as u64);
@@ -852,11 +1236,203 @@ fn site_inputs(
             mix(pair(r.w, r.h));
         }
     }
-    mix(homes.len() as u64);
-    for &(x, y) in homes {
+    // Only the homes near enough to bear on the search ([`farm::home_near_ground`]): one farther
+    // from the ground cannot change what it finds, so a home made or moved there keeps the site
+    // found (§8 24, seventh: an exact cut, ADR-0028 §1).
+    mix(near.len() as u64);
+    for &(x, y) in near {
         mix(u64::from(x.to_bits()) | (u64::from(y.to_bits()) << 32));
     }
     h
+}
+
+/// What a field site kept for the day is keyed on ([`site_inputs`]): for tests.
+#[doc(hidden)]
+pub fn site_inputs_for_tests(
+    land: &civ_land::Land,
+    ground: Option<civ_land::RectCm>,
+    homes: &[(f32, f32)],
+) -> u64 {
+    site_inputs(land, ground, homes)
+}
+
+/// What a search for a building's ground found ([`Population::home_ground`]): its design, what
+/// each stage needs, and the hours of levelling its plot takes.
+type HomeGround = (BuildingSpec, Vec<StageNeeds>, f64);
+
+/// The day's searches for a building's ground, by the digest of what each reads, each with all
+/// it reads, a mark of the land it was made on and what it found, and the day
+/// ([`Population::home_ground`]).
+type HomeGrounds = (i64, FastMap<u64, (Vec<u64>, LandMark, Option<HomeGround>)>);
+
+/// The day's asks for help with building work ([`Population::mend_asks_today`]): worked out at
+/// the day's first ask and kept, and saved, until the next day or a change of a household's
+/// members, so a world loaded mid-day asks as the one saved did (ADR-0011 §4).
+#[derive(Clone, Debug, Default)]
+struct MendAsks {
+    /// The day they were worked out; `None` until they are, or once let go.
+    worked_out: Option<i64>,
+    /// For each household asked, the households that asked it, in id order.
+    asks: FastMap<PermanentId, Vec<PermanentId>>,
+}
+
+/// The day's list of those who may be on their way to draw water, by cell
+/// ([`Population::loads_promised`]): the day it was made from all the people (`None` until it
+/// is), and the people by cell.
+#[derive(Debug, Default)]
+struct WaterTrips {
+    day: Option<i64>,
+    at: FastMap<u32, Vec<Handle<Person>>>,
+}
+
+/// Everything a search for a building's ground reads, word by word, and a digest of it
+/// ([`Population::home_ground`]). Two keys are the same only when every word is.
+#[derive(Clone)]
+struct Mix {
+    words: Vec<u64>,
+    digest: u64,
+}
+
+impl Mix {
+    fn new() -> Self {
+        Mix {
+            words: Vec::new(),
+            digest: 0x9e37_79b9_7f4a_7c15,
+        }
+    }
+
+    fn word(&mut self, v: u64) {
+        self.words.push(v);
+        let h = (self.digest ^ v).wrapping_mul(0xff51_afd7_ed55_8ccd);
+        self.digest = h ^ (h >> 33);
+    }
+
+    fn f64(&mut self, v: f64) {
+        self.word(v.to_bits());
+    }
+
+    fn f64_opt(&mut self, v: Option<f64>) {
+        match v {
+            Some(v) => {
+                self.word(1);
+                self.f64(v);
+            }
+            None => self.word(0),
+        }
+    }
+
+    fn point(&mut self, p: Option<(f32, f32)>) {
+        match p {
+            Some((x, y)) => {
+                self.word(1);
+                self.word(u64::from(x.to_bits()) | (u64::from(y.to_bits()) << 32));
+            }
+            None => self.word(0),
+        }
+    }
+
+    fn rects(&mut self, rects: &[civ_land::RectCm]) {
+        self.word(rects.len() as u64);
+        for r in rects {
+            self.word(u64::from(r.x as u32) | (u64::from(r.y as u32) << 32));
+            self.word(u64::from(r.w as u32) | (u64::from(r.h as u32) << 32));
+        }
+    }
+
+    fn hash<T: std::hash::Hash + ?Sized>(&mut self, v: &T) {
+        let mut bytes = Bytes(Vec::new());
+        v.hash(&mut bytes);
+        self.word(bytes.0.len() as u64);
+        for chunk in bytes.0.chunks(8) {
+            let mut w = [0u8; 8];
+            w[..chunk.len()].copy_from_slice(chunk);
+            self.word(u64::from_le_bytes(w));
+        }
+    }
+}
+
+/// The bytes a value hashes as, for [`Mix::hash`].
+struct Bytes(Vec<u8>);
+
+impl std::hash::Hasher for Bytes {
+    fn write(&mut self, bytes: &[u8]) {
+        self.0.extend_from_slice(bytes);
+    }
+
+    fn finish(&self) -> u64 {
+        0
+    }
+}
+
+/// How far each of the land's lists of what keeps a plot off reached when a search for a
+/// building's ground was made ([`Population::home_ground`]): the fields, plots, earthworks, wells
+/// and tips' ground, each by its length and the id of its last. These lists are only added to,
+/// but for a plot let go when a plan clears its building; while each still holds its last of then
+/// at the same place, all the search read is still there, at the same place, and what lies
+/// beyond it was added since.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct LandMark([(usize, Option<PermanentId>); 5]);
+
+impl LandMark {
+    fn of(land: &civ_land::Land) -> Self {
+        LandMark([
+            (land.fields.len(), land.fields.last().map(|x| x.id)),
+            (land.plots.len(), land.plots.last().map(|x| x.id)),
+            (land.earthworks.len(), land.earthworks.last().map(|x| x.id)),
+            (land.wells.list.len(), land.wells.list.last().map(|x| x.id)),
+            (land.tips.list.len(), land.tips.list.last().map(|x| x.id)),
+        ])
+    }
+
+    /// Whether every list of `land` still holds what it held at this mark, at the same place.
+    fn holds(&self, land: &civ_land::Land) -> bool {
+        let now = Self::of(land);
+        let ids: [&dyn Fn(usize) -> Option<PermanentId>; 5] = [
+            &|i| land.fields.get(i).map(|x| x.id),
+            &|i| land.plots.get(i).map(|x| x.id),
+            &|i| land.earthworks.get(i).map(|x| x.id),
+            &|i| land.wells.list.get(i).map(|x| x.id),
+            &|i| land.tips.list.get(i).map(|x| x.id),
+        ];
+        self.0
+            .iter()
+            .zip(now.0)
+            .zip(ids)
+            .all(|((&(n, last), (len, _)), id)| n <= len && (n == 0 || id(n - 1) == last))
+    }
+}
+
+/// Whether nothing added to the land since `since` keeps a plot off `rect` ([`build::plot_clear`]):
+/// no field that keeps its ground, plot, pit or heap, well or tip's ground within the gap a plot
+/// keeps; and, for a home that keeps its midden `midden_m` from open wells, no open well so near.
+fn clear_since(
+    land: &civ_land::Land,
+    since: &LandMark,
+    rect: &civ_land::RectCm,
+    midden_m: Option<f64>,
+) -> bool {
+    let gap = build::PLOT_GAP_CM;
+    let [f, p, e, w, t] = since.0.map(|(n, _)| n);
+    let tail = |list_len: usize, n: usize| n.min(list_len);
+    land.fields[tail(land.fields.len(), f)..]
+        .iter()
+        .all(|x| !(build::keeps_ground(x) && x.rect.near(rect, gap)))
+        && land.plots[tail(land.plots.len(), p)..]
+            .iter()
+            .all(|x| !x.rect.near(rect, gap))
+        && land.earthworks[tail(land.earthworks.len(), e)..]
+            .iter()
+            .all(|x| x.kind == civ_land::earth::EarthKind::Platform || !x.rect.near(rect, gap))
+        && land.wells.list[tail(land.wells.list.len(), w)..]
+            .iter()
+            .all(|x| {
+                !x.rect.near(rect, gap)
+                    && midden_m
+                        .is_none_or(|m| !x.is_open() || crate::rules::gap_m(rect, &x.rect) >= m)
+            })
+        && land.tips.list[tail(land.tips.list.len(), t)..]
+            .iter()
+            .all(|x| !x.rect.near(rect, gap))
 }
 
 /// The share of the days of crop `crop`'s window for preparing and sowing the ground can usually
@@ -878,6 +1454,31 @@ fn manure_grain_per_kg(params: &PeopleParams, land: &LandParams, crop: &CropPara
         return 0.0;
     }
     params.midden.n_per_kg() * land.soil.manure_first_year() * land.soil.uptake_share / crop.crop_n
+}
+
+/// The side of the squares fields are kept by for finding those near a point
+/// ([`Population::fields_near`]), metres.
+const FIELD_CELL_M: f64 = 500.0;
+
+/// Grain a household holding `stores` may put into seed, kilograms: what it holds beyond what it
+/// eats until its harvest, `to_harvest` days off, after its other food, at `need_day` kcal a
+/// day (brief `seed-for-sowing` §3 A; research 08-02 §2.3: in a crisis seed is eaten, so grain
+/// that will be eaten is not sown).
+fn grain_for_seed(
+    stores: &[f64],
+    goods: &[GoodDef],
+    crop: &CropParams,
+    need_day: f64,
+    to_harvest: f64,
+) -> f64 {
+    let grain = stores.get(crop.good).copied().unwrap_or(0.0).max(0.0);
+    let per_kg = goods.get(crop.good).map_or(0.0, |g| g.kcal_per_kg);
+    if per_kg <= 0.0 {
+        return grain;
+    }
+    let other = stock_kcal(stores, goods) - grain * per_kg;
+    let eaten = ((need_day * to_harvest - other).max(0.0) / per_kg).min(grain);
+    grain - eaten
 }
 
 /// Field work a capable adult gives on a day at a peak, against an ordinary day's.
@@ -962,6 +1563,48 @@ pub(crate) fn shelter_of(
     (sheltered, keeping)
 }
 
+/// [`shelter_of`], with the lets household `household` is in (ADR-0040 §4): a lodger is sheltered
+/// and keeps its goods under its landlord's roof, up to its floor's share of the building's room,
+/// and the landlord has that much less room there. As [`shelter_of`] with no lets.
+pub(crate) fn shelter_with(
+    lets: &[crate::letting::Let],
+    land: &Land,
+    catalog: &Catalog,
+    params: &PeopleParams,
+    household: PermanentId,
+) -> (bool, crate::person::Keeping) {
+    use civ_grammar::storage;
+    let (mut sheltered, mut keeping) = shelter_of(land, catalog, params, household);
+    for l in lets
+        .iter()
+        .filter(|l| l.lodger == household || l.landlord == household)
+    {
+        let Some(b) = land
+            .buildings
+            .iter()
+            .find(|b| b.id == l.building && b.roofed())
+        else {
+            continue;
+        };
+        let share = (l.floor_m2 / build::floor_m2(&b.spec).max(1e-9)).clamp(0.0, 1.0);
+        if share <= 0.0 {
+            continue;
+        }
+        let room = room_of(b, catalog);
+        let raised = room[storage::RAISED] * share;
+        let roofed = (room[storage::LOFT] + room[storage::FLOOR]) * share;
+        if l.lodger == household {
+            sheltered = true;
+            keeping.raised_kg += raised;
+            keeping.roofed_kg += roofed;
+        } else if keeping.roofed_kg.is_finite() {
+            keeping.raised_kg = (keeping.raised_kg - raised).max(0.0);
+            keeping.roofed_kg = (keeping.roofed_kg - roofed).max(0.0);
+        }
+    }
+    (sheltered, keeping)
+}
+
 /// The room for goods building `b` gives, kilograms by kind ([`civ_grammar::storage`]): none
 /// before its roof is on, or in a ruin; then its floors on the ground or a storey; once finished,
 /// its lofts and raised floors too; of that, what its condition leaves dry and standing
@@ -997,6 +1640,66 @@ pub fn room_of(b: &Building, catalog: &Catalog) -> [f64; 3] {
 }
 
 /// Distance from `p` to the segment `a`–`b`, metres.
+/// A settlement's first trail out, if one has been worn (M2's chronicle; the smoke's check): a
+/// trail at least [`FIRST_TRAIL_M`] long passing within [`FIRST_TRAIL_NEAR_M`] of `hearth`, its
+/// length and the middle of its longest stretch. The survey cuts trails at every junction
+/// (`civ_land::paths`), and a hearth is where paths meet, so a trail out is the stretch that
+/// passes the hearth carried on, from each end, along the longest stretch that meets it there
+/// (ends within `join_m`), as far as the trail goes on. A single stretch long enough is taken as it
+/// is, as before.
+fn first_trail_out(
+    trails: &[civ_land::paths::Trail],
+    hearth: (f32, f32),
+    join_m: f32,
+) -> Option<(f32, (f32, f32))> {
+    let near = |t: &civ_land::paths::Trail| {
+        t.points
+            .windows(2)
+            .any(|w| segment_distance(hearth, w[0], w[1]) <= FIRST_TRAIL_NEAR_M)
+    };
+    let middle = |t: &civ_land::paths::Trail| t.points[t.points.len() / 2];
+    if let Some(t) = trails
+        .iter()
+        .filter(|t| t.points.len() >= 2 && t.length_m() >= FIRST_TRAIL_M && near(t))
+        .max_by(|a, b| a.length_m().total_cmp(&b.length_m()))
+    {
+        return Some((t.length_m(), middle(t)));
+    }
+    let ends = |t: &civ_land::paths::Trail| [t.points[0], t.points[t.points.len() - 1]];
+    let meets = |p: (f32, f32), q: (f32, f32)| (p.0 - q.0).hypot(p.1 - q.1) <= join_m;
+    let mut best: Option<(f32, (f32, f32))> = None;
+    for (si, start) in trails.iter().enumerate() {
+        if start.points.len() < 2 || !near(start) {
+            continue;
+        }
+        let mut used = vec![false; trails.len()];
+        used[si] = true;
+        let mut length = start.length_m();
+        let mut longest = si;
+        for end in ends(start) {
+            let mut at = end;
+            // Bounded: each step uses a stretch that no step has used.
+            while let Some(k) = (0..trails.len())
+                .filter(|&k| !used[k] && trails[k].points.len() >= 2)
+                .filter(|&k| ends(&trails[k]).iter().any(|&e| meets(e, at)))
+                .max_by(|&a, &b| trails[a].length_m().total_cmp(&trails[b].length_m()))
+            {
+                used[k] = true;
+                length += trails[k].length_m();
+                if trails[k].length_m() > trails[longest].length_m() {
+                    longest = k;
+                }
+                let [a, b] = ends(&trails[k]);
+                at = if meets(a, at) { b } else { a };
+            }
+        }
+        if length >= FIRST_TRAIL_M && best.is_none_or(|(l, _)| length > l) {
+            best = Some((length, middle(&trails[longest])));
+        }
+    }
+    best
+}
+
 fn segment_distance(p: (f32, f32), a: (f32, f32), b: (f32, f32)) -> f32 {
     let (dx, dy) = (b.0 - a.0, b.1 - a.1);
     let len2 = dx * dx + dy * dy;
@@ -1189,7 +1892,47 @@ pub fn spare_food_kcal(
     (food - 2.0 * params.household.food_target_days * need).max(0.0)
 }
 
+/// Fuel a household can spare, in kilograms of the first fuel by heat: what it holds above twice
+/// the days of fuel it tries to keep, as food is spared above twice its days.
+pub fn spare_fuel_kg(h: &Household, now: SimTime, params: &PeopleParams, goods: &[GoodDef]) -> f64 {
+    let stores = stores_now(h, now, params, goods);
+    let keep =
+        params.household.fuel_target_days * fuel_per_day(params, h.members.len(), now.day_index());
+    (fuel_kg(&stores, goods) - 2.0 * keep).max(0.0)
+}
+
 impl Population {
+    /// The fuel household `hh`, holding `stores`, wants before it can eat, in kilograms of the
+    /// first fuel: its hearth's days of it, less what it holds, when it holds less than a day's
+    /// burning (`LEAN_FUEL_DAYS`: its fire goes out before tomorrow's meals; §8 21, seventh) and
+    /// nothing it can eat as it is, but food that a fire would make a meal of, by a way its
+    /// members know with the tools it holds (research 08-03 §2.1, 07-04 §4.5: grain is eaten
+    /// ground and baked, or pounded and boiled); none otherwise. Holding no fuel, its hearth's
+    /// days of it, as before.
+    pub(crate) fn fire_wanted_kg(&self, ctx: &Ctx, hh: &Household, stores: &[f64]) -> f64 {
+        let (goods, params) = (&ctx.catalog.goods, ctx.params);
+        let day = fuel_per_day(params, hh.members.len().max(1), ctx.now.day_index());
+        let held = fuel_kg(stores, goods);
+        if held >= LEAN_FUEL_DAYS * day || food_kcal(stores, goods).1 > 1.0 {
+            return 0.0;
+        }
+        let knows = |t: usize| {
+            hh.members
+                .iter()
+                .any(|&m| self.person(m).is_some_and(|q| q.knows(t)))
+        };
+        let usable = |r: &crate::params::RecipeDef| {
+            r.technique.is_none_or(knows)
+                && r.tools
+                    .iter()
+                    .all(|&t| stores.get(t).copied().unwrap_or(0.0) >= decide::MIN_TOOL)
+        };
+        if make::fire_waiting_kcal(goods, &ctx.catalog.recipes, stores, &usable) <= 1.0 {
+            return 0.0;
+        }
+        (params.household.fuel_target_days * day - held).max(0.0)
+    }
+
     /// An empty population.
     pub fn new() -> Population {
         Population::default()
@@ -1204,11 +1947,13 @@ impl Population {
         if let Some(s) = settlement {
             self.settled.entry(s).or_default().insert(handle);
         }
+        self.offers_changed(handle);
         handle
     }
 
     /// Builds the settlement index from the households as they are.
     fn build_settled(&mut self) {
+        self.forget_offers();
         self.settled.clear();
         for (h, x) in self.households.iter() {
             if let Some(s) = x.settlement {
@@ -1230,6 +1975,7 @@ impl Population {
     /// Takes household `id` away, with its place in the indexes.
     pub(crate) fn take_household(&mut self, id: PermanentId) -> Option<Household> {
         let hd = self.hh_index.remove(&id)?;
+        self.offers_changed(hd);
         let gone = self.households.remove(hd)?;
         if let Some(s) = gone.settlement
             && let Some(set) = self.settled.get_mut(&s)
@@ -1299,6 +2045,9 @@ impl Population {
     /// Adds a living person (their record must be added separately).
     pub fn insert_person(&mut self, p: Person) -> Handle<Person> {
         let id = p.id;
+        // They come with an activity of their own: the day's list of those on their way to
+        // draw water is made again from all the people when next read.
+        self.forget_water_trips();
         let handle = self.people.insert(p);
         self.index.insert(id, handle);
         handle
@@ -1313,9 +2062,20 @@ impl Population {
         self.places.clear();
         self.routes.clear();
         self.routes_old.clear();
+        self.traces.clear();
+        self.steps.forget();
         self.priors.clear();
         self.sites.clear();
+        self.settlement_homes.clear();
+        self.buildings_moved();
         self.home_sites.clear();
+        self.home_grounds
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .1
+            .clear();
+        self.forget_water_trips();
+        self.first_home_for.clear();
         self.stage_needs.clear();
         self.expansions.clear();
         self.at_hearth = None;
@@ -1483,7 +2243,12 @@ impl Population {
         {
             let members = x.members.len().max(1);
             x.settle_stores(now, &catalog.goods, &|d| fuel_per_day(params, members, d));
-            (x.sheltered, x.keeping) = shelter_of(land, catalog, params, household);
+            (x.sheltered, x.keeping) =
+                shelter_with(&self.letting.lets, land, catalog, params, household);
+        }
+        // A let in a building no longer roofed ends at once (ADR-0040 §3).
+        if !self.letting.lets.is_empty() {
+            self.lets_standing(now, land, catalog, params);
         }
     }
 
@@ -1491,7 +2256,8 @@ impl Population {
     /// where it is not saved; [`shelter_of`]).
     pub fn derive_shelter(&mut self, land: &Land, catalog: &Catalog, params: &PeopleParams) {
         for (_, h) in self.households.iter_mut() {
-            (h.sheltered, h.keeping) = shelter_of(land, catalog, params, h.id);
+            (h.sheltered, h.keeping) =
+                shelter_with(&self.letting.lets, land, catalog, params, h.id);
         }
     }
 
@@ -1537,6 +2303,7 @@ impl Population {
             self.reports
                 .problems(|h| self.household(h).map(|x| x.settlement)),
         );
+        out.extend(self.move_problems());
         out.extend(self.convergence.problems());
         out.extend(self.fires.problems());
         out.extend(self.uses.problems());
@@ -1831,7 +2598,11 @@ impl Population {
             AgentEvent::BandLook => self.band_look(ctx),
             AgentEvent::Gates => self.keep_gates(ctx),
             AgentEvent::Trains => self.trains_due(ctx),
-            AgentEvent::Gas => self.gas_evening(ctx),
+            AgentEvent::Gas => {
+                self.gas_evening(ctx);
+                self.wire_evening(ctx);
+            }
+            AgentEvent::Telegraph => self.telegrams_due(ctx),
             AgentEvent::Pass {
                 person,
                 version,
@@ -1949,6 +2720,16 @@ impl Population {
         self.views.remove(&household);
     }
 
+    /// Household `household`'s members changed (a birth, a death, someone sent away or moving
+    /// in or out): it sees its options afresh, the site it found for a home today, sized to its
+    /// members' work, is looked for again, and so are the day's asks for help with building work,
+    /// which turn on who of it may build (ADR-0011 §4), as a save made now would have them.
+    pub(super) fn members_changed(&mut self, household: PermanentId) {
+        self.changed(household);
+        self.home_sites.remove(&household);
+        self.mend_asks.worked_out = None;
+    }
+
     /// Goods moved between household `household` and the party its step was with (`with`): the
     /// two of them, and every household whose kept view names either (as the seller it would buy
     /// from, the household it would ask or take from, the workshop it would work for), see their
@@ -1981,17 +2762,29 @@ impl Population {
     }
 
     /// Forgets what is kept to find things faster (field sites, who is at each hearth, the
-    /// fields by household, faded places let go): after people, households or land were changed
-    /// by hand, as tests do. Each is worked out again when next needed, the same as it would
-    /// have been, so nothing that happens changes.
+    /// fields by household, faded places let go, the day's list of those on their way to draw
+    /// water): after people, households or land were changed by hand, as tests do. Each is worked
+    /// out again when next needed, the same as it would have been, so nothing that happens
+    /// changes.
     pub fn forget_derived(&mut self) {
+        self.forget_water_trips();
         self.sites.clear();
+        self.settlement_homes.clear();
+        self.buildings_moved();
         self.homes_moved += 1;
         self.at_hearth = None;
         self.known_pruned.clear();
         self.fields_moved();
+        self.field_cells.clear();
+        self.fields_celled = 0;
+        self.hired_hands = None;
+        self.hire_pools
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
         self.children_indexed = usize::MAX;
         self.settled_stale = true;
+        self.forget_offers();
     }
 
     /// Starts a person's life in the simulation: they decide what to do first.
@@ -2050,7 +2843,10 @@ impl Population {
                 continue;
             }
             let hours = f64::from(a.max_minutes) / 60.0;
-            prior.per_patch = ctx.land.typical_yields(ctx.land_params, r, hours, day);
+            prior.per_patch = ctx
+                .land
+                .typical_yields_kept(ctx.land_params, r, hours, day, &mut prior.kept)
+                .to_vec();
             prior.most = prior.per_patch.iter().copied().fold(0.0, f32::max);
             prior.day = day;
         }
@@ -2083,6 +2879,8 @@ impl Population {
         }
         self.routes.clear();
         self.routes_old.clear();
+        self.traces.clear();
+        self.steps.forget();
         self.routes_rev = revision;
         let wear = &ctx.land.wear;
         let tile = civ_land::paths::TILE as usize;
@@ -2116,15 +2914,67 @@ impl Population {
         }
         match self.landmarks.as_mut() {
             Some(by_region) if by_region.wear_rev == wear.rev() => {
-                for built in &mut by_region.built {
+                for (region, built) in by_region.built.iter_mut().enumerate() {
                     if built.as_ref().is_some_and(|(_, reach)| !untouched(*reach)) {
-                        *built = None;
+                        // Kept with the ground it was built on: the digests before this change.
+                        if let Some((landmarks, reads)) = built.take()
+                            && self.route_tiles.len() == digests.len()
+                        {
+                            let digests = digests_read(&self.route_tiles, (tile, tiles_x), reads);
+                            by_region.spare.insert(
+                                0,
+                                SpareLandmarks {
+                                    region,
+                                    digests,
+                                    landmarks,
+                                },
+                            );
+                            by_region.spare.truncate(SPARE_LANDMARKS);
+                        }
                     }
                 }
             }
             _ => self.landmarks = None,
         }
         self.route_tiles = digests;
+    }
+
+    /// Brings up to date the walking field the household `id` of `settlement`, living at `home`,
+    /// plans from, as its decisions do, and gives its key and the settlement's hearth. The fields
+    /// are derived, never saved: what reads one outside a decision brings it up to date first, so
+    /// that a world loaded before the household's next decision reads what the world it was
+    /// saved from would.
+    fn walking_field_of(
+        &mut self,
+        ctx: &Ctx,
+        (id, settlement, home): (PermanentId, Option<PermanentId>, (f32, f32)),
+    ) -> (PermanentId, Option<(f32, f32)>) {
+        let hearth = settlement.and_then(|s| {
+            ctx.land
+                .settlements
+                .iter()
+                .find(|x| x.id == s)
+                .map(|x| x.hearth_m)
+        });
+        // One travel field per settlement, from its hearth.
+        let mut field_key = match (settlement, hearth) {
+            (Some(s), Some(_)) => s,
+            _ => id,
+        };
+        self.home_field(ctx, field_key, hearth.unwrap_or(home));
+        // Sharing a hearth's travel field assumes homes remain in its walking catchment.
+        // A closed ford can separate a nearby home: plan from that home's own bank instead.
+        let supply_at = Self::supply_point(ctx, home, settlement);
+        if field_key != id
+            && self
+                .homes
+                .get(&field_key)
+                .is_some_and(|f| f.reach.seconds_to(cell_of(ctx.map, supply_at)).is_none())
+        {
+            field_key = id;
+            self.home_field(ctx, field_key, supply_at);
+        }
+        (field_key, hearth)
     }
 
     fn home_field(&mut self, ctx: &Ctx, key: PermanentId, origin: (f32, f32)) {
@@ -2158,23 +3008,15 @@ impl Population {
                 })
                 .collect()
         };
-        // Reuse walking times while refreshing the day's land and source facts.
+        // Reuse walking times while refreshing the day's land and source facts; the cells where a
+        // field could be broken are kept with the walking times ([`HomeField::candidates`]).
         if let Some(f) = self.homes.get_mut(&key)
             && f.cell == cell
             && f.rev == rev
         {
-            f.breakable = farm::breakable_in_reach(
-                ctx.map,
-                ctx.nav,
-                ctx.land,
-                ctx.land_params,
-                &f.reach,
-                ctx.params,
-            );
             f.springs =
                 springs_in_reach(ctx.land, &f.reach, f.water.map_or(f32::INFINITY, |w| w.1));
             f.places = places_in(&f.reach);
-            f.site_ground = farm::site_ground(ctx.map, &f.breakable, ctx.params);
             f.day = day;
             return;
         }
@@ -2188,14 +3030,6 @@ impl Population {
         let banks: Vec<(u32, f32)> = edges.collect();
         let springs = springs_in_reach(ctx.land, &field, water.map_or(f32::INFINITY, |w| w.1));
         let places = places_in(&field);
-        let breakable = farm::breakable_in_reach(
-            ctx.map,
-            ctx.nav,
-            ctx.land,
-            ctx.land_params,
-            &field,
-            ctx.params,
-        );
         self.homes.insert(
             key,
             HomeField {
@@ -2207,8 +3041,7 @@ impl Population {
                 springs,
                 places,
                 reach: field,
-                site_ground: farm::site_ground(ctx.map, &breakable, ctx.params),
-                breakable,
+                candidates: std::sync::OnceLock::new(),
             },
         );
     }
@@ -2223,21 +3056,17 @@ impl Population {
     ) -> Option<Site> {
         let day = ctx.now.day_index();
         let home = self.homes.get(&field_key)?;
-        let (breakable, ground) = (&home.breakable, home.site_ground);
+        // The walking the cells in reach were timed on: a site found against other walking (a
+        // gate shut since, a ford closed) is found again.
+        let (ground, walked) = (home.candidates(ctx).1, home.rev);
         let land: &civ_land::Land = ctx.land;
-        let stamp = (
-            land.fields.len(),
-            land.plots.len(),
-            land.earthworks.len(),
-            self.homes_moved,
-            ground,
-        );
+        let stamp = site_stamp(land, self.homes_moved, ground);
         let kept = self
             .sites
             .get(&hh.id)
-            .filter(|&&(seen, ..)| seen == day)
+            .filter(|&&(seen, on, ..)| seen == day && on == walked)
             .copied();
-        if let Some((_, read, site, at)) = kept
+        if let Some((_, _, read, site, at)) = kept
             && at == stamp
         {
             debug_assert_eq!(
@@ -2247,28 +3076,73 @@ impl Population {
             );
             return site;
         }
-        let homes = self.site_homes(land, hh);
-        let inputs = site_inputs(ctx.land, ground, &homes);
-        if let Some((_, at, site, _)) = kept
+        // The homes near enough its ground to bear on it, picked out once from its settlement's
+        // homes as kept since one last moved: what the site is keyed on, and all the search
+        // reads of homes (an exact cut, ADR-0028 §1: every home of the settlement was read from
+        // its household, then picked over twice, at every search).
+        let near = self.site_homes_near(land, hh, ground);
+        let inputs = site_inputs_near(land, ground, &near);
+        debug_assert_eq!(
+            inputs,
+            site_inputs(land, ground, &self.site_homes(land, hh)),
+            "the homes near a field site's ground differ from those of its settlement"
+        );
+        if let Some((_, _, at, site, _)) = kept
             && at == inputs
         {
-            self.sites.insert(hh.id, (day, inputs, site, stamp));
+            self.sites.insert(hh.id, (day, walked, inputs, site, stamp));
             return site;
         }
+        let breakable = &self.homes.get(&field_key)?.candidates(ctx).0;
+        let key = [ctx.seed, farm::PURPOSE_SITE, hh.id.get(), day as u64];
+        // Every candidate lies within the ground, so a home not near it is near none: the search
+        // finds the same among the homes near it as among all.
         let site = farm::find_site(
             ctx.map,
             ctx.nav,
             ctx.land,
             ctx.land_params,
             breakable,
-            &homes,
+            &near,
             ctx.params,
             crop,
-            &[ctx.seed, farm::PURPOSE_SITE, hh.id.get(), day as u64],
+            &key,
             hh.id,
         );
-        self.sites.insert(hh.id, (day, inputs, site, stamp));
+        debug_assert_eq!(
+            site,
+            farm::find_site(
+                ctx.map,
+                ctx.nav,
+                ctx.land,
+                ctx.land_params,
+                breakable,
+                &self.site_homes(land, hh),
+                ctx.params,
+                crop,
+                &key,
+                hh.id,
+            ),
+            "a home not near a field's ground bore on finding it"
+        );
+        self.sites.insert(hh.id, (day, walked, inputs, site, stamp));
         site
+    }
+
+    /// The new ground household `household` would mark out for a field now for the content's
+    /// crop, as its decisions find it ([`Population::site_for`]): its rectangle and the walk
+    /// there, minutes; for tests.
+    #[doc(hidden)]
+    pub fn field_site_for_tests(
+        &mut self,
+        ctx: &Ctx,
+        household: PermanentId,
+    ) -> Option<(civ_land::RectCm, f64)> {
+        let hh = self.household(household)?.clone();
+        let (field_key, _) = self.walking_field_of(ctx, (hh.id, hh.settlement, hh.home));
+        let crop = ctx.catalog.crops.get(ctx.params.farm.crop)?;
+        self.site_for(ctx, &hh, field_key, crop)
+            .map(|s| (s.rect, s.walk_min))
     }
 
     /// The fields household `household` works, in the land's order: those indexed, then any
@@ -2303,8 +3177,101 @@ impl Population {
         )
     }
 
+    /// The indices among the land's fields of those household `household` works, in the order
+    /// [`Self::fields_of`] gives them.
+    pub(crate) fn field_indices(&self, land: &civ_land::Land, household: PermanentId) -> Vec<u32> {
+        let indexed = self.fields_indexed.min(land.fields.len());
+        self.indexed_fields(land, household)
+            .iter()
+            .copied()
+            .chain(
+                (indexed..land.fields.len())
+                    .filter(|&i| land.fields[i].household == household)
+                    .map(|i| i as u32),
+            )
+            .collect()
+    }
+
+    /// The indices of the fields household `household` works among the first `fields_indexed`,
+    /// in order: all of them while [`Self::fields_all_indexed`].
+    pub(crate) fn indexed_fields(&self, land: &civ_land::Land, household: PermanentId) -> &[u32] {
+        if self.fields_indexed.min(land.fields.len()) == 0 {
+            return &[];
+        }
+        self.field_index
+            .get(&household)
+            .map_or(&[][..], Vec::as_slice)
+    }
+
+    /// Whether [`Self::fields_of`]'s index holds every field now.
+    pub(crate) fn fields_all_indexed(&self, land: &civ_land::Land) -> bool {
+        self.fields_indexed == land.fields.len()
+    }
+
+    /// The indices, ascending, of the fields whose centre lies within `within_m` of `at`: those
+    /// the cells near `at` hold, and any marked out since they were last brought up to date.
+    /// Checked against every field whenever debug checks are on.
+    pub(crate) fn fields_near(
+        &self,
+        land: &civ_land::Land,
+        at: (f32, f32),
+        within_m: f64,
+    ) -> Vec<usize> {
+        let near = |i: usize| {
+            let c = land.fields[i].rect.centre_m();
+            f64::from((c.0 - at.0).hypot(c.1 - at.1)) <= within_m
+        };
+        let celled = self.fields_celled.min(land.fields.len());
+        let cell = |v: f64| (v / FIELD_CELL_M).floor() as i64;
+        // A cell more on every side than the distance reaches, so rounding loses none.
+        let (x0, x1) = (
+            cell(f64::from(at.0) - within_m) - 1,
+            cell(f64::from(at.0) + within_m) + 1,
+        );
+        let (y0, y1) = (
+            cell(f64::from(at.1) - within_m) - 1,
+            cell(f64::from(at.1) + within_m) + 1,
+        );
+        let mut out: Vec<usize> = Vec::new();
+        if (x1 - x0 + 1).saturating_mul(y1 - y0 + 1) as usize > self.field_cells.len() {
+            // More cells in reach than are held: each cell held is looked at once.
+            for (&(cx, cy), list) in &self.field_cells {
+                if (x0..=x1).contains(&cx) && (y0..=y1).contains(&cy) {
+                    out.extend(list.iter().map(|&i| i as usize).filter(|&i| near(i)));
+                }
+            }
+        } else {
+            for cx in x0..=x1 {
+                for cy in y0..=y1 {
+                    if let Some(list) = self.field_cells.get(&(cx, cy)) {
+                        out.extend(list.iter().map(|&i| i as usize).filter(|&i| near(i)));
+                    }
+                }
+            }
+        }
+        out.extend((celled..land.fields.len()).filter(|&i| near(i)));
+        out.sort_unstable();
+        debug_assert_eq!(
+            out,
+            (0..land.fields.len())
+                .filter(|&i| near(i))
+                .collect::<Vec<_>>(),
+            "a field moved since its cell was noted"
+        );
+        out
+    }
+
     /// Brings [`Self::fields_of`]'s index up to the fields marked out so far.
     fn index_fields(&mut self, land: &civ_land::Land) {
+        for (i, f) in land.fields.iter().enumerate().skip(self.fields_celled) {
+            let c = f.rect.centre_m();
+            let key = (
+                (f64::from(c.0) / FIELD_CELL_M).floor() as i64,
+                (f64::from(c.1) / FIELD_CELL_M).floor() as i64,
+            );
+            self.field_cells.entry(key).or_default().push(i as u32);
+        }
+        self.fields_celled = land.fields.len();
         for (i, f) in land.fields.iter().enumerate().skip(self.fields_indexed) {
             self.field_index
                 .entry(f.household)
@@ -2314,12 +3281,89 @@ impl Population {
         self.fields_indexed = land.fields.len();
     }
 
-    /// A field has changed hands: [`Self::fields_of`] looks at every field until midnight.
+    /// Every field household `from` holds or works passes to household `to`, as if it had
+    /// changed hands: for tests that need one household alone to hold fields.
+    #[doc(hidden)]
+    pub fn move_fields_for_tests(
+        &mut self,
+        land: &mut civ_land::Land,
+        from: PermanentId,
+        to: PermanentId,
+    ) {
+        for f in &mut land.fields {
+            if f.household == from {
+                f.household = to;
+            }
+            if f.holder == civ_land::fields::Party::Household(from) {
+                f.holder = civ_land::fields::Party::Household(to);
+            }
+        }
+        self.fields_moved();
+    }
+
+    /// A field has changed hands: [`Self::fields_of`] looks at every field until the index is
+    /// brought up to date again, at the next decision or midnight ([`Self::index_fields`]).
     pub(crate) fn fields_moved(&mut self) {
+        self.field_moves += 1;
         if self.fields_indexed > 0 {
             self.field_index.clear();
             self.fields_indexed = 0;
         }
+    }
+
+    /// Forgets the index of buildings by household: a building changed hands.
+    pub(crate) fn buildings_moved(&mut self) {
+        self.building_index.clear();
+        self.buildings_indexed = 0;
+        self.buildings_last = None;
+    }
+
+    /// Brings the index of buildings by household up to the land's buildings: those added since
+    /// are added to it, and it is made again if any it holds was taken out since.
+    fn index_buildings(&mut self, land: &civ_land::Land) {
+        let n = self.buildings_indexed;
+        let stands = n <= land.buildings.len()
+            && n.checked_sub(1).map(|i| land.buildings[i].id) == self.buildings_last;
+        if !stands {
+            self.buildings_moved();
+        }
+        for (i, b) in land
+            .buildings
+            .iter()
+            .enumerate()
+            .skip(self.buildings_indexed)
+        {
+            self.building_index
+                .entry(b.household)
+                .or_default()
+                .push(i as u32);
+        }
+        self.buildings_indexed = land.buildings.len();
+        self.buildings_last = land.buildings.last().map(|b| b.id);
+    }
+
+    /// The indices among the land's buildings of those of any of `households`, ascending: the
+    /// buildings a scan of them all finds of theirs, in its order (an exact cut, ADR-0028 §1:
+    /// a household's plan scanned every building of the world several times). The index must be
+    /// up to date ([`Self::index_buildings`]); checked against the scan under debug assertions.
+    fn buildings_of(&self, land: &civ_land::Land, households: &[PermanentId]) -> Vec<u32> {
+        debug_assert_eq!(self.buildings_indexed, land.buildings.len());
+        let mut out: Vec<u32> = households
+            .iter()
+            .filter_map(|h| self.building_index.get(h))
+            .flatten()
+            .copied()
+            .collect();
+        out.sort_unstable();
+        out.dedup();
+        debug_assert_eq!(
+            out,
+            (0..land.buildings.len() as u32)
+                .filter(|&i| households.contains(&land.buildings[i as usize].household))
+                .collect::<Vec<_>>(),
+            "a building changed hands without the index knowing"
+        );
+        out
     }
 
     /// Where a new field for household `hh` keeps clear of: every home of its settlement (its
@@ -2328,9 +3372,7 @@ impl Population {
         // Its settlement's households from the index, which lists them in the order a scan finds
         // them (M9b slice DJ); a household the index does not hold among them is looked for by
         // the scan, as before.
-        let indexed = hh
-            .settlement
-            .filter(|&s| self.households_in(s).any(|x| x.id == hh.id));
+        let indexed = self.settled_in(hh);
         let mut homes: Vec<(f32, f32)> = match indexed {
             Some(s) => self.households_in(s).map(|x| x.home).collect(),
             None => self
@@ -2351,20 +3393,90 @@ impl Population {
         homes
     }
 
+    /// The settlement whose index holds household `hh`, if its own does: looked up by its handle
+    /// rather than among every household of the settlement.
+    fn settled_in(&self, hh: &Household) -> Option<PermanentId> {
+        let indexed = hh.settlement.filter(|s| {
+            self.hh_index.get(&hh.id).is_some_and(|h| {
+                self.settled.get(s).is_some_and(|set| set.contains(h))
+                    && self.households.get(*h).is_some_and(|x| x.id == hh.id)
+            })
+        });
+        debug_assert_eq!(
+            indexed,
+            hh.settlement
+                .filter(|&s| self.households_in(s).any(|x| x.id == hh.id)),
+            "the index of households by settlement and by id disagree"
+        );
+        indexed
+    }
+
+    /// The homes of those a new field for household `hh` keeps clear of ([`Self::site_homes`])
+    /// near enough to `ground` to bear on a search there ([`homes_near`]), in order: its
+    /// settlement's homes read from those kept since the last change to where any home stands
+    /// (`homes_moved`) rather than from every household (an exact cut, ADR-0028 §1).
+    fn site_homes_near(
+        &mut self,
+        land: &civ_land::Land,
+        hh: &Household,
+        ground: Option<civ_land::RectCm>,
+    ) -> Vec<(f32, f32)> {
+        let Some(s) = self.settled_in(hh) else {
+            return homes_near(ground, &self.site_homes(land, hh));
+        };
+        let moved = self.homes_moved;
+        let stale = self
+            .settlement_homes
+            .get(&s)
+            .is_none_or(|(at, _)| *at != moved);
+        if stale {
+            let homes: Vec<(f32, f32)> = self.households_in(s).map(|x| x.home).collect();
+            self.settlement_homes.insert(s, (moved, homes));
+        }
+        let hearth = land
+            .settlements
+            .iter()
+            .filter(|x| x.id == s)
+            .map(|x| x.hearth_m);
+        let near: Vec<(f32, f32)> = self
+            .settlement_homes
+            .get(&s)
+            .map_or(&[][..], |(_, h)| h.as_slice())
+            .iter()
+            .copied()
+            .chain(hearth)
+            .filter(|&h| ground.is_some_and(|g| farm::home_near_ground(&g, h)))
+            .collect();
+        #[cfg(debug_assertions)]
+        {
+            let bits = |v: &[(f32, f32)]| -> Vec<(u32, u32)> {
+                v.iter().map(|h| (h.0.to_bits(), h.1.to_bits())).collect()
+            };
+            debug_assert_eq!(
+                bits(&near),
+                bits(&homes_near(ground, &self.site_homes(land, hh))),
+                "a home moved without `homes_moved` counting it"
+            );
+        }
+        near
+    }
+
     /// What each stage of `building` needs (expanded once per building), its first stage also
     /// `levelling_h` of levelling its plot (ADR-0010 §2).
     fn needs_of(
         &mut self,
         building: &Building,
         def: &crate::params::BuildingDef,
-        levelling_h: f64,
+        levelling_h: impl FnOnce() -> f64,
     ) -> Option<Vec<StageNeeds>> {
         if let Some(n) = self.stage_needs.get(&building.id) {
             return Some(n.clone());
         }
         let mut needs = build::stage_needs(&building.spec, def)?;
         if let Some(first) = needs.first_mut() {
-            first.labour_h += levelling_h;
+            // Worked out only when they are expanded (an exact cut, ADR-0028 §1: it reads every
+            // earthwork, at every plan of a building under way).
+            first.labour_h += levelling_h();
         }
         self.stage_needs.insert(building.id, needs.clone());
         Some(needs)
@@ -2389,15 +3501,29 @@ impl Population {
     /// condition, of all its standing buildings someone in it can work on
     /// ([`condition::repair_of`]). Wanted, like any building, by the roof deadline. `None` when
     /// nothing of its shows.
-    fn upkeep_plan(&mut self, ctx: &Ctx, hh: &Household) -> Option<HomePlan> {
+    /// `asking` are the households that asked it to mend for them, whose people may not
+    /// (research 11-04 §1.6): their buildings are weighed beside its own. `theirs` are the indices
+    /// of its buildings and theirs, ascending ([`Self::buildings_of`]).
+    fn upkeep_plan(
+        &mut self,
+        ctx: &Ctx,
+        hh: &Household,
+        asking: &[PermanentId],
+        theirs: &[u32],
+    ) -> Option<HomePlan> {
         let catalog = ctx.catalog;
         // How far gone, the building's index and its program's.
         let mut best: Option<(f64, usize, usize)> = None;
-        for (i, b) in ctx.land.buildings.iter().enumerate() {
-            if b.household != hh.id
+        for (i, b) in theirs
+            .iter()
+            .map(|&i| (i as usize, &ctx.land.buildings[i as usize]))
+        {
+            if (b.household != hh.id && !asking.contains(&b.household))
                 || !b.finished()
                 || !b.standing()
                 || !self.can_build(catalog, &hh.members, b)
+                // Nobody of it may do the work: it asks for help instead.
+                || !self.someone_may_mend(ctx, &hh.members, b)
             {
                 continue;
             }
@@ -2456,32 +3582,52 @@ impl Population {
     ) -> Result<HomePlan, Reason> {
         let catalog = ctx.catalog;
         let dwelling = |b: &Building| catalog.is_dwelling(&b.spec.program);
+        // Its buildings, and those of the households asking it, from the index (an exact cut,
+        // ADR-0028 §1), in the order a scan of every building finds them.
+        self.index_buildings(ctx.land);
+        let own = self.buildings_of(ctx.land, &[hh.id]);
+        let buildings = |list: &[u32]| {
+            list.iter()
+                .map(|&i| &ctx.land.buildings[i as usize])
+                .collect::<Vec<_>>()
+        };
         // The floor of the finished home it lives in, if it has one (a ruin is none).
         let mut home: Option<f64> = None;
-        for b in ctx
-            .land
-            .buildings
-            .iter()
+        for b in buildings(&own)
+            .into_iter()
             .filter(|b| b.household == hh.id && b.finished() && b.standing() && dwelling(b))
         {
             let floor = build::floor_m2(&b.spec);
             home = Some(home.map_or(floor, |f| f.max(floor)));
         }
+        // The households that asked it for help with their building work (research 11-04 §1.6):
+        // a first home of theirs under way is worked on beside its own.
+        let asking = self.asking_to_mend(ctx, hh.id);
+        let theirs = if asking.is_empty() {
+            own
+        } else {
+            let mut whose = asking.clone();
+            whose.push(hh.id);
+            self.buildings_of(ctx.land, &whose)
+        };
         // Its building under way that it can work on, a home first; one nobody in it can work on
-        // waits, and holds nothing else up.
-        let under_way = ctx
-            .land
-            .buildings
-            .iter()
+        // waits, and holds nothing else up. Then a home under way of a household that asked it,
+        // if someone of it may do the work.
+        let under_way = buildings(&theirs)
+            .into_iter()
+            .filter(|b| b.household == hh.id || asking.contains(&b.household))
             .filter(|b| {
-                b.household == hh.id && !b.finished() && self.can_build(catalog, &hh.members, b)
+                !b.finished()
+                    && self.can_build(catalog, &hh.members, b)
+                    && (b.household == hh.id
+                        || (dwelling(b) && self.someone_may_mend(ctx, &hh.members, b)))
             })
-            .min_by_key(|b| !dwelling(b));
+            .min_by_key(|b| (b.household != hh.id, !dwelling(b)));
         if let Some(b) = under_way {
             let def = catalog
                 .building_index(&b.spec.program)
                 .ok_or(Reason::NoPlace)?;
-            let levelling = levelling_h(ctx.land, b.plot, ctx.params);
+            let levelling = || levelling_h(ctx.land, b.plot, ctx.params);
             let needs = self
                 .needs_of(b, &catalog.buildings[def], levelling)
                 .ok_or(Reason::NoPlace)?;
@@ -2497,7 +3643,7 @@ impl Population {
             });
         }
         // Then upkeep, before anything new.
-        if let Some(plan) = self.upkeep_plan(ctx, hh) {
+        if let Some(plan) = self.upkeep_plan(ctx, hh, &asking, &theirs) {
             return Ok(plan);
         }
         let unbuilt = if home.is_some() {
@@ -2506,25 +3652,15 @@ impl Population {
             Reason::NoPlace
         };
         let day = ctx.now.day_index();
-        let found = match self.home_sites.get(&hh.id) {
-            Some((seen, site)) if *seen == day => site.clone(),
-            _ => {
-                let site = self.new_building(ctx, hh, hearth, field_key, labour_per_day, home);
-                // A home it meant to build and found no clear ground for (M8c slice CT).
-                if site.as_ref().err() == Some(&Unbuilt::NoGround) {
-                    self.see_ground(
-                        ctx,
-                        hh.settlement,
-                        hh.id,
-                        crate::polity::IssueKind::NoGround,
-                    );
-                }
-                let site = site.ok();
-                self.home_sites.insert(hh.id, (day, site.clone()));
-                site
-            }
-        };
-        let Some(site) = found else {
+        // A household housed itself that was asked by one with no home begun begins that one's
+        // first home (research 11-04 §1.6), where and as the household asking would.
+        if home.is_some()
+            && let Some(plan) = self.first_home_plan(ctx, hh, &asking)
+        {
+            return Ok(plan);
+        }
+        self.first_home_for.remove(&hh.id);
+        let Some(site) = self.site_today(ctx, hh, hearth, field_key, labour_per_day, home) else {
             return Err(unbuilt);
         };
         let def = catalog
@@ -2543,6 +3679,192 @@ impl Population {
     /// it has a home of `home` square metres, a storehouse beside it if one is worth it, a
     /// workshop for a busy firm, or a new home if its means pay for one markedly larger
     /// ([`Population::home_plan`]): the first of these that it can pay for and find ground for.
+    /// How far the ground drops across `rect` on `map`, metres ([`civ_land::earth::drop_across`]
+    /// over the bed), kept for the next search that weighs the same plot.
+    fn drop_across(&self, map: &civ_world::WorldMap, rect: &civ_land::RectCm) -> f64 {
+        /// Plots kept at most before the store is emptied (a bound on memory, not on what is
+        /// found: a drop not kept is worked out again).
+        const MOST_KEPT: usize = 1 << 20;
+        let key = (rect.x, rect.y, rect.w, rect.h);
+        // A poisoned lock still holds only plots' drops, each as true as when it was kept.
+        let mut drops = self
+            .drops
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(&drop) = drops.get(&key) {
+            return drop;
+        }
+        let bed = |x: f64, y: f64| civ_land::earth::bed_height(map, (x, y));
+        let drop = civ_land::earth::drop_across(rect, &bed);
+        if drops.len() >= MOST_KEPT {
+            drops.clear();
+        }
+        drops.insert(key, drop);
+        drop
+    }
+
+    /// The building household `hh` would begin and where, as it plans it now ([`Self::home_plan`]),
+    /// kept until it is begun ([`Self::begin_home`]): for a home it meant to build and found no
+    /// clear ground for, its polity sees it (M8c slice CT). Planned afresh at every call, from the
+    /// world as it stands, so a world loaded at any moment plans as one lived straight on (§8 25,
+    /// fifth; ADR-0011 §4): a site kept from earlier in the day went stale when a neighbour took
+    /// the ground beside it. Only the search for ground is kept for the day, under everything it
+    /// reads ([`Self::home_ground`]).
+    fn site_today(
+        &mut self,
+        ctx: &Ctx,
+        hh: &Household,
+        hearth: Option<(f32, f32)>,
+        field_key: PermanentId,
+        labour_per_day: f64,
+        home: Option<f64>,
+    ) -> Option<NewHome> {
+        let day = ctx.now.day_index();
+        let site = self.new_building(ctx, hh, hearth, field_key, labour_per_day, home);
+        if site.as_ref().err() == Some(&Unbuilt::NoGround) {
+            self.see_ground(
+                ctx,
+                hh.settlement,
+                hh.id,
+                crate::polity::IssueKind::NoGround,
+            );
+        }
+        let site = site.ok();
+        self.home_sites.insert(hh.id, (day, site.clone()));
+        site
+    }
+
+    /// What `search` finds, a search for a building's ground on `land` on day `day`, kept for the
+    /// day under `key` (all it reads but the land's obstacles) and a mark of the land then
+    /// ([`LandMark`]). A kept answer stands while the land holds all it held then and nothing
+    /// added since keeps a plot off the ground found (`still_clear`): obstacles only added can
+    /// only take ground the search had found clear, so the first plot it found clear, or the one
+    /// needing least levelling, is still the one it finds, and none where none was. Otherwise it
+    /// searches again. So it is the same as a search made now (in a build with debug assertions,
+    /// each kept answer is checked against the search made afresh).
+    fn home_ground(
+        &self,
+        land: &civ_land::Land,
+        day: i64,
+        key: Mix,
+        still_clear: impl Fn(&BuildingSpec, &LandMark) -> bool,
+        search: impl FnOnce() -> Option<HomeGround>,
+    ) -> Option<HomeGround> {
+        /// Searches kept at most before the store is emptied (a bound on memory, not on what is
+        /// found: a search not kept is made again).
+        const MOST_KEPT: usize = 1 << 14;
+        let Mix { words, digest } = key;
+        let kept = {
+            // A poisoned lock still holds only searches, each as true as when it was kept.
+            let mut grounds = self
+                .home_grounds
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let today = grounds.0 == day;
+            grounds
+                .1
+                .get_mut(&digest)
+                .filter(|(w, mark, found)| {
+                    today
+                        && *w == words
+                        && mark.holds(land)
+                        && found.as_ref().is_none_or(|f| still_clear(&f.0, mark))
+                })
+                .map(|(_, mark, found)| {
+                    // What it found stands on the land as it is now.
+                    *mark = LandMark::of(land);
+                    found.clone()
+                })
+        };
+        if let Some(found) = kept {
+            #[cfg(debug_assertions)]
+            {
+                let fresh = search();
+                let same = |a: &Option<HomeGround>, b: &Option<HomeGround>| match (a, b) {
+                    (None, None) => true,
+                    (Some(a), Some(b)) => {
+                        a.0 == b.0 && a.1 == b.1 && a.2.to_bits() == b.2.to_bits()
+                    }
+                    _ => false,
+                };
+                debug_assert!(
+                    same(&found, &fresh),
+                    "a kept search for ground differs from one made afresh: {found:?} {fresh:?}"
+                );
+            }
+            return found;
+        }
+        let found = search();
+        let mut grounds = self
+            .home_grounds
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if grounds.0 != day || grounds.1.len() >= MOST_KEPT {
+            grounds.1.clear();
+            grounds.0 = day;
+        }
+        grounds
+            .1
+            .insert(digest, (words, LandMark::of(land), found.clone()));
+        found
+    }
+
+    /// The first home household `a` would begin, found where and as it would find one
+    /// ([`Self::site_today`]), if it can find one.
+    fn first_home_site(&mut self, ctx: &Ctx, a: PermanentId) -> Option<NewHome> {
+        let ax = self.household(a).cloned()?;
+        let (key, hearth) = self.walking_field_of(ctx, (ax.id, ax.settlement, ax.home));
+        let labour = self.labour_per_day(&ax.members, ctx.now, ctx.params);
+        self.site_today(ctx, &ax, hearth, key, labour, None)
+    }
+
+    /// The first home household `hh` would begin for a household of `asking` (those that asked
+    /// it for help with their building work) that has none, standing or begun: the first such,
+    /// its home found where and as that household would find it ([`Self::site_today`]), of a
+    /// program someone of `hh` may build. Remembered as the household whose home it begins
+    /// ([`Population::first_home_for`]).
+    fn first_home_plan(
+        &mut self,
+        ctx: &Ctx,
+        hh: &Household,
+        asking: &[PermanentId],
+    ) -> Option<HomePlan> {
+        let catalog = ctx.catalog;
+        let day = ctx.now.day_index();
+        self.index_buildings(ctx.land);
+        for &a in asking {
+            let housed = self.buildings_of(ctx.land, &[a]).iter().any(|&i| {
+                let b = &ctx.land.buildings[i as usize];
+                b.household == a
+                    && catalog.is_dwelling(&b.spec.program)
+                    && (!b.finished() || b.standing())
+            });
+            if housed {
+                continue;
+            }
+            let Some(site) = self.first_home_site(ctx, a) else {
+                continue;
+            };
+            let Some(def) = catalog.building_index(&site.spec.program) else {
+                continue;
+            };
+            if !catalog.is_dwelling(&site.spec.program)
+                || !self.someone_may_build(ctx, &hh.members, &site.spec.program)
+            {
+                continue;
+            }
+            self.first_home_for.insert(hh.id, (day, a));
+            return Some(HomePlan {
+                building: None,
+                spec: site.spec,
+                work: HomeWork::begin(site.stages),
+                def,
+                deadline: build::roof_deadline(day, catalog.buildings[def].roof_by_day),
+            });
+        }
+        None
+    }
+
     fn new_building(
         &self,
         ctx: &Ctx,
@@ -2558,11 +3880,61 @@ impl Population {
         let carry = ctx.params.household.carry_kg;
         let home_choice = |current: Option<f64>| {
             let first = programs.first().and_then(|&p| catalog.buildings.get(p))?;
-            let (budget_h, time_h) = self.home_means(ctx, hh, first, labour_per_day, day);
             let need = build::HomeNeed {
                 residents: hh.members.len().max(1),
                 storage_kg: self.storage_need(ctx, hh),
             };
+            let time_h = Self::home_time_h(first, labour_per_day, day);
+            let stores = std::cell::OnceCell::new();
+            let stores = || stores.get_or_init(|| self.home_stores(ctx, hh)).as_slice();
+            let costs = std::cell::OnceCell::new();
+            let costs = || costs.get_or_init(|| self.own_costs_of(ctx, hh));
+            // A household with a home that no means would let build a new one (none larger by
+            // enough within the time it may give), or whose means could not pay for the least of
+            // those even were it to spare all it holds, builds none: what it keeps is not worked
+            // out (an exact cut, ADR-0028 §1; plan §8 36, eighteenth: its means were worked out
+            // in full at every decision of every household with a home).
+            if let Some(current) = current {
+                let least_h = build::new_home_least_h(
+                    &catalog.buildings,
+                    &programs,
+                    need,
+                    current,
+                    carry,
+                    time_h,
+                );
+                let short = least_h.is_none_or(|least_h| {
+                    Self::home_budget_bound(ctx, stores(), costs()) < least_h
+                });
+                if short {
+                    #[cfg(debug_assertions)]
+                    {
+                        let (budget_h, full_time_h) =
+                            self.home_means(ctx, hh, first, labour_per_day, day);
+                        debug_assert_eq!(time_h.to_bits(), full_time_h.to_bits());
+                        debug_assert!(
+                            least_h.is_none_or(|least_h| budget_h < least_h),
+                            "a household's means pay for more than they can at most: \
+                             {budget_h} against {least_h:?}"
+                        );
+                        debug_assert!(
+                            build::new_home(
+                                &catalog.buildings,
+                                &programs,
+                                need,
+                                current,
+                                carry,
+                                budget_h,
+                                time_h,
+                            )
+                            .is_none(),
+                            "a new home was passed over that its means pay for"
+                        );
+                    }
+                    return None;
+                }
+            }
+            let budget_h = self.home_budget_h(ctx, hh, stores(), costs());
             let chosen = match current {
                 None => {
                     build::first_home(&catalog.buildings, &programs, need, carry, budget_h, time_h)
@@ -2598,39 +3970,148 @@ impl Population {
         };
         let goods = &catalog.goods;
         let reach = self.homes.get(&field_key).map(|f| &f.reach);
-        // The rules for building its builders keep (M6b slice BH), and the plots of the buildings
-        // that stand, which a new one keeps its distance from.
-        let kept_rules = self.rules_kept(ctx, hh);
-        let rule_rects: Vec<civ_land::RectCm> = if kept_rules.any() {
-            ctx.land
-                .buildings
-                .iter()
-                .filter(|b| b.standing())
-                .filter_map(|b| ctx.land.plots.iter().find(|p| p.id == b.plot))
-                .map(|p| p.rect)
-                .collect()
-        } else {
-            Vec::new()
+        // All a search for ground reads of the rules, plans and buildings below, and its key,
+        // worked out when a search is first made, and then once (an exact cut, ADR-0028 §1; plan
+        // §8 36, eighteenth): most calls, from a household with a home that would build nothing
+        // new, make none. Each is a function of the world as it stands, which nothing here
+        // changes.
+        let inputs = std::cell::OnceCell::new();
+        let site_inputs = || {
+            inputs.get_or_init(|| {
+                // The rules for building its builders keep (M6b slice BH), and the plots of the
+                // buildings that stand, which a new one keeps its distance from.
+                let kept_rules = self.rules_kept(ctx, hh);
+                // Each plot by its id, the first of the land's with it, as a scan of the plots
+                // finds it (an exact cut, ADR-0028 §1: every standing building's plot was found
+                // by a scan of every plot).
+                let mut plots: FastMap<PermanentId, civ_land::RectCm> = FastMap::default();
+                if kept_rules.any() {
+                    for p in &ctx.land.plots {
+                        plots.entry(p.id).or_insert(p.rect);
+                    }
+                }
+                let plot_of = |b: &Building| {
+                    let rect = plots.get(&b.plot).copied();
+                    debug_assert_eq!(
+                        rect,
+                        ctx.land
+                            .plots
+                            .iter()
+                            .find(|p| p.id == b.plot)
+                            .map(|p| p.rect),
+                        "a plot found by its id differs from the one a scan finds"
+                    );
+                    rect
+                };
+                let rule_rects: Vec<civ_land::RectCm> = if kept_rules.any() {
+                    ctx.land
+                        .buildings
+                        .iter()
+                        .filter(|b| b.standing())
+                        .filter_map(plot_of)
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                // Other households' homes, which a home where fire is worked keeps its distance
+                // from (M8c slice CW).
+                let others_homes: Vec<civ_land::RectCm> = if kept_rules.fire_from.is_some() {
+                    ctx.land
+                        .buildings
+                        .iter()
+                        .filter(|b| b.household != hh.id && b.standing())
+                        .filter(|b| catalog.is_dwelling(&b.spec.program))
+                        .filter_map(plot_of)
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                // The plans in force its builders keep (M8c slice CT, third part), whose streets
+                // and public sites a new building keeps clear of.
+                let kept_plans = self.plans_kept(ctx, hh);
+                // And the parcels whose district allows only some uses (M8c slice CW).
+                let zoned = self.zoned_kept(ctx, hh);
+                // What every search for ground below reads of the household and the world besides
+                // its own arguments and the land's obstacles, word by word ([`Mix`]): the walking
+                // times it is reached by (its field home's cell and route revision) on the walking
+                // grid of these revisions, the hearth, the rules and plans its builders keep, the
+                // districts, the plots of the buildings and homes a rule keeps it from, and the
+                // marks on obstacles that change.
+                let searched = {
+                    let mut m = Mix::new();
+                    m.word(hh.id.get());
+                    m.word(day as u64);
+                    match self.homes.get(&field_key) {
+                        Some(f) => {
+                            m.word(1);
+                            m.word(f.cell as u64);
+                            m.word(f.rev);
+                        }
+                        None => m.word(0),
+                    }
+                    m.word(u64::from(ctx.nav.revision()));
+                    m.word(u64::from(ctx.nav.flood_revision()));
+                    m.word(u64::from(ctx.nav.barrier_revision()));
+                    m.word(ctx.nav.travel_revision());
+                    m.point(hearth);
+                    let rules::Kept {
+                        roof_within,
+                        walls,
+                        gap,
+                        fire_from,
+                        midden_from,
+                        storeys,
+                        tied,
+                        cased_min,
+                    } = kept_rules;
+                    for v in [roof_within, gap, fire_from, midden_from, cased_min] {
+                        m.f64_opt(v);
+                    }
+                    m.hash(&(walls, storeys, tied));
+                    m.word(kept_plans.len() as u64);
+                    for l in &kept_plans {
+                        m.rects(&l.streets);
+                        m.rects(&l.sites.iter().map(|s| s.rect).collect::<Vec<_>>());
+                    }
+                    m.word(zoned.len() as u64);
+                    for (r, uses) in &zoned {
+                        m.rects(std::slice::from_ref(r));
+                        m.word(u64::from(*uses));
+                    }
+                    m.rects(&rule_rects);
+                    m.rects(&others_homes);
+                    // The marks on the land's obstacles that change: whether each field a plan
+                    // reserved keeps its ground, and whether each well is open, which a home's
+                    // midden keeps from (the obstacles themselves are read by
+                    // [`Population::home_ground`]).
+                    let reserved: Vec<u64> = ctx
+                        .land
+                        .fields
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, f)| f.reserved.is_some())
+                        .map(|(i, f)| ((i as u64) << 1) | u64::from(build::keeps_ground(f)))
+                        .collect();
+                    m.word(reserved.len() as u64);
+                    for w in reserved {
+                        m.word(w);
+                    }
+                    m.word(ctx.land.wells.list.len() as u64);
+                    for (i, w) in ctx.land.wells.list.iter().enumerate() {
+                        m.word(((i as u64) << 1) | u64::from(w.is_open()));
+                    }
+                    m
+                };
+                (
+                    kept_rules,
+                    rule_rects,
+                    others_homes,
+                    kept_plans,
+                    zoned,
+                    searched,
+                )
+            })
         };
-        // Other households' homes, which a home where fire is worked keeps its distance from
-        // (M8c slice CW).
-        let others_homes: Vec<civ_land::RectCm> = if kept_rules.fire_from.is_some() {
-            ctx.land
-                .buildings
-                .iter()
-                .filter(|b| b.household != hh.id && b.standing())
-                .filter(|b| catalog.is_dwelling(&b.spec.program))
-                .filter_map(|b| ctx.land.plots.iter().find(|p| p.id == b.plot))
-                .map(|p| p.rect)
-                .collect()
-        } else {
-            Vec::new()
-        };
-        // The plans in force its builders keep (M8c slice CT, third part), whose streets and
-        // public sites a new building keeps clear of.
-        let kept_plans = self.plans_kept(ctx, hh);
-        // And the parcels whose district allows only some uses (M8c slice CW).
-        let zoned = self.zoned_kept(ctx, hh);
         // Where `choice` would stand, its door toward `toward`, if there is clear ground for it
         // within `max_m` of `from`: keeping the rules and plans its builders keep, if there is
         // ground for that, else as they would without them.
@@ -2640,6 +4121,8 @@ impl Population {
                          from: (f32, f32),
                          max_m: f64,
                          obey_rules: bool| {
+            let (kept_rules, rule_rects, others_homes, kept_plans, zoned, searched) = site_inputs();
+            let kept_rules = *kept_rules;
             let program = &catalog.buildings[p];
             // Members as strong as what the settlement has seen of the techniques it would build
             // with calls for: its program's, and the walls and systems its people know (ADR-0031
@@ -2675,7 +4158,7 @@ impl Population {
             } else {
                 Default::default()
             };
-            let plans: &[&civ_land::plans::Layout] = if obey_rules { &kept_plans } else { &[] };
+            let plans: &[&civ_land::plans::Layout] = if obey_rules { kept_plans } else { &[] };
             let caution_thatch =
                 self.fire_caution_thatch(hh.settlement, ctx.now, &ctx.params.build.caution);
             let caution_wattle =
@@ -2695,7 +4178,8 @@ impl Population {
                 knows_mud_brick: knows_technique("core:technique/mud_brick"),
                 knows_firing: knows_technique("core:technique/firing"),
                 knows_lime: knows_technique("core:technique/lime_burning"),
-                // The version 3 systems its program opens to a technique someone of it knows.
+                // The version 3 and 4 systems its program opens to a technique someone of it
+                // knows (ADR-0031 §2, ADR-0037 §3).
                 knows_systems: program.systems.map(|t| {
                     t.is_some_and(|t| {
                         hh.members
@@ -2705,118 +4189,165 @@ impl Population {
                     })
                 }),
             };
-            let design_at = |at: (f32, f32)| {
-                let reachable = reach.is_none_or(|r| r.seconds_to(cell_of(ctx.map, at)).is_some());
-                let design = |shape: build::Shape| {
-                    build::design_cautious(
-                        program,
-                        goods,
-                        shape,
-                        at,
-                        toward,
-                        caution,
-                        Some(style),
-                        Some(fire_design),
-                    )
-                };
-                reachable
-                    .then(|| {
-                        let spec = design(shape)?;
-                        // Built lower where a height or ties rule its builders keep allows no
-                        // more storeys on its walls (M8d slice DB).
-                        let most = rules.most_storeys(
-                            crate::rules::wall_kind(&spec, &program.rules),
-                            crate::rules::tied(&spec),
-                        );
-                        match shape {
-                            build::Shape::Bays {
-                                bays,
-                                storeys,
-                                lofts,
-                            } if storeys > most && most >= 1 => design(build::Shape::Bays {
-                                bays,
-                                storeys: most,
-                                lofts,
-                            }),
-                            _ => Some(spec),
-                        }
-                    })
-                    .flatten()
-                    .filter(|spec| {
-                        !rules.too_tall(spec, crate::rules::wall_kind(spec, &program.rules))
-                    })
-                    // A roof that burns is not put within a roof rule's reach of another building,
-                    // walls are of a kind the rules allow, and a plot keeps the least gap.
-                    .filter(|spec| {
-                        let nearest = || {
-                            let rect = build::plot_rect(spec, program);
-                            rule_rects
-                                .iter()
-                                .map(|r| crate::rules::gap_m(&rect, r))
-                                .fold(f64::INFINITY, f64::min)
-                        };
-                        rules.roof_within.is_none_or(|within| {
-                            crate::rules::roof_unburnt(spec) || nearest() >= within
-                        }) && rules.walls.is_none_or(|kinds| {
-                            kinds & (1 << crate::rules::wall_kind(spec, &program.rules)) != 0
-                        }) && rules.gap.is_none_or(|gap| nearest() >= gap)
-                    })
-                    // A home keeps its midden from open wells, and one where fire is worked keeps
-                    // from others' homes (M8c slice CW).
-                    .filter(|spec| {
-                        program.use_ != civ_land::PlotUse::Dwelling || {
-                            let rect = build::plot_rect(spec, program);
-                            rules.midden_from.is_none_or(|m| {
-                                !crate::rules::near_open_well(&rect, m, &ctx.land.wells)
-                            }) && rules.fire_from.is_none_or(|m| {
-                                others_homes
+            // What the search below reads beside the land's obstacles, word by word: its
+            // arguments and what the household brings to it (`searched`). What it finds is kept
+            // for the day under this, while the land holds all it held then and nothing added
+            // since keeps a plot off what it found ([`Population::home_ground`]).
+            let key = {
+                let mut m = searched.clone();
+                m.word(p as u64);
+                m.hash(&shape);
+                m.point(toward);
+                m.point(Some(from));
+                m.f64(max_m);
+                m.word(u64::from(obey_rules));
+                m.f64(caution);
+                m.hash(&style);
+                m.f64(fire_design.caution_thatch);
+                m.f64(fire_design.caution_wattle);
+                m.hash(&(
+                    fire_design.knows_rubble,
+                    fire_design.knows_mud_brick,
+                    fire_design.knows_firing,
+                    fire_design.knows_lime,
+                    fire_design.knows_systems,
+                ));
+                m
+            };
+            // A home keeps its midden from open wells (M8c slice CW), as the search below asks.
+            let midden_m = rules
+                .midden_from
+                .filter(|_| program.use_ == civ_land::PlotUse::Dwelling);
+            let still_clear = |spec: &BuildingSpec, since: &LandMark| {
+                clear_since(ctx.land, since, &build::plot_rect(spec, program), midden_m)
+            };
+            let search = || {
+                let design_at = |at: (f32, f32)| {
+                    let reachable =
+                        reach.is_none_or(|r| r.seconds_to(cell_of(ctx.map, at)).is_some());
+                    let design = |shape: build::Shape| {
+                        build::design_cautious(
+                            program,
+                            goods,
+                            shape,
+                            at,
+                            toward,
+                            caution,
+                            Some(style),
+                            Some(fire_design),
+                        )
+                    };
+                    reachable
+                        .then(|| {
+                            let spec = design(shape)?;
+                            // Built lower where a height or ties rule its builders keep allows no
+                            // more storeys on its walls (M8d slice DB).
+                            let most = rules.most_storeys(
+                                crate::rules::wall_kind(&spec, &program.rules),
+                                crate::rules::tied(&spec),
+                            );
+                            match shape {
+                                build::Shape::Bays {
+                                    bays,
+                                    storeys,
+                                    lofts,
+                                } if storeys > most && most >= 1 => design(build::Shape::Bays {
+                                    bays,
+                                    storeys: most,
+                                    lofts,
+                                }),
+                                _ => Some(spec),
+                            }
+                        })
+                        .flatten()
+                        // A skeleton is cased where a protection rule its builders keep asks it
+                        // (ADR-0037 §5), if its program cases one so long.
+                        .map(|mut spec| {
+                            if let Some(minutes) = rules.cased_min {
+                                build::case_skeleton(&mut spec, program, goods, minutes);
+                            }
+                            spec
+                        })
+                        .filter(|spec| {
+                            !rules.too_tall(spec, crate::rules::wall_kind(spec, &program.rules))
+                        })
+                        // A roof that burns is not put within a roof rule's reach of another
+                        // building, walls are of a kind the rules allow, and a plot keeps the
+                        // least gap.
+                        .filter(|spec| {
+                            let nearest = || {
+                                let rect = build::plot_rect(spec, program);
+                                rule_rects
                                     .iter()
-                                    .all(|r| crate::rules::gap_m(&rect, r) >= m)
-                            })
-                        }
-                    })
-                    // Nor on ground a plan its builders keep reserves.
-                    .filter(|spec| {
-                        plans.is_empty() || {
-                            let rect = build::plot_rect(spec, program);
-                            plans.iter().all(|l| !l.reserves(&rect, 0))
-                        }
-                    })
-                    // Nor on a parcel whose district allows another use (M8c slice CW).
-                    .filter(|spec| {
-                        !obey_rules || zoned.is_empty() || {
-                            let rect = build::plot_rect(spec, program);
-                            let bit = crate::polity::use_bit(program.use_);
-                            zoned
-                                .iter()
-                                .all(|(r, uses)| uses & bit != 0 || !r.near(&rect, 0))
-                        }
-                    })
+                                    .map(|r| crate::rules::gap_m(&rect, r))
+                                    .fold(f64::INFINITY, f64::min)
+                            };
+                            rules.roof_within.is_none_or(|within| {
+                                crate::rules::roof_unburnt(spec) || nearest() >= within
+                            }) && rules.walls.is_none_or(|kinds| {
+                                kinds & (1 << crate::rules::wall_kind(spec, &program.rules)) != 0
+                            }) && rules.gap.is_none_or(|gap| nearest() >= gap)
+                        })
+                        // A home keeps its midden from open wells, and one where fire is worked
+                        // keeps from others' homes (M8c slice CW).
+                        .filter(|spec| {
+                            program.use_ != civ_land::PlotUse::Dwelling || {
+                                let rect = build::plot_rect(spec, program);
+                                rules.midden_from.is_none_or(|m| {
+                                    !crate::rules::near_open_well(&rect, m, &ctx.land.wells)
+                                }) && rules.fire_from.is_none_or(|m| {
+                                    others_homes
+                                        .iter()
+                                        .all(|r| crate::rules::gap_m(&rect, r) >= m)
+                                })
+                            }
+                        })
+                        // Nor on ground a plan its builders keep reserves.
+                        .filter(|spec| {
+                            plans.is_empty() || {
+                                let rect = build::plot_rect(spec, program);
+                                plans.iter().all(|l| !l.reserves(&rect, 0))
+                            }
+                        })
+                        // Nor on a parcel whose district allows another use (M8c slice CW).
+                        .filter(|spec| {
+                            !obey_rules || zoned.is_empty() || {
+                                let rect = build::plot_rect(spec, program);
+                                let bit = crate::polity::use_bit(program.use_);
+                                zoned
+                                    .iter()
+                                    .all(|(r, uses)| uses & bit != 0 || !r.near(&rect, 0))
+                            }
+                        })
+                };
+                // Ground that drops too far across a plot is levelled, and ground too steep to
+                // level by hand, or that would be levelled beside water, is not built on; level
+                // ground is sought first (ADR-0010 §2-3).
+                let lev = &ctx.params.build.levelling;
+                let levelling = |rect: &civ_land::RectCm| {
+                    let drop = self.drop_across(ctx.map, rect);
+                    if drop <= lev.from_m {
+                        Some(0.0)
+                    } else {
+                        (drop <= lev.most_m
+                            && civ_land::earth::clear_of_water(ctx.map, rect, drop, lev.side_run))
+                        .then_some(drop)
+                    }
+                };
+                let spec = build::home_site(
+                    ctx.land, ctx.map, ctx.nav, program, &design_at, from, hearth, max_m,
+                    &levelling,
+                )?;
+                let stages = build::stage_needs(&spec, program)?;
+                // The levelling it needs, hours: a slope's cut, half the plot to a quarter of its
+                // drop on the mean, as the platform takes it (ADR-0010 §2).
+                let rect = build::plot_rect(&spec, program);
+                let area_m2 = f64::from(rect.w) * f64::from(rect.h) / 1e4;
+                let level_h = levelling(&rect).unwrap_or(0.0) * area_m2 / 8.0 * lev.h_per_m3;
+                Some((spec, stages, level_h))
             };
-            // Ground that drops too far across a plot is levelled, and ground too steep to level
-            // by hand, or that would be levelled beside water, is not built on; level ground is
-            // sought first (ADR-0010 §2-3).
-            let lev = &ctx.params.build.levelling;
-            let bed = |x: f64, y: f64| civ_land::earth::bed_height(ctx.map, (x, y));
-            let levelling = |rect: &civ_land::RectCm| {
-                let drop = civ_land::earth::drop_across(rect, &bed);
-                if drop <= lev.from_m {
-                    Some(0.0)
-                } else {
-                    (drop <= lev.most_m
-                        && civ_land::earth::clear_of_water(ctx.map, rect, drop, lev.side_run))
-                    .then_some(drop)
-                }
-            };
-            let spec = build::home_site(
-                ctx.land, ctx.map, ctx.nav, program, &design_at, from, hearth, max_m, &levelling,
-            )?;
-            let stages = build::stage_needs(&spec, program)?;
-            // The levelling it needs, hours: a slope's cut, half the plot to a quarter of its
-            // drop on the mean, as the platform takes it (ADR-0010 §2).
-            let rect = build::plot_rect(&spec, program);
-            let area_m2 = f64::from(rect.w) * f64::from(rect.h) / 1e4;
-            let level_h = levelling(&rect).unwrap_or(0.0) * area_m2 / 8.0 * lev.h_per_m3;
+            let (spec, stages, level_h) =
+                self.home_ground(ctx.land, day, key, still_clear, search)?;
             Some((
                 NewHome {
                     spec,
@@ -2835,7 +4366,7 @@ impl Population {
                              from: (f32, f32),
                              max_m: f64| {
             site_kept(choice, toward, firm, from, max_m, true).or_else(|| {
-                (kept_rules.any() || !kept_plans.is_empty())
+                (site_inputs().0.any() || !site_inputs().3.is_empty())
                     .then(|| site_kept(choice, toward, firm, from, max_m, false))
                     .flatten()
             })
@@ -2850,18 +4381,26 @@ impl Population {
         // people's walks suggest, each found weighed by its walks over the content's years and
         // its levelling, the cheapest taken with its receipt. About its old point first, farther
         // afield for a first home when nothing is clear near.
-        let places = self.goings_of(ctx, hh);
+        let places = std::cell::OnceCell::new();
+        let places = || places.get_or_init(|| self.goings_of(ctx, hh)).as_slice();
         let speed = ctx.nav.params().top_speed_ms().max(0.1);
         let years = ctx.params.build.site_years;
-        let offer = self.parcel_offer(ctx, hh);
-        let choose_home = |choice: (usize, build::Shape), first: bool| {
-            let anchors = siting::site_anchors(hh.home, &places);
+        // The parcel a plan's keeper would give it ([`Self::parcel_offer`]), worked out only when
+        // a home's ground is weighed, and then once: it reads every parcel's ground, and most
+        // calls choose no home.
+        let offer = std::cell::OnceCell::new();
+        // Keeping the rules and plans its builders keep (`obey`) or, when no plot anywhere it
+        // seeks one keeps them, as it would without them.
+        let choose_home = |choice: (usize, build::Shape), first: bool, obey: bool| {
+            let anchors = siting::site_anchors(hh.home, places());
             let mut found: Vec<(f64, NewHome)> = Vec::new();
             for (i, &from) in anchors.iter().enumerate() {
-                let Some((home, level_h)) = site_levelled(choice, hearth, None, from, HOME_SHIFT_M)
-                    .or_else(|| {
+                let Some((home, level_h)) =
+                    site_kept(choice, hearth, None, from, HOME_SHIFT_M, obey).or_else(|| {
                         (first && i == 0)
-                            .then(|| site_levelled(choice, hearth, None, from, FIRST_HOME_SHIFT_M))
+                            .then(|| {
+                                site_kept(choice, hearth, None, from, FIRST_HOME_SHIFT_M, obey)
+                            })
                             .flatten()
                     })
                 else {
@@ -2880,7 +4419,7 @@ impl Population {
                 if i > 0 && !near_hearth {
                     continue;
                 }
-                let hours = years * siting::walk_hours_year(at, &places, speed) + level_h;
+                let hours = years * siting::walk_hours_year(at, places(), speed) + level_h;
                 found.push((hours, home));
             }
             // The parcel a plan's keeper would give it, weighed as any plot is (M8c slice CU):
@@ -2891,7 +4430,7 @@ impl Population {
             // reckon is not paid.
             let costs = self.own_costs_of(ctx, hh);
             let cost_of = |g: usize| costs.get(g).copied().flatten();
-            let offer = offer.filter(|o| {
+            let offer = (*offer.get_or_init(|| self.parcel_offer(ctx, hh))).filter(|o| {
                 o.fee.is_none_or(|(g, _)| cost_of(g).is_some())
                     && o.rent.is_none_or(|(g, _)| cost_of(g).is_some())
             });
@@ -2929,13 +4468,14 @@ impl Population {
                 let along_x = ground.w >= ground.h;
                 let laid = [0.0f32, 2.0, -2.0, 4.0, -4.0].into_iter().find_map(|d| {
                     let from = if along_x { (cx + d, cy) } else { (cx, cy + d) };
-                    site_levelled(choice, hearth, None, from, 0.0).filter(|(h, _)| within(&h.spec))
+                    site_kept(choice, hearth, None, from, 0.0, obey)
+                        .filter(|(h, _)| within(&h.spec))
                 });
                 if let Some((mut home, level_h)) = laid {
                     let at = build::centre_m(&home.spec);
                     if !found.iter().any(|(_, f)| build::centre_m(&f.spec) == at) {
                         let hours =
-                            years * siting::walk_hours_year(at, &places, speed) + level_h + fee_h;
+                            years * siting::walk_hours_year(at, places(), speed) + level_h + fee_h;
                         home.parcel = Some(given);
                         home.fee = o.fee;
                         found.push((hours, home));
@@ -2984,15 +4524,45 @@ impl Population {
                     .find(|c| c.shape == shape)
                     .map_or(0.0, |c| c.hours(carry))
             };
+            // What its spare sleeping floor would let for over the years a site is weighed, where
+            // lets have been seen (ADR-0040 §5).
+            let (base_m2, per_m2) = letting::sleeping(program);
+            let residents = hh.members.len().max(1) as f64;
+            let rent_h = |shape: build::Shape| {
+                program
+                    .shapes
+                    .iter()
+                    .find(|c| c.shape == shape)
+                    .map_or(0.0, |c| {
+                        let spare = c.living_m2 - base_m2 - per_m2 * residents;
+                        years * self.rent_credit_h_year(ctx, hh, spare)
+                    })
+            };
+            // What its members would climb to the storeys they sleep on, on the trips they make,
+            // over the same years (ADR-0042 §1).
+            let trips_year: f64 = places().iter().map(|p| p.1).sum();
+            let climb_h = |shape: build::Shape| {
+                years * Self::design_climb_h_year(ctx, hh, program, shape, trips_year)
+            };
+            // A plot keeping the rules and plans its builders keep, if any it seeks keeps them,
+            // whatever its shape; only if none does, one as it would lay it without them (a plot
+            // breaking them is never weighed against one keeping them).
             let mut best: Option<(f64, NewHome)> = None;
-            for shape in std::iter::once(chosen).chain(compact) {
-                let Some(home) = choose_home((p, shape), first) else {
-                    continue;
-                };
-                let ground_h = home.receipt.map_or(0.0, |r| f64::from(r.hours));
-                let total = shape_h(shape) + ground_h;
-                if best.as_ref().is_none_or(|(b, _)| total < *b) {
-                    best = Some((total, home));
+            for obey in [true, false] {
+                if !obey
+                    && (best.is_some() || !(site_inputs().0.any() || !site_inputs().3.is_empty()))
+                {
+                    break;
+                }
+                for &shape in std::iter::once(&chosen).chain(&compact) {
+                    let Some(home) = choose_home((p, shape), first, obey) else {
+                        continue;
+                    };
+                    let ground_h = home.receipt.map_or(0.0, |r| f64::from(r.hours));
+                    let total = shape_h(shape) + ground_h - rent_h(shape) + climb_h(shape);
+                    if best.as_ref().is_none_or(|(b, _)| total < *b) {
+                        best = Some((total, home));
+                    }
                 }
             }
             best.map(|(_, home)| home).ok_or(Unbuilt::NoGround)
@@ -3010,6 +4580,48 @@ impl Population {
                 .ok_or(Unbuilt::Nothing)
                 .or_else(|_| home_on_ground(home_choice(Some(current)), false)),
         }
+    }
+
+    /// Hours a year household `hh`'s members, making `trips_year` trips out and back, would climb
+    /// to the storeys they would sleep on in `shape` of `program`, filled from the ground up, by
+    /// the stair (ADR-0042 §1). 0 for a shape of one storey, or whose first storey holds them all.
+    fn design_climb_h_year(
+        ctx: &Ctx,
+        hh: &Household,
+        program: &crate::params::BuildingDef,
+        shape: build::Shape,
+        trips_year: f64,
+    ) -> f64 {
+        let Some(c) = program.shapes.iter().find(|c| c.shape == shape) else {
+            return 0.0;
+        };
+        let (base_m2, per_m2) = letting::sleeping(program);
+        let storeys =
+            crate::climb::members_storeys(&c.living_by_storey, base_m2, per_m2, hh.members.len());
+        let climbing = &ctx.params.climbing;
+        crate::climb::climb_h_year(&storeys, trips_year, |t| climbing.stair_trip_s(t))
+    }
+
+    /// Hours a year household `household`'s members would climb in `shape` of program
+    /// `program_id` on the trips they now make (ADR-0042 §1): for tests.
+    #[doc(hidden)]
+    pub fn design_climb_for_tests(
+        &self,
+        ctx: &Ctx,
+        household: PermanentId,
+        program_id: &str,
+        shape: build::Shape,
+    ) -> f64 {
+        let (Some(hh), Some(program)) = (
+            self.household(household),
+            ctx.catalog
+                .building_index(program_id)
+                .and_then(|i| ctx.catalog.buildings.get(i)),
+        ) else {
+            return 0.0;
+        };
+        let trips_year: f64 = self.goings_of(ctx, hh).iter().map(|p| p.1).sum();
+        Self::design_climb_h_year(ctx, hh, program, shape, trips_year)
     }
 
     /// The workshops household `hh` would build beside its home on day `day`, each with the firm
@@ -3210,14 +4822,42 @@ impl Population {
         labour_per_day: f64,
         day: i64,
     ) -> (f64, f64) {
-        let goods = &ctx.catalog.goods;
-        let mut stores = stores_now(hh, ctx.now, ctx.params, goods);
-        // Reckoned without its provisions, which neither count nor cover what it keeps.
+        let stores = self.home_stores(ctx, hh);
+        let costs = self.own_costs_of(ctx, hh);
+        (
+            self.home_budget_h(ctx, hh, &stores, &costs),
+            Self::home_time_h(program, labour_per_day, day),
+        )
+    }
+
+    /// What household `hh` holds now as [`Self::home_means`] reckons it: without its provisions,
+    /// which neither count nor cover what it keeps.
+    fn home_stores(&self, ctx: &Ctx, hh: &Household) -> Vec<f64> {
+        let mut stores = stores_now(hh, ctx.now, ctx.params, &ctx.catalog.goods);
         if let Some(p) = stores.get_mut(ctx.params.band.provisions_good) {
             *p = 0.0;
         }
-        let costs = self.own_costs_of(ctx, hh);
-        let keep = self.holding_of(ctx, hh, &stores).keep;
+        stores
+    }
+
+    /// The time a home of `program` may take in all on day `day`, hours, for a household giving
+    /// `labour_per_day` ([`Self::home_means`]).
+    fn home_time_h(program: &crate::params::BuildingDef, labour_per_day: f64, day: i64) -> f64 {
+        let days = (build::roof_deadline(day, program.roof_by_day) - day).max(1) as f64;
+        labour_per_day * build::BUILD_LABOUR_SHARE * days * build::HOUSE_TIME_SHARE
+    }
+
+    /// What household `hh` can put into a home, hours ([`Self::home_means`]), from `stores`
+    /// ([`Self::home_stores`]) at its own `costs` ([`Self::own_costs_of`]).
+    fn home_budget_h(
+        &self,
+        ctx: &Ctx,
+        hh: &Household,
+        stores: &[f64],
+        costs: &[Option<f64>],
+    ) -> f64 {
+        let goods = &ctx.catalog.goods;
+        let keep = self.holding_of(ctx, hh, stores).keep;
         let spare_h: f64 = stores
             .iter()
             .enumerate()
@@ -3232,9 +4872,30 @@ impl Population {
                 }
             })
             .sum();
-        let days = (build::roof_deadline(day, program.roof_by_day) - day).max(1) as f64;
-        let time_h = labour_per_day * build::BUILD_LABOUR_SHARE * days * build::HOUSE_TIME_SHARE;
-        (build::HOUSE_INVESTMENT_SHARE * spare_h, time_h)
+        build::HOUSE_INVESTMENT_SHARE * spare_h
+    }
+
+    /// The most [`Self::home_budget_h`] can be from `stores` at `costs`: as if the household kept
+    /// nothing. What it keeps of a good is never less than nothing, so each good's spare hours are
+    /// never more than all it holds of it at its cost, and the sum, taken in the same order, never
+    /// more than theirs.
+    fn home_budget_bound(ctx: &Ctx, stores: &[f64], costs: &[Option<f64>]) -> f64 {
+        let goods = &ctx.catalog.goods;
+        let held_h: f64 = stores
+            .iter()
+            .enumerate()
+            .filter(|&(g, _)| goods.get(g).is_some_and(market::can_offer))
+            .map(|(g, &held)| {
+                let held = held.max(0.0);
+                let cost = costs.get(g).copied().flatten().unwrap_or(0.0);
+                if held > 0.0 && cost > 0.0 {
+                    held * cost
+                } else {
+                    0.0
+                }
+            })
+            .sum();
+        build::HOUSE_INVESTMENT_SHARE * held_h
     }
 
     /// Household `household` claims the ground for the hut it planned today and begins it: the
@@ -3348,9 +5009,12 @@ impl Population {
         }
         // Its builders' taste followed the building that moved it most (M3b slice R).
         let style_from = self.household(household).and_then(|h| h.admired);
+        // It stands in its household's settlement, whoever comes to own it (M5b slice AR).
+        let settlement = self.household(household).and_then(|h| h.settlement);
         ctx.land.buildings.push(Building {
             firm: site.firm,
             style_from,
+            settlement,
             ..Building::new(id, household, plot, site.spec.clone(), ctx.now)
         });
         // Ground that drops too far across the plot is levelled first (ADR-0010 §2).
@@ -3371,7 +5035,11 @@ impl Population {
         // Whether it keeps the rules for building in force that bind it (M6b slice BH).
         self.count_rule_keeping(ctx, household, id);
         let at = build::centre_m(&site.spec);
-        if !housed
+        // A lodger lives under its landlord's roof until its own is on (ADR-0040 §4): where it
+        // builds is where it goes back to if its let ends first.
+        if !housed && let Some(l) = self.letting.lets.iter_mut().find(|l| l.lodger == household) {
+            l.own_home = at;
+        } else if !housed
             && let Some(&hd) = self.hh_index.get(&household)
             && let Some(x) = self.households.get_mut(hd)
         {
@@ -3391,11 +5059,12 @@ impl Population {
         field_key: PermanentId,
         kcal_day: f64,
         held: f64,
+        fire_kg: f64,
     ) -> Option<GiverOption> {
         let settlement = hh.settlement?;
         let (now, params, goods) = (ctx.now, ctx.params, &ctx.catalog.goods);
         let want = (params.household.food_target_days * kcal_day - held).max(0.0);
-        if want <= 0.0 {
+        if want <= 0.0 && fire_kg <= 0.0 {
             return None;
         }
         let reach = &self.homes.get(&field_key)?.reach;
@@ -3405,7 +5074,13 @@ impl Population {
                 continue;
             }
             let kcal = spare_food_kcal(x, now, params, goods).min(want);
-            if kcal <= 0.0 {
+            // Fuel, only to a household whose food waits on a fire.
+            let fuel_kg = if fire_kg > 0.0 {
+                spare_fuel_kg(x, now, params, goods).min(fire_kg)
+            } else {
+                0.0
+            };
+            if kcal <= 0.0 && fuel_kg <= 0.0 {
                 continue;
             }
             let Some(secs) = reach.seconds_to(cell_of(ctx.map, x.home)) else {
@@ -3416,6 +5091,7 @@ impl Population {
                 walk_min: f64::from(secs) / 60.0,
                 at: x.home,
                 kcal,
+                fuel_kg,
             });
         }
         // The common store, at its keeper's or the hearth, when a law its members know keeps one
@@ -3435,6 +5111,12 @@ impl Population {
         // they would walk `ask_known_min` further to ask someone they regard fully than a
         // stranger.
         let most = found.iter().map(|g| g.kcal).fold(0.0, f64::max);
+        // When none can spare food, those who could give the most fuel.
+        let most_fuel = found
+            .iter()
+            .filter(|_| most <= 0.0)
+            .map(|g| g.fuel_kg)
+            .fold(0.0, f64::max);
         let tp = &params.ties;
         let day = now.day_index();
         let cost = |g: &GiverOption| {
@@ -3454,7 +5136,7 @@ impl Population {
         };
         found
             .into_iter()
-            .filter(|g| g.kcal >= most - 1e-6)
+            .filter(|g| g.kcal >= most - 1e-6 && g.fuel_kg >= most_fuel - 1e-6)
             .map(|g| (cost(&g), g))
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .map(|(_, g)| g)
@@ -3462,19 +5144,24 @@ impl Population {
 
     /// Where this household receives supplies while sheltering from its wet home.
     fn supply_at(ctx: &Ctx, hh: &Household) -> (f32, f32) {
+        Self::supply_point(ctx, hh.home, hh.settlement)
+    }
+
+    /// [`Self::supply_at`] of a household at `home` of `settlement`.
+    fn supply_point(ctx: &Ctx, home: (f32, f32), settlement: Option<PermanentId>) -> (f32, f32) {
         let wet = ctx
             .land
             .flood_depths
-            .get(cell_of(ctx.map, hh.home))
+            .get(cell_of(ctx.map, home))
             .copied()
             .unwrap_or(0.0)
             > 0.0;
         if wet {
-            hh.settlement
+            settlement
                 .and_then(|id| ctx.land.settlements.iter().find(|s| s.id == id))
-                .map_or(hh.home, |s| s.hearth_m)
+                .map_or(home, |s| s.hearth_m)
         } else {
-            hh.home
+            home
         }
     }
 
@@ -3500,6 +5187,18 @@ impl Population {
         }
         let now = ctx.now;
         let params = ctx.params;
+        // Who works what, brought up to the fields as they stand: emptied when a field changes
+        // hands (`fields_moved`), it was otherwise found afresh only at midnight, and every
+        // decision until then read every field in the world instead (§8 24, seventh: an exact
+        // cut, ADR-0028 §1; a function of the fields alone, and nothing when it is current).
+        self.index_fields(ctx.land);
+        self.index_hired(ctx);
+        // A household that gave up moves today: its members take up the move (the giving-up
+        // brief §3.4).
+        if self.take_the_move(ctx, h) {
+            self.run_steps(ctx, h, depth + 1);
+            return;
+        }
         let Some(p) = self.people.get_mut(h) else {
             return;
         };
@@ -3511,7 +5210,9 @@ impl Population {
             p.id,
             p.carrying.kg > 0.0 || p.carrying.water_l > 0.0,
         );
-        let Some(hh) = self.household(hh_id).cloned() else {
+        // Its counters of goods' flows are left out of the copy: nothing a decision does reads
+        // them (an exact cut, ADR-0028 §1).
+        let Some(hh) = self.household_mut(hh_id).map(Household::copy_without_flows) else {
             return;
         };
         let supply_at = Self::supply_at(ctx, &hh);
@@ -3552,30 +5253,7 @@ impl Population {
             HouseholdView::default()
         }
         .cells(ctx.catalog.activities.len());
-        let hearth = hh.settlement.and_then(|s| {
-            ctx.land
-                .settlements
-                .iter()
-                .find(|x| x.id == s)
-                .map(|x| x.hearth_m)
-        });
-        // One travel field per settlement, from its hearth.
-        let mut field_key = match (hh.settlement, hearth) {
-            (Some(s), Some(_)) => s,
-            _ => hh_id,
-        };
-        self.home_field(ctx, field_key, hearth.unwrap_or(hh.home));
-        // Sharing a hearth's travel field assumes homes remain in its walking catchment.
-        // A closed ford can separate a nearby home: plan from that home's own bank instead.
-        if field_key != hh_id
-            && self
-                .homes
-                .get(&field_key)
-                .is_some_and(|f| f.reach.seconds_to(cell_of(ctx.map, supply_at)).is_none())
-        {
-            field_key = hh_id;
-            self.home_field(ctx, field_key, supply_at);
-        }
+        let (field_key, hearth) = self.walking_field_of(ctx, (hh.id, hh.settlement, hh.home));
         self.refresh_kin();
         let goods = &ctx.catalog.goods;
         let member_count = hh.members.len().max(1);
@@ -3592,7 +5270,11 @@ impl Population {
             .people
             .get(h)
             .is_some_and(|p| may_eat_reserve(p, now, params));
-        let protected = farm::protected_seed(self.fields_of(ctx.land, hh_id), &ctx.catalog.crops);
+        let protected = if reserve_ok {
+            self.protected_seed_of(ctx, hh_id)
+        } else {
+            None
+        };
         let seed_kcal = if reserve_ok {
             let mut spare = stores.clone();
             if let Some((g, kg)) = protected
@@ -3607,6 +5289,7 @@ impl Population {
         let stock = stock_kcal(&stores, goods) + seed_kcal;
         let fuel = fuel_kg(&stores, goods);
         let edible = if fuel > 0.0 { food_all } else { food_raw };
+        let fire_wanted_kg = self.fire_wanted_kg(ctx, &hh, &stores);
         let household_fuel_day = fuel_per_day(params, member_count, now.day_index());
         let water_day = members * hh.water_use(&params.household);
         let water_l = hh.water_at_time(now, water_day);
@@ -3694,12 +5377,21 @@ impl Population {
             until_sunrise_min: until_sunrise as f64,
             // Light for the evening: the lamp's fuel, or the burners' gas lit until they go out
             // (M10b slice DY).
-            lamp_min: lamp_of(goods, &stores).map_or(0.0, |l| l.3).max(
-                ctx.land
-                    .gas
-                    .lit_until(hh_id, now.minutes())
-                    .map_or(0.0, |u| (u - now.minutes()) as f64),
-            ),
+            lamp_min: lamp_of(goods, &stores)
+                .map_or(0.0, |l| l.3)
+                .max(
+                    ctx.land
+                        .gas
+                        .lit_until(hh_id, now.minutes())
+                        .map_or(0.0, |u| (u - now.minutes()) as f64),
+                )
+                // Or the wire's light, served for the evening (M11a).
+                .max(
+                    ctx.land
+                        .wires
+                        .lit_until(hh_id, now.minutes())
+                        .map_or(0.0, |u| (u - now.minutes()) as f64),
+                ),
             food_days: stock / kcal_day.max(1.0),
             food_target_days: params.household.food_target_days,
             food_outlook_days,
@@ -3707,17 +5399,31 @@ impl Population {
             water_target_days: params.household.water_target_days,
             household_kcal_day: kcal_day,
             has_food: edible > 1.0,
-            food_needs_fire: food_all > 1.0 && edible <= 1.0,
+            // Food eaten cooked, and food a fire would make a meal of (grain, flour), with
+            // nothing to burn and nothing to eat as it is.
+            food_needs_fire: fire_wanted_kg > 0.0,
             fuel_days: fuel / household_fuel_day.max(1e-6),
             fuel_target_days: params.household.fuel_target_days,
             household_fuel_day,
             at_home: (pos.0 - hh.home.0).abs() < 1.0 && (pos.1 - hh.home.1).abs() < 1.0,
             home: supply_at,
             hearth: hh.settlement.zip(hearth),
-            gathering: self.gathering_facts(ctx, p.id, age, &hh, minute, evening_start),
+            // A gathering, or a forum's sitting, at the hearth tonight: one evening there serves
+            // both (ADR-0025 §1).
+            gathering: match (
+                self.gathering_facts(ctx, p.id, age, &hh, minute, evening_start),
+                self.sitting_facts(ctx, p.id, &hh, minute, evening_start),
+            ) {
+                (Some(g), Some(t)) => Some(decide::GatheringFacts {
+                    points: g.points.max(t.points),
+                    minutes: g.minutes.max(t.minutes),
+                }),
+                (g, t) => g.or(t),
+            },
             petition: self.petition_facts(ctx, p.id, age, &hh, minute, evening_start),
             poll: self.poll_facts(ctx, p.id, age, &hh, minute, evening_start),
             campaign: self.campaign_points(ctx, p.id),
+            hearth_rain: hh.settlement.map_or(0.0, |s| self.hearth_rain(ctx, s)),
             watch: self.watch_facts(ctx, p.id, &hh, dark),
             light: self.light_facts(ctx, p.id, &hh, dark),
             rounds: self.rounds_facts(ctx, p.id, &hh, dark),
@@ -3728,6 +5434,7 @@ impl Population {
             levee: self.levee_facts(ctx, &hh, p.id, field_key, dark),
             boat: self.boat_facts(ctx, &hh, field_key, dark),
             cart: self.cart_facts(ctx, &hh, dark),
+            fetch_vehicle: self.vehicle_fetch_facts(ctx, &hh, p.id, field_key, dark),
             way: self.way_facts(ctx, &hh, p.id, dark),
             raise: self.raise_facts(ctx, &hh, p.id, dark),
             enclosure: self.enclosure_facts(ctx, &hh, p.id, field_key, dark),
@@ -3806,10 +5513,15 @@ impl Population {
             peak_ratio: peak_ratio(params),
             climatology: Some(&ctx.land.climatology),
             manuring: Some(farm::Manuring {
-                midden_kg: hh.midden.at_time(now, member_count, &params.midden),
+                // Its heap's dung, and the sludge it keeps of a settling tank, spread as dung
+                // (§8 19, twelfth; ADR-0044 §7).
+                midden_kg: hh.midden.at_time(now, member_count, &params.midden)
+                    + Self::sludge_held(ctx, &hh),
                 grain_per_kg: manure_grain_per_kg(params, ctx.land_params, c),
                 midden: &params.midden,
             }),
+            carry_kg: params.household.carry_kg,
+            carry_load_min: params.farm.carry_load_min,
         });
         let field_ha = params.farm.field_m * params.farm.field_m / 10_000.0;
         let wants_land = farm_view
@@ -3845,10 +5557,35 @@ impl Population {
             .filter_map(|m| self.person(*m))
             .map(|q| q.age_years(now))
             .collect();
-        let knows = |t: usize| self.household_knows(&hh.members, t);
+        // The techniques anyone in it knows, read once for every question the decision asks of
+        // them (an exact cut, ADR-0028 §1).
+        let known_techniques = self.techniques_known(&hh.members);
+        let knows = |t: usize| {
+            let k = known_techniques.binary_search(&(t as u16)).is_ok();
+            debug_assert_eq!(k, self.household_knows(&hh.members, t));
+            k
+        };
         let mut wants = make::tool_wants_for(catalog, &ages, params.family.independent_age, &knows);
-        cap_power_wants(ctx, hh.id, &mut wants);
+        self.cap_power_wants(ctx, &hh, &knows, &mut wants);
+        // As the market would ask them again for the purchase weighed below.
+        let tool_wants = wants.clone();
         let costs_once = OnceCell::new();
+        // What it keeps and wants of each good, from these stores, as its sale, purchase and paid
+        // work weigh it below: worked out at the first of them to ask.
+        let holding_once = OnceCell::new();
+        // And the way it would make each tool, which its holding and its making below weigh.
+        let ways_once: Vec<OnceCell<Option<usize>>> =
+            (0..goods.len()).map(|_| OnceCell::new()).collect();
+        // The tools that serve for each tool and the recipe that makes each good, read from the
+        // catalogue once for the decision rather than at each question (an exact cut, ADR-0028 §1).
+        let lookup = make::Lookup::of(catalog);
+        let known = market::Known {
+            costs: &costs_once,
+            wants: &tool_wants,
+            holding: &holding_once,
+            ways: &ways_once,
+            lookup: &lookup,
+        };
         let costs = || {
             costs_once
                 .get_or_init(|| self.own_costs_of(ctx, &hh))
@@ -3937,8 +5674,15 @@ impl Population {
             }
         }
         let held_of = |g: usize| stores.get(g).copied().unwrap_or(0.0).max(0.0);
+        // Nothing is needed of a good not wanted, so the goods serving for it are not summed.
         let tool_need: Vec<f64> = (0..goods.len())
-            .map(|g| make::tool_need(wants[g], make::serving(goods, g).map(held_of).sum()))
+            .map(|g| {
+                if wants[g] <= 0.0 {
+                    0.0
+                } else {
+                    make::tool_need(wants[g], lookup.serving(g).map(held_of).sum())
+                }
+            })
             .collect();
         // Pots: as many more as would keep the food that lies anywhere but a raised floor or a
         // pot, and the food the next would keep over the store horizon (M3b slice Q).
@@ -3960,29 +5704,39 @@ impl Population {
             .collect();
         // Tools others want and nobody offers, which the household makes for fewer hours than
         // they would give: worth making to sell (slice I).
-        let for_sale = self.for_sale(ctx, &hh, &stores, &tool_need);
+        let for_sale = self.for_sale(ctx, &hh, &stores, &tool_need, known);
         let mut tool_material = vec![0.0; goods.len()];
         let mut tool_material_blocked = vec![false; goods.len()];
+        let mut tool_material_raw = vec![false; goods.len()];
         // How each tool it needs is made: its own recipe, or a tool that serves for it that costs
         // fewer of its hours for each hour of use (M7d slice CE). And the materials those ways
         // need that it makes itself (copper for a copper axe): the tool each is for, and how
         // much of it.
         let can_work = |r: &crate::params::RecipeDef| self.can_work_way(ctx, &hh, &stores, r);
+        // Only for a tool it needs or would make to sell: no other way is ever asked for.
         let ways: Vec<Option<usize>> = (0..goods.len())
             .map(|t| {
-                if goods[t].tool.is_none() {
+                if goods[t].tool.is_none()
+                    || (tool_need[t] <= 0.0 && for_sale.get(t).copied().unwrap_or(0.0) <= 0.0)
+                {
                     None
                 } else if goods[t].tool.as_ref().is_some_and(|x| x.serves.is_some()) {
-                    catalog
-                        .recipes
-                        .iter()
-                        .position(|r| r.outputs.iter().any(|&(g, _)| g == t))
+                    lookup.first_maker(t)
                 } else {
-                    make::way_to_tool(catalog, t, &can_work, &costs)
+                    known.way_to_tool(catalog, t, &can_work, &costs)
                 }
             })
             .collect();
+        let dug = |g: usize| self.dug_h(ctx, &hh, g);
         let mut made_for: Vec<Option<(usize, f64)>> = vec![None; goods.len()];
+        // A fuel goes toward what a tool's materials are made of beyond what its hearth keeps
+        // (M11d, sixth part); the tool's own fuel and a pot's firing wood are weighed as before.
+        let mut tool_fuel = vec![0.0; goods.len()];
+        let knows_any = |t: usize| knows(t);
+        let beyond_hearth = |g: usize| {
+            (held_of(g) - market::hearth_keep(params, goods, g, household_fuel_day, &knows_any))
+                .max(0.0)
+        };
         for (t, need) in tool_need.iter().enumerate() {
             if *need <= 0.0 && for_sale.get(t).copied().unwrap_or(0.0) <= 0.0 {
                 continue;
@@ -3990,38 +5744,26 @@ impl Population {
             let Some(r) = ways[t].and_then(|r| catalog.recipes.get(r)) else {
                 continue;
             };
-            let blocked = make::tools_for(goods, t, &held_of) < decide::MIN_TOOL;
+            let blocked = make::tools_for_by(goods, &lookup, t, &held_of) < decide::MIN_TOOL;
+            let mut wanting = market::MaterialWants {
+                need: &mut tool_material,
+                blocked: &mut tool_material_blocked,
+                made_for: &mut made_for,
+                raw: &mut tool_material_raw,
+                fuel: &mut tool_fuel,
+                beyond_hearth: &beyond_hearth,
+                costs: &costs,
+                dug: &dug,
+            };
             for &(g, amount) in &r.inputs {
-                let short = (amount - held_of(g)).max(0.0);
-                if let Some(m) = tool_material.get_mut(g) {
-                    *m += short;
-                }
-                if blocked && let Some(b) = tool_material_blocked.get_mut(g) {
-                    *b = true;
-                }
-                // A material it makes itself, and what that is made of.
-                let Some((made, per_unit)) = catalog.recipes.iter().find_map(|m| {
-                    m.outputs
-                        .iter()
-                        .find(|&&(o, _)| o == g)
-                        .filter(|_| short > 0.0 && can_work(m))
-                        .map(|&(_, a)| (m, a))
-                }) else {
-                    continue;
-                };
-                if per_unit <= 0.0 {
-                    continue;
-                }
-                made_for[g] = Some((t, *need));
-                let units = short / per_unit;
-                for &(i, a) in &made.inputs {
-                    if let Some(m) = tool_material.get_mut(i) {
-                        *m += (a * units - held_of(i)).max(0.0);
-                    }
-                    if blocked && let Some(b) = tool_material_blocked.get_mut(i) {
-                        *b = true;
-                    }
-                }
+                wanting.toward(
+                    catalog,
+                    &held_of,
+                    &can_work,
+                    (t, *need, blocked),
+                    (g, amount),
+                    market::MATERIAL_DEPTH,
+                );
             }
         }
         // A whole lamp it holds wants its fuel, to `LAMP_FUEL_HOURS` of light: made as a tool's
@@ -4063,6 +5805,10 @@ impl Population {
         }
         // And what the pots it would gain from are made of, a session's worth at most.
         for (t, &(want, _)) in pots.iter().enumerate() {
+            // Recipes are searched only for a pot it wants: most goods are not pots.
+            if want <= 0.0 {
+                continue;
+            }
             let Some((r, per_unit)) = catalog.recipes.iter().find_map(|r| {
                 r.outputs
                     .iter()
@@ -4071,7 +5817,7 @@ impl Population {
             }) else {
                 continue;
             };
-            if want <= 0.0 || per_unit <= 0.0 {
+            if per_unit <= 0.0 {
                 continue;
             }
             let units = (want / per_unit).min(r.max_units.max(1.0));
@@ -4163,6 +5909,7 @@ impl Population {
                 let good = catalog.goods.get(g)?;
                 let need_kg = build_need.get(g).copied().unwrap_or(0.0);
                 let tool_need_kg = tool_material.get(g).copied().unwrap_or(0.0);
+                let fuel_tool_kg = tool_fuel.get(g).copied().unwrap_or(0.0);
                 // A fuel is dug for the hearth, so where it would be dug is wanted too (M10a slice
                 // DS).
                 let needed = need_kg > 0.0 || tool_need_kg > 0.0 || good.purpose == GoodUse::Fuel;
@@ -4220,6 +5967,7 @@ impl Population {
                                 need_kg,
                                 urgency: build_urgency,
                                 tool_need_kg,
+                                fuel_tool_kg,
                                 tool_blocked: tool_material_blocked
                                     .get(g)
                                     .copied()
@@ -4227,11 +5975,65 @@ impl Population {
                                 at,
                                 deposit: Some(d.id),
                                 by_ride: None,
+                                prospect: None,
+                                picks: false,
                             },
                         ));
                     }
                 }
-                let mut o = best.map(|(_, o)| o)?;
+                // Knowing no body of it within reach, nor any patch where it is gathered, and short
+                // of it as what a tool's material is made of (ore for its metal, never the stone or
+                // wood of the tool itself), someone may go and look for one over the kind of ground
+                // it lies in (M11d).
+                let Some((_, mut o)) = best else {
+                    let gathers_it = hh.known.iter().any(|k| {
+                        land_params
+                            .resources
+                            .get(usize::from(k.resource))
+                            .is_some_and(|r| r.good == g)
+                    });
+                    let raw = tool_material_raw.get(g).copied().unwrap_or(false);
+                    if tool_need_kg <= 0.0 || gathers_it || !raw {
+                        return None;
+                    }
+                    let deposits::Prospect {
+                        at,
+                        across,
+                        walk_min,
+                        loop_min,
+                        fresh,
+                    } = self.prospect_points(
+                        ctx,
+                        hh.id,
+                        reach,
+                        g,
+                        f64::from(a.max_walk_minutes),
+                        ctx.now.day_index(),
+                    )?;
+                    return Some(PatchOption {
+                        patch: 0,
+                        walk_min,
+                        kg_per_hour: 0.0,
+                        purpose: good.purpose,
+                        kcal_per_kg: good.kcal_per_kg,
+                        fuel_ratio: heat_of(g),
+                        stored_days: 0.0,
+                        need_kg,
+                        urgency: build_urgency,
+                        tool_need_kg,
+                        fuel_tool_kg,
+                        tool_blocked: tool_material_blocked.get(g).copied().unwrap_or(false),
+                        at,
+                        deposit: None,
+                        by_ride: None,
+                        prospect: Some(ProspectWalk {
+                            across,
+                            loop_min,
+                            fresh,
+                        }),
+                        picks: false,
+                    });
+                };
                 // Out to the pit on a line's train (M10b slice DX, fourth part), where the ride's
                 // minutes and its fare, at the household's own cost of the fuel it is paid in,
                 // come to less than the walk; home on foot.
@@ -4260,10 +6062,50 @@ impl Population {
                 Some(o)
             }
         };
+        // Where each pick activity would pick its good (ADR-0044 §2): only while the household
+        // wants it, toward what it builds or the tools it lacks, at the place it may pick over
+        // that brings most for the walk, and not where a neighbour sells it for fewer of its
+        // hours.
+        let pick = |def: usize| -> Option<PatchOption> {
+            let a = catalog.activities.get(def)?;
+            let g = a.picks?;
+            let good = catalog.goods.get(g)?;
+            let need_kg = build_need.get(g).copied().unwrap_or(0.0);
+            let tool_need_kg = tool_material.get(g).copied().unwrap_or(0.0);
+            if need_kg <= 0.0 && tool_need_kg <= 0.0 {
+                return None;
+            }
+            let reach = &home?.reach;
+            let hours = f64::from(a.max_minutes) / 60.0;
+            let (place, walk_min, kg_per_hour) =
+                self.pick_place(ctx, &hh, g, reach, f64::from(a.max_walk_minutes), hours)?;
+            Some(PatchOption {
+                patch: 0,
+                walk_min,
+                kg_per_hour,
+                purpose: good.purpose,
+                kcal_per_kg: good.kcal_per_kg,
+                fuel_ratio: heat_of(g),
+                stored_days: 0.0,
+                need_kg,
+                urgency: build_urgency,
+                tool_need_kg,
+                fuel_tool_kg: 0.0,
+                tool_blocked: tool_material_blocked.get(g).copied().unwrap_or(false),
+                at: place.at,
+                deposit: None,
+                by_ride: None,
+                prospect: None,
+                picks: true,
+            })
+        };
         let find_patch = |def: usize| -> Option<PatchOption> {
             let a = &catalog.activities[def];
             if a.digs.is_some() {
                 return dig(def);
+            }
+            if a.picks.is_some() {
+                return pick(def);
             }
             let r = a.resource?;
             let res = land_params.resources.get(r)?;
@@ -4301,6 +6143,7 @@ impl Population {
                 GoodUse::Food | GoodUse::Fuel => (0.0, 0.0),
             };
             let tool_need_kg = tool_material.get(res.good).copied().unwrap_or(0.0);
+            let fuel_tool_kg = tool_fuel.get(res.good).copied().unwrap_or(0.0);
             let tool_blocked = tool_material_blocked
                 .get(res.good)
                 .copied()
@@ -4325,9 +6168,11 @@ impl Population {
                 let prior = prior_yield
                     .get(patch as usize)
                     .map_or(0.0, |&y| f64::from(y) / hours.max(1e-6));
-                // What they have seen there, weighed against what they would expect.
+                // What they have seen there, weighed against what they would expect; of what reaping
+                // leaves, which no habitat grows, only what they have seen (research 08-22).
                 let rate = match memory.get(&(r as u16, patch)) {
-                    Some(k) => k.belief(prior, today, res.renewal_days()),
+                    Some(k) if res.reaped => f64::from(k.rate),
+                    Some(k) => k.belief(prior, today, res.memory_days()),
                     None => prior,
                 };
                 if rate <= 0.0 {
@@ -4350,10 +6195,13 @@ impl Population {
                             need_kg,
                             urgency,
                             tool_need_kg,
+                            fuel_tool_kg,
                             tool_blocked,
                             at: cell_centre(map, cell as usize),
                             deposit: None,
                             by_ride: None,
+                            prospect: None,
+                            picks: false,
                         },
                     ));
                 }
@@ -4399,15 +6247,15 @@ impl Population {
         // Whom to ask, what to buy and where to work are each worked out only if an option
         // needs them (they cost a search of the settlement), and then once.
         let giver = || {
-            *hh_view
-                .giver
-                .get_or_init(|| self.best_giver(ctx, &hh, field_key, kcal_day, stock))
+            *hh_view.giver.get_or_init(|| {
+                self.best_giver(ctx, &hh, field_key, kcal_day, stock, fire_wanted_kg)
+            })
         };
         // A purchase that costs the household fewer hours than getting the good itself.
         let trade = || {
             *hh_view
                 .trade
-                .get_or_init(|| self.best_purchase(ctx, &hh, &stores, reach))
+                .get_or_init(|| self.best_purchase(ctx, &hh, &stores, reach, Some(known)))
         };
         // One in another settlement, by a report (M5b slice AP, ADR-0019 §2). One of a household
         // goes at a time: what another is on the way to buy is not home yet, and two would walk
@@ -4454,7 +6302,7 @@ impl Population {
         let job = || {
             *hh_view.job.get_or_init(|| {
                 if session_min > 0.0 {
-                    self.best_job(ctx, &hh, &stores, reach, session_min)
+                    self.best_job(ctx, &hh, &stores, field_key, session_min, Some(known))
                 } else {
                     None
                 }
@@ -4462,6 +6310,16 @@ impl Population {
         };
         let build = plan.as_ref().map_err(|why| *why).and_then(|p| {
             let def = &catalog.buildings[p.def];
+            // A concrete frame's walls wait until its forms may be stripped (frame version 5).
+            let cast = p.spec.params.get(civ_grammar::frame_params::POST_SYSTEM) == Some(&3);
+            let curing = p
+                .building
+                .filter(|_| cast)
+                .and_then(|id| ctx.land.buildings.iter().find(|b| b.id == id))
+                .and_then(|b| build::curing_until(def, &catalog.goods, b));
+            if curing.is_some_and(|until| ctx.now < until) {
+                return Err(Reason::NoWork);
+            }
             let held = p.work.held_by_slot(def, &stores);
             let at = build::centre_m(&p.spec);
             let at_home = (at.0 - hh.home.0).abs() < 1.0 && (at.1 - hh.home.1).abs() < 1.0;
@@ -4546,7 +6404,20 @@ impl Population {
                     site: None,
                 });
             }
-            let have = |g: usize| make::available(&stores, goods, g, reserve_ok, protected);
+            // The hearth's days of a fuel are kept from a recipe that makes no food, as they are
+            // kept from sale: a household does not fire its pots with tonight's wood (research
+            // 08-23 §6, `fuel_target_days`). Cooking and keeping food are what the hearth's fuel
+            // is for, and take it as before.
+            let hearth_kept = out_good.purpose != GoodUse::Food;
+            let have = |g: usize| {
+                let held = make::available(&stores, goods, g, reserve_ok, protected);
+                if hearth_kept {
+                    (held - market::hearth_keep(params, goods, g, household_fuel_day, &knows_any))
+                        .max(0.0)
+                } else {
+                    held
+                }
+            };
             // Matter to vaccinate with is made only for the calls to give it that stand at the
             // household's door (M10c slice ED, third part): as much as they are short of, owed as
             // the care they ask is.
@@ -4744,11 +6615,34 @@ impl Population {
             }) {
                 return Err((Reason::NoTool, Some(t)));
             }
-            let by_time = make::units_in(r, f64::from(a.max_minutes), speed);
+            // A material made toward a tool (bar for an instrument) is worth a session the same
+            // however long it is, while its effort grows with its hours, so one works the
+            // activity's shortest session, as one tries toward a technique, unless its recipe asks
+            // a setup each session (M11d, fourth part: holding bloom and charcoal for a whole day
+            // at the hearth, a household never forged its bar).
+            let material = out_good.tool.is_none() && matches!(worth, MakeWorth::Tool { .. });
+            let setup = r.session_h > 0.0 || !r.session_inputs.is_empty();
+            let session = if material && !setup {
+                a.min_minutes
+            } else {
+                a.max_minutes
+            };
+            let by_time = make::units_in(r, f64::from(session), speed);
             let units = from_inputs.min(wanted).min(by_time);
             if units.is_nan() || units <= 1e-6 {
                 return Err((Reason::NoInputs, None));
             }
+            // With a setup each session (stacking a charcoal mound), splitting the work pays the
+            // setup again, so a session is made as large as the shortfall calls for, up to the
+            // longest, and one the makings at hand cut short is worth that share of it (M11d,
+            // sixth part: a mound of the hearth's few kilograms of wood held the burn ten days).
+            let worth = match worth {
+                MakeWorth::Tool { tool, need } if material && setup => MakeWorth::Tool {
+                    tool,
+                    need: need * (units / wanted.min(by_time)).min(1.0),
+                },
+                worth => worth,
+            };
             let worth = match worth {
                 MakeWorth::Food {
                     short,
@@ -4956,6 +6850,19 @@ impl Population {
                 }
             }
         }
+        // The stubble kept for those who cannot earn (§8 17, fourth, slice 2): gleaning costs one
+        // who could earn the harvest wage and knows the law what keeping it weighs with them.
+        let stubble = self
+            .people
+            .get(h)
+            .and_then(|p| self.stubble_now(ctx, p, &hh));
+        if let Some(points) = stubble {
+            for c in &mut cands {
+                if self.stubble_binds(ctx, &hh, c.scored.def, c.scored.target) {
+                    decide::add_term(c, Reason::Stubble, -points);
+                }
+            }
+        }
         // A law keeping the sick apart where they live (M10c slice EE, first part): going out of
         // a home kept apart, or tending at another one, costs one who knows of it what keeping it
         // weighs with them. The watch, the lamplighter and those at a fire are exempt.
@@ -5141,6 +7048,18 @@ impl Population {
                 law.compliance.broken_unaware += 1;
             }
         }
+        // One who could earn gleans the polity's own stubble knowing a law keeps it: a breach,
+        // with who saw it (§8 19, seventh, slice 2).
+        if stubble.is_some()
+            && self.stubble_binds(
+                ctx,
+                &hh,
+                cands[choice].scored.def,
+                cands[choice].scored.target,
+            )
+        {
+            self.stubble_breached(ctx, h, &hh, cands[choice].scored.target);
+        }
         self.take_up(ctx, h, &cands[choice], site, &hh, block, Some(receipt));
         self.run_steps(ctx, h, depth + 1);
     }
@@ -5187,6 +7106,7 @@ impl Population {
                         broken: false,
                         sown_day: 0,
                         sheaves_kg: 0.0,
+                        home_kg: 0.0,
                         harvests: 0,
                         water_mm: 0.0,
                         need_mm: 0.0,
@@ -5194,6 +7114,7 @@ impl Population {
                         last_flood_depth_cm: 0,
                         submerged_days: 0,
                         reserved: None,
+                        left_by: None,
                         // Native ground's soil (ADR-0012 §3), of the ground the field keeps.
                         soil: FieldSoil::native(
                             &ctx.land_params.soil,
@@ -5258,14 +7179,22 @@ impl Population {
         }
         if target == Target::NewBuilding {
             // Ground for a home is claimed when someone sets to work on it; the household's home
-            // moves there.
+            // moves there. A first home begun for a household that asked for help is that
+            // household's, on its ground (research 11-04 §1.6).
+            let owner = self
+                .first_home_for
+                .get(&hh_id)
+                .filter(|(day, _)| *day == now.day_index())
+                .map_or(hh_id, |&(_, a)| a);
             target = self
-                .begin_home(ctx, hh_id)
+                .begin_home(ctx, owner)
                 .map_or(Target::None, Target::Building);
             if let Some(r) = receipt.as_mut() {
                 r.chosen.target = target;
             }
-            if let Some(new_home) = self.household(hh_id).map(|x| x.home) {
+            if owner == hh_id
+                && let Some(new_home) = self.household(hh_id).map(|x| x.home)
+            {
                 for s in &mut steps {
                     if let Step::Walk { to } = s
                         && *to == hh.home
@@ -5297,6 +7226,8 @@ impl Population {
         }
         // A round of the watch is counted as it begins (M4b slice AC).
         let (who, def) = (p.id, p.act.def);
+        // One setting off to draw water is one of those who may be on their way.
+        self.note_water_trip(ctx, h);
         if catalog
             .activities
             .get(usize::from(def))
@@ -5311,6 +7242,15 @@ impl Population {
             .is_some_and(|a| a.behavior == Behavior::Rounds)
         {
             self.start_rounds(ctx, who);
+        }
+        // Hired field work taken up is kept with those `hired_set_out` reads (§8 24, seventh).
+        if let Target::Field(_) = target
+            && catalog
+                .activities
+                .get(usize::from(def))
+                .is_some_and(|a| a.behavior == Behavior::Hire)
+        {
+            self.note_hired(h);
         }
         // Someone who sets off to work on a crossing is one of its crew that day, counted as
         // they choose it, so that those choosing after them see the room taken (M5c slice AW;
@@ -5376,9 +7316,22 @@ impl Population {
             };
             match step {
                 Step::Deposit => {
-                    self.deposit(ctx, h);
-                    if let Some(p) = self.people.get_mut(h) {
-                        p.act.step += 1;
+                    let moving = ctx
+                        .catalog
+                        .activities
+                        .get(usize::from(p.act.def))
+                        .is_some_and(|a| a.behavior == Behavior::Move);
+                    if moving {
+                        // A move house's end: they are there (the giving-up brief §9.3(b)).
+                        if let Some(p) = self.people.get_mut(h) {
+                            p.act.step += 1;
+                        }
+                        self.move_reached(ctx, h);
+                    } else {
+                        self.deposit(ctx, h);
+                        if let Some(p) = self.people.get_mut(h) {
+                            p.act.step += 1;
+                        }
                     }
                 }
                 Step::Walk { mut to } => {
@@ -5482,112 +7435,158 @@ impl Population {
         self.wait(ctx, h, 1);
     }
 
+    /// The route people walk from cell `key.0` to cell `key.1` on the paths and walking ground as
+    /// they stand, found once and kept (at most `cache_max` routes), as [`Population::start_walk`]
+    /// walks it; and whether a search made now ran out of its budget before finding one or
+    /// knowing there is none (a route kept as none says nothing of why).
+    fn route_between(
+        &mut self,
+        ctx: &Ctx,
+        key: (u32, u32),
+        cache_max: usize,
+    ) -> (Option<CachedRoute>, bool) {
+        let (from_cell, to_cell) = (key.0 as usize, key.1 as usize);
+        let wear = &ctx.land.wear;
+        let mut exhausted = false;
+        if let Some(known) = self.routes_old.remove(&key) {
+            keep_route(
+                &mut self.routes,
+                &mut self.routes_old,
+                key,
+                known,
+                cache_max,
+            );
+        }
+        match self.routes.get(&key) {
+            Some(known) => (known.clone(), false),
+            None => {
+                // Planned on the paths as last surveyed; with no worn ground the search can
+                // assume off-trail walking everywhere and stays tight. Where people walk,
+                // landmarks bound it more tightly still (M5a slice AL).
+                // One region round all walked ground: landmarks per settlement's ground
+                // (ADR-0028 §4) left walks between settlements unbounded and were slower
+                // (M10a slice DO, measured), so the regions are the one walked area.
+                let by_region = self.landmarks.get_or_insert_with(|| {
+                    let m = LANDMARK_MARGIN_CELLS;
+                    let regions: Vec<CellBox> = wear
+                        .walked_area()
+                        .into_iter()
+                        .map(|((x0, y0), (x1, y1))| {
+                            (
+                                (x0.saturating_sub(m), y0.saturating_sub(m)),
+                                (x1 + m, y1 + m),
+                            )
+                        })
+                        .collect();
+                    RegionLandmarks {
+                        wear_rev: wear.rev(),
+                        built: vec![None; regions.len()],
+                        regions,
+                        spare: Vec::new(),
+                    }
+                });
+                let width = ctx.map.width as usize;
+                let (tx, ty) = (to_cell % width, to_cell / width);
+                let region = by_region.regions.iter().position(|&((x0, y0), (x1, y1))| {
+                    (x0..=x1).contains(&tx) && (y0..=y1).contains(&ty)
+                });
+                let route_tiles = &self.route_tiles;
+                let landmarks = region.map(|k| {
+                    let area = by_region.regions[k];
+                    &*by_region.built[k]
+                        .get_or_insert_with(|| {
+                            let reads = ctx.nav.landmark_reach(area);
+                            // Those let go over the same ground, if any, else built anew.
+                            let tile = civ_land::paths::TILE as usize;
+                            let tiles = (tile, width.div_ceil(tile));
+                            let digests = digests_read(route_tiles, tiles, reads);
+                            let spare = by_region
+                                .spare
+                                .iter()
+                                .position(|s| s.region == k && s.digests == digests);
+                            let built = match spare {
+                                Some(i) => by_region.spare.remove(i).landmarks,
+                                None => {
+                                    let trail = |c| wear.factor(c);
+                                    std::sync::Arc::new(ctx.nav.landmarks(
+                                        &ctx.map.elevation,
+                                        &trail,
+                                        area,
+                                    ))
+                                }
+                            };
+                            (built, reads)
+                        })
+                        .0
+                });
+                let routed = ctx.nav.route_kept(
+                    &ctx.map.elevation,
+                    (from_cell, to_cell),
+                    &|c| wear.factor(c),
+                    wear.max_factor(),
+                    ROUTE_BUDGET,
+                    landmarks,
+                    &mut self.steps,
+                );
+                let found = match routed {
+                    RouteResult::Found(route) => Some(std::sync::Arc::new(ctx.nav.straighten(
+                        &ctx.map.elevation,
+                        &route,
+                        &|c| wear.factor(c),
+                    ))),
+                    RouteResult::Unreachable => None,
+                    RouteResult::BudgetExhausted => {
+                        exhausted = true;
+                        None
+                    }
+                };
+                self.route_counts.1 += u64::from(self.routes.len() >= cache_max);
+                keep_route(
+                    &mut self.routes,
+                    &mut self.routes_old,
+                    key,
+                    found.clone(),
+                    cache_max,
+                );
+                (found, exhausted)
+            }
+        }
+    }
+
     fn start_walk(&mut self, ctx: &mut Ctx, h: Handle<Person>, to: (f32, f32)) -> bool {
         self.sync_routes(ctx);
         let now = ctx.now;
         let params = ctx.params;
         let cache_max = ROUTE_CACHE_MAX.max(ROUTE_CACHE_PER_PERSON * self.people.len());
-        let Some(p) = self.people.get_mut(h) else {
+        let Some(p) = self.people.get(h) else {
             return false;
         };
-        let from_cell = cell_of(ctx.map, p.pos);
+        let (pos, who, household) = (p.pos, p.id, p.household);
+        let from_cell = cell_of(ctx.map, pos);
         let to_cell = cell_of(ctx.map, to);
-        let speed = interpolate(&params.walk_speed_by_age, p.age_years(now)).max(0.05);
+        // On a move house everyone walks at the slowest carrier's pace (the giving-up brief §3.4).
+        let speed = match self.moving_pace(ctx, p) {
+            Some(pace) => pace,
+            None => interpolate(&params.walk_speed_by_age, p.age_years(now)).max(0.05),
+        };
         let wear = &ctx.land.wear;
         let (points, minutes): (Vec<(f32, f32)>, Vec<f32>) = if from_cell == to_cell {
-            let d = ((to.0 - p.pos.0).powi(2) + (to.1 - p.pos.1).powi(2)).sqrt();
+            let d = ((to.0 - pos.0).powi(2) + (to.1 - pos.1).powi(2)).sqrt();
             let surface = params.nav.offtrail_factor
                 + (1.0 - params.nav.offtrail_factor) * f64::from(wear.factor(from_cell));
             let v = params.nav.tobler_ms(0.0) * surface * speed;
             let m = (f64::from(d) / v / 60.0) as f32;
-            (vec![p.pos, to], vec![0.0, m])
+            (vec![pos, to], vec![0.0, m])
         } else {
             let key = (from_cell as u32, to_cell as u32);
-            if let Some(known) = self.routes_old.remove(&key) {
-                keep_route(
-                    &mut self.routes,
-                    &mut self.routes_old,
-                    key,
-                    known,
-                    cache_max,
-                );
-            }
-            let cached = match self.routes.get(&key) {
-                Some(known) => known.clone(),
-                None => {
-                    // Planned on the paths as last surveyed; with no worn ground the search can
-                    // assume off-trail walking everywhere and stays tight. Where people walk,
-                    // landmarks bound it more tightly still (M5a slice AL).
-                    // One region round all walked ground: landmarks per settlement's ground
-                    // (ADR-0028 §4) left walks between settlements unbounded and were slower
-                    // (M10a slice DO, measured), so the regions are the one walked area.
-                    let by_region = self.landmarks.get_or_insert_with(|| {
-                        let m = LANDMARK_MARGIN_CELLS;
-                        let regions: Vec<CellBox> = wear
-                            .walked_area()
-                            .into_iter()
-                            .map(|((x0, y0), (x1, y1))| {
-                                (
-                                    (x0.saturating_sub(m), y0.saturating_sub(m)),
-                                    (x1 + m, y1 + m),
-                                )
-                            })
-                            .collect();
-                        RegionLandmarks {
-                            wear_rev: wear.rev(),
-                            built: vec![None; regions.len()],
-                            regions,
-                        }
-                    });
-                    let width = ctx.map.width as usize;
-                    let (tx, ty) = (to_cell % width, to_cell / width);
-                    let region = by_region.regions.iter().position(|&((x0, y0), (x1, y1))| {
-                        (x0..=x1).contains(&tx) && (y0..=y1).contains(&ty)
-                    });
-                    let landmarks = region.map(|k| {
-                        let area = by_region.regions[k];
-                        &*by_region.built[k]
-                            .get_or_insert_with(|| {
-                                let trail = |c| wear.factor(c);
-                                let built = ctx.nav.landmarks(&ctx.map.elevation, &trail, area);
-                                (std::sync::Arc::new(built), ctx.nav.landmark_reach(area))
-                            })
-                            .0
-                    });
-                    let routed = ctx.nav.route_with(
-                        &ctx.map.elevation,
-                        (from_cell, to_cell),
-                        &|c| wear.factor(c),
-                        wear.max_factor(),
-                        ROUTE_BUDGET,
-                        landmarks,
-                    );
-                    let found = match routed {
-                        RouteResult::Found(route) => Some(std::sync::Arc::new(ctx.nav.straighten(
-                            &ctx.map.elevation,
-                            &route,
-                            &|c| wear.factor(c),
-                        ))),
-                        RouteResult::Unreachable | RouteResult::BudgetExhausted => None,
-                    };
-                    self.route_counts.1 += u64::from(self.routes.len() >= cache_max);
-                    keep_route(
-                        &mut self.routes,
-                        &mut self.routes_old,
-                        key,
-                        found.clone(),
-                        cache_max,
-                    );
-                    found
-                }
-            };
+            let cached = self.route_between(ctx, key, cache_max).0;
             let Some(route) = cached else {
                 return false;
             };
             let (pts, secs) = &*route;
             let mut pts = pts.clone();
             if let Some(first) = pts.first_mut() {
-                *first = p.pos;
+                *first = pos;
             }
             if let Some(last) = pts.last_mut() {
                 *last = to;
@@ -5601,19 +7600,43 @@ impl Population {
         let duration = minutes.last().copied().unwrap_or(0.0).ceil().max(1.0);
         // A crossing on the way is stepped onto, and one that gives way under them stops the
         // walk; the streams it wades are their household's to remember (M5c slice AW).
-        let (who, household) = (p.id, p.household);
-        let nav = ctx.nav;
-        let along = civ_land::paths::cells_along_by(
-            &points,
-            ctx.map.cell_size_m,
-            ctx.map.width,
-            ctx.map.height,
-            |a, b| crossings::better_corner(nav, a, b),
-        );
+        let (nav, map) = (ctx.nav, ctx.map);
+        // Kept for a walk along a route (most are walked again from and to the very same
+        // points); one within a cell is traced afresh each time.
+        let along: Arc<[u32]> = if from_cell == to_cell {
+            civ_land::paths::cells_along_by(
+                &points,
+                map.cell_size_m,
+                map.width,
+                map.height,
+                |a, b| crossings::better_corner(nav, a, b),
+            )
+            .into()
+        } else {
+            let key = (from_cell as u32, to_cell as u32);
+            WalkTrace::along(&mut self.traces, key, &points, (map, nav), cache_max)
+        };
         if !ctx.land.crossings.list.is_empty() && !self.step_on(ctx, who, &along) {
             return false;
         }
         self.wade(ctx, household, &along);
+        // A carrier on a move house walks at the move's effort, and one carried at rest (the
+        // giving-up brief §3.4).
+        let par = self
+            .moving_par(ctx, who, household)
+            .unwrap_or(params.energy.walk_par);
+        // The map's edge, if the walk comes within sight of it (the giving-up brief §3.5).
+        if let Some(edge) = self.edge_in_sight(ctx, &points) {
+            self.known_places.learn_exit(
+                household,
+                edge,
+                now.day_index(),
+                crate::places::ExitHow::Walked,
+                None,
+                ctx.map.width,
+                giving_up::exit_radius_cells(ctx),
+            );
+        }
         let Some(p) = self.people.get_mut(h) else {
             return false;
         };
@@ -5630,7 +7653,7 @@ impl Population {
             afloat: false,
         };
         settle(p, now, params);
-        p.burn_kcal_min = burn_rate(p, now, params, params.energy.walk_par);
+        p.burn_kcal_min = burn_rate(p, now, params, par);
         p.asleep = false;
         p.company = 0.0;
         p.trip = Some(trip);
@@ -5642,7 +7665,6 @@ impl Population {
         self.count_going(ctx, h);
         // Its first bottleneck, if it passes one (M8b slice CN).
         if !ctx.land.crossings.list.is_empty() || !ctx.land.enclosures.list.is_empty() {
-            self.facilities_now(ctx);
             self.schedule_pass(ctx, h, 0.0, None);
         }
         if let Some((household, points)) = seen {
@@ -5755,6 +7777,7 @@ impl Population {
             Some(
                 Behavior::Gather
                 | Behavior::Dig
+                | Behavior::Pick
                 | Behavior::FetchWater
                 | Behavior::Farm
                 | Behavior::Ask
@@ -5786,7 +7809,8 @@ impl Population {
                 | Behavior::Salvage
                 | Behavior::Band,
             ) => (def_par, false, 0.0),
-            None => (params.energy.idle_par, false, 0.0),
+            // A moving household's members waiting on the move stand about.
+            Some(Behavior::Move) | None => (params.energy.idle_par, false, 0.0),
         };
         p.burn_kcal_min = burn_rate(p, now, params, par);
         p.asleep = asleep;
@@ -5829,6 +7853,8 @@ impl Population {
             p.act.step_started,
             p.household,
         );
+        // Where they stand: at a work step, the place they walked to.
+        let at = p.pos;
         // The technique the work needs, found before the work changes what it is aimed at.
         let technique = match (step, def.as_ref()) {
             (Some(Step::Work { .. }), Some(d)) => self.technique_for(ctx, d, act_target, household),
@@ -5842,8 +7868,8 @@ impl Population {
                 p.pos = to;
                 if let Some(trip) = p.trip.take() {
                     let map = ctx.map;
-                    let mut cells =
-                        cells_along(&trip.points, map.cell_size_m, map.width, map.height);
+                    // As traced when it set off, unless its vertices have changed since.
+                    let mut cells = WalkTrace::plain(&self.traces, map, &trip.points);
                     cells.retain(|&c| map.water[c as usize] == WATER_LAND);
                     ctx.land
                         .wear
@@ -5852,6 +7878,10 @@ impl Population {
                         .ways
                         .walked(&cells, now.day_index(), civ_land::ways::WALK);
                     self.look_for_deposits(ctx, who, household, &trip.points);
+                    // The ground any walk crossed has been looked over (ADR-0043 §2; §8 19,
+                    // eleventh: every walk finds the bodies showing beside it, so an errand looks
+                    // over its ground as a walk out to look for one does).
+                    self.look_over(map, household, &cells, now.day_index());
                 }
             }
             Some(Step::Work { minutes }) => match def.as_ref().map(|d| d.behavior) {
@@ -5881,8 +7911,36 @@ impl Population {
                         p.carrying.good = Some(res.good as u16);
                         p.carrying.kg = (kept * res.unit_kg) as f32;
                         let (hh_id, kcal) = (p.household, kept * res.unit_kg);
+                        let able = reapers::could_earn(ctx.catalog, p.age_years(now));
                         let seen = (r as u16, patch, got, hours, now.day_index());
-                        self.remember_patch(hh_id, seen, res.renewal_days());
+                        // A stock that only falls is judged by what is left of it as they leave:
+                        // what as many hours more there would give them, as every return
+                        // remembered is theirs (ADR-0043 §1).
+                        let left = (!res.renews()).then(|| {
+                            ctx.land
+                                .yield_around(ctx.land_params, r, patch as usize, hours, eff)
+                        });
+                        self.remember_patch(hh_id, seen, left, res.memory_days());
+                        // What was gleaned, and whether by a household short of food (research
+                        // 08-22 §3, §5): for the record, it changes nothing.
+                        if res.reaped && kcal > 0.0 {
+                            let short = self
+                                .outlook(ctx, hh_id)
+                                .is_some_and(|o| o.held < o.year_need);
+                            self.order.gleaned.kg += kcal;
+                            if short {
+                                self.order.gleaned.short_kg += kcal;
+                            }
+                            // And by whom: one who could earn the harvest wage or not (§8 17,
+                            // fourth, slice 2), what a law keeping the stubble is weighed by.
+                            let half = params.places.use_half_life_days;
+                            self.order.glean(hh_id, able, kcal, now.day_index(), half);
+                            if able {
+                                self.margins.gleaned_able_kg += kcal;
+                            } else {
+                                self.margins.gleaned_other_kg += kcal;
+                            }
+                        }
                         // Who worked this place today (M5c slice AT): food got, kcal.
                         let kcal = ctx
                             .catalog
@@ -5890,6 +7948,8 @@ impl Population {
                             .get(res.good)
                             .map_or(0.0, |g| kcal * g.kcal_per_kg);
                         self.log_work(crate::uses::Place::Patch(patch), hh_id, who, now, kcal);
+                        // Where they shed while they gather (ADR-0021 §4).
+                        self.note_worked_ground(ctx, who, at, hours);
                     }
                 }
                 // Digging at a deposit's pit (M3b slice Q, ADR-0010 §2).
@@ -5932,6 +7992,14 @@ impl Population {
                         }
                         let place = crate::uses::Place::Deposit(deposit);
                         self.log_work(place, household, who, now, 0.0);
+                        // Where they shed while they dig (ADR-0021 §4).
+                        self.note_worked_ground(ctx, who, at, f64::from(minutes) / 60.0);
+                    }
+                }
+                // Picking over a heap or a tip (ADR-0044 §2).
+                Some(Behavior::Pick) => {
+                    if let Some(d) = def.as_ref() {
+                        self.pick_work(ctx, h, d, minutes);
                     }
                 }
                 Some(Behavior::FetchWater) => {
@@ -5961,6 +8029,8 @@ impl Population {
                         (target, step)
                     {
                         self.pull_down(ctx, who, building, minutes);
+                        // Where they shed while they fight a fire (ADR-0021 §4).
+                        self.note_worked_ground(ctx, who, at, f64::from(minutes) / 60.0);
                     }
                 }
                 Some(Behavior::Strip) => {
@@ -5970,6 +8040,8 @@ impl Population {
                         (target, step)
                     {
                         self.strip_roof(ctx, who, building, minutes);
+                        // Where they shed while they fight a fire (ADR-0021 §4).
+                        self.note_worked_ground(ctx, who, at, f64::from(minutes) / 60.0);
                     }
                 }
                 Some(Behavior::Salvage) => {
@@ -5980,6 +8052,8 @@ impl Population {
                         && step_at <= 1
                     {
                         self.salvage(ctx, who, household, building);
+                        // Where they shed while they fight a fire (ADR-0021 §4).
+                        self.note_worked_ground(ctx, who, at, f64::from(minutes) / 60.0);
                     }
                 }
                 Some(Behavior::Douse) => {
@@ -5992,6 +8066,8 @@ impl Population {
                         } else {
                             self.throw_water(ctx, h, who, building);
                         }
+                        // Where they shed while they fight a fire (ADR-0021 §4).
+                        self.note_worked_ground(ctx, who, at, f64::from(minutes) / 60.0);
                     }
                 }
                 Some(Behavior::Farm) => {
@@ -6002,6 +8078,8 @@ impl Population {
                         let hours = f64::from(minutes) / 60.0 * eff;
                         let (who, household) = (p.id, p.household);
                         self.field_work(ctx, who, household, field, task, hours);
+                        // Where they shed while they work (ADR-0021 §4).
+                        self.note_worked(ctx, who, field, f64::from(minutes) / 60.0);
                     }
                 }
                 // A session taught or studied, tallied for midnight (M10c slice EB, second part).
@@ -6009,6 +8087,8 @@ impl Population {
                     if let Target::Technique(t) = p.act.target {
                         let who = p.id;
                         crate::knowledge::tally(&mut self.taught, who, t, minutes as f32);
+                        // Where they shed while they do it, away from home (ADR-0021 §4).
+                        self.note_worked_ground(ctx, who, at, f64::from(minutes) / 60.0);
                     }
                 }
                 Some(Behavior::Study) => {
@@ -6016,6 +8096,8 @@ impl Population {
                         let who = p.id;
                         crate::knowledge::tally(&mut self.studied, who, t, minutes as f32);
                         self.pay_study_fee(ctx, who, t);
+                        // Where they shed while they do it, away from home (ADR-0021 §4).
+                        self.note_worked_ground(ctx, who, at, f64::from(minutes) / 60.0);
                     }
                 }
                 // A record written toward, or read (M10c slice EC).
@@ -6023,12 +8105,16 @@ impl Population {
                     if let Target::Technique(t) = p.act.target {
                         let who = p.id;
                         self.finish_write(ctx, who, t, f64::from(minutes));
+                        // Where they shed while they do it, away from home (ADR-0021 §4).
+                        self.note_worked_ground(ctx, who, at, f64::from(minutes) / 60.0);
                     }
                 }
                 Some(Behavior::Read) => {
                     if let Target::Technique(t) = p.act.target {
                         let who = p.id;
                         self.finish_read(ctx, who, t, f64::from(minutes));
+                        // Where they shed while they do it, away from home (ADR-0021 §4).
+                        self.note_worked_ground(ctx, who, at, f64::from(minutes) / 60.0);
                     }
                 }
                 // A call left at a carer's door (M10c slice DZ, second part).
@@ -6090,6 +8176,8 @@ impl Population {
                         let hours = f64::from(minutes) / 60.0 * eff;
                         let (who, household) = (p.id, p.household);
                         self.build_work(ctx, (h, who), household, building, hours);
+                        // Where they shed while they build (ADR-0021 §4).
+                        self.note_worked_ground(ctx, who, at, f64::from(minutes) / 60.0);
                     }
                 }
                 Some(Behavior::Bridge) => {
@@ -6099,6 +8187,8 @@ impl Population {
                         let hours = f64::from(minutes) / 60.0 * eff;
                         let (who, household) = (p.id, p.household);
                         self.crossing_work(ctx, (h, who), household, crossing, hours);
+                        // Where they shed while they build a crossing (ADR-0021 §4).
+                        self.note_worked_ground(ctx, who, at, f64::from(minutes) / 60.0);
                     }
                 }
                 Some(Behavior::Raise) => {
@@ -6108,6 +8198,8 @@ impl Population {
                         let hours = f64::from(minutes) / 60.0 * eff;
                         let household = p.household;
                         self.raise_work(ctx, household, building, hours);
+                        // Where they shed while they raise a building (ADR-0021 §4).
+                        self.note_worked_ground(ctx, who, at, f64::from(minutes) / 60.0);
                     }
                 }
                 Some(Behavior::Way) => {
@@ -6117,6 +8209,8 @@ impl Population {
                         let hours = f64::from(minutes) / 60.0 * eff;
                         let household = p.household;
                         self.way_work(ctx, household, way, hours);
+                        // Where they shed while they work on it (ADR-0021 §4).
+                        self.note_worked_ground(ctx, who, at, f64::from(minutes) / 60.0);
                     }
                 }
                 Some(Behavior::Boat | Behavior::Cart) => {
@@ -6126,6 +8220,8 @@ impl Population {
                         let hours = f64::from(minutes) / 60.0 * eff;
                         let (who, household) = (p.id, p.household);
                         self.boat_work(ctx, (h, who), household, boat, hours);
+                        // Where they shed while they make a boat or cart (ADR-0021 §4).
+                        self.note_worked_ground(ctx, who, at, f64::from(minutes) / 60.0);
                     }
                 }
                 Some(Behavior::Well) => {
@@ -6135,6 +8231,8 @@ impl Population {
                         let hours = f64::from(minutes) / 60.0 * eff;
                         let (who, household) = (p.id, p.household);
                         self.well_work(ctx, (h, who), household, well, hours);
+                        // Where they shed while they dig a well (ADR-0021 §4).
+                        self.note_worked_ground(ctx, who, at, f64::from(minutes) / 60.0);
                     }
                 }
                 Some(Behavior::Levee) => {
@@ -6144,6 +8242,8 @@ impl Population {
                         let hours = f64::from(minutes) / 60.0 * eff;
                         let (who, household) = (p.id, p.household);
                         self.levee_work(ctx, (h, who), household, bank, hours);
+                        // Where they shed while they raise a bank (ADR-0021 §4).
+                        self.note_worked_ground(ctx, who, at, f64::from(minutes) / 60.0);
                     }
                 }
                 Some(Behavior::Palisade) => {
@@ -6153,6 +8253,8 @@ impl Population {
                         let hours = f64::from(minutes) / 60.0 * eff;
                         let (who, household) = (p.id, p.household);
                         self.enclosure_work(ctx, who, household, enclosure, hours);
+                        // Where they shed while they raise a palisade (ADR-0021 §4).
+                        self.note_worked_ground(ctx, who, at, f64::from(minutes) / 60.0);
                     }
                 }
                 Some(Behavior::Ditch) => {
@@ -6162,18 +8264,31 @@ impl Population {
                         let hours = f64::from(minutes) / 60.0 * eff;
                         let (who, household) = (p.id, p.household);
                         self.ditch_work(ctx, who, household, ditch, hours);
+                        // Where they shed while they dig a ditch (ADR-0021 §4).
+                        self.note_worked_ground(ctx, who, at, f64::from(minutes) / 60.0);
                     }
                 }
                 Some(Behavior::Mill) => {
                     if let Target::Mill(mill) = p.act.target {
                         self.mill_grind(ctx, h, mill, minutes);
+                        // Where they shed while they grind at a mill (ADR-0021 §4).
+                        self.note_worked_ground(ctx, who, at, f64::from(minutes) / 60.0);
                     }
                 }
-                Some(Behavior::Hire) => {
-                    if let Target::Firm(firm) = p.act.target {
+                Some(Behavior::Hire) => match p.act.target {
+                    Target::Firm(firm) => {
                         self.hired_work(ctx, h, firm, minutes);
+                        // Where they shed while they work for a firm (ADR-0021 §4).
+                        self.note_worked_ground(ctx, who, at, f64::from(minutes) / 60.0);
                     }
-                }
+                    // Reaping another household's field for hire (§8 17, fourth).
+                    Target::Field(field) => {
+                        self.hired_reaping(ctx, h, field, minutes);
+                        // Where they shed while they work (ADR-0021 §4).
+                        self.note_worked(ctx, who, field, f64::from(minutes) / 60.0);
+                    }
+                    _ => {}
+                },
                 Some(Behavior::Tend) => {
                     // At home, or at close kin's home (M10c slice DZ), or at the sickhouse (M10c
                     // slice EE, fourth part).
@@ -6193,6 +8308,8 @@ impl Population {
                             Target::Firm(firm) => self.firm_make(ctx, h, d, minutes, firm),
                             _ => self.make_work(ctx, h, d, minutes),
                         }
+                        // Where they shed while they make (ADR-0021 §4): nothing kept at home.
+                        self.note_worked_ground(ctx, who, at, f64::from(minutes) / 60.0);
                     }
                 }
                 _ => {}
@@ -6268,7 +8385,17 @@ impl Population {
                 | Behavior::Take => {
                     self.view_counts.2 += 1;
                     if ctx.approx.views_by_party {
-                        self.views_moved(household, act_target);
+                        // Reaping for hire moves grain from the field's household.
+                        let with = match act_target {
+                            Target::Field(f) => ctx
+                                .land
+                                .fields
+                                .iter()
+                                .find(|x| x.id == f)
+                                .map_or(act_target, |x| Target::Household(x.household)),
+                            t => t,
+                        };
+                        self.views_moved(household, with);
                     } else {
                         self.views.clear();
                     }
@@ -6304,7 +8431,20 @@ impl Population {
         }
     }
 
-    /// Wears `tools` of `household` by `hours` of use.
+    /// [`Population::wear_tools`]: for tests.
+    #[doc(hidden)]
+    pub fn wear_tools_for_tests(
+        &mut self,
+        ctx: &Ctx,
+        household: PermanentId,
+        tools: &[usize],
+        hours: f64,
+    ) {
+        self.wear_tools(ctx, household, tools, hours);
+    }
+
+    /// Wears `tools` of `household` by `hours` of use; what the share worn leaves goes on its
+    /// heap (ADR-0044 §1).
     fn wear_tools(&mut self, ctx: &Ctx, household: PermanentId, tools: &[usize], hours: f64) {
         let (now, params, goods) = (ctx.now, ctx.params, &ctx.catalog.goods);
         let Some(x) = self
@@ -6318,7 +8458,9 @@ impl Population {
         x.settle_stores(now, goods, &|d| fuel_per_day(params, members, d));
         x.stores.resize(goods.len(), 0.0);
         let before = x.stores.clone();
-        make::wear(&mut x.stores, goods, tools, hours);
+        for (g, kg) in make::wear(&mut x.stores, goods, tools, hours) {
+            x.midden.discard(g, kg);
+        }
         x.flows
             .add_changes(&before, &x.stores, Flow::Made, Flow::Worn);
     }
@@ -6345,13 +8487,14 @@ impl Population {
     /// in hunger, and never the seed for the ground already cropped), the recipe's tools worn by
     /// the time worked, and their skill practised.
     /// Whether a lamp burns for work at household `household`'s home at `now` (M10b slice DU):
-    /// it holds a whole lamp and its fuel, or its burners are lit by gas (`gas`, M10b slice DY),
-    /// it is dark, and one of its members awake at home is at work kept to daylight.
+    /// it holds a whole lamp and its fuel, or its burners are lit by gas (M10b slice DY) or its
+    /// home by the wire (M11a) on `land`, it is dark, and one of its members awake at home is at
+    /// work kept to daylight.
     pub fn lamp_lit_home(
         &self,
         catalog: &crate::params::Catalog,
         params: &PeopleParams,
-        gas: &civ_land::gas::Gas,
+        land: &civ_land::Land,
         now: SimTime,
         household: PermanentId,
     ) -> bool {
@@ -6360,7 +8503,9 @@ impl Population {
         };
         let t = now.minutes() as f64;
         dark_at(params, now)
-            && (lamp_of(&catalog.goods, &x.stores).is_some() || gas.lit(household, now.minutes()))
+            && (lamp_of(&catalog.goods, &x.stores).is_some()
+                || land.gas.lit(household, now.minutes())
+                || land.wires.lit(household, now.minutes()))
             && x.members.iter().any(|&m| {
                 self.person(m).is_some_and(|q| {
                     let at = q.position_at(t);
@@ -6377,7 +8522,7 @@ impl Population {
         &self,
         catalog: &crate::params::Catalog,
         params: &PeopleParams,
-        gas: &civ_land::gas::Gas,
+        land: &civ_land::Land,
         now: SimTime,
     ) -> usize {
         if self.order.lamp_first_lit.is_none() || !dark_at(params, now) {
@@ -6385,7 +8530,7 @@ impl Population {
         }
         self.households
             .iter()
-            .filter(|(_, x)| self.lamp_lit_home(catalog, params, gas, now, x.id))
+            .filter(|(_, x)| self.lamp_lit_home(catalog, params, land, now, x.id))
             .count()
     }
 
@@ -6407,8 +8552,11 @@ impl Population {
             * def.rate;
         let quality = skill.map_or(1.0, |(_, s)| interpolate(&s.quality, level));
         let reserve_ok = may_eat_reserve(p, now, params);
-        let protected =
-            farm::protected_seed(self.fields_of(ctx.land, household), &ctx.catalog.crops);
+        let protected = if reserve_ok {
+            self.protected_seed_of(ctx, household)
+        } else {
+            None
+        };
         let hours = f64::from(minutes) / 60.0;
         let mut units = make::units_in(recipe, f64::from(minutes), speed);
         // A powered recipe makes no more than its household's installations deliver over the
@@ -6447,7 +8595,9 @@ impl Population {
                 x.settle_stores(now, goods, &|d| fuel_per_day(params, members, d));
                 x.stores.resize(goods.len(), 0.0);
                 let before = x.stores.clone();
-                make::wear(&mut x.stores, goods, &recipe.tools, hours);
+                for (g, kg) in make::wear(&mut x.stores, goods, &recipe.tools, hours) {
+                    x.midden.discard(g, kg);
+                }
                 x.flows
                     .add_changes(&before, &x.stores, Flow::Made, Flow::Worn);
             }
@@ -6458,6 +8608,34 @@ impl Population {
             return;
         }
         let mut lit = None;
+        // Food made by someone shedding carries what they passed to it (ADR-0045 slice 2): what
+        // was made, kept only while they shed.
+        let who = self.people.get(h).map(|p| p.id);
+        let sheds = ctx.land_params.contamination.food_share > 0.0
+            && who.is_some_and(|w| self.sheds_by_water(ctx, w));
+        let mut made: Vec<(usize, f64)> = Vec::new();
+        // The hearth's days of each fuel are set aside from a recipe that makes no food, as its
+        // choosing kept them (research 08-23 §6): what the session may burn is what lies beyond.
+        let hearth_kept: Vec<f64> = if recipe
+            .outputs
+            .first()
+            .and_then(|&(g, _)| goods.get(g))
+            .is_some_and(|g| g.purpose != GoodUse::Food)
+        {
+            let members = self
+                .hh_index
+                .get(&household)
+                .and_then(|&hd| self.households.get(hd))
+                .map(|x| x.members.clone())
+                .unwrap_or_default();
+            let fuel_day = fuel_per_day(params, members.len(), now.day_index());
+            let knows = |t: usize| self.household_knows(&members, t);
+            (0..goods.len())
+                .map(|g| market::hearth_keep(params, goods, g, fuel_day, &knows))
+                .collect()
+        } else {
+            Vec::new()
+        };
         if let Some(x) = self
             .hh_index
             .get(&household)
@@ -6467,6 +8645,15 @@ impl Population {
             x.settle_stores(now, goods, &|d| fuel_per_day(params, members, d));
             x.stores.resize(goods.len(), 0.0);
             let before = x.stores.clone();
+            let aside: Vec<f64> = hearth_kept
+                .iter()
+                .zip(x.stores.iter_mut())
+                .map(|(&keep, kg)| {
+                    let a = kg.max(0.0).min(keep);
+                    *kg -= a;
+                    a
+                })
+                .collect();
             match def.recipe.filter(|_| recipe.elapsed_days > 0.0) {
                 // A batch (M10a slice DP, ADR-0033 §2): open those of this recipe whose days are
                 // past, and start another unless one is still under way.
@@ -6513,10 +8700,24 @@ impl Population {
                     );
                 }
             }
+            for (kg, a) in x.stores.iter_mut().zip(&aside) {
+                *kg += a;
+            }
             x.flows
                 .add_changes(&before, &x.stores, Flow::Made, Flow::Used);
+            if sheds {
+                made = before
+                    .iter()
+                    .zip(&x.stores)
+                    .enumerate()
+                    .filter(|(_, (b, a))| *a > *b)
+                    .map(|(g, (b, a))| (g, a - b))
+                    .collect();
+            }
             let before = x.stores.clone();
-            make::wear(&mut x.stores, goods, &recipe.tools, hours);
+            for (g, kg) in make::wear(&mut x.stores, goods, &recipe.tools, hours) {
+                x.midden.discard(g, kg);
+            }
             x.flows
                 .add_changes(&before, &x.stores, Flow::Made, Flow::Worn);
             // Gas made beyond its holders' room goes to the air (M10b slice DY, ADR-0034 §8).
@@ -6528,7 +8729,10 @@ impl Population {
             if def.daylight_only {
                 let end = self.enact_end.unwrap_or(now);
                 let dark_h = dark_minutes(params, end, minutes) / 60.0;
-                if dark_h > 0.0 && ctx.land.gas.lit(household, end.minutes() - 1) {
+                if dark_h > 0.0
+                    && (ctx.land.gas.lit(household, end.minutes() - 1)
+                        || ctx.land.wires.lit(household, end.minutes() - 1))
+                {
                     // Burners lit by gas burn none of the household's fuel: it came by the main
                     // (M10b slice DY).
                     lit = Some(end);
@@ -6541,7 +8745,9 @@ impl Population {
                     x.flows
                         .add_changes(&before, &x.stores, Flow::Made, Flow::Used);
                     let before = x.stores.clone();
-                    make::wear(&mut x.stores, goods, &[lamp], dark_h);
+                    for (g, kg) in make::wear(&mut x.stores, goods, &[lamp], dark_h) {
+                        x.midden.discard(g, kg);
+                    }
                     x.flows
                         .add_changes(&before, &x.stores, Flow::Made, Flow::Worn);
                 }
@@ -6551,6 +8757,9 @@ impl Population {
         // sight where no lamp's light falls (ADR-0034 §9).
         if self.order.lamp_first_lit.is_none() {
             self.order.lamp_first_lit = lit;
+        }
+        if let (true, Some(who)) = (!made.is_empty(), who) {
+            self.food_made(ctx, who, household, &made, hours);
         }
         if let (Some((k, s)), Some(p)) = (skill, self.people.get_mut(h)) {
             let next = s.practised(p.skill(k), hours);
@@ -6570,17 +8779,9 @@ impl Population {
         who: PermanentId,
         now: SimTime,
     ) {
-        let patch = ctx.land.patches.of_cell(cell as usize, ctx.map.width);
-        let aq = &ctx.land.water.aquifer;
-        let spring = aq.stage.get(patch).is_some_and(Option::is_none)
-            && aq
-                .seep
-                .get(patch)
-                .copied()
-                .flatten()
-                .is_some_and(|(c, _)| c == cell);
+        let spring = spring_patch(ctx, cell);
         let litres = ctx.params.household.carry_water_l;
-        if spring {
+        if let Some(patch) = spring {
             self.spring_draws
                 .draw(now.day_index(), patch as u32, litres);
             self.water_draws.springs += 1;
@@ -6588,7 +8789,7 @@ impl Population {
             self.water_draws.banks += 1;
         }
         self.water_draws.litres += litres;
-        if !spring {
+        if spring.is_none() {
             self.drew_load_from_reach(ctx, cell, household, litres);
         }
         self.log_work(crate::uses::Place::Source(cell), household, who, now, 0.0);
@@ -6622,23 +8823,25 @@ impl Population {
                 .binary_search(&crate::uses::Place::Source(cell))
                 .is_ok()
         };
-        let chosen = self.water_source_among(ctx, home, x, &shunned);
+        let chosen = self.water_source_among(ctx, home, x, who, &shunned);
         if chosen.is_none() && !suspect.is_empty() {
-            return self.water_source_among(ctx, home, x, &|_| false);
+            return self.water_source_among(ctx, home, x, who, &|_| false);
         }
         chosen
     }
 
-    /// [`Self::water_source`] among the sources `shunned` does not pass over.
+    /// [`Self::water_source`] among the sources `shunned` does not pass over, for `who` (whose own
+    /// load is not counted among those promised at a spring).
     fn water_source_among(
         &self,
         ctx: &Ctx,
         home: Option<&HomeField>,
         x: Option<(&Household, bool)>,
+        who: Option<PermanentId>,
         shunned: &dyn Fn(u32) -> bool,
     ) -> Option<WaterOption> {
         let other = home
-            .and_then(|home| self.spring_or_bank(ctx, home, shunned))
+            .and_then(|home| self.spring_or_bank(ctx, home, who, shunned))
             .filter(|o| !shunned(o.cell));
         let bound = other.map_or(f64::INFINITY, |o| 2.0 * o.walk_min);
         let well = x.and_then(|(x, short)| self.well_option(ctx, x, short, bound, shunned));
@@ -6651,16 +8854,17 @@ impl Population {
     }
 
     /// The nearest spring that flows, has a load left today and is not `shunned`, if one is
-    /// nearer than the river or lake, else the river or lake, from `home`.
+    /// nearer than the river or lake, else the river or lake, from `home`. A load is left when
+    /// what flows to the spring today, less what has been drawn there and the loads promised to
+    /// those on their way to draw there ([`Self::loads_promised`]; `who`'s own not among them),
+    /// is a load at least: those who set off together do not all count on its last load.
     fn spring_or_bank(
         &self,
         ctx: &Ctx,
         home: &HomeField,
+        who: Option<PermanentId>,
         shunned: &dyn Fn(u32) -> bool,
     ) -> Option<WaterOption> {
-        let (water, params) = (&ctx.land.water, &ctx.land_params.water);
-        let carry = ctx.params.household.carry_water_l;
-        let day = ctx.now.day_index();
         let option = |cell: u32, s: f32| WaterOption {
             cell,
             walk_min: f64::from(s) / 60.0,
@@ -6672,10 +8876,7 @@ impl Population {
             if shunned(cell) {
                 continue;
             }
-            let Some(spring) = water.spring_at(params, patch as usize) else {
-                continue;
-            };
-            if spring.flow_m3_day * 1000.0 - self.spring_draws.drawn(day, patch) >= carry {
+            if self.spring_has_load(ctx, patch, cell, who) {
                 return Some(option(cell, s));
             }
         }
@@ -6686,6 +8887,163 @@ impl Population {
             .find(|&(cell, _)| !shunned(cell))
             .or(home.water)
             .map(|(cell, s)| option(cell, s))
+    }
+
+    /// Whether the spring of `patch`, rising at `cell`, flows today and has a load left for
+    /// `who` ([`Self::spring_or_bank`]): what flows to it, less what has been drawn there and the
+    /// loads promised to those on their way ([`Self::loads_promised`]), is a load at least.
+    fn spring_has_load(&self, ctx: &Ctx, patch: u32, cell: u32, who: Option<PermanentId>) -> bool {
+        let Some(spring) = ctx
+            .land
+            .water
+            .spring_at(&ctx.land_params.water, patch as usize)
+        else {
+            return false;
+        };
+        let carry = ctx.params.household.carry_water_l;
+        let left =
+            spring.flow_m3_day * 1000.0 - self.spring_draws.drawn(ctx.now.day_index(), patch);
+        left >= carry && left - carry * self.loads_promised(ctx, cell, who) as f64 >= carry
+    }
+
+    /// Whether `target` is the water at a spring that has no load left today for `who`
+    /// ([`Self::spring_has_load`]): one that flows no longer, or is drawn and promised for the day.
+    pub(super) fn spring_spent(&self, ctx: &Ctx, target: Target, who: Option<PermanentId>) -> bool {
+        let Target::Water(cell) = target else {
+            return false;
+        };
+        spring_patch(ctx, cell)
+            .is_some_and(|patch| !self.spring_has_load(ctx, patch as u32, cell, who))
+    }
+
+    /// Loads promised at the spring at `cell`: the people but `except` on their way to draw a
+    /// load there whose draw is not yet done ([`draw_ahead`]). Counted afresh from people's
+    /// activities, which a save keeps, so a world saved while they are on their way and loaded
+    /// counts the same.
+    ///
+    /// Read from the day's list of those who may be on their way ([`WaterTrips`]), made from all
+    /// the people at the first read of the day and added to as activities are taken up: everyone
+    /// on their way to draw at `cell` is on it (an activity aimed at a draw is only ever begun by
+    /// [`Self::take_up`], or loaded, or brought by a person added, after which the list is made
+    /// again), so keeping those of it whose activity is still on its way there counts what a scan
+    /// of everyone would (in a build with debug assertions, each count is checked against that
+    /// scan).
+    fn loads_promised(&self, ctx: &Ctx, cell: u32, except: Option<PermanentId>) -> usize {
+        let count = self.loads_promised_kept(ctx, cell, except);
+        debug_assert_eq!(
+            count,
+            self.loads_promised_scan(ctx, cell, except),
+            "the loads promised at cell {cell} kept differ from those counted afresh"
+        );
+        count
+    }
+
+    /// [`Self::loads_promised`] read from the day's list ([`WaterTrips`]), made from all the
+    /// people when it is not of today.
+    fn loads_promised_kept(&self, ctx: &Ctx, cell: u32, except: Option<PermanentId>) -> usize {
+        let day = ctx.now.day_index();
+        // A poisoned lock still holds only people who may be on their way.
+        let mut trips = self
+            .water_trips
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if trips.day != Some(day) {
+            trips.at.clear();
+            for (h, p) in self.people.iter() {
+                if let Some(c) = draw_ahead(&p.act, ctx.catalog) {
+                    trips.at.entry(c).or_default().push(h);
+                }
+            }
+            trips.day = Some(day);
+        }
+        let on_the_way = |h: &Handle<Person>| {
+            self.people
+                .get(*h)
+                .filter(|p| draw_ahead(&p.act, ctx.catalog) == Some(cell))
+        };
+        trips.at.get_mut(&cell).map_or(0, |list| {
+            list.retain(|h| on_the_way(h).is_some());
+            list.iter()
+                .filter(|h| on_the_way(h).is_some_and(|p| Some(p.id) != except))
+                .count()
+        })
+    }
+
+    /// [`Self::loads_promised`] counted afresh from every person's activity: what the day's
+    /// list must give.
+    fn loads_promised_scan(&self, ctx: &Ctx, cell: u32, except: Option<PermanentId>) -> usize {
+        self.people
+            .iter()
+            .filter(|(_, p)| Some(p.id) != except && draw_ahead(&p.act, ctx.catalog) == Some(cell))
+            .count()
+    }
+
+    /// Every cell someone is on their way to draw water at, or the day's list holds, with the
+    /// loads promised there read from the list and counted afresh (tests): `(cell, kept,
+    /// counted)`, in cell order.
+    #[doc(hidden)]
+    pub fn loads_promised_for_tests(&self, ctx: &Ctx) -> Vec<(u32, usize, usize)> {
+        let mut cells: BTreeSet<u32> = self
+            .people
+            .iter()
+            .filter_map(|(_, p)| draw_ahead(&p.act, ctx.catalog))
+            .collect();
+        cells.extend(
+            self.water_trips
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .at
+                .keys()
+                .copied(),
+        );
+        cells
+            .into_iter()
+            .map(|c| {
+                let kept = self.loads_promised_kept(ctx, c, None);
+                (c, kept, self.loads_promised_scan(ctx, c, None))
+            })
+            .collect()
+    }
+
+    /// `id` decides again now, whatever they were doing, as an interruption has them do (tests).
+    #[doc(hidden)]
+    pub fn decide_now_for_tests(&mut self, ctx: &mut Ctx, id: PermanentId) {
+        if let Some(&h) = self.index.get(&id) {
+            self.decide(ctx, h, 0);
+        }
+    }
+
+    /// Notes that person `h`, whose activity has just been taken up, may be on their way to draw
+    /// water ([`Self::loads_promised`]).
+    fn note_water_trip(&mut self, ctx: &Ctx, h: Handle<Person>) {
+        let Some(cell) = self
+            .people
+            .get(h)
+            .and_then(|p| draw_ahead(&p.act, ctx.catalog))
+        else {
+            return;
+        };
+        let trips = self
+            .water_trips
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if trips.day.is_some() {
+            let list = trips.at.entry(cell).or_default();
+            if !list.contains(&h) {
+                list.push(h);
+            }
+        }
+    }
+
+    /// Lets go of the day's list of those on their way to draw water: it is made again from all
+    /// the people when next read.
+    fn forget_water_trips(&mut self) {
+        let trips = self
+            .water_trips
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        trips.day = None;
+        trips.at.clear();
     }
 
     fn log_work(
@@ -6709,13 +9067,16 @@ impl Population {
         });
     }
 
-    /// Records what a trip found at a place: `(resource, place, units, hours, day)`. Households of a
-    /// settlement share what they learn (they talk at the hearth), so every one of them remembers
-    /// it; what has faded to almost nothing is dropped.
+    /// Records what a trip found at a place: `(resource, place, units, hours, day)`, and for a
+    /// stock that only falls, `left`, what as many hours more there would have given as they left
+    /// it, which replaces what was seen before (ADR-0043 §1). Households of a settlement share
+    /// what they learn (they talk at the hearth), so every one of them remembers it; what has
+    /// faded to almost nothing is dropped.
     fn remember_patch(
         &mut self,
         household: PermanentId,
         (resource, patch, units, hours, day): (u16, u32, f64, f64, i64),
+        left: Option<f64>,
         renewal_days: f64,
     ) {
         let settlement = self.household(household).and_then(|h| h.settlement);
@@ -6736,7 +9097,10 @@ impl Population {
                 .iter_mut()
                 .find(|k| k.resource == resource && k.patch == patch)
             {
-                Some(k) => k.observe(units, hours, day, renewal_days),
+                Some(k) => match left {
+                    Some(l) => k.saw_left(units, l, hours, day),
+                    None => k.observe(units, hours, day, renewal_days),
+                },
                 None => {
                     let mut k = KnownPatch {
                         resource,
@@ -6745,7 +9109,10 @@ impl Population {
                         hours: 0.0,
                         seen_day: day,
                     };
-                    k.observe(units, hours, day, renewal_days);
+                    match left {
+                        Some(l) => k.saw_left(units, l, hours, day),
+                        None => k.observe(units, hours, day, renewal_days),
+                    }
                     hh.known.push(k);
                 }
             }
@@ -6784,12 +9151,46 @@ impl Population {
         };
         let spare = spare_food_kcal(g, now, params, goods);
         let need = t.members.len() as f64 * params.household.daily_kcal_per_person;
-        let held = stock_kcal(&stores_now(t, now, params, goods), goods);
+        let theirs = stores_now(t, now, params, goods);
+        let held = stock_kcal(&theirs, goods);
         let mut want = spare.min((params.household.food_target_days * need - held).max(0.0));
-        if want <= 0.0 {
+        // A household whose food waits on a fire is given fuel it can spare, toward its hearth's
+        // days of it, before any food.
+        let mut fire = self
+            .fire_wanted_kg(ctx, t, &theirs)
+            .min(spare_fuel_kg(g, now, params, goods));
+        if want <= 0.0 && fire <= 0.0 {
             return;
         }
         let stores = stores_now(g, now, params, goods);
+        let mut carry = params.household.carry_kg;
+        let mut legs = Vec::new();
+        // Fuel its hearth burns as it is (firewood), by heat.
+        for i in (0..goods.len()).filter(|&i| {
+            goods[i].purpose == GoodUse::Fuel && goods[i].fuel.is_none_or(|f| f.technique.is_none())
+        }) {
+            if fire <= 0.0 || carry <= 0.0 {
+                break;
+            }
+            let ratio = crate::params::fuel_ratio(goods, i);
+            if ratio <= 0.0 {
+                continue;
+            }
+            let kg = (fire / ratio)
+                .min(stores.get(i).copied().unwrap_or(0.0).max(0.0))
+                .min(carry);
+            if kg <= 0.0 {
+                continue;
+            }
+            legs.push(Leg {
+                from: giver,
+                to,
+                good: i,
+                amount: kg,
+            });
+            carry -= kg;
+            fire -= kg * ratio;
+        }
         let mut order: Vec<usize> = (0..goods.len())
             .filter(|&i| {
                 goods[i].purpose == GoodUse::Food
@@ -6802,8 +9203,6 @@ impl Population {
             _ => f64::INFINITY,
         };
         order.sort_by(|&a, &b| keeps(a).total_cmp(&keeps(b)).then(a.cmp(&b)));
-        let mut carry = params.household.carry_kg;
-        let mut legs = Vec::new();
         for i in order {
             if want <= 0.0 || carry <= 0.0 {
                 break;
@@ -6861,21 +9260,10 @@ impl Population {
     /// at a time, never more than the heap holds. Its nitrogen enters the field's soil.
     fn manure_field(&mut self, ctx: &mut Ctx, hh: Handle<Household>, fi: usize, hours: f64) {
         let params = ctx.params;
-        let Some(x) = self.households.get(hh) else {
+        let Some(walk) = self.walk_to_field_min(ctx, hh, fi) else {
             return;
         };
-        // Walking times are kept from the settlement's hearth, or a lone household's home.
-        let key = x
-            .settlement
-            .filter(|s| ctx.land.settlements.iter().any(|t| t.id == *s))
-            .unwrap_or(x.id);
-        let cell = cell_of(ctx.map, ctx.land.fields[fi].rect.centre_m());
-        let Some(walk) = self
-            .homes
-            .get(&key)
-            .and_then(|h| h.reach.seconds_to(cell))
-            .map(|s| f64::from(s) / 60.0)
-        else {
+        let Some(x) = self.households.get(hh) else {
             return;
         };
         let members = x.members.len();
@@ -6883,16 +9271,331 @@ impl Population {
             return;
         };
         x.midden.settle(ctx.now, members, &params.midden);
-        let kg = (hours / params.midden.h_per_kg(walk).max(1e-9)).clamp(0.0, x.midden.kg);
+        let want = (hours / params.midden.h_per_kg(walk).max(1e-9)).max(0.0);
+        let heap = want.min(x.midden.kg);
+        x.midden.kg -= heap;
+        // Then the sludge it keeps of a settling tank, spread as dung, its load with it (§8 19,
+        // twelfth; ADR-0044 §7; research 12-10 §1.7: sludge is carried, dried, spread, dumped or
+        // burned).
+        let sludge = Self::sewer_def(ctx).and_then(|d| d.sludge);
+        let mut spread = 0.0;
+        if let Some(g) = sludge {
+            let held = x.stores.get(g).copied().unwrap_or(0.0).max(0.0);
+            spread = (want - heap).clamp(0.0, held);
+            if spread > 0.0 {
+                x.stores[g] -= spread;
+                x.flows.add(Flow::Used, g, spread);
+                let (household, field) = (x.id, ctx.land.fields[fi].id);
+                self.sludge_spread(ctx, household, field, spread / held);
+            }
+        }
+        let kg = heap + spread;
         if kg <= 0.0 {
             return;
         }
-        x.midden.kg -= kg;
         let f = &mut ctx.land.fields[fi];
         let ha = f.area_ha();
         if ha > 0.0 {
             f.soil
                 .manured(&ctx.land_params.soil, kg * params.midden.n_per_kg() / ha);
+        }
+    }
+
+    /// The walk from household `hh`'s home to field `fi`, minutes, as its people's decisions read
+    /// it: walking times are kept from the settlement's hearth, or a lone household's home.
+    pub(super) fn walk_to_field_min(
+        &self,
+        ctx: &Ctx,
+        hh: Handle<Household>,
+        fi: usize,
+    ) -> Option<f64> {
+        let x = self.households.get(hh)?;
+        let key = x
+            .settlement
+            .filter(|s| ctx.land.settlements.iter().any(|t| t.id == *s))
+            .unwrap_or(x.id);
+        let cell = cell_of(ctx.map, ctx.land.fields.get(fi)?.rect.centre_m());
+        self.homes
+            .get(&key)
+            .and_then(|h| h.reach.seconds_to(cell))
+            .map(|s| f64::from(s) / 60.0)
+    }
+
+    /// Hours of a capable adult's work to carry home the sheaves of a kilogram of field `fi`'s
+    /// grain for household `hh`, by the walk from its home ([`civ_land::CropParams::carry_h_per_kg`]):
+    /// `None` when the field cannot be reached.
+    pub(super) fn carry_h_per_kg(
+        &self,
+        ctx: &Ctx,
+        hh: Handle<Household>,
+        fi: usize,
+    ) -> Option<f64> {
+        let crop = ctx
+            .catalog
+            .crops
+            .get(usize::from(ctx.land.fields.get(fi)?.crop))?;
+        let walk = self.walk_to_field_min(ctx, hh, fi)?;
+        Some(crop.carry_h_per_kg(
+            ctx.params.household.carry_kg,
+            walk,
+            ctx.params.farm.carry_load_min,
+        ))
+    }
+
+    /// Carries `hours` of a capable adult's work of field `fi`'s sheaves home for household `hh`
+    /// (the owner's choice of 2026-11-30, `docs/briefs/carrying-sheaves.md`): as many loads as the
+    /// hours walk there and back, never more than lie at the field. Returns the kilograms of grain
+    /// carried.
+    fn carry_sheaves(
+        &mut self,
+        ctx: &mut Ctx,
+        hh: Handle<Household>,
+        fi: usize,
+        hours: f64,
+    ) -> f64 {
+        let Some(h_per_kg) = self.carry_h_per_kg(ctx, hh, fi) else {
+            return 0.0;
+        };
+        let kg = ctx.land.fields[fi].carry(hours / h_per_kg.max(1e-9));
+        // For the record (changes nothing): the hours the carrying took.
+        self.margins.carried_h += kg * h_per_kg;
+        self.margins.carried_kg += kg;
+        kg
+    }
+
+    /// The walk from household `household`'s home to field `field`, minutes, as its people's
+    /// decisions read it: for tests.
+    #[doc(hidden)]
+    pub fn walk_to_field_for_tests(
+        &self,
+        ctx: &Ctx,
+        household: PermanentId,
+        field: PermanentId,
+    ) -> Option<f64> {
+        let hh = *self.hh_index.get(&household)?;
+        let fi = ctx.land.fields.iter().position(|f| f.id == field)?;
+        self.walk_to_field_min(ctx, hh, fi)
+    }
+
+    /// `hours` of a capable adult's manuring of field `field` by household `household`: for tests.
+    #[doc(hidden)]
+    pub fn manure_for_tests(
+        &mut self,
+        ctx: &mut Ctx,
+        household: PermanentId,
+        field: PermanentId,
+        hours: f64,
+    ) {
+        let (Some(&hh), Some(fi)) = (
+            self.hh_index.get(&household),
+            ctx.land.fields.iter().position(|f| f.id == field),
+        ) else {
+            return;
+        };
+        self.manure_field(ctx, hh, fi, hours);
+    }
+
+    /// The sludge household `hh` keeps, kilograms: what a settling tank gave it (ADR-0041 §4).
+    fn sludge_held(ctx: &Ctx, hh: &Household) -> f64 {
+        Self::sewer_def(ctx)
+            .and_then(|d| d.sludge)
+            .and_then(|g| hh.stores.get(g).copied())
+            .unwrap_or(0.0)
+            .max(0.0)
+    }
+
+    /// `share` of the sludge household `household` keeps has been spread on field `field`: that
+    /// share of each disease held at the tanks it keeps goes to the field's node, as carried (§8
+    /// 19, twelfth; mass and loads conserved, ADR-0041 §4).
+    fn sludge_spread(&mut self, ctx: &Ctx, household: PermanentId, field: PermanentId, share: f64) {
+        let tanks: Vec<PermanentId> = self
+            .polities
+            .iter()
+            .flat_map(|p| p.sewers.iter())
+            .filter(|s| s.keeper == Some(household))
+            .map(|s| s.id)
+            .collect();
+        let day = ctx.now.day_index();
+        for id in tanks {
+            for disease in 0..ctx.catalog.diseases.len() as u16 {
+                let from = crate::contagion::Node::Sewer(id);
+                let amount = self.contagion.take(from, disease, share.clamp(0.0, 1.0));
+                if amount <= 0.0 {
+                    continue;
+                }
+                let to = crate::contagion::Node::Field(field);
+                self.contagion.add(to, disease, amount);
+                if amount > crate::contagion::NEGLIGIBLE {
+                    self.contagion.record(crate::contagion::Move {
+                        day,
+                        disease,
+                        how: crate::contagion::How::Carried,
+                        from,
+                        to,
+                        amount,
+                    });
+                }
+            }
+        }
+    }
+
+    /// Every household with grain puts what its seed is short into seed now, as at its review
+    /// day in the window (brief `seed-for-sowing` §3 A): for tests.
+    #[doc(hidden)]
+    pub fn seed_from_grain_for_tests(&mut self, ctx: &Ctx) {
+        self.seed_from_grain(ctx, ctx.now.day_index(), true);
+    }
+
+    /// [`Self::seed_short_kg`] today: for tests.
+    #[doc(hidden)]
+    pub fn seed_short_kg_for_tests(&self, ctx: &Ctx, id: PermanentId) -> f64 {
+        self.seed_short_kg(ctx, id, ctx.now.day_index())
+    }
+
+    /// Seed household `id` is short at the window for preparing ground, beyond what its grain
+    /// would make up, kilograms (0 outside the window or under a tenth of a hectare's seed): what
+    /// its plan still sows of the ground it holds unsown, less the seed it holds and the grain it
+    /// need not eat before its harvest (brief `seed-for-sowing` §3 B).
+    pub(super) fn seed_short_kg(&self, ctx: &Ctx, id: PermanentId, day: i64) -> f64 {
+        let (now, params, goods) = (ctx.now, ctx.params, &ctx.catalog.goods);
+        let ci = params.farm.crop;
+        let Some(crop) = ctx.catalog.crops.get(ci) else {
+            return 0.0;
+        };
+        if !crop.can_prepare(day) || crop.good == crop.seed_good {
+            return 0.0;
+        }
+        let Some(&hh) = self.hh_index.get(&id) else {
+            return 0.0;
+        };
+        let Some(x) = self.households.get(hh) else {
+            return 0.0;
+        };
+        let Some(plan) = self.plan_sow_ha(ctx, hh, ci) else {
+            return 0.0;
+        };
+        // A field part-sown has the seed for its sown part in it: that part is sown, not unsown.
+        let sown = farm::sown_ha(self.fields_of(ctx.land, id), crop, ci);
+        let held: f64 = self
+            .fields_of(ctx.land, id)
+            .filter(|f| usize::from(f.crop) == ci && f.stage != FieldStage::Reaped)
+            .map(Field::area_ha)
+            .sum();
+        let unsown = (held - sown).max(0.0);
+        let stores = stores_now(x, now, params, goods);
+        let need_day = x.members.len() as f64 * params.household.daily_kcal_per_person;
+        let to_harvest = farm::days_to_harvest(crop, self.fields_of(ctx.land, id), day);
+        let free = grain_for_seed(&stores, goods, crop, need_day, to_harvest);
+        let seed = stores.get(crop.seed_good).copied().unwrap_or(0.0).max(0.0);
+        // Only the ground it holds: new ground its plan wants is broken and sown from its own
+        // grain, not borrowed for (the window may close before it is ready).
+        let short = (plan - sown).clamp(0.0, unsown) * crop.seed_kg_per_ha - seed - free;
+        if short < 0.1 * crop.seed_kg_per_ha {
+            return 0.0;
+        }
+        short
+    }
+
+    /// Hectares the household at `hh` plans to sow of crop `ci` in its coming season: what its
+    /// people need, bounded by its ground and its hands ([`farm::plan_area_ha`]). The plan seed is
+    /// kept by, at threshing and again at the window.
+    fn plan_sow_ha(&self, ctx: &Ctx, hh: Handle<Household>, ci: usize) -> Option<f64> {
+        let (now, params, goods) = (ctx.now, ctx.params, &ctx.catalog.goods);
+        let crop = ctx.catalog.crops.get(ci)?;
+        let x = self.households.get(hh)?;
+        let begun = farm::begun_ha(self.fields_of(ctx.land, x.id), ci);
+        let kcal = goods.get(crop.good).map_or(0.0, |g| g.kcal_per_kg);
+        let expected =
+            farm::expected_yield_kg_ha(self.fields_of(ctx.land, x.id), crop, now.day_index());
+        let need = farm::need_area_ha(x.members.len(), params, crop, kcal, expected);
+        let labour = self.labour_per_day(&x.members, now, params);
+        let share = farm::plan_share(workable_share(ctx.land, ci), peak_ratio(params));
+        Some(farm::plan_area_ha(need, begun, labour, share, crop))
+    }
+
+    /// [`Self::protected_seed_of`]: for tests.
+    #[doc(hidden)]
+    pub fn protected_seed_for_tests(
+        &self,
+        ctx: &Ctx,
+        household: PermanentId,
+    ) -> Option<(usize, f64)> {
+        self.protected_seed_of(ctx, household)
+    }
+
+    /// The seed household `household` never eats, `(good, kg)`: its plan's, less the ground it
+    /// has sown, and none once the window has closed on ground sown ([`farm::protected_seed`];
+    /// brief `protected-seed`, §5). Asked only of one hungry enough to eat the reserve
+    /// ([`may_eat_reserve`]), so a meal does not plan.
+    fn protected_seed_of(&self, ctx: &Ctx, household: PermanentId) -> Option<(usize, f64)> {
+        let ci = ctx.params.farm.crop;
+        let crop = ctx.catalog.crops.get(ci)?;
+        let hh = *self.hh_index.get(&household)?;
+        // A field part-sown has the seed for its sown part in it.
+        let sown = farm::sown_ha(self.fields_of(ctx.land, household), crop, ci);
+        farm::protected_seed(
+            crop,
+            self.plan_sow_ha(ctx, hh, ci)?,
+            sown,
+            ctx.now.day_index(),
+        )
+    }
+
+    /// Seed set aside from a household's own grain at the window (brief `seed-for-sowing` §3 A;
+    /// research 08-02 §2.3, planning behaviour: the seed reserve comes first): on its review day
+    /// while ground may be prepared for the crop, a household whose seed falls short of what its
+    /// plan still sows puts grain into seed, up to the shortfall and the grain it holds beyond
+    /// what it eats until its harvest ([`grain_for_seed`]). Counted as at threshing: got as seed,
+    /// not as grain.
+    /// `everyone`: every household now, whatever its review day (for tests).
+    pub(super) fn seed_from_grain(&mut self, ctx: &Ctx, day: i64, everyone: bool) {
+        let (now, params, goods) = (ctx.now, ctx.params, &ctx.catalog.goods);
+        let ci = params.farm.crop;
+        let Some(crop) = ctx.catalog.crops.get(ci) else {
+            return;
+        };
+        if !crop.can_prepare(day) || crop.good == crop.seed_good {
+            return;
+        }
+        let review = i64::from(params.credit.review_days.max(1));
+        let due: Vec<Handle<Household>> = self
+            .households
+            .iter()
+            .filter(|(_, x)| {
+                x.settlement.is_some()
+                    && !x.members.is_empty()
+                    && (everyone || (x.id.get() as i64 + day).rem_euclid(review) == 0)
+                    && x.stores.get(crop.good).is_some_and(|&g| g > 1e-9)
+            })
+            .map(|(h, _)| h)
+            .collect();
+        for hh in due {
+            let Some(id) = self.households.get(hh).map(|x| x.id) else {
+                continue;
+            };
+            // The ground still to sow: a field part-sown has the seed for its sown part in it.
+            let sown = farm::sown_ha(self.fields_of(ctx.land, id), crop, ci);
+            let Some(plan) = self.plan_sow_ha(ctx, hh, ci) else {
+                continue;
+            };
+            let want = (plan - sown).max(0.0) * crop.seed_kg_per_ha;
+            let to_harvest = farm::days_to_harvest(crop, self.fields_of(ctx.land, id), day);
+            let Some(x) = self.households.get_mut(hh) else {
+                continue;
+            };
+            let members = x.members.len();
+            x.settle_stores(now, goods, &|d| fuel_per_day(params, members, d));
+            x.stores.resize(goods.len(), 0.0);
+            let need_day = members as f64 * params.household.daily_kcal_per_person;
+            let free = grain_for_seed(&x.stores, goods, crop, need_day, to_harvest);
+            let to_seed = (want - x.stores[crop.seed_good].max(0.0)).clamp(0.0, free);
+            if to_seed <= 1e-9 {
+                continue;
+            }
+            x.stores[crop.good] -= to_seed;
+            x.stores[crop.seed_good] += to_seed;
+            x.flows.add(Flow::Got, crop.good, -to_seed);
+            x.flows.add(Flow::Got, crop.seed_good, to_seed);
         }
     }
 
@@ -6920,30 +9623,27 @@ impl Population {
         let Some(&hh) = self.hh_index.get(&household) else {
             return;
         };
+        if let Some(i) = FieldTask::ALL.iter().position(|&t| t == task)
+            && let Some(h) = self.margins.field_h.get_mut(i)
+        {
+            *h += hours;
+        }
         if task == FieldTask::Manure {
             self.manure_field(ctx, hh, fi, hours);
             return;
         }
-        let area: f64 = self
-            .fields_of(ctx.land, household)
-            .map(Field::area_ha)
-            .sum();
+        if task == FieldTask::Carry {
+            if ctx.land.fields[fi].task(crop, now.day_index()) == Some(FieldTask::Carry) {
+                self.carry_sheaves(ctx, hh, fi, hours);
+            }
+            return;
+        }
         // Seed for the coming season is set aside before any grain is eaten.
         let seed_wanted = {
-            let Some(x) = self.households.get(hh) else {
+            let Some(plan) = self.plan_sow_ha(ctx, hh, usize::from(ctx.land.fields[fi].crop))
+            else {
                 return;
             };
-            let kcal = goods.get(crop.good).map_or(0.0, |g| g.kcal_per_kg);
-            let expected = farm::expected_yield_kg_ha(
-                self.fields_of(ctx.land, household),
-                crop,
-                now.day_index(),
-            );
-            let need = farm::need_area_ha(x.members.len(), params, crop, kcal, expected);
-            let labour = self.labour_per_day(&x.members, now, params);
-            let share = workable_share(ctx.land, usize::from(ctx.land.fields[fi].crop));
-            let share = farm::plan_share(share, peak_ratio(params));
-            let plan = farm::plan_area_ha(need, area, labour, share, crop);
             let half_life = goods.get(crop.seed_good).map_or(0.0, |g| g.half_life_days);
             farm::seed_to_keep(plan, crop, half_life, now.day_index())
         };
@@ -6965,6 +9665,38 @@ impl Population {
             .land
             .allowance(ctx.land_params, &ctx.land.fields[fi], crop);
         let done = ctx.land.fields[fi].work(crop, task, hours, now.day_index(), allow, seed, now);
+        let mut stubble = None;
+        // What reaping left lies on the field for gleaning (research 08-22), as the stock of the
+        // resource that is what reaping leaves of the crop's good, if the land has one.
+        if done.left_kg > 0.0
+            && let Some(r) = ctx
+                .land_params
+                .resources
+                .iter()
+                .position(|res| res.reaped && res.good == crop.good)
+        {
+            let at = ctx.land.fields[fi].rect.centre_m();
+            let p = ctx.land.patches.of_point(at.0, at.1);
+            let unit = ctx.land_params.resources[r].unit_kg.max(1e-9);
+            if let Some(stock) = ctx.land.stocks.get_mut(r).and_then(|s| s.get_mut(p)) {
+                *stock += (done.left_kg / unit) as f32;
+            }
+            // Those who reaped saw what they left, and say so at the hearth: they know the stubble
+            // as if they had gleaned it an hour (the settlement's households share what one
+            // learns, as of any place).
+            let centre = block_centre(
+                &ctx.land.patches,
+                ctx.land_params.resources[r].range_patches,
+                p,
+            );
+            let units = ctx
+                .land
+                .yield_around(ctx.land_params, r, centre as usize, 1.0, 1.0);
+            let memory = ctx.land_params.resources[r].memory_days();
+            stubble = Some(((r as u16, centre, units, 1.0, now.day_index()), memory));
+        }
+        // A crop come back for from another settlement is in: the field is left as before.
+        let brought_in = done.finished && land::crop_brought_in(&mut ctx.land.fields[fi]);
         if let Some(s) = x.stores.get_mut(crop.seed_good) {
             *s = (seed - done.seed_kg).max(0.0);
             x.flows
@@ -6992,6 +9724,12 @@ impl Population {
             }
         }
         let settlement = x.settlement;
+        if let Some((seen, memory)) = stubble {
+            self.remember_patch(household, seen, None, memory);
+        }
+        if brought_in {
+            self.fields_moved();
+        }
         // A let field's holder takes its share of the grain threshed from it, through the ledger
         // (ADR-0007 §3): in grain, and in seed grain for what the grain does not cover.
         if done.grain_kg > 0.0
@@ -7098,7 +9836,11 @@ impl Population {
         let skill = def
             .skill
             .and_then(|k| catalog.skills.get(k).map(|s| (k, s)));
-        let toward = self.hearth_toward(ctx.land, household);
+        // A building mended for the household that asked has its daub dug at its owner's hearth
+        // and shelters its owner; the mender's household brings the materials (research 11-04
+        // §1.6).
+        let owner = ctx.land.buildings[bi].household;
+        let toward = self.hearth_toward(ctx.land, owner);
         let Some(&hd) = self.hh_index.get(&household) else {
             return;
         };
@@ -7108,6 +9850,7 @@ impl Population {
         let members = x.members.len().max(1);
         x.settle_stores(now, goods, &|d| fuel_per_day(params, members, d));
         x.stores.resize(goods.len(), 0.0);
+        let labour_h = needs.labour_h;
         let work = HomeWork::mend(needs, f64::from(repair.work_h));
         let Some(stage) = work.needs() else {
             return;
@@ -7137,7 +9880,10 @@ impl Population {
             });
             condition::mend(b, repair.group, repair.share, &def.upkeep, now, rebuilt);
             let plot = b.plot;
-            (x.sheltered, x.keeping) = shelter_of(ctx.land, catalog, params, household);
+            let shelter = shelter_with(&self.letting.lets, ctx.land, catalog, params, owner);
+            if let Some(o) = self.household_mut(owner) {
+                (o.sheltered, o.keeping) = shelter;
+            }
             // Daub renewed is dug beside the building (ADR-0010 §2).
             let mended = e
                 .groups
@@ -7146,6 +9892,10 @@ impl Population {
                 .map_or(0.0, |g| g.daub_m3() * f64::from(repair.share));
             if let Some(toward) = toward {
                 digging::dig_daub(ctx, plot, toward, e.daub_m3(None), mended);
+            }
+            // Mended for the household that asked: it owes the mender's the work.
+            if owner != household {
+                self.mended_for(ctx, owner, household, labour_h);
             }
         }
         if let (Some((k, s)), Some(p)) = (skill, self.people.get_mut(h)) {
@@ -7170,14 +9920,19 @@ impl Population {
     ) {
         let (now, params, catalog) = (ctx.now, ctx.params, ctx.catalog);
         let goods = &catalog.goods;
-        let Some(bi) = ctx
-            .land
-            .buildings
-            .iter()
-            .position(|b| b.id == building && b.household == household)
-        else {
+        let Some(bi) = ctx.land.buildings.iter().position(|b| b.id == building) else {
             return;
         };
+        // Its own, or one it was asked to mend, or a home it was asked to build (research 11-04
+        // §1.6).
+        let owner = ctx.land.buildings[bi].household;
+        if owner != household
+            && !((ctx.land.buildings[bi].finished()
+                || catalog.is_dwelling(&ctx.land.buildings[bi].spec.program))
+                && self.mends_for(ctx, household, owner))
+        {
+            return;
+        }
         let Some(def) = catalog
             .building_index(&ctx.land.buildings[bi].spec.program)
             .and_then(|i| catalog.buildings.get(i))
@@ -7189,11 +9944,11 @@ impl Population {
             return;
         }
         let levelling = levelling_h(ctx.land, ctx.land.buildings[bi].plot, params);
-        let Some(needs) = self.needs_of(&ctx.land.buildings[bi], def, levelling) else {
+        let Some(needs) = self.needs_of(&ctx.land.buildings[bi], def, || levelling) else {
             return;
         };
         let expansion = self.expansion_of(&ctx.land.buildings[bi], def);
-        let toward = self.hearth_toward(ctx.land, household);
+        let toward = self.hearth_toward(ctx.land, owner);
         let skill = def
             .skill
             .and_then(|k| ctx.catalog.skills.get(k).map(|s| (k, s)));
@@ -7276,13 +10031,39 @@ impl Population {
             p.set_skill(k, s.practised(p.skill(k), done.hours));
         }
         use_materials(x, def, &done.used_kg);
-        if done.finished == Some(Stage::Finish) {
-            // Its lofts and raised floors take goods from now on; stores were settled above.
-            (x.sheltered, x.keeping) = shelter_of(ctx.land, ctx.catalog, params, household);
+        // A stage of a home built for the household that asked: it owes the builder's household
+        // the stage's work, as for mending.
+        if owner != household && done.finished.is_some() {
+            self.mended_for(ctx, owner, household, stage.labour_h);
+        }
+        // The household whose building it is, its stores settled to now (the builder's were
+        // above) before they keep otherwise.
+        let Some(od) = self.hh_index.get(&owner).copied() else {
+            return;
+        };
+        if owner != household
+            && done
+                .finished
+                .is_some_and(|s| s == Stage::Finish || s == Stage::Roof)
+            && let Some(o) = self.households.get_mut(od)
+        {
+            let members = o.members.len().max(1);
+            o.settle_stores(now, goods, &|d| fuel_per_day(params, members, d));
+            o.stores.resize(goods.len(), 0.0);
+        }
+        if done.finished == Some(Stage::Finish)
+            && let Some(o) = self.households.get_mut(od)
+        {
+            // Its lofts and raised floors take goods from now on.
+            (o.sheltered, o.keeping) =
+                shelter_with(&self.letting.lets, ctx.land, ctx.catalog, params, owner);
         }
         if done.finished != Some(Stage::Roof) {
             return;
         }
+        let Some(x) = self.households.get_mut(od) else {
+            return;
+        };
         let settlement = x.settlement;
         // A household that built itself a new home moves in once its roof is on, and the home it
         // leaves is taken down and its ground given up; so is a ruin of the household's that the
@@ -7294,7 +10075,7 @@ impl Population {
             .buildings
             .iter()
             .filter(|b| {
-                b.household == household
+                b.household == owner
                     && b.id != building
                     && b.finished()
                     && ((is_home && dwelling(b))
@@ -7321,10 +10102,11 @@ impl Population {
         // Stores were settled to now above, so they keep under the new roof from here on.
         if let Some(x) = self
             .hh_index
-            .get(&household)
+            .get(&owner)
             .and_then(|&hd| self.households.get_mut(hd))
         {
-            (x.sheltered, x.keeping) = shelter_of(ctx.land, ctx.catalog, params, household);
+            (x.sheltered, x.keeping) =
+                shelter_with(&self.letting.lets, ctx.land, ctx.catalog, params, owner);
         }
         let Some(bi) = ctx.land.buildings.iter().position(|b| b.id == building) else {
             return;
@@ -7352,7 +10134,7 @@ impl Population {
 
     /// After the paths were surveyed: notes in the chronicle each settlement whose first trail out
     /// has been worn in, a trail at least [`FIRST_TRAIL_M`] long that passes within
-    /// [`FIRST_TRAIL_NEAR_M`] of its hearth.
+    /// [`FIRST_TRAIL_NEAR_M`] of its hearth ([`first_trail_out`]).
     pub fn note_trails(&mut self, land: &Land, now: SimTime) {
         for s in &land.settlements {
             let noted = self
@@ -7362,30 +10144,32 @@ impl Population {
             if noted {
                 continue;
             }
-            let best = land
-                .wear
-                .trails()
-                .iter()
-                .filter(|t| {
-                    t.length_m() >= FIRST_TRAIL_M
-                        && t.points
-                            .windows(2)
-                            .any(|w| segment_distance(s.hearth_m, w[0], w[1]) <= FIRST_TRAIL_NEAR_M)
-                })
-                .max_by(|a, b| a.length_m().total_cmp(&b.length_m()));
-            if let Some(t) = best {
-                let middle = t.points[t.points.len() / 2];
+            let join_m = 1.5 * land.wear.cell_m();
+            if let Some((length, middle)) = first_trail_out(land.wear.trails(), s.hearth_m, join_m)
+            {
                 self.chronicle_push(
                     now,
                     ChronicleKind::FirstTrail,
                     Vec::new(),
                     Some(s.id),
                     Some(middle),
-                    f64::from(t.length_m()),
+                    f64::from(length),
                     s.name.clone(),
                 );
             }
         }
+    }
+
+    /// Person `who` eats now, as at a meal: for tests.
+    #[doc(hidden)]
+    pub fn eat_for_tests(&mut self, ctx: &mut Ctx, who: PermanentId) {
+        let Some(&h) = self.index.get(&who) else {
+            return;
+        };
+        let Some(household) = self.people.get(h).map(|p| p.household) else {
+            return;
+        };
+        self.eat(ctx, h, household);
     }
 
     fn eat(&mut self, ctx: &mut Ctx, h: Handle<Person>, household: PermanentId) {
@@ -7398,8 +10182,11 @@ impl Population {
         let want =
             (-f64::from(p.energy_kcal)).max(0.0) + day_kcal / 24.0 * params.energy.satiety_hours;
         let reserve_ok = may_eat_reserve(p, now, params);
-        let protected =
-            farm::protected_seed(self.fields_of(ctx.land, household), &ctx.catalog.crops);
+        let protected = if reserve_ok {
+            self.protected_seed_of(ctx, household)
+        } else {
+            None
+        };
         let Some(&hh) = self.hh_index.get(&household) else {
             return;
         };
@@ -7417,11 +10204,52 @@ impl Population {
             hh.stores[g] -= kg;
         }
         let before = hh.stores.clone();
-        let take = eat_from(&mut hh.stores, goods, want, reserve_ok);
+        // Short of fuel, under a day's burning, the household eats what needs no fire first and
+        // its dearest boiled dishes last (§8 20, eleventh; research 08-23 §4, 08-24): the wood
+        // of the dishes it so skips, which its daily burn holds, is not burned.
+        let held = fuel_kg(&hh.stores, goods);
+        let lean =
+            held > 0.0 && held < LEAN_FUEL_DAYS * fuel_per_day(params, members, now.day_index());
+        let take = if lean {
+            let mut usual = hh.stores.clone();
+            eat_from(&mut usual, goods, want, reserve_ok);
+            let take = eat_from_by(&mut hh.stores, goods, want, reserve_ok, true);
+            let wood = |after: &[f64]| -> f64 {
+                before
+                    .iter()
+                    .zip(after)
+                    .zip(goods)
+                    .map(|((b, a), g)| (b - a).max(0.0) * g.cook_wood_kg)
+                    .sum()
+            };
+            hh.fuel_credit_kg += (wood(&usual) - wood(&hh.stores)).max(0.0);
+            take
+        } else {
+            eat_from(&mut hh.stores, goods, want, reserve_ok)
+        };
         hh.flows
             .add_changes(&before, &hh.stores, Flow::Eaten, Flow::Eaten);
+        // What of each good was eaten, and its stock before (ADR-0045), while any food is loaded.
+        let eaten: Vec<(usize, f64, f64)> = if self.contagion.food_loaded() {
+            let aside = |g: usize| set_aside.filter(|s| s.0 == g).map_or(0.0, |s| s.1);
+            before
+                .iter()
+                .zip(&hh.stores)
+                .enumerate()
+                .filter(|(_, (b, a))| *b > *a)
+                .map(|(g, (b, a))| (g, b - a, b + aside(g)))
+                .collect()
+        } else {
+            Vec::new()
+        };
         if let Some((g, kg)) = set_aside {
             hh.stores[g] += kg;
+        }
+        if !eaten.is_empty() {
+            let who = self.people.get(h).map(|p| p.id);
+            if let Some(who) = who {
+                self.food_eaten(who, household, &eaten);
+            }
         }
         let Some(p) = self.people.get_mut(h) else {
             return;
@@ -7456,8 +10284,15 @@ impl Population {
             x.water_l += f64::from(load.water_l);
         }
         // What its people use from now follows the walk to the water just fetched (ADR-0021 §1):
-        // to a well, from home (M6a slice AY, step three).
+        // to a well, from home (M6a slice AY, step three). The walk to the water is read from the
+        // walking field brought up to date, not from whatever field a decision last left.
         if load.water_l > 0.0 {
+            if matches!(target, Target::Water(_))
+                && let Some(x) = self.households.get(own)
+            {
+                let of = (x.id, x.settlement, x.home);
+                self.walking_field_of(ctx, of);
+            }
             let walk = match target {
                 Target::Water(cell) => settlement
                     .and_then(|s| self.homes.get(&s))
@@ -7626,6 +10461,9 @@ impl Population {
         self.views.clear();
         self.switched.clear();
         self.index_fields(ctx.land);
+        // Those out for hire on a field, found afresh, letting go of those no longer.
+        self.hired_hands = None;
+        self.index_hired(ctx);
         // On the first of each month, ties to those no longer here are let go and standing is
         // worked out afresh (ADR-0014 §1, §3).
         if now.date().day == 1 {
@@ -7646,6 +10484,7 @@ impl Population {
         // it was sown with and the work put into it.
         let day = now.day_index();
         let mut drowned: Vec<(PermanentId, crate::person::FloodLoss)> = Vec::new();
+        let mut released = false;
         for f in &mut ctx.land.fields {
             if let Some(crop) = ctx.catalog.crops.get(usize::from(f.crop)) {
                 let under = f.stage == FieldStage::Sown && f.submerged_days >= 5;
@@ -7662,9 +10501,33 @@ impl Population {
                             .map_or(0.0, |g| g.kcal_per_kg)) as f32,
                     hours: f.work_h + f.tended_h,
                 };
+                // Sheaves lying at the field past their grace lose to the weather (the owner's
+                // choice of 2026-11-30).
+                let at_field = f.sheaves_kg;
                 if f.new_day(crop, day, now) && under {
                     drowned.push((f.household, loss));
                 }
+                self.margins.sheaves_lost_kg += f64::from((at_field - f.sheaves_kg).max(0.0));
+            }
+            // A crop come back for from another settlement, lost standing: the field is left.
+            if land::crop_brought_in(f) {
+                released = true;
+            }
+        }
+        if released {
+            self.fields_moved();
+        }
+        // The flood that drowned them counts them, here, as they lapse: lapsing clears the
+        // field's days under water, so they cannot be read back from the ground later.
+        if !drowned.is_empty() {
+            let lost = u32::try_from(drowned.len()).unwrap_or(u32::MAX);
+            let floods = &mut self.floods;
+            let episode = match floods.flood_episodes.iter().position(|e| e.ended.is_none()) {
+                Some(i) => floods.flood_episodes.get_mut(i),
+                None => floods.flood_episodes.last_mut(),
+            };
+            if let Some(ep) = episode {
+                ep.total_fields_lost = ep.total_fields_lost.saturating_add(lost);
             }
         }
         for (h, loss) in drowned {
@@ -7779,6 +10642,18 @@ impl Population {
         self.engine_runs(ctx, day);
         // Gas mains weighed by the works whose day it is (M10b slice DY, fourth part).
         self.main_reviews(ctx, day);
+        // Refuse drawn from tips by the destructors' keepers, before their stations are weighed
+        // (M11f, fourth part; ADR-0038 §5).
+        self.refuse_draws(ctx);
+        // The wire's homes hooked up, and lines weighed by the stations whose day it is (M11a).
+        self.wire_reviews(ctx, day);
+        // Telegraph wires weighed by the offices whose day it is (M11c).
+        self.telegraph_reviews(ctx, day);
+        // Road lines weighed by the motor carts' keepers whose day it is (M11b, third part).
+        self.transit_reviews(ctx, day);
+        // Refuse rounds kept by law, weighed by the carts' keepers whose day it is, and run on
+        // their days (M11f, third part; ADR-0038 §4).
+        self.refuse_day(ctx, day);
         // A child sent to learn a craft the household buys (M10c slice EB, second part).
         self.enrol_reviews(ctx, day);
         // And the wells (M6a slice AY, step three): what was drawn taken from the water table, a
@@ -7790,6 +10665,12 @@ impl Population {
             }
         }
         self.well_reviews(ctx, day);
+        // A month's wear on the sewers' walls, as wet as their ground and the month just lived
+        // were (ADR-0044 §5).
+        if now.date().day == 1 {
+            self.sewers_month(ctx);
+            self.gone_households_month(ctx);
+        }
         // And the ditches (M6b slice BG): the households whose day it is weigh one, and every
         // ditch's intake is opened or shut for the day.
         self.ditches_day(ctx, day);
@@ -7809,11 +10690,19 @@ impl Population {
         self.record_convergence(ctx);
         // Households whose day it is review what they offer and on what terms.
         self.review_offers(ctx, day);
+        // Telegrams handed in at the reviews queued and paid for (M11c).
+        self.telegrams_handed(ctx);
+        // Rooms let to households with no roof of their own, before what they leave in custody
+        // (ADR-0040).
+        self.letting_day(ctx, day);
         // Goods kept for households with no roof of their own (M10d slice EG, second part).
         self.custody_day(ctx, day);
         // Those that found a boat would save them more walking over its life than making it
         // takes begin one (M8b slice CO, third part).
         self.begin_boats(ctx);
+        // Households whose day it is and whose seed is short at the window put grain into seed,
+        // before they weigh borrowing (brief `seed-for-sowing` §3 A).
+        self.seed_from_grain(ctx, day, false);
         // Households whose day it is weigh borrowing, and loans due are paid (M7d slice CA).
         self.credit_day(ctx, day);
         // Households bring metal to their polity's mint (M7d slice CE2b).
@@ -7852,7 +10741,32 @@ pub fn shortage_change(short: bool, days: f64, h: &HouseholdParams) -> Option<Ch
 /// fire when there is no firewood. Food a recipe must make ready first (grain, flour) is never
 /// eaten. Returns the kcal taken.
 pub fn eat_from(stores: &mut [f64], goods: &[GoodDef], want: f64, reserve: bool) -> f64 {
+    eat_from_by(stores, goods, want, reserve, false)
+}
+
+/// Days of the hearth's burning below which a household eats what needs no fire first and its
+/// dearest boiled dishes last (§8 20, eleventh; research 08-23 §4: short of fuel, households cook
+/// fewer and quicker meals before they go hungry): a design prior.
+pub const LEAN_FUEL_DAYS: f64 = 1.0;
+
+/// [`eat_from`], or, `lean` (short of fuel), what needs no fire first and the boiled dishes after
+/// by the wood a kcal of each takes, least first (`cook_wood_kg`, research 08-24), each order
+/// then as [`eat_from`]'s.
+pub fn eat_from_by(
+    stores: &mut [f64],
+    goods: &[GoodDef],
+    want: f64,
+    reserve: bool,
+    lean: bool,
+) -> f64 {
     let fire = fuel_kg(stores, goods) > 0.0;
+    let wood_per_kcal = |g: &GoodDef| {
+        if lean && g.cooked() && g.kcal_per_kg > 0.0 {
+            g.cook_wood_kg / g.kcal_per_kg
+        } else {
+            0.0
+        }
+    };
     let keeps = |g: &GoodDef| {
         if g.half_life_days > 0.0 {
             g.half_life_days
@@ -7870,6 +10784,8 @@ pub fn eat_from(stores: &mut [f64], goods: &[GoodDef], want: f64, reserve: bool)
         let (ga, gb) = (&goods[a], &goods[b]);
         ga.kept_back()
             .cmp(&gb.kept_back())
+            .then((lean && ga.cooked()).cmp(&(lean && gb.cooked())))
+            .then(wood_per_kcal(ga).total_cmp(&wood_per_kcal(gb)))
             .then(keeps(ga).total_cmp(&keeps(gb)))
             .then(a.cmp(&b))
     });
@@ -7888,6 +10804,16 @@ pub fn eat_from(stores: &mut [f64], goods: &[GoodDef], want: f64, reserve: bool)
 }
 
 /// Lays out the aligned blocks of side `2·range + 1` patches and the cell people walk to in each.
+/// The patch a place is known by for a trip ranging `range` patches about it: the centre of the
+/// block of patches holding patch `p` (places are laid out in such blocks; `lay_out_places`).
+pub(super) fn block_centre(patches: &civ_land::Patches, range: u32, p: usize) -> u32 {
+    let side = 2 * range + 1;
+    let (px, py) = (p as u32 % patches.cols, p as u32 / patches.cols);
+    let cpx = ((px / side) * side + side / 2).min(patches.cols - 1);
+    let cpy = ((py / side) * side + side / 2).min(patches.rows - 1);
+    cpy * patches.cols + cpx
+}
+
 fn lay_out_places(ctx: &Ctx, range: u32, in_water: bool) -> Places {
     let map = ctx.map;
     let patches = &ctx.land.patches;
@@ -7932,6 +10858,45 @@ fn lay_out_places(ctx: &Ctx, range: u32, in_water: bool) -> Places {
         range,
         in_water,
         blocks,
+    }
+}
+
+/// The patch whose spring rises at `cell`, if `cell` is the lowest ground of a patch off the water
+/// (where a spring rises when the heads give it water; M6a slice AY).
+fn spring_patch(ctx: &Ctx, cell: u32) -> Option<usize> {
+    let patch = ctx.land.patches.of_cell(cell as usize, ctx.map.width);
+    let aq = &ctx.land.water.aquifer;
+    (aq.stage.get(patch).is_some_and(Option::is_none)
+        && aq
+            .seep
+            .get(patch)
+            .copied()
+            .flatten()
+            .is_some_and(|(c, _)| c == cell))
+    .then_some(patch)
+}
+
+/// The cell of a bank or spring at which activity `act` is yet to draw a load of water (§9, "A
+/// spring counts the loads promised as well as drawn"): a trip for water aimed at a source's cell
+/// with its drawing still ahead, or a load for a fire to be drawn at one, its filling still ahead.
+/// A function of the activity alone, which a save keeps.
+pub(crate) fn draw_ahead(act: &Activity, catalog: &Catalog) -> Option<u32> {
+    let behavior = catalog.activities.get(act.def as usize)?.behavior;
+    // Whether a work step stands at or after the step in progress and before step `until`.
+    let work_ahead = |until: usize| {
+        act.steps
+            .get(act.step as usize..until.min(act.steps.len()))
+            .is_some_and(|s| s.iter().any(|s| matches!(s, Step::Work { .. })))
+    };
+    match (behavior, act.target) {
+        // The draw is made as its work step ends (`end_step`); after it come the walk home and
+        // the deposit.
+        (Behavior::FetchWater, Target::Water(cell)) => work_ahead(usize::MAX).then_some(cell),
+        // A load for a fire is drawn as its first work step, the second, ends.
+        (Behavior::Douse, Target::Douse { from, .. }) if from != crate::person::FROM_STORE => {
+            work_ahead(2).then_some(from)
+        }
+        _ => None,
     }
 }
 
@@ -8007,6 +10972,81 @@ pub(crate) fn power_kw_of(ctx: &Ctx, holder: PermanentId) -> f64 {
         .sum()
 }
 
+impl Population {
+    /// The kilowatts of current `holder`'s whole dynamos give today from the shafts of the
+    /// installations it owns (M11a, second part; ADR-0036 §2), a household's or a firm's, and of
+    /// the engines that burn a named fuel it holds, for an evening's hours on the fuel it holds
+    /// (M11b, first part; ADR-0036 §7).
+    pub fn electric_kw(&self, ctx: &Ctx, holder: PermanentId) -> f64 {
+        let stores = match self.household(holder) {
+            Some(h) => h.stores.as_slice(),
+            None => match self.firm(holder) {
+                Some(f) => f.stores.as_slice(),
+                None => return 0.0,
+            },
+        };
+        let shaft =
+            power_kw_of(ctx, holder) + engine_kw(&ctx.catalog.goods, stores, gas::GAS_EVENING_H).0;
+        make::dynamo_kw(&ctx.catalog.goods, stores, shaft)
+    }
+}
+
+/// The shaft kilowatts the engines that burn a named fuel in `stores` give for `hours` (M11b,
+/// first part; ADR-0036 §7: an engine set where power is used is a drive as a wheel is), and the
+/// kilograms of each fuel that takes: each whole engine, in the catalogue's order, gives its
+/// rating for as long as the fuel left lasts at its efficiency (research 07-06 §2.3: 3.6 /
+/// (MJ η) kg a kWh). An engine that burns any fuel by its heat is set at a pit, not here.
+pub(crate) fn engine_kw(goods: &[GoodDef], stores: &[f64], hours: f64) -> (f64, Vec<(usize, f64)>) {
+    engine_work(goods, stores, f64::INFINITY, hours)
+}
+
+/// As [`engine_kw`], giving no more than `want_kwh` of shaft work over the `hours`.
+pub(crate) fn engine_work(
+    goods: &[GoodDef],
+    stores: &[f64],
+    want_kwh: f64,
+    hours: f64,
+) -> (f64, Vec<(usize, f64)>) {
+    let hours = hours.max(1e-9);
+    let mut want = want_kwh.max(0.0);
+    let mut burned: Vec<(usize, f64)> = Vec::new();
+    let mut kwh = 0.0;
+    for d in goods.iter().enumerate() {
+        let (g, d) = d;
+        let Some(p) = d
+            .power
+            .filter(|p| p.source == crate::params::PowerSource::Fuel)
+        else {
+            continue;
+        };
+        let Some(f) = p.fuel else {
+            continue;
+        };
+        let whole = (stores.get(g).copied().unwrap_or(0.0) + 1e-9)
+            .floor()
+            .max(0.0);
+        let mj = goods
+            .get(f)
+            .and_then(|x| x.fuel)
+            .map_or(0.0, |x| x.mj_per_kg);
+        if whole <= 0.0 || mj <= 0.0 || want <= 0.0 {
+            continue;
+        }
+        let used: f64 = burned.iter().filter(|b| b.0 == f).map(|b| b.1).sum();
+        let held = (stores.get(f).copied().unwrap_or(0.0) - used).max(0.0);
+        let give = (whole * p.rated_kw * hours)
+            .min(held * mj * p.efficiency / 3.6)
+            .min(want);
+        if give <= 0.0 {
+            continue;
+        }
+        burned.push((f, civ_land::power::fuel_kg(give, mj, p.efficiency)));
+        kwh += give;
+        want -= give;
+    }
+    (kwh / hours, burned)
+}
+
 /// The lamp a household holding `stores` lights for work after dark (M10b slice DU; ADR-0034
 /// §9): of the whole lamps it holds whose fuel it has (a piped burner is none: its gas comes by a
 /// main, M10b slice DY), the one whose fuel lasts longest, as the
@@ -8079,48 +11119,338 @@ pub(crate) fn crew_of(goods: &[GoodDef], recipe: &crate::params::RecipeDef) -> u
         .max(1)
 }
 
-/// Caps `holder`'s want of each powered tool at the places it has to set one: a wheel at the
-/// installations it owns whose headraces are dug (M10a slice DR), an engine at the pits it has
-/// chosen to set one at (M10a slice DS, fourth part). A wheel or an engine is wanted only where
-/// one can be set.
-pub(crate) fn cap_power_wants(ctx: &Ctx, holder: PermanentId, wants: &mut [f64]) {
-    use crate::params::PowerSource;
-    let (mut sites, mut pits) = (None, None);
-    for (g, want) in wants.iter_mut().enumerate() {
-        let Some(source) = ctx
-            .catalog
-            .goods
-            .get(g)
-            .and_then(|x| x.power.as_ref())
-            .map(|p| p.source)
-        else {
-            continue;
+impl Population {
+    /// Caps household `hh`'s want of each powered tool at the places it has to set one: a wheel
+    /// at the installations it owns whose headraces are dug (M10a slice DR), an engine at the pits
+    /// it has chosen to set one at (M10a slice DS, fourth part), and a dynamo at those
+    /// installations where its household `knows` a way of making one (M11a). A wheel, an engine or
+    /// a dynamo is wanted only where one can be set. Where it has no installation ready, an
+    /// engine that burns a named fuel turns a dynamo instead (M11b, first part): it is wanted by
+    /// a household that knows a way of making it and a dynamo and holds its fuel, and a dynamo by
+    /// one that holds such an engine whole. A destructor's refuse is at hand where its polity's
+    /// open tip holds some (ADR-0038 §5). A telegraph instrument (M11c) is wanted, one, by a
+    /// household that knows a way of making it, where someone of it can write and someone of
+    /// another settlement knows the technique of a recipe making it, a far office to be.
+    pub(crate) fn cap_power_wants(
+        &self,
+        ctx: &Ctx,
+        hh: &Household,
+        knows: &dyn Fn(usize) -> bool,
+        wants: &mut [f64],
+    ) {
+        use crate::params::PowerSource;
+        let holder = hh.id;
+        let goods = &ctx.catalog.goods;
+        let recipe_known = |g: usize| {
+            ctx.catalog
+                .recipes
+                .iter()
+                .any(|r| r.outputs.iter().any(|&(o, _)| o == g) && r.technique.is_some_and(knows))
         };
-        let n = match source {
-            PowerSource::Water => *sites.get_or_insert_with(|| {
+        let whole = |g: usize| hh.stores.get(g).copied().unwrap_or(0.0) >= 1.0 - 1e-9;
+        let sites = std::cell::OnceCell::new();
+        let sites = || {
+            *sites.get_or_init(|| {
                 ctx.land
                     .installations
                     .iter()
                     .enumerate()
                     .filter(|&(i, x)| x.owner == holder && ctx.land.installation_ready(i))
                     .count()
-            }),
-            PowerSource::Fuel => *pits.get_or_insert_with(|| {
-                ctx.land
-                    .engines
-                    .iter()
-                    .filter(|e| e.owner == holder)
-                    .count()
-            }),
+            })
         };
-        *want = want.min(n as f64);
+        let pits = || {
+            ctx.land
+                .engines
+                .iter()
+                .filter(|e| e.owner == holder)
+                .count()
+        };
+        // An engine that burns a named fuel, held whole, to turn a dynamo.
+        let named_engine = || {
+            goods.iter().enumerate().any(|(g, d)| {
+                d.power
+                    .is_some_and(|p| p.source == PowerSource::Fuel && p.fuel.is_some())
+                    && whole(g)
+            })
+        };
+        let dynamo_known = || {
+            goods.iter().enumerate().any(|(g, d)| {
+                d.power.is_some_and(|p| p.source == PowerSource::Shaft) && recipe_known(g)
+            })
+        };
+        for (g, want) in wants.iter_mut().enumerate() {
+            // Capping takes nothing from a good not wanted: it is not weighed.
+            if *want <= 0.0 {
+                continue;
+            }
+            let Some(d) = goods.get(g) else {
+                continue;
+            };
+            if d.telegraph.is_some() && d.power.is_none() {
+                *want = want.min(f64::from(u8::from(
+                    self.wants_instrument(ctx, hh, g, knows),
+                )));
+                continue;
+            }
+            let Some(p) = d.power.as_ref() else {
+                continue;
+            };
+            let n = match (p.source, p.fuel) {
+                (PowerSource::Water, _) => sites(),
+                (PowerSource::Fuel, None) => pits(),
+                (PowerSource::Fuel, Some(fuel)) => usize::from(
+                    sites() == 0
+                        && recipe_known(g)
+                        && dynamo_known()
+                        && (hh.stores.get(fuel).copied().unwrap_or(0.0) > 0.0
+                            || self.refuse_at_hand(ctx, hh, fuel)),
+                ),
+                (PowerSource::Shaft, _) if recipe_known(g) => {
+                    sites().max(usize::from(named_engine()))
+                }
+                (PowerSource::Shaft, _) => 0,
+            };
+            *want = want.min(n as f64);
+        }
     }
+
+    /// Whether household `hh` wants telegraph instrument `g` (M11c): it knows a way of making it,
+    /// someone of it can write, and someone of another settlement knows the technique of a
+    /// recipe making it.
+    fn wants_instrument(
+        &self,
+        ctx: &Ctx,
+        hh: &Household,
+        g: usize,
+        knows: &dyn Fn(usize) -> bool,
+    ) -> bool {
+        let Some(home) = hh.settlement else {
+            return false;
+        };
+        let Some(writing) = Self::letter_technique(ctx.catalog, Behavior::Write) else {
+            return false;
+        };
+        let techniques: Vec<usize> = ctx
+            .catalog
+            .recipes
+            .iter()
+            .filter(|r| r.outputs.iter().any(|&(o, _)| o == g))
+            .filter_map(|r| r.technique)
+            .collect();
+        if techniques.is_empty() || !techniques.iter().any(|&t| knows(t)) || !knows(writing) {
+            return false;
+        }
+        self.households
+            .iter()
+            .map(|(_, y)| y)
+            .filter(|y| y.settlement.is_some_and(|s| s != home))
+            .flat_map(|y| y.members.iter())
+            .any(|&m| {
+                self.person(m)
+                    .is_some_and(|q| techniques.iter().any(|&t| q.knows(t)))
+            })
+    }
+}
+
+/// A flat 32-cell map where a brook from the west (reach 0) joins a river running north to
+/// south down column 16 at row 15, the river's upper reach (1) ending there too and its lower
+/// (2) starting there, as generation lists them (ids rise with area); and the confluence cell.
+#[cfg(test)]
+fn a_brook_joining_a_river() -> (WorldMap, u32) {
+    use civ_world::{RiverReach, Terminus};
+    let (w, h) = (32u32, 32u32);
+    let n = (w * h) as usize;
+    let river =
+        |rows: std::ops::RangeInclusive<u32>| -> Vec<u32> { rows.map(|y| y * w + 16).collect() };
+    let confluence = 15 * w + 16;
+    let brook: Vec<u32> = (0..16).map(|x| 15 * w + x).chain([confluence]).collect();
+    let mut water = vec![WATER_LAND; n];
+    for &c in river(0..=31).iter().chain(&brook) {
+        water[c as usize] = WATER_RIVER;
+    }
+    let reach = |id, cells, downstream, terminus, q: f32| RiverReach {
+        id,
+        cells,
+        downstream,
+        terminus,
+        order: 1,
+        discharge_m3s: q,
+        width_m: q.sqrt(),
+        drainage_area_km2: q,
+    };
+    let map = WorldMap {
+        width: w,
+        height: h,
+        cell_size_m: 8.0,
+        sea_level_m: 0.0,
+        elevation: vec![100.0; n],
+        receivers: vec![8; n],
+        water,
+        lake_id: vec![0; n],
+        lakes: Vec::new(),
+        reaches: vec![
+            reach(0, brook, Some(2), Terminus::Junction, 0.5),
+            reach(1, river(0..=15), Some(2), Terminus::Junction, 40.0),
+            reach(2, river(15..=31), None, Terminus::Outlet, 41.0),
+        ],
+        inflows: Vec::new(),
+        climate: civ_world::Climate {
+            precipitation_mm_per_yr: 800.0,
+            evapotranspiration_mm_per_yr: 500.0,
+            lake_evaporation_mm_per_yr: 900.0,
+        },
+        drainage_area_m2: vec![64.0; n],
+    };
+    (map, confluence)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Homelab run 41211124574: river valley 4 wore 101 trails in its first year, the longest
+    /// 1,062 m, but the survey cut them at the junctions around the hearth, so the stretch passing
+    /// it was 110 m and no stretch of 150 m came within 80 m: no first trail was noted.
+    #[test]
+    fn a_trail_out_is_carried_on_past_the_junctions_around_the_hearth() {
+        let trail = |points: &[(f32, f32)]| civ_land::paths::Trail {
+            points: points.to_vec(),
+            wear: 1.0,
+        };
+        let hearth = (0.0, 0.0);
+        // From the hearth to a junction 60 m out; on 100 m east, and a 50 m spur north.
+        let cut = vec![
+            trail(&[(0.0, 0.0), (60.0, 0.0)]),
+            trail(&[(60.0, 0.0), (160.0, 0.0)]),
+            trail(&[(60.0, 0.0), (60.0, 50.0)]),
+        ];
+        let (length, middle) = first_trail_out(&cut, hearth, 6.0).expect("a trail out");
+        assert!((length - 160.0).abs() < 1e-3, "{length}");
+        assert_eq!(
+            middle,
+            (160.0, 0.0),
+            "the middle of the longest stretch, as stored"
+        );
+        // Too short even carried on: the hearth's stretch and the longer of the two beyond.
+        let short = vec![
+            trail(&[(0.0, 0.0), (60.0, 0.0)]),
+            trail(&[(60.0, 0.0), (120.0, 0.0)]),
+            trail(&[(60.0, 0.0), (60.0, 50.0)]),
+        ];
+        assert_eq!(first_trail_out(&short, hearth, 6.0), None);
+        // A long stretch far from the hearth, meeting nothing that passes it, is no trail out.
+        let far = vec![
+            trail(&[(0.0, 0.0), (30.0, 0.0)]),
+            trail(&[(300.0, 0.0), (600.0, 0.0)]),
+        ];
+        assert_eq!(first_trail_out(&far, hearth, 6.0), None);
+        // A single stretch long enough is taken as it is.
+        let whole = vec![trail(&[(0.0, 0.0), (100.0, 0.0), (200.0, 0.0)])];
+        assert_eq!(
+            first_trail_out(&whole, hearth, 6.0),
+            Some((200.0, (100.0, 0.0)))
+        );
+    }
     use crate::params::{Eaten, GoodUse};
+
+    /// A walk's cells kept with its route ([`WalkTrace`]) are those traced afresh, and are traced
+    /// again, never read, once a vertex, the map or the walking grid's costs differ: here a
+    /// footbridge's deck over one of two ponds at a corner a diagonal walk turns by changes which
+    /// cell it goes by there.
+    #[test]
+    fn a_kept_walk_trace_is_the_walk_traced_afresh() {
+        let (w, h) = (32u32, 32u32);
+        let n = (w * h) as usize;
+        let mut water = vec![WATER_LAND; n];
+        // The corner a walk from cell (2, 2) to (3, 3) turns by: cells (3, 2) and (2, 3).
+        let (east, south) = (2 * w + 3, 3 * w + 2);
+        water[east as usize] = WATER_LAKE;
+        water[south as usize] = WATER_LAKE;
+        let map = WorldMap {
+            width: w,
+            height: h,
+            cell_size_m: 8.0,
+            sea_level_m: 0.0,
+            elevation: vec![100.0; n],
+            receivers: vec![8; n],
+            water,
+            lake_id: vec![0; n],
+            lakes: Vec::new(),
+            reaches: Vec::new(),
+            inflows: Vec::new(),
+            climate: civ_world::Climate {
+                precipitation_mm_per_yr: 800.0,
+                evapotranspiration_mm_per_yr: 500.0,
+                lake_evaporation_mm_per_yr: 900.0,
+            },
+            drainage_area_m2: vec![64.0; n],
+        };
+        let params = civ_world::nav::NavParams {
+            top_speed_kmh: 6.0,
+            slope_sensitivity: 3.5,
+            best_slope_offset: 0.05,
+            offtrail_factor: 0.6,
+            wading_factor: 0.25,
+            ford_max_discharge_m3s: 2.0,
+            max_slope: 1.0,
+            climb_factor: 0.05,
+        };
+        let ponds = NavGrid::new(&map, params);
+        let decked = NavGrid::with_decks(&map, params, &[(south, 0.5)], 1);
+        assert_ne!(ponds.travel_revision(), decked.travel_revision());
+        let fresh = |points: &[(f32, f32)], nav: &NavGrid| {
+            civ_land::paths::cells_along_by(points, 8.0, w, h, |a, b| {
+                crossings::better_corner(nav, a, b)
+            })
+        };
+        let walk = vec![(20.0, 20.0), (84.0, 84.0), (84.0, 180.0)];
+        let key = (cell_of(&map, walk[0]) as u32, cell_of(&map, walk[2]) as u32);
+        let mut traces = FastMap::default();
+        // Traced, kept, and read back for the very same vertices on the same grid.
+        let first = WalkTrace::along(&mut traces, key, &walk, (&map, &ponds), 10);
+        assert_eq!(*first, fresh(&walk, &ponds)[..]);
+        assert!(first.contains(&east), "both ponds: the first of the two");
+        let kept = WalkTrace::along(&mut traces, key, &walk, (&map, &ponds), 10);
+        assert!(Arc::ptr_eq(&first, &kept), "read back, not traced again");
+        let plain = cells_along(&walk, 8.0, w, h);
+        assert_eq!(WalkTrace::plain(&traces, &map, &walk), plain);
+        // A deck over one pond: the walking costs differ, so it is traced again and goes by
+        // the deck.
+        let over = WalkTrace::along(&mut traces, key, &walk, (&map, &decked), 10);
+        assert!(!Arc::ptr_eq(&first, &over));
+        assert_eq!(*over, fresh(&walk, &decked)[..]);
+        assert!(over.contains(&south) && !over.contains(&east));
+        // Another start in the same cell, or a vertex spliced in on the way: traced afresh.
+        let nudged = vec![(21.0, 20.0), (84.0, 84.0), (84.0, 180.0)];
+        let again = WalkTrace::along(&mut traces, key, &nudged, (&map, &decked), 10);
+        assert!(!Arc::ptr_eq(&over, &again));
+        assert_eq!(*again, fresh(&nudged, &decked)[..]);
+        let spliced = vec![
+            (21.0, 20.0),
+            (60.0, 60.0),
+            (60.0, 60.0),
+            (84.0, 84.0),
+            (84.0, 180.0),
+        ];
+        assert_eq!(
+            WalkTrace::plain(&traces, &map, &spliced),
+            cells_along(&spliced, 8.0, w, h)
+        );
+        assert_eq!(
+            WalkTrace::plain(&traces, &map, &nudged),
+            cells_along(&nudged, 8.0, w, h)
+        );
+        // Full: all let go before the next is kept.
+        let other = vec![(100.0, 20.0), (180.0, 20.0)];
+        let other_key = (
+            cell_of(&map, other[0]) as u32,
+            cell_of(&map, other[1]) as u32,
+        );
+        WalkTrace::along(&mut traces, other_key, &other, (&map, &decked), 1);
+        assert_eq!(traces.len(), 1);
+        assert!(traces.contains_key(&other_key));
+    }
 
     #[test]
     fn water_use_follows_the_walk_within_the_curve_and_holds_beyond_it() {
@@ -8183,10 +11513,13 @@ mod tests {
 
     fn goods() -> Vec<GoodDef> {
         let good = |id: &str, purpose, kcal, half, eaten| GoodDef {
+            cook_wood_kg: 0.0,
             fuel: None,
             power: None,
             light: None,
             holder: None,
+            telegraph: None,
+            lift: None,
             money: None,
             id: id.into(),
             name: id.into(),
@@ -8228,5 +11561,46 @@ mod tests {
         assert_eq!(taken, 2500.0, "only the bread");
         assert_eq!(cold[1], 2.0);
         assert_eq!(cold[4], 100.0);
+    }
+
+    #[test]
+    fn short_of_fuel_what_needs_no_fire_is_eaten_first_and_otherwise_as_before() {
+        // §8 20, eleventh: not lean, the order is the usual one to the bit; lean, the bread is
+        // eaten before the meat that needs a fire, and the meat kept.
+        let mut goods = goods();
+        goods[1].cook_wood_kg = 0.75;
+        let stores = vec![10.0, 2.0, 1.0, 5.0, 100.0];
+        let (mut a, mut b) = (stores.clone(), stores.clone());
+        let ta = eat_from(&mut a, &goods, 3600.0, false);
+        let tb = eat_from_by(&mut b, &goods, 3600.0, false, false);
+        assert_eq!((ta.to_bits(), a.clone()), (tb.to_bits(), b));
+        let mut lean = stores.clone();
+        let taken = eat_from_by(&mut lean, &goods, 3600.0, false, true);
+        assert_eq!(taken, 3600.0);
+        assert_eq!(lean[1], 2.0, "the meat kept: {lean:?}");
+        assert_eq!(lean[2], 0.0, "the berries first, needing no fire: {lean:?}");
+        assert!(
+            (lean[0] - (10.0 - 3000.0 / 2500.0)).abs() < 1e-12,
+            "{lean:?}"
+        );
+        // With no boiled dish among what it holds, lean or not it eats the same (§8 21, third).
+        let raw: Vec<GoodDef> = goods
+            .iter()
+            .cloned()
+            .map(|mut g| {
+                if g.cooked() {
+                    g.eaten = Eaten::Raw;
+                }
+                g
+            })
+            .collect();
+        let (mut c, mut d) = (stores.clone(), stores.clone());
+        let tc = eat_from(&mut c, &raw, 3600.0, false);
+        let td = eat_from_by(&mut d, &raw, 3600.0, false, true);
+        assert_eq!((tc.to_bits(), c), (td.to_bits(), d));
+        // With nothing that needs no fire, the boiled dishes are eaten, cheapest first.
+        let mut only = vec![0.0, 2.0, 0.0, 5.0, 0.0];
+        assert_eq!(eat_from_by(&mut only, &goods, 1500.0, false, true), 1500.0);
+        assert!((only[1] - 1.0).abs() < 1e-12);
     }
 }

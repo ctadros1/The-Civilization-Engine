@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vitest";
 
-import { curveBars, kindClass, stepText, stepWhen, totalsLine } from "../src/incidents.js";
+import {
+  CHRONICLE_KINDS,
+  INCIDENT_KINDS,
+  chronicleKeeps,
+  curveBars,
+  floodDepthLine,
+  kindClass,
+  stepText,
+  stepWhen,
+  totalsLine,
+} from "../src/incidents.js";
+import type { ChronicleEntry } from "../src/net/messages.js";
 
 const DAY = 1440;
 
@@ -33,6 +44,21 @@ describe("the Incidents panel's words", () => {
       "Shaken buildings: 3 fell or cracked; 3 the observer's",
     );
     expect(kindClass(11)).toBe("shaken");
+    // Wire 1.69: high water and storm damage, counted by the truth alone, never "other".
+    expect(totalsLine({ kind: 6, all: 0, known: 0, polity: 0, observer: 0 })).toBe("High water: none");
+    expect(totalsLine({ kind: 6, all: 1, known: 0, polity: 0, observer: 1 })).toBe(
+      "High water: 1 time a reach rose above its banks; 1 the observer's",
+    );
+    expect(totalsLine({ kind: 6, all: 3, known: 1, polity: 0, observer: 0 })).toBe(
+      "High water: 3 times a reach rose above its banks",
+    );
+    expect(totalsLine({ kind: 8, all: 0, known: 0, polity: 0, observer: 0 })).toBe("Storm damage: none");
+    expect(totalsLine({ kind: 8, all: 4, known: 4, polity: 0, observer: 4 })).toBe(
+      "Storm damage: 4 coverings torn; 4 the observer's",
+    );
+    expect(kindClass(6)).toBe("high-water");
+    expect(kindClass(8)).toBe("storm-damage");
+    expect(INCIDENT_KINDS.map((k) => k.code)).toEqual([0, 1, 2, 4, 6, 8, 10, 11]);
   });
 
   it("tells a step as precisely as it is known, and never invents an hour", () => {
@@ -54,5 +80,57 @@ describe("the Incidents panel's words", () => {
       { took: 1, onset: 0.5 },
     ]);
     expect(curveBars({ took: [], onset: [] })).toEqual([]);
+  });
+});
+
+describe("the chronicle's filter", () => {
+  const entry = (link: number, ...towns: number[]): Pick<ChronicleEntry, "link" | "spans"> => ({
+    link: link === 0 ? null : { kind: link, id: 7 },
+    spans: [
+      { kind: "text", text: "A fire at ", id: 0 },
+      ...towns.map((id) => ({ kind: "settlement" as const, text: `town ${id}`, id })),
+    ],
+  });
+  const kind = (label: string) => CHRONICLE_KINDS.findIndex((k) => k.label === label);
+
+  it("keeps every entry when nothing is chosen", () => {
+    expect(chronicleKeeps(entry(0), 0, 0)).toBe(true);
+    expect(chronicleKeeps(entry(5, 3), 0, 0)).toBe(true);
+  });
+
+  it("keeps an incident's kind, a building's fire and a conflagration alike", () => {
+    expect(chronicleKeeps(entry(4), kind("Fires"), 0)).toBe(true);
+    expect(chronicleKeeps(entry(5), kind("Fires"), 0)).toBe(true);
+    expect(chronicleKeeps(entry(1), kind("Fires"), 0)).toBe(false);
+    expect(chronicleKeeps(entry(0), kind("Fires"), 0)).toBe(false);
+    expect(chronicleKeeps(entry(0), kind("Not an incident"), 0)).toBe(true);
+    expect(chronicleKeeps(entry(12), kind("Earthquakes"), 0)).toBe(true);
+  });
+
+  it("keeps a settlement's entries only where they name it", () => {
+    expect(chronicleKeeps(entry(4, 3, 9), 0, 9)).toBe(true);
+    expect(chronicleKeeps(entry(4, 3), 0, 9)).toBe(false);
+    expect(chronicleKeeps(entry(0), 0, 9)).toBe(false);
+    expect(chronicleKeeps(entry(4, 9), kind("Takings"), 9)).toBe(false);
+    // A person who shares the settlement's id does not name the settlement.
+    const person = entry(4, 3);
+    person.spans.push({ kind: "person", text: "Wren", id: 9 });
+    expect(chronicleKeeps(person, 0, 9)).toBe(false);
+  });
+
+  it("covers every link code the kernel sends, once", () => {
+    const codes = CHRONICLE_KINDS.flatMap((k) => k.codes ?? []).sort((a, b) => a - b);
+    expect(codes).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+  });
+});
+
+describe("a flood's page", () => {
+  it("says the deepest water over a building or a field, and nothing when it reads 0", () => {
+    expect(floodDepthLine({ peakDepthM: 0.6234 })).toBe("Deepest water over a building or a field: 0.62 m");
+    expect(floodDepthLine({ peakDepthM: 1.5 })).toBe("Deepest water over a building or a field: 1.50 m");
+    expect(floodDepthLine({ peakDepthM: 0.001 })).toBe("Deepest water over a building or a field: under 0.01 m");
+    // None came over one, or the flood was saved before its depth was kept.
+    expect(floodDepthLine({ peakDepthM: 0 })).toBeNull();
+    expect(floodDepthLine({ peakDepthM: Number.NaN })).toBeNull();
   });
 });

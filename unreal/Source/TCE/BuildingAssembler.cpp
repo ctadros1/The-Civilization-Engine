@@ -14,7 +14,7 @@ void AObserverScene::BuildBuildings(const w::Buildings* Data) {
         if(!Building->centre() || Building->state()==w::BuildingState::Ruin) continue;
         if(Building->plot_min() && Building->plot_size()) BuildingPlots.Add(FBox2D(FVector2D(Building->plot_min()->x(),Building->plot_min()->y()),FVector2D(Building->plot_min()->x()+Building->plot_size()->x(),Building->plot_min()->y()+Building->plot_size()->y())));
         const auto* Parts=Building->parts();
-        if(!Parts) { Caption=TEXT("This client needs kernel wire 1.107 or later for building parts."); continue; }
+        if(!Parts) { Caption=TEXT("This client needs kernel wire 1.112 or later for building parts."); continue; }
         const float Base=Ground(Building->centre()->x(),Building->centre()->y())*100;
         int32 Totals[5]{},Seen[5]{};
         float Eaves=0;

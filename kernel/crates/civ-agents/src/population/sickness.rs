@@ -42,10 +42,18 @@ impl Population {
         self.lapse_calls(ctx, day);
         // Each law clearing middens counts the day's breaches (M10c slice EE, third part).
         self.middens_day(ctx, day);
+        // And each law carrying refuse to a tip (M11f, second part; ADR-0038 §3).
+        self.tips_day(ctx, day);
+        // Each sewer carries its connections' day (ADR-0041 §2).
+        self.sewers_day(ctx, day);
         // Yesterday's company at the hearth, kept while a disease passing by company ran, and
         // yesterday's carers at a sickhouse (M10c slice EE, fourth part).
         let met = std::mem::take(&mut self.met);
         let staffed = std::mem::take(&mut self.staffed);
+        // And yesterday's hours at fields of those who shed by water (ADR-0021 §4).
+        let worked = std::mem::take(&mut self.worked);
+        let worked_ground = std::mem::take(&mut self.worked_ground);
+        let worked_homes = std::mem::take(&mut self.worked_homes);
         if self.sickness.quiet() && self.contagion.is_empty() && !self.sickness.outbreak_open() {
             return;
         }
@@ -118,7 +126,7 @@ impl Population {
         // The sickhouses' admissions and discharges (M10c slice EE, fourth part).
         self.admit_day(ctx, day);
         // What people shed moves through the ground and water (step two).
-        self.contagion_day(ctx, day);
+        self.contagion_day(ctx, day, &worked, &worked_ground, &worked_homes);
         // Who is exposed today, by every route, before anyone takes it: nobody infected today
         // sheds before tomorrow, so no chain runs within a day.
         let mut shedding: BTreeMap<(PermanentId, u16), u32> = BTreeMap::new();
@@ -206,6 +214,13 @@ impl Population {
                 .entry((m, disease))
                 .or_default()
                 .push((dose, Acquired::Water { source }));
+        }
+        // And a dose eaten with food someone shedding made is a hazard of one too (ADR-0045).
+        for (m, disease, dose, source) in std::mem::take(&mut self.contagion.eaten) {
+            exposed
+                .entry((m, disease))
+                .or_default()
+                .push((dose, Acquired::Food { source }));
         }
         let mut taken = Vec::new();
         for ((m, disease), hazards) in exposed {
@@ -302,14 +317,75 @@ impl Population {
     }
 
     /// What is left of `disease` with settlement `settlement`'s households (anyone's for `None`),
-    /// doses: in their heaps and stored water, in their wells and their polity's, and on its way
-    /// through the ground to any of those. What reaches a river is carried off by the next day.
+    /// doses: in their heaps and stored water, in their wells and their polity's and its tips, on
+    /// their sewage farms and the fields they work, in the ground nearer their hearth than any
+    /// other where someone shedding worked, on food someone shedding made that they, their
+    /// workshops or their polity's store hold, and on its way through the ground to any of those. What reaches a river is carried off by the next day.
+    /// What is left of `disease` with settlement `settlement`'s households, as
+    /// [`Population::disease_left`] reckons it: for tests.
+    #[doc(hidden)]
+    pub fn disease_left_for_tests(
+        &self,
+        ctx: &Ctx,
+        disease: u16,
+        settlement: Option<PermanentId>,
+    ) -> f64 {
+        self.disease_left(ctx, disease, settlement)
+    }
+
     fn disease_left(&self, ctx: &Ctx, disease: u16, settlement: Option<PermanentId>) -> f64 {
         let ours = |h: PermanentId| {
             settlement.is_none_or(|s| self.household(h).is_some_and(|x| x.settlement == Some(s)))
         };
         let node_ours = |n: Node| match n {
-            Node::Midden(h) | Node::Store(h) => ours(h),
+            Node::Midden(h) | Node::Store(h) | Node::Refuse(h) => ours(h),
+            // A tip, by the settlement of the polity that keeps it (ADR-0038 §3).
+            Node::Tip(t) => self
+                .tip_settlement(t)
+                .is_some_and(|s| settlement.is_none_or(|x| x == s)),
+            // A sewer's settling tank, likewise (ADR-0041 §4).
+            Node::Sewer(t) => self
+                .sewer_settlement(t)
+                .is_some_and(|s| settlement.is_none_or(|x| x == s)),
+            // A sewage farm, by the household working its field (ADR-0044 §4).
+            Node::Field(f) => ctx
+                .land
+                .fields
+                .iter()
+                .find(|x| x.id == f)
+                .is_some_and(|x| ours(x.household)),
+            // Food someone shedding made (ADR-0045), got or made here, by its holder: a
+            // household's by its home's settlement, a workshop's or a polity's store by the
+            // settlement it keeps to; any other holder only in a count for every settlement.
+            Node::Food { holder, .. } | Node::MadeFood { holder, .. } => {
+                (ours(holder) && self.household(holder).is_some())
+                    || self
+                        .firm(holder)
+                        .is_some_and(|f| settlement.is_none_or(|s| f.settlement == Some(s)))
+                    || self
+                        .polities
+                        .iter()
+                        .any(|q| q.id == holder && settlement.is_none_or(|s| q.holds(Some(s))))
+                    || (settlement.is_none()
+                        && self.household(holder).is_none()
+                        && self.firm(holder).is_none()
+                        && self.polities.iter().all(|q| q.id != holder))
+            }
+            // Ground someone shedding worked (ADR-0021 §4), by the settlement whose hearth lies
+            // nearest it.
+            Node::Ground(c) => settlement.is_none_or(|s| {
+                let at = cell_centre(ctx.map, c as usize);
+                ctx.land
+                    .settlements
+                    .iter()
+                    .min_by(|a, b| {
+                        let d = |x: &civ_land::Settlement| {
+                            f64::from((x.hearth_m.0 - at.0).hypot(x.hearth_m.1 - at.1))
+                        };
+                        d(a).total_cmp(&d(b))
+                    })
+                    .is_some_and(|x| x.id == s)
+            }),
             Node::Well(w) => ctx.land.wells.get(w).is_some_and(|w| {
                 ours(w.household)
                     || w.polity.is_some_and(|p| {
@@ -966,6 +1042,18 @@ impl Population {
         to: PermanentId,
         kcal: f64,
     ) -> f64 {
+        self.pay_food_by(ctx, from, to, kcal, Channel::Fee)
+    }
+
+    /// [`Population::pay_food`], through `channel` (M11a, fifth part: the wire's meter).
+    pub(super) fn pay_food_by(
+        &mut self,
+        ctx: &Ctx,
+        from: PermanentId,
+        to: PermanentId,
+        kcal: f64,
+        channel: Channel,
+    ) -> f64 {
         let (now, params, goods) = (ctx.now, ctx.params, &ctx.catalog.goods);
         let Some(x) = self.household(from) else {
             return 0.0;
@@ -1001,7 +1089,7 @@ impl Population {
             });
             want -= kg * goods[g].kcal_per_kg;
         }
-        if legs.is_empty() || !self.transfer(now, params, goods, &legs, Channel::Fee) {
+        if legs.is_empty() || !self.transfer(now, params, goods, &legs, channel) {
             return 0.0;
         }
         self.changed(from);

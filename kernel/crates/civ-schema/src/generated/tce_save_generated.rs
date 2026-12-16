@@ -1461,10 +1461,10 @@ impl ::flatbuffers::SimpleToVerifyInSlice for TradeChannel {}
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
 pub const ENUM_MIN_EVENT_KIND: u8 = 0;
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
-pub const ENUM_MAX_EVENT_KIND: u8 = 7;
+pub const ENUM_MAX_EVENT_KIND: u8 = 8;
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
 #[allow(non_camel_case_types)]
-pub const ENUM_VALUES_EVENT_KIND: [EventKind; 8] = [
+pub const ENUM_VALUES_EVENT_KIND: [EventKind; 9] = [
   EventKind::AgentStep,
   EventKind::FireStep,
   EventKind::Ignite,
@@ -1473,6 +1473,7 @@ pub const ENUM_VALUES_EVENT_KIND: [EventKind; 8] = [
   EventKind::Pass,
   EventKind::Trains,
   EventKind::Gas,
+  EventKind::Telegraph,
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
@@ -1488,9 +1489,10 @@ impl EventKind {
   pub const Pass: Self = Self(5);
   pub const Trains: Self = Self(6);
   pub const Gas: Self = Self(7);
+  pub const Telegraph: Self = Self(8);
 
   pub const ENUM_MIN: u8 = 0;
-  pub const ENUM_MAX: u8 = 7;
+  pub const ENUM_MAX: u8 = 8;
   pub const ENUM_VALUES: &'static [Self] = &[
     Self::AgentStep,
     Self::FireStep,
@@ -1500,6 +1502,7 @@ impl EventKind {
     Self::Pass,
     Self::Trains,
     Self::Gas,
+    Self::Telegraph,
   ];
   /// Returns the variant's name or "" if unknown.
   pub fn variant_name(self) -> Option<&'static str> {
@@ -1512,6 +1515,7 @@ impl EventKind {
       Self::Pass => Some("Pass"),
       Self::Trains => Some("Trains"),
       Self::Gas => Some("Gas"),
+      Self::Telegraph => Some("Telegraph"),
       _ => None,
     }
   }
@@ -5604,6 +5608,165 @@ impl<'a> DepositKnownEntry {
         &x_le as *const _ as *const u8,
         self.0[24..].as_mut_ptr(),
         ::core::mem::size_of::<<u64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+}
+
+// struct GroundLookedEntry, aligned to 8
+#[repr(transparent)]
+#[derive(Clone, Copy, PartialEq)]
+pub struct GroundLookedEntry(pub [u8; 16]);
+impl Default for GroundLookedEntry {
+  fn default() -> Self {
+    Self([0; 16])
+  }
+}
+impl ::core::fmt::Debug for GroundLookedEntry {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+    f.debug_struct("GroundLookedEntry")
+      .field("key", &self.key())
+      .field("day", &self.day())
+      .field("block", &self.block())
+      .finish()
+  }
+}
+
+impl ::flatbuffers::SimpleToVerifyInSlice for GroundLookedEntry {}
+impl<'a> ::flatbuffers::Follow<'a> for GroundLookedEntry {
+  type Inner = &'a GroundLookedEntry;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    unsafe { <&'a GroundLookedEntry>::follow(buf, loc) }
+  }
+}
+impl<'a> ::flatbuffers::Follow<'a> for &'a GroundLookedEntry {
+  type Inner = &'a GroundLookedEntry;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    unsafe { ::flatbuffers::follow_cast_ref::<GroundLookedEntry>(buf, loc) }
+  }
+}
+impl<'b> ::flatbuffers::Push for GroundLookedEntry {
+    type Output = GroundLookedEntry;
+    #[inline]
+    unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
+        let src = unsafe { ::core::slice::from_raw_parts(self as *const GroundLookedEntry as *const u8, <Self as ::flatbuffers::Push>::size()) };
+        dst.copy_from_slice(src);
+    }
+    #[inline]
+    fn alignment() -> ::flatbuffers::PushAlignment {
+        ::flatbuffers::PushAlignment::new(8)
+    }
+}
+
+impl<'a> ::flatbuffers::Verifiable for GroundLookedEntry {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.in_buffer::<Self>(pos)
+  }
+}
+
+impl<'a> GroundLookedEntry {
+  #[allow(clippy::too_many_arguments)]
+  pub fn new(
+    key: u64,
+    day: i32,
+    block: u32,
+  ) -> Self {
+    let mut s = Self([0; 16]);
+    s.set_key(key);
+    s.set_day(day);
+    s.set_block(block);
+    s
+  }
+
+  pub fn key(&self) -> u64 {
+    let mut mem = ::core::mem::MaybeUninit::<<u64 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[0..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<u64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_key(&mut self, x: u64) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[0..].as_mut_ptr(),
+        ::core::mem::size_of::<<u64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+  pub fn day(&self) -> i32 {
+    let mut mem = ::core::mem::MaybeUninit::<<i32 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[8..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<i32 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_day(&mut self, x: i32) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[8..].as_mut_ptr(),
+        ::core::mem::size_of::<<i32 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+  pub fn block(&self) -> u32 {
+    let mut mem = ::core::mem::MaybeUninit::<<u32 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[12..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<u32 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_block(&mut self, x: u32) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[12..].as_mut_ptr(),
+        ::core::mem::size_of::<<u32 as ::flatbuffers::EndianScalar>::Scalar>(),
       );
     }
   }
@@ -9722,6 +9885,420 @@ impl<'a> CustomVersionSave {
 
 }
 
+// struct SewerUnservedSave, aligned to 2
+#[repr(transparent)]
+#[derive(Clone, Copy, PartialEq)]
+pub struct SewerUnservedSave(pub [u8; 6]);
+impl Default for SewerUnservedSave {
+  fn default() -> Self {
+    Self([0; 6])
+  }
+}
+impl ::core::fmt::Debug for SewerUnservedSave {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+    f.debug_struct("SewerUnservedSave")
+      .field("overloaded", &self.overloaded())
+      .field("broken", &self.broken())
+      .field("blocked", &self.blocked())
+      .finish()
+  }
+}
+
+impl ::flatbuffers::SimpleToVerifyInSlice for SewerUnservedSave {}
+impl<'a> ::flatbuffers::Follow<'a> for SewerUnservedSave {
+  type Inner = &'a SewerUnservedSave;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    unsafe { <&'a SewerUnservedSave>::follow(buf, loc) }
+  }
+}
+impl<'a> ::flatbuffers::Follow<'a> for &'a SewerUnservedSave {
+  type Inner = &'a SewerUnservedSave;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    unsafe { ::flatbuffers::follow_cast_ref::<SewerUnservedSave>(buf, loc) }
+  }
+}
+impl<'b> ::flatbuffers::Push for SewerUnservedSave {
+    type Output = SewerUnservedSave;
+    #[inline]
+    unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
+        let src = unsafe { ::core::slice::from_raw_parts(self as *const SewerUnservedSave as *const u8, <Self as ::flatbuffers::Push>::size()) };
+        dst.copy_from_slice(src);
+    }
+    #[inline]
+    fn alignment() -> ::flatbuffers::PushAlignment {
+        ::flatbuffers::PushAlignment::new(2)
+    }
+}
+
+impl<'a> ::flatbuffers::Verifiable for SewerUnservedSave {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.in_buffer::<Self>(pos)
+  }
+}
+
+impl<'a> SewerUnservedSave {
+  #[allow(clippy::too_many_arguments)]
+  pub fn new(
+    overloaded: u16,
+    broken: u16,
+    blocked: u16,
+  ) -> Self {
+    let mut s = Self([0; 6]);
+    s.set_overloaded(overloaded);
+    s.set_broken(broken);
+    s.set_blocked(blocked);
+    s
+  }
+
+  pub fn overloaded(&self) -> u16 {
+    let mut mem = ::core::mem::MaybeUninit::<<u16 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[0..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<u16 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_overloaded(&mut self, x: u16) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[0..].as_mut_ptr(),
+        ::core::mem::size_of::<<u16 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+  pub fn broken(&self) -> u16 {
+    let mut mem = ::core::mem::MaybeUninit::<<u16 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[2..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<u16 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_broken(&mut self, x: u16) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[2..].as_mut_ptr(),
+        ::core::mem::size_of::<<u16 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+  pub fn blocked(&self) -> u16 {
+    let mut mem = ::core::mem::MaybeUninit::<<u16 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[4..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<u16 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_blocked(&mut self, x: u16) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[4..].as_mut_ptr(),
+        ::core::mem::size_of::<<u16 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+}
+
+// struct SewerConnectionSave, aligned to 8
+#[repr(transparent)]
+#[derive(Clone, Copy, PartialEq)]
+pub struct SewerConnectionSave(pub [u8; 48]);
+impl Default for SewerConnectionSave {
+  fn default() -> Self {
+    Self([0; 48])
+  }
+}
+impl ::core::fmt::Debug for SewerConnectionSave {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+    f.debug_struct("SewerConnectionSave")
+      .field("household", &self.household())
+      .field("building", &self.building())
+      .field("since", &self.since())
+      .field("day", &self.day())
+      .field("kg", &self.kg())
+      .field("cause", &self.cause())
+      .finish()
+  }
+}
+
+impl ::flatbuffers::SimpleToVerifyInSlice for SewerConnectionSave {}
+impl<'a> ::flatbuffers::Follow<'a> for SewerConnectionSave {
+  type Inner = &'a SewerConnectionSave;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    unsafe { <&'a SewerConnectionSave>::follow(buf, loc) }
+  }
+}
+impl<'a> ::flatbuffers::Follow<'a> for &'a SewerConnectionSave {
+  type Inner = &'a SewerConnectionSave;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    unsafe { ::flatbuffers::follow_cast_ref::<SewerConnectionSave>(buf, loc) }
+  }
+}
+impl<'b> ::flatbuffers::Push for SewerConnectionSave {
+    type Output = SewerConnectionSave;
+    #[inline]
+    unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
+        let src = unsafe { ::core::slice::from_raw_parts(self as *const SewerConnectionSave as *const u8, <Self as ::flatbuffers::Push>::size()) };
+        dst.copy_from_slice(src);
+    }
+    #[inline]
+    fn alignment() -> ::flatbuffers::PushAlignment {
+        ::flatbuffers::PushAlignment::new(8)
+    }
+}
+
+impl<'a> ::flatbuffers::Verifiable for SewerConnectionSave {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.in_buffer::<Self>(pos)
+  }
+}
+
+impl<'a> SewerConnectionSave {
+  #[allow(clippy::too_many_arguments)]
+  pub fn new(
+    household: u64,
+    building: u64,
+    since: i64,
+    day: i64,
+    kg: f64,
+    cause: u8,
+  ) -> Self {
+    let mut s = Self([0; 48]);
+    s.set_household(household);
+    s.set_building(building);
+    s.set_since(since);
+    s.set_day(day);
+    s.set_kg(kg);
+    s.set_cause(cause);
+    s
+  }
+
+  pub fn household(&self) -> u64 {
+    let mut mem = ::core::mem::MaybeUninit::<<u64 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[0..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<u64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_household(&mut self, x: u64) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[0..].as_mut_ptr(),
+        ::core::mem::size_of::<<u64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+  pub fn building(&self) -> u64 {
+    let mut mem = ::core::mem::MaybeUninit::<<u64 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[8..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<u64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_building(&mut self, x: u64) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[8..].as_mut_ptr(),
+        ::core::mem::size_of::<<u64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+  pub fn since(&self) -> i64 {
+    let mut mem = ::core::mem::MaybeUninit::<<i64 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[16..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<i64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_since(&mut self, x: i64) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[16..].as_mut_ptr(),
+        ::core::mem::size_of::<<i64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+  pub fn day(&self) -> i64 {
+    let mut mem = ::core::mem::MaybeUninit::<<i64 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[24..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<i64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_day(&mut self, x: i64) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[24..].as_mut_ptr(),
+        ::core::mem::size_of::<<i64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+  pub fn kg(&self) -> f64 {
+    let mut mem = ::core::mem::MaybeUninit::<<f64 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[32..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<f64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_kg(&mut self, x: f64) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[32..].as_mut_ptr(),
+        ::core::mem::size_of::<<f64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+  pub fn cause(&self) -> u8 {
+    let mut mem = ::core::mem::MaybeUninit::<<u8 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[40..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<u8 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_cause(&mut self, x: u8) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[40..].as_mut_ptr(),
+        ::core::mem::size_of::<<u8 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+}
+
 // struct MeasuredSave, aligned to 8
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq)]
@@ -13702,6 +14279,261 @@ impl<'a> PlaceClaimSave {
 
 }
 
+// struct AnswerSave, aligned to 8
+#[repr(transparent)]
+#[derive(Clone, Copy, PartialEq)]
+pub struct AnswerSave(pub [u8; 32]);
+impl Default for AnswerSave {
+  fn default() -> Self {
+    Self([0; 32])
+  }
+}
+impl ::core::fmt::Debug for AnswerSave {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+    f.debug_struct("AnswerSave")
+      .field("notable", &self.notable())
+      .field("day", &self.day())
+      .field("digest", &self.digest())
+      .field("chosen", &self.chosen())
+      .field("by", &self.by())
+      .field("provider", &self.provider())
+      .finish()
+  }
+}
+
+impl ::flatbuffers::SimpleToVerifyInSlice for AnswerSave {}
+impl<'a> ::flatbuffers::Follow<'a> for AnswerSave {
+  type Inner = &'a AnswerSave;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    unsafe { <&'a AnswerSave>::follow(buf, loc) }
+  }
+}
+impl<'a> ::flatbuffers::Follow<'a> for &'a AnswerSave {
+  type Inner = &'a AnswerSave;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    unsafe { ::flatbuffers::follow_cast_ref::<AnswerSave>(buf, loc) }
+  }
+}
+impl<'b> ::flatbuffers::Push for AnswerSave {
+    type Output = AnswerSave;
+    #[inline]
+    unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
+        let src = unsafe { ::core::slice::from_raw_parts(self as *const AnswerSave as *const u8, <Self as ::flatbuffers::Push>::size()) };
+        dst.copy_from_slice(src);
+    }
+    #[inline]
+    fn alignment() -> ::flatbuffers::PushAlignment {
+        ::flatbuffers::PushAlignment::new(8)
+    }
+}
+
+impl<'a> ::flatbuffers::Verifiable for AnswerSave {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.in_buffer::<Self>(pos)
+  }
+}
+
+impl<'a> AnswerSave {
+  #[allow(clippy::too_many_arguments)]
+  pub fn new(
+    notable: u64,
+    day: i64,
+    digest: u64,
+    chosen: i32,
+    by: u8,
+    provider: u16,
+  ) -> Self {
+    let mut s = Self([0; 32]);
+    s.set_notable(notable);
+    s.set_day(day);
+    s.set_digest(digest);
+    s.set_chosen(chosen);
+    s.set_by(by);
+    s.set_provider(provider);
+    s
+  }
+
+  pub fn notable(&self) -> u64 {
+    let mut mem = ::core::mem::MaybeUninit::<<u64 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[0..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<u64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_notable(&mut self, x: u64) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[0..].as_mut_ptr(),
+        ::core::mem::size_of::<<u64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+  pub fn day(&self) -> i64 {
+    let mut mem = ::core::mem::MaybeUninit::<<i64 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[8..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<i64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_day(&mut self, x: i64) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[8..].as_mut_ptr(),
+        ::core::mem::size_of::<<i64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+  pub fn digest(&self) -> u64 {
+    let mut mem = ::core::mem::MaybeUninit::<<u64 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[16..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<u64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_digest(&mut self, x: u64) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[16..].as_mut_ptr(),
+        ::core::mem::size_of::<<u64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+  pub fn chosen(&self) -> i32 {
+    let mut mem = ::core::mem::MaybeUninit::<<i32 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[24..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<i32 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_chosen(&mut self, x: i32) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[24..].as_mut_ptr(),
+        ::core::mem::size_of::<<i32 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+  pub fn by(&self) -> u8 {
+    let mut mem = ::core::mem::MaybeUninit::<<u8 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[28..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<u8 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_by(&mut self, x: u8) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[28..].as_mut_ptr(),
+        ::core::mem::size_of::<<u8 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+  pub fn provider(&self) -> u16 {
+    let mut mem = ::core::mem::MaybeUninit::<<u16 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[30..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<u16 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_provider(&mut self, x: u16) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[30..].as_mut_ptr(),
+        ::core::mem::size_of::<<u16 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+}
+
 // struct TakenGood, aligned to 4
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq)]
@@ -17235,6 +18067,579 @@ impl<'a> StruckSave {
         &x_le as *const _ as *const u8,
         self.0[26..].as_mut_ptr(),
         ::core::mem::size_of::<<bool as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+}
+
+// struct ReadAloudSave, aligned to 8
+#[repr(transparent)]
+#[derive(Clone, Copy, PartialEq)]
+pub struct ReadAloudSave(pub [u8; 24]);
+impl Default for ReadAloudSave {
+  fn default() -> Self {
+    Self([0; 24])
+  }
+}
+impl ::core::fmt::Debug for ReadAloudSave {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+    f.debug_struct("ReadAloudSave")
+      .field("case_number", &self.case_number())
+      .field("finding", &self.finding())
+      .field("reader", &self.reader())
+      .field("day", &self.day())
+      .finish()
+  }
+}
+
+impl ::flatbuffers::SimpleToVerifyInSlice for ReadAloudSave {}
+impl<'a> ::flatbuffers::Follow<'a> for ReadAloudSave {
+  type Inner = &'a ReadAloudSave;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    unsafe { <&'a ReadAloudSave>::follow(buf, loc) }
+  }
+}
+impl<'a> ::flatbuffers::Follow<'a> for &'a ReadAloudSave {
+  type Inner = &'a ReadAloudSave;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    unsafe { ::flatbuffers::follow_cast_ref::<ReadAloudSave>(buf, loc) }
+  }
+}
+impl<'b> ::flatbuffers::Push for ReadAloudSave {
+    type Output = ReadAloudSave;
+    #[inline]
+    unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
+        let src = unsafe { ::core::slice::from_raw_parts(self as *const ReadAloudSave as *const u8, <Self as ::flatbuffers::Push>::size()) };
+        dst.copy_from_slice(src);
+    }
+    #[inline]
+    fn alignment() -> ::flatbuffers::PushAlignment {
+        ::flatbuffers::PushAlignment::new(8)
+    }
+}
+
+impl<'a> ::flatbuffers::Verifiable for ReadAloudSave {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.in_buffer::<Self>(pos)
+  }
+}
+
+impl<'a> ReadAloudSave {
+  #[allow(clippy::too_many_arguments)]
+  pub fn new(
+    case_number: u32,
+    finding: u32,
+    reader: u64,
+    day: i64,
+  ) -> Self {
+    let mut s = Self([0; 24]);
+    s.set_case_number(case_number);
+    s.set_finding(finding);
+    s.set_reader(reader);
+    s.set_day(day);
+    s
+  }
+
+  pub fn case_number(&self) -> u32 {
+    let mut mem = ::core::mem::MaybeUninit::<<u32 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[0..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<u32 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_case_number(&mut self, x: u32) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[0..].as_mut_ptr(),
+        ::core::mem::size_of::<<u32 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+  pub fn finding(&self) -> u32 {
+    let mut mem = ::core::mem::MaybeUninit::<<u32 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[4..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<u32 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_finding(&mut self, x: u32) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[4..].as_mut_ptr(),
+        ::core::mem::size_of::<<u32 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+  pub fn reader(&self) -> u64 {
+    let mut mem = ::core::mem::MaybeUninit::<<u64 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[8..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<u64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_reader(&mut self, x: u64) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[8..].as_mut_ptr(),
+        ::core::mem::size_of::<<u64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+  pub fn day(&self) -> i64 {
+    let mut mem = ::core::mem::MaybeUninit::<<i64 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[16..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<i64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_day(&mut self, x: i64) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[16..].as_mut_ptr(),
+        ::core::mem::size_of::<<i64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+}
+
+// struct WrittenFindingSave, aligned to 8
+#[repr(transparent)]
+#[derive(Clone, Copy, PartialEq)]
+pub struct WrittenFindingSave(pub [u8; 32]);
+impl Default for WrittenFindingSave {
+  fn default() -> Self {
+    Self([0; 32])
+  }
+}
+impl ::core::fmt::Debug for WrittenFindingSave {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+    f.debug_struct("WrittenFindingSave")
+      .field("case_number", &self.case_number())
+      .field("holder", &self.holder())
+      .field("writer", &self.writer())
+      .field("made", &self.made())
+      .finish()
+  }
+}
+
+impl ::flatbuffers::SimpleToVerifyInSlice for WrittenFindingSave {}
+impl<'a> ::flatbuffers::Follow<'a> for WrittenFindingSave {
+  type Inner = &'a WrittenFindingSave;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    unsafe { <&'a WrittenFindingSave>::follow(buf, loc) }
+  }
+}
+impl<'a> ::flatbuffers::Follow<'a> for &'a WrittenFindingSave {
+  type Inner = &'a WrittenFindingSave;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    unsafe { ::flatbuffers::follow_cast_ref::<WrittenFindingSave>(buf, loc) }
+  }
+}
+impl<'b> ::flatbuffers::Push for WrittenFindingSave {
+    type Output = WrittenFindingSave;
+    #[inline]
+    unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
+        let src = unsafe { ::core::slice::from_raw_parts(self as *const WrittenFindingSave as *const u8, <Self as ::flatbuffers::Push>::size()) };
+        dst.copy_from_slice(src);
+    }
+    #[inline]
+    fn alignment() -> ::flatbuffers::PushAlignment {
+        ::flatbuffers::PushAlignment::new(8)
+    }
+}
+
+impl<'a> ::flatbuffers::Verifiable for WrittenFindingSave {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.in_buffer::<Self>(pos)
+  }
+}
+
+impl<'a> WrittenFindingSave {
+  #[allow(clippy::too_many_arguments)]
+  pub fn new(
+    case_number: u32,
+    holder: u64,
+    writer: u64,
+    made: i64,
+  ) -> Self {
+    let mut s = Self([0; 32]);
+    s.set_case_number(case_number);
+    s.set_holder(holder);
+    s.set_writer(writer);
+    s.set_made(made);
+    s
+  }
+
+  pub fn case_number(&self) -> u32 {
+    let mut mem = ::core::mem::MaybeUninit::<<u32 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[0..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<u32 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_case_number(&mut self, x: u32) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[0..].as_mut_ptr(),
+        ::core::mem::size_of::<<u32 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+  pub fn holder(&self) -> u64 {
+    let mut mem = ::core::mem::MaybeUninit::<<u64 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[8..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<u64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_holder(&mut self, x: u64) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[8..].as_mut_ptr(),
+        ::core::mem::size_of::<<u64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+  pub fn writer(&self) -> u64 {
+    let mut mem = ::core::mem::MaybeUninit::<<u64 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[16..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<u64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_writer(&mut self, x: u64) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[16..].as_mut_ptr(),
+        ::core::mem::size_of::<<u64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+  pub fn made(&self) -> i64 {
+    let mut mem = ::core::mem::MaybeUninit::<<i64 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[24..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<i64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_made(&mut self, x: i64) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[24..].as_mut_ptr(),
+        ::core::mem::size_of::<<i64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+}
+
+// struct GleanedBySave, aligned to 8
+#[repr(transparent)]
+#[derive(Clone, Copy, PartialEq)]
+pub struct GleanedBySave(pub [u8; 32]);
+impl Default for GleanedBySave {
+  fn default() -> Self {
+    Self([0; 32])
+  }
+}
+impl ::core::fmt::Debug for GleanedBySave {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+    f.debug_struct("GleanedBySave")
+      .field("household", &self.household())
+      .field("able_kg", &self.able_kg())
+      .field("other_kg", &self.other_kg())
+      .field("day", &self.day())
+      .finish()
+  }
+}
+
+impl ::flatbuffers::SimpleToVerifyInSlice for GleanedBySave {}
+impl<'a> ::flatbuffers::Follow<'a> for GleanedBySave {
+  type Inner = &'a GleanedBySave;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    unsafe { <&'a GleanedBySave>::follow(buf, loc) }
+  }
+}
+impl<'a> ::flatbuffers::Follow<'a> for &'a GleanedBySave {
+  type Inner = &'a GleanedBySave;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    unsafe { ::flatbuffers::follow_cast_ref::<GleanedBySave>(buf, loc) }
+  }
+}
+impl<'b> ::flatbuffers::Push for GleanedBySave {
+    type Output = GleanedBySave;
+    #[inline]
+    unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
+        let src = unsafe { ::core::slice::from_raw_parts(self as *const GleanedBySave as *const u8, <Self as ::flatbuffers::Push>::size()) };
+        dst.copy_from_slice(src);
+    }
+    #[inline]
+    fn alignment() -> ::flatbuffers::PushAlignment {
+        ::flatbuffers::PushAlignment::new(8)
+    }
+}
+
+impl<'a> ::flatbuffers::Verifiable for GleanedBySave {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.in_buffer::<Self>(pos)
+  }
+}
+
+impl<'a> GleanedBySave {
+  #[allow(clippy::too_many_arguments)]
+  pub fn new(
+    household: u64,
+    able_kg: f64,
+    other_kg: f64,
+    day: i64,
+  ) -> Self {
+    let mut s = Self([0; 32]);
+    s.set_household(household);
+    s.set_able_kg(able_kg);
+    s.set_other_kg(other_kg);
+    s.set_day(day);
+    s
+  }
+
+  pub fn household(&self) -> u64 {
+    let mut mem = ::core::mem::MaybeUninit::<<u64 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[0..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<u64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_household(&mut self, x: u64) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[0..].as_mut_ptr(),
+        ::core::mem::size_of::<<u64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+  pub fn able_kg(&self) -> f64 {
+    let mut mem = ::core::mem::MaybeUninit::<<f64 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[8..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<f64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_able_kg(&mut self, x: f64) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[8..].as_mut_ptr(),
+        ::core::mem::size_of::<<f64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+  pub fn other_kg(&self) -> f64 {
+    let mut mem = ::core::mem::MaybeUninit::<<f64 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[16..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<f64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_other_kg(&mut self, x: f64) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[16..].as_mut_ptr(),
+        ::core::mem::size_of::<<f64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+  pub fn day(&self) -> i64 {
+    let mut mem = ::core::mem::MaybeUninit::<<i64 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[24..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<i64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_day(&mut self, x: i64) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[24..].as_mut_ptr(),
+        ::core::mem::size_of::<<i64 as ::flatbuffers::EndianScalar>::Scalar>(),
       );
     }
   }
@@ -23102,6 +24507,483 @@ impl<'a> StaffedSave {
 
 }
 
+// struct FieldHoursSave, aligned to 8
+#[repr(transparent)]
+#[derive(Clone, Copy, PartialEq)]
+pub struct FieldHoursSave(pub [u8; 24]);
+impl Default for FieldHoursSave {
+  fn default() -> Self {
+    Self([0; 24])
+  }
+}
+impl ::core::fmt::Debug for FieldHoursSave {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+    f.debug_struct("FieldHoursSave")
+      .field("person", &self.person())
+      .field("field", &self.field())
+      .field("hours", &self.hours())
+      .finish()
+  }
+}
+
+impl ::flatbuffers::SimpleToVerifyInSlice for FieldHoursSave {}
+impl<'a> ::flatbuffers::Follow<'a> for FieldHoursSave {
+  type Inner = &'a FieldHoursSave;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    unsafe { <&'a FieldHoursSave>::follow(buf, loc) }
+  }
+}
+impl<'a> ::flatbuffers::Follow<'a> for &'a FieldHoursSave {
+  type Inner = &'a FieldHoursSave;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    unsafe { ::flatbuffers::follow_cast_ref::<FieldHoursSave>(buf, loc) }
+  }
+}
+impl<'b> ::flatbuffers::Push for FieldHoursSave {
+    type Output = FieldHoursSave;
+    #[inline]
+    unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
+        let src = unsafe { ::core::slice::from_raw_parts(self as *const FieldHoursSave as *const u8, <Self as ::flatbuffers::Push>::size()) };
+        dst.copy_from_slice(src);
+    }
+    #[inline]
+    fn alignment() -> ::flatbuffers::PushAlignment {
+        ::flatbuffers::PushAlignment::new(8)
+    }
+}
+
+impl<'a> ::flatbuffers::Verifiable for FieldHoursSave {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.in_buffer::<Self>(pos)
+  }
+}
+
+impl<'a> FieldHoursSave {
+  #[allow(clippy::too_many_arguments)]
+  pub fn new(
+    person: u64,
+    field: u64,
+    hours: f32,
+  ) -> Self {
+    let mut s = Self([0; 24]);
+    s.set_person(person);
+    s.set_field(field);
+    s.set_hours(hours);
+    s
+  }
+
+  pub fn person(&self) -> u64 {
+    let mut mem = ::core::mem::MaybeUninit::<<u64 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[0..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<u64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_person(&mut self, x: u64) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[0..].as_mut_ptr(),
+        ::core::mem::size_of::<<u64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+  pub fn field(&self) -> u64 {
+    let mut mem = ::core::mem::MaybeUninit::<<u64 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[8..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<u64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_field(&mut self, x: u64) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[8..].as_mut_ptr(),
+        ::core::mem::size_of::<<u64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+  pub fn hours(&self) -> f32 {
+    let mut mem = ::core::mem::MaybeUninit::<<f32 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[16..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<f32 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_hours(&mut self, x: f32) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[16..].as_mut_ptr(),
+        ::core::mem::size_of::<<f32 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+}
+
+// struct GroundHoursSave, aligned to 8
+#[repr(transparent)]
+#[derive(Clone, Copy, PartialEq)]
+pub struct GroundHoursSave(pub [u8; 16]);
+impl Default for GroundHoursSave {
+  fn default() -> Self {
+    Self([0; 16])
+  }
+}
+impl ::core::fmt::Debug for GroundHoursSave {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+    f.debug_struct("GroundHoursSave")
+      .field("person", &self.person())
+      .field("cell", &self.cell())
+      .field("hours", &self.hours())
+      .finish()
+  }
+}
+
+impl ::flatbuffers::SimpleToVerifyInSlice for GroundHoursSave {}
+impl<'a> ::flatbuffers::Follow<'a> for GroundHoursSave {
+  type Inner = &'a GroundHoursSave;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    unsafe { <&'a GroundHoursSave>::follow(buf, loc) }
+  }
+}
+impl<'a> ::flatbuffers::Follow<'a> for &'a GroundHoursSave {
+  type Inner = &'a GroundHoursSave;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    unsafe { ::flatbuffers::follow_cast_ref::<GroundHoursSave>(buf, loc) }
+  }
+}
+impl<'b> ::flatbuffers::Push for GroundHoursSave {
+    type Output = GroundHoursSave;
+    #[inline]
+    unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
+        let src = unsafe { ::core::slice::from_raw_parts(self as *const GroundHoursSave as *const u8, <Self as ::flatbuffers::Push>::size()) };
+        dst.copy_from_slice(src);
+    }
+    #[inline]
+    fn alignment() -> ::flatbuffers::PushAlignment {
+        ::flatbuffers::PushAlignment::new(8)
+    }
+}
+
+impl<'a> ::flatbuffers::Verifiable for GroundHoursSave {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.in_buffer::<Self>(pos)
+  }
+}
+
+impl<'a> GroundHoursSave {
+  #[allow(clippy::too_many_arguments)]
+  pub fn new(
+    person: u64,
+    cell: u32,
+    hours: f32,
+  ) -> Self {
+    let mut s = Self([0; 16]);
+    s.set_person(person);
+    s.set_cell(cell);
+    s.set_hours(hours);
+    s
+  }
+
+  pub fn person(&self) -> u64 {
+    let mut mem = ::core::mem::MaybeUninit::<<u64 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[0..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<u64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_person(&mut self, x: u64) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[0..].as_mut_ptr(),
+        ::core::mem::size_of::<<u64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+  pub fn cell(&self) -> u32 {
+    let mut mem = ::core::mem::MaybeUninit::<<u32 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[8..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<u32 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_cell(&mut self, x: u32) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[8..].as_mut_ptr(),
+        ::core::mem::size_of::<<u32 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+  pub fn hours(&self) -> f32 {
+    let mut mem = ::core::mem::MaybeUninit::<<f32 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[12..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<f32 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_hours(&mut self, x: f32) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[12..].as_mut_ptr(),
+        ::core::mem::size_of::<<f32 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+}
+
+// struct HomeHoursSave, aligned to 8
+#[repr(transparent)]
+#[derive(Clone, Copy, PartialEq)]
+pub struct HomeHoursSave(pub [u8; 24]);
+impl Default for HomeHoursSave {
+  fn default() -> Self {
+    Self([0; 24])
+  }
+}
+impl ::core::fmt::Debug for HomeHoursSave {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+    f.debug_struct("HomeHoursSave")
+      .field("person", &self.person())
+      .field("household", &self.household())
+      .field("hours", &self.hours())
+      .finish()
+  }
+}
+
+impl ::flatbuffers::SimpleToVerifyInSlice for HomeHoursSave {}
+impl<'a> ::flatbuffers::Follow<'a> for HomeHoursSave {
+  type Inner = &'a HomeHoursSave;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    unsafe { <&'a HomeHoursSave>::follow(buf, loc) }
+  }
+}
+impl<'a> ::flatbuffers::Follow<'a> for &'a HomeHoursSave {
+  type Inner = &'a HomeHoursSave;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    unsafe { ::flatbuffers::follow_cast_ref::<HomeHoursSave>(buf, loc) }
+  }
+}
+impl<'b> ::flatbuffers::Push for HomeHoursSave {
+    type Output = HomeHoursSave;
+    #[inline]
+    unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
+        let src = unsafe { ::core::slice::from_raw_parts(self as *const HomeHoursSave as *const u8, <Self as ::flatbuffers::Push>::size()) };
+        dst.copy_from_slice(src);
+    }
+    #[inline]
+    fn alignment() -> ::flatbuffers::PushAlignment {
+        ::flatbuffers::PushAlignment::new(8)
+    }
+}
+
+impl<'a> ::flatbuffers::Verifiable for HomeHoursSave {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.in_buffer::<Self>(pos)
+  }
+}
+
+impl<'a> HomeHoursSave {
+  #[allow(clippy::too_many_arguments)]
+  pub fn new(
+    person: u64,
+    household: u64,
+    hours: f32,
+  ) -> Self {
+    let mut s = Self([0; 24]);
+    s.set_person(person);
+    s.set_household(household);
+    s.set_hours(hours);
+    s
+  }
+
+  pub fn person(&self) -> u64 {
+    let mut mem = ::core::mem::MaybeUninit::<<u64 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[0..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<u64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_person(&mut self, x: u64) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[0..].as_mut_ptr(),
+        ::core::mem::size_of::<<u64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+  pub fn household(&self) -> u64 {
+    let mut mem = ::core::mem::MaybeUninit::<<u64 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[8..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<u64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_household(&mut self, x: u64) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[8..].as_mut_ptr(),
+        ::core::mem::size_of::<<u64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+  pub fn hours(&self) -> f32 {
+    let mut mem = ::core::mem::MaybeUninit::<<f32 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[16..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<f32 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_hours(&mut self, x: f32) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[16..].as_mut_ptr(),
+        ::core::mem::size_of::<<f32 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+}
+
 // struct NodeSave, aligned to 8
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq)]
@@ -23948,6 +25830,449 @@ impl<'a> MoveSave {
       ::core::ptr::copy_nonoverlapping(
         &x_le as *const _ as *const u8,
         self.0[48..].as_mut_ptr(),
+        ::core::mem::size_of::<<f64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+}
+
+// struct FoodKgSave, aligned to 8
+#[repr(transparent)]
+#[derive(Clone, Copy, PartialEq)]
+pub struct FoodKgSave(pub [u8; 24]);
+impl Default for FoodKgSave {
+  fn default() -> Self {
+    Self([0; 24])
+  }
+}
+impl ::core::fmt::Debug for FoodKgSave {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+    f.debug_struct("FoodKgSave")
+      .field("at", &self.at())
+      .field("kg", &self.kg())
+      .finish()
+  }
+}
+
+impl ::flatbuffers::SimpleToVerifyInSlice for FoodKgSave {}
+impl<'a> ::flatbuffers::Follow<'a> for FoodKgSave {
+  type Inner = &'a FoodKgSave;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    unsafe { <&'a FoodKgSave>::follow(buf, loc) }
+  }
+}
+impl<'a> ::flatbuffers::Follow<'a> for &'a FoodKgSave {
+  type Inner = &'a FoodKgSave;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    unsafe { ::flatbuffers::follow_cast_ref::<FoodKgSave>(buf, loc) }
+  }
+}
+impl<'b> ::flatbuffers::Push for FoodKgSave {
+    type Output = FoodKgSave;
+    #[inline]
+    unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
+        let src = unsafe { ::core::slice::from_raw_parts(self as *const FoodKgSave as *const u8, <Self as ::flatbuffers::Push>::size()) };
+        dst.copy_from_slice(src);
+    }
+    #[inline]
+    fn alignment() -> ::flatbuffers::PushAlignment {
+        ::flatbuffers::PushAlignment::new(8)
+    }
+}
+
+impl<'a> ::flatbuffers::Verifiable for FoodKgSave {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.in_buffer::<Self>(pos)
+  }
+}
+
+impl<'a> FoodKgSave {
+  #[allow(clippy::too_many_arguments)]
+  pub fn new(
+    at: &NodeSave,
+    kg: f64,
+  ) -> Self {
+    let mut s = Self([0; 24]);
+    s.set_at(at);
+    s.set_kg(kg);
+    s
+  }
+
+  pub fn at(&self) -> &NodeSave {
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid struct in this slot
+    unsafe { &*(self.0[0..].as_ptr() as *const NodeSave) }
+  }
+
+  #[allow(clippy::identity_op)]
+  pub fn set_at(&mut self, x: &NodeSave) {
+    self.0[0..0 + 16].copy_from_slice(&x.0)
+  }
+
+  pub fn kg(&self) -> f64 {
+    let mut mem = ::core::mem::MaybeUninit::<<f64 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[16..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<f64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_kg(&mut self, x: f64) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[16..].as_mut_ptr(),
+        ::core::mem::size_of::<<f64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+}
+
+// struct OwedSave, aligned to 8
+#[repr(transparent)]
+#[derive(Clone, Copy, PartialEq)]
+pub struct OwedSave(pub [u8; 24]);
+impl Default for OwedSave {
+  fn default() -> Self {
+    Self([0; 24])
+  }
+}
+impl ::core::fmt::Debug for OwedSave {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+    f.debug_struct("OwedSave")
+      .field("person", &self.person())
+      .field("disease", &self.disease())
+      .field("amount", &self.amount())
+      .finish()
+  }
+}
+
+impl ::flatbuffers::SimpleToVerifyInSlice for OwedSave {}
+impl<'a> ::flatbuffers::Follow<'a> for OwedSave {
+  type Inner = &'a OwedSave;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    unsafe { <&'a OwedSave>::follow(buf, loc) }
+  }
+}
+impl<'a> ::flatbuffers::Follow<'a> for &'a OwedSave {
+  type Inner = &'a OwedSave;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    unsafe { ::flatbuffers::follow_cast_ref::<OwedSave>(buf, loc) }
+  }
+}
+impl<'b> ::flatbuffers::Push for OwedSave {
+    type Output = OwedSave;
+    #[inline]
+    unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
+        let src = unsafe { ::core::slice::from_raw_parts(self as *const OwedSave as *const u8, <Self as ::flatbuffers::Push>::size()) };
+        dst.copy_from_slice(src);
+    }
+    #[inline]
+    fn alignment() -> ::flatbuffers::PushAlignment {
+        ::flatbuffers::PushAlignment::new(8)
+    }
+}
+
+impl<'a> ::flatbuffers::Verifiable for OwedSave {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.in_buffer::<Self>(pos)
+  }
+}
+
+impl<'a> OwedSave {
+  #[allow(clippy::too_many_arguments)]
+  pub fn new(
+    person: u64,
+    disease: u16,
+    amount: f64,
+  ) -> Self {
+    let mut s = Self([0; 24]);
+    s.set_person(person);
+    s.set_disease(disease);
+    s.set_amount(amount);
+    s
+  }
+
+  pub fn person(&self) -> u64 {
+    let mut mem = ::core::mem::MaybeUninit::<<u64 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[0..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<u64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_person(&mut self, x: u64) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[0..].as_mut_ptr(),
+        ::core::mem::size_of::<<u64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+  pub fn disease(&self) -> u16 {
+    let mut mem = ::core::mem::MaybeUninit::<<u16 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[8..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<u16 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_disease(&mut self, x: u16) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[8..].as_mut_ptr(),
+        ::core::mem::size_of::<<u16 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+  pub fn amount(&self) -> f64 {
+    let mut mem = ::core::mem::MaybeUninit::<<f64 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[16..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<f64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_amount(&mut self, x: f64) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[16..].as_mut_ptr(),
+        ::core::mem::size_of::<<f64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+}
+
+// struct EatenSave, aligned to 8
+#[repr(transparent)]
+#[derive(Clone, Copy, PartialEq)]
+pub struct EatenSave(pub [u8; 40]);
+impl Default for EatenSave {
+  fn default() -> Self {
+    Self([0; 40])
+  }
+}
+impl ::core::fmt::Debug for EatenSave {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+    f.debug_struct("EatenSave")
+      .field("person", &self.person())
+      .field("source", &self.source())
+      .field("disease", &self.disease())
+      .field("dose", &self.dose())
+      .finish()
+  }
+}
+
+impl ::flatbuffers::SimpleToVerifyInSlice for EatenSave {}
+impl<'a> ::flatbuffers::Follow<'a> for EatenSave {
+  type Inner = &'a EatenSave;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    unsafe { <&'a EatenSave>::follow(buf, loc) }
+  }
+}
+impl<'a> ::flatbuffers::Follow<'a> for &'a EatenSave {
+  type Inner = &'a EatenSave;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    unsafe { ::flatbuffers::follow_cast_ref::<EatenSave>(buf, loc) }
+  }
+}
+impl<'b> ::flatbuffers::Push for EatenSave {
+    type Output = EatenSave;
+    #[inline]
+    unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
+        let src = unsafe { ::core::slice::from_raw_parts(self as *const EatenSave as *const u8, <Self as ::flatbuffers::Push>::size()) };
+        dst.copy_from_slice(src);
+    }
+    #[inline]
+    fn alignment() -> ::flatbuffers::PushAlignment {
+        ::flatbuffers::PushAlignment::new(8)
+    }
+}
+
+impl<'a> ::flatbuffers::Verifiable for EatenSave {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.in_buffer::<Self>(pos)
+  }
+}
+
+impl<'a> EatenSave {
+  #[allow(clippy::too_many_arguments)]
+  pub fn new(
+    person: u64,
+    source: &NodeSave,
+    disease: u16,
+    dose: f64,
+  ) -> Self {
+    let mut s = Self([0; 40]);
+    s.set_person(person);
+    s.set_source(source);
+    s.set_disease(disease);
+    s.set_dose(dose);
+    s
+  }
+
+  pub fn person(&self) -> u64 {
+    let mut mem = ::core::mem::MaybeUninit::<<u64 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[0..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<u64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_person(&mut self, x: u64) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[0..].as_mut_ptr(),
+        ::core::mem::size_of::<<u64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+  pub fn source(&self) -> &NodeSave {
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid struct in this slot
+    unsafe { &*(self.0[8..].as_ptr() as *const NodeSave) }
+  }
+
+  #[allow(clippy::identity_op)]
+  pub fn set_source(&mut self, x: &NodeSave) {
+    self.0[8..8 + 16].copy_from_slice(&x.0)
+  }
+
+  pub fn disease(&self) -> u16 {
+    let mut mem = ::core::mem::MaybeUninit::<<u16 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[24..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<u16 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_disease(&mut self, x: u16) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[24..].as_mut_ptr(),
+        ::core::mem::size_of::<<u16 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+  pub fn dose(&self) -> f64 {
+    let mut mem = ::core::mem::MaybeUninit::<<f64 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[32..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<f64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_dose(&mut self, x: f64) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[32..].as_mut_ptr(),
         ::core::mem::size_of::<<f64 as ::flatbuffers::EndianScalar>::Scalar>(),
       );
     }
@@ -28503,6 +30828,7 @@ impl<'a> Land<'a> {
   pub const VT_RESOURCE_UNIT_KG: ::flatbuffers::VOffsetT = 32;
   pub const VT_WEATHER: ::flatbuffers::VOffsetT = 34;
   pub const VT_WATER: ::flatbuffers::VOffsetT = 36;
+  pub const VT_TIPS: ::flatbuffers::VOffsetT = 38;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -28518,6 +30844,7 @@ impl<'a> Land<'a> {
     builder.add_climate_deviate(args.climate_deviate);
     builder.add_climate_year(args.climate_year);
     builder.add_stock_day(args.stock_day);
+    if let Some(x) = args.tips { builder.add_tips(x); }
     if let Some(x) = args.water { builder.add_water(x); }
     if let Some(x) = args.weather { builder.add_weather(x); }
     if let Some(x) = args.resource_unit_kg { builder.add_resource_unit_kg(x); }
@@ -28654,6 +30981,13 @@ impl<'a> Land<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<Groundwater>>(Land::VT_WATER, None)}
   }
+  #[inline]
+  pub fn tips(&self) -> Option<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<TipGroundSave<'a>>>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<TipGroundSave>>>>(Land::VT_TIPS, None)}
+  }
 }
 
 impl ::flatbuffers::Verifiable for Land<'_> {
@@ -28679,6 +31013,7 @@ impl ::flatbuffers::Verifiable for Land<'_> {
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, f64>>>("resource_unit_kg", Self::VT_RESOURCE_UNIT_KG, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<Weather>>("weather", Self::VT_WEATHER, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<Groundwater>>("water", Self::VT_WATER, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<TipGroundSave>>>>("tips", Self::VT_TIPS, false)?
      .finish();
     Ok(())
   }
@@ -28701,6 +31036,7 @@ pub struct LandArgs<'a> {
     pub resource_unit_kg: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, f64>>>,
     pub weather: Option<::flatbuffers::WIPOffset<Weather<'a>>>,
     pub water: Option<::flatbuffers::WIPOffset<Groundwater<'a>>>,
+    pub tips: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<TipGroundSave<'a>>>>>,
 }
 impl<'a> Default for LandArgs<'a> {
   #[inline]
@@ -28723,6 +31059,7 @@ impl<'a> Default for LandArgs<'a> {
       resource_unit_kg: None,
       weather: None,
       water: None,
+      tips: None,
     }
   }
 }
@@ -28801,6 +31138,10 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> LandBuilder<'a, 'b, A> {
     self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<Groundwater>>(Land::VT_WATER, water);
   }
   #[inline]
+  pub fn add_tips(&mut self, tips: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , ::flatbuffers::ForwardsUOffset<TipGroundSave<'b >>>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(Land::VT_TIPS, tips);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> LandBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     LandBuilder {
@@ -28835,6 +31176,171 @@ impl ::core::fmt::Debug for Land<'_> {
       ds.field("resource_unit_kg", &self.resource_unit_kg());
       ds.field("weather", &self.weather());
       ds.field("water", &self.water());
+      ds.field("tips", &self.tips());
+      ds.finish()
+  }
+}
+pub enum TipGroundSaveOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+pub struct TipGroundSave<'a> {
+  pub _tab: ::flatbuffers::Table<'a>,
+}
+
+impl<'a> ::flatbuffers::Follow<'a> for TipGroundSave<'a> {
+  type Inner = TipGroundSave<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+  }
+}
+
+impl<'a> TipGroundSave<'a> {
+  pub const VT_ID: ::flatbuffers::VOffsetT = 4;
+  pub const VT_X_CM: ::flatbuffers::VOffsetT = 6;
+  pub const VT_Y_CM: ::flatbuffers::VOffsetT = 8;
+  pub const VT_W_CM: ::flatbuffers::VOffsetT = 10;
+  pub const VT_H_CM: ::flatbuffers::VOffsetT = 12;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+    TipGroundSave { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args TipGroundSaveArgs
+  ) -> ::flatbuffers::WIPOffset<TipGroundSave<'bldr>> {
+    let mut builder = TipGroundSaveBuilder::new(_fbb);
+    builder.add_id(args.id);
+    builder.add_h_cm(args.h_cm);
+    builder.add_w_cm(args.w_cm);
+    builder.add_y_cm(args.y_cm);
+    builder.add_x_cm(args.x_cm);
+    builder.finish()
+  }
+
+
+  #[inline]
+  pub fn id(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(TipGroundSave::VT_ID, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn x_cm(&self) -> i32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<i32>(TipGroundSave::VT_X_CM, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn y_cm(&self) -> i32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<i32>(TipGroundSave::VT_Y_CM, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn w_cm(&self) -> i32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<i32>(TipGroundSave::VT_W_CM, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn h_cm(&self) -> i32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<i32>(TipGroundSave::VT_H_CM, Some(0)).unwrap()}
+  }
+}
+
+impl ::flatbuffers::Verifiable for TipGroundSave<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.visit_table(pos)?
+     .visit_field::<u64>("id", Self::VT_ID, false)?
+     .visit_field::<i32>("x_cm", Self::VT_X_CM, false)?
+     .visit_field::<i32>("y_cm", Self::VT_Y_CM, false)?
+     .visit_field::<i32>("w_cm", Self::VT_W_CM, false)?
+     .visit_field::<i32>("h_cm", Self::VT_H_CM, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct TipGroundSaveArgs {
+    pub id: u64,
+    pub x_cm: i32,
+    pub y_cm: i32,
+    pub w_cm: i32,
+    pub h_cm: i32,
+}
+impl<'a> Default for TipGroundSaveArgs {
+  #[inline]
+  fn default() -> Self {
+    TipGroundSaveArgs {
+      id: 0,
+      x_cm: 0,
+      y_cm: 0,
+      w_cm: 0,
+      h_cm: 0,
+    }
+  }
+}
+
+pub struct TipGroundSaveBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> TipGroundSaveBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_id(&mut self, id: u64) {
+    self.fbb_.push_slot::<u64>(TipGroundSave::VT_ID, id, 0);
+  }
+  #[inline]
+  pub fn add_x_cm(&mut self, x_cm: i32) {
+    self.fbb_.push_slot::<i32>(TipGroundSave::VT_X_CM, x_cm, 0);
+  }
+  #[inline]
+  pub fn add_y_cm(&mut self, y_cm: i32) {
+    self.fbb_.push_slot::<i32>(TipGroundSave::VT_Y_CM, y_cm, 0);
+  }
+  #[inline]
+  pub fn add_w_cm(&mut self, w_cm: i32) {
+    self.fbb_.push_slot::<i32>(TipGroundSave::VT_W_CM, w_cm, 0);
+  }
+  #[inline]
+  pub fn add_h_cm(&mut self, h_cm: i32) {
+    self.fbb_.push_slot::<i32>(TipGroundSave::VT_H_CM, h_cm, 0);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> TipGroundSaveBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    TipGroundSaveBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> ::flatbuffers::WIPOffset<TipGroundSave<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    ::flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl ::core::fmt::Debug for TipGroundSave<'_> {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    let mut ds = f.debug_struct("TipGroundSave");
+      ds.field("id", &self.id());
+      ds.field("x_cm", &self.x_cm());
+      ds.field("y_cm", &self.y_cm());
+      ds.field("w_cm", &self.w_cm());
+      ds.field("h_cm", &self.h_cm());
       ds.finish()
   }
 }
@@ -32121,6 +34627,11 @@ impl<'a> Household<'a> {
   pub const VT_MIDDEN_CARRIED: ::flatbuffers::VOffsetT = 58;
   pub const VT_MIDDEN_X: ::flatbuffers::VOffsetT = 60;
   pub const VT_MIDDEN_Y: ::flatbuffers::VOffsetT = 62;
+  pub const VT_MIDDEN_ASH_KG: ::flatbuffers::VOffsetT = 64;
+  pub const VT_MIDDEN_TIPPED: ::flatbuffers::VOffsetT = 66;
+  pub const VT_MIDDEN_DISCARD_GOODS: ::flatbuffers::VOffsetT = 68;
+  pub const VT_MIDDEN_DISCARD_KG: ::flatbuffers::VOffsetT = 70;
+  pub const VT_FUEL_CREDIT_KG: ::flatbuffers::VOffsetT = 72;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -32132,6 +34643,9 @@ impl<'a> Household<'a> {
     args: &'args HouseholdArgs<'args>
   ) -> ::flatbuffers::WIPOffset<Household<'bldr>> {
     let mut builder = HouseholdBuilder::new(_fbb);
+    builder.add_fuel_credit_kg(args.fuel_credit_kg);
+    builder.add_midden_tipped(args.midden_tipped);
+    builder.add_midden_ash_kg(args.midden_ash_kg);
     builder.add_midden_carried(args.midden_carried);
     builder.add_flood_day(args.flood_day);
     builder.add_water_use_l(args.water_use_l);
@@ -32144,6 +34658,8 @@ impl<'a> Household<'a> {
     builder.add_food_kcal(args.food_kcal);
     builder.add_settlement(args.settlement);
     builder.add_id(args.id);
+    if let Some(x) = args.midden_discard_kg { builder.add_midden_discard_kg(x); }
+    if let Some(x) = args.midden_discard_goods { builder.add_midden_discard_goods(x); }
     builder.add_midden_y(args.midden_y);
     builder.add_midden_x(args.midden_x);
     if let Some(x) = args.mill_seen { builder.add_mill_seen(x); }
@@ -32376,6 +34892,41 @@ impl<'a> Household<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<f32>(Household::VT_MIDDEN_Y, Some(0.0)).unwrap()}
   }
+  #[inline]
+  pub fn midden_ash_kg(&self) -> f64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f64>(Household::VT_MIDDEN_ASH_KG, Some(0.0)).unwrap()}
+  }
+  #[inline]
+  pub fn midden_tipped(&self) -> i64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<i64>(Household::VT_MIDDEN_TIPPED, Some(-1)).unwrap()}
+  }
+  #[inline]
+  pub fn midden_discard_goods(&self) -> Option<::flatbuffers::Vector<'a, u32>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, u32>>>(Household::VT_MIDDEN_DISCARD_GOODS, None)}
+  }
+  #[inline]
+  pub fn midden_discard_kg(&self) -> Option<::flatbuffers::Vector<'a, f64>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, f64>>>(Household::VT_MIDDEN_DISCARD_KG, None)}
+  }
+  #[inline]
+  pub fn fuel_credit_kg(&self) -> f64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f64>(Household::VT_FUEL_CREDIT_KG, Some(0.0)).unwrap()}
+  }
 }
 
 impl ::flatbuffers::Verifiable for Household<'_> {
@@ -32414,6 +34965,11 @@ impl ::flatbuffers::Verifiable for Household<'_> {
      .visit_field::<i64>("midden_carried", Self::VT_MIDDEN_CARRIED, false)?
      .visit_field::<f32>("midden_x", Self::VT_MIDDEN_X, false)?
      .visit_field::<f32>("midden_y", Self::VT_MIDDEN_Y, false)?
+     .visit_field::<f64>("midden_ash_kg", Self::VT_MIDDEN_ASH_KG, false)?
+     .visit_field::<i64>("midden_tipped", Self::VT_MIDDEN_TIPPED, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, u32>>>("midden_discard_goods", Self::VT_MIDDEN_DISCARD_GOODS, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, f64>>>("midden_discard_kg", Self::VT_MIDDEN_DISCARD_KG, false)?
+     .visit_field::<f64>("fuel_credit_kg", Self::VT_FUEL_CREDIT_KG, false)?
      .finish();
     Ok(())
   }
@@ -32449,6 +35005,11 @@ pub struct HouseholdArgs<'a> {
     pub midden_carried: i64,
     pub midden_x: f32,
     pub midden_y: f32,
+    pub midden_ash_kg: f64,
+    pub midden_tipped: i64,
+    pub midden_discard_goods: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, u32>>>,
+    pub midden_discard_kg: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, f64>>>,
+    pub fuel_credit_kg: f64,
 }
 impl<'a> Default for HouseholdArgs<'a> {
   #[inline]
@@ -32484,6 +35045,11 @@ impl<'a> Default for HouseholdArgs<'a> {
       midden_carried: -1,
       midden_x: 0.0,
       midden_y: 0.0,
+      midden_ash_kg: 0.0,
+      midden_tipped: -1,
+      midden_discard_goods: None,
+      midden_discard_kg: None,
+      fuel_credit_kg: 0.0,
     }
   }
 }
@@ -32614,6 +35180,26 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> HouseholdBuilder<'a, 'b, A> {
     self.fbb_.push_slot::<f32>(Household::VT_MIDDEN_Y, midden_y, 0.0);
   }
   #[inline]
+  pub fn add_midden_ash_kg(&mut self, midden_ash_kg: f64) {
+    self.fbb_.push_slot::<f64>(Household::VT_MIDDEN_ASH_KG, midden_ash_kg, 0.0);
+  }
+  #[inline]
+  pub fn add_midden_tipped(&mut self, midden_tipped: i64) {
+    self.fbb_.push_slot::<i64>(Household::VT_MIDDEN_TIPPED, midden_tipped, -1);
+  }
+  #[inline]
+  pub fn add_midden_discard_goods(&mut self, midden_discard_goods: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , u32>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(Household::VT_MIDDEN_DISCARD_GOODS, midden_discard_goods);
+  }
+  #[inline]
+  pub fn add_midden_discard_kg(&mut self, midden_discard_kg: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , f64>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(Household::VT_MIDDEN_DISCARD_KG, midden_discard_kg);
+  }
+  #[inline]
+  pub fn add_fuel_credit_kg(&mut self, fuel_credit_kg: f64) {
+    self.fbb_.push_slot::<f64>(Household::VT_FUEL_CREDIT_KG, fuel_credit_kg, 0.0);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> HouseholdBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     HouseholdBuilder {
@@ -32661,6 +35247,11 @@ impl ::core::fmt::Debug for Household<'_> {
       ds.field("midden_carried", &self.midden_carried());
       ds.field("midden_x", &self.midden_x());
       ds.field("midden_y", &self.midden_y());
+      ds.field("midden_ash_kg", &self.midden_ash_kg());
+      ds.field("midden_tipped", &self.midden_tipped());
+      ds.field("midden_discard_goods", &self.midden_discard_goods());
+      ds.field("midden_discard_kg", &self.midden_discard_kg());
+      ds.field("fuel_credit_kg", &self.fuel_credit_kg());
       ds.finish()
   }
 }
@@ -34606,6 +37197,8 @@ impl<'a> History<'a> {
   pub const VT_RECORDS: ::flatbuffers::VOffsetT = 4;
   pub const VT_CHRONICLE: ::flatbuffers::VOffsetT = 6;
   pub const VT_UNIONS: ::flatbuffers::VOffsetT = 8;
+  pub const VT_GONE_HOUSEHOLDS: ::flatbuffers::VOffsetT = 10;
+  pub const VT_GONE_WHOSE: ::flatbuffers::VOffsetT = 12;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -34617,6 +37210,8 @@ impl<'a> History<'a> {
     args: &'args HistoryArgs<'args>
   ) -> ::flatbuffers::WIPOffset<History<'bldr>> {
     let mut builder = HistoryBuilder::new(_fbb);
+    if let Some(x) = args.gone_whose { builder.add_gone_whose(x); }
+    if let Some(x) = args.gone_households { builder.add_gone_households(x); }
     if let Some(x) = args.unions { builder.add_unions(x); }
     if let Some(x) = args.chronicle { builder.add_chronicle(x); }
     if let Some(x) = args.records { builder.add_records(x); }
@@ -34645,6 +37240,20 @@ impl<'a> History<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<Union>>>>(History::VT_UNIONS, None)}
   }
+  #[inline]
+  pub fn gone_households(&self) -> Option<::flatbuffers::Vector<'a, u64>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, u64>>>(History::VT_GONE_HOUSEHOLDS, None)}
+  }
+  #[inline]
+  pub fn gone_whose(&self) -> Option<::flatbuffers::Vector<'a, u64>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, u64>>>(History::VT_GONE_WHOSE, None)}
+  }
 }
 
 impl ::flatbuffers::Verifiable for History<'_> {
@@ -34656,6 +37265,8 @@ impl ::flatbuffers::Verifiable for History<'_> {
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<PersonRecord>>>>("records", Self::VT_RECORDS, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<ChronicleEntry>>>>("chronicle", Self::VT_CHRONICLE, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<Union>>>>("unions", Self::VT_UNIONS, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, u64>>>("gone_households", Self::VT_GONE_HOUSEHOLDS, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, u64>>>("gone_whose", Self::VT_GONE_WHOSE, false)?
      .finish();
     Ok(())
   }
@@ -34664,6 +37275,8 @@ pub struct HistoryArgs<'a> {
     pub records: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<PersonRecord<'a>>>>>,
     pub chronicle: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<ChronicleEntry<'a>>>>>,
     pub unions: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<Union<'a>>>>>,
+    pub gone_households: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, u64>>>,
+    pub gone_whose: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, u64>>>,
 }
 impl<'a> Default for HistoryArgs<'a> {
   #[inline]
@@ -34672,6 +37285,8 @@ impl<'a> Default for HistoryArgs<'a> {
       records: None,
       chronicle: None,
       unions: None,
+      gone_households: None,
+      gone_whose: None,
     }
   }
 }
@@ -34694,6 +37309,14 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> HistoryBuilder<'a, 'b, A> {
     self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(History::VT_UNIONS, unions);
   }
   #[inline]
+  pub fn add_gone_households(&mut self, gone_households: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , u64>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(History::VT_GONE_HOUSEHOLDS, gone_households);
+  }
+  #[inline]
+  pub fn add_gone_whose(&mut self, gone_whose: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , u64>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(History::VT_GONE_WHOSE, gone_whose);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> HistoryBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     HistoryBuilder {
@@ -34714,6 +37337,8 @@ impl ::core::fmt::Debug for History<'_> {
       ds.field("records", &self.records());
       ds.field("chronicle", &self.chronicle());
       ds.field("unions", &self.unions());
+      ds.field("gone_households", &self.gone_households());
+      ds.field("gone_whose", &self.gone_whose());
       ds.finish()
   }
 }
@@ -35388,6 +38013,9 @@ impl<'a> Field<'a> {
   pub const VT_LAST_FLOOD_DEPTH_CM: ::flatbuffers::VOffsetT = 64;
   pub const VT_SUBMERGED_DAYS: ::flatbuffers::VOffsetT = 66;
   pub const VT_RESERVED: ::flatbuffers::VOffsetT = 68;
+  pub const VT_LEFT_BY: ::flatbuffers::VOffsetT = 70;
+  pub const VT_HOME_KNOWN: ::flatbuffers::VOffsetT = 72;
+  pub const VT_HOME_KG: ::flatbuffers::VOffsetT = 74;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -35399,6 +38027,7 @@ impl<'a> Field<'a> {
     args: &'args FieldArgs<'args>
   ) -> ::flatbuffers::WIPOffset<Field<'bldr>> {
     let mut builder = FieldBuilder::new(_fbb);
+    builder.add_left_by(args.left_by);
     builder.add_reserved(args.reserved);
     builder.add_lease_until(args.lease_until);
     builder.add_lease_since(args.lease_since);
@@ -35407,6 +38036,7 @@ impl<'a> Field<'a> {
     builder.add_stage_since(args.stage_since);
     builder.add_household(args.household);
     builder.add_id(args.id);
+    builder.add_home_kg(args.home_kg);
     if let Some(x) = args.record { builder.add_record(x); }
     builder.add_supply_n(args.supply_n);
     builder.add_slow_n(args.slow_n);
@@ -35428,6 +38058,7 @@ impl<'a> Field<'a> {
     builder.add_last_flood_depth_cm(args.last_flood_depth_cm);
     builder.add_harvests(args.harvests);
     builder.add_crop(args.crop);
+    builder.add_home_known(args.home_known);
     builder.add_leased(args.leased);
     builder.add_holder_settlement(args.holder_settlement);
     builder.add_broken(args.broken);
@@ -35667,6 +38298,27 @@ impl<'a> Field<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<u64>(Field::VT_RESERVED, Some(0)).unwrap()}
   }
+  #[inline]
+  pub fn left_by(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(Field::VT_LEFT_BY, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn home_known(&self) -> bool {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<bool>(Field::VT_HOME_KNOWN, Some(false)).unwrap()}
+  }
+  #[inline]
+  pub fn home_kg(&self) -> f32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f32>(Field::VT_HOME_KG, Some(0.0)).unwrap()}
+  }
 }
 
 impl ::flatbuffers::Verifiable for Field<'_> {
@@ -35708,6 +38360,9 @@ impl ::flatbuffers::Verifiable for Field<'_> {
      .visit_field::<u16>("last_flood_depth_cm", Self::VT_LAST_FLOOD_DEPTH_CM, false)?
      .visit_field::<u16>("submerged_days", Self::VT_SUBMERGED_DAYS, false)?
      .visit_field::<u64>("reserved", Self::VT_RESERVED, false)?
+     .visit_field::<u64>("left_by", Self::VT_LEFT_BY, false)?
+     .visit_field::<bool>("home_known", Self::VT_HOME_KNOWN, false)?
+     .visit_field::<f32>("home_kg", Self::VT_HOME_KG, false)?
      .finish();
     Ok(())
   }
@@ -35746,6 +38401,9 @@ pub struct FieldArgs<'a> {
     pub last_flood_depth_cm: u16,
     pub submerged_days: u16,
     pub reserved: u64,
+    pub left_by: u64,
+    pub home_known: bool,
+    pub home_kg: f32,
 }
 impl<'a> Default for FieldArgs<'a> {
   #[inline]
@@ -35784,6 +38442,9 @@ impl<'a> Default for FieldArgs<'a> {
       last_flood_depth_cm: 0,
       submerged_days: 0,
       reserved: 0,
+      left_by: 0,
+      home_known: false,
+      home_kg: 0.0,
     }
   }
 }
@@ -35926,6 +38587,18 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> FieldBuilder<'a, 'b, A> {
     self.fbb_.push_slot::<u64>(Field::VT_RESERVED, reserved, 0);
   }
   #[inline]
+  pub fn add_left_by(&mut self, left_by: u64) {
+    self.fbb_.push_slot::<u64>(Field::VT_LEFT_BY, left_by, 0);
+  }
+  #[inline]
+  pub fn add_home_known(&mut self, home_known: bool) {
+    self.fbb_.push_slot::<bool>(Field::VT_HOME_KNOWN, home_known, false);
+  }
+  #[inline]
+  pub fn add_home_kg(&mut self, home_kg: f32) {
+    self.fbb_.push_slot::<f32>(Field::VT_HOME_KG, home_kg, 0.0);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> FieldBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     FieldBuilder {
@@ -35976,6 +38649,9 @@ impl ::core::fmt::Debug for Field<'_> {
       ds.field("last_flood_depth_cm", &self.last_flood_depth_cm());
       ds.field("submerged_days", &self.submerged_days());
       ds.field("reserved", &self.reserved());
+      ds.field("left_by", &self.left_by());
+      ds.field("home_known", &self.home_known());
+      ds.field("home_kg", &self.home_kg());
       ds.finish()
   }
 }
@@ -37150,6 +39826,7 @@ impl<'a> Building<'a> {
   pub const VT_DAYS_WET: ::flatbuffers::VOffsetT = 34;
   pub const VT_DEMOLITION: ::flatbuffers::VOffsetT = 36;
   pub const VT_POLITY: ::flatbuffers::VOffsetT = 38;
+  pub const VT_SETTLEMENT: ::flatbuffers::VOffsetT = 40;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -37161,6 +39838,7 @@ impl<'a> Building<'a> {
     args: &'args BuildingArgs<'args>
   ) -> ::flatbuffers::WIPOffset<Building<'bldr>> {
     let mut builder = BuildingBuilder::new(_fbb);
+    builder.add_settlement(args.settlement);
     builder.add_polity(args.polity);
     builder.add_style_from(args.style_from);
     builder.add_firm(args.firm);
@@ -37309,6 +39987,13 @@ impl<'a> Building<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<u64>(Building::VT_POLITY, Some(0)).unwrap()}
   }
+  #[inline]
+  pub fn settlement(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(Building::VT_SETTLEMENT, Some(0)).unwrap()}
+  }
 }
 
 impl ::flatbuffers::Verifiable for Building<'_> {
@@ -37335,6 +40020,7 @@ impl ::flatbuffers::Verifiable for Building<'_> {
      .visit_field::<u16>("days_wet", Self::VT_DAYS_WET, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<DemolitionSave>>("demolition", Self::VT_DEMOLITION, false)?
      .visit_field::<u64>("polity", Self::VT_POLITY, false)?
+     .visit_field::<u64>("settlement", Self::VT_SETTLEMENT, false)?
      .finish();
     Ok(())
   }
@@ -37358,6 +40044,7 @@ pub struct BuildingArgs<'a> {
     pub days_wet: u16,
     pub demolition: Option<::flatbuffers::WIPOffset<DemolitionSave<'a>>>,
     pub polity: u64,
+    pub settlement: u64,
 }
 impl<'a> Default for BuildingArgs<'a> {
   #[inline]
@@ -37381,6 +40068,7 @@ impl<'a> Default for BuildingArgs<'a> {
       days_wet: 0,
       demolition: None,
       polity: 0,
+      settlement: 0,
     }
   }
 }
@@ -37463,6 +40151,10 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> BuildingBuilder<'a, 'b, A> {
     self.fbb_.push_slot::<u64>(Building::VT_POLITY, polity, 0);
   }
   #[inline]
+  pub fn add_settlement(&mut self, settlement: u64) {
+    self.fbb_.push_slot::<u64>(Building::VT_SETTLEMENT, settlement, 0);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> BuildingBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     BuildingBuilder {
@@ -37498,6 +40190,7 @@ impl ::core::fmt::Debug for Building<'_> {
       ds.field("days_wet", &self.days_wet());
       ds.field("demolition", &self.demolition());
       ds.field("polity", &self.polity());
+      ds.field("settlement", &self.settlement());
       ds.finish()
   }
 }
@@ -41033,6 +43726,8 @@ impl<'a> Deposits<'a> {
   pub const VT_GOODS: ::flatbuffers::VOffsetT = 4;
   pub const VT_BODIES: ::flatbuffers::VOffsetT = 6;
   pub const VT_KNOWN: ::flatbuffers::VOffsetT = 8;
+  pub const VT_LOOKED: ::flatbuffers::VOffsetT = 10;
+  pub const VT_REMOVED_KG: ::flatbuffers::VOffsetT = 12;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -41044,6 +43739,8 @@ impl<'a> Deposits<'a> {
     args: &'args DepositsArgs<'args>
   ) -> ::flatbuffers::WIPOffset<Deposits<'bldr>> {
     let mut builder = DepositsBuilder::new(_fbb);
+    if let Some(x) = args.removed_kg { builder.add_removed_kg(x); }
+    if let Some(x) = args.looked { builder.add_looked(x); }
     if let Some(x) = args.known { builder.add_known(x); }
     if let Some(x) = args.bodies { builder.add_bodies(x); }
     if let Some(x) = args.goods { builder.add_goods(x); }
@@ -41072,6 +43769,20 @@ impl<'a> Deposits<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, DepositKnownEntry>>>(Deposits::VT_KNOWN, None)}
   }
+  #[inline]
+  pub fn looked(&self) -> Option<::flatbuffers::Vector<'a, GroundLookedEntry>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, GroundLookedEntry>>>(Deposits::VT_LOOKED, None)}
+  }
+  #[inline]
+  pub fn removed_kg(&self) -> Option<::flatbuffers::Vector<'a, f64>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, f64>>>(Deposits::VT_REMOVED_KG, None)}
+  }
 }
 
 impl ::flatbuffers::Verifiable for Deposits<'_> {
@@ -41083,6 +43794,8 @@ impl ::flatbuffers::Verifiable for Deposits<'_> {
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<&'_ str>>>>("goods", Self::VT_GOODS, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, DepositBody>>>("bodies", Self::VT_BODIES, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, DepositKnownEntry>>>("known", Self::VT_KNOWN, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, GroundLookedEntry>>>("looked", Self::VT_LOOKED, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, f64>>>("removed_kg", Self::VT_REMOVED_KG, false)?
      .finish();
     Ok(())
   }
@@ -41091,6 +43804,8 @@ pub struct DepositsArgs<'a> {
     pub goods: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<&'a str>>>>,
     pub bodies: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, DepositBody>>>,
     pub known: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, DepositKnownEntry>>>,
+    pub looked: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, GroundLookedEntry>>>,
+    pub removed_kg: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, f64>>>,
 }
 impl<'a> Default for DepositsArgs<'a> {
   #[inline]
@@ -41099,6 +43814,8 @@ impl<'a> Default for DepositsArgs<'a> {
       goods: None,
       bodies: None,
       known: None,
+      looked: None,
+      removed_kg: None,
     }
   }
 }
@@ -41121,6 +43838,14 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> DepositsBuilder<'a, 'b, A> {
     self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(Deposits::VT_KNOWN, known);
   }
   #[inline]
+  pub fn add_looked(&mut self, looked: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , GroundLookedEntry>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(Deposits::VT_LOOKED, looked);
+  }
+  #[inline]
+  pub fn add_removed_kg(&mut self, removed_kg: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , f64>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(Deposits::VT_REMOVED_KG, removed_kg);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> DepositsBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     DepositsBuilder {
@@ -41141,6 +43866,8 @@ impl ::core::fmt::Debug for Deposits<'_> {
       ds.field("goods", &self.goods());
       ds.field("bodies", &self.bodies());
       ds.field("known", &self.known());
+      ds.field("looked", &self.looked());
+      ds.field("removed_kg", &self.removed_kg());
       ds.finish()
   }
 }
@@ -42820,6 +45547,266 @@ impl ::core::fmt::Debug for LawSave<'_> {
       ds.finish()
   }
 }
+pub enum SittingCaseSaveOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+pub struct SittingCaseSave<'a> {
+  pub _tab: ::flatbuffers::Table<'a>,
+}
+
+impl<'a> ::flatbuffers::Follow<'a> for SittingCaseSave<'a> {
+  type Inner = SittingCaseSave<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+  }
+}
+
+impl<'a> SittingCaseSave<'a> {
+  pub const VT_CASE_NUMBER: ::flatbuffers::VOffsetT = 4;
+  pub const VT_SITTERS: ::flatbuffers::VOffsetT = 6;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+    SittingCaseSave { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args SittingCaseSaveArgs<'args>
+  ) -> ::flatbuffers::WIPOffset<SittingCaseSave<'bldr>> {
+    let mut builder = SittingCaseSaveBuilder::new(_fbb);
+    if let Some(x) = args.sitters { builder.add_sitters(x); }
+    builder.add_case_number(args.case_number);
+    builder.finish()
+  }
+
+
+  #[inline]
+  pub fn case_number(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(SittingCaseSave::VT_CASE_NUMBER, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn sitters(&self) -> Option<::flatbuffers::Vector<'a, u64>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, u64>>>(SittingCaseSave::VT_SITTERS, None)}
+  }
+}
+
+impl ::flatbuffers::Verifiable for SittingCaseSave<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.visit_table(pos)?
+     .visit_field::<u32>("case_number", Self::VT_CASE_NUMBER, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, u64>>>("sitters", Self::VT_SITTERS, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct SittingCaseSaveArgs<'a> {
+    pub case_number: u32,
+    pub sitters: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, u64>>>,
+}
+impl<'a> Default for SittingCaseSaveArgs<'a> {
+  #[inline]
+  fn default() -> Self {
+    SittingCaseSaveArgs {
+      case_number: 0,
+      sitters: None,
+    }
+  }
+}
+
+pub struct SittingCaseSaveBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> SittingCaseSaveBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_case_number(&mut self, case_number: u32) {
+    self.fbb_.push_slot::<u32>(SittingCaseSave::VT_CASE_NUMBER, case_number, 0);
+  }
+  #[inline]
+  pub fn add_sitters(&mut self, sitters: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , u64>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(SittingCaseSave::VT_SITTERS, sitters);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> SittingCaseSaveBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    SittingCaseSaveBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> ::flatbuffers::WIPOffset<SittingCaseSave<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    ::flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl ::core::fmt::Debug for SittingCaseSave<'_> {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    let mut ds = f.debug_struct("SittingCaseSave");
+      ds.field("case_number", &self.case_number());
+      ds.field("sitters", &self.sitters());
+      ds.finish()
+  }
+}
+pub enum SittingSaveOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+pub struct SittingSave<'a> {
+  pub _tab: ::flatbuffers::Table<'a>,
+}
+
+impl<'a> ::flatbuffers::Follow<'a> for SittingSave<'a> {
+  type Inner = SittingSave<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+  }
+}
+
+impl<'a> SittingSave<'a> {
+  pub const VT_DAY: ::flatbuffers::VOffsetT = 4;
+  pub const VT_CASES: ::flatbuffers::VOffsetT = 6;
+  pub const VT_PRESENT: ::flatbuffers::VOffsetT = 8;
+  pub const VT_LAW: ::flatbuffers::VOffsetT = 10;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+    SittingSave { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args SittingSaveArgs<'args>
+  ) -> ::flatbuffers::WIPOffset<SittingSave<'bldr>> {
+    let mut builder = SittingSaveBuilder::new(_fbb);
+    builder.add_law(args.law);
+    builder.add_day(args.day);
+    if let Some(x) = args.present { builder.add_present(x); }
+    if let Some(x) = args.cases { builder.add_cases(x); }
+    builder.finish()
+  }
+
+
+  #[inline]
+  pub fn day(&self) -> i64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<i64>(SittingSave::VT_DAY, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn cases(&self) -> Option<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<SittingCaseSave<'a>>>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<SittingCaseSave>>>>(SittingSave::VT_CASES, None)}
+  }
+  #[inline]
+  pub fn present(&self) -> Option<::flatbuffers::Vector<'a, u64>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, u64>>>(SittingSave::VT_PRESENT, None)}
+  }
+  #[inline]
+  pub fn law(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(SittingSave::VT_LAW, Some(0)).unwrap()}
+  }
+}
+
+impl ::flatbuffers::Verifiable for SittingSave<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.visit_table(pos)?
+     .visit_field::<i64>("day", Self::VT_DAY, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<SittingCaseSave>>>>("cases", Self::VT_CASES, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, u64>>>("present", Self::VT_PRESENT, false)?
+     .visit_field::<u64>("law", Self::VT_LAW, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct SittingSaveArgs<'a> {
+    pub day: i64,
+    pub cases: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<SittingCaseSave<'a>>>>>,
+    pub present: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, u64>>>,
+    pub law: u64,
+}
+impl<'a> Default for SittingSaveArgs<'a> {
+  #[inline]
+  fn default() -> Self {
+    SittingSaveArgs {
+      day: 0,
+      cases: None,
+      present: None,
+      law: 0,
+    }
+  }
+}
+
+pub struct SittingSaveBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> SittingSaveBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_day(&mut self, day: i64) {
+    self.fbb_.push_slot::<i64>(SittingSave::VT_DAY, day, 0);
+  }
+  #[inline]
+  pub fn add_cases(&mut self, cases: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , ::flatbuffers::ForwardsUOffset<SittingCaseSave<'b >>>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(SittingSave::VT_CASES, cases);
+  }
+  #[inline]
+  pub fn add_present(&mut self, present: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , u64>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(SittingSave::VT_PRESENT, present);
+  }
+  #[inline]
+  pub fn add_law(&mut self, law: u64) {
+    self.fbb_.push_slot::<u64>(SittingSave::VT_LAW, law, 0);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> SittingSaveBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    SittingSaveBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> ::flatbuffers::WIPOffset<SittingSave<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    ::flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl ::core::fmt::Debug for SittingSave<'_> {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    let mut ds = f.debug_struct("SittingSave");
+      ds.field("day", &self.day());
+      ds.field("cases", &self.cases());
+      ds.field("present", &self.present());
+      ds.field("law", &self.law());
+      ds.finish()
+  }
+}
 pub enum GatheringSaveOffset {}
 #[derive(Copy, Clone, PartialEq)]
 
@@ -43050,6 +46037,11 @@ impl<'a> PolitySave<'a> {
   pub const VT_MEASURED_LOSSES: ::flatbuffers::VOffsetT = 98;
   pub const VT_TOWER: ::flatbuffers::VOffsetT = 100;
   pub const VT_SICKHOUSE: ::flatbuffers::VOffsetT = 102;
+  pub const VT_TIPS: ::flatbuffers::VOffsetT = 104;
+  pub const VT_ROUNDS: ::flatbuffers::VOffsetT = 106;
+  pub const VT_SEWERS: ::flatbuffers::VOffsetT = 108;
+  pub const VT_SITTING: ::flatbuffers::VOffsetT = 110;
+  pub const VT_STUBBLE_BREACHES: ::flatbuffers::VOffsetT = 112;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -43073,6 +46065,11 @@ impl<'a> PolitySave<'a> {
     builder.add_founded(args.founded);
     builder.add_settlement(args.settlement);
     builder.add_id(args.id);
+    if let Some(x) = args.stubble_breaches { builder.add_stubble_breaches(x); }
+    if let Some(x) = args.sitting { builder.add_sitting(x); }
+    if let Some(x) = args.sewers { builder.add_sewers(x); }
+    if let Some(x) = args.rounds { builder.add_rounds(x); }
+    if let Some(x) = args.tips { builder.add_tips(x); }
     if let Some(x) = args.measured_losses { builder.add_measured_losses(x); }
     if let Some(x) = args.raise_given { builder.add_raise_given(x); }
     if let Some(x) = args.raises { builder.add_raises(x); }
@@ -43465,6 +46462,41 @@ impl<'a> PolitySave<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<u64>(PolitySave::VT_SICKHOUSE, Some(0)).unwrap()}
   }
+  #[inline]
+  pub fn tips(&self) -> Option<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<TipSave<'a>>>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<TipSave>>>>(PolitySave::VT_TIPS, None)}
+  }
+  #[inline]
+  pub fn rounds(&self) -> Option<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<RefuseRoundSave<'a>>>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<RefuseRoundSave>>>>(PolitySave::VT_ROUNDS, None)}
+  }
+  #[inline]
+  pub fn sewers(&self) -> Option<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<SewerSave<'a>>>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<SewerSave>>>>(PolitySave::VT_SEWERS, None)}
+  }
+  #[inline]
+  pub fn sitting(&self) -> Option<SittingSave<'a>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<SittingSave>>(PolitySave::VT_SITTING, None)}
+  }
+  #[inline]
+  pub fn stubble_breaches(&self) -> Option<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<StubbleBreachSave<'a>>>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<StubbleBreachSave>>>>(PolitySave::VT_STUBBLE_BREACHES, None)}
+  }
 }
 
 impl ::flatbuffers::Verifiable for PolitySave<'_> {
@@ -43523,6 +46555,11 @@ impl ::flatbuffers::Verifiable for PolitySave<'_> {
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<MeasuredLossSave>>>>("measured_losses", Self::VT_MEASURED_LOSSES, false)?
      .visit_field::<u64>("tower", Self::VT_TOWER, false)?
      .visit_field::<u64>("sickhouse", Self::VT_SICKHOUSE, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<TipSave>>>>("tips", Self::VT_TIPS, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<RefuseRoundSave>>>>("rounds", Self::VT_ROUNDS, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<SewerSave>>>>("sewers", Self::VT_SEWERS, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<SittingSave>>("sitting", Self::VT_SITTING, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<StubbleBreachSave>>>>("stubble_breaches", Self::VT_STUBBLE_BREACHES, false)?
      .finish();
     Ok(())
   }
@@ -43578,6 +46615,11 @@ pub struct PolitySaveArgs<'a> {
     pub measured_losses: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<MeasuredLossSave<'a>>>>>,
     pub tower: u64,
     pub sickhouse: u64,
+    pub tips: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<TipSave<'a>>>>>,
+    pub rounds: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<RefuseRoundSave<'a>>>>>,
+    pub sewers: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<SewerSave<'a>>>>>,
+    pub sitting: Option<::flatbuffers::WIPOffset<SittingSave<'a>>>,
+    pub stubble_breaches: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<StubbleBreachSave<'a>>>>>,
 }
 impl<'a> Default for PolitySaveArgs<'a> {
   #[inline]
@@ -43633,6 +46675,11 @@ impl<'a> Default for PolitySaveArgs<'a> {
       measured_losses: None,
       tower: 0,
       sickhouse: 0,
+      tips: None,
+      rounds: None,
+      sewers: None,
+      sitting: None,
+      stubble_breaches: None,
     }
   }
 }
@@ -43843,6 +46890,26 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> PolitySaveBuilder<'a, 'b, A> 
     self.fbb_.push_slot::<u64>(PolitySave::VT_SICKHOUSE, sickhouse, 0);
   }
   #[inline]
+  pub fn add_tips(&mut self, tips: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , ::flatbuffers::ForwardsUOffset<TipSave<'b >>>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(PolitySave::VT_TIPS, tips);
+  }
+  #[inline]
+  pub fn add_rounds(&mut self, rounds: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , ::flatbuffers::ForwardsUOffset<RefuseRoundSave<'b >>>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(PolitySave::VT_ROUNDS, rounds);
+  }
+  #[inline]
+  pub fn add_sewers(&mut self, sewers: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , ::flatbuffers::ForwardsUOffset<SewerSave<'b >>>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(PolitySave::VT_SEWERS, sewers);
+  }
+  #[inline]
+  pub fn add_sitting(&mut self, sitting: ::flatbuffers::WIPOffset<SittingSave<'b >>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<SittingSave>>(PolitySave::VT_SITTING, sitting);
+  }
+  #[inline]
+  pub fn add_stubble_breaches(&mut self, stubble_breaches: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , ::flatbuffers::ForwardsUOffset<StubbleBreachSave<'b >>>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(PolitySave::VT_STUBBLE_BREACHES, stubble_breaches);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> PolitySaveBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     PolitySaveBuilder {
@@ -43910,6 +46977,1426 @@ impl ::core::fmt::Debug for PolitySave<'_> {
       ds.field("measured_losses", &self.measured_losses());
       ds.field("tower", &self.tower());
       ds.field("sickhouse", &self.sickhouse());
+      ds.field("tips", &self.tips());
+      ds.field("rounds", &self.rounds());
+      ds.field("sewers", &self.sewers());
+      ds.field("sitting", &self.sitting());
+      ds.field("stubble_breaches", &self.stubble_breaches());
+      ds.finish()
+  }
+}
+pub enum StubbleBreachSaveOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+pub struct StubbleBreachSave<'a> {
+  pub _tab: ::flatbuffers::Table<'a>,
+}
+
+impl<'a> ::flatbuffers::Follow<'a> for StubbleBreachSave<'a> {
+  type Inner = StubbleBreachSave<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+  }
+}
+
+impl<'a> StubbleBreachSave<'a> {
+  pub const VT_DAY: ::flatbuffers::VOffsetT = 4;
+  pub const VT_LAW: ::flatbuffers::VOffsetT = 6;
+  pub const VT_PERSON: ::flatbuffers::VOffsetT = 8;
+  pub const VT_HOUSEHOLD: ::flatbuffers::VOffsetT = 10;
+  pub const VT_SEEN_BY: ::flatbuffers::VOffsetT = 12;
+  pub const VT_CASE_NUMBER: ::flatbuffers::VOffsetT = 14;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+    StubbleBreachSave { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args StubbleBreachSaveArgs<'args>
+  ) -> ::flatbuffers::WIPOffset<StubbleBreachSave<'bldr>> {
+    let mut builder = StubbleBreachSaveBuilder::new(_fbb);
+    builder.add_household(args.household);
+    builder.add_person(args.person);
+    builder.add_law(args.law);
+    builder.add_day(args.day);
+    builder.add_case_number(args.case_number);
+    if let Some(x) = args.seen_by { builder.add_seen_by(x); }
+    builder.finish()
+  }
+
+
+  #[inline]
+  pub fn day(&self) -> i64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<i64>(StubbleBreachSave::VT_DAY, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn law(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(StubbleBreachSave::VT_LAW, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn person(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(StubbleBreachSave::VT_PERSON, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn household(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(StubbleBreachSave::VT_HOUSEHOLD, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn seen_by(&self) -> Option<::flatbuffers::Vector<'a, u64>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, u64>>>(StubbleBreachSave::VT_SEEN_BY, None)}
+  }
+  #[inline]
+  pub fn case_number(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(StubbleBreachSave::VT_CASE_NUMBER, Some(0)).unwrap()}
+  }
+}
+
+impl ::flatbuffers::Verifiable for StubbleBreachSave<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.visit_table(pos)?
+     .visit_field::<i64>("day", Self::VT_DAY, false)?
+     .visit_field::<u64>("law", Self::VT_LAW, false)?
+     .visit_field::<u64>("person", Self::VT_PERSON, false)?
+     .visit_field::<u64>("household", Self::VT_HOUSEHOLD, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, u64>>>("seen_by", Self::VT_SEEN_BY, false)?
+     .visit_field::<u32>("case_number", Self::VT_CASE_NUMBER, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct StubbleBreachSaveArgs<'a> {
+    pub day: i64,
+    pub law: u64,
+    pub person: u64,
+    pub household: u64,
+    pub seen_by: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, u64>>>,
+    pub case_number: u32,
+}
+impl<'a> Default for StubbleBreachSaveArgs<'a> {
+  #[inline]
+  fn default() -> Self {
+    StubbleBreachSaveArgs {
+      day: 0,
+      law: 0,
+      person: 0,
+      household: 0,
+      seen_by: None,
+      case_number: 0,
+    }
+  }
+}
+
+pub struct StubbleBreachSaveBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> StubbleBreachSaveBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_day(&mut self, day: i64) {
+    self.fbb_.push_slot::<i64>(StubbleBreachSave::VT_DAY, day, 0);
+  }
+  #[inline]
+  pub fn add_law(&mut self, law: u64) {
+    self.fbb_.push_slot::<u64>(StubbleBreachSave::VT_LAW, law, 0);
+  }
+  #[inline]
+  pub fn add_person(&mut self, person: u64) {
+    self.fbb_.push_slot::<u64>(StubbleBreachSave::VT_PERSON, person, 0);
+  }
+  #[inline]
+  pub fn add_household(&mut self, household: u64) {
+    self.fbb_.push_slot::<u64>(StubbleBreachSave::VT_HOUSEHOLD, household, 0);
+  }
+  #[inline]
+  pub fn add_seen_by(&mut self, seen_by: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , u64>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(StubbleBreachSave::VT_SEEN_BY, seen_by);
+  }
+  #[inline]
+  pub fn add_case_number(&mut self, case_number: u32) {
+    self.fbb_.push_slot::<u32>(StubbleBreachSave::VT_CASE_NUMBER, case_number, 0);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> StubbleBreachSaveBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    StubbleBreachSaveBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> ::flatbuffers::WIPOffset<StubbleBreachSave<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    ::flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl ::core::fmt::Debug for StubbleBreachSave<'_> {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    let mut ds = f.debug_struct("StubbleBreachSave");
+      ds.field("day", &self.day());
+      ds.field("law", &self.law());
+      ds.field("person", &self.person());
+      ds.field("household", &self.household());
+      ds.field("seen_by", &self.seen_by());
+      ds.field("case_number", &self.case_number());
+      ds.finish()
+  }
+}
+pub enum SewerSaveOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+pub struct SewerSave<'a> {
+  pub _tab: ::flatbuffers::Table<'a>,
+}
+
+impl<'a> ::flatbuffers::Follow<'a> for SewerSave<'a> {
+  type Inner = SewerSave<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+  }
+}
+
+impl<'a> SewerSave<'a> {
+  pub const VT_ID: ::flatbuffers::VOffsetT = 4;
+  pub const VT_LAW: ::flatbuffers::VOffsetT = 6;
+  pub const VT_BEGUN: ::flatbuffers::VOffsetT = 8;
+  pub const VT_CELLS: ::flatbuffers::VOffsetT = 10;
+  pub const VT_REACH: ::flatbuffers::VOffsetT = 12;
+  pub const VT_LENGTH_M: ::flatbuffers::VOffsetT = 14;
+  pub const VT_LAID_M: ::flatbuffers::VOffsetT = 16;
+  pub const VT_CAPACITY_KG_DAY: ::flatbuffers::VOffsetT = 18;
+  pub const VT_KEEPER: ::flatbuffers::VOffsetT = 22;
+  pub const VT_CONNECTIONS: ::flatbuffers::VOffsetT = 24;
+  pub const VT_DAY: ::flatbuffers::VOffsetT = 26;
+  pub const VT_ENTERED_KG: ::flatbuffers::VOffsetT = 28;
+  pub const VT_SETTLED_KG: ::flatbuffers::VOffsetT = 30;
+  pub const VT_FARM: ::flatbuffers::VOffsetT = 32;
+  pub const VT_FARM_KG: ::flatbuffers::VOffsetT = 34;
+  pub const VT_DEPOSITED_KG: ::flatbuffers::VOffsetT = 36;
+  pub const VT_DEPOSIT_KG: ::flatbuffers::VOffsetT = 38;
+  pub const VT_LOSS: ::flatbuffers::VOffsetT = 40;
+  pub const VT_BROKEN_CELL: ::flatbuffers::VOffsetT = 42;
+  pub const VT_CLEAR_KG: ::flatbuffers::VOffsetT = 44;
+  pub const VT_RELINE: ::flatbuffers::VOffsetT = 46;
+  pub const VT_RELINED_M: ::flatbuffers::VOffsetT = 48;
+  pub const VT_UNSERVED: ::flatbuffers::VOffsetT = 50;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+    SewerSave { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args SewerSaveArgs<'args>
+  ) -> ::flatbuffers::WIPOffset<SewerSave<'bldr>> {
+    let mut builder = SewerSaveBuilder::new(_fbb);
+    builder.add_clear_kg(args.clear_kg);
+    builder.add_deposit_kg(args.deposit_kg);
+    builder.add_deposited_kg(args.deposited_kg);
+    builder.add_farm_kg(args.farm_kg);
+    builder.add_farm(args.farm);
+    builder.add_settled_kg(args.settled_kg);
+    builder.add_entered_kg(args.entered_kg);
+    builder.add_day(args.day);
+    builder.add_keeper(args.keeper);
+    builder.add_begun(args.begun);
+    builder.add_law(args.law);
+    builder.add_id(args.id);
+    if let Some(x) = args.unserved { builder.add_unserved(x); }
+    builder.add_relined_m(args.relined_m);
+    builder.add_broken_cell(args.broken_cell);
+    if let Some(x) = args.loss { builder.add_loss(x); }
+    if let Some(x) = args.connections { builder.add_connections(x); }
+    builder.add_capacity_kg_day(args.capacity_kg_day);
+    builder.add_laid_m(args.laid_m);
+    builder.add_length_m(args.length_m);
+    builder.add_reach(args.reach);
+    if let Some(x) = args.cells { builder.add_cells(x); }
+    builder.add_reline(args.reline);
+    builder.finish()
+  }
+
+
+  #[inline]
+  pub fn id(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(SewerSave::VT_ID, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn law(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(SewerSave::VT_LAW, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn begun(&self) -> i64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<i64>(SewerSave::VT_BEGUN, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn cells(&self) -> Option<::flatbuffers::Vector<'a, u32>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, u32>>>(SewerSave::VT_CELLS, None)}
+  }
+  #[inline]
+  pub fn reach(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(SewerSave::VT_REACH, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn length_m(&self) -> f32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f32>(SewerSave::VT_LENGTH_M, Some(0.0)).unwrap()}
+  }
+  #[inline]
+  pub fn laid_m(&self) -> f32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f32>(SewerSave::VT_LAID_M, Some(0.0)).unwrap()}
+  }
+  #[inline]
+  pub fn capacity_kg_day(&self) -> f32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f32>(SewerSave::VT_CAPACITY_KG_DAY, Some(0.0)).unwrap()}
+  }
+  #[inline]
+  pub fn keeper(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(SewerSave::VT_KEEPER, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn connections(&self) -> Option<::flatbuffers::Vector<'a, SewerConnectionSave>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, SewerConnectionSave>>>(SewerSave::VT_CONNECTIONS, None)}
+  }
+  #[inline]
+  pub fn day(&self) -> i64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<i64>(SewerSave::VT_DAY, Some(-1)).unwrap()}
+  }
+  #[inline]
+  pub fn entered_kg(&self) -> f64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f64>(SewerSave::VT_ENTERED_KG, Some(0.0)).unwrap()}
+  }
+  #[inline]
+  pub fn settled_kg(&self) -> f64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f64>(SewerSave::VT_SETTLED_KG, Some(0.0)).unwrap()}
+  }
+  #[inline]
+  pub fn farm(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(SewerSave::VT_FARM, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn farm_kg(&self) -> f64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f64>(SewerSave::VT_FARM_KG, Some(0.0)).unwrap()}
+  }
+  #[inline]
+  pub fn deposited_kg(&self) -> f64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f64>(SewerSave::VT_DEPOSITED_KG, Some(0.0)).unwrap()}
+  }
+  #[inline]
+  pub fn deposit_kg(&self) -> f64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f64>(SewerSave::VT_DEPOSIT_KG, Some(0.0)).unwrap()}
+  }
+  #[inline]
+  pub fn loss(&self) -> Option<::flatbuffers::Vector<'a, f32>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, f32>>>(SewerSave::VT_LOSS, None)}
+  }
+  #[inline]
+  pub fn broken_cell(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(SewerSave::VT_BROKEN_CELL, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn clear_kg(&self) -> f64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f64>(SewerSave::VT_CLEAR_KG, Some(0.0)).unwrap()}
+  }
+  #[inline]
+  pub fn reline(&self) -> bool {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<bool>(SewerSave::VT_RELINE, Some(false)).unwrap()}
+  }
+  #[inline]
+  pub fn relined_m(&self) -> f32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f32>(SewerSave::VT_RELINED_M, Some(0.0)).unwrap()}
+  }
+  #[inline]
+  pub fn unserved(&self) -> Option<::flatbuffers::Vector<'a, SewerUnservedSave>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, SewerUnservedSave>>>(SewerSave::VT_UNSERVED, None)}
+  }
+}
+
+impl ::flatbuffers::Verifiable for SewerSave<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.visit_table(pos)?
+     .visit_field::<u64>("id", Self::VT_ID, false)?
+     .visit_field::<u64>("law", Self::VT_LAW, false)?
+     .visit_field::<i64>("begun", Self::VT_BEGUN, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, u32>>>("cells", Self::VT_CELLS, false)?
+     .visit_field::<u32>("reach", Self::VT_REACH, false)?
+     .visit_field::<f32>("length_m", Self::VT_LENGTH_M, false)?
+     .visit_field::<f32>("laid_m", Self::VT_LAID_M, false)?
+     .visit_field::<f32>("capacity_kg_day", Self::VT_CAPACITY_KG_DAY, false)?
+     .visit_field::<u64>("keeper", Self::VT_KEEPER, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, SewerConnectionSave>>>("connections", Self::VT_CONNECTIONS, false)?
+     .visit_field::<i64>("day", Self::VT_DAY, false)?
+     .visit_field::<f64>("entered_kg", Self::VT_ENTERED_KG, false)?
+     .visit_field::<f64>("settled_kg", Self::VT_SETTLED_KG, false)?
+     .visit_field::<u64>("farm", Self::VT_FARM, false)?
+     .visit_field::<f64>("farm_kg", Self::VT_FARM_KG, false)?
+     .visit_field::<f64>("deposited_kg", Self::VT_DEPOSITED_KG, false)?
+     .visit_field::<f64>("deposit_kg", Self::VT_DEPOSIT_KG, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, f32>>>("loss", Self::VT_LOSS, false)?
+     .visit_field::<u32>("broken_cell", Self::VT_BROKEN_CELL, false)?
+     .visit_field::<f64>("clear_kg", Self::VT_CLEAR_KG, false)?
+     .visit_field::<bool>("reline", Self::VT_RELINE, false)?
+     .visit_field::<f32>("relined_m", Self::VT_RELINED_M, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, SewerUnservedSave>>>("unserved", Self::VT_UNSERVED, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct SewerSaveArgs<'a> {
+    pub id: u64,
+    pub law: u64,
+    pub begun: i64,
+    pub cells: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, u32>>>,
+    pub reach: u32,
+    pub length_m: f32,
+    pub laid_m: f32,
+    pub capacity_kg_day: f32,
+    pub keeper: u64,
+    pub connections: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, SewerConnectionSave>>>,
+    pub day: i64,
+    pub entered_kg: f64,
+    pub settled_kg: f64,
+    pub farm: u64,
+    pub farm_kg: f64,
+    pub deposited_kg: f64,
+    pub deposit_kg: f64,
+    pub loss: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, f32>>>,
+    pub broken_cell: u32,
+    pub clear_kg: f64,
+    pub reline: bool,
+    pub relined_m: f32,
+    pub unserved: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, SewerUnservedSave>>>,
+}
+impl<'a> Default for SewerSaveArgs<'a> {
+  #[inline]
+  fn default() -> Self {
+    SewerSaveArgs {
+      id: 0,
+      law: 0,
+      begun: 0,
+      cells: None,
+      reach: 0,
+      length_m: 0.0,
+      laid_m: 0.0,
+      capacity_kg_day: 0.0,
+      keeper: 0,
+      connections: None,
+      day: -1,
+      entered_kg: 0.0,
+      settled_kg: 0.0,
+      farm: 0,
+      farm_kg: 0.0,
+      deposited_kg: 0.0,
+      deposit_kg: 0.0,
+      loss: None,
+      broken_cell: 0,
+      clear_kg: 0.0,
+      reline: false,
+      relined_m: 0.0,
+      unserved: None,
+    }
+  }
+}
+
+pub struct SewerSaveBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> SewerSaveBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_id(&mut self, id: u64) {
+    self.fbb_.push_slot::<u64>(SewerSave::VT_ID, id, 0);
+  }
+  #[inline]
+  pub fn add_law(&mut self, law: u64) {
+    self.fbb_.push_slot::<u64>(SewerSave::VT_LAW, law, 0);
+  }
+  #[inline]
+  pub fn add_begun(&mut self, begun: i64) {
+    self.fbb_.push_slot::<i64>(SewerSave::VT_BEGUN, begun, 0);
+  }
+  #[inline]
+  pub fn add_cells(&mut self, cells: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , u32>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(SewerSave::VT_CELLS, cells);
+  }
+  #[inline]
+  pub fn add_reach(&mut self, reach: u32) {
+    self.fbb_.push_slot::<u32>(SewerSave::VT_REACH, reach, 0);
+  }
+  #[inline]
+  pub fn add_length_m(&mut self, length_m: f32) {
+    self.fbb_.push_slot::<f32>(SewerSave::VT_LENGTH_M, length_m, 0.0);
+  }
+  #[inline]
+  pub fn add_laid_m(&mut self, laid_m: f32) {
+    self.fbb_.push_slot::<f32>(SewerSave::VT_LAID_M, laid_m, 0.0);
+  }
+  #[inline]
+  pub fn add_capacity_kg_day(&mut self, capacity_kg_day: f32) {
+    self.fbb_.push_slot::<f32>(SewerSave::VT_CAPACITY_KG_DAY, capacity_kg_day, 0.0);
+  }
+  #[inline]
+  pub fn add_keeper(&mut self, keeper: u64) {
+    self.fbb_.push_slot::<u64>(SewerSave::VT_KEEPER, keeper, 0);
+  }
+  #[inline]
+  pub fn add_connections(&mut self, connections: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , SewerConnectionSave>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(SewerSave::VT_CONNECTIONS, connections);
+  }
+  #[inline]
+  pub fn add_day(&mut self, day: i64) {
+    self.fbb_.push_slot::<i64>(SewerSave::VT_DAY, day, -1);
+  }
+  #[inline]
+  pub fn add_entered_kg(&mut self, entered_kg: f64) {
+    self.fbb_.push_slot::<f64>(SewerSave::VT_ENTERED_KG, entered_kg, 0.0);
+  }
+  #[inline]
+  pub fn add_settled_kg(&mut self, settled_kg: f64) {
+    self.fbb_.push_slot::<f64>(SewerSave::VT_SETTLED_KG, settled_kg, 0.0);
+  }
+  #[inline]
+  pub fn add_farm(&mut self, farm: u64) {
+    self.fbb_.push_slot::<u64>(SewerSave::VT_FARM, farm, 0);
+  }
+  #[inline]
+  pub fn add_farm_kg(&mut self, farm_kg: f64) {
+    self.fbb_.push_slot::<f64>(SewerSave::VT_FARM_KG, farm_kg, 0.0);
+  }
+  #[inline]
+  pub fn add_deposited_kg(&mut self, deposited_kg: f64) {
+    self.fbb_.push_slot::<f64>(SewerSave::VT_DEPOSITED_KG, deposited_kg, 0.0);
+  }
+  #[inline]
+  pub fn add_deposit_kg(&mut self, deposit_kg: f64) {
+    self.fbb_.push_slot::<f64>(SewerSave::VT_DEPOSIT_KG, deposit_kg, 0.0);
+  }
+  #[inline]
+  pub fn add_loss(&mut self, loss: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , f32>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(SewerSave::VT_LOSS, loss);
+  }
+  #[inline]
+  pub fn add_broken_cell(&mut self, broken_cell: u32) {
+    self.fbb_.push_slot::<u32>(SewerSave::VT_BROKEN_CELL, broken_cell, 0);
+  }
+  #[inline]
+  pub fn add_clear_kg(&mut self, clear_kg: f64) {
+    self.fbb_.push_slot::<f64>(SewerSave::VT_CLEAR_KG, clear_kg, 0.0);
+  }
+  #[inline]
+  pub fn add_reline(&mut self, reline: bool) {
+    self.fbb_.push_slot::<bool>(SewerSave::VT_RELINE, reline, false);
+  }
+  #[inline]
+  pub fn add_relined_m(&mut self, relined_m: f32) {
+    self.fbb_.push_slot::<f32>(SewerSave::VT_RELINED_M, relined_m, 0.0);
+  }
+  #[inline]
+  pub fn add_unserved(&mut self, unserved: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , SewerUnservedSave>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(SewerSave::VT_UNSERVED, unserved);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> SewerSaveBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    SewerSaveBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> ::flatbuffers::WIPOffset<SewerSave<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    ::flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl ::core::fmt::Debug for SewerSave<'_> {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    let mut ds = f.debug_struct("SewerSave");
+      ds.field("id", &self.id());
+      ds.field("law", &self.law());
+      ds.field("begun", &self.begun());
+      ds.field("cells", &self.cells());
+      ds.field("reach", &self.reach());
+      ds.field("length_m", &self.length_m());
+      ds.field("laid_m", &self.laid_m());
+      ds.field("capacity_kg_day", &self.capacity_kg_day());
+      ds.field("keeper", &self.keeper());
+      ds.field("connections", &self.connections());
+      ds.field("day", &self.day());
+      ds.field("entered_kg", &self.entered_kg());
+      ds.field("settled_kg", &self.settled_kg());
+      ds.field("farm", &self.farm());
+      ds.field("farm_kg", &self.farm_kg());
+      ds.field("deposited_kg", &self.deposited_kg());
+      ds.field("deposit_kg", &self.deposit_kg());
+      ds.field("loss", &self.loss());
+      ds.field("broken_cell", &self.broken_cell());
+      ds.field("clear_kg", &self.clear_kg());
+      ds.field("reline", &self.reline());
+      ds.field("relined_m", &self.relined_m());
+      ds.field("unserved", &self.unserved());
+      ds.finish()
+  }
+}
+pub enum RefuseRoundSaveOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+pub struct RefuseRoundSave<'a> {
+  pub _tab: ::flatbuffers::Table<'a>,
+}
+
+impl<'a> ::flatbuffers::Follow<'a> for RefuseRoundSave<'a> {
+  type Inner = RefuseRoundSave<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+  }
+}
+
+impl<'a> RefuseRoundSave<'a> {
+  pub const VT_ID: ::flatbuffers::VOffsetT = 4;
+  pub const VT_OPERATOR: ::flatbuffers::VOffsetT = 6;
+  pub const VT_CART: ::flatbuffers::VOffsetT = 8;
+  pub const VT_TIP: ::flatbuffers::VOffsetT = 10;
+  pub const VT_LAW: ::flatbuffers::VOffsetT = 12;
+  pub const VT_HOMES: ::flatbuffers::VOffsetT = 14;
+  pub const VT_EVERY_DAYS: ::flatbuffers::VOffsetT = 16;
+  pub const VT_FEE_KCAL: ::flatbuffers::VOffsetT = 18;
+  pub const VT_SINCE: ::flatbuffers::VOffsetT = 20;
+  pub const VT_LAST_RUN: ::flatbuffers::VOffsetT = 22;
+  pub const VT_NEXT: ::flatbuffers::VOffsetT = 24;
+  pub const VT_RUNS: ::flatbuffers::VOffsetT = 26;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+    RefuseRoundSave { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args RefuseRoundSaveArgs<'args>
+  ) -> ::flatbuffers::WIPOffset<RefuseRoundSave<'bldr>> {
+    let mut builder = RefuseRoundSaveBuilder::new(_fbb);
+    builder.add_last_run(args.last_run);
+    builder.add_since(args.since);
+    builder.add_law(args.law);
+    builder.add_tip(args.tip);
+    builder.add_cart(args.cart);
+    builder.add_operator(args.operator);
+    builder.add_id(args.id);
+    if let Some(x) = args.runs { builder.add_runs(x); }
+    builder.add_next(args.next);
+    builder.add_fee_kcal(args.fee_kcal);
+    if let Some(x) = args.homes { builder.add_homes(x); }
+    builder.add_every_days(args.every_days);
+    builder.finish()
+  }
+
+
+  #[inline]
+  pub fn id(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(RefuseRoundSave::VT_ID, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn operator(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(RefuseRoundSave::VT_OPERATOR, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn cart(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(RefuseRoundSave::VT_CART, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn tip(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(RefuseRoundSave::VT_TIP, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn law(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(RefuseRoundSave::VT_LAW, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn homes(&self) -> Option<::flatbuffers::Vector<'a, u64>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, u64>>>(RefuseRoundSave::VT_HOMES, None)}
+  }
+  #[inline]
+  pub fn every_days(&self) -> u16 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u16>(RefuseRoundSave::VT_EVERY_DAYS, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn fee_kcal(&self) -> f32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f32>(RefuseRoundSave::VT_FEE_KCAL, Some(0.0)).unwrap()}
+  }
+  #[inline]
+  pub fn since(&self) -> i64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<i64>(RefuseRoundSave::VT_SINCE, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn last_run(&self) -> i64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<i64>(RefuseRoundSave::VT_LAST_RUN, Some(-1)).unwrap()}
+  }
+  #[inline]
+  pub fn next(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(RefuseRoundSave::VT_NEXT, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn runs(&self) -> Option<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<RoundRunSave<'a>>>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<RoundRunSave>>>>(RefuseRoundSave::VT_RUNS, None)}
+  }
+}
+
+impl ::flatbuffers::Verifiable for RefuseRoundSave<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.visit_table(pos)?
+     .visit_field::<u64>("id", Self::VT_ID, false)?
+     .visit_field::<u64>("operator", Self::VT_OPERATOR, false)?
+     .visit_field::<u64>("cart", Self::VT_CART, false)?
+     .visit_field::<u64>("tip", Self::VT_TIP, false)?
+     .visit_field::<u64>("law", Self::VT_LAW, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, u64>>>("homes", Self::VT_HOMES, false)?
+     .visit_field::<u16>("every_days", Self::VT_EVERY_DAYS, false)?
+     .visit_field::<f32>("fee_kcal", Self::VT_FEE_KCAL, false)?
+     .visit_field::<i64>("since", Self::VT_SINCE, false)?
+     .visit_field::<i64>("last_run", Self::VT_LAST_RUN, false)?
+     .visit_field::<u32>("next", Self::VT_NEXT, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<RoundRunSave>>>>("runs", Self::VT_RUNS, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct RefuseRoundSaveArgs<'a> {
+    pub id: u64,
+    pub operator: u64,
+    pub cart: u64,
+    pub tip: u64,
+    pub law: u64,
+    pub homes: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, u64>>>,
+    pub every_days: u16,
+    pub fee_kcal: f32,
+    pub since: i64,
+    pub last_run: i64,
+    pub next: u32,
+    pub runs: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<RoundRunSave<'a>>>>>,
+}
+impl<'a> Default for RefuseRoundSaveArgs<'a> {
+  #[inline]
+  fn default() -> Self {
+    RefuseRoundSaveArgs {
+      id: 0,
+      operator: 0,
+      cart: 0,
+      tip: 0,
+      law: 0,
+      homes: None,
+      every_days: 0,
+      fee_kcal: 0.0,
+      since: 0,
+      last_run: -1,
+      next: 0,
+      runs: None,
+    }
+  }
+}
+
+pub struct RefuseRoundSaveBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> RefuseRoundSaveBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_id(&mut self, id: u64) {
+    self.fbb_.push_slot::<u64>(RefuseRoundSave::VT_ID, id, 0);
+  }
+  #[inline]
+  pub fn add_operator(&mut self, operator: u64) {
+    self.fbb_.push_slot::<u64>(RefuseRoundSave::VT_OPERATOR, operator, 0);
+  }
+  #[inline]
+  pub fn add_cart(&mut self, cart: u64) {
+    self.fbb_.push_slot::<u64>(RefuseRoundSave::VT_CART, cart, 0);
+  }
+  #[inline]
+  pub fn add_tip(&mut self, tip: u64) {
+    self.fbb_.push_slot::<u64>(RefuseRoundSave::VT_TIP, tip, 0);
+  }
+  #[inline]
+  pub fn add_law(&mut self, law: u64) {
+    self.fbb_.push_slot::<u64>(RefuseRoundSave::VT_LAW, law, 0);
+  }
+  #[inline]
+  pub fn add_homes(&mut self, homes: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , u64>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(RefuseRoundSave::VT_HOMES, homes);
+  }
+  #[inline]
+  pub fn add_every_days(&mut self, every_days: u16) {
+    self.fbb_.push_slot::<u16>(RefuseRoundSave::VT_EVERY_DAYS, every_days, 0);
+  }
+  #[inline]
+  pub fn add_fee_kcal(&mut self, fee_kcal: f32) {
+    self.fbb_.push_slot::<f32>(RefuseRoundSave::VT_FEE_KCAL, fee_kcal, 0.0);
+  }
+  #[inline]
+  pub fn add_since(&mut self, since: i64) {
+    self.fbb_.push_slot::<i64>(RefuseRoundSave::VT_SINCE, since, 0);
+  }
+  #[inline]
+  pub fn add_last_run(&mut self, last_run: i64) {
+    self.fbb_.push_slot::<i64>(RefuseRoundSave::VT_LAST_RUN, last_run, -1);
+  }
+  #[inline]
+  pub fn add_next(&mut self, next: u32) {
+    self.fbb_.push_slot::<u32>(RefuseRoundSave::VT_NEXT, next, 0);
+  }
+  #[inline]
+  pub fn add_runs(&mut self, runs: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , ::flatbuffers::ForwardsUOffset<RoundRunSave<'b >>>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(RefuseRoundSave::VT_RUNS, runs);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> RefuseRoundSaveBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    RefuseRoundSaveBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> ::flatbuffers::WIPOffset<RefuseRoundSave<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    ::flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl ::core::fmt::Debug for RefuseRoundSave<'_> {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    let mut ds = f.debug_struct("RefuseRoundSave");
+      ds.field("id", &self.id());
+      ds.field("operator", &self.operator());
+      ds.field("cart", &self.cart());
+      ds.field("tip", &self.tip());
+      ds.field("law", &self.law());
+      ds.field("homes", &self.homes());
+      ds.field("every_days", &self.every_days());
+      ds.field("fee_kcal", &self.fee_kcal());
+      ds.field("since", &self.since());
+      ds.field("last_run", &self.last_run());
+      ds.field("next", &self.next());
+      ds.field("runs", &self.runs());
+      ds.finish()
+  }
+}
+pub enum RoundRunSaveOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+pub struct RoundRunSave<'a> {
+  pub _tab: ::flatbuffers::Table<'a>,
+}
+
+impl<'a> ::flatbuffers::Follow<'a> for RoundRunSave<'a> {
+  type Inner = RoundRunSave<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+  }
+}
+
+impl<'a> RoundRunSave<'a> {
+  pub const VT_DAY: ::flatbuffers::VOffsetT = 4;
+  pub const VT_HOURS: ::flatbuffers::VOffsetT = 6;
+  pub const VT_HOUSEHOLDS: ::flatbuffers::VOffsetT = 8;
+  pub const VT_KG: ::flatbuffers::VOffsetT = 10;
+  pub const VT_ASH_KG: ::flatbuffers::VOffsetT = 12;
+  pub const VT_DISCARD_KG: ::flatbuffers::VOffsetT = 14;
+  pub const VT_KEPT_GOODS: ::flatbuffers::VOffsetT = 16;
+  pub const VT_KEPT_KG: ::flatbuffers::VOffsetT = 18;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+    RoundRunSave { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args RoundRunSaveArgs<'args>
+  ) -> ::flatbuffers::WIPOffset<RoundRunSave<'bldr>> {
+    let mut builder = RoundRunSaveBuilder::new(_fbb);
+    builder.add_day(args.day);
+    if let Some(x) = args.kept_kg { builder.add_kept_kg(x); }
+    if let Some(x) = args.kept_goods { builder.add_kept_goods(x); }
+    if let Some(x) = args.discard_kg { builder.add_discard_kg(x); }
+    if let Some(x) = args.ash_kg { builder.add_ash_kg(x); }
+    if let Some(x) = args.kg { builder.add_kg(x); }
+    if let Some(x) = args.households { builder.add_households(x); }
+    builder.add_hours(args.hours);
+    builder.finish()
+  }
+
+
+  #[inline]
+  pub fn day(&self) -> i64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<i64>(RoundRunSave::VT_DAY, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn hours(&self) -> f32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f32>(RoundRunSave::VT_HOURS, Some(0.0)).unwrap()}
+  }
+  #[inline]
+  pub fn households(&self) -> Option<::flatbuffers::Vector<'a, u64>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, u64>>>(RoundRunSave::VT_HOUSEHOLDS, None)}
+  }
+  #[inline]
+  pub fn kg(&self) -> Option<::flatbuffers::Vector<'a, f64>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, f64>>>(RoundRunSave::VT_KG, None)}
+  }
+  #[inline]
+  pub fn ash_kg(&self) -> Option<::flatbuffers::Vector<'a, f64>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, f64>>>(RoundRunSave::VT_ASH_KG, None)}
+  }
+  #[inline]
+  pub fn discard_kg(&self) -> Option<::flatbuffers::Vector<'a, f64>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, f64>>>(RoundRunSave::VT_DISCARD_KG, None)}
+  }
+  #[inline]
+  pub fn kept_goods(&self) -> Option<::flatbuffers::Vector<'a, u32>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, u32>>>(RoundRunSave::VT_KEPT_GOODS, None)}
+  }
+  #[inline]
+  pub fn kept_kg(&self) -> Option<::flatbuffers::Vector<'a, f64>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, f64>>>(RoundRunSave::VT_KEPT_KG, None)}
+  }
+}
+
+impl ::flatbuffers::Verifiable for RoundRunSave<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.visit_table(pos)?
+     .visit_field::<i64>("day", Self::VT_DAY, false)?
+     .visit_field::<f32>("hours", Self::VT_HOURS, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, u64>>>("households", Self::VT_HOUSEHOLDS, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, f64>>>("kg", Self::VT_KG, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, f64>>>("ash_kg", Self::VT_ASH_KG, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, f64>>>("discard_kg", Self::VT_DISCARD_KG, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, u32>>>("kept_goods", Self::VT_KEPT_GOODS, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, f64>>>("kept_kg", Self::VT_KEPT_KG, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct RoundRunSaveArgs<'a> {
+    pub day: i64,
+    pub hours: f32,
+    pub households: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, u64>>>,
+    pub kg: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, f64>>>,
+    pub ash_kg: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, f64>>>,
+    pub discard_kg: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, f64>>>,
+    pub kept_goods: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, u32>>>,
+    pub kept_kg: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, f64>>>,
+}
+impl<'a> Default for RoundRunSaveArgs<'a> {
+  #[inline]
+  fn default() -> Self {
+    RoundRunSaveArgs {
+      day: 0,
+      hours: 0.0,
+      households: None,
+      kg: None,
+      ash_kg: None,
+      discard_kg: None,
+      kept_goods: None,
+      kept_kg: None,
+    }
+  }
+}
+
+pub struct RoundRunSaveBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> RoundRunSaveBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_day(&mut self, day: i64) {
+    self.fbb_.push_slot::<i64>(RoundRunSave::VT_DAY, day, 0);
+  }
+  #[inline]
+  pub fn add_hours(&mut self, hours: f32) {
+    self.fbb_.push_slot::<f32>(RoundRunSave::VT_HOURS, hours, 0.0);
+  }
+  #[inline]
+  pub fn add_households(&mut self, households: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , u64>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(RoundRunSave::VT_HOUSEHOLDS, households);
+  }
+  #[inline]
+  pub fn add_kg(&mut self, kg: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , f64>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(RoundRunSave::VT_KG, kg);
+  }
+  #[inline]
+  pub fn add_ash_kg(&mut self, ash_kg: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , f64>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(RoundRunSave::VT_ASH_KG, ash_kg);
+  }
+  #[inline]
+  pub fn add_discard_kg(&mut self, discard_kg: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , f64>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(RoundRunSave::VT_DISCARD_KG, discard_kg);
+  }
+  #[inline]
+  pub fn add_kept_goods(&mut self, kept_goods: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , u32>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(RoundRunSave::VT_KEPT_GOODS, kept_goods);
+  }
+  #[inline]
+  pub fn add_kept_kg(&mut self, kept_kg: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , f64>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(RoundRunSave::VT_KEPT_KG, kept_kg);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> RoundRunSaveBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    RoundRunSaveBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> ::flatbuffers::WIPOffset<RoundRunSave<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    ::flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl ::core::fmt::Debug for RoundRunSave<'_> {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    let mut ds = f.debug_struct("RoundRunSave");
+      ds.field("day", &self.day());
+      ds.field("hours", &self.hours());
+      ds.field("households", &self.households());
+      ds.field("kg", &self.kg());
+      ds.field("ash_kg", &self.ash_kg());
+      ds.field("discard_kg", &self.discard_kg());
+      ds.field("kept_goods", &self.kept_goods());
+      ds.field("kept_kg", &self.kept_kg());
+      ds.finish()
+  }
+}
+pub enum TipSaveOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+pub struct TipSave<'a> {
+  pub _tab: ::flatbuffers::Table<'a>,
+}
+
+impl<'a> ::flatbuffers::Follow<'a> for TipSave<'a> {
+  type Inner = TipSave<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+  }
+}
+
+impl<'a> TipSave<'a> {
+  pub const VT_ID: ::flatbuffers::VOffsetT = 4;
+  pub const VT_LAW: ::flatbuffers::VOffsetT = 6;
+  pub const VT_OPENED: ::flatbuffers::VOffsetT = 8;
+  pub const VT_X: ::flatbuffers::VOffsetT = 10;
+  pub const VT_Y: ::flatbuffers::VOffsetT = 12;
+  pub const VT_KG: ::flatbuffers::VOffsetT = 14;
+  pub const VT_ASH_KG: ::flatbuffers::VOffsetT = 16;
+  pub const VT_HOUSEHOLDS: ::flatbuffers::VOffsetT = 18;
+  pub const VT_DISCARD_GOODS: ::flatbuffers::VOffsetT = 20;
+  pub const VT_DISCARD_KG: ::flatbuffers::VOffsetT = 22;
+  pub const VT_COVERED_KG: ::flatbuffers::VOffsetT = 24;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+    TipSave { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args TipSaveArgs<'args>
+  ) -> ::flatbuffers::WIPOffset<TipSave<'bldr>> {
+    let mut builder = TipSaveBuilder::new(_fbb);
+    builder.add_covered_kg(args.covered_kg);
+    builder.add_ash_kg(args.ash_kg);
+    builder.add_kg(args.kg);
+    builder.add_opened(args.opened);
+    builder.add_law(args.law);
+    builder.add_id(args.id);
+    if let Some(x) = args.discard_kg { builder.add_discard_kg(x); }
+    if let Some(x) = args.discard_goods { builder.add_discard_goods(x); }
+    if let Some(x) = args.households { builder.add_households(x); }
+    builder.add_y(args.y);
+    builder.add_x(args.x);
+    builder.finish()
+  }
+
+
+  #[inline]
+  pub fn id(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(TipSave::VT_ID, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn law(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(TipSave::VT_LAW, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn opened(&self) -> i64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<i64>(TipSave::VT_OPENED, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn x(&self) -> f32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f32>(TipSave::VT_X, Some(0.0)).unwrap()}
+  }
+  #[inline]
+  pub fn y(&self) -> f32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f32>(TipSave::VT_Y, Some(0.0)).unwrap()}
+  }
+  #[inline]
+  pub fn kg(&self) -> f64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f64>(TipSave::VT_KG, Some(0.0)).unwrap()}
+  }
+  #[inline]
+  pub fn ash_kg(&self) -> f64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f64>(TipSave::VT_ASH_KG, Some(0.0)).unwrap()}
+  }
+  #[inline]
+  pub fn households(&self) -> Option<::flatbuffers::Vector<'a, u64>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, u64>>>(TipSave::VT_HOUSEHOLDS, None)}
+  }
+  #[inline]
+  pub fn discard_goods(&self) -> Option<::flatbuffers::Vector<'a, u32>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, u32>>>(TipSave::VT_DISCARD_GOODS, None)}
+  }
+  #[inline]
+  pub fn discard_kg(&self) -> Option<::flatbuffers::Vector<'a, f64>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, f64>>>(TipSave::VT_DISCARD_KG, None)}
+  }
+  #[inline]
+  pub fn covered_kg(&self) -> f64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f64>(TipSave::VT_COVERED_KG, Some(0.0)).unwrap()}
+  }
+}
+
+impl ::flatbuffers::Verifiable for TipSave<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.visit_table(pos)?
+     .visit_field::<u64>("id", Self::VT_ID, false)?
+     .visit_field::<u64>("law", Self::VT_LAW, false)?
+     .visit_field::<i64>("opened", Self::VT_OPENED, false)?
+     .visit_field::<f32>("x", Self::VT_X, false)?
+     .visit_field::<f32>("y", Self::VT_Y, false)?
+     .visit_field::<f64>("kg", Self::VT_KG, false)?
+     .visit_field::<f64>("ash_kg", Self::VT_ASH_KG, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, u64>>>("households", Self::VT_HOUSEHOLDS, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, u32>>>("discard_goods", Self::VT_DISCARD_GOODS, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, f64>>>("discard_kg", Self::VT_DISCARD_KG, false)?
+     .visit_field::<f64>("covered_kg", Self::VT_COVERED_KG, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct TipSaveArgs<'a> {
+    pub id: u64,
+    pub law: u64,
+    pub opened: i64,
+    pub x: f32,
+    pub y: f32,
+    pub kg: f64,
+    pub ash_kg: f64,
+    pub households: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, u64>>>,
+    pub discard_goods: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, u32>>>,
+    pub discard_kg: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, f64>>>,
+    pub covered_kg: f64,
+}
+impl<'a> Default for TipSaveArgs<'a> {
+  #[inline]
+  fn default() -> Self {
+    TipSaveArgs {
+      id: 0,
+      law: 0,
+      opened: 0,
+      x: 0.0,
+      y: 0.0,
+      kg: 0.0,
+      ash_kg: 0.0,
+      households: None,
+      discard_goods: None,
+      discard_kg: None,
+      covered_kg: 0.0,
+    }
+  }
+}
+
+pub struct TipSaveBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> TipSaveBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_id(&mut self, id: u64) {
+    self.fbb_.push_slot::<u64>(TipSave::VT_ID, id, 0);
+  }
+  #[inline]
+  pub fn add_law(&mut self, law: u64) {
+    self.fbb_.push_slot::<u64>(TipSave::VT_LAW, law, 0);
+  }
+  #[inline]
+  pub fn add_opened(&mut self, opened: i64) {
+    self.fbb_.push_slot::<i64>(TipSave::VT_OPENED, opened, 0);
+  }
+  #[inline]
+  pub fn add_x(&mut self, x: f32) {
+    self.fbb_.push_slot::<f32>(TipSave::VT_X, x, 0.0);
+  }
+  #[inline]
+  pub fn add_y(&mut self, y: f32) {
+    self.fbb_.push_slot::<f32>(TipSave::VT_Y, y, 0.0);
+  }
+  #[inline]
+  pub fn add_kg(&mut self, kg: f64) {
+    self.fbb_.push_slot::<f64>(TipSave::VT_KG, kg, 0.0);
+  }
+  #[inline]
+  pub fn add_ash_kg(&mut self, ash_kg: f64) {
+    self.fbb_.push_slot::<f64>(TipSave::VT_ASH_KG, ash_kg, 0.0);
+  }
+  #[inline]
+  pub fn add_households(&mut self, households: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , u64>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(TipSave::VT_HOUSEHOLDS, households);
+  }
+  #[inline]
+  pub fn add_discard_goods(&mut self, discard_goods: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , u32>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(TipSave::VT_DISCARD_GOODS, discard_goods);
+  }
+  #[inline]
+  pub fn add_discard_kg(&mut self, discard_kg: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , f64>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(TipSave::VT_DISCARD_KG, discard_kg);
+  }
+  #[inline]
+  pub fn add_covered_kg(&mut self, covered_kg: f64) {
+    self.fbb_.push_slot::<f64>(TipSave::VT_COVERED_KG, covered_kg, 0.0);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> TipSaveBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    TipSaveBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> ::flatbuffers::WIPOffset<TipSave<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    ::flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl ::core::fmt::Debug for TipSave<'_> {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    let mut ds = f.debug_struct("TipSave");
+      ds.field("id", &self.id());
+      ds.field("law", &self.law());
+      ds.field("opened", &self.opened());
+      ds.field("x", &self.x());
+      ds.field("y", &self.y());
+      ds.field("kg", &self.kg());
+      ds.field("ash_kg", &self.ash_kg());
+      ds.field("households", &self.households());
+      ds.field("discard_goods", &self.discard_goods());
+      ds.field("discard_kg", &self.discard_kg());
+      ds.field("covered_kg", &self.covered_kg());
       ds.finish()
   }
 }
@@ -46880,6 +51367,8 @@ impl<'a> Polities<'a> {
   pub const VT_POLITIES: ::flatbuffers::VOffsetT = 4;
   pub const VT_GOODS: ::flatbuffers::VOffsetT = 6;
   pub const VT_POLICIES: ::flatbuffers::VOffsetT = 8;
+  pub const VT_ANSWER_PROVIDERS: ::flatbuffers::VOffsetT = 10;
+  pub const VT_ANSWERS: ::flatbuffers::VOffsetT = 12;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -46891,6 +51380,8 @@ impl<'a> Polities<'a> {
     args: &'args PolitiesArgs<'args>
   ) -> ::flatbuffers::WIPOffset<Polities<'bldr>> {
     let mut builder = PolitiesBuilder::new(_fbb);
+    if let Some(x) = args.answers { builder.add_answers(x); }
+    if let Some(x) = args.answer_providers { builder.add_answer_providers(x); }
     if let Some(x) = args.policies { builder.add_policies(x); }
     if let Some(x) = args.goods { builder.add_goods(x); }
     if let Some(x) = args.polities { builder.add_polities(x); }
@@ -46919,6 +51410,20 @@ impl<'a> Polities<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<&'a str>>>>(Polities::VT_POLICIES, None)}
   }
+  #[inline]
+  pub fn answer_providers(&self) -> Option<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<ProviderSave<'a>>>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<ProviderSave>>>>(Polities::VT_ANSWER_PROVIDERS, None)}
+  }
+  #[inline]
+  pub fn answers(&self) -> Option<::flatbuffers::Vector<'a, AnswerSave>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, AnswerSave>>>(Polities::VT_ANSWERS, None)}
+  }
 }
 
 impl ::flatbuffers::Verifiable for Polities<'_> {
@@ -46930,6 +51435,8 @@ impl ::flatbuffers::Verifiable for Polities<'_> {
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<PolitySave>>>>("polities", Self::VT_POLITIES, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<&'_ str>>>>("goods", Self::VT_GOODS, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<&'_ str>>>>("policies", Self::VT_POLICIES, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<ProviderSave>>>>("answer_providers", Self::VT_ANSWER_PROVIDERS, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, AnswerSave>>>("answers", Self::VT_ANSWERS, false)?
      .finish();
     Ok(())
   }
@@ -46938,6 +51445,8 @@ pub struct PolitiesArgs<'a> {
     pub polities: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<PolitySave<'a>>>>>,
     pub goods: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<&'a str>>>>,
     pub policies: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<&'a str>>>>,
+    pub answer_providers: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<ProviderSave<'a>>>>>,
+    pub answers: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, AnswerSave>>>,
 }
 impl<'a> Default for PolitiesArgs<'a> {
   #[inline]
@@ -46946,6 +51455,8 @@ impl<'a> Default for PolitiesArgs<'a> {
       polities: None,
       goods: None,
       policies: None,
+      answer_providers: None,
+      answers: None,
     }
   }
 }
@@ -46968,6 +51479,14 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> PolitiesBuilder<'a, 'b, A> {
     self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(Polities::VT_POLICIES, policies);
   }
   #[inline]
+  pub fn add_answer_providers(&mut self, answer_providers: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , ::flatbuffers::ForwardsUOffset<ProviderSave<'b >>>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(Polities::VT_ANSWER_PROVIDERS, answer_providers);
+  }
+  #[inline]
+  pub fn add_answers(&mut self, answers: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , AnswerSave>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(Polities::VT_ANSWERS, answers);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> PolitiesBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     PolitiesBuilder {
@@ -46988,6 +51507,121 @@ impl ::core::fmt::Debug for Polities<'_> {
       ds.field("polities", &self.polities());
       ds.field("goods", &self.goods());
       ds.field("policies", &self.policies());
+      ds.field("answer_providers", &self.answer_providers());
+      ds.field("answers", &self.answers());
+      ds.finish()
+  }
+}
+pub enum ProviderSaveOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+pub struct ProviderSave<'a> {
+  pub _tab: ::flatbuffers::Table<'a>,
+}
+
+impl<'a> ::flatbuffers::Follow<'a> for ProviderSave<'a> {
+  type Inner = ProviderSave<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+  }
+}
+
+impl<'a> ProviderSave<'a> {
+  pub const VT_KIND: ::flatbuffers::VOffsetT = 4;
+  pub const VT_MODEL: ::flatbuffers::VOffsetT = 6;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+    ProviderSave { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args ProviderSaveArgs<'args>
+  ) -> ::flatbuffers::WIPOffset<ProviderSave<'bldr>> {
+    let mut builder = ProviderSaveBuilder::new(_fbb);
+    if let Some(x) = args.model { builder.add_model(x); }
+    if let Some(x) = args.kind { builder.add_kind(x); }
+    builder.finish()
+  }
+
+
+  #[inline]
+  pub fn kind(&self) -> Option<&'a str> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(ProviderSave::VT_KIND, None)}
+  }
+  #[inline]
+  pub fn model(&self) -> Option<&'a str> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(ProviderSave::VT_MODEL, None)}
+  }
+}
+
+impl ::flatbuffers::Verifiable for ProviderSave<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.visit_table(pos)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("kind", Self::VT_KIND, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("model", Self::VT_MODEL, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct ProviderSaveArgs<'a> {
+    pub kind: Option<::flatbuffers::WIPOffset<&'a str>>,
+    pub model: Option<::flatbuffers::WIPOffset<&'a str>>,
+}
+impl<'a> Default for ProviderSaveArgs<'a> {
+  #[inline]
+  fn default() -> Self {
+    ProviderSaveArgs {
+      kind: None,
+      model: None,
+    }
+  }
+}
+
+pub struct ProviderSaveBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> ProviderSaveBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_kind(&mut self, kind: ::flatbuffers::WIPOffset<&'b  str>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(ProviderSave::VT_KIND, kind);
+  }
+  #[inline]
+  pub fn add_model(&mut self, model: ::flatbuffers::WIPOffset<&'b  str>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(ProviderSave::VT_MODEL, model);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> ProviderSaveBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    ProviderSaveBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> ::flatbuffers::WIPOffset<ProviderSave<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    ::flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl ::core::fmt::Debug for ProviderSave<'_> {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    let mut ds = f.debug_struct("ProviderSave");
+      ds.field("kind", &self.kind());
+      ds.field("model", &self.model());
       ds.finish()
   }
 }
@@ -48767,6 +53401,12 @@ impl<'a> Order<'a> {
   pub const VT_PURSES: ::flatbuffers::VOffsetT = 42;
   pub const VT_BROUGHT: ::flatbuffers::VOffsetT = 44;
   pub const VT_LAMP_FIRST_LIT: ::flatbuffers::VOffsetT = 46;
+  pub const VT_WRITTEN: ::flatbuffers::VOffsetT = 48;
+  pub const VT_READ_HEARINGS: ::flatbuffers::VOffsetT = 50;
+  pub const VT_GLEANED_KG: ::flatbuffers::VOffsetT = 52;
+  pub const VT_GLEANED_SHORT_KG: ::flatbuffers::VOffsetT = 54;
+  pub const VT_GLEANERS: ::flatbuffers::VOffsetT = 56;
+  pub const VT_READ_ALOUD: ::flatbuffers::VOffsetT = 58;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -48778,9 +53418,15 @@ impl<'a> Order<'a> {
     args: &'args OrderArgs<'args>
   ) -> ::flatbuffers::WIPOffset<Order<'bldr>> {
     let mut builder = OrderBuilder::new(_fbb);
+    builder.add_gleaned_short_kg(args.gleaned_short_kg);
+    builder.add_gleaned_kg(args.gleaned_kg);
     builder.add_lamp_first_lit(args.lamp_first_lit);
     builder.add_loans_refused(args.loans_refused);
     builder.add_loans_asked(args.loans_asked);
+    if let Some(x) = args.read_aloud { builder.add_read_aloud(x); }
+    if let Some(x) = args.gleaners { builder.add_gleaners(x); }
+    builder.add_read_hearings(args.read_hearings);
+    if let Some(x) = args.written { builder.add_written(x); }
     if let Some(x) = args.brought { builder.add_brought(x); }
     if let Some(x) = args.purses { builder.add_purses(x); }
     if let Some(x) = args.coin_issues { builder.add_coin_issues(x); }
@@ -48958,6 +53604,48 @@ impl<'a> Order<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<i64>(Order::VT_LAMP_FIRST_LIT, Some(-1)).unwrap()}
   }
+  #[inline]
+  pub fn written(&self) -> Option<::flatbuffers::Vector<'a, WrittenFindingSave>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, WrittenFindingSave>>>(Order::VT_WRITTEN, None)}
+  }
+  #[inline]
+  pub fn read_hearings(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(Order::VT_READ_HEARINGS, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn gleaned_kg(&self) -> f64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f64>(Order::VT_GLEANED_KG, Some(0.0)).unwrap()}
+  }
+  #[inline]
+  pub fn gleaned_short_kg(&self) -> f64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f64>(Order::VT_GLEANED_SHORT_KG, Some(0.0)).unwrap()}
+  }
+  #[inline]
+  pub fn gleaners(&self) -> Option<::flatbuffers::Vector<'a, GleanedBySave>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, GleanedBySave>>>(Order::VT_GLEANERS, None)}
+  }
+  #[inline]
+  pub fn read_aloud(&self) -> Option<::flatbuffers::Vector<'a, ReadAloudSave>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ReadAloudSave>>>(Order::VT_READ_ALOUD, None)}
+  }
 }
 
 impl ::flatbuffers::Verifiable for Order<'_> {
@@ -48988,6 +53676,12 @@ impl ::flatbuffers::Verifiable for Order<'_> {
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, PurseSave>>>("purses", Self::VT_PURSES, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, BroughtSave>>>("brought", Self::VT_BROUGHT, false)?
      .visit_field::<i64>("lamp_first_lit", Self::VT_LAMP_FIRST_LIT, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, WrittenFindingSave>>>("written", Self::VT_WRITTEN, false)?
+     .visit_field::<u32>("read_hearings", Self::VT_READ_HEARINGS, false)?
+     .visit_field::<f64>("gleaned_kg", Self::VT_GLEANED_KG, false)?
+     .visit_field::<f64>("gleaned_short_kg", Self::VT_GLEANED_SHORT_KG, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, GleanedBySave>>>("gleaners", Self::VT_GLEANERS, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ReadAloudSave>>>("read_aloud", Self::VT_READ_ALOUD, false)?
      .finish();
     Ok(())
   }
@@ -49015,6 +53709,12 @@ pub struct OrderArgs<'a> {
     pub purses: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, PurseSave>>>,
     pub brought: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, BroughtSave>>>,
     pub lamp_first_lit: i64,
+    pub written: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, WrittenFindingSave>>>,
+    pub read_hearings: u32,
+    pub gleaned_kg: f64,
+    pub gleaned_short_kg: f64,
+    pub gleaners: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, GleanedBySave>>>,
+    pub read_aloud: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ReadAloudSave>>>,
 }
 impl<'a> Default for OrderArgs<'a> {
   #[inline]
@@ -49042,6 +53742,12 @@ impl<'a> Default for OrderArgs<'a> {
       purses: None,
       brought: None,
       lamp_first_lit: -1,
+      written: None,
+      read_hearings: 0,
+      gleaned_kg: 0.0,
+      gleaned_short_kg: 0.0,
+      gleaners: None,
+      read_aloud: None,
     }
   }
 }
@@ -49140,6 +53846,30 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> OrderBuilder<'a, 'b, A> {
     self.fbb_.push_slot::<i64>(Order::VT_LAMP_FIRST_LIT, lamp_first_lit, -1);
   }
   #[inline]
+  pub fn add_written(&mut self, written: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , WrittenFindingSave>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(Order::VT_WRITTEN, written);
+  }
+  #[inline]
+  pub fn add_read_hearings(&mut self, read_hearings: u32) {
+    self.fbb_.push_slot::<u32>(Order::VT_READ_HEARINGS, read_hearings, 0);
+  }
+  #[inline]
+  pub fn add_gleaned_kg(&mut self, gleaned_kg: f64) {
+    self.fbb_.push_slot::<f64>(Order::VT_GLEANED_KG, gleaned_kg, 0.0);
+  }
+  #[inline]
+  pub fn add_gleaned_short_kg(&mut self, gleaned_short_kg: f64) {
+    self.fbb_.push_slot::<f64>(Order::VT_GLEANED_SHORT_KG, gleaned_short_kg, 0.0);
+  }
+  #[inline]
+  pub fn add_gleaners(&mut self, gleaners: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , GleanedBySave>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(Order::VT_GLEANERS, gleaners);
+  }
+  #[inline]
+  pub fn add_read_aloud(&mut self, read_aloud: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , ReadAloudSave>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(Order::VT_READ_ALOUD, read_aloud);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> OrderBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     OrderBuilder {
@@ -49179,6 +53909,12 @@ impl ::core::fmt::Debug for Order<'_> {
       ds.field("purses", &self.purses());
       ds.field("brought", &self.brought());
       ds.field("lamp_first_lit", &self.lamp_first_lit());
+      ds.field("written", &self.written());
+      ds.field("read_hearings", &self.read_hearings());
+      ds.field("gleaned_kg", &self.gleaned_kg());
+      ds.field("gleaned_short_kg", &self.gleaned_short_kg());
+      ds.field("gleaners", &self.gleaners());
+      ds.field("read_aloud", &self.read_aloud());
       ds.finish()
   }
 }
@@ -52833,6 +57569,8 @@ impl<'a> KnownPlaceSave<'a> {
   pub const VT_LAST: ::flatbuffers::VOffsetT = 14;
   pub const VT_FOOD: ::flatbuffers::VOffsetT = 16;
   pub const VT_VISITED: ::flatbuffers::VOffsetT = 18;
+  pub const VT_FOOD_DAY: ::flatbuffers::VOffsetT = 20;
+  pub const VT_FOOD_HOW: ::flatbuffers::VOffsetT = 22;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -52844,6 +57582,7 @@ impl<'a> KnownPlaceSave<'a> {
     args: &'args KnownPlaceSaveArgs
   ) -> ::flatbuffers::WIPOffset<KnownPlaceSave<'bldr>> {
     let mut builder = KnownPlaceSaveBuilder::new(_fbb);
+    builder.add_food_day(args.food_day);
     builder.add_visited(args.visited);
     builder.add_last(args.last);
     builder.add_first(args.first);
@@ -52851,6 +57590,7 @@ impl<'a> KnownPlaceSave<'a> {
     builder.add_settlement(args.settlement);
     builder.add_household(args.household);
     builder.add_food(args.food);
+    builder.add_food_how(args.food_how);
     builder.add_how(args.how);
     builder.finish()
   }
@@ -52912,6 +57652,20 @@ impl<'a> KnownPlaceSave<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<i64>(KnownPlaceSave::VT_VISITED, Some(-1)).unwrap()}
   }
+  #[inline]
+  pub fn food_day(&self) -> i64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<i64>(KnownPlaceSave::VT_FOOD_DAY, Some(-1)).unwrap()}
+  }
+  #[inline]
+  pub fn food_how(&self) -> u8 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u8>(KnownPlaceSave::VT_FOOD_HOW, Some(0)).unwrap()}
+  }
 }
 
 impl ::flatbuffers::Verifiable for KnownPlaceSave<'_> {
@@ -52928,6 +57682,8 @@ impl ::flatbuffers::Verifiable for KnownPlaceSave<'_> {
      .visit_field::<i64>("last", Self::VT_LAST, false)?
      .visit_field::<f32>("food", Self::VT_FOOD, false)?
      .visit_field::<i64>("visited", Self::VT_VISITED, false)?
+     .visit_field::<i64>("food_day", Self::VT_FOOD_DAY, false)?
+     .visit_field::<u8>("food_how", Self::VT_FOOD_HOW, false)?
      .finish();
     Ok(())
   }
@@ -52941,6 +57697,8 @@ pub struct KnownPlaceSaveArgs {
     pub last: i64,
     pub food: f32,
     pub visited: i64,
+    pub food_day: i64,
+    pub food_how: u8,
 }
 impl<'a> Default for KnownPlaceSaveArgs {
   #[inline]
@@ -52954,6 +57712,8 @@ impl<'a> Default for KnownPlaceSaveArgs {
       last: 0,
       food: -1.0,
       visited: -1,
+      food_day: -1,
+      food_how: 0,
     }
   }
 }
@@ -52996,6 +57756,14 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> KnownPlaceSaveBuilder<'a, 'b,
     self.fbb_.push_slot::<i64>(KnownPlaceSave::VT_VISITED, visited, -1);
   }
   #[inline]
+  pub fn add_food_day(&mut self, food_day: i64) {
+    self.fbb_.push_slot::<i64>(KnownPlaceSave::VT_FOOD_DAY, food_day, -1);
+  }
+  #[inline]
+  pub fn add_food_how(&mut self, food_how: u8) {
+    self.fbb_.push_slot::<u8>(KnownPlaceSave::VT_FOOD_HOW, food_how, 0);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> KnownPlaceSaveBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     KnownPlaceSaveBuilder {
@@ -53021,6 +57789,794 @@ impl ::core::fmt::Debug for KnownPlaceSave<'_> {
       ds.field("last", &self.last());
       ds.field("food", &self.food());
       ds.field("visited", &self.visited());
+      ds.field("food_day", &self.food_day());
+      ds.field("food_how", &self.food_how());
+      ds.finish()
+  }
+}
+pub enum KnownExitSaveOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+pub struct KnownExitSave<'a> {
+  pub _tab: ::flatbuffers::Table<'a>,
+}
+
+impl<'a> ::flatbuffers::Follow<'a> for KnownExitSave<'a> {
+  type Inner = KnownExitSave<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+  }
+}
+
+impl<'a> KnownExitSave<'a> {
+  pub const VT_HOUSEHOLD: ::flatbuffers::VOffsetT = 4;
+  pub const VT_CELL: ::flatbuffers::VOffsetT = 6;
+  pub const VT_HOW: ::flatbuffers::VOffsetT = 8;
+  pub const VT_FROM: ::flatbuffers::VOffsetT = 10;
+  pub const VT_FIRST: ::flatbuffers::VOffsetT = 12;
+  pub const VT_LAST: ::flatbuffers::VOffsetT = 14;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+    KnownExitSave { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args KnownExitSaveArgs
+  ) -> ::flatbuffers::WIPOffset<KnownExitSave<'bldr>> {
+    let mut builder = KnownExitSaveBuilder::new(_fbb);
+    builder.add_last(args.last);
+    builder.add_first(args.first);
+    builder.add_from(args.from);
+    builder.add_household(args.household);
+    builder.add_cell(args.cell);
+    builder.add_how(args.how);
+    builder.finish()
+  }
+
+
+  #[inline]
+  pub fn household(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(KnownExitSave::VT_HOUSEHOLD, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn cell(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(KnownExitSave::VT_CELL, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn how(&self) -> u8 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u8>(KnownExitSave::VT_HOW, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn from(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(KnownExitSave::VT_FROM, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn first(&self) -> i64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<i64>(KnownExitSave::VT_FIRST, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn last(&self) -> i64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<i64>(KnownExitSave::VT_LAST, Some(0)).unwrap()}
+  }
+}
+
+impl ::flatbuffers::Verifiable for KnownExitSave<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.visit_table(pos)?
+     .visit_field::<u64>("household", Self::VT_HOUSEHOLD, false)?
+     .visit_field::<u32>("cell", Self::VT_CELL, false)?
+     .visit_field::<u8>("how", Self::VT_HOW, false)?
+     .visit_field::<u64>("from", Self::VT_FROM, false)?
+     .visit_field::<i64>("first", Self::VT_FIRST, false)?
+     .visit_field::<i64>("last", Self::VT_LAST, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct KnownExitSaveArgs {
+    pub household: u64,
+    pub cell: u32,
+    pub how: u8,
+    pub from: u64,
+    pub first: i64,
+    pub last: i64,
+}
+impl<'a> Default for KnownExitSaveArgs {
+  #[inline]
+  fn default() -> Self {
+    KnownExitSaveArgs {
+      household: 0,
+      cell: 0,
+      how: 0,
+      from: 0,
+      first: 0,
+      last: 0,
+    }
+  }
+}
+
+pub struct KnownExitSaveBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> KnownExitSaveBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_household(&mut self, household: u64) {
+    self.fbb_.push_slot::<u64>(KnownExitSave::VT_HOUSEHOLD, household, 0);
+  }
+  #[inline]
+  pub fn add_cell(&mut self, cell: u32) {
+    self.fbb_.push_slot::<u32>(KnownExitSave::VT_CELL, cell, 0);
+  }
+  #[inline]
+  pub fn add_how(&mut self, how: u8) {
+    self.fbb_.push_slot::<u8>(KnownExitSave::VT_HOW, how, 0);
+  }
+  #[inline]
+  pub fn add_from(&mut self, from: u64) {
+    self.fbb_.push_slot::<u64>(KnownExitSave::VT_FROM, from, 0);
+  }
+  #[inline]
+  pub fn add_first(&mut self, first: i64) {
+    self.fbb_.push_slot::<i64>(KnownExitSave::VT_FIRST, first, 0);
+  }
+  #[inline]
+  pub fn add_last(&mut self, last: i64) {
+    self.fbb_.push_slot::<i64>(KnownExitSave::VT_LAST, last, 0);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> KnownExitSaveBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    KnownExitSaveBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> ::flatbuffers::WIPOffset<KnownExitSave<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    ::flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl ::core::fmt::Debug for KnownExitSave<'_> {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    let mut ds = f.debug_struct("KnownExitSave");
+      ds.field("household", &self.household());
+      ds.field("cell", &self.cell());
+      ds.field("how", &self.how());
+      ds.field("from", &self.from());
+      ds.field("first", &self.first());
+      ds.field("last", &self.last());
+      ds.finish()
+  }
+}
+pub enum MoverSaveOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+pub struct MoverSave<'a> {
+  pub _tab: ::flatbuffers::Table<'a>,
+}
+
+impl<'a> ::flatbuffers::Follow<'a> for MoverSave<'a> {
+  type Inner = MoverSave<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+  }
+}
+
+impl<'a> MoverSave<'a> {
+  pub const VT_PERSON: ::flatbuffers::VOffsetT = 4;
+  pub const VT_STATE: ::flatbuffers::VOffsetT = 6;
+  pub const VT_CARRIER: ::flatbuffers::VOffsetT = 8;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+    MoverSave { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args MoverSaveArgs
+  ) -> ::flatbuffers::WIPOffset<MoverSave<'bldr>> {
+    let mut builder = MoverSaveBuilder::new(_fbb);
+    builder.add_person(args.person);
+    builder.add_carrier(args.carrier);
+    builder.add_state(args.state);
+    builder.finish()
+  }
+
+
+  #[inline]
+  pub fn person(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(MoverSave::VT_PERSON, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn state(&self) -> u8 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u8>(MoverSave::VT_STATE, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn carrier(&self) -> bool {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<bool>(MoverSave::VT_CARRIER, Some(false)).unwrap()}
+  }
+}
+
+impl ::flatbuffers::Verifiable for MoverSave<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.visit_table(pos)?
+     .visit_field::<u64>("person", Self::VT_PERSON, false)?
+     .visit_field::<u8>("state", Self::VT_STATE, false)?
+     .visit_field::<bool>("carrier", Self::VT_CARRIER, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct MoverSaveArgs {
+    pub person: u64,
+    pub state: u8,
+    pub carrier: bool,
+}
+impl<'a> Default for MoverSaveArgs {
+  #[inline]
+  fn default() -> Self {
+    MoverSaveArgs {
+      person: 0,
+      state: 0,
+      carrier: false,
+    }
+  }
+}
+
+pub struct MoverSaveBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> MoverSaveBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_person(&mut self, person: u64) {
+    self.fbb_.push_slot::<u64>(MoverSave::VT_PERSON, person, 0);
+  }
+  #[inline]
+  pub fn add_state(&mut self, state: u8) {
+    self.fbb_.push_slot::<u8>(MoverSave::VT_STATE, state, 0);
+  }
+  #[inline]
+  pub fn add_carrier(&mut self, carrier: bool) {
+    self.fbb_.push_slot::<bool>(MoverSave::VT_CARRIER, carrier, false);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> MoverSaveBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    MoverSaveBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> ::flatbuffers::WIPOffset<MoverSave<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    ::flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl ::core::fmt::Debug for MoverSave<'_> {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    let mut ds = f.debug_struct("MoverSave");
+      ds.field("person", &self.person());
+      ds.field("state", &self.state());
+      ds.field("carrier", &self.carrier());
+      ds.finish()
+  }
+}
+pub enum PendingMoveSaveOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+pub struct PendingMoveSave<'a> {
+  pub _tab: ::flatbuffers::Table<'a>,
+}
+
+impl<'a> ::flatbuffers::Follow<'a> for PendingMoveSave<'a> {
+  type Inner = PendingMoveSave<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+  }
+}
+
+impl<'a> PendingMoveSave<'a> {
+  pub const VT_HOUSEHOLD: ::flatbuffers::VOffsetT = 4;
+  pub const VT_SETTLEMENT: ::flatbuffers::VOffsetT = 6;
+  pub const VT_EXIT: ::flatbuffers::VOffsetT = 8;
+  pub const VT_DAY: ::flatbuffers::VOffsetT = 10;
+  pub const VT_PACE: ::flatbuffers::VOffsetT = 12;
+  pub const VT_FOOD_KCAL: ::flatbuffers::VOffsetT = 14;
+  pub const VT_WATER_KG: ::flatbuffers::VOffsetT = 16;
+  pub const VT_MOVERS: ::flatbuffers::VOffsetT = 18;
+  pub const VT_HAS_PULLED: ::flatbuffers::VOffsetT = 20;
+  pub const VT_PULLED: ::flatbuffers::VOffsetT = 22;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+    PendingMoveSave { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args PendingMoveSaveArgs<'args>
+  ) -> ::flatbuffers::WIPOffset<PendingMoveSave<'bldr>> {
+    let mut builder = PendingMoveSaveBuilder::new(_fbb);
+    builder.add_food_kcal(args.food_kcal);
+    builder.add_day(args.day);
+    builder.add_settlement(args.settlement);
+    builder.add_household(args.household);
+    if let Some(x) = args.pulled { builder.add_pulled(x); }
+    if let Some(x) = args.movers { builder.add_movers(x); }
+    builder.add_water_kg(args.water_kg);
+    builder.add_pace(args.pace);
+    builder.add_exit(args.exit);
+    builder.add_has_pulled(args.has_pulled);
+    builder.finish()
+  }
+
+
+  #[inline]
+  pub fn household(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(PendingMoveSave::VT_HOUSEHOLD, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn settlement(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(PendingMoveSave::VT_SETTLEMENT, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn exit(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(PendingMoveSave::VT_EXIT, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn day(&self) -> i64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<i64>(PendingMoveSave::VT_DAY, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn pace(&self) -> f32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f32>(PendingMoveSave::VT_PACE, Some(0.0)).unwrap()}
+  }
+  #[inline]
+  pub fn food_kcal(&self) -> f64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f64>(PendingMoveSave::VT_FOOD_KCAL, Some(0.0)).unwrap()}
+  }
+  #[inline]
+  pub fn water_kg(&self) -> f32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f32>(PendingMoveSave::VT_WATER_KG, Some(0.0)).unwrap()}
+  }
+  #[inline]
+  pub fn movers(&self) -> Option<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<MoverSave<'a>>>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<MoverSave>>>>(PendingMoveSave::VT_MOVERS, None)}
+  }
+  #[inline]
+  pub fn has_pulled(&self) -> bool {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<bool>(PendingMoveSave::VT_HAS_PULLED, Some(false)).unwrap()}
+  }
+  #[inline]
+  pub fn pulled(&self) -> Option<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<PulledVehicleSave<'a>>>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<PulledVehicleSave>>>>(PendingMoveSave::VT_PULLED, None)}
+  }
+}
+
+impl ::flatbuffers::Verifiable for PendingMoveSave<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.visit_table(pos)?
+     .visit_field::<u64>("household", Self::VT_HOUSEHOLD, false)?
+     .visit_field::<u64>("settlement", Self::VT_SETTLEMENT, false)?
+     .visit_field::<u32>("exit", Self::VT_EXIT, false)?
+     .visit_field::<i64>("day", Self::VT_DAY, false)?
+     .visit_field::<f32>("pace", Self::VT_PACE, false)?
+     .visit_field::<f64>("food_kcal", Self::VT_FOOD_KCAL, false)?
+     .visit_field::<f32>("water_kg", Self::VT_WATER_KG, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<MoverSave>>>>("movers", Self::VT_MOVERS, false)?
+     .visit_field::<bool>("has_pulled", Self::VT_HAS_PULLED, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<PulledVehicleSave>>>>("pulled", Self::VT_PULLED, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct PendingMoveSaveArgs<'a> {
+    pub household: u64,
+    pub settlement: u64,
+    pub exit: u32,
+    pub day: i64,
+    pub pace: f32,
+    pub food_kcal: f64,
+    pub water_kg: f32,
+    pub movers: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<MoverSave<'a>>>>>,
+    pub has_pulled: bool,
+    pub pulled: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<PulledVehicleSave<'a>>>>>,
+}
+impl<'a> Default for PendingMoveSaveArgs<'a> {
+  #[inline]
+  fn default() -> Self {
+    PendingMoveSaveArgs {
+      household: 0,
+      settlement: 0,
+      exit: 0,
+      day: 0,
+      pace: 0.0,
+      food_kcal: 0.0,
+      water_kg: 0.0,
+      movers: None,
+      has_pulled: false,
+      pulled: None,
+    }
+  }
+}
+
+pub struct PendingMoveSaveBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> PendingMoveSaveBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_household(&mut self, household: u64) {
+    self.fbb_.push_slot::<u64>(PendingMoveSave::VT_HOUSEHOLD, household, 0);
+  }
+  #[inline]
+  pub fn add_settlement(&mut self, settlement: u64) {
+    self.fbb_.push_slot::<u64>(PendingMoveSave::VT_SETTLEMENT, settlement, 0);
+  }
+  #[inline]
+  pub fn add_exit(&mut self, exit: u32) {
+    self.fbb_.push_slot::<u32>(PendingMoveSave::VT_EXIT, exit, 0);
+  }
+  #[inline]
+  pub fn add_day(&mut self, day: i64) {
+    self.fbb_.push_slot::<i64>(PendingMoveSave::VT_DAY, day, 0);
+  }
+  #[inline]
+  pub fn add_pace(&mut self, pace: f32) {
+    self.fbb_.push_slot::<f32>(PendingMoveSave::VT_PACE, pace, 0.0);
+  }
+  #[inline]
+  pub fn add_food_kcal(&mut self, food_kcal: f64) {
+    self.fbb_.push_slot::<f64>(PendingMoveSave::VT_FOOD_KCAL, food_kcal, 0.0);
+  }
+  #[inline]
+  pub fn add_water_kg(&mut self, water_kg: f32) {
+    self.fbb_.push_slot::<f32>(PendingMoveSave::VT_WATER_KG, water_kg, 0.0);
+  }
+  #[inline]
+  pub fn add_movers(&mut self, movers: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , ::flatbuffers::ForwardsUOffset<MoverSave<'b >>>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(PendingMoveSave::VT_MOVERS, movers);
+  }
+  #[inline]
+  pub fn add_has_pulled(&mut self, has_pulled: bool) {
+    self.fbb_.push_slot::<bool>(PendingMoveSave::VT_HAS_PULLED, has_pulled, false);
+  }
+  #[inline]
+  pub fn add_pulled(&mut self, pulled: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , ::flatbuffers::ForwardsUOffset<PulledVehicleSave<'b >>>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(PendingMoveSave::VT_PULLED, pulled);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> PendingMoveSaveBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    PendingMoveSaveBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> ::flatbuffers::WIPOffset<PendingMoveSave<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    ::flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl ::core::fmt::Debug for PendingMoveSave<'_> {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    let mut ds = f.debug_struct("PendingMoveSave");
+      ds.field("household", &self.household());
+      ds.field("settlement", &self.settlement());
+      ds.field("exit", &self.exit());
+      ds.field("day", &self.day());
+      ds.field("pace", &self.pace());
+      ds.field("food_kcal", &self.food_kcal());
+      ds.field("water_kg", &self.water_kg());
+      ds.field("movers", &self.movers());
+      ds.field("has_pulled", &self.has_pulled());
+      ds.field("pulled", &self.pulled());
+      ds.finish()
+  }
+}
+pub enum PulledVehicleSaveOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+pub struct PulledVehicleSave<'a> {
+  pub _tab: ::flatbuffers::Table<'a>,
+}
+
+impl<'a> ::flatbuffers::Follow<'a> for PulledVehicleSave<'a> {
+  type Inner = PulledVehicleSave<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+  }
+}
+
+impl<'a> PulledVehicleSave<'a> {
+  pub const VT_VEHICLE: ::flatbuffers::VOffsetT = 4;
+  pub const VT_BY: ::flatbuffers::VOffsetT = 6;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+    PulledVehicleSave { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args PulledVehicleSaveArgs
+  ) -> ::flatbuffers::WIPOffset<PulledVehicleSave<'bldr>> {
+    let mut builder = PulledVehicleSaveBuilder::new(_fbb);
+    builder.add_by(args.by);
+    builder.add_vehicle(args.vehicle);
+    builder.finish()
+  }
+
+
+  #[inline]
+  pub fn vehicle(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(PulledVehicleSave::VT_VEHICLE, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn by(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(PulledVehicleSave::VT_BY, Some(0)).unwrap()}
+  }
+}
+
+impl ::flatbuffers::Verifiable for PulledVehicleSave<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.visit_table(pos)?
+     .visit_field::<u64>("vehicle", Self::VT_VEHICLE, false)?
+     .visit_field::<u64>("by", Self::VT_BY, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct PulledVehicleSaveArgs {
+    pub vehicle: u64,
+    pub by: u64,
+}
+impl<'a> Default for PulledVehicleSaveArgs {
+  #[inline]
+  fn default() -> Self {
+    PulledVehicleSaveArgs {
+      vehicle: 0,
+      by: 0,
+    }
+  }
+}
+
+pub struct PulledVehicleSaveBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> PulledVehicleSaveBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_vehicle(&mut self, vehicle: u64) {
+    self.fbb_.push_slot::<u64>(PulledVehicleSave::VT_VEHICLE, vehicle, 0);
+  }
+  #[inline]
+  pub fn add_by(&mut self, by: u64) {
+    self.fbb_.push_slot::<u64>(PulledVehicleSave::VT_BY, by, 0);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> PulledVehicleSaveBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    PulledVehicleSaveBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> ::flatbuffers::WIPOffset<PulledVehicleSave<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    ::flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl ::core::fmt::Debug for PulledVehicleSave<'_> {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    let mut ds = f.debug_struct("PulledVehicleSave");
+      ds.field("vehicle", &self.vehicle());
+      ds.field("by", &self.by());
+      ds.finish()
+  }
+}
+pub enum MendAskSaveOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+pub struct MendAskSave<'a> {
+  pub _tab: ::flatbuffers::Table<'a>,
+}
+
+impl<'a> ::flatbuffers::Follow<'a> for MendAskSave<'a> {
+  type Inner = MendAskSave<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+  }
+}
+
+impl<'a> MendAskSave<'a> {
+  pub const VT_HELPER: ::flatbuffers::VOffsetT = 4;
+  pub const VT_ASKERS: ::flatbuffers::VOffsetT = 6;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+    MendAskSave { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args MendAskSaveArgs<'args>
+  ) -> ::flatbuffers::WIPOffset<MendAskSave<'bldr>> {
+    let mut builder = MendAskSaveBuilder::new(_fbb);
+    builder.add_helper(args.helper);
+    if let Some(x) = args.askers { builder.add_askers(x); }
+    builder.finish()
+  }
+
+
+  #[inline]
+  pub fn helper(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(MendAskSave::VT_HELPER, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn askers(&self) -> Option<::flatbuffers::Vector<'a, u64>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, u64>>>(MendAskSave::VT_ASKERS, None)}
+  }
+}
+
+impl ::flatbuffers::Verifiable for MendAskSave<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.visit_table(pos)?
+     .visit_field::<u64>("helper", Self::VT_HELPER, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, u64>>>("askers", Self::VT_ASKERS, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct MendAskSaveArgs<'a> {
+    pub helper: u64,
+    pub askers: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, u64>>>,
+}
+impl<'a> Default for MendAskSaveArgs<'a> {
+  #[inline]
+  fn default() -> Self {
+    MendAskSaveArgs {
+      helper: 0,
+      askers: None,
+    }
+  }
+}
+
+pub struct MendAskSaveBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> MendAskSaveBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_helper(&mut self, helper: u64) {
+    self.fbb_.push_slot::<u64>(MendAskSave::VT_HELPER, helper, 0);
+  }
+  #[inline]
+  pub fn add_askers(&mut self, askers: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , u64>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(MendAskSave::VT_ASKERS, askers);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> MendAskSaveBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    MendAskSaveBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> ::flatbuffers::WIPOffset<MendAskSave<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    ::flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl ::core::fmt::Debug for MendAskSave<'_> {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    let mut ds = f.debug_struct("MendAskSave");
+      ds.field("helper", &self.helper());
+      ds.field("askers", &self.askers());
       ds.finish()
   }
 }
@@ -53539,6 +59095,255 @@ impl ::core::fmt::Debug for PriceReportSave<'_> {
       ds.finish()
   }
 }
+pub enum TelegramSaveOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+pub struct TelegramSave<'a> {
+  pub _tab: ::flatbuffers::Table<'a>,
+}
+
+impl<'a> ::flatbuffers::Follow<'a> for TelegramSave<'a> {
+  type Inner = TelegramSave<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+  }
+}
+
+impl<'a> TelegramSave<'a> {
+  pub const VT_HOUSEHOLD: ::flatbuffers::VOffsetT = 4;
+  pub const VT_NEAR: ::flatbuffers::VOffsetT = 6;
+  pub const VT_FAR: ::flatbuffers::VOffsetT = 8;
+  pub const VT_MARKET: ::flatbuffers::VOffsetT = 10;
+  pub const VT_HANDED: ::flatbuffers::VOffsetT = 12;
+  pub const VT_DUE: ::flatbuffers::VOffsetT = 14;
+  pub const VT_STAGE: ::flatbuffers::VOffsetT = 16;
+  pub const VT_ANSWER: ::flatbuffers::VOffsetT = 18;
+  pub const VT_CLAIMS: ::flatbuffers::VOffsetT = 20;
+  pub const VT_TELLER: ::flatbuffers::VOffsetT = 22;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+    TelegramSave { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args TelegramSaveArgs<'args>
+  ) -> ::flatbuffers::WIPOffset<TelegramSave<'bldr>> {
+    let mut builder = TelegramSaveBuilder::new(_fbb);
+    builder.add_teller(args.teller);
+    builder.add_due(args.due);
+    builder.add_handed(args.handed);
+    builder.add_market(args.market);
+    builder.add_far(args.far);
+    builder.add_near(args.near);
+    builder.add_household(args.household);
+    if let Some(x) = args.claims { builder.add_claims(x); }
+    if let Some(x) = args.answer { builder.add_answer(x); }
+    builder.add_stage(args.stage);
+    builder.finish()
+  }
+
+
+  #[inline]
+  pub fn household(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(TelegramSave::VT_HOUSEHOLD, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn near(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(TelegramSave::VT_NEAR, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn far(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(TelegramSave::VT_FAR, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn market(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(TelegramSave::VT_MARKET, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn handed(&self) -> i64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<i64>(TelegramSave::VT_HANDED, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn due(&self) -> i64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<i64>(TelegramSave::VT_DUE, Some(-1)).unwrap()}
+  }
+  #[inline]
+  pub fn stage(&self) -> u8 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u8>(TelegramSave::VT_STAGE, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn answer(&self) -> Option<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<PriceReportSave<'a>>>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<PriceReportSave>>>>(TelegramSave::VT_ANSWER, None)}
+  }
+  #[inline]
+  pub fn claims(&self) -> Option<::flatbuffers::Vector<'a, u32>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, u32>>>(TelegramSave::VT_CLAIMS, None)}
+  }
+  #[inline]
+  pub fn teller(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(TelegramSave::VT_TELLER, Some(0)).unwrap()}
+  }
+}
+
+impl ::flatbuffers::Verifiable for TelegramSave<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.visit_table(pos)?
+     .visit_field::<u64>("household", Self::VT_HOUSEHOLD, false)?
+     .visit_field::<u64>("near", Self::VT_NEAR, false)?
+     .visit_field::<u64>("far", Self::VT_FAR, false)?
+     .visit_field::<u64>("market", Self::VT_MARKET, false)?
+     .visit_field::<i64>("handed", Self::VT_HANDED, false)?
+     .visit_field::<i64>("due", Self::VT_DUE, false)?
+     .visit_field::<u8>("stage", Self::VT_STAGE, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<PriceReportSave>>>>("answer", Self::VT_ANSWER, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, u32>>>("claims", Self::VT_CLAIMS, false)?
+     .visit_field::<u64>("teller", Self::VT_TELLER, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct TelegramSaveArgs<'a> {
+    pub household: u64,
+    pub near: u64,
+    pub far: u64,
+    pub market: u64,
+    pub handed: i64,
+    pub due: i64,
+    pub stage: u8,
+    pub answer: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<PriceReportSave<'a>>>>>,
+    pub claims: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, u32>>>,
+    pub teller: u64,
+}
+impl<'a> Default for TelegramSaveArgs<'a> {
+  #[inline]
+  fn default() -> Self {
+    TelegramSaveArgs {
+      household: 0,
+      near: 0,
+      far: 0,
+      market: 0,
+      handed: 0,
+      due: -1,
+      stage: 0,
+      answer: None,
+      claims: None,
+      teller: 0,
+    }
+  }
+}
+
+pub struct TelegramSaveBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> TelegramSaveBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_household(&mut self, household: u64) {
+    self.fbb_.push_slot::<u64>(TelegramSave::VT_HOUSEHOLD, household, 0);
+  }
+  #[inline]
+  pub fn add_near(&mut self, near: u64) {
+    self.fbb_.push_slot::<u64>(TelegramSave::VT_NEAR, near, 0);
+  }
+  #[inline]
+  pub fn add_far(&mut self, far: u64) {
+    self.fbb_.push_slot::<u64>(TelegramSave::VT_FAR, far, 0);
+  }
+  #[inline]
+  pub fn add_market(&mut self, market: u64) {
+    self.fbb_.push_slot::<u64>(TelegramSave::VT_MARKET, market, 0);
+  }
+  #[inline]
+  pub fn add_handed(&mut self, handed: i64) {
+    self.fbb_.push_slot::<i64>(TelegramSave::VT_HANDED, handed, 0);
+  }
+  #[inline]
+  pub fn add_due(&mut self, due: i64) {
+    self.fbb_.push_slot::<i64>(TelegramSave::VT_DUE, due, -1);
+  }
+  #[inline]
+  pub fn add_stage(&mut self, stage: u8) {
+    self.fbb_.push_slot::<u8>(TelegramSave::VT_STAGE, stage, 0);
+  }
+  #[inline]
+  pub fn add_answer(&mut self, answer: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , ::flatbuffers::ForwardsUOffset<PriceReportSave<'b >>>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(TelegramSave::VT_ANSWER, answer);
+  }
+  #[inline]
+  pub fn add_claims(&mut self, claims: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , u32>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(TelegramSave::VT_CLAIMS, claims);
+  }
+  #[inline]
+  pub fn add_teller(&mut self, teller: u64) {
+    self.fbb_.push_slot::<u64>(TelegramSave::VT_TELLER, teller, 0);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> TelegramSaveBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    TelegramSaveBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> ::flatbuffers::WIPOffset<TelegramSave<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    ::flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl ::core::fmt::Debug for TelegramSave<'_> {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    let mut ds = f.debug_struct("TelegramSave");
+      ds.field("household", &self.household());
+      ds.field("near", &self.near());
+      ds.field("far", &self.far());
+      ds.field("market", &self.market());
+      ds.field("handed", &self.handed());
+      ds.field("due", &self.due());
+      ds.field("stage", &self.stage());
+      ds.field("answer", &self.answer());
+      ds.field("claims", &self.claims());
+      ds.field("teller", &self.teller());
+      ds.finish()
+  }
+}
 pub enum LeaningSaveOffset {}
 #[derive(Copy, Clone, PartialEq)]
 
@@ -53834,6 +59639,12 @@ impl<'a> PlacesSave<'a> {
   pub const VT_DRAWS_DAY: ::flatbuffers::VOffsetT = 36;
   pub const VT_DRAW_PATCHES: ::flatbuffers::VOffsetT = 38;
   pub const VT_DRAW_LITRES: ::flatbuffers::VOffsetT = 40;
+  pub const VT_TELEGRAMS: ::flatbuffers::VOffsetT = 42;
+  pub const VT_EXITS: ::flatbuffers::VOffsetT = 44;
+  pub const VT_MOVES: ::flatbuffers::VOffsetT = 46;
+  pub const VT_MEND_WORKED: ::flatbuffers::VOffsetT = 48;
+  pub const VT_MEND_DAY: ::flatbuffers::VOffsetT = 50;
+  pub const VT_MEND_ASKS: ::flatbuffers::VOffsetT = 52;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -53845,7 +59656,12 @@ impl<'a> PlacesSave<'a> {
     args: &'args PlacesSaveArgs<'args>
   ) -> ::flatbuffers::WIPOffset<PlacesSave<'bldr>> {
     let mut builder = PlacesSaveBuilder::new(_fbb);
+    builder.add_mend_day(args.mend_day);
     builder.add_draws_day(args.draws_day);
+    if let Some(x) = args.mend_asks { builder.add_mend_asks(x); }
+    if let Some(x) = args.moves { builder.add_moves(x); }
+    if let Some(x) = args.exits { builder.add_exits(x); }
+    if let Some(x) = args.telegrams { builder.add_telegrams(x); }
     if let Some(x) = args.draw_litres { builder.add_draw_litres(x); }
     if let Some(x) = args.draw_patches { builder.add_draw_patches(x); }
     if let Some(x) = args.worked_by { builder.add_worked_by(x); }
@@ -53864,6 +59680,7 @@ impl<'a> PlacesSave<'a> {
     if let Some(x) = args.unmatched { builder.add_unmatched(x); }
     if let Some(x) = args.contacts { builder.add_contacts(x); }
     if let Some(x) = args.list { builder.add_list(x); }
+    builder.add_mend_worked(args.mend_worked);
     builder.finish()
   }
 
@@ -54001,6 +59818,48 @@ impl<'a> PlacesSave<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, f64>>>(PlacesSave::VT_DRAW_LITRES, None)}
   }
+  #[inline]
+  pub fn telegrams(&self) -> Option<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<TelegramSave<'a>>>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<TelegramSave>>>>(PlacesSave::VT_TELEGRAMS, None)}
+  }
+  #[inline]
+  pub fn exits(&self) -> Option<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<KnownExitSave<'a>>>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<KnownExitSave>>>>(PlacesSave::VT_EXITS, None)}
+  }
+  #[inline]
+  pub fn moves(&self) -> Option<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<PendingMoveSave<'a>>>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<PendingMoveSave>>>>(PlacesSave::VT_MOVES, None)}
+  }
+  #[inline]
+  pub fn mend_worked(&self) -> bool {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<bool>(PlacesSave::VT_MEND_WORKED, Some(false)).unwrap()}
+  }
+  #[inline]
+  pub fn mend_day(&self) -> i64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<i64>(PlacesSave::VT_MEND_DAY, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn mend_asks(&self) -> Option<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<MendAskSave<'a>>>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<MendAskSave>>>>(PlacesSave::VT_MEND_ASKS, None)}
+  }
 }
 
 impl ::flatbuffers::Verifiable for PlacesSave<'_> {
@@ -54028,6 +59887,12 @@ impl ::flatbuffers::Verifiable for PlacesSave<'_> {
      .visit_field::<i64>("draws_day", Self::VT_DRAWS_DAY, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, u32>>>("draw_patches", Self::VT_DRAW_PATCHES, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, f64>>>("draw_litres", Self::VT_DRAW_LITRES, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<TelegramSave>>>>("telegrams", Self::VT_TELEGRAMS, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<KnownExitSave>>>>("exits", Self::VT_EXITS, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<PendingMoveSave>>>>("moves", Self::VT_MOVES, false)?
+     .visit_field::<bool>("mend_worked", Self::VT_MEND_WORKED, false)?
+     .visit_field::<i64>("mend_day", Self::VT_MEND_DAY, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<MendAskSave>>>>("mend_asks", Self::VT_MEND_ASKS, false)?
      .finish();
     Ok(())
   }
@@ -54052,6 +59917,12 @@ pub struct PlacesSaveArgs<'a> {
     pub draws_day: i64,
     pub draw_patches: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, u32>>>,
     pub draw_litres: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, f64>>>,
+    pub telegrams: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<TelegramSave<'a>>>>>,
+    pub exits: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<KnownExitSave<'a>>>>>,
+    pub moves: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<PendingMoveSave<'a>>>>>,
+    pub mend_worked: bool,
+    pub mend_day: i64,
+    pub mend_asks: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<MendAskSave<'a>>>>>,
 }
 impl<'a> Default for PlacesSaveArgs<'a> {
   #[inline]
@@ -54076,6 +59947,12 @@ impl<'a> Default for PlacesSaveArgs<'a> {
       draws_day: 0,
       draw_patches: None,
       draw_litres: None,
+      telegrams: None,
+      exits: None,
+      moves: None,
+      mend_worked: false,
+      mend_day: 0,
+      mend_asks: None,
     }
   }
 }
@@ -54162,6 +60039,30 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> PlacesSaveBuilder<'a, 'b, A> 
     self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(PlacesSave::VT_DRAW_LITRES, draw_litres);
   }
   #[inline]
+  pub fn add_telegrams(&mut self, telegrams: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , ::flatbuffers::ForwardsUOffset<TelegramSave<'b >>>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(PlacesSave::VT_TELEGRAMS, telegrams);
+  }
+  #[inline]
+  pub fn add_exits(&mut self, exits: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , ::flatbuffers::ForwardsUOffset<KnownExitSave<'b >>>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(PlacesSave::VT_EXITS, exits);
+  }
+  #[inline]
+  pub fn add_moves(&mut self, moves: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , ::flatbuffers::ForwardsUOffset<PendingMoveSave<'b >>>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(PlacesSave::VT_MOVES, moves);
+  }
+  #[inline]
+  pub fn add_mend_worked(&mut self, mend_worked: bool) {
+    self.fbb_.push_slot::<bool>(PlacesSave::VT_MEND_WORKED, mend_worked, false);
+  }
+  #[inline]
+  pub fn add_mend_day(&mut self, mend_day: i64) {
+    self.fbb_.push_slot::<i64>(PlacesSave::VT_MEND_DAY, mend_day, 0);
+  }
+  #[inline]
+  pub fn add_mend_asks(&mut self, mend_asks: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , ::flatbuffers::ForwardsUOffset<MendAskSave<'b >>>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(PlacesSave::VT_MEND_ASKS, mend_asks);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> PlacesSaveBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     PlacesSaveBuilder {
@@ -54198,6 +60099,12 @@ impl ::core::fmt::Debug for PlacesSave<'_> {
       ds.field("draws_day", &self.draws_day());
       ds.field("draw_patches", &self.draw_patches());
       ds.field("draw_litres", &self.draw_litres());
+      ds.field("telegrams", &self.telegrams());
+      ds.field("exits", &self.exits());
+      ds.field("moves", &self.moves());
+      ds.field("mend_worked", &self.mend_worked());
+      ds.field("mend_day", &self.mend_day());
+      ds.field("mend_asks", &self.mend_asks());
       ds.finish()
   }
 }
@@ -57190,6 +63097,9 @@ impl<'a> SicknessSave<'a> {
   pub const VT_REGISTER: ::flatbuffers::VOffsetT = 24;
   pub const VT_ADMITTED: ::flatbuffers::VOffsetT = 26;
   pub const VT_STAFFED: ::flatbuffers::VOffsetT = 28;
+  pub const VT_WORKED: ::flatbuffers::VOffsetT = 30;
+  pub const VT_WORKED_GROUND: ::flatbuffers::VOffsetT = 32;
+  pub const VT_WORKED_HOMES: ::flatbuffers::VOffsetT = 34;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -57201,6 +63111,9 @@ impl<'a> SicknessSave<'a> {
     args: &'args SicknessSaveArgs<'args>
   ) -> ::flatbuffers::WIPOffset<SicknessSave<'bldr>> {
     let mut builder = SicknessSaveBuilder::new(_fbb);
+    if let Some(x) = args.worked_homes { builder.add_worked_homes(x); }
+    if let Some(x) = args.worked_ground { builder.add_worked_ground(x); }
+    if let Some(x) = args.worked { builder.add_worked(x); }
     if let Some(x) = args.staffed { builder.add_staffed(x); }
     if let Some(x) = args.admitted { builder.add_admitted(x); }
     if let Some(x) = args.register { builder.add_register(x); }
@@ -57309,6 +63222,27 @@ impl<'a> SicknessSave<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, StaffedSave>>>(SicknessSave::VT_STAFFED, None)}
   }
+  #[inline]
+  pub fn worked(&self) -> Option<::flatbuffers::Vector<'a, FieldHoursSave>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, FieldHoursSave>>>(SicknessSave::VT_WORKED, None)}
+  }
+  #[inline]
+  pub fn worked_ground(&self) -> Option<::flatbuffers::Vector<'a, GroundHoursSave>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, GroundHoursSave>>>(SicknessSave::VT_WORKED_GROUND, None)}
+  }
+  #[inline]
+  pub fn worked_homes(&self) -> Option<::flatbuffers::Vector<'a, HomeHoursSave>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, HomeHoursSave>>>(SicknessSave::VT_WORKED_HOMES, None)}
+  }
 }
 
 impl ::flatbuffers::Verifiable for SicknessSave<'_> {
@@ -57330,6 +63264,9 @@ impl ::flatbuffers::Verifiable for SicknessSave<'_> {
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, RegisterSave>>>("register", Self::VT_REGISTER, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, AdmittedSave>>>("admitted", Self::VT_ADMITTED, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, StaffedSave>>>("staffed", Self::VT_STAFFED, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, FieldHoursSave>>>("worked", Self::VT_WORKED, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, GroundHoursSave>>>("worked_ground", Self::VT_WORKED_GROUND, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, HomeHoursSave>>>("worked_homes", Self::VT_WORKED_HOMES, false)?
      .finish();
     Ok(())
   }
@@ -57348,6 +63285,9 @@ pub struct SicknessSaveArgs<'a> {
     pub register: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, RegisterSave>>>,
     pub admitted: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, AdmittedSave>>>,
     pub staffed: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, StaffedSave>>>,
+    pub worked: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, FieldHoursSave>>>,
+    pub worked_ground: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, GroundHoursSave>>>,
+    pub worked_homes: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, HomeHoursSave>>>,
 }
 impl<'a> Default for SicknessSaveArgs<'a> {
   #[inline]
@@ -57366,6 +63306,9 @@ impl<'a> Default for SicknessSaveArgs<'a> {
       register: None,
       admitted: None,
       staffed: None,
+      worked: None,
+      worked_ground: None,
+      worked_homes: None,
     }
   }
 }
@@ -57428,6 +63371,18 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> SicknessSaveBuilder<'a, 'b, A
     self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(SicknessSave::VT_STAFFED, staffed);
   }
   #[inline]
+  pub fn add_worked(&mut self, worked: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , FieldHoursSave>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(SicknessSave::VT_WORKED, worked);
+  }
+  #[inline]
+  pub fn add_worked_ground(&mut self, worked_ground: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , GroundHoursSave>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(SicknessSave::VT_WORKED_GROUND, worked_ground);
+  }
+  #[inline]
+  pub fn add_worked_homes(&mut self, worked_homes: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , HomeHoursSave>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(SicknessSave::VT_WORKED_HOMES, worked_homes);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> SicknessSaveBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     SicknessSaveBuilder {
@@ -57458,6 +63413,9 @@ impl ::core::fmt::Debug for SicknessSave<'_> {
       ds.field("register", &self.register());
       ds.field("admitted", &self.admitted());
       ds.field("staffed", &self.staffed());
+      ds.field("worked", &self.worked());
+      ds.field("worked_ground", &self.worked_ground());
+      ds.field("worked_homes", &self.worked_homes());
       ds.finish()
   }
 }
@@ -59807,6 +65765,9 @@ impl<'a> ContagionSave<'a> {
   pub const VT_STORES: ::flatbuffers::VOffsetT = 8;
   pub const VT_TRANSIT: ::flatbuffers::VOffsetT = 10;
   pub const VT_MOVES: ::flatbuffers::VOffsetT = 12;
+  pub const VT_FOOD_KG: ::flatbuffers::VOffsetT = 14;
+  pub const VT_OWED: ::flatbuffers::VOffsetT = 16;
+  pub const VT_EATEN: ::flatbuffers::VOffsetT = 18;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -59818,6 +65779,9 @@ impl<'a> ContagionSave<'a> {
     args: &'args ContagionSaveArgs<'args>
   ) -> ::flatbuffers::WIPOffset<ContagionSave<'bldr>> {
     let mut builder = ContagionSaveBuilder::new(_fbb);
+    if let Some(x) = args.eaten { builder.add_eaten(x); }
+    if let Some(x) = args.owed { builder.add_owed(x); }
+    if let Some(x) = args.food_kg { builder.add_food_kg(x); }
     if let Some(x) = args.moves { builder.add_moves(x); }
     if let Some(x) = args.transit { builder.add_transit(x); }
     if let Some(x) = args.stores { builder.add_stores(x); }
@@ -59862,6 +65826,27 @@ impl<'a> ContagionSave<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, MoveSave>>>(ContagionSave::VT_MOVES, None)}
   }
+  #[inline]
+  pub fn food_kg(&self) -> Option<::flatbuffers::Vector<'a, FoodKgSave>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, FoodKgSave>>>(ContagionSave::VT_FOOD_KG, None)}
+  }
+  #[inline]
+  pub fn owed(&self) -> Option<::flatbuffers::Vector<'a, OwedSave>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, OwedSave>>>(ContagionSave::VT_OWED, None)}
+  }
+  #[inline]
+  pub fn eaten(&self) -> Option<::flatbuffers::Vector<'a, EatenSave>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, EatenSave>>>(ContagionSave::VT_EATEN, None)}
+  }
 }
 
 impl ::flatbuffers::Verifiable for ContagionSave<'_> {
@@ -59875,6 +65860,9 @@ impl ::flatbuffers::Verifiable for ContagionSave<'_> {
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, StoredSave>>>("stores", Self::VT_STORES, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, TransitSave>>>("transit", Self::VT_TRANSIT, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, MoveSave>>>("moves", Self::VT_MOVES, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, FoodKgSave>>>("food_kg", Self::VT_FOOD_KG, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, OwedSave>>>("owed", Self::VT_OWED, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, EatenSave>>>("eaten", Self::VT_EATEN, false)?
      .finish();
     Ok(())
   }
@@ -59885,6 +65873,9 @@ pub struct ContagionSaveArgs<'a> {
     pub stores: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, StoredSave>>>,
     pub transit: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, TransitSave>>>,
     pub moves: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, MoveSave>>>,
+    pub food_kg: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, FoodKgSave>>>,
+    pub owed: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, OwedSave>>>,
+    pub eaten: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, EatenSave>>>,
 }
 impl<'a> Default for ContagionSaveArgs<'a> {
   #[inline]
@@ -59895,6 +65886,9 @@ impl<'a> Default for ContagionSaveArgs<'a> {
       stores: None,
       transit: None,
       moves: None,
+      food_kg: None,
+      owed: None,
+      eaten: None,
     }
   }
 }
@@ -59925,6 +65919,18 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> ContagionSaveBuilder<'a, 'b, 
     self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(ContagionSave::VT_MOVES, moves);
   }
   #[inline]
+  pub fn add_food_kg(&mut self, food_kg: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , FoodKgSave>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(ContagionSave::VT_FOOD_KG, food_kg);
+  }
+  #[inline]
+  pub fn add_owed(&mut self, owed: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , OwedSave>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(ContagionSave::VT_OWED, owed);
+  }
+  #[inline]
+  pub fn add_eaten(&mut self, eaten: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , EatenSave>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(ContagionSave::VT_EATEN, eaten);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> ContagionSaveBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     ContagionSaveBuilder {
@@ -59947,6 +65953,9 @@ impl ::core::fmt::Debug for ContagionSave<'_> {
       ds.field("stores", &self.stores());
       ds.field("transit", &self.transit());
       ds.field("moves", &self.moves());
+      ds.field("food_kg", &self.food_kg());
+      ds.field("owed", &self.owed());
+      ds.field("eaten", &self.eaten());
       ds.finish()
   }
 }
@@ -61745,6 +67754,8 @@ impl<'a> ErrandSave<'a> {
   pub const VT_UNLOAD_MIN: ::flatbuffers::VOffsetT = 36;
   pub const VT_BY_CART: ::flatbuffers::VOffsetT = 38;
   pub const VT_CART: ::flatbuffers::VOffsetT = 40;
+  pub const VT_RIDE: ::flatbuffers::VOffsetT = 42;
+  pub const VT_RIDE_MIN: ::flatbuffers::VOffsetT = 44;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -61756,12 +67767,14 @@ impl<'a> ErrandSave<'a> {
     args: &'args ErrandSaveArgs
   ) -> ::flatbuffers::WIPOffset<ErrandSave<'bldr>> {
     let mut builder = ErrandSaveBuilder::new(_fbb);
+    builder.add_ride(args.ride);
     builder.add_cart(args.cart);
     builder.add_boat(args.boat);
     builder.add_day(args.day);
     builder.add_seller(args.seller);
     builder.add_market(args.market);
     builder.add_household(args.household);
+    builder.add_ride_min(args.ride_min);
     builder.add_unload_min(args.unload_min);
     builder.add_load_min(args.load_min);
     builder.add_travel_min(args.travel_min);
@@ -61912,6 +67925,20 @@ impl<'a> ErrandSave<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<u64>(ErrandSave::VT_CART, Some(0)).unwrap()}
   }
+  #[inline]
+  pub fn ride(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(ErrandSave::VT_RIDE, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn ride_min(&self) -> f32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f32>(ErrandSave::VT_RIDE_MIN, Some(0.0)).unwrap()}
+  }
 }
 
 impl ::flatbuffers::Verifiable for ErrandSave<'_> {
@@ -61939,6 +67966,8 @@ impl ::flatbuffers::Verifiable for ErrandSave<'_> {
      .visit_field::<f32>("unload_min", Self::VT_UNLOAD_MIN, false)?
      .visit_field::<bool>("by_cart", Self::VT_BY_CART, false)?
      .visit_field::<u64>("cart", Self::VT_CART, false)?
+     .visit_field::<u64>("ride", Self::VT_RIDE, false)?
+     .visit_field::<f32>("ride_min", Self::VT_RIDE_MIN, false)?
      .finish();
     Ok(())
   }
@@ -61963,6 +67992,8 @@ pub struct ErrandSaveArgs {
     pub unload_min: f32,
     pub by_cart: bool,
     pub cart: u64,
+    pub ride: u64,
+    pub ride_min: f32,
 }
 impl<'a> Default for ErrandSaveArgs {
   #[inline]
@@ -61987,6 +68018,8 @@ impl<'a> Default for ErrandSaveArgs {
       unload_min: 0.0,
       by_cart: false,
       cart: 0,
+      ride: 0,
+      ride_min: 0.0,
     }
   }
 }
@@ -62073,6 +68106,14 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> ErrandSaveBuilder<'a, 'b, A> 
     self.fbb_.push_slot::<u64>(ErrandSave::VT_CART, cart, 0);
   }
   #[inline]
+  pub fn add_ride(&mut self, ride: u64) {
+    self.fbb_.push_slot::<u64>(ErrandSave::VT_RIDE, ride, 0);
+  }
+  #[inline]
+  pub fn add_ride_min(&mut self, ride_min: f32) {
+    self.fbb_.push_slot::<f32>(ErrandSave::VT_RIDE_MIN, ride_min, 0.0);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> ErrandSaveBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     ErrandSaveBuilder {
@@ -62109,6 +68150,8 @@ impl ::core::fmt::Debug for ErrandSave<'_> {
       ds.field("unload_min", &self.unload_min());
       ds.field("by_cart", &self.by_cart());
       ds.field("cart", &self.cart());
+      ds.field("ride", &self.ride());
+      ds.field("ride_min", &self.ride_min());
       ds.finish()
   }
 }
@@ -62136,6 +68179,8 @@ impl<'a> GapSave<'a> {
   pub const VT_ASK_B: ::flatbuffers::VOffsetT = 14;
   pub const VT_PAID_A: ::flatbuffers::VOffsetT = 16;
   pub const VT_PAID_B: ::flatbuffers::VOffsetT = 18;
+  pub const VT_LEAST_A: ::flatbuffers::VOffsetT = 20;
+  pub const VT_LEAST_B: ::flatbuffers::VOffsetT = 22;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -62149,6 +68194,8 @@ impl<'a> GapSave<'a> {
     let mut builder = GapSaveBuilder::new(_fbb);
     builder.add_b(args.b);
     builder.add_a(args.a);
+    builder.add_least_b(args.least_b);
+    builder.add_least_a(args.least_a);
     builder.add_paid_b(args.paid_b);
     builder.add_paid_a(args.paid_a);
     builder.add_ask_b(args.ask_b);
@@ -62215,6 +68262,20 @@ impl<'a> GapSave<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<f32>(GapSave::VT_PAID_B, Some(-1.0)).unwrap()}
   }
+  #[inline]
+  pub fn least_a(&self) -> f32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f32>(GapSave::VT_LEAST_A, Some(0.0)).unwrap()}
+  }
+  #[inline]
+  pub fn least_b(&self) -> f32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f32>(GapSave::VT_LEAST_B, Some(0.0)).unwrap()}
+  }
 }
 
 impl ::flatbuffers::Verifiable for GapSave<'_> {
@@ -62231,6 +68292,8 @@ impl ::flatbuffers::Verifiable for GapSave<'_> {
      .visit_field::<f32>("ask_b", Self::VT_ASK_B, false)?
      .visit_field::<f32>("paid_a", Self::VT_PAID_A, false)?
      .visit_field::<f32>("paid_b", Self::VT_PAID_B, false)?
+     .visit_field::<f32>("least_a", Self::VT_LEAST_A, false)?
+     .visit_field::<f32>("least_b", Self::VT_LEAST_B, false)?
      .finish();
     Ok(())
   }
@@ -62244,6 +68307,8 @@ pub struct GapSaveArgs {
     pub ask_b: f32,
     pub paid_a: f32,
     pub paid_b: f32,
+    pub least_a: f32,
+    pub least_b: f32,
 }
 impl<'a> Default for GapSaveArgs {
   #[inline]
@@ -62257,6 +68322,8 @@ impl<'a> Default for GapSaveArgs {
       ask_b: 0.0,
       paid_a: -1.0,
       paid_b: -1.0,
+      least_a: 0.0,
+      least_b: 0.0,
     }
   }
 }
@@ -62299,6 +68366,14 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> GapSaveBuilder<'a, 'b, A> {
     self.fbb_.push_slot::<f32>(GapSave::VT_PAID_B, paid_b, -1.0);
   }
   #[inline]
+  pub fn add_least_a(&mut self, least_a: f32) {
+    self.fbb_.push_slot::<f32>(GapSave::VT_LEAST_A, least_a, 0.0);
+  }
+  #[inline]
+  pub fn add_least_b(&mut self, least_b: f32) {
+    self.fbb_.push_slot::<f32>(GapSave::VT_LEAST_B, least_b, 0.0);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> GapSaveBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     GapSaveBuilder {
@@ -62324,6 +68399,8 @@ impl ::core::fmt::Debug for GapSave<'_> {
       ds.field("ask_b", &self.ask_b());
       ds.field("paid_a", &self.paid_a());
       ds.field("paid_b", &self.paid_b());
+      ds.field("least_a", &self.least_a());
+      ds.field("least_b", &self.least_b());
       ds.finish()
   }
 }
@@ -63204,6 +69281,7 @@ impl<'a> FloodEpisodeSave<'a> {
   pub const VT_TOTAL_FIELDS_LOST: ::flatbuffers::VOffsetT = 22;
   pub const VT_ORIGIN_KNOWN: ::flatbuffers::VOffsetT = 24;
   pub const VT_OBSERVERS: ::flatbuffers::VOffsetT = 26;
+  pub const VT_PEAK_DEPTH_M: ::flatbuffers::VOffsetT = 28;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -63218,6 +69296,7 @@ impl<'a> FloodEpisodeSave<'a> {
     builder.add_ended(args.ended);
     builder.add_began(args.began);
     builder.add_settlement(args.settlement);
+    builder.add_peak_depth_m(args.peak_depth_m);
     if let Some(x) = args.observers { builder.add_observers(x); }
     builder.add_total_fields_lost(args.total_fields_lost);
     builder.add_total_buildings(args.total_buildings);
@@ -63315,6 +69394,13 @@ impl<'a> FloodEpisodeSave<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, u32>>>(FloodEpisodeSave::VT_OBSERVERS, None)}
   }
+  #[inline]
+  pub fn peak_depth_m(&self) -> f32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f32>(FloodEpisodeSave::VT_PEAK_DEPTH_M, Some(0.0)).unwrap()}
+  }
 }
 
 impl ::flatbuffers::Verifiable for FloodEpisodeSave<'_> {
@@ -63335,6 +69421,7 @@ impl ::flatbuffers::Verifiable for FloodEpisodeSave<'_> {
      .visit_field::<u32>("total_fields_lost", Self::VT_TOTAL_FIELDS_LOST, false)?
      .visit_field::<bool>("origin_known", Self::VT_ORIGIN_KNOWN, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, u32>>>("observers", Self::VT_OBSERVERS, false)?
+     .visit_field::<f32>("peak_depth_m", Self::VT_PEAK_DEPTH_M, false)?
      .finish();
     Ok(())
   }
@@ -63352,6 +69439,7 @@ pub struct FloodEpisodeSaveArgs<'a> {
     pub total_fields_lost: u32,
     pub origin_known: bool,
     pub observers: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, u32>>>,
+    pub peak_depth_m: f32,
 }
 impl<'a> Default for FloodEpisodeSaveArgs<'a> {
   #[inline]
@@ -63369,6 +69457,7 @@ impl<'a> Default for FloodEpisodeSaveArgs<'a> {
       total_fields_lost: 0,
       origin_known: false,
       observers: None,
+      peak_depth_m: 0.0,
     }
   }
 }
@@ -63427,6 +69516,10 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> FloodEpisodeSaveBuilder<'a, '
     self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(FloodEpisodeSave::VT_OBSERVERS, observers);
   }
   #[inline]
+  pub fn add_peak_depth_m(&mut self, peak_depth_m: f32) {
+    self.fbb_.push_slot::<f32>(FloodEpisodeSave::VT_PEAK_DEPTH_M, peak_depth_m, 0.0);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> FloodEpisodeSaveBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     FloodEpisodeSaveBuilder {
@@ -63456,6 +69549,7 @@ impl ::core::fmt::Debug for FloodEpisodeSave<'_> {
       ds.field("total_fields_lost", &self.total_fields_lost());
       ds.field("origin_known", &self.origin_known());
       ds.field("observers", &self.observers());
+      ds.field("peak_depth_m", &self.peak_depth_m());
       ds.finish()
   }
 }
@@ -65773,6 +71867,272 @@ impl ::core::fmt::Debug for RunSave<'_> {
       ds.finish()
   }
 }
+pub enum RoadLineSaveOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+pub struct RoadLineSave<'a> {
+  pub _tab: ::flatbuffers::Table<'a>,
+}
+
+impl<'a> ::flatbuffers::Follow<'a> for RoadLineSave<'a> {
+  type Inner = RoadLineSave<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+  }
+}
+
+impl<'a> RoadLineSave<'a> {
+  pub const VT_ID: ::flatbuffers::VOffsetT = 4;
+  pub const VT_OPERATOR: ::flatbuffers::VOffsetT = 6;
+  pub const VT_CART: ::flatbuffers::VOffsetT = 8;
+  pub const VT_MARKET: ::flatbuffers::VOffsetT = 10;
+  pub const VT_CELLS: ::flatbuffers::VOffsetT = 12;
+  pub const VT_MINUTES: ::flatbuffers::VOffsetT = 14;
+  pub const VT_RUNS_A_DAY: ::flatbuffers::VOffsetT = 16;
+  pub const VT_FARE_KCAL: ::flatbuffers::VOffsetT = 18;
+  pub const VT_RIDERS: ::flatbuffers::VOffsetT = 20;
+  pub const VT_SINCE: ::flatbuffers::VOffsetT = 22;
+  pub const VT_LAST_RUN: ::flatbuffers::VOffsetT = 24;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+    RoadLineSave { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args RoadLineSaveArgs<'args>
+  ) -> ::flatbuffers::WIPOffset<RoadLineSave<'bldr>> {
+    let mut builder = RoadLineSaveBuilder::new(_fbb);
+    builder.add_last_run(args.last_run);
+    builder.add_since(args.since);
+    builder.add_market(args.market);
+    builder.add_cart(args.cart);
+    builder.add_operator(args.operator);
+    builder.add_id(args.id);
+    builder.add_riders(args.riders);
+    builder.add_fare_kcal(args.fare_kcal);
+    if let Some(x) = args.minutes { builder.add_minutes(x); }
+    if let Some(x) = args.cells { builder.add_cells(x); }
+    builder.add_runs_a_day(args.runs_a_day);
+    builder.finish()
+  }
+
+
+  #[inline]
+  pub fn id(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(RoadLineSave::VT_ID, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn operator(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(RoadLineSave::VT_OPERATOR, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn cart(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(RoadLineSave::VT_CART, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn market(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(RoadLineSave::VT_MARKET, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn cells(&self) -> Option<::flatbuffers::Vector<'a, u32>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, u32>>>(RoadLineSave::VT_CELLS, None)}
+  }
+  #[inline]
+  pub fn minutes(&self) -> Option<::flatbuffers::Vector<'a, f32>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, f32>>>(RoadLineSave::VT_MINUTES, None)}
+  }
+  #[inline]
+  pub fn runs_a_day(&self) -> u8 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u8>(RoadLineSave::VT_RUNS_A_DAY, Some(1)).unwrap()}
+  }
+  #[inline]
+  pub fn fare_kcal(&self) -> f32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f32>(RoadLineSave::VT_FARE_KCAL, Some(0.0)).unwrap()}
+  }
+  #[inline]
+  pub fn riders(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(RoadLineSave::VT_RIDERS, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn since(&self) -> i64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<i64>(RoadLineSave::VT_SINCE, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn last_run(&self) -> i64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<i64>(RoadLineSave::VT_LAST_RUN, Some(-1)).unwrap()}
+  }
+}
+
+impl ::flatbuffers::Verifiable for RoadLineSave<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.visit_table(pos)?
+     .visit_field::<u64>("id", Self::VT_ID, false)?
+     .visit_field::<u64>("operator", Self::VT_OPERATOR, false)?
+     .visit_field::<u64>("cart", Self::VT_CART, false)?
+     .visit_field::<u64>("market", Self::VT_MARKET, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, u32>>>("cells", Self::VT_CELLS, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, f32>>>("minutes", Self::VT_MINUTES, false)?
+     .visit_field::<u8>("runs_a_day", Self::VT_RUNS_A_DAY, false)?
+     .visit_field::<f32>("fare_kcal", Self::VT_FARE_KCAL, false)?
+     .visit_field::<u32>("riders", Self::VT_RIDERS, false)?
+     .visit_field::<i64>("since", Self::VT_SINCE, false)?
+     .visit_field::<i64>("last_run", Self::VT_LAST_RUN, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct RoadLineSaveArgs<'a> {
+    pub id: u64,
+    pub operator: u64,
+    pub cart: u64,
+    pub market: u64,
+    pub cells: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, u32>>>,
+    pub minutes: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, f32>>>,
+    pub runs_a_day: u8,
+    pub fare_kcal: f32,
+    pub riders: u32,
+    pub since: i64,
+    pub last_run: i64,
+}
+impl<'a> Default for RoadLineSaveArgs<'a> {
+  #[inline]
+  fn default() -> Self {
+    RoadLineSaveArgs {
+      id: 0,
+      operator: 0,
+      cart: 0,
+      market: 0,
+      cells: None,
+      minutes: None,
+      runs_a_day: 1,
+      fare_kcal: 0.0,
+      riders: 0,
+      since: 0,
+      last_run: -1,
+    }
+  }
+}
+
+pub struct RoadLineSaveBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> RoadLineSaveBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_id(&mut self, id: u64) {
+    self.fbb_.push_slot::<u64>(RoadLineSave::VT_ID, id, 0);
+  }
+  #[inline]
+  pub fn add_operator(&mut self, operator: u64) {
+    self.fbb_.push_slot::<u64>(RoadLineSave::VT_OPERATOR, operator, 0);
+  }
+  #[inline]
+  pub fn add_cart(&mut self, cart: u64) {
+    self.fbb_.push_slot::<u64>(RoadLineSave::VT_CART, cart, 0);
+  }
+  #[inline]
+  pub fn add_market(&mut self, market: u64) {
+    self.fbb_.push_slot::<u64>(RoadLineSave::VT_MARKET, market, 0);
+  }
+  #[inline]
+  pub fn add_cells(&mut self, cells: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , u32>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(RoadLineSave::VT_CELLS, cells);
+  }
+  #[inline]
+  pub fn add_minutes(&mut self, minutes: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , f32>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(RoadLineSave::VT_MINUTES, minutes);
+  }
+  #[inline]
+  pub fn add_runs_a_day(&mut self, runs_a_day: u8) {
+    self.fbb_.push_slot::<u8>(RoadLineSave::VT_RUNS_A_DAY, runs_a_day, 1);
+  }
+  #[inline]
+  pub fn add_fare_kcal(&mut self, fare_kcal: f32) {
+    self.fbb_.push_slot::<f32>(RoadLineSave::VT_FARE_KCAL, fare_kcal, 0.0);
+  }
+  #[inline]
+  pub fn add_riders(&mut self, riders: u32) {
+    self.fbb_.push_slot::<u32>(RoadLineSave::VT_RIDERS, riders, 0);
+  }
+  #[inline]
+  pub fn add_since(&mut self, since: i64) {
+    self.fbb_.push_slot::<i64>(RoadLineSave::VT_SINCE, since, 0);
+  }
+  #[inline]
+  pub fn add_last_run(&mut self, last_run: i64) {
+    self.fbb_.push_slot::<i64>(RoadLineSave::VT_LAST_RUN, last_run, -1);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> RoadLineSaveBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    RoadLineSaveBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> ::flatbuffers::WIPOffset<RoadLineSave<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    ::flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl ::core::fmt::Debug for RoadLineSave<'_> {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    let mut ds = f.debug_struct("RoadLineSave");
+      ds.field("id", &self.id());
+      ds.field("operator", &self.operator());
+      ds.field("cart", &self.cart());
+      ds.field("market", &self.market());
+      ds.field("cells", &self.cells());
+      ds.field("minutes", &self.minutes());
+      ds.field("runs_a_day", &self.runs_a_day());
+      ds.field("fare_kcal", &self.fare_kcal());
+      ds.field("riders", &self.riders());
+      ds.field("since", &self.since());
+      ds.field("last_run", &self.last_run());
+      ds.finish()
+  }
+}
 pub enum RunsSaveOffset {}
 #[derive(Copy, Clone, PartialEq)]
 
@@ -65792,6 +72152,7 @@ impl<'a> RunsSave<'a> {
   pub const VT_LINES: ::flatbuffers::VOffsetT = 4;
   pub const VT_LIST: ::flatbuffers::VOffsetT = 6;
   pub const VT_REVISION: ::flatbuffers::VOffsetT = 8;
+  pub const VT_ROADS: ::flatbuffers::VOffsetT = 10;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -65803,6 +72164,7 @@ impl<'a> RunsSave<'a> {
     args: &'args RunsSaveArgs<'args>
   ) -> ::flatbuffers::WIPOffset<RunsSave<'bldr>> {
     let mut builder = RunsSaveBuilder::new(_fbb);
+    if let Some(x) = args.roads { builder.add_roads(x); }
     builder.add_revision(args.revision);
     if let Some(x) = args.list { builder.add_list(x); }
     if let Some(x) = args.lines { builder.add_lines(x); }
@@ -65831,6 +72193,13 @@ impl<'a> RunsSave<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<u32>(RunsSave::VT_REVISION, Some(0)).unwrap()}
   }
+  #[inline]
+  pub fn roads(&self) -> Option<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<RoadLineSave<'a>>>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<RoadLineSave>>>>(RunsSave::VT_ROADS, None)}
+  }
 }
 
 impl ::flatbuffers::Verifiable for RunsSave<'_> {
@@ -65842,6 +72211,7 @@ impl ::flatbuffers::Verifiable for RunsSave<'_> {
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<RailLineSave>>>>("lines", Self::VT_LINES, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<RunSave>>>>("list", Self::VT_LIST, false)?
      .visit_field::<u32>("revision", Self::VT_REVISION, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<RoadLineSave>>>>("roads", Self::VT_ROADS, false)?
      .finish();
     Ok(())
   }
@@ -65850,6 +72220,7 @@ pub struct RunsSaveArgs<'a> {
     pub lines: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<RailLineSave<'a>>>>>,
     pub list: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<RunSave<'a>>>>>,
     pub revision: u32,
+    pub roads: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<RoadLineSave<'a>>>>>,
 }
 impl<'a> Default for RunsSaveArgs<'a> {
   #[inline]
@@ -65858,6 +72229,7 @@ impl<'a> Default for RunsSaveArgs<'a> {
       lines: None,
       list: None,
       revision: 0,
+      roads: None,
     }
   }
 }
@@ -65880,6 +72252,10 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> RunsSaveBuilder<'a, 'b, A> {
     self.fbb_.push_slot::<u32>(RunsSave::VT_REVISION, revision, 0);
   }
   #[inline]
+  pub fn add_roads(&mut self, roads: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , ::flatbuffers::ForwardsUOffset<RoadLineSave<'b >>>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(RunsSave::VT_ROADS, roads);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> RunsSaveBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     RunsSaveBuilder {
@@ -65900,6 +72276,7 @@ impl ::core::fmt::Debug for RunsSave<'_> {
       ds.field("lines", &self.lines());
       ds.field("list", &self.list());
       ds.field("revision", &self.revision());
+      ds.field("roads", &self.roads());
       ds.finish()
   }
 }
@@ -66624,6 +73001,815 @@ impl ::core::fmt::Debug for GasSave<'_> {
       ds.field("mains", &self.mains());
       ds.field("connections", &self.connections());
       ds.field("lamps", &self.lamps());
+      ds.finish()
+  }
+}
+pub enum WireLineSaveOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+pub struct WireLineSave<'a> {
+  pub _tab: ::flatbuffers::Table<'a>,
+}
+
+impl<'a> ::flatbuffers::Follow<'a> for WireLineSave<'a> {
+  type Inner = WireLineSave<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+  }
+}
+
+impl<'a> WireLineSave<'a> {
+  pub const VT_ID: ::flatbuffers::VOffsetT = 4;
+  pub const VT_STATION: ::flatbuffers::VOffsetT = 6;
+  pub const VT_PARENT: ::flatbuffers::VOffsetT = 8;
+  pub const VT_RATING_KW: ::flatbuffers::VOffsetT = 10;
+  pub const VT_LENGTH_M: ::flatbuffers::VOffsetT = 12;
+  pub const VT_LAID_M: ::flatbuffers::VOffsetT = 14;
+  pub const VT_BROKEN: ::flatbuffers::VOffsetT = 16;
+  pub const VT_CELLS: ::flatbuffers::VOffsetT = 18;
+  pub const VT_WORTH_H: ::flatbuffers::VOffsetT = 20;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+    WireLineSave { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args WireLineSaveArgs<'args>
+  ) -> ::flatbuffers::WIPOffset<WireLineSave<'bldr>> {
+    let mut builder = WireLineSaveBuilder::new(_fbb);
+    builder.add_worth_h(args.worth_h);
+    builder.add_laid_m(args.laid_m);
+    builder.add_length_m(args.length_m);
+    builder.add_rating_kw(args.rating_kw);
+    builder.add_parent(args.parent);
+    builder.add_station(args.station);
+    builder.add_id(args.id);
+    if let Some(x) = args.cells { builder.add_cells(x); }
+    builder.add_broken(args.broken);
+    builder.finish()
+  }
+
+
+  #[inline]
+  pub fn id(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(WireLineSave::VT_ID, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn station(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(WireLineSave::VT_STATION, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn parent(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(WireLineSave::VT_PARENT, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn rating_kw(&self) -> f64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f64>(WireLineSave::VT_RATING_KW, Some(0.0)).unwrap()}
+  }
+  #[inline]
+  pub fn length_m(&self) -> f64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f64>(WireLineSave::VT_LENGTH_M, Some(0.0)).unwrap()}
+  }
+  #[inline]
+  pub fn laid_m(&self) -> f64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f64>(WireLineSave::VT_LAID_M, Some(0.0)).unwrap()}
+  }
+  #[inline]
+  pub fn broken(&self) -> bool {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<bool>(WireLineSave::VT_BROKEN, Some(false)).unwrap()}
+  }
+  #[inline]
+  pub fn cells(&self) -> Option<::flatbuffers::Vector<'a, u32>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, u32>>>(WireLineSave::VT_CELLS, None)}
+  }
+  #[inline]
+  pub fn worth_h(&self) -> f64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f64>(WireLineSave::VT_WORTH_H, Some(0.0)).unwrap()}
+  }
+}
+
+impl ::flatbuffers::Verifiable for WireLineSave<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.visit_table(pos)?
+     .visit_field::<u64>("id", Self::VT_ID, false)?
+     .visit_field::<u64>("station", Self::VT_STATION, false)?
+     .visit_field::<u64>("parent", Self::VT_PARENT, false)?
+     .visit_field::<f64>("rating_kw", Self::VT_RATING_KW, false)?
+     .visit_field::<f64>("length_m", Self::VT_LENGTH_M, false)?
+     .visit_field::<f64>("laid_m", Self::VT_LAID_M, false)?
+     .visit_field::<bool>("broken", Self::VT_BROKEN, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, u32>>>("cells", Self::VT_CELLS, false)?
+     .visit_field::<f64>("worth_h", Self::VT_WORTH_H, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct WireLineSaveArgs<'a> {
+    pub id: u64,
+    pub station: u64,
+    pub parent: u64,
+    pub rating_kw: f64,
+    pub length_m: f64,
+    pub laid_m: f64,
+    pub broken: bool,
+    pub cells: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, u32>>>,
+    pub worth_h: f64,
+}
+impl<'a> Default for WireLineSaveArgs<'a> {
+  #[inline]
+  fn default() -> Self {
+    WireLineSaveArgs {
+      id: 0,
+      station: 0,
+      parent: 0,
+      rating_kw: 0.0,
+      length_m: 0.0,
+      laid_m: 0.0,
+      broken: false,
+      cells: None,
+      worth_h: 0.0,
+    }
+  }
+}
+
+pub struct WireLineSaveBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> WireLineSaveBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_id(&mut self, id: u64) {
+    self.fbb_.push_slot::<u64>(WireLineSave::VT_ID, id, 0);
+  }
+  #[inline]
+  pub fn add_station(&mut self, station: u64) {
+    self.fbb_.push_slot::<u64>(WireLineSave::VT_STATION, station, 0);
+  }
+  #[inline]
+  pub fn add_parent(&mut self, parent: u64) {
+    self.fbb_.push_slot::<u64>(WireLineSave::VT_PARENT, parent, 0);
+  }
+  #[inline]
+  pub fn add_rating_kw(&mut self, rating_kw: f64) {
+    self.fbb_.push_slot::<f64>(WireLineSave::VT_RATING_KW, rating_kw, 0.0);
+  }
+  #[inline]
+  pub fn add_length_m(&mut self, length_m: f64) {
+    self.fbb_.push_slot::<f64>(WireLineSave::VT_LENGTH_M, length_m, 0.0);
+  }
+  #[inline]
+  pub fn add_laid_m(&mut self, laid_m: f64) {
+    self.fbb_.push_slot::<f64>(WireLineSave::VT_LAID_M, laid_m, 0.0);
+  }
+  #[inline]
+  pub fn add_broken(&mut self, broken: bool) {
+    self.fbb_.push_slot::<bool>(WireLineSave::VT_BROKEN, broken, false);
+  }
+  #[inline]
+  pub fn add_cells(&mut self, cells: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , u32>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(WireLineSave::VT_CELLS, cells);
+  }
+  #[inline]
+  pub fn add_worth_h(&mut self, worth_h: f64) {
+    self.fbb_.push_slot::<f64>(WireLineSave::VT_WORTH_H, worth_h, 0.0);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> WireLineSaveBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    WireLineSaveBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> ::flatbuffers::WIPOffset<WireLineSave<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    ::flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl ::core::fmt::Debug for WireLineSave<'_> {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    let mut ds = f.debug_struct("WireLineSave");
+      ds.field("id", &self.id());
+      ds.field("station", &self.station());
+      ds.field("parent", &self.parent());
+      ds.field("rating_kw", &self.rating_kw());
+      ds.field("length_m", &self.length_m());
+      ds.field("laid_m", &self.laid_m());
+      ds.field("broken", &self.broken());
+      ds.field("cells", &self.cells());
+      ds.field("worth_h", &self.worth_h());
+      ds.finish()
+  }
+}
+pub enum WireHookupSaveOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+pub struct WireHookupSave<'a> {
+  pub _tab: ::flatbuffers::Table<'a>,
+}
+
+impl<'a> ::flatbuffers::Follow<'a> for WireHookupSave<'a> {
+  type Inner = WireHookupSave<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+  }
+}
+
+impl<'a> WireHookupSave<'a> {
+  pub const VT_BUILDING: ::flatbuffers::VOffsetT = 4;
+  pub const VT_HOUSEHOLD: ::flatbuffers::VOffsetT = 6;
+  pub const VT_LINE: ::flatbuffers::VOffsetT = 8;
+  pub const VT_ASK_KW: ::flatbuffers::VOffsetT = 10;
+  pub const VT_CUT_OFF: ::flatbuffers::VOffsetT = 12;
+  pub const VT_LIT_UNTIL: ::flatbuffers::VOffsetT = 14;
+  pub const VT_CAUSE: ::flatbuffers::VOffsetT = 16;
+  pub const VT_ASKED: ::flatbuffers::VOffsetT = 18;
+  pub const VT_SERVED: ::flatbuffers::VOffsetT = 20;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+    WireHookupSave { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args WireHookupSaveArgs
+  ) -> ::flatbuffers::WIPOffset<WireHookupSave<'bldr>> {
+    let mut builder = WireHookupSaveBuilder::new(_fbb);
+    builder.add_lit_until(args.lit_until);
+    builder.add_ask_kw(args.ask_kw);
+    builder.add_line(args.line);
+    builder.add_household(args.household);
+    builder.add_building(args.building);
+    builder.add_served(args.served);
+    builder.add_asked(args.asked);
+    builder.add_cause(args.cause);
+    builder.add_cut_off(args.cut_off);
+    builder.finish()
+  }
+
+
+  #[inline]
+  pub fn building(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(WireHookupSave::VT_BUILDING, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn household(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(WireHookupSave::VT_HOUSEHOLD, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn line(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(WireHookupSave::VT_LINE, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn ask_kw(&self) -> f64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f64>(WireHookupSave::VT_ASK_KW, Some(0.0)).unwrap()}
+  }
+  #[inline]
+  pub fn cut_off(&self) -> bool {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<bool>(WireHookupSave::VT_CUT_OFF, Some(false)).unwrap()}
+  }
+  #[inline]
+  pub fn lit_until(&self) -> i64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<i64>(WireHookupSave::VT_LIT_UNTIL, Some(-1)).unwrap()}
+  }
+  #[inline]
+  pub fn cause(&self) -> u8 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u8>(WireHookupSave::VT_CAUSE, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn asked(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(WireHookupSave::VT_ASKED, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn served(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(WireHookupSave::VT_SERVED, Some(0)).unwrap()}
+  }
+}
+
+impl ::flatbuffers::Verifiable for WireHookupSave<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.visit_table(pos)?
+     .visit_field::<u64>("building", Self::VT_BUILDING, false)?
+     .visit_field::<u64>("household", Self::VT_HOUSEHOLD, false)?
+     .visit_field::<u64>("line", Self::VT_LINE, false)?
+     .visit_field::<f64>("ask_kw", Self::VT_ASK_KW, false)?
+     .visit_field::<bool>("cut_off", Self::VT_CUT_OFF, false)?
+     .visit_field::<i64>("lit_until", Self::VT_LIT_UNTIL, false)?
+     .visit_field::<u8>("cause", Self::VT_CAUSE, false)?
+     .visit_field::<u32>("asked", Self::VT_ASKED, false)?
+     .visit_field::<u32>("served", Self::VT_SERVED, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct WireHookupSaveArgs {
+    pub building: u64,
+    pub household: u64,
+    pub line: u64,
+    pub ask_kw: f64,
+    pub cut_off: bool,
+    pub lit_until: i64,
+    pub cause: u8,
+    pub asked: u32,
+    pub served: u32,
+}
+impl<'a> Default for WireHookupSaveArgs {
+  #[inline]
+  fn default() -> Self {
+    WireHookupSaveArgs {
+      building: 0,
+      household: 0,
+      line: 0,
+      ask_kw: 0.0,
+      cut_off: false,
+      lit_until: -1,
+      cause: 0,
+      asked: 0,
+      served: 0,
+    }
+  }
+}
+
+pub struct WireHookupSaveBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> WireHookupSaveBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_building(&mut self, building: u64) {
+    self.fbb_.push_slot::<u64>(WireHookupSave::VT_BUILDING, building, 0);
+  }
+  #[inline]
+  pub fn add_household(&mut self, household: u64) {
+    self.fbb_.push_slot::<u64>(WireHookupSave::VT_HOUSEHOLD, household, 0);
+  }
+  #[inline]
+  pub fn add_line(&mut self, line: u64) {
+    self.fbb_.push_slot::<u64>(WireHookupSave::VT_LINE, line, 0);
+  }
+  #[inline]
+  pub fn add_ask_kw(&mut self, ask_kw: f64) {
+    self.fbb_.push_slot::<f64>(WireHookupSave::VT_ASK_KW, ask_kw, 0.0);
+  }
+  #[inline]
+  pub fn add_cut_off(&mut self, cut_off: bool) {
+    self.fbb_.push_slot::<bool>(WireHookupSave::VT_CUT_OFF, cut_off, false);
+  }
+  #[inline]
+  pub fn add_lit_until(&mut self, lit_until: i64) {
+    self.fbb_.push_slot::<i64>(WireHookupSave::VT_LIT_UNTIL, lit_until, -1);
+  }
+  #[inline]
+  pub fn add_cause(&mut self, cause: u8) {
+    self.fbb_.push_slot::<u8>(WireHookupSave::VT_CAUSE, cause, 0);
+  }
+  #[inline]
+  pub fn add_asked(&mut self, asked: u32) {
+    self.fbb_.push_slot::<u32>(WireHookupSave::VT_ASKED, asked, 0);
+  }
+  #[inline]
+  pub fn add_served(&mut self, served: u32) {
+    self.fbb_.push_slot::<u32>(WireHookupSave::VT_SERVED, served, 0);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> WireHookupSaveBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    WireHookupSaveBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> ::flatbuffers::WIPOffset<WireHookupSave<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    ::flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl ::core::fmt::Debug for WireHookupSave<'_> {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    let mut ds = f.debug_struct("WireHookupSave");
+      ds.field("building", &self.building());
+      ds.field("household", &self.household());
+      ds.field("line", &self.line());
+      ds.field("ask_kw", &self.ask_kw());
+      ds.field("cut_off", &self.cut_off());
+      ds.field("lit_until", &self.lit_until());
+      ds.field("cause", &self.cause());
+      ds.field("asked", &self.asked());
+      ds.field("served", &self.served());
+      ds.finish()
+  }
+}
+pub enum TelegraphSaveOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+pub struct TelegraphSave<'a> {
+  pub _tab: ::flatbuffers::Table<'a>,
+}
+
+impl<'a> ::flatbuffers::Follow<'a> for TelegraphSave<'a> {
+  type Inner = TelegraphSave<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+  }
+}
+
+impl<'a> TelegraphSave<'a> {
+  pub const VT_ID: ::flatbuffers::VOffsetT = 4;
+  pub const VT_A: ::flatbuffers::VOffsetT = 6;
+  pub const VT_B: ::flatbuffers::VOffsetT = 8;
+  pub const VT_CELLS: ::flatbuffers::VOffsetT = 10;
+  pub const VT_LENGTH_M: ::flatbuffers::VOffsetT = 12;
+  pub const VT_LAID_M: ::flatbuffers::VOffsetT = 14;
+  pub const VT_BROKEN: ::flatbuffers::VOffsetT = 16;
+  pub const VT_WORTH_H: ::flatbuffers::VOffsetT = 18;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+    TelegraphSave { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args TelegraphSaveArgs<'args>
+  ) -> ::flatbuffers::WIPOffset<TelegraphSave<'bldr>> {
+    let mut builder = TelegraphSaveBuilder::new(_fbb);
+    builder.add_worth_h(args.worth_h);
+    builder.add_laid_m(args.laid_m);
+    builder.add_length_m(args.length_m);
+    builder.add_b(args.b);
+    builder.add_a(args.a);
+    builder.add_id(args.id);
+    if let Some(x) = args.cells { builder.add_cells(x); }
+    builder.add_broken(args.broken);
+    builder.finish()
+  }
+
+
+  #[inline]
+  pub fn id(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(TelegraphSave::VT_ID, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn a(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(TelegraphSave::VT_A, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn b(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(TelegraphSave::VT_B, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn cells(&self) -> Option<::flatbuffers::Vector<'a, u32>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, u32>>>(TelegraphSave::VT_CELLS, None)}
+  }
+  #[inline]
+  pub fn length_m(&self) -> f64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f64>(TelegraphSave::VT_LENGTH_M, Some(0.0)).unwrap()}
+  }
+  #[inline]
+  pub fn laid_m(&self) -> f64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f64>(TelegraphSave::VT_LAID_M, Some(0.0)).unwrap()}
+  }
+  #[inline]
+  pub fn broken(&self) -> bool {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<bool>(TelegraphSave::VT_BROKEN, Some(false)).unwrap()}
+  }
+  #[inline]
+  pub fn worth_h(&self) -> f64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f64>(TelegraphSave::VT_WORTH_H, Some(0.0)).unwrap()}
+  }
+}
+
+impl ::flatbuffers::Verifiable for TelegraphSave<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.visit_table(pos)?
+     .visit_field::<u64>("id", Self::VT_ID, false)?
+     .visit_field::<u64>("a", Self::VT_A, false)?
+     .visit_field::<u64>("b", Self::VT_B, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, u32>>>("cells", Self::VT_CELLS, false)?
+     .visit_field::<f64>("length_m", Self::VT_LENGTH_M, false)?
+     .visit_field::<f64>("laid_m", Self::VT_LAID_M, false)?
+     .visit_field::<bool>("broken", Self::VT_BROKEN, false)?
+     .visit_field::<f64>("worth_h", Self::VT_WORTH_H, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct TelegraphSaveArgs<'a> {
+    pub id: u64,
+    pub a: u64,
+    pub b: u64,
+    pub cells: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, u32>>>,
+    pub length_m: f64,
+    pub laid_m: f64,
+    pub broken: bool,
+    pub worth_h: f64,
+}
+impl<'a> Default for TelegraphSaveArgs<'a> {
+  #[inline]
+  fn default() -> Self {
+    TelegraphSaveArgs {
+      id: 0,
+      a: 0,
+      b: 0,
+      cells: None,
+      length_m: 0.0,
+      laid_m: 0.0,
+      broken: false,
+      worth_h: 0.0,
+    }
+  }
+}
+
+pub struct TelegraphSaveBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> TelegraphSaveBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_id(&mut self, id: u64) {
+    self.fbb_.push_slot::<u64>(TelegraphSave::VT_ID, id, 0);
+  }
+  #[inline]
+  pub fn add_a(&mut self, a: u64) {
+    self.fbb_.push_slot::<u64>(TelegraphSave::VT_A, a, 0);
+  }
+  #[inline]
+  pub fn add_b(&mut self, b: u64) {
+    self.fbb_.push_slot::<u64>(TelegraphSave::VT_B, b, 0);
+  }
+  #[inline]
+  pub fn add_cells(&mut self, cells: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , u32>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(TelegraphSave::VT_CELLS, cells);
+  }
+  #[inline]
+  pub fn add_length_m(&mut self, length_m: f64) {
+    self.fbb_.push_slot::<f64>(TelegraphSave::VT_LENGTH_M, length_m, 0.0);
+  }
+  #[inline]
+  pub fn add_laid_m(&mut self, laid_m: f64) {
+    self.fbb_.push_slot::<f64>(TelegraphSave::VT_LAID_M, laid_m, 0.0);
+  }
+  #[inline]
+  pub fn add_broken(&mut self, broken: bool) {
+    self.fbb_.push_slot::<bool>(TelegraphSave::VT_BROKEN, broken, false);
+  }
+  #[inline]
+  pub fn add_worth_h(&mut self, worth_h: f64) {
+    self.fbb_.push_slot::<f64>(TelegraphSave::VT_WORTH_H, worth_h, 0.0);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> TelegraphSaveBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    TelegraphSaveBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> ::flatbuffers::WIPOffset<TelegraphSave<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    ::flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl ::core::fmt::Debug for TelegraphSave<'_> {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    let mut ds = f.debug_struct("TelegraphSave");
+      ds.field("id", &self.id());
+      ds.field("a", &self.a());
+      ds.field("b", &self.b());
+      ds.field("cells", &self.cells());
+      ds.field("length_m", &self.length_m());
+      ds.field("laid_m", &self.laid_m());
+      ds.field("broken", &self.broken());
+      ds.field("worth_h", &self.worth_h());
+      ds.finish()
+  }
+}
+pub enum WiresSaveOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+pub struct WiresSave<'a> {
+  pub _tab: ::flatbuffers::Table<'a>,
+}
+
+impl<'a> ::flatbuffers::Follow<'a> for WiresSave<'a> {
+  type Inner = WiresSave<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+  }
+}
+
+impl<'a> WiresSave<'a> {
+  pub const VT_LINES: ::flatbuffers::VOffsetT = 4;
+  pub const VT_HOOKUPS: ::flatbuffers::VOffsetT = 6;
+  pub const VT_TELEGRAPHS: ::flatbuffers::VOffsetT = 8;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+    WiresSave { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args WiresSaveArgs<'args>
+  ) -> ::flatbuffers::WIPOffset<WiresSave<'bldr>> {
+    let mut builder = WiresSaveBuilder::new(_fbb);
+    if let Some(x) = args.telegraphs { builder.add_telegraphs(x); }
+    if let Some(x) = args.hookups { builder.add_hookups(x); }
+    if let Some(x) = args.lines { builder.add_lines(x); }
+    builder.finish()
+  }
+
+
+  #[inline]
+  pub fn lines(&self) -> Option<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<WireLineSave<'a>>>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<WireLineSave>>>>(WiresSave::VT_LINES, None)}
+  }
+  #[inline]
+  pub fn hookups(&self) -> Option<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<WireHookupSave<'a>>>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<WireHookupSave>>>>(WiresSave::VT_HOOKUPS, None)}
+  }
+  #[inline]
+  pub fn telegraphs(&self) -> Option<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<TelegraphSave<'a>>>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<TelegraphSave>>>>(WiresSave::VT_TELEGRAPHS, None)}
+  }
+}
+
+impl ::flatbuffers::Verifiable for WiresSave<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.visit_table(pos)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<WireLineSave>>>>("lines", Self::VT_LINES, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<WireHookupSave>>>>("hookups", Self::VT_HOOKUPS, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<TelegraphSave>>>>("telegraphs", Self::VT_TELEGRAPHS, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct WiresSaveArgs<'a> {
+    pub lines: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<WireLineSave<'a>>>>>,
+    pub hookups: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<WireHookupSave<'a>>>>>,
+    pub telegraphs: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<TelegraphSave<'a>>>>>,
+}
+impl<'a> Default for WiresSaveArgs<'a> {
+  #[inline]
+  fn default() -> Self {
+    WiresSaveArgs {
+      lines: None,
+      hookups: None,
+      telegraphs: None,
+    }
+  }
+}
+
+pub struct WiresSaveBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> WiresSaveBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_lines(&mut self, lines: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , ::flatbuffers::ForwardsUOffset<WireLineSave<'b >>>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(WiresSave::VT_LINES, lines);
+  }
+  #[inline]
+  pub fn add_hookups(&mut self, hookups: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , ::flatbuffers::ForwardsUOffset<WireHookupSave<'b >>>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(WiresSave::VT_HOOKUPS, hookups);
+  }
+  #[inline]
+  pub fn add_telegraphs(&mut self, telegraphs: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , ::flatbuffers::ForwardsUOffset<TelegraphSave<'b >>>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(WiresSave::VT_TELEGRAPHS, telegraphs);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> WiresSaveBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    WiresSaveBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> ::flatbuffers::WIPOffset<WiresSave<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    ::flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl ::core::fmt::Debug for WiresSave<'_> {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    let mut ds = f.debug_struct("WiresSave");
+      ds.field("lines", &self.lines());
+      ds.field("hookups", &self.hookups());
+      ds.field("telegraphs", &self.telegraphs());
       ds.finish()
   }
 }
@@ -67906,6 +75092,9 @@ impl<'a> ConsignmentsSave<'a> {
   pub const VT_NOTE_DISHONOURED: ::flatbuffers::VOffsetT = 12;
   pub const VT_NOTE_FORGERIES: ::flatbuffers::VOffsetT = 14;
   pub const VT_NOTE_FOUND: ::flatbuffers::VOffsetT = 16;
+  pub const VT_LETS: ::flatbuffers::VOffsetT = 18;
+  pub const VT_ASKING: ::flatbuffers::VOffsetT = 20;
+  pub const VT_LETS_BEGUN: ::flatbuffers::VOffsetT = 22;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -67917,6 +75106,9 @@ impl<'a> ConsignmentsSave<'a> {
     args: &'args ConsignmentsSaveArgs<'args>
   ) -> ::flatbuffers::WIPOffset<ConsignmentsSave<'bldr>> {
     let mut builder = ConsignmentsSaveBuilder::new(_fbb);
+    if let Some(x) = args.lets_begun { builder.add_lets_begun(x); }
+    if let Some(x) = args.asking { builder.add_asking(x); }
+    if let Some(x) = args.lets { builder.add_lets(x); }
     if let Some(x) = args.note_found { builder.add_note_found(x); }
     if let Some(x) = args.note_forgeries { builder.add_note_forgeries(x); }
     if let Some(x) = args.note_dishonoured { builder.add_note_dishonoured(x); }
@@ -67977,6 +75169,27 @@ impl<'a> ConsignmentsSave<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<FalseFoundSave>>>>(ConsignmentsSave::VT_NOTE_FOUND, None)}
   }
+  #[inline]
+  pub fn lets(&self) -> Option<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<LetSave<'a>>>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<LetSave>>>>(ConsignmentsSave::VT_LETS, None)}
+  }
+  #[inline]
+  pub fn asking(&self) -> Option<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<AskingRentSave<'a>>>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<AskingRentSave>>>>(ConsignmentsSave::VT_ASKING, None)}
+  }
+  #[inline]
+  pub fn lets_begun(&self) -> Option<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<LetBegunSave<'a>>>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<LetBegunSave>>>>(ConsignmentsSave::VT_LETS_BEGUN, None)}
+  }
 }
 
 impl ::flatbuffers::Verifiable for ConsignmentsSave<'_> {
@@ -67992,6 +75205,9 @@ impl ::flatbuffers::Verifiable for ConsignmentsSave<'_> {
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, u32>>>("note_dishonoured", Self::VT_NOTE_DISHONOURED, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<ForgerySave>>>>("note_forgeries", Self::VT_NOTE_FORGERIES, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<FalseFoundSave>>>>("note_found", Self::VT_NOTE_FOUND, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<LetSave>>>>("lets", Self::VT_LETS, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<AskingRentSave>>>>("asking", Self::VT_ASKING, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<LetBegunSave>>>>("lets_begun", Self::VT_LETS_BEGUN, false)?
      .finish();
     Ok(())
   }
@@ -68004,6 +75220,9 @@ pub struct ConsignmentsSaveArgs<'a> {
     pub note_dishonoured: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, u32>>>,
     pub note_forgeries: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<ForgerySave<'a>>>>>,
     pub note_found: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<FalseFoundSave<'a>>>>>,
+    pub lets: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<LetSave<'a>>>>>,
+    pub asking: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<AskingRentSave<'a>>>>>,
+    pub lets_begun: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<LetBegunSave<'a>>>>>,
 }
 impl<'a> Default for ConsignmentsSaveArgs<'a> {
   #[inline]
@@ -68016,6 +75235,9 @@ impl<'a> Default for ConsignmentsSaveArgs<'a> {
       note_dishonoured: None,
       note_forgeries: None,
       note_found: None,
+      lets: None,
+      asking: None,
+      lets_begun: None,
     }
   }
 }
@@ -68054,6 +75276,18 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> ConsignmentsSaveBuilder<'a, '
     self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(ConsignmentsSave::VT_NOTE_FOUND, note_found);
   }
   #[inline]
+  pub fn add_lets(&mut self, lets: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , ::flatbuffers::ForwardsUOffset<LetSave<'b >>>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(ConsignmentsSave::VT_LETS, lets);
+  }
+  #[inline]
+  pub fn add_asking(&mut self, asking: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , ::flatbuffers::ForwardsUOffset<AskingRentSave<'b >>>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(ConsignmentsSave::VT_ASKING, asking);
+  }
+  #[inline]
+  pub fn add_lets_begun(&mut self, lets_begun: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , ::flatbuffers::ForwardsUOffset<LetBegunSave<'b >>>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(ConsignmentsSave::VT_LETS_BEGUN, lets_begun);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> ConsignmentsSaveBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     ConsignmentsSaveBuilder {
@@ -68078,6 +75312,518 @@ impl ::core::fmt::Debug for ConsignmentsSave<'_> {
       ds.field("note_dishonoured", &self.note_dishonoured());
       ds.field("note_forgeries", &self.note_forgeries());
       ds.field("note_found", &self.note_found());
+      ds.field("lets", &self.lets());
+      ds.field("asking", &self.asking());
+      ds.field("lets_begun", &self.lets_begun());
+      ds.finish()
+  }
+}
+pub enum LetSaveOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+pub struct LetSave<'a> {
+  pub _tab: ::flatbuffers::Table<'a>,
+}
+
+impl<'a> ::flatbuffers::Follow<'a> for LetSave<'a> {
+  type Inner = LetSave<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+  }
+}
+
+impl<'a> LetSave<'a> {
+  pub const VT_LANDLORD: ::flatbuffers::VOffsetT = 4;
+  pub const VT_LODGER: ::flatbuffers::VOffsetT = 6;
+  pub const VT_BUILDING: ::flatbuffers::VOffsetT = 8;
+  pub const VT_FLOOR_M2: ::flatbuffers::VOffsetT = 10;
+  pub const VT_GOOD: ::flatbuffers::VOffsetT = 12;
+  pub const VT_RENT_KG: ::flatbuffers::VOffsetT = 14;
+  pub const VT_BEGUN: ::flatbuffers::VOffsetT = 16;
+  pub const VT_DUE: ::flatbuffers::VOffsetT = 18;
+  pub const VT_NEXT_REVIEW: ::flatbuffers::VOffsetT = 20;
+  pub const VT_UNPAID: ::flatbuffers::VOffsetT = 22;
+  pub const VT_OWN_HOME: ::flatbuffers::VOffsetT = 24;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+    LetSave { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args LetSaveArgs<'args>
+  ) -> ::flatbuffers::WIPOffset<LetSave<'bldr>> {
+    let mut builder = LetSaveBuilder::new(_fbb);
+    builder.add_next_review(args.next_review);
+    builder.add_due(args.due);
+    builder.add_begun(args.begun);
+    builder.add_rent_kg(args.rent_kg);
+    builder.add_floor_m2(args.floor_m2);
+    builder.add_building(args.building);
+    builder.add_lodger(args.lodger);
+    builder.add_landlord(args.landlord);
+    if let Some(x) = args.own_home { builder.add_own_home(x); }
+    if let Some(x) = args.good { builder.add_good(x); }
+    builder.add_unpaid(args.unpaid);
+    builder.finish()
+  }
+
+
+  #[inline]
+  pub fn landlord(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(LetSave::VT_LANDLORD, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn lodger(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(LetSave::VT_LODGER, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn building(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(LetSave::VT_BUILDING, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn floor_m2(&self) -> f64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f64>(LetSave::VT_FLOOR_M2, Some(0.0)).unwrap()}
+  }
+  #[inline]
+  pub fn good(&self) -> Option<&'a str> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(LetSave::VT_GOOD, None)}
+  }
+  #[inline]
+  pub fn rent_kg(&self) -> f64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f64>(LetSave::VT_RENT_KG, Some(0.0)).unwrap()}
+  }
+  #[inline]
+  pub fn begun(&self) -> i64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<i64>(LetSave::VT_BEGUN, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn due(&self) -> i64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<i64>(LetSave::VT_DUE, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn next_review(&self) -> i64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<i64>(LetSave::VT_NEXT_REVIEW, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn unpaid(&self) -> u8 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u8>(LetSave::VT_UNPAID, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn own_home(&self) -> Option<&'a Point> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<Point>(LetSave::VT_OWN_HOME, None)}
+  }
+}
+
+impl ::flatbuffers::Verifiable for LetSave<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.visit_table(pos)?
+     .visit_field::<u64>("landlord", Self::VT_LANDLORD, false)?
+     .visit_field::<u64>("lodger", Self::VT_LODGER, false)?
+     .visit_field::<u64>("building", Self::VT_BUILDING, false)?
+     .visit_field::<f64>("floor_m2", Self::VT_FLOOR_M2, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("good", Self::VT_GOOD, false)?
+     .visit_field::<f64>("rent_kg", Self::VT_RENT_KG, false)?
+     .visit_field::<i64>("begun", Self::VT_BEGUN, false)?
+     .visit_field::<i64>("due", Self::VT_DUE, false)?
+     .visit_field::<i64>("next_review", Self::VT_NEXT_REVIEW, false)?
+     .visit_field::<u8>("unpaid", Self::VT_UNPAID, false)?
+     .visit_field::<Point>("own_home", Self::VT_OWN_HOME, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct LetSaveArgs<'a> {
+    pub landlord: u64,
+    pub lodger: u64,
+    pub building: u64,
+    pub floor_m2: f64,
+    pub good: Option<::flatbuffers::WIPOffset<&'a str>>,
+    pub rent_kg: f64,
+    pub begun: i64,
+    pub due: i64,
+    pub next_review: i64,
+    pub unpaid: u8,
+    pub own_home: Option<&'a Point>,
+}
+impl<'a> Default for LetSaveArgs<'a> {
+  #[inline]
+  fn default() -> Self {
+    LetSaveArgs {
+      landlord: 0,
+      lodger: 0,
+      building: 0,
+      floor_m2: 0.0,
+      good: None,
+      rent_kg: 0.0,
+      begun: 0,
+      due: 0,
+      next_review: 0,
+      unpaid: 0,
+      own_home: None,
+    }
+  }
+}
+
+pub struct LetSaveBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> LetSaveBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_landlord(&mut self, landlord: u64) {
+    self.fbb_.push_slot::<u64>(LetSave::VT_LANDLORD, landlord, 0);
+  }
+  #[inline]
+  pub fn add_lodger(&mut self, lodger: u64) {
+    self.fbb_.push_slot::<u64>(LetSave::VT_LODGER, lodger, 0);
+  }
+  #[inline]
+  pub fn add_building(&mut self, building: u64) {
+    self.fbb_.push_slot::<u64>(LetSave::VT_BUILDING, building, 0);
+  }
+  #[inline]
+  pub fn add_floor_m2(&mut self, floor_m2: f64) {
+    self.fbb_.push_slot::<f64>(LetSave::VT_FLOOR_M2, floor_m2, 0.0);
+  }
+  #[inline]
+  pub fn add_good(&mut self, good: ::flatbuffers::WIPOffset<&'b  str>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(LetSave::VT_GOOD, good);
+  }
+  #[inline]
+  pub fn add_rent_kg(&mut self, rent_kg: f64) {
+    self.fbb_.push_slot::<f64>(LetSave::VT_RENT_KG, rent_kg, 0.0);
+  }
+  #[inline]
+  pub fn add_begun(&mut self, begun: i64) {
+    self.fbb_.push_slot::<i64>(LetSave::VT_BEGUN, begun, 0);
+  }
+  #[inline]
+  pub fn add_due(&mut self, due: i64) {
+    self.fbb_.push_slot::<i64>(LetSave::VT_DUE, due, 0);
+  }
+  #[inline]
+  pub fn add_next_review(&mut self, next_review: i64) {
+    self.fbb_.push_slot::<i64>(LetSave::VT_NEXT_REVIEW, next_review, 0);
+  }
+  #[inline]
+  pub fn add_unpaid(&mut self, unpaid: u8) {
+    self.fbb_.push_slot::<u8>(LetSave::VT_UNPAID, unpaid, 0);
+  }
+  #[inline]
+  pub fn add_own_home(&mut self, own_home: &Point) {
+    self.fbb_.push_slot_always::<&Point>(LetSave::VT_OWN_HOME, own_home);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> LetSaveBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    LetSaveBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> ::flatbuffers::WIPOffset<LetSave<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    ::flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl ::core::fmt::Debug for LetSave<'_> {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    let mut ds = f.debug_struct("LetSave");
+      ds.field("landlord", &self.landlord());
+      ds.field("lodger", &self.lodger());
+      ds.field("building", &self.building());
+      ds.field("floor_m2", &self.floor_m2());
+      ds.field("good", &self.good());
+      ds.field("rent_kg", &self.rent_kg());
+      ds.field("begun", &self.begun());
+      ds.field("due", &self.due());
+      ds.field("next_review", &self.next_review());
+      ds.field("unpaid", &self.unpaid());
+      ds.field("own_home", &self.own_home());
+      ds.finish()
+  }
+}
+pub enum AskingRentSaveOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+pub struct AskingRentSave<'a> {
+  pub _tab: ::flatbuffers::Table<'a>,
+}
+
+impl<'a> ::flatbuffers::Follow<'a> for AskingRentSave<'a> {
+  type Inner = AskingRentSave<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+  }
+}
+
+impl<'a> AskingRentSave<'a> {
+  pub const VT_HOUSEHOLD: ::flatbuffers::VOffsetT = 4;
+  pub const VT_FOOD_DAYS: ::flatbuffers::VOffsetT = 6;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+    AskingRentSave { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args AskingRentSaveArgs
+  ) -> ::flatbuffers::WIPOffset<AskingRentSave<'bldr>> {
+    let mut builder = AskingRentSaveBuilder::new(_fbb);
+    builder.add_food_days(args.food_days);
+    builder.add_household(args.household);
+    builder.finish()
+  }
+
+
+  #[inline]
+  pub fn household(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(AskingRentSave::VT_HOUSEHOLD, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn food_days(&self) -> f64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f64>(AskingRentSave::VT_FOOD_DAYS, Some(0.0)).unwrap()}
+  }
+}
+
+impl ::flatbuffers::Verifiable for AskingRentSave<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.visit_table(pos)?
+     .visit_field::<u64>("household", Self::VT_HOUSEHOLD, false)?
+     .visit_field::<f64>("food_days", Self::VT_FOOD_DAYS, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct AskingRentSaveArgs {
+    pub household: u64,
+    pub food_days: f64,
+}
+impl<'a> Default for AskingRentSaveArgs {
+  #[inline]
+  fn default() -> Self {
+    AskingRentSaveArgs {
+      household: 0,
+      food_days: 0.0,
+    }
+  }
+}
+
+pub struct AskingRentSaveBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> AskingRentSaveBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_household(&mut self, household: u64) {
+    self.fbb_.push_slot::<u64>(AskingRentSave::VT_HOUSEHOLD, household, 0);
+  }
+  #[inline]
+  pub fn add_food_days(&mut self, food_days: f64) {
+    self.fbb_.push_slot::<f64>(AskingRentSave::VT_FOOD_DAYS, food_days, 0.0);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> AskingRentSaveBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    AskingRentSaveBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> ::flatbuffers::WIPOffset<AskingRentSave<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    ::flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl ::core::fmt::Debug for AskingRentSave<'_> {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    let mut ds = f.debug_struct("AskingRentSave");
+      ds.field("household", &self.household());
+      ds.field("food_days", &self.food_days());
+      ds.finish()
+  }
+}
+pub enum LetBegunSaveOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+pub struct LetBegunSave<'a> {
+  pub _tab: ::flatbuffers::Table<'a>,
+}
+
+impl<'a> ::flatbuffers::Follow<'a> for LetBegunSave<'a> {
+  type Inner = LetBegunSave<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+  }
+}
+
+impl<'a> LetBegunSave<'a> {
+  pub const VT_DAY: ::flatbuffers::VOffsetT = 4;
+  pub const VT_SETTLEMENT: ::flatbuffers::VOffsetT = 6;
+  pub const VT_KCAL_PER_M2_MONTH: ::flatbuffers::VOffsetT = 8;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+    LetBegunSave { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args LetBegunSaveArgs
+  ) -> ::flatbuffers::WIPOffset<LetBegunSave<'bldr>> {
+    let mut builder = LetBegunSaveBuilder::new(_fbb);
+    builder.add_kcal_per_m2_month(args.kcal_per_m2_month);
+    builder.add_settlement(args.settlement);
+    builder.add_day(args.day);
+    builder.finish()
+  }
+
+
+  #[inline]
+  pub fn day(&self) -> i64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<i64>(LetBegunSave::VT_DAY, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn settlement(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(LetBegunSave::VT_SETTLEMENT, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn kcal_per_m2_month(&self) -> f64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f64>(LetBegunSave::VT_KCAL_PER_M2_MONTH, Some(0.0)).unwrap()}
+  }
+}
+
+impl ::flatbuffers::Verifiable for LetBegunSave<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.visit_table(pos)?
+     .visit_field::<i64>("day", Self::VT_DAY, false)?
+     .visit_field::<u64>("settlement", Self::VT_SETTLEMENT, false)?
+     .visit_field::<f64>("kcal_per_m2_month", Self::VT_KCAL_PER_M2_MONTH, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct LetBegunSaveArgs {
+    pub day: i64,
+    pub settlement: u64,
+    pub kcal_per_m2_month: f64,
+}
+impl<'a> Default for LetBegunSaveArgs {
+  #[inline]
+  fn default() -> Self {
+    LetBegunSaveArgs {
+      day: 0,
+      settlement: 0,
+      kcal_per_m2_month: 0.0,
+    }
+  }
+}
+
+pub struct LetBegunSaveBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> LetBegunSaveBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_day(&mut self, day: i64) {
+    self.fbb_.push_slot::<i64>(LetBegunSave::VT_DAY, day, 0);
+  }
+  #[inline]
+  pub fn add_settlement(&mut self, settlement: u64) {
+    self.fbb_.push_slot::<u64>(LetBegunSave::VT_SETTLEMENT, settlement, 0);
+  }
+  #[inline]
+  pub fn add_kcal_per_m2_month(&mut self, kcal_per_m2_month: f64) {
+    self.fbb_.push_slot::<f64>(LetBegunSave::VT_KCAL_PER_M2_MONTH, kcal_per_m2_month, 0.0);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> LetBegunSaveBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    LetBegunSaveBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> ::flatbuffers::WIPOffset<LetBegunSave<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    ::flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl ::core::fmt::Debug for LetBegunSave<'_> {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    let mut ds = f.debug_struct("LetBegunSave");
+      ds.field("day", &self.day());
+      ds.field("settlement", &self.settlement());
+      ds.field("kcal_per_m2_month", &self.kcal_per_m2_month());
       ds.finish()
   }
 }

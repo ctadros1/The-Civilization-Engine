@@ -8,6 +8,7 @@ import {
   formatSimMinute,
   formatSpeed,
   litHomesText,
+  saveLineText,
   simDate,
 } from "../src/format.js";
 import {
@@ -82,6 +83,33 @@ function tile(format: RasterFormat, width: number, height: number, data: number[
     fullHeight: height,
   };
 }
+
+describe("save lines", () => {
+  it("names a branch from its folder and leaves the first line plain", () => {
+    expect(saveLineText("old-river-valley-3f9a12c0/g0000000004-auto.tcesave")).toBe("");
+    expect(saveLineText("old-river-valley-3f9a12c0-b1/g0000000001-auto.tcesave")).toBe("branch 1");
+    expect(saveLineText("world-abababab-b12/g0000000003-manual.tcesave")).toBe("branch 12");
+  });
+
+  it("does not take a world's own name for a branch", () => {
+    // A world named "Plan B" has the folder plan-b-<id8>; only a suffix after the id is a branch.
+    expect(saveLineText("plan-b-3f9a12c0/g0000000001-auto.tcesave")).toBe("");
+    expect(saveLineText("side-b2-3f9a12c0/g0000000001-auto.tcesave")).toBe("");
+    expect(saveLineText("g0000000001-manual.tcesave")).toBe("");
+    // Only as the kernel names a branch folder: a whole id of eight lower-case hex digits, then
+    // a number from 1 with no leading 0, ending the folder's name.
+    for (const folder of [
+      "w-3f9a12c0-b0",
+      "w-3f9a12c0-b01",
+      "w-3F9A12C0-b1",
+      "w-3f9a12c-b1",
+      "w-3f9a12c0-b",
+      "w-3f9a12c0-b1x",
+    ]) {
+      expect(saveLineText(`${folder}/g0000000001-auto.tcesave`), folder).toBe("");
+    }
+  });
+});
 
 describe("map shading", () => {
   it("chooses a base level that fits 1024 samples a side", () => {

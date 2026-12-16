@@ -7,8 +7,8 @@
 use super::*;
 use crate::decide::GatheringFacts;
 use crate::polity::{
-    Belief, Body, CustomVersion, Deliberator, Gathering, IssueKind, Law, LawStatus, Membership,
-    MoveOption, Outcome, Outlook, PolicyKind, Polity, RuleDeliberator, Stance, StanceRecord,
+    Belief, Body, CustomVersion, Gathering, IssueKind, Law, LawStatus, Membership, MoveOption,
+    Outcome, Outlook, PolicyKind, Polity, RuleDeliberator, Stance, StanceRecord,
 };
 use crate::word::Blamed;
 
@@ -17,6 +17,98 @@ use crate::word::Blamed;
 pub(super) struct Seen {
     pub(super) stances: Vec<(PermanentId, PermanentId, Stance, f64)>,
     pub(super) passed: bool,
+    /// Whether it was decided at a sitting of the custom's body (every law, and each case it
+    /// heard), not by a forum: the evenings a change of body would spare or ask (ADR-0024 §6).
+    pub(super) gathered: bool,
+    /// The evening it was decided on: the one before the midnight that decided it. One evening at
+    /// the hearth serves every decision made at it (ADR-0025 §1, as a forum's are counted).
+    pub(super) night: i64,
+}
+
+/// What a change of the custom's body would do to people's evenings at its sittings (ADR-0024
+/// §6: a household weighs the evenings a council would save it, a gathering's hours priced as
+/// attending is), reckoned against the custom in force: at each decision seen at a sitting, the
+/// evenings its people gave there (those who came) less those the proposed body would ask of
+/// them (research 02-constitutional-primitives §3.1: participation consumes time; 05-lawmaking
+/// §5.2: a council member "must find time to attend"). A council asks each of those its sponsor
+/// expects would sit for every sitting (by lot, the seats' share of its pool, for each of the
+/// pool), whether or not they came; a body of all its members asks it of those who came and
+/// it admits. Only where a council is in force or proposed: a gathering put in place of another
+/// asks nothing new of anyone (as before).
+pub(super) struct Evenings<'a> {
+    /// Those each kind of body admits now, by membership code, in id order.
+    pub(super) admitted_by: &'a [Vec<PermanentId>],
+    /// The custom in force.
+    pub(super) current: Body,
+    /// The adults the bodies are drawn from, with their households, in id order.
+    pub(super) adults: &'a [(PermanentId, PermanentId)],
+    /// What an evening at a sitting is worth, in the forecast's units (`w_evening` over
+    /// `w_gain`).
+    pub(super) evening: f64,
+}
+
+impl Evenings<'_> {
+    /// The evenings households `of` would be spared at decisions `seen` (fewer than none: asked)
+    /// were body `b`, sat by `sitters` if it is a council, deciding in place of the custom in
+    /// force, in the forecast's units: evening by evening, not decision by decision, since one
+    /// evening at the hearth serves every decision made at it (ADR-0025 §1; as a forum's are
+    /// counted, plan §9 of 2026-11-18). On each evening a decision of the custom's body was made,
+    /// each of the households' people who came is spared it once, and each the proposed body
+    /// would ask is asked it once.
+    pub(super) fn spared_nights(
+        &self,
+        seen: &[&Seen],
+        b: &Body,
+        sitters: Option<&[PermanentId]>,
+        of: &dyn Fn(PermanentId) -> bool,
+    ) -> f64 {
+        if b.seats.is_none() && self.current.seats.is_none() {
+            return 0.0;
+        }
+        let mut nights: Vec<i64> = seen
+            .iter()
+            .filter(|s| s.gathered)
+            .map(|s| s.night)
+            .collect();
+        nights.sort_unstable();
+        nights.dedup();
+        let mut total = 0.0;
+        for night in nights {
+            let tonight = || seen.iter().filter(|s| s.gathered && s.night == night);
+            let mut came: Vec<PermanentId> = tonight()
+                .flat_map(|s| s.stances.iter().filter(|r| of(r.1)).map(|r| r.0))
+                .collect();
+            came.sort_unstable();
+            came.dedup();
+            let gave = came.len() as f64;
+            let asked = match (b.seats, sitters) {
+                (Some(seats), Some(sit)) => {
+                    let share = if seats.method == crate::seats::SeatMethod::Lot {
+                        (f64::from(seats.n) / sit.len().max(1) as f64).min(1.0)
+                    } else {
+                        1.0
+                    };
+                    let theirs = sit
+                        .iter()
+                        .filter(|&&p| {
+                            self.adults
+                                .binary_search_by_key(&p, |a| a.0)
+                                .is_ok_and(|i| of(self.adults[i].1))
+                        })
+                        .count();
+                    theirs as f64 * share
+                }
+                _ => {
+                    let admitted = &self.admitted_by[usize::from(b.members.code())];
+                    came.iter()
+                        .filter(|p| admitted.binary_search(p).is_ok())
+                        .count() as f64
+                }
+            };
+            total += (gave - asked) * self.evening;
+        }
+        total
+    }
 }
 
 /// What a settlement's households expect (ADR-0013 §5), for forecasting what a move would bring
@@ -64,6 +156,13 @@ pub(super) struct Forecasts {
     /// dig, if anywhere (M10b slice DX, third part): its pit cell, work, a wagon's life and what
     /// it would spare each household a year.
     pub(super) line: Option<super::way_works::PublicWay>,
+    /// Where the settlement's people could string a line of current together from a station, if
+    /// anywhere (M11a, eighth part): the home cell it runs to, its stringing, a line's life and
+    /// what light by wire would spare each household along it a year, with the station it leaves.
+    pub(super) current: Option<(PermanentId, super::way_works::PublicWay)>,
+    /// Where the settlement's people could lay a sewer together, if anywhere (ADR-0041 §3): its
+    /// head cell, its laying, its life and what it would spare each household beside it a year.
+    pub(super) sewer: Option<super::way_works::PublicWay>,
     /// What raising each building its templates name would bring, where its loss is measured
     /// (M8d slice DC).
     pub(super) raises: Vec<super::raising::PublicRaise>,
@@ -85,6 +184,12 @@ pub(super) struct Forecasts {
     /// The cases the gathering or a forum heard within memory (M7b slices BR, BS): what one
     /// weighing a forum judges it by.
     forum_cases: Vec<ForumCase>,
+    /// Those a forum would draw its sitters from (ADR-0025 §1).
+    sit_pools: SitPools,
+    /// The days the cases within memory span (`remember_days`), and each forum law in force
+    /// held for a term with the days left in it, by law id (ADR-0025 §1, M7a slice BN): what a
+    /// forum's forecast reckons its service by.
+    forum_terms: (f64, Vec<(PermanentId, f64)>),
     /// What a duty or an embargo would bring each household (M7c slice BV).
     trade: TradeForecast,
     /// What each household is owed on loans refused or left unpaid and not yet heard, and what
@@ -142,6 +247,22 @@ pub(super) struct Forecasts {
     /// What clearing middens from the water would bring each household and cost it, kcal a
     /// year, by household id (M10c slice EE, third part).
     middens: Vec<(PermanentId, f64, f64)>,
+    /// What carrying refuse to a tip would bring each household and cost it, kcal a year, by
+    /// household id (M11f, second part; ADR-0038 §3).
+    tips: Vec<(PermanentId, f64, f64)>,
+    /// What a refuse round run by law would bring each household and cost it, kcal a year, by
+    /// household id (M11f, third part; ADR-0038 §4).
+    rounds: Vec<(PermanentId, f64, f64)>,
+    /// What covering the polity's open tip would bring each household and cost it, kcal a year,
+    /// by household id (ADR-0038 §6's covering).
+    covers: Vec<(PermanentId, f64, f64)>,
+    /// What keeping the stubble for those who cannot earn the harvest wage would bring each
+    /// household and cost it, kcal a year, by household id (§8 17, fourth, slice 2).
+    stubble: Vec<(PermanentId, f64, f64)>,
+    /// Findings a year a household whose able glean on against a law keeping the stubble
+    /// expects to owe its fine for: the polity's own record, or the prior where it has none
+    /// (§8 36, thirteenth; `Population::stubble_findings_a_year`).
+    stubble_findings: f64,
 }
 
 /// What a household weighs a trade law by (M7c slice BV, ADR-0026 §1): its settlement's
@@ -348,17 +469,85 @@ impl TradeForecast {
     }
 }
 
+/// Adults a forum may draw to sit, each with their household, in id order (ADR-0025 §1).
+pub type Sitters = Vec<(PermanentId, PermanentId)>;
+
+/// Those a polity's forum would draw its sitters from (ADR-0025 §1), from every settlement it
+/// holds: the body's members, from whom a panel is drawn; the elders; and every adult, from whom
+/// a holder is named or drawn.
+#[derive(Clone, Debug, Default)]
+pub struct SitPools {
+    pub members: Sitters,
+    pub elders: Sitters,
+    pub adults: Sitters,
+    /// Who came to a gathering that decided a law within memory, and on which evening (its
+    /// stances are those who came), in order: there that evening anyway, whatever hears cases.
+    pub at_gatherings: Vec<(PermanentId, i64)>,
+}
+
+impl SitPools {
+    /// Whether `person` came to a gathering that decided a law on evening `night`.
+    fn at_gathering(&self, person: PermanentId, night: i64) -> bool {
+        self.at_gatherings.binary_search(&(person, night)).is_ok()
+    }
+}
+
 /// A case the gathering heard within memory, as one weighing a forum sees it (M7b slice BR,
 /// ADR-0025 §1): the household that brought it and the accused's, what it said it lost, kcal,
 /// whether it was found, and each stance taken (person, household, stance).
 struct ForumCase {
     /// Heard at the gathering (else by a forum).
     gathered: bool,
+    /// The forum law that heard it, if one did.
+    by: Option<PermanentId>,
+    /// Heard by one hearer alone, whose stance is no sample of how a panel or the elders would
+    /// stand.
+    alone: bool,
     accuser: PermanentId,
     accused: PermanentId,
     kcal: f64,
     found: bool,
     stances: Vec<(PermanentId, PermanentId, Stance)>,
+    /// The kind of law it was brought under, if that law is still known.
+    kind: Option<PolicyKind>,
+    /// The evening a forum would sit on it: the one after it was brought (ADR-0025 §1).
+    night: i64,
+    /// The evening it was heard: a gathering's, or a forum's sitting.
+    heard_night: i64,
+}
+
+impl ForumCase {
+    /// Which side of it household `h` stood on: 1 if it brought it, -1 if it was accused.
+    fn side(&self, h: PermanentId) -> Option<f64> {
+        if self.accuser == h {
+            Some(1.0)
+        } else if self.accused == h {
+            Some(-1.0)
+        } else {
+            None
+        }
+    }
+
+    /// The chance forum `def` would find it (backlog D): a holder `nominee` as they stood when
+    /// it was heard, or at even odds if they did not sit or a lot is yet to draw them; a panel
+    /// or the elders as those who sat stood, or at even odds where one hearer heard it alone or
+    /// nobody took a side.
+    fn chance(&self, def: &crate::forum::ForumDef, nominee: Option<PermanentId>) -> f64 {
+        let n = |s: Stance| self.stances.iter().filter(|r| r.2 == s).count() as f64;
+        let (support, oppose) = (n(Stance::Support), n(Stance::Oppose));
+        match def.seat {
+            crate::forum::ForumSeat::Holder => {
+                match nominee.and_then(|p| self.stances.iter().find(|r| r.0 == p)) {
+                    Some((_, _, Stance::Support)) => 1.0,
+                    Some((_, _, Stance::Oppose)) => 0.0,
+                    _ => 0.5,
+                }
+            }
+            _ if self.alone => 0.5,
+            _ if support + oppose > 0.0 => support / (support + oppose),
+            _ => 0.5,
+        }
+    }
 }
 
 /// What closing a source would bring a household (M6a slice BA, step four): the household, the
@@ -448,6 +637,38 @@ impl Forecasts {
                     .map_or((0.0, 0.0), |s| (s.1, s.2));
                 crate::polity::against_gain(o, gain, cost, pp)
             }
+            // Refuse carried to a tip (M11f, second part; ADR-0038 §3), as clearing middens: the
+            // share of its deaths of disease it believes a cleaner place would have spared, less
+            // its carrying.
+            // Refuse collected by law (M11f, third part; ADR-0038 §4): the carrying a law asks of it
+            // that the round spares, less its share of the round's hours paid from the store.
+            Some(PolicyKind::CollectRefuse) => {
+                let (gain, cost) = self
+                    .rounds
+                    .iter()
+                    .find(|s| s.0 == h)
+                    .map_or((0.0, 0.0), |s| (s.1, s.2));
+                crate::polity::against_gain(o, gain, cost, pp)
+            }
+            // A covered tip (ADR-0038 §6's covering), as carrying refuse there: the share of its
+            // deaths of disease it believes covering would have spared, less its share of the
+            // covering.
+            Some(PolicyKind::CoverTip) => {
+                let (gain, cost) = self
+                    .covers
+                    .iter()
+                    .find(|s| s.0 == h)
+                    .map_or((0.0, 0.0), |s| (s.1, s.2));
+                crate::polity::against_gain(o, gain, cost, pp)
+            }
+            Some(PolicyKind::RefuseToTip) => {
+                let (gain, cost) = self
+                    .tips
+                    .iter()
+                    .find(|s| s.0 == h)
+                    .map_or((0.0, 0.0), |s| (s.1, s.2));
+                crate::polity::against_gain(o, gain, cost, pp)
+            }
             // A register of the sick (M10c slice EE, second part): the share of its deaths of
             // disease it believes the register would have avoided, as food kept for it.
             Some(PolicyKind::KeepRegister) => {
@@ -498,6 +719,27 @@ impl Forecasts {
                     * o.year_need
                     / 365.0;
                 crate::polity::against_gain(o, recover, owe + home, pp)
+            }
+            // The stubble kept for those who cannot earn (§8 17, fourth, slice 2): what those who
+            // could earn the harvest wage gleaned that its own who cannot would glean in their
+            // place, less what its own who could earn gleaned. Where a finding fines (§8 20,
+            // seventh), its able may glean on and owe it instead: the fine of the findings a year
+            // its polity's record shows (§8 36, thirteenth; `STUBBLE_FINDINGS_A_YEAR` where it
+            // has none) in days of its own food, if that is the less.
+            Some(PolicyKind::KeepStubble) => {
+                let (gain, gave_up) = self
+                    .stubble
+                    .iter()
+                    .find(|s| s.0 == h)
+                    .map_or((0.0, 0.0), |s| (s.1, s.2));
+                let fine =
+                    f64::from(m.sanction.fine_days) * o.year_need / 365.0 * self.stubble_findings;
+                let cost = if m.sanction.fine_days > 0.0 {
+                    gave_up.min(fine)
+                } else {
+                    gave_up
+                };
+                crate::polity::against_gain(o, gain, cost, pp)
             }
             // A claim (M5c slice AT): what the household believes outsiders take at the places
             // it names that the claim would keep for it; it costs nothing to make.
@@ -562,14 +804,21 @@ impl Forecasts {
             // A passing place cleared together (M8b slice CQ, third part), as a bank: the food a
             // year the waiting it would spare the household could bring, less what its share of
             // the work, spread over the place's life, could.
-            Some(kind @ (PolicyKind::BuildWay | PolicyKind::BuildLine)) => {
+            Some(
+                kind @ (PolicyKind::BuildWay
+                | PolicyKind::BuildLine
+                | PolicyKind::LayCurrent
+                | PolicyKind::LaySewer),
+            ) => {
                 // A line laid together (M10b slice DX, third part) as a passing place: what it
                 // would spare the household a year against its share of the work over a wagon's
-                // life.
-                let p = if kind == PolicyKind::BuildLine {
-                    self.line.as_ref()
-                } else {
-                    self.way.as_ref()
+                // life; a line of current strung together (M11a, eighth part), over a line's.
+                let p = match kind {
+                    PolicyKind::BuildLine => self.line.as_ref(),
+                    PolicyKind::LayCurrent => self.current.as_ref().map(|c| &c.1),
+                    // A sewer laid together (ADR-0041 §3), over a sewer's life.
+                    PolicyKind::LaySewer => self.sewer.as_ref(),
+                    _ => self.way.as_ref(),
                 };
                 let Some(p) = p else {
                     return 0.0;
@@ -710,9 +959,13 @@ impl Forecasts {
             }
             // A forum (M7b slice BR): the household's own cases the gathering heard within
             // memory, heard again as the forum would hear them (a holder as they stood there, or
-            // at even odds if they did not come; a panel or the elders as those who came stood),
+            // at even odds if they did not come or a lot is yet to draw them, backlog D; a panel
+            // or the elders as those who came stood),
             // the difference in what it got back or paid, a year; and the evenings its people
-            // spent hearing cases, which they would keep.
+            // spent hearing cases, which they would keep, less those they would give sitting in
+            // the forum on the cases within memory (ADR-0025 §1).
+            // Held for a term, only over its share of the days the cases span: the gathering hears
+            // the rest once it lapses (ADR-0025 §1; research 09-02 §3.6).
             Some(PolicyKind::HearCases) => {
                 let Some(def) = policies
                     .get(usize::from(m.policy))
@@ -720,40 +973,7 @@ impl Forecasts {
                 else {
                     return 0.0;
                 };
-                let (mut net, mut evenings) = (0.0, 0usize);
-                for c in &self.forum_cases {
-                    if c.gathered {
-                        evenings += c.stances.iter().filter(|r| r.1 == h).count();
-                    }
-                    let side = if c.accuser == h {
-                        1.0
-                    } else if c.accused == h {
-                        -1.0
-                    } else {
-                        continue;
-                    };
-                    let n = |s: Stance| c.stances.iter().filter(|r| r.2 == s).count() as f64;
-                    let (support, oppose) = (n(Stance::Support), n(Stance::Oppose));
-                    let chance = match def.seat {
-                        crate::forum::ForumSeat::Holder => {
-                            match m.nominee.and_then(|p| c.stances.iter().find(|r| r.0 == p)) {
-                                Some((_, _, Stance::Support)) => 1.0,
-                                Some((_, _, Stance::Oppose)) => 0.0,
-                                _ => 0.5,
-                            }
-                        }
-                        _ if support + oppose > 0.0 => support / (support + oppose),
-                        _ => 0.5,
-                    };
-                    net += side * (chance - f64::from(u8::from(c.found))) * c.kcal;
-                }
-                net *= 365.0 / f64::from(params.crime.remember_days.max(1));
-                let kept = evenings as f64 * params.elections.w_evening / pp.w_gain.max(1e-9);
-                kept + if net >= 0.0 {
-                    crate::polity::kept_gain(o, net, pp)
-                } else {
-                    -crate::polity::levy_cost(o, -net, pp)
-                }
+                self.serves(m, policies) * self.forum_gain(m, def, h, o, params)
             }
             // A duty or an embargo (M7c slice BV): what it brings back less what it costs, a year.
             Some(PolicyKind::Duty) => {
@@ -903,6 +1123,233 @@ impl Forecasts {
             _ => crate::polity::store_gain(o, &self.belief, m.levy_share, pp),
         }
     }
+
+    /// The evenings household `h`'s people gave at the gathering hearing the cases within memory
+    /// that a forum would spare them (ADR-0025 §1): each evening one of them came to hear one,
+    /// once however many it heard, unless they came to decide a law there too.
+    fn gathered_evenings(&self, h: PermanentId) -> f64 {
+        let mut came: Vec<(PermanentId, i64)> = self
+            .forum_cases
+            .iter()
+            .filter(|c| c.gathered)
+            .flat_map(|c| {
+                c.stances
+                    .iter()
+                    .filter(|r| r.1 == h)
+                    .map(move |r| (r.0, c.heard_night))
+            })
+            .filter(|&(p, n)| !self.sit_pools.at_gathering(p, n))
+            .collect();
+        came.sort_unstable();
+        came.dedup();
+        came.len() as f64
+    }
+
+    /// The evenings household `h`'s people would give sitting in forum `def`, its holder
+    /// `nominee`, on the cases within memory (ADR-0025 §1: it sits the evening after a case is
+    /// brought, at the seat's hearth, and its sitters come): each evening one of them would sit,
+    /// once however many cases it sits on, and none they came to the gathering to decide a law,
+    /// which one evening at the hearth serves.
+    fn sitting_evenings(
+        &self,
+        def: &crate::forum::ForumDef,
+        nominee: Option<PermanentId>,
+        h: PermanentId,
+    ) -> f64 {
+        let mut sits: Vec<((PermanentId, i64), f64)> = self
+            .forum_cases
+            .iter()
+            .flat_map(|c| {
+                self.sitters_of(c, def, nominee, h)
+                    .into_iter()
+                    .map(move |(p, w)| ((p, c.night), w))
+            })
+            .collect();
+        sits.sort_unstable_by_key(|a| a.0);
+        let mut total = 0.0;
+        for group in sits.chunk_by(|a, b| a.0 == b.0) {
+            let (p, night) = group[0].0;
+            if self.sit_pools.at_gathering(p, night) {
+                continue;
+            }
+            // A panel is drawn for each case; a holder or an elder sits on every one.
+            total += if def.seat == crate::forum::ForumSeat::Panel {
+                1.0 - group.iter().map(|x| 1.0 - x.1).product::<f64>()
+            } else {
+                group.iter().map(|x| x.1).fold(0.0, f64::max)
+            };
+        }
+        total
+    }
+
+    /// Household `h`'s people who would sit in forum `def`, its holder `nominee`, to hear case
+    /// `c`, each with the chance they would (ADR-0025 §1): none where the household is party to
+    /// it, whose people never sit on it, or where the forum does not hear its kind; else its
+    /// holder (by lot, each adult at their share of the polity's); a panel's members, each at its
+    /// seats' share of those not of the two households; the elders.
+    fn sitters_of(
+        &self,
+        c: &ForumCase,
+        def: &crate::forum::ForumDef,
+        nominee: Option<PermanentId>,
+        h: PermanentId,
+    ) -> Vec<(PermanentId, f64)> {
+        if c.side(h).is_some() || !c.kind.is_some_and(|k| def.hears(k)) {
+            return Vec::new();
+        }
+        // Of every settlement the polity holds, whatever the settlement weighing it (ADR-0023 §9:
+        // their residents are its members).
+        let pools = &self.sit_pools;
+        let of = |list: &[(PermanentId, PermanentId)], w: f64| -> Vec<(PermanentId, f64)> {
+            list.iter().filter(|a| a.1 == h).map(|a| (a.0, w)).collect()
+        };
+        match def.seat {
+            crate::forum::ForumSeat::Holder => match nominee {
+                Some(n) => pools
+                    .adults
+                    .binary_search_by_key(&n, |a| a.0)
+                    .ok()
+                    .filter(|&i| pools.adults[i].1 == h)
+                    .map_or_else(Vec::new, |_| vec![(n, 1.0)]),
+                None => of(&pools.adults, 1.0 / pools.adults.len().max(1) as f64),
+            },
+            crate::forum::ForumSeat::Panel => {
+                let pool = pools
+                    .members
+                    .iter()
+                    .filter(|a| a.1 != c.accuser && a.1 != c.accused)
+                    .count();
+                of(
+                    &pools.members,
+                    (f64::from(def.panel) / pool.max(1) as f64).min(1.0),
+                )
+            }
+            crate::forum::ForumSeat::Elders => of(&pools.elders, 1.0),
+        }
+    }
+
+    /// What forum `def` of move `m` would bring household `h`, outlook `o`, against the gathering,
+    /// gain units, were it to hear every case within memory: its own cases heard again as the
+    /// forum would hear them, the difference in what it got back or paid, a year; and the
+    /// evenings its people spent hearing cases, which they would keep, less those they would give
+    /// sitting in the forum (ADR-0025 §1).
+    fn forum_gain(
+        &self,
+        m: &MoveOption,
+        def: &crate::forum::ForumDef,
+        h: PermanentId,
+        o: &Outlook,
+        params: &PeopleParams,
+    ) -> f64 {
+        let mut net = 0.0;
+        for c in &self.forum_cases {
+            let Some(side) = c.side(h) else {
+                continue;
+            };
+            let chance = c.chance(def, m.nominee);
+            net += side * (chance - f64::from(u8::from(c.found))) * c.kcal;
+        }
+        let evenings = self.gathered_evenings(h) - self.sitting_evenings(def, m.nominee, h);
+        let kept = evenings * params.elections.w_evening / params.polity.w_gain.max(1e-9);
+        kept + Self::forum_net(o, net, params)
+    }
+
+    /// The share of the days the cases within memory span that a forum of move `m` would serve
+    /// (ADR-0025 §1, M7a slice BN; research 09-02 §3.6: a term's end is its own procedure): all of
+    /// them without a term, else its term's share, after which its law lapses and the gathering
+    /// hears cases again.
+    fn serves(&self, m: &MoveOption, policies: &[crate::polity::PolicyDef]) -> f64 {
+        policies
+            .get(usize::from(m.policy))
+            .and_then(|d| d.tenure)
+            .map_or(1.0, |t| {
+                (f64::from(t.term_days) / self.forum_terms.0).min(1.0)
+            })
+    }
+
+    /// The share of the days the cases within memory span that forum law `law` in force still
+    /// serves: all of them without a term, else what is left of its term.
+    fn serving(&self, law: PermanentId) -> f64 {
+        self.forum_terms
+            .1
+            .binary_search_by_key(&law, |x| x.0)
+            .map_or(1.0, |i| {
+                (self.forum_terms.1[i].1 / self.forum_terms.0).min(1.0)
+            })
+    }
+
+    /// What a forum's difference in what a household got back (or paid) over the cases of its
+    /// within memory, kcal, is worth a year, gain units.
+    fn forum_net(o: &Outlook, net: f64, params: &PeopleParams) -> f64 {
+        let pp = &params.polity;
+        let net = net * 365.0 / f64::from(params.crime.remember_days.max(1));
+        if net >= 0.0 {
+            crate::polity::kept_gain(o, net, pp)
+        } else {
+            -crate::polity::levy_cost(o, -net, pp)
+        }
+    }
+
+    /// What putting move `m` in place of law `old` in force, of the same kind and another
+    /// template, or of the same template and another holder (a petition's), would bring
+    /// household `h`, gain units (research 09-05 §1.5: an alternative is
+    /// weighed against the policy that inaction leaves; 09-02 §3.7: institutional change for an
+    /// expected benefit): what `m` would bring less what `old` brings, `old` forecast as the move
+    /// `kept` it would be were it proposed now (as a petition weighs another holder, M4c slice
+    /// AH). A forum is weighed case by case: each of the household's cases within memory heard as
+    /// `m` would hear it, against what `old` did with it if it heard it (found it, or did not,
+    /// or left it unheard) or would have; and the household is spared the evenings its people
+    /// give sitting in `old` less those they would give sitting in `m` (ADR-0025 §1). Each is
+    /// weighed over the share of the days the cases span that it would serve, a term's or what is
+    /// left of one: the gathering hears cases once it lapses.
+    pub(super) fn replacing(
+        &self,
+        m: &MoveOption,
+        kept: &MoveOption,
+        old: PermanentId,
+        h: PermanentId,
+        policies: &[crate::polity::PolicyDef],
+        params: &PeopleParams,
+    ) -> f64 {
+        let forum = |x: &MoveOption| {
+            policies
+                .get(usize::from(x.policy))
+                .filter(|d| d.kind == PolicyKind::HearCases)
+                .and_then(|d| d.forum.as_ref())
+        };
+        let (Some(new), Some(was)) = (forum(m), forum(kept)) else {
+            return self.gain(m, h, policies, params) - self.gain(kept, h, policies, params);
+        };
+        let Ok(i) = self.outlooks.binary_search_by_key(&h, |o| o.0) else {
+            return 0.0;
+        };
+        // The evenings the one in force asks of the household's people to sit, less those the
+        // new one would (ADR-0025 §1).
+        let spared =
+            self.sitting_evenings(was, kept.nominee, h) - self.sitting_evenings(new, m.nominee, h);
+        let mut net = 0.0;
+        for c in &self.forum_cases {
+            let Some(side) = c.side(h) else {
+                continue;
+            };
+            let before = if c.by == Some(old) {
+                f64::from(u8::from(c.found))
+            } else {
+                c.chance(was, kept.nominee)
+            };
+            net += side * (c.chance(new, m.nominee) - before) * c.kcal;
+        }
+        let w = params.elections.w_evening / params.polity.w_gain.max(1e-9);
+        let both = spared * w + Self::forum_net(&self.outlooks[i].1, net, params);
+        // Over the days the cases span: while both would serve, the one against the other; then
+        // whichever serves the longer, against the gathering that hears cases once it lapses
+        // (ADR-0025 §1; research 09-02 §3.6).
+        let (s_new, s_old) = (self.serves(m, policies), self.serving(old));
+        let o = &self.outlooks[i].1;
+        let lo = s_new.min(s_old);
+        lo * both + (s_new - lo) * self.forum_gain(m, new, h, o, params)
+            - (s_old - lo) * self.forum_gain(kept, was, h, o, params)
+    }
 }
 
 /// Purpose tag for a deliberator's draw among moves.
@@ -1012,6 +1459,8 @@ impl Population {
         // Households tell their members of gatherings ahead, and those short of food who find
         // the common store empty hold it against it (M4c slice AE).
         self.word_day(ctx);
+        // A crop no one is left to reap is left to be gleaned once it is ripe (research 08-22).
+        self.crops_left_standing(ctx);
         // Those who hold news of sickness tally the sources they know (M6a slice BA).
         self.suspicion_day(ctx);
         self.grieve_empty_stores(ctx);
@@ -1029,12 +1478,24 @@ impl Population {
             {
                 self.polities[pi].reviewed = day;
                 self.review(ctx, pi);
+                // Whether a fault of its sewers it has learned of is worth mending under the law
+                // that laid it (ADR-0044 §5).
+                self.sewer_reviews(ctx, pi);
+                // And whether its wells want relining or a lid and curb, under the law that dug
+                // them (backlog D; ADR-0021 §7).
+                self.public_well_reviews(ctx, pi);
+                // And whether a passing place has grown over, under the law that cleared it
+                // (backlog D, fourteenth item; ADR-0029 §6).
+                self.way_keeping_reviews(ctx, pi);
                 // Whether anyone bound by a law a limit forbids challenges it (M7b slice BT).
                 self.weigh_challenges(ctx, pi);
                 // Whether a member of an organization brings a breach of its privilege (M7c
                 // slice BX).
                 self.weigh_breaches(ctx, pi);
                 self.weigh_plan_cases(ctx, pi);
+                // Whether someone who saw the stubble gleaned against its law brings it (§8 19,
+                // seventh, slice 2).
+                self.weigh_stubble_cases(ctx, pi);
                 // Whether a creditor brings a loan refused or left unpaid (M7d slice CB).
                 self.weigh_debts(ctx, pi);
                 // Whether a household that found false notes brings their passer (M10d slice
@@ -1049,36 +1510,72 @@ impl Population {
                 self.seek_terms(ctx, pi);
             }
         }
+        // Forums sit this evening on the cases now before them (ADR-0025 §1).
+        self.sit_forums(ctx);
     }
 
     /// Who may not be named or drawn for office template `policy` of polity `pi` on `day` (M7a
     /// slice BN, ADR-0024 §2): the holder of its last term, once that term has ended, where the
     /// template does not let them serve again.
+    /// The law in force that a new law of template `policy` (of kind `kind`) takes the place of
+    /// when passed: for a mint, the mint in force of other terms (M7d slice CE4b: pieces already
+    /// struck keep their weight); for every other kind, none. The same template is never proposed
+    /// while it is in force.
+    fn replaced_by(&self, pi: usize, kind: PolicyKind, policy: u16) -> Option<PermanentId> {
+        if kind != PolicyKind::Mint {
+            return None;
+        }
+        self.polities[pi]
+            .laws
+            .iter()
+            .find(|l| {
+                l.kind == PolicyKind::Mint && l.status == LawStatus::InForce && l.policy != policy
+            })
+            .map(|l| l.id)
+    }
+
+    /// [`Population::replaced_by`]: for tests.
+    #[doc(hidden)]
+    pub fn replaced_by_for_tests(
+        &self,
+        pi: usize,
+        kind: PolicyKind,
+        policy: u16,
+    ) -> Option<PermanentId> {
+        self.replaced_by(pi, kind, policy)
+    }
+
+    /// Who may not hold office under template `policy` of polity `pi` next, where `def` does not
+    /// renew (M7a slice BN): the holder of its latest law held for a term, while that term runs
+    /// as well as once it has ended, so that a second law under the same template (a petition's
+    /// for another holder, say) cannot draw or name the one holding it again and run their
+    /// tenure on past a term.
     fn term_barred(
         &self,
         pi: usize,
         policy: u16,
-        day: i64,
         def: &crate::polity::PolicyDef,
     ) -> Option<PermanentId> {
         if def.tenure.is_none_or(|t| t.renewable) {
             return None;
         }
         let p = &self.polities[pi];
-        let (term, holder) = p
-            .laws
+        p.laws
             .iter()
             .rev()
             .filter(|l| l.policy == policy)
-            .find_map(|l| Some((p.term_of(l.id)?, l.holder?)))?;
-        (term.until <= day).then_some(holder)
+            .find_map(|l| {
+                p.term_of(l.id)?;
+                l.holder
+            })
     }
 
     /// Office law `law_id` of polity `pi` passed, and its template holds it for a term (M7a slice
     /// BN, ADR-0024 §2): its term runs from today. Filled by lot, those who stood for it at the
     /// gathering are those who put their names in (a design prior: wanting the office kept is
-    /// taken as willingness to keep it), less any its last term bars and any keeping the watch
-    /// already; a lot keyed by the law draws one. With nobody to draw, the law lapses and the
+    /// taken as willingness to keep it), less any its last term bars, the one the last law under
+    /// its template named if they were removed (recalled, or put out by another holder's law),
+    /// and any keeping the watch already; a lot keyed by the law draws one. With nobody to draw, the law lapses and the
     /// chronicle says so.
     fn fill_term(&mut self, ctx: &mut Ctx, pi: usize, law_id: PermanentId) {
         let day = ctx.now.day_index();
@@ -1091,14 +1588,28 @@ impl Population {
         };
         let mut pool = 0;
         if tenure.by_lot {
-            let barred = self.term_barred(pi, law.policy, day, def);
+            let barred = self.term_barred(pi, law.policy, def);
+            // And the one the last law under this template named, if it was removed rather than
+            // served out (§8 21, tenth; research 09-02 §8.6: removal before the term): ended by a
+            // recall, or put out by another holder's law. Barred from this lot only.
+            let removed = self.polities[pi]
+                .laws
+                .iter()
+                .rev()
+                .filter(|l| l.policy == law.policy && l.id != law_id)
+                .find(|l| {
+                    !matches!(l.status, LawStatus::Proposed | LawStatus::Rejected)
+                        && l.decided.is_some()
+                })
+                .filter(|l| l.status == LawStatus::Superseded)
+                .and_then(|l| l.holder);
             let watching: Vec<PermanentId> = self.polities[pi].watchers().map(|w| w.0).collect();
             let names: Vec<PermanentId> = law
                 .stances
                 .iter()
                 .filter(|r| r.stance == crate::polity::Stance::Support)
                 .map(|r| r.person)
-                .filter(|&p| Some(p) != barred && !watching.contains(&p))
+                .filter(|&p| Some(p) != barred && Some(p) != removed && !watching.contains(&p))
                 .filter(|&p| self.person(p).is_some())
                 // Who may hold it must know what it asks (M10c slice EE, second part).
                 .filter(|&p| {
@@ -1167,6 +1678,61 @@ impl Population {
     /// For tests: office law `law_id` of polity `pi`, passed, has its term filled.
     pub fn fill_term_for_tests(&mut self, ctx: &mut Ctx, pi: usize, law_id: PermanentId) {
         self.fill_term(ctx, pi, law_id);
+    }
+
+    /// Whom `deliberator` would name to hear the cases under forum template `policy` of polity
+    /// `pi` (M7b slice BR), its adults `adults`: `Some(Some(holder))` for a forum of one holder,
+    /// the adult they regard most, themselves at full regard; `Some(None)` where nobody is named
+    /// (a panel, the elders, or a holder a lot draws once the law passes, backlog D); `None` where
+    /// nobody may be. A holder held for a term the template does not renew is not named again
+    /// at once (backlog D, as a keeper of the store, M7a slice BN).
+    fn hearer_nominee(
+        &self,
+        ctx: &Ctx,
+        pi: usize,
+        policy: u16,
+        deliberator: PermanentId,
+        adults: &[(PermanentId, PermanentId)],
+    ) -> Option<Option<PermanentId>> {
+        let def = ctx.catalog.policies.get(usize::from(policy))?;
+        let holder = def
+            .forum
+            .as_ref()
+            .is_some_and(|f| f.seat == crate::forum::ForumSeat::Holder);
+        if !holder || def.tenure.is_some_and(|t| t.by_lot) {
+            return Some(None);
+        }
+        let (day, tp) = (ctx.now.day_index(), &ctx.params.ties);
+        let barred = self.term_barred(pi, policy, def);
+        adults
+            .iter()
+            .map(|&(c, _)| c)
+            .filter(|&c| Some(c) != barred)
+            .map(|c| {
+                let r = if c == deliberator {
+                    1.0
+                } else {
+                    self.ties.regard(deliberator, c, day, tp).clamp(0.0, 1.0)
+                };
+                (r, c)
+            })
+            .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)))
+            .map(|(_, c)| Some(c))
+    }
+
+    /// For tests: whom `deliberator` of settlement `settlement` would name to hear cases under
+    /// forum template `policy`, as [`Population::hearer_nominee`] says.
+    #[doc(hidden)]
+    pub fn hearer_nominee_for_tests(
+        &self,
+        ctx: &Ctx,
+        settlement: PermanentId,
+        policy: u16,
+        deliberator: PermanentId,
+    ) -> Option<Option<PermanentId>> {
+        let pi = self.polity_of(settlement)?;
+        let adults = self.members_of(settlement, ctx.now, ctx.params);
+        self.hearer_nominee(ctx, pi, policy, deliberator, &adults)
     }
 
     /// A law that names someone lapses when they die or leave the settlement: the store they
@@ -1618,6 +2184,44 @@ impl Population {
         (who, cells)
     }
 
+    /// The closings of sources of water polity `pi` has in force whose source nobody of its
+    /// households holds sickens any longer, from their own tally (backlog D; ADR-0021 §7): each
+    /// closing law with its source's cell, in cell order.
+    fn unsuspected_closings(&self, pi: usize) -> Vec<(PermanentId, u32)> {
+        let polity = &self.polities[pi];
+        if polity.closed.is_empty() {
+            return Vec::new();
+        }
+        let suspected: Vec<crate::uses::Place> = self
+            .word
+            .suspicions
+            .iter()
+            .filter(|s| {
+                self.person(s.holder)
+                    .and_then(|p| self.household(p.household))
+                    .is_some_and(|x| polity.holds(x.settlement))
+            })
+            .map(|s| s.source)
+            .collect();
+        polity
+            .closed_now()
+            .into_iter()
+            .filter_map(|(place, law)| match place {
+                crate::uses::Place::Source(cell) if !suspected.contains(&place) => {
+                    Some((law, cell))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The closings polity `pi` has in force whose source nobody of it suspects any longer, each
+    /// law with its source's cell: for tests.
+    #[doc(hidden)]
+    pub fn unsuspected_closings_for_tests(&self, pi: usize) -> Vec<(PermanentId, u32)> {
+        self.unsuspected_closings(pi)
+    }
+
     /// When polity `pi`'s custom was taken from the gathering, while its new body is founding
     /// (M4c slice AI, step two): within `founding_days` of a version seized rather than amended.
     pub(super) fn founding_since(&self, ctx: &Ctx, pi: usize) -> Option<SimTime> {
@@ -1702,6 +2306,10 @@ impl Population {
         self.with_way(ctx, &mut fc, way, households);
         let line = self.public_line(ctx, settlement, households);
         self.with_line(ctx, &mut fc, line, households);
+        let current = self.public_current(ctx, settlement, households);
+        self.with_current(ctx, &mut fc, current, households);
+        let sewer = self.public_sewer(ctx, settlement, households);
+        self.with_sewer(ctx, &mut fc, sewer, households);
         let raises = self.public_raises(ctx, pi, households);
         self.with_raises(ctx, &mut fc, raises, households);
         fc
@@ -1724,6 +2332,44 @@ impl Population {
                 .collect();
         }
         fc.line = line;
+    }
+
+    /// Adds to forecasts `fc` the line of current `current` the settlement's people could string
+    /// together (M11a, eighth part), with what an hour of each household's work brings it if it
+    /// was not reckoned already.
+    fn with_current(
+        &self,
+        ctx: &Ctx,
+        fc: &mut Forecasts,
+        current: Option<(PermanentId, super::way_works::PublicWay)>,
+        households: &[PermanentId],
+    ) {
+        if current.is_some() && fc.hour_kcal.is_empty() {
+            fc.hour_kcal = households
+                .iter()
+                .filter_map(|&h| Some((h, self.hour_kcal(ctx, self.household(h)?))))
+                .collect();
+        }
+        fc.current = current;
+    }
+
+    /// Adds to forecasts `fc` the sewer `sewer` the settlement's people could lay together
+    /// (ADR-0041 §3), with what an hour of each household's work brings it if it was not reckoned
+    /// already.
+    fn with_sewer(
+        &self,
+        ctx: &Ctx,
+        fc: &mut Forecasts,
+        sewer: Option<super::way_works::PublicWay>,
+        households: &[PermanentId],
+    ) {
+        if sewer.is_some() && fc.hour_kcal.is_empty() {
+            fc.hour_kcal = households
+                .iter()
+                .filter_map(|&h| Some((h, self.hour_kcal(ctx, self.household(h)?))))
+                .collect();
+        }
+        fc.sewer = sewer;
     }
 
     /// Adds to forecasts `fc` the passing place `way` the settlement's people could clear
@@ -1875,6 +2521,13 @@ impl Population {
         };
         let worn = self.worn_bank(ctx, pi, households.len());
         let rules = self.rule_forecasts(ctx, pi, households);
+        let stubble = self.stubble_forecasts(ctx, households);
+        // The record is read only where the stubble law weighs at all.
+        let stubble_findings = if stubble.is_empty() {
+            super::stubble::STUBBLE_FINDINGS_A_YEAR
+        } else {
+            self.stubble_findings_a_year(pi)
+        };
         Forecasts {
             outlooks,
             belief,
@@ -1903,6 +2556,8 @@ impl Population {
             worn,
             way: None,
             line: None,
+            current: None,
+            sewer: None,
             raises: Vec::new(),
             plans: Vec::new(),
             enclosure: None,
@@ -1932,6 +2587,53 @@ impl Population {
                 kcal / (households.len() + theirs).max(1) as f64
             }),
             forum_cases: self.forum_cases(ctx, pi),
+            forum_terms: {
+                let polity = &self.polities[pi];
+                let day = ctx.now.day_index();
+                let mut left: Vec<(PermanentId, f64)> = polity
+                    .laws
+                    .iter()
+                    .filter(|l| l.kind == PolicyKind::HearCases && l.status == LawStatus::InForce)
+                    .filter_map(|l| Some((l.id, (polity.term_of(l.id)?.until - day).max(0) as f64)))
+                    .collect();
+                left.sort_unstable_by_key(|x| x.0);
+                (f64::from(ctx.params.crime.remember_days.max(1)), left)
+            },
+            sit_pools: if ctx
+                .catalog
+                .policies
+                .iter()
+                .any(|d| d.kind == PolicyKind::HearCases)
+            {
+                let members = self.body_members(&ctx.land.fields, pi, ctx.now, ctx.params);
+                let adults = self.members_of_polity(pi, ctx.now, ctx.params);
+                let elders = self.admitted(
+                    crate::polity::Membership::Elders,
+                    &adults,
+                    &ctx.land.fields,
+                    ctx.now,
+                    ctx.params,
+                );
+                // Decided at the midnight after the evening it met.
+                let since = ctx.now.day_index() - i64::from(ctx.params.crime.remember_days) - 1;
+                let mut at_gatherings: Vec<(PermanentId, i64)> = self.polities[pi]
+                    .laws
+                    .iter()
+                    .filter_map(|l| Some((l, l.decided?.day_index() - 1)))
+                    .filter(|&(_, n)| n >= since)
+                    .flat_map(|(l, n)| l.stances.iter().map(move |r| (r.person, n)))
+                    .collect();
+                at_gatherings.sort_unstable();
+                at_gatherings.dedup();
+                SitPools {
+                    members,
+                    elders,
+                    adults,
+                    at_gatherings,
+                }
+            } else {
+                SitPools::default()
+            },
             trade: self.trade_forecast(ctx, pi, households),
             debts: self.debt_stakes(ctx, households, false),
             bearers: self.debt_stakes(ctx, households, true),
@@ -1952,6 +2654,11 @@ impl Population {
             keep_apart: self.keep_apart_forecasts(ctx, households, adults),
             registers: self.register_forecasts(ctx, households),
             middens: self.middens_forecasts(ctx, households),
+            tips: self.tips_forecasts(ctx, households),
+            rounds: self.rounds_forecasts(ctx, households),
+            covers: self.cover_forecasts(ctx, pi, households),
+            stubble,
+            stubble_findings,
             adults: {
                 let mut a = adults.to_vec();
                 a.sort_unstable();
@@ -1988,6 +2695,16 @@ impl Population {
             })
             .map(|c| ForumCase {
                 gathered: c.forum.is_none(),
+                by: c.forum,
+                alone: c.forum.is_some_and(|f| {
+                    polity
+                        .laws
+                        .iter()
+                        .find(|l| l.id == f)
+                        .and_then(|l| ctx.catalog.policies.get(usize::from(l.policy)))
+                        .and_then(|d| d.forum.as_ref())
+                        .is_some_and(|d| d.seat == crate::forum::ForumSeat::Holder)
+                }),
                 accuser: c.accuser,
                 accused: c.accused_household,
                 kcal: f64::from(c.kcal),
@@ -1997,6 +2714,10 @@ impl Population {
                     .iter()
                     .map(|r| (r.person, r.household, r.stance))
                     .collect(),
+                kind: polity.laws.iter().find(|l| l.id == c.law).map(|l| l.kind),
+                night: c.opened + 1,
+                // Heard at the midnight after the evening it sat.
+                heard_night: c.heard.map_or(c.opened, |t| t.day_index() - 1),
             })
             .collect()
     }
@@ -2019,7 +2740,12 @@ impl Population {
         households: &[PermanentId],
         adults: &[(PermanentId, PermanentId)],
     ) -> Vec<(u32, Vec<ClosureForecast>)> {
-        let (_, cells) = self.suspecting(pi, adults);
+        // And the sources of closings nobody suspects any longer, whose end is weighed as their
+        // closing was, turned about (backlog D).
+        let (_, mut cells) = self.suspecting(pi, adults);
+        cells.extend(self.unsuspected_closings(pi).into_iter().map(|c| c.1));
+        cells.sort_unstable();
+        cells.dedup();
         if cells.is_empty() {
             return Vec::new();
         }
@@ -2039,7 +2765,7 @@ impl Population {
                     .filter(|s| self.homes.contains_key(s))
                     .unwrap_or(x.id);
                 let home = self.homes.get(&key);
-                let o = self.water_source_among(ctx, home, Some((x, false)), &|_| false)?;
+                let o = self.water_source_among(ctx, home, Some((x, false)), None, &|_| false)?;
                 Some((h, x, home, o))
             })
             .collect();
@@ -2052,7 +2778,9 @@ impl Population {
                     .filter(|d| d.3.cell == cell)
                     .filter_map(|&(h, x, home, o)| {
                         let other =
-                            self.water_source_among(ctx, home, Some((x, false)), &|c| c == cell)?;
+                            self.water_source_among(ctx, home, Some((x, false)), None, &|c| {
+                                c == cell
+                            })?;
                         let kcal = self.hour_kcal(ctx, x);
                         let loads = x.members.len() as f64 * x.water_use(&params.household) / carry;
                         let walked = (trip(&other) - trip(&o)).max(0.0) / 60.0 * loads * window;
@@ -2079,9 +2807,26 @@ impl Population {
     }
 
     /// A closing of a source of water (M6a slice BA, step four), in words that name the source
-    /// as its people know it: "the closing of Wren's household's well: nobody may draw there".
-    /// None for any other law, or one whose source is not recorded.
+    /// as its people know it: "the closing of Wren's household's well: nobody may draw there",
+    /// and an end to one likewise (backlog D). None for any other law, or one whose source is
+    /// not recorded.
     pub(super) fn closing_words(&self, ctx: &Ctx, pi: usize, law: &Law) -> Option<String> {
+        // An end to a closing names its source too (backlog D): "an end to the closing of Wren's
+        // household's well: people may draw there again".
+        if law.kind == PolicyKind::Repeal {
+            let ended = self.polities[pi]
+                .laws
+                .iter()
+                .find(|l| Some(l.id) == law.ends)?;
+            if ended.kind != PolicyKind::CloseSource {
+                return None;
+            }
+            let source = self.polities[pi].closure_of(ended.id)?;
+            return Some(format!(
+                "an end to the closing of {}: people may draw there again",
+                self.source_words(ctx, source)
+            ));
+        }
         if law.kind != PolicyKind::CloseSource {
             return None;
         }
@@ -2162,6 +2907,43 @@ impl Population {
                 l.compliance.broken_unaware += 1;
             }
         }
+    }
+
+    /// Whether polity `pi` faces cases waiting (M7b slice BR, ADR-0025 §1): what a forum answers.
+    /// A case one of its households brought went unheard, or was not found, within memory; or a
+    /// grievance against the forum in force is unresolved. While a forum is in force, only a case
+    /// decided since it came into force counts: one the gathering left before it was answered by
+    /// enacting it, and no forum in its place would hear it again. Before, such a case kept the
+    /// issue open for all its memory, and every other forum a template offers was put forward in
+    /// place of the one in force week after week (homelab run 64, notables' gate: 38 laws passed in
+    /// two years, one case left unheard by a thin gathering).
+    fn cases_waiting(&self, ctx: &Ctx, pi: usize) -> bool {
+        let day = ctx.now.day_index();
+        let settlement = self.polities[pi].settlement;
+        let remember = day - i64::from(ctx.params.crime.remember_days);
+        let forum = self.polities[pi].forum(&ctx.catalog.policies).map(|f| f.0);
+        let since = forum.and_then(|f| f.decided).map(SimTime::day_index);
+        self.order.cases.iter().any(|c| {
+            c.settlement == settlement
+                && c.opened >= remember
+                && matches!(
+                    c.stage,
+                    crate::crime::CaseStage::Unheard | crate::crime::CaseStage::NotFound
+                )
+                && since.is_none_or(|s| c.heard.map_or(c.opened, SimTime::day_index) >= s)
+        }) || forum.is_some_and(|f| {
+            self.word
+                .grievances
+                .iter()
+                .any(|g| g.blamed == Blamed::Forum(f.id) && g.unresolved_days > 0.0)
+        })
+    }
+
+    /// [`Population::cases_waiting`] for the polity of settlement `settlement`: for tests.
+    #[doc(hidden)]
+    pub fn cases_waiting_for_tests(&self, ctx: &Ctx, settlement: PermanentId) -> bool {
+        self.polity_of(settlement)
+            .is_some_and(|pi| self.cases_waiting(ctx, pi))
     }
 
     /// Settlement `settlement`'s polity reviews its issues now, as on its review day: for tests.
@@ -2285,6 +3067,70 @@ impl Population {
             .collect()
     }
 
+    /// Those a forum of settlement `settlement` would draw its sitters from, as its forecast reckons
+    /// them (ADR-0025 §1): for tests.
+    #[doc(hidden)]
+    pub fn sit_pools_for_tests(&self, ctx: &Ctx, settlement: PermanentId) -> SitPools {
+        let Some(pi) = self.polity_of(settlement) else {
+            return Default::default();
+        };
+        let mut households: Vec<PermanentId> = self
+            .households
+            .iter()
+            .filter(|(_, x)| self.polities[pi].holds(x.settlement) && !x.members.is_empty())
+            .map(|(_, x)| x.id)
+            .collect();
+        households.sort_unstable();
+        let adults = self.members_of_polity(pi, ctx.now, ctx.params);
+        self.forecasts(ctx, pi, &households, &adults).sit_pools
+    }
+
+    /// What a forum of catalog index `policy`, its holder `nominee`, would bring each household of
+    /// the polity of settlement `settlement`, gain units, as its review would forecast it (M7b
+    /// slice BR): for tests.
+    #[doc(hidden)]
+    pub fn forum_gains_for_tests(
+        &self,
+        ctx: &Ctx,
+        settlement: PermanentId,
+        policy: u16,
+        nominee: Option<PermanentId>,
+    ) -> Vec<(PermanentId, f64)> {
+        let Some(pi) = self.polity_of(settlement) else {
+            return Vec::new();
+        };
+        let mut households: Vec<PermanentId> = self
+            .households
+            .iter()
+            .filter(|(_, x)| self.polities[pi].holds(x.settlement) && !x.members.is_empty())
+            .map(|(_, x)| x.id)
+            .collect();
+        households.sort_unstable();
+        // The settlement's adults, as the review passes them.
+        let adults = self.members_of(settlement, ctx.now, ctx.params);
+        let fc = self.forecasts(ctx, pi, &households, &adults);
+        let m = MoveOption {
+            policy,
+            levy_share: 0.0,
+            issue: IssueKind::CasesWaiting,
+            nominee,
+            sanction: Default::default(),
+            hours: (0, 0),
+            body: None,
+            ends: None,
+            site: None,
+            target: None,
+            own_gain: 0.0,
+            followers_gain: 0.0,
+            support: 0.5,
+        };
+        let policies = &ctx.catalog.policies;
+        households
+            .iter()
+            .map(|&h| (h, fc.gain(&m, h, policies, ctx.params)))
+            .collect()
+    }
+
     /// What the rule for building of catalog index `policy` would bring each household of
     /// settlement `settlement`, points, as its members would weigh it at the gathering (M8d slice
     /// DB): for tests.
@@ -2329,6 +3175,56 @@ impl Population {
                 (
                     h,
                     pp.w_gain * fc.gain(&m, h, &ctx.catalog.policies, ctx.params),
+                )
+            })
+            .collect()
+    }
+
+    /// What an amendment of the custom to body `b`, put by `sponsor`, would bring each household
+    /// of settlement `settlement`, points: as the review sets down each one's stake, from the
+    /// decisions its own members saw (M4c slice AF), and as `sponsor` reckons it, from those they
+    /// saw: for tests.
+    #[doc(hidden)]
+    pub fn amendment_stakes_for_tests(
+        &self,
+        ctx: &Ctx,
+        settlement: PermanentId,
+        sponsor: PermanentId,
+        b: &Body,
+    ) -> Vec<(PermanentId, f64, f64)> {
+        let Some(pi) = self.polity_of(settlement) else {
+            return Vec::new();
+        };
+        let mut households: Vec<PermanentId> = self
+            .households
+            .iter()
+            .filter(|(_, x)| self.polities[pi].holds(x.settlement) && !x.members.is_empty())
+            .map(|(_, x)| x.id)
+            .collect();
+        households.sort_unstable();
+        let decisions = self.decisions_seen(ctx, pi);
+        let pp = &ctx.params.polity;
+        let seen_by = |seen: &dyn Fn(PermanentId, PermanentId) -> bool| -> Vec<Seen> {
+            decisions
+                .iter()
+                .filter(|s| s.stances.iter().any(|r| seen(r.0, r.1)))
+                .map(|s| Seen {
+                    stances: s.stances.clone(),
+                    passed: s.passed,
+                    gathered: s.gathered,
+                    night: s.night,
+                })
+                .collect()
+        };
+        let by_sponsor = seen_by(&|p, _| p == sponsor);
+        households
+            .iter()
+            .map(|&h| {
+                let own = seen_by(&|_, hh| hh == h);
+                (
+                    h,
+                    pp.w_gain * self.body_gain(ctx, pi, b, sponsor, &[h], &own),
+                    pp.w_gain * self.body_gain(ctx, pi, b, sponsor, &[h], &by_sponsor),
                 )
             })
             .collect()
@@ -2554,6 +3450,20 @@ impl Population {
     /// them). Only decisions the present custom made count: a change of custom is judged by how
     /// the custom it would replace has decided, so a newly amended custom is not undone on the
     /// strength of what an older one did (that let two camps toggle the custom week by week).
+    /// The decisions polity `pi`'s gatherings and forums made that are seen (`decisions_seen`):
+    /// each as whether it passed and who took which stance, by person and household: for tests.
+    #[doc(hidden)]
+    pub fn decisions_seen_for_tests(
+        &self,
+        ctx: &Ctx,
+        pi: usize,
+    ) -> Vec<(bool, Vec<(PermanentId, PermanentId)>)> {
+        self.decisions_seen(ctx, pi)
+            .into_iter()
+            .map(|s| (s.passed, s.stances.iter().map(|r| (r.0, r.1)).collect()))
+            .collect()
+    }
+
     pub(super) fn decisions_seen(&self, ctx: &Ctx, pi: usize) -> Vec<Seen> {
         let pp = &ctx.params.polity;
         let day = ctx.now.day_index();
@@ -2577,21 +3487,68 @@ impl Population {
                     .map(|r| (r.person, r.household, r.stance, f64::from(r.gain)))
                     .collect(),
                 passed: l.outcome == Some(Outcome::Passed),
+                gathered: true,
+                night: l.decided.map_or(0, |t| t.day_index() - 1),
             })
             .collect();
+        // A case decided under the present custom but past memory stays seen by a household that
+        // keeps its finding written and has a reader in it (ADR-0025's "Writing arrives"; plan §9
+        // of 2026-11-19): for it alone, by the stances its own people took.
+        let reading = Self::letter_technique(ctx.catalog, crate::params::Behavior::Read);
+        let keepers = |case: u32| -> Vec<PermanentId> {
+            let Some(t) = reading else {
+                return Vec::new();
+            };
+            let mut out: Vec<PermanentId> = self
+                .order
+                .written
+                .iter()
+                .filter(|w| w.case == case)
+                .filter(|w| {
+                    self.household(w.holder).is_some_and(|x| {
+                        x.members
+                            .iter()
+                            .any(|&m| self.person(m).is_some_and(|p| p.knows(t)))
+                    })
+                })
+                .map(|w| w.holder)
+                .collect();
+            out.sort_unstable();
+            out.dedup();
+            out
+        };
         decisions.extend(
             self.order
                 .cases
                 .iter()
-                .filter(|c| recent(c.heard) && !c.stances.is_empty())
+                .filter(|c| !c.stances.is_empty())
+                .filter(|c| c.heard.is_some_and(|t| t >= custom_since))
                 .filter(|c| polity.laws.iter().any(|l| l.id == c.law))
-                .map(|c| Seen {
-                    stances: c
+                .filter_map(|c| {
+                    let kept = if recent(c.heard) {
+                        None
+                    } else {
+                        let k = keepers(c.id);
+                        if k.is_empty() {
+                            return None;
+                        }
+                        Some(k)
+                    };
+                    let stances: Vec<(PermanentId, PermanentId, Stance, f64)> = c
                         .stances
                         .iter()
+                        .filter(|r| {
+                            kept.as_ref()
+                                .is_none_or(|k| k.binary_search(&r.household).is_ok())
+                        })
                         .map(|r| (r.person, r.household, r.stance, f64::from(r.stake)))
-                        .collect(),
-                    passed: c.stage == crate::crime::CaseStage::Found,
+                        .collect();
+                    (!stances.is_empty()).then(|| Seen {
+                        stances,
+                        passed: c.stage == crate::crime::CaseStage::Found,
+                        gathered: c.forum.is_none(),
+                        night: c.heard.map_or(0, |t| t.day_index() - 1),
+                    })
                 }),
         );
         decisions
@@ -2600,7 +3557,8 @@ impl Population {
     /// What body `b` would have brought households `households` from `decisions`, summed (research
     /// 09-02 §3.7, 09-05 §1.2: a rule is judged by how it would have decided what was seen): each
     /// decision one of them was at that `b`, admitting those it admits now, would have turned the
-    /// other way, at that household's stake in it (M4c slice AI: a faction's program).
+    /// other way, at that household's stake in it, and the evenings it would spare them or ask
+    /// of them against the custom in force ([`Evenings`]) (M4c slice AI: a faction's program).
     pub(super) fn body_gain(
         &self,
         ctx: &Ctx,
@@ -2614,75 +3572,73 @@ impl Population {
         let pp = &params.polity;
         let settlement = self.polities[pi].settlement;
         let adults = self.members_of(settlement, now, params);
-        let admitted: Vec<PermanentId> = self
-            .admitted(b.members, &adults, &ctx.land.fields, now, params)
-            .into_iter()
-            .map(|a| a.0)
+        let admitted_by: Vec<Vec<PermanentId>> = Membership::ALL
+            .iter()
+            .map(|&m| {
+                self.admitted(m, &adults, &ctx.land.fields, now, params)
+                    .into_iter()
+                    .map(|a| a.0)
+                    .collect()
+            })
             .collect();
+        let admitted = &admitted_by[usize::from(b.members.code())];
         // A council is judged by those its sponsor expects would sit (M7a slice BO).
         let sitters = b.seats.map(|seats| {
-            let electorate: Vec<PermanentId> = self
-                .admitted(seats.electorate, &adults, &ctx.land.fields, now, params)
-                .into_iter()
-                .map(|a| a.0)
-                .collect();
+            let electorate = &admitted_by[usize::from(seats.electorate.code())];
             (
                 seats,
-                self.forecast_sitters(ctx, pi, &seats, &electorate, sponsor),
+                self.forecast_sitters(ctx, pi, &seats, electorate, sponsor),
             )
         });
-        decisions
-            .iter()
-            .map(|s| {
-                if let Some((seats, sit)) = &sitters {
-                    let stances: Vec<(PermanentId, Stance)> =
-                        s.stances.iter().map(|r| (r.0, r.2)).collect();
-                    // The evenings it would have saved them (ADR-0024 §6, M7a slice BQ): each of
-                    // their people who came who would not sit.
-                    let saved = s
-                        .stances
-                        .iter()
-                        .filter(|r| households.contains(&r.1) && sit.binary_search(&r.0).is_err())
-                        .count() as f64
-                        * params.elections.w_evening
-                        / pp.w_gain.max(1e-9);
-                    let now_passes = super::elections::council_would_pass(b, seats, sit, &stances);
+        // The evenings it would spare them or ask of them, against the custom in force (ADR-0024
+        // §6, M7a slice BQ).
+        let evenings = Evenings {
+            admitted_by: &admitted_by,
+            current: self.polities[pi].body,
+            adults: &adults,
+            evening: params.elections.w_evening / pp.w_gain.max(1e-9),
+        };
+        let theirs = |h: PermanentId| households.contains(&h);
+        let saved = evenings.spared_nights(
+            &decisions.iter().collect::<Vec<_>>(),
+            b,
+            sitters.as_ref().map(|x| x.1.as_slice()),
+            &theirs,
+        );
+        saved
+            + decisions
+                .iter()
+                .map(|s| {
+                    let now_passes = if let Some((seats, sit)) = &sitters {
+                        let stances: Vec<(PermanentId, Stance)> =
+                            s.stances.iter().map(|r| (r.0, r.2)).collect();
+                        super::elections::council_would_pass(b, seats, sit, &stances)
+                    } else {
+                        let (mut present, mut support, mut oppose) = (0, 0, 0);
+                        for &(p, _, stance, _) in &s.stances {
+                            if admitted.binary_search(&p).is_err() {
+                                continue;
+                            }
+                            present += 1;
+                            match stance {
+                                Stance::Support => support += 1,
+                                Stance::Oppose => oppose += 1,
+                                Stance::Abstain => {}
+                            }
+                        }
+                        b.decide(admitted.len() as u32, present, support, oppose) == Outcome::Passed
+                    };
                     if now_passes == s.passed {
-                        return saved;
+                        return 0.0;
                     }
                     let sign = if now_passes { 1.0 } else { -1.0 };
-                    return saved
-                        + households
-                            .iter()
-                            .filter_map(|&h| s.stances.iter().find(|r| r.1 == h))
-                            .map(|r| sign * r.3 / pp.w_gain.max(1e-9))
-                            .sum::<f64>();
-                }
-                let (mut present, mut support, mut oppose) = (0, 0, 0);
-                for &(p, _, stance, _) in &s.stances {
-                    if admitted.binary_search(&p).is_err() {
-                        continue;
-                    }
-                    present += 1;
-                    match stance {
-                        Stance::Support => support += 1,
-                        Stance::Oppose => oppose += 1,
-                        Stance::Abstain => {}
-                    }
-                }
-                let now_passes =
-                    b.decide(admitted.len() as u32, present, support, oppose) == Outcome::Passed;
-                if now_passes == s.passed {
-                    return 0.0;
-                }
-                let sign = if now_passes { 1.0 } else { -1.0 };
-                households
-                    .iter()
-                    .filter_map(|&h| s.stances.iter().find(|r| r.1 == h))
-                    .map(|r| sign * r.3 / pp.w_gain.max(1e-9))
-                    .sum::<f64>()
-            })
-            .sum()
+                    households
+                        .iter()
+                        .filter_map(|&h| s.stances.iter().find(|r| r.1 == h))
+                        .map(|r| sign * r.3 / pp.w_gain.max(1e-9))
+                        .sum::<f64>()
+                })
+                .sum::<f64>()
     }
 
     /// A polity's routine review (ADR-0013 §5): with nothing before the gathering and an issue
@@ -2760,6 +3716,8 @@ impl Population {
             .filter(|&h| self.sick_at_home(h))
             .collect();
         let (suspecting, _) = self.suspecting(pi, &adults);
+        // Closings in force whose source nobody of it suspects any longer (backlog D).
+        let unsuspected = self.unsuspected_closings(pi);
         // Where its people could dig a well together.
         let well = self.public_well(ctx, settlement, &households);
         // Where they could build a flood bank together, and the households a flood cost within
@@ -2818,6 +3776,9 @@ impl Population {
         if self.held_by(pi).is_some() {
             issues.push(IssueKind::Holding);
         }
+        if !unsuspected.is_empty() {
+            issues.push(IssueKind::ClosingUnsuspected);
+        }
         // Its carts wait where a passing place cleared together would repay its work (M8b slice
         // CQ, third part).
         if way.is_some() {
@@ -2832,6 +3793,27 @@ impl Population {
             .unwrap_or_default();
         if line.is_some() {
             issues.push(IssueKind::LoadsCarried);
+        }
+        // Homes that would be lit by the wire lie beyond a station's lines, where a line strung
+        // together would repay its stringing (M11a, eighth part).
+        let current = self.public_current(ctx, settlement, &households);
+        let current_homes: Vec<PermanentId> = current
+            .as_ref()
+            .map(|c| c.1.saves.iter().map(|s| s.0).collect())
+            .unwrap_or_default();
+        if current.is_some() {
+            issues.push(IssueKind::HomesUnlit);
+        }
+        // A household's heap grew large beside another's home (M11f, second part; ADR-0038 §3).
+        let heaps_near = self.heaps_near(ctx, &households);
+        if !heaps_near.is_empty() {
+            issues.push(IssueKind::HeapsNear);
+        }
+        // A household would carry its heap to the tip and every tip a law in force names is full
+        // (ADR-0038's amendment of 2026-11-30).
+        let tip_full = self.tip_full(ctx, pi, &households);
+        if !tip_full.is_empty() {
+            issues.push(IssueKind::TipFull);
         }
         // Something taken from its households after dark that nobody saw, where someone knows how
         // to make a light and lamps could stand on its ways (M10b slice DY, fourth part).
@@ -2857,25 +3839,9 @@ impl Population {
         // found no ground for its home, a trail built over, a home beyond the built edge.
         let (ground, ground_homes) = self.ground_issues(ctx, pi, settlement);
         issues.extend(ground);
-        // A case one of its households brought went unheard, or was not found, within memory
-        // (M7b slice BR, ADR-0025 §1).
-        let remember = day - i64::from(params.crime.remember_days);
-        if self.order.cases.iter().any(|c| {
-            c.settlement == settlement
-                && c.opened >= remember
-                && matches!(
-                    c.stage,
-                    crate::crime::CaseStage::Unheard | crate::crime::CaseStage::NotFound
-                )
-        }) || self.polities[pi]
-            .forum(&ctx.catalog.policies)
-            .is_some_and(|(f, _)| {
-                self.word
-                    .grievances
-                    .iter()
-                    .any(|g| g.blamed == Blamed::Forum(f.id) && g.unresolved_days > 0.0)
-            })
-        {
+        // A case one of its households brought went unheard, or was not found, within memory,
+        // and since the forum in force, if one is (M7b slice BR, ADR-0025 §1).
+        if self.cases_waiting(ctx, pi) {
             issues.push(IssueKind::CasesWaiting);
         }
         // Its households offer at home what its people fetched elsewhere lately (M7c slice BV).
@@ -2897,6 +3863,8 @@ impl Population {
                         | PolicyKind::Enclose
                         | PolicyKind::BuildWay
                         | PolicyKind::BuildLine
+                        | PolicyKind::LayCurrent
+                        | PolicyKind::LaySewer
                         | PolicyKind::RaiseBuilding
                 )
         });
@@ -3009,12 +3977,21 @@ impl Population {
                 }
                 // Another passing place once none is being cleared (M8b slice CQ, third part:
                 // `public_way` holds to one at a time).
-                if d.kind == PolicyKind::BuildWay || d.kind == PolicyKind::BuildLine {
+                if d.kind == PolicyKind::BuildWay
+                    || d.kind == PolicyKind::BuildLine
+                    || d.kind == PolicyKind::LayCurrent
+                    || d.kind == PolicyKind::LaySewer
+                {
                     return true;
                 }
                 // Another building raised together, of a program none is raised of
                 // (`public_raises` holds to one of each).
                 if d.kind == PolicyKind::RaiseBuilding {
+                    return true;
+                }
+                // Another tip, while every tip the laws in force name is full and a household
+                // would carry to one (ADR-0038's amendment of 2026-11-30: `tip_full`).
+                if d.kind == PolicyKind::RefuseToTip && issues.contains(&IssueKind::TipFull) {
                     return true;
                 }
                 // A keeping, of a bank no law in force keeps (M6b slice BG: `worn_bank`).
@@ -3084,6 +4061,7 @@ impl Population {
         self.with_enclosure(ctx, &mut fc, settlement, &households);
         self.with_way(ctx, &mut fc, way, &households);
         self.with_line(ctx, &mut fc, line, &households);
+        self.with_current(ctx, &mut fc, current, &households);
         let raises = self.public_raises(ctx, pi, &households);
         self.with_raises(ctx, &mut fc, raises, &households);
         // The plans a sponsor could lay, for each plan template open (M8c slice CT, second part).
@@ -3094,6 +4072,13 @@ impl Population {
             .collect();
         self.with_plans(ctx, &mut fc, plans, &households);
         let outlooks = &fc.outlooks;
+        // Households that walk further for a closing nobody suspects any longer (backlog D).
+        let walk_for_closings: Vec<PermanentId> = fc
+            .closures
+            .iter()
+            .filter(|c| unsuspected.iter().any(|u| u.1 == c.0))
+            .flat_map(|c| c.1.iter().filter(|f| f.2 > 0.0).map(|f| f.0))
+            .collect();
         // Who could keep the store: adults whose household is under a roof.
         let roofed: Vec<PermanentId> = adults
             .iter()
@@ -3141,6 +4126,18 @@ impl Population {
                             // And those who dig where a line would repay its laying (M10b
                             // slice DX, third part).
                             .chain(&line_diggers)
+                            // And those whose homes lie dark beyond a station's lines where a
+                            // line strung together would repay its stringing (M11a, eighth part).
+                            .chain(&current_homes)
+                            // And those whose heap grew large beside another's home (M11f,
+                            // second part).
+                            .chain(&heaps_near)
+                            // And those who would carry theirs to a full tip (ADR-0038's
+                            // amendment of 2026-11-30), as those whose heap grew large.
+                            .chain(&tip_full)
+                            // And those who walk further for a closing nobody suspects any
+                            // longer (backlog D).
+                            .chain(&walk_for_closings)
                             .filter_map(|&h| self.elder_of(h, now, params)),
                     )
                     // And whoever holds that a source sickens (M6a slice BA).
@@ -3227,33 +4224,37 @@ impl Population {
             }
             b.decide(admitted.len() as u32, present, support, oppose) == Outcome::Passed
         };
+        // The evenings a change of body would spare or ask, against the custom in force.
+        let evenings = Evenings {
+            admitted_by: &admitted_by,
+            current,
+            adults: &adults,
+            evening: params.elections.w_evening / pp.w_gain.max(1e-9),
+        };
         // What body `b` would bring household `h`, from decisions `seen` (research 09-02 §3.7,
         // 09-05 §1.2: a rule is judged by how it would have decided what was seen): each one it
         // would have turned the other way, at the household's stake in it.
         let amend_gain =
             |b: &Body, sitters: Option<&[PermanentId]>, h: PermanentId, seen: &[usize]| -> f64 {
-                seen.iter()
-                    .map(|&i| {
-                        let s = &decisions[i];
-                        // Under a council, the evenings it would have saved the household: each
-                        // of its people who came who would not sit (ADR-0024 §6, M7a slice BQ).
-                        let saved = sitters.map_or(0.0, |sit| {
-                            s.stances
-                                .iter()
-                                .filter(|r| r.1 == h && sit.binary_search(&r.0).is_err())
-                                .count() as f64
-                                * params.elections.w_evening
-                                / pp.w_gain.max(1e-9)
-                        });
-                        let now_passes = would_pass(s, b, sitters);
-                        if now_passes == s.passed {
-                            return saved;
-                        }
-                        let stake = s.stances.iter().find(|r| r.1 == h).map_or(0.0, |r| r.3);
-                        let sign = if now_passes { 1.0 } else { -1.0 };
-                        saved + sign * stake / pp.w_gain.max(1e-9)
-                    })
-                    .sum()
+                // The evenings it would spare the household or ask of it (ADR-0024 §6, M7a slice
+                // BQ): those its people gave under the custom in force, less those a council would
+                // ask of its people who would sit, an evening at a time.
+                let those: Vec<&Seen> = seen.iter().map(|&i| &decisions[i]).collect();
+                let saved = evenings.spared_nights(&those, b, sitters, &|hh| hh == h);
+                saved
+                    + seen
+                        .iter()
+                        .map(|&i| {
+                            let s = &decisions[i];
+                            let now_passes = would_pass(s, b, sitters);
+                            if now_passes == s.passed {
+                                return 0.0;
+                            }
+                            let stake = s.stances.iter().find(|r| r.1 == h).map_or(0.0, |r| r.3);
+                            let sign = if now_passes { 1.0 } else { -1.0 };
+                            sign * stake / pp.w_gain.max(1e-9)
+                        })
+                        .sum::<f64>()
             };
         // The decisions those `seen` saw.
         let seen_by = |seen: &dyn Fn(PermanentId, PermanentId) -> bool| -> Vec<usize> {
@@ -3307,10 +4308,80 @@ impl Population {
                 })
                 .collect()
         });
+        // And each closing nobody of it suspects any longer, as the move it was (backlog D):
+        // ending it brings a household what keeping it would, lost.
+        let mut kept = kept;
+        for &(law, cell) in &unsuspected {
+            if kept.iter().any(|k| k.0 == law) {
+                continue;
+            }
+            let Some(l) = self.polities[pi].laws.iter().find(|l| l.id == law) else {
+                continue;
+            };
+            kept.push((
+                law,
+                MoveOption {
+                    policy: l.policy,
+                    levy_share: 0.0,
+                    issue: l.issue,
+                    nominee: None,
+                    sanction: l.sanction,
+                    hours: l.hours,
+                    body: None,
+                    ends: None,
+                    target: None,
+                    site: Some(cell),
+                    own_gain: 0.0,
+                    followers_gain: 0.0,
+                    support: 0.5,
+                },
+            ));
+        }
         let ended = |m: &MoveOption| m.ends.and_then(|e| kept.iter().find(|k| k.0 == e));
         // Those who keep the watch now (M4c slice AI).
         let watching: Vec<PermanentId> = self.polities[pi].watchers().map(|w| w.0).collect();
         let held = |m: &MoveOption, h: PermanentId| ended(m).map_or(0.0, |k| gain_of(&k.1, h));
+        // The laws in force, each as the move it would be were it proposed now: what a law of the
+        // same kind and another template put in its place is weighed against (another forum,
+        // debts heard, a mint; before, such a replacement was forecast at nothing, and chosen by
+        // the draw alone where its issue was open).
+        let standing: Vec<(PermanentId, PolicyKind, MoveOption)> = self.polities[pi]
+            .laws
+            .iter()
+            .filter(|l| l.status == LawStatus::InForce)
+            .map(|l| {
+                (
+                    l.id,
+                    l.kind,
+                    MoveOption {
+                        policy: l.policy,
+                        levy_share: f64::from(l.levy_share),
+                        issue: l.issue,
+                        nominee: l.holder,
+                        sanction: l.sanction,
+                        hours: l.hours,
+                        body: None,
+                        ends: None,
+                        site: None,
+                        target: l.target,
+                        own_gain: 0.0,
+                        followers_gain: 0.0,
+                        support: 0.5,
+                    },
+                )
+            })
+            .collect();
+        let replaced = |m: &MoveOption| {
+            let e = m.ends?;
+            let kind = policies.get(usize::from(m.policy))?.kind;
+            standing
+                .iter()
+                .find(|s| s.0 == e && s.1 == kind && s.2.policy != m.policy)
+                .map(|s| (s.0, &s.2))
+        };
+        let replacing = |m: &MoveOption, h: PermanentId| {
+            replaced(m).map(|(old, kept)| fc.replacing(m, kept, old, h, policies, params))
+        };
         // What each limit a template offers, not in force, would bring each household (M7b slice
         // BT, ADR-0025 §3): half what ending the laws in force it forbids would, for the chance a
         // challenge of each would be found (nothing for a law it is better off under).
@@ -3613,7 +4684,10 @@ impl Population {
                     | PolicyKind::KeepRegister
                         if def.tenure.is_some_and(|t| t.by_lot) =>
                     {
-                        moves.push(blank);
+                        moves.push(MoveOption {
+                            ends: self.replaced_by(pi, def.kind, k),
+                            ..blank
+                        });
                     }
                     // A mint, its keeper whoever of the settlement who can work its recipe they
                     // regard most, themselves first (M7d slice CE2b).
@@ -3622,7 +4696,7 @@ impl Population {
                             .mint
                             .and_then(|m| ctx.catalog.recipes.get(m.recipe))
                             .and_then(|r| r.technique);
-                        let barred = self.term_barred(pi, k, day, def);
+                        let barred = self.term_barred(pi, k, def);
                         let pick = adults
                             .iter()
                             .map(|&(c, _)| c)
@@ -3643,12 +4717,13 @@ impl Population {
                         if let Some((_, c)) = pick {
                             moves.push(MoveOption {
                                 nominee: Some(c),
+                                ends: self.replaced_by(pi, def.kind, k),
                                 ..blank
                             });
                         }
                     }
                     PolicyKind::KeepStore => {
-                        let barred = self.term_barred(pi, k, day, def);
+                        let barred = self.term_barred(pi, k, def);
                         let pick = roofed
                             .iter()
                             .filter(|&&c| Some(c) != barred)
@@ -3661,16 +4736,9 @@ impl Population {
                                 (r, c)
                             })
                             .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)));
-                        // Another mint's terms replace the one in force (M7d slice CE4b).
-                        let ends = self.polities[pi]
-                            .laws
-                            .iter()
-                            .find(|l| l.kind == PolicyKind::Mint && l.status == LawStatus::InForce)
-                            .map(|l| l.id);
                         if let Some((_, c)) = pick {
                             moves.push(MoveOption {
                                 nominee: Some(c),
-                                ends,
                                 ..blank
                             });
                         }
@@ -3680,6 +4748,18 @@ impl Population {
                     // A claim names the places where the settlement's people saw outsiders at
                     // work (M5c slice AT): one move, its places fixed when it is proposed.
                     PolicyKind::ClaimPlace => moves.push(blank),
+                    // The stubble kept for those who cannot earn, where any of the settlement's
+                    // people who could earn the harvest wage gleaned (§8 17, fourth, slice 2).
+                    // A finding of a breach imposes the template's bundle, if it names one (§8 19,
+                    // seventh, slice 2), as a plan's does.
+                    PolicyKind::KeepStubble => {
+                        if !fc.stubble.is_empty() {
+                            moves.push(MoveOption {
+                                sanction: def.bundles.first().copied().unwrap_or_default(),
+                                ..blank
+                            });
+                        }
+                    }
                     // A crossing at one of the sites their own household wades, the three it
                     // wades most (M5c slice AW, step three).
                     PolicyKind::BuildCrossing => {
@@ -3754,6 +4834,17 @@ impl Population {
                             moves.push(MoveOption {
                                 site: Some(p.cell),
                                 target: None,
+                                ..blank
+                            });
+                        }
+                    }
+                    // A line of current strung together from a station (M11a, eighth part),
+                    // named by the home cell it runs to, the station its target.
+                    PolicyKind::LayCurrent => {
+                        if let Some((station, p)) = &fc.current {
+                            moves.push(MoveOption {
+                                site: Some(p.cell),
+                                target: Some(*station),
                                 ..blank
                             });
                         }
@@ -3837,7 +4928,8 @@ impl Population {
                     // A limit is weighed only as an amendment is (M7b slice BT).
                     PolicyKind::Limit => {}
                     // A forum (M7b slice BR): one holder the sponsor regards most, themselves at
-                    // full regard; a panel or the elders name nobody.
+                    // full regard, or nobody where a lot draws them; a panel or the elders name
+                    // nobody.
                     PolicyKind::HearCases => {
                         // In place of the forum in force, if one is (M7b slice BS).
                         let blank = MoveOption {
@@ -3851,49 +4943,39 @@ impl Population {
                                 .map(|l| l.id),
                             ..blank
                         };
-                        let holder = def
-                            .forum
-                            .as_ref()
-                            .is_some_and(|f| f.seat == crate::forum::ForumSeat::Holder);
-                        if holder {
-                            let pick = adults
-                                .iter()
-                                .map(|&(c, _)| {
-                                    let r = if c == d {
-                                        1.0
-                                    } else {
-                                        self.ties.regard(d, c, day, tp).clamp(0.0, 1.0)
-                                    };
-                                    (r, c)
-                                })
-                                .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)));
-                            if let Some((_, c)) = pick {
-                                moves.push(MoveOption {
-                                    nominee: Some(c),
-                                    ..blank
-                                });
-                            }
-                        } else {
-                            moves.push(blank);
+                        if let Some(nominee) = self.hearer_nominee(ctx, pi, k, d, &adults) {
+                            moves.push(MoveOption { nominee, ..blank });
                         }
                     }
                     // While founding, an end to each law the old custom made (M4c slice AI): a
                     // store's levy ends as a petition would end it, the store giving what it
-                    // holds; any other law is repealed.
+                    // holds; any other law is repealed. And an end to each closing whose source
+                    // nobody suspects any longer, for that (backlog D).
                     PolicyKind::Repeal => {
                         for (e, k) in &kept {
                             let store = policies
                                 .get(usize::from(k.policy))
                                 .is_some_and(|d| d.kind == PolicyKind::CommonStore);
+                            let issue = if unsuspected.iter().any(|u| u.0 == *e)
+                                && issues.contains(&IssueKind::ClosingUnsuspected)
+                            {
+                                IssueKind::ClosingUnsuspected
+                            } else if founding.is_some() {
+                                blank.issue
+                            } else {
+                                continue;
+                            };
                             moves.push(if store {
                                 MoveOption {
                                     policy: k.policy,
                                     ends: Some(*e),
+                                    issue,
                                     ..blank
                                 }
                             } else {
                                 MoveOption {
                                     ends: Some(*e),
+                                    issue,
                                     ..blank
                                 }
                             });
@@ -3902,7 +4984,7 @@ impl Population {
                     // A watch: the adult they regard most, themselves at full regard (M4b slice
                     // AC), of those who do not keep it already (M4c slice AI).
                     PolicyKind::KeepWatch => {
-                        let barred = self.term_barred(pi, k, day, def);
+                        let barred = self.term_barred(pi, k, def);
                         let pick = adults
                             .iter()
                             .filter(|&&(c, _)| !watching.contains(&c) && Some(c) != barred)
@@ -3925,7 +5007,7 @@ impl Population {
                     // A lamplighter (M10b slice DY, fourth part, third step), named as a watch
                     // is: the adult they regard most, themselves at full regard.
                     PolicyKind::LightStreets => {
-                        let barred = self.term_barred(pi, k, day, def);
+                        let barred = self.term_barred(pi, k, def);
                         let pick = adults
                             .iter()
                             .filter(|&&(c, _)| Some(c) != barred)
@@ -3954,6 +5036,76 @@ impl Population {
                             moves.push(blank);
                         }
                     }
+                    // A sewer laid together (ADR-0041 §3), named by its head cell: where they
+                    // suspect a source of water, or a heap grew large beside another's home, and
+                    // a sewer falling to the river would spare those beside it more than its work.
+                    PolicyKind::LaySewer => {
+                        if let Some(p) = &fc.sewer {
+                            let issue = if !self.word.suspicions_of(d).is_empty() {
+                                Some(IssueKind::SourceSuspected)
+                            } else if issues.contains(&IssueKind::HeapsNear) {
+                                Some(IssueKind::HeapsNear)
+                            } else {
+                                None
+                            };
+                            if let Some(issue) = issue {
+                                moves.push(MoveOption {
+                                    issue,
+                                    site: Some(p.cell),
+                                    target: None,
+                                    ..blank
+                                });
+                            }
+                        }
+                    }
+                    // Refuse carried to a tip (M11f, second part; ADR-0038 §3): where they
+                    // suspect a source of water, or a heap grew large beside another's home; and
+                    // another tip, sited clear of the full one's ground, where every tip the laws
+                    // in force name is full (ADR-0038's amendment of 2026-11-30).
+                    PolicyKind::RefuseToTip => {
+                        if issues.contains(&IssueKind::TipFull) {
+                            moves.push(MoveOption {
+                                issue: IssueKind::TipFull,
+                                ..blank
+                            });
+                        } else if !self.word.suspicions_of(d).is_empty() {
+                            moves.push(MoveOption {
+                                issue: IssueKind::SourceSuspected,
+                                ..blank
+                            });
+                        } else if issues.contains(&IssueKind::HeapsNear) {
+                            moves.push(MoveOption {
+                                issue: IssueKind::HeapsNear,
+                                ..blank
+                            });
+                        }
+                    }
+                    // Refuse collected by law (M11f, third part; ADR-0038 §4): as carrying refuse
+                    // to a tip, and only where the polity keeps an open tip.
+                    PolicyKind::CollectRefuse => {
+                        let open = self.round_tip(ctx, pi).is_some();
+                        if open && !self.word.suspicions_of(d).is_empty() {
+                            moves.push(MoveOption {
+                                issue: IssueKind::SourceSuspected,
+                                ..blank
+                            });
+                        } else if open && issues.contains(&IssueKind::HeapsNear) {
+                            moves.push(MoveOption {
+                                issue: IssueKind::HeapsNear,
+                                ..blank
+                            });
+                        }
+                    }
+                    // A covered tip (ADR-0038 §6's covering): where the polity keeps an open tip
+                    // and they suspect a source of water.
+                    PolicyKind::CoverTip => {
+                        if self.kept_tip(pi).is_some() && !self.word.suspicions_of(d).is_empty() {
+                            moves.push(MoveOption {
+                                issue: IssueKind::SourceSuspected,
+                                ..blank
+                            });
+                        }
+                    }
                     // Keeping the sick apart (M10c slice EE, first part): where one of theirs died
                     // of a sickness passing at home or in company within the year.
                     PolicyKind::KeepApart => {
@@ -3972,7 +5124,7 @@ impl Population {
                     // A registrar (M10c slice EE, second part): of the adults who know what the
                     // office asks, the one they regard most, themselves at full regard.
                     PolicyKind::KeepRegister => {
-                        let barred = self.term_barred(pi, k, day, def);
+                        let barred = self.term_barred(pi, k, def);
                         let pick = adults
                             .iter()
                             .filter(|&&(c, _)| Some(c) != barred)
@@ -3999,7 +5151,7 @@ impl Population {
                     // A schoolteacher (M10c slice EB, third part): of the adults who know the
                     // technique most wanted, the one they regard most, themselves at full regard.
                     PolicyKind::KeepSchool => {
-                        let barred = self.term_barred(pi, k, day, def);
+                        let barred = self.term_barred(pi, k, def);
                         let wanted = self.school_technique(ctx, &households, &adults);
                         let pick = adults
                             .iter()
@@ -4122,7 +5274,7 @@ impl Population {
             }
             let gain_for = |m: &MoveOption, h: PermanentId| match (m.body, m.ends) {
                 (Some(b), _) => amend_gain(&b, sitters_of(&b), h, &seen_d),
-                (None, Some(_)) => -held(m, h),
+                (None, Some(_)) => replacing(m, h).unwrap_or_else(|| -held(m, h)),
                 (None, None) => limit_gain(m, h).unwrap_or_else(|| gain_of(m, h)),
             };
             for m in &mut moves {
@@ -4158,10 +5310,18 @@ impl Population {
                 // households' lots alone.
                 // And the ideology they hold that proposes it, if one does (M4c slice AG). An
                 // end to a law weighs what that law does to them, turned about (M4c slice AI).
-                let (policy, sign) = ended(m).map_or((m.policy, 1.0), |k| (k.1.policy, -1.0));
-                let creed = self.creed_for(ctx, d, policy).map_or(0.0, |c| c.1);
-                m.own_gain = gain_for(m, own)
-                    + sign * (self.value_points(ctx, d, policy) + creed) / pp.w_gain.max(1e-9);
+                // A law put in place of another of its kind weighs what it does to them over what
+                // that one does.
+                let dear = |policy: u16| {
+                    self.value_points(ctx, d, policy)
+                        + self.creed_for(ctx, d, policy).map_or(0.0, |c| c.1)
+                };
+                let points = match (replaced(m), ended(m)) {
+                    (Some((_, kept)), _) => dear(m.policy) - dear(kept.policy),
+                    (None, Some(k)) => -dear(k.1.policy),
+                    (None, None) => dear(m.policy),
+                };
+                m.own_gain = gain_for(m, own) + points / pp.w_gain.max(1e-9);
                 m.followers_gain = if weight > 0.0 { weighed / weight } else { 0.0 };
                 m.support = if support + oppose > 0 {
                     f64::from(support) / f64::from(support + oppose)
@@ -4170,7 +5330,7 @@ impl Population {
                 };
                 // What they saw (research 09-05 §1.2: a sponsor weighs expected success): one who
                 // came to a gathering that decided the same proposal, within memory, expects no
-                // more support for it than it got there.
+                // more support for it than it got there, and none from one that could not decide.
                 let seen = self.polities[pi]
                     .laws
                     .iter()
@@ -4207,11 +5367,8 @@ impl Population {
                             .is_some_and(|t| day - t.day_index() <= i64::from(pp.vote_memory_days))
                     })
                     .find(|l| l.stances.iter().any(|r| r.person == d));
-                if let Some(l) = seen {
-                    let (_, s, o) = l.counts();
-                    if s + o > 0 {
-                        m.support = m.support.min(f64::from(s) / f64::from(s + o));
-                    }
+                if let Some(cap) = seen.and_then(Law::support_seen) {
+                    m.support = m.support.min(cap);
                 }
             }
             // An amendment is weighed only by one it would have served (research 09-02 §3.7:
@@ -4232,8 +5389,16 @@ impl Population {
                     .get(usize::from(m.policy))
                     .is_some_and(|x| x.kind == PolicyKind::Plan)
             };
+            // So is the stubble kept for those who cannot earn (§8 17, fourth, slice 2): proposed
+            // by those who would glean in the place of those it bars.
+            let stubble = |m: &MoveOption| {
+                policies
+                    .get(usize::from(m.policy))
+                    .is_some_and(|x| x.kind == PolicyKind::KeepStubble)
+            };
             moves.retain(|m| {
-                (m.body.is_none() && !further(m) && !limit(m) && !plan(m)) || m.own_gain > 0.0
+                (m.body.is_none() && !further(m) && !limit(m) && !plan(m) && !stubble(m))
+                    || m.own_gain > 0.0
             });
             // Of the plans they laid, they put forward the one they reckon best for their
             // household and those who regard them, the first among equals (ADR-0030 §2), as one
@@ -4256,7 +5421,16 @@ impl Population {
             }
             let u =
                 Rng64::from_key(&[ctx.seed, PURPOSE_DELIBERATE, d.get(), day as u64]).next_f64();
-            let choice = deliberator.choose(&moves, u);
+            // A model may choose in the rule's place (ADR-0039 §2); rules decide on the same
+            // draw whatever it does not answer.
+            let request = (self.deliberation.consults() && !moves.is_empty()).then(|| {
+                crate::deliberation::request(d, self.name_of(d), day, &moves, policies, &|p| {
+                    self.name_of(p)
+                })
+            });
+            let choice = self
+                .deliberation
+                .decide(&deliberator, &moves, u, request.as_ref());
             if let Some(m) = choice.chosen.map(|i| moves[i]) {
                 let stakes: Vec<(PermanentId, f32)> = outlooks
                     .iter()
@@ -4267,7 +5441,7 @@ impl Population {
                             (Some(b), _) => {
                                 amend_gain(&b, sitters_of(&b), *h, &seen_by(&|_, hh| hh == *h))
                             }
-                            (None, Some(_)) => -held(&m, *h),
+                            (None, Some(_)) => replacing(&m, *h).unwrap_or_else(|| -held(&m, *h)),
                             (None, None) => limit_gain(&m, *h).unwrap_or_else(|| gain_of(&m, *h)),
                         };
                         (*h, (pp.w_gain * gain) as f32)
@@ -4462,7 +5636,10 @@ impl Population {
         }
         // A passing place names its cell, as the settlement's people would clear it now, and
         // keeps what each household reckoned it would spare it (M8b slice CQ, third part).
-        if (def.kind == PolicyKind::BuildWay || def.kind == PolicyKind::BuildLine)
+        if (def.kind == PolicyKind::BuildWay
+            || def.kind == PolicyKind::BuildLine
+            || def.kind == PolicyKind::LayCurrent
+            || def.kind == PolicyKind::LaySewer)
             && let Some(cell) = m.site
         {
             let settlement = self.polities[pi].settlement;
@@ -4475,10 +5652,17 @@ impl Population {
             households.sort_unstable();
             // A line names its pit's cell as a passing place names its own (M10b slice DX, third
             // part).
-            let found = if def.kind == PolicyKind::BuildLine {
-                self.public_line(ctx, settlement, &households)
-            } else {
-                self.public_way(ctx, settlement, &households)
+            let found = match def.kind {
+                PolicyKind::BuildLine => self.public_line(ctx, settlement, &households),
+                // A line of current names the home cell it runs to and its station (M11a,
+                // eighth part).
+                PolicyKind::LayCurrent => self
+                    .public_current(ctx, settlement, &households)
+                    .filter(|c| Some(c.0) == m.target)
+                    .map(|c| c.1),
+                // A sewer names its head cell (ADR-0041 §3).
+                PolicyKind::LaySewer => self.public_sewer(ctx, settlement, &households),
+                _ => self.public_way(ctx, settlement, &households),
             };
             if let Some(p) = found.filter(|p| p.cell == cell) {
                 let polity = &mut self.polities[pi];
@@ -4638,6 +5822,15 @@ impl Population {
             m.gatherings += 1;
             m.wet_gatherings += u32::from(wet);
         }
+        // The body that sits, and its members, as it opens: its cases are heard by them, though
+        // the law it decides first amend the custom (§8 36, twenty-fifth: only they could come,
+        // and a custom passed there takes effect after the cases before it).
+        let sat = (!g.cases.is_empty()).then(|| {
+            (
+                self.polities[pi].body,
+                self.body_members(&ctx.land.fields, pi, ctx.now, ctx.params),
+            )
+        });
         if let Some(law) = g.law {
             self.decide_law(ctx, pi, &g, law);
             // Those who came on a wet day to a gathering in the open gave their hours for nothing
@@ -4655,8 +5848,11 @@ impl Population {
                 self.polities[pi].measured_mut(year).wet_lost_h += hours;
             }
         }
+        let sat = sat
+            .as_ref()
+            .map(|(body, members)| (*body, members.as_slice()));
         for &case in &g.cases {
-            self.hear_case(ctx, pi, &g.present, None, case);
+            self.hear_case(ctx, pi, &g.present, None, sat, case);
         }
     }
 
@@ -4674,6 +5870,19 @@ impl Population {
             return;
         };
         let (sponsor, policy, kind) = (law.sponsor, law.policy, law.kind);
+        // A law put in place of one in force of its own template (a faction's petition: another
+        // holder, or the store at another share above none) does nothing to what they hold dear
+        // that the law in force does not, and settles nothing of its template's question: neither
+        // weighs, as its stake is already what it would bring over that law (M4c slice AH).
+        let in_its_own_place = law
+            .ends
+            .and_then(|e| self.polities[pi].laws.iter().find(|l| l.id == e))
+            .is_some_and(|l| {
+                l.status == LawStatus::InForce
+                    && l.kind == kind
+                    && l.policy == policy
+                    && !(kind == PolicyKind::CommonStore && law.levy_share <= 0.0)
+            });
         // An end to a law, a repeal or a store's levy at none (M4c slices AH-AI), weighs what
         // that law does to people, turned about.
         let (policy, sign) = law
@@ -4684,16 +5893,32 @@ impl Population {
             })
             .and_then(|e| self.polities[pi].laws.iter().find(|l| l.id == e))
             .map_or((policy, 1.0), |l| (l.policy, -1.0));
+        // A law put in place of one in force of its kind and another template weighs what it does
+        // to what they hold dear over what that one does.
+        let replaces = law
+            .ends
+            .and_then(|e| self.polities[pi].laws.iter().find(|l| l.id == e))
+            .filter(|l| l.status == LawStatus::InForce && l.kind == kind && l.policy != policy)
+            .map(|l| l.policy);
         let w_position = params.opinion.w_position;
         // Those who came weigh their regard for the one the law names, or else for its sponsor;
         // for one named in place of an office's holder, less their regard for that holder, which
         // a grievance against the office lowers (M4c slice AH; research 04-10 §1.1: blame).
         let face = law.holder.unwrap_or(sponsor);
+        // A grievance against a forum of one holder blames the forum (M7b slice BU), and weighs
+        // against its hearer as one against an office does against its holder (backlog D).
         let replaced = law
             .ends
             .and_then(|e| self.polities[pi].laws.iter().find(|l| l.id == e))
             .filter(|l| l.status == LawStatus::InForce)
-            .and_then(|l| Some((l.holder?, l.id)));
+            .and_then(|l| {
+                let blamed = if l.kind == PolicyKind::HearCases {
+                    Blamed::Forum(l.id)
+                } else {
+                    Blamed::Office(l.id)
+                };
+                Some((l.holder?, blamed))
+            });
         let day = now.day_index();
         // An agreement is weighed with what each believes of the other polity, as regard for its
         // sponsor is (M5c slice AU, ADR-0020 §3).
@@ -4718,9 +5943,18 @@ impl Population {
                 };
                 // How far talk at the hearth has moved them from their household's lot (M4c
                 // slice AG).
-                let talk = sign * self.opinion_points(p, policy, w_position);
+                let talk = if in_its_own_place {
+                    0.0
+                } else {
+                    sign * self.opinion_points(p, policy, w_position)
+                };
                 // And what it does to what they hold dear (M4c slice AG).
-                let values = sign * self.value_points(ctx, p, policy);
+                let values = if in_its_own_place {
+                    0.0
+                } else {
+                    sign * self.value_points(ctx, p, policy)
+                        - replaces.map_or(0.0, |o| self.value_points(ctx, p, o))
+                };
                 let view = other.map_or(0.0, |o| {
                     let rp = &params.relations;
                     let warmth = self
@@ -4729,12 +5963,12 @@ impl Population {
                         .map_or(0.0, |v| v.warmth());
                     pp.w_regard * warmth
                 });
-                let held = replaced.map_or(0.0, |(o, office)| {
+                let held = replaced.map_or(0.0, |(o, blamed)| {
                     if p == o {
                         1.0
                     } else {
                         self.ties.regard(p, o, day, &params.ties).clamp(0.0, 1.0)
-                            - self.keenness(ctx, p, Blamed::Office(office))
+                            - self.keenness(ctx, p, blamed)
                     }
                 });
                 // And what their household owes the sponsor for gifts (M7c slice BY).
@@ -4784,7 +6018,7 @@ impl Population {
         };
         law.stances = stances;
         let (present, support, oppose) = law.counts();
-        // A council counts its seats, filled or empty (M7a slice BO, ADR-0024 §1).
+        // A council counts those seated, not its empty seats (research 09-05 §1.4, §2.1).
         let eligible = body.eligible(members.len());
         let outcome = body.decide(eligible, present, support, oppose);
         law.eligible = eligible;
@@ -4816,6 +6050,7 @@ impl Population {
                     | PolicyKind::LightStreets
                     | PolicyKind::KeepSchool
                     | PolicyKind::KeepRegister
+                    | PolicyKind::HearCases
             )
         {
             self.fill_term(ctx, pi, law_id);
@@ -4848,6 +6083,30 @@ impl Population {
         // slice DX, third part).
         if outcome == Outcome::Passed && kind == PolicyKind::BuildLine {
             self.begin_public_line(ctx, pi, law_id);
+        }
+        // A line of current passed is marked out at once from its station (M11a, eighth part).
+        if outcome == Outcome::Passed && kind == PolicyKind::LayCurrent {
+            self.begin_public_current(ctx, pi, law_id);
+        }
+        // A sewer passed is marked out at once from its head (ADR-0041 §3).
+        if outcome == Outcome::Passed && kind == PolicyKind::LaySewer {
+            self.begin_public_sewer(ctx, pi, law_id);
+        }
+        // A tip passed is opened at once where a place qualifies, the polity's (M11f, second part;
+        // ADR-0038 §3).
+        if outcome == Outcome::Passed && kind == PolicyKind::RefuseToTip {
+            self.open_tip(ctx, pi, law_id);
+        }
+        // A covered tip passed asks what lies open on the tip covered at once (ADR-0038 §6's
+        // covering).
+        if outcome == Outcome::Passed && kind == PolicyKind::CoverTip {
+            self.cover_passed(ctx, pi, law_id);
+        }
+        // A refuse round passed is posted at once where a tip is open and someone keeps a cart
+        // (M11f, third part; ADR-0038 §4).
+        if outcome == Outcome::Passed && kind == PolicyKind::CollectRefuse {
+            let day = ctx.now.day_index();
+            self.law_rounds(ctx, day);
         }
         // Streets lit by law have their lamps set at once, unlit until the lamplighter's round
         // (M10b slice DY, fourth part).
@@ -4950,6 +6209,7 @@ impl Population {
                 }
             }
             polity.body = new;
+            polity.lapse_seats_beyond_custom();
             polity.versions.push(CustomVersion {
                 body: new,
                 since: now,
@@ -5075,6 +6335,55 @@ impl Population {
         })
     }
 
+    /// What sitting in the forum of the settlement of household `hh` this evening is worth to
+    /// `person` (ADR-0025 §1: it sits the evening after a case is brought, at the seat's
+    /// hearth, and its hearers are unpaid), at `minute` of the day, with the evening from
+    /// `evening_start`: as coming to a gathering that hears those cases is to a member, the
+    /// custom's own pull and their regard for whichever party to a case they sit on they regard
+    /// more, less what rain takes from a sitting in the open. `None` when it does not sit tonight,
+    /// they do not sit in it, or they are there.
+    pub(crate) fn sitting_facts(
+        &self,
+        ctx: &Ctx,
+        person: PermanentId,
+        hh: &Household,
+        minute: i64,
+        evening_start: i64,
+    ) -> Option<GatheringFacts> {
+        let params = ctx.params;
+        let pp = &params.polity;
+        let pi = self.polity_of(hh.settlement?)?;
+        let polity = &self.polities[pi];
+        let t = polity.sitting.as_ref()?;
+        let day = ctx.now.day_index();
+        let end = evening_start + i64::from(pp.gathering_minutes);
+        if t.day != day
+            || minute < evening_start
+            || minute + LEAST_SITTING_MIN > end
+            || t.present.binary_search(&person).is_ok()
+            || !t.sits(person)
+        {
+            return None;
+        }
+        let regard_for = |q: PermanentId| {
+            self.ties
+                .regard(person, q, day, &params.ties)
+                .clamp(0.0, 1.0)
+        };
+        let stake = t
+            .cases
+            .iter()
+            .filter(|c| c.1.binary_search(&person).is_ok())
+            .filter_map(|c| self.order.case(c.0))
+            .map(|c| pp.w_regard * regard_for(c.by).max(regard_for(c.accused)))
+            .fold(0.0, f64::max);
+        let rained = self.rain_under(ctx, Some(pi));
+        Some(GatheringFacts {
+            points: pp.attend_base + pp.w_attend * stake - rained,
+            minutes: (end - minute) as f64,
+        })
+    }
+
     /// The points attending polity `pi`'s gathering is worth to `person` of household `hh`: what
     /// their household made of the law and their regard for its sponsor, over the custom's own
     /// pull, less what rain takes from a gathering in the open (M8d slice DC). 0 when none is
@@ -5122,12 +6431,26 @@ impl Population {
         let stake = law_stake.max(case_stake);
         // Rain keeps people from a gathering held in the open, no hall of the polity's standing
         // (M8d slice DC).
-        let rained = if ctx.land.weather.today.wet && polity.hall.is_none() {
-            pp.wet_attend
+        pp.attend_base + pp.w_attend * stake - self.rain_under(ctx, Some(pi))
+    }
+
+    /// What rain takes today from company at the hearth of `settlement`, points: sitting, a
+    /// petition, a poll or a visit there, as from a gathering held there (§8 36, twenty-sixth:
+    /// the hearth is one place under one sky). See [`Self::rain_under`].
+    pub(crate) fn hearth_rain(&self, ctx: &Ctx, settlement: PermanentId) -> f64 {
+        self.rain_under(ctx, self.polity_of(settlement))
+    }
+
+    /// What rain takes today from company at the hearth of polity `pi`, points (M8d slice DC's
+    /// `wet_attend`): nothing on a dry day, or where a hall of the polity's stands; the whole
+    /// of it at a hearth in the open, and at one no polity holds.
+    fn rain_under(&self, ctx: &Ctx, pi: Option<usize>) -> f64 {
+        let sheltered = pi.is_some_and(|pi| self.polities[pi].hall.is_some());
+        if ctx.land.weather.today.wet && !sheltered {
+            ctx.params.polity.wet_attend
         } else {
             0.0
-        };
-        pp.attend_base + pp.w_attend * stake - rained
+        }
     }
 
     /// A curfew in force where household `hh` lives and running at minute `minute` of the day
@@ -5222,6 +6545,27 @@ impl Population {
             return;
         };
         let day = ctx.now.day_index();
+        // One come to sit in the forum takes their place there (ADR-0025 §1); and at the
+        // gathering, if one sits tonight, only as a member who heard it was called.
+        let sitter = self.polities[pi]
+            .sitting
+            .as_ref()
+            .is_some_and(|t| t.day == day && t.sits(person));
+        if sitter {
+            if let Some(t) = self.polities[pi].sitting.as_mut()
+                && let Err(at) = t.present.binary_search(&person)
+            {
+                t.present.insert(at, person);
+            }
+            let hh = self.person(person).map(|p| p.household);
+            let member = hh.is_some_and(|hh| {
+                self.heard_of_gathering(person, settlement, day)
+                    && self.admits(&ctx.land.fields, pi, person, hh, ctx.now, ctx.params)
+            });
+            if !member {
+                return;
+            }
+        }
         if let Some(g) = self.polities[pi]
             .gathering
             .as_mut()
@@ -5497,6 +6841,7 @@ impl Population {
             walk_min,
             at,
             kcal,
+            fuel_kg: 0.0,
         })
     }
 

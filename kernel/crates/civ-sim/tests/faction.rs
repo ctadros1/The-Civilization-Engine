@@ -260,6 +260,50 @@ fn a_shared_grievance_founds_a_faction_and_those_who_know_its_members_join_for_t
     saves_and_goes_on_alike(&mut sim, content(), DAY);
 }
 
+/// The root of long run 82's red (world 5, year 38: "belongs to a faction but is not alive"): one
+/// who dies, or is sent off the map, leaves their faction at once, counted as leaving. Before,
+/// only the next midnight's keeping let a dead member go, so someone killed after the day's
+/// factions were kept (a taking or a band later that day) was a dead member until then, and the
+/// world's checks could read it.
+#[test]
+fn a_member_who_dies_or_is_sent_off_the_map_leaves_their_faction_at_once() {
+    let (mut sim, _) = aggrieved_village(5);
+    sim.advance_minutes(31 * DAY).expect("advances");
+    let members: Vec<PermanentId> = {
+        let pop = sim.people();
+        let f = pop
+            .factions
+            .list
+            .iter()
+            .find(|f| f.is_live())
+            .expect("a faction");
+        pop.factions.members_of(f.id).map(|m| m.person).collect()
+    };
+    assert!(members.len() >= 2, "{members:?}");
+    // Mid-day, past the midnight that kept the factions.
+    sim.advance_minutes(DAY / 2).expect("advances");
+    let left = sim.people().factions.left;
+    sim.die_for_tests(members[0]);
+    assert!(sim.people().factions.membership(members[0]).is_none());
+    assert!(
+        sim.people().problems(u64::MAX, usize::MAX).is_empty(),
+        "{:?}",
+        sim.people().problems(u64::MAX, usize::MAX)
+    );
+    assert_eq!(sim.people().factions.left, left + 1, "counted as leaving");
+    sim.exile_for_tests(members[1]);
+    let gone = sim.people().person(members[1]).is_none();
+    assert!(
+        !gone || sim.people().factions.membership(members[1]).is_none(),
+        "one sent off the map leaves at once"
+    );
+    assert!(
+        sim.people().problems(u64::MAX, usize::MAX).is_empty(),
+        "{:?}",
+        sim.people().problems(u64::MAX, usize::MAX)
+    );
+}
+
 #[test]
 fn a_members_household_short_of_food_is_given_from_its_store() {
     let (mut sim, _) = aggrieved_village(6);
@@ -498,15 +542,32 @@ fn a_faction_against_the_keeper_petitions_for_another_and_the_gathering_weighs_b
     let pop = sim.people();
     let f = pop.factions.get(called.faction).expect("its faction");
     assert_eq!(f.against, Blamed::Office(old));
-    // It asks for another keeper in place of the one blamed.
+    // It asks for another keeper in place of the one blamed: someone named, or for an office
+    // filled by lot, nobody, the lot drawing another once it passes.
     assert_eq!(called.ends, old);
-    let nominee = called.nominee.expect("someone named");
-    assert_ne!(nominee, keeper);
+    let by_lot = pop
+        .polities
+        .iter()
+        .flat_map(|p| &p.laws)
+        .find(|l| l.id == old)
+        .and_then(|l| sim.rules().catalog.policies.get(usize::from(l.policy)))
+        .and_then(|d| d.tenure)
+        .is_some_and(|t| t.by_lot);
+    let nominee = if by_lot {
+        assert_eq!(called.nominee, None, "{called:?}");
+        None
+    } else {
+        let nominee = called.nominee.expect("someone named");
+        assert_ne!(nominee, keeper);
+        Some(nominee)
+    };
     let words = civ_sim::frames::word::petition_demand_words(&sim, &called);
-    assert!(
-        words.contains("as keeper of the common store in place of"),
-        "{words}"
-    );
+    let asked = if by_lot {
+        "another drawn by lot as keeper of the common store in place of"
+    } else {
+        "as keeper of the common store in place of"
+    };
+    assert!(words.contains(asked), "{words}");
     for _ in 0..12 {
         sim.advance_minutes(DAY).expect("advances");
         if sim.people().factions.petitions[0].answered {
@@ -519,16 +580,36 @@ fn a_faction_against_the_keeper_petitions_for_another_and_the_gathering_weighs_b
     let law = p.law.expect("it went before the gathering");
     let polity = &pop.polities[0];
     let l = polity.laws.iter().find(|l| l.id == law).expect("kept");
-    assert_eq!((l.holder, l.ends), (Some(nominee), Some(old)));
+    assert_eq!(l.ends, Some(old));
+    let passed = l.outcome == Some(Outcome::Passed);
+    if by_lot {
+        // The lot drew among those who backed it, so never the keeper in office; nobody, if it
+        // did not pass.
+        match l.holder {
+            Some(h) => {
+                assert!(passed, "{l:?}");
+                assert_ne!(h, keeper);
+                assert!(
+                    l.stances
+                        .iter()
+                        .any(|r| r.person == h && r.stance == civ_agents::polity::Stance::Support),
+                    "{l:?}"
+                );
+            }
+            None => assert!(!passed, "{l:?}"),
+        }
+    } else {
+        assert_eq!(l.holder, nominee);
+    }
     // The keeper in office did not back being replaced.
     if let Some(r) = l.stances.iter().find(|r| r.person == keeper) {
         assert!(r.regard <= 0.0, "{r:?}");
         assert_ne!(r.stance, civ_agents::polity::Stance::Support, "{r:?}");
     }
     let before = polity.laws.iter().find(|l| l.id == old).expect("kept");
-    if l.outcome == Some(Outcome::Passed) {
+    if passed {
         assert_eq!(before.status, LawStatus::Superseded);
-        assert_eq!(polity.keeper().map(|k| k.0), Some(nominee));
+        assert_eq!(polity.keeper().map(|k| k.0), l.holder);
     } else {
         assert_eq!(before.status, LawStatus::InForce);
         assert_eq!(polity.keeper().map(|k| k.0), Some(keeper));

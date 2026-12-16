@@ -86,6 +86,12 @@ struct SnapshotBuilder;
 struct Event;
 struct EventBuilder;
 
+struct ViewerInfo;
+struct ViewerInfoBuilder;
+
+struct Viewers;
+struct ViewersBuilder;
+
 struct Events;
 struct EventsBuilder;
 
@@ -119,6 +125,9 @@ struct IntroduceTechniqueBuilder;
 struct PlaceDeposit;
 struct PlaceDepositBuilder;
 
+struct RemoveDeposit;
+struct RemoveDepositBuilder;
+
 struct Whisper;
 struct WhisperBuilder;
 
@@ -142,6 +151,9 @@ struct DroughtBuilder;
 
 struct ForceClimate;
 struct ForceClimateBuilder;
+
+struct HandOver;
+struct HandOverBuilder;
 
 struct SetFire;
 struct SetFireBuilder;
@@ -435,6 +447,18 @@ struct HouseholdWealthBuilder;
 struct SettlementWealth;
 struct SettlementWealthBuilder;
 
+struct TravelYear;
+struct TravelYearBuilder;
+
+struct TravelGroup;
+struct TravelGroupBuilder;
+
+struct TravelTally;
+struct TravelTallyBuilder;
+
+struct PeopleYear;
+struct PeopleYearBuilder;
+
 struct Wealth;
 struct WealthBuilder;
 
@@ -476,6 +500,9 @@ struct FloodCell;
 
 struct MillInfo;
 struct MillInfoBuilder;
+
+struct TipInfo;
+struct TipInfoBuilder;
 
 struct Water;
 struct WaterBuilder;
@@ -610,6 +637,9 @@ struct GasMainInfoBuilder;
 
 struct StreetLampInfo;
 struct StreetLampInfoBuilder;
+
+struct CurrentLineInfo;
+struct CurrentLineInfoBuilder;
 
 struct Ways;
 struct WaysBuilder;
@@ -768,11 +798,12 @@ enum class ErrorCode : uint16_t {
   NotFound = 4,
   Incompatible = 5,
   Internal = 6,
+  NotDriver = 7,
   MIN = Unknown,
-  MAX = Internal
+  MAX = NotDriver
 };
 
-inline const ErrorCode (&EnumValuesErrorCode())[7] {
+inline const ErrorCode (&EnumValuesErrorCode())[8] {
   static const ErrorCode values[] = {
     ErrorCode::Unknown,
     ErrorCode::BadRequest,
@@ -780,13 +811,14 @@ inline const ErrorCode (&EnumValuesErrorCode())[7] {
     ErrorCode::NoWorld,
     ErrorCode::NotFound,
     ErrorCode::Incompatible,
-    ErrorCode::Internal
+    ErrorCode::Internal,
+    ErrorCode::NotDriver
   };
   return values;
 }
 
 inline const char * const *EnumNamesErrorCode() {
-  static const char * const names[8] = {
+  static const char * const names[9] = {
     "Unknown",
     "BadRequest",
     "Busy",
@@ -794,15 +826,46 @@ inline const char * const *EnumNamesErrorCode() {
     "NotFound",
     "Incompatible",
     "Internal",
+    "NotDriver",
     nullptr
   };
   return names;
 }
 
 inline const char *EnumNameErrorCode(ErrorCode e) {
-  if (::flatbuffers::IsOutRange(e, ErrorCode::Unknown, ErrorCode::Internal)) return "";
+  if (::flatbuffers::IsOutRange(e, ErrorCode::Unknown, ErrorCode::NotDriver)) return "";
   const size_t index = static_cast<size_t>(e);
   return EnumNamesErrorCode()[index];
+}
+
+enum class ViewerRole : uint8_t {
+  Spectator = 0,
+  Driver = 1,
+  MIN = Spectator,
+  MAX = Driver
+};
+
+inline const ViewerRole (&EnumValuesViewerRole())[2] {
+  static const ViewerRole values[] = {
+    ViewerRole::Spectator,
+    ViewerRole::Driver
+  };
+  return values;
+}
+
+inline const char * const *EnumNamesViewerRole() {
+  static const char * const names[3] = {
+    "Spectator",
+    "Driver",
+    nullptr
+  };
+  return names;
+}
+
+inline const char *EnumNameViewerRole(ViewerRole e) {
+  if (::flatbuffers::IsOutRange(e, ViewerRole::Spectator, ViewerRole::Driver)) return "";
+  const size_t index = static_cast<size_t>(e);
+  return EnumNamesViewerRole()[index];
 }
 
 enum class Sex : uint8_t {
@@ -926,11 +989,13 @@ enum class CommandBody : uint8_t {
   Shake = 21,
   SetResolution = 22,
   ForceClimate = 23,
+  HandOver = 24,
+  RemoveDeposit = 25,
   MIN = NONE,
-  MAX = ForceClimate
+  MAX = RemoveDeposit
 };
 
-inline const CommandBody (&EnumValuesCommandBody())[24] {
+inline const CommandBody (&EnumValuesCommandBody())[26] {
   static const CommandBody values[] = {
     CommandBody::NONE,
     CommandBody::NewWorld,
@@ -955,13 +1020,15 @@ inline const CommandBody (&EnumValuesCommandBody())[24] {
     CommandBody::SendStorm,
     CommandBody::Shake,
     CommandBody::SetResolution,
-    CommandBody::ForceClimate
+    CommandBody::ForceClimate,
+    CommandBody::HandOver,
+    CommandBody::RemoveDeposit
   };
   return values;
 }
 
 inline const char * const *EnumNamesCommandBody() {
-  static const char * const names[25] = {
+  static const char * const names[27] = {
     "NONE",
     "NewWorld",
     "SaveWorld",
@@ -986,13 +1053,15 @@ inline const char * const *EnumNamesCommandBody() {
     "Shake",
     "SetResolution",
     "ForceClimate",
+    "HandOver",
+    "RemoveDeposit",
     nullptr
   };
   return names;
 }
 
 inline const char *EnumNameCommandBody(CommandBody e) {
-  if (::flatbuffers::IsOutRange(e, CommandBody::NONE, CommandBody::ForceClimate)) return "";
+  if (::flatbuffers::IsOutRange(e, CommandBody::NONE, CommandBody::RemoveDeposit)) return "";
   const size_t index = static_cast<size_t>(e);
   return EnumNamesCommandBody()[index];
 }
@@ -1091,6 +1160,14 @@ template<> struct CommandBodyTraits<tce::wire::SetResolution> {
 
 template<> struct CommandBodyTraits<tce::wire::ForceClimate> {
   static const CommandBody enum_value = CommandBody::ForceClimate;
+};
+
+template<> struct CommandBodyTraits<tce::wire::HandOver> {
+  static const CommandBody enum_value = CommandBody::HandOver;
+};
+
+template<> struct CommandBodyTraits<tce::wire::RemoveDeposit> {
+  static const CommandBody enum_value = CommandBody::RemoveDeposit;
 };
 
 template <bool B = false>
@@ -1406,6 +1483,48 @@ inline const char *EnumNameSpanKind(SpanKind e) {
   if (::flatbuffers::IsOutRange(e, SpanKind::Text, SpanKind::Firm)) return "";
   const size_t index = static_cast<size_t>(e);
   return EnumNamesSpanKind()[index];
+}
+
+enum class HiredTask : uint8_t {
+  None = 0,
+  Reap = 1,
+  Thresh = 2,
+  Prepare = 3,
+  Sow = 4,
+  Carry = 5,
+  MIN = None,
+  MAX = Carry
+};
+
+inline const HiredTask (&EnumValuesHiredTask())[6] {
+  static const HiredTask values[] = {
+    HiredTask::None,
+    HiredTask::Reap,
+    HiredTask::Thresh,
+    HiredTask::Prepare,
+    HiredTask::Sow,
+    HiredTask::Carry
+  };
+  return values;
+}
+
+inline const char * const *EnumNamesHiredTask() {
+  static const char * const names[7] = {
+    "None",
+    "Reap",
+    "Thresh",
+    "Prepare",
+    "Sow",
+    "Carry",
+    nullptr
+  };
+  return names;
+}
+
+inline const char *EnumNameHiredTask(HiredTask e) {
+  if (::flatbuffers::IsOutRange(e, HiredTask::None, HiredTask::Carry)) return "";
+  const size_t index = static_cast<size_t>(e);
+  return EnumNamesHiredTask()[index];
 }
 
 enum class GroupState : uint8_t {
@@ -3944,7 +4063,9 @@ struct DayWeather FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_GUST_MS = 24,
     VT_FUEL_MOISTURE = 26,
     VT_FUEL_USUAL = 28,
-    VT_WIND_WORDS = 30
+    VT_WIND_WORDS = 30,
+    VT_FUEL_EXTINCTION = 32,
+    VT_FUEL_TOO_DAMP = 34
   };
   float precip_mm() const {
     return GetField<float>(VT_PRECIP_MM, 0.0f);
@@ -3988,6 +4109,12 @@ struct DayWeather FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::String *wind_words() const {
     return GetPointer<const ::flatbuffers::String *>(VT_WIND_WORDS);
   }
+  float fuel_extinction() const {
+    return GetField<float>(VT_FUEL_EXTINCTION, 0.0f);
+  }
+  bool fuel_too_damp() const {
+    return GetField<uint8_t>(VT_FUEL_TOO_DAMP, 0) != 0;
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -4007,6 +4134,8 @@ struct DayWeather FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyField<float>(verifier, VT_FUEL_USUAL, 4) &&
            VerifyOffset(verifier, VT_WIND_WORDS) &&
            verifier.VerifyString(wind_words()) &&
+           VerifyField<float>(verifier, VT_FUEL_EXTINCTION, 4) &&
+           VerifyField<uint8_t>(verifier, VT_FUEL_TOO_DAMP, 1) &&
            verifier.EndTable();
   }
 };
@@ -4057,6 +4186,12 @@ struct DayWeatherBuilder {
   void add_wind_words(::flatbuffers::Offset<::flatbuffers::String> wind_words) {
     fbb_.AddOffset(DayWeather::VT_WIND_WORDS, wind_words);
   }
+  void add_fuel_extinction(float fuel_extinction) {
+    fbb_.AddElement<float>(DayWeather::VT_FUEL_EXTINCTION, fuel_extinction, 0.0f);
+  }
+  void add_fuel_too_damp(bool fuel_too_damp) {
+    fbb_.AddElement<uint8_t>(DayWeather::VT_FUEL_TOO_DAMP, static_cast<uint8_t>(fuel_too_damp), 0);
+  }
   explicit DayWeatherBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -4083,8 +4218,11 @@ inline ::flatbuffers::Offset<DayWeather> CreateDayWeather(
     float gust_ms = 0.0f,
     float fuel_moisture = 0.0f,
     float fuel_usual = 0.0f,
-    ::flatbuffers::Offset<::flatbuffers::String> wind_words = 0) {
+    ::flatbuffers::Offset<::flatbuffers::String> wind_words = 0,
+    float fuel_extinction = 0.0f,
+    bool fuel_too_damp = false) {
   DayWeatherBuilder builder_(_fbb);
+  builder_.add_fuel_extinction(fuel_extinction);
   builder_.add_wind_words(wind_words);
   builder_.add_fuel_usual(fuel_usual);
   builder_.add_fuel_moisture(fuel_moisture);
@@ -4099,6 +4237,7 @@ inline ::flatbuffers::Offset<DayWeather> CreateDayWeather(
   builder_.add_min_c(min_c);
   builder_.add_mean_c(mean_c);
   builder_.add_precip_mm(precip_mm);
+  builder_.add_fuel_too_damp(fuel_too_damp);
   return builder_.Finish();
 }
 
@@ -4122,7 +4261,9 @@ inline ::flatbuffers::Offset<DayWeather> CreateDayWeatherDirect(
     float gust_ms = 0.0f,
     float fuel_moisture = 0.0f,
     float fuel_usual = 0.0f,
-    const char *wind_words = nullptr) {
+    const char *wind_words = nullptr,
+    float fuel_extinction = 0.0f,
+    bool fuel_too_damp = false) {
   auto words__ = words ? _fbb.CreateString(words) : 0;
   auto wind_words__ = wind_words ? _fbb.CreateString(wind_words) : 0;
   return tce::wire::CreateDayWeather(
@@ -4140,7 +4281,9 @@ inline ::flatbuffers::Offset<DayWeather> CreateDayWeatherDirect(
       gust_ms,
       fuel_moisture,
       fuel_usual,
-      wind_words__);
+      wind_words__,
+      fuel_extinction,
+      fuel_too_damp);
 }
 
 struct WorldInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -5665,14 +5808,207 @@ inline ::flatbuffers::Offset<Event> CreateEventDirect(
       text__);
 }
 
+struct ViewerInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef ViewerInfoBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_ID = 4,
+    VT_NAME = 6,
+    VT_LOCAL = 8,
+    VT_ROLE = 10
+  };
+  uint64_t id() const {
+    return GetField<uint64_t>(VT_ID, 0);
+  }
+  const ::flatbuffers::String *name() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_NAME);
+  }
+  bool local() const {
+    return GetField<uint8_t>(VT_LOCAL, 0) != 0;
+  }
+  tce::wire::ViewerRole role() const {
+    return static_cast<tce::wire::ViewerRole>(GetField<uint8_t>(VT_ROLE, 0));
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<uint64_t>(verifier, VT_ID, 8) &&
+           VerifyOffset(verifier, VT_NAME) &&
+           verifier.VerifyString(name()) &&
+           VerifyField<uint8_t>(verifier, VT_LOCAL, 1) &&
+           VerifyField<uint8_t>(verifier, VT_ROLE, 1) &&
+           verifier.EndTable();
+  }
+};
+
+struct ViewerInfoBuilder {
+  typedef ViewerInfo Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_id(uint64_t id) {
+    fbb_.AddElement<uint64_t>(ViewerInfo::VT_ID, id, 0);
+  }
+  void add_name(::flatbuffers::Offset<::flatbuffers::String> name) {
+    fbb_.AddOffset(ViewerInfo::VT_NAME, name);
+  }
+  void add_local(bool local) {
+    fbb_.AddElement<uint8_t>(ViewerInfo::VT_LOCAL, static_cast<uint8_t>(local), 0);
+  }
+  void add_role(tce::wire::ViewerRole role) {
+    fbb_.AddElement<uint8_t>(ViewerInfo::VT_ROLE, static_cast<uint8_t>(role), 0);
+  }
+  explicit ViewerInfoBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<ViewerInfo> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<ViewerInfo>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<ViewerInfo> CreateViewerInfo(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint64_t id = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> name = 0,
+    bool local = false,
+    tce::wire::ViewerRole role = tce::wire::ViewerRole::Spectator) {
+  ViewerInfoBuilder builder_(_fbb);
+  builder_.add_id(id);
+  builder_.add_name(name);
+  builder_.add_role(role);
+  builder_.add_local(local);
+  return builder_.Finish();
+}
+
+struct ViewerInfo::Traits {
+  using type = ViewerInfo;
+  static auto constexpr Create = CreateViewerInfo;
+};
+
+inline ::flatbuffers::Offset<ViewerInfo> CreateViewerInfoDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint64_t id = 0,
+    const char *name = nullptr,
+    bool local = false,
+    tce::wire::ViewerRole role = tce::wire::ViewerRole::Spectator) {
+  auto name__ = name ? _fbb.CreateString(name) : 0;
+  return tce::wire::CreateViewerInfo(
+      _fbb,
+      id,
+      name__,
+      local,
+      role);
+}
+
+struct Viewers FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef ViewersBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_YOU = 4,
+    VT_ROLE = 6,
+    VT_DRIVER = 8,
+    VT_VIEWERS = 10
+  };
+  uint64_t you() const {
+    return GetField<uint64_t>(VT_YOU, 0);
+  }
+  tce::wire::ViewerRole role() const {
+    return static_cast<tce::wire::ViewerRole>(GetField<uint8_t>(VT_ROLE, 0));
+  }
+  uint64_t driver() const {
+    return GetField<uint64_t>(VT_DRIVER, 0);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::ViewerInfo>> *viewers() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::ViewerInfo>> *>(VT_VIEWERS);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<uint64_t>(verifier, VT_YOU, 8) &&
+           VerifyField<uint8_t>(verifier, VT_ROLE, 1) &&
+           VerifyField<uint64_t>(verifier, VT_DRIVER, 8) &&
+           VerifyOffset(verifier, VT_VIEWERS) &&
+           verifier.VerifyVector(viewers()) &&
+           verifier.VerifyVectorOfTables(viewers()) &&
+           verifier.EndTable();
+  }
+};
+
+struct ViewersBuilder {
+  typedef Viewers Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_you(uint64_t you) {
+    fbb_.AddElement<uint64_t>(Viewers::VT_YOU, you, 0);
+  }
+  void add_role(tce::wire::ViewerRole role) {
+    fbb_.AddElement<uint8_t>(Viewers::VT_ROLE, static_cast<uint8_t>(role), 0);
+  }
+  void add_driver(uint64_t driver) {
+    fbb_.AddElement<uint64_t>(Viewers::VT_DRIVER, driver, 0);
+  }
+  void add_viewers(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::ViewerInfo>>> viewers) {
+    fbb_.AddOffset(Viewers::VT_VIEWERS, viewers);
+  }
+  explicit ViewersBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<Viewers> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<Viewers>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<Viewers> CreateViewers(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint64_t you = 0,
+    tce::wire::ViewerRole role = tce::wire::ViewerRole::Spectator,
+    uint64_t driver = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::ViewerInfo>>> viewers = 0) {
+  ViewersBuilder builder_(_fbb);
+  builder_.add_driver(driver);
+  builder_.add_you(you);
+  builder_.add_viewers(viewers);
+  builder_.add_role(role);
+  return builder_.Finish();
+}
+
+struct Viewers::Traits {
+  using type = Viewers;
+  static auto constexpr Create = CreateViewers;
+};
+
+inline ::flatbuffers::Offset<Viewers> CreateViewersDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint64_t you = 0,
+    tce::wire::ViewerRole role = tce::wire::ViewerRole::Spectator,
+    uint64_t driver = 0,
+    const std::vector<::flatbuffers::Offset<tce::wire::ViewerInfo>> *viewers = nullptr) {
+  auto viewers__ = viewers ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::ViewerInfo>>(*viewers) : 0;
+  return tce::wire::CreateViewers(
+      _fbb,
+      you,
+      role,
+      driver,
+      viewers__);
+}
+
 struct Events FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef EventsBuilder Builder;
   struct Traits;
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
-    VT_EVENTS = 4
+    VT_EVENTS = 4,
+    VT_VIEWERS = 6
   };
   const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::Event>> *events() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::Event>> *>(VT_EVENTS);
+  }
+  const tce::wire::Viewers *viewers() const {
+    return GetPointer<const tce::wire::Viewers *>(VT_VIEWERS);
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
@@ -5680,6 +6016,8 @@ struct Events FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyOffset(verifier, VT_EVENTS) &&
            verifier.VerifyVector(events()) &&
            verifier.VerifyVectorOfTables(events()) &&
+           VerifyOffset(verifier, VT_VIEWERS) &&
+           verifier.VerifyTable(viewers()) &&
            verifier.EndTable();
   }
 };
@@ -5690,6 +6028,9 @@ struct EventsBuilder {
   ::flatbuffers::uoffset_t start_;
   void add_events(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::Event>>> events) {
     fbb_.AddOffset(Events::VT_EVENTS, events);
+  }
+  void add_viewers(::flatbuffers::Offset<tce::wire::Viewers> viewers) {
+    fbb_.AddOffset(Events::VT_VIEWERS, viewers);
   }
   explicit EventsBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
@@ -5704,8 +6045,10 @@ struct EventsBuilder {
 
 inline ::flatbuffers::Offset<Events> CreateEvents(
     ::flatbuffers::FlatBufferBuilder &_fbb,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::Event>>> events = 0) {
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::Event>>> events = 0,
+    ::flatbuffers::Offset<tce::wire::Viewers> viewers = 0) {
   EventsBuilder builder_(_fbb);
+  builder_.add_viewers(viewers);
   builder_.add_events(events);
   return builder_.Finish();
 }
@@ -5717,11 +6060,13 @@ struct Events::Traits {
 
 inline ::flatbuffers::Offset<Events> CreateEventsDirect(
     ::flatbuffers::FlatBufferBuilder &_fbb,
-    const std::vector<::flatbuffers::Offset<tce::wire::Event>> *events = nullptr) {
+    const std::vector<::flatbuffers::Offset<tce::wire::Event>> *events = nullptr,
+    ::flatbuffers::Offset<tce::wire::Viewers> viewers = 0) {
   auto events__ = events ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::Event>>(*events) : 0;
   return tce::wire::CreateEvents(
       _fbb,
-      events__);
+      events__,
+      viewers);
 }
 
 struct NewWorld FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -6418,6 +6763,54 @@ inline ::flatbuffers::Offset<PlaceDeposit> CreatePlaceDepositDirect(
       exposed);
 }
 
+struct RemoveDeposit FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef RemoveDepositBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_DEPOSIT = 4
+  };
+  uint64_t deposit() const {
+    return GetField<uint64_t>(VT_DEPOSIT, 0);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<uint64_t>(verifier, VT_DEPOSIT, 8) &&
+           verifier.EndTable();
+  }
+};
+
+struct RemoveDepositBuilder {
+  typedef RemoveDeposit Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_deposit(uint64_t deposit) {
+    fbb_.AddElement<uint64_t>(RemoveDeposit::VT_DEPOSIT, deposit, 0);
+  }
+  explicit RemoveDepositBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<RemoveDeposit> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<RemoveDeposit>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<RemoveDeposit> CreateRemoveDeposit(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint64_t deposit = 0) {
+  RemoveDepositBuilder builder_(_fbb);
+  builder_.add_deposit(deposit);
+  return builder_.Finish();
+}
+
+struct RemoveDeposit::Traits {
+  using type = RemoveDeposit;
+  static auto constexpr Create = CreateRemoveDeposit;
+};
+
 struct Whisper FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef WhisperBuilder Builder;
   struct Traits;
@@ -6932,6 +7325,54 @@ struct ForceClimate::Traits {
   static auto constexpr Create = CreateForceClimate;
 };
 
+struct HandOver FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef HandOverBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_TO = 4
+  };
+  uint64_t to() const {
+    return GetField<uint64_t>(VT_TO, 0);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<uint64_t>(verifier, VT_TO, 8) &&
+           verifier.EndTable();
+  }
+};
+
+struct HandOverBuilder {
+  typedef HandOver Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_to(uint64_t to) {
+    fbb_.AddElement<uint64_t>(HandOver::VT_TO, to, 0);
+  }
+  explicit HandOverBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<HandOver> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<HandOver>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<HandOver> CreateHandOver(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint64_t to = 0) {
+  HandOverBuilder builder_(_fbb);
+  builder_.add_to(to);
+  return builder_.Finish();
+}
+
+struct HandOver::Traits {
+  using type = HandOver;
+  static auto constexpr Create = CreateHandOver;
+};
+
 struct SetFire FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef SetFireBuilder Builder;
   struct Traits;
@@ -7341,6 +7782,12 @@ struct Command FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const tce::wire::ForceClimate *body_as_ForceClimate() const {
     return body_type() == tce::wire::CommandBody::ForceClimate ? static_cast<const tce::wire::ForceClimate *>(body()) : nullptr;
   }
+  const tce::wire::HandOver *body_as_HandOver() const {
+    return body_type() == tce::wire::CommandBody::HandOver ? static_cast<const tce::wire::HandOver *>(body()) : nullptr;
+  }
+  const tce::wire::RemoveDeposit *body_as_RemoveDeposit() const {
+    return body_type() == tce::wire::CommandBody::RemoveDeposit ? static_cast<const tce::wire::RemoveDeposit *>(body()) : nullptr;
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -7441,6 +7888,14 @@ template<> inline const tce::wire::SetResolution *Command::body_as<tce::wire::Se
 
 template<> inline const tce::wire::ForceClimate *Command::body_as<tce::wire::ForceClimate>() const {
   return body_as_ForceClimate();
+}
+
+template<> inline const tce::wire::HandOver *Command::body_as<tce::wire::HandOver>() const {
+  return body_as_HandOver();
+}
+
+template<> inline const tce::wire::RemoveDeposit *Command::body_as<tce::wire::RemoveDeposit>() const {
+  return body_as_RemoveDeposit();
 }
 
 struct CommandBuilder {
@@ -9852,7 +10307,11 @@ struct SaveEntry FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_COMPATIBLE = 20,
     VT_CONTENT_CHANGED = 22,
     VT_NOTE = 24,
-    VT_WORLD_ID = 26
+    VT_WORLD_ID = 26,
+    VT_BRANCH = 28,
+    VT_PARENT_FOLDER = 30,
+    VT_FROM_GENERATION = 32,
+    VT_FROM_SIM_MINUTE = 34
   };
   const ::flatbuffers::String *file() const {
     return GetPointer<const ::flatbuffers::String *>(VT_FILE);
@@ -9890,6 +10349,18 @@ struct SaveEntry FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::String *world_id() const {
     return GetPointer<const ::flatbuffers::String *>(VT_WORLD_ID);
   }
+  uint32_t branch() const {
+    return GetField<uint32_t>(VT_BRANCH, 0);
+  }
+  const ::flatbuffers::String *parent_folder() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_PARENT_FOLDER);
+  }
+  uint64_t from_generation() const {
+    return GetField<uint64_t>(VT_FROM_GENERATION, 0);
+  }
+  int64_t from_sim_minute() const {
+    return GetField<int64_t>(VT_FROM_SIM_MINUTE, 0);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -9911,6 +10382,11 @@ struct SaveEntry FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            verifier.VerifyString(note()) &&
            VerifyOffset(verifier, VT_WORLD_ID) &&
            verifier.VerifyString(world_id()) &&
+           VerifyField<uint32_t>(verifier, VT_BRANCH, 4) &&
+           VerifyOffset(verifier, VT_PARENT_FOLDER) &&
+           verifier.VerifyString(parent_folder()) &&
+           VerifyField<uint64_t>(verifier, VT_FROM_GENERATION, 8) &&
+           VerifyField<int64_t>(verifier, VT_FROM_SIM_MINUTE, 8) &&
            verifier.EndTable();
   }
 };
@@ -9955,6 +10431,18 @@ struct SaveEntryBuilder {
   void add_world_id(::flatbuffers::Offset<::flatbuffers::String> world_id) {
     fbb_.AddOffset(SaveEntry::VT_WORLD_ID, world_id);
   }
+  void add_branch(uint32_t branch) {
+    fbb_.AddElement<uint32_t>(SaveEntry::VT_BRANCH, branch, 0);
+  }
+  void add_parent_folder(::flatbuffers::Offset<::flatbuffers::String> parent_folder) {
+    fbb_.AddOffset(SaveEntry::VT_PARENT_FOLDER, parent_folder);
+  }
+  void add_from_generation(uint64_t from_generation) {
+    fbb_.AddElement<uint64_t>(SaveEntry::VT_FROM_GENERATION, from_generation, 0);
+  }
+  void add_from_sim_minute(int64_t from_sim_minute) {
+    fbb_.AddElement<int64_t>(SaveEntry::VT_FROM_SIM_MINUTE, from_sim_minute, 0);
+  }
   explicit SaveEntryBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -9979,12 +10467,20 @@ inline ::flatbuffers::Offset<SaveEntry> CreateSaveEntry(
     bool compatible = false,
     bool content_changed = false,
     ::flatbuffers::Offset<::flatbuffers::String> note = 0,
-    ::flatbuffers::Offset<::flatbuffers::String> world_id = 0) {
+    ::flatbuffers::Offset<::flatbuffers::String> world_id = 0,
+    uint32_t branch = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> parent_folder = 0,
+    uint64_t from_generation = 0,
+    int64_t from_sim_minute = 0) {
   SaveEntryBuilder builder_(_fbb);
+  builder_.add_from_sim_minute(from_sim_minute);
+  builder_.add_from_generation(from_generation);
   builder_.add_size_bytes(size_bytes);
   builder_.add_sim_minute(sim_minute);
   builder_.add_created_unix_ms(created_unix_ms);
   builder_.add_generation(generation);
+  builder_.add_parent_folder(parent_folder);
+  builder_.add_branch(branch);
   builder_.add_world_id(world_id);
   builder_.add_note(note);
   builder_.add_kind(kind);
@@ -10014,13 +10510,18 @@ inline ::flatbuffers::Offset<SaveEntry> CreateSaveEntryDirect(
     bool compatible = false,
     bool content_changed = false,
     const char *note = nullptr,
-    const char *world_id = nullptr) {
+    const char *world_id = nullptr,
+    uint32_t branch = 0,
+    const char *parent_folder = nullptr,
+    uint64_t from_generation = 0,
+    int64_t from_sim_minute = 0) {
   auto file__ = file ? _fbb.CreateString(file) : 0;
   auto world_name__ = world_name ? _fbb.CreateString(world_name) : 0;
   auto label__ = label ? _fbb.CreateString(label) : 0;
   auto kind__ = kind ? _fbb.CreateString(kind) : 0;
   auto note__ = note ? _fbb.CreateString(note) : 0;
   auto world_id__ = world_id ? _fbb.CreateString(world_id) : 0;
+  auto parent_folder__ = parent_folder ? _fbb.CreateString(parent_folder) : 0;
   return tce::wire::CreateSaveEntry(
       _fbb,
       file__,
@@ -10034,7 +10535,11 @@ inline ::flatbuffers::Offset<SaveEntry> CreateSaveEntryDirect(
       compatible,
       content_changed,
       note__,
-      world_id__);
+      world_id__,
+      branch,
+      parent_folder__,
+      from_generation,
+      from_sim_minute);
 }
 
 struct SaveList FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -10966,7 +11471,8 @@ struct PersonInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_LIGHT = 122,
     VT_CARE = 124,
     VT_TEACHING = 126,
-    VT_LETTERS = 128
+    VT_LETTERS = 128,
+    VT_HIRED_TASK = 130
   };
   uint64_t id() const {
     return GetField<uint64_t>(VT_ID, 0);
@@ -11157,6 +11663,9 @@ struct PersonInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::String *letters() const {
     return GetPointer<const ::flatbuffers::String *>(VT_LETTERS);
   }
+  tce::wire::HiredTask hired_task() const {
+    return static_cast<tce::wire::HiredTask>(GetField<uint8_t>(VT_HIRED_TASK, 0));
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -11277,6 +11786,7 @@ struct PersonInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            verifier.VerifyString(teaching()) &&
            VerifyOffset(verifier, VT_LETTERS) &&
            verifier.VerifyString(letters()) &&
+           VerifyField<uint8_t>(verifier, VT_HIRED_TASK, 1) &&
            verifier.EndTable();
   }
 };
@@ -11474,6 +11984,9 @@ struct PersonInfoBuilder {
   void add_letters(::flatbuffers::Offset<::flatbuffers::String> letters) {
     fbb_.AddOffset(PersonInfo::VT_LETTERS, letters);
   }
+  void add_hired_task(tce::wire::HiredTask hired_task) {
+    fbb_.AddElement<uint8_t>(PersonInfo::VT_HIRED_TASK, static_cast<uint8_t>(hired_task), 0);
+  }
   explicit PersonInfoBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -11549,7 +12062,8 @@ inline ::flatbuffers::Offset<PersonInfo> CreatePersonInfo(
     ::flatbuffers::Offset<::flatbuffers::String> light = 0,
     ::flatbuffers::Offset<::flatbuffers::String> care = 0,
     ::flatbuffers::Offset<::flatbuffers::String> teaching = 0,
-    ::flatbuffers::Offset<::flatbuffers::String> letters = 0) {
+    ::flatbuffers::Offset<::flatbuffers::String> letters = 0,
+    tce::wire::HiredTask hired_task = tce::wire::HiredTask::None) {
   PersonInfoBuilder builder_(_fbb);
   builder_.add_household_admired(household_admired);
   builder_.add_left_minute(left_minute);
@@ -11612,6 +12126,7 @@ inline ::flatbuffers::Offset<PersonInfo> CreatePersonInfo(
   builder_.add_age_years(age_years);
   builder_.add_name(name);
   builder_.add_activity(activity);
+  builder_.add_hired_task(hired_task);
   builder_.add_alive(alive);
   builder_.add_sex(sex);
   return builder_.Finish();
@@ -11686,7 +12201,8 @@ inline ::flatbuffers::Offset<PersonInfo> CreatePersonInfoDirect(
     const char *light = nullptr,
     const char *care = nullptr,
     const char *teaching = nullptr,
-    const char *letters = nullptr) {
+    const char *letters = nullptr,
+    tce::wire::HiredTask hired_task = tce::wire::HiredTask::None) {
   auto name__ = name ? _fbb.CreateString(name) : 0;
   auto cause__ = cause ? _fbb.CreateString(cause) : 0;
   auto origin__ = origin ? _fbb.CreateString(origin) : 0;
@@ -11785,7 +12301,8 @@ inline ::flatbuffers::Offset<PersonInfo> CreatePersonInfoDirect(
       light__,
       care__,
       teaching__,
-      letters__);
+      letters__,
+      hired_task);
 }
 
 struct NewsLine FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -13307,7 +13824,12 @@ struct FieldInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_LEASE_UNTIL_MINUTE = 40,
     VT_LEASE_SHARE = 42,
     VT_WATER_HAD = 44,
-    VT_SOIL_WATER = 46
+    VT_SOIL_WATER = 46,
+    VT_HIRE_TASK = 48,
+    VT_HIRE_HOURS = 50,
+    VT_HIRE_KG_PER_HOUR = 52,
+    VT_HIRE_GOOD = 54,
+    VT_HOME_KG = 56
   };
   uint64_t id() const {
     return GetField<uint64_t>(VT_ID, 0);
@@ -13375,6 +13897,21 @@ struct FieldInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   float soil_water() const {
     return GetField<float>(VT_SOIL_WATER, 0.0f);
   }
+  tce::wire::HiredTask hire_task() const {
+    return static_cast<tce::wire::HiredTask>(GetField<uint8_t>(VT_HIRE_TASK, 0));
+  }
+  float hire_hours() const {
+    return GetField<float>(VT_HIRE_HOURS, 0.0f);
+  }
+  float hire_kg_per_hour() const {
+    return GetField<float>(VT_HIRE_KG_PER_HOUR, 0.0f);
+  }
+  int32_t hire_good() const {
+    return GetField<int32_t>(VT_HIRE_GOOD, -1);
+  }
+  float home_kg() const {
+    return GetField<float>(VT_HOME_KG, 0.0f);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -13401,6 +13938,11 @@ struct FieldInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyField<float>(verifier, VT_LEASE_SHARE, 4) &&
            VerifyField<float>(verifier, VT_WATER_HAD, 4) &&
            VerifyField<float>(verifier, VT_SOIL_WATER, 4) &&
+           VerifyField<uint8_t>(verifier, VT_HIRE_TASK, 1) &&
+           VerifyField<float>(verifier, VT_HIRE_HOURS, 4) &&
+           VerifyField<float>(verifier, VT_HIRE_KG_PER_HOUR, 4) &&
+           VerifyField<int32_t>(verifier, VT_HIRE_GOOD, 4) &&
+           VerifyField<float>(verifier, VT_HOME_KG, 4) &&
            verifier.EndTable();
   }
 };
@@ -13475,6 +14017,21 @@ struct FieldInfoBuilder {
   void add_soil_water(float soil_water) {
     fbb_.AddElement<float>(FieldInfo::VT_SOIL_WATER, soil_water, 0.0f);
   }
+  void add_hire_task(tce::wire::HiredTask hire_task) {
+    fbb_.AddElement<uint8_t>(FieldInfo::VT_HIRE_TASK, static_cast<uint8_t>(hire_task), 0);
+  }
+  void add_hire_hours(float hire_hours) {
+    fbb_.AddElement<float>(FieldInfo::VT_HIRE_HOURS, hire_hours, 0.0f);
+  }
+  void add_hire_kg_per_hour(float hire_kg_per_hour) {
+    fbb_.AddElement<float>(FieldInfo::VT_HIRE_KG_PER_HOUR, hire_kg_per_hour, 0.0f);
+  }
+  void add_hire_good(int32_t hire_good) {
+    fbb_.AddElement<int32_t>(FieldInfo::VT_HIRE_GOOD, hire_good, -1);
+  }
+  void add_home_kg(float home_kg) {
+    fbb_.AddElement<float>(FieldInfo::VT_HOME_KG, home_kg, 0.0f);
+  }
   explicit FieldInfoBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -13509,7 +14066,12 @@ inline ::flatbuffers::Offset<FieldInfo> CreateFieldInfo(
     int64_t lease_until_minute = -1LL,
     float lease_share = 0.0f,
     float water_had = -1.0f,
-    float soil_water = 0.0f) {
+    float soil_water = 0.0f,
+    tce::wire::HiredTask hire_task = tce::wire::HiredTask::None,
+    float hire_hours = 0.0f,
+    float hire_kg_per_hour = 0.0f,
+    int32_t hire_good = -1,
+    float home_kg = 0.0f) {
   FieldInfoBuilder builder_(_fbb);
   builder_.add_lease_until_minute(lease_until_minute);
   builder_.add_holder_settlement(holder_settlement);
@@ -13518,6 +14080,10 @@ inline ::flatbuffers::Offset<FieldInfo> CreateFieldInfo(
   builder_.add_settlement(settlement);
   builder_.add_household(household);
   builder_.add_id(id);
+  builder_.add_home_kg(home_kg);
+  builder_.add_hire_good(hire_good);
+  builder_.add_hire_kg_per_hour(hire_kg_per_hour);
+  builder_.add_hire_hours(hire_hours);
   builder_.add_soil_water(soil_water);
   builder_.add_water_had(water_had);
   builder_.add_lease_share(lease_share);
@@ -13529,6 +14095,7 @@ inline ::flatbuffers::Offset<FieldInfo> CreateFieldInfo(
   builder_.add_size(size);
   builder_.add_min(min);
   builder_.add_crop(crop);
+  builder_.add_hire_task(hire_task);
   builder_.add_ripe(ripe);
   builder_.add_woodland(woodland);
   builder_.add_new_ground(new_ground);
@@ -13564,7 +14131,12 @@ inline ::flatbuffers::Offset<FieldInfo> CreateFieldInfoDirect(
     int64_t lease_until_minute = -1LL,
     float lease_share = 0.0f,
     float water_had = -1.0f,
-    float soil_water = 0.0f) {
+    float soil_water = 0.0f,
+    tce::wire::HiredTask hire_task = tce::wire::HiredTask::None,
+    float hire_hours = 0.0f,
+    float hire_kg_per_hour = 0.0f,
+    int32_t hire_good = -1,
+    float home_kg = 0.0f) {
   auto status__ = status ? _fbb.CreateString(status) : 0;
   return tce::wire::CreateFieldInfo(
       _fbb,
@@ -13589,7 +14161,12 @@ inline ::flatbuffers::Offset<FieldInfo> CreateFieldInfoDirect(
       lease_until_minute,
       lease_share,
       water_had,
-      soil_water);
+      soil_water,
+      hire_task,
+      hire_hours,
+      hire_kg_per_hour,
+      hire_good,
+      home_kg);
 }
 
 struct Fields FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -13966,7 +14543,9 @@ struct BuildingInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_SITE = 100,
     VT_GAS = 102,
     VT_RECORDS = 104,
-    VT_PARTS = 106
+    VT_WIRE = 106,
+    VT_ROAD = 108,
+    VT_PARTS = 110
   };
   uint64_t id() const {
     return GetField<uint64_t>(VT_ID, 0);
@@ -14121,6 +14700,12 @@ struct BuildingInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::String *records() const {
     return GetPointer<const ::flatbuffers::String *>(VT_RECORDS);
   }
+  const ::flatbuffers::String *wire() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_WIRE);
+  }
+  const ::flatbuffers::String *road() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_ROAD);
+  }
   const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::BuildingPart>> *parts() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::BuildingPart>> *>(VT_PARTS);
   }
@@ -14201,6 +14786,10 @@ struct BuildingInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            verifier.VerifyString(gas()) &&
            VerifyOffset(verifier, VT_RECORDS) &&
            verifier.VerifyString(records()) &&
+           VerifyOffset(verifier, VT_WIRE) &&
+           verifier.VerifyString(wire()) &&
+           VerifyOffset(verifier, VT_ROAD) &&
+           verifier.VerifyString(road()) &&
            VerifyOffset(verifier, VT_PARTS) &&
            verifier.VerifyVector(parts()) &&
            verifier.VerifyVectorOfTables(parts()) &&
@@ -14365,6 +14954,12 @@ struct BuildingInfoBuilder {
   void add_records(::flatbuffers::Offset<::flatbuffers::String> records) {
     fbb_.AddOffset(BuildingInfo::VT_RECORDS, records);
   }
+  void add_wire(::flatbuffers::Offset<::flatbuffers::String> wire) {
+    fbb_.AddOffset(BuildingInfo::VT_WIRE, wire);
+  }
+  void add_road(::flatbuffers::Offset<::flatbuffers::String> road) {
+    fbb_.AddOffset(BuildingInfo::VT_ROAD, road);
+  }
   void add_parts(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::BuildingPart>>> parts) {
     fbb_.AddOffset(BuildingInfo::VT_PARTS, parts);
   }
@@ -14432,6 +15027,8 @@ inline ::flatbuffers::Offset<BuildingInfo> CreateBuildingInfo(
     ::flatbuffers::Offset<::flatbuffers::String> site = 0,
     ::flatbuffers::Offset<::flatbuffers::String> gas = 0,
     ::flatbuffers::Offset<::flatbuffers::String> records = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> wire = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> road = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::BuildingPart>>> parts = 0) {
   BuildingInfoBuilder builder_(_fbb);
   builder_.add_style_from(style_from);
@@ -14441,6 +15038,8 @@ inline ::flatbuffers::Offset<BuildingInfo> CreateBuildingInfo(
   builder_.add_household(household);
   builder_.add_id(id);
   builder_.add_parts(parts);
+  builder_.add_road(road);
+  builder_.add_wire(wire);
   builder_.add_records(records);
   builder_.add_gas(gas);
   builder_.add_site(site);
@@ -14547,6 +15146,8 @@ inline ::flatbuffers::Offset<BuildingInfo> CreateBuildingInfoDirect(
     const char *site = nullptr,
     const char *gas = nullptr,
     const char *records = nullptr,
+    const char *wire = nullptr,
+    const char *road = nullptr,
     const std::vector<::flatbuffers::Offset<tce::wire::BuildingPart>> *parts = nullptr) {
   auto program__ = program ? _fbb.CreateString(program) : 0;
   auto stage_name__ = stage_name ? _fbb.CreateString(stage_name) : 0;
@@ -14570,6 +15171,8 @@ inline ::flatbuffers::Offset<BuildingInfo> CreateBuildingInfoDirect(
   auto site__ = site ? _fbb.CreateString(site) : 0;
   auto gas__ = gas ? _fbb.CreateString(gas) : 0;
   auto records__ = records ? _fbb.CreateString(records) : 0;
+  auto wire__ = wire ? _fbb.CreateString(wire) : 0;
+  auto road__ = road ? _fbb.CreateString(road) : 0;
   auto parts__ = parts ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::BuildingPart>>(*parts) : 0;
   return tce::wire::CreateBuildingInfo(
       _fbb,
@@ -14624,6 +15227,8 @@ inline ::flatbuffers::Offset<BuildingInfo> CreateBuildingInfoDirect(
       site__,
       gas__,
       records__,
+      wire__,
+      road__,
       parts__);
 }
 
@@ -16989,7 +17594,9 @@ struct SettlementWealth FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_HOUSEHOLDS = 10,
     VT_HISTORY = 12,
     VT_LOANS = 14,
-    VT_COIN = 16
+    VT_COIN = 16,
+    VT_PEOPLE_YEARS = 18,
+    VT_TRAVEL = 20
   };
   uint64_t settlement() const {
     return GetField<uint64_t>(VT_SETTLEMENT, 0);
@@ -17012,6 +17619,12 @@ struct SettlementWealth FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>> *coin() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>> *>(VT_COIN);
   }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::PeopleYear>> *people_years() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::PeopleYear>> *>(VT_PEOPLE_YEARS);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::TravelYear>> *travel() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::TravelYear>> *>(VT_TRAVEL);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -17032,6 +17645,12 @@ struct SettlementWealth FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyOffset(verifier, VT_COIN) &&
            verifier.VerifyVector(coin()) &&
            verifier.VerifyVectorOfStrings(coin()) &&
+           VerifyOffset(verifier, VT_PEOPLE_YEARS) &&
+           verifier.VerifyVector(people_years()) &&
+           verifier.VerifyVectorOfTables(people_years()) &&
+           VerifyOffset(verifier, VT_TRAVEL) &&
+           verifier.VerifyVector(travel()) &&
+           verifier.VerifyVectorOfTables(travel()) &&
            verifier.EndTable();
   }
 };
@@ -17061,6 +17680,12 @@ struct SettlementWealthBuilder {
   void add_coin(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> coin) {
     fbb_.AddOffset(SettlementWealth::VT_COIN, coin);
   }
+  void add_people_years(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::PeopleYear>>> people_years) {
+    fbb_.AddOffset(SettlementWealth::VT_PEOPLE_YEARS, people_years);
+  }
+  void add_travel(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::TravelYear>>> travel) {
+    fbb_.AddOffset(SettlementWealth::VT_TRAVEL, travel);
+  }
   explicit SettlementWealthBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -17080,9 +17705,13 @@ inline ::flatbuffers::Offset<SettlementWealth> CreateSettlementWealth(
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::HouseholdWealth>>> households = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::WealthSpread>>> history = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> loans = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> coin = 0) {
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> coin = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::PeopleYear>>> people_years = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::TravelYear>>> travel = 0) {
   SettlementWealthBuilder builder_(_fbb);
   builder_.add_settlement(settlement);
+  builder_.add_travel(travel);
+  builder_.add_people_years(people_years);
   builder_.add_coin(coin);
   builder_.add_loans(loans);
   builder_.add_history(history);
@@ -17105,12 +17734,16 @@ inline ::flatbuffers::Offset<SettlementWealth> CreateSettlementWealthDirect(
     const std::vector<::flatbuffers::Offset<tce::wire::HouseholdWealth>> *households = nullptr,
     const std::vector<::flatbuffers::Offset<tce::wire::WealthSpread>> *history = nullptr,
     const std::vector<::flatbuffers::Offset<::flatbuffers::String>> *loans = nullptr,
-    const std::vector<::flatbuffers::Offset<::flatbuffers::String>> *coin = nullptr) {
+    const std::vector<::flatbuffers::Offset<::flatbuffers::String>> *coin = nullptr,
+    const std::vector<::flatbuffers::Offset<tce::wire::PeopleYear>> *people_years = nullptr,
+    const std::vector<::flatbuffers::Offset<tce::wire::TravelYear>> *travel = nullptr) {
   auto name__ = name ? _fbb.CreateString(name) : 0;
   auto households__ = households ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::HouseholdWealth>>(*households) : 0;
   auto history__ = history ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::WealthSpread>>(*history) : 0;
   auto loans__ = loans ? _fbb.CreateVector<::flatbuffers::Offset<::flatbuffers::String>>(*loans) : 0;
   auto coin__ = coin ? _fbb.CreateVector<::flatbuffers::Offset<::flatbuffers::String>>(*coin) : 0;
+  auto people_years__ = people_years ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::PeopleYear>>(*people_years) : 0;
+  auto travel__ = travel ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::TravelYear>>(*travel) : 0;
   return tce::wire::CreateSettlementWealth(
       _fbb,
       settlement,
@@ -17119,8 +17752,467 @@ inline ::flatbuffers::Offset<SettlementWealth> CreateSettlementWealthDirect(
       households__,
       history__,
       loans__,
-      coin__);
+      coin__,
+      people_years__,
+      travel__);
 }
+
+struct TravelYear FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef TravelYearBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_YEAR = 4,
+    VT_DAYS = 6,
+    VT_MINUTES_A_DAY = 8,
+    VT_GROUPS = 10,
+    VT_PURPOSES = 12,
+    VT_MODES = 14,
+    VT_WAITS = 16,
+    VT_WAITED_MIN = 18
+  };
+  int64_t year() const {
+    return GetField<int64_t>(VT_YEAR, 0);
+  }
+  uint32_t days() const {
+    return GetField<uint32_t>(VT_DAYS, 0);
+  }
+  float minutes_a_day() const {
+    return GetField<float>(VT_MINUTES_A_DAY, 0.0f);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::TravelGroup>> *groups() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::TravelGroup>> *>(VT_GROUPS);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::TravelTally>> *purposes() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::TravelTally>> *>(VT_PURPOSES);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::TravelTally>> *modes() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::TravelTally>> *>(VT_MODES);
+  }
+  uint32_t waits() const {
+    return GetField<uint32_t>(VT_WAITS, 0);
+  }
+  float waited_min() const {
+    return GetField<float>(VT_WAITED_MIN, 0.0f);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<int64_t>(verifier, VT_YEAR, 8) &&
+           VerifyField<uint32_t>(verifier, VT_DAYS, 4) &&
+           VerifyField<float>(verifier, VT_MINUTES_A_DAY, 4) &&
+           VerifyOffset(verifier, VT_GROUPS) &&
+           verifier.VerifyVector(groups()) &&
+           verifier.VerifyVectorOfTables(groups()) &&
+           VerifyOffset(verifier, VT_PURPOSES) &&
+           verifier.VerifyVector(purposes()) &&
+           verifier.VerifyVectorOfTables(purposes()) &&
+           VerifyOffset(verifier, VT_MODES) &&
+           verifier.VerifyVector(modes()) &&
+           verifier.VerifyVectorOfTables(modes()) &&
+           VerifyField<uint32_t>(verifier, VT_WAITS, 4) &&
+           VerifyField<float>(verifier, VT_WAITED_MIN, 4) &&
+           verifier.EndTable();
+  }
+};
+
+struct TravelYearBuilder {
+  typedef TravelYear Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_year(int64_t year) {
+    fbb_.AddElement<int64_t>(TravelYear::VT_YEAR, year, 0);
+  }
+  void add_days(uint32_t days) {
+    fbb_.AddElement<uint32_t>(TravelYear::VT_DAYS, days, 0);
+  }
+  void add_minutes_a_day(float minutes_a_day) {
+    fbb_.AddElement<float>(TravelYear::VT_MINUTES_A_DAY, minutes_a_day, 0.0f);
+  }
+  void add_groups(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::TravelGroup>>> groups) {
+    fbb_.AddOffset(TravelYear::VT_GROUPS, groups);
+  }
+  void add_purposes(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::TravelTally>>> purposes) {
+    fbb_.AddOffset(TravelYear::VT_PURPOSES, purposes);
+  }
+  void add_modes(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::TravelTally>>> modes) {
+    fbb_.AddOffset(TravelYear::VT_MODES, modes);
+  }
+  void add_waits(uint32_t waits) {
+    fbb_.AddElement<uint32_t>(TravelYear::VT_WAITS, waits, 0);
+  }
+  void add_waited_min(float waited_min) {
+    fbb_.AddElement<float>(TravelYear::VT_WAITED_MIN, waited_min, 0.0f);
+  }
+  explicit TravelYearBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<TravelYear> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<TravelYear>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<TravelYear> CreateTravelYear(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    int64_t year = 0,
+    uint32_t days = 0,
+    float minutes_a_day = 0.0f,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::TravelGroup>>> groups = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::TravelTally>>> purposes = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::TravelTally>>> modes = 0,
+    uint32_t waits = 0,
+    float waited_min = 0.0f) {
+  TravelYearBuilder builder_(_fbb);
+  builder_.add_year(year);
+  builder_.add_waited_min(waited_min);
+  builder_.add_waits(waits);
+  builder_.add_modes(modes);
+  builder_.add_purposes(purposes);
+  builder_.add_groups(groups);
+  builder_.add_minutes_a_day(minutes_a_day);
+  builder_.add_days(days);
+  return builder_.Finish();
+}
+
+struct TravelYear::Traits {
+  using type = TravelYear;
+  static auto constexpr Create = CreateTravelYear;
+};
+
+inline ::flatbuffers::Offset<TravelYear> CreateTravelYearDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    int64_t year = 0,
+    uint32_t days = 0,
+    float minutes_a_day = 0.0f,
+    const std::vector<::flatbuffers::Offset<tce::wire::TravelGroup>> *groups = nullptr,
+    const std::vector<::flatbuffers::Offset<tce::wire::TravelTally>> *purposes = nullptr,
+    const std::vector<::flatbuffers::Offset<tce::wire::TravelTally>> *modes = nullptr,
+    uint32_t waits = 0,
+    float waited_min = 0.0f) {
+  auto groups__ = groups ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::TravelGroup>>(*groups) : 0;
+  auto purposes__ = purposes ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::TravelTally>>(*purposes) : 0;
+  auto modes__ = modes ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::TravelTally>>(*modes) : 0;
+  return tce::wire::CreateTravelYear(
+      _fbb,
+      year,
+      days,
+      minutes_a_day,
+      groups__,
+      purposes__,
+      modes__,
+      waits,
+      waited_min);
+}
+
+struct TravelGroup FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef TravelGroupBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_NAME = 4,
+    VT_DAYS = 6,
+    VT_MINUTES_A_DAY = 8,
+    VT_MEDIAN = 10
+  };
+  const ::flatbuffers::String *name() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_NAME);
+  }
+  uint32_t days() const {
+    return GetField<uint32_t>(VT_DAYS, 0);
+  }
+  float minutes_a_day() const {
+    return GetField<float>(VT_MINUTES_A_DAY, 0.0f);
+  }
+  const ::flatbuffers::String *median() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_MEDIAN);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyOffset(verifier, VT_NAME) &&
+           verifier.VerifyString(name()) &&
+           VerifyField<uint32_t>(verifier, VT_DAYS, 4) &&
+           VerifyField<float>(verifier, VT_MINUTES_A_DAY, 4) &&
+           VerifyOffset(verifier, VT_MEDIAN) &&
+           verifier.VerifyString(median()) &&
+           verifier.EndTable();
+  }
+};
+
+struct TravelGroupBuilder {
+  typedef TravelGroup Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_name(::flatbuffers::Offset<::flatbuffers::String> name) {
+    fbb_.AddOffset(TravelGroup::VT_NAME, name);
+  }
+  void add_days(uint32_t days) {
+    fbb_.AddElement<uint32_t>(TravelGroup::VT_DAYS, days, 0);
+  }
+  void add_minutes_a_day(float minutes_a_day) {
+    fbb_.AddElement<float>(TravelGroup::VT_MINUTES_A_DAY, minutes_a_day, 0.0f);
+  }
+  void add_median(::flatbuffers::Offset<::flatbuffers::String> median) {
+    fbb_.AddOffset(TravelGroup::VT_MEDIAN, median);
+  }
+  explicit TravelGroupBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<TravelGroup> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<TravelGroup>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<TravelGroup> CreateTravelGroup(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    ::flatbuffers::Offset<::flatbuffers::String> name = 0,
+    uint32_t days = 0,
+    float minutes_a_day = 0.0f,
+    ::flatbuffers::Offset<::flatbuffers::String> median = 0) {
+  TravelGroupBuilder builder_(_fbb);
+  builder_.add_median(median);
+  builder_.add_minutes_a_day(minutes_a_day);
+  builder_.add_days(days);
+  builder_.add_name(name);
+  return builder_.Finish();
+}
+
+struct TravelGroup::Traits {
+  using type = TravelGroup;
+  static auto constexpr Create = CreateTravelGroup;
+};
+
+inline ::flatbuffers::Offset<TravelGroup> CreateTravelGroupDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    const char *name = nullptr,
+    uint32_t days = 0,
+    float minutes_a_day = 0.0f,
+    const char *median = nullptr) {
+  auto name__ = name ? _fbb.CreateString(name) : 0;
+  auto median__ = median ? _fbb.CreateString(median) : 0;
+  return tce::wire::CreateTravelGroup(
+      _fbb,
+      name__,
+      days,
+      minutes_a_day,
+      median__);
+}
+
+struct TravelTally FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef TravelTallyBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_NAME = 4,
+    VT_TRIPS = 6,
+    VT_MINUTES = 8,
+    VT_MINUTES_A_DAY = 10
+  };
+  const ::flatbuffers::String *name() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_NAME);
+  }
+  uint32_t trips() const {
+    return GetField<uint32_t>(VT_TRIPS, 0);
+  }
+  float minutes() const {
+    return GetField<float>(VT_MINUTES, 0.0f);
+  }
+  float minutes_a_day() const {
+    return GetField<float>(VT_MINUTES_A_DAY, 0.0f);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyOffset(verifier, VT_NAME) &&
+           verifier.VerifyString(name()) &&
+           VerifyField<uint32_t>(verifier, VT_TRIPS, 4) &&
+           VerifyField<float>(verifier, VT_MINUTES, 4) &&
+           VerifyField<float>(verifier, VT_MINUTES_A_DAY, 4) &&
+           verifier.EndTable();
+  }
+};
+
+struct TravelTallyBuilder {
+  typedef TravelTally Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_name(::flatbuffers::Offset<::flatbuffers::String> name) {
+    fbb_.AddOffset(TravelTally::VT_NAME, name);
+  }
+  void add_trips(uint32_t trips) {
+    fbb_.AddElement<uint32_t>(TravelTally::VT_TRIPS, trips, 0);
+  }
+  void add_minutes(float minutes) {
+    fbb_.AddElement<float>(TravelTally::VT_MINUTES, minutes, 0.0f);
+  }
+  void add_minutes_a_day(float minutes_a_day) {
+    fbb_.AddElement<float>(TravelTally::VT_MINUTES_A_DAY, minutes_a_day, 0.0f);
+  }
+  explicit TravelTallyBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<TravelTally> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<TravelTally>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<TravelTally> CreateTravelTally(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    ::flatbuffers::Offset<::flatbuffers::String> name = 0,
+    uint32_t trips = 0,
+    float minutes = 0.0f,
+    float minutes_a_day = 0.0f) {
+  TravelTallyBuilder builder_(_fbb);
+  builder_.add_minutes_a_day(minutes_a_day);
+  builder_.add_minutes(minutes);
+  builder_.add_trips(trips);
+  builder_.add_name(name);
+  return builder_.Finish();
+}
+
+struct TravelTally::Traits {
+  using type = TravelTally;
+  static auto constexpr Create = CreateTravelTally;
+};
+
+inline ::flatbuffers::Offset<TravelTally> CreateTravelTallyDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    const char *name = nullptr,
+    uint32_t trips = 0,
+    float minutes = 0.0f,
+    float minutes_a_day = 0.0f) {
+  auto name__ = name ? _fbb.CreateString(name) : 0;
+  return tce::wire::CreateTravelTally(
+      _fbb,
+      name__,
+      trips,
+      minutes,
+      minutes_a_day);
+}
+
+struct PeopleYear FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef PeopleYearBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_YEAR = 4,
+    VT_FROM_MINUTE = 6,
+    VT_PEOPLE_START = 8,
+    VT_BORN = 10,
+    VT_DIED = 12,
+    VT_CAME = 14,
+    VT_WENT = 16,
+    VT_PEOPLE_END = 18
+  };
+  int64_t year() const {
+    return GetField<int64_t>(VT_YEAR, 0);
+  }
+  int64_t from_minute() const {
+    return GetField<int64_t>(VT_FROM_MINUTE, 0);
+  }
+  uint32_t people_start() const {
+    return GetField<uint32_t>(VT_PEOPLE_START, 0);
+  }
+  uint32_t born() const {
+    return GetField<uint32_t>(VT_BORN, 0);
+  }
+  uint32_t died() const {
+    return GetField<uint32_t>(VT_DIED, 0);
+  }
+  uint32_t came() const {
+    return GetField<uint32_t>(VT_CAME, 0);
+  }
+  uint32_t went() const {
+    return GetField<uint32_t>(VT_WENT, 0);
+  }
+  uint32_t people_end() const {
+    return GetField<uint32_t>(VT_PEOPLE_END, 0);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<int64_t>(verifier, VT_YEAR, 8) &&
+           VerifyField<int64_t>(verifier, VT_FROM_MINUTE, 8) &&
+           VerifyField<uint32_t>(verifier, VT_PEOPLE_START, 4) &&
+           VerifyField<uint32_t>(verifier, VT_BORN, 4) &&
+           VerifyField<uint32_t>(verifier, VT_DIED, 4) &&
+           VerifyField<uint32_t>(verifier, VT_CAME, 4) &&
+           VerifyField<uint32_t>(verifier, VT_WENT, 4) &&
+           VerifyField<uint32_t>(verifier, VT_PEOPLE_END, 4) &&
+           verifier.EndTable();
+  }
+};
+
+struct PeopleYearBuilder {
+  typedef PeopleYear Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_year(int64_t year) {
+    fbb_.AddElement<int64_t>(PeopleYear::VT_YEAR, year, 0);
+  }
+  void add_from_minute(int64_t from_minute) {
+    fbb_.AddElement<int64_t>(PeopleYear::VT_FROM_MINUTE, from_minute, 0);
+  }
+  void add_people_start(uint32_t people_start) {
+    fbb_.AddElement<uint32_t>(PeopleYear::VT_PEOPLE_START, people_start, 0);
+  }
+  void add_born(uint32_t born) {
+    fbb_.AddElement<uint32_t>(PeopleYear::VT_BORN, born, 0);
+  }
+  void add_died(uint32_t died) {
+    fbb_.AddElement<uint32_t>(PeopleYear::VT_DIED, died, 0);
+  }
+  void add_came(uint32_t came) {
+    fbb_.AddElement<uint32_t>(PeopleYear::VT_CAME, came, 0);
+  }
+  void add_went(uint32_t went) {
+    fbb_.AddElement<uint32_t>(PeopleYear::VT_WENT, went, 0);
+  }
+  void add_people_end(uint32_t people_end) {
+    fbb_.AddElement<uint32_t>(PeopleYear::VT_PEOPLE_END, people_end, 0);
+  }
+  explicit PeopleYearBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<PeopleYear> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<PeopleYear>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<PeopleYear> CreatePeopleYear(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    int64_t year = 0,
+    int64_t from_minute = 0,
+    uint32_t people_start = 0,
+    uint32_t born = 0,
+    uint32_t died = 0,
+    uint32_t came = 0,
+    uint32_t went = 0,
+    uint32_t people_end = 0) {
+  PeopleYearBuilder builder_(_fbb);
+  builder_.add_from_minute(from_minute);
+  builder_.add_year(year);
+  builder_.add_people_end(people_end);
+  builder_.add_went(went);
+  builder_.add_came(came);
+  builder_.add_died(died);
+  builder_.add_born(born);
+  builder_.add_people_start(people_start);
+  return builder_.Finish();
+}
+
+struct PeopleYear::Traits {
+  using type = PeopleYear;
+  static auto constexpr Create = CreatePeopleYear;
+};
 
 struct Wealth FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef WealthBuilder Builder;
@@ -17641,7 +18733,8 @@ struct DepositInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_LEFT_KG = 22,
     VT_TAKEN_KG = 24,
     VT_KNOWN_BY = 26,
-    VT_FINDS = 28
+    VT_FINDS = 28,
+    VT_REMOVED_KG = 30
   };
   uint64_t id() const {
     return GetField<uint64_t>(VT_ID, 0);
@@ -17682,6 +18775,9 @@ struct DepositInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>> *finds() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>> *>(VT_FINDS);
   }
+  double removed_kg() const {
+    return GetField<double>(VT_REMOVED_KG, 0.0);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -17701,6 +18797,7 @@ struct DepositInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyOffset(verifier, VT_FINDS) &&
            verifier.VerifyVector(finds()) &&
            verifier.VerifyVectorOfStrings(finds()) &&
+           VerifyField<double>(verifier, VT_REMOVED_KG, 8) &&
            verifier.EndTable();
   }
 };
@@ -17748,6 +18845,9 @@ struct DepositInfoBuilder {
   void add_finds(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> finds) {
     fbb_.AddOffset(DepositInfo::VT_FINDS, finds);
   }
+  void add_removed_kg(double removed_kg) {
+    fbb_.AddElement<double>(DepositInfo::VT_REMOVED_KG, removed_kg, 0.0);
+  }
   explicit DepositInfoBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -17773,8 +18873,10 @@ inline ::flatbuffers::Offset<DepositInfo> CreateDepositInfo(
     double left_kg = 0.0,
     double taken_kg = 0.0,
     ::flatbuffers::Offset<::flatbuffers::Vector<uint64_t>> known_by = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> finds = 0) {
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> finds = 0,
+    double removed_kg = 0.0) {
   DepositInfoBuilder builder_(_fbb);
+  builder_.add_removed_kg(removed_kg);
   builder_.add_taken_kg(taken_kg);
   builder_.add_left_kg(left_kg);
   builder_.add_id(id);
@@ -17810,7 +18912,8 @@ inline ::flatbuffers::Offset<DepositInfo> CreateDepositInfoDirect(
     double left_kg = 0.0,
     double taken_kg = 0.0,
     const std::vector<uint64_t> *known_by = nullptr,
-    const std::vector<::flatbuffers::Offset<::flatbuffers::String>> *finds = nullptr) {
+    const std::vector<::flatbuffers::Offset<::flatbuffers::String>> *finds = nullptr,
+    double removed_kg = 0.0) {
   auto known_by__ = known_by ? _fbb.CreateVector<uint64_t>(*known_by) : 0;
   auto finds__ = finds ? _fbb.CreateVector<::flatbuffers::Offset<::flatbuffers::String>>(*finds) : 0;
   return tce::wire::CreateDepositInfo(
@@ -17827,7 +18930,8 @@ inline ::flatbuffers::Offset<DepositInfo> CreateDepositInfoDirect(
       left_kg,
       taken_kg,
       known_by__,
-      finds__);
+      finds__,
+      removed_kg);
 }
 
 struct Deposits FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -19002,6 +20106,184 @@ inline ::flatbuffers::Offset<MillInfo> CreateMillInfoDirect(
       words__);
 }
 
+struct TipInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef TipInfoBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_ID = 4,
+    VT_X = 6,
+    VT_Y = 8,
+    VT_W_M = 10,
+    VT_H_M = 12,
+    VT_COVERED = 14,
+    VT_TIPPED_KG = 16,
+    VT_OPEN_KG = 18,
+    VT_WORDS = 20,
+    VT_FILLED_M3 = 22,
+    VT_CAPACITY_M3 = 24
+  };
+  uint64_t id() const {
+    return GetField<uint64_t>(VT_ID, 0);
+  }
+  float x() const {
+    return GetField<float>(VT_X, 0.0f);
+  }
+  float y() const {
+    return GetField<float>(VT_Y, 0.0f);
+  }
+  float w_m() const {
+    return GetField<float>(VT_W_M, 0.0f);
+  }
+  float h_m() const {
+    return GetField<float>(VT_H_M, 0.0f);
+  }
+  bool covered() const {
+    return GetField<uint8_t>(VT_COVERED, 0) != 0;
+  }
+  float tipped_kg() const {
+    return GetField<float>(VT_TIPPED_KG, 0.0f);
+  }
+  float open_kg() const {
+    return GetField<float>(VT_OPEN_KG, 0.0f);
+  }
+  const ::flatbuffers::String *words() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_WORDS);
+  }
+  float filled_m3() const {
+    return GetField<float>(VT_FILLED_M3, 0.0f);
+  }
+  float capacity_m3() const {
+    return GetField<float>(VT_CAPACITY_M3, 0.0f);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<uint64_t>(verifier, VT_ID, 8) &&
+           VerifyField<float>(verifier, VT_X, 4) &&
+           VerifyField<float>(verifier, VT_Y, 4) &&
+           VerifyField<float>(verifier, VT_W_M, 4) &&
+           VerifyField<float>(verifier, VT_H_M, 4) &&
+           VerifyField<uint8_t>(verifier, VT_COVERED, 1) &&
+           VerifyField<float>(verifier, VT_TIPPED_KG, 4) &&
+           VerifyField<float>(verifier, VT_OPEN_KG, 4) &&
+           VerifyOffset(verifier, VT_WORDS) &&
+           verifier.VerifyString(words()) &&
+           VerifyField<float>(verifier, VT_FILLED_M3, 4) &&
+           VerifyField<float>(verifier, VT_CAPACITY_M3, 4) &&
+           verifier.EndTable();
+  }
+};
+
+struct TipInfoBuilder {
+  typedef TipInfo Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_id(uint64_t id) {
+    fbb_.AddElement<uint64_t>(TipInfo::VT_ID, id, 0);
+  }
+  void add_x(float x) {
+    fbb_.AddElement<float>(TipInfo::VT_X, x, 0.0f);
+  }
+  void add_y(float y) {
+    fbb_.AddElement<float>(TipInfo::VT_Y, y, 0.0f);
+  }
+  void add_w_m(float w_m) {
+    fbb_.AddElement<float>(TipInfo::VT_W_M, w_m, 0.0f);
+  }
+  void add_h_m(float h_m) {
+    fbb_.AddElement<float>(TipInfo::VT_H_M, h_m, 0.0f);
+  }
+  void add_covered(bool covered) {
+    fbb_.AddElement<uint8_t>(TipInfo::VT_COVERED, static_cast<uint8_t>(covered), 0);
+  }
+  void add_tipped_kg(float tipped_kg) {
+    fbb_.AddElement<float>(TipInfo::VT_TIPPED_KG, tipped_kg, 0.0f);
+  }
+  void add_open_kg(float open_kg) {
+    fbb_.AddElement<float>(TipInfo::VT_OPEN_KG, open_kg, 0.0f);
+  }
+  void add_words(::flatbuffers::Offset<::flatbuffers::String> words) {
+    fbb_.AddOffset(TipInfo::VT_WORDS, words);
+  }
+  void add_filled_m3(float filled_m3) {
+    fbb_.AddElement<float>(TipInfo::VT_FILLED_M3, filled_m3, 0.0f);
+  }
+  void add_capacity_m3(float capacity_m3) {
+    fbb_.AddElement<float>(TipInfo::VT_CAPACITY_M3, capacity_m3, 0.0f);
+  }
+  explicit TipInfoBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<TipInfo> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<TipInfo>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<TipInfo> CreateTipInfo(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint64_t id = 0,
+    float x = 0.0f,
+    float y = 0.0f,
+    float w_m = 0.0f,
+    float h_m = 0.0f,
+    bool covered = false,
+    float tipped_kg = 0.0f,
+    float open_kg = 0.0f,
+    ::flatbuffers::Offset<::flatbuffers::String> words = 0,
+    float filled_m3 = 0.0f,
+    float capacity_m3 = 0.0f) {
+  TipInfoBuilder builder_(_fbb);
+  builder_.add_id(id);
+  builder_.add_capacity_m3(capacity_m3);
+  builder_.add_filled_m3(filled_m3);
+  builder_.add_words(words);
+  builder_.add_open_kg(open_kg);
+  builder_.add_tipped_kg(tipped_kg);
+  builder_.add_h_m(h_m);
+  builder_.add_w_m(w_m);
+  builder_.add_y(y);
+  builder_.add_x(x);
+  builder_.add_covered(covered);
+  return builder_.Finish();
+}
+
+struct TipInfo::Traits {
+  using type = TipInfo;
+  static auto constexpr Create = CreateTipInfo;
+};
+
+inline ::flatbuffers::Offset<TipInfo> CreateTipInfoDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint64_t id = 0,
+    float x = 0.0f,
+    float y = 0.0f,
+    float w_m = 0.0f,
+    float h_m = 0.0f,
+    bool covered = false,
+    float tipped_kg = 0.0f,
+    float open_kg = 0.0f,
+    const char *words = nullptr,
+    float filled_m3 = 0.0f,
+    float capacity_m3 = 0.0f) {
+  auto words__ = words ? _fbb.CreateString(words) : 0;
+  return tce::wire::CreateTipInfo(
+      _fbb,
+      id,
+      x,
+      y,
+      w_m,
+      h_m,
+      covered,
+      tipped_kg,
+      open_kg,
+      words__,
+      filled_m3,
+      capacity_m3);
+}
+
 struct Water FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef WaterBuilder Builder;
   struct Traits;
@@ -19012,7 +20294,8 @@ struct Water FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_FLOW = 10,
     VT_BANKS = 12,
     VT_FLOODED = 14,
-    VT_MILLS = 16
+    VT_MILLS = 16,
+    VT_TIPS = 18
   };
   uint64_t rev() const {
     return GetField<uint64_t>(VT_REV, 0);
@@ -19035,6 +20318,9 @@ struct Water FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::MillInfo>> *mills() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::MillInfo>> *>(VT_MILLS);
   }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::TipInfo>> *tips() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::TipInfo>> *>(VT_TIPS);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -19052,6 +20338,9 @@ struct Water FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyOffset(verifier, VT_MILLS) &&
            verifier.VerifyVector(mills()) &&
            verifier.VerifyVectorOfTables(mills()) &&
+           VerifyOffset(verifier, VT_TIPS) &&
+           verifier.VerifyVector(tips()) &&
+           verifier.VerifyVectorOfTables(tips()) &&
            verifier.EndTable();
   }
 };
@@ -19081,6 +20370,9 @@ struct WaterBuilder {
   void add_mills(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::MillInfo>>> mills) {
     fbb_.AddOffset(Water::VT_MILLS, mills);
   }
+  void add_tips(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::TipInfo>>> tips) {
+    fbb_.AddOffset(Water::VT_TIPS, tips);
+  }
   explicit WaterBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -19100,9 +20392,11 @@ inline ::flatbuffers::Offset<Water> CreateWater(
     float flow = 0.0f,
     ::flatbuffers::Offset<::flatbuffers::Vector<const tce::wire::BankDraw *>> banks = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<const tce::wire::FloodCell *>> flooded = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::MillInfo>>> mills = 0) {
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::MillInfo>>> mills = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::TipInfo>>> tips = 0) {
   WaterBuilder builder_(_fbb);
   builder_.add_rev(rev);
+  builder_.add_tips(tips);
   builder_.add_mills(mills);
   builder_.add_flooded(flooded);
   builder_.add_banks(banks);
@@ -19125,12 +20419,14 @@ inline ::flatbuffers::Offset<Water> CreateWaterDirect(
     float flow = 0.0f,
     const std::vector<tce::wire::BankDraw> *banks = nullptr,
     const std::vector<tce::wire::FloodCell> *flooded = nullptr,
-    const std::vector<::flatbuffers::Offset<tce::wire::MillInfo>> *mills = nullptr) {
+    const std::vector<::flatbuffers::Offset<tce::wire::MillInfo>> *mills = nullptr,
+    const std::vector<::flatbuffers::Offset<tce::wire::TipInfo>> *tips = nullptr) {
   auto wells__ = wells ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::WellInfo>>(*wells) : 0;
   auto springs__ = springs ? _fbb.CreateVectorOfStructs<tce::wire::SpringInfo>(*springs) : 0;
   auto banks__ = banks ? _fbb.CreateVectorOfStructs<tce::wire::BankDraw>(*banks) : 0;
   auto flooded__ = flooded ? _fbb.CreateVectorOfStructs<tce::wire::FloodCell>(*flooded) : 0;
   auto mills__ = mills ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::MillInfo>>(*mills) : 0;
+  auto tips__ = tips ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::TipInfo>>(*tips) : 0;
   return tce::wire::CreateWater(
       _fbb,
       rev,
@@ -19139,7 +20435,8 @@ inline ::flatbuffers::Offset<Water> CreateWaterDirect(
       flow,
       banks__,
       flooded__,
-      mills__);
+      mills__,
+      tips__);
 }
 
 struct Earthworks FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -20419,7 +21716,8 @@ struct PolityLine FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_ENDED = 58,
     VT_ELECTIONS = 60,
     VT_CAPTURE = 62,
-    VT_PROJECTS = 64
+    VT_PROJECTS = 64,
+    VT_HELD = 66
   };
   uint64_t polity() const {
     return GetField<uint64_t>(VT_POLITY, 0);
@@ -20514,6 +21812,9 @@ struct PolityLine FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>> *projects() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>> *>(VT_PROJECTS);
   }
+  const ::flatbuffers::Vector<uint64_t> *held() const {
+    return GetPointer<const ::flatbuffers::Vector<uint64_t> *>(VT_HELD);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -20585,6 +21886,8 @@ struct PolityLine FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyOffset(verifier, VT_PROJECTS) &&
            verifier.VerifyVector(projects()) &&
            verifier.VerifyVectorOfStrings(projects()) &&
+           VerifyOffset(verifier, VT_HELD) &&
+           verifier.VerifyVector(held()) &&
            verifier.EndTable();
   }
 };
@@ -20686,6 +21989,9 @@ struct PolityLineBuilder {
   void add_projects(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> projects) {
     fbb_.AddOffset(PolityLine::VT_PROJECTS, projects);
   }
+  void add_held(::flatbuffers::Offset<::flatbuffers::Vector<uint64_t>> held) {
+    fbb_.AddOffset(PolityLine::VT_HELD, held);
+  }
   explicit PolityLineBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -20729,13 +22035,15 @@ inline ::flatbuffers::Offset<PolityLine> CreatePolityLine(
     ::flatbuffers::Offset<::flatbuffers::String> ended = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::ElectionLine>>> elections = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> capture = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> projects = 0) {
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> projects = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<uint64_t>> held = 0) {
   PolityLineBuilder builder_(_fbb);
   builder_.add_gathering_minute(gathering_minute);
   builder_.add_gathering_law(gathering_law);
   builder_.add_founded_minute(founded_minute);
   builder_.add_settlement(settlement);
   builder_.add_polity(polity);
+  builder_.add_held(held);
   builder_.add_projects(projects);
   builder_.add_capture(capture);
   builder_.add_elections(elections);
@@ -20802,7 +22110,8 @@ inline ::flatbuffers::Offset<PolityLine> CreatePolityLineDirect(
     const char *ended = nullptr,
     const std::vector<::flatbuffers::Offset<tce::wire::ElectionLine>> *elections = nullptr,
     const std::vector<::flatbuffers::Offset<::flatbuffers::String>> *capture = nullptr,
-    const std::vector<::flatbuffers::Offset<::flatbuffers::String>> *projects = nullptr) {
+    const std::vector<::flatbuffers::Offset<::flatbuffers::String>> *projects = nullptr,
+    const std::vector<uint64_t> *held = nullptr) {
   auto name__ = name ? _fbb.CreateString(name) : 0;
   auto custom__ = custom ? _fbb.CreateString(custom) : 0;
   auto store__ = store ? _fbb.CreateString(store) : 0;
@@ -20824,6 +22133,7 @@ inline ::flatbuffers::Offset<PolityLine> CreatePolityLineDirect(
   auto elections__ = elections ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::ElectionLine>>(*elections) : 0;
   auto capture__ = capture ? _fbb.CreateVector<::flatbuffers::Offset<::flatbuffers::String>>(*capture) : 0;
   auto projects__ = projects ? _fbb.CreateVector<::flatbuffers::Offset<::flatbuffers::String>>(*projects) : 0;
+  auto held__ = held ? _fbb.CreateVector<uint64_t>(*held) : 0;
   return tce::wire::CreatePolityLine(
       _fbb,
       polity,
@@ -20856,7 +22166,8 @@ inline ::flatbuffers::Offset<PolityLine> CreatePolityLineDirect(
       ended__,
       elections__,
       capture__,
-      projects__);
+      projects__,
+      held__);
 }
 
 struct ElectionLine FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -26156,6 +27467,186 @@ inline ::flatbuffers::Offset<StreetLampInfo> CreateStreetLampInfoDirect(
       words__);
 }
 
+struct CurrentLineInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef CurrentLineInfoBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_ID = 4,
+    VT_STATION = 6,
+    VT_POINTS = 8,
+    VT_LENGTH_M = 10,
+    VT_LAID = 12,
+    VT_RATING_KW = 14,
+    VT_BROKEN = 16,
+    VT_HOMES = 18,
+    VT_LIT = 20,
+    VT_WORDS = 22,
+    VT_TELEGRAPH = 24
+  };
+  uint64_t id() const {
+    return GetField<uint64_t>(VT_ID, 0);
+  }
+  uint64_t station() const {
+    return GetField<uint64_t>(VT_STATION, 0);
+  }
+  const ::flatbuffers::Vector<float> *points() const {
+    return GetPointer<const ::flatbuffers::Vector<float> *>(VT_POINTS);
+  }
+  float length_m() const {
+    return GetField<float>(VT_LENGTH_M, 0.0f);
+  }
+  float laid() const {
+    return GetField<float>(VT_LAID, 0.0f);
+  }
+  float rating_kw() const {
+    return GetField<float>(VT_RATING_KW, 0.0f);
+  }
+  bool broken() const {
+    return GetField<uint8_t>(VT_BROKEN, 0) != 0;
+  }
+  uint32_t homes() const {
+    return GetField<uint32_t>(VT_HOMES, 0);
+  }
+  uint32_t lit() const {
+    return GetField<uint32_t>(VT_LIT, 0);
+  }
+  const ::flatbuffers::String *words() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_WORDS);
+  }
+  bool telegraph() const {
+    return GetField<uint8_t>(VT_TELEGRAPH, 0) != 0;
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<uint64_t>(verifier, VT_ID, 8) &&
+           VerifyField<uint64_t>(verifier, VT_STATION, 8) &&
+           VerifyOffset(verifier, VT_POINTS) &&
+           verifier.VerifyVector(points()) &&
+           VerifyField<float>(verifier, VT_LENGTH_M, 4) &&
+           VerifyField<float>(verifier, VT_LAID, 4) &&
+           VerifyField<float>(verifier, VT_RATING_KW, 4) &&
+           VerifyField<uint8_t>(verifier, VT_BROKEN, 1) &&
+           VerifyField<uint32_t>(verifier, VT_HOMES, 4) &&
+           VerifyField<uint32_t>(verifier, VT_LIT, 4) &&
+           VerifyOffset(verifier, VT_WORDS) &&
+           verifier.VerifyString(words()) &&
+           VerifyField<uint8_t>(verifier, VT_TELEGRAPH, 1) &&
+           verifier.EndTable();
+  }
+};
+
+struct CurrentLineInfoBuilder {
+  typedef CurrentLineInfo Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_id(uint64_t id) {
+    fbb_.AddElement<uint64_t>(CurrentLineInfo::VT_ID, id, 0);
+  }
+  void add_station(uint64_t station) {
+    fbb_.AddElement<uint64_t>(CurrentLineInfo::VT_STATION, station, 0);
+  }
+  void add_points(::flatbuffers::Offset<::flatbuffers::Vector<float>> points) {
+    fbb_.AddOffset(CurrentLineInfo::VT_POINTS, points);
+  }
+  void add_length_m(float length_m) {
+    fbb_.AddElement<float>(CurrentLineInfo::VT_LENGTH_M, length_m, 0.0f);
+  }
+  void add_laid(float laid) {
+    fbb_.AddElement<float>(CurrentLineInfo::VT_LAID, laid, 0.0f);
+  }
+  void add_rating_kw(float rating_kw) {
+    fbb_.AddElement<float>(CurrentLineInfo::VT_RATING_KW, rating_kw, 0.0f);
+  }
+  void add_broken(bool broken) {
+    fbb_.AddElement<uint8_t>(CurrentLineInfo::VT_BROKEN, static_cast<uint8_t>(broken), 0);
+  }
+  void add_homes(uint32_t homes) {
+    fbb_.AddElement<uint32_t>(CurrentLineInfo::VT_HOMES, homes, 0);
+  }
+  void add_lit(uint32_t lit) {
+    fbb_.AddElement<uint32_t>(CurrentLineInfo::VT_LIT, lit, 0);
+  }
+  void add_words(::flatbuffers::Offset<::flatbuffers::String> words) {
+    fbb_.AddOffset(CurrentLineInfo::VT_WORDS, words);
+  }
+  void add_telegraph(bool telegraph) {
+    fbb_.AddElement<uint8_t>(CurrentLineInfo::VT_TELEGRAPH, static_cast<uint8_t>(telegraph), 0);
+  }
+  explicit CurrentLineInfoBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<CurrentLineInfo> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<CurrentLineInfo>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<CurrentLineInfo> CreateCurrentLineInfo(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint64_t id = 0,
+    uint64_t station = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<float>> points = 0,
+    float length_m = 0.0f,
+    float laid = 0.0f,
+    float rating_kw = 0.0f,
+    bool broken = false,
+    uint32_t homes = 0,
+    uint32_t lit = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> words = 0,
+    bool telegraph = false) {
+  CurrentLineInfoBuilder builder_(_fbb);
+  builder_.add_station(station);
+  builder_.add_id(id);
+  builder_.add_words(words);
+  builder_.add_lit(lit);
+  builder_.add_homes(homes);
+  builder_.add_rating_kw(rating_kw);
+  builder_.add_laid(laid);
+  builder_.add_length_m(length_m);
+  builder_.add_points(points);
+  builder_.add_telegraph(telegraph);
+  builder_.add_broken(broken);
+  return builder_.Finish();
+}
+
+struct CurrentLineInfo::Traits {
+  using type = CurrentLineInfo;
+  static auto constexpr Create = CreateCurrentLineInfo;
+};
+
+inline ::flatbuffers::Offset<CurrentLineInfo> CreateCurrentLineInfoDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint64_t id = 0,
+    uint64_t station = 0,
+    const std::vector<float> *points = nullptr,
+    float length_m = 0.0f,
+    float laid = 0.0f,
+    float rating_kw = 0.0f,
+    bool broken = false,
+    uint32_t homes = 0,
+    uint32_t lit = 0,
+    const char *words = nullptr,
+    bool telegraph = false) {
+  auto points__ = points ? _fbb.CreateVector<float>(*points) : 0;
+  auto words__ = words ? _fbb.CreateString(words) : 0;
+  return tce::wire::CreateCurrentLineInfo(
+      _fbb,
+      id,
+      station,
+      points__,
+      length_m,
+      laid,
+      rating_kw,
+      broken,
+      homes,
+      lit,
+      words__,
+      telegraph);
+}
+
 struct Ways FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef WaysBuilder Builder;
   struct Traits;
@@ -26163,7 +27654,8 @@ struct Ways FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_REV = 4,
     VT_WAYS = 6,
     VT_MAINS = 8,
-    VT_LAMPS = 10
+    VT_LAMPS = 10,
+    VT_CURRENTS = 12
   };
   uint64_t rev() const {
     return GetField<uint64_t>(VT_REV, 0);
@@ -26176,6 +27668,9 @@ struct Ways FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   }
   const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::StreetLampInfo>> *lamps() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::StreetLampInfo>> *>(VT_LAMPS);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::CurrentLineInfo>> *currents() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::CurrentLineInfo>> *>(VT_CURRENTS);
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
@@ -26190,6 +27685,9 @@ struct Ways FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyOffset(verifier, VT_LAMPS) &&
            verifier.VerifyVector(lamps()) &&
            verifier.VerifyVectorOfTables(lamps()) &&
+           VerifyOffset(verifier, VT_CURRENTS) &&
+           verifier.VerifyVector(currents()) &&
+           verifier.VerifyVectorOfTables(currents()) &&
            verifier.EndTable();
   }
 };
@@ -26210,6 +27708,9 @@ struct WaysBuilder {
   void add_lamps(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::StreetLampInfo>>> lamps) {
     fbb_.AddOffset(Ways::VT_LAMPS, lamps);
   }
+  void add_currents(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::CurrentLineInfo>>> currents) {
+    fbb_.AddOffset(Ways::VT_CURRENTS, currents);
+  }
   explicit WaysBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -26226,9 +27727,11 @@ inline ::flatbuffers::Offset<Ways> CreateWays(
     uint64_t rev = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::WayInfo>>> ways = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::GasMainInfo>>> mains = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::StreetLampInfo>>> lamps = 0) {
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::StreetLampInfo>>> lamps = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::CurrentLineInfo>>> currents = 0) {
   WaysBuilder builder_(_fbb);
   builder_.add_rev(rev);
+  builder_.add_currents(currents);
   builder_.add_lamps(lamps);
   builder_.add_mains(mains);
   builder_.add_ways(ways);
@@ -26245,16 +27748,19 @@ inline ::flatbuffers::Offset<Ways> CreateWaysDirect(
     uint64_t rev = 0,
     const std::vector<::flatbuffers::Offset<tce::wire::WayInfo>> *ways = nullptr,
     const std::vector<::flatbuffers::Offset<tce::wire::GasMainInfo>> *mains = nullptr,
-    const std::vector<::flatbuffers::Offset<tce::wire::StreetLampInfo>> *lamps = nullptr) {
+    const std::vector<::flatbuffers::Offset<tce::wire::StreetLampInfo>> *lamps = nullptr,
+    const std::vector<::flatbuffers::Offset<tce::wire::CurrentLineInfo>> *currents = nullptr) {
   auto ways__ = ways ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::WayInfo>>(*ways) : 0;
   auto mains__ = mains ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::GasMainInfo>>(*mains) : 0;
   auto lamps__ = lamps ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::StreetLampInfo>>(*lamps) : 0;
+  auto currents__ = currents ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::CurrentLineInfo>>(*currents) : 0;
   return tce::wire::CreateWays(
       _fbb,
       rev,
       ways__,
       mains__,
-      lamps__);
+      lamps__,
+      currents__);
 }
 
 struct VehicleInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -27389,6 +28895,14 @@ inline bool VerifyCommandBody(::flatbuffers::VerifierTemplate<B> &verifier, cons
     }
     case CommandBody::ForceClimate: {
       auto ptr = reinterpret_cast<const tce::wire::ForceClimate *>(obj);
+      return verifier.VerifyTable(ptr);
+    }
+    case CommandBody::HandOver: {
+      auto ptr = reinterpret_cast<const tce::wire::HandOver *>(obj);
+      return verifier.VerifyTable(ptr);
+    }
+    case CommandBody::RemoveDeposit: {
+      auto ptr = reinterpret_cast<const tce::wire::RemoveDeposit *>(obj);
       return verifier.VerifyTable(ptr);
     }
     default: return true;

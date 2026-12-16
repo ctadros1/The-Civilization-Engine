@@ -5,7 +5,7 @@
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
-use civ_land::{CropParams, Field, FieldStage, Party};
+use civ_land::{CropParams, Field, FieldStage, FieldTask, Party};
 use civ_schema::flatbuffers::FlatBufferBuilder;
 use civ_schema::wire;
 
@@ -147,12 +147,37 @@ fn stage_words(f: &Field, crop: &CropParams, day: i64) -> String {
                 format!("ripe, standing {}", days(day - ripe))
             }
         }
-        FieldStage::Reaped => format!("{:.0} kg of sheaves to thresh", f.sheaves_kg),
+        // Sheaves at the field are carried home before they are threshed (the owner's choice of
+        // 2026-11-30).
+        FieldStage::Reaped if f.sheaves_kg > 0.0 && f.home_kg > 0.0 => format!(
+            "{:.0} kg of sheaves to carry home, {:.0} kg home to thresh",
+            f.sheaves_kg, f.home_kg
+        ),
+        FieldStage::Reaped if f.sheaves_kg > 0.0 => {
+            format!("{:.0} kg of sheaves to carry home", f.sheaves_kg)
+        }
+        FieldStage::Reaped => format!("{:.0} kg of sheaves to thresh", f.home_kg),
     }
 }
 
-/// A `Response` with every field, oldest first.
-pub fn fields_response(sim: &Sim) -> Vec<u8> {
+/// The wire's word for the field work offered for hire (wire 1.115; carrying the sheaves home
+/// since wire 1.116).
+fn hire_task(t: FieldTask) -> wire::HiredTask {
+    match t {
+        FieldTask::Reap => wire::HiredTask::Reap,
+        FieldTask::Thresh => wire::HiredTask::Thresh,
+        FieldTask::Prepare => wire::HiredTask::Prepare,
+        FieldTask::Sow => wire::HiredTask::Sow,
+        FieldTask::Carry => wire::HiredTask::Carry,
+        _ => wire::HiredTask::None,
+    }
+}
+
+/// A `Response` with every field, oldest first, each with the field work its household would
+/// hire for it now, if any (wire 1.115; read only, see [`Sim::field_hire_offers`]).
+pub fn fields_response(sim: &mut Sim) -> Vec<u8> {
+    let hires = sim.field_hire_offers();
+    let sim = &*sim;
     let mut fbb = FlatBufferBuilder::new();
     let day = sim.now().day_index();
     let crops = &sim.rules.catalog.crops;
@@ -173,6 +198,10 @@ pub fn fields_response(sim: &Sim) -> Vec<u8> {
                 .or(f.holder.settlement())
                 .map_or(0, |s| s.get());
             let r = f.rect;
+            let hire = hires
+                .iter()
+                .find(|(h, o)| *h == f.household && o.field == f.id)
+                .map(|(_, o)| o);
             wire::FieldInfo::create(
                 &mut fbb,
                 &wire::FieldInfoArgs {
@@ -190,7 +219,8 @@ pub fn fields_response(sim: &Sim) -> Vec<u8> {
                     expected_kg: crop
                         .map_or(0.0, |c| f.expected_kg(c, day, sim.land.expected_water(f)))
                         as f32,
-                    sheaves_kg: f.sheaves_kg,
+                    // Grain reaped and not yet threshed, at the field and at home.
+                    sheaves_kg: f.unthreshed_kg(),
                     harvests: u32::from(f.harvests),
                     status: Some(text),
                     ripe: f.stage == FieldStage::Sown && crop.is_some_and(|c| day >= f.ripe_day(c)),
@@ -207,6 +237,12 @@ pub fn fields_response(sim: &Sim) -> Vec<u8> {
                         -1.0
                     },
                     soil_water: (f64::from(f.water_mm) / soil_mm) as f32,
+                    hire_task: hire.map_or(wire::HiredTask::None, |o| hire_task(o.task)),
+                    hire_hours: hire.map_or(0.0, |o| o.hours as f32),
+                    hire_kg_per_hour: hire.map_or(0.0, |o| o.kg_per_hour as f32),
+                    hire_good: hire.map_or(-1, |o| i32::try_from(o.good).unwrap_or(-1)),
+                    // Of those sheaves, the grain carried home (wire 1.116).
+                    home_kg: f.home_kg,
                 },
             )
         })
@@ -242,6 +278,7 @@ mod tests {
             late_sowing_loss_per_day: 0.005,
             grow_days: 120,
             standing_loss_per_day: 0.02,
+            left_share: 0.0,
             untended_loss: 0.4,
             break_h_per_ha: 1000.0,
             prepare_h_per_ha: 600.0,
@@ -281,6 +318,7 @@ mod tests {
             broken: true,
             sown_day: 90,
             sheaves_kg: 0.0,
+            home_kg: 0.0,
             harvests: 1,
             water_mm: 0.0,
             need_mm: 0.0,
@@ -289,6 +327,7 @@ mod tests {
             last_flood_depth_cm: 0,
             submerged_days: 0,
             reserved: None,
+            left_by: None,
         }
     }
 
@@ -329,9 +368,19 @@ mod tests {
             "growing; ripe in about 60 days, weeded 50%"
         );
         assert_eq!(status(&sown, &c, 215), "ripe, standing 5 days");
+        // Carried home, the sheaves wait to be threshed (before 2026-11-30 every reaped field's
+        // sheaves were at home: the setup moved from `sheaves_kg` to `home_kg` with that meaning).
         let mut reaped = field(FieldStage::Reaped);
-        reaped.sheaves_kg = 180.4;
+        reaped.home_kg = 180.4;
         assert_eq!(status(&reaped, &c, 220), "180 kg of sheaves to thresh");
+        // At the field, they are carried home first.
+        reaped.sheaves_kg = 60.2;
+        assert_eq!(
+            status(&reaped, &c, 220),
+            "60 kg of sheaves to carry home, 180 kg home to thresh"
+        );
+        reaped.home_kg = 0.0;
+        assert_eq!(status(&reaped, &c, 220), "60 kg of sheaves to carry home");
         // A growing crop says how much of the water it needed it has had.
         sown.need_mm = 200.0;
         sown.got_mm = 164.0;

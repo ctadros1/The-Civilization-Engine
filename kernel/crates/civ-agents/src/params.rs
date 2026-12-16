@@ -143,11 +143,19 @@ pub enum Behavior {
     /// Carry the household's midden from near the water to a place as far from every source, as
     /// a law clearing middens asks (M10c slice EE, third part).
     Midden,
+    /// Walk to the household's own heap or its polity's open tip, sort what lies there and carry
+    /// home the good the activity names, as much as the household wants (ADR-0044 §2): the
+    /// activity names the good it `picks`.
+    Pick,
+    /// Move house: walk with the household to the settlement or the map's edge a household that
+    /// gave up chose at midnight, carried or carrying (the giving-up brief §3.4). Never chosen
+    /// among the day's options: a moving household's members take it at their first decision.
+    Move,
 }
 
 impl Behavior {
     /// Every behavior, in a fixed order (part of the boundary: never reorder).
-    pub const ALL: [Behavior; 47] = [
+    pub const ALL: [Behavior; 49] = [
         Behavior::Sleep,
         Behavior::Eat,
         Behavior::FetchWater,
@@ -195,6 +203,8 @@ impl Behavior {
         Behavior::Read,
         Behavior::Rounds,
         Behavior::Midden,
+        Behavior::Pick,
+        Behavior::Move,
     ];
 
     /// The authored name of a behavior.
@@ -247,6 +257,8 @@ impl Behavior {
             Behavior::Read => "read",
             Behavior::Rounds => "rounds",
             Behavior::Midden => "midden",
+            Behavior::Pick => "pick",
+            Behavior::Move => "move",
         }
     }
 
@@ -275,6 +287,9 @@ pub struct ActivityDef {
     pub recipe: Option<usize>,
     /// For digging: the good dug, by index in the catalog's goods (M3b slice Q).
     pub digs: Option<usize>,
+    /// For picking: the good sorted out of a heap or a tip, by index in the catalog's goods
+    /// (ADR-0044 §2).
+    pub picks: Option<usize>,
     /// Tools the work needs and wears, by index in the catalog's goods (a recipe's own tools are
     /// on the recipe).
     pub tools: Vec<usize>,
@@ -399,6 +414,10 @@ pub struct ToolDef {
     /// The fewest hands that must be at it together for it to run (M10a slice DT; ADR-0033 §8):
     /// 1 for a tool one person works; more for a machine, which a missing hand idles.
     pub crew: u8,
+    /// What a whole one leaves as it wears away (ADR-0044 §1): a good by index and kilograms a
+    /// whole tool, its share of them left with each share worn; `None` for a tool that leaves
+    /// nothing worth naming.
+    pub scrap: Option<(usize, f64)>,
 }
 
 /// What a good paid by weight as money adds to being a good (M7d slice CD, ADR-0027 §5).
@@ -454,6 +473,11 @@ pub struct GoodDef {
     pub sheltered_half_life_days: f64,
     /// How it is eaten.
     pub eaten: Eaten,
+    /// Firewood by heat a kilogram of it takes cooked, kilograms (§8 20, eleventh; research 08-24
+    /// §2: a dish's wood on an open fire); 0 for food that needs no fire or whose fire is not
+    /// counted apart. The hearth's daily burn holds it: a household short of fuel that skips the
+    /// dish burns less by it.
+    pub cook_wood_kg: f64,
     /// When brought home it is shared among every household of the settlement.
     pub shared: bool,
     /// Kept back from another good (seed grain from grain), by index in the goods: used in its
@@ -482,6 +506,30 @@ pub struct GoodDef {
     /// What it holds as a gas holder (M10b slice DY, ADR-0034 §8; content API 172): `None` for a
     /// good that holds nothing apart.
     pub holder: Option<GoodHolder>,
+    /// What it sends as a telegraph instrument (M11c, ADR-0036 §8; content API 206): `None` for
+    /// a good that is not one.
+    pub telegraph: Option<GoodTelegraph>,
+    /// What it does as a passenger lift (ADR-0042 §2; content API 215); a fixed tool only.
+    pub lift: Option<GoodLift>,
+}
+
+/// What a passenger lift does (ADR-0042 §2): a car of `rated_kg` running at `speed_ms`, driven by
+/// `drive_kw`, stopping `stop_s` at each landing, its shaft and landing taking `shaft_m2` of floor
+/// on every storey it serves. Design priors in the core content.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GoodLift {
+    pub rated_kg: f64,
+    pub speed_ms: f64,
+    pub drive_kw: f64,
+    pub stop_s: f64,
+    pub shaft_m2: f64,
+}
+
+/// What a telegraph instrument sends (M11c; ADR-0036 §8): the messages its operator sends an
+/// hour (a design prior in the core content: some twenty words at ten a minute, with handling).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GoodTelegraph {
+    pub messages_h: f64,
 }
 
 /// What a holder keeps (M10b slice DY; ADR-0034 §8): a good that keeps only in it, and how many
@@ -501,6 +549,8 @@ pub enum PowerSource {
     Water,
     /// A fuel burned in it (an engine, slice DS).
     Fuel,
+    /// The shaft of a wheel or an engine it is set beside (a dynamo, M11a; ADR-0036 §2).
+    Shaft,
 }
 
 /// The power a wheel or an engine delivers (M10a slice DR; research 07-06 §2.2): its source, the
@@ -510,6 +560,9 @@ pub struct GoodPower {
     pub source: PowerSource,
     pub rated_kw: f64,
     pub efficiency: f64,
+    /// The one fuel an engine burns, by good index (M11b, first part; research 07-13 §1.5: fuels
+    /// are not interchangeable across engines); `None` for one that burns any fuel by its heat.
+    pub fuel: Option<usize>,
 }
 
 /// The light a lamp gives (M10b slice DU; ADR-0034 §9): the fuel it burns and how fast. Light's
@@ -537,6 +590,9 @@ pub struct GoodFuel {
     /// techniques (M10a slice DS: burning coal is a technique of its own, ADR-0033 §1); `None`
     /// for a fuel anyone burns.
     pub technique: Option<usize>,
+    /// Kilograms of ash a kilogram burned leaves (ADR-0038 §2; research 12-10 §2.1: coal about
+    /// 0.11, wood 0.003-0.01); 0 for none.
+    pub ash_share: f64,
 }
 
 /// What a kilogram of `goods[g]` stands for at the hearth, in kilograms of the first fuel among
@@ -1169,7 +1225,8 @@ pub struct RailEngine {
 
 impl VehicleDef {
     /// How the ground sees a cart of this vehicle carrying `load_kg`, pulled by someone who walks
-    /// at `walk_m_s` (M8b slice CP).
+    /// at `walk_m_s` (M8b slice CP), or driven by its engine, no faster than its top speed (M11b,
+    /// second part).
     pub fn wheels(&self, load_kg: f64, walk_m_s: f64) -> civ_land::carting::Wheels {
         civ_land::carting::Wheels {
             mass_kg: self.tare_kg + load_kg.max(0.0),
@@ -1178,9 +1235,20 @@ impl VehicleDef {
             trail_c: self.trail_resistance,
             pull_n: self.pull_n,
             power_w: self.power_w,
-            walk_m_s,
+            walk_m_s: self.engine.map_or(walk_m_s, |e| e.top_speed_m_s),
             brake_grade: self.brake_grade,
         }
+    }
+
+    /// The fuel a motor cart of this vehicle burns on a trip of `travel_min` minutes (M11b,
+    /// second part; ADR-0036 §7): its engine running at its power the whole way, over its
+    /// efficiency and its fuel's heat (research 07-06 §2.3), by good index and kilograms. `None`
+    /// for a vehicle without an engine, or a rail vehicle (whose runs burn by their work).
+    pub fn trip_fuel(&self, goods: &[GoodDef], travel_min: f64) -> Option<(usize, f64)> {
+        let e = self.engine.filter(|_| self.mode == VehicleMode::Cart)?;
+        let mj = goods.get(e.fuel)?.fuel?.mj_per_kg;
+        let kwh = self.power_w / 1000.0 * travel_min.max(0.0) / 60.0;
+        Some((e.fuel, civ_land::power::fuel_kg(kwh, mj, e.efficiency)))
     }
 
     /// How its track sees a wagon of this vehicle carrying `load_kg`, pushed by someone who
@@ -1313,8 +1381,10 @@ pub struct BuildingDef {
     /// How its parts wear and decay (ADR-0009 §4).
     pub upkeep: Upkeep,
     /// The technique that opens each of frame version 3's systems, by index in the techniques:
-    /// a trussed roof, storeyed posts and wall ties (ADR-0031 §2); `None` where none does.
-    pub systems: [Option<usize>; 3],
+    /// a trussed roof, storeyed posts and wall ties (ADR-0031 §2), and version 4's steel skeleton
+    /// (ADR-0037 §3), and version 5's concrete frame (ADR-0037, amendment of 2026-11-01); `None`
+    /// where none does.
+    pub systems: [Option<usize>; 5],
 }
 
 /// How one kind of a building's parts wears or decays (ADR-0009 §4).
@@ -1784,6 +1854,9 @@ pub struct FarmParams {
     pub max_walk_minutes: f64,
     /// Sites sampled when marking out a new field.
     pub site_candidates: u32,
+    /// Minutes to load a load of sheaves at the field and set it down at home, besides the walk
+    /// there and back (content API 243; a design prior): what carrying costs beside the home.
+    pub carry_load_min: f64,
 }
 
 /// Siler mortality hazard per year at age `x` years: `A·e^(−Bx) + C + D·e^(Ex)`
@@ -2138,6 +2211,14 @@ pub struct FirmParams {
     /// Hours of a works' shift from its bell, by daylight (M10a slice DT; ADR-0033 §8): a
     /// workshop whose machines need a crew rings a bell at sunrise and hires for the shift.
     pub shift_h: f64,
+    /// How many distinct farm employers a household seeking field work weighs at a decision, its
+    /// attention budget (content API 238; bounded hiring, the owner's decisions of 2026-11-26): a
+    /// provisional design setting, not a limit on whom it can know. At most twice as many offers
+    /// are worked out, retries included.
+    pub hire_search: u32,
+    /// Of those, the most that go to its contacts (kin and ties); the rest, and any they leave,
+    /// go to the employers within reach it has not weighed (a provisional design setting).
+    pub hire_contacts: u32,
 }
 
 /// What households build (ADR-0009 §1, §7).
@@ -2344,6 +2425,8 @@ pub struct PeopleParams {
     pub places: crate::places::PlacesParams,
     /// What moving to another settlement is worth to a household (M5a slice AN, ADR-0018 §5).
     pub moving: crate::places::MovingParams,
+    /// Where a household that gives up goes (the giving-up brief, slice 1; content API 239).
+    pub giving_up: crate::giving_up::GivingUpParams,
     /// What founding a settlement of its own is worth to a household, and what a coalition must
     /// hold to go (M5a slice AO).
     pub founding: crate::places::FoundingParams,
@@ -2371,6 +2454,10 @@ pub struct PeopleParams {
     pub enclosures: crate::enclose::EnclosureParams,
     /// How households borrow and lend food (M7d slice CA, ADR-0027 §2; content API 119).
     pub credit: crate::credit::CreditParams,
+    /// How households let spare floor and seek a room (ADR-0040; content API 212).
+    pub letting: crate::letting::LettingParams,
+    /// How long people take to climb to the storeys they live on (ADR-0042 §1; content API 214).
+    pub climbing: crate::climb::ClimbParams,
     /// Names.
     pub names: NameParams,
 }
@@ -2390,6 +2477,10 @@ pub struct MiddenParams {
     /// Hours a capable adult takes to dig a tonne out of the heap and spread it, besides carrying
     /// it.
     pub spread_h_per_t: f64,
+    /// Kilograms of a heap or a tip a capable adult sorts through in an hour by hand, taking out
+    /// what it wants (ADR-0044 §2): picking a good yields this times the good's share of what
+    /// lies there.
+    pub sort_kg_h: f64,
 }
 
 impl MiddenParams {
@@ -2453,6 +2544,29 @@ pub struct KnowledgeParams {
     /// Hours of writing that make a record of a technique (M10c slice EC; content API 182;
     /// research 07-09 §2.2: 20-90 worker-minutes a complex document, a technique many).
     pub record_h: f64,
+}
+
+/// [`interpolate`] in a table of `len` rows read through `row`, nothing gathered: the same
+/// arithmetic on the same rows.
+pub fn interpolate_rows(len: usize, row: impl Fn(usize) -> (f64, f64), x: f64) -> f64 {
+    match len {
+        0 => 0.0,
+        1 => row(0).1,
+        _ => {
+            let first = row(0);
+            if x <= first.0 {
+                return first.1;
+            }
+            for i in 0..len - 1 {
+                let ((x0, y0), (x1, y1)) = (row(i), row(i + 1));
+                if x <= x1 {
+                    let t = if x1 > x0 { (x - x0) / (x1 - x0) } else { 1.0 };
+                    return y0 + t * (y1 - y0);
+                }
+            }
+            row(len - 1).1
+        }
+    }
 }
 
 /// Linear interpolation in an ascending `(x, y)` table, clamped at its ends.

@@ -71,6 +71,12 @@ pub struct SmokeOptions {
     pub seeds: u64,
     /// Years each world lives on after its first month (0: the first month only).
     pub years: u32,
+    /// Only this world, by the index of its preset in the content and its seed: to live a
+    /// failing world again.
+    pub only: Option<(usize, u64)>,
+    /// The identity the worlds are made with, rather than a fresh one each: with `only`, a
+    /// failing world's printed identity lives it again exactly.
+    pub identity: Option<[u8; 16]>,
 }
 
 /// One world's result.
@@ -365,8 +371,8 @@ pub struct LongRun {
     books: (Vec<f64>, civ_agents::person::Flows),
     /// What the run has seen of the economy, sampled as each month begins.
     pub economy: Economy,
-    /// Months lived-in buildings have stood, counted as each month begins: their standing
-    /// buildings, finished, of households with someone living.
+    /// Months lived-in buildings have stood, counted as each month begins ([`lived_buildings`]),
+    /// every month once, the one that begins as a call to [`LongRun::live_to`] ends included.
     pub lived_building_months: u64,
     /// When the year being lived began: each settlement's accounts are checked from here.
     year_from: civ_core::SimTime,
@@ -400,6 +406,22 @@ pub struct Moves {
     pub departures: u32,
     /// Of those, off the map.
     pub off_map: u32,
+}
+
+/// Buildings lived in now: standing, finished, of households with someone living.
+pub fn lived_buildings(sim: &Sim) -> u64 {
+    let people = sim.people();
+    sim.land()
+        .buildings
+        .iter()
+        .filter(|b| {
+            b.finished()
+                && b.standing()
+                && people
+                    .household(b.household)
+                    .is_some_and(|h| !h.members.is_empty())
+        })
+        .count() as u64
 }
 
 impl LongRun {
@@ -478,6 +500,11 @@ impl LongRun {
                 sim.advance_minutes(to - sim.now().minutes())
                     .map_err(|e| e.to_string())?;
             }
+            // Every month that begins is counted, the one beginning at `end` too: a run of years
+            // from a month's first day stands each of its twelve months, not eleven.
+            if to == next {
+                self.lived_building_months += lived_buildings(sim);
+            }
             if to == end {
                 return Ok(());
             }
@@ -487,19 +514,6 @@ impl LongRun {
             if self.ids_by_month.len() > 12 {
                 self.ids_by_month.pop_front();
             }
-            let people = sim.people();
-            self.lived_building_months += sim
-                .land()
-                .buildings
-                .iter()
-                .filter(|b| {
-                    b.finished()
-                        && b.standing()
-                        && people
-                            .household(b.household)
-                            .is_some_and(|h| !h.members.is_empty())
-                })
-                .count() as u64;
         }
     }
 
@@ -671,10 +685,20 @@ fn polity_problems(sim: &Sim) -> Vec<String> {
             });
             match l.outcome {
                 Some(o) => {
-                    if o != body_then.decide(l.eligible, present, support, oppose)
-                        || present > l.eligible
-                    {
-                        out.push(format!("law {} was not decided by its body's rule", l.id));
+                    let by_rule = body_then.decide(l.eligible, present, support, oppose);
+                    if o != by_rule || present > l.eligible {
+                        out.push(format!(
+                            "law {} was not decided by its body's rule ({:?} on day {}: {o:?}, \
+                             the rule gives {by_rule:?} of {} eligible, {present} present, \
+                             {support} for, {oppose} against; {} versions of the custom, the \
+                             last from day {})",
+                            l.id,
+                            l.kind,
+                            l.decided.map_or(-1, |t| t.day_index()),
+                            l.eligible,
+                            p.versions.len(),
+                            p.versions.last().map_or(-1, |v| v.since.day_index()),
+                        ));
                     }
                     let passed = o == Outcome::Passed;
                     let held = matches!(
@@ -1664,7 +1688,10 @@ pub fn run(
     let jobs: Vec<(String, u64)> = content
         .presets
         .iter()
-        .flat_map(|p| (1..=options.seeds).map(move |seed| (p.id.clone(), seed)))
+        .enumerate()
+        .flat_map(|(i, p)| (1..=options.seeds).map(move |seed| (i, p.id.clone(), seed)))
+        .filter(|&(i, _, seed)| options.only.is_none_or(|o| o == (i, seed)))
+        .map(|(_, p, seed)| (p, seed))
         .collect();
     let next = AtomicUsize::new(0);
     let results = Mutex::new(Vec::new());
@@ -1712,21 +1739,20 @@ fn run_one(
             || (String::new(), String::new()),
             |r| (r.id.clone(), r.name.clone()),
         );
-    let created = Sim::create(
-        &NewWorld {
-            name: format!("Smoke {seed}"),
-            seed,
-            preset_id: preset.to_owned(),
-            size_cells: options.size,
-            band_size: 0,
-            neighbours: Vec::new(),
-            neighbours_known: false,
-            regime_id: regime.0,
-        },
-        content,
-        &mut |_| {},
-        &AtomicBool::new(false),
-    );
+    let request = NewWorld {
+        name: format!("Smoke {seed}"),
+        seed,
+        preset_id: preset.to_owned(),
+        size_cells: options.size,
+        band_size: 0,
+        neighbours: Vec::new(),
+        neighbours_known: false,
+        regime_id: regime.0,
+    };
+    let created = match options.identity {
+        Some(id) => Sim::create_for_tests(&request, content, id),
+        None => Sim::create(&request, content, &mut |_| {}, &AtomicBool::new(false)),
+    };
     let mut result = SmokeResult {
         preset: preset.to_owned(),
         seed,

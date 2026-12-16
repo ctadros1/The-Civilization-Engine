@@ -80,7 +80,7 @@ use civ_agents::knowledge::{KnowledgeEvent, KnowledgeEventKind};
 use civ_agents::ledger::{Channel, Trade};
 use civ_agents::market::{Market, MoneyBelief, MonthOfTrade, Offer};
 use civ_agents::person::{Know, KnowSource};
-use civ_agents::population::DepositKnown;
+use civ_agents::population::{DepositKnown, GroundLooked};
 use civ_agents::seats::Seats;
 use civ_agents::wealth::{Spread, WealthYear};
 use civ_agents::{
@@ -133,7 +133,8 @@ use super::{
     SCHEMA_V195, SCHEMA_V196, SCHEMA_V197, SCHEMA_V198, SCHEMA_V199, SCHEMA_V200, SCHEMA_V201,
     SCHEMA_V202, SCHEMA_V203, SCHEMA_V204, SCHEMA_V205, SCHEMA_V206, SCHEMA_V207, SCHEMA_V208,
     SCHEMA_V209, SCHEMA_V210, SCHEMA_V211, SCHEMA_V212, SCHEMA_V213, SCHEMA_V214, SCHEMA_V215,
-    SCHEMA_V216, SCHEMA_V217, SCHEMA_V218, finish, section, section_root, single_chunk, unreadable,
+    SCHEMA_V216, SCHEMA_V217, SCHEMA_V218, SCHEMA_V219, SCHEMA_V220, finish, section, section_root,
+    single_chunk, unreadable,
 };
 use crate::{Rules, Sim, SimEvent};
 
@@ -174,7 +175,8 @@ pub const SECTION_DEPOSITS: SectionTag = SectionTag::new("deposits");
 pub const SECTION_EARTH: SectionTag = SectionTag::new("earth");
 /// Section "ties" (schema 28): what each person remembers of others (ADR-0014).
 pub const SECTION_TIES: SectionTag = SectionTag::new("ties");
-/// Section: each settlement's polity, its laws and its store (schema 29, ADR-0013).
+/// Section: each settlement's polity, its laws and its store (schema 29, ADR-0013); with the
+/// model's answers to notables' deliberations (schema 220, ADR-0039 §4).
 pub const SECTION_POLITY: SectionTag = SectionTag::new("polity");
 /// Section: takings, what people believe of them, and what households owe (schema 31, ADR-0015).
 pub const SECTION_ORDER: SectionTag = SectionTag::new("order");
@@ -214,6 +216,8 @@ pub const SECTION_WAGONS: SectionTag = SectionTag::new("wagons");
 pub const SECTION_RUNS: SectionTag = SectionTag::new("runs");
 /// Section: gas mains and connections (schema 186, M10b slice DY).
 pub const SECTION_GAS: SectionTag = SectionTag::new("gas");
+/// Section: lines of current and hookups (schema 220, M11a).
+pub const SECTION_WIRES: SectionTag = SectionTag::new("wires");
 /// Section: goods in transit by boat (schema 143, M8b slice CO).
 pub const SECTION_CONSIGNMENTS: SectionTag = SectionTag::new("consigns");
 /// Section: wells (schema 74, M6a slice AY, step three).
@@ -348,6 +352,7 @@ pub(super) fn encode(sim: &Sim) -> Vec<SectionData> {
         ),
         section(SECTION_RUNS, 0, encode_runs(&sim.land.runs)),
         section(SECTION_GAS, 0, encode_gas(&sim.land.gas)),
+        section(SECTION_WIRES, 0, encode_wires(&sim.land.wires)),
         section(
             SECTION_CONSIGNMENTS,
             0,
@@ -713,6 +718,11 @@ enum Schema {
     V182,
     /// Gas mains and connections (M10b slice DY: the `gas` section).
     V186,
+    /// Lines of current and hookups (M11a: the `wires` section).
+    V220,
+    /// Impressions dated and how they came, exits known and pending moves (the giving-up brief,
+    /// slice 1: the `places` section).
+    V221,
 }
 
 /// Decodes and checks the people-and-land sections of a save of schema version `version` (2 or
@@ -918,7 +928,9 @@ pub(super) fn decode<R: Read + Seek>(
         | SCHEMA_V198 | SCHEMA_V199 | SCHEMA_V200 | SCHEMA_V201 | SCHEMA_V202 | SCHEMA_V203
         | SCHEMA_V204 | SCHEMA_V205 | SCHEMA_V206 | SCHEMA_V207 | SCHEMA_V208 | SCHEMA_V209
         | SCHEMA_V210 | SCHEMA_V211 | SCHEMA_V212 | SCHEMA_V213 | SCHEMA_V214 | SCHEMA_V215
-        | SCHEMA_V216 | SCHEMA_V217 | SCHEMA_V218 | SAVE_SCHEMA_VERSION => Schema::V186,
+        | SCHEMA_V216 | SCHEMA_V217 | SCHEMA_V218 | SCHEMA_V219 => Schema::V186,
+        SCHEMA_V220 => Schema::V220,
+        SAVE_SCHEMA_VERSION => Schema::V221,
         other => {
             return Err(LoadError::Incompatible(format!(
                 "world schema version {other} has no people-and-land decoder"
@@ -956,10 +968,11 @@ pub(super) fn decode<R: Read + Seek>(
     // each gets a founder's, by a draw keyed to them (ADR-0015 §2).
     people.give_crime_state(&rules.people.crime, seed);
     let bytes = single_chunk(reader, SECTION_HISTORY)?;
-    let (records, chronicle, unions) = decode_history(&bytes)?;
+    let (records, chronicle, unions, gone) = decode_history(&bytes)?;
     people.records = records;
     people.chronicle = chronicle;
     people.unions = unions;
+    people.gone_households = gone;
     // Before schema 50 nobody's residence was kept: it is inferred from where they live, the
     // chronicle and how they came (ADR-0018 §2).
     if schema < Schema::V50 {
@@ -1048,7 +1061,8 @@ pub(super) fn decode<R: Read + Seek>(
     // Deposits (schema 19); an older save places them from the seed once it is loaded.
     if schema >= Schema::V19 {
         let bytes = single_chunk(reader, SECTION_DEPOSITS)?;
-        (land.deposits, people.deposits_known) = decode_deposits(&bytes, rules)?;
+        (land.deposits, people.deposits_known, people.ground_looked) =
+            decode_deposits(&bytes, rules)?;
     }
     // Earthworks (schema 20); before them nobody had changed the ground.
     if schema >= Schema::V20 {
@@ -1067,6 +1081,7 @@ pub(super) fn decode<R: Read + Seek>(
     if schema >= Schema::V29 {
         let bytes = single_chunk(reader, SECTION_POLITY)?;
         people.polities = decode_polities(&bytes, rules)?;
+        people.deliberation.answers = decode_answers(&bytes)?;
         // Explicit migration: schemas through 103 had asked no bank mending.
         if schema < Schema::V104
             && people.polities.iter().any(|p| {
@@ -1128,7 +1143,7 @@ pub(super) fn decode<R: Read + Seek>(
     // The places households know (schema 51); before them a household knew none but its own.
     if schema >= Schema::V51 {
         let bytes = single_chunk(reader, SECTION_PLACES)?;
-        let d = decode_places(&bytes, rules)?;
+        let d = decode_places(&bytes, rules, schema)?;
         (
             people.known_places,
             people.contacts,
@@ -1142,6 +1157,7 @@ pub(super) fn decode<R: Read + Seek>(
             people.founding_ways,
             people.uses,
             people.spring_draws,
+            people.moves,
         ) = (
             d.known,
             d.contacts,
@@ -1155,7 +1171,9 @@ pub(super) fn decode<R: Read + Seek>(
             d.ways,
             d.uses,
             d.draws,
+            d.moves,
         );
+        people.restore_mend_asks(d.mend.0, d.mend.1);
     }
     // What people believe of other polities (schema 63); before, nobody held a view.
     if schema >= Schema::V63 {
@@ -1199,12 +1217,18 @@ pub(super) fn decode<R: Read + Seek>(
         let bytes = single_chunk(reader, SECTION_GAS)?;
         land.gas = decode_gas(&bytes, SECTION_GAS)?;
     }
+    // Lines of current and hookups (schema 220); before, none.
+    if schema >= Schema::V220 {
+        let bytes = single_chunk(reader, SECTION_WIRES)?;
+        land.wires = decode_wires(&bytes, SECTION_WIRES)?;
+    }
     // Goods in transit (schema 143); before, none.
     if schema >= Schema::V143 {
         let bytes = single_chunk(reader, SECTION_CONSIGNMENTS)?;
         people.consignments = decode_consignments(&bytes, rules)?;
         people.kept = decode_kept(&bytes, rules)?;
         people.notes = decode_notes(&bytes, rules)?;
+        people.letting = decode_letting(&bytes, rules)?;
     }
     // Ways (schema 140); before, none.
     if schema >= Schema::V140 {
@@ -1222,6 +1246,9 @@ pub(super) fn decode<R: Read + Seek>(
         people.sickness = decode_sickness(&bytes, rules)?;
         people.met = decode_met(&bytes)?;
         people.staffed = decode_staffed(&bytes)?;
+        people.worked = decode_worked(&bytes)?;
+        people.worked_ground = decode_worked_ground(&bytes)?;
+        people.worked_homes = decode_worked_homes(&bytes)?;
     }
     // What people shed (schema 76); before, nothing lies anywhere.
     if schema >= Schema::V76 {
@@ -1361,7 +1388,7 @@ pub(super) fn decode<R: Read + Seek>(
             ));
         }
         // A raid names a recorded encounter, a band seen a recorded band (schema 111), a finding
-        // a recorded case (schema 126, M7b slice BS).
+        // a recorded case (schema 126, M7b slice BS), a debt kept or failed a loan or wages owed.
         let named = match c.kind {
             civ_agents::word::ClaimKind::Raid => Some((
                 c.event
@@ -1378,6 +1405,13 @@ pub(super) fn decode<R: Read + Seek>(
                     .is_some_and(|id| people.order.cases.iter().any(|x| x.id == id)),
                 Schema::V126,
             )),
+            // Word of a debt kept or failed (a default, a repayment, a guarantor's payment or its
+            // failing to pay) names a claim in the credit book (schema 220, backlog D).
+            k if k.of_a_debt() => Some((
+                c.event
+                    .is_some_and(|id| people.order.credit.claims.iter().any(|x| x.id == id)),
+                Schema::V220,
+            )),
             _ => None,
         };
         match named {
@@ -1385,7 +1419,7 @@ pub(super) fn decode<R: Read + Seek>(
             None if c.event.is_none() => {}
             _ => {
                 return Err(LoadError::Malformed(format!(
-                    "claim {} names no recorded encounter, band or case",
+                    "claim {} names no recorded encounter, band, case or loan",
                     c.id
                 )));
             }
@@ -2189,6 +2223,225 @@ fn encode_polities(pop: &Population, rules: &Rules, goods: &[&str]) -> Vec<u8> {
                 .collect();
             let raises = (!raises.is_empty()).then(|| fbb.create_vector(&raises));
             let raise_given = bank_share_rows(&mut fbb, &p.raise_given);
+            // Its tips (schema 220, M11f, second part; ADR-0038 §3).
+            let tips: Vec<_> = p
+                .tips
+                .iter()
+                .map(|t| {
+                    let households: Vec<u64> = t.households.iter().map(|h| h.get()).collect();
+                    let households = fbb.create_vector(&households);
+                    // What was tipped whole (ADR-0044 §1), absent while nothing was.
+                    let (discard_goods, discard_kg) = if t.discards.is_empty() {
+                        (None, None)
+                    } else {
+                        let g: Vec<u32> = t.discards.iter().map(|&(g, _)| u32::from(g)).collect();
+                        let kg: Vec<f64> = t.discards.iter().map(|&(_, kg)| kg).collect();
+                        (Some(fbb.create_vector(&g)), Some(fbb.create_vector(&kg)))
+                    };
+                    save::TipSave::create(
+                        &mut fbb,
+                        &save::TipSaveArgs {
+                            id: t.id.get(),
+                            law: t.law.get(),
+                            opened: t.opened,
+                            x: t.place.0,
+                            y: t.place.1,
+                            kg: t.kg,
+                            ash_kg: t.ash_kg,
+                            households: Some(households),
+                            discard_goods,
+                            discard_kg,
+                            covered_kg: t.covered_kg,
+                        },
+                    )
+                })
+                .collect();
+            let tips = (!tips.is_empty()).then(|| fbb.create_vector(&tips));
+            // Its refuse rounds (schema 220, M11f, third part; ADR-0038 §4).
+            let rounds: Vec<_> = p
+                .rounds
+                .iter()
+                .map(|r| {
+                    let homes: Vec<u64> = r.homes.iter().map(|h| h.get()).collect();
+                    let homes = fbb.create_vector(&homes);
+                    let runs: Vec<_> = r
+                        .runs
+                        .iter()
+                        .map(|x| {
+                            let households: Vec<u64> =
+                                x.calls.iter().map(|c| c.household.get()).collect();
+                            let kg: Vec<f64> = x.calls.iter().map(|c| c.kg).collect();
+                            let ash_kg: Vec<f64> = x.calls.iter().map(|c| c.ash_kg).collect();
+                            let discard_kg: Vec<f64> =
+                                x.calls.iter().map(|c| c.discard_kg).collect();
+                            let households = fbb.create_vector(&households);
+                            let kg = fbb.create_vector(&kg);
+                            let ash_kg = fbb.create_vector(&ash_kg);
+                            let discard_kg = fbb.create_vector(&discard_kg);
+                            // What its keeper kept of the load (ADR-0044 §3), absent while
+                            // nothing.
+                            let (kept_goods, kept_kg) = if x.kept.is_empty() {
+                                (None, None)
+                            } else {
+                                let g: Vec<u32> =
+                                    x.kept.iter().map(|&(g, _)| u32::from(g)).collect();
+                                let kg: Vec<f64> = x.kept.iter().map(|&(_, kg)| kg).collect();
+                                (Some(fbb.create_vector(&g)), Some(fbb.create_vector(&kg)))
+                            };
+                            save::RoundRunSave::create(
+                                &mut fbb,
+                                &save::RoundRunSaveArgs {
+                                    day: x.day,
+                                    hours: x.hours,
+                                    households: Some(households),
+                                    kg: Some(kg),
+                                    ash_kg: Some(ash_kg),
+                                    discard_kg: Some(discard_kg),
+                                    kept_goods,
+                                    kept_kg,
+                                },
+                            )
+                        })
+                        .collect();
+                    let runs = fbb.create_vector(&runs);
+                    save::RefuseRoundSave::create(
+                        &mut fbb,
+                        &save::RefuseRoundSaveArgs {
+                            id: r.id.get(),
+                            operator: r.operator.get(),
+                            cart: r.cart.get(),
+                            tip: r.tip.get(),
+                            law: r.law.map_or(0, PermanentId::get),
+                            homes: Some(homes),
+                            every_days: r.every_days,
+                            fee_kcal: r.fee_kcal,
+                            since: r.since,
+                            last_run: r.last_run,
+                            next: r.next,
+                            runs: Some(runs),
+                        },
+                    )
+                })
+                .collect();
+            let rounds = (!rounds.is_empty()).then(|| fbb.create_vector(&rounds));
+            // Its sewers (schema 220; ADR-0041 §1-§4).
+            let sewers: Vec<_> = p
+                .sewers
+                .iter()
+                .map(|w| {
+                    let cells = fbb.create_vector(&w.cells);
+                    let connections: Vec<save::SewerConnectionSave> = w
+                        .connections
+                        .iter()
+                        .map(|c| {
+                            save::SewerConnectionSave::new(
+                                c.household.get(),
+                                c.building.get(),
+                                c.since,
+                                c.day,
+                                c.kg,
+                                c.cause.code(),
+                            )
+                        })
+                        .collect();
+                    let connections = fbb.create_vector(&connections);
+                    // Its wear and mending (ADR-0044 §5).
+                    let unserved: Vec<save::SewerUnservedSave> = w
+                        .connections
+                        .iter()
+                        .map(|c| {
+                            save::SewerUnservedSave::new(
+                                c.unserved[0],
+                                c.unserved[1],
+                                c.unserved[2],
+                            )
+                        })
+                        .collect();
+                    let unserved = (!unserved.is_empty()).then(|| fbb.create_vector(&unserved));
+                    let loss = (!w.loss.is_empty()).then(|| fbb.create_vector(&w.loss));
+                    save::SewerSave::create(
+                        &mut fbb,
+                        &save::SewerSaveArgs {
+                            id: w.id.get(),
+                            law: w.law.get(),
+                            begun: w.begun,
+                            cells: Some(cells),
+                            reach: w.reach,
+                            length_m: w.length_m,
+                            laid_m: w.laid_m,
+                            capacity_kg_day: w.capacity_kg_day,
+                            keeper: w.keeper.map_or(0, PermanentId::get),
+                            connections: Some(connections),
+                            day: w.day,
+                            entered_kg: w.entered_kg,
+                            settled_kg: w.settled_kg,
+                            farm: w.farm.map_or(0, PermanentId::get),
+                            farm_kg: w.farm_kg,
+                            deposited_kg: w.deposited_kg,
+                            deposit_kg: w.deposit_kg,
+                            loss,
+                            broken_cell: w.broken.map_or(0, |b| b + 1),
+                            clear_kg: w.clear_kg,
+                            reline: w.reline,
+                            relined_m: w.relined_m,
+                            unserved,
+                        },
+                    )
+                })
+                .collect();
+            let sewers = (!sewers.is_empty()).then(|| fbb.create_vector(&sewers));
+            // The stubble gleaned against its law (§8 19, seventh, slice 2; within saves 220).
+            let stubble_breaches: Vec<_> = p
+                .stubble_breaches
+                .iter()
+                .map(|b| {
+                    let seen: Vec<u64> = b.seen_by.iter().map(|q| q.get()).collect();
+                    let seen_by = fbb.create_vector(&seen);
+                    save::StubbleBreachSave::create(
+                        &mut fbb,
+                        &save::StubbleBreachSaveArgs {
+                            day: b.day,
+                            law: b.law.get(),
+                            person: b.person.get(),
+                            household: b.household.get(),
+                            seen_by: Some(seen_by),
+                            case_number: b.case.unwrap_or(0),
+                        },
+                    )
+                })
+                .collect();
+            let stubble_breaches =
+                (!stubble_breaches.is_empty()).then(|| fbb.create_vector(&stubble_breaches));
+            // Its forum's sitting (ADR-0025 §1, appended within saves 220).
+            let sitting = p.sitting.as_ref().map(|t| {
+                let cases: Vec<_> = t
+                    .cases
+                    .iter()
+                    .map(|(case, sitters)| {
+                        let sitters: Vec<u64> = sitters.iter().map(|q| q.get()).collect();
+                        let sitters = fbb.create_vector(&sitters);
+                        save::SittingCaseSave::create(
+                            &mut fbb,
+                            &save::SittingCaseSaveArgs {
+                                case_number: *case,
+                                sitters: Some(sitters),
+                            },
+                        )
+                    })
+                    .collect();
+                let cases = fbb.create_vector(&cases);
+                let present: Vec<u64> = t.present.iter().map(|q| q.get()).collect();
+                let present = fbb.create_vector(&present);
+                save::SittingSave::create(
+                    &mut fbb,
+                    &save::SittingSaveArgs {
+                        law: t.law.get(),
+                        day: t.day,
+                        cases: Some(cases),
+                        present: Some(present),
+                    },
+                )
+            });
             let gathering = p.gathering.as_ref().map(|g| {
                 let stakes: Vec<save::StakeSave> = g
                     .stakes
@@ -2263,17 +2516,61 @@ fn encode_polities(pop: &Population, rules: &Rules, goods: &[&str]) -> Vec<u8> {
                     tower: p.tower.map_or(0, PermanentId::get),
                     sickhouse: p.sickhouse.map_or(0, PermanentId::get),
                     measured_losses,
+                    tips,
+                    rounds,
+                    sewers,
+                    sitting,
+                    stubble_breaches,
                 },
             )
         })
         .collect();
     let list = fbb.create_vector(&list);
+    // The model's answers (schema 220, M12a; ADR-0039 §4).
+    let saved = &pop.deliberation.answers;
+    let answer_providers = (!saved.providers.is_empty()).then(|| {
+        let list: Vec<_> = saved
+            .providers
+            .iter()
+            .map(|p| {
+                let kind = fbb.create_string(&p.kind);
+                let model = fbb.create_string(&p.model);
+                save::ProviderSave::create(
+                    &mut fbb,
+                    &save::ProviderSaveArgs {
+                        kind: Some(kind),
+                        model: Some(model),
+                    },
+                )
+            })
+            .collect();
+        fbb.create_vector(&list)
+    });
+    let answers = (!saved.answers.is_empty()).then(|| {
+        let list: Vec<save::AnswerSave> = saved
+            .answers
+            .iter()
+            .map(|a| {
+                save::AnswerSave::new(
+                    a.notable.get(),
+                    a.day,
+                    a.digest,
+                    a.chosen.map_or(-1, i32::from),
+                    a.by.code(),
+                    a.provider,
+                )
+            })
+            .collect();
+        fbb.create_vector(&list)
+    });
     let root = save::Polities::create(
         &mut fbb,
         &save::PolitiesArgs {
             polities: Some(list),
             goods: Some(good_dictionary),
             policies: Some(policy_dictionary),
+            answer_providers,
+            answers,
         },
     );
     finish(fbb, root)
@@ -2381,7 +2678,65 @@ fn issue_code(i: civ_agents::polity::IssueKind) -> u8 {
         IssueKind::WorkUnpaid => 38,
         IssueKind::StoreNotesRefused => 39,
         IssueKind::FalseNotesFound => 40,
+        IssueKind::HomesUnlit => 41,
+        IssueKind::HeapsNear => 42,
+        IssueKind::ClosingUnsuspected => 43,
+        IssueKind::TipFull => 44,
     }
+}
+
+/// The issue saved under code `code`, if any ([`issue_code`]'s inverse: codes are appended, never
+/// reused).
+fn issue_kind(code: u8) -> Option<civ_agents::polity::IssueKind> {
+    use civ_agents::polity::IssueKind;
+    Some(match code {
+        0 => IssueKind::FoodShort,
+        1 => IssueKind::StoreUnkept,
+        2 => IssueKind::Takings,
+        3 => IssueKind::Overruled,
+        4 => IssueKind::Petition,
+        5 => IssueKind::Founding,
+        6 => IssueKind::Outsiders,
+        7 => IssueKind::ClaimedFromUs,
+        8 => IssueKind::TermsSought,
+        9 => IssueKind::Fords,
+        10 => IssueKind::Sickness,
+        11 => IssueKind::SourceSuspected,
+        12 => IssueKind::WaterFar,
+        13 => IssueKind::Flooded,
+        14 => IssueKind::BankWorn,
+        15 => IssueKind::Burned,
+        16 => IssueKind::GaveWay,
+        17 => IssueKind::Raided,
+        18 => IssueKind::Holding,
+        19 => IssueKind::CasesWaiting,
+        20 => IssueKind::FetchedElsewhere,
+        21 => IssueKind::DebtsUnpaid,
+        22 => IssueKind::Weighed,
+        23 => IssueKind::CoinIdle,
+        24 => IssueKind::CartsWait,
+        25 => IssueKind::NoGround,
+        26 => IssueKind::WayBuiltOver,
+        27 => IssueKind::NewGround,
+        28 => IssueKind::StoreSpoils,
+        29 => IssueKind::RainedOff,
+        30 => IssueKind::FiresUnseen,
+        31 => IssueKind::LoadsCarried,
+        32 => IssueKind::DarkTakings,
+        33 => IssueKind::Untaught,
+        34 => IssueKind::UnknowingCare,
+        35 => IssueKind::Contagion,
+        36 => IssueKind::Untended,
+        37 => IssueKind::NotesRefused,
+        38 => IssueKind::WorkUnpaid,
+        39 => IssueKind::StoreNotesRefused,
+        40 => IssueKind::FalseNotesFound,
+        41 => IssueKind::HomesUnlit,
+        42 => IssueKind::HeapsNear,
+        43 => IssueKind::ClosingUnsuspected,
+        44 => IssueKind::TipFull,
+        _ => return None,
+    })
 }
 
 fn outcome_code(o: civ_agents::polity::Outcome) -> u8 {
@@ -2391,13 +2746,65 @@ fn outcome_code(o: civ_agents::polity::Outcome) -> u8 {
 /// The polities of a save. A law naming a policy template the loaded content lacks, or any code
 /// this build does not know, refuses the save: a constitution is never rewritten to fit
 /// (ADR-0013 §2).
+/// The model's answers kept beside the polities (ADR-0039 §4, appended within saves 220): none,
+/// in older saves.
+fn decode_answers(bytes: &[u8]) -> Result<civ_agents::deliberation::Answers, LoadError> {
+    use civ_agents::deliberation::{Answers, ChosenBy, ProviderFingerprint, SavedAnswer};
+    let root = section_root::<save::Polities>(bytes).map_err(|e| unreadable(SECTION_POLITY, &e))?;
+    let providers: Vec<ProviderFingerprint> = root
+        .answer_providers()
+        .iter()
+        .flatten()
+        .map(|p| ProviderFingerprint {
+            kind: p.kind().unwrap_or_default().to_owned(),
+            model: p.model().unwrap_or_default().to_owned(),
+        })
+        .collect();
+    let mut answers = Vec::new();
+    let mut last_day = i64::MIN;
+    for a in root.answers().iter().flatten() {
+        let notable = required(a.notable(), "a notable's saved answer")?;
+        let by = ChosenBy::from_code(a.by());
+        let chosen = match a.chosen() {
+            -1 => Some(None),
+            c => u16::try_from(c).ok().map(Some),
+        };
+        let (Some(by), Some(chosen)) = (by, chosen) else {
+            return Err(LoadError::Malformed(format!(
+                "{notable}'s saved answer on day {} is malformed",
+                a.day()
+            )));
+        };
+        // Kept by day, and a move rules made is kept only where it made one.
+        if a.day() < last_day
+            || usize::from(a.provider()) >= providers.len()
+            || (by == ChosenBy::RuleFallback && chosen.is_none())
+        {
+            return Err(LoadError::Malformed(format!(
+                "{notable}'s saved answer on day {} is out of order or names no provider",
+                a.day()
+            )));
+        }
+        last_day = a.day();
+        answers.push(SavedAnswer {
+            notable,
+            day: a.day(),
+            digest: a.digest(),
+            chosen,
+            by,
+            provider: a.provider(),
+        });
+    }
+    Ok(Answers { providers, answers })
+}
+
 fn decode_polities(
     bytes: &[u8],
     rules: &Rules,
 ) -> Result<Vec<civ_agents::polity::Polity>, LoadError> {
     use civ_agents::polity::{
-        Body, Compliance, CustomVersion, Gathering, IssueKind, Law, LawStatus, Membership, Outcome,
-        PassRule, Polity, Stance, StanceRecord,
+        Body, Compliance, CustomVersion, Gathering, Law, LawStatus, Membership, Outcome, PassRule,
+        Polity, Stance, StanceRecord,
     };
     let root = section_root::<save::Polities>(bytes).map_err(|e| unreadable(SECTION_POLITY, &e))?;
     let goods = good_map(&read_strings(root.goods()), rules);
@@ -2486,49 +2893,8 @@ fn decode_polities(
                 6 => LawStatus::StruckDown,
                 c => return Err(bad(format!("law {law} has status code {c}"))),
             };
-            let issue = match l.issue() {
-                0 => IssueKind::FoodShort,
-                1 => IssueKind::StoreUnkept,
-                2 => IssueKind::Takings,
-                3 => IssueKind::Overruled,
-                4 => IssueKind::Petition,
-                5 => IssueKind::Founding,
-                6 => IssueKind::Outsiders,
-                7 => IssueKind::ClaimedFromUs,
-                8 => IssueKind::TermsSought,
-                9 => IssueKind::Fords,
-                10 => IssueKind::Sickness,
-                11 => IssueKind::SourceSuspected,
-                12 => IssueKind::WaterFar,
-                13 => IssueKind::Flooded,
-                14 => IssueKind::BankWorn,
-                15 => IssueKind::Burned,
-                16 => IssueKind::GaveWay,
-                17 => IssueKind::Raided,
-                18 => IssueKind::Holding,
-                19 => IssueKind::CasesWaiting,
-                20 => IssueKind::FetchedElsewhere,
-                21 => IssueKind::DebtsUnpaid,
-                22 => IssueKind::Weighed,
-                23 => IssueKind::CoinIdle,
-                24 => IssueKind::CartsWait,
-                25 => IssueKind::NoGround,
-                26 => IssueKind::WayBuiltOver,
-                27 => IssueKind::NewGround,
-                28 => IssueKind::StoreSpoils,
-                29 => IssueKind::RainedOff,
-                30 => IssueKind::FiresUnseen,
-                31 => IssueKind::LoadsCarried,
-                32 => IssueKind::DarkTakings,
-                33 => IssueKind::Untaught,
-                34 => IssueKind::UnknowingCare,
-                35 => IssueKind::Contagion,
-                36 => IssueKind::Untended,
-                37 => IssueKind::NotesRefused,
-                38 => IssueKind::WorkUnpaid,
-                39 => IssueKind::StoreNotesRefused,
-                40 => IssueKind::FalseNotesFound,
-                c => return Err(bad(format!("law {law} has issue code {c}"))),
+            let Some(issue) = issue_kind(l.issue()) else {
+                return Err(bad(format!("law {law} has issue code {}", l.issue())));
             };
             let outcome = match l.outcome() {
                 u8::MAX => None,
@@ -2688,6 +3054,54 @@ fn decode_polities(
                     stakes,
                     present,
                     cases,
+                })
+            }
+        };
+        // The stubble gleaned against its law (§8 19, seventh, slice 2): none, in older saves.
+        let mut stubble_breaches = Vec::new();
+        for b in p.stubble_breaches().iter().flatten() {
+            let mut seen_by = Vec::new();
+            for raw in b.seen_by().iter().flatten() {
+                seen_by.push(required(raw, "one who saw the stubble gleaned")?);
+            }
+            stubble_breaches.push(civ_agents::polity::StubbleBreach {
+                day: b.day(),
+                law: required(b.law(), "a stubble breach's law")?,
+                person: required(b.person(), "who gleaned the stubble")?,
+                household: required(b.household(), "a stubble breach's household")?,
+                seen_by,
+                case: (b.case_number() != 0).then_some(b.case_number()),
+            });
+        }
+        // Its forum's sitting (ADR-0025 §1, appended within saves 220): none, in older saves.
+        let sitting = match p.sitting() {
+            None => None,
+            Some(t) => {
+                let mut cases = Vec::new();
+                for c in t.cases().iter().flatten() {
+                    let mut sitters = Vec::new();
+                    for raw in c.sitters().iter().flatten() {
+                        sitters.push(required(raw, "someone sitting in a forum")?);
+                    }
+                    if !sitters.windows(2).all(|w| w[0] < w[1]) {
+                        return Err(bad(format!("polity {id}'s forum sitting is out of order")));
+                    }
+                    cases.push((c.case_number(), sitters));
+                }
+                let mut present = Vec::new();
+                for raw in t.present().iter().flatten() {
+                    present.push(required(raw, "someone at a forum's sitting")?);
+                }
+                if !cases.windows(2).all(|w| w[0].0 < w[1].0)
+                    || !present.windows(2).all(|w| w[0] < w[1])
+                {
+                    return Err(bad(format!("polity {id}'s forum sitting is out of order")));
+                }
+                Some(civ_agents::polity::Sitting {
+                    law: required(t.law(), "a forum's sitting's law")?,
+                    day: t.day(),
+                    cases,
+                    present,
                 })
             }
         };
@@ -3246,6 +3660,252 @@ fn decode_polities(
         let hall = PermanentId::from_raw(p.hall());
         let tower = PermanentId::from_raw(p.tower());
         let sickhouse = PermanentId::from_raw(p.sickhouse());
+        // Its tips (ADR-0038 §3, appended within saves 220): none, in older saves.
+        let mut tips = Vec::new();
+        for t in p.tips().iter().flatten() {
+            let tip = required(t.id(), "a tip")?;
+            let (kg, ash_kg, place) = (t.kg(), t.ash_kg(), (t.x(), t.y()));
+            if !(kg.is_finite() && kg >= 0.0 && ash_kg.is_finite() && ash_kg >= 0.0)
+                || !(place.0.is_finite() && place.1.is_finite())
+            {
+                return Err(bad(format!("polity {id}'s tip {tip} is malformed")));
+            }
+            let households = t
+                .households()
+                .iter()
+                .flatten()
+                .map(|raw| required(raw, "a household that tipped"))
+                .collect::<Result<Vec<_>, _>>()?;
+            if !households.windows(2).all(|w| w[0] < w[1]) {
+                return Err(bad(format!(
+                    "polity {id}'s tip {tip} lists households out of order"
+                )));
+            }
+            // What was tipped whole (ADR-0044 §1, appended within saves 220): nothing, in older
+            // saves; goods the content no longer has are dropped.
+            let gs: Vec<u32> = t.discard_goods().iter().flatten().collect();
+            let kgs: Vec<f64> = t.discard_kg().iter().flatten().collect();
+            if gs.len() != kgs.len() || !kgs.iter().all(|v| v.is_finite() && *v > 0.0) {
+                return Err(bad(format!(
+                    "polity {id}'s tip {tip} has malformed discards"
+                )));
+            }
+            let mut discards = Vec::with_capacity(gs.len());
+            for (g, kg) in gs.into_iter().zip(kgs) {
+                if let Some(g) = saved_good(&goods, g, || format!("polity {id}'s tip {tip}"))? {
+                    civ_agents::person::add_discard(&mut discards, usize::from(g), kg);
+                }
+            }
+            // What lies under earth (ADR-0038 §6's covering, appended within saves 220): none, in
+            // older saves.
+            let covered_kg = t.covered_kg();
+            if !(covered_kg.is_finite() && covered_kg >= 0.0) {
+                return Err(bad(format!(
+                    "polity {id}'s tip {tip} has a malformed cover"
+                )));
+            }
+            tips.push(civ_agents::polity::Tip {
+                id: tip,
+                law: required(t.law(), "a tip's law")?,
+                opened: t.opened(),
+                place,
+                kg,
+                ash_kg,
+                households,
+                discards,
+                covered_kg,
+            });
+        }
+        // Its refuse rounds (ADR-0038 §4, appended within saves 220): none, in older saves.
+        let mut rounds = Vec::new();
+        for r in p.rounds().iter().flatten() {
+            let round = required(r.id(), "a refuse round")?;
+            // A fee may be below zero (ADR-0044 §3): the keeper pays the homes.
+            let fee_kcal = r.fee_kcal();
+            if !fee_kcal.is_finite() || r.every_days() == 0 {
+                return Err(bad(format!(
+                    "polity {id}'s refuse round {round} is malformed"
+                )));
+            }
+            let homes = r
+                .homes()
+                .iter()
+                .flatten()
+                .map(|raw| required(raw, "a home on a refuse round"))
+                .collect::<Result<Vec<_>, _>>()?;
+            let mut runs = Vec::new();
+            for x in r.runs().iter().flatten() {
+                let households: Vec<u64> = x.households().iter().flatten().collect();
+                let kg: Vec<f64> = x.kg().iter().flatten().collect();
+                let ash_kg: Vec<f64> = x.ash_kg().iter().flatten().collect();
+                // Each call's discards (ADR-0044 §1, appended within saves 220): none, in older
+                // saves.
+                let mut discard_kg: Vec<f64> = x.discard_kg().iter().flatten().collect();
+                if discard_kg.is_empty() {
+                    discard_kg = vec![0.0; households.len()];
+                }
+                if kg.len() != households.len()
+                    || ash_kg.len() != households.len()
+                    || discard_kg.len() != households.len()
+                    || !kg
+                        .iter()
+                        .chain(&ash_kg)
+                        .chain(&discard_kg)
+                        .all(|v| v.is_finite() && *v >= 0.0)
+                {
+                    return Err(bad(format!(
+                        "polity {id}'s refuse round {round} has a malformed run"
+                    )));
+                }
+                let mut calls = Vec::with_capacity(households.len());
+                for (((raw, kg), ash_kg), discard_kg) in
+                    households.into_iter().zip(kg).zip(ash_kg).zip(discard_kg)
+                {
+                    calls.push(civ_agents::polity::RoundCall {
+                        household: required(raw, "a home called at")?,
+                        kg,
+                        ash_kg,
+                        discard_kg,
+                    });
+                }
+                // What its keeper kept of the load (ADR-0044 §3, appended within saves 220):
+                // nothing, in older saves; goods the content no longer has are dropped.
+                let gs: Vec<u32> = x.kept_goods().iter().flatten().collect();
+                let kgs: Vec<f64> = x.kept_kg().iter().flatten().collect();
+                if gs.len() != kgs.len() || !kgs.iter().all(|v| v.is_finite() && *v > 0.0) {
+                    return Err(bad(format!(
+                        "polity {id}'s refuse round {round} kept a load malformed"
+                    )));
+                }
+                let mut kept = Vec::with_capacity(gs.len());
+                for (g, kg) in gs.into_iter().zip(kgs) {
+                    if let Some(g) =
+                        saved_good(&goods, g, || format!("polity {id}'s refuse round {round}"))?
+                    {
+                        civ_agents::person::add_discard(&mut kept, usize::from(g), kg);
+                    }
+                }
+                runs.push(civ_agents::polity::RoundRun {
+                    day: x.day(),
+                    hours: x.hours(),
+                    calls,
+                    kept,
+                });
+            }
+            rounds.push(civ_agents::polity::RefuseRound {
+                id: round,
+                operator: required(r.operator(), "a refuse round's keeper")?,
+                cart: required(r.cart(), "a refuse round's cart")?,
+                tip: required(r.tip(), "a refuse round's tip")?,
+                law: PermanentId::from_raw(r.law()),
+                homes,
+                every_days: r.every_days(),
+                fee_kcal,
+                since: r.since(),
+                last_run: r.last_run(),
+                next: r.next(),
+                runs,
+            });
+        }
+        // Its sewers (ADR-0041 §1-§4, appended within saves 220): none, in older saves.
+        let mut sewers = Vec::new();
+        for w in p.sewers().iter().flatten() {
+            let sewer = required(w.id(), "a sewer")?;
+            let (entered_kg, settled_kg, farm_kg) = (w.entered_kg(), w.settled_kg(), w.farm_kg());
+            let (deposited_kg, deposit_kg, clear_kg) =
+                (w.deposited_kg(), w.deposit_kg(), w.clear_kg());
+            if !([
+                entered_kg,
+                settled_kg,
+                farm_kg,
+                deposited_kg,
+                deposit_kg,
+                clear_kg,
+            ]
+            .iter()
+            .all(|v| v.is_finite() && *v >= 0.0)
+                && w.relined_m().is_finite()
+                && w.relined_m() >= 0.0
+                && w.length_m().is_finite()
+                && w.laid_m().is_finite()
+                && w.capacity_kg_day().is_finite())
+            {
+                return Err(bad(format!("polity {id}'s sewer {sewer} is malformed")));
+            }
+            // Its wear (ADR-0044 §5, appended within saves 220): all new, in older saves; where it
+            // is broken must be a collapsed cell.
+            let cells: Vec<u32> = w.cells().map(|v| v.iter().collect()).unwrap_or_default();
+            let loss: Vec<f32> = match w.loss() {
+                Some(v) => v.iter().collect(),
+                None => vec![0.0; cells.len()],
+            };
+            let broken = w.broken_cell().checked_sub(1);
+            if loss.len() != cells.len()
+                || !loss
+                    .iter()
+                    .all(|l| l.is_finite() && (0.0..=1.0).contains(l))
+                || broken.is_some_and(|b| loss.get(b as usize).is_none_or(|&l| l < 1.0))
+            {
+                return Err(bad(format!(
+                    "polity {id}'s sewer {sewer} has a malformed wear"
+                )));
+            }
+            let unserved: Vec<[u16; 3]> = w
+                .unserved()
+                .map(|v| {
+                    v.iter()
+                        .map(|u| [u.overloaded(), u.broken(), u.blocked()])
+                        .collect()
+                })
+                .unwrap_or_default();
+            if !unserved.is_empty() && unserved.len() != w.connections().map_or(0, |v| v.len()) {
+                return Err(bad(format!(
+                    "polity {id}'s sewer {sewer} has a malformed outage count"
+                )));
+            }
+            let mut connections = Vec::new();
+            for (ci, c) in w.connections().iter().flatten().enumerate() {
+                if !(c.kg().is_finite() && c.kg() >= 0.0) {
+                    return Err(bad(format!(
+                        "polity {id}'s sewer {sewer} has a malformed connection"
+                    )));
+                }
+                connections.push(civ_agents::polity::SewerConnection {
+                    household: required(c.household(), "a sewer's connection")?,
+                    building: required(c.building(), "a sewer connection's building")?,
+                    since: c.since(),
+                    day: c.day(),
+                    kg: c.kg(),
+                    cause: civ_agents::polity::SewerCause::from_code(c.cause()),
+                    unserved: unserved.get(ci).copied().unwrap_or([0; 3]),
+                });
+            }
+            sewers.push(civ_agents::polity::Sewer {
+                id: sewer,
+                law: required(w.law(), "a sewer's law")?,
+                begun: w.begun(),
+                cells,
+                reach: w.reach(),
+                length_m: w.length_m(),
+                laid_m: w.laid_m(),
+                capacity_kg_day: w.capacity_kg_day(),
+                broken,
+                keeper: PermanentId::from_raw(w.keeper()),
+                connections,
+                day: w.day(),
+                entered_kg,
+                settled_kg,
+                // Its farm (ADR-0044 §4, appended within saves 220): none, in older saves.
+                farm: PermanentId::from_raw(w.farm()),
+                farm_kg,
+                deposited_kg,
+                deposit_kg,
+                loss,
+                clear_kg,
+                reline: w.reline(),
+                relined_m: w.relined_m(),
+            });
+        }
         // Patron gifts (schema 131, M7c slice BY).
         let mut patron_gifts = Vec::new();
         for g in p.patron_gifts().iter().flatten() {
@@ -3422,6 +4082,11 @@ fn decode_polities(
             hall,
             tower,
             sickhouse,
+            tips,
+            rounds,
+            sewers,
+            sitting,
+            stubble_breaches,
         });
     }
     Ok(out)
@@ -4058,6 +4723,11 @@ fn encode_deposits(land: &Land, pop: &Population, goods: &[&str]) -> Vec<u8> {
         })
         .collect();
     let bodies = fbb.create_vector(&bodies);
+    // What the observer removed from each body, in order; none written while nothing was removed.
+    let removed = land.deposits.iter().any(|d| d.removed_kg != 0.0).then(|| {
+        let kg: Vec<f64> = land.deposits.iter().map(|d| d.removed_kg).collect();
+        fbb.create_vector(&kg)
+    });
     let known: Vec<save::DepositKnownEntry> = pop
         .deposits_known
         .iter()
@@ -4071,31 +4741,50 @@ fn encode_deposits(land: &Land, pop: &Population, goods: &[&str]) -> Vec<u8> {
         })
         .collect();
     let known = fbb.create_vector(&known);
+    let looked: Vec<save::GroundLookedEntry> = pop
+        .ground_looked
+        .entries()
+        .map(|(key, block, day)| save::GroundLookedEntry::new(key.get(), day, block))
+        .collect();
+    let looked = fbb.create_vector(&looked);
     let root = save::Deposits::create(
         &mut fbb,
         &save::DepositsArgs {
             goods: Some(dictionary),
             bodies: Some(bodies),
             known: Some(known),
+            looked: Some(looked),
+            removed_kg: removed,
         },
     );
     finish(fbb, root)
 }
 
-/// The bodies and what each settlement knows of them. Knowledge of a body that was dropped goes
-/// with it.
+/// The bodies, what each settlement knows of them, and the ground its prospectors have looked over
+/// (none in a save without it). Knowledge of a body that was dropped goes with it.
 fn decode_deposits(
     bytes: &[u8],
     rules: &Rules,
-) -> Result<(Vec<Deposit>, Vec<DepositKnown>), LoadError> {
+) -> Result<(Vec<Deposit>, Vec<DepositKnown>, GroundLooked), LoadError> {
     let root =
         section_root::<save::Deposits>(bytes).map_err(|e| unreadable(SECTION_DEPOSITS, &e))?;
     let goods: Vec<Option<usize>> = read_strings(root.goods())
         .iter()
         .map(|id| rules.catalog.good_index(id))
         .collect();
+    // What the observer removed from each body, in the bodies' order (appended within saves 221):
+    // none, in older saves.
+    let removed: Vec<f64> = root.removed_kg().iter().flatten().collect();
+    let count = root.bodies().map_or(0, |v| v.len());
+    if !removed.is_empty() && removed.len() != count {
+        return Err(LoadError::Malformed(format!(
+            "{} deposits but {} removals",
+            count,
+            removed.len()
+        )));
+    }
     let mut out = Vec::new();
-    for b in root.bodies().iter().flatten() {
+    for (n, b) in root.bodies().iter().flatten().enumerate() {
         let good = goods.get(usize::from(b.good())).ok_or_else(|| {
             LoadError::Malformed(format!(
                 "a deposit names good {} of {}",
@@ -4120,6 +4809,7 @@ fn decode_deposits(
                 initial_kg: b.initial_kg(),
             },
             taken_kg: b.taken_kg(),
+            removed_kg: removed.get(n).copied().unwrap_or(0.0),
         });
     }
     let mut known = Vec::new();
@@ -4135,7 +4825,11 @@ fn decode_deposits(
             at: time(k.at()),
         });
     }
-    Ok((out, known))
+    let mut looked = GroundLooked::default();
+    for g in root.looked().iter().flatten() {
+        looked.mark(required(g.key(), "ground looked over")?, g.block(), g.day());
+    }
+    Ok((out, known, looked))
 }
 
 // ---- Helpers -----------------------------------------------------------------------------------
@@ -4354,6 +5048,25 @@ fn encode_land(land: &Land, rules: &Rules) -> Vec<u8> {
             runoff_mm: land.water.runoff_mm,
         },
     );
+    // The ground tips lie on (ADR-0038's amendment of 2026-11-18), absent while none.
+    let tips: Vec<_> = land
+        .tips
+        .list
+        .iter()
+        .map(|t| {
+            save::TipGroundSave::create(
+                &mut fbb,
+                &save::TipGroundSaveArgs {
+                    id: t.id.get(),
+                    x_cm: t.rect.x,
+                    y_cm: t.rect.y,
+                    w_cm: t.rect.w,
+                    h_cm: t.rect.h,
+                },
+            )
+        })
+        .collect();
+    let tips = (!tips.is_empty()).then(|| fbb.create_vector(&tips));
     let root = save::Land::create(
         &mut fbb,
         &save::LandArgs {
@@ -4371,6 +5084,7 @@ fn encode_land(land: &Land, rules: &Rules) -> Vec<u8> {
             resource_unit_kg: Some(resource_unit_kg),
             weather: Some(weather),
             water: Some(water),
+            tips,
             ..Default::default()
         },
     );
@@ -4635,10 +5349,12 @@ fn decode_land(
         wagons: Default::default(),
         runs: Default::default(),
         gas: Default::default(),
+        wires: Default::default(),
         // The heads and the store below (schema 72 on); the aquifer derived.
         water: Default::default(),
         // Read from its own section (schema 74 on).
         wells: Default::default(),
+        tips: Default::default(),
         floodplain,
         rivers: civ_land::boating::RiverGraph::new(map),
         reach_discharges: map.reaches.iter().map(|r| r.discharge_m3s).collect(),
@@ -4683,6 +5399,23 @@ fn decode_land(
             }
         }
         land.derive_floodplain(map, &rules.land);
+    }
+    // The ground tips lie on (ADR-0038's amendment of 2026-11-18, appended within saves 220):
+    // none in older saves, whose tips keep no ground.
+    for t in l.tips().iter().flatten() {
+        land.tips.list.push(civ_land::tips::TipGround {
+            id: required(t.id(), "a tip's ground")?,
+            rect: civ_land::RectCm {
+                x: t.x_cm(),
+                y: t.y_cm(),
+                w: t.w_cm(),
+                h: t.h_cm(),
+            },
+        });
+    }
+    let problems = land.tips.problems();
+    if !problems.is_empty() {
+        return Err(LoadError::Invalid(problems));
     }
     Ok(land)
 }
@@ -5446,7 +6179,9 @@ fn carried(
         | Schema::V171
         | Schema::V181
         | Schema::V182
-        | Schema::V186 => {
+        | Schema::V186
+        | Schema::V220
+        | Schema::V221 => {
             match p.carry_good() {
                 -1 => (None, 0.0),
                 i => match usize::try_from(i).ok().and_then(|i| goods.get(i)) {
@@ -5584,6 +6319,19 @@ fn encode_households(
                     },
                 )
             });
+            // What was thrown on its midden whole (ADR-0044 §1), absent while nothing was.
+            let (discard_goods, discard_kg) = if h.midden.discards.is_empty() {
+                (None, None)
+            } else {
+                let g: Vec<u32> = h
+                    .midden
+                    .discards
+                    .iter()
+                    .map(|&(g, _)| u32::from(g))
+                    .collect();
+                let kg: Vec<f64> = h.midden.discards.iter().map(|&(_, kg)| kg).collect();
+                (Some(fbb.create_vector(&g)), Some(fbb.create_vector(&kg)))
+            };
             save::Household::create(
                 &mut fbb,
                 &save::HouseholdArgs {
@@ -5606,6 +6354,11 @@ fn encode_households(
                     midden_carried: h.midden.carried,
                     midden_x: h.midden.site.0,
                     midden_y: h.midden.site.1,
+                    midden_ash_kg: h.midden.ash_kg,
+                    fuel_credit_kg: h.fuel_credit_kg,
+                    midden_tipped: h.midden.tipped,
+                    midden_discard_goods: discard_goods,
+                    midden_discard_kg: discard_kg,
                     water_use_l: h.water_use_l,
                     water_walk_min: h.water_walk_min,
                     flood_home_cm: h.flood_memory.home_depth_cm,
@@ -5832,7 +6585,9 @@ fn decode_households(
             | Schema::V171
             | Schema::V181
             | Schema::V182
-            | Schema::V186 => {
+            | Schema::V186
+            | Schema::V220
+            | Schema::V221 => {
                 let saved: Vec<f64> = h.stores().map(|v| v.iter().collect()).unwrap_or_default();
                 if saved.len() != goods.len() {
                     return Err(LoadError::Malformed(format!(
@@ -5880,6 +6635,14 @@ fn decode_households(
         let offers = decode_offers(saved_offers, &goods, || {
             format!("an offer of household {hh_id}")
         })?;
+        // The wood of dishes skipped while short of fuel (§8 20, eleventh, appended within saves
+        // 220): none, in older saves.
+        let fuel_credit_kg = h.fuel_credit_kg();
+        if !(fuel_credit_kg.is_finite() && fuel_credit_kg >= 0.0) {
+            return Err(LoadError::Malformed(format!(
+                "household {hh_id} is owed {fuel_credit_kg} kg of its hearth's burning"
+            )));
+        }
         out.push(Household {
             id: hh_id,
             members,
@@ -5887,6 +6650,7 @@ fn decode_households(
             settlement: id(h.settlement()),
             stores,
             stores_at,
+            fuel_credit_kg,
             water_l: h.water_l(),
             water_at: time(h.water_at()),
             known,
@@ -5960,12 +6724,43 @@ fn decode_households(
                         "household {hh_id} has a midden of {kg} kg"
                     )));
                 }
+                // Its ash (ADR-0038 §2, appended within saves 220): none, in older saves.
+                let ash_kg = h.midden_ash_kg();
+                if !(ash_kg.is_finite() && ash_kg >= 0.0) {
+                    return Err(LoadError::Malformed(format!(
+                        "household {hh_id} has {ash_kg} kg of ash in its midden"
+                    )));
+                }
                 // Where it was carried from the water (schema 205): never, in older saves.
                 civ_agents::person::Midden {
                     kg,
+                    ash_kg,
                     at: time(h.midden_at()),
                     carried: h.midden_carried(),
                     site: (h.midden_x(), h.midden_y()),
+                    // Carried to a tip (ADR-0038 §3, appended within saves 220): never, in older
+                    // saves.
+                    tipped: h.midden_tipped(),
+                    // Its discards (ADR-0044 §1, appended within saves 220): none, in older
+                    // saves; goods the content no longer has are dropped.
+                    discards: {
+                        let gs: Vec<u32> = h.midden_discard_goods().iter().flatten().collect();
+                        let kgs: Vec<f64> = h.midden_discard_kg().iter().flatten().collect();
+                        if gs.len() != kgs.len() || !kgs.iter().all(|v| v.is_finite() && *v > 0.0) {
+                            return Err(LoadError::Malformed(format!(
+                                "household {hh_id} has malformed discards on its midden"
+                            )));
+                        }
+                        let mut out = Vec::with_capacity(gs.len());
+                        for (g, kg) in gs.into_iter().zip(kgs) {
+                            if let Some(g) =
+                                saved_good(&goods, g, || format!("household {hh_id}'s midden"))?
+                            {
+                                civ_agents::person::add_discard(&mut out, usize::from(g), kg);
+                            }
+                        }
+                        out
+                    },
                 }
             },
             flood_memory: if schema >= Schema::V93 {
@@ -6058,7 +6853,7 @@ fn decode_households(
                     let ok = l.hours().is_finite()
                         && l.hours() >= 0.0
                         && l.wall_kind() <= 3
-                        && (1..=civ_grammar::frame::MAX_STOREYS).contains(&l.storeys())
+                        && (1..=civ_grammar::frame::MAX_STOREYS_V4).contains(&l.storeys())
                         && building.is_some()
                         && out.last().is_none_or(|p| p.day <= l.day());
                     let (Some(building), true) = (building, ok) else {
@@ -6523,6 +7318,27 @@ fn encode_order(order: &civ_agents::crime::Order, goods: &[&str]) -> Vec<u8> {
         .map(|b| save::BroughtSave::new(b.polity.get(), b.household.get(), b.metal_kg))
         .collect();
     let brought = (!brought.is_empty()).then(|| fbb.create_vector(&brought));
+    // Findings written down (schema 220, ADR-0025's "Writing arrives").
+    let written: Vec<save::WrittenFindingSave> = order
+        .written
+        .iter()
+        .map(|w| save::WrittenFindingSave::new(w.case, w.holder.get(), w.writer.get(), w.made))
+        .collect();
+    let written = (!written.is_empty()).then(|| fbb.create_vector(&written));
+    // What each household's people gleaned (schema 220, §8 17, fourth, slice 2).
+    let gleaners: Vec<save::GleanedBySave> = order
+        .gleaners
+        .iter()
+        .map(|g| save::GleanedBySave::new(g.household.get(), g.able_kg, g.other_kg, g.day))
+        .collect();
+    let gleaners = (!gleaners.is_empty()).then(|| fbb.create_vector(&gleaners));
+    // Findings read aloud at hearings (schema 220, §8 19, first).
+    let read_aloud: Vec<save::ReadAloudSave> = order
+        .read_aloud
+        .iter()
+        .map(|r| save::ReadAloudSave::new(r.case, r.finding, r.reader.get(), r.day))
+        .collect();
+    let read_aloud = (!read_aloud.is_empty()).then(|| fbb.create_vector(&read_aloud));
     let root = save::Order::create(
         &mut fbb,
         &save::OrderArgs {
@@ -6548,6 +7364,12 @@ fn encode_order(order: &civ_agents::crime::Order, goods: &[&str]) -> Vec<u8> {
             purses,
             brought,
             lamp_first_lit: order.lamp_first_lit.map_or(-1, |t| t.minutes()),
+            written,
+            read_hearings: order.read_hearings,
+            gleaned_kg: order.gleaned.kg,
+            gleaned_short_kg: order.gleaned.short_kg,
+            gleaners,
+            read_aloud,
         },
     );
     finish(fbb, root)
@@ -6923,6 +7745,38 @@ fn decode_order(bytes: &[u8], rules: &Rules) -> Result<civ_agents::crime::Order,
     order.lamp_first_lit = Some(root.lamp_first_lit())
         .filter(|&m| m >= 0)
         .map(civ_core::time::SimTime::from_minutes);
+    // Findings written down (schema 220); none before.
+    for w in root.written().iter().flatten() {
+        order.written.push(civ_agents::crime::WrittenFinding {
+            case: w.case_number(),
+            holder: required(w.holder(), "a written finding's holder")?,
+            writer: required(w.writer(), "a written finding's writer")?,
+            made: w.made(),
+        });
+    }
+    order.read_hearings = root.read_hearings();
+    order.gleaned = civ_agents::crime::Gleaned {
+        kg: root.gleaned_kg(),
+        short_kg: root.gleaned_short_kg(),
+    };
+    // What each household's people gleaned (schema 220); none before.
+    for g in root.gleaners().iter().flatten() {
+        order.gleaners.push(civ_agents::crime::GleanedBy {
+            household: required(g.household(), "a gleaner's household")?,
+            able_kg: g.able_kg(),
+            other_kg: g.other_kg(),
+            day: g.day(),
+        });
+    }
+    // Findings read aloud at hearings (schema 220); none before.
+    for r in root.read_aloud().iter().flatten() {
+        order.read_aloud.push(civ_agents::crime::ReadAloud {
+            case: r.case_number(),
+            finding: r.finding(),
+            reader: required(r.reader(), "a reading's reader")?,
+            day: r.day(),
+        });
+    }
     // Coin issues and purses (schema 136); none before.
     for c in root.coin_issues().iter().flatten() {
         order.coinage.cohorts.push(civ_agents::coin::Cohort {
@@ -7122,6 +7976,16 @@ fn chronicle_code(kind: ChronicleKind) -> u16 {
         ChronicleKind::StationsOpened => 66,
         ChronicleKind::RecordWritten => 67,
         ChronicleKind::RecordLost => 68,
+        ChronicleKind::Sewer => 69,
+        ChronicleKind::Way => 70,
+        ChronicleKind::ConveyanceLaid => 71,
+        ChronicleKind::VehicleTakenUp => 72,
+        ChronicleKind::LineTakenUp => 73,
+        ChronicleKind::RoadLine => 74,
+        ChronicleKind::Exiled => 75,
+        ChronicleKind::Stayed => 76,
+        ChronicleKind::LeftBehind => 77,
+        ChronicleKind::DepositRemoved => 78,
     }
 }
 
@@ -7195,6 +8059,16 @@ fn chronicle_kind(code: u16) -> Option<ChronicleKind> {
         66 => Some(ChronicleKind::StationsOpened),
         67 => Some(ChronicleKind::RecordWritten),
         68 => Some(ChronicleKind::RecordLost),
+        69 => Some(ChronicleKind::Sewer),
+        70 => Some(ChronicleKind::Way),
+        71 => Some(ChronicleKind::ConveyanceLaid),
+        72 => Some(ChronicleKind::VehicleTakenUp),
+        73 => Some(ChronicleKind::LineTakenUp),
+        74 => Some(ChronicleKind::RoadLine),
+        75 => Some(ChronicleKind::Exiled),
+        76 => Some(ChronicleKind::Stayed),
+        77 => Some(ChronicleKind::LeftBehind),
+        78 => Some(ChronicleKind::DepositRemoved),
         _ => None,
     }
 }
@@ -7305,12 +8179,22 @@ fn encode_history(pop: &Population) -> Vec<u8> {
         })
         .collect();
     let unions = fbb.create_vector(&unions);
+    // Households no more, and whose each was (backlog D, twenty-third item), absent while none.
+    let (gone_households, gone_whose) = if pop.gone_households.is_empty() {
+        (None, None)
+    } else {
+        let h: Vec<u64> = pop.gone_households.iter().map(|g| g.0.get()).collect();
+        let w: Vec<u64> = pop.gone_households.iter().map(|g| g.1.get()).collect();
+        (Some(fbb.create_vector(&h)), Some(fbb.create_vector(&w)))
+    };
     let root = save::History::create(
         &mut fbb,
         &save::HistoryArgs {
             records: Some(records),
             chronicle: Some(chronicle),
             unions: Some(unions),
+            gone_households,
+            gone_whose,
         },
     );
     finish(fbb, root)
@@ -7320,6 +8204,7 @@ type DecodedHistory = (
     BTreeMap<PermanentId, PersonRecord>,
     Vec<ChronicleEvent>,
     Vec<Union>,
+    Vec<(PermanentId, PermanentId)>,
 );
 
 fn decode_history(bytes: &[u8]) -> Result<DecodedHistory, LoadError> {
@@ -7417,7 +8302,28 @@ fn decode_history(bytes: &[u8]) -> Result<DecodedHistory, LoadError> {
             ended: u.ended().then(|| time(u.ended_at())),
         });
     }
-    Ok((records, chronicle, unions))
+    // Households no more, and whose each was (backlog D, twenty-third item, appended within
+    // saves 220): none, in older saves.
+    let hs: Vec<u64> = root.gone_households().iter().flatten().collect();
+    let ws: Vec<u64> = root.gone_whose().iter().flatten().collect();
+    if hs.len() != ws.len() {
+        return Err(LoadError::Malformed(
+            "the history's households no more and whose they were differ in length".to_owned(),
+        ));
+    }
+    let mut gone = Vec::with_capacity(hs.len());
+    for (h, w) in hs.into_iter().zip(ws) {
+        gone.push((
+            required(h, "a household no more")?,
+            required(w, "whose a household no more was")?,
+        ));
+    }
+    if !gone.windows(2).all(|g| g[0].0 < g[1].0) {
+        return Err(LoadError::Malformed(
+            "the history's households no more are out of order".to_owned(),
+        ));
+    }
+    Ok((records, chronicle, unions, gone))
 }
 
 // ---- receipts ----------------------------------------------------------------------------------
@@ -7703,6 +8609,9 @@ fn encode_fields(fields: &[Field], rules: &Rules) -> Vec<u8> {
                     last_flood_depth_cm: f.last_flood_depth_cm,
                     submerged_days: f.submerged_days,
                     reserved: f.reserved.map_or(0, |l| l.get()),
+                    left_by: f.left_by.map_or(0, |h| h.get()),
+                    home_known: true,
+                    home_kg: f.home_kg,
                 },
             )
         })
@@ -7804,6 +8713,11 @@ fn decode_fields(bytes: &[u8], rules: &Rules, schema: Schema) -> Result<Vec<Fiel
                 "field {id} has an invalid soil"
             )));
         }
+        if f.home_known() && !(f.home_kg().is_finite() && f.home_kg() >= 0.0) {
+            return Err(LoadError::Malformed(format!(
+                "field {id} has invalid sheaves at home"
+            )));
+        }
         out.push(Field {
             id,
             household,
@@ -7824,7 +8738,14 @@ fn decode_fields(bytes: &[u8], rules: &Rules, schema: Schema) -> Result<Vec<Fiel
             clear_h_per_ha: f.clear_h_per_ha(),
             broken: f.broken(),
             sown_day: f.sown_day(),
-            sheaves_kg: f.sheaves_kg(),
+            // Before carrying was counted (saves 221 without `home_known`) sheaves were threshed
+            // where they lay, at home: they load as carried home, so none is carried again.
+            sheaves_kg: if f.home_known() { f.sheaves_kg() } else { 0.0 },
+            home_kg: if f.home_known() {
+                f.home_kg()
+            } else {
+                f.sheaves_kg()
+            },
             harvests: f.harvests(),
             // Before schema 24 no field kept its water: a crop growing then is at field capacity
             // and unstressed so far (ADR-0012 §6).
@@ -7848,6 +8769,8 @@ fn decode_fields(bytes: &[u8], rules: &Rules, schema: Schema) -> Result<Vec<Fiel
             },
             // Schema 159 (M8c slice CU, fifth part); none before.
             reserved: id_of(f.reserved()),
+            // Schema 220, appended; none before.
+            left_by: id_of(f.left_by()),
         });
     }
     Ok(out)
@@ -8052,6 +8975,7 @@ fn encode_buildings(buildings: &[Building]) -> Vec<u8> {
                     days_wet: b.days_wet,
                     demolition,
                     polity: b.polity.map_or(0, |p| p.get()),
+                    settlement: b.settlement.map_or(0, |s| s.get()),
                 },
             )
         })
@@ -8227,6 +9151,8 @@ fn decode_buildings(bytes: &[u8], schema: Schema) -> Result<Vec<Building>, LoadE
             },
             // Before schema 165 no polity owned a building.
             polity: PermanentId::from_raw(b.polity()),
+            // A save made before it was kept says nothing of where a building was begun.
+            settlement: PermanentId::from_raw(b.settlement()),
         });
     }
     Ok(out)
@@ -9357,6 +10283,7 @@ fn encode_events(sim: &Sim) -> Vec<u8> {
                 SimEvent::Agent(AgentEvent::Gates) => (save::EventKind::Gates, 0, 0, 0),
                 SimEvent::Agent(AgentEvent::Trains) => (save::EventKind::Trains, 0, 0, 0),
                 SimEvent::Agent(AgentEvent::Gas) => (save::EventKind::Gas, 0, 0, 0),
+                SimEvent::Agent(AgentEvent::Telegraph) => (save::EventKind::Telegraph, 0, 0, 0),
                 SimEvent::Agent(AgentEvent::Pass {
                     person,
                     version,
@@ -9406,6 +10333,7 @@ fn decode_events(bytes: &[u8]) -> Result<Vec<PendingEvent<SimEvent>>, LoadError>
             save::EventKind::Gates => SimEvent::Agent(AgentEvent::Gates),
             save::EventKind::Trains => SimEvent::Agent(AgentEvent::Trains),
             save::EventKind::Gas => SimEvent::Agent(AgentEvent::Gas),
+            save::EventKind::Telegraph => SimEvent::Agent(AgentEvent::Telegraph),
             save::EventKind::Pass => SimEvent::Agent(AgentEvent::Pass {
                 person: required(e.person(), "a passage's walker")?,
                 version: e.version(),
@@ -10508,6 +11436,7 @@ fn encode_places(people: &Population, goods: &[&str]) -> Vec<u8> {
     let conv = &people.convergence;
     let good_dictionary = (!people.reports.held.is_empty()
         || !people.reports.errands.is_empty()
+        || !people.reports.telegrams.is_empty()
         || !conv.gaps.is_empty()
         || !conv.carried.is_empty())
     .then(|| strings(&mut fbb, goods));
@@ -10528,6 +11457,8 @@ fn encode_places(people: &Population, goods: &[&str]) -> Vec<u8> {
                     last: k.last,
                     food: k.food.unwrap_or(-1.0),
                     visited: k.visited.unwrap_or(-1),
+                    food_day: k.food_day.unwrap_or(-1),
+                    food_how: k.food_how.code(),
                 },
             )
         })
@@ -10662,6 +11593,8 @@ fn encode_places(people: &Population, goods: &[&str]) -> Vec<u8> {
                     ask_b: g.ask_h[1],
                     paid_a: g.paid_h[0],
                     paid_b: g.paid_h[1],
+                    least_a: g.least_h[0],
+                    least_b: g.least_h[1],
                 },
             )
         })
@@ -10730,11 +11663,58 @@ fn encode_places(people: &Population, goods: &[&str]) -> Vec<u8> {
                         .unwrap_or(0.0),
                     by_cart: e.by_cart.is_some(),
                     cart: e.by_cart.map_or(0, |c| c.cart.get()),
+                    ride: e.by_ride.map_or(0, |r| r.line.get()),
+                    ride_min: e.by_ride.map_or(0.0, |r| r.travel_min),
                 },
             )
         })
         .collect();
     let errands = (!errands.is_empty()).then(|| fbb.create_vector(&errands));
+    // Telegrams waiting on their answers (M11c).
+    let mut telegrams = Vec::new();
+    for (&h, t) in &people.reports.telegrams {
+        let answer: Vec<_> = t
+            .answer
+            .iter()
+            .map(|r| {
+                save::PriceReportSave::create(
+                    &mut fbb,
+                    &save::PriceReportSaveArgs {
+                        household: h.get(),
+                        market: r.market.get(),
+                        seller: r.seller.get(),
+                        firm: r.firm,
+                        good: u32::from(r.good),
+                        payment: u32::from(r.payment),
+                        price: r.price,
+                        ask_h: r.ask_h,
+                        units: r.units,
+                        day: r.day,
+                        how: r.how.code(),
+                        from: r.from.map_or(0, PermanentId::get),
+                    },
+                )
+            })
+            .collect();
+        let answer = fbb.create_vector(&answer);
+        let claims = fbb.create_vector(&t.claims);
+        telegrams.push(save::TelegramSave::create(
+            &mut fbb,
+            &save::TelegramSaveArgs {
+                household: h.get(),
+                near: t.near.get(),
+                far: t.far.get(),
+                market: t.market.get(),
+                handed: t.handed,
+                due: t.due,
+                stage: t.stage.code(),
+                answer: Some(answer),
+                claims: Some(claims),
+                teller: t.teller.map_or(0, PermanentId::get),
+            },
+        ));
+    }
+    let telegrams = (!telegrams.is_empty()).then(|| fbb.create_vector(&telegrams));
     // Buildings seen in other settlements (schema 59).
     let seen: Vec<_> = people
         .seen_away
@@ -10840,6 +11820,99 @@ fn encode_places(people: &Population, goods: &[&str]) -> Vec<u8> {
     let draw_litres: Vec<f64> = draws.drawn.iter().map(|d| d.1).collect();
     let draw_patches = (!draw_patches.is_empty()).then(|| fbb.create_vector(&draw_patches));
     let draw_litres = (!draw_litres.is_empty()).then(|| fbb.create_vector(&draw_litres));
+    // The exits households know and the moves of those that gave up (schema 221), written only
+    // when there are any.
+    let exits: Vec<_> = people
+        .known_places
+        .exits
+        .iter()
+        .flat_map(|(&h, list)| list.iter().map(move |e| (h, e)))
+        .map(|(h, e)| {
+            save::KnownExitSave::create(
+                &mut fbb,
+                &save::KnownExitSaveArgs {
+                    household: h.get(),
+                    cell: e.cell,
+                    how: e.how.code(),
+                    from: e.from.map_or(0, PermanentId::get),
+                    first: e.first,
+                    last: e.last,
+                },
+            )
+        })
+        .collect();
+    let exits = (!exits.is_empty()).then(|| fbb.create_vector(&exits));
+    let mut moves = Vec::new();
+    for (&h, m) in &people.moves {
+        use civ_agents::giving_up::MoveTo;
+        let movers: Vec<_> = m
+            .movers
+            .iter()
+            .map(|v| {
+                save::MoverSave::create(
+                    &mut fbb,
+                    &save::MoverSaveArgs {
+                        person: v.person.get(),
+                        state: v.state as u8,
+                        carrier: v.carrier,
+                    },
+                )
+            })
+            .collect();
+        let movers = fbb.create_vector(&movers);
+        let pulled: Vec<_> = m
+            .pulled
+            .iter()
+            .map(|p| {
+                save::PulledVehicleSave::create(
+                    &mut fbb,
+                    &save::PulledVehicleSaveArgs {
+                        vehicle: p.vehicle.get(),
+                        by: p.by.get(),
+                    },
+                )
+            })
+            .collect();
+        let pulled = (!pulled.is_empty()).then(|| fbb.create_vector(&pulled));
+        let (settlement, exit) = match m.to {
+            MoveTo::Settlement(s) => (s.get(), 0),
+            MoveTo::Exit(c) => (0, c),
+        };
+        moves.push(save::PendingMoveSave::create(
+            &mut fbb,
+            &save::PendingMoveSaveArgs {
+                household: h.get(),
+                settlement,
+                exit,
+                day: m.day,
+                pace: m.pace,
+                food_kcal: m.food_kcal,
+                water_kg: m.water_kg,
+                movers: Some(movers),
+                has_pulled: true,
+                pulled,
+            },
+        ));
+    }
+    let moves = (!moves.is_empty()).then(|| fbb.create_vector(&moves));
+    // The day's asks for help with building work (appended within schema 221), written only when
+    // there are any.
+    let (mend_day, kept) = people.mend_asks_kept();
+    let mend_asks: Vec<_> = kept
+        .iter()
+        .map(|(helper, askers)| {
+            let raw: Vec<u64> = askers.iter().map(|a| a.get()).collect();
+            let askers = fbb.create_vector(&raw);
+            save::MendAskSave::create(
+                &mut fbb,
+                &save::MendAskSaveArgs {
+                    helper: helper.get(),
+                    askers: Some(askers),
+                },
+            )
+        })
+        .collect();
+    let mend_asks = (!mend_asks.is_empty()).then(|| fbb.create_vector(&mend_asks));
     let root = save::PlacesSave::create(
         &mut fbb,
         &save::PlacesSaveArgs {
@@ -10862,6 +11935,12 @@ fn encode_places(people: &Population, goods: &[&str]) -> Vec<u8> {
             draws_day: draws.day,
             draw_patches,
             draw_litres,
+            telegrams,
+            exits,
+            moves,
+            mend_worked: mend_day.is_some(),
+            mend_day: mend_day.unwrap_or(0),
+            mend_asks,
         },
     );
     finish(fbb, root)
@@ -10883,10 +11962,16 @@ struct PlacesDecoded {
     ways: BTreeMap<PermanentId, civ_agents::params::Taste>,
     uses: civ_agents::uses::Uses,
     draws: civ_agents::uses::SpringDraws,
+    moves: BTreeMap<PermanentId, civ_agents::giving_up::PendingMove>,
+    /// The day's asks for help with building work (appended within schema 221); before, none
+    /// worked out.
+    mend: (Option<i64>, Vec<(PermanentId, Vec<PermanentId>)>),
 }
 
-fn decode_places(bytes: &[u8], rules: &Rules) -> Result<PlacesDecoded, LoadError> {
-    use civ_agents::places::{Contact, Contacts, KnownPlace, PlaceHow, Places};
+fn decode_places(bytes: &[u8], rules: &Rules, schema: Schema) -> Result<PlacesDecoded, LoadError> {
+    use civ_agents::places::{
+        Contact, Contacts, ExitHow, FoodHow, KnownExit, KnownPlace, PlaceHow, Places,
+    };
     let root =
         section_root::<save::PlacesSave>(bytes).map_err(|e| unreadable(SECTION_PLACES, &e))?;
     let mut contacts = Contacts::default();
@@ -11053,6 +12138,57 @@ fn decode_places(bytes: &[u8], rules: &Rules) -> Result<PlacesDecoded, LoadError
                 } else {
                     None
                 },
+                // M11b, third part: before, none.
+                by_ride: PermanentId::from_raw(e.ride()).map(|line| civ_agents::reports::ByRide {
+                    line,
+                    travel_min: e.ride_min(),
+                }),
+            },
+        );
+    }
+    // Telegrams waiting on their answers (M11c): an offer of a good the content no longer has
+    // is left out of an answer.
+    for t in root.telegrams().iter().flatten() {
+        use civ_agents::reports::{PriceReport, ReportHow, Telegram, TelegramStage};
+        let household = required(t.household(), "a telegram's household")?;
+        let what = || format!("a telegram of household {household}");
+        let mut answer = Vec::new();
+        for r in t.answer().iter().flatten() {
+            let good = saved_good(&report_goods, r.good(), what)?;
+            let payment = saved_good(&report_goods, r.payment(), what)?;
+            let (Some(good), Some(payment)) = (good, payment) else {
+                continue;
+            };
+            answer.push(PriceReport {
+                market: required(r.market(), "an answer's market")?,
+                seller: required(r.seller(), "an answer's seller")?,
+                firm: r.firm(),
+                good,
+                payment,
+                price: r.price(),
+                ask_h: r.ask_h(),
+                units: r.units(),
+                day: r.day(),
+                how: ReportHow::from_code(r.how()).ok_or_else(|| {
+                    LoadError::Malformed(format!("unknown way of a price report {}", r.how()))
+                })?,
+                from: PermanentId::from_raw(r.from()),
+            });
+        }
+        reports.telegrams.insert(
+            household,
+            Telegram {
+                near: required(t.near(), "a telegram's office")?,
+                far: required(t.far(), "a telegram's far office")?,
+                market: required(t.market(), "a telegram's market")?,
+                handed: t.handed(),
+                due: t.due(),
+                stage: TelegramStage::from_code(t.stage()).ok_or_else(|| {
+                    LoadError::Malformed(format!("unknown stage of a telegram {}", t.stage()))
+                })?,
+                answer,
+                claims: t.claims().map(|v| v.iter().collect()).unwrap_or_default(),
+                teller: PermanentId::from_raw(t.teller()),
             },
         );
     }
@@ -11073,15 +12209,91 @@ fn decode_places(bytes: &[u8], rules: &Rules) -> Result<PlacesDecoded, LoadError
         if list.last().is_some_and(|x| x.settlement >= settlement) {
             return Err(LoadError::Malformed("known places out of order".to_owned()));
         }
+        let food = (k.food() >= 0.0).then_some(k.food());
+        let visited = (k.visited() >= 0).then_some(k.visited());
+        // Schema 221 dates an impression and says how it came; an older save's impressions were
+        // all seen, and are dated by the last visit, else the day the place was last known (the
+        // giving-up brief §5).
+        let (food_day, food_how) = if schema >= Schema::V221 {
+            let how = FoodHow::from_code(k.food_how()).ok_or_else(|| {
+                LoadError::Malformed(format!("unknown way of hearing of food {}", k.food_how()))
+            })?;
+            ((k.food_day() >= 0).then_some(k.food_day()), how)
+        } else {
+            (food.map(|_| visited.unwrap_or(k.last())), FoodHow::Seen)
+        };
         list.push(KnownPlace {
             settlement,
             how,
             from: PermanentId::from_raw(k.from()),
             first: k.first(),
             last: k.last(),
-            food: (k.food() >= 0.0).then_some(k.food()),
-            visited: (k.visited() >= 0).then_some(k.visited()),
+            food,
+            visited,
+            food_day,
+            food_how,
         });
+    }
+    // The exits households know (schema 221); before, none.
+    for e in root.exits().iter().flatten() {
+        let household = PermanentId::from_raw(e.household())
+            .ok_or_else(|| LoadError::Malformed("an exit known by no household".to_owned()))?;
+        let how = ExitHow::from_code(e.how()).ok_or_else(|| {
+            LoadError::Malformed(format!("unknown way of knowing an exit {}", e.how()))
+        })?;
+        let list = out.exits.entry(household).or_default();
+        if list.last().is_some_and(|x| x.cell >= e.cell()) {
+            return Err(LoadError::Malformed("known exits out of order".to_owned()));
+        }
+        list.push(KnownExit {
+            cell: e.cell(),
+            how,
+            from: PermanentId::from_raw(e.from()),
+            first: e.first(),
+            last: e.last(),
+        });
+    }
+    // The moves of households that gave up (schema 221); before, none.
+    let mut moves = BTreeMap::new();
+    for m in root.moves().iter().flatten() {
+        use civ_agents::giving_up::{MoveTo, Mover, MoverState, PendingMove, Pulled};
+        let household = required(m.household(), "a move's household")?;
+        let to = match PermanentId::from_raw(m.settlement()) {
+            Some(s) => MoveTo::Settlement(s),
+            None => MoveTo::Exit(m.exit()),
+        };
+        let mut movers = Vec::new();
+        for v in m.movers().iter().flatten() {
+            movers.push(Mover {
+                person: required(v.person(), "a mover")?,
+                state: MoverState::from_code(v.state()).ok_or_else(|| {
+                    LoadError::Malformed(format!("unknown state of a mover {}", v.state()))
+                })?,
+                carrier: v.carrier(),
+            });
+        }
+        // The vehicles pulled (within schema 221); a move saved before them pulled none.
+        let mut pulled = Vec::new();
+        if m.has_pulled() {
+            for p in m.pulled().iter().flatten() {
+                pulled.push(Pulled {
+                    vehicle: required(p.vehicle(), "a pulled vehicle")?,
+                    by: required(p.by(), "a vehicle's puller")?,
+                });
+            }
+        }
+        moves.insert(
+            household,
+            PendingMove {
+                to,
+                day: m.day(),
+                pace: m.pace(),
+                food_kcal: m.food_kcal(),
+                water_kg: m.water_kg(),
+                movers,
+                pulled,
+            },
+        );
     }
     // The convergence record (schema 57): what names a good the content no longer has is let go.
     let mut convergence = civ_agents::convergence::Convergence::default();
@@ -11103,6 +12315,7 @@ fn decode_places(bytes: &[u8], rules: &Rules) -> Result<PlacesDecoded, LoadError
                 good,
                 ask_h: [g.ask_a(), g.ask_b()],
                 paid_h: [g.paid_a(), g.paid_b()],
+                least_h: [g.least_a(), g.least_b()],
             });
     }
     for list in convergence.gaps.values_mut() {
@@ -11246,7 +12459,23 @@ fn decode_places(bytes: &[u8], rules: &Rules) -> Result<PlacesDecoded, LoadError
         day: root.draws_day(),
         drawn: patches.into_iter().zip(litres).collect(),
     };
+    // The day's asks for help with building work (appended within schema 221); before, none
+    // worked out, so the first ask of the day works them out as before.
+    let mut mend_asks: Vec<(PermanentId, Vec<PermanentId>)> = Vec::new();
+    for a in root.mend_asks().iter().flatten() {
+        let helper = required(a.helper(), "a household asked to mend")?;
+        if mend_asks.last().is_some_and(|x| x.0 >= helper) {
+            return Err(LoadError::Malformed("asks to mend out of order".to_owned()));
+        }
+        let mut askers = Vec::new();
+        for raw in a.askers().iter().flatten() {
+            askers.push(required(raw, "a household asking to mend")?);
+        }
+        mend_asks.push((helper, askers));
+    }
+    let mend = (root.mend_worked().then(|| root.mend_day()), mend_asks);
     Ok(PlacesDecoded {
+        mend,
         draws,
         known: out,
         contacts,
@@ -11259,6 +12488,7 @@ fn decode_places(bytes: &[u8], rules: &Rules) -> Result<PlacesDecoded, LoadError
         seen,
         ways,
         uses,
+        moves,
     })
 }
 
@@ -12582,6 +13812,62 @@ fn encode_consignments(people: &Population, rules: &Rules) -> Vec<u8> {
         })
         .collect();
     let note_found = fbb.create_vector(&found);
+    // Rooms let, asking rents moved and lets begun lately (schema 220, ADR-0040).
+    let letting = &people.letting;
+    let lets: Vec<_> = letting
+        .lets
+        .iter()
+        .map(|l| {
+            let good = goods.get(l.good).map(|g| fbb.create_string(&g.id));
+            let own_home = save::Point::new(l.own_home.0, l.own_home.1);
+            save::LetSave::create(
+                &mut fbb,
+                &save::LetSaveArgs {
+                    landlord: l.landlord.get(),
+                    lodger: l.lodger.get(),
+                    building: l.building.get(),
+                    floor_m2: l.floor_m2,
+                    good,
+                    rent_kg: l.rent_kg,
+                    begun: l.begun,
+                    due: l.due,
+                    next_review: l.next_review,
+                    unpaid: l.unpaid,
+                    own_home: Some(&own_home),
+                },
+            )
+        })
+        .collect();
+    let lets = (!lets.is_empty()).then(|| fbb.create_vector(&lets));
+    let asking: Vec<_> = letting
+        .asking
+        .iter()
+        .map(|(h, &food_days)| {
+            save::AskingRentSave::create(
+                &mut fbb,
+                &save::AskingRentSaveArgs {
+                    household: h.get(),
+                    food_days,
+                },
+            )
+        })
+        .collect();
+    let asking = (!asking.is_empty()).then(|| fbb.create_vector(&asking));
+    let begun: Vec<_> = letting
+        .begun
+        .iter()
+        .map(|b| {
+            save::LetBegunSave::create(
+                &mut fbb,
+                &save::LetBegunSaveArgs {
+                    day: b.day,
+                    settlement: b.settlement.get(),
+                    kcal_per_m2_month: b.kcal_per_m2_month,
+                },
+            )
+        })
+        .collect();
+    let lets_begun = (!begun.is_empty()).then(|| fbb.create_vector(&begun));
     let root = save::ConsignmentsSave::create(
         &mut fbb,
         &save::ConsignmentsSaveArgs {
@@ -12592,9 +13878,66 @@ fn encode_consignments(people: &Population, rules: &Rules) -> Vec<u8> {
             note_dishonoured: Some(note_dishonoured),
             note_forgeries: Some(note_forgeries),
             note_found: Some(note_found),
+            lets,
+            asking,
+            lets_begun,
         },
     );
     finish(fbb, root)
+}
+
+/// The rooms let saved in `bytes` (schema 220, ADR-0040): none before. A let reckoned in a good
+/// the loaded content no longer has is let go.
+fn decode_letting(bytes: &[u8], rules: &Rules) -> Result<civ_agents::letting::Letting, LoadError> {
+    use civ_agents::letting::{Let, LetBegun, Letting};
+    let goods = &rules.catalog.goods;
+    let root = section_root::<save::ConsignmentsSave>(bytes)
+        .map_err(|e| unreadable(SECTION_CONSIGNMENTS, &e))?;
+    let mut out = Letting::default();
+    let fine = |v: f64| v.is_finite() && v >= 0.0;
+    for l in root.lets().iter().flatten() {
+        let name = l.good().unwrap_or("");
+        let Some(good) = goods.iter().position(|d| d.id == name) else {
+            continue;
+        };
+        if !(fine(l.floor_m2()) && fine(l.rent_kg())) {
+            return Err(LoadError::Malformed("a room let".to_owned()));
+        }
+        let own_home = l.own_home().map_or((0.0, 0.0), |p| (p.x(), p.y()));
+        out.lets.push(Let {
+            landlord: required(l.landlord(), "a let's landlord")?,
+            lodger: required(l.lodger(), "a let's lodger")?,
+            building: required(l.building(), "a let's building")?,
+            floor_m2: l.floor_m2(),
+            good,
+            rent_kg: l.rent_kg(),
+            begun: l.begun(),
+            due: l.due(),
+            next_review: l.next_review(),
+            unpaid: l.unpaid(),
+            own_home,
+        });
+    }
+    for a in root.asking().iter().flatten() {
+        if !fine(a.food_days()) {
+            return Err(LoadError::Malformed("an asking rent".to_owned()));
+        }
+        out.asking.insert(
+            required(a.household(), "an asking rent's household")?,
+            a.food_days(),
+        );
+    }
+    for b in root.lets_begun().iter().flatten() {
+        if !fine(b.kcal_per_m2_month()) {
+            return Err(LoadError::Malformed("a let begun".to_owned()));
+        }
+        out.begun.push(LetBegun {
+            day: b.day(),
+            settlement: required(b.settlement(), "a let's settlement")?,
+            kcal_per_m2_month: b.kcal_per_m2_month(),
+        });
+    }
+    Ok(out)
 }
 
 /// The goods kept for others saved in `bytes` (schema 209, M10d slice EG; their receipts schema
@@ -12853,14 +14196,40 @@ fn encode_runs(runs: &civ_land::trains::Runs) -> Vec<u8> {
             )
         })
         .collect();
+    let roads: Vec<_> = runs
+        .roads
+        .iter()
+        .map(|r| {
+            let cells = fbb.create_vector(&r.cells);
+            let minutes = fbb.create_vector(&r.minutes);
+            save::RoadLineSave::create(
+                &mut fbb,
+                &save::RoadLineSaveArgs {
+                    id: r.id.get(),
+                    operator: r.operator.get(),
+                    cart: r.cart.get(),
+                    market: r.market.get(),
+                    cells: Some(cells),
+                    minutes: Some(minutes),
+                    runs_a_day: r.runs_a_day,
+                    fare_kcal: r.fare_kcal,
+                    riders: r.riders,
+                    since: r.since,
+                    last_run: r.last_run,
+                },
+            )
+        })
+        .collect();
     let lines = fbb.create_vector(&lines);
     let list = fbb.create_vector(&list);
+    let roads = fbb.create_vector(&roads);
     let root = save::RunsSave::create(
         &mut fbb,
         &save::RunsSaveArgs {
             lines: Some(lines),
             list: Some(list),
             revision: runs.revision(),
+            roads: Some(roads),
         },
     );
     finish(fbb, root)
@@ -12920,7 +14289,32 @@ fn decode_runs(bytes: &[u8], tag: SectionTag) -> Result<civ_land::trains::Runs, 
                 .unwrap_or_default(),
         });
     }
-    Ok(Runs::from_saved(lines, list, root.revision()))
+    let mut runs = Runs::from_saved(lines, list, root.revision());
+    // Road lines (M11b, third part); before, none.
+    for r in root.roads().iter().flatten() {
+        let cells: Vec<u32> = r.cells().map(|v| v.iter().collect()).unwrap_or_default();
+        let minutes: Vec<f32> = r.minutes().map(|v| v.iter().collect()).unwrap_or_default();
+        let id = required(r.id(), "a road line")?;
+        if cells.len() != minutes.len() || cells.is_empty() {
+            return Err(LoadError::Malformed(format!(
+                "road line {id} has a broken route"
+            )));
+        }
+        runs.roads.push(civ_land::trains::RoadLine {
+            id,
+            operator: required(r.operator(), "a road line's keeper")?,
+            cart: required(r.cart(), "a road line's cart")?,
+            market: required(r.market(), "a road line's settlement")?,
+            cells,
+            minutes,
+            runs_a_day: r.runs_a_day().max(1),
+            fare_kcal: r.fare_kcal(),
+            riders: r.riders(),
+            since: r.since(),
+            last_run: r.last_run(),
+        });
+    }
+    Ok(runs)
 }
 
 /// Gas mains and connections (schema 186, M10b slice DY).
@@ -12995,7 +14389,130 @@ fn encode_gas(gas: &civ_land::gas::Gas) -> Vec<u8> {
     finish(fbb, root)
 }
 
-/// Reads [`encode_gas`]'s section.
+/// The land's lines of current and hookups, in the order made (schema 220).
+fn encode_wires(wires: &civ_land::wire::Wires) -> Vec<u8> {
+    let mut fbb = FlatBufferBuilder::new();
+    let lines: Vec<_> = wires
+        .lines
+        .iter()
+        .map(|l| {
+            let cells = fbb.create_vector(&l.cells);
+            save::WireLineSave::create(
+                &mut fbb,
+                &save::WireLineSaveArgs {
+                    cells: Some(cells),
+                    id: l.id.get(),
+                    station: l.station.get(),
+                    parent: l.parent.map_or(0, |p| p.get()),
+                    rating_kw: l.rating_kw,
+                    length_m: l.length_m,
+                    laid_m: l.laid_m,
+                    broken: l.broken,
+                    worth_h: l.worth_h,
+                },
+            )
+        })
+        .collect();
+    let hookups: Vec<_> = wires
+        .hookups
+        .iter()
+        .map(|h| {
+            save::WireHookupSave::create(
+                &mut fbb,
+                &save::WireHookupSaveArgs {
+                    building: h.building.get(),
+                    household: h.household.get(),
+                    line: h.line.get(),
+                    ask_kw: h.ask_kw,
+                    cut_off: h.cut_off,
+                    lit_until: h.lit_until,
+                    cause: h.cause.code(),
+                    asked: h.asked,
+                    served: h.served,
+                },
+            )
+        })
+        .collect();
+    let telegraphs: Vec<_> = wires
+        .telegraphs
+        .iter()
+        .map(|t| {
+            let cells = fbb.create_vector(&t.cells);
+            save::TelegraphSave::create(
+                &mut fbb,
+                &save::TelegraphSaveArgs {
+                    cells: Some(cells),
+                    id: t.id.get(),
+                    a: t.a.get(),
+                    b: t.b.get(),
+                    length_m: t.length_m,
+                    laid_m: t.laid_m,
+                    broken: t.broken,
+                    worth_h: t.worth_h,
+                },
+            )
+        })
+        .collect();
+    let lines = fbb.create_vector(&lines);
+    let hookups = fbb.create_vector(&hookups);
+    let telegraphs = fbb.create_vector(&telegraphs);
+    let root = save::WiresSave::create(
+        &mut fbb,
+        &save::WiresSaveArgs {
+            lines: Some(lines),
+            hookups: Some(hookups),
+            telegraphs: Some(telegraphs),
+        },
+    );
+    fbb.finish(root, None);
+    fbb.finished_data().to_vec()
+}
+
+fn decode_wires(bytes: &[u8], tag: SectionTag) -> Result<civ_land::wire::Wires, LoadError> {
+    use civ_land::wire::{Hookup, Line, Telegraph, Wires};
+    let root = section_root::<save::WiresSave>(bytes).map_err(|e| unreadable(tag, &e))?;
+    let mut wires = Wires::default();
+    for l in root.lines().iter().flatten() {
+        wires.lines.push(Line {
+            id: required(l.id(), "a line of current")?,
+            station: required(l.station(), "a line's station")?,
+            parent: PermanentId::from_raw(l.parent()),
+            cells: l.cells().map(|v| v.iter().collect()).unwrap_or_default(),
+            rating_kw: l.rating_kw(),
+            length_m: l.length_m(),
+            laid_m: l.laid_m(),
+            broken: l.broken(),
+            worth_h: l.worth_h(),
+        });
+    }
+    for h in root.hookups().iter().flatten() {
+        wires.hookups.push(Hookup {
+            building: required(h.building(), "a hookup's building")?,
+            household: required(h.household(), "a hookup's household")?,
+            line: required(h.line(), "a hookup's line")?,
+            ask_kw: h.ask_kw(),
+            cut_off: h.cut_off(),
+            lit_until: h.lit_until(),
+            cause: civ_land::wire::Cause::from_code(h.cause()),
+            asked: h.asked(),
+            served: h.served(),
+        });
+    }
+    for t in root.telegraphs().iter().flatten() {
+        wires.telegraphs.push(Telegraph {
+            id: required(t.id(), "a telegraph wire")?,
+            a: required(t.a(), "a telegraph wire's office")?,
+            b: required(t.b(), "a telegraph wire's far office")?,
+            cells: t.cells().map(|v| v.iter().collect()).unwrap_or_default(),
+            length_m: t.length_m(),
+            laid_m: t.laid_m(),
+            broken: t.broken(),
+            worth_h: t.worth_h(),
+        });
+    }
+    Ok(wires)
+}
+
 fn decode_gas(bytes: &[u8], tag: SectionTag) -> Result<civ_land::gas::Gas, LoadError> {
     use civ_land::gas::{Cause, Connection, Gas, Main, StreetLamp};
     let root = section_root::<save::GasSave>(bytes).map_err(|e| unreadable(tag, &e))?;
@@ -13392,6 +14909,32 @@ fn encode_sickness(people: &Population, rules: &Rules) -> Vec<u8> {
         .map(|&(p, b)| save::StaffedSave::new(p.get(), b.get()))
         .collect();
     let staffed = fbb.create_vector(&staffed);
+    // Today's hours at fields of those shedding by water (ADR-0021 §4); absent while none, so a
+    // world where nobody sheds saves as before.
+    let worked = (!people.worked.is_empty()).then(|| {
+        let worked: Vec<_> = people
+            .worked
+            .iter()
+            .map(|&(p, f, h)| save::FieldHoursSave::new(p.get(), f.get(), h))
+            .collect();
+        fbb.create_vector(&worked)
+    });
+    let worked_homes = (!people.worked_homes.is_empty()).then(|| {
+        let worked: Vec<_> = people
+            .worked_homes
+            .iter()
+            .map(|&(p, h, hours)| save::HomeHoursSave::new(p.get(), h.get(), hours))
+            .collect();
+        fbb.create_vector(&worked)
+    });
+    let worked_ground = (!people.worked_ground.is_empty()).then(|| {
+        let worked: Vec<_> = people
+            .worked_ground
+            .iter()
+            .map(|&(p, c, h)| save::GroundHoursSave::new(p.get(), c, h))
+            .collect();
+        fbb.create_vector(&worked)
+    });
     // Today's company kept (schema 198, M10c slice ED).
     let met: Vec<_> = people
         .met
@@ -13412,6 +14955,9 @@ fn encode_sickness(people: &Population, rules: &Rules) -> Vec<u8> {
             met: Some(met),
             admitted: Some(admitted),
             staffed: Some(staffed),
+            worked,
+            worked_ground,
+            worked_homes,
             inoculation_calls: Some(inoculation_calls),
             vaccinated: Some(vaccinated),
             register: Some(register),
@@ -14002,6 +15548,7 @@ fn encode_floods(land: &Land, pop: &Population) -> Vec<u8> {
                     total_spoiled_kg: ep.total_spoiled_kg,
                     total_buildings: ep.total_buildings,
                     total_fields_lost: ep.total_fields_lost,
+                    peak_depth_m: ep.peak_depth_m,
                 },
             )
         })
@@ -14143,6 +15690,8 @@ fn decode_floods(
             total_spoiled_kg: ep.total_spoiled_kg(),
             total_buildings: ep.total_buildings(),
             total_fields_lost: ep.total_fields_lost(),
+            // Appended within saves 221; absent (0, unknown) in a save from before.
+            peak_depth_m: ep.peak_depth_m().max(0.0),
         });
     }
     for sd in root.storm_damages().iter().flatten() {
@@ -14305,6 +15854,51 @@ fn decode_staffed(bytes: &[u8]) -> Result<Vec<(PermanentId, PermanentId)>, LoadE
                 PermanentId::from_raw(s.building())?,
             ))
         })
+        .collect())
+}
+
+fn decode_worked(bytes: &[u8]) -> Result<Vec<(PermanentId, PermanentId, f32)>, LoadError> {
+    let root =
+        section_root::<save::SicknessSave>(bytes).map_err(|e| unreadable(SECTION_SICKNESS, &e))?;
+    Ok(root
+        .worked()
+        .into_iter()
+        .flatten()
+        .filter_map(|w| {
+            Some((
+                PermanentId::from_raw(w.person())?,
+                PermanentId::from_raw(w.field())?,
+                w.hours(),
+            ))
+        })
+        .collect())
+}
+
+fn decode_worked_homes(bytes: &[u8]) -> Result<Vec<(PermanentId, PermanentId, f32)>, LoadError> {
+    let root =
+        section_root::<save::SicknessSave>(bytes).map_err(|e| unreadable(SECTION_SICKNESS, &e))?;
+    Ok(root
+        .worked_homes()
+        .into_iter()
+        .flatten()
+        .filter_map(|w| {
+            Some((
+                PermanentId::from_raw(w.person())?,
+                PermanentId::from_raw(w.household())?,
+                w.hours(),
+            ))
+        })
+        .collect())
+}
+
+fn decode_worked_ground(bytes: &[u8]) -> Result<Vec<(PermanentId, u32, f32)>, LoadError> {
+    let root =
+        section_root::<save::SicknessSave>(bytes).map_err(|e| unreadable(SECTION_SICKNESS, &e))?;
+    Ok(root
+        .worked_ground()
+        .into_iter()
+        .flatten()
+        .filter_map(|w| Some((PermanentId::from_raw(w.person())?, w.cell(), w.hours())))
         .collect())
 }
 
@@ -14598,6 +16192,32 @@ fn encode_contagion(people: &Population, rules: &Rules) -> Vec<u8> {
         })
         .collect();
     let moves = fbb.create_vector(&moves);
+    // Food that carries a load (ADR-0045), each absent while empty, so a world where nobody
+    // sheds saves as before.
+    let food_kg = (!c.food_kg.is_empty()).then(|| {
+        let list: Vec<_> = c
+            .food_kg
+            .iter()
+            .map(|(&node, &kg)| save::FoodKgSave::new(&node_save(node), kg))
+            .collect();
+        fbb.create_vector(&list)
+    });
+    let owed = (!c.owed.is_empty()).then(|| {
+        let list: Vec<_> = c
+            .owed
+            .iter()
+            .map(|(&(p, d), &amount)| save::OwedSave::new(p.get(), d, amount))
+            .collect();
+        fbb.create_vector(&list)
+    });
+    let eaten = (!c.eaten.is_empty()).then(|| {
+        let list: Vec<_> = c
+            .eaten
+            .iter()
+            .map(|&(p, d, dose, source)| save::EatenSave::new(p.get(), &node_save(source), d, dose))
+            .collect();
+        fbb.create_vector(&list)
+    });
     let root = save::ContagionSave::create(
         &mut fbb,
         &save::ContagionSaveArgs {
@@ -14606,6 +16226,9 @@ fn encode_contagion(people: &Population, rules: &Rules) -> Vec<u8> {
             stores: Some(stores),
             transit: Some(transit),
             moves: Some(moves),
+            food_kg,
+            owed,
+            eaten,
         },
     );
     finish(fbb, root)
@@ -14665,6 +16288,21 @@ fn decode_contagion(
                 to: node_load(m.to())?,
                 amount: m.amount(),
             });
+        }
+    }
+    for f in root.food_kg().iter().flatten() {
+        c.food_kg.insert(node_load(f.at())?, f.kg());
+    }
+    for o in root.owed().iter().flatten() {
+        if let Some(d) = disease(o.disease()) {
+            let person = required(o.person(), "food owed's person")?;
+            c.owed.insert((person, d), o.amount());
+        }
+    }
+    for e in root.eaten().iter().flatten() {
+        if let Some(d) = disease(e.disease()) {
+            let person = required(e.person(), "a dose eaten's person")?;
+            c.eaten.push((person, d, e.dose(), node_load(e.source())?));
         }
     }
     Ok(c)
@@ -14801,7 +16439,8 @@ fn decode_influences(
             | InfluenceKind::Flood
             | InfluenceKind::Storm
             | InfluenceKind::Earthquake
-            | InfluenceKind::Climate => i.subject(),
+            | InfluenceKind::Climate
+            | InfluenceKind::DepositRemoved => i.subject(),
             InfluenceKind::Ideology | InfluenceKind::Agitator => {
                 match map.get(i.subject() as usize) {
                     Some(Some(k)) => *k,
@@ -15036,5 +16675,53 @@ mod tests {
             decode_buildings(&schema_14_hut(&[1; PARAMS + 1]), Schema::V14),
             Err(LoadError::Malformed(_))
         ));
+    }
+
+    /// The seventeenth coverage pass (96d79ef): each chronicle code a save may hold reads back as
+    /// the kind written under it and no other, so an appended kind never takes an older one's
+    /// code; an exile told as sent away is saved as 75.
+    #[test]
+    fn each_chronicle_code_reads_back_as_the_kind_written_under_it() {
+        let mut seen = 0;
+        for code in 0..=u16::from(u8::MAX) {
+            if let Some(kind) = chronicle_kind(code) {
+                assert_eq!(chronicle_code(kind), code, "{kind:?}");
+                seen += 1;
+            }
+        }
+        assert_eq!(chronicle_code(ChronicleKind::Exiled), 75);
+        assert_eq!(chronicle_kind(75), Some(ChronicleKind::Exiled));
+        assert_eq!(chronicle_code(ChronicleKind::Stayed), 76);
+        assert_eq!(chronicle_kind(76), Some(ChronicleKind::Stayed));
+        assert_eq!(chronicle_code(ChronicleKind::LeftBehind), 77);
+        assert_eq!(chronicle_kind(77), Some(ChronicleKind::LeftBehind));
+        assert_eq!(chronicle_code(ChronicleKind::DepositRemoved), 78);
+        assert_eq!(chronicle_kind(78), Some(ChronicleKind::DepositRemoved));
+        assert_eq!(seen, 78, "codes 1 to 78, each read");
+    }
+
+    /// Each issue code a save may hold reads back as the kind written under it and no other, and
+    /// a kind's code is its place in [`IssueKind::ALL`] (a polity's ground seen is read by that
+    /// place): an appended kind never takes an older one's code. A full tip is saved as 44
+    /// (ADR-0038's amendment of 2026-11-30).
+    #[test]
+    fn each_issue_code_reads_back_as_the_kind_written_under_it() {
+        use civ_agents::polity::IssueKind;
+        let mut seen = 0;
+        for code in 0..=u8::MAX {
+            if let Some(kind) = issue_kind(code) {
+                assert_eq!(issue_code(kind), code, "{kind:?}");
+                seen += 1;
+            }
+        }
+        for (i, &kind) in IssueKind::ALL.iter().enumerate() {
+            assert_eq!(usize::from(issue_code(kind)), i, "{kind:?}");
+        }
+        assert_eq!(issue_code(IssueKind::ClosingUnsuspected), 43);
+        assert_eq!(issue_code(IssueKind::TipFull), 44);
+        assert_eq!(issue_kind(44), Some(IssueKind::TipFull));
+        assert_eq!(issue_kind(45), None);
+        assert_eq!(seen, IssueKind::ALL.len());
+        assert_eq!(seen, 45, "codes 0 to 44, each read");
     }
 }

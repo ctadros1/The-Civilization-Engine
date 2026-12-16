@@ -248,12 +248,12 @@ fn save_load_save_keeps_every_section_digest() {
     )
     .expect("saves again");
     assert_eq!(digests(&fx.first.chunks), digests(&again.chunks));
-    // 4 single-chunk world sections, 4 rasters of 2×2 tiles, 44 land, field, plot, building,
+    // 4 single-chunk world sections, 4 rasters of 2×2 tiles, 45 land, field, plot, building,
     // wear, market, firm, wealth, knowledge, deposits, earth, ties, polity, order, word, opinion,
     // norms, values, creeds, factions, influence, places, relation, crossing, wells, sickness,
-    // pathogen, fires, floods, quakes, ways, traffic, boats, carts, wagons, runs, gas,
+    // pathogen, fires, floods, quakes, ways, traffic, boats, carts, wagons, runs, gas, wires,
     // consignments and people sections.
-    assert_eq!(again.chunks.len(), 4 + 4 * 4 + 44);
+    assert_eq!(again.chunks.len(), 4 + 4 * 4 + 45);
     assert!(loaded.people().living() > 0, "the founding band was saved");
 
     let info = commons_persist::SnapshotReader::open_file(&again.path, Default::default())
@@ -717,7 +717,7 @@ fn granary(at: (i32, i32)) -> civ_grammar::BuildingSpec {
     params[fp::WALL_CM] = 15;
     civ_grammar::BuildingSpec {
         program: "core:building/granary".into(),
-        version: civ_grammar::FRAME_VERSION,
+        version: civ_grammar::FRAME_DESIGN_VERSION,
         footprint: civ_grammar::Footprint::Rect {
             x: at.0,
             y: at.1,
@@ -778,6 +778,52 @@ fn frame_buildings_and_their_plots_survive_a_save_and_load_exactly() {
     assert_eq!(loaded.land().buildings, sim.land().buildings);
     assert_eq!(loaded.land().plots, sim.land().plots);
     // Saved again, every section is what it was.
+    let mut again = loaded;
+    let resaved = persist::save(&mut again, &dir, SaveKind::Manual, "again").expect("saves");
+    assert_eq!(digests(&resaved.chunks), digests(&saved.chunks));
+}
+
+#[test]
+fn a_steel_skeleton_survives_a_save_and_load_exactly() {
+    // Frame version 4 (ADR-0037 §3): its spec names five materials and saves as any other.
+    let mut sim = load_first();
+    let (household, home) = {
+        let b = sim.land().buildings.first().expect("a home under way");
+        (b.household, b.spec.footprint.centre())
+    };
+    let catalog = &sim.rules().catalog;
+    let def = &catalog.buildings[catalog
+        .building_index("core:building/workshop")
+        .expect("the workshop")];
+    let at = (
+        (home.0 - 2_000) as f32 / 100.0,
+        (home.1 + 500) as f32 / 100.0,
+    );
+    let shape = civ_agents::build::Shape::Bays {
+        bays: 2,
+        storeys: 1,
+        lofts: 1,
+    };
+    let mut spec =
+        civ_agents::build::design_shape(def, &catalog.goods, shape, at, None).expect("designed");
+    spec.version = civ_agents::build::SKELETON_VERSION;
+    spec.params[civ_grammar::frame_params::POST_SYSTEM] = 2;
+    spec.materials.push("core:good/steel_section".into());
+    civ_grammar::expand(&spec, &def.rules).expect("a steel skeleton");
+    let id = sim
+        .place_building_for_tests(household, spec.clone(), Stage::ALL.len() as u8)
+        .expect("placed");
+    let dir = scratch_dir("skeleton");
+    let saved = persist::save(&mut sim, &dir, SaveKind::Manual, "skeleton").expect("saves");
+    let loaded = persist::load(&saved.path, content()).expect("loads");
+    let b = loaded
+        .land()
+        .buildings
+        .iter()
+        .find(|b| b.id == id)
+        .expect("the workshop");
+    assert_eq!(b.spec, spec);
+    assert_eq!(loaded.land().buildings, sim.land().buildings);
     let mut again = loaded;
     let resaved = persist::save(&mut again, &dir, SaveKind::Manual, "again").expect("saves");
     assert_eq!(digests(&resaved.chunks), digests(&saved.chunks));
@@ -3214,4 +3260,128 @@ fn every_schema_since_171_loads_with_the_current_sections() {
         persist::load(&path, content())
             .unwrap_or_else(|e| panic!("schema {version} does not load: {e:?}"));
     }
+}
+
+/// Two settlements a walk apart, the second household-resolved, and a woman of the first made
+/// the mother of an adult of the second, as if they had married away, so that she visits its
+/// hearth (M5a slice AM). Lived to its first midnight under that resolution.
+fn a_visited_household_resolved_settlement() -> (Sim, civ_core::PermanentId, civ_core::PermanentId)
+{
+    // World 10: its two camps are on one bank of the trunk river, which nobody can wade.
+    let mut sim = Sim::create_for_tests(
+        &NewWorld {
+            name: "Visited".to_owned(),
+            seed: 10,
+            preset_id: PRESET.to_owned(),
+            size_cells: 768,
+            band_size: 30,
+            neighbours: vec![30],
+            neighbours_known: true,
+            regime_id: String::new(),
+        },
+        content(),
+        [7; 16],
+    )
+    .expect("generates");
+    let (a, b) = (sim.land().settlements[0].id, sim.land().settlements[1].id);
+    let adults = |sim: &Sim, s| {
+        let pop = sim.people();
+        let mut out: Vec<_> = pop
+            .people
+            .iter()
+            .filter(|(_, p)| p.age_years(sim.now()) >= 16.0)
+            .filter(|(_, p)| pop.household(p.household).and_then(|h| h.settlement) == Some(s))
+            .map(|(_, p)| (p.id, p.sex))
+            .collect();
+        out.sort_by_key(|&(id, _)| id);
+        out
+    };
+    let mother = adults(&sim, a)
+        .into_iter()
+        .find(|&(_, sex)| sex == civ_agents::Sex::Female)
+        .map(|(id, _)| id)
+        .expect("a woman in the first settlement");
+    let son = adults(&sim, b)[0].0;
+    sim.people_mut_for_tests()
+        .records
+        .get_mut(&son)
+        .expect("on record")
+        .mother = Some(mother);
+    sim.advance_to_midnight().expect("advances");
+    sim.set_household_resolved([b]);
+    (sim, a, b)
+}
+
+/// Visits people of `from` made to the hearth of `to`, all years.
+fn visits_made(sim: &Sim, from: civ_core::PermanentId, to: civ_core::PermanentId) -> u32 {
+    sim.people()
+        .contacts
+        .years
+        .iter()
+        .filter(|((_, f, t), _)| *f == from && *t == to)
+        .map(|(_, c)| c.visits)
+        .sum()
+}
+
+#[test]
+fn a_visit_to_a_household_resolved_hearth_meets_the_same_company_after_a_load() {
+    // Plan §8 36, thirty-third (ADR-0011 §1, §4: a cache is a pure function of saved state). Two
+    // things kept and never saved made a world and its save loaded part here. Who keeps company
+    // at each hearth: a Detailed visitor at a household-resolved hearth meets its parked people
+    // (ADR-0032 §4), but did so only where the kept list already had an entry for that hearth. A
+    // world lived since its founding had one, from its own people's evenings there before they
+    // were parked; a world loaded had none until someone came, so its first visitor met nobody.
+    // And the walking field a household weighs a crossing from: read as kept, it was there in the
+    // world lived on and missing in the one loaded, whose household-resolved settlement makes
+    // its field only at its next planning. The M10 demo's year-5 save, loaded with its
+    // resolution set again, followed the run to day 1932 and parted on day 1933.
+    const DAY: i64 = 24 * 60;
+    const HORIZON_DAYS: u32 = 60;
+    // The first day a visit to the second settlement's hearth is made, lived once to find it.
+    let (mut probe, a, b) = a_visited_household_resolved_settlement();
+    let start = probe.now().day_index();
+    let mut day = None;
+    for _ in 0..HORIZON_DAYS {
+        let (before, midnight) = (visits_made(&probe, a, b), probe.now().day_index());
+        probe.advance_minutes(DAY).expect("advances");
+        if visits_made(&probe, a, b) > before {
+            day = Some(midnight);
+            break;
+        }
+    }
+    let day = day.unwrap_or_else(|| panic!("no visit to the second hearth in {HORIZON_DAYS} days"));
+    drop(probe);
+
+    // Lived again to that day's midnight and saved; it and its save, loaded and given the same
+    // resolution (ADR-0032 §1: a run setting, never saved), live the day of the visit.
+    let (mut sim, _, _) = a_visited_household_resolved_settlement();
+    sim.advance_minutes((day - start) * DAY).expect("advances");
+    let saved = persist::save(
+        &mut sim,
+        &scratch_dir("visited-hearth"),
+        SaveKind::Manual,
+        "the visit's midnight",
+    )
+    .expect("saves");
+    let mut loaded = persist::load(&saved.path, content()).expect("loads");
+    loaded.set_household_resolved([b]);
+    let before = visits_made(&sim, a, b);
+    sim.advance_minutes(DAY).expect("advances");
+    loaded.advance_minutes(DAY).expect("advances");
+    assert!(visits_made(&sim, a, b) > before, "the visit is made");
+    let (x, y) = (
+        persist::encode_sections(&sim),
+        persist::encode_sections(&loaded),
+    );
+    assert_eq!(x.len(), y.len());
+    let differ: Vec<String> = x
+        .iter()
+        .zip(&y)
+        .filter(|(p, q)| p.tag != persist::SECTION_META && (p.tag != q.tag || p.bytes != q.bytes))
+        .map(|(p, _)| format!("{} {}", p.tag, p.index))
+        .collect();
+    assert!(
+        differ.is_empty(),
+        "the world and its save part on the day of a visit (day {day}): {differ:?}"
+    );
 }

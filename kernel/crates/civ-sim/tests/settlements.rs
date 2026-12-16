@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::sync::OnceLock;
 
-use civ_agents::{Origin, ResidenceWhy};
+use civ_agents::{ChronicleKind, Origin, ResidenceWhy};
 use civ_content::ContentRegistry;
 use civ_core::SimTime;
 use civ_land::Founding;
@@ -380,6 +380,15 @@ fn a_walk_in_sight_of_another_settlement_makes_it_known_and_word_of_it_goes_roun
     // pass within sight of it. Once someone has seen it, it is taken out of anyone's sight (test
     // scaffolding: where every household's walks pass it, as with hunting trips since slice BJ,
     // all would see it and nobody would need telling), so that word of it can only go round.
+    // This scene is of the close sight (`sight_m`) and of word: the sight of hearth smoke from
+    // further (`smoke_sight_m`, content API 241) is off here, as a hearth 900 m away on open
+    // ground is seen by everyone who steps out (with it, 11 of 11 households saw it within the
+    // hour, before it could be taken away). Its own scenes are further down.
+    sim.rules_mut_for_tests()
+        .expect("rules of its own")
+        .people
+        .places
+        .smoke_sight_m = 0.0;
     let first = sim.land().settlements[0].clone();
     let near = (first.hearth_m.0 + 900.0, first.hearth_m.1);
     sim.land_mut_for_tests().settlements[1].hearth_m = near;
@@ -432,6 +441,265 @@ fn a_walk_in_sight_of_another_settlement_makes_it_known_and_word_of_it_goes_roun
             }
         }
     }
+}
+
+/// The dashboard's world 5 (Willowfield and Sedgemere, seed 5: two groups of the content's band
+/// size on a 1,024-cell river valley, not knowing where the others camped), whose hearths lie about
+/// 6 km apart (the unseen-neighbours brief §1), with a fixed identity.
+fn far_neighbours() -> Sim {
+    Sim::create_for_tests(
+        &NewWorld {
+            name: "Far neighbours".to_owned(),
+            seed: 5,
+            preset_id: PRESET.to_owned(),
+            size_cells: 1024,
+            band_size: 0,
+            neighbours: vec![0],
+            neighbours_known: false,
+            regime_id: String::new(),
+        },
+        content(),
+        [7; 16],
+    )
+    .expect("generates")
+}
+
+/// Every cell of the map at the first hearth's ground: open ground, nothing rising between.
+/// Returns the elevation it had, to put back.
+fn level_ground(sim: &mut Sim) -> Vec<f32> {
+    let at = civ_agents::population::cell_of(sim.map(), sim.land().settlements[0].hearth_m);
+    let map = sim.map_mut_for_tests();
+    let z = map.elevation[at];
+    let n = map.elevation.len();
+    std::mem::replace(&mut map.elevation, vec![z; n])
+}
+
+/// A walk by an adult of the first settlement toward the second's hearth, ending on dry, walkable
+/// ground `metres` from it: the walker's household, the second settlement, and the walk's points.
+fn walk_toward_the_other(
+    sim: &mut Sim,
+    metres: f32,
+) -> (
+    civ_core::PermanentId,
+    civ_core::PermanentId,
+    Vec<(f32, f32)>,
+) {
+    let (a, b) = (
+        sim.land().settlements[0].clone(),
+        sim.land().settlements[1].clone(),
+    );
+    let apart = (a.hearth_m.0 - b.hearth_m.0).hypot(a.hearth_m.1 - b.hearth_m.1);
+    assert!(
+        (5_500.0..=6_500.0).contains(&apart),
+        "the hearths lie {apart:.0} m apart"
+    );
+    // The point on the way from the second hearth to the first `metres` out, or the nearest dry,
+    // walkable cell to it.
+    let k = metres / apart;
+    let aim = (
+        b.hearth_m.0 + k * (a.hearth_m.0 - b.hearth_m.0),
+        b.hearth_m.1 + k * (a.hearth_m.1 - b.hearth_m.1),
+    );
+    let c = sim.map().cell_size_m;
+    let to = (0..40)
+        .flat_map(|r: i32| {
+            (-r..=r)
+                .flat_map(move |i| (-r..=r).map(move |j| (i, j)))
+                .filter(move |&(i, j)| i.abs().max(j.abs()) == r)
+        })
+        .map(|(i, j)| (aim.0 + i as f32 * c, aim.1 + j as f32 * c))
+        .find(|&p| {
+            let cell = civ_agents::population::cell_of(sim.map(), p);
+            let off = (p.0 - b.hearth_m.0).hypot(p.1 - b.hearth_m.1);
+            sim.map().water[cell] == civ_world::WATER_LAND
+                && sim.nav().walkable(cell)
+                && (off - metres).abs() <= 100.0
+        })
+        .expect("dry ground there");
+    let walker = adults_of(sim, a.id)[0].0;
+    let household = sim.people().person(walker).expect("lives").household;
+    assert!(
+        sim.with_ctx_for_tests(|pop, ctx| pop.walk_for_tests(ctx, walker, to)),
+        "the walk sets off"
+    );
+    let points = sim
+        .people()
+        .person(walker)
+        .and_then(|p| p.trip.as_ref())
+        .expect("walking")
+        .points
+        .clone();
+    (household, b.id, points)
+}
+
+/// A settlement 2.5 km from the end of a walk, over open ground, is seen by its hearth smoke and
+/// known to the walker's household (the unseen-neighbours brief, option (a); ADR-0018 §4 as
+/// amended 2026-11-30), though the walk never comes within `sight_m` of it.
+#[test]
+fn a_settlement_whose_smoke_a_walk_sees_over_open_ground_is_known() {
+    use civ_agents::places::PlaceHow;
+    let mut sim = far_neighbours();
+    assert!(
+        sim.people().known_places.known.values().all(Vec::is_empty),
+        "strangers at first"
+    );
+    level_ground(&mut sim);
+    let (household, other, points) = walk_toward_the_other(&mut sim, 2_500.0);
+    let places = &sim.rules().people.places;
+    let near = civ_agents::places::distance_to_walk(&points, sim.land().settlements[1].hearth_m);
+    assert!(
+        near > places.sight_m && near <= places.smoke_sight_m,
+        "the walk comes {near:.0} m from its hearth"
+    );
+    let known = sim.people().known_places.of(household).to_vec();
+    assert_eq!(known.len(), 1, "{known:?}");
+    assert_eq!((known[0].settlement, known[0].how), (other, PlaceHow::Seen));
+    assert_eq!(known[0].first, sim.now().day_index());
+    // Nobody else saw it.
+    for (_, h) in sim.people().households.iter() {
+        if h.id != household {
+            assert!(sim.people().known_places.of(h.id).is_empty(), "{}", h.id);
+        }
+    }
+}
+
+/// The same walk with a ridge raised about the other settlement, higher than the line from the
+/// walker's eye to the top of its smoke, does not see it.
+#[test]
+fn a_ridge_between_hides_a_settlement_s_smoke_from_the_same_walk() {
+    let mut sim = far_neighbours();
+    level_ground(&mut sim);
+    let hearth = sim.land().settlements[1].hearth_m;
+    let z = civ_agents::population::cell_of(sim.map(), hearth);
+    let z = sim.map().elevation[z];
+    // A ring of ground 40 m high, 1,000 to 1,200 m from its hearth, all the way round.
+    let map = sim.map_mut_for_tests();
+    let (w, c) = (map.width as usize, map.cell_size_m);
+    for (i, e) in map.elevation.iter_mut().enumerate() {
+        let p = (((i % w) as f32 + 0.5) * c, ((i / w) as f32 + 0.5) * c);
+        let r = (p.0 - hearth.0).hypot(p.1 - hearth.1);
+        if (1_000.0..=1_200.0).contains(&r) {
+            *e = z + 40.0;
+        }
+    }
+    let (household, other, _) = walk_toward_the_other(&mut sim, 2_500.0);
+    assert!(
+        !sim.people().known_places.knows(household, other),
+        "{:?}",
+        sim.people().known_places.of(household)
+    );
+}
+
+/// A world saved after a household saw a settlement's smoke, loaded, goes on alike in every
+/// section: the sighting is kept as any known place is, and the line of sight is a function of
+/// the map and the hearth, so nothing new is saved (ADR-0011 §4).
+#[test]
+fn a_world_saved_after_a_sighting_goes_on_alike() {
+    let mut sim = far_neighbours();
+    let ground = level_ground(&mut sim);
+    let (household, other, _) = walk_toward_the_other(&mut sim, 2_500.0);
+    assert!(sim.people().known_places.knows(household, other));
+    // The map put back as generated, so what was derived from it at creation holds again.
+    sim.map_mut_for_tests().elevation = ground;
+    saves_and_goes_on_alike(&mut sim, 6 * 60);
+    assert!(sim.people().known_places.knows(household, other));
+}
+
+/// Raises the ground `rise` metres above the second settlement's hearth's ground at every cell
+/// whose centre lies `from` to `to` metres from that hearth, all the way round.
+fn ring_about_the_other(sim: &mut Sim, from: f32, to: f32, rise: f32) {
+    let hearth = sim.land().settlements[1].hearth_m;
+    let z = civ_agents::population::cell_of(sim.map(), hearth);
+    let z = sim.map().elevation[z];
+    let map = sim.map_mut_for_tests();
+    let (w, c) = (map.width as usize, map.cell_size_m);
+    for (i, e) in map.elevation.iter_mut().enumerate() {
+        let p = (((i % w) as f32 + 0.5) * c, ((i / w) as f32 + 0.5) * c);
+        let r = (p.0 - hearth.0).hypot(p.1 - hearth.1);
+        if (from..=to).contains(&r) {
+            *e = z + rise;
+        }
+    }
+}
+
+/// Coverage (the twenty-third pass): the line of sight runs from the walker's eye, low, to the
+/// top of the hearth smoke, high. A rise of 6 m between 150 and 300 m from the other settlement's
+/// hearth lies under that line from anywhere the walk sees from (2.5 to 3 km off, the line is
+/// still 9 m up over it), though it would hide the hearth's own ground from an eye 10 m up: the
+/// smoke is seen and the settlement known.
+#[test]
+fn a_low_rise_beside_a_settlement_s_hearth_does_not_hide_its_smoke_from_far_off() {
+    let mut sim = far_neighbours();
+    level_ground(&mut sim);
+    ring_about_the_other(&mut sim, 150.0, 300.0, 6.0);
+    let (household, other, _) = walk_toward_the_other(&mut sim, 2_500.0);
+    assert!(
+        sim.people().known_places.knows(household, other),
+        "{:?}",
+        sim.people().known_places.of(household)
+    );
+}
+
+/// Coverage (the twenty-third pass): the smoke is looked for only from the points of a walk
+/// within `smoke_sight_m` of the hearth. A ring 7.5 m high, 1,000 to 1,200 m from the other
+/// settlement's hearth, rises above the line from every point within 3 km of it (there the line
+/// is at most 7.2 m up over it), though from the walk's points beyond 4 km the line passes over
+/// it: the settlement is not known.
+#[test]
+fn a_settlement_s_smoke_is_looked_for_only_from_points_within_the_far_sight() {
+    let mut sim = far_neighbours();
+    level_ground(&mut sim);
+    ring_about_the_other(&mut sim, 1_000.0, 1_200.0, 7.5);
+    let (household, other, points) = walk_toward_the_other(&mut sim, 2_500.0);
+    let hearth = sim.land().settlements[1].hearth_m;
+    let furthest = points
+        .iter()
+        .map(|p| (p.0 - hearth.0).hypot(p.1 - hearth.1))
+        .fold(0.0_f32, f32::max);
+    assert!(furthest > 4_500.0, "the walk starts {furthest:.0} m off");
+    assert!(
+        !sim.people().known_places.knows(household, other),
+        "{:?}",
+        sim.people().known_places.of(household)
+    );
+}
+
+/// Coverage (the twenty-third pass): the far sight of a hearth's smoke is for a settlement the
+/// household does not know yet. One its households were told of ten days ago is not seen again
+/// by its smoke: what they hold of it stays as it was told, its last day the telling's.
+#[test]
+fn a_settlement_already_known_is_not_seen_again_by_its_smoke() {
+    use civ_agents::places::PlaceHow;
+    let mut sim = far_neighbours();
+    level_ground(&mut sim);
+    let (a, b) = (sim.land().settlements[0].id, sim.land().settlements[1].id);
+    let told = sim.now().day_index() - 10;
+    let homes: Vec<civ_core::PermanentId> = sim
+        .people()
+        .households
+        .iter()
+        .filter(|(_, x)| x.settlement == Some(a))
+        .map(|(_, x)| x.id)
+        .collect();
+    for h in homes {
+        sim.people_mut_for_tests()
+            .known_places
+            .learn(h, b, told, PlaceHow::Told, None);
+    }
+    let (household, other, _) = walk_toward_the_other(&mut sim, 2_500.0);
+    assert_eq!(other, b);
+    let known = sim.people().known_places.of(household).to_vec();
+    assert_eq!(known.len(), 1, "{known:?}");
+    assert_eq!(
+        (
+            known[0].settlement,
+            known[0].how,
+            known[0].first,
+            known[0].last
+        ),
+        (b, PlaceHow::Told, told, told),
+        "{known:?}"
+    );
 }
 
 /// The adults (16 and over) living in settlement `s`, in id order, with their sex.
@@ -657,6 +925,17 @@ fn kin_in(sim: &mut Sim, parent: civ_core::PermanentId, s: civ_core::PermanentId
             r.father = Some(parent);
         }
     }
+}
+
+/// Half a day of its members' need in grain, and nothing else: what a household out of food that
+/// gives up holds in these scenes, enough to walk on (the giving-up brief §3.2: a move needs the
+/// walk's food).
+/// The grain good, and the kilograms of it that are half a day of one person's need.
+fn half_a_day_of_grain(sim: &Sim) -> (usize, f64) {
+    let crop = &sim.rules().catalog.crops[0];
+    let kcal = sim.rules().catalog.goods[crop.good].kcal_per_kg;
+    let need = sim.rules().people.household.daily_kcal_per_person;
+    (crop.good, 0.5 * need / kcal)
 }
 
 /// A household of settlement `s` with an adult and others, and that adult.
@@ -924,25 +1203,30 @@ fn a_household_out_of_food_goes_where_its_kin_are_and_its_kin_follow() {
         .people
         .household
         .leave_per_day = 1.0;
+    let (grain, per) = half_a_day_of_grain(&sim);
+    let params = sim.rules().people.clone();
     {
         let pop = sim.people_mut_for_tests();
         let mut starving = Vec::new();
         for (_, x) in pop.households.iter_mut() {
             if x.settlement == Some(a) {
                 x.stores.iter_mut().for_each(|kg| *kg = 0.0);
+                x.stores[grain] = per * x.members.len() as f64;
                 x.stores_at = now;
                 starving.extend(x.members.iter().copied());
             }
         }
         for (_, p) in pop.people.iter_mut() {
             if starving.contains(&p.id) {
-                p.energy_kcal = -1.0e7;
+                p.energy_kcal =
+                    (-0.35 * civ_agents::population::reserve_kcal(p, now, &params)) as f32;
                 p.burn_kcal_min = 0.0;
                 p.needs_at = now;
             }
         }
     }
-    sim.advance_minutes(20).expect("lives");
+    // They decide at midnight and walk the next day (the giving-up brief §3.4): a day on.
+    sim.advance_minutes(23 * 60).expect("lives");
 
     let pop = sim.people();
     let p = pop.person(members[0]).expect("still in the world");
@@ -961,6 +1245,390 @@ fn a_household_out_of_food_goes_where_its_kin_are_and_its_kin_follow() {
     assert!(moved.iter().all(|e| e.settlement == Some(b)));
     let left = pop.records.values().filter(|r| r.left.is_some()).count();
     assert_eq!(left, 0, "nobody went beyond the map");
+    assert!(
+        pop.residence_problems().is_empty(),
+        "{:?}",
+        pop.residence_problems()
+    );
+}
+
+#[test]
+fn a_household_giving_up_goes_where_those_it_knows_go_the_same_night_whoever_chose_first() {
+    // Two households of the first settlement give up the same night. The second (by id) has kin
+    // in the second settlement; the first has no kin anywhere and knows nobody but the second's
+    // people. It goes where they go, though it made up its mind first: chain migration does not
+    // turn on which household is counted first (research 05-06 §1.2; ADR-0018 §3). Before, it
+    // was drawn nowhere at the moment it chose and went beyond the map, its acquaintances
+    // following their kin a moment later.
+    let mut sim = world_knowing(10, 50, &[50], true).expect("generates");
+    let (a, b) = (sim.land().settlements[0].id, sim.land().settlements[1].id);
+    let mut homes: Vec<(civ_core::PermanentId, Vec<civ_core::PermanentId>)> = sim
+        .people()
+        .households
+        .iter()
+        .filter(|(_, x)| x.settlement == Some(a) && x.members.len() >= 3)
+        .map(|(_, x)| (x.id, x.members.clone()))
+        .collect();
+    homes.sort();
+    let (first, first_members) = homes[0].clone();
+    let (second, second_members) = homes.last().expect("households").clone();
+    assert!(first < second);
+    kin_in(&mut sim, second_members[0], b, 5);
+    let (grain, per) = half_a_day_of_grain(&sim);
+    let params = sim.rules().people.clone();
+    {
+        let pop = sim.people_mut_for_tests();
+        for m in &first_members {
+            let r = pop.records.get(m).expect("on record");
+            assert!(
+                r.mother.is_none_or(|q| first_members.contains(&q))
+                    && r.father.is_none_or(|q| first_members.contains(&q)),
+                "no kin outside the household"
+            );
+        }
+    }
+    let to_midnight = 24 * 60 - sim.now().minutes().rem_euclid(24 * 60) - 10;
+    sim.advance_minutes(to_midnight).expect("lives");
+    let now = sim.now();
+    let day = now.day_index();
+    sim.rules_mut_for_tests()
+        .expect("the rules are held once")
+        .people
+        .household
+        .leave_per_day = 1.0;
+    let ties = sim.rules().people.ties.clone();
+    {
+        let pop = sim.people_mut_for_tests();
+        // The first's people know the second's, and nobody else.
+        for &m in &first_members {
+            pop.ties.forget_holder(m);
+            let known: Vec<civ_agents::ties::Tie> = second_members
+                .iter()
+                .map(|&q| civ_agents::ties::Tie {
+                    familiarity: 0.3,
+                    warmth: 0.03,
+                    ..civ_agents::ties::Tie::new(q, day, &ties)
+                })
+                .collect();
+            pop.ties.restore(m, known);
+        }
+        let mut starving = Vec::new();
+        for (_, x) in pop.households.iter_mut() {
+            if x.id == first || x.id == second {
+                x.stores.iter_mut().for_each(|kg| *kg = 0.0);
+                x.stores[grain] = per * x.members.len() as f64;
+                x.stores_at = now;
+                starving.extend(x.members.iter().copied());
+            }
+        }
+        for (_, p) in pop.people.iter_mut() {
+            if starving.contains(&p.id) {
+                p.energy_kcal =
+                    (-0.35 * civ_agents::population::reserve_kcal(p, now, &params)) as f32;
+                p.burn_kcal_min = 0.0;
+                p.needs_at = now;
+            }
+        }
+    }
+    // Re-read for the giving-up brief, slice 1 (§3.3: chain migration stays, residence changing
+    // on arrival): the night's choices are drawn, so what is pinned is how the plans weigh, not
+    // one draw's destination. The second, with kin there, weighs the second settlement above
+    // staying. The first, knowing only the second's people, weighs it higher on its second look
+    // once the second has chosen to go there than on its first, whichever was counted first.
+    let views = |sim: &mut Sim, h: civ_core::PermanentId, pass: u64| {
+        sim.with_ctx_for_tests(|pop, ctx| pop.give_up_plans_for_tests(ctx, h, 0.0, 0.0, pass))
+    };
+    let to_b = |v: &[civ_agents::population::PlanView]| {
+        v.iter()
+            .find(|p| p.to == Some(civ_agents::giving_up::MoveTo::Settlement(b)))
+            .copied()
+    };
+    let second_views = views(&mut sim, second, 0);
+    let stay = second_views
+        .iter()
+        .find(|p| p.to.is_none())
+        .map_or(0.0, |p| p.share);
+    let kin_there = to_b(&second_views).expect("the second weighs its kin's settlement");
+    assert!(kin_there.share > stay, "{second_views:?}");
+    let alone = to_b(&views(&mut sim, first, 1)).expect("the first weighs it");
+    sim.people_mut_for_tests().moves.insert(
+        second,
+        civ_agents::giving_up::PendingMove {
+            to: civ_agents::giving_up::MoveTo::Settlement(b),
+            day,
+            pace: 1.0,
+            food_kcal: 0.0,
+            water_kg: 0.0,
+            movers: Vec::new(),
+            pulled: Vec::new(),
+        },
+    );
+    let followed = to_b(&views(&mut sim, first, 1)).expect("the first weighs it");
+    assert!(followed.value > alone.value, "{followed:?} {alone:?}");
+    // On its first look it does not count them there: their residence has not changed.
+    let first_look = to_b(&views(&mut sim, first, 0)).expect("weighed");
+    assert!((first_look.value - alone.value).abs() < 1e-12);
+    sim.people_mut_for_tests().moves.remove(&second);
+    // And a night lived so keeps the accounts.
+    sim.advance_minutes(23 * 60).expect("lives");
+    assert!(sim.people().residence_problems().is_empty());
+}
+
+#[test]
+fn households_fleeing_hunger_do_not_flee_back_to_the_hungry_place_they_left() {
+    // Both settlements are out of food and their people worn down, with no crop of theirs
+    // coming. Households that give up go where their kin and acquaintances are, but once there,
+    // as hungry, they do not go back to the place they left, whose hunger they saw as they went
+    // (research 05-06 §1.4: famine migration follows expected access to food). Before, a place
+    // left was remembered with no impression of its food, so kin and acquaintances there drew a
+    // household back whatever it had seen: in this scene 227 moves in 30 days among 91 people
+    // (373 in 60, one of them moving nine times), each leaving its fields and home behind, as
+    // the dashboard's worlds that died out moved 23-42 people per 100 a year. Now each moves at
+    // most once, and a household drawn nowhere goes beyond the map, as one always has.
+    let mut sim = world_knowing(10, 50, &[50], true).expect("generates");
+    let (a, b) = (sim.land().settlements[0].id, sim.land().settlements[1].id);
+    let (_, parent) = household_of(&sim, a);
+    kin_in(&mut sim, parent, b, 5);
+    let to_midnight = 24 * 60 - sim.now().minutes().rem_euclid(24 * 60) - 10;
+    sim.advance_minutes(to_midnight).expect("lives");
+    let start = sim.now();
+    let params = sim.rules().people.clone();
+    let (grain, per) = half_a_day_of_grain(&sim);
+    {
+        let pop = sim.people_mut_for_tests();
+        for (_, x) in pop.households.iter_mut() {
+            x.stores.iter_mut().for_each(|kg| *kg = 0.0);
+            x.stores[grain] = per * x.members.len() as f64;
+            x.stores_at = start;
+        }
+        for (_, p) in pop.people.iter_mut() {
+            let reserve = civ_agents::population::reserve_kcal(p, start, &params);
+            p.energy_kcal = (-0.45 * reserve) as f32;
+            p.burn_kcal_min = 0.0;
+            p.needs_at = start;
+        }
+    }
+    sim.advance_minutes(30 * 24 * 60).expect("lives");
+
+    let pop = sim.people();
+    let mut moved = 0;
+    for r in pop.records.values() {
+        let stays: Vec<_> = r
+            .residence
+            .iter()
+            .filter(|s| s.since > start && s.why == ResidenceWhy::Moved)
+            .collect();
+        moved += stays.len();
+        let lived = r.residence_at(start);
+        assert!(
+            stays.iter().all(|s| s.settlement != lived),
+            "{} went back to the hungry place they left: {:?}",
+            r.given,
+            r.residence
+        );
+        assert!(stays.len() <= 1, "{} moved {} times", r.given, stays.len());
+    }
+    assert!(moved > 0, "households gave up and went to those they know");
+    assert!(
+        pop.residence_problems().is_empty(),
+        "{:?}",
+        pop.residence_problems()
+    );
+}
+
+/// Sowing late costs `sim`'s crops nothing (for scenes whose crops are sown out of season).
+fn crop_sown_in_time(sim: &mut Sim) {
+    for c in &mut sim
+        .rules_mut_for_tests()
+        .expect("the rules are held once")
+        .catalog
+        .crops
+    {
+        c.late_sowing_loss_per_day = 0.0;
+    }
+}
+
+/// World 10 just before a midnight: every household of the first settlement out of food, its
+/// people a third into their bodies' reserve, each with a field sown whose crop, about a year and
+/// a fifth of its food, ripens `ripe_in` days on, and every adult of the second, which keeps its
+/// food, a child of the first member of one of them. The first settlement and its people.
+fn hungry_before_a_harvest(
+    ripe_in: i64,
+) -> (Sim, civ_core::PermanentId, Vec<civ_core::PermanentId>) {
+    use civ_land::{Field, FieldSoil, FieldStage, Party, RectCm};
+    let mut sim = world_knowing(10, 50, &[50], true).expect("generates");
+    let (a, b) = (sim.land().settlements[0].id, sim.land().settlements[1].id);
+    let mut homes: Vec<_> = sim
+        .people()
+        .households
+        .iter()
+        .filter(|(_, x)| x.settlement == Some(a))
+        .map(|(_, x)| (x.id, x.members.clone()))
+        .collect();
+    homes.sort();
+    let kids: Vec<_> = adults_of(&sim, b).into_iter().map(|x| x.0).collect();
+    {
+        let pop = sim.people_mut_for_tests();
+        for (i, c) in kids.iter().enumerate() {
+            let parent = homes[i % homes.len()].1[0];
+            let female = pop
+                .person(parent)
+                .is_some_and(|p| p.sex == civ_agents::Sex::Female);
+            let r = pop.records.get_mut(c).expect("on record");
+            if female {
+                r.mother = Some(parent);
+            } else {
+                r.father = Some(parent);
+            }
+        }
+    }
+    let to_midnight = 24 * 60 - sim.now().minutes().rem_euclid(24 * 60) - 10;
+    sim.advance_minutes(to_midnight).expect("lives");
+    // The crop ripens `ripe_in` days after 1 March, so it was sown in the winter before, far past
+    // the content's spring sowing window: lateness would take all of it. The scene is of a crop
+    // that brings what it promises, so sowing late costs nothing here.
+    crop_sown_in_time(&mut sim);
+    let start = sim.now();
+    let day = start.day_index();
+    let params = sim.rules().people.clone();
+    let crop = sim.rules().catalog.crops[0].clone();
+    let kcal_kg = sim.rules().catalog.goods[crop.good].kcal_per_kg;
+    let hearth = sim.land().settlements[0].hearth_m;
+    let mut members = Vec::new();
+    for (i, (h, m)) in homes.iter().enumerate() {
+        let year = m.len() as f64 * params.household.daily_kcal_per_person * 365.0;
+        let ha = 1.2 * year / ((crop.yield_kg_per_ha - crop.seed_kg_per_ha) * kcal_kg);
+        let side = (ha * 1.0e4).sqrt();
+        let at =
+            |o: f32, k: usize| ((f64::from(o) + 40.0 + k as f64 * (side + 5.0)) * 100.0) as i32;
+        let id = sim.allocate_id_for_tests();
+        sim.land_mut_for_tests().fields.push(Field {
+            id,
+            household: *h,
+            holder: Party::Household(*h),
+            lease: None,
+            rect: RectCm {
+                x: at(hearth.0, i % 4),
+                y: at(hearth.1, i / 4),
+                w: (side * 100.0) as i32,
+                h: (side * 100.0) as i32,
+            },
+            crop: 0,
+            stage: FieldStage::Sown,
+            stage_since: start,
+            work_h: 0.0,
+            tended_h: 1.0e6,
+            ground: 1.0,
+            clear_h_per_ha: 0.0,
+            broken: true,
+            sown_day: day + ripe_in - i64::from(crop.grow_days),
+            sheaves_kg: 0.0,
+            home_kg: 0.0,
+            harvests: 0,
+            water_mm: 100.0,
+            need_mm: 0.0,
+            got_mm: 0.0,
+            soil: FieldSoil {
+                fast_n: 50.0,
+                slow_n: 1000.0,
+                supply_n: 100.0,
+                record: Vec::new(),
+            },
+            last_flood_depth_cm: 0,
+            submerged_days: 0,
+            reserved: None,
+            left_by: None,
+        });
+        members.extend(m.iter().copied());
+    }
+    let (grain, per) = half_a_day_of_grain(&sim);
+    let pop = sim.people_mut_for_tests();
+    for (_, x) in pop.households.iter_mut() {
+        if x.settlement == Some(a) {
+            x.stores.iter_mut().for_each(|kg| *kg = 0.0);
+            x.stores[grain] = per * x.members.len() as f64;
+            x.stores_at = start;
+        }
+    }
+    for (_, p) in pop.people.iter_mut() {
+        if members.contains(&p.id) {
+            let reserve = civ_agents::population::reserve_kcal(p, start, &params);
+            p.energy_kcal = (-0.35 * reserve) as f32;
+            p.burn_kcal_min = 0.0;
+            p.needs_at = start;
+        }
+    }
+    (sim, a, members)
+}
+
+#[test]
+fn a_household_that_cannot_reach_its_harvest_goes_to_fed_kin_and_one_whose_harvest_is_near_stays() {
+    // Recurring red follow-up (plan §9, 2026-11-04): households gave up a full year's harvest
+    // 38-43 days off. Here every household of the first settlement is out of food, a third into
+    // its bodies' reserve (about 25 days of their need), with nothing its neighbours could spare
+    // and no common store, and a crop of about a year and a fifth of its food standing. With the
+    // crop 10 days off, within the month the content holds a household for, nobody gives up.
+    // With it 40 days off (46 to the first grain in), households weigh leaving at 0.073 a day
+    // for the 10 days before that month begins, as they would were it 90 or 180 days off: no
+    // means they have bridges the wait. Research 05-06 §1.4 has famine migration follow expected
+    // access to food and households seek relatives, and those that go to their fed kin in the
+    // second settlement live and are soon fed. Decided on this scene: in 48 days, 7 of the 30
+    // who stayed died of hunger and none of the 20 who went; had every household stayed, 16 of
+    // the 50 would have died, 11 of them children.
+    let (mut sim, a, members) = hungry_before_a_harvest(10);
+    let start = sim.now();
+    sim.advance_minutes(10 * 24 * 60).expect("lives");
+    let gone = |sim: &Sim| {
+        members
+            .iter()
+            .filter(|m| {
+                let r = &sim.people().records[*m];
+                r.left.is_some()
+                    || r.residence
+                        .iter()
+                        .any(|s| s.since > start && s.why == ResidenceWhy::Moved)
+            })
+            .count()
+    };
+    assert_eq!(gone(&sim), 0, "nobody gives up a harvest ten days off");
+
+    let (mut sim, _, members) = hungry_before_a_harvest(40);
+    let start = sim.now();
+    sim.advance_minutes(20 * 24 * 60).expect("lives");
+    let pop = sim.people();
+    let params = &sim.rules().people;
+    let mut moved = 0;
+    let mut worn = 0.0;
+    for m in &members {
+        let r = &pop.records[m];
+        let went = r
+            .residence
+            .iter()
+            .any(|s| s.since > start && s.why == ResidenceWhy::Moved);
+        if !went {
+            continue;
+        }
+        moved += 1;
+        assert!(
+            r.died.is_none(),
+            "{} died after going to their kin",
+            r.given
+        );
+        let p = pop.person(*m).expect("lives");
+        assert_ne!(
+            pop.household(p.household).and_then(|x| x.settlement),
+            Some(a),
+            "{} went to their kin",
+            r.given
+        );
+        worn += civ_agents::population::depleted(p, sim.now(), params);
+    }
+    assert!(moved > 0, "households that cannot reach their harvest go");
+    assert!(
+        worn / f64::from(moved) < 0.1,
+        "their kin feed them: {:.3} of their reserve drawn",
+        worn / f64::from(moved)
+    );
     assert!(
         pop.residence_problems().is_empty(),
         "{:?}",
@@ -1017,6 +1685,267 @@ fn an_exile_goes_where_kin_live_and_one_drawn_nowhere_leaves_the_map() {
         pop.residence_problems()
     );
     assert!(pop.problems(u64::MAX, usize::MAX).is_empty());
+    // The chronicle tells the one drawn nowhere as sent away, not as a household that gave up.
+    let told = |kind: ChronicleKind| -> Vec<_> {
+        pop.chronicle
+            .iter()
+            .filter(|e| e.kind == kind && e.people.contains(&kinless))
+            .cloned()
+            .collect()
+    };
+    assert!(
+        told(ChronicleKind::Left).is_empty(),
+        "{:?}",
+        told(ChronicleKind::Left)
+    );
+    let sent = told(ChronicleKind::Exiled);
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert_eq!(sent[0].settlement, Some(a));
+    let name_of = |id| {
+        pop.records
+            .get(&id)
+            .map_or_else(String::new, |r| r.given.clone())
+    };
+    let words = civ_agents::history::plain(&civ_agents::history::render(&sent[0], &name_of));
+    assert!(
+        words.ends_with(" by a finding and left the valley.") && words.contains(" was sent from "),
+        "{words}"
+    );
+    // Its code saves and loads.
+    saves_and_goes_on_alike(&mut sim, 60);
+}
+
+/// The seventeenth coverage pass (96d79ef's `members_changed`): a household that loses someone
+/// to a death sees its options afresh and looks again for the site of a home it found that day,
+/// sized to its members' work (ADR-0011 §4), so a world saved after the deaths goes on as the
+/// unsaved one does. The exile scene shows the same for an exile.
+#[test]
+fn a_world_saved_after_deaths_goes_on_as_the_unsaved_one_does() {
+    let mut sim = world_knowing(3, 50, &[50], true).expect("generates");
+    let a = sim.land().settlements[0].id;
+    // An adult of each household of `a` of three or more dies.
+    let dying: Vec<civ_core::PermanentId> = {
+        let pop = sim.people();
+        let mut out: Vec<_> = pop
+            .households
+            .iter()
+            .map(|(_, x)| x)
+            .filter(|x| x.settlement == Some(a) && x.members.len() >= 3)
+            .filter_map(|x| {
+                x.members.iter().copied().find(|m| {
+                    pop.person(*m)
+                        .is_some_and(|p| p.age_years(sim.now()) >= 16.0)
+                })
+            })
+            .collect();
+        out.sort();
+        out
+    };
+    assert!(dying.len() >= 2, "{dying:?}");
+    for &p in &dying {
+        sim.die_for_tests(p);
+    }
+    sim.advance_minutes(60).expect("goes on");
+    let pop = sim.people();
+    assert!(dying.iter().all(|p| pop.person(*p).is_none()));
+    assert!(pop.problems(u64::MAX, usize::MAX).is_empty());
+    saves_and_goes_on_alike(&mut sim, 60);
+}
+
+/// The households of settlement `s` that planned today the building they would begin, oldest
+/// id first, each with its members.
+fn planning_households(
+    sim: &Sim,
+    s: civ_core::PermanentId,
+) -> Vec<(civ_core::PermanentId, Vec<civ_core::PermanentId>)> {
+    let pop = sim.people();
+    let mut out: Vec<_> = pop
+        .households
+        .iter()
+        .map(|(_, x)| x)
+        .filter(|x| x.settlement == Some(s) && pop.planned_home(x.id).is_some())
+        .map(|x| (x.id, x.members.clone()))
+        .collect();
+    out.sort();
+    out
+}
+
+/// Members of `members` who are unpartnered adults of `sex`.
+fn unpartnered(
+    sim: &Sim,
+    members: &[civ_core::PermanentId],
+    sex: civ_agents::Sex,
+) -> Vec<civ_core::PermanentId> {
+    let pop = sim.people();
+    members
+        .iter()
+        .copied()
+        .filter(|m| {
+            pop.person(*m).is_some_and(|p| {
+                p.sex == sex && p.partner.is_none() && p.age_years(sim.now()) >= 16.0
+            })
+        })
+        .collect()
+}
+
+/// §8 25 (the seventeenth coverage pass, 96d79ef's `members_changed`): a household a child is
+/// born into mid-day, which had found the site of a home that day sized to its members (ADR-0011
+/// §4), looks for it again, so a world saved after the birth goes on as the unsaved one does.
+/// The household is the smallest of those planning one: a large household's first home is
+/// already as large as its means allow, and one more member leaves it the same.
+#[test]
+fn a_world_saved_after_a_birth_goes_on_as_the_unsaved_one_does() {
+    let mut sim = world_knowing(3, 50, &[50], true).expect("generates");
+    let a = sim.land().settlements[0].id;
+    sim.advance_minutes(60).expect("goes on");
+    // A woman of the smallest household that planned a home today gives birth.
+    let (household, mother) = planning_households(&sim, a)
+        .into_iter()
+        .filter_map(|(h, members)| {
+            let n = members.len();
+            members
+                .into_iter()
+                .find(|m| {
+                    sim.people().person(*m).is_some_and(|p| {
+                        p.sex == civ_agents::Sex::Female
+                            && (16.0..40.0).contains(&p.age_years(sim.now()))
+                    })
+                })
+                .map(|m| (n, h, m))
+        })
+        .min()
+        .map(|(_, h, m)| (h, m))
+        .expect("a household planning a home, with a woman of an age to bear");
+    let members = sim
+        .people()
+        .household(household)
+        .expect("lives")
+        .members
+        .len();
+    assert!(members <= 5, "{members} members");
+    let child = sim.give_birth_for_tests(mother).expect("a child is born");
+    let pop = sim.people();
+    assert!(pop.person(mother).is_some(), "she lives through it");
+    let born = pop.person(child).expect("the child lives");
+    assert_eq!(born.household, household);
+    assert_eq!(pop.records[&child].mother, Some(mother));
+    assert_eq!(
+        pop.household(household).expect("lives").members.len(),
+        members + 1
+    );
+    assert!(pop.problems(u64::MAX, usize::MAX).is_empty());
+    saves_and_goes_on_alike(&mut sim, 60);
+}
+
+/// §8 25 (the seventeenth coverage pass): a marriage mid-day moves someone between two
+/// households that had each found the site of a home that day sized to its members (ADR-0011
+/// §4); both look for it again, so a world saved after the marriage goes on as the unsaved one
+/// does. A widow who keeps her household alone marries a man of another household, and he comes
+/// to live in hers: one person moving between two households, neither a merge nor a household
+/// of their own.
+#[test]
+fn a_world_saved_after_a_marriage_goes_on_as_the_unsaved_one_does() {
+    use civ_agents::Sex;
+    use civ_core::PermanentId;
+    let mut sim = world_knowing(3, 50, &[50], true).expect("generates");
+    let a = sim.land().settlements[0].id;
+    sim.advance_minutes(60).expect("goes on");
+    let grown = |sim: &Sim, m: PermanentId| {
+        let grown = sim.rules().people.family.independent_age;
+        sim.people()
+            .person(m)
+            .is_some_and(|p| p.age_years(sim.now()) >= grown)
+    };
+    // The smallest household of `a` planning a home whose only grown members are a couple: the
+    // husband dies, and the widow keeps it alone.
+    let (hw, woman, husband) = planning_households(&sim, a)
+        .into_iter()
+        .filter_map(|(h, ms)| {
+            let adults: Vec<_> = ms.iter().copied().filter(|&m| grown(&sim, m)).collect();
+            let [x, y] = adults[..] else {
+                return None;
+            };
+            let px = sim.people().person(x)?;
+            (px.partner == Some(y)).then_some(())?;
+            let (w, m) = if px.sex == Sex::Female {
+                (x, y)
+            } else {
+                (y, x)
+            };
+            Some((ms.len(), h, w, m))
+        })
+        .min()
+        .map(|(_, h, w, m)| (h, w, m))
+        .expect("a household planning a home, of a couple and their children");
+    sim.die_for_tests(husband);
+    sim.advance_minutes(60).expect("goes on");
+    assert!(
+        sim.people().planned_home(hw).is_some(),
+        "it plans its home again, for those left"
+    );
+    // An unpartnered man of the smallest other household planning a home, with another grown
+    // member besides him, of no parent in common with her.
+    let parents = |x: PermanentId| {
+        let r = &sim.people().records[&x];
+        [r.mother, r.father]
+    };
+    let kin = |x: PermanentId, y: PermanentId| {
+        let (px, py) = (parents(x), parents(y));
+        px.iter()
+            .flatten()
+            .any(|p| py.contains(&Some(*p)) || *p == y)
+            || py.iter().flatten().any(|p| *p == x)
+    };
+    let (hm, man) = planning_households(&sim, a)
+        .into_iter()
+        .filter(|(h, ms)| *h != hw && ms.iter().filter(|&&m| grown(&sim, m)).count() >= 2)
+        .filter_map(|(h, ms)| {
+            unpartnered(&sim, &ms, Sex::Male)
+                .into_iter()
+                .find(|&m| !kin(woman, m))
+                .map(|m| (ms.len(), h, m))
+        })
+        .min()
+        .map(|(_, h, m)| (h, m))
+        .expect("an unpartnered man of another household planning a home");
+    let size = |sim: &Sim, h| sim.people().household(h).map(|x| x.members.len());
+    let (wn, mn) = (size(&sim, hw), size(&sim, hm));
+    sim.marry_for_tests(woman, man);
+    let pop = sim.people();
+    let (w, m) = (
+        pop.person(woman).expect("lives"),
+        pop.person(man).expect("lives"),
+    );
+    assert_eq!((w.partner, m.partner), (Some(man), Some(woman)));
+    assert_eq!((w.household, m.household), (hw, hw), "he lives in hers");
+    assert_eq!(size(&sim, hw), wn.map(|n| n + 1));
+    assert_eq!(size(&sim, hm), mn.map(|n| n - 1));
+    assert!(
+        pop.chronicle
+            .iter()
+            .any(|e| e.kind == ChronicleKind::Paired && e.people == [woman, man]),
+        "the chronicle tells it"
+    );
+    assert!(pop.problems(u64::MAX, usize::MAX).is_empty());
+    // Two hours: either household's site, kept as found before, shows within an hour and a half.
+    saves_and_goes_on_alike(&mut sim, 120);
+}
+
+/// §8 25, fifth: a world saved at seven in the morning, nothing staged, goes on as the unsaved one
+/// does for eight hours. A home site a household found earlier that day is kept only while what
+/// it was found from stands (ADR-0011 §4): here household 68 takes plot 158 at 06:55 beside the
+/// hut site household 63 had found, and a kept site that ignored it failed at 10:36 where a world
+/// loaded after 06:55 found the site afresh and began hut 171.
+#[test]
+fn a_world_saved_at_seven_goes_on_as_the_unsaved_one_does() {
+    let mut sim = world_knowing(3, 50, &[50], true).expect("generates");
+    let to_seven = (7 * 60 - sim.now().minute_of_day()).rem_euclid(24 * 60);
+    sim.advance_minutes(to_seven).expect("goes on");
+    assert_eq!(
+        (sim.now().day_index(), sim.now().minute_of_day()),
+        (59, 7 * 60)
+    );
+    saves_and_goes_on_alike(&mut sim, 480);
 }
 
 /// Saves `sim`, loads it, and checks every section of the loaded world is the same, and that the
@@ -1040,6 +1969,33 @@ fn saves_and_goes_on_alike(sim: &mut Sim, minutes: i64) {
     sim.advance_minutes(minutes).expect("advances");
     loaded.advance_minutes(minutes).expect("advances");
     same(sim, &loaded);
+}
+
+/// A world saved at ordinary hours, with nothing done to it by hand, goes on alike for four hours
+/// after each save (ADR-0011 §4: what is kept for the day is a function of saved state). The
+/// round-trip fixture saves at 00:07 and compares the reload only; this runs on beside the
+/// unsaved world, so a cache that a load finds afresh differently shows here.
+#[test]
+fn a_world_saved_at_ordinary_hours_goes_on_alike_for_four_hours_after_each() {
+    const DAY: i64 = 24 * 60;
+    let mut sim = world_knowing(3, 50, &[50], true).expect("generates");
+    // Days from the world's first day (day 59 of the calendar, 1 March) and minutes of the day.
+    let first = sim.now().day_index();
+    // 07:30 of the first day lies in the hours a kept home site went stale (§8 25, fifth).
+    let hours = [
+        (0, 7 * 60 + 30),
+        (0, 12 * 60),
+        (0, 19 * 60),
+        (1, 3 * 60),
+        (60, 7 * 60),
+    ];
+    for (day, minute) in hours {
+        let (at, now) = ((first + day) * DAY + minute, sim.now().minutes());
+        assert!(at > now, "the sweep's instants run forward");
+        sim.advance_minutes(at - now).expect("lives");
+        assert_eq!(sim.now().day_index() - first, day);
+        saves_and_goes_on_alike(&mut sim, 4 * 60);
+    }
 }
 
 #[test]
@@ -1172,11 +2128,11 @@ fn a_migration_wave_comes_over_its_days_as_kin_of_one_band_knowing_what_lies_nea
 fn a_household_gathers_its_kin_and_founds_a_settlement_when_they_hold_enough_to_go() {
     // One village. A household's member has adult children in four other households of it, and
     // its people have walked land two field walks out. With founding made worth something to it
-    // alone (moving's cost below nothing, founding's nothing, the walk free), it gathers; its
-    // kin's households
-    // join only once they would hold food and seed enough to go with it, and when its plan has
-    // won two reviews they go if they hold enough, and else wait (M5a slice AO; research 05-06
-    // §1.3, 10-01 §2.3).
+    // alone (moving's cost far below nothing, enough to outweigh the kin and neighbours it would
+    // leave, which founding weighs as moving does; founding's cost nothing, the walk free), it
+    // gathers; its kin's households join only once they would hold food and seed enough to go
+    // with it, and when its plan has won two reviews they go if they hold enough, and else wait
+    // (M5a slice AO; research 05-06 §1.3, 10-01 §2.3).
     use civ_agents::places::{CoalitionFate, Lacking};
     let mut sim = world(3, 50, &[]).expect("generates");
     sim.advance_minutes(30 * 24 * 60).expect("lives");
@@ -1186,7 +2142,7 @@ fn a_household_gathers_its_kin_and_founds_a_settlement_when_they_hold_enough_to_
     };
     {
         let rules = sim.rules_mut_for_tests().expect("rules of its own");
-        rules.people.moving.cost = -1.0;
+        rules.people.moving.cost = -40.0;
         rules.people.founding.cost = 0.0;
         rules.people.decision.w_walk_hour = 0.0;
     }
@@ -1758,4 +2714,1259 @@ fn households_that_come_to_a_hearth_together_spread_about_it_and_build_beyond_a_
         );
     }
     assert!(sim.people().problems(u64::MAX, usize::MAX).is_empty());
+}
+
+#[test]
+fn a_household_gone_to_fed_kin_walks_back_to_reap_the_crop_it_sowed() {
+    // Recurring red follow-up (plan §9, 2026-11-04, second part): households that gave up a crop
+    // 40 days off and went to their fed kin left it standing with the household that was no
+    // more, and nobody reaped it. Research 05-06 §1.4 and §5.3 have migrants return, with
+    // surviving property rights, and §5.1 lists sending a worker: now the crop is still theirs.
+    // Their fields go with them for that crop alone; once it is ripe their people walk the hour
+    // back from their kin's settlement, reap it and thresh it, as any field work is weighed (the
+    // walk counted), the grain reaches them, and the fields are left as they would have been.
+    // Before, in this scene, the four households that went brought in nothing and their crops
+    // were lost standing.
+    let (mut sim, a, members) = hungry_before_a_harvest(40);
+    let start = sim.now();
+    let crop = sim.rules().catalog.crops[0].clone();
+    let sown: Vec<civ_land::Field> = sim
+        .land()
+        .fields
+        .iter()
+        .filter(|f| f.stage == civ_land::FieldStage::Sown && f.stage_since == start)
+        .cloned()
+        .collect();
+    let went = |sim: &Sim, m: civ_core::PermanentId| {
+        sim.people().records[&m]
+            .residence
+            .iter()
+            .any(|s| s.since > start && s.why == ResidenceWhy::Moved)
+    };
+    let field = |sim: &Sim, id: civ_core::PermanentId| {
+        sim.land()
+            .fields
+            .iter()
+            .find(|f| f.id == id)
+            .cloned()
+            .expect("the field stands")
+    };
+    let problems = |sim: &Sim| {
+        let mut p = sim
+            .people()
+            .claims_problems(sim.land(), sim.regime(), sim.ids().peek_next());
+        p.extend(sim.land().problems(
+            sim.map(),
+            sim.rules().land.habitats.len(),
+            sim.ids().peek_next(),
+        ));
+        p
+    };
+    sim.advance_minutes(20 * 24 * 60).expect("lives");
+
+    // The households that went: the fields they sowed are worked by the household their people
+    // formed with their kin's settlement, for their crop, and left by the one they were.
+    let mut theirs = Vec::new();
+    for f in &sown {
+        let now = field(&sim, f.id);
+        let pop = sim.people();
+        let Some(left) = now.left_by else {
+            assert_eq!(now.household, f.household, "a field nobody went from stays");
+            continue;
+        };
+        assert_eq!(left, f.household, "left by the household that sowed it");
+        assert!(pop.household(left).is_none(), "which is no more");
+        let x = pop.household(now.household).expect("worked by a household");
+        assert_ne!(x.settlement, Some(a), "of the settlement they went to");
+        assert!(
+            x.members.iter().all(|&m| went(&sim, m)),
+            "whose people went from the first"
+        );
+        assert_eq!(now.holder, f.holder, "who holds the ground does not change");
+        assert_eq!(now.stage, civ_land::FieldStage::Sown);
+        theirs.push((f.id, now.household));
+    }
+    assert!(
+        !theirs.is_empty(),
+        "the crops of households that went go with them"
+    );
+    assert!(problems(&sim).is_empty(), "{:?}", problems(&sim));
+
+    // Once the crop is ripe they come back to reap it.
+    sim.advance_minutes(25 * 24 * 60).expect("lives");
+    for &(id, _) in &theirs {
+        let f = field(&sim, id);
+        assert!(
+            f.work_h > 0.0 || f.stage != civ_land::FieldStage::Sown,
+            "field {id} is being reaped"
+        );
+    }
+    // It saves and loads exactly, a field half reaped for a household gone with it, and goes on
+    // alike.
+    {
+        use civ_sim::persist;
+        assert!(
+            theirs
+                .iter()
+                .any(|&(id, _)| field(&sim, id).left_by.is_some()),
+            "a field is still worked for a crop come back for"
+        );
+        let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("temp dir");
+        let saves =
+            commons_persist::SaveDir::create(dir.path(), civ_schema::SAVE_EXTENSION).expect("dir");
+        let saved = persist::save(&mut sim, &saves, commons_persist::SaveKind::Manual, "reap")
+            .expect("saves");
+        let mut loaded = persist::load(&saved.path, content()).expect("loads");
+        crop_sown_in_time(&mut loaded);
+        let same = |x: &Sim, y: &Sim| {
+            let (x, y) = (persist::encode_sections(x), persist::encode_sections(y));
+            assert_eq!(x.len(), y.len());
+            for (p, q) in x.iter().zip(&y) {
+                assert!(p.bytes == q.bytes, "section `{}` differs", p.tag);
+            }
+        };
+        same(&sim, &loaded);
+        sim.advance_minutes(2 * 24 * 60).expect("lives");
+        loaded.advance_minutes(2 * 24 * 60).expect("lives");
+        same(&sim, &loaded);
+    }
+
+    // By 80 days the crops are in: carried home, threshed, the grain in their stores, and the
+    // fields left as the households' that were. (Until 2026-11-30 this read 70 days: the sheaves
+    // were threshed where they lay. Carrying them home is now walked, an hour each way from the
+    // kin's settlement, 10 kg of grain a load: this world's field, reaped on day 65 as before,
+    // is carried by day 74 and threshed by day 78, where before it was threshed by day 67.)
+    // The fields are read after the crop is in and before the land is next reviewed, when who
+    // works them is the regime's (ADR-0007 §2). Until 2026-12-05 this read 85 days; once hungry
+    // households weighed a wage in grain as food (§9, "A wage in grain is food to a household
+    // short of it"), the first settlement's hungry hired out at the harvest for 1.4 t of grain
+    // where before they took 17 kg, and a household of the kin's settlement, with more kin living
+    // in the first and more ties there and a second raid heard of at home, moves to it on day 82.
+    // The move reviews both settlements' land, and the field, vacant ground under this regime,
+    // is taken up by a household short of land: the people who sowed it.
+    // Since 2026-12-09 they are read on the day the crop is in, at 78 days at the latest: with a
+    // session sized to finish a task doing all of it (§9, "The sliver and late preparing at the
+    // sowing window's close"), this world's field is reaped on day 62 and threshed by day 76,
+    // and on day 77 the land review gives the vacant ground to the people who sowed it.
+    for _ in 0..33 {
+        sim.advance_minutes(24 * 60).expect("lives");
+        if theirs
+            .iter()
+            .all(|&(id, _)| field(&sim, id).left_by.is_none())
+        {
+            break;
+        }
+    }
+    let pop = sim.people();
+    let mut grain = 0.0;
+    let mut households: Vec<civ_core::PermanentId> = Vec::new();
+    for &(id, worked_by) in &theirs {
+        let f = field(&sim, id);
+        assert_eq!(f.left_by, None, "field {id}'s crop is in");
+        assert!(pop.household(f.household).is_none(), "left as before");
+        assert_eq!(f.harvests, 1, "field {id} was reaped");
+        if !households.contains(&worked_by) {
+            households.push(worked_by);
+            grain += pop
+                .household(worked_by)
+                .map_or(0.0, |x| x.stores[crop.good] + x.stores[crop.seed_good]);
+        }
+    }
+    let ripe: f64 = sown
+        .iter()
+        .filter(|f| theirs.iter().any(|t| t.0 == f.id))
+        .map(|f| f.yield_kg(&crop, f.ripe_day(&crop), 1.0))
+        .sum();
+    eprintln!(
+        "{} fields of {} households that went; {grain:.0} kg of grain and seed with them, of \
+         {ripe:.0} kg the crops would give reaped ripe",
+        theirs.len(),
+        households.len()
+    );
+    assert!(
+        grain > 0.5 * ripe,
+        "the harvest reaches them: {grain:.0} kg of {ripe:.0}"
+    );
+    let pop = sim.people();
+    for m in &members {
+        if went(&sim, *m) {
+            assert!(pop.records[m].died.is_none(), "nobody who went died");
+        }
+    }
+    assert!(problems(&sim).is_empty(), "{:?}", problems(&sim));
+    assert!(
+        pop.residence_problems().is_empty(),
+        "{:?}",
+        pop.residence_problems()
+    );
+}
+
+/// The wood of dishes skipped while short of fuel (§8 20, eleventh) is owed back to the burn of
+/// the wood it was saved from, so a household that moves to another settlement takes its credit
+/// with the wood it carries (§8 21, third).
+#[test]
+fn a_household_that_moves_takes_the_wood_its_skipped_dishes_saved() {
+    let mut sim = world(3, 30, &[30]).expect("generates");
+    sim.advance_minutes(24 * 60).expect("lives");
+    let (a, b) = (sim.land().settlements[0].id, sim.land().settlements[1].id);
+    let h = sim
+        .people()
+        .households
+        .iter()
+        .filter(|(_, x)| x.settlement == Some(a) && !x.members.is_empty())
+        .map(|(_, x)| x.id)
+        .min()
+        .expect("a household");
+    let members = sim
+        .people()
+        .household(h)
+        .expect("household")
+        .members
+        .clone();
+    let params = sim.rules().people.clone();
+    let goods = sim.rules().catalog.goods.clone();
+    let now = sim.now();
+    for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+        if x.id == h {
+            x.stores = civ_agents::population::stores_now(x, now, &params, &goods);
+            x.stores_at = now;
+            x.fuel_credit_kg = 1.5;
+        }
+    }
+    sim.with_ctx_for_tests(|pop, ctx| pop.relocate_for_tests(ctx, h, b));
+    let moved = sim
+        .people()
+        .households
+        .iter()
+        .find(|(_, x)| x.settlement == Some(b) && x.members.contains(&members[0]))
+        .map(|(_, x)| x.fuel_credit_kg)
+        .expect("moved");
+    assert!((moved - 1.5).abs() < 1e-12, "{moved} kg owed back");
+}
+
+/// A village crowded onto worn-out ground, for the coalition scenes: one settlement whose fields
+/// cover all its cropland within a field walk, each household working its share (the organizing
+/// household `small_share` of one household's need where asked), every field's last harvest
+/// giving no more than its seed back, so no household's fields will bring it anything and none is
+/// left vacant. Everyone regards everyone, every household holds food and seed enough to go, and
+/// the organizing household knows open ground two field walks out. Founding is weighed with
+/// moving's and founding's costs and the walk at nothing, so what decides who goes is the share of
+/// need the new ground would bring against the share staying would, and kin. Returns the world,
+/// the organizing household and the village's households.
+fn crowded_village(
+    small_share: Option<f64>,
+) -> (Sim, civ_core::PermanentId, Vec<civ_core::PermanentId>) {
+    use civ_land::soil::{HarvestRecord, Limit};
+    let mut sim = world(3, 50, &[]).expect("generates");
+    sim.advance_minutes(30 * 24 * 60).expect("lives");
+    {
+        let rules = sim.rules_mut_for_tests().expect("rules of its own");
+        rules.people.moving.cost = 0.0;
+        rules.people.founding.cost = 0.0;
+        rules.people.decision.w_walk_hour = 0.0;
+    }
+    let a = sim.land().settlements[0].id;
+    let hearth = sim.land().settlements[0].hearth_m;
+    let (organizer, _) = household_of(&sim, a);
+    let mut homes: Vec<_> = sim
+        .people()
+        .households
+        .iter()
+        .filter(|(_, x)| x.settlement == Some(a) && !x.members.is_empty())
+        .map(|(_, x)| x.id)
+        .collect();
+    homes.sort();
+    let reach = field_reach_m(&sim) as f32;
+    let patches = &sim.land().patches;
+    let site = (0..patches.class.len())
+        .find(|&p| {
+            let c = patches.centre_m(p);
+            let d = (c.0 - hearth.0).hypot(c.1 - hearth.1);
+            let cell = civ_agents::population::cell_of(sim.map(), c);
+            d > 2.0 * reach + 100.0
+                && d < 2.0 * reach + 1500.0
+                && sim.map().water[cell] == civ_world::WATER_LAND
+                && sim.nav().walkable(cell)
+                && f64::from(civ_world::terrain::slope_at(sim.map(), cell))
+                    <= sim.rules().people.band.site_max_slope
+        })
+        .expect("dry, gentle land two field walks out");
+    let (cropland, _, need) = sim
+        .with_ctx_for_tests(|pop, ctx| pop.founding_land_for_tests(ctx, organizer))
+        .expect("at home");
+    let (grain, seed, seed_kg, year) = {
+        let rules = sim.rules();
+        let crop = &rules.catalog.crops[rules.people.farm.crop];
+        let year = civ_land::fields::calendar_year(sim.now().day_index()) - 1;
+        (crop.good, crop.seed_good, crop.seed_kg_per_ha as f32, year)
+    };
+    // The fields now: last year's harvest gave back its seed and no more.
+    let worn = vec![HarvestRecord {
+        year,
+        kg_per_ha: seed_kg,
+        limit: Limit::Soil,
+    }];
+    let template = sim.land().fields[0].clone();
+    for f in sim.land_mut_for_tests().fields.iter_mut() {
+        f.soil.record = worn.clone();
+    }
+    // The rest of the cropland, in a field for each household on a ring about the hearth, so
+    // that nothing within a field walk is vacant.
+    let n = homes.len();
+    let organizer_ha = small_share.map(|s| s * need);
+    let rest_ha = cropland - organizer_ha.unwrap_or(0.0);
+    let others = if organizer_ha.is_some() { n - 1 } else { n };
+    for (i, &h) in homes.iter().enumerate() {
+        let ha = if h == organizer
+            && let Some(o) = organizer_ha
+        {
+            o
+        } else {
+            rest_ha / others as f64
+        };
+        let side = (ha * 1.0e4).sqrt();
+        let angle = std::f64::consts::TAU * i as f64 / n as f64;
+        let ring = 0.5 * f64::from(reach);
+        let (cx, cy) = (
+            f64::from(hearth.0) + ring * angle.cos(),
+            f64::from(hearth.1) + ring * angle.sin(),
+        );
+        let id = sim.allocate_id_for_tests();
+        let mut f = template.clone();
+        f.id = id;
+        f.household = h;
+        f.holder = civ_land::Party::Household(h);
+        f.lease = None;
+        f.rect = civ_land::RectCm {
+            x: ((cx - side / 2.0) * 100.0) as i32,
+            y: ((cy - side / 2.0) * 100.0) as i32,
+            w: (side * 100.0) as i32,
+            h: (side * 100.0) as i32,
+        };
+        f.soil.record = worn.clone();
+        sim.land_mut_for_tests().fields.push(f);
+    }
+    let day = sim.now().day_index();
+    let tp = sim.rules().people.ties.clone();
+    let pop = sim.people_mut_for_tests();
+    pop.forget_derived();
+    let people: Vec<_> = homes
+        .iter()
+        .flat_map(|&h| pop.household(h).expect("lives").members.clone())
+        .collect();
+    for &x in &people {
+        for &y in &people {
+            pop.ties
+                .record(x, y, civ_agents::ties::Act::Hearth, 2.0, 0.0, day, &tp);
+        }
+    }
+    for (_, x) in pop.households.iter_mut() {
+        if x.id == organizer {
+            x.known.push(civ_agents::person::KnownPatch {
+                resource: 0,
+                patch: site as u32,
+                rate: 1.0,
+                hours: 1.0,
+                seen_day: day,
+            });
+        }
+        for (good, kg) in [(grain, 2_000.0), (seed, 400.0)] {
+            x.stores[good] += kg;
+            x.flows.add(civ_agents::person::Flow::Brought, good, kg);
+        }
+    }
+    (sim, organizer, homes)
+}
+
+#[test]
+fn a_crowded_village_tied_by_regard_splinters_and_the_rest_stay_on_the_land_it_frees() {
+    // Found by the dashboard's world 2 (river_valley seed 2): a coalition took every household of
+    // its village, each weighing staying against the crowding as it was, without the land the
+    // coalition's going would free (ADR-0018 §1, §5). A household asked to join weighs staying
+    // with the fields of those already going counted as vacant: here the organizing household's
+    // share alone would give each household asked its need, so only those its kin's going draws
+    // go, and the parent keeps its people.
+    let (mut sim, organizer, homes) = crowded_village(None);
+    let ours = sim
+        .people()
+        .household(organizer)
+        .expect("lives")
+        .members
+        .clone();
+    // One household's member a child of the organizing household's eldest.
+    let child = homes
+        .iter()
+        .filter(|&&h| h != organizer)
+        .find_map(|&h| {
+            sim.people()
+                .household(h)
+                .expect("lives")
+                .members
+                .iter()
+                .copied()
+                .find(|&q| {
+                    sim.people()
+                        .person(q)
+                        .is_some_and(|p| p.age_years(sim.now()) >= 16.0)
+                })
+                .map(|q| (h, q))
+        })
+        .expect("an adult in another household");
+    {
+        let parent = ours[0];
+        let female = sim
+            .people()
+            .person(parent)
+            .is_some_and(|p| p.sex == civ_agents::Sex::Female);
+        let pop = sim.people_mut_for_tests();
+        let r = pop.records.get_mut(&child.1).expect("on record");
+        if female {
+            r.mother = Some(parent);
+        } else {
+            r.father = Some(parent);
+        }
+        pop.forget_derived();
+    }
+    let (members, _, worth) = sim
+        .with_ctx_for_tests(|pop, ctx| pop.founding_plan_for_tests(ctx, organizer, 0.0))
+        .expect("it would found");
+    assert!(worth > 0.0, "{worth}");
+    assert_eq!(members[0], organizer);
+    assert!(members.contains(&child.0), "its kin go: {members:?}");
+    assert!(
+        members.len() < homes.len() / 2,
+        "{} of {} households would go: {members:?}",
+        members.len(),
+        homes.len()
+    );
+    // Its plan wins two reviews and the coalition goes.
+    for _ in 0..2 {
+        sim.people_mut_for_tests().review_due.insert(organizer);
+        sim.advance_minutes(24 * 60).expect("lives");
+    }
+    let c = sim.people().coalitions.last().cloned().expect("on record");
+    assert_eq!(c.fate, civ_agents::places::CoalitionFate::Founded, "{c:?}");
+    assert!(c.members.len() < homes.len() / 2, "{c:?}");
+    // The village kept does not send the rest after them: a household staying that knows open
+    // ground of its own, weighing founding at its next review, would take a few households at
+    // most, since the fields of those going would be free for the rest.
+    let a = sim.land().settlements[0].id;
+    let lived: Vec<(f32, f32)> = sim
+        .land()
+        .settlements
+        .iter()
+        .filter(|s| s.abandoned.is_none())
+        .map(|s| s.hearth_m)
+        .collect();
+    let hearth = sim.land().settlements[0].hearth_m;
+    let reach = field_reach_m(&sim) as f32;
+    let patches = &sim.land().patches;
+    let site = (0..patches.class.len())
+        .find(|&p| {
+            let c = patches.centre_m(p);
+            let d = (c.0 - hearth.0).hypot(c.1 - hearth.1);
+            let cell = civ_agents::population::cell_of(sim.map(), c);
+            d < 2.0 * reach + 1500.0
+                && lived
+                    .iter()
+                    .all(|h| (h.0 - c.0).hypot(h.1 - c.1) > 2.0 * reach + 100.0)
+                && sim.map().water[cell] == civ_world::WATER_LAND
+                && sim.nav().walkable(cell)
+                && f64::from(civ_world::terrain::slope_at(sim.map(), cell))
+                    <= sim.rules().people.band.site_max_slope
+        })
+        .expect("more open ground two field walks out");
+    let day = sim.now().day_index();
+    let staying: Vec<_> = homes
+        .iter()
+        .copied()
+        .filter(|&h| {
+            sim.people()
+                .household(h)
+                .is_some_and(|x| x.settlement == Some(a) && !x.members.is_empty())
+        })
+        .collect();
+    assert!(staying.len() > homes.len() / 2, "{staying:?}");
+    let next = staying[0];
+    for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+        if x.id == next {
+            x.known.push(civ_agents::person::KnownPatch {
+                resource: 0,
+                patch: site as u32,
+                rate: 1.0,
+                hours: 1.0,
+                seen_day: day,
+            });
+        }
+    }
+    let again = sim
+        .with_ctx_for_tests(|pop, ctx| pop.founding_plan_for_tests(ctx, next, 0.0))
+        .map_or(0, |(m, _, _)| m.len());
+    assert!(
+        again < staying.len() / 2,
+        "{again} of the {} households staying would go next",
+        staying.len()
+    );
+}
+
+#[test]
+fn a_crowded_village_still_splinters_while_what_the_goers_free_leaves_staying_short() {
+    // The same crowded village, the organizing household working only a fifth of one household's
+    // need: what its going frees leaves a household asked short, so households tied to it only by
+    // regard still go with it, until what those going free would give the rest their need. A
+    // small coalition goes; the village keeps most of its households.
+    let (mut sim, organizer, homes) = crowded_village(Some(0.2));
+    let (members, _, _) = sim
+        .with_ctx_for_tests(|pop, ctx| pop.founding_plan_for_tests(ctx, organizer, 0.0))
+        .expect("it would found");
+    assert_eq!(members[0], organizer);
+    assert!(members.len() >= 2, "a coalition goes: {members:?}");
+    assert!(
+        members.len() < homes.len() / 2,
+        "{} of {} households would go: {members:?}",
+        members.len(),
+        homes.len()
+    );
+}
+
+#[test]
+fn where_both_lands_suffice_founding_is_weighed_by_kin_ties_and_grievance() {
+    // Recruit diagnostic run 106 (world 2 alone): households joined whole-village coalitions with
+    // staying's share of need at its cap (stake 1.00, 248 ha vacant against a rest-need of 38)
+    // and the site's at its cap too (240 ha). Both shares are capped at 1, so the land weighs
+    // nothing either way; what carries a household asked is kin and those known, as moving weighs
+    // them (close kin going less close kin staying; how well it knows those going against those
+    // staying), and its grievance, against moving's and founding's costs and the walk. Under the
+    // content's rules: a household with no kin going and no grievance stays; each close kin
+    // going adds `w_kin`.
+    let mut sim = world(3, 50, &[]).expect("generates");
+    sim.advance_minutes(30 * 24 * 60).expect("lives");
+    let a = sim.land().settlements[0].id;
+    let hearth = sim.land().settlements[0].hearth_m;
+    let (organizer, parent) = household_of(&sim, a);
+    let reach = field_reach_m(&sim) as f32;
+    let patches = &sim.land().patches;
+    let site = (0..patches.class.len())
+        .map(|p| patches.centre_m(p))
+        .find(|&c| {
+            let d = (c.0 - hearth.0).hypot(c.1 - hearth.1);
+            let cell = civ_agents::population::cell_of(sim.map(), c);
+            d > 2.0 * reach + 100.0
+                && d < 2.0 * reach + 1500.0
+                && sim.map().water[cell] == civ_world::WATER_LAND
+                && sim.nav().walkable(cell)
+                && f64::from(civ_world::terrain::slope_at(sim.map(), cell))
+                    <= sim.rules().people.band.site_max_slope
+        })
+        .expect("dry, gentle land two field walks out");
+    let going = vec![organizer];
+    let parts = |sim: &mut Sim, h| {
+        sim.with_ctx_for_tests(|pop, ctx| pop.found_parts_for_tests(ctx, h, site, &going, 0.0))
+            .expect("weighed")
+    };
+    let mut homes: Vec<_> = sim
+        .people()
+        .households
+        .iter()
+        .filter(|(_, x)| x.settlement == Some(a) && !x.members.is_empty() && x.id != organizer)
+        .map(|(_, x)| x.id)
+        .collect();
+    homes.sort();
+    let apart = homes
+        .iter()
+        .copied()
+        .find(|&h| {
+            let p = parts(&mut sim, h);
+            p.kin == 0 && p.grievance == 0.0
+        })
+        .expect("a household with no kin among those going and no grievance");
+    let (mp, fp, walk_w) = {
+        let p = &sim.rules().people;
+        (p.moving.clone(), p.founding.clone(), p.decision.w_walk_hour)
+    };
+    let p = parts(&mut sim, apart);
+    // Both shares at their cap: the land weighs nothing.
+    assert_eq!((p.there, p.here), (1.0, 1.0), "{p:?}");
+    let formula = |p: &civ_agents::population::FoundParts| {
+        let sat = |s: f64| s / (1.0 + s);
+        mp.w_stake * (p.there - p.here)
+            + mp.w_grievance * p.grievance
+            + mp.w_kin * (p.kin as f64 - p.kin_home as f64)
+            + mp.w_ties * (sat(p.known) - sat(p.known_home))
+            - mp.cost
+            - fp.cost
+            - walk_w * p.walk_h
+    };
+    assert!((p.worth - formula(&p)).abs() < 1e-9, "{p:?}");
+    assert!(
+        p.worth < 0.0,
+        "with neither kin going nor grievance it stays: {p:?}"
+    );
+    // Its member a child of the organizing household's eldest: kin among those going.
+    let child = sim.people().household(apart).expect("lives").members[0];
+    {
+        let female = sim
+            .people()
+            .person(parent)
+            .is_some_and(|q| q.sex == civ_agents::Sex::Female);
+        let pop = sim.people_mut_for_tests();
+        let r = pop.records.get_mut(&child).expect("on record");
+        if female {
+            r.mother = Some(parent);
+        } else {
+            r.father = Some(parent);
+        }
+        pop.forget_derived();
+    }
+    let q = parts(&mut sim, apart);
+    assert!(q.kin >= 1 && q.kin_home == p.kin_home, "{q:?}");
+    assert_eq!((q.there, q.here), (1.0, 1.0), "{q:?}");
+    assert!((q.worth - formula(&q)).abs() < 1e-9, "{q:?}");
+    assert!(
+        (q.worth - p.worth - mp.w_kin * q.kin as f64).abs() < 1e-9,
+        "{p:?} {q:?}"
+    );
+}
+
+/// A village of world 3's band 30 days on, under the content's rules: its land and an open site
+/// two field walks out each cover any coalition's need, so the land weighs nothing either way, as
+/// in the dashboard's world 2 (recruit diagnostic run 106). Every household holds food and seed
+/// enough to go, and the organizing household knows the site. Returns the world, the organizing
+/// household, its eldest and the village's other households.
+fn village_with_a_site() -> (
+    Sim,
+    civ_core::PermanentId,
+    civ_core::PermanentId,
+    Vec<civ_core::PermanentId>,
+) {
+    let mut sim = world(3, 50, &[]).expect("generates");
+    sim.advance_minutes(30 * 24 * 60).expect("lives");
+    let a = sim.land().settlements[0].id;
+    let hearth = sim.land().settlements[0].hearth_m;
+    let (organizer, eldest) = household_of(&sim, a);
+    let reach = field_reach_m(&sim) as f32;
+    let patches = &sim.land().patches;
+    let site = (0..patches.class.len())
+        .find(|&p| {
+            let c = patches.centre_m(p);
+            let d = (c.0 - hearth.0).hypot(c.1 - hearth.1);
+            let cell = civ_agents::population::cell_of(sim.map(), c);
+            d > 2.0 * reach + 100.0
+                && d < 2.0 * reach + 1500.0
+                && sim.map().water[cell] == civ_world::WATER_LAND
+                && sim.nav().walkable(cell)
+                && f64::from(civ_world::terrain::slope_at(sim.map(), cell))
+                    <= sim.rules().people.band.site_max_slope
+        })
+        .expect("dry, gentle land two field walks out");
+    let mut homes: Vec<_> = sim
+        .people()
+        .households
+        .iter()
+        .filter(|(_, x)| x.settlement == Some(a) && !x.members.is_empty() && x.id != organizer)
+        .map(|(_, x)| x.id)
+        .collect();
+    homes.sort();
+    let (grain, seed) = {
+        let rules = sim.rules();
+        let crop = &rules.catalog.crops[rules.people.farm.crop];
+        (crop.good, crop.seed_good)
+    };
+    let day = sim.now().day_index();
+    let pop = sim.people_mut_for_tests();
+    for (_, x) in pop.households.iter_mut() {
+        if x.id == organizer {
+            x.known.push(civ_agents::person::KnownPatch {
+                resource: 0,
+                patch: site as u32,
+                rate: 1.0,
+                hours: 1.0,
+                seen_day: day,
+            });
+        }
+        for (good, kg) in [(grain, 2_000.0), (seed, 400.0)] {
+            x.stores[good] += kg;
+            x.flows.add(civ_agents::person::Flow::Brought, good, kg);
+        }
+    }
+    (sim, organizer, eldest, homes)
+}
+
+/// Makes `children` children of `parent` on record.
+fn children_of(sim: &mut Sim, parent: civ_core::PermanentId, children: &[civ_core::PermanentId]) {
+    let female = sim
+        .people()
+        .person(parent)
+        .is_some_and(|q| q.sex == civ_agents::Sex::Female);
+    let pop = sim.people_mut_for_tests();
+    for c in children {
+        let r = pop.records.get_mut(c).expect("on record");
+        if female {
+            r.mother = Some(parent);
+        } else {
+            r.father = Some(parent);
+        }
+    }
+    pop.forget_derived();
+}
+
+#[test]
+fn a_village_of_kin_does_not_follow_one_household_away_whole() {
+    // Found by the recruit diagnostic (run 106, world 2 alone): whole villages went with a
+    // coalition, nearly every household with two or more close kin among those going, while
+    // their land at home sufficed. Founding counted the kin going and not the kin left behind,
+    // and no ties at all, where moving weighs kin and those known there against here (ADR-0018
+    // §5). Here one member of every household is a child of the organizing household's eldest,
+    // so each has a parent among those going and brothers and sisters in every other household.
+    let (mut sim, organizer, eldest, homes) = village_with_a_site();
+    let firsts: Vec<_> = homes
+        .iter()
+        .map(|&h| sim.people().household(h).expect("lives").members[0])
+        .collect();
+    children_of(&mut sim, eldest, &firsts);
+    let (members, _, _) = sim
+        .with_ctx_for_tests(|pop, ctx| {
+            pop.founding_plan_for_tests(ctx, organizer, f64::NEG_INFINITY)
+        })
+        .expect("weighed");
+    assert_eq!(members[0], organizer);
+    assert!(
+        members.len() <= homes.len().div_ceil(2),
+        "{} of {} households would go: {members:?}",
+        members.len(),
+        homes.len() + 1
+    );
+}
+
+#[test]
+fn a_household_with_more_kin_going_than_staying_still_goes() {
+    // Founding weighs kin as moving does (ADR-0018 §5): a household whose member's parent and
+    // brothers and sisters all go, and none of whose kin stay, goes with them.
+    let (mut sim, organizer, eldest, homes) = village_with_a_site();
+    let ours: Vec<_> = sim
+        .people()
+        .household(organizer)
+        .expect("lives")
+        .members
+        .iter()
+        .copied()
+        .filter(|&m| m != eldest)
+        .collect();
+    let kin_home = homes[0];
+    let child = sim.people().household(kin_home).expect("lives").members[0];
+    let mut children = ours.clone();
+    children.push(child);
+    children_of(&mut sim, eldest, &children);
+    let (members, _, _) = sim
+        .with_ctx_for_tests(|pop, ctx| {
+            pop.founding_plan_for_tests(ctx, organizer, f64::NEG_INFINITY)
+        })
+        .expect("weighed");
+    assert!(members.contains(&kin_home), "{members:?}");
+}
+
+/// Home's vacant cropland counts a field whose household is no more as ground to be had: the
+/// regime gives it out at the settlement's next review, so it is no more cropped than open ground
+/// (ADR-0018 §5; ADR-0007 §2). The same field worked by a household of the living is cropped.
+#[test]
+fn a_field_whose_household_is_no_more_counts_as_vacant_at_home() {
+    let mut sim = world(3, 50, &[]).expect("generates");
+    sim.advance_minutes(30 * 24 * 60).expect("lives");
+    let a = sim.land().settlements[0].id;
+    let hearth = sim.land().settlements[0].hearth_m;
+    let (organizer, _) = household_of(&sim, a);
+    let vacant = |sim: &mut Sim| {
+        sim.with_ctx_for_tests(|pop, ctx| pop.founding_land_for_tests(ctx, organizer))
+            .expect("at home")
+            .1
+    };
+    let before = vacant(&mut sim);
+    let side_m = 50.0f32;
+    let area = f64::from(side_m * side_m) / 1.0e4;
+    assert!(
+        before > 2.0 * area,
+        "{before} ha vacant: too little for the scene"
+    );
+    // A field beside the hearth, worked and held by a household that is no more.
+    let gone = sim.allocate_id_for_tests();
+    assert!(sim.people().household(gone).is_none());
+    let id = sim.allocate_id_for_tests();
+    let mut f = sim.land().fields[0].clone();
+    f.id = id;
+    f.household = gone;
+    f.holder = civ_land::Party::Household(gone);
+    f.lease = None;
+    f.left_by = None;
+    f.rect = civ_land::RectCm {
+        x: ((hearth.0 + 20.0) * 100.0) as i32,
+        y: ((hearth.1 + 20.0) * 100.0) as i32,
+        w: (side_m * 100.0) as i32,
+        h: (side_m * 100.0) as i32,
+    };
+    sim.land_mut_for_tests().fields.push(f);
+    let with_gone = vacant(&mut sim);
+    assert!(
+        (with_gone - before).abs() < 1e-9,
+        "{before} ha vacant before, {with_gone} with the field of a household no more"
+    );
+    // Given to the organizing household, the same field is cropped.
+    let f = sim.land_mut_for_tests().fields.last_mut().expect("pushed");
+    f.household = organizer;
+    f.holder = civ_land::Party::Household(organizer);
+    let with_living = vacant(&mut sim);
+    assert!(
+        (before - with_living - area).abs() < 1e-6,
+        "{before} ha vacant before, {with_living} with the organizer's {area} ha field"
+    );
+}
+
+/// Under each regime, home's vacant cropland counts as vacant what the land review would give
+/// out (ADR-0007 §2): under holders, a field whose user is no more stays cropped while its holder
+/// lives (it goes back to the holder, not to whoever needs it), and is vacant once its holder is
+/// no more too; under allocation by need, a field whose user is no more is vacant whoever holds it.
+#[test]
+fn vacant_cropland_follows_the_regime_s_own_vacancy() {
+    use civ_agents::params::LandUse;
+    for land_use in [LandUse::Holder, LandUse::Need] {
+        let mut sim = world(3, 50, &[]).expect("generates");
+        sim.advance_minutes(30 * 24 * 60).expect("lives");
+        sim.regime_mut_for_tests().land_use = land_use;
+        let a = sim.land().settlements[0].id;
+        let hearth = sim.land().settlements[0].hearth_m;
+        let (organizer, _) = household_of(&sim, a);
+        let vacant = |sim: &mut Sim| {
+            sim.with_ctx_for_tests(|pop, ctx| pop.founding_land_for_tests(ctx, organizer))
+                .expect("at home")
+                .1
+        };
+        let before = vacant(&mut sim);
+        let side_m = 50.0f32;
+        let area = f64::from(side_m * side_m) / 1.0e4;
+        assert!(
+            before > 2.0 * area,
+            "{before} ha vacant: too little for the scene"
+        );
+        // A field beside the hearth held by the organizing household, worked by one no more.
+        let gone = sim.allocate_id_for_tests();
+        let id = sim.allocate_id_for_tests();
+        let mut f = sim.land().fields[0].clone();
+        f.id = id;
+        f.household = gone;
+        f.holder = civ_land::Party::Household(organizer);
+        f.lease = None;
+        f.left_by = None;
+        f.rect = civ_land::RectCm {
+            x: ((hearth.0 + 20.0) * 100.0) as i32,
+            y: ((hearth.1 + 20.0) * 100.0) as i32,
+            w: (side_m * 100.0) as i32,
+            h: (side_m * 100.0) as i32,
+        };
+        sim.land_mut_for_tests().fields.push(f);
+        let held = vacant(&mut sim);
+        let expected = match land_use {
+            LandUse::Holder => before - area,
+            LandUse::Need => before,
+        };
+        assert!(
+            (held - expected).abs() < 1e-6,
+            "{land_use:?}: {before} ha vacant before, {held} with a living holder's field"
+        );
+        // Its holder no more as well: vacant under either regime.
+        sim.land_mut_for_tests()
+            .fields
+            .last_mut()
+            .expect("pushed")
+            .holder = civ_land::Party::Household(gone);
+        let orphan = vacant(&mut sim);
+        assert!(
+            (orphan - before).abs() < 1e-6,
+            "{land_use:?}: {before} ha vacant before, {orphan} with nobody's field"
+        );
+    }
+}
+
+/// A field site kept for the day is keyed on the wells and tips on its ground, as the search
+/// keeps a new field clear of them (`farm::find_site`). Before, the key held fields, plots,
+/// earthworks and outcrops only, so a site kept from before a well was dug or a tip laid that
+/// day there was used still, where a world loaded after would search afresh (ADR-0011 §5). One
+/// made far off, which the search cannot meet, leaves the key as it was.
+#[test]
+fn a_kept_field_site_is_keyed_on_the_wells_and_tips_on_its_ground() {
+    use civ_agents::population::site_inputs_for_tests as key;
+    use civ_core::PermanentId;
+    use civ_land::RectCm;
+    let sim = world(3, 50, &[30]).expect("generates");
+    let ground = RectCm {
+        x: 100_000,
+        y: 100_000,
+        w: 20_000,
+        h: 20_000,
+    };
+    let on = RectCm {
+        x: 105_000,
+        y: 105_000,
+        w: 400,
+        h: 400,
+    };
+    let far = RectCm {
+        x: 10_000_000,
+        y: 10_000_000,
+        w: 400,
+        h: 400,
+    };
+    let homes = [(1_100.0_f32, 1_100.0_f32)];
+    let before = key(sim.land(), Some(ground), &homes);
+    let id = PermanentId::from_raw(999_999).expect("an id");
+    let with_tip = |rect: RectCm| {
+        let mut land = sim.land().clone();
+        land.tips.list.push(civ_land::tips::TipGround { id, rect });
+        key(&land, Some(ground), &homes)
+    };
+    assert_ne!(with_tip(on), before, "a tip laid on the ground");
+    assert_eq!(with_tip(far), before, "a tip laid far off");
+    let with_well = |rect: RectCm| {
+        let mut land = sim.land().clone();
+        let at = SimTime::from_minutes(0);
+        land.wells.list.push(civ_land::wells::Well {
+            id,
+            system: 0,
+            cell: 0,
+            rect,
+            household: id,
+            polity: None,
+            ground_m: 0.0,
+            depth_m: 0.0,
+            target_m: 0.0,
+            work_h: 0.0,
+            skill_h: 0.0,
+            quality: 0.0,
+            loss: 0.0,
+            mend_h: 0.0,
+            cover_h: 0.0,
+            covered: false,
+            worth: 0.0,
+            level_m: 0.0,
+            level_at: at,
+            drawn_l: 0.0,
+            begun: at,
+            state: civ_land::wells::WellState::Digging,
+            crew: (0, 0),
+        });
+        key(&land, Some(ground), &homes)
+    };
+    assert_ne!(with_well(on), before, "a well begun on the ground");
+    assert_eq!(with_well(far), before, "a well begun far off");
+}
+
+/// The nineteenth coverage pass (§8 26, fifth): a field site kept for the day stands only while
+/// its stamp does (`SiteStamp`), the cheap check before its key is read again. A tip laid
+/// anywhere moves it, as a well or a field does. A plot is let go when a plan's finding takes its
+/// building down, so a plot let go and another claimed the same day leaves the count of plots as
+/// it was: before, the stamp held the count alone, so a site found beside the plot let go, or
+/// where the new one lies, was used still (a build with debug assertions panics on the key's
+/// check), where a world loaded after would search afresh (ADR-0011 §5).
+#[test]
+fn a_kept_field_site_is_read_again_after_a_tip_or_a_plot_let_go_and_another_claimed() {
+    use civ_agents::population::site_stamp_stands_for_tests as stands;
+    use civ_core::PermanentId;
+    use civ_land::RectCm;
+    let sim = world(3, 50, &[30]).expect("generates");
+    let ground = Some(RectCm {
+        x: 100_000,
+        y: 100_000,
+        w: 20_000,
+        h: 20_000,
+    });
+    let rect = RectCm {
+        x: 105_000,
+        y: 105_000,
+        w: 400,
+        h: 400,
+    };
+    let id = |n: u64| PermanentId::from_raw(999_000 + n).expect("an id");
+    let plot = |n: u64| civ_land::Plot {
+        id: id(n),
+        household: id(0),
+        rect,
+        use_: civ_land::PlotUse::Dwelling,
+        since: SimTime::from_minutes(0),
+        receipt: None,
+        allotted: None,
+    };
+    let mut before = sim.land().clone();
+    before.plots.push(plot(1));
+    before.plots.push(plot(2));
+    assert!(stands(&before, &before.clone(), ground), "nothing changed");
+    let mut tipped = before.clone();
+    tipped
+        .tips
+        .list
+        .push(civ_land::tips::TipGround { id: id(9), rect });
+    assert!(!stands(&before, &tipped, ground), "a tip laid");
+    let mut claimed = before.clone();
+    claimed.plots.push(plot(3));
+    assert!(!stands(&before, &claimed, ground), "a plot claimed");
+    let mut let_go = before.clone();
+    let_go.plots.retain(|p| p.id != id(1));
+    assert!(!stands(&before, &let_go, ground), "a plot let go");
+    // One let go and another claimed: as many plots as before, but not the same.
+    let_go.plots.push(plot(3));
+    assert_eq!(let_go.plots.len(), before.plots.len());
+    assert!(
+        !stands(&before, &let_go, ground),
+        "a plot let go and another claimed the same day"
+    );
+}
+
+/// The eighteenth coverage pass (§8 24, seventh's exact cut, 3407e5a): a field site kept for the
+/// day is keyed only on the homes near enough to its ground to keep a field off, nearer than the
+/// 15 m gap `farm::find_site` keeps a field from a home, measured on whole centimetres from the
+/// ground's box. A home inside the ground or nearer than the gap, square on or at a corner,
+/// changes the key; one at the gap exactly, or far off, cannot change what the search finds and
+/// leaves it as it was. Were the gap measured short of the search's, a home that bears on the
+/// search would leave a kept site standing that a world loaded after would not find.
+#[test]
+fn a_kept_field_site_is_keyed_on_the_homes_nearer_its_ground_than_a_field_keeps_from_one() {
+    use civ_agents::population::site_inputs_for_tests as key;
+    use civ_land::RectCm;
+    let sim = world(3, 50, &[30]).expect("generates");
+    // The ground from 1,000 m to 1,200 m each way.
+    let ground = RectCm {
+        x: 100_000,
+        y: 100_000,
+        w: 20_000,
+        h: 20_000,
+    };
+    let none = key(sim.land(), Some(ground), &[]);
+    let with = |home: (f32, f32)| key(sim.land(), Some(ground), &[home]);
+    // Bearing on the search: within the ground, 14.5 m short of its west edge, and 14.5 m from
+    // its south-west corner (9 m and 11.5 m off).
+    for home in [(1_100.0, 1_100.0), (985.5, 1_100.0), (991.0, 988.5)] {
+        assert_ne!(with(home), none, "a home at {home:?} bears on the search");
+    }
+    // Not bearing on it: 15 m from its west edge, 15 m from its south-west corner (9 m and
+    // 12 m off), and far off.
+    for home in [(985.0, 1_100.0), (991.0, 988.0), (5_000.0, 5_000.0)] {
+        assert_eq!(
+            with(home),
+            none,
+            "a home at {home:?} cannot bear on the search"
+        );
+    }
+    // With no ground to look over, no home bears on it.
+    assert_eq!(
+        key(sim.land(), None, &[(1_100.0, 1_100.0)]),
+        key(sim.land(), None, &[])
+    );
+}
+
+/// A settlement's people a year (plan §8 34, wire 1.118): for each year ended since its founding,
+/// its people at the start, born, died, came and went sum to its people at the end, the next
+/// year's start, and agree with the accounts read over each year on their own.
+#[test]
+fn a_settlement_s_people_a_year_sum_from_one_year_to_the_next() {
+    use civ_schema::{flatbuffers, wire};
+    let mut sim = world(3, 50, &[30]).expect("generates");
+    sim.advance_minutes(150 * 24 * 60).expect("lives");
+    // A family sent far from both camps founds a settlement in the middle of year 1.
+    let far = dry_ground_apart(&sim, 1200.0).expect("dry ground far from both camps");
+    let sent = sim.spawn_family(far).expect("a family arrives");
+    assert!(sent.founded, "far from both camps it makes its own");
+    // To February of year 3: years 1 and 2 have ended.
+    let to = SimTime::from_date(3, 2, 1, 0, 0).expect("a date");
+    sim.advance_minutes(to.minutes() - sim.now().minutes())
+        .expect("lives");
+    assert_eq!(sim.date().year, 3);
+    let bytes = civ_sim::frames::wealth::wealth_response(&sim);
+    let wealth = flatbuffers::root::<wire::Response>(&bytes)
+        .expect("decodes")
+        .body_as_wealth()
+        .expect("wealth");
+    let pop = sim.people();
+    let year_start = |y: i64| SimTime::from_date(y, 1, 1, 0, 0).expect("a date");
+    let mut firsts = Vec::new();
+    for w in wealth.settlements().iter().flatten() {
+        let s = sim
+            .land()
+            .settlements
+            .iter()
+            .find(|s| s.id.get() == w.settlement())
+            .expect("a settlement");
+        let years: Vec<_> = w.people_years().iter().flatten().collect();
+        assert_eq!(years.len(), 2, "{}: years 1 and 2", s.name);
+        assert_eq!(years[0].year(), 1);
+        assert_eq!(years[0].from_minute(), s.founded.minutes() + 1);
+        assert_eq!(years[1].year(), 2);
+        assert_eq!(years[1].from_minute(), year_start(2).minutes());
+        for (k, y) in years.iter().enumerate() {
+            let sum = i64::from(y.people_start()) + i64::from(y.born()) - i64::from(y.died())
+                + i64::from(y.came())
+                - i64::from(y.went());
+            assert_eq!(
+                sum,
+                i64::from(y.people_end()),
+                "{} year {}",
+                s.name,
+                y.year()
+            );
+            if let Some(next) = years.get(k + 1) {
+                assert_eq!(y.people_end(), next.people_start(), "{}", s.name);
+            }
+            // The same as the accounts over that span read on their own.
+            let a = pop.accounts(
+                s.id,
+                SimTime::from_minutes(y.from_minute()),
+                year_start(y.year() + 1),
+            );
+            assert_eq!(
+                (
+                    a.start,
+                    a.births,
+                    a.deaths,
+                    a.arrived(),
+                    a.departed(),
+                    a.end
+                ),
+                (
+                    y.people_start(),
+                    y.born(),
+                    y.died(),
+                    y.came(),
+                    y.went(),
+                    y.people_end()
+                ),
+                "{} year {}",
+                s.name,
+                y.year()
+            );
+        }
+        // The last year's end is who lived there as this year began.
+        let last = years[1];
+        assert_eq!(
+            last.people_end(),
+            pop.accounts(s.id, year_start(3), sim.now()).start,
+            "{}",
+            s.name
+        );
+        firsts.push((s.founding, years[0].people_start()));
+    }
+    // Its founders are its people at the start of the year it was founded.
+    firsts.sort_by_key(|f| std::cmp::Reverse(f.1));
+    assert_eq!(firsts.len(), 3, "both camps and the family's settlement");
+    assert_eq!(firsts[0], (Founding::Setup, 50));
+    assert_eq!(firsts[1], (Founding::Setup, 30));
+    assert_eq!(
+        firsts[2],
+        (Founding::Sent, sent.people.len() as u32),
+        "the family"
+    );
+}
+
+/// A settlement's travel on the wire (plan §8 34, eighth item; M8b slice CR; wire 1.121): the
+/// tally's year before this one and this year so far, its days and minutes by group, purpose and
+/// mode as the tally holds them, an older year not sent.
+#[test]
+fn a_settlement_s_travel_is_the_tally_s_on_the_wire() {
+    use civ_agents::travel::{Mode, Occupation, band_words};
+    use civ_schema::{flatbuffers, wire};
+    let mut sim = world(3, 30, &[30]).expect("generates");
+    sim.advance_minutes(6 * 24 * 60).expect("lives");
+    let year = sim.date().year;
+    let ids: Vec<_> = sim.land().settlements.iter().map(|s| s.id).collect();
+    assert_eq!(ids.len(), 2);
+    // The first camp's tally as if it had lived the year before and the one before that.
+    {
+        let travel = &mut sim.people_mut_for_tests().travel;
+        let mut before = travel.years[&(year, ids[0])].clone();
+        before.days[Occupation::Fields as usize][3] += 10;
+        before.minutes[Occupation::Fields as usize] += 400.0;
+        travel.years.insert((year - 1, ids[0]), before.clone());
+        travel.years.insert((year - 2, ids[0]), before);
+    }
+    let bytes = civ_sim::frames::wealth::wealth_response(&sim);
+    let wealth = flatbuffers::root::<wire::Response>(&bytes)
+        .expect("decodes")
+        .body_as_wealth()
+        .expect("wealth");
+    let pop = sim.people();
+    let mut seen = 0;
+    for w in wealth.settlements().iter().flatten() {
+        let id = ids
+            .iter()
+            .copied()
+            .find(|s| s.get() == w.settlement())
+            .expect("a settlement");
+        let years: Vec<_> = w.travel().iter().flatten().collect();
+        let expected: Vec<i64> = if id == ids[0] {
+            vec![year - 1, year]
+        } else {
+            vec![year]
+        };
+        assert_eq!(years.iter().map(|y| y.year()).collect::<Vec<_>>(), expected);
+        for y in years {
+            let t = &pop.travel.years[&(y.year(), id)];
+            let days: u32 = t.days.iter().flatten().sum();
+            assert!(days > 0);
+            assert_eq!(y.days(), days);
+            let minutes: f64 = t.minutes.iter().sum();
+            assert!(minutes > 0.0, "its people went somewhere in six days");
+            let close = |a: f32, b: f64| (f64::from(a) - b).abs() <= 1e-3 * b.abs().max(1.0);
+            assert!(close(y.minutes_a_day(), minutes / f64::from(days)));
+            // Each group with a day, in the tally's order, with its mean and median day.
+            let groups: Vec<_> = y.groups().iter().flatten().collect();
+            let had: Vec<_> = Occupation::ALL
+                .iter()
+                .filter(|o| t.days[**o as usize].iter().sum::<u32>() > 0)
+                .collect();
+            assert_eq!(groups.len(), had.len());
+            for (g, o) in groups.iter().zip(had) {
+                let n: u32 = t.days[*o as usize].iter().sum();
+                assert_eq!(g.name(), Some(o.name()));
+                assert_eq!(g.days(), n);
+                assert!(close(
+                    g.minutes_a_day(),
+                    t.minutes[*o as usize] / f64::from(n)
+                ));
+                let median = t.median_band(*o).map(band_words).unwrap_or_default();
+                assert_eq!(g.median(), Some(median.as_str()));
+            }
+            assert_eq!(groups.iter().map(|g| g.days()).sum::<u32>(), days);
+            // Every purpose, the most minutes first, in words, a share of the day's minutes.
+            let purposes: Vec<_> = y.purposes().iter().flatten().collect();
+            assert_eq!(purposes.len(), t.purposes.len());
+            assert!(!purposes.is_empty());
+            for p in &purposes {
+                assert!(!p.name().unwrap_or("_").contains('_'), "{:?}", p.name());
+                assert!(close(
+                    p.minutes_a_day(),
+                    f64::from(p.minutes()) / f64::from(days)
+                ));
+            }
+            assert!(
+                purposes
+                    .windows(2)
+                    .all(|w| w[0].minutes() >= w[1].minutes())
+            );
+            let trips: u32 = t.purposes.values().map(|x| x.trips).sum();
+            assert_eq!(purposes.iter().map(|p| p.trips()).sum::<u32>(), trips);
+            // The modes with a trip, and the waits.
+            let modes: Vec<_> = y.modes().iter().flatten().collect();
+            let used: Vec<_> = Mode::ALL
+                .iter()
+                .zip(&t.modes)
+                .filter(|(_, x)| x.trips > 0)
+                .collect();
+            assert_eq!(modes.len(), used.len());
+            for (m, (mode, x)) in modes.iter().zip(used) {
+                assert_eq!(m.name(), Some(mode.name()));
+                assert_eq!(m.trips(), x.trips);
+            }
+            assert_eq!(y.waits(), t.waits.trips);
+            seen += 1;
+        }
+    }
+    assert_eq!(
+        seen, 3,
+        "two years of the first camp and this year of the second"
+    );
 }

@@ -3,10 +3,11 @@
 //! settlement it knows against staying, in points as its other choices are, and moves only when
 //! the same place has won the content's number of reviews running (research 10-01 §2.3: a
 //! sustained advantage, so households do not swing back and forth). A household out of food that
-//! gives up (`departures`) goes to a known settlement that draws it, or else beyond the map, as
-//! before. Moving is a household's: its people go together, take what they hold, and make camp
+//! gives up (`departures`) reconsiders among staying, the places and the exits it knows
+//! (`giving_up`), and a move it makes changes its residence on arrival. Moving is a household's: its people go together, take what they hold, and make camp
 //! beside the other settlement's hearth as a sent family does; the ground, home and workshop they
-//! leave stand as a household's that left (ADR-0007 §2 decides who works the ground next).
+//! leave stand as a household's that left (ADR-0007 §2 decides who works the ground next), but a
+//! crop they sowed there and have not brought in is still theirs to come back and reap.
 
 use super::*;
 use crate::ResidenceWhy;
@@ -18,12 +19,28 @@ pub const PURPOSE_REVIEW: u64 = 0x7265_7669_6577_3031; // "review01"
 /// A waking day, minutes: what a day's travel is weighed as a share of (a design prior).
 const WAKING_DAY_MIN: f64 = 16.0 * 60.0;
 
+/// The home a household moving whole to a settlement will have ([`Population::home_to_come`]):
+/// the id of the household it becomes there and the site of its door, metres.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct NewHome {
+    pub(super) id: PermanentId,
+    pub(super) home: (f32, f32),
+}
+
+/// A giving-up move's arrival at a settlement (brief §9.3(b), §9.4): the home fixed on arrival,
+/// to whose door the vehicles pulled there were counted as coming, and those vehicles.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Arrival<'a> {
+    pub(super) home: NewHome,
+    pub(super) vehicles: &'a [PermanentId],
+}
+
 /// What a household's members find at a settlement: close kin living there (outside the
 /// household) and the familiarity and warmth of those they know there, summed.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-struct Draw {
-    kin: usize,
-    known: f64,
+pub(super) struct Draw {
+    pub(super) kin: usize,
+    pub(super) known: f64,
 }
 
 impl Population {
@@ -156,7 +173,7 @@ impl Population {
                 .iter()
                 .find(|d| d.0 == s.id)
                 .map_or(Draw::default(), |d| d.1);
-            let fed = k.food.map_or(0.0, |f| f64::from(f) - fed_here);
+            let fed = k.seen_food().map_or(0.0, |f| f64::from(f) - fed_here);
             let walk_h = self.walk_hours(ctx, home, s.id);
             let travel = walk_here
                 .zip(self.travel.settlement_daily_minutes(s.id))
@@ -210,54 +227,34 @@ impl Population {
             * (sat(self.raids_believed(household, home)) - sat(self.raids_believed(household, to)))
     }
 
-    /// Where a household out of food that gives up goes (ADR-0018 §3, §5): the known settlement
-    /// that draws it most, by kin and those known there and the food a member saw there against
-    /// home, if any draws it at all; else beyond the map, as before.
-    pub(super) fn refuge(&self, ctx: &Ctx, household: PermanentId) -> Option<PermanentId> {
-        let home = self.household(household)?.settlement?;
-        if self.known_places.of(household).is_empty() {
-            return None;
-        }
-        let mp = &ctx.params.moving;
-        let draws = self.draws(ctx, household);
-        let fed_here = self.fed_share(ctx, home);
-        let sat = |s: f64| s / (1.0 + s);
-        self.known_places
-            .of(household)
-            .iter()
-            .filter(|k| {
-                ctx.land
-                    .settlements
-                    .iter()
-                    .any(|s| s.id == k.settlement && s.abandoned.is_none())
-            })
-            .map(|k| {
-                let there = draws
-                    .iter()
-                    .find(|d| d.0 == k.settlement)
-                    .map_or(Draw::default(), |d| d.1);
-                let fed = k.food.map_or(0.0, |f| f64::from(f) - fed_here);
-                let pull =
-                    mp.w_kin * there.kin as f64 + mp.w_ties * sat(there.known) + mp.w_fed * fed;
-                (k.settlement, pull)
-            })
-            .filter(|&(_, pull)| pull > 0.0)
-            .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))
-            .map(|(s, _)| s)
-    }
-
     /// What `household`'s members find at each settlement: close kin living there outside the
     /// household, and those they know there.
     fn draws(&self, ctx: &Ctx, household: PermanentId) -> Vec<(PermanentId, Draw)> {
+        self.draws_toward(ctx, household, false)
+    }
+
+    /// [`Population::draws`]; with `pending`, those of a household that chose a move tonight
+    /// count as living where it is going (the giving-up brief §3.3: chain migration, its residence
+    /// changing only on arrival).
+    pub(super) fn draws_toward(
+        &self,
+        ctx: &Ctx,
+        household: PermanentId,
+        pending: bool,
+    ) -> Vec<(PermanentId, Draw)> {
         let Some(x) = self.household(household) else {
             return Vec::new();
         };
         let day = ctx.now.day_index();
         let lives_in = |q: PermanentId| {
-            self.person(q)
-                .filter(|p| p.household != household)
-                .and_then(|p| self.household(p.household))
-                .and_then(|h| h.settlement)
+            let p = self.person(q).filter(|p| p.household != household)?;
+            if pending
+                && let Some(crate::giving_up::MoveTo::Settlement(s)) =
+                    self.moves.get(&p.household).map(|m| m.to)
+            {
+                return Some(s);
+            }
+            self.household(p.household).and_then(|h| h.settlement)
         };
         let mut out: Vec<(PermanentId, Draw)> = Vec::new();
         let mut add =
@@ -346,7 +343,10 @@ impl Population {
         (sick.len() as f64 / here as f64).clamp(0.0, 1.0)
     }
 
-    /// Hours' walk from `from`'s hearth to `to`'s, at the pace people walk off trails.
+    /// Hours' walk from `from`'s hearth to `to`'s, as the straight line between them at the walking
+    /// grid's top speed (`NavParams::top_speed_ms`): a lower bound on the walk, not a route. It
+    /// reads an off-trail walk on the flat as about half as long as it is, and sees no water,
+    /// flood or detour.
     fn walk_hours(&self, ctx: &Ctx, from: PermanentId, to: PermanentId) -> f64 {
         let at = |s: PermanentId| {
             ctx.land
@@ -364,9 +364,13 @@ impl Population {
 
     /// Household `from` moves to settlement `to` (ADR-0018 §5): its people form a household there
     /// with what it holds, camped beside the hearth as a sent family, and the household they leave
-    /// is no more: its ground, home and workshop stand as a household's that left.
+    /// is no more: its ground, home and workshop stand as a household's that left, and a crop it
+    /// sowed and has not brought in is still its people's to reap ([`Population::crops_go_with`]).
+    /// A household that moves so gives up on its home for want of food (research 05-06 §1.4:
+    /// famine migration follows expected access to food): what it last saw of the food there is
+    /// that none of it was its to eat.
     pub(super) fn relocate(&mut self, ctx: &mut Ctx, from: PermanentId, to: PermanentId) {
-        self.relocate_as(ctx, from, to, ResidenceWhy::Moved);
+        self.relocate_seeing(ctx, from, to, ResidenceWhy::Moved, true, None);
     }
 
     /// What household `household` finds each settlement it knows worth over staying now: for
@@ -395,18 +399,57 @@ impl Population {
         to: PermanentId,
         why: ResidenceWhy,
     ) {
-        let now = ctx.now;
-        let Some(left) = self.household(from).and_then(|x| x.settlement) else {
-            return;
-        };
-        let Some(hearth) = ctx
+        self.relocate_seeing(ctx, from, to, why, false, None);
+    }
+
+    /// Where household `from` would live on moving whole to settlement `to`: the id of the
+    /// household it becomes, allocated now, and its home site, moved a little away from the
+    /// hearth ([`Population::new_home_site`]); none where it cannot move there (it lives in no
+    /// settlement or in `to` already, or `to` has no hearth).
+    pub(super) fn home_to_come(
+        &self,
+        ctx: &mut Ctx,
+        from: PermanentId,
+        to: PermanentId,
+    ) -> Option<NewHome> {
+        let left = self.household(from).and_then(|x| x.settlement)?;
+        let hearth = ctx
             .land
             .settlements
             .iter()
             .find(|s| s.id == to)
-            .map(|s| s.hearth_m)
-        else {
+            .map(|s| s.hearth_m)?;
+        if left == to {
+            return None;
+        }
+        let id = ctx.ids.allocate();
+        let home = self.new_home_site(ctx, hearth, Some(hearth), id);
+        Some(NewHome { id, home })
+    }
+
+    /// [`Population::relocate_as`]; a household that gives up on its home (`gave_up`) keeps of
+    /// its food that there was none for it, until a member sees it again. Given `arrival` (a
+    /// giving-up move's), it becomes the household and takes the home fixed on arrival, and of
+    /// its vehicles a way would bring, only those pulled there go (brief §9.4).
+    pub(super) fn relocate_seeing(
+        &mut self,
+        ctx: &mut Ctx,
+        from: PermanentId,
+        to: PermanentId,
+        why: ResidenceWhy,
+        gave_up: bool,
+        arrival: Option<Arrival<'_>>,
+    ) {
+        let now = ctx.now;
+        let Some(left) = self.household(from).and_then(|x| x.settlement) else {
             return;
+        };
+        let (NewHome { id, home }, vehicles) = match arrival {
+            Some(a) => (a.home, Some(a.vehicles)),
+            None => match self.home_to_come(ctx, from, to) {
+                Some(n) => (n, None),
+                None => return,
+            },
         };
         if left == to {
             return;
@@ -415,8 +458,14 @@ impl Population {
         let Some(old) = self.household(from).cloned() else {
             return;
         };
-        let id = ctx.ids.allocate();
-        let home = self.new_home_site(ctx, hearth, Some(hearth), id);
+        // What they see of the place they leave, their own household among its people. Giving
+        // up on it, they judged that what they hold, what its households could spare and its
+        // common store would not see them to their harvest: none of its food is theirs to eat.
+        let fed_left = if gave_up {
+            0.0
+        } else {
+            self.fed_share(ctx, left)
+        };
         self.insert_household(Household {
             id,
             members: Vec::new(),
@@ -424,6 +473,8 @@ impl Population {
             settlement: Some(to),
             stores: old.stores.clone(),
             stores_at: now,
+            // The wood of the dishes it skipped goes with the wood it carries (§8 21, third).
+            fuel_credit_kg: old.fuel_credit_kg,
             water_l: 0.0,
             water_at: now,
             water_use_l: 0.0,
@@ -463,13 +514,28 @@ impl Population {
         let day = now.day_index();
         self.known_places
             .learn(id, left, day, PlaceHow::Lived, None);
+        // They lived there and saw how its people ate as they left: a place they know (ADR-0018
+        // §5), with what they last saw of its food, as one they visited is.
+        self.known_places
+            .saw_on_leaving(id, left, fed_left as f32, day);
         self.leanings.remove(&from);
+        // The crops they sowed and have not brought in are still theirs to reap (research 05-06
+        // §1.4, §5.3: return, with surviving property rights), as a crop stays at a review with
+        // the household that put the work into it.
+        self.crops_go_with(ctx, from, id);
+        // Its boats and carts that a way would bring to the new home go with it (backlog D,
+        // twenty-fifth item); on a giving-up move, only those pulled there (brief §9.4).
+        self.vehicles_move(ctx, from, id, vehicles);
         // The household they leave: its workshops close and its ground and home stand empty.
         if let Some(gone) = self.take_household(from) {
             self.homes_moved += 1;
             self.flows_gone.absorb(&gone.flows);
         }
         self.hand_over_land(ctx, from, None, false);
+        // Whose what it leaves behind in the old household's name had been: its elder, who goes
+        // with it (backlog D, twenty-third item).
+        let elder = self.elder_of(id, ctx.now, ctx.params);
+        self.note_gone(ctx, from, elder);
         self.review_land(ctx, left);
         self.review_land(ctx, to);
         let people = old.members.len() as u32;
@@ -543,7 +609,7 @@ impl Population {
                     .filter(|t| lives_in(t.to) == Some(k.settlement))
                     .map(|t| t.known_at(day, &ctx.params.ties))
                     .sum();
-                let fed = k.food.map_or(0.0, |f| f64::from(f) - fed_here);
+                let fed = k.seen_food().map_or(0.0, |f| f64::from(f) - fed_here);
                 let pull = mp.w_kin * kin_there as f64 + mp.w_ties * sat(known) + mp.w_fed * fed;
                 (k.settlement, pull)
             })
@@ -586,6 +652,7 @@ impl Population {
             settlement: Some(to),
             stores: vec![0.0; ctx.catalog.goods.len()],
             stores_at: now,
+            fuel_credit_kg: 0.0,
             water_l: 0.0,
             water_at: now,
             water_use_l: 0.0,

@@ -206,6 +206,12 @@ peak_work_hours_per_day = 10.0
 field_m = 50.0                   # a new field is 50 m square, 0.25 ha (03-04 §5.1: soil patches 0.25-1 ha)
 max_walk_minutes = 30.0          # the farthest walk to a field (10-01 §2.3: 15-60 minutes one way)
 site_candidates = 24             # places looked at when marking out a new field
+# Carrying the sheaves home (content API 243; the owner's choice of 2026-11-30,
+# docs/briefs/carrying-sheaves.md): a reaped field's sheaves lie at the field until its people
+# carry them home, `household.carry_kg` of sheaf (grain and straw) a load, walked there and back,
+# and these minutes to load each at the field and set it down at home. A design prior: no report
+# gives it; it keeps a field beside the home from carrying for nothing.
+carry_load_min = 2.0
 
 [build]
 # What a household may build, among what it knows how to (ADR-0009 §1, §7): a home, a hut or a
@@ -412,6 +418,13 @@ wage_max_change = 0.05
 # Most hours of work a workshop hires between two of its weekly reviews: one person's three
 # hours a day (a tuning value).
 max_hire_hours = 21.0
+# Bounded hiring (content API 238; the owner's decisions of 2026-11-26): a household seeking field
+# work weighs at most this many distinct farm employers at a decision, its contacts (kin and ties)
+# taking at most `hire_contacts` of them, the rest employers within reach drawn afresh each day
+# (research 08-10 §5.6, 08-04: 3-8 candidate offers a search, low-confidence starting settings).
+# Provisional design settings, not historical constants (NUDGE, plan §9).
+hire_search = 8
+hire_contacts = 4
 
 [digging]
 # How people dig at a deposit the settlement knows (ADR-0010 §2). With wooden, antler and stone
@@ -479,6 +492,10 @@ n_kg_per_person_year = 1.0
 half_life_days = 365.0
 load_kg = 25.0
 spread_h_per_t = 2.0             # digging a tonne out of the heap and spreading it (tuning)
+# Sorting a heap or a tip by hand, taking out what is wanted (ADR-0044 §2): 100 kg of what lies there
+# an hour, a design prior (research 12-10 §6 found no collection or sorting productivity). Picking a
+# good yields this times its share of the heap or the tip.
+sort_kg_h = 100.0
 
 [knowledge]                      # what founders know and how people learn (ADR-0008); tuning values
 # The share of founders old enough for each technique's work who know it. Founders arrive with
@@ -610,6 +627,29 @@ acts = [
   # it (05-05 §1.2: a prestigious carer of a useless remedy can still be sought).
   { act = "tended_lived", familiarity = 0.05, warmth = 0.05, domain = "craft", good = 1.0, bad = 0.0 },
   { act = "tended_died", familiarity = 0.0, warmth = 0.0, domain = "craft", good = 0.0, bad = 1.0 },
+  # Backlog D (content API 225): hearing that another's household did not repay, or refused to
+  # repay, what a third household lent it (or that their workshop left wages unpaid) breaks their
+  # word half as heavily as failing one's own household does (08-07 §5.3: repayment observed
+  # spreads by meeting; as `took_from_others` weighs a third of `took_from_us`; a design prior).
+  { act = "defaulted_others", familiarity = 0.0, warmth = 0.0, domain = "word", good = 0.0, bad = 1.0 },
+  # Backlog D (content API 227): hearing that another's household repaid in full what a third
+  # household lent it (or that their workshop paid the wages it owed, or that they paid what they
+  # had promised as guarantor) keeps their word half as well as repaying one's own household does,
+  # as hearing of a default weighs half of suffering one (08-07 §5.3; a design prior).
+  { act = "repaid_others", familiarity = 0.0, warmth = 0.0, domain = "word", good = 0.5, bad = 0.0 },
+  # Backlog D (content API 228): the keeper of the common store seeing, or another hearing, that a
+  # household did not repay what the store lent it, or repaid it in full, weighs as word of a debt
+  # to another household does: the debtor failed or kept its word to the polity's store, not to
+  # the hearer's household (08-07 §5.3; a design prior, kept apart so content can weigh it apart).
+  { act = "defaulted_store", familiarity = 0.0, warmth = 0.0, domain = "word", good = 0.0, bad = 1.0 },
+  { act = "repaid_store", familiarity = 0.0, warmth = 0.0, domain = "word", good = 0.5, bad = 0.0 },
+  # Content API 229: a household whose people may not mend its building (too old for the build
+  # work, or not knowing its technique) asks kin or a tied neighbour, whose people mend it; the
+  # asker sees the help as it sees food given (research 11-04 §1.6: relatives or neighbours are
+  # recruited, and the help makes an obligation), the helper as it sees a gift given. Design
+  # priors, unestimated.
+  { act = "helped_mend", familiarity = 0.2, warmth = 0.1, domain = "provision", good = 1.0, bad = 0.0 },
+  { act = "gave_mend", familiarity = 0.1, warmth = 0.02, domain = "none", good = 0.0, bad = 0.0 },
 ]
 
 [standing]                       # standing and notables (ADR-0014 §3-4); tuning values
@@ -1045,6 +1085,17 @@ revisit_days = 30.0
 # another settlement worked the same place the same day; what it holds halves every
 # `use_half_life_days`, so outsiders seen years ago weigh little. A design prior.
 use_half_life_days = 180.0
+# Content API 241 (the unseen-neighbours brief, option (a); ADR-0018 §4 as amended 2026-11-30):
+# beyond `sight_m`, a settlement a household does not know yet is seen from a point along a walk
+# within `smoke_sight_m` of its hearth when the line of sight, from an eye `eye_height_m` above the
+# walker's ground to the top of its hearth smoke `smoke_height_m` above the hearth's ground, clears
+# the ground between. No source measures how far hearth smoke is seen (a loosely sourced outdoors
+# page says dense smoke marks a fire for "several kilometres in clear weather"): 3 km is a design
+# prior; 10 m for a column of hearth smoke over the roofs is a design prior with no source; 1.6 m
+# is an adult's eye. `sight_m` keeps its job for homes close by and for the map's exits.
+smoke_sight_m = 3000.0
+eye_height_m = 1.6
+smoke_height_m = 10.0
 
 [reports]                        # prices heard of elsewhere (M5b slice AP, ADR-0019 §1); design priors
 # A household knows another settlement's offers only by report: what a member saw at a seller's
@@ -1162,6 +1213,54 @@ w_raids = 3.0
 # day, as a share of a 16-hour waking day. A design prior, set as `w_fed`: members who travel an
 # hour a day more than people there count it a quarter point toward going.
 w_walk = 4.0
+
+[giving_up]                      # where a household that gives up goes (the giving-up brief, slice 1; content API 239); design priors, NUDGE in plan §9
+# A household whose hazard of leaving fires (`household.leave_*`) reconsiders at midnight among
+# staying, the settlements it knows and the exits from the map it knows (research 05-06 §5.1:
+# compare feasible plans, stay among them; emergencies screen for survival first). What it
+# believes of the share fed at a place: a prior of mean `prior_fed` and weight `prior_weight`
+# observations, and the impression it holds weighted 0.5^(age / `fed_half_life_days`), times
+# `told_share` if it was told. A plan covers its need over the horizon (the days to a first harvest
+# it could bring in there, as founding reckons it, at most a year) with what it carries beyond the
+# walk's food and, of the rest, the share fed it believes there times its access to others'
+# spare: `stranger_access` with no kin or ties, rising toward 1 with them. A plan is believed
+# viable when its coverage at the `viable_quantile` of the belief reaches `viable_coverage` (10-01
+# §2.3 forecasts at a low percentile); exits are weighed only if no internal plan is; a plan more
+# than `survival_margin` below the best one's pessimistic coverage is dropped; the rest are drawn at
+# `plan_temperature` on scores in shares of the horizon's need: coverage against staying's, plus
+# `w_support` for kin and ties there against home's and `w_safety` for raids believed against
+# home's, less `w_stake` for what its fields here should bring. A move is made only within
+# `walk_hours_day` of first light and the day's light (25 km a day on foot, 07-08 §2); members under
+# `walking_age_years`, sick, or past `collapse_depletion` of their body's reserve are carried at
+# `carried_par` (within `household.carry_kg` each carrier); a walker who would pass it by the
+# walk's end cannot go. Beyond the map is believed at `outside_fed` with weight `outside_weight`.
+prior_fed = 0.5
+prior_weight = 2.0
+fed_half_life_days = 90.0
+told_share = 0.5
+stranger_access = 0.25
+viable_quantile = 0.2
+viable_coverage = 0.5
+survival_margin = 0.25
+plan_temperature = 0.1
+# A household that reconsidered and stayed is told of once in this many days (a season).
+stayed_told_days = 120.0
+# A household reconsiders too, whatever its depletion, when its outlook is short: its food, its
+# share of others' spare and any relief, against the wait to its next harvest, covering less than
+# `outlook_short` of its need over the wait (05-06 §1.4: famine migration follows expected access
+# to food, while a household can still walk). It may do so only once in `outlook_review_days`, on
+# nights of its own keyed phase (content API 240).
+outlook_short = 0.5
+outlook_review_days = 7.0
+walk_hours_day = 8.0
+walking_age_years = 4.0
+collapse_depletion = 0.6
+outside_fed = 0.5
+outside_weight = 1.0
+w_support = 0.2
+w_safety = 0.2
+w_stake = 0.3
+carried_par = 1.2
 
 [founding]                       # founding a settlement of their own (M5a slice AO); design priors
 # At the same review, a household also weighs founding a settlement with others at a site a member
@@ -1573,3 +1672,24 @@ w_pay_cost = 2.0
 # worker's household and hires nobody until it has paid; it fails only if what it owes is unpaid
 # `wage_days` after the work (plan §9's "revisit with credit"). A design prior, unestimated.
 wage_days = 30
+
+[letting]                        # letting rooms (ADR-0040; research 08-19 §1.4, §5.2)
+# Content API 212. A household with spare sleeping floor in a roofed, finished home lets it to one
+# with no roof of its own at its asking rent: it starts from `asking_rent_food_days_per_person_month`
+# (days of the lodgers' food a person a month), moves up `step` after an offer it turned away for
+# want of room and down `step` after a review with spare floor and no lodger while households of
+# its settlement are roofless, never below 0. A household seeking a room weighs at most
+# `candidates` homes at a review (08-19 §5.2: k candidates, not every dwelling). Design priors,
+# unestimated.
+asking_rent_food_days_per_person_month = 1.0
+step = 0.1
+candidates = 8
+
+[climbing]                       # climbing to upper storeys (ADR-0042 §1; research 11-14 §1.5, §2.5)
+# Content API 214. A household's members living above the ground climb their storeys on every trip
+# out and back: `up_s_per_storey` seconds a storey up by a stair and `down_s_per_storey` down. The
+# time enters a home's design hours for the storeys its own members would sleep on, and a lodger's
+# weighing of a room for the storey its floor lies on. Design priors (11-14 §2.5: 10–20 s a storey
+# walking up), unestimated.
+up_s_per_storey = 15.0
+down_s_per_storey = 8.0

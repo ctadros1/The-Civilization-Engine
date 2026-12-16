@@ -4,12 +4,15 @@
 //! and its people work on it there by choice until its labour is done; paddling the household's
 //! boat from the bank where it is drawn up to another by the quickest way by water today, the
 //! boat drawn up where it lands; pulling the household's cart from its door to another and back
-//! by the quickest way for its wheels with what it carries (M8b slice CP); and unloading a load in
-//! transit into the household's store once the boat or cart is home. A trip afloat wears no
-//! ground and passes no crossing or gate; a cart's wears the ground as a walk does.
+//! by the quickest way for its wheels with what it carries (M8b slice CP); unloading a load in
+//! transit into the household's store once the boat or cart is home; and fetching home a boat or
+//! cart of the household's that stands away, one an heir took where it stood in another
+//! settlement among them (backlog D, ninth item). A trip afloat wears no ground and passes no
+//! crossing or gate; a cart's wears the ground as a walk does.
 
 use super::*;
 use crate::decide::BoatFacts;
+use crate::history::TakenUp;
 use crate::traffic;
 use civ_land::boats::Boat;
 
@@ -102,15 +105,15 @@ impl Population {
         let Some(p) = self.people.get(h) else {
             return false;
         };
-        let (household, pos, who) = (p.household, p.pos, p.id);
+        let (household, pos, who, target) = (p.household, p.pos, p.id, p.act.target);
         let here = cell_of(ctx.map, pos) as u32;
-        let Some(v) = ctx
+        let Some((cart, v)) = ctx
             .land
             .carts
             .list
             .iter()
             .find(|c| c.owner == household && c.at == here && c.made())
-            .and_then(|c| ctx.catalog.vehicles.get(usize::from(c.vehicle)))
+            .and_then(|c| Some((c.id, ctx.catalog.vehicles.get(usize::from(c.vehicle))?)))
         else {
             return false;
         };
@@ -122,11 +125,31 @@ impl Population {
             .map(|c| c.stores.iter().sum::<f64>())
             .sum();
         let wheels = v.wheels(load, params.nav.tobler_ms(0.0));
-        let Some((route, _)) = ctx.land.cart_way(ctx.map, &wheels, pos, to) else {
+        let Some((route, legs_s)) = ctx.land.cart_way(ctx.map, &wheels, pos, to) else {
             return false;
         };
         let Some(leg_v) = wheels.speed(wheels.trail_c, 0.0) else {
             return false;
+        };
+        // A motor cart fetched home is driven, burning the fuel the drive takes, where its
+        // household holds it (backlog D, ninth item's "Not yet"; the twenty-fifth item's rule).
+        // A trip to a seller's door burns its own at the door (M11b, second part).
+        let drive = if target == Target::Boat(cart) {
+            match v.trip_fuel(&ctx.catalog.goods, (route.seconds + legs_s) / 60.0) {
+                Some((f, kg)) => {
+                    let held = self
+                        .household(household)
+                        .and_then(|x| x.stores.get(f).copied())
+                        .unwrap_or(0.0);
+                    if held + 1e-9 < kg {
+                        return false;
+                    }
+                    Some((f, kg))
+                }
+                None => None,
+            }
+        } else {
+            None
         };
         let centre = |c: u32| cell_centre(ctx.map, c as usize);
         let apart = |a: (f32, f32), b: (f32, f32)| f64::from((a.0 - b.0).hypot(a.1 - b.1));
@@ -190,6 +213,9 @@ impl Population {
             }
         }
         let duration = (total_s / 60.0).ceil().max(1.0);
+        if let Some((f, kg)) = drive {
+            self.burn_engine_fuel(&ctx.catalog.goods, household, f, kg);
+        }
         let Some(p) = self.people.get_mut(h) else {
             return false;
         };
@@ -480,23 +506,372 @@ impl Population {
             .activities
             .iter()
             .find(|a| a.behavior == Behavior::Boat)?;
-        let (vehicle, def) = ctx.catalog.vehicles.iter().enumerate().find(|(_, d)| {
-            d.mode == crate::params::VehicleMode::Boat
-                && d.technique
-                    .is_none_or(|t| self.household_knows(&hh.members, t))
-                && d.tool.is_none_or(|t| {
-                    stores.get(t).copied().unwrap_or(0.0) >= crate::decide::MIN_TOOL
-                })
-        })?;
-        let params = ctx.params;
-        let pace = params.nav.tobler_ms(0.0) * params.nav.offtrail_factor;
-        let within = (f64::from(work.max_walk_minutes) * 60.0 * pace)
-            .min(f64::from(super::market::LANDING_WALK_M)) as f32;
+        let boats = || {
+            ctx.catalog
+                .vehicles
+                .iter()
+                .enumerate()
+                .filter(|(_, d)| d.mode == crate::params::VehicleMode::Boat)
+        };
+        let (vehicle, def) = boats()
+            .find(|(i, _)| self.could_make(ctx, hh, stores, *i))
+            // Or a made one nobody is left to take, where it could use it (§8 23, seventh).
+            .or_else(|| {
+                boats().find(|(i, _)| !self.nobodys_usable(ctx, hh.id, *i, true).is_empty())
+            })?;
+        let within = Self::bank_reach_m(ctx, work);
         let (rivers, hull) = (&ctx.land.rivers, def.hull());
         let (hyd, q) = (&ctx.land.floodplain.reaches, &ctx.land.reach_discharges);
         let bank =
             rivers.nearest_bank(hh.home, within, |c| rivers.floats(ctx.map, c, hyd, q, hull))?;
         Some(BoatItCouldMake { vehicle, bank })
+    }
+
+    /// How far from home a household draws its boat up, metres: the walk the work on one
+    /// (`work`) allows, off the trail, and never beyond a landing's walk.
+    fn bank_reach_m(ctx: &Ctx, work: &ActivityDef) -> f32 {
+        let params = ctx.params;
+        let pace = params.nav.tobler_ms(0.0) * params.nav.offtrail_factor;
+        (f64::from(work.max_walk_minutes) * 60.0 * pace)
+            .min(f64::from(super::market::LANDING_WALK_M)) as f32
+    }
+
+    /// The way boat or cart `v` could be brought today to a home at `home` (backlog D, ninth item):
+    /// a boat paddled by the quickest way by water to the bank nearest home where the water
+    /// carries it, within where a household draws one up, and walked up from there; a cart, not a
+    /// motor cart, pulled empty to the door by the quickest way for its wheels. The bank it would
+    /// be drawn up at (none for a cart) and the seconds; none where no way is open today.
+    pub(super) fn way_home(ctx: &Ctx, home: (f32, f32), v: &Boat) -> Option<(Option<u32>, f64)> {
+        let (map, land) = (ctx.map, &*ctx.land);
+        let def = ctx.catalog.vehicles.get(usize::from(v.vehicle))?;
+        let walk = ctx.params.nav.tobler_ms(0.0).max(1e-6);
+        match def.mode {
+            crate::params::VehicleMode::Boat => {
+                let within = ctx
+                    .catalog
+                    .activities
+                    .iter()
+                    .find(|a| a.behavior == Behavior::Boat)
+                    .map_or(super::market::LANDING_WALK_M, |w| {
+                        Self::bank_reach_m(ctx, w)
+                    });
+                let (rivers, hull) = (&land.rivers, def.hull());
+                let (hyd, q) = (&land.floodplain.reaches, &land.reach_discharges);
+                let bank = rivers.nearest_bank(home, within, |c| {
+                    c != v.at && rivers.floats(map, c, hyd, q, hull)
+                })?;
+                let route = rivers.route(
+                    hyd,
+                    q,
+                    hull,
+                    &rivers.boarding(map, v.at),
+                    &rivers.boarding(map, bank),
+                )?;
+                let at = rivers.centre(bank);
+                let up_s = f64::from((at.0 - home.0).hypot(at.1 - home.1)) / walk;
+                Some((Some(bank), route.seconds + up_s))
+            }
+            crate::params::VehicleMode::Cart if def.engine.is_none() => {
+                let at = cell_centre(map, v.at as usize);
+                let (route, legs_s) = land.cart_way(map, &def.wheels(0.0, walk), at, home)?;
+                Some((None, route.seconds + legs_s))
+            }
+            _ => None,
+        }
+    }
+
+    /// The drive of motor cart `v` to a door at `home` today (backlog D, twenty-fifth item's rule;
+    /// M11b, second part): along the quickest way for its wheels, empty, its seconds and the fuel
+    /// the trip burns, by good and kilograms; none for a cart without an engine or where no way
+    /// for its wheels runs.
+    pub(super) fn drive_home(ctx: &Ctx, home: (f32, f32), v: &Boat) -> Option<(f64, (usize, f64))> {
+        let def = ctx.catalog.vehicles.get(usize::from(v.vehicle))?;
+        def.engine?;
+        let walk = ctx.params.nav.tobler_ms(0.0).max(1e-6);
+        let at = cell_centre(ctx.map, v.at as usize);
+        let (route, legs_s) = ctx
+            .land
+            .cart_way(ctx.map, &def.wheels(0.0, walk), at, home)?;
+        let seconds = route.seconds + legs_s;
+        let fuel = def.trip_fuel(&ctx.catalog.goods, seconds / 60.0)?;
+        Some((seconds, fuel))
+    }
+
+    /// The made boat or cart of household `hh` that `me` could fetch home today, if any (backlog
+    /// D, ninth item): a boat drawn up beyond where the household draws one up, paddled to the
+    /// bank nearest home where the water carries it, by today's quickest way by water; or a cart
+    /// standing away from the door, pulled home empty by today's quickest way for its wheels, or a
+    /// motor cart driven home so where the household holds the fuel the drive burns, that fuel
+    /// paid for at the household's own cost of it (backlog D, ninth item's "Not yet"; one it
+    /// cannot put a figure on is not driven). Either is walked to from home (`field_key`'s
+    /// walk). None after dark, while another of the household is fetching or the vehicle is in
+    /// use on a trip, or where no way is open; of two, the one worth more beyond its trip. Its
+    /// worth is the walking it saves over the life it has left, at its household's reckoning,
+    /// and never less than the making of another for that life (one given whole was reckoned to
+    /// save nothing).
+    pub(super) fn vehicle_fetch_facts(
+        &self,
+        ctx: &Ctx,
+        hh: &Household,
+        me: PermanentId,
+        field_key: PermanentId,
+        dark: bool,
+    ) -> Option<crate::decide::VehicleFetch> {
+        if dark {
+            return None;
+        }
+        let catalog = ctx.catalog;
+        catalog
+            .activities
+            .iter()
+            .find(|a| a.behavior == Behavior::Fetch)?;
+        let (map, land) = (ctx.map, &*ctx.land);
+        let rivers = &land.rivers;
+        let door = cell_of(map, hh.home) as u32;
+        let within = catalog
+            .activities
+            .iter()
+            .find(|a| a.behavior == Behavior::Boat)
+            .map_or(super::market::LANDING_WALK_M, |w| {
+                Self::bank_reach_m(ctx, w)
+            });
+        let apart = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).hypot(a.1 - b.1);
+        let vehicle = |v: &Boat| catalog.vehicles.get(usize::from(v.vehicle));
+        let boat = land
+            .boats
+            .made_of(hh.id)
+            .find(|b| apart(hh.home, rivers.centre(b.at)) > within);
+        let fuel_held =
+            |(f, kg): (usize, f64)| hh.stores.get(f).copied().unwrap_or(0.0) + 1e-9 >= kg;
+        let cart = land.carts.made_of(hh.id).find(|c| {
+            c.at != door
+                && vehicle(c).is_some_and(|v| {
+                    v.mode == crate::params::VehicleMode::Cart
+                        && (v.engine.is_none()
+                            || Self::drive_home(ctx, hh.home, c).is_some_and(|d| fuel_held(d.1)))
+                })
+        });
+        if boat.is_none() && cart.is_none() {
+            return None;
+        }
+        // One of a household fetches at a time, and not a boat or cart someone has out.
+        let (mut paddling, mut hauling) = (false, false);
+        for q in hh
+            .members
+            .iter()
+            .filter(|&&m| m != me)
+            .filter_map(|&m| self.person(m))
+        {
+            if catalog
+                .activities
+                .get(q.act.def as usize)
+                .is_some_and(|a| a.behavior == Behavior::Fetch)
+            {
+                return None;
+            }
+            for s in q.act.steps.iter().skip(usize::from(q.act.step)) {
+                paddling |= matches!(s, Step::Paddle { .. });
+                hauling |= matches!(s, Step::Haul { .. });
+            }
+        }
+        let reach = &self.homes.get(&field_key)?.reach;
+        let worth = |v: &Boat, def: &crate::params::VehicleDef| {
+            (f64::from(v.saves_h_year) * def.life_years).max(def.labour_h)
+                * (1.0 - f64::from(v.wear)).max(0.0)
+        };
+        let fetch = |v: &Boat, at: (f32, f32)| {
+            let def = vehicle(v)?;
+            let (bank, back_s, fuel_h) = if def.engine.is_some() {
+                let (back_s, (f, kg)) = Self::drive_home(ctx, hh.home, v)?;
+                let costs = self.own_costs_of(ctx, hh);
+                let fuel_h = kg * super::gas::fuel_hours(&catalog.goods, &costs, f)?;
+                (None, back_s, fuel_h)
+            } else {
+                let (bank, back_s) = Self::way_home(ctx, hh.home, v)?;
+                (bank, back_s, 0.0)
+            };
+            let there_s = f64::from(reach.seconds_to(v.at as usize)?);
+            Some(crate::decide::VehicleFetch {
+                vehicle: v.id,
+                at,
+                bank,
+                door: hh.home,
+                trip_min: (there_s + back_s) / 60.0,
+                worth_h: worth(v, def),
+                fuel_h,
+            })
+        };
+        let by_water = boat
+            .filter(|_| !paddling)
+            .and_then(|b| fetch(b, rivers.centre(b.at)));
+        let by_wheels = cart
+            .filter(|_| !hauling)
+            .and_then(|c| fetch(c, cell_centre(map, c.at as usize)));
+        let net = |v: &crate::decide::VehicleFetch| v.worth_h - v.trip_min / 60.0 - v.fuel_h;
+        match (by_water, by_wheels) {
+            (Some(a), Some(b)) => Some(if net(&b) > net(&a) { b } else { a }),
+            (a, b) => a.or(b),
+        }
+    }
+
+    /// The drive of motor cart `cart` to household `household`'s door today, as
+    /// [`Self::drive_home`] finds it: its seconds, the fuel by good and its kilograms: for tests.
+    #[doc(hidden)]
+    pub fn drive_home_for_tests(
+        &self,
+        ctx: &Ctx,
+        household: PermanentId,
+        cart: PermanentId,
+    ) -> Option<(f64, usize, f64)> {
+        let home = self.household(household)?.home;
+        let v = ctx.land.carts.list.iter().find(|c| c.id == cart)?;
+        Self::drive_home(ctx, home, v).map(|(s, (f, kg))| (s, f, kg))
+    }
+
+    /// The boat or cart someone `person` could fetch home today, as their decision would weigh it:
+    /// its id, the trip's minutes, its worth and a motor cart's fuel, hours: for tests.
+    #[doc(hidden)]
+    pub fn vehicle_fetch_for_tests(
+        &mut self,
+        ctx: &Ctx,
+        person: PermanentId,
+    ) -> Option<(PermanentId, f64, f64, f64)> {
+        let hh = self
+            .person(person)
+            .and_then(|p| self.household(p.household))?
+            .clone();
+        let (key, _) = self.walking_field_of(ctx, (hh.id, hh.settlement, hh.home));
+        self.vehicle_fetch_facts(ctx, &hh, person, key, false)
+            .map(|v| (v.vehicle, v.trip_min, v.worth_h, v.fuel_h))
+    }
+
+    /// The walk a fetch allows from home, metres, at an off-trail pace (backlog D, ninth item):
+    /// how far off a boat or cart may stand for someone to fetch it home; 0 without fetching in
+    /// the content.
+    fn fetch_range_m(ctx: &Ctx) -> f64 {
+        let params = ctx.params;
+        ctx.catalog
+            .activities
+            .iter()
+            .find(|a| a.behavior == Behavior::Fetch)
+            .map_or(0.0, |a| {
+                f64::from(a.max_walk_minutes)
+                    * 60.0
+                    * params.nav.tobler_ms(0.0)
+                    * params.nav.offtrail_factor
+            })
+    }
+
+    /// The boat or cart of vehicle `vehicle` that nobody is left to take which household
+    /// `household`, finding one would save it `saves_h_year` hours of walking a year, would take
+    /// up rather than make its own, if any (backlog D, eleventh item; research 08-09 §1.2: what
+    /// nobody holds any more is taken up, as ground is at a regime's review). Nobody is left to
+    /// take it when the household it belongs to is no more: none was left to inherit it, or its
+    /// heir lives elsewhere and could not bring it, or it was still being made. It must stand
+    /// where the household could use it as its own: a boat within where it draws one up, a cart
+    /// at its door or, being made, within the walk its work allows; or, made, where a fetch would
+    /// bring it home today ([`Population::way_home`]) within a fetch's walk. Its worth is the
+    /// walking it saves over the life it has left less the work left on it, at the household's
+    /// reckoning, and it is taken where that is no less than making a new one would keep (whose
+    /// material it also spares); of several, the one worth most.
+    pub(super) fn nobodys_vehicle(
+        &self,
+        ctx: &Ctx,
+        household: PermanentId,
+        vehicle: usize,
+        saves_h_year: f32,
+        made_only: bool,
+    ) -> Option<PermanentId> {
+        let def = ctx.catalog.vehicles.get(vehicle)?;
+        let life_h = f64::from(saves_h_year) * def.life_years;
+        let new_net = life_h - def.labour_h;
+        let mut best: Option<(f64, PermanentId)> = None;
+        for v in self.nobodys_usable(ctx, household, vehicle, made_only) {
+            let net = life_h * (1.0 - f64::from(v.wear)).max(0.0)
+                - f64::from(v.labour_h - v.work_h).max(0.0);
+            if net + 1e-9 >= new_net
+                && best.is_none_or(|(b, id)| net > b || (net == b && v.id < id))
+            {
+                best = Some((net, v.id));
+            }
+        }
+        best.map(|(_, id)| id)
+    }
+
+    /// The boats or carts of vehicle `vehicle` nobody is left to take that household `household`
+    /// could use as its own where they stand ([`Self::nobodys_vehicle`]'s rule), made ones only
+    /// where `made_only` (a household that could not finish one).
+    fn nobodys_usable<'a>(
+        &self,
+        ctx: &'a Ctx,
+        household: PermanentId,
+        vehicle: usize,
+        made_only: bool,
+    ) -> Vec<&'a Boat> {
+        let Some(def) = ctx.catalog.vehicles.get(vehicle) else {
+            return Vec::new();
+        };
+        let Some(home) = self.household(household).map(|x| x.home) else {
+            return Vec::new();
+        };
+        let (map, land) = (ctx.map, &*ctx.land);
+        let cart = def.mode == crate::params::VehicleMode::Cart;
+        let list = if cart { &land.carts } else { &land.boats };
+        let pace = ctx.params.nav.tobler_ms(0.0).max(1e-6);
+        let cart_walk_m = ctx
+            .catalog
+            .activities
+            .iter()
+            .find(|a| a.behavior == Behavior::Cart)
+            .map_or(0.0, |a| f64::from(a.max_walk_minutes) * 60.0 * pace);
+        let boat_reach_m = ctx
+            .catalog
+            .activities
+            .iter()
+            .find(|a| a.behavior == Behavior::Boat)
+            .map_or(0.0, |w| f64::from(Self::bank_reach_m(ctx, w)));
+        let range_m = Self::fetch_range_m(ctx);
+        let door = cell_of(map, home) as u32;
+        let mut found = Vec::new();
+        for v in list.list.iter().filter(|v| {
+            usize::from(v.vehicle) == vehicle
+                && self.household(v.owner).is_none()
+                && (!made_only || v.made())
+        }) {
+            let at = if cart {
+                cell_centre(map, v.at as usize)
+            } else {
+                land.rivers.centre(v.at)
+            };
+            let off_m = f64::from((at.0 - home.0).hypot(at.1 - home.1));
+            // Brought home today, within a fetch's walk.
+            let brought = || off_m <= range_m && Self::way_home(ctx, home, v).is_some();
+            let usable = if cart {
+                // At its door, or brought there: made, or once made where it is worked on.
+                v.at == door || ((v.made() || off_m <= cart_walk_m) && brought())
+            } else {
+                // Where it draws one up, or, made, brought there.
+                off_m <= boat_reach_m || (v.made() && brought())
+            };
+            if usable {
+                found.push(v);
+            }
+        }
+        found
+    }
+
+    /// Whether household `hh`, holding `stores`, could make a boat or cart of vehicle `vehicle`
+    /// itself: someone of it knows its technique and it holds its tool, and, a cart, its timber
+    /// (M8b slices CO and CP).
+    fn could_make(&self, ctx: &Ctx, hh: &Household, stores: &[f64], vehicle: usize) -> bool {
+        let Some(d) = ctx.catalog.vehicles.get(vehicle) else {
+            return false;
+        };
+        let held = |g: usize| stores.get(g).copied().unwrap_or(0.0);
+        d.technique
+            .is_none_or(|t| self.household_knows(&hh.members, t))
+            && d.tool.is_none_or(|t| held(t) >= crate::decide::MIN_TOOL)
+            && (d.mode != crate::params::VehicleMode::Cart || held(d.good) >= d.material_kg)
     }
 
     /// The cart household `hh`, holding `stores`, could make, if any (M8b slice CP, third part):
@@ -518,19 +893,49 @@ impl Population {
         {
             return None;
         }
-        let held = |g: usize| stores.get(g).copied().unwrap_or(0.0);
-        ctx.catalog.vehicles.iter().position(|d| {
-            d.mode == crate::params::VehicleMode::Cart
-                && d.technique
-                    .is_none_or(|t| self.household_knows(&hh.members, t))
-                && d.tool.is_none_or(|t| held(t) >= crate::decide::MIN_TOOL)
-                && held(d.good) >= d.material_kg
-        })
+        let carts = || {
+            ctx.catalog
+                .vehicles
+                .iter()
+                .enumerate()
+                .filter(|(_, d)| d.mode == crate::params::VehicleMode::Cart)
+                .map(|(i, _)| i)
+        };
+        carts()
+            .find(|&i| self.could_make(ctx, hh, stores, i))
+            // Or one it could not make, a made one nobody is left to take standing where it
+            // could use it (§8 23, seventh; backlog D, eleventh item's "Not yet"); not a motor
+            // cart, whose fuel is weighed by other rules.
+            .or_else(|| {
+                carts().find(|&i| {
+                    ctx.catalog.vehicles[i].engine.is_none()
+                        && !self.nobodys_usable(ctx, hh.id, i, true).is_empty()
+                })
+            })
+    }
+
+    /// The cart and the boat household `household` would weigh its errands by, as planning one
+    /// finds them ([`Self::cart_it_could_make`], [`Self::boat_it_could_make`]): for tests.
+    #[doc(hidden)]
+    pub fn vehicles_it_could_have_for_tests(
+        &self,
+        ctx: &Ctx,
+        household: PermanentId,
+    ) -> (Option<usize>, Option<usize>) {
+        let Some(hh) = self.household(household) else {
+            return (None, None);
+        };
+        let stores = stores_now(hh, ctx.now, ctx.params, &ctx.catalog.goods);
+        (
+            self.cart_it_could_make(ctx, hh, &stores),
+            self.boat_it_could_make(ctx, hh, &stores).map(|b| b.vehicle),
+        )
     }
 
     /// The households that found, planning an errand, that a boat would save them more walking
     /// over its life than making it takes begin one where they meant to (M8b slice CO, third
-    /// part), unless they have one by now.
+    /// part), unless they have one by now, or take up one of that vehicle nobody is left to take
+    /// ([`Population::nobodys_vehicle`], backlog D, eleventh item), with what work was done on it.
     pub(super) fn begin_boats(&mut self, ctx: &mut Ctx) {
         let day = ctx.now.day_index();
         for (household, vehicle, bank, saves_h_year) in std::mem::take(&mut self.boat_wishes) {
@@ -546,6 +951,39 @@ impl Population {
             if list.of(household).next().is_some()
                 || f64::from(saves_h_year) * def.life_years <= def.labour_h
             {
+                continue;
+            }
+            // One nobody is left to take, standing where it could use it, is taken up instead
+            // where that keeps it as much (backlog D, eleventh item); by a household that could
+            // not make one, only a made one, which it could not finish otherwise (§8 23,
+            // seventh).
+            let can = self.household(household).is_some_and(|x| {
+                let stores = stores_now(x, ctx.now, ctx.params, &ctx.catalog.goods);
+                self.could_make(ctx, x, &stores, vehicle)
+            });
+            // Not a motor cart, by one that could not make it: its fuel is weighed by other
+            // rules, as the weighing of its errands has it.
+            let taken = if !can && def.engine.is_some() {
+                None
+            } else {
+                self.nobodys_vehicle(ctx, household, vehicle, saves_h_year, !can)
+            };
+            if let Some(v) = taken {
+                let list = if cart {
+                    &mut ctx.land.carts
+                } else {
+                    &mut ctx.land.boats
+                };
+                let taken = list.list.iter_mut().find(|b| b.id == v).map(|b| {
+                    let was = b.owner;
+                    b.owner = household;
+                    b.saves_h_year = saves_h_year;
+                    (b.clone(), was)
+                });
+                list.changed();
+                if let Some((b, was)) = taken {
+                    self.tell_taken_up(ctx, household, &b, cart, was);
+                }
                 continue;
             }
             // A cart's timber comes out of the household's store as it is begun (M8b slice CP,
@@ -582,6 +1020,82 @@ impl Population {
             });
             list.changed();
         }
+    }
+
+    /// The chronicle tells that household `household` took up `b`, a boat or (`cart`) a cart
+    /// nobody was left to take (backlog D, seventeenth item): its elder, what it took up, made or
+    /// half made with the work done on it, and where it stands, metres from its home (a boat) or
+    /// its door (a cart), placed there. Told once, at the taking up: a household holding one
+    /// takes up no other. Whose it had been (`was`, the household no more) is said where it is kept
+    /// (backlog D, twenty-third item).
+    fn tell_taken_up(
+        &mut self,
+        ctx: &Ctx,
+        household: PermanentId,
+        b: &Boat,
+        cart: bool,
+        was: PermanentId,
+    ) {
+        let Some(def) = ctx.catalog.vehicles.get(usize::from(b.vehicle)) else {
+            return;
+        };
+        let Some(home) = self.household(household).map(|x| x.home) else {
+            return;
+        };
+        let settlement = self.household(household).and_then(|x| x.settlement);
+        let elder = self.elder_of(household, ctx.now, ctx.params);
+        let at = if cart {
+            cell_centre(ctx.map, b.at as usize)
+        } else {
+            ctx.land.rivers.centre(b.at)
+        };
+        let made = b.made();
+        let off_m = (at.0 - home.0).hypot(at.1 - home.1);
+        let place = if cart {
+            if b.at == cell_of(ctx.map, home) as u32 {
+                "at its door".to_owned()
+            } else {
+                format!("{off_m:.0} m from its door")
+            }
+        } else {
+            format!("on the bank {off_m:.0} m from its home")
+        };
+        let state = match (made, cart) {
+            (true, false) => format!("made and drawn up {place}"),
+            (true, true) => format!("made and standing {place}"),
+            (false, _) => format!(
+                "half made {place}: {:.0} of its {:.0} hours' work were done",
+                b.work_h, b.labour_h
+            ),
+        };
+        let what = match (cart, made) {
+            (false, true) => TakenUp::Boat,
+            (false, false) => TakenUp::BoatHalfMade,
+            (true, true) => TakenUp::Cart,
+            (true, false) => TakenUp::CartHalfMade,
+        };
+        let who = elder.map_or_else(
+            || "A household".to_owned(),
+            |e| format!("{}'s household", self.name_of(e)),
+        );
+        self.chronicle_push(
+            ctx.now,
+            ChronicleKind::VehicleTakenUp,
+            elder.into_iter().collect(),
+            settlement,
+            Some(at),
+            f64::from(what as u8),
+            match self.had_been(was) {
+                had if had.is_empty() => format!(
+                    "{who} took up a {} nobody was left to take, {state}.",
+                    def.name.to_lowercase()
+                ),
+                had => format!(
+                    "{who} took up a {}{had}, which nobody was left to take, {state}.",
+                    def.name.to_lowercase()
+                ),
+            },
+        );
     }
 
     /// The boat household `x` is making, if its bank is within reach of home (`field_key`'s
@@ -761,6 +1275,128 @@ impl Population {
         self.chronicle_push(now, kind, vec![who], settlement, Some(at), 0.0, sentence);
     }
 
+    /// Household `from` is no more and its people joined household `to` (backlog D, third item):
+    /// what it had in transit passes to `to`, as its store does, and, where `to` lives in the
+    /// settlement `from` lived in (`near`), so do its boats and carts, made or being made. A boat
+    /// stays drawn up where it is; a cart standing at `from`'s door (`door`) is wheeled to `to`'s,
+    /// where a household's cart is used and made, as its store is carried there. Where `to` lives
+    /// in another settlement (the ninth item), its made boats and carts pass too, standing where
+    /// they are until someone of `to` fetches them ([`Population::vehicle_fetch_facts`]), so long
+    /// as they stand within the walk a fetch allows of `to`'s home and a way would bring them
+    /// there today ([`Population::way_home`]): an heir does not make its own while it holds one,
+    /// so one it could not bring and one being made stay where they stand, `from`'s, as before. A
+    /// motor cart passes so where `to` holds the fuel its drive home burns ([`Self::drive_home`],
+    /// the twenty-fifth item's rule; backlog D, ninth item's "Not yet"). A wagon passes with the
+    /// line it runs on ([`Population::lines_pass`]).
+    pub(super) fn vehicles_pass(
+        &mut self,
+        ctx: &mut Ctx,
+        (from, to): (PermanentId, PermanentId),
+        near: bool,
+        door: u32,
+    ) {
+        for c in self.consignments.iter_mut().filter(|c| c.owner == from) {
+            c.owner = to;
+        }
+        let Some(home) = self.household(to).map(|x| x.home) else {
+            return;
+        };
+        let new_door = cell_of(ctx.map, home) as u32;
+        // How far off a fetch may find it: the walk a fetch allows, at an off-trail pace.
+        let range_m = Self::fetch_range_m(ctx);
+        let within = |at: (f32, f32)| f64::from((at.0 - home.0).hypot(at.1 - home.1)) <= range_m;
+        // A made one of another settlement passes where it stands within that walk and a way
+        // brings it home today.
+        let held = |g: usize| {
+            self.household(to)
+                .map_or(0.0, |x| x.stores.get(g).copied().unwrap_or(0.0))
+        };
+        let fetchable = |v: &Boat, at: (f32, f32)| {
+            v.made()
+                && within(at)
+                && (Self::way_home(&*ctx, home, v).is_some()
+                    || Self::drive_home(&*ctx, home, v)
+                        .is_some_and(|(_, (f, kg))| held(f) + 1e-9 >= kg))
+        };
+        let boats: Vec<bool> = ctx
+            .land
+            .boats
+            .list
+            .iter()
+            .map(|b| b.owner == from && (near || fetchable(b, ctx.land.rivers.centre(b.at))))
+            .collect();
+        // A motor cart's drive home is fuel `to` must hold besides the drives of those before it,
+        // as moving reckons it ([`Self::vehicles_move`]).
+        let mut fuel_left: Vec<(usize, f64)> = Vec::new();
+        let mut carts: Vec<bool> = Vec::with_capacity(ctx.land.carts.list.len());
+        for c in &ctx.land.carts.list {
+            if c.owner != from {
+                carts.push(false);
+                continue;
+            }
+            if near {
+                carts.push(true);
+                continue;
+            }
+            let at = cell_centre(ctx.map, c.at as usize);
+            let drive = Self::drive_home(&*ctx, home, c).filter(|_| {
+                c.made()
+                    && within(at)
+                    && ctx
+                        .catalog
+                        .vehicles
+                        .get(usize::from(c.vehicle))
+                        .is_some_and(|v| v.engine.is_some())
+            });
+            let Some((_, (f, kg))) = drive else {
+                carts.push(fetchable(c, at));
+                continue;
+            };
+            let spent = fuel_left.iter().find(|x| x.0 == f).map_or(0.0, |x| x.1);
+            let goes = held(f) - spent + 1e-9 >= kg;
+            if goes {
+                match fuel_left.iter_mut().find(|x| x.0 == f) {
+                    Some(x) => x.1 += kg,
+                    None => fuel_left.push((f, kg)),
+                }
+            }
+            carts.push(goes);
+        }
+        let land = &mut *ctx.land;
+        if boats.contains(&true) {
+            for (b, _) in land.boats.list.iter_mut().zip(&boats).filter(|x| *x.1) {
+                b.owner = to;
+            }
+            land.boats.changed();
+        }
+        if carts.contains(&true) {
+            for (c, _) in land.carts.list.iter_mut().zip(&carts).filter(|x| *x.1) {
+                c.owner = to;
+                if near && c.at == door {
+                    c.at = new_door;
+                }
+            }
+            land.carts.changed();
+        }
+    }
+
+    /// Household `household` finds a boat or cart of vehicle `vehicle` would save it
+    /// `saves_h_year` hours of walking a year, to be made at cell `at`, and begins it or takes one
+    /// up (backlog D, eleventh item): for tests.
+    #[doc(hidden)]
+    pub fn begin_vehicle_for_tests(
+        &mut self,
+        ctx: &mut Ctx,
+        household: PermanentId,
+        vehicle: usize,
+        at: u32,
+        saves_h_year: f32,
+    ) {
+        self.boat_wishes
+            .push((household, vehicle, at, saves_h_year));
+        self.begin_boats(ctx);
+    }
+
     /// `hours` of work by the first of household `household` on the boat, cart, wagon or engine
     /// `boat` it is making: for tests.
     #[doc(hidden)]
@@ -781,5 +1417,229 @@ impl Population {
             return;
         };
         self.boat_work(ctx, (h, who), household, boat, hours);
+    }
+}
+
+impl Population {
+    /// Whether anything stands in household `household`'s name: a boat, cart, wagon or engine,
+    /// or a stretch of a way it keeps.
+    fn holds_anything(ctx: &Ctx, household: PermanentId) -> bool {
+        let land = &*ctx.land;
+        land.boats.list.iter().any(|b| b.owner == household)
+            || land.carts.list.iter().any(|b| b.owner == household)
+            || land.wagons.list.iter().any(|b| b.owner == household)
+            || land.ways.list.iter().any(|w| {
+                w.segments
+                    .iter()
+                    .any(|s| s.keeper == civ_land::ways::Keeper::Household(household))
+            })
+    }
+
+    /// Household `household` is no more (backlog D, twenty-third item): where anything stands
+    /// in its name, `who` is kept as the person whose household it was, so that the chronicle can
+    /// say whose a boat, cart or line taken up had been. Nothing without `who`, or with nothing in
+    /// its name; the first record is kept.
+    pub(super) fn note_gone(
+        &mut self,
+        ctx: &Ctx,
+        household: PermanentId,
+        who: Option<PermanentId>,
+    ) {
+        let Some(who) = who else {
+            return;
+        };
+        if self.household(household).is_some() || !Self::holds_anything(ctx, household) {
+            return;
+        }
+        self.keep_whose(household, who);
+    }
+
+    /// Keeps `who` as the person whose household `household` was, unless one is kept already.
+    pub(super) fn keep_whose(&mut self, household: PermanentId, who: PermanentId) {
+        if let Err(i) = self
+            .gone_households
+            .binary_search_by_key(&household, |g| g.0)
+        {
+            self.gone_households.insert(i, (household, who));
+        }
+    }
+
+    /// Forgets whose household `household` was where nothing is left in its name, or it is a
+    /// household still.
+    pub(super) fn forget_unheld(&mut self, ctx: &Ctx, household: PermanentId) {
+        if self.household(household).is_some() || !Self::holds_anything(ctx, household) {
+            self.gone_households.retain(|g| g.0 != household);
+        }
+    }
+
+    /// The person whose household household `household`, no more, had been, if kept.
+    pub(super) fn whose_household(&self, household: PermanentId) -> Option<PermanentId> {
+        self.gone_households
+            .binary_search_by_key(&household, |g| g.0)
+            .ok()
+            .map(|i| self.gone_households[i].1)
+    }
+
+    /// Words for whose household `household` had been: " that had been Bo's household's", or
+    /// nothing where nobody is kept.
+    pub(super) fn had_been(&self, household: PermanentId) -> String {
+        self.whose_household(household)
+            .map(|p| format!(" that had been {}'s household's", self.name_of(p)))
+            .unwrap_or_default()
+    }
+
+    /// Each month, a household no more with nothing left in its name is forgotten (backlog D,
+    /// twenty-third item).
+    pub(super) fn gone_households_month(&mut self, ctx: &Ctx) {
+        if self.gone_households.is_empty() {
+            return;
+        }
+        self.gone_households
+            .retain(|&(h, _)| Self::holds_anything(ctx, h));
+    }
+
+    /// A household no more, `household`, is kept as `who`'s: for tests.
+    #[doc(hidden)]
+    pub fn note_gone_for_tests(&mut self, ctx: &mut Ctx, household: PermanentId, who: PermanentId) {
+        self.note_gone(ctx, household, Some(who));
+    }
+
+    /// The month's forgetting of households no more with nothing in their name: for tests.
+    #[doc(hidden)]
+    pub fn gone_households_month_for_tests(&mut self, ctx: &mut Ctx) {
+        self.gone_households_month(ctx);
+    }
+}
+
+/// A boat or cart going with a household that moves (backlog D, twenty-fifth item): which list,
+/// its index there, the cell it goes to, and a motor cart's fuel to burn, by good and kilograms.
+struct Going {
+    cart: bool,
+    index: usize,
+    to: u32,
+    fuel: Option<(usize, f64)>,
+}
+
+impl Population {
+    /// Household `from` moved whole to another settlement and is household `to` now, at its new
+    /// home (backlog D, twenty-fifth item): its made boats and carts that a way would bring there
+    /// today go with it, as an heir's are brought home ([`Population::way_home`]): a boat paddled
+    /// to the bank nearest its new home where the water carries it, a cart pulled empty to its new
+    /// door; and a motor cart driven to its new door along the quickest way for its wheels where
+    /// the household holds the fuel the trip burns, which it burns there (M11b, second part: a
+    /// household without a trip's fuel cannot take it). One being made, one no way would bring
+    /// and a wagon on its rails stay where they stand, in the old household's name. Given `only`
+    /// (a giving-up move's vehicles pulled or driven there, brief §9.4), no other goes. Returns
+    /// how many went.
+    pub(super) fn vehicles_move(
+        &mut self,
+        ctx: &mut Ctx,
+        from: PermanentId,
+        to: PermanentId,
+        only: Option<&[PermanentId]>,
+    ) -> usize {
+        let may = |id: PermanentId| only.is_none_or(|o| o.contains(&id));
+        let Some(home) = self.household(to).map(|x| x.home) else {
+            return 0;
+        };
+        let (map, catalog) = (ctx.map, ctx.catalog);
+        let door = cell_of(map, home) as u32;
+        let mut going: Vec<Going> = Vec::new();
+        for (i, b) in ctx.land.boats.list.iter().enumerate() {
+            if b.owner != from || !b.made() || !may(b.id) {
+                continue;
+            }
+            if let Some((Some(bank), _)) = Self::way_home(ctx, home, b) {
+                going.push(Going {
+                    cart: false,
+                    index: i,
+                    to: bank,
+                    fuel: None,
+                });
+            }
+        }
+        let held = |g: usize| {
+            self.household(to)
+                .map_or(0.0, |x| x.stores.get(g).copied().unwrap_or(0.0))
+        };
+        let mut fuel_left: Vec<(usize, f64)> = Vec::new();
+        for (i, c) in ctx.land.carts.list.iter().enumerate() {
+            if c.owner != from || !c.made() || !may(c.id) {
+                continue;
+            }
+            let Some(def) = catalog.vehicles.get(usize::from(c.vehicle)) else {
+                continue;
+            };
+            if def.engine.is_none() {
+                if Self::way_home(ctx, home, c).is_some() {
+                    going.push(Going {
+                        cart: true,
+                        index: i,
+                        to: door,
+                        fuel: None,
+                    });
+                }
+                continue;
+            }
+            let Some((_, (fuel, kg))) = Self::drive_home(ctx, home, c) else {
+                continue;
+            };
+            // One driven on a giving-up move had this drive's fuel kept for it on arrival (to
+            // this door, brief §9.4; §8 29, second item), so the same test holds for it.
+            let spent = fuel_left.iter().find(|f| f.0 == fuel).map_or(0.0, |f| f.1);
+            if held(fuel) - spent + 1e-9 < kg {
+                continue;
+            }
+            match fuel_left.iter_mut().find(|f| f.0 == fuel) {
+                Some(f) => f.1 += kg,
+                None => fuel_left.push((fuel, kg)),
+            }
+            going.push(Going {
+                cart: true,
+                index: i,
+                to: door,
+                fuel: Some((fuel, kg)),
+            });
+        }
+        if going.is_empty() {
+            return 0;
+        }
+        let (mut boats, mut carts) = (false, false);
+        for g in &going {
+            let v = if g.cart {
+                carts = true;
+                &mut ctx.land.carts.list[g.index]
+            } else {
+                boats = true;
+                &mut ctx.land.boats.list[g.index]
+            };
+            v.owner = to;
+            v.at = g.to;
+        }
+        if boats {
+            ctx.land.boats.changed();
+        }
+        if carts {
+            ctx.land.carts.changed();
+        }
+        for g in &going {
+            if let Some((f, kg)) = g.fuel {
+                self.burn_engine_fuel(&catalog.goods, to, f, kg);
+            }
+        }
+        self.changed(to);
+        going.len()
+    }
+
+    /// Household `from`, moved whole, is household `to` now: its vehicles that can go there go
+    /// with it, as moving does: for tests. How many went.
+    #[doc(hidden)]
+    pub fn vehicles_move_for_tests(
+        &mut self,
+        ctx: &mut Ctx,
+        from: PermanentId,
+        to: PermanentId,
+    ) -> usize {
+        self.vehicles_move(ctx, from, to, None)
     }
 }

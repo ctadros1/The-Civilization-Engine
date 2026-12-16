@@ -179,6 +179,15 @@ fn a_polity_taken_in_decides_no_more_and_its_people_are_the_takers_members() {
     assert_eq!(lines.get(pi).ended(), Some(""));
     let closed = lines.get(qi).ended().expect("ended");
     assert!(closed.starts_with("taken in by"), "{closed}");
+    // The settlement taken in by id, the one its words name after the seat (wire 1.120); the
+    // polity taken in held none.
+    let held: Vec<u64> = lines.get(pi).held().expect("held").iter().collect();
+    assert_eq!(held, vec![b.get()]);
+    assert!(
+        ours[1].starts_with(&format!("{}, ", sim.land().settlements[1].name)),
+        "{ours:?}"
+    );
+    assert_eq!(lines.get(qi).held().map_or(0, |h| h.len()), 0);
 
     // Days on, no polity is founded for the settlement taken in, and only the taker reviews.
     let laws_before = sim.people().polities[qi].laws.len();

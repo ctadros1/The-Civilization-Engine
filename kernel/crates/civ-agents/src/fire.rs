@@ -20,6 +20,9 @@
 //!   face, `char_mm_first_hour` in the first hour on a curve that slows as the char deepens. Char
 //!   is loss of section (11-08 §2.5: about 0.6 mm/min over the first hour; a 200 mm member exposed
 //!   on four faces keeps a 128 mm core).
+//! - **Bare steel softens** (M11e, third part; ADR-0037 §5). A member whose material has a
+//!   `burnt_keeps` does not char; once its building has burnt out it keeps that share of its
+//!   strength (11-14 §2.1: about 0.4 of yield at 600 °C), a share of its quality.
 //!
 //! - **Fires start where fire is used** (slice BD; ADR-0022 §3). A household's hearth, lit while
 //!   any of its people is awake at home and banked otherwise, and a fire worked at home (baking,
@@ -259,6 +262,13 @@ impl FireParams {
         }
         let reference = self.reference_moisture.clamp(0.0, x * 0.99);
         Some(catch_kw * (1.0 - reference / x) / (1.0 - moisture.max(0.0) / x))
+    }
+
+    /// Whether exposed fuel holding `moisture` of its dry mass can catch at all: below
+    /// `extinction_moisture`, by the same rule as [`Self::threshold`] (wire 1.122: the observer's
+    /// "too damp to catch").
+    pub fn catches_at(&self, moisture: f64) -> bool {
+        self.threshold(1.0, moisture).is_some()
     }
 
     /// The chance a covering whose exposure is `store` against its threshold `threshold` catches
@@ -891,6 +901,10 @@ pub(crate) mod tests {
         assert!(p.threshold(10.0, 0.25).expect("catches") > 15.0);
         assert_eq!(p.threshold(10.0, 0.4), None);
         assert_eq!(p.threshold(0.0, 0.1), None);
+        // Fuel catches below the moisture of extinction and not at or above it.
+        let x = p.extinction_moisture;
+        assert!(p.catches_at(0.0) && p.catches_at(x - 0.01));
+        assert!(!p.catches_at(x) && !p.catches_at(x + 0.01) && !p.catches_at(f64::NAN));
         // Dryness scales an ignition hazard the other way: 1 at the reference, more for drier
         // fuel, none at the moisture of extinction.
         assert!((p.ignition_scale(r) - 1.0).abs() < 1e-12);

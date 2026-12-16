@@ -455,12 +455,37 @@ pub fn errand_words(sim: &Sim, household: PermanentId) -> String {
         1 => "yesterday".to_owned(),
         n => format!("{n} days ago"),
     };
-    format!(
+    let mut out = format!(
         "Their household means to fetch {} from {} at {} to sell at home; planned {when}",
         amount(d, f64::from(e.units)),
         seller_name(sim, e.seller),
         place_name(sim, Some(e.market))
-    )
+    );
+    // Riding a road line's motor cart there and back (M11b, third part).
+    if let Some(r) = e.by_ride
+        && let Some(l) = sim.land.runs.roads.iter().find(|l| l.id == r.line)
+    {
+        let keeper = super::ways::keeper(sim, civ_land::ways::Keeper::Household(l.operator));
+        out.push_str(&format!(
+            ", riding {}'s motor cart there and back",
+            keeper.trim_end_matches("'s household")
+        ));
+    }
+    // Asked by wire what is offered there first (M11c).
+    if let Some(t) = sim
+        .people
+        .reports
+        .telegrams
+        .get(&household)
+        .filter(|t| t.market == e.market)
+    {
+        let office = super::ways::keeper(sim, civ_land::ways::Keeper::Household(t.near));
+        out.push_str(&format!(
+            "; waiting on an answer by telegraph, asked at {}'s office",
+            office.trim_end_matches("'s household")
+        ));
+    }
+    out
 }
 
 /// A market in words: its money if it has one, or how far it is from one.
@@ -918,6 +943,8 @@ mod tests {
             power: None,
             light: None,
             holder: None,
+            telegraph: None,
+            lift: None,
             money: None,
             id: format!("core:good/{}", name.to_lowercase()),
             name: name.into(),
@@ -926,6 +953,7 @@ mod tests {
             half_life_days: 0.0,
             sheltered_half_life_days: 0.0,
             eaten: Eaten::Never,
+            cook_wood_kg: 0.0,
             shared: false,
             reserve_for: None,
             tool: tool.then_some(ToolDef {
@@ -934,6 +962,7 @@ mod tests {
                 fixed: false,
                 serves: None,
                 crew: 1,
+                scrap: None,
             }),
             timber: None,
             store: None,

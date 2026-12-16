@@ -11,15 +11,17 @@
 //! that means to pay gives what it can spare of the good each day; short at the due day it asks
 //! for time, which the creditor grants by its regard. Paid in full, the lender's elder notes that
 //! its word was kept; refused, or unpaid when the days of grace run out, the creditor's household
-//! notes that it was not, and the creditor takes the pledge: the guarantor pays what it can spare
-//! of the good and the debtor owes it that in turn; a field pledged is worked by the creditor on
-//! the regime's lease, from the day it lies between crops, until the crop the creditor keeps of it
-//! has paid what is left, and then goes back.
+//! notes that it was not; either way word of it goes about from the creditor's people (backlog
+//! D). Failed, the creditor takes the pledge: the guarantor pays what it can spare of the good,
+//! and the debtor owes it that in turn; a field pledged is worked by the creditor on the regime's
+//! lease, from the day it lies between crops, until the crop the creditor keeps of it has paid
+//! what is left, and then goes back.
 
 use super::*;
 use crate::credit::{Claim, Pledge, Standing, default_chance, pay_points, terms};
 use crate::crime::logistic;
 use crate::ties::Act;
+use crate::word::ClaimKind;
 
 /// Purpose tag for a debtor's answer at a loan's due day.
 pub const PURPOSE_LOAN_ANSWER: u64 = 0x6c6f_616e_616e_7377; // "loanansw"
@@ -148,7 +150,16 @@ impl Population {
                 continue;
             }
             let to_harvest = crate::farm::days_to_harvest(crop, fields, day);
-            let want = need_day * to_harvest - held;
+            // Short of seed at the window, beyond its grain: the seed is asked for as well, in the
+            // crop's grain (brief `seed-for-sowing` §3 B).
+            let seed_short = self.seed_short_kg(ctx, id, day);
+            let grain_kcal = goods.get(crop.good).map_or(0.0, |g| g.kcal_per_kg);
+            let food_want = need_day * to_harvest - held;
+            let want = if seed_short > 0.0 {
+                food_want.max(0.0) + seed_short * grain_kcal
+            } else {
+                food_want
+            };
             if want < cp.least_days * need_day {
                 continue;
             }
@@ -205,6 +216,13 @@ impl Population {
                         usize::from(c.good),
                         spare / goods[usize::from(c.good)].kcal_per_kg,
                     )),
+                    // Seed is lent in the crop's grain, as far as the lender holds it.
+                    None if seed_short > 0.0 => self
+                        .household(lender)
+                        .map(|h| stores_now(h, now, params, goods))
+                        .and_then(|st| st.get(crop.good).copied())
+                        .filter(|&kg| kg > 1e-6)
+                        .map(|kg| (crop.good, kg)),
                     None => self.richest_food(ctx, lender),
                 };
                 let Some((good, kg_held)) = lent_in else {
@@ -489,6 +507,10 @@ impl Population {
                 if let (Some(a), Some(b)) = elders {
                     self.note_tie(ctx, a, b, Act::Repaid, 1.0, 0.0);
                 }
+                // And word of it goes about, as of a default (backlog D).
+                if let Some(b) = elders.1 {
+                    self.debt_word(ctx, ClaimKind::Repaid, c.id, b, day);
+                }
                 continue;
             }
             // Short: it asks for time once for each due day, granted by the creditor's regard.
@@ -573,7 +595,7 @@ impl Population {
 
     /// Wages workshop claim `i` owes, due: the workshop pays what it holds of the good, its owners
     /// what they can spare besides, for they answer for what it owes; unpaid then, it fails, and
-    /// the worker's household notes it of the owners' elder.
+    /// the worker's household notes it of the owners' elder, and word of it goes about.
     fn repay_wages(&mut self, ctx: &Ctx, i: usize) {
         let (now, params) = (ctx.now, ctx.params);
         let c = self.order.credit.claims[i].clone();
@@ -612,6 +634,9 @@ impl Population {
             if let (Some(a), Some(b)) = elders {
                 self.note_tie(ctx, a, b, Act::Repaid, 1.0, 0.0);
             }
+            if let Some(b) = elders.1 {
+                self.debt_word(ctx, ClaimKind::Repaid, c.id, b, now.day_index());
+            }
             return;
         }
         self.order.credit.claims[i].standing = Standing::Defaulted;
@@ -623,6 +648,8 @@ impl Population {
             for m in members {
                 self.note_tie(ctx, m, b, Act::Defaulted, 1.0, 0.0);
             }
+            // And word of it goes about (backlog D).
+            self.default_word(ctx, c.id, b, now.day_index());
         }
         if open {
             self.close_firm(ctx, c.debtor, crate::firm::Exit::Failure);
@@ -820,6 +847,29 @@ impl Population {
         }
     }
 
+    /// The debt a finding imposed for loan `id` was paid in full by a debtor that meant to pay
+    /// (backlog D, the tenth item's "Not yet"): its default is set right, and told as a loan
+    /// repaid is: the creditor's elder notes it of the debtor's elder, and word of it goes about
+    /// beside the word of its default. What was taken from the debtor by force is not its word
+    /// kept, and is not told so (the caller pays it only when the debtor paid it).
+    pub(super) fn imposed_debt_paid(&mut self, ctx: &Ctx, id: u32) {
+        let (now, params) = (ctx.now, ctx.params);
+        let Some(c) = self.order.credit.claims.iter().find(|c| c.id == id) else {
+            return;
+        };
+        let (creditor, debtor) = (c.creditor, c.debtor);
+        let elders = (
+            self.elder_of(creditor, now, params),
+            self.elder_of(debtor, now, params),
+        );
+        if let (Some(a), Some(b)) = elders {
+            self.note_tie(ctx, a, b, Act::Repaid, 1.0, 0.0);
+        }
+        if let Some(b) = elders.1 {
+            self.debt_word(ctx, ClaimKind::Repaid, id, b, now.day_index());
+        }
+    }
+
     /// `kcal` of food paid on debt imposed for loan `id` (M7d slice CB): paid on the loan, in its
     /// good.
     pub(super) fn paid_on_loan(&mut self, ctx: &Ctx, id: u32, kcal: f64) {
@@ -889,8 +939,9 @@ impl Population {
     }
 
     /// Loan `i` failed today (refused, or unpaid when grace ran out): the creditor's household
-    /// notes it of the debtor's elder, and the creditor takes the pledge: the guarantor is called
-    /// on now; a field is taken when it lies between crops ([`Self::pledged_fields`]).
+    /// notes it of the debtor's elder, and word of it goes about ([`Self::default_word`]); and the
+    /// creditor takes the pledge: the guarantor is called on now, and word of what it pays, or
+    /// that it could pay nothing, goes about too; a field is taken when it lies between crops ([`Self::pledged_fields`]).
     fn loan_failed(&mut self, ctx: &Ctx, i: usize, day: i64) {
         let (now, params) = (ctx.now, ctx.params);
         let c = self.order.credit.claims[i].clone();
@@ -902,6 +953,7 @@ impl Population {
             for m in members {
                 self.note_tie(ctx, m, b, Act::Defaulted, 1.0, 0.0);
             }
+            self.default_word(ctx, c.id, b, day);
         }
         // A keeper's debtor of a loan in its notes defaulted: its settlement hears of it (M10d
         // slice EI, second part).
@@ -921,6 +973,19 @@ impl Population {
         let pay = c.left().min(self.can_give(ctx, g, good));
         self.order.credit.claims[i].taken = Some(day);
         if !self.pay_loan(ctx, g, c.creditor, good, pay) {
+            // It could pay nothing: its word failed as the debtor's did. The creditor's household
+            // notes it of the guarantor's elder, and word of it goes about (backlog D, the tenth
+            // item's "Not yet").
+            if let Some(b) = self.elder_of(g, now, params) {
+                let members = self
+                    .household(c.creditor)
+                    .map(|x| x.members.clone())
+                    .unwrap_or_default();
+                for m in members {
+                    self.note_tie(ctx, m, b, Act::Defaulted, 1.0, 0.0);
+                }
+                self.debt_word(ctx, ClaimKind::GuarantorFailed, c.id, b, day);
+            }
             return;
         }
         let claim = &mut self.order.credit.claims[i];
@@ -953,12 +1018,13 @@ impl Population {
             by_guarantor: 0.0,
             recourse: Some(c.id),
         });
-        // The creditor saw the guarantor keep its word.
-        if let (Some(a), Some(b)) = (
-            self.elder_of(c.creditor, now, params),
-            self.elder_of(g, now, params),
-        ) {
+        // The creditor saw the guarantor keep its word, and word of it goes about (backlog D).
+        let guarantor = self.elder_of(g, now, params);
+        if let (Some(a), Some(b)) = (self.elder_of(c.creditor, now, params), guarantor) {
             self.note_tie(ctx, a, b, Act::Repaid, 1.0, 0.0);
+        }
+        if let Some(b) = guarantor {
+            self.debt_word(ctx, ClaimKind::GuarantorPaid, c.id, b, day);
         }
     }
 

@@ -39,7 +39,11 @@ pub const SIZE: u32 = 768;
 /// The calendar year the runs live: each fixture is saved on its first of January.
 pub const RUN_YEAR: i64 = 3;
 /// Runs in each mode from each fixture.
-pub const RUNS: usize = 5;
+/// Ten since 2026-11-01 (PROJECT_PLAN §9): five could not tell a few percent apart from one high
+/// sample at the coast's spread of the Gini of goods. Twenty since 2026-12-04: at ten, one run in
+/// which a household lent away its harvest's spare (a loan is goods out of its stores) moved the
+/// coast's mean past its tolerance.
+pub const RUNS: usize = 20;
 /// Detailed runs from each fixture when calibrating.
 pub const CALIBRATION_RUNS: usize = 8;
 /// Standard errors of the difference of two means of [`RUNS`] runs each, at the Detailed spread,
@@ -110,7 +114,7 @@ pub const AGGREGATES: [Aggregate; 10] = [
     },
     Aggregate {
         name: "gini",
-        what: "Gini of goods of the largest settlement at the year's end",
+        what: "Gini of worth (goods and claims) of the largest settlement at the year's end",
         tolerance: 0.08,
     },
 ];
@@ -381,12 +385,27 @@ fn aggregates(sim: &Sim) -> Vec<f64> {
                 .sum::<f64>()
         })
         .sum();
+    // The Gini of worth, goods and claims, at the year's end (the instant the year's measures are
+    // recorded): a loan moves goods without changing either household's worth, so which household
+    // lends, the common store or a neighbour, does not decide it (PROJECT_PLAN §9, 2026-12-04).
     let gini = people
-        .wealth_years
-        .iter()
-        .filter(|w| w.year == RUN_YEAR)
-        .max_by_key(|w| w.spread.people)
-        .map_or(0.0, |w| w.spread.gini_goods);
+        .wealth_by_settlement(
+            &rules.catalog,
+            &rules.people,
+            &rules.land,
+            sim.land(),
+            sim.now(),
+        )
+        .into_iter()
+        .max_by_key(|(s, _)| s.people)
+        .map_or(0.0, |(_, households)| {
+            let per_head: Vec<(f64, f64)> = households
+                .iter()
+                .filter(|h| h.members > 0)
+                .map(|h| (h.worth_h() / f64::from(h.members), f64::from(h.members)))
+                .collect();
+            civ_agents::wealth::gini(&per_head)
+        });
     let per = |x: f64, n: usize| if n > 0 { x / n as f64 } else { 0.0 };
     vec![
         living as f64,
@@ -458,11 +477,16 @@ pub fn run_gate(
     } else {
         RUNS
     };
+    // A household-resolved world draws nothing a tie-break stream orders (plan §8 33, twelfth:
+    // Gate C's twenty household runs of a fixture were identical figure for figure, homelab run
+    // 47410629990), so Gate C lives its compared side once a fixture; its spread is then 0, as
+    // twenty identical runs gave. Gate B's Accelerated runs do differ by stream and keep them all.
+    let compared_each = if options.household { 1 } else { runs_each };
     let mut jobs = Vec::new();
     for f in 0..fixtures.len() {
         for k in 0..runs_each {
             jobs.push((f, false, k as u64 + 1));
-            if !options.calibrate {
+            if !options.calibrate && k < compared_each {
                 jobs.push((f, true, k as u64 + 1));
             }
         }
@@ -625,6 +649,141 @@ pub fn print(report: &Report) {
         println!(
             "{} FAILED",
             if report.household { "Gate C" } else { "Gate B" }
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use civ_agents::credit::{Claim, Standing};
+
+    /// The twenty-eighth coverage pass (plan §9, 2026-12-04): Gate B's inequality aggregate is
+    /// the Gini of worth per head, goods and claims, of the largest settlement's households, each
+    /// weighed by its members; so a loan, moving goods from one household to another and a
+    /// matching claim back, leaves it as it was, while the Gini of goods moves.
+    #[test]
+    fn gate_bs_gini_is_of_worth_per_head_and_a_loan_leaves_it_as_it_was() {
+        let root = civ_content::find_content_root(Path::new(env!("CARGO_MANIFEST_DIR")))
+            .expect("content/ is above the crate");
+        let content = civ_content::load(&root).registry.expect("content loads");
+        let mut sim = Sim::create_for_tests(
+            &NewWorld {
+                name: "Worth".into(),
+                seed: 1,
+                preset_id: FIXTURES[0].0.to_owned(),
+                size_cells: 512,
+                band_size: 45,
+                // A smaller band beside it: the largest settlement is the one measured.
+                neighbours: vec![30],
+                neighbours_known: true,
+                regime_id: String::new(),
+            },
+            &content,
+            [9; 16],
+        )
+        .expect("world");
+        let rules = sim.rules();
+        let settlements = sim.people().wealth_by_settlement(
+            &rules.catalog,
+            &rules.people,
+            &rules.land,
+            sim.land(),
+            sim.now(),
+        );
+        assert!(
+            settlements.len() >= 2
+                && settlements.iter().map(|(s, _)| s.people).min()
+                    < settlements.iter().map(|(s, _)| s.people).max(),
+            "two settlements of different sizes"
+        );
+        let measured = |sim: &Sim| {
+            let rules = sim.rules();
+            sim.people()
+                .wealth_by_settlement(
+                    &rules.catalog,
+                    &rules.people,
+                    &rules.land,
+                    sim.land(),
+                    sim.now(),
+                )
+                .into_iter()
+                .max_by_key(|(s, _)| s.people)
+                .expect("a settlement")
+        };
+        let (spread, households) = measured(&sim);
+        assert!(households.len() >= 2, "{} households", households.len());
+        let per_head: Vec<(f64, f64)> = households
+            .iter()
+            .map(|h| {
+                let n = f64::from(h.members);
+                ((h.goods_h + h.claims_h).max(0.0) / n, n)
+            })
+            .collect();
+        let before = aggregates(&sim)[9];
+        assert!(before > 0.0, "{before}");
+        assert!(
+            (before - civ_agents::wealth::gini(&per_head)).abs() < 1e-12,
+            "{before} against {per_head:?}"
+        );
+        // The richest lends half of the good it holds most of to the poorest.
+        let richest = households
+            .iter()
+            .max_by(|a, b| a.goods_h.total_cmp(&b.goods_h))
+            .expect("a household")
+            .household;
+        let poorest = households
+            .iter()
+            .min_by(|a, b| a.goods_h.total_cmp(&b.goods_h))
+            .expect("a household")
+            .household;
+        let now = sim.now();
+        let pop = sim.people_mut_for_tests();
+        let stores = &pop.household(richest).expect("the lender").stores;
+        let (good, kg) = stores
+            .iter()
+            .enumerate()
+            .max_by(|a, b| a.1.total_cmp(b.1))
+            .map(|(g, &kg)| (g, kg / 2.0))
+            .expect("goods");
+        assert!(kg > 1.0, "{kg} kg");
+        for (_, x) in pop.households.iter_mut() {
+            if x.id == richest {
+                x.stores[good] -= kg;
+            } else if x.id == poorest {
+                x.stores[good] += kg;
+            }
+        }
+        pop.order.credit.claims.push(Claim {
+            id: 1,
+            creditor: richest,
+            debtor: poorest,
+            good: u16::try_from(good).expect("few goods"),
+            lent: kg as f32,
+            owed: kg as f32,
+            paid: 0.0,
+            made: now.day_index(),
+            due: now.day_index() + 100,
+            standing: Standing::Open,
+            witnesses: [richest, richest],
+            pledge: None,
+            answer: None,
+            asks: 0,
+            extensions: 0,
+            taken: None,
+            by_guarantor: 0.0,
+            recourse: None,
+        });
+        let after = aggregates(&sim)[9];
+        assert!(
+            (after - before).abs() < 1e-6,
+            "{before} before the loan, {after} after"
+        );
+        let goods_after = measured(&sim).0.gini_goods;
+        assert!(
+            (goods_after - spread.gini_goods).abs() > 1e-3,
+            "the Gini of goods moves: {} to {goods_after}",
+            spread.gini_goods
         );
     }
 }

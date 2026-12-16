@@ -89,12 +89,28 @@ pub struct PlacesParams {
     /// Days over which what a household holds of the places its people work, and of the outsiders
     /// it saw there, halves (M5c slice AT; content API 59).
     pub use_half_life_days: f64,
+    /// Metres from a settlement's hearth within which a walk's point sees its hearth smoke and
+    /// roofs, if the ground between does not rise above the line of sight (the unseen-neighbours
+    /// brief, option (a); content API 241). A design prior.
+    pub smoke_sight_m: f32,
+    /// Metres above the ground of the walker's eye, where the line of sight starts.
+    pub eye_height_m: f32,
+    /// Metres above the hearth's ground of the top of its smoke, where the line of sight ends. A
+    /// design prior with no source.
+    pub smoke_height_m: f32,
 }
+
+/// Cells between the points along a walk from which the line of sight to a settlement not yet
+/// known is tried (the unseen-neighbours brief: a walk is sampled every few cells).
+pub const SIGHT_SAMPLE_CELLS: f32 = 4.0;
 
 impl PlacesParams {
     /// The core content's values (`content/core/people/early_farmers.toml`), for tests.
     pub fn core() -> Self {
         PlacesParams {
+            smoke_sight_m: 3000.0,
+            eye_height_m: 1.6,
+            smoke_height_m: 10.0,
             sight_m: 500.0,
             share_told: 0.15,
             w_kin: 6.0,
@@ -122,6 +138,76 @@ impl PlacesParams {
     }
 }
 
+/// How a household came by its impression of a place's food (schema 221). Codes are part of
+/// saves: append only.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FoodHow {
+    /// A member saw it there.
+    #[default]
+    Seen = 0,
+    /// Someone at the hearth told a member of it, as their household had it.
+    Told = 1,
+}
+
+impl FoodHow {
+    /// Its number in saves.
+    pub fn code(self) -> u8 {
+        self as u8
+    }
+
+    /// The way a number in a save stands for.
+    pub fn from_code(code: u8) -> Option<FoodHow> {
+        match code {
+            0 => Some(FoodHow::Seen),
+            1 => Some(FoodHow::Told),
+            _ => None,
+        }
+    }
+}
+
+/// How a household came to know an exit from the map (schema 221; brief §3.5, §9.6(a)). Codes
+/// are part of saves: append only.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExitHow {
+    /// A member's walk came within sight of the map's edge there.
+    Walked = 0,
+    /// It came into the valley there (a sent family or a wave).
+    CameBy = 1,
+    /// Someone at the hearth told a member of it.
+    Told = 2,
+}
+
+impl ExitHow {
+    /// Every way, in code order.
+    pub const ALL: [ExitHow; 3] = [ExitHow::Walked, ExitHow::CameBy, ExitHow::Told];
+
+    /// Its number in saves.
+    pub fn code(self) -> u8 {
+        self as u8
+    }
+
+    /// The way a number in a save stands for.
+    pub fn from_code(code: u8) -> Option<ExitHow> {
+        Self::ALL.get(usize::from(code)).copied()
+    }
+}
+
+/// A way off the map a household knows: a cell on the map's edge (brief §3.5: an actual
+/// connection known through what the household holds, never because a route could reach an
+/// edge).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KnownExit {
+    /// The edge cell.
+    pub cell: u32,
+    /// How it first came to be known.
+    pub how: ExitHow,
+    /// Who told of it, if anyone.
+    pub from: Option<PermanentId>,
+    /// The days it was first and last known.
+    pub first: i64,
+    pub last: i64,
+}
+
 /// A place a household knows.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct KnownPlace {
@@ -140,6 +226,20 @@ pub struct KnownPlace {
     pub food: Option<f32>,
     /// The day a member was last there (slice AM, visits).
     pub visited: Option<i64>,
+    /// The day of the impression in `food`: when a member saw it, or when the teller's household
+    /// did (schema 221).
+    pub food_day: Option<i64>,
+    /// How the impression in `food` came (schema 221).
+    pub food_how: FoodHow,
+}
+
+impl KnownPlace {
+    /// What a member last saw of its food there, if anything: word of it is left out. Ordinary
+    /// moving and raids weigh only this, as before impressions travelled by word (the giving-up
+    /// brief §3.3 adds word for the giving-up belief alone).
+    pub fn seen_food(&self) -> Option<f32> {
+        self.food.filter(|_| self.food_how == FoodHow::Seen)
+    }
 }
 
 /// Every household's known places, each household's in settlement order.
@@ -147,6 +247,9 @@ pub struct KnownPlace {
 pub struct Places {
     /// By household.
     pub known: BTreeMap<PermanentId, Vec<KnownPlace>>,
+    /// The exits from the map each household knows, by household, each in cell order (schema
+    /// 221).
+    pub exits: BTreeMap<PermanentId, Vec<KnownExit>>,
 }
 
 impl Places {
@@ -190,6 +293,8 @@ impl Places {
                         last: day,
                         food: None,
                         visited: None,
+                        food_day: None,
+                        food_how: FoodHow::Seen,
                     },
                 );
                 true
@@ -212,13 +317,114 @@ impl Places {
             list[i].visited = Some(day);
             if let Some(fed) = fed {
                 list[i].food = Some(fed.clamp(0.0, 1.0));
+                list[i].food_day = Some(day);
+                list[i].food_how = FoodHow::Seen;
             }
         }
     }
 
+    /// `household`'s members saw, as they left `settlement` where they lived, that a share `fed`
+    /// of its people were not going hungry: what they last saw of its food, as a visit would
+    /// leave it (it is not a visit).
+    pub fn saw_on_leaving(
+        &mut self,
+        household: PermanentId,
+        settlement: PermanentId,
+        fed: f32,
+        day: i64,
+    ) {
+        if let Some(list) = self.known.get_mut(&household)
+            && let Ok(i) = list.binary_search_by_key(&settlement, |k| k.settlement)
+        {
+            list[i].food = Some(fed.clamp(0.0, 1.0));
+            list[i].food_day = Some(day);
+            list[i].food_how = FoodHow::Seen;
+        }
+    }
+
+    /// A member of `household` was told, by someone whose household saw it on `day`, that a share
+    /// `fed` of `settlement`'s people were not going hungry (brief §3.3): held as told, with its
+    /// original date, unless the household holds a newer impression.
+    pub fn hear_food(
+        &mut self,
+        household: PermanentId,
+        settlement: PermanentId,
+        fed: f32,
+        day: i64,
+    ) {
+        // Word never replaces what a member saw: only an empty or an older told impression
+        // gives way to it.
+        if let Some(list) = self.known.get_mut(&household)
+            && let Ok(i) = list.binary_search_by_key(&settlement, |k| k.settlement)
+            && (list[i].food.is_none()
+                || (list[i].food_how == FoodHow::Told && list[i].food_day.is_none_or(|d| d < day)))
+        {
+            list[i].food = Some(fed.clamp(0.0, 1.0));
+            list[i].food_day = Some(day);
+            list[i].food_how = FoodHow::Told;
+        }
+    }
+
+    /// The exits `household` knows, in cell order.
+    pub fn exits_of(&self, household: PermanentId) -> &[KnownExit] {
+        self.exits.get(&household).map_or(&[], Vec::as_slice)
+    }
+
+    /// Whether `household` knows an exit within `radius` cells of edge cell `cell` on a map
+    /// `width` cells wide.
+    pub fn knows_exit_near(
+        &self,
+        household: PermanentId,
+        cell: u32,
+        width: u32,
+        radius: u32,
+    ) -> bool {
+        self.exits_of(household)
+            .iter()
+            .any(|e| cells_within(e.cell, cell, width, radius))
+    }
+
+    /// `household` learns of an exit at edge cell `cell` on `day`, `how`, from `from`: one known
+    /// within `radius` cells (on a map `width` cells wide) is only known as of `day` too. Whether
+    /// it is new to them.
+    #[allow(clippy::too_many_arguments)]
+    pub fn learn_exit(
+        &mut self,
+        household: PermanentId,
+        cell: u32,
+        day: i64,
+        how: ExitHow,
+        from: Option<PermanentId>,
+        width: u32,
+        radius: u32,
+    ) -> bool {
+        let list = self.exits.entry(household).or_default();
+        if let Some(e) = list
+            .iter_mut()
+            .find(|e| cells_within(e.cell, cell, width, radius))
+        {
+            e.last = e.last.max(day);
+            return false;
+        }
+        let at = list.partition_point(|e| e.cell < cell);
+        list.insert(
+            at,
+            KnownExit {
+                cell,
+                how,
+                from,
+                first: day,
+                last: day,
+            },
+        );
+        true
+    }
+
     /// People of `from` came to live in `to`: `to` knows what they knew, but its own settlement
-    /// `home`. A place both knew keeps `to`'s record, known as of the later day.
+    /// `home`. A place both knew keeps `to`'s record, known as of the later day; the exits they knew
+    /// come too ([`Places::bring_exits`]).
     pub fn bring(&mut self, from: PermanentId, to: PermanentId, home: Option<PermanentId>) {
+        self.bring_exits(from, to);
         let brought: Vec<KnownPlace> = self
             .of(from)
             .iter()
@@ -240,9 +446,26 @@ impl Places {
         }
     }
 
+    /// People of `from` came to live in `to`: `to` knows the exits they knew, one both knew at the
+    /// same cell keeping `to`'s record, known as of the later day.
+    pub fn bring_exits(&mut self, from: PermanentId, to: PermanentId) {
+        let brought: Vec<KnownExit> = self.exits_of(from).to_vec();
+        if brought.is_empty() {
+            return;
+        }
+        let list = self.exits.entry(to).or_default();
+        for e in brought {
+            match list.binary_search_by_key(&e.cell, |x| x.cell) {
+                Ok(i) => list[i].last = list[i].last.max(e.last),
+                Err(i) => list.insert(i, e),
+            }
+        }
+    }
+
     /// `household` is no more.
     pub fn forget(&mut self, household: PermanentId) {
         self.known.remove(&household);
+        self.exits.remove(&household);
     }
 
     /// What is wrong with these records, given the settlement a household lives in (none for a
@@ -279,6 +502,19 @@ impl Places {
                         k.settlement
                     ));
                 }
+            }
+        }
+        for (&h, list) in &self.exits {
+            if household(h).is_none() {
+                out.push(format!("exits known by missing household {h}"));
+            }
+            if !list.windows(2).all(|w| w[0].cell < w[1].cell) {
+                out.push(format!("household {h}'s exits are not in cell order"));
+            }
+            if list.iter().any(|e| e.last < e.first) {
+                out.push(format!(
+                    "household {h} last knew an exit before it first knew it"
+                ));
             }
         }
         out
@@ -551,6 +787,14 @@ pub fn settles_with_first(a: (f64, u8), b: (f64, u8), draw: f64) -> bool {
     draw < 0.5
 }
 
+/// Whether cells `a` and `b` of a map `width` cells wide are within `radius` cells of each other
+/// along both axes.
+pub fn cells_within(a: u32, b: u32, width: u32, radius: u32) -> bool {
+    let w = width.max(1);
+    let (ax, ay, bx, by) = (a % w, a / w, b % w, b / w);
+    ax.abs_diff(bx) <= radius && ay.abs_diff(by) <= radius
+}
+
 /// The least distance from `p` to the walk through `points`, metres.
 pub fn distance_to_walk(points: &[(f32, f32)], p: (f32, f32)) -> f32 {
     let along = |a: (f32, f32), b: (f32, f32)| {
@@ -571,6 +815,64 @@ pub fn distance_to_walk(points: &[(f32, f32)], p: (f32, f32)) -> f32 {
             .map(|w| along(w[0], w[1]))
             .fold(f32::INFINITY, f32::min),
     }
+}
+
+/// Points along the walk through `points`: each corner, and points no more than `spacing` metres
+/// apart between them, in the walk's order.
+pub fn points_along_walk(points: &[(f32, f32)], spacing: f32) -> Vec<(f32, f32)> {
+    let mut out = Vec::with_capacity(points.len());
+    let Some(&first) = points.first() else {
+        return out;
+    };
+    out.push(first);
+    for w in points.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+        let len = (dx * dx + dy * dy).sqrt();
+        let n = if spacing > 0.0 {
+            ((len / spacing).ceil() as u32).max(1)
+        } else {
+            1
+        };
+        for i in 1..=n {
+            let t = i as f32 / n as f32;
+            out.push((a.0 + t * dx, a.1 + t * dy));
+        }
+    }
+    out
+}
+
+/// Whether a line of sight from an eye `eye_m` above the ground at `from` to a point `top_m` above
+/// the ground at `to` clears the ground between (the unseen-neighbours brief, option (a)): the
+/// line is marched a cell at a time over the map's elevation and stops at the first cell whose
+/// ground rises above it. The cells under the two ends are not tried. The elevation is the
+/// ground's, a water body's bed (its surface lies below its shores, so it never blocks a line
+/// they do not); the earth's curvature (under a metre at 3 km) and trees are not reckoned.
+pub fn sight_line_clear(
+    map: &civ_world::WorldMap,
+    from: (f32, f32),
+    eye_m: f32,
+    to: (f32, f32),
+    top_m: f32,
+) -> bool {
+    use crate::population::cell_of;
+    let (start, end) = (cell_of(map, from), cell_of(map, to));
+    let z0 = map.elevation[start] + eye_m;
+    let z1 = map.elevation[end] + top_m;
+    let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+    let len = (dx * dx + dy * dy).sqrt();
+    let steps = (len / map.cell_size_m.max(1e-3)).ceil() as u32;
+    for i in 1..steps {
+        let t = i as f32 / steps as f32;
+        let cell = cell_of(map, (from.0 + t * dx, from.1 + t * dy));
+        if cell == start || cell == end {
+            continue;
+        }
+        if map.elevation[cell] > z0 + t * (z1 - z0) {
+            return false;
+        }
+    }
+    true
 }
 
 #[cfg(test)]
@@ -668,5 +970,118 @@ mod tests {
         for code in 0..PlaceHow::ALL.len() as u8 {
             assert_eq!(PlaceHow::from_code(code).map(PlaceHow::code), Some(code));
         }
+    }
+
+    /// A map `w` by `h` cells of 8 m, its ground at 100 m.
+    fn flat(w: u32, h: u32) -> civ_world::WorldMap {
+        let n = (w * h) as usize;
+        civ_world::WorldMap {
+            width: w,
+            height: h,
+            cell_size_m: 8.0,
+            sea_level_m: 0.0,
+            elevation: vec![100.0; n],
+            receivers: vec![8; n],
+            water: vec![civ_world::WATER_LAND; n],
+            lake_id: vec![0; n],
+            lakes: Vec::new(),
+            reaches: Vec::new(),
+            inflows: Vec::new(),
+            climate: civ_world::Climate {
+                precipitation_mm_per_yr: 800.0,
+                evapotranspiration_mm_per_yr: 500.0,
+                lake_evaporation_mm_per_yr: 900.0,
+            },
+            drainage_area_m2: vec![64.0; n],
+        }
+    }
+
+    /// Raises every cell of column `x` to `z` metres.
+    fn ridge(map: &mut civ_world::WorldMap, x: u32, z: f32) {
+        for y in 0..map.height {
+            map.elevation[(y * map.width + x) as usize] = z;
+        }
+    }
+
+    #[test]
+    fn a_line_of_sight_clears_open_ground_and_stops_at_ground_rising_above_it() {
+        // An eye 1.6 m up in column 0 looks 3 km east to smoke 10 m over a hearth in column 375.
+        let (eye, hearth) = ((4.0, 36.0), (375.0 * 8.0 + 4.0, 36.0));
+        let mut map = flat(400, 10);
+        assert!(
+            sight_line_clear(&map, eye, 1.6, hearth, 10.0),
+            "open ground"
+        );
+        // Column 200 lies 0.533 of the way: the line passes it at 101.6 + 0.533 × 8.4 ≈ 106.1 m.
+        ridge(&mut map, 200, 105.5);
+        assert!(
+            sight_line_clear(&map, eye, 1.6, hearth, 10.0),
+            "a rise below the line"
+        );
+        ridge(&mut map, 200, 106.6);
+        assert!(
+            !sight_line_clear(&map, eye, 1.6, hearth, 10.0),
+            "a ridge above it"
+        );
+        // Without the smoke's height, the line ends at the hearth's ground, and the rise blocks.
+        ridge(&mut map, 200, 101.0);
+        assert!(sight_line_clear(&map, eye, 1.6, hearth, 10.0));
+        assert!(!sight_line_clear(&map, eye, 1.6, hearth, 0.0));
+        // Ground just ahead of the eye above it blocks; the ground under either end never does.
+        let mut map = flat(400, 10);
+        ridge(&mut map, 1, 101.7);
+        assert!(!sight_line_clear(&map, eye, 1.6, hearth, 10.0));
+        let mut map = flat(400, 10);
+        ridge(&mut map, 0, 300.0);
+        ridge(&mut map, 375, 300.0);
+        assert!(
+            sight_line_clear(&map, eye, 1.6, hearth, 10.0),
+            "the ends' own ground"
+        );
+        // Smoke on a hill is seen over a lower ridge that hides it from the valley floor.
+        let mut map = flat(400, 10);
+        ridge(&mut map, 375, 200.0);
+        ridge(&mut map, 187, 150.0);
+        assert!(sight_line_clear(&map, eye, 1.6, hearth, 10.0));
+        ridge(&mut map, 187, 160.0);
+        assert!(!sight_line_clear(&map, eye, 1.6, hearth, 10.0));
+        // Either way along the line is the same line.
+        assert!(!sight_line_clear(&map, hearth, 10.0, eye, 1.6));
+    }
+
+    #[test]
+    fn the_ground_under_a_line_s_far_end_never_stops_it_however_steeply_it_rises() {
+        // Coverage (the twenty-third pass): the cell under either end is never tried, though a
+        // line marched a cell's length at a time may sample it short of the end. A diagonal line
+        // from the plain to the far corner of a cell standing 200 m above it, with nothing over
+        // its ground: its last step lands in that cell, below that cell's ground, and the line
+        // still clears.
+        let mut map = flat(320, 320);
+        let (eye, end) = ((4.0, 4.0), (2_407.9, 2_407.9));
+        let at = crate::population::cell_of(&map, end);
+        assert_eq!(at, 300 * 320 + 300);
+        map.elevation[at] = 300.0;
+        // The last step's point lies in the end's cell, where the line is under 300 m.
+        let steps = ((end.0 - eye.0).hypot(end.1 - eye.1) / 8.0).ceil();
+        let t = (steps - 1.0) / steps;
+        let last = (eye.0 + t * (end.0 - eye.0), eye.1 + t * (end.1 - eye.1));
+        assert_eq!(crate::population::cell_of(&map, last), at);
+        assert!(101.6 + t * (300.0 - 101.6) < 300.0);
+        assert!(sight_line_clear(&map, eye, 1.6, end, 0.0));
+    }
+
+    #[test]
+    fn points_along_a_walk_keep_its_corners_and_lie_no_further_apart_than_asked() {
+        let walk = [(0.0, 0.0), (100.0, 0.0), (100.0, 10.0)];
+        let p = points_along_walk(&walk, 32.0);
+        assert_eq!(p.first(), Some(&(0.0, 0.0)));
+        assert_eq!(p.last(), Some(&(100.0, 10.0)));
+        assert!(p.contains(&(100.0, 0.0)));
+        assert_eq!(p.len(), 1 + 4 + 1);
+        for w in p.windows(2) {
+            assert!((w[1].0 - w[0].0).hypot(w[1].1 - w[0].1) <= 32.0 + 1e-3);
+        }
+        assert_eq!(points_along_walk(&[(3.0, 4.0)], 32.0), vec![(3.0, 4.0)]);
+        assert!(points_along_walk(&[], 32.0).is_empty());
     }
 }

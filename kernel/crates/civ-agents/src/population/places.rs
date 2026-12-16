@@ -14,6 +14,10 @@ pub const PURPOSE_PLACE: u64 = 0x706c_6163_6530_3031; // "place001"
 /// Purpose tag for the draw of whether a price report is told at the hearth (M5b slice AP).
 pub const PURPOSE_REPORT: u64 = 0x7072_6963_6530_3031; // "price001"
 
+/// A household that learns of a settlement from a teller, with the teller's household's dated
+/// impression of its food, if it holds one.
+type Learnt = (PermanentId, PermanentId, PermanentId, Option<(f32, i64)>);
+
 impl Population {
     /// `a` and `b` keep company at the hearth: each learns where the other is from, if it is
     /// another settlement, and each tells the other of the places their household knows that
@@ -26,14 +30,17 @@ impl Population {
         let (Some(ha), Some(hb)) = (home_of(a), home_of(b)) else {
             return;
         };
-        let mut learnt: Vec<(PermanentId, PermanentId, PermanentId)> = Vec::new();
+        // Who learns of which place from whom, and the teller's household's impression of its
+        // food with its day, if it holds one (the giving-up brief §3.3: passed on with its
+        // original date).
+        let mut learnt: Vec<Learnt> = Vec::new();
         for ((teller, (th, ts)), (listener, (lh, ls))) in [((a, ha), (b, hb)), ((b, hb), (a, ha))] {
             // Someone from elsewhere says where they are from.
             if let Some(s) = ts
                 && Some(s) != ls
                 && !self.known_places.knows(lh, s)
             {
-                learnt.push((lh, s, teller));
+                learnt.push((lh, s, teller, None));
             }
             for k in self.known_places.of(th) {
                 if Some(k.settlement) == ls || self.known_places.knows(lh, k.settlement) {
@@ -48,15 +55,23 @@ impl Population {
                     ctx.now.minutes() as u64,
                 ];
                 if Rng64::from_key(&key).next_f64() < ctx.params.places.share_told {
-                    learnt.push((lh, k.settlement, teller));
+                    let seen = k.food.zip(k.food_day);
+                    learnt.push((lh, k.settlement, teller, seen));
                 }
             }
         }
         let day = ctx.now.day_index();
-        for (household, settlement, from) in learnt {
+        for (household, settlement, from, seen) in learnt {
             self.known_places
                 .learn(household, settlement, day, PlaceHow::Told, Some(from));
+            if let Some((fed, on)) = seen {
+                self.known_places.hear_food(household, settlement, fed, on);
+            }
         }
+        // And each of the exits their household knows that the other's does not (the giving-up
+        // brief §3.5, §9.6(a)).
+        self.share_exits(ctx, a, b);
+        self.share_exits(ctx, b, a);
     }
 
     /// `a` and `b` keep company at the hearth (M5b slice AP, ADR-0019 §1): someone from another
@@ -163,18 +178,52 @@ impl Population {
     }
 
     /// A walk through `points` by a member of `household` passes within sight of the homes of
-    /// any other settlement still lived in: the household knows it (ADR-0018 §4).
+    /// any other settlement still lived in: the household knows it (ADR-0018 §4). Within the
+    /// places' `sight_m` of its hearth the homes are seen whatever the ground; and a settlement the
+    /// household does not know yet is seen from further, within `smoke_sight_m`, from a point
+    /// along the walk whose line of sight to the top of its hearth smoke clears the ground between
+    /// (the unseen-neighbours brief, option (a); ADR-0018 §4 as amended 2026-11-30). Derived from
+    /// the map and the hearth alone: nothing of it is kept (ADR-0011 §4).
     pub(crate) fn see_places(&mut self, ctx: &Ctx, household: PermanentId, points: &[(f32, f32)]) {
+        use crate::places::{SIGHT_SAMPLE_CELLS, distance_to_walk, points_along_walk};
         if ctx.land.settlements.len() < 2 {
             return;
         }
+        let pp = &ctx.params.places;
         let home = self.household(household).and_then(|x| x.settlement);
         let day = ctx.now.day_index();
+        // The walk's points to look from, worked out only if a settlement needs them.
+        let mut along: Option<Vec<(f32, f32)>> = None;
+        let far2 = pp.smoke_sight_m * pp.smoke_sight_m;
         for s in &ctx.land.settlements {
-            if Some(s.id) != home
-                && s.abandoned.is_none()
-                && crate::places::distance_to_walk(points, s.hearth_m) <= ctx.params.places.sight_m
-            {
+            if Some(s.id) == home || s.abandoned.is_some() {
+                continue;
+            }
+            let near = distance_to_walk(points, s.hearth_m);
+            if near <= pp.sight_m {
+                self.known_places
+                    .learn(household, s.id, day, PlaceHow::Seen, None);
+                continue;
+            }
+            if near > pp.smoke_sight_m || self.known_places.knows(household, s.id) {
+                continue;
+            }
+            let along = along.get_or_insert_with(|| {
+                points_along_walk(points, SIGHT_SAMPLE_CELLS * ctx.map.cell_size_m)
+            });
+            let h = s.hearth_m;
+            let seen = along.iter().any(|&p| {
+                let (dx, dy) = (h.0 - p.0, h.1 - p.1);
+                dx * dx + dy * dy <= far2
+                    && crate::places::sight_line_clear(
+                        ctx.map,
+                        p,
+                        pp.eye_height_m,
+                        h,
+                        pp.smoke_height_m,
+                    )
+            });
+            if seen {
                 self.known_places
                     .learn(household, s.id, day, PlaceHow::Seen, None);
             }
@@ -225,6 +274,7 @@ impl Population {
                         hearth: s.hearth_m,
                         walk_min,
                         points: 0.0,
+                        rain: self.hearth_rain(ctx, s.id),
                     },
                     k.visited,
                 ));

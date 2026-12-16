@@ -768,3 +768,364 @@ fn a_household_resolved_day_lets_someone_learn_beside_a_knower_of_their_househol
         );
     }
 }
+
+/// The mean relatedness of settlement `s`'s residents, settled to now at the company they keep
+/// (a household-resolved person's needs stand at their waking, after now, and are left so).
+fn mean_relatedness(sim: &Sim, s: PermanentId) -> f64 {
+    let tau = sim.rules().people.social.tau_h;
+    let now = sim.now().minutes();
+    let ids = residents(sim, s);
+    let sum: f64 = ids
+        .iter()
+        .filter_map(|id| sim.people().person(*id))
+        .map(|p| {
+            civ_agents::needs::relatedness(
+                f64::from(p.relatedness),
+                f64::from(p.company),
+                (now - p.needs_at.minutes()) as f64,
+                tau,
+            )
+        })
+        .sum();
+    sum / ids.len().max(1) as f64
+}
+
+#[test]
+fn a_household_resolved_day_keeps_its_people_s_relatedness_as_a_detailed_day_does() {
+    // Plan §9, "The household day keeps no company": a day lived at midnight finds nobody at
+    // the hearth and each step left its company standing, so relatedness sank to about 0.06
+    // where Detailed people's stays near 0.5. Lived either way for three weeks (relatedness
+    // eases with a time constant of a day and a half), the settlement's mean must agree within
+    // 0.1: a fifth of the Detailed level, wide enough for what the household day approximates
+    // (the day's whole pool as company at the hearth, hours shared by expectation) and far
+    // narrower than the fault.
+    let s = second(&two_settlements());
+    let mut detailed = two_settlements();
+    detailed
+        .advance_minutes(21 * MINUTES_PER_DAY)
+        .expect("advances");
+    let mut resolved = two_settlements();
+    resolved.set_household_resolved([s]);
+    resolved
+        .advance_minutes(21 * MINUTES_PER_DAY)
+        .expect("advances");
+    assert_eq!(resolved.household_resolved(), &BTreeSet::from([s]));
+    let (d, r) = (
+        mean_relatedness(&detailed, s),
+        mean_relatedness(&resolved, s),
+    );
+    assert!(
+        (r - d).abs() <= 0.1,
+        "relatedness after three weeks: household-resolved {r:.3}, Detailed {d:.3}"
+    );
+}
+
+#[test]
+fn a_household_resolved_night_is_slept_among_the_household() {
+    // The night from midnight to waking is settled at the company a night's sleep keeps (the
+    // household's), as a Detailed sleep step sets it, not at whatever the day before left.
+    let mut sim = two_settlements();
+    let s = second(&sim);
+    sim.set_household_resolved([s]);
+    sim.advance_minutes(2 * MINUTES_PER_DAY + MINUTES_PER_DAY / 2)
+        .expect("advances");
+    let (tau, household) = {
+        let social = &sim.rules().people.social;
+        (social.tau_h, social.household_quality)
+    };
+    let before: Vec<_> = residents(&sim, s)
+        .into_iter()
+        .filter_map(|id| sim.people().person(id))
+        .map(|p| (p.id, p.relatedness, p.company, p.needs_at.minutes()))
+        .collect();
+    assert!(!before.is_empty());
+    // To the next noon: the midnight between lives the day, and nothing settles them after.
+    sim.advance_minutes(MINUTES_PER_DAY).expect("advances");
+    let now = sim.now().minutes();
+    let midnight = now - now.rem_euclid(MINUTES_PER_DAY);
+    let mut checked = 0;
+    for (id, r0, c0, at0) in before {
+        let Some(p) = sim.people().person(id) else {
+            continue;
+        };
+        let wake = p.needs_at.minutes();
+        assert!(
+            wake > midnight && wake < now,
+            "{} woke this morning",
+            p.given
+        );
+        let day = civ_agents::needs::relatedness(
+            f64::from(r0),
+            f64::from(c0),
+            (midnight - at0) as f64,
+            tau,
+        );
+        let night = civ_agents::needs::relatedness(day, household, (wake - midnight) as f64, tau);
+        assert!(
+            (f64::from(p.relatedness) - night).abs() < 1e-4,
+            "{}: relatedness {} at waking, {night} had the night been among the household",
+            p.given,
+            p.relatedness
+        );
+        checked += 1;
+    }
+    assert!(checked > 0);
+}
+
+#[test]
+fn a_household_resolved_person_wakes_with_the_sleep_pressure_the_night_leaves() {
+    // Plan §9, "The household day dug ditches by a morning of no effort": a household-resolved
+    // member was woken with no sleep pressure at all, which no night of the two-process model
+    // leaves (asleep it falls by a time constant, never to nought), so the sunrise weighing priced
+    // hard work at no effort and shared hours to it that a Detailed day never gives. Their
+    // pressure at waking must be the day before settled to midnight and the night asleep, as a
+    // night's sleep leaves it.
+    let mut sim = two_settlements();
+    let s = second(&sim);
+    sim.set_household_resolved([s]);
+    sim.advance_minutes(2 * MINUTES_PER_DAY + MINUTES_PER_DAY / 2)
+        .expect("advances");
+    let sleep = sim.rules().people.sleep.clone();
+    let before: Vec<_> = residents(&sim, s)
+        .into_iter()
+        .filter_map(|id| sim.people().person(id))
+        .map(|p| (p.id, p.sleep_pressure, p.needs_at.minutes()))
+        .collect();
+    assert!(!before.is_empty());
+    // To the next noon: the midnight between lives the day, and nothing settles them after.
+    sim.advance_minutes(MINUTES_PER_DAY).expect("advances");
+    let now = sim.now().minutes();
+    let midnight = now - now.rem_euclid(MINUTES_PER_DAY);
+    let mut checked = 0;
+    for (id, p0, at0) in before {
+        let Some(p) = sim.people().person(id) else {
+            continue;
+        };
+        let wake = p.needs_at.minutes();
+        assert!(
+            wake > midnight && wake < now,
+            "{} woke this morning",
+            p.given
+        );
+        let day = civ_agents::needs::sleep_pressure(
+            &sleep,
+            f64::from(p0),
+            (midnight - at0) as f64,
+            false,
+        );
+        let night = civ_agents::needs::sleep_pressure(&sleep, day, (wake - midnight) as f64, true);
+        assert!(night > 0.0, "{}: no night leaves no pressure", p.given);
+        assert!(
+            (f64::from(p.sleep_pressure) - night).abs() < 1e-4,
+            "{}: sleep pressure {} at waking, {night} as the night leaves it",
+            p.given,
+            p.sleep_pressure
+        );
+        checked += 1;
+    }
+    assert!(checked > 0);
+}
+
+/// The minute of the day sleep becomes an option for someone who woke at minute `wake` with
+/// pressure `waking` and stayed up: the first after sunset at which their pressure, weighted by
+/// the content's circadian gate, reaches the pressure a sleeper wakes at (a Detailed day's rule,
+/// `decide.rs`'s Sleep); midnight if none.
+fn sleep_gate_opens(
+    sleep: &civ_agents::params::SleepParams,
+    waking: f64,
+    wake: i64,
+    sun: (i64, i64),
+) -> i64 {
+    (sun.1..MINUTES_PER_DAY)
+        .find(|&m| {
+            civ_agents::needs::sleep_pressure(sleep, waking, (m - wake) as f64, false)
+                * civ_agents::needs::circadian(sleep, m, sun)
+                >= sleep.wake_pressure
+        })
+        .unwrap_or(MINUTES_PER_DAY)
+}
+
+#[test]
+fn a_household_resolved_person_turns_in_when_the_content_s_sleep_gate_opens_for_them() {
+    // Plan §8 35, fourth item (a NUDGE's revisit, §9 "Gate C's first evaluation and the household
+    // day's priors"): a household-resolved member turned in a fixed two hours after sunset,
+    // whatever the content's bedtime and however tired they were. A Detailed person may sleep
+    // once their sleep pressure, weighted by the circadian gate that opens over the hour before
+    // the content's bedtime, reaches the pressure a sleeper wakes at; the household day's night
+    // begins at that minute, reckoned from the pressure they woke with. Twice: at the content's
+    // bedtime, and at a bedtime moved two hours later, which the fixed offset never followed.
+    for later_h in [0.0, 2.0] {
+        let mut sim = two_settlements();
+        let s = second(&sim);
+        if later_h > 0.0 {
+            let rules = sim.rules_mut_for_tests().expect("rules of its own");
+            rules.people.sleep.bedtime_after_sunset_hours += later_h;
+        }
+        sim.set_household_resolved([s]);
+        // To a noon two days on: the midnight before lived the day, and nothing settles a
+        // member after waking, so their pressure is still the one they woke with.
+        sim.advance_minutes(2 * MINUTES_PER_DAY + MINUTES_PER_DAY / 2)
+            .expect("advances");
+        let rules = sim.rules().clone();
+        let sleep = &rules.people.sleep;
+        let now = sim.now();
+        let midnight = now.minutes() - now.minutes().rem_euclid(MINUTES_PER_DAY);
+        let doy = civ_land::day_of_year(now.day_index());
+        let sun = civ_agents::needs::daylight(rules.people.latitude_deg, doy);
+        let late = now.plus_minutes(MINUTES_PER_DAY - 1 - (now.minutes() - midnight));
+        let mut checked = 0;
+        for id in residents(&sim, s) {
+            let people = sim.people();
+            let Some(p) = people.person(id) else {
+                continue;
+            };
+            let Some(night) = people.day_block(id, late).filter(|b| b.asleep) else {
+                continue;
+            };
+            let wake = p.needs_at.minutes() - midnight;
+            let due = sleep_gate_opens(sleep, f64::from(p.sleep_pressure), wake, sun);
+            assert_eq!(
+                i64::from(night.from),
+                due,
+                "{} (bedtime {} h after sunset at {}): turned in at {}, the gate opens at {due}",
+                p.given,
+                sleep.bedtime_after_sunset_hours,
+                sun.1,
+                night.from
+            );
+            checked += 1;
+        }
+        assert!(checked > 0, "a night is shown (bedtime +{later_h} h)");
+    }
+}
+
+#[test]
+fn a_household_resolved_block_whose_field_task_is_done_gives_its_minutes_to_the_next_block() {
+    // Plan §8 36, twenty-first (ADR-0032 §2): a block whose precondition no longer holds yields
+    // nothing and its minutes go to the household's next block. A field with a quarter of an
+    // hour of weeding left is done by the first repetition of a weeding block (an hour's work at
+    // the least); as built, the member lived the block's other repetitions idle at the weeded
+    // field, and members lived after them their own. With the field the only one in the world
+    // with work to do, the household day offers it at most one repetition's hours and shows one
+    // member at it.
+    let mut sim = two_settlements();
+    let s = second(&sim);
+    let first = sim.land().settlements[0].id;
+    let rules = sim.rules().clone();
+    let crop_i = rules.people.farm.crop;
+    sim.set_household_resolved([first, s]);
+    sim.advance_to_midnight().expect("advances");
+    assert_eq!(sim.household_resolved(), &BTreeSet::from([first, s]));
+    // A household of the settlement with a field of the crop and two grown members.
+    let now = sim.now();
+    let pop = sim.people();
+    let (household, field) = pop
+        .households
+        .iter()
+        .map(|(_, x)| x)
+        .filter(|x| x.settlement == Some(s))
+        .filter(|x| {
+            x.members
+                .iter()
+                .filter_map(|m| pop.person(*m))
+                .filter(|p| p.age_years(now) >= 16.0)
+                .count()
+                >= 2
+        })
+        .find_map(|x| {
+            sim.land()
+                .fields
+                .iter()
+                .find(|f| f.household == x.id && usize::from(f.crop) == crop_i)
+                .map(|f| (x.id, f.id))
+        })
+        .expect("a household with a field and two grown members");
+    let members = pop.household(household).expect("lives").members.clone();
+    // Every field sown today, so none is ripe in the day, and weeded, but the household's, with
+    // a quarter of an hour of weeding left.
+    let left_h = 0.25;
+    let day = sim.now().day_index() + 1;
+    let crops = rules.catalog.crops.clone();
+    for f in sim.land_mut_for_tests().fields.iter_mut() {
+        let Some(c) = crops.get(usize::from(f.crop)) else {
+            continue;
+        };
+        let weeding = c.tend_h_per_ha * f.area_ha();
+        f.stage = civ_land::FieldStage::Sown;
+        f.broken = true;
+        f.sown_day = day;
+        f.work_h = 0.0;
+        f.tended_h = if f.id == field {
+            weeding - left_h
+        } else {
+            weeding
+        } as f32;
+    }
+    let with_work: Vec<PermanentId> = sim
+        .land()
+        .fields
+        .iter()
+        .filter(|f| {
+            crops
+                .get(usize::from(f.crop))
+                .is_some_and(|c| f.task(c, day).is_some())
+        })
+        .map(|f| f.id)
+        .collect();
+    assert_eq!(with_work, vec![field], "the only field with work to do");
+    let tend = civ_land::FieldTask::ALL
+        .iter()
+        .position(|&t| t == civ_land::FieldTask::Tend)
+        .expect("weeding");
+    let offered = |sim: &Sim| sim.people().margins.field_h[tend];
+    let before = offered(&sim);
+    // The next midnight lives the day.
+    sim.advance_to_midnight().expect("advances");
+    let left = sim
+        .land()
+        .fields
+        .iter()
+        .find(|f| f.id == field)
+        .and_then(|f| f.task(&crops[usize::from(f.crop)], day));
+    assert_eq!(left, None, "the field is weeded");
+    // One repetition: the shortest weeding session at the pace of the most capable.
+    let most_capable = rules
+        .people
+        .capacity_by_age
+        .iter()
+        .map(|&(_, c)| c)
+        .fold(0.0, f64::max);
+    let one = rules
+        .catalog
+        .activities
+        .iter()
+        .filter(|a| a.task == Some(civ_land::FieldTask::Tend))
+        .map(|a| f64::from(a.min_minutes) / 60.0 * a.rate * most_capable)
+        .fold(left_h, f64::max);
+    let given = offered(&sim) - before;
+    assert!(
+        given <= one + 1e-9,
+        "{given:.3} h of weeding offered to a field with {left_h} h left: more than one \
+         repetition ({one:.3} h)"
+    );
+    // Only the member who weeded it is shown at it.
+    let tend_defs: Vec<u16> = rules
+        .catalog
+        .activities
+        .iter()
+        .enumerate()
+        .filter(|(_, a)| a.task == Some(civ_land::FieldTask::Tend))
+        .map(|(i, _)| i as u16)
+        .collect();
+    let at_field = members
+        .iter()
+        .filter(|&&m| {
+            (0..MINUTES_PER_DAY).step_by(10).any(|minute| {
+                sim.people()
+                    .day_block(m, sim.now().plus_minutes(minute))
+                    .is_some_and(|b| tend_defs.contains(&b.def))
+            })
+        })
+        .count();
+    assert_eq!(at_field, 1, "one member is shown weeding it");
+}

@@ -867,7 +867,9 @@ fn one_named_to_the_watch_after_telling_of_a_taking_makes_no_watcher_s_choice_ab
 fn a_watcher_without_objection_asks_to_be_paid_and_the_payment_moves_on_its_channel() {
     use civ_agents::crime::Kept;
     use civ_agents::polity::PolicyKind;
-    let mut sim = world_with(content(), 9);
+    // A world where the watcher comes on takings on its rounds (on generator 2's seed 9 every
+    // taking of the sixty days was seen by others, none by the watcher).
+    let mut sim = world_with(content(), 1);
     sim.advance_minutes(3 * DAY).expect("advances");
     // The situation under test: takings succeed and are seen, the watcher passes every home, the
     // watcher is one who would ask (no objection to taking, no sense of being found out, no pull

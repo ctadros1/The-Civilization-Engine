@@ -5,6 +5,8 @@
 import * as flatbuffers from 'flatbuffers';
 
 import { HouseholdWealth } from '../../tce/wire/household-wealth.js';
+import { PeopleYear } from '../../tce/wire/people-year.js';
+import { TravelYear } from '../../tce/wire/travel-year.js';
 import { WealthSpread } from '../../tce/wire/wealth-spread.js';
 
 
@@ -87,8 +89,28 @@ coinLength():number {
   return offset ? this.bb!.__vector_len(this.bb_pos + offset) : 0;
 }
 
+peopleYears(index: number, obj?:PeopleYear):PeopleYear|null {
+  const offset = this.bb!.__offset(this.bb_pos, 18);
+  return offset ? (obj || new PeopleYear()).__init(this.bb!.__indirect(this.bb!.__vector(this.bb_pos + offset) + index * 4), this.bb!) : null;
+}
+
+peopleYearsLength():number {
+  const offset = this.bb!.__offset(this.bb_pos, 18);
+  return offset ? this.bb!.__vector_len(this.bb_pos + offset) : 0;
+}
+
+travel(index: number, obj?:TravelYear):TravelYear|null {
+  const offset = this.bb!.__offset(this.bb_pos, 20);
+  return offset ? (obj || new TravelYear()).__init(this.bb!.__indirect(this.bb!.__vector(this.bb_pos + offset) + index * 4), this.bb!) : null;
+}
+
+travelLength():number {
+  const offset = this.bb!.__offset(this.bb_pos, 20);
+  return offset ? this.bb!.__vector_len(this.bb_pos + offset) : 0;
+}
+
 static startSettlementWealth(builder:flatbuffers.Builder) {
-  builder.startObject(7);
+  builder.startObject(9);
 }
 
 static addSettlement(builder:flatbuffers.Builder, settlement:bigint) {
@@ -164,6 +186,38 @@ static createCoinVector(builder:flatbuffers.Builder, data:flatbuffers.Offset[]):
 }
 
 static startCoinVector(builder:flatbuffers.Builder, numElems:number) {
+  builder.startVector(4, numElems, 4);
+}
+
+static addPeopleYears(builder:flatbuffers.Builder, peopleYearsOffset:flatbuffers.Offset) {
+  builder.addFieldOffset(7, peopleYearsOffset, 0);
+}
+
+static createPeopleYearsVector(builder:flatbuffers.Builder, data:flatbuffers.Offset[]):flatbuffers.Offset {
+  builder.startVector(4, data.length, 4);
+  for (let i = data.length - 1; i >= 0; i--) {
+    builder.addOffset(data[i]!);
+  }
+  return builder.endVector();
+}
+
+static startPeopleYearsVector(builder:flatbuffers.Builder, numElems:number) {
+  builder.startVector(4, numElems, 4);
+}
+
+static addTravel(builder:flatbuffers.Builder, travelOffset:flatbuffers.Offset) {
+  builder.addFieldOffset(8, travelOffset, 0);
+}
+
+static createTravelVector(builder:flatbuffers.Builder, data:flatbuffers.Offset[]):flatbuffers.Offset {
+  builder.startVector(4, data.length, 4);
+  for (let i = data.length - 1; i >= 0; i--) {
+    builder.addOffset(data[i]!);
+  }
+  return builder.endVector();
+}
+
+static startTravelVector(builder:flatbuffers.Builder, numElems:number) {
   builder.startVector(4, numElems, 4);
 }
 

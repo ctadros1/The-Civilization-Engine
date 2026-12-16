@@ -327,6 +327,34 @@ fn save_dirs_number_generations_and_prune_only_autosaves() {
     assert_eq!(reader.info().generation, 1);
 }
 
+#[test]
+fn a_save_dir_numbered_from_a_generation_goes_on_from_it() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let saves = SaveDir::create(dir.path().join("branch"), "save")
+        .expect("save dir")
+        .numbered_from(8);
+    assert_eq!(saves.next_generation().expect("scan"), 8);
+    let mut info = info();
+    let first = saves
+        .publish(SaveKind::Autosave, &mut info, &sections())
+        .expect("first");
+    assert_eq!(info.generation, 8);
+    assert!(first.path.ends_with("g0000000008-auto.save"));
+    saves
+        .publish(SaveKind::Manual, &mut info, &sections())
+        .expect("second");
+    assert_eq!(info.generation, 9);
+
+    // Reopened plainly, the directory goes on from its files.
+    let reopened = SaveDir::create(saves.path(), "save").expect("reopens");
+    assert_eq!(reopened.next_generation().expect("scan"), 10);
+    // A first number is a floor, never below 1.
+    let floor = SaveDir::create(dir.path().join("plain"), "save")
+        .expect("save dir")
+        .numbered_from(0);
+    assert_eq!(floor.next_generation().expect("scan"), 1);
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(192))]
 

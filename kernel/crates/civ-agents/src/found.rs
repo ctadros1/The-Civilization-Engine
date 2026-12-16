@@ -741,6 +741,7 @@ fn add_family(
         settlement: Some(settlement),
         stores,
         stores_at: now,
+        fuel_credit_kg: 0.0,
         water_l: members
             * params.household.water_l_per_person_day
             * params.household.water_target_days,
@@ -1617,6 +1618,9 @@ fn spawn_one(
             name.clone(),
         );
     }
+    // It came in from beyond the map by the edge nearest where it was set down, as a wave's
+    // edge is (the giving-up brief §3.5).
+    pop.came_in_by(ctx, household, at);
     for &id in &people {
         pop.begin(ctx, id);
     }
@@ -1808,6 +1812,8 @@ pub(crate) mod tests {
                 wage_max_change: 0.05,
                 max_hire_hours: 21.0,
                 shift_h: 10.0,
+                hire_search: 8,
+                hire_contacts: 4,
             },
             knowledge: crate::params::KnowledgeParams {
                 founders: Vec::new(),
@@ -1859,6 +1865,7 @@ pub(crate) mod tests {
                 half_life_days: 365.0,
                 load_kg: 25.0,
                 spread_h_per_t: 2.0,
+                sort_kg_h: 100.0,
             },
             ties: crate::ties::TieParams::core(),
             standing: crate::standing::StandingParams::default(),
@@ -1869,6 +1876,7 @@ pub(crate) mod tests {
             faction: crate::faction::FactionParams::core(),
             places: crate::places::PlacesParams::core(),
             moving: crate::places::MovingParams::core(),
+            giving_up: crate::giving_up::GivingUpParams::core(),
             founding: crate::places::FoundingParams::core(),
             reports: crate::reports::ReportParams::core(),
             relations: crate::views::RelationsParams::core(),
@@ -1881,6 +1889,8 @@ pub(crate) mod tests {
             elections: crate::seats::ElectionParams::core(),
             enclosures: crate::enclose::EnclosureParams::core(),
             credit: crate::credit::CreditParams::default(),
+            letting: crate::letting::LettingParams::default(),
+            climbing: crate::climb::ClimbParams::default(),
             farm: FarmParams {
                 crop: 0,
                 grain_share: 0.75,
@@ -1892,6 +1902,7 @@ pub(crate) mod tests {
                 field_m: 50.0,
                 max_walk_minutes: 30.0,
                 site_candidates: 24,
+                carry_load_min: 2.0,
             },
             build: crate::params::BuildParams {
                 programs: vec![0],

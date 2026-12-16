@@ -48,6 +48,27 @@ pub fn buildings_rev(sim: &Sim) -> u64 {
             .wrapping_add(u64::from(c.cut_off) << 12)
             .wrapping_add(u64::from(c.lit_from <= now && now < c.lit_until) << 13)
     });
+    // A road line's timetable, fare and rides (wire 1.109).
+    let gas = sim.land.runs.roads.iter().fold(gas, |rev, l| {
+        rev.wrapping_mul(31)
+            .wrapping_add(l.id.get())
+            .wrapping_add(u64::from(l.runs_a_day) << 8)
+            .wrapping_add(u64::from(l.riders) << 16)
+            .wrapping_add(u64::from(l.fare_kcal.to_bits()))
+    });
+    // A refuse round's homes, fee and last run (M11f, third part; ADR-0038 §4).
+    let gas = sim
+        .people
+        .polities
+        .iter()
+        .flat_map(|p| &p.rounds)
+        .fold(gas, |rev, r| {
+            rev.wrapping_mul(31)
+                .wrapping_add(r.id.get())
+                .wrapping_add((r.homes.len() as u64) << 8)
+                .wrapping_add((r.last_run.max(0) as u64) << 16)
+                .wrapping_add(u64::from(r.fee_kcal.to_bits()))
+        });
     sim.land.buildings.iter().fold(gas, |rev, b| {
         let condition = b.condition.iter().fold(0u64, |sum, c| {
             sum.wrapping_add((f64::from(c.loss) * 1e4).round().max(0.0) as u64)
@@ -247,6 +268,12 @@ fn rules_kept_by(sim: &Sim, b: &Building, def: &BuildingDef) -> Vec<String> {
                         && b.spec.storeys > 1
                         && civ_agents::rules::tied(&b.spec),
                 ),
+                // A steel skeleton cased against fire (ADR-0037 §5).
+                RuleTemplate::ProtectedFrame { minutes } => (
+                    "its steel is cased against fire, keeping",
+                    civ_agents::rules::cased_for(&b.spec, &def.rules, f64::from(minutes))
+                        == (true, true),
+                ),
             };
             kept.then(|| {
                 format!(
@@ -282,7 +309,29 @@ pub fn status(sim: &Sim, b: &Building) -> String {
         .and_then(|d| build::stage_needs(&b.spec, d))
         .map(|stages| HomeWork::of(b, stages));
     let Some(stage) = b.stage() else {
-        return if b.standing() { "finished" } else { "a ruin" }.to_owned();
+        if !b.standing() {
+            return "a ruin".to_owned();
+        }
+        // Floor let in it (ADR-0040 §6): "finished; lets 9 m² to Bo's household".
+        let lets: Vec<String> = sim
+            .people
+            .letting
+            .lets
+            .iter()
+            .filter(|l| l.building == b.id)
+            .map(|l| {
+                format!(
+                    "lets {:.0} m² to {}",
+                    l.floor_m2,
+                    super::people::household_name(sim, l.lodger)
+                )
+            })
+            .collect();
+        return if lets.is_empty() {
+            "finished".to_owned()
+        } else {
+            format!("finished; {}", lets.join("; "))
+        };
     };
     let (Some(def), Some(work)) = (def, work) else {
         return format!("unfinished: the {}", stage.name());
@@ -574,6 +623,8 @@ pub fn buildings_response(sim: &Sim) -> Vec<u8> {
             let site = fbb.create_string(&site);
             let gas = fbb.create_string(&gas_words(sim, b));
             let records = fbb.create_string(&records_words(sim, b));
+            let current = fbb.create_string(&wire_words(sim, b));
+            let road = fbb.create_string(&road_words(sim, b));
             let parts: Vec<_> = expansion
                 .as_ref()
                 .map(|e| {
@@ -657,6 +708,8 @@ pub fn buildings_response(sim: &Sim) -> Vec<u8> {
                     site: Some(site),
                     gas: Some(gas),
                     records: Some(records),
+                    wire: Some(current),
+                    road: Some(road),
                     parts: Some(parts),
                 },
             )
@@ -802,6 +855,249 @@ pub(crate) fn gas_words(sim: &Sim, b: &Building) -> String {
                     "1 home connected".to_owned()
                 } else {
                     format!("{homes} homes connected")
+                };
+                out.push_str(&format!("; feeds {feeds}, {homes}"));
+            }
+            said.push(out);
+        }
+    }
+    said.join(". ")
+}
+
+/// Building `b`'s current in words (wire 1.107, M11a, fifth part): hooked up to a line, what it asks
+/// and how its last evening went ("Current: 0.2 kW from Ada's station; lit until 22:40"), and for a
+/// household's first building, the station it keeps ("Station: a dynamo beside its own water
+/// installation; feeds 2 lines, 3 homes hooked up"); empty for neither.
+/// The road line building `b`'s household keeps, in words (wire 1.109, M11b, third part), on its
+/// first building: "Motor cart runs to Elmhollow: 1 a day, leaving at 06:00, back at 07:12; fare
+/// 210 kcal; 4 rides since day 120". Empty where it keeps none. And the refuse rounds it works
+/// (M11f, third part; ADR-0038 §4), as the polity's page tells them: "Ada's refuse round calls at
+/// 12 homes every 7 days and carries to the tip north of the hearth; 3.1 t carried this year".
+pub(crate) fn road_words(sim: &Sim, b: &Building) -> String {
+    let first = sim
+        .land
+        .buildings
+        .iter()
+        .find(|o| o.household == b.household)
+        .is_some_and(|o| o.id == b.id);
+    let rounds: Vec<String> = sim
+        .people
+        .polities
+        .iter()
+        .flat_map(|p| p.rounds.iter().map(move |r| (p, r)))
+        .filter(|(_, r)| first && r.operator == b.household)
+        .map(|(p, r)| super::government::round_words(sim, p, r))
+        .collect();
+    let road = line_words(sim, b, first);
+    std::iter::once(road)
+        .chain(rounds)
+        .filter(|w| !w.is_empty())
+        .collect::<Vec<_>>()
+        .join(". ")
+}
+
+/// The road line building `b`'s household keeps, in words, where `b` is its first building.
+fn line_words(sim: &Sim, b: &Building, first: bool) -> String {
+    let Some(l) = sim
+        .land
+        .runs
+        .roads
+        .iter()
+        .find(|l| l.operator == b.household)
+        .filter(|_| first)
+    else {
+        return String::new();
+    };
+    let place = super::people::place_name(sim, Some(l.market));
+    let runs = l.runs_a_day.max(1);
+    let out = civ_agents::population::road_departures(l, false);
+    let back = civ_agents::population::road_departures(l, true);
+    let clock = |m: i64| super::ways::clock_at(m);
+    let leaving: Vec<String> = out.iter().map(|&m| clock(m)).collect();
+    let returning: Vec<String> = back.iter().map(|&m| clock(m)).collect();
+    let rides = match l.riders {
+        1 => "1 ride".to_owned(),
+        n => format!("{n} rides"),
+    };
+    format!(
+        "Motor cart runs to {place}: {runs} a day, leaving at {}, back at {}; fare {:.0} kcal; \
+         {rides} since day {}",
+        leaving.join(", "),
+        returning.join(", "),
+        l.fare_kcal,
+        l.since
+    )
+}
+
+pub(crate) fn wire_words(sim: &Sim, b: &Building) -> String {
+    use civ_land::wire::Cause;
+    let wires = &sim.land.wires;
+    let now = sim.now().minutes();
+    let mut said = Vec::new();
+    if let Some(k) = wires.hookups.iter().find(|k| k.building == b.id) {
+        let line = wires.lines.iter().find(|l| l.id == k.line);
+        let station = line.map_or_else(
+            || "a station".to_owned(),
+            |l| {
+                let s = super::ways::keeper(sim, civ_land::ways::Keeper::Household(l.station));
+                format!("{}'s station", s.trim_end_matches("'s household"))
+            },
+        );
+        let state = if k.cut_off {
+            "cut off: its account went unpaid".to_owned()
+        } else if line.is_some_and(|l| !l.whole()) {
+            "waiting for the line to be strung".to_owned()
+        } else if k.lit_until < 0 && k.cause == Cause::Served {
+            "not yet lit".to_owned()
+        } else {
+            match k.cause {
+                Cause::Served if now < k.lit_until => {
+                    format!("lit until {}", super::ways::clock_at(k.lit_until))
+                }
+                Cause::Served => "lit on its last evening".to_owned(),
+                Cause::StationShort => {
+                    "not lit on its last evening: the station gave too little".to_owned()
+                }
+                Cause::LineFull => {
+                    "not lit on its last evening: a line could not pass it".to_owned()
+                }
+                Cause::LineDown => {
+                    "not lit on its last evening: a line is down or unstrung".to_owned()
+                }
+                Cause::CutOff => "cut off: its account went unpaid".to_owned(),
+            }
+        };
+        // Its service record (ADR-0036 §4): of the evenings it asked, those it was served.
+        let (asked, served) = k.record_of(30);
+        let record = if asked > 0 {
+            let evenings = if asked == 1 { "evening" } else { "evenings" };
+            format!("; served {served} of {asked} {evenings} asked in the last 30")
+        } else {
+            String::new()
+        };
+        said.push(format!(
+            "Current: {:.1} kW from {station}; {state}{record}",
+            k.ask_kw
+        ));
+    }
+    let is_first = sim
+        .land
+        .buildings
+        .iter()
+        .find(|o| o.household == b.household)
+        .is_some_and(|o| o.id == b.id);
+    let catalog = &sim.rules.catalog;
+    // A telegraph office (M11c): its operator, its wires and the telegrams in its queue.
+    if is_first
+        && let Some((operator, _)) = sim.people.office_of(
+            &sim.rules.catalog,
+            &sim.rules.people,
+            sim.now(),
+            b.household,
+        )
+    {
+        let wires_to = wires
+            .telegraphs
+            .iter()
+            .filter(|t| (t.a == b.household || t.b == b.household) && t.whole() && !t.broken)
+            .count();
+        let queued = sim
+            .people
+            .reports
+            .telegrams
+            .values()
+            .filter(|t| match t.stage {
+                civ_agents::reports::TelegramStage::Asked => t.near == b.household,
+                civ_agents::reports::TelegramStage::Answering => t.far == b.household,
+                _ => false,
+            })
+            .count();
+        let wired = match wires_to {
+            0 => "no wire strung yet".to_owned(),
+            1 => "1 wire".to_owned(),
+            n => format!("{n} wires"),
+        };
+        let queue = match queued {
+            0 => "nothing in its queue".to_owned(),
+            1 => "1 telegram in its queue".to_owned(),
+            n => format!("{n} telegrams in its queue"),
+        };
+        said.push(format!(
+            "Telegraph office kept by {}; {wired}, {queue}",
+            sim.people
+                .records
+                .get(&operator)
+                .map_or("someone", |r| r.given.as_str())
+        ));
+    }
+    if is_first && let Some(x) = sim.people.household(b.household) {
+        let dynamos = catalog
+            .goods
+            .iter()
+            .enumerate()
+            .filter(|(g, d)| {
+                d.power
+                    .is_some_and(|p| p.source == civ_agents::params::PowerSource::Shaft)
+                    && x.stores.get(*g).copied().unwrap_or(0.0) >= 1.0 - 1e-9
+            })
+            .map(|(g, _)| x.stores[g].floor() as u32)
+            .sum::<u32>();
+        let owns = sim.land.installations.iter().any(|s| s.owner == x.id);
+        // An engine that burns a named fuel turns them too (M11b, first part).
+        let engine = catalog.goods.iter().enumerate().find(|(g, d)| {
+            d.power.is_some_and(|p| {
+                p.source == civ_agents::params::PowerSource::Fuel && p.fuel.is_some()
+            }) && x.stores.get(*g).copied().unwrap_or(0.0) >= 1.0 - 1e-9
+        });
+        if dynamos > 0 && (owns || engine.is_some()) {
+            // The engine, its rating and what it burns at it over an evening (ADR-0038 §5): "its
+            // refuse destructor, 6 kW, burning up to 447 kg of refuse an evening".
+            let engine = engine.map(|(g, e)| {
+                let n = x.stores[g].floor() as u32;
+                let name = e.name.to_lowercase();
+                let rated = e.power.map_or(0.0, |p| p.rated_kw) * f64::from(n);
+                let burns = civ_agents::population::engine_evening_kg(&catalog.goods, g)
+                    .map(|(f, kg)| {
+                        format!(
+                            ", burning up to {:.0} kg of {} an evening",
+                            kg * f64::from(n),
+                            catalog.goods[f].name.to_lowercase()
+                        )
+                    })
+                    .unwrap_or_default();
+                let which = if n == 1 { name } else { format!("{n} {name}s") };
+                format!("{which}, {rated:.0} kW{burns}")
+            });
+            let beside = match (owns, engine) {
+                (true, Some(e)) => format!("its own water installation and its {e}"),
+                (false, Some(e)) => format!("its {e}"),
+                _ => "its own water installation".to_owned(),
+            };
+            let mut out = if dynamos == 1 {
+                format!("Station: a dynamo beside {beside}")
+            } else {
+                format!("Station: {dynamos} dynamos beside {beside}")
+            };
+            let lines: Vec<_> = wires
+                .lines
+                .iter()
+                .filter(|l| l.station == b.household)
+                .collect();
+            if !lines.is_empty() {
+                let homes = wires
+                    .hookups
+                    .iter()
+                    .filter(|k| lines.iter().any(|l| l.id == k.line))
+                    .count();
+                let feeds = if lines.len() == 1 {
+                    "1 line".to_owned()
+                } else {
+                    format!("{} lines", lines.len())
+                };
+                let homes = if homes == 1 {
+                    "1 home hooked up".to_owned()
+                } else {
+                    format!("{homes} homes hooked up")
                 };
                 out.push_str(&format!("; feeds {feeds}, {homes}"));
             }

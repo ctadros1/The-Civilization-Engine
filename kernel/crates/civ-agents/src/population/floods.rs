@@ -11,14 +11,18 @@ impl Population {
         let (_, origins) = ctx.land.river_flow_state(ctx.map, ctx.land_params, day);
         for (r, sources) in origins.iter().enumerate() {
             let q = ctx.land.reach_discharges.get(r).copied().unwrap_or(0.0);
-            let q_bf = ctx
+            // High water while the reach holds water beyond its banks: the excess its
+            // floodplain takes, whatever the reach's size, as the day's depths are set
+            // (`flood_depths`). Every water standing on a home, a field or a crossing's
+            // reach is then a high water's, and what it spoils or scours is counted to it.
+            // (Until 2026-12-05 only reaches holding 2 m³/s or more within their banks were
+            // watched: a brook's floods spoiled stores no record counted; plan §8 36, third.)
+            let is_high = ctx
                 .land
                 .floodplain
                 .reaches
                 .get(r)
-                .map(|rh| rh.bankfull_discharge_m3s)
-                .unwrap_or(0.0);
-            let is_high = q_bf >= 2.0 && f64::from(q) > q_bf;
+                .is_some_and(|rh| rh.excess_volume_m3(f64::from(q)) > 0.0);
 
             let active_idx = self
                 .floods
@@ -78,6 +82,7 @@ impl Population {
                                 total_spoiled_kg: 0.0,
                                 total_buildings: 0,
                                 total_fields_lost: 0,
+                                peak_depth_m: 0.0,
                             });
                         new_id
                     };
@@ -161,13 +166,12 @@ impl Population {
         if let Some(ep) = self.floods.current_flood_episode_mut() {
             let flooded_bld = ctx.land.buildings.iter().filter(|b| b.days_wet > 0).count() as u32;
             ep.total_buildings = ep.total_buildings.max(flooded_bld);
-            let lost_fields = ctx
-                .land
-                .fields
-                .iter()
-                .filter(|f| f.submerged_days >= 5)
-                .count() as u32;
-            ep.total_fields_lost = ep.total_fields_lost.max(lost_fields);
+            // Its fields lost are counted as each drowned crop lapses (the day's field step).
+            // The deepest water over a building or a field is kept as each day's depths are set:
+            // the land keeps depths only for the day (record only; nothing decides on it).
+            ep.peak_depth_m = ep
+                .peak_depth_m
+                .max(ctx.land.deepest_flood_over_works(ctx.map));
         }
         for hw in self
             .floods

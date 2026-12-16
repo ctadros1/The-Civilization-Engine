@@ -70,7 +70,7 @@ pub fn blamed_words(sim: &Sim, blamed: Blamed) -> String {
 
 /// Law `law` of polity `polity` in words, as [`civ_agents::polity::Polity::words_of`] says it,
 /// but a closing naming its source as its people know it (M6a slice BA, step four): "the closing
-/// of Wren's household's well: nobody may draw there".
+/// of Wren's household's well: nobody may draw there", and an end to one likewise (backlog D).
 pub fn law_text(
     sim: &Sim,
     polity: &civ_agents::polity::Polity,
@@ -81,6 +81,17 @@ pub fn law_text(
     {
         return format!(
             "the closing of {}: nobody may draw there",
+            super::sickness::place_words(sim, source)
+        );
+    }
+    // An end to a closing names its source too (backlog D).
+    if law.kind == civ_agents::polity::PolicyKind::Repeal
+        && let Some(ended) = polity.laws.iter().find(|l| Some(l.id) == law.ends)
+        && ended.kind == civ_agents::polity::PolicyKind::CloseSource
+        && let Some(source) = polity.closure_of(ended.id)
+    {
+        return format!(
+            "an end to the closing of {}: people may draw there again",
             super::sickness::place_words(sim, source)
         );
     }
@@ -415,6 +426,121 @@ pub fn claim_words(sim: &Sim, c: &Claim) -> String {
                 None => format!("a band was seen walking on {on}"),
             }
         }
+        // A default (backlog D): who failed whom, and in what.
+        ClaimKind::Defaulted => {
+            let on = day_words(SimTime::from_minutes(c.day * DAY));
+            let loan = c
+                .event
+                .and_then(|id| pop.order.credit.claims.iter().find(|x| x.id == id));
+            let Some(loan) = loan else {
+                let who = c.subject.map_or_else(|| "someone".to_owned(), name_of);
+                return format!("{who}'s household failed a loan on {on}");
+            };
+            let good = good_name(sim, loan.good);
+            let creditor = creditor_name(sim, loan.creditor);
+            let owed = loan.owed;
+            if pop.firm(loan.debtor).is_some() {
+                format!(
+                    "{} did not pay {creditor} the wages it owed ({owed:.0} kg of {good}), on {on}",
+                    super::people::firm_name(sim, loan.debtor)
+                )
+            } else {
+                let debtor = super::people::household_name(sim, loan.debtor);
+                let failed = if loan.standing == civ_agents::credit::Standing::Refused {
+                    "refused to repay"
+                } else {
+                    "did not repay"
+                };
+                format!(
+                    "{debtor} {failed} what {creditor} lent it ({owed:.0} kg of {good} owed), on \
+                     {on}"
+                )
+            }
+        }
+        // A debt repaid (backlog D): who paid whom, and what.
+        ClaimKind::Repaid => {
+            let on = day_words(SimTime::from_minutes(c.day * DAY));
+            let loan = c
+                .event
+                .and_then(|id| pop.order.credit.claims.iter().find(|x| x.id == id));
+            let Some(loan) = loan else {
+                let who = c.subject.map_or_else(|| "someone".to_owned(), name_of);
+                return format!("{who}'s household repaid a loan on {on}");
+            };
+            let good = good_name(sim, loan.good);
+            let creditor = creditor_name(sim, loan.creditor);
+            let owed = loan.owed;
+            if pop.firm(loan.debtor).is_some() {
+                format!(
+                    "{} paid {creditor} the wages it owed ({owed:.0} kg of {good}), on {on}",
+                    super::people::firm_name(sim, loan.debtor)
+                )
+            } else {
+                let debtor = super::people::household_name(sim, loan.debtor);
+                if loan.recourse.is_some() {
+                    format!(
+                        "{debtor} repaid {creditor} what it had paid for it as guarantor ({owed:.0} \
+                         kg of {good}), on {on}"
+                    )
+                } else {
+                    format!(
+                        "{debtor} repaid what {creditor} lent it ({owed:.0} kg of {good}), on {on}"
+                    )
+                }
+            }
+        }
+        // A guarantor called on paid (backlog D): who, for whom, and how much.
+        ClaimKind::GuarantorPaid => {
+            let on = day_words(SimTime::from_minutes(c.day * DAY));
+            let loan = c
+                .event
+                .and_then(|id| pop.order.credit.claims.iter().find(|x| x.id == id));
+            let who = c.subject.map_or_else(|| "someone".to_owned(), name_of);
+            let Some(loan) = loan else {
+                return format!("{who}'s household paid what it stood guarantor for, on {on}");
+            };
+            let good = good_name(sim, loan.good);
+            let creditor = super::people::household_name(sim, loan.creditor);
+            let debtor = super::people::household_name(sim, loan.debtor);
+            let guarantor = match loan.pledge {
+                Some(civ_agents::credit::Pledge::Guarantor(g)) => {
+                    super::people::household_name(sim, g)
+                }
+                _ => format!("{who}'s household"),
+            };
+            format!(
+                "{guarantor}, called on as guarantor, paid {creditor} {:.0} kg of {good} of what \
+                 {debtor} owed it, on {on}",
+                loan.by_guarantor
+            )
+        }
+        // A guarantor called on that could pay nothing (backlog D): who, for whom.
+        ClaimKind::GuarantorFailed => {
+            let on = day_words(SimTime::from_minutes(c.day * DAY));
+            let loan = c
+                .event
+                .and_then(|id| pop.order.credit.claims.iter().find(|x| x.id == id));
+            let who = c.subject.map_or_else(|| "someone".to_owned(), name_of);
+            let Some(loan) = loan else {
+                return format!(
+                    "{who}'s household could pay nothing of what it stood guarantor for, on {on}"
+                );
+            };
+            let good = good_name(sim, loan.good);
+            let creditor = super::people::household_name(sim, loan.creditor);
+            let debtor = super::people::household_name(sim, loan.debtor);
+            let guarantor = match loan.pledge {
+                Some(civ_agents::credit::Pledge::Guarantor(g)) => {
+                    super::people::household_name(sim, g)
+                }
+                _ => format!("{who}'s household"),
+            };
+            let owed = loan.owed;
+            format!(
+                "{guarantor}, called on as guarantor, could pay {creditor} nothing of what \
+                 {debtor} owed it ({owed:.0} kg of {good}), on {on}"
+            )
+        }
         ClaimKind::Sickness => {
             let from = day_words(SimTime::from_minutes(c.day * DAY));
             match c.subject {
@@ -703,13 +829,22 @@ pub fn refusal_law_words(sim: &Sim, r: &civ_agents::faction::Refusal) -> String 
 }
 
 /// What petition `p` asks for, in words (M4c slice AH): "an end to the common store's levy (the
-/// store gives what it holds)"; "Ada as keeper of the common store in place of Bo".
+/// store gives what it holds)"; "Ada as keeper of the common store in place of Bo"; "another drawn
+/// by lot as keeper of the common store in place of Bo"; "Ada to hear cases in place of Bo".
 pub fn petition_demand_words(sim: &Sim, p: &civ_agents::faction::Petition) -> String {
     let pop = &sim.people;
     let def = sim.rules.catalog.policies.get(usize::from(p.policy));
-    let Some(nominee) = p.nominee else {
+    let office_kind = def.is_some_and(|d| {
+        matches!(
+            d.kind,
+            civ_agents::polity::PolicyKind::KeepStore
+                | civ_agents::polity::PolicyKind::KeepWatch
+                | civ_agents::polity::PolicyKind::HearCases
+        )
+    });
+    if p.nominee.is_none() && !office_kind {
         return civ_agents::polity::replacing_words(def, p.levy_share);
-    };
+    }
     let held = pop
         .polities
         .iter()
@@ -719,9 +854,15 @@ pub fn petition_demand_words(sim: &Sim, p: &civ_agents::faction::Petition) -> St
         .map_or_else(|| "the one holding it".to_owned(), |h| pop.name_of(h));
     let office = match def.map(|d| d.kind) {
         Some(civ_agents::polity::PolicyKind::KeepWatch) => "to keep watch over the stores at night",
+        // A hearer (backlog D).
+        Some(civ_agents::polity::PolicyKind::HearCases) => "to hear cases",
         _ => "as keeper of the common store",
     };
-    format!("{} {office} in place of {held}", pop.name_of(nominee))
+    // An office filled by lot names nobody: the lot draws another once it passes.
+    let who = p
+        .nominee
+        .map_or_else(|| "another drawn by lot".to_owned(), |n| pop.name_of(n));
+    format!("{who} {office} in place of {held}")
 }
 
 /// The faction `p` belongs to, if any, and why (wire 1.40, ADR-0017 §2, §6).
@@ -863,6 +1004,14 @@ pub fn news_lines<'a>(
             ClaimKind::Sickness => c.subject != Some(p.household),
             ClaimKind::Suspicion => c.subject != Some(p.id),
             ClaimKind::Fire | ClaimKind::Raid | ClaimKind::BandSeen => true,
+            // Another household's debt kept or failed (backlog D).
+            ClaimKind::Defaulted
+            | ClaimKind::Repaid
+            | ClaimKind::GuarantorPaid
+            | ClaimKind::GuarantorFailed => c
+                .subject
+                .and_then(|e| pop.person(e))
+                .is_none_or(|e| e.household != p.household),
             _ => c.day >= today,
         })
         .take(MAX_NEWS_SHOWN)
@@ -1003,7 +1152,11 @@ fn whisper_words(sim: &Sim, i: &Influence, p: PermanentId) -> String {
         | ClaimKind::Suspicion
         | ClaimKind::Fire
         | ClaimKind::Raid
-        | ClaimKind::BandSeen => None,
+        | ClaimKind::BandSeen
+        | ClaimKind::Defaulted
+        | ClaimKind::Repaid
+        | ClaimKind::GuarantorPaid
+        | ClaimKind::GuarantorFailed => None,
         ClaimKind::Grievance => {
             let against = c.grievance.map(|g| g.0);
             let m = pop.factions.membership(p).copied();
@@ -1320,6 +1473,9 @@ pub fn influence_lines<'a>(
                 InfluenceKind::Storm => "the observer sent a storm".to_owned(),
                 InfluenceKind::Earthquake => "the observer shook the ground".to_owned(),
                 InfluenceKind::Climate => "the observer changed the climate".to_owned(),
+                InfluenceKind::DepositRemoved => {
+                    "the observer took what was left in a deposit out of the ground".to_owned()
+                }
             };
             let what = fbb.create_string(&words);
             wire::InfluenceLine::create(
@@ -1334,4 +1490,22 @@ pub fn influence_lines<'a>(
         })
         .collect();
     fbb.create_vector(&lines)
+}
+
+/// Good `good`'s name in lower case, as a claim of the credit book is told.
+fn good_name(sim: &Sim, good: u16) -> String {
+    sim.rules
+        .catalog
+        .goods
+        .get(usize::from(good))
+        .map_or("goods".to_owned(), |g| g.name.to_lowercase())
+}
+
+/// The creditor `id` of a claim in the credit book, in words: a household, or a polity's common
+/// store and where it is kept (backlog D): "the common store of Hazelstead".
+fn creditor_name(sim: &Sim, id: PermanentId) -> String {
+    match sim.people.polities.iter().find(|p| p.id == id) {
+        Some(p) => format!("the common store of {}", place_name(sim, p.settlement)),
+        None => super::people::household_name(sim, id),
+    }
 }

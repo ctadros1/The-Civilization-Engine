@@ -1402,7 +1402,7 @@ fn smallpox_first_generation(seed: u64) -> (usize, usize) {
 }
 
 #[test]
-#[ignore = "a probe: cargo test --profile simcheck -p civ-sim --test sickness -- --ignored smallpox_r0 --nocapture"]
+#[ignore = "a probe: cargo test --profile simcheck -p civ-sim --test scenes -- --ignored sickness::smallpox_r0 --nocapture"]
 fn smallpox_r0() {
     let mut all = Vec::new();
     for seed in 1..=6 {
@@ -1415,7 +1415,7 @@ fn smallpox_r0() {
 }
 
 #[test]
-#[ignore = "a probe: cargo test --profile simcheck -p civ-sim --test sickness -- --ignored smallpox_fatality --nocapture"]
+#[ignore = "a probe: cargo test --profile simcheck -p civ-sim --test scenes -- --ignored sickness::smallpox_fatality --nocapture"]
 fn smallpox_fatality() {
     let (mut cases, mut died) = (0, 0);
     for seed in 1..=4 {
@@ -1583,8 +1583,22 @@ fn a_household_that_believes_smallpox_near_calls_a_variolator_and_its_people_are
     // They call, and the variolator comes: its people not protected take it, inoculated by them.
     let mut saved = false;
     let mut inoculated = Vec::new();
-    for _ in 0..14 {
-        sim.advance_minutes(DAY / 4).expect("lives");
+    // Every household that called someone to inoculate it: others tied to the dead may call
+    // the variolator too.
+    let mut callers = std::collections::BTreeSet::new();
+    // Within the fortnight a call stands, the variolator answering others who called first as
+    // their days allow. Looked at every ten minutes: a call made and answered within a
+    // quarter-day was missed when this looked four times a day (M11d, ninth part: once fields
+    // kept off outcrops, a household's call came and was answered between two looks).
+    for _ in 0..14 * 24 * 6 {
+        sim.advance_minutes(10).expect("lives");
+        callers.extend(
+            sim.people()
+                .sickness
+                .inoculation_calls
+                .iter()
+                .map(|c| c.caller),
+        );
         if !saved && !sim.people().sickness.inoculation_calls.is_empty() {
             let loaded = reloaded(&mut sim);
             assert_eq!(
@@ -1601,15 +1615,21 @@ fn a_household_that_believes_smallpox_near_calls_a_variolator_and_its_people_are
             .filter(|e| e.acquired == civ_agents::sickness::Acquired::Inoculated { by: variolator })
             .map(|e| (e.person, e.household))
             .collect();
-        if !inoculated.is_empty() {
+        if inoculated.iter().any(|&(_, h)| h == Some(home)) {
             break;
         }
     }
     assert!(saved, "the call stood at a quarter-day");
-    assert!(!inoculated.is_empty(), "someone was inoculated");
     assert!(
-        inoculated.iter().all(|&(_, h)| h == Some(home)),
-        "{inoculated:?}"
+        inoculated.iter().any(|&(_, h)| h == Some(home)),
+        "someone of the calling household was inoculated: {inoculated:?}"
+    );
+    // Nobody is inoculated whose household did not call.
+    assert!(
+        inoculated
+            .iter()
+            .all(|&(_, h)| h.is_some_and(|h| callers.contains(&h))),
+        "{inoculated:?} against callers {callers:?}"
     );
     // The variolator's page says whom they inoculated (fourth part).
     let n = inoculated.len();
@@ -1725,8 +1745,21 @@ fn a_household_calls_a_vaccinator_before_a_variolator_and_its_people_are_vaccina
     let mut made = false;
     let mut called_words = false;
     let mut vaccinated = Vec::new();
+    // Every household that called someone to inoculate it: others tied to the dead may call too.
+    let mut callers = std::collections::BTreeSet::new();
+    let home_members = sim.people().household(home).expect("home").members.clone();
     for _ in 0..40 {
-        sim.advance_minutes(DAY / 8).expect("lives");
+        // Calls are seen each minute: one may be made and answered within the eighth of a day.
+        for _ in 0..DAY / 8 {
+            sim.advance_minutes(1).expect("lives");
+            callers.extend(
+                sim.people()
+                    .sickness
+                    .inoculation_calls
+                    .iter()
+                    .map(|c| c.caller),
+            );
+        }
         if !sim.people().sickness.inoculation_calls.is_empty() {
             let words = civ_sim::frames::sickness::care_words(&sim, vaccinator);
             called_words |= words.contains("Their household is called to inoculate the people of");
@@ -1742,17 +1775,22 @@ fn a_household_calls_a_vaccinator_before_a_variolator_and_its_people_are_vaccina
             .filter(|v| v.disease == disease)
             .map(|v| v.person)
             .collect();
-        if !vaccinated.is_empty() {
+        if vaccinated.iter().any(|m| home_members.contains(m)) {
             break;
         }
     }
     assert!(made, "matter was made for the call");
-    assert!(!vaccinated.is_empty(), "someone was vaccinated");
-    let people = sim.people();
-    let x = people.household(home).expect("home");
     assert!(
-        vaccinated.iter().all(|m| x.members.contains(m)),
-        "{vaccinated:?}"
+        vaccinated.iter().any(|m| home_members.contains(m)),
+        "someone of the calling household was vaccinated: {vaccinated:?}"
+    );
+    let people = sim.people();
+    // Nobody is vaccinated whose household did not call.
+    assert!(
+        vaccinated.iter().all(|&m| people
+            .person(m)
+            .is_some_and(|p| callers.contains(&p.household))),
+        "{vaccinated:?} against callers {callers:?}"
     );
     assert!(
         !people.sickness.episodes().iter().any(|e| matches!(
@@ -1810,7 +1848,8 @@ fn a_household_calls_a_vaccinator_before_a_variolator_and_its_people_are_vaccina
 }
 
 /// Where someone of a household died of smallpox, which passes at home and in company, keeping
-/// the sick apart comes before the gathering, against that death (M10c slice EE, first part).
+/// the sick apart comes before the gathering, against that death (M10c slice EE, first part). The
+/// scene keeps its polity's founding custom, the gathering of its adults, for the claim to rest on.
 #[test]
 fn a_death_of_contagion_puts_keeping_the_sick_apart_before_the_gathering() {
     use civ_agents::polity::{IssueKind, LawStatus, PolicyKind};
@@ -1849,6 +1888,25 @@ fn a_death_of_contagion_puts_keeping_the_sick_apart_before_the_gathering() {
         .iter()
         .position(|p| p.holds(Some(settlement)))
         .expect("its polity");
+    // Its people decide by the gathering of its adults, the founding custom: the claim is what one
+    // who lost someone puts to it. A custom lately taken to a council has no one to propose until
+    // its election seats someone (ADR-0024 §1: only seat-holders propose; an empty seat stays
+    // empty until its election), and the reviews below do not wait for that.
+    {
+        let gathering = civ_agents::polity::Body::gathering(&sim.rules().people.polity);
+        let now = sim.now();
+        let polity = &mut sim.people_mut_for_tests().polities[pi];
+        if polity.body != gathering {
+            polity.body = gathering;
+            polity.seated.clear();
+            polity.versions.push(civ_agents::polity::CustomVersion {
+                body: gathering,
+                since: now,
+                law: None,
+                seized_by: None,
+            });
+        }
+    }
     sim.people_mut_for_tests().every_adult_deliberates = true;
     let mut proposed = None;
     for _ in 0..24 {
@@ -2124,8 +2182,13 @@ fn severe_days_untended_put_a_sickhouse_before_the_gathering() {
     let mut sim = village(1);
     to_morning(&mut sim, 8 * 60);
     let (index, _) = someone_with_family(&sim);
-    sim.plague(index, SMALLPOX).expect("brought");
+    // The whole household takes it at once: while its people lie ill, nobody well is at home to
+    // tend the worst of them.
     let home = sim.people().person(index).expect("alive").household;
+    let members = sim.people().household(home).expect("home").members.clone();
+    for m in members {
+        sim.plague(m, SMALLPOX).expect("brought");
+    }
     let settlement = sim
         .people()
         .household(home)
@@ -2312,11 +2375,15 @@ fn a_sickhouse_admits_the_untended_severe_and_they_are_tended_there() {
     assert_eq!(sim.people().polities[pi].sickhouse, Some(building));
     let (_, beds) = sim.with_ctx_for_tests(|pop, ctx| pop.sickhouse_for_tests(ctx, pi));
     assert!(beds >= 4, "{beds} beds");
-    // Smallpox comes; an untended severe case is admitted.
+    // Smallpox comes; an untended severe case is admitted. Each day is looked at a minute after
+    // the midnight that admits, so the care they had before is read before anyone tends them
+    // there that day (2026-12-01: read at eight in the morning, four carers had already tended
+    // them there, and the look a quarter day on found those four among the day's carers before
+    // anyone had tended them since).
     sim.plague(index, SMALLPOX).expect("brought");
     let mut lying = Vec::new();
     for _ in 0..80 {
-        sim.advance_minutes(DAY).expect("lives");
+        to_morning(&mut sim, 1);
         let (now_lying, _) = sim.with_ctx_for_tests(|pop, ctx| pop.sickhouse_for_tests(ctx, pi));
         if !now_lying.is_empty() {
             lying = now_lying;

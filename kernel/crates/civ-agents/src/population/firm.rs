@@ -7,8 +7,6 @@
 use civ_core::{Handle, PermanentId, SimTime};
 use civ_land::PlotUse;
 
-use civ_world::nav::TravelField;
-
 use super::{Ctx, Population, cell_of, fuel_per_day, stores_now};
 use crate::decide::{JobOption, TradeWorth};
 use crate::firm::{BookKind, Entry, Exit, Firm, WageOffer};
@@ -347,6 +345,27 @@ impl Population {
             .map(|b| crate::build::centre_m(&b.spec))
     }
 
+    /// [`Self::firm_site`] of every firm that has a site, from one pass over the buildings: for a
+    /// caller that asks of many firms (an exact cut, ADR-0028 §1: the first roofed workshop
+    /// building of each, as `firm_site` finds it).
+    fn firm_sites(
+        &self,
+        land: &civ_land::Land,
+        catalog: &crate::params::Catalog,
+    ) -> civ_core::FastMap<PermanentId, (f32, f32)> {
+        let mut out: civ_core::FastMap<PermanentId, (f32, f32)> = Default::default();
+        for b in &land.buildings {
+            if let Some(id) = b.firm
+                && !out.contains_key(&id)
+                && b.roofed()
+                && catalog.use_of(&b.spec.program) == Some(PlotUse::Work)
+            {
+                out.insert(id, crate::build::centre_m(&b.spec));
+            }
+        }
+        out
+    }
+
     /// How many are working for firm `id` now, owners and hired hands: those whose work is for it
     /// and under way.
     fn working_for(&self, ctx: &Ctx, id: PermanentId) -> usize {
@@ -497,6 +516,7 @@ impl Population {
             return;
         };
         let hired = p.household != owner;
+        let who = p.id;
         // Who works for it at once, this person among them (still at the work).
         let at_once = self.working_for(ctx, id);
         let skill = recipe
@@ -667,6 +687,10 @@ impl Population {
             }
             f.books.worked(now, hours, hired);
             f.saw_at_once(u8::try_from(at_once).unwrap_or(u8::MAX), now.day_index());
+        }
+        // Food made by someone shedding carries what they passed to it (ADR-0045).
+        if put_in && !made.is_empty() {
+            self.food_made(ctx, who, id, &made, hours);
         }
         // Its stations do the work they can and wear on its books; the owners' tools do the rest.
         let goods = &ctx.catalog.goods;
@@ -1006,17 +1030,21 @@ impl Population {
     /// The paid work a person of household `hh` could go and do: of the workshops of its
     /// settlement hiring (not its own), the one whose pay is worth most to the household, the
     /// work wanted, the walk (`reach`, from home) and what the pay brings it (food it is short
-    /// of, or goods at what they are worth to it). `session_min` is the longest session.
+    /// of, or goods at what they are worth to it). `session_min` is the longest session; `known`
+    /// what the decision asking already knew of the household (its own costs and capped tool
+    /// wants), not worked out again (an exact cut, ADR-0028 §1).
     pub(crate) fn best_job(
         &self,
         ctx: &Ctx,
         hh: &Household,
         stores: &[f64],
-        reach: Option<&TravelField>,
+        field_key: PermanentId,
         session_min: f64,
+        known: Option<super::market::Known<'_>>,
     ) -> Option<JobOption> {
         let settlement = hh.settlement?;
-        let reach = reach?;
+        let home = self.homes.get(&field_key)?;
+        let reach = &home.reach;
         let hiring: Vec<(&Firm, WageOffer)> = self
             .firms
             .iter()
@@ -1025,21 +1053,57 @@ impl Population {
             .filter(|f| !self.order.credit.owes(f.id))
             .filter_map(|f| f.wage.filter(|w| w.open_hours() >= 0.5).map(|w| (f, w)))
             .collect();
-        if hiring.is_empty() {
+        // Field work the settlement's other households would hire (§8 17, fourth), and another
+        // settlement's whose fields lie within the work's walk of home (§8 23, first): a
+        // neighbouring village's hands, not a gang come from afar. Weighed within a bounded
+        // search (the owner's decisions of 2026-11-26): contacts first, then the employers within
+        // reach kept for the travel field (`field_search`).
+        let reaping = self
+            .field_search(ctx, hh, settlement, field_key, ctx.now.day_index())
+            .map(|s| s.found)
+            .unwrap_or_default();
+        if hiring.is_empty() && reaping.is_empty() {
             return None;
         }
         let (catalog, goods) = (ctx.catalog, &ctx.catalog.goods);
-        let costs = self.own_costs_of(ctx, hh);
-        let holding = self.holding_of(ctx, hh, stores);
+        let costs = match known {
+            Some(k) => k.costs.get_or_init(|| self.own_costs_of(ctx, hh)).clone(),
+            None => self.own_costs_of(ctx, hh),
+        };
+        let holding_here;
+        let holding: &super::market::Holding = match known {
+            Some(k) => self.holding_known(ctx, hh, stores, k),
+            None => {
+                holding_here = self.holding_with(ctx, hh, stores, None);
+                &holding_here
+            }
+        };
+        debug_assert!(costs == self.own_costs_of(ctx, hh));
+        debug_assert!(holding.keep == self.holding_of(ctx, hh, stores).keep);
+        debug_assert!(holding.want == self.holding_of(ctx, hh, stores).want);
+        // Short of food: it holds less than it keeps to see it to its next harvest and its margin.
+        // (Read until 2026-12-05 against what it keeps back of what it holds, never more than it
+        // holds, so no household was ever short and a wage in food was weighed as goods.)
         let food = stock_kcal(stores, goods);
-        let food_keep: f64 = goods
-            .iter()
-            .enumerate()
-            .filter(|(_, d)| d.purpose == GoodUse::Food && !d.kept_back())
-            .map(|(g, d)| holding.keep[g].max(0.0) * d.kcal_per_kg)
-            .sum::<f64>()
-            .max(food);
-        let short = food_keep > food;
+        let short = holding.food_keep > food;
+        // What `units` of good `p` paid bring the household: food it is short of, or goods at
+        // what they are worth to it, with those hours to rank the work by.
+        let worth_of = |p: usize, units: f64| {
+            let d = goods.get(p)?;
+            let want = holding.want.get(p).copied().unwrap_or(0.0);
+            let hours = units * costs.get(p).copied().flatten().unwrap_or(0.0) * want;
+            let worth = if d.purpose == GoodUse::Food && d.kcal_per_kg > 0.0 && short {
+                TradeWorth::Food {
+                    kcal: units * d.kcal_per_kg,
+                }
+            } else {
+                TradeWorth::Goods { hours }
+            };
+            Some((hours, worth))
+        };
+        // Where the workshops hiring work, found in one pass over the buildings once the first
+        // is asked for, not in one a workshop (an exact cut, ADR-0028 §1).
+        let sites = std::cell::OnceCell::new();
         let mut best: Option<(f64, JobOption)> = None;
         for (f, w) in hiring {
             let Some(owner) = self.household(f.owner) else {
@@ -1062,9 +1126,12 @@ impl Population {
                 continue;
             }
             // At its workshop once it has one, else at its owners' home.
-            let at = self
-                .firm_site(ctx.land, ctx.catalog, f.id)
-                .unwrap_or(owner.home);
+            let site = sites
+                .get_or_init(|| self.firm_sites(ctx.land, ctx.catalog))
+                .get(&f.id)
+                .copied();
+            debug_assert_eq!(site, self.firm_site(ctx.land, ctx.catalog, f.id));
+            let at = site.unwrap_or(owner.home);
             let Some(walk) = reach
                 .seconds_to(cell_of(ctx.map, at))
                 .map(|s| f64::from(s) / 60.0)
@@ -1076,18 +1143,8 @@ impl Population {
             let session = bell.map_or(session_min, |(_, len)| f64::from(len));
             let minutes = (w.open_hours() * 60.0).min(session);
             let units = f64::from(w.per_hour) * minutes / 60.0;
-            let p = usize::from(w.pay);
-            let Some(d) = goods.get(p) else {
+            let Some((hours, worth)) = worth_of(usize::from(w.pay), units) else {
                 continue;
-            };
-            let want = holding.want.get(p).copied().unwrap_or(0.0);
-            let hours = units * costs.get(p).copied().flatten().unwrap_or(0.0) * want;
-            let worth = if d.purpose == GoodUse::Food && d.kcal_per_kg > 0.0 && short {
-                TradeWorth::Food {
-                    kcal: units * d.kcal_per_kg,
-                }
-            } else {
-                TradeWorth::Goods { hours }
             };
             let better = best
                 .as_ref()
@@ -1097,6 +1154,7 @@ impl Population {
                     hours,
                     JobOption {
                         firm: f.id,
+                        field: None,
                         walk_min: walk,
                         at,
                         minutes,
@@ -1106,7 +1164,107 @@ impl Population {
                 ));
             }
         }
+        // Field work for hire, for as long as a session or the hours wanted, paid in grain: the
+        // walk to its place was found within reach when it was weighed.
+        for (employer, o, walk) in reaping {
+            let minutes = (o.hours * 60.0).min(session_min);
+            let Some((hours, worth)) = worth_of(o.good, o.kg_per_hour * minutes / 60.0) else {
+                continue;
+            };
+            let better = best.as_ref().is_none_or(|(h, b)| {
+                hours > *h + 1e-9 || (hours >= *h - 1e-9 && employer < b.firm)
+            });
+            if better {
+                best = Some((
+                    hours,
+                    JobOption {
+                        firm: employer,
+                        field: Some(o.field),
+                        walk_min: walk,
+                        at: o.at,
+                        minutes,
+                        worth,
+                        bell: None,
+                    },
+                ));
+            }
+        }
         best.map(|(_, j)| j)
+    }
+
+    /// The paid work someone of household `household` could go and do now, as their decision
+    /// finds it ([`Self::best_job`]): the workshop or household hiring, the field for reaping,
+    /// and the walk, minutes: for tests.
+    #[doc(hidden)]
+    pub fn best_job_for_tests(
+        &mut self,
+        ctx: &Ctx,
+        household: PermanentId,
+    ) -> Option<(PermanentId, Option<PermanentId>, f64)> {
+        self.job_for_tests(ctx, household)
+            .map(|j| (j.firm, j.field, j.walk_min))
+    }
+
+    /// What the pay of the work [`Self::best_job_for_tests`] finds brings household `household`:
+    /// for tests.
+    #[doc(hidden)]
+    pub fn job_worth_for_tests(&mut self, ctx: &Ctx, household: PermanentId) -> Option<TradeWorth> {
+        self.job_for_tests(ctx, household).map(|j| j.worth)
+    }
+
+    fn job_for_tests(&mut self, ctx: &Ctx, household: PermanentId) -> Option<JobOption> {
+        let hh = self.household(household)?.clone();
+        let (key, _) = self.walking_field_of(ctx, (hh.id, hh.settlement, hh.home));
+        self.refresh_kin();
+        let stores = stores_now(&hh, ctx.now, ctx.params, &ctx.catalog.goods);
+        let session_min = ctx
+            .catalog
+            .activities
+            .iter()
+            .filter(|a| a.behavior == Behavior::Hire)
+            .map(|a| f64::from(a.max_minutes))
+            .fold(0.0, f64::max);
+        self.best_job(ctx, &hh, &stores, key, session_min, None)
+    }
+
+    /// How far in a straight line from home the paid work a household weighs looks for another
+    /// settlement's fields, metres, for a walk of `walk_min` minutes ([`Self::best_job`]): at the
+    /// fastest pace walking allows (Tobler's top speed, on its best slope, a gentle descent), so
+    /// that no field a walk could reach in that time is left out; the walk itself decides.
+    pub(super) fn hire_scan_m(ctx: &Ctx, walk_min: f64) -> f64 {
+        walk_min * 60.0 * ctx.params.nav.top_speed_ms()
+    }
+
+    /// The straight line [`Self::best_job`] looks for another settlement's fields within, metres,
+    /// for the hired work's walk: for tests.
+    #[doc(hidden)]
+    pub fn hire_scan_m_for_tests(&self, ctx: &Ctx) -> f64 {
+        let walk_min = ctx
+            .catalog
+            .activities
+            .iter()
+            .filter(|a| a.behavior == Behavior::Hire)
+            .map(|a| f64::from(a.max_walk_minutes))
+            .fold(0.0, f64::max);
+        Self::hire_scan_m(ctx, walk_min)
+    }
+
+    /// The walk, minutes, from household `household`'s home field to the place at `at`, as
+    /// [`Self::best_job`] reckons a job's walk: for tests.
+    #[doc(hidden)]
+    pub fn hire_walk_for_tests(
+        &mut self,
+        ctx: &Ctx,
+        household: PermanentId,
+        at: (f32, f32),
+    ) -> Option<f64> {
+        let hh = self.household(household)?.clone();
+        let (key, _) = self.walking_field_of(ctx, (hh.id, hh.settlement, hh.home));
+        self.homes
+            .get(&key)?
+            .reach
+            .seconds_to(cell_of(ctx.map, at))
+            .map(|s| f64::from(s) / 60.0)
     }
 
     /// Someone takes `minutes` of the work workshop `id` is hiring for.

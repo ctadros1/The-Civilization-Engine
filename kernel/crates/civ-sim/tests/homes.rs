@@ -185,6 +185,80 @@ fn more_means_never_give_less_floor() {
     assert!(gives(p, shape).1 >= 6.0 + 4.8 * 12.0);
 }
 
+/// The fewest hours of a new home (`new_home_least_h`, the bound a household with a home is
+/// passed over by before its means are worked out) are those at which `new_home` first finds
+/// one: at a budget of them it finds a home of them, a whisker below them none; and where there
+/// are none, it finds none at any budget.
+#[test]
+fn a_new_homes_fewest_hours_are_the_budget_new_home_first_finds_one_at() {
+    let (hut, longhouse) = (
+        program("core:building/hut"),
+        program("core:building/longhouse"),
+    );
+    let buildings = &content().catalog.buildings;
+    let hours = |p: usize, shape: Shape| {
+        buildings[p]
+            .shapes
+            .iter()
+            .find(|c| c.shape == shape)
+            .map(|c| c.hours(CARRY))
+            .expect("a shape of its program")
+    };
+    let mut found = 0;
+    for (programs, need) in [
+        (
+            vec![hut, longhouse],
+            HomeNeed {
+                residents: 5,
+                storage_kg: 1_000.0,
+            },
+        ),
+        (
+            vec![hut, longhouse],
+            HomeNeed {
+                residents: 12,
+                storage_kg: 2_500.0,
+            },
+        ),
+        (
+            vec![longhouse],
+            HomeNeed {
+                residents: 4,
+                storage_kg: 800.0,
+            },
+        ),
+    ] {
+        for current in [0.0, 10.0, 25.0, 40.0, 80.0, 150.0, 400.0] {
+            for time_h in [1e9, 400.0, 150.0, 60.0] {
+                let least =
+                    build::new_home_least_h(buildings, &programs, need, current, CARRY, time_h);
+                let at = |budget: f64| {
+                    build::new_home(buildings, &programs, need, current, CARRY, budget, time_h)
+                };
+                let Some(least) = least else {
+                    assert_eq!(
+                        at(1e12),
+                        None,
+                        "{current} m², {time_h} h: none at any budget"
+                    );
+                    continue;
+                };
+                found += 1;
+                let (p, shape) = at(least).unwrap_or_else(|| {
+                    panic!("{current} m², {time_h} h: a home at its fewest hours, {least}")
+                });
+                assert_eq!(hours(p, shape), least, "{current} m², {time_h} h");
+                assert_eq!(
+                    at(least * (1.0 - 1e-9)),
+                    None,
+                    "{current} m², {time_h} h: none below its fewest hours, {least}"
+                );
+            }
+        }
+    }
+    assert!(found > 10, "new homes within reach: {found}");
+}
+
 #[test]
 fn a_frame_home_stands_where_it_is_designed_with_its_door_toward_the_hearth() {
     let longhouse = program("core:building/longhouse");
@@ -401,6 +475,7 @@ fn a_granary_must_save_more_than_it_costs_and_be_paid_for() {
 /// good `id`, and an eldest adult who knows jointed framing: its id and its home.
 fn housed_framers(seed: u64, id: &str, extra: f64) -> (Sim, PermanentId, (f32, f32)) {
     let mut sim = world(seed);
+    without_clay(&mut sim);
     let (household, who, home) = {
         let pop = sim.people();
         let now = sim.now();
@@ -439,6 +514,18 @@ fn housed_framers(seed: u64, id: &str, extra: f64) -> (Sim, PermanentId, (f32, f
     sim.introduce_technique(who, "core:technique/jointed_frame", false)
         .expect("introduced");
     (sim, household, home)
+}
+
+/// No body of clay to be found and dug: what a household builds, and the earth its building
+/// moves, are not drawn by a find of clay on its first days. In world 3 a household of the first
+/// settlement walks past a body of clay on the first day once trips go where the harvest is
+/// richest (M11d, thirteenth part), and then digs it and makes pots for weeks.
+fn without_clay(sim: &mut Sim) {
+    let clay = good("core:good/clay");
+    sim.land_mut_for_tests()
+        .deposits
+        .retain(|d| usize::from(d.body.good) != clay);
+    sim.people_mut_for_tests().rebuild_indexes();
 }
 
 /// The first building other than its hut that `household` begins within `days` days.
@@ -529,6 +616,15 @@ fn a_finished_granary_raises_what_the_hut_has_no_room_for() {
     assert!(raised > open + 500.0, "{raised} kg against {open} kg");
 }
 
+/// Timber a household of world 3 can spare that pays for a workshop with places for five (999 h
+/// of work) but not one for ten (1,783 h): it puts 0.3 of what it can spare, at its own cost of
+/// cutting timber, into a building. That cost moves within the household's first day, from
+/// 0.125 h a kilogram to 0.083 and back near it, so the means run from 1,095 h to 1,650 h. At
+/// 40,000 kg they fell to 998 h at the lower cost, a workshop's hour short, and a household that
+/// set to building in that hour began a larger hut instead (2026-12-01: carrying counted in the
+/// work a field still needs moved its day by minutes onto that hour).
+const WORKSHOP_TIMBER_KG: f64 = 44_000.0;
+
 /// A workshop of `household` making sickles, as if `at_once` of its people had just worked for it
 /// at once: its id.
 fn busy_firm(sim: &mut Sim, household: PermanentId, at_once: u8) -> PermanentId {
@@ -550,7 +646,7 @@ fn busy_firm(sim: &mut Sim, household: PermanentId, at_once: u8) -> PermanentId 
 #[test]
 fn a_firm_with_more_at_work_than_a_home_has_room_for_builds_a_workshop() {
     // Its means are timber it can spare, which takes no room under a roof: no store is wanted.
-    let (mut sim, household, home) = housed_framers(3, "core:good/timber", 40_000.0);
+    let (mut sim, household, home) = housed_framers(3, "core:good/timber", WORKSHOP_TIMBER_KG);
     let firm = busy_firm(&mut sim, household, 3);
     let b = second_building(&mut sim, household, 20).expect("it begins a workshop");
     assert_eq!(b.spec.program, "core:building/workshop");
@@ -720,7 +816,7 @@ fn a_firm_busier_than_any_workshop_gets_the_largest() {
 fn a_firm_too_busy_to_house_leaves_the_next_firm_its_workshop() {
     // The means pay for a small workshop, not the largest: the busiest firm gets none, and the
     // next gets its own rather than nothing being built.
-    let (mut sim, household, _) = housed_framers(3, "core:good/timber", 40_000.0);
+    let (mut sim, household, _) = housed_framers(3, "core:good/timber", WORKSHOP_TIMBER_KG);
     let crowded = busy_firm(&mut sim, household, 60);
     let busy = busy_firm(&mut sim, household, 3);
     let b = second_building(&mut sim, household, 20).expect("it begins a workshop");
@@ -823,6 +919,8 @@ fn a_household_seeks_level_ground_before_it_levels_and_never_builds_on_ground_to
 fn a_hut_on_sloping_ground_has_its_plot_levelled_first_and_the_ground_keeps_it() {
     use civ_land::earth;
     let mut sim = world(3);
+    // The platform is the only earth moved: no clay pit is dug meanwhile.
+    without_clay(&mut sim);
     let catalog = &content().catalog;
     let hut = &catalog.buildings[program("core:building/hut")];
     let (household, home) = {

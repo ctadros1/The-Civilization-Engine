@@ -216,11 +216,39 @@ pub enum PolicyKind {
     /// household found to have passed false notes, refused at payment or kept at their issuer's
     /// door, owes the law's bundle, as one found to have taken does.
     AgainstCounterfeiting,
+    /// A line of current strung together (M11a, eighth part; ADR-0036 §6): the polity strings a
+    /// line from a station of the settlement to homes that would be lit by it, each household
+    /// asked an equal share of the stringing, as a line of track is laid together.
+    LayCurrent,
+    /// Refuse carried to a tip (M11f, second part; ADR-0038 §3): passing it opens a tip the
+    /// polity names, clear of every source and home, and each household is asked to carry its
+    /// heap there; kept by choice, as clearing middens is, which it supersedes for a household.
+    RefuseToTip,
+    /// Refuse collected by law (M11f, third part; ADR-0038 §4): where a tip is open, the polity
+    /// runs a refuse round to it worked by a household with a cart, its hours paid from the store
+    /// as common work rather than by fees; kept by choice, as the others.
+    CollectRefuse,
+    /// A sewer laid together (ADR-0041 §1-§3): the polity lays a sewer along its ways from a head
+    /// among its homes to an outfall on a river, falling all the way, each household asked an
+    /// equal share of the work, as a line of current is strung together; homes along it connect
+    /// their privies.
+    LaySewer,
+    /// A covered tip (ADR-0038 §6's covering; research 12-10 §1.5, §2.4, §5.4): where the polity
+    /// keeps an open tip, the refuse lying uncovered on it is spread and covered with earth, each
+    /// household asked an equal share of the work as refuse comes; refuse under cover washes off
+    /// in no rain, though it still seeps. Kept by choice, as the others.
+    CoverTip,
+    /// The stubble kept for those who cannot earn the harvest wage (§8 17, fourth, slice 2;
+    /// research 08-22 §1, §4: the Islip and Wymeswold bylaws barred from gleaning anyone who could
+    /// earn a penny, or two pence, a day at the harvest): nobody of the polity of an age to work
+    /// for hire gleans, so what reaping leaves is for its children, its old and its weak. Kept by
+    /// choice, as a curfew is; a household going hungry gleans still.
+    KeepStubble,
 }
 
 impl PolicyKind {
     /// Every kind, in code order.
-    pub const ALL: [PolicyKind; 44] = [
+    pub const ALL: [PolicyKind; 50] = [
         PolicyKind::CommonStore,
         PolicyKind::KeepStore,
         PolicyKind::AgainstTaking,
@@ -265,6 +293,12 @@ impl PolicyKind {
         PolicyKind::LegalTender,
         PolicyKind::SuspendRedemption,
         PolicyKind::AgainstCounterfeiting,
+        PolicyKind::LayCurrent,
+        PolicyKind::RefuseToTip,
+        PolicyKind::CollectRefuse,
+        PolicyKind::LaySewer,
+        PolicyKind::CoverTip,
+        PolicyKind::KeepStubble,
     ];
 
     /// The authored name.
@@ -314,6 +348,12 @@ impl PolicyKind {
             PolicyKind::LegalTender => "legal_tender",
             PolicyKind::SuspendRedemption => "suspend_redemption",
             PolicyKind::AgainstCounterfeiting => "against_counterfeiting",
+            PolicyKind::LayCurrent => "lay_current",
+            PolicyKind::RefuseToTip => "refuse_to_tip",
+            PolicyKind::CollectRefuse => "collect_refuse",
+            PolicyKind::LaySewer => "lay_sewer",
+            PolicyKind::CoverTip => "cover_tip",
+            PolicyKind::KeepStubble => "keep_stubble",
         }
     }
 
@@ -464,11 +504,27 @@ pub enum IssueKind {
     /// issuer's door, within the memory of takings (M10d slice EK, third part): what a law
     /// against counterfeiting answers.
     FalseNotesFound,
+    /// Homes of the settlement that would be lit by the wire lie beyond any line of a station
+    /// with current to spare, where a line strung together would spare them more than its
+    /// stringing (M11a, eighth part): what `lay_current` answers.
+    HomesUnlit,
+    /// A household's heap of the settlement, its decaying share and its ash, grew past the
+    /// content's size within the content's distance of another household's home (M11f, second
+    /// part; ADR-0038 §3): what `refuse_to_tip` answers.
+    HeapsNear,
+    /// A closing of a source of water is in force and nobody of the polity's households holds any
+    /// longer, from their own tally, that the water there sickens (backlog D; ADR-0021 §7): what
+    /// a `repeal` naming it answers.
+    ClosingUnsuspected,
+    /// A household of the settlement would carry its heap to the tip a law in force names, and
+    /// every such tip is full (ADR-0038's amendment of 2026-11-30): what another `refuse_to_tip`,
+    /// sited clear of the full tip's ground, answers.
+    TipFull,
 }
 
 impl IssueKind {
     /// Every kind, in code order.
-    pub const ALL: [IssueKind; 41] = [
+    pub const ALL: [IssueKind; 45] = [
         IssueKind::FoodShort,
         IssueKind::StoreUnkept,
         IssueKind::Takings,
@@ -510,6 +566,10 @@ impl IssueKind {
         IssueKind::WorkUnpaid,
         IssueKind::StoreNotesRefused,
         IssueKind::FalseNotesFound,
+        IssueKind::HomesUnlit,
+        IssueKind::HeapsNear,
+        IssueKind::ClosingUnsuspected,
+        IssueKind::TipFull,
     ];
 
     /// The authored name.
@@ -556,6 +616,10 @@ impl IssueKind {
             IssueKind::WorkUnpaid => "work_unpaid",
             IssueKind::StoreNotesRefused => "store_notes_refused",
             IssueKind::FalseNotesFound => "false_notes_found",
+            IssueKind::HomesUnlit => "homes_unlit",
+            IssueKind::HeapsNear => "heaps_near",
+            IssueKind::ClosingUnsuspected => "closing_unsuspected",
+            IssueKind::TipFull => "tip_full",
         }
     }
 
@@ -637,6 +701,12 @@ impl IssueKind {
                 "the store could not pay its notes in the good they promise"
             }
             IssueKind::FalseNotesFound => "false notes were found passed among its households",
+            IssueKind::HomesUnlit => {
+                "their homes lay dark beyond the wire of a station with current to spare"
+            }
+            IssueKind::HeapsNear => "households' heaps grew large beside others' homes",
+            IssueKind::ClosingUnsuspected => "nobody holds any longer that the water there sickens",
+            IssueKind::TipFull => "the tip they carried their heaps to was full",
         }
     }
 }
@@ -783,6 +853,14 @@ pub struct PolicyDef {
     pub register: Option<RegisterDef>,
     /// For clearing middens from the water: its terms (M10c slice EE, third part).
     pub middens: Option<MiddensDef>,
+    /// For refuse carried to a tip: its terms (M11f, second part; ADR-0038 §3).
+    pub tip: Option<TipDef>,
+    /// For refuse collected by law: its round's terms (M11f, third part; ADR-0038 §4).
+    pub round: Option<RoundDef>,
+    /// For a sewer laid together: its terms (ADR-0041 §1-§4).
+    pub sewer: Option<SewerDef>,
+    /// For a covered tip: its terms (ADR-0038 §6's covering).
+    pub cover: Option<CoverDef>,
     /// For notes issued: their terms (M10d slice EJ).
     pub notes: Option<NotesDef>,
 }
@@ -812,6 +890,343 @@ pub struct MiddensDef {
     pub carry_h: f32,
     pub avoided_share: f32,
 }
+
+/// The terms of a law carrying refuse to a tip (M11f, second part; ADR-0038 §3): how far the tip
+/// stands from every open well, spring, stream and home, metres; how many days at least between a
+/// household's carryings; the hours a carrying takes and the share of its deaths of disease within
+/// the year a household believes a cleaner place would have spared (design priors it weighs); and
+/// the heap, kilograms, and the distance from another's home, metres, past which a heap raises
+/// the issue `heaps_near`; and how high, metres, refuse is raised over the tip's ground before it
+/// is full, and the kilograms a cubic metre of refuse holds loose where the content covers no tip
+/// (ADR-0038's amendment of 2026-11-30; research 12-10 §2.5's worked example and §5.4's 157-290
+/// kg, priors).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TipDef {
+    pub from_m: f32,
+    pub every_days: u16,
+    pub carry_h: f32,
+    pub avoided_share: f32,
+    pub heap_kg: f32,
+    pub heap_near_m: f32,
+    pub fill_m: f32,
+    pub loose_kg_m3: f32,
+}
+
+/// The terms of a law covering a tip (ADR-0038 §6's covering; research 12-10 §2.4, §5.4): the
+/// kilograms a cubic metre of refuse holds loose as it is tipped, and the cubic metres of earth
+/// that cover a cubic metre of it (12-10 §5.4's 157-290 kg and §2.4's 15 %, priors), the earth dug,
+/// carried and spread at the people's digging hours a cubic metre; and the share of its deaths of
+/// disease within the year a household believes covering would have spared (a design prior it
+/// weighs).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CoverDef {
+    pub loose_kg_m3: f32,
+    pub cover_share: f32,
+    pub avoided_share: f32,
+}
+
+impl CoverDef {
+    /// Hours covering a kilogram of refuse takes, at `dig_h_m3` hours a cubic metre of earth.
+    pub fn h_per_kg(&self, dig_h_m3: f64) -> f64 {
+        f64::from(self.cover_share) / f64::from(self.loose_kg_m3).max(1e-6) * dig_h_m3.max(0.0)
+    }
+}
+
+/// The terms of a law collecting refuse (M11f, third part; ADR-0038 §4): the days between its
+/// round's runs, and the hours a run takes as a household weighs the law (a design prior).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RoundDef {
+    pub every_days: u16,
+    pub round_h: f32,
+}
+
+/// The terms of a law laying a sewer (ADR-0041 §1-§4; research 12-02 §1.5, 12-10 §1.7, §5.8),
+/// design priors all: the goods its walls may be built of (any one) and the kilograms of them a
+/// metre takes; the goods that bind them (lime or cement, any one) and the kilograms a metre
+/// takes; the hours a metre's digging, building and filling in takes; the least fall it keeps, a
+/// share of its length; what it carries a day, kilograms of heaps' decaying share; the years it
+/// serves; the hours a home's connection takes once (0: free); the share of its deaths of disease
+/// within the year a household believes a sewer would have spared; at a settling tank (the good
+/// `tank`, held whole by its keeper), the share of the day's load, mass and each disease, that
+/// settles as the good `sludge`; the people whose discharge a hectare of a sewage farm takes
+/// (ADR-0044 §4; 0: no farm); and its wear and silt (ADR-0044 §5): the share of what enters a day
+/// that stays in it as deposit (0: none), the deposit a metre holds before it is blocked,
+/// kilograms, and the hours clearing a tonne of it takes; and its leakage (research 12-11 §4):
+/// the share of what passes a kilometre of wall worn through that leaks out into the ground
+/// there (0: none), in proportion to each metre's wear, and the depth of its invert below the
+/// ground, metres, at which a water table standing higher takes groundwater in instead.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SewerDef {
+    pub walls: Vec<usize>,
+    pub walls_kg_m: f32,
+    pub binders: Vec<usize>,
+    pub binder_kg_m: f32,
+    pub lay_h_m: f32,
+    pub fall: f32,
+    pub capacity_kg_day: f32,
+    pub life_years: f32,
+    pub connect_h: f32,
+    pub avoided_share: f32,
+    pub settle_share: f32,
+    pub tank: Option<usize>,
+    pub sludge: Option<usize>,
+    pub farm_people_ha: f32,
+    pub deposit_share: f32,
+    pub block_kg_m: f32,
+    pub clear_h_t: f32,
+    pub leak_per_km: f32,
+    pub depth_m: f32,
+}
+
+/// Why a connection's share did or did not go into its sewer on a day (ADR-0041 §2).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SewerCause {
+    /// It went in.
+    #[default]
+    Served,
+    /// The sewer carried as much as it could for those connected before it.
+    Overloaded,
+    /// The sewer is broken at or below where it enters (ADR-0044 §5).
+    Broken,
+    /// The sewer's deposit took the room it once had for it (ADR-0044 §5).
+    Blocked,
+}
+
+impl SewerCause {
+    /// As saved.
+    pub fn code(self) -> u8 {
+        match self {
+            SewerCause::Served => 0,
+            SewerCause::Overloaded => 1,
+            SewerCause::Broken => 2,
+            SewerCause::Blocked => 3,
+        }
+    }
+
+    /// From its saved code; an unknown one reads as served.
+    pub fn from_code(code: u8) -> SewerCause {
+        match code {
+            1 => SewerCause::Overloaded,
+            2 => SewerCause::Broken,
+            3 => SewerCause::Blocked,
+            _ => SewerCause::Served,
+        }
+    }
+}
+
+/// A home's privy connected to a sewer (ADR-0041 §2): its household and building, the day it
+/// connected, and its last day: the day (-1 never), the kilograms of its heap's decaying share
+/// that went in, and why it did or did not; and the days of the calendar year of its last day it
+/// went unserved, by cause (ADR-0044 §5): the sewer full, broken, blocked.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SewerConnection {
+    pub household: PermanentId,
+    pub building: PermanentId,
+    pub since: i64,
+    pub day: i64,
+    pub kg: f64,
+    pub cause: SewerCause,
+    pub unserved: [u16; 3],
+}
+
+impl SewerConnection {
+    /// The days of the calendar year of its last day it went unserved for `cause` (0 for
+    /// `Served`).
+    pub fn days_unserved(&self, cause: SewerCause) -> u16 {
+        match cause {
+            SewerCause::Served => 0,
+            c => self.unserved[usize::from(c.code() - 1)],
+        }
+    }
+}
+
+/// A sewer a polity lays by law (ADR-0041 §1-§4): the cells it runs along from its head to its
+/// outfall (the last, a river cell, on reach `reach`), its length and how much of it is laid,
+/// metres, what it carries a day, kilograms, where it is broken (ADR-0044 §5: the index in
+/// `cells` of the collapsed cell nearest the outfall; `None`: whole), the household that keeps
+/// its settling tank (`None`: the polity's store), its connections in the order made, and its last
+/// day: the day (-1 never), the kilograms that went in, the kilograms of them that stayed as
+/// deposit (ADR-0044 §5) and that settled as sludge; the field its flow is led onto as a sewage
+/// farm (ADR-0044 §4; `None`: none) and the kilograms of the day's that farm took; the rest went
+/// to the river. What settled holds its share of each disease at
+/// [`crate::contagion::Node::Sewer`], and what the farm took at [`crate::contagion::Node::Field`].
+///
+/// Its wear and mending (ADR-0044 §5): the deposit it holds, kilograms (mass only); each route
+/// cell's loss, 0 new to 1 collapsed; and the mending its polity asked: the deposit still to clear,
+/// kilograms, whether its collapsed cells are to be relined, and the metres of the broken cell
+/// relined so far. Saved.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Sewer {
+    pub id: PermanentId,
+    pub law: PermanentId,
+    pub begun: i64,
+    pub cells: Vec<u32>,
+    pub reach: u32,
+    pub length_m: f32,
+    pub laid_m: f32,
+    pub capacity_kg_day: f32,
+    pub broken: Option<u32>,
+    pub keeper: Option<PermanentId>,
+    pub connections: Vec<SewerConnection>,
+    pub day: i64,
+    pub entered_kg: f64,
+    pub deposited_kg: f64,
+    pub settled_kg: f64,
+    pub farm: Option<PermanentId>,
+    pub farm_kg: f64,
+    pub deposit_kg: f64,
+    pub loss: Vec<f32>,
+    pub clear_kg: f64,
+    pub reline: bool,
+    pub relined_m: f32,
+}
+
+impl Sewer {
+    /// Whether its whole length is laid, so that it carries.
+    pub fn whole(&self) -> bool {
+        self.laid_m + 1e-3 >= self.length_m
+    }
+
+    /// Whether route cell `i` has collapsed (ADR-0044 §5).
+    pub fn collapsed(&self, i: usize) -> bool {
+        self.loss.get(i).is_some_and(|&l| l >= 1.0)
+    }
+
+    /// The collapsed cell nearest the outfall, by index in `cells`: where it is broken.
+    pub fn lowest_collapse(&self) -> Option<u32> {
+        (0..self.loss.len())
+            .rev()
+            .find(|&i| self.collapsed(i))
+            .and_then(|i| u32::try_from(i).ok())
+    }
+
+    /// Its most worn cell that has not collapsed, by index in `cells`, and its loss.
+    pub fn worst(&self) -> Option<(usize, f32)> {
+        self.loss
+            .iter()
+            .enumerate()
+            .filter(|&(_, &l)| l < 1.0)
+            .max_by(|a, b| a.1.total_cmp(b.1).then(b.0.cmp(&a.0)))
+            .map(|(i, &l)| (i, l))
+    }
+}
+
+/// One home's heap loaded on a refuse round's run (ADR-0038 §4): the household, and the kilograms
+/// of its decaying share, of its ash and of its discards (ADR-0044 §1) that went into the cart and
+/// on to the tip.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RoundCall {
+    pub household: PermanentId,
+    pub kg: f64,
+    pub ash_kg: f64,
+    pub discard_kg: f64,
+}
+
+/// A refuse round's run (ADR-0038 §4): the day, its keeper's hours on it (sorting included), and
+/// the homes called at in order with what each gave; and what its keeper sorted out of the load
+/// and kept before tipping it (ADR-0044 §3), kilograms by good index, sorted by good, none at zero.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RoundRun {
+    pub day: i64,
+    pub hours: f32,
+    pub calls: Vec<RoundCall>,
+    pub kept: Vec<(u16, f64)>,
+}
+
+/// A refuse round (M11f, third part; ADR-0038 §4): a household keeping a cart calls at the homes on
+/// it every so many days, empties their heaps into the cart up to its payload and tips the load at
+/// the tip it names. Posted by the household for a fee per call in food (the `Refuse` channel), or
+/// run under a law collecting refuse, its hours paid from the store. Kept by the polity whose tip
+/// it carries to. Saved.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RefuseRound {
+    pub id: PermanentId,
+    /// The household that works it, and its cart.
+    pub operator: PermanentId,
+    pub cart: PermanentId,
+    /// The tip it carries to.
+    pub tip: PermanentId,
+    /// The law collecting refuse it runs under, if any: then the store pays its hours and homes
+    /// pay no fee.
+    pub law: Option<PermanentId>,
+    /// The homes it calls at, by household, in calling order.
+    pub homes: Vec<PermanentId>,
+    /// Days between runs.
+    pub every_days: u16,
+    /// A call's fee, kcal of food (0 under a law). Below zero, the keeper pays each home called
+    /// at the difference (ADR-0044 §3): what it keeps of the load is worth more than its hours.
+    pub fee_kcal: f32,
+    /// The day it was posted, and the day of its last run (-1 never).
+    pub since: i64,
+    pub last_run: i64,
+    /// The index in `homes` its next run calls at first: homes a run could not carry wait.
+    pub next: u32,
+    /// Its runs within the last year, oldest first.
+    pub runs: Vec<RoundRun>,
+}
+
+impl RefuseRound {
+    /// Kilograms it carried, decaying share, ash and discards, on runs since day `since`.
+    pub fn carried_since(&self, since: i64) -> f64 {
+        self.runs
+            .iter()
+            .filter(|r| r.day >= since)
+            .flat_map(|r| &r.calls)
+            .map(|c| c.kg + c.ash_kg + c.discard_kg)
+            .sum()
+    }
+}
+
+/// A tip a polity opened under a law carrying refuse to one (M11f, second part; ADR-0038 §3): a
+/// place, and what was tipped there, kilograms of the heaps' decaying share and of their ash. What
+/// a heap carried held of a disease lies at the contagion node [`crate::contagion::Node::Tip`].
+/// Saved.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tip {
+    /// Permanent id: its contagion node's.
+    pub id: PermanentId,
+    /// The law that opened it.
+    pub law: PermanentId,
+    /// The day it was opened.
+    pub opened: i64,
+    /// Where it lies, metres.
+    pub place: (f32, f32),
+    /// Kilograms tipped of the heaps' decaying share, as they were tipped (it does not decay
+    /// here: ADR-0038 §6 defers what becomes of a tip).
+    pub kg: f64,
+    /// Kilograms of ash tipped.
+    pub ash_kg: f64,
+    /// The households that tipped here, by id, sorted.
+    pub households: Vec<PermanentId>,
+    /// What was tipped here whole (ADR-0044 §1): kilograms by good index, sorted by good, none at
+    /// zero.
+    pub discards: Vec<(u16, f64)>,
+    /// Kilograms of what was tipped here that lie under earth (ADR-0038 §6's covering): the rest
+    /// lies open.
+    pub covered_kg: f64,
+}
+
+impl Tip {
+    /// Kilograms tipped here, its decaying share, its ash and its discards.
+    pub fn tipped_kg(&self) -> f64 {
+        self.kg + self.ash_kg + self.discards.iter().map(|&(_, kg)| kg).sum::<f64>()
+    }
+
+    /// Kilograms of what was tipped here that lie open, not yet covered.
+    pub fn open_kg(&self) -> f64 {
+        (self.tipped_kg() - self.covered_kg).max(0.0)
+    }
+
+    /// Whether all that was tipped here lies under earth, so that no rain washes it off (research
+    /// 12-10 §5.4: a covered stream stops being reachable by runoff): never while something tipped
+    /// lies open.
+    pub fn covered(&self) -> bool {
+        self.covered_kg > 0.0 && self.open_kg() <= COVERED_KG
+    }
+}
+
+/// Kilograms of a tip lying open below which it counts as covered.
+pub const COVERED_KG: f64 = 1e-6;
 
 /// What a household believes a register of the sick spares it (M10c slice EE, second part): the
 /// share of its deaths of disease within the year it believes a register would have avoided (a
@@ -1070,6 +1485,9 @@ pub enum RuleTemplate {
     /// Mass walls of more than a storey must be tied at each floor (M8d slice DB, ADR-0031 §5: a
     /// technique rule).
     TiedWalls,
+    /// A steel skeleton must be cased against fire for at least `minutes` minutes (ADR-0037 §5:
+    /// a technique rule).
+    ProtectedFrame { minutes: u16 },
 }
 
 /// The names of the wall kinds, by kind code (ADR-0022 §10).
@@ -1086,6 +1504,7 @@ impl RuleTemplate {
             RuleTemplate::MiddenFromWells { .. } => "midden_from_wells",
             RuleTemplate::MostStoreys { .. } => "most_storeys",
             RuleTemplate::TiedWalls => "tied_walls",
+            RuleTemplate::ProtectedFrame { .. } => "protected_frame",
         }
     }
 
@@ -1115,6 +1534,9 @@ impl RuleTemplate {
             RuleTemplate::TiedWalls => {
                 "new walls of stone or brick above a storey must be tied at each floor".to_owned()
             }
+            RuleTemplate::ProtectedFrame { minutes } => format!(
+                "a new steel frame must be cased against fire for at least {minutes} minutes"
+            ),
         }
     }
 }
@@ -1409,11 +1831,13 @@ impl Body {
         }
     }
 
-    /// How many make up the body for its quorum, `members` of it there now: for a council, its
-    /// seats, filled or empty (ADR-0024 §1: a body short of quorum fails, recorded); else its
-    /// members.
+    /// How many make up the body for its quorum, `members` of it now: its members, which for a
+    /// council are those seated, not the seats left empty (research 09-05 §1.4: a quorum's
+    /// denominator is a rule's own choice, and §2.1's "senators chosen and sworn" counts no
+    /// vacancy; ADR-0024 §1: an empty seat stays empty until its election, and a body short of
+    /// quorum fails, recorded). With no seat filled, nobody is there to decide.
     pub fn eligible(&self, members: usize) -> u32 {
-        self.seats.map_or(members as u32, |s| u32::from(s.n))
+        members as u32
     }
 
     /// How many changes body `self` is from `current` (research 09-05 §3.9: reform changes a
@@ -1790,6 +2214,19 @@ impl Law {
             n(Stance::Oppose),
         )
     }
+
+    /// The most support one who came to the sitting that decided it expects for the same
+    /// proposal again (research 09-05 §1.2: a sponsor weighs expected success): none where it
+    /// could not be decided for want of a quorum, a nondecision that brought it no nearer to
+    /// passing whoever stood for it; else the share for of those who took a side; nothing where
+    /// nobody did.
+    pub fn support_seen(&self) -> Option<f64> {
+        if self.outcome == Some(Outcome::NoQuorum) {
+            return Some(0.0);
+        }
+        let (_, s, o) = self.counts();
+        (s + o > 0).then(|| f64::from(s) / f64::from(s + o))
+    }
 }
 
 /// A gathering called on a proposal or a case: the law before it, the day it meets, what each
@@ -1972,6 +2409,18 @@ pub fn law_words(
                 share of the work"
             .to_owned();
     }
+    // Without the site at hand (see [`Polity::words_of`]), only what it is (M11a, eighth part).
+    if def.is_some_and(|d| d.kind == PolicyKind::LayCurrent) {
+        return "a line of current strung together from a station to homes it would light, each \
+                household doing its share of the work"
+            .to_owned();
+    }
+    // Without the site at hand (see [`Polity::words_of`]), only what it is (ADR-0041 §3).
+    if def.is_some_and(|d| d.kind == PolicyKind::LaySewer) {
+        return "a sewer laid together from the homes to the river, each household doing its share \
+                of the work"
+            .to_owned();
+    }
     // Without the site at hand (see [`Polity::words_of`]), only what it is (M8d slice DC).
     if let Some(d) = def.filter(|d| d.kind == PolicyKind::RaiseBuilding) {
         return format!(
@@ -2047,7 +2496,7 @@ pub fn law_words(
     if def.is_some_and(|d| d.kind == PolicyKind::KeepStore) {
         return match law.holder {
             Some(h) => format!("{} as keeper of the common store{instead}", name_of(h)),
-            None => "someone as keeper of the common store".to_owned(),
+            None => format!("someone as keeper of the common store{instead}"),
         };
     }
     if let Some(l) = def
@@ -2079,6 +2528,40 @@ pub fn law_words(
             m.distance_m
         );
     }
+    // Refuse collected by law (M11f, third part; ADR-0038 §4).
+    if let Some(r) = def
+        .filter(|d| d.kind == PolicyKind::CollectRefuse)
+        .and_then(|d| d.round)
+    {
+        return format!(
+            "that a refuse round empties the households' heaps into a cart every {} days and \
+             carries them to the tip, its hours paid from the store",
+            r.every_days
+        );
+    }
+    // A covered tip (ADR-0038 §6's covering).
+    if let Some(c) = def
+        .filter(|d| d.kind == PolicyKind::CoverTip)
+        .and_then(|d| d.cover)
+    {
+        return format!(
+            "that the refuse at the tip is spread and covered with earth as it comes, {:.0} m³ of \
+             earth to {:.0} m³ of refuse, each household asked an equal share of the work",
+            f64::from(c.cover_share) * 100.0,
+            100.0
+        );
+    }
+    // Refuse carried to a tip (M11f, second part; ADR-0038 §3).
+    if let Some(t) = def
+        .filter(|d| d.kind == PolicyKind::RefuseToTip)
+        .and_then(|d| d.tip)
+    {
+        return format!(
+            "that each household carries its heap to a tip at least {:.0} m from every source and \
+             home, at most every {} days",
+            t.from_m, t.every_days
+        );
+    }
     if def.is_some_and(|d| d.kind == PolicyKind::KeepRegister) {
         return match law.holder {
             Some(h) => format!("{} to keep a register of the sick{instead}", name_of(h)),
@@ -2103,7 +2586,7 @@ pub fn law_words(
                 "{} to keep watch over the stores at night{instead}",
                 name_of(h)
             ),
-            None => "someone to keep watch over the stores at night".to_owned(),
+            None => format!("someone to keep watch over the stores at night{instead}"),
         };
     }
     if let Some(m) = def
@@ -2134,6 +2617,13 @@ pub fn law_words(
             law.hours.0, law.hours.1
         );
     }
+    // The stubble kept for those who cannot earn (§8 17, fourth, slice 2): it levies nothing, so
+    // the levy's words would misread it (§8 18's observer pass).
+    if def.is_some_and(|d| d.kind == PolicyKind::KeepStubble) {
+        return "that nobody of an age to work for hire gleans the stubble: what reaping leaves is \
+                for those who cannot earn the harvest wage"
+            .to_owned();
+    }
     if law.ends.is_some() {
         return replacing_words(def, law.levy_share);
     }
@@ -2163,6 +2653,13 @@ pub fn ending_words(
         Some(PolicyKind::KeepSchool) => who("keeping of the school"),
         Some(PolicyKind::KeepRegister) => who("keeping of the register of the sick"),
         Some(PolicyKind::ClearMiddens) => "the clearing of middens from the water".to_owned(),
+        Some(PolicyKind::RefuseToTip) => "the carrying of refuse to the tip".to_owned(),
+        Some(PolicyKind::CollectRefuse) => "the collecting of refuse".to_owned(),
+        Some(PolicyKind::LaySewer) => "the laying of the sewer".to_owned(),
+        Some(PolicyKind::CoverTip) => "the covering of the tip".to_owned(),
+        Some(PolicyKind::KeepStubble) => {
+            "the keeping of the stubble for those who cannot earn".to_owned()
+        }
         Some(PolicyKind::BearerHeard) => "the hearing of refused notes".to_owned(),
         Some(PolicyKind::IssueNotes) => "the store's notes".to_owned(),
         Some(PolicyKind::LegalTender) => "the store's notes as legal tender".to_owned(),
@@ -2185,6 +2682,7 @@ pub fn ending_words(
         Some(PolicyKind::BuildWay) => "the work on a passing place".to_owned(),
         Some(PolicyKind::RaiseBuilding) => "the raising of a building together".to_owned(),
         Some(PolicyKind::BuildLine) => "the work on a line of track".to_owned(),
+        Some(PolicyKind::LayCurrent) => "the work on a line of current".to_owned(),
         Some(PolicyKind::Plan) => "the plan of streets and parcels".to_owned(),
         Some(PolicyKind::KeepBank) => "the keeping of a flood bank".to_owned(),
         Some(PolicyKind::BuildingRule) => "the rule for building".to_owned(),
@@ -2498,6 +2996,9 @@ pub struct Polity {
     /// The buildings begun on ground a plan in force reserves (M8c slice CT, third part), in the
     /// order begun.
     pub encroachments: Vec<Encroachment>,
+    /// Gleanings taken against a law keeping the stubble for those who cannot earn, knowing it,
+    /// with who saw it, in the order taken (§8 19, seventh, slice 2). Saved.
+    pub stubble_breaches: Vec<StubbleBreach>,
     /// The settlements it holds besides its seat (`settlement`), in the order taken (M6c slice
     /// BM, ADR-0023 §9): their residents are its members too.
     pub held: Vec<HeldSettlement>,
@@ -2516,6 +3017,48 @@ pub struct Polity {
     /// What its settlements measured of the losses a public building would answer, a year each,
     /// the latest [`MEASURED_YEARS`] (M8d slice DC, ADR-0031 §6).
     pub measured: Vec<Measured>,
+    /// The tips its laws opened, in the order opened (M11f, second part; ADR-0038 §3).
+    pub tips: Vec<Tip>,
+    /// The refuse rounds that carry to its tips, in the order posted (M11f, third part;
+    /// ADR-0038 §4).
+    pub rounds: Vec<RefuseRound>,
+    /// The sewers its laws lay, in the order begun (ADR-0041 §1).
+    pub sewers: Vec<Sewer>,
+    /// Its forum's sitting tonight, or the last one (ADR-0025 §1).
+    pub sitting: Option<Sitting>,
+}
+
+/// A forum's sitting (ADR-0025 §1): it sits the evening after a case is brought to it, at the
+/// seat's hearth, and those drawn to hear each case before it come, or do not. At the midnight
+/// after, each case is heard by those of its sitters who came.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Sitting {
+    /// The forum law that sits.
+    pub law: PermanentId,
+    /// The day of the evening it sits.
+    pub day: i64,
+    /// Each case before the forum that evening, in number order, with those drawn to hear it, in
+    /// id order.
+    pub cases: Vec<(u32, Vec<PermanentId>)>,
+    /// Those who came, in id order.
+    pub present: Vec<PermanentId>,
+}
+
+impl Sitting {
+    /// Whether `person` sits to hear any case at it.
+    pub fn sits(&self, person: PermanentId) -> bool {
+        self.cases
+            .iter()
+            .any(|c| c.1.binary_search(&person).is_ok())
+    }
+
+    /// Those drawn to hear case `case` at it, if it sat on it.
+    pub fn sitters(&self, case: u32) -> Option<&[PermanentId]> {
+        self.cases
+            .binary_search_by_key(&case, |c| c.0)
+            .ok()
+            .map(|i| self.cases[i].1.as_slice())
+    }
 }
 
 /// Years of [`Measured`] a polity keeps.
@@ -2776,6 +3319,20 @@ pub struct Encroachment {
     pub order: Option<PlanOrder>,
 }
 
+/// Gleaning taken against a law keeping the stubble, knowing it (§8 19, seventh, slice 2;
+/// research 08-22 §1, §4: the bylaws' breaches came before the manor court): the day, the law, who
+/// gleaned and their household, who saw it (anyone else gleaning or working the same block that
+/// day, in id order), and the case brought of it, if any.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StubbleBreach {
+    pub day: i64,
+    pub law: PermanentId,
+    pub person: PermanentId,
+    pub household: PermanentId,
+    pub seen_by: Vec<PermanentId>,
+    pub case: Option<u32>,
+}
+
 /// What a finding under a plan ordered for a building on its reserved ground (M8c slice CV,
 /// second part; ADR-0030 §5: removal, or regularisation for a yearly payment).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -2902,6 +3459,14 @@ pub struct CustomVersion {
 }
 
 impl Polity {
+    /// Seats the present custom no longer has lapse at once: a council made smaller keeps its
+    /// first seats, and a body that is no longer a council keeps none (ADR-0024 §1: a council
+    /// counts its seats, so none beyond them may sit).
+    pub fn lapse_seats_beyond_custom(&mut self) {
+        let n = self.body.seats.map_or(0, |s| s.n);
+        self.seated.retain(|s| s.seat < n);
+    }
+
     /// The body that decided what it decided at `t`: the version of the custom in force before
     /// then (one that began at `t` was made by what was decided then, under the one before).
     pub fn body_at(&self, t: SimTime) -> &Body {
@@ -2967,6 +3532,11 @@ impl Polity {
             elections: Vec::new(),
             patron_gifts: Vec::new(),
             measured: Vec::new(),
+            tips: Vec::new(),
+            rounds: Vec::new(),
+            sewers: Vec::new(),
+            sitting: None,
+            stubble_breaches: Vec::new(),
         }
     }
 
@@ -3115,6 +3685,16 @@ impl Polity {
         self.way_saves
             .binary_search_by_key(&(law, household), |s| (s.0, s.1))
             .map_or(0.0, |i| self.way_saves[i].2)
+    }
+
+    /// The hours all households have given to law `law`'s passing place (backlog D, fourteenth
+    /// item).
+    pub fn way_given_all(&self, law: PermanentId) -> f64 {
+        self.way_given
+            .iter()
+            .filter(|g| g.0 == law)
+            .map(|g| f64::from(g.2))
+            .sum()
     }
 
     /// The hours household `household` has given to law `law`'s passing place.
@@ -3450,6 +4030,26 @@ impl Polity {
                 site.labour_h
             );
         }
+        // A sewer laid together says the work it asks (ADR-0041 §3).
+        if kind == Some(PolicyKind::LaySewer)
+            && let Some(site) = self.way_site_of(law.id)
+        {
+            return format!(
+                "a sewer laid together from the homes to the river, each household doing its share \
+                 of {:.0} hours of work",
+                site.labour_h
+            );
+        }
+        // A line of current strung together says the work it asks (M11a, eighth part).
+        if kind == Some(PolicyKind::LayCurrent)
+            && let Some(site) = self.way_site_of(law.id)
+        {
+            return format!(
+                "a line of current strung together from a station to homes it would light, each \
+                 household doing its share of {:.0} hours of work",
+                site.labour_h
+            );
+        }
         // A line laid together says the work it asks (M10b slice DX, third part).
         if kind == Some(PolicyKind::BuildLine)
             && let Some(site) = self.way_site_of(law.id)
@@ -3510,6 +4110,24 @@ impl Polity {
             .filter(|_| repeal)
             .and_then(|e| self.laws.iter().find(|l| l.id == e))
         {
+            // An end to a forum is its recall, told as one (§8 20, third): who is recalled from
+            // hearing cases, and that the gathering hears them again (ADR-0025 §1).
+            Some(ended)
+                if let Some(def) = policies
+                    .get(usize::from(ended.policy))
+                    .filter(|d| d.kind == PolicyKind::HearCases)
+                    .and_then(|d| d.forum.as_ref()) =>
+            {
+                let holder = ended.holder.map(name_of);
+                let who = crate::forum::hearers_words(def, holder.as_deref());
+                let mut c = who.chars();
+                let who = c.next().map_or_else(String::new, |f| {
+                    f.to_lowercase().collect::<String>() + c.as_str()
+                });
+                format!(
+                    "a recall of {who} from hearing cases, so that the gathering hears them again"
+                )
+            }
             Some(ended) => format!("an end to {}", ending_words(ended, policies, name_of)),
             None => law_words(law, policies, name_of),
         }
@@ -3722,13 +4340,16 @@ pub struct MoveOption {
 pub struct Choice {
     /// The move made, by index in the options; `None` for making none.
     pub chosen: Option<usize>,
-    /// Each option's score, points, in order; then the outside option's.
+    /// Each option's score, points, in order; then the outside option's. The rule deliberator's
+    /// scores, whoever chose (ADR-0039 §4).
     pub scores: Vec<f64>,
+    /// Who chose (ADR-0039 §4).
+    pub by: crate::deliberation::ChosenBy,
 }
 
 /// How a person who may make institutional moves chooses among them (ADR-0013 §5): from a copy
-/// of the facts and the moves available, a choice and its receipt. A rule-based one now; another
-/// (an LLM's, plan §8) can stand in its place.
+/// of the facts and the moves available, a choice and its receipt. The rule-based one; a model may
+/// choose in its place through [`crate::deliberation`] (ADR-0039 §2).
 pub trait Deliberator {
     /// Chooses among `moves` or none, with `u` a keyed draw in 0-1.
     fn choose(&self, moves: &[MoveOption], u: f64) -> Choice;
@@ -3762,6 +4383,7 @@ impl Deliberator for RuleDeliberator<'_> {
         Choice {
             chosen: picked.filter(|&i| i < moves.len()),
             scores,
+            by: crate::deliberation::ChosenBy::Rule,
         }
     }
 }
@@ -3776,6 +4398,41 @@ pub(crate) mod tests {
 
     fn pid(n: u64) -> PermanentId {
         PermanentId::from_raw(n).expect("non-zero")
+    }
+
+    /// Homelab run 15's ten-year smoke (ria_coast seed 3): a council amended to fewer seats kept
+    /// its extra holders until the next election, so six sat where five seats were counted.
+    #[test]
+    fn seats_a_smaller_council_no_longer_has_lapse_at_once() {
+        use crate::seats::{Seat, SeatMethod, Seats};
+        let t = |day: i64| SimTime::from_minutes(day * 24 * 60);
+        let mut polity = Polity::found(pid(1), pid(2), t(0), &params());
+        let seats = |n: u8| Seats {
+            n,
+            electorate: Membership::Adults,
+            method: SeatMethod::Election,
+            term_days: 365,
+            by_settlement: false,
+        };
+        polity.body.seats = Some(seats(7));
+        polity.seated = (0..7u8)
+            .map(|i| Seat {
+                seat: i,
+                holder: pid(100 + u64::from(i)),
+                since: 0,
+                until: 400,
+                election: 1,
+            })
+            .collect();
+        polity.body.seats = Some(seats(5));
+        polity.lapse_seats_beyond_custom();
+        assert_eq!(polity.seated.len(), 5);
+        assert!(polity.seated.iter().all(|s| s.seat < 5));
+        assert!(polity.seated.len() as u32 <= polity.body.eligible(polity.seated.len()));
+        // A body that is no longer a council keeps no seats.
+        polity.body.seats = None;
+        polity.lapse_seats_beyond_custom();
+        assert!(polity.seated.is_empty());
     }
 
     #[test]
@@ -3893,6 +4550,62 @@ pub(crate) mod tests {
         assert!(!cannot_pay(200.0, 60.0, 200.0, &p));
     }
 
+    /// The notables' fixture 1 diagnosis (F3): a sponsor who came to a sitting that could not
+    /// decide their proposal, one for and none against among the few who came, read it as full
+    /// support and proposed it again; a nondecision is no support (research 09-05 §1.2).
+    #[test]
+    fn a_sitting_that_could_not_decide_is_no_support_seen() {
+        let mut law = Law {
+            id: pid(1),
+            policy: 0,
+            kind: PolicyKind::CommonStore,
+            levy_share: 0.1,
+            holder: None,
+            relief_days: 5.0,
+            sanction: Default::default(),
+            hours: (0, 0),
+            status: LawStatus::Rejected,
+            sponsor: pid(7),
+            proposed: SimTime::ZERO,
+            issue: IssueKind::FoodShort,
+            meets_day: 1,
+            decided: Some(SimTime::ZERO),
+            outcome: Some(Outcome::NoQuorum),
+            eligible: 9,
+            stances: Vec::new(),
+            known: Vec::new(),
+            compliance: Compliance::default(),
+            watch: WatchRecord::default(),
+            body: None,
+            ends: None,
+            agreement: None,
+            target: None,
+        };
+        let stance = |person: u64, stance: Stance| StanceRecord {
+            person: pid(person),
+            household: pid(person),
+            stance,
+            gain: 0.0,
+            regard: 0.0,
+            opinion: 0.0,
+            values: 0.0,
+            view: 0.0,
+            owed: 0.0,
+        };
+        law.stances = vec![stance(7, Stance::Support)];
+        assert_eq!(law.support_seen(), Some(0.0));
+        // Decided, it is the share for of those who took a side.
+        law.outcome = Some(Outcome::Failed);
+        law.stances = vec![
+            stance(3, Stance::Oppose),
+            stance(5, Stance::Abstain),
+            stance(7, Stance::Support),
+        ];
+        assert_eq!(law.support_seen(), Some(0.5));
+        law.stances = vec![stance(5, Stance::Abstain)];
+        assert_eq!(law.support_seen(), None);
+    }
+
     #[test]
     fn a_law_keeps_who_knows_it_in_order() {
         let mut law = Law {
@@ -3961,6 +4674,10 @@ pub(crate) mod tests {
             holder_needs: None,
             register: None,
             middens: None,
+            tip: None,
+            round: None,
+            sewer: None,
+            cover: None,
             notes: None,
         };
         let policies = [
@@ -4052,6 +4769,19 @@ pub(crate) mod tests {
             law_words(&law, &policies, &name_of),
             "Ada to keep watch over the stores at night"
         );
+        // The stubble kept for those who cannot earn levies nothing, and reads as what it asks.
+        let stubble = [def(
+            PolicyKind::KeepStubble,
+            "The stubble kept for those who cannot earn",
+        )];
+        law.policy = 0;
+        law.holder = None;
+        law.levy_share = 0.0;
+        assert_eq!(
+            law_words(&law, &stubble, &name_of),
+            "that nobody of an age to work for hire gleans the stubble: what reaping leaves is for \
+             those who cannot earn the harvest wage"
+        );
     }
 
     #[test]
@@ -4087,6 +4817,10 @@ pub(crate) mod tests {
             holder_needs: None,
             register: None,
             middens: None,
+            tip: None,
+            round: None,
+            sewer: None,
+            cover: None,
             notes: None,
         }];
         let mut polity = Polity::found(pid(1), pid(2), SimTime::ZERO, &params());
@@ -4321,6 +5055,10 @@ pub(crate) mod tests {
             holder_needs: None,
             register: None,
             middens: None,
+            tip: None,
+            round: None,
+            sewer: None,
+            cover: None,
             notes: None,
         }];
         assert!(

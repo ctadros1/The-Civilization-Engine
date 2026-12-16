@@ -4,6 +4,67 @@
 
 use crate::params::{GoodDef, GoodUse, RecipeDef};
 
+/// Recipe steps looked through from a food to a meal (grain to flour to bread is two).
+const MEAL_STEPS: usize = 3;
+
+/// The ways from food good `g` to a meal by the recipes `usable`: whether one goes through a
+/// fire (a cooked food, or a recipe burning fuel) and whether one goes without.
+fn ways_to_a_meal(
+    goods: &[GoodDef],
+    recipes: &[RecipeDef],
+    usable: &dyn Fn(&RecipeDef) -> bool,
+    g: usize,
+    steps: usize,
+) -> (bool, bool) {
+    let Some(d) = goods.get(g) else {
+        return (false, false);
+    };
+    if d.edible() {
+        return (d.cooked(), !d.cooked());
+    }
+    if steps == 0 {
+        return (false, false);
+    }
+    let fuel = |&(i, _): &(usize, f64)| goods.get(i).is_some_and(|x| x.purpose == GoodUse::Fuel);
+    let (mut fire, mut cold) = (false, false);
+    for r in recipes
+        .iter()
+        .filter(|r| r.inputs.iter().any(|&(i, _)| i == g) && usable(r))
+    {
+        let burns = r.inputs.iter().chain(&r.session_inputs).any(fuel);
+        for &(o, _) in &r.outputs {
+            if goods.get(o).is_none_or(|x| x.purpose != GoodUse::Food) {
+                continue;
+            }
+            let (f, c) = ways_to_a_meal(goods, recipes, usable, o, steps - 1);
+            fire |= f || (burns && c);
+            cold |= c && !burns;
+        }
+    }
+    (fire, cold)
+}
+
+/// Food energy in `stores` that waits on a fire before it is eaten, kcal: food eaten cooked, and
+/// food the recipes `usable` make a meal of only by way of a fire (grain ground and baked, or
+/// pounded and boiled). Goods kept back (seed) are not counted.
+pub fn fire_waiting_kcal(
+    goods: &[GoodDef],
+    recipes: &[RecipeDef],
+    stores: &[f64],
+    usable: &dyn Fn(&RecipeDef) -> bool,
+) -> f64 {
+    stores
+        .iter()
+        .zip(goods)
+        .enumerate()
+        .filter(|&(_, (&kg, d))| {
+            kg > 0.0 && d.purpose == GoodUse::Food && d.kcal_per_kg > 0.0 && !d.kept_back()
+        })
+        .filter(|&(g, _)| ways_to_a_meal(goods, recipes, usable, g, MEAL_STEPS) == (true, false))
+        .map(|(_, (kg, d))| kg * d.kcal_per_kg)
+        .sum()
+}
+
 /// Spare tool a household keeps beyond the ones its members use, in standard tools: it makes the
 /// next one while the last is still worn down to this (a tuning value).
 pub const SPARE_TOOL: f64 = 0.25;
@@ -74,6 +135,15 @@ pub fn tool_ages(catalog: &crate::params::Catalog, known: &dyn Fn(usize) -> bool
         None => known(t),
     };
     for a in &catalog.activities {
+        // Work that needs no tool is not asked about: most do, and asking reads every member.
+        // (Its own list and its recipe's both empty: what `tools_of` would yield nothing for.)
+        let recipe_tools = a
+            .recipe
+            .and_then(|r| catalog.recipes.get(r))
+            .map_or(&[][..], |r| r.tools.as_slice());
+        if a.tools.is_empty() && recipe_tools.is_empty() {
+            continue;
+        }
         let usable = catalog.technique_of(a).is_none_or(&mut knows);
         for t in catalog.tools_of(a) {
             if let Some(age) = ages.get_mut(t) {
@@ -140,6 +210,96 @@ pub fn serving(goods: &[GoodDef], t: usize) -> impl Iterator<Item = usize> + '_ 
     )
 }
 
+/// What a question asks of the catalogue again and again, each part read from it in one pass at
+/// its first ask: the tools that serve for each tool ([`serving`]) and the first recipe that makes
+/// each good. Made for one decision and dropped with it, never kept: the catalogue it reads does
+/// not change while one question is asked (an exact cut, ADR-0028 §1: each tool's servers were a
+/// walk over every good, each good's recipe one over every recipe).
+#[derive(Debug)]
+pub struct Lookup<'a> {
+    catalog: &'a crate::params::Catalog,
+    /// The goods that serve for another, by the tool they serve for and then their own index
+    /// (each tool's in the catalogue's order), as the tools and the goods.
+    servers: std::cell::OnceCell<(Vec<usize>, Vec<usize>)>,
+    /// By good, the first recipe that makes it.
+    first_maker: std::cell::OnceCell<Vec<Option<usize>>>,
+}
+
+impl<'a> Lookup<'a> {
+    /// The lookup of `catalog` as it stands, nothing read yet.
+    pub fn of(catalog: &'a crate::params::Catalog) -> Self {
+        Lookup {
+            catalog,
+            servers: std::cell::OnceCell::new(),
+            first_maker: std::cell::OnceCell::new(),
+        }
+    }
+
+    /// [`serving`]: tool `t` and the tools that serve for it, `t` first.
+    pub fn serving(&self, t: usize) -> impl Iterator<Item = usize> + '_ {
+        std::iter::once(t).chain(self.others(t).iter().copied())
+    }
+
+    /// The tools that serve for tool `t`, in the catalogue's order: [`serving`] but `t`.
+    pub fn others(&self, t: usize) -> &[usize] {
+        let (tools, by) = self.servers.get_or_init(|| {
+            let mut pairs: Vec<(usize, usize)> = self
+                .catalog
+                .goods
+                .iter()
+                .enumerate()
+                .filter_map(|(g, d)| {
+                    d.tool
+                        .as_ref()
+                        .and_then(|x| x.serves)
+                        .filter(|&t| t != g)
+                        .map(|t| (t, g))
+                })
+                .collect();
+            pairs.sort_unstable();
+            pairs.into_iter().unzip()
+        });
+        let others = &by[tools.partition_point(|&x| x < t)..tools.partition_point(|&x| x <= t)];
+        debug_assert!(
+            others
+                .iter()
+                .copied()
+                .eq(serving(&self.catalog.goods, t).skip(1))
+        );
+        others
+    }
+
+    /// The first recipe, by index, that makes good `g`.
+    pub fn first_maker(&self, g: usize) -> Option<usize> {
+        let recipes = &self.catalog.recipes;
+        let slow = || {
+            recipes
+                .iter()
+                .position(|r| r.outputs.iter().any(|&(o, _)| o == g))
+        };
+        let firsts = self.first_maker.get_or_init(|| {
+            let mut firsts = vec![None; self.catalog.goods.len()];
+            for (r, def) in recipes.iter().enumerate() {
+                for &(o, _) in &def.outputs {
+                    if let Some(slot) = firsts.get_mut(o)
+                        && slot.is_none()
+                    {
+                        *slot = Some(r);
+                    }
+                }
+            }
+            firsts
+        });
+        // A good past the catalogue's (none in content) is looked for as before.
+        let r = match firsts.get(g) {
+            Some(&r) => r,
+            None => slow(),
+        };
+        debug_assert_eq!(r, slow());
+        r
+    }
+}
+
 /// The tool good `g` serves for, if it serves for one; else `g` itself.
 pub fn served(goods: &[GoodDef], g: usize) -> usize {
     goods
@@ -161,8 +321,40 @@ pub fn way_to_tool(
 ) -> Option<usize> {
     let makes = |r: &RecipeDef, g: usize| r.outputs.iter().any(|&(o, _)| o == g);
     let own = catalog.recipes.iter().position(|r| makes(r, t));
-    let others: Vec<(usize, usize)> = serving(&catalog.goods, t)
-        .skip(1)
+    way_among(
+        catalog,
+        t,
+        own,
+        serving(&catalog.goods, t).skip(1),
+        can_work,
+        costs,
+    )
+}
+
+/// [`way_to_tool`] read through `lookup`, the catalogue's as it stands.
+pub fn way_to_tool_by(
+    catalog: &crate::params::Catalog,
+    lookup: &Lookup<'_>,
+    t: usize,
+    can_work: &dyn Fn(&RecipeDef) -> bool,
+    costs: &dyn Fn() -> Vec<Option<f64>>,
+) -> Option<usize> {
+    let own = lookup.first_maker(t);
+    way_among(catalog, t, own, lookup.serving(t).skip(1), can_work, costs)
+}
+
+/// [`way_to_tool`] given `t`'s own first recipe and the tools `serving` for it.
+fn way_among(
+    catalog: &crate::params::Catalog,
+    t: usize,
+    own: Option<usize>,
+    serving: impl Iterator<Item = usize>,
+    can_work: &dyn Fn(&RecipeDef) -> bool,
+    costs: &dyn Fn() -> Vec<Option<f64>>,
+) -> Option<usize> {
+    let makes = |r: &RecipeDef, g: usize| r.outputs.iter().any(|&(o, _)| o == g);
+    // Walked as they are weighed, not gathered first: most tools have no other.
+    let mut others = serving
         .filter_map(|g| {
             catalog
                 .recipes
@@ -170,8 +362,8 @@ pub fn way_to_tool(
                 .position(|r| makes(r, g) && can_work(r))
                 .map(|r| (g, r))
         })
-        .collect();
-    if others.is_empty() {
+        .peekable();
+    if others.peek().is_none() {
         return own;
     }
     let costs = costs();
@@ -196,6 +388,60 @@ pub fn way_to_tool(
     best.map(|(r, _)| r)
 }
 
+/// The kilowatts of current the whole dynamos in `stores` give from `shaft_kw` of a wheel's or an
+/// engine's work (M11a, second part; ADR-0036 §2): each kind, in the catalogue's order, takes as
+/// much of the shaft as its whole machines' ratings allow and turns its `efficiency` of it into
+/// current. Nothing without a whole dynamo or a turning shaft.
+pub fn dynamo_kw(goods: &[GoodDef], stores: &[f64], shaft_kw: f64) -> f64 {
+    let mut left = shaft_kw.max(0.0);
+    let mut out = 0.0;
+    for (g, d) in goods.iter().enumerate() {
+        let Some(p) = d
+            .power
+            .filter(|p| p.source == crate::params::PowerSource::Shaft)
+        else {
+            continue;
+        };
+        let whole = (stores.get(g).copied().unwrap_or(0.0) + 1e-9)
+            .floor()
+            .max(0.0);
+        if whole <= 0.0 || p.efficiency <= 0.0 || left <= 0.0 {
+            continue;
+        }
+        let take = left.min(whole * p.rated_kw / p.efficiency);
+        out += take * p.efficiency;
+        left -= take;
+    }
+    out
+}
+
+/// The kilowatts of shaft work the whole dynamos in `stores` take to give `current_kw` of current
+/// (M11b, first part): [`dynamo_kw`] turned about, each kind in the catalogue's order giving as
+/// much as its whole machines' ratings allow at its `efficiency`. What they cannot give takes no
+/// shaft.
+pub fn dynamo_shaft_kw(goods: &[GoodDef], stores: &[f64], current_kw: f64) -> f64 {
+    let mut left = current_kw.max(0.0);
+    let mut shaft = 0.0;
+    for (g, d) in goods.iter().enumerate() {
+        let Some(p) = d
+            .power
+            .filter(|p| p.source == crate::params::PowerSource::Shaft)
+        else {
+            continue;
+        };
+        let whole = (stores.get(g).copied().unwrap_or(0.0) + 1e-9)
+            .floor()
+            .max(0.0);
+        if whole <= 0.0 || p.efficiency <= 0.0 || left <= 0.0 {
+            continue;
+        }
+        let give = left.min(whole * p.rated_kw);
+        shaft += give / p.efficiency;
+        left -= give;
+    }
+    shaft
+}
+
 /// Hours of use a standard tool of `g` lasts (0 for no tool).
 pub fn life_of(goods: &[GoodDef], g: usize) -> f64 {
     goods
@@ -208,6 +454,16 @@ pub fn life_of(goods: &[GoodDef], g: usize) -> f64 {
 /// serves for it, from what is held of each (`held`).
 pub fn tools_for(goods: &[GoodDef], t: usize, held: &dyn Fn(usize) -> f64) -> f64 {
     serving(goods, t).map(|g| in_use(goods, g, held(g))).sum()
+}
+
+/// [`tools_for`] read through `lookup`, the catalogue's as it stands.
+pub fn tools_for_by(
+    goods: &[GoodDef],
+    lookup: &Lookup<'_>,
+    t: usize,
+    held: &dyn Fn(usize) -> f64,
+) -> f64 {
+    lookup.serving(t).map(|g| in_use(goods, g, held(g))).sum()
 }
 
 /// How much of tool `good`, of which `held` standard tools are at hand, does its work: all of it,
@@ -368,11 +624,97 @@ pub fn start(
     units
 }
 
+/// The content id of the good a works' fuel leaves its ash as (ADR-0038 §2). A catalogue
+/// without it keeps no ash from making.
+pub const ASH: &str = "core:good/ash";
+
+/// Whether good `g` is what a heap or a tip holds whole and a member may pick out of it (ADR-0044
+/// §2): the ash good, or the scrap a tool names.
+pub fn is_salvage(goods: &[GoodDef], g: usize) -> bool {
+    goods.get(g).is_some_and(|d| d.id == ASH)
+        || goods.iter().any(|d| {
+            d.tool
+                .as_ref()
+                .and_then(|t| t.scrap)
+                .is_some_and(|(s, _)| s == g)
+        })
+}
+
+/// [`is_salvage`] of every good of `goods`, by index, from one pass over them: for a caller that
+/// asks of many goods (ADR-0028 §1: an exact cut, the same answer as asking of each).
+pub fn salvage_goods(goods: &[GoodDef]) -> Vec<bool> {
+    let mut out: Vec<bool> = goods.iter().map(|d| d.id == ASH).collect();
+    for d in goods {
+        if let Some((s, _)) = d.tool.as_ref().and_then(|t| t.scrap)
+            && let Some(x) = out.get_mut(s)
+        {
+            *x = true;
+        }
+    }
+    out
+}
+
+/// Kilograms of ash a session making `units` of `recipe` leaves (ADR-0038 §2): each fuel it takes,
+/// by unit and by session, times its `ash_share`, less the ash the fuels it gives keep (coke keeps
+/// its coal's ash, charcoal its wood's), never below none.
+pub fn ash_left(recipe: &RecipeDef, goods: &[GoodDef], units: f64) -> f64 {
+    let share = |g: usize| {
+        goods
+            .get(g)
+            .and_then(|d| d.fuel)
+            .map_or(0.0, |f| f.ash_share.max(0.0))
+    };
+    let burned: f64 = recipe
+        .session_inputs
+        .iter()
+        .map(|&(g, a)| a * share(g))
+        .chain(recipe.inputs.iter().map(|&(g, a)| a * units * share(g)))
+        .sum();
+    let kept: f64 = recipe
+        .outputs
+        .iter()
+        .map(|&(g, a)| a * units * share(g))
+        .sum();
+    (burned - kept).max(0.0)
+}
+
+/// Leaves in `stores`, as `ash`, the ash of `kg` of fuel good `fuel` burned in an engine
+/// (ADR-0038 §5): `kg` times its `ash_share`. Returns the ash good's index and the kilograms left;
+/// `None` where it leaves none or the catalogue has no ash.
+pub fn leave_ash(
+    goods: &[GoodDef],
+    stores: &mut [f64],
+    fuel: usize,
+    kg: f64,
+) -> Option<(usize, f64)> {
+    let share = goods
+        .get(fuel)
+        .and_then(|d| d.fuel)
+        .map_or(0.0, |f| f.ash_share.max(0.0));
+    let ash = kg.max(0.0) * share;
+    if !(ash > 0.0 && ash.is_finite()) {
+        return None;
+    }
+    let a = goods.iter().position(|d| d.id == ASH)?;
+    *stores.get_mut(a)? += ash;
+    Some((a, ash))
+}
+
 /// Gives the outputs of `units` of `recipe` to `stores`, tools made worth `quality` standard
-/// tools each: the end of a session, or the opening of a batch (M10a slice DP).
+/// tools each, and the ash its fuel leaves ([`ash_left`], ADR-0038 §2): the end of a session, or
+/// the opening of a batch (M10a slice DP).
 pub fn give(recipe: &RecipeDef, stores: &mut [f64], goods: &[GoodDef], units: f64, quality: f64) {
     if !(units > 0.0 && units.is_finite()) {
         return;
+    }
+    let ash = ash_left(recipe, goods, units);
+    if ash > 0.0
+        && let Some(s) = goods
+            .iter()
+            .position(|d| d.id == ASH)
+            .and_then(|a| stores.get_mut(a))
+    {
+        *s += ash;
     }
     for &(g, amount) in &recipe.outputs {
         let q = if goods.get(g).is_some_and(|d| d.tool.is_some()) {
@@ -430,7 +772,16 @@ pub fn keep_to_holders(goods: &[GoodDef], stores: &mut [f64]) -> Vec<(usize, f64
     lost
 }
 
-pub fn wear(stores: &mut [f64], goods: &[GoodDef], tools: &[usize], hours: f64) {
+/// Wears `tools` by `hours` of work in `stores`: each by the longest-lived of the tools at hand
+/// that do its work, `hours / life_h` of a unit, and a tool worn out is gone. Returns what the
+/// share worn leaves, by good and kilograms (ADR-0044 §1): its holder throws it on the heap.
+pub fn wear(
+    stores: &mut [f64],
+    goods: &[GoodDef],
+    tools: &[usize],
+    hours: f64,
+) -> Vec<(usize, f64)> {
+    let mut scrap: Vec<(usize, f64)> = Vec::new();
     for &t in tools {
         // The work is done with the longest-lived of the tools at hand that do it (M7d slice CE).
         let t = serving(goods, t)
@@ -446,9 +797,18 @@ pub fn wear(stores: &mut [f64], goods: &[GoodDef], tools: &[usize], hours: f64) 
             stores.get_mut(t),
         ) && def.life_h > 0.0
         {
+            let before = *s;
             *s = (*s - hours.max(0.0) / def.life_h).max(0.0);
+            // What a worn share leaves (ADR-0044 §1).
+            if let Some((g, kg)) = def.scrap {
+                let left = (before - *s) * kg;
+                if left > 0.0 {
+                    scrap.push((g, left));
+                }
+            }
         }
     }
+    scrap
 }
 
 #[cfg(test)]
@@ -456,12 +816,52 @@ mod tests {
     use super::*;
     use crate::params::{Eaten, GoodUse, ToolDef};
 
+    #[test]
+    fn a_dynamo_turns_its_share_of_the_shaft_into_current_up_to_its_rating() {
+        let mut dynamo = good("dynamo", GoodUse::Tool, 0.0, Eaten::Never);
+        dynamo.power = Some(crate::params::GoodPower {
+            source: crate::params::PowerSource::Shaft,
+            rated_kw: 10.0,
+            efficiency: 0.8,
+            fuel: None,
+        });
+        let mut wheel = good("wheel", GoodUse::Tool, 0.0, Eaten::Never);
+        wheel.power = Some(crate::params::GoodPower {
+            source: crate::params::PowerSource::Water,
+            rated_kw: 3.0,
+            efficiency: 0.3,
+            fuel: None,
+        });
+        let goods = vec![wheel, dynamo];
+        // 3 kW of shaft through one dynamo: 2.4 kW of current.
+        assert!((dynamo_kw(&goods, &[1.0, 1.0], 3.0) - 2.4).abs() < 1e-9);
+        // 20 kW of shaft: one dynamo is full at 10 kW, two give 16.
+        assert!((dynamo_kw(&goods, &[0.0, 1.0], 20.0) - 10.0).abs() < 1e-9);
+        assert!((dynamo_kw(&goods, &[0.0, 2.0], 20.0) - 16.0).abs() < 1e-9);
+        // A worn one is no whole machine, and a still shaft gives nothing; a wheel is no dynamo.
+        assert_eq!(dynamo_kw(&goods, &[0.0, 0.9], 3.0), 0.0);
+        assert_eq!(dynamo_kw(&goods, &[0.0, 1.0], 0.0), 0.0);
+        assert_eq!(dynamo_kw(&goods, &[5.0, 0.0], 3.0), 0.0);
+        // Turned about (M11b, first part): 2.4 kW of current took 3 kW of shaft; what the dynamos
+        // cannot give takes none.
+        assert!((dynamo_shaft_kw(&goods, &[1.0, 1.0], 2.4) - 3.0).abs() < 1e-9);
+        assert!((dynamo_shaft_kw(&goods, &[0.0, 1.0], 25.0) - 12.5).abs() < 1e-9);
+        assert_eq!(dynamo_shaft_kw(&goods, &[0.0, 0.0], 1.0), 0.0);
+        for kw in [0.5, 3.0, 9.0, 20.0] {
+            let c = dynamo_kw(&goods, &[0.0, 2.0], kw);
+            assert!((dynamo_shaft_kw(&goods, &[0.0, 2.0], c) - kw).abs() < 1e-9);
+        }
+    }
+
     fn good(id: &str, purpose: GoodUse, kcal: f64, eaten: Eaten) -> GoodDef {
         GoodDef {
+            cook_wood_kg: 0.0,
             fuel: None,
             power: None,
             light: None,
             holder: None,
+            telegraph: None,
+            lift: None,
             money: None,
             id: id.into(),
             name: id.into(),
@@ -490,6 +890,7 @@ mod tests {
             fixed: false,
             serves: None,
             crew: 1,
+            scrap: None,
         });
         let mut oven = good("oven", GoodUse::Tool, 0.0, Eaten::Never);
         oven.tool = Some(ToolDef {
@@ -498,6 +899,7 @@ mod tests {
             fixed: true,
             serves: None,
             crew: 1,
+            scrap: None,
         });
         vec![
             good("grain", GoodUse::Food, 3340.0, Eaten::Never),
@@ -519,6 +921,7 @@ mod tests {
             fixed: true,
             serves: None,
             crew: 1,
+            scrap: None,
         });
         holder.holder = Some(crate::params::GoodHolder {
             good: Some(0),
@@ -598,6 +1001,32 @@ mod tests {
     }
 
     #[test]
+    fn grain_ground_and_baked_waits_on_a_fire_as_cooked_food_does() {
+        let mut goods = goods();
+        let meat = goods.len();
+        goods.push(good("meat", GoodUse::Food, 1500.0, Eaten::Cooked));
+        let recipes = vec![grind(), oven_bake()];
+        let all = |_: &RecipeDef| true;
+        // Grain (0) and flour (2) become bread only in the oven's fire; seed (1) is kept back;
+        // bread (3) is eaten as it is; meat is eaten cooked.
+        let stores = [10.0, 5.0, 2.0, 1.0, 0.0, 1.0, 1.0, 0.5];
+        let kcal = fire_waiting_kcal(&goods, &recipes, &stores, &all);
+        assert!(
+            (kcal - (12.0 * 3340.0 + 0.5 * 1500.0)).abs() < 1e-6,
+            "{kcal}"
+        );
+        // With no way it can use to bake, grain and flour wait on no fire; cooked food still does.
+        let no_bake = |r: &RecipeDef| r.id != "bake";
+        let kcal = fire_waiting_kcal(&goods, &recipes, &stores, &no_bake);
+        assert!((kcal - 0.5 * 1500.0).abs() < 1e-6, "{kcal}");
+        // A way to a meal without a fire (flour eaten as it is) means the grain does not wait on
+        // one.
+        goods[2].eaten = Eaten::Raw;
+        let kcal = fire_waiting_kcal(&goods, &recipes, &stores[..meat], &all);
+        assert_eq!(kcal, 0.0);
+    }
+
+    #[test]
     fn drying_preserves_food_and_grinding_does_not() {
         let mut goods = goods();
         let meat = goods.len();
@@ -606,6 +1035,8 @@ mod tests {
             power: None,
             light: None,
             holder: None,
+            telegraph: None,
+            lift: None,
             half_life_days: 3.0,
             ..good("meat", GoodUse::Food, 1500.0, Eaten::Cooked)
         });
@@ -615,6 +1046,8 @@ mod tests {
             power: None,
             light: None,
             holder: None,
+            telegraph: None,
+            lift: None,
             half_life_days: 180.0,
             ..good("dried", GoodUse::Food, 3750.0, Eaten::Raw)
         });
@@ -761,6 +1194,7 @@ mod tests {
             fixed: false,
             serves: None,
             crew: 1,
+            scrap: None,
         });
         let mut copper = good("copper_axe", GoodUse::Tool, 0.0, Eaten::Never);
         copper.tool = Some(ToolDef {
@@ -769,6 +1203,7 @@ mod tests {
             fixed: false,
             serves: Some(1),
             crew: 1,
+            scrap: None,
         });
         crate::params::Catalog {
             goods: vec![stone, axe, copper],

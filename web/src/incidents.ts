@@ -3,7 +3,7 @@
 // the observer only labels the layers, counts and draws.
 
 import { lawDayText } from "./government.js";
-import type { IncidentStep, IncidentTotal, OutbreakInfo } from "./net/messages.js";
+import type { ChronicleEntry, FloodRow, IncidentStep, IncidentTotal, OutbreakInfo } from "./net/messages.js";
 
 /** The kinds the panel can show, by their wire code (0: every kind). */
 export const INCIDENT_KINDS: { code: number; label: string }[] = [
@@ -11,9 +11,65 @@ export const INCIDENT_KINDS: { code: number; label: string }[] = [
   { code: 1, label: "Takings" },
   { code: 2, label: "Illness" },
   { code: 4, label: "Fires" },
+  { code: 6, label: "High water" },
+  { code: 8, label: "Storm damage" },
   { code: 10, label: "Waits at crossings and gates" },
   { code: 11, label: "Shaken buildings" },
 ];
+
+/**
+ * What the chronicle can be kept to, by the incident an entry tells of (wire 1.65's link; plan
+ * §2: "filterable", over what is loaded, with no wire change). Each choice keeps the link codes
+ * listed; `null` keeps every entry, and code 0 is an entry that tells of no incident.
+ */
+export const CHRONICLE_KINDS: { label: string; codes: number[] | null }[] = [
+  { label: "Every entry", codes: null },
+  { label: "Takings", codes: [1] },
+  { label: "Illness and outbreaks", codes: [2, 3] },
+  { label: "Fires", codes: [4, 5] },
+  { label: "High water and floods", codes: [6, 7] },
+  { label: "Storms", codes: [8, 9] },
+  { label: "Waits at crossings and gates", codes: [10] },
+  { label: "Earthquakes", codes: [11, 12] },
+  { label: "Not an incident", codes: [0] },
+];
+
+/**
+ * Whether the chronicle keeps entry `e` under choice `kind` (an index into `CHRONICLE_KINDS`)
+ * and settlement `settlement` (0: any; else only an entry that names it).
+ */
+export function chronicleKeeps(
+  e: Pick<ChronicleEntry, "link" | "spans">,
+  kind: number,
+  settlement: number,
+): boolean {
+  const codes = CHRONICLE_KINDS[kind]?.codes ?? null;
+  if (codes !== null && !codes.includes(e.link?.kind ?? 0)) return false;
+  if (settlement !== 0 && !e.spans.some((s) => s.kind === "settlement" && s.id === settlement)) {
+    return false;
+  }
+  return true;
+}
+
+/** How many of a person's chronicle entries their inspector lists (the rest are counted). */
+export const PERSON_CHRONICLE_CAP = 20;
+
+/**
+ * A person's history in the chronicle (plan §2: "every entity has a history"), over the entries
+ * loaded: those with a person span naming `person`, newest first, the latest `cap` of them, and
+ * how many older ones were left out. A settlement or workshop sharing the id does not count.
+ */
+export function personChronicle<E extends Pick<ChronicleEntry, "seq" | "spans">>(
+  entries: readonly E[],
+  person: number,
+  cap: number = PERSON_CHRONICLE_CAP,
+): { shown: E[]; more: number } {
+  const named = entries
+    .filter((e) => e.spans.some((s) => s.kind === "person" && s.id === person))
+    .sort((a, b) => b.seq - a.seq);
+  const keep = Math.max(0, cap);
+  return { shown: named.slice(0, keep), more: Math.max(0, named.length - keep) };
+}
 
 /** "taking", "illness", "fire": the class a row carries. */
 export function kindClass(kind: number): string {
@@ -23,11 +79,15 @@ export function kindClass(kind: number): string {
       ? "illness"
       : kind === 4
         ? "fire"
-        : kind === 10
-          ? "wait"
-          : kind === 11
-            ? "shaken"
-            : "other";
+        : kind === 6
+          ? "high-water"
+          : kind === 8
+            ? "storm-damage"
+            : kind === 10
+              ? "wait"
+              : kind === 11
+                ? "shaken"
+                : "other";
 }
 
 function count(n: number, one: string, many: string): string {
@@ -57,6 +117,19 @@ export function totalsLine(t: IncidentTotal): string {
     const observer = t.observer > 0 ? `; ${t.observer} the observer's` : "";
     return `Fires: ${count(t.all, "building burned", "buildings burned")}${observer}`;
   }
+  if (t.kind === 6) {
+    // A reach above its banks (wire 1.69); nobody in the world tells of high water as such yet,
+    // so only the truth is counted.
+    if (t.all === 0) return "High water: none";
+    const observer = t.observer > 0 ? `; ${t.observer} the observer's` : "";
+    return `High water: ${count(t.all, "time a reach rose above its banks", "times a reach rose above its banks")}${observer}`;
+  }
+  if (t.kind === 8) {
+    // A building's covering torn by the wind (wire 1.69).
+    if (t.all === 0) return "Storm damage: none";
+    const observer = t.observer > 0 ? `; ${t.observer} the observer's` : "";
+    return `Storm damage: ${count(t.all, "covering torn", "coverings torn")}${observer}`;
+  }
   if (t.kind === 10) {
     // A wait of a quarter of an hour or more at a crossing or a gate (wire 1.85).
     if (t.all === 0) return "Waits: none of a quarter of an hour";
@@ -70,6 +143,18 @@ export function totalsLine(t: IncidentTotal): string {
     return `Shaken buildings: ${count(t.all, "fell or cracked", "fell or cracked")}${observer}`;
   }
   return `${t.all} in all`;
+}
+
+/**
+ * A flood's deepest water over a building or a field on any of its days (wire 1.69's
+ * `peak_depth_m`, kept by the kernel since plan §8 34's twelfth item): "Deepest water over a
+ * building or a field: 0.62 m". Null when it reads 0: none came over one, or the flood was saved
+ * before the depth was kept.
+ */
+export function floodDepthLine(r: Pick<FloodRow, "peakDepthM">): string | null {
+  if (!(r.peakDepthM > 0)) return null;
+  const metres = r.peakDepthM < 0.005 ? "under 0.01" : r.peakDepthM.toFixed(2);
+  return `Deepest water over a building or a field: ${metres} m`;
 }
 
 /** "14:05", a minute's time of day. */

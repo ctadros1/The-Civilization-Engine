@@ -424,7 +424,7 @@ impl Population {
             ctx.now.minutes(),
         ) || self.households.iter().any(|(_, x)| {
             distance(x.home, at) <= cp.lit_m as f32
-                && self.lamp_lit_home(ctx.catalog, ctx.params, &ctx.land.gas, ctx.now, x.id)
+                && self.lamp_lit_home(ctx.catalog, ctx.params, ctx.land, ctx.now, x.id)
         });
         let sight = if lit {
             cp.sight_m
@@ -804,6 +804,18 @@ impl Population {
     /// took from it, or from a household whose elder they regard (ADR-0015 §3), within what they
     /// remember.
     pub(super) fn refuses(&self, ctx: &Ctx, giver: PermanentId, asker: PermanentId) -> bool {
+        self.refuses_at(ctx, giver, asker, ctx.now)
+    }
+
+    /// [`Population::refuses`], with the elder of each household taken from read by ages at
+    /// `at` of today, as the day's asks for help with building work read every age.
+    pub(super) fn refuses_at(
+        &self,
+        ctx: &Ctx,
+        giver: PermanentId,
+        asker: PermanentId,
+        at: SimTime,
+    ) -> bool {
         if self.order.beliefs.is_empty() {
             return false;
         }
@@ -817,7 +829,7 @@ impl Population {
         x.members.iter().any(|&m| {
             self.order.believes_took(m, asker, since, &|target| {
                 target == giver
-                    || self.elder_of(target, now, params).is_some_and(|e| {
+                    || self.elder_of(target, at, params).is_some_and(|e| {
                         self.ties.regard(m, e, day, &params.ties) >= cp.refuse_regard
                     })
             })
@@ -1406,6 +1418,10 @@ impl Population {
                         self.note_tie(ctx, m, taker, Act::Restored, 1.0, 0.0);
                     }
                 }
+                // A debt a finding imposed, paid in full: the default is set right (backlog D).
+                if ob.kind == Owed::Debt {
+                    self.imposed_debt_paid(ctx, ob.incident);
+                }
                 self.restitution_note(ctx, k, place);
             } else if day >= ob.due {
                 self.order.obligations[k].standing = Standing::Defaulted;
@@ -1608,6 +1624,8 @@ mod tests {
             power: None,
             light: None,
             holder: None,
+            telegraph: None,
+            lift: None,
             money: None,
             id: name.into(),
             name: name.into(),
@@ -1616,6 +1634,7 @@ mod tests {
             half_life_days: 0.0,
             sheltered_half_life_days: 0.0,
             eaten: crate::params::Eaten::Raw,
+            cook_wood_kg: 0.0,
             shared: false,
             reserve_for: kept_back.then_some(0),
             tool: None,

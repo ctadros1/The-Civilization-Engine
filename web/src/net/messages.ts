@@ -232,6 +232,12 @@ export interface DayWeather {
   /** Rendered by the kernel: "a gentle breeze from the west-south-west, gusts to 7 m/s; thatch
    * drier than usual"; empty from an older host. */
   windWords: string;
+  /** The moisture at and above which exposed fuel does not catch at all, the people's fire rule
+   * (wire 1.122; ADR-0022 §14); 0 from an older host. */
+  fuelExtinction: number;
+  /** Whether today's fuel is too damp to catch, by the kernel's own rule: no covering catches
+   * from a neighbour's fire today (wire 1.122); false from an older host. */
+  fuelTooDamp: boolean;
 }
 
 /** One month's weather on the valley floor, beside what the month usually brings (wire 1.24). */
@@ -451,6 +457,7 @@ export interface FieldInfo {
   /** Sown and ripe, waiting to be reaped. */
   ripe: boolean;
   expectedKg: number;
+  /** Reaped and not yet threshed, kilograms: at the field and at home together. */
   sheavesKg: number;
   harvests: number;
   /** Rendered by the kernel: "growing; ripe in about 20 days". */
@@ -465,6 +472,18 @@ export interface FieldInfo {
    * needed any), and its root zone's water as a share of what the soil holds. */
   waterHad: number;
   soilWater: number;
+  /** Wire 1.115: the field work the household that works it would hire now for this field (0
+   * none, 1 reaping, 2 threshing, 3 preparing ground, 4 preparing and sowing, 5 carrying the
+   * sheaves home since wire 1.116), the hours of a
+   * capable adult's work wanted, and the pay for an hour in kilograms of `hireGood` (an index into
+   * Welcome.goods; -1 for none). None, 0 and -1 from an older kernel. */
+  hireTask: number;
+  hireHours: number;
+  hireKgPerHour: number;
+  hireGood: number;
+  /** Wire 1.116: of `sheavesKg`, the grain carried home and not yet threshed; the rest lies at
+   * the field. 0 from an older kernel. */
+  homeKg: number;
 }
 
 /** Ground worn by walking in one tile of cells (M1 slice F), as last surveyed. */
@@ -609,6 +628,14 @@ export interface BuildingInfo {
   /** Wire 1.106 (M10c slice EC): the records kept in it, each with its writer ("Records: laying
    * out by cord and stake, by Nell"); empty for none. */
   records: string;
+  /** Wire 1.107 (M11a): its current in the kernel's words: hooked up to a line, what it asks and how
+   * its last evening went ("Current: 0.2 kW from Ada's station; lit until 22:40"), or the station
+   * its household keeps; empty for neither. */
+  wire: string;
+  /** Wire 1.109 (M11b): the road line its household keeps, in the kernel's words ("Motor cart runs
+   * to Elmhollow: 1 a day, leaving at 06:00, back at 07:12; fare 210 kcal; 4 rides since day
+   * 120"), on its first building; empty for none. */
+  road: string;
 }
 
 /** How a building stands to its latest fire (wire 1.68). */
@@ -701,6 +728,16 @@ export interface SaveEntry {
   compatible: boolean;
   contentChanged: boolean;
   note: string;
+  /** Wire 1.119: the line the save is on, 0 for the line its world began, n for branch n (0 from
+   * an older kernel). */
+  branch: number;
+  /** Wire 1.119: the folder of the line its branch left ("" on a first line, for a branch made
+   * before 1.119, or from an older kernel). */
+  parentFolder: string;
+  /** Wire 1.119: the generation of the save its branch was loaded from (0 when unknown). */
+  fromGeneration: number;
+  /** Wire 1.119: that save's simulation minute (0 when unknown). */
+  fromSimMinute: number;
 }
 
 /** A walk: a route with the minutes after departure at each vertex (ADR-0003 §2). */
@@ -897,6 +934,10 @@ export interface PersonInfo {
   /** Wire 1.106 (M10c slice EC): their letters, the records they wrote and who keeps each, a
    * record they are writing, and what they read toward from a record; empty for none. */
   letters: string;
+  /** Wire 1.114: the field work they are at for hire, by what the field needs now (0 none, 1
+   * reaping, 2 threshing, 3 preparing ground, 4 sowing, 5 carrying the sheaves home since wire
+   * 1.116); 0 from an older kernel. */
+  hiredTask: number;
 }
 
 /** A claim the observer may whisper (wire 1.47). */
@@ -1222,6 +1263,11 @@ export interface PolityLine {
    * host).
    */
   projects: string[];
+  /**
+   * Wire 1.120 (plan §8 34, first item): the settlements it took in, by id, in the order taken;
+   * `held[i]` is the one `settlements[i + 1]` words ([] for none, and from an older host).
+   */
+  held: number[];
 }
 
 /** One election of a council (wire 1.77), in the kernel's words. */
@@ -1669,6 +1715,74 @@ export interface SettlementWealth {
    * households hold by whose issue. Empty where there is no coin.
    */
   coin: string[];
+  /**
+   * Wire 1.118 (plan §8 34): its people a year, oldest first, for each year ended since its
+   * founding, the latest hundred at most. Empty from an older host.
+   */
+  peopleYears: PeopleYear[];
+  /**
+   * Wire 1.121 (plan §8 34, eighth item; M8b slice CR): its travel as the kernel's tally holds
+   * it, the year before this one and this year so far, oldest first; a year with no day counted
+   * is left out. Empty from an older host.
+   */
+  travel: TravelYear[];
+}
+
+/**
+ * Wire 1.121: a settlement's year of travel as the kernel's tally holds it: its residents' days
+ * counted at midnight and the minutes a day they travelled, by what their household lives by and
+ * by purpose; trips by mode; waits at bottlenecks.
+ */
+export interface TravelYear {
+  /** The calendar year. */
+  year: number;
+  /** Residents' days counted, and the minutes a day they travelled on average. */
+  days: number;
+  minutesADay: number;
+  /** By what their household lives by ("farming households", "the young"), those with a day. */
+  groups: TravelGroup[];
+  /** By purpose ("farm", "fetch water"), the most minutes first. */
+  purposes: TravelTally[];
+  /** By mode ("on foot", "by boat", "by cart"), those with a trip. */
+  modes: TravelTally[];
+  /** Waits at bottlenecks of a minute or more, and their minutes. */
+  waits: number;
+  waitedMin: number;
+}
+
+/** Wire 1.121: residents of one kind in a year of travel. */
+export interface TravelGroup {
+  name: string;
+  days: number;
+  minutesADay: number;
+  /** The band their median day fell in, in the kernel's words ("15–30 min"; "" with no day). */
+  median: string;
+}
+
+/** Wire 1.121: trips of one purpose or mode in a year of travel. */
+export interface TravelTally {
+  name: string;
+  trips: number;
+  minutes: number;
+  /** Its minutes over every resident's day counted that year. */
+  minutesADay: number;
+}
+
+/**
+ * Wire 1.118 (plan §8 34, ADR-0018 §3): a settlement's people over one year, from its residents'
+ * histories. `start + born - died + came - went = end`, and a year's end is the next one's start.
+ */
+export interface PeopleYear {
+  /** The calendar year. */
+  year: number;
+  /** The minute the count begins: the year's first, or just after its founding. */
+  fromMinute: number;
+  start: number;
+  born: number;
+  died: number;
+  came: number;
+  went: number;
+  end: number;
 }
 
 export interface WealthInfo {
@@ -1738,6 +1852,9 @@ export interface DepositInfo {
   quality: number;
   leftKg: number;
   takenKg: number;
+  /** Wire 1.117: the kilograms the observer took out of the ground (0: none; from an older
+   * kernel, 0). */
+  removedKg: number;
   /** The settlements that know it, and how each came to, in the kernel's words. */
   knownBy: number[];
   finds: string[];
@@ -1903,6 +2020,30 @@ export interface WaysInfo {
   /** Wire 1.103 (M10b slice DY): every gas main and street lamp, in the order made. */
   mains: GasMainInfo[];
   lamps: StreetLampInfo[];
+  /** Wire 1.107 (M11a): every line of current, in the order made. */
+  currents: CurrentLineInfo[];
+}
+
+/** A line of current (wire 1.107, M11a; ADR-0036 §3). */
+export interface CurrentLineInfo {
+  id: number;
+  /** The household whose station feeds it. */
+  station: number;
+  /** Its centre line from the station, metres from the map's north-west corner. */
+  points: [number, number][];
+  lengthM: number;
+  /** The share of it strung, 0–1; it carries current only once whole. */
+  laid: number;
+  ratingKw: number;
+  broken: boolean;
+  /** The buildings hooked up to it, and those lit now. */
+  homes: number;
+  lit: number;
+  /** In the kernel's words: "Line of current of 120 m from Ada's station, 40% strung." */
+  words: string;
+  /** Wire 1.108 (M11c): a telegraph wire between two offices, carrying messages, not current;
+   * `station` is the office that strings it. */
+  telegraph: boolean;
 }
 
 /** A boat or a cart (wire 1.86, M8b slices CO and CP; ADR-0029 §3), a wagon on its line (wire
@@ -2049,6 +2190,25 @@ export interface MillInfo {
   words: string;
 }
 
+/** A tip's ground (wire 1.113, ADR-0038's amendment of 2026-11-18): its centre and size, metres,
+ * whether all that was tipped there lies under earth, the kilograms tipped and lying open, and
+ * all of it in words. */
+export interface TipInfo {
+  id: number;
+  x: number;
+  y: number;
+  wM: number;
+  hM: number;
+  covered: boolean;
+  tippedKg: number;
+  openKg: number;
+  words: string;
+  /** Wire 1.116: how full it is, cubic metres filled of those it holds (capacity 0 for a tip with
+   * no ground, which never fills, and from an older kernel). */
+  filledM3: number;
+  capacityM3: number;
+}
+
 export interface WaterInfo {
   rev: number;
   wells: WellInfo[];
@@ -2060,6 +2220,8 @@ export interface WaterInfo {
   flooded: FloodCellInfo[];
   /** Every water mill (wire 1.97). */
   mills: MillInfo[];
+  /** Every tip's ground (wire 1.113). */
+  tips: TipInfo[];
 }
 
 /** A source of water as one home stands to it (wire 1.66): `kind` 1 its own well, 2 a well by
@@ -2186,13 +2348,42 @@ export type ResponseBody =
   | { kind: "outbreak"; outbreak: OutbreakInfo }
   | { kind: "conflagration"; conflagration: ConflagrationInfo }
   | { kind: "quake"; quake: QuakeInfo }
+  | { kind: "flood"; flood: FloodInfo }
+  | { kind: "storm"; storm: StormInfo }
   | { kind: "coverage"; coverage: CoverageInfo };
+
+// ---- Viewers (wire 1.110, M12b, ADR-0039 §6) ------------------------------------------------
+
+/** A connection's role: the driver commands the world and its time; a spectator watches. */
+export type ViewerRole = "driver" | "spectator";
+
+/** One connection to the observer socket. */
+export interface ViewerInfo {
+  id: number;
+  /** The client's name from its hello. */
+  name: string;
+  /** Connects from the host's own machine; otherwise from the local network. */
+  local: boolean;
+  role: ViewerRole;
+}
+
+/** Who watches and who drives, as this connection sees it; the host sends it in an events frame
+ * after the welcome and whenever a role changes. */
+export interface Viewers {
+  you: number;
+  role: ViewerRole;
+  /** The connection that drives; 0 when none does. */
+  driver: number;
+  /** Every connection, oldest first. */
+  viewers: ViewerInfo[];
+}
 
 // ---- Incidents (wire 1.64, M6a slice BB, ADR-0015 §8) --------------------------------------
 
-/** 1 a taking, 2 a case of illness, 4 a building's fire (wire 1.68), 10 a wait (wire 1.85), 11 a
- * building that fell or cracked when the ground shook (wire 1.91). */
-export type IncidentKind = 1 | 2 | 4 | 10 | 11;
+/** 1 a taking, 2 a case of illness, 4 a building's fire (wire 1.68), 6 high water at a river
+ * reach and 8 storm damage to a building (wire 1.69), 10 a wait (wire 1.85), 11 a building that
+ * fell or cracked when the ground shook (wire 1.91). */
+export type IncidentKind = 1 | 2 | 4 | 6 | 8 | 10 | 11;
 
 /** Where a list of incidents goes on from. */
 export interface IncidentKey {
@@ -2226,6 +2417,10 @@ export interface IncidentRow {
   open: boolean;
   /** Wire 1.68: the conflagration a fire is part of (0: none). */
   conflagration: number;
+  /** Wire 1.69: the flood high water (kind 6) is part of, and the storm damage (kind 8) is part
+   * of (0: none). */
+  flood: number;
+  storm: number;
   /** Wire 1.91: the shaking a building that fell or cracked (kind 11) is part of (0: none). */
   quake: number;
 }
@@ -2268,6 +2463,37 @@ export interface ConflagrationRow {
   words: string;
 }
 
+/** A flood (wire 1.69): reaches above bankfull, one high water after another. */
+export interface FloodRow {
+  id: number;
+  /** The reach it began on. */
+  reach: number;
+  settlement: number;
+  /** Minutes; ended -1 while it runs. */
+  began: number;
+  ended: number;
+  peakDischargeM3s: number;
+  peakDepthM: number;
+  buildingsFlooded: number;
+  fieldsSubmerged: number;
+  spoiledKg: number;
+  observer: number;
+  words: string;
+}
+
+/** A storm (wire 1.69): a day of wind that tore coverings. */
+export interface StormRow {
+  id: number;
+  settlement: number;
+  /** Minutes; ended -1 while it runs. */
+  began: number;
+  ended: number;
+  peakWindSpeedMs: number;
+  buildingsDamaged: number;
+  observer: number;
+  words: string;
+}
+
 /** A shaking (wire 1.91): the ground shaken by the observer, and what the buildings it reached
  * did. */
 export interface QuakeRow {
@@ -2294,6 +2520,9 @@ export interface IncidentsInfo {
   outbreaks: OutbreakRow[];
   /** Wire 1.68: every conflagration in scope, newest first. */
   conflagrations: ConflagrationRow[];
+  /** Wire 1.69: every flood and every storm in scope, newest first. */
+  floods: FloodRow[];
+  storms: StormRow[];
   /** Wire 1.91: every shaking in scope, newest first. */
   quakes: QuakeRow[];
 }
@@ -2376,6 +2605,28 @@ export interface ConflagrationInfo {
   held: string[];
 }
 
+/** A flood's page (wire 1.69): how it began, the weather, its high waters (incidents of kind 6)
+ * and what it did. */
+export interface FloodInfo {
+  row: FloodRow;
+  cause: string;
+  causeLink: IncidentLink | null;
+  weather: string;
+  incidents: IncidentRow[];
+  summary: string[];
+}
+
+/** A storm's page (wire 1.69): how it began, its wind, the coverings it tore (incidents of kind
+ * 8) and what it did. */
+export interface StormInfo {
+  row: StormRow;
+  cause: string;
+  causeLink: IncidentLink | null;
+  weather: string;
+  incidents: IncidentRow[];
+  summary: string[];
+}
+
 /** A shaking's page (wire 1.91): who sent it, what it reached, and each building that fell or
  * cracked. */
 export interface QuakeInfo {
@@ -2394,7 +2645,9 @@ export type ErrorCode =
   | "no-world"
   | "not-found"
   | "incompatible"
-  | "internal";
+  | "internal"
+  /** Wire 1.110: a spectator's command (ADR-0039 §6). */
+  | "not-driver";
 
 export interface ErrorInfo {
   code: ErrorCode;
@@ -2576,6 +2829,12 @@ export function forceClimate(offsetC: number, wetFactor: number, rampYears: numb
   return command(b, W.CommandBody.ForceClimate, body);
 }
 
+/** Hands the driving to the connection `to` (wire 1.110, ADR-0039 §6); only the driver may. */
+export function handOver(to: number): Uint8Array {
+  const b = new flatbuffers.Builder(32);
+  return command(b, W.CommandBody.HandOver, W.HandOver.createHandOver(b, BigInt(to)));
+}
+
 export function drought(months: number, depth: number): Uint8Array {
   const b = new flatbuffers.Builder(32);
   const body = W.Drought.createDrought(b, months, depth);
@@ -2597,6 +2856,26 @@ export function setFire(building: number): Uint8Array {
   const b = new flatbuffers.Builder(32);
   const body = W.SetFire.createSetFire(b, BigInt(building));
   return command(b, W.CommandBody.SetFire, body);
+}
+
+/**
+ * The observer raises river reach `reach` (its index in the hydrography) to `dischargeM3s` for
+ * `days` days, 1 to 365 (god tool, wire 1.69, ADR-0022 §14). Routing decides what floods.
+ */
+export function raiseRiver(reach: number, dischargeM3s: number, days: number): Uint8Array {
+  const b = new flatbuffers.Builder(32);
+  const body = W.RaiseRiver.createRaiseRiver(b, reach, dischargeM3s, days);
+  return command(b, W.CommandBody.RaiseRiver, body);
+}
+
+/**
+ * The observer sends a storm today of `windSpeedMs` from `directionDeg`, clockwise from north, 0
+ * to 360 (god tool, wire 1.69, ADR-0022 §14). What it tears is the roofs'.
+ */
+export function sendStorm(windSpeedMs: number, directionDeg: number): Uint8Array {
+  const b = new flatbuffers.Builder(32);
+  const body = W.SendStorm.createSendStorm(b, windSpeedMs, directionDeg);
+  return command(b, W.CommandBody.SendStorm, body);
 }
 
 /**
@@ -2809,6 +3088,18 @@ export function getConflagration(id: number): Uint8Array {
   return query(b, W.QueryBody.GetConflagration, W.GetConflagration.createGetConflagration(b, id));
 }
 
+/** One flood's page (wire 1.69). */
+export function getFlood(id: number): Uint8Array {
+  const b = new flatbuffers.Builder(32);
+  return query(b, W.QueryBody.GetFlood, W.GetFlood.createGetFlood(b, id));
+}
+
+/** One storm's page (wire 1.69). */
+export function getStorm(id: number): Uint8Array {
+  const b = new flatbuffers.Builder(32);
+  return query(b, W.QueryBody.GetStorm, W.GetStorm.createGetStorm(b, id));
+}
+
 /** One shaking's page (wire 1.91). */
 export function getQuake(id: number): Uint8Array {
   const b = new flatbuffers.Builder(32);
@@ -2837,6 +3128,13 @@ export function placeDeposit(x: number, y: number, good: string, radiusM: number
   W.PlaceDeposit.addRadiusM(b, radiusM);
   W.PlaceDeposit.addExposed(b, exposed);
   return command(b, W.CommandBody.PlaceDeposit, W.PlaceDeposit.endPlaceDeposit(b));
+}
+
+/** The observer takes what is left in deposit `id` out of the ground (god tool, wire 1.117). */
+export function removeDeposit(id: number): Uint8Array {
+  const b = new flatbuffers.Builder(32);
+  const body = W.RemoveDeposit.createRemoveDeposit(b, BigInt(id));
+  return command(b, W.CommandBody.RemoveDeposit, body);
 }
 
 export function getKnowledge(): Uint8Array {
@@ -3140,6 +3438,7 @@ function deposits(w: W.Deposits): DepositsInfo {
       quality: d.quality(),
       leftKg: d.leftKg(),
       takenKg: d.takenKg(),
+      removedKg: d.removedKg(),
       knownBy: Array.from({ length: d.knownByLength() }, (_, j) => Number(d.knownBy(j) ?? 0n)),
       finds: Array.from({ length: d.findsLength() }, (_, j) => d.finds(j) ?? ""),
     });
@@ -3242,7 +3541,27 @@ function ways(w: W.Ways): WaysInfo {
     if (!l) continue;
     lamps.push({ x: l.x(), y: l.y(), lit: l.lit(), words: l.words() ?? "" });
   }
-  return { rev: Number(w.rev()), ways: list, mains, lamps };
+  const currents: CurrentLineInfo[] = [];
+  for (let i = 0; i < w.currentsLength(); i++) {
+    const c = w.currents(i);
+    if (!c) continue;
+    const points: [number, number][] = [];
+    for (let k = 0; k + 1 < c.pointsLength(); k += 2) points.push([c.points(k) ?? 0, c.points(k + 1) ?? 0]);
+    currents.push({
+      id: Number(c.id()),
+      station: Number(c.station()),
+      points,
+      lengthM: c.lengthM(),
+      laid: c.laid(),
+      ratingKw: c.ratingKw(),
+      broken: c.broken(),
+      homes: c.homes(),
+      lit: c.lit(),
+      words: c.words() ?? "",
+      telegraph: c.telegraph(),
+    });
+  }
+  return { rev: Number(w.rev()), ways: list, mains, lamps, currents };
 }
 
 function vehicles(w: W.Vehicles): VehiclesInfo {
@@ -3461,7 +3780,25 @@ function water(w: W.Water): WaterInfo {
       words: v.words() ?? "",
     });
   }
-  return { rev: Number(w.rev()), wells, springs, flow: w.flow(), banks, flooded, mills };
+  const tips: TipInfo[] = [];
+  for (let i = 0; i < w.tipsLength(); i++) {
+    const v = w.tips(i);
+    if (!v) continue;
+    tips.push({
+      id: Number(v.id()),
+      x: v.x(),
+      y: v.y(),
+      wM: v.wM(),
+      hM: v.hM(),
+      covered: v.covered(),
+      tippedKg: v.tippedKg(),
+      openKg: v.openKg(),
+      words: v.words() ?? "",
+      filledM3: v.filledM3(),
+      capacityM3: v.capacityM3(),
+    });
+  }
+  return { rev: Number(w.rev()), wells, springs, flow: w.flow(), banks, flooded, mills, tips };
 }
 
 function earthworks(w: W.Earthworks): EarthworksInfo {
@@ -3571,6 +3908,12 @@ const EVENT_KINDS: Record<number, EventKind> = {
   [W.EventKind.Failure]: "failure",
 };
 
+/** The viewers an events frame carries (wire 1.110), or null when it carries none. */
+export function decodeEventsViewers(payload: Uint8Array): Viewers | null {
+  const v = W.Events.getRootAsEvents(bb(payload)).viewers();
+  return v ? viewersInfo(v) : null;
+}
+
 export function decodeEvents(payload: Uint8Array): EventItem[] {
   const e = W.Events.getRootAsEvents(bb(payload));
   const out: EventItem[] = [];
@@ -3596,11 +3939,26 @@ const ERROR_CODES: Record<number, ErrorCode> = {
   [W.ErrorCode.NotFound]: "not-found",
   [W.ErrorCode.Incompatible]: "incompatible",
   [W.ErrorCode.Internal]: "internal",
+  [W.ErrorCode.NotDriver]: "not-driver",
 };
 
 export function decodeError(payload: Uint8Array): ErrorInfo {
   const e = W.ErrorInfo.getRootAsErrorInfo(bb(payload));
   return { code: ERROR_CODES[e.code()] ?? "unknown", message: e.message() ?? "" };
+}
+
+function viewerRole(role: W.ViewerRole): ViewerRole {
+  return role === W.ViewerRole.Driver ? "driver" : "spectator";
+}
+
+function viewersInfo(v: W.Viewers): Viewers {
+  const viewers: ViewerInfo[] = [];
+  for (let i = 0; i < v.viewersLength(); i++) {
+    const c = v.viewers(i);
+    if (!c) continue;
+    viewers.push({ id: Number(c.id()), name: c.name() ?? "", local: c.local(), role: viewerRole(c.role()) });
+  }
+  return { you: Number(v.you()), role: viewerRole(v.role()), driver: Number(v.driver()), viewers };
 }
 
 function rasterTile(t: W.RasterTile): RasterTile {
@@ -3678,6 +4036,10 @@ function saveEntries(list: W.SaveList): SaveEntry[] {
       compatible: s.compatible(),
       contentChanged: s.contentChanged(),
       note: s.note() ?? "",
+      branch: s.branch(),
+      parentFolder: s.parentFolder() ?? "",
+      fromGeneration: Number(s.fromGeneration()),
+      fromSimMinute: Number(s.fromSimMinute()),
     });
   }
   return out;
@@ -3784,6 +4146,11 @@ function fields(f: W.Fields): { rev: number; fields: FieldInfo[] } {
       leaseShare: x.leaseShare(),
       waterHad: x.waterHad(),
       soilWater: x.soilWater(),
+      hireTask: x.hireTask(),
+      hireHours: x.hireHours(),
+      hireKgPerHour: x.hireKgPerHour(),
+      hireGood: x.hireGood(),
+      homeKg: x.homeKg(),
     });
   }
   return { rev: Number(f.rev()), fields: out };
@@ -3806,6 +4173,8 @@ function dayWeather(w: W.DayWeather | null): DayWeather | null {
     fuelMoisture: w.fuelMoisture(),
     fuelUsual: w.fuelUsual(),
     windWords: w.windWords() ?? "",
+    fuelExtinction: w.fuelExtinction(),
+    fuelTooDamp: w.fuelTooDamp(),
   };
 }
 
@@ -3830,7 +4199,39 @@ function incidentRow(r: W.IncidentRow): IncidentRow {
     outbreak: r.outbreak(),
     open: r.open(),
     conflagration: r.conflagration(),
+    flood: r.flood(),
+    storm: r.storm(),
     quake: r.quake(),
+  };
+}
+
+function floodRow(f: W.FloodRow): FloodRow {
+  return {
+    id: f.id(),
+    reach: f.reach(),
+    settlement: Number(f.settlement()),
+    began: Number(f.began()),
+    ended: Number(f.ended()),
+    peakDischargeM3s: f.peakDischargeM3s(),
+    peakDepthM: f.peakDepthM(),
+    buildingsFlooded: f.buildingsFlooded(),
+    fieldsSubmerged: f.fieldsSubmerged(),
+    spoiledKg: f.spoiledKg(),
+    observer: f.observer(),
+    words: f.words() ?? "",
+  };
+}
+
+function stormRow(s: W.StormRow): StormRow {
+  return {
+    id: s.id(),
+    settlement: Number(s.settlement()),
+    began: Number(s.began()),
+    ended: Number(s.ended()),
+    peakWindSpeedMs: s.peakWindSpeedMs(),
+    buildingsDamaged: s.buildingsDamaged(),
+    observer: s.observer(),
+    words: s.words() ?? "",
   };
 }
 
@@ -3927,6 +4328,16 @@ function incidentsInfo(f: W.Incidents): IncidentsInfo {
     const c = f.conflagrations(i);
     if (c) conflagrations.push(conflagrationRow(c));
   }
+  const floods: FloodRow[] = [];
+  for (let i = 0; i < f.floodsLength(); i++) {
+    const x = f.floods(i);
+    if (x) floods.push(floodRow(x));
+  }
+  const storms: StormRow[] = [];
+  for (let i = 0; i < f.stormsLength(); i++) {
+    const x = f.storms(i);
+    if (x) storms.push(stormRow(x));
+  }
   const quakes: QuakeRow[] = [];
   for (let i = 0; i < f.quakesLength(); i++) {
     const q = f.quakes(i);
@@ -3940,6 +4351,8 @@ function incidentsInfo(f: W.Incidents): IncidentsInfo {
     totals,
     outbreaks,
     conflagrations,
+    floods,
+    storms,
     quakes,
   };
 }
@@ -4026,6 +4439,59 @@ function conflagrationInfo(f: W.ConflagrationInfo): ConflagrationInfo {
     weather: f.weather() ?? "",
     fires,
     held: strings(f.heldLength(), (i) => f.held(i)),
+  };
+}
+
+function floodInfo(f: W.FloodInfo): FloodInfo {
+  const row = f.row();
+  const incidents: IncidentRow[] = [];
+  for (let i = 0; i < f.incidentsLength(); i++) {
+    const x = f.incidents(i);
+    if (x) incidents.push(incidentRow(x));
+  }
+  const link = f.causeLink();
+  return {
+    row: row
+      ? floodRow(row)
+      : {
+          id: 0,
+          reach: 0,
+          settlement: 0,
+          began: 0,
+          ended: -1,
+          peakDischargeM3s: 0,
+          peakDepthM: 0,
+          buildingsFlooded: 0,
+          fieldsSubmerged: 0,
+          spoiledKg: 0,
+          observer: 0,
+          words: "",
+        },
+    cause: f.cause() ?? "",
+    causeLink: link ? incidentLink(link) : null,
+    weather: f.weather() ?? "",
+    incidents,
+    summary: strings(f.summaryLength(), (i) => f.summary(i)),
+  };
+}
+
+function stormInfo(f: W.StormInfo): StormInfo {
+  const row = f.row();
+  const incidents: IncidentRow[] = [];
+  for (let i = 0; i < f.incidentsLength(); i++) {
+    const x = f.incidents(i);
+    if (x) incidents.push(incidentRow(x));
+  }
+  const link = f.causeLink();
+  return {
+    row: row
+      ? stormRow(row)
+      : { id: 0, settlement: 0, began: 0, ended: -1, peakWindSpeedMs: 0, buildingsDamaged: 0, observer: 0, words: "" },
+    cause: f.cause() ?? "",
+    causeLink: link ? incidentLink(link) : null,
+    weather: f.weather() ?? "",
+    incidents,
+    summary: strings(f.summaryLength(), (i) => f.summary(i)),
   };
 }
 
@@ -4195,6 +4661,8 @@ function buildings(f: W.Buildings): { rev: number; buildings: BuildingInfo[] } {
       site: x.site() ?? "",
       gas: x.gas() ?? "",
       records: x.records() ?? "",
+      wire: x.wire() ?? "",
+      road: x.road() ?? "",
     });
   }
   return { rev: Number(f.rev()), buildings: out };
@@ -4477,6 +4945,63 @@ function wealthSpread(s: W.WealthSpread): WealthSpread {
   };
 }
 
+function peopleYears(s: W.SettlementWealth): PeopleYear[] {
+  const out: PeopleYear[] = [];
+  for (let k = 0; k < s.peopleYearsLength(); k++) {
+    const y = s.peopleYears(k);
+    if (!y) continue;
+    out.push({
+      year: Number(y.year()),
+      fromMinute: Number(y.fromMinute()),
+      start: y.peopleStart(),
+      born: y.born(),
+      died: y.died(),
+      came: y.came(),
+      went: y.went(),
+      end: y.peopleEnd(),
+    });
+  }
+  return out;
+}
+
+function travelTally(t: W.TravelTally): TravelTally {
+  return { name: t.name() ?? "", trips: t.trips(), minutes: t.minutes(), minutesADay: t.minutesADay() };
+}
+
+function travelYears(s: W.SettlementWealth): TravelYear[] {
+  const out: TravelYear[] = [];
+  for (let k = 0; k < s.travelLength(); k++) {
+    const y = s.travel(k);
+    if (!y) continue;
+    const groups: TravelGroup[] = [];
+    for (let j = 0; j < y.groupsLength(); j++) {
+      const g = y.groups(j);
+      if (g) groups.push({ name: g.name() ?? "", days: g.days(), minutesADay: g.minutesADay(), median: g.median() ?? "" });
+    }
+    const purposes: TravelTally[] = [];
+    for (let j = 0; j < y.purposesLength(); j++) {
+      const t = y.purposes(j);
+      if (t) purposes.push(travelTally(t));
+    }
+    const modes: TravelTally[] = [];
+    for (let j = 0; j < y.modesLength(); j++) {
+      const t = y.modes(j);
+      if (t) modes.push(travelTally(t));
+    }
+    out.push({
+      year: Number(y.year()),
+      days: y.days(),
+      minutesADay: y.minutesADay(),
+      groups,
+      purposes,
+      modes,
+      waits: y.waits(),
+      waitedMin: y.waitedMin(),
+    });
+  }
+  return out;
+}
+
 function wealth(w: W.Wealth): WealthInfo {
   const settlements: SettlementWealth[] = [];
   for (let i = 0; i < w.settlementsLength(); i++) {
@@ -4514,6 +5039,8 @@ function wealth(w: W.Wealth): WealthInfo {
       history,
       loans: Array.from({ length: s.loansLength() }, (_, k) => s.loans(k) ?? ""),
       coin: Array.from({ length: s.coinLength() }, (_, k) => s.coin(k) ?? ""),
+      peopleYears: peopleYears(s),
+      travel: travelYears(s),
     });
   }
   return { rev: Number(w.rev()), regimeName: w.regimeName() ?? "", settlements };
@@ -4836,6 +5363,7 @@ function personInfo(p: W.PersonInfo): PersonInfo {
     care: p.care() ?? "",
     teaching: p.teaching() ?? "",
     letters: p.letters() ?? "",
+    hiredTask: p.hiredTask(),
   };
 }
 
@@ -5008,6 +5536,7 @@ function governmentInfo(w: W.Government): GovernmentInfo {
       }),
       capture: Array.from({ length: p.captureLength() }, (_, k) => p.capture(k) ?? ""),
       projects: Array.from({ length: p.projectsLength() }, (_, k) => p.projects(k) ?? ""),
+      held: Array.from({ length: p.heldLength() }, (_, k) => Number(p.held(k) ?? 0n)),
     });
   }
   const sieges: SiegeLine[] = [];
@@ -5253,6 +5782,16 @@ export function decodeResponse(payload: Uint8Array): ResponseBody {
       const f = r.body(new W.QuakeInfo()) as W.QuakeInfo | null;
       if (!f) break;
       return { kind: "quake", quake: quakeInfo(f) };
+    }
+    case W.ResponseBody.FloodInfo: {
+      const f = r.body(new W.FloodInfo()) as W.FloodInfo | null;
+      if (!f) break;
+      return { kind: "flood", flood: floodInfo(f) };
+    }
+    case W.ResponseBody.StormInfo: {
+      const f = r.body(new W.StormInfo()) as W.StormInfo | null;
+      if (!f) break;
+      return { kind: "storm", storm: stormInfo(f) };
     }
     case W.ResponseBody.Coverage: {
       const f = r.body(new W.Coverage()) as W.Coverage | null;

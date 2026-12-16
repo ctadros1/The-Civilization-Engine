@@ -13,11 +13,13 @@ test("the inspector lists the prices a household has heard of in another settlem
   const saves = tempSaves();
   // River valley seed 1, two groups of 30 that know where the other camped, lived 150 days. Their
   // first visit between them comes in the third month or later, and one visit need not bring word
-  // of prices (2 of 6 world identities held none at day 100, 2026-10-18); by day 150 each of 8
-  // identities tried had four visits, and the visitors' companions at the hearth had told twelve
-  // households what theirs offer.
+  // of prices (2 of 6 world identities held none at day 100, 2026-10-18). A fresh identity each
+  // run left the test to chance: chain 47063502998 (2026-12-03) drew one with no word by day 150.
+  // So the world is made with an identity seen to bring it: at day 150 all 12 households hold 330
+  // reports, the same each time it is made (2026-12-03).
   makeWorld(saves, [
     ...["--seed", "1", "--size", "768", "--band", "30", "--neighbour", "30", "--known"],
+    ...["--identity", "fc93fe8711a5b61bb38d2b7a54e04d02"],
     ...["--days", "150", "--name", NAME],
   ]);
   const host = await startHost(saves);

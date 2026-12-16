@@ -37,12 +37,15 @@ pub mod pits;
 pub mod plans;
 pub mod power;
 pub mod rail;
+pub mod sewers;
 pub mod soil;
+pub mod tips;
 pub mod trains;
 pub mod water;
 pub mod ways;
 pub mod weather;
 pub mod wells;
+pub mod wire;
 
 pub use buildings::{
     AllotRule, Allotment, BuildWork, Building, BuildingState, GroupCondition, GroupState,
@@ -153,6 +156,9 @@ pub struct ResourceParams {
     /// Standing stock at which harvesting runs at half its maximum rate, units per hectare of
     /// the resource's area.
     pub half_rate_stock_per_ha: f64,
+    /// What reaping leaves of a crop whose good this is: its stock is laid down on the field's
+    /// patch as the crop is reaped (research 08-22: gleanings), beside any it grows.
+    pub reaped: bool,
 }
 
 /// How land is classified and how its resources grow. Authored in content.
@@ -192,6 +198,9 @@ pub struct LandParams {
     pub track: Option<rail::TrackParams>,
     /// What laying a gas main takes (M10b slice DY, third part); `None` where no main is laid.
     pub gas_main: Option<gas::MainParams>,
+    /// What laying a line of current takes and how it carries (M11a, third part); `None` where no
+    /// line is laid.
+    pub wire: Option<wire::WireParams>,
     /// How what people shed moves through the ground and water (ADR-0021 §4).
     pub contamination: ContaminationParams,
 }
@@ -212,6 +221,23 @@ impl ResourceParams {
             days.clamp(1.0, 10.0 * DAYS_PER_YEAR as f64)
         } else {
             10.0 * DAYS_PER_YEAR as f64
+        }
+    }
+
+    /// Whether what is taken of the resource grows back: not for a stock laid down once (stone,
+    /// ore), which only falls.
+    pub fn renews(&self) -> bool {
+        !matches!(self.growth, Growth::Deposit { .. })
+    }
+
+    /// Days over which what gatherers saw of a place fades back to what they would expect of
+    /// land of its kind: the renewal time for a stock that renews, and never for one that only
+    /// falls, whose last sight stands until it is seen again (ADR-0043 §1).
+    pub fn memory_days(&self) -> f64 {
+        if self.renews() {
+            self.renewal_days()
+        } else {
+            f64::INFINITY
         }
     }
 }
@@ -441,11 +467,16 @@ pub struct Land {
     /// Gas mains and the buildings connected to them (M10b slice DY, third part; ADR-0034 §8),
     /// with each connection's last evening. Saved.
     pub gas: gas::Gas,
+    /// Lines of current and the buildings hooked up to them (M11a; ADR-0036 §3).
+    pub wires: wire::Wires,
     /// Water under the ground and the rivers' runoff store (M6a slice AY, ADR-0021 §1–§2): the
     /// heads and the store saved, the aquifer derived.
     pub water: Water,
     /// Wells, in the order begun (M6a slice AY, step three; ADR-0021 §3). Saved.
     pub wells: wells::Wells,
+    /// The ground refuse tips lie on, in the order opened (ADR-0038's amendment of 2026-11-18).
+    /// Saved.
+    pub tips: tips::Tips,
     /// River hydraulics and precomputed floodplain storage curves (M6b slice BF). Derived.
     pub floodplain: WorldFloodplain,
     /// The rivers as a graph a boat goes on, and their banks (M8b slice CO). Derived.
@@ -683,9 +714,11 @@ impl Land {
             wagons: boats::Boats::default(),
             runs: Default::default(),
             gas: Default::default(),
+            wires: Default::default(),
             enclosures: enclosures::Enclosures::default(),
             water: Water::default(),
             wells: wells::Wells::default(),
+            tips: tips::Tips::default(),
             floodplain,
             rivers: boating::RiverGraph::new(map),
             reach_discharges: map.reaches.iter().map(|r| r.discharge_m3s).collect(),
@@ -810,20 +843,28 @@ impl Land {
         self.flood_revision = self.flood_revision.wrapping_add(1);
     }
 
+    /// The deepest water today over any building or field (at its centre's cell), metres; 0
+    /// when none is under water. A flood episode keeps the deepest of its days (the record of
+    /// its peak depth).
+    pub fn deepest_flood_over_works(&self, map: &WorldMap) -> f32 {
+        let depths = &self.flood_depths;
+        let buildings = self.buildings.iter().map(|b| {
+            let (bx, by) = b.spec.footprint.centre();
+            flood_depth_at(depths, map, f64::from(bx) / 100.0, f64::from(by) / 100.0)
+        });
+        let fields = self.fields.iter().map(|f| {
+            let (fx, fy) = f.rect.centre_m();
+            flood_depth_at(depths, map, f64::from(fx), f64::from(fy))
+        });
+        buildings.chain(fields).fold(0.0, f32::max)
+    }
+
     /// Advances wet-building and submerged-crop exposure once per calendar day.
     fn flood_exposure_day(&mut self, map: &WorldMap) {
-        let cell_size = f64::from(map.cell_size_m).max(1e-3);
-        let mw = map.width as usize;
-        let mh = map.height as usize;
-
+        let depths = &self.flood_depths;
         for b in &mut self.buildings {
             let (bx, by) = b.spec.footprint.centre();
-            let cx =
-                ((f64::from(bx) / 100.0 / cell_size).floor() as usize).min(mw.saturating_sub(1));
-            let cy =
-                ((f64::from(by) / 100.0 / cell_size).floor() as usize).min(mh.saturating_sub(1));
-            let idx = cy * mw + cx;
-            let depth_m = self.flood_depths.get(idx).copied().unwrap_or(0.0);
+            let depth_m = flood_depth_at(depths, map, f64::from(bx) / 100.0, f64::from(by) / 100.0);
             if depth_m > 0.0 {
                 let depth_cm = (depth_m * 100.0).round().min(u16::MAX as f32) as u16;
                 b.last_flood_depth_cm = b.last_flood_depth_cm.max(depth_cm);
@@ -835,10 +876,7 @@ impl Land {
 
         for f in &mut self.fields {
             let (fx, fy) = f.rect.centre_m();
-            let cx = ((f64::from(fx) / cell_size).floor() as usize).min(mw.saturating_sub(1));
-            let cy = ((f64::from(fy) / cell_size).floor() as usize).min(mh.saturating_sub(1));
-            let idx = cy * mw + cx;
-            let depth_m = self.flood_depths.get(idx).copied().unwrap_or(0.0);
+            let depth_m = flood_depth_at(depths, map, f64::from(fx), f64::from(fy));
             if depth_m > 0.0 {
                 let depth_cm = (depth_m * 100.0).round().min(u16::MAX as f32) as u16;
                 f.last_flood_depth_cm = f.last_flood_depth_cm.max(depth_cm);
@@ -920,6 +958,7 @@ impl Land {
                 id,
                 body,
                 taken_kg: 0.0,
+                removed_kg: 0.0,
             });
         }
         n
@@ -1069,6 +1108,7 @@ impl Land {
         out.extend(self.ways.problems(map.width * map.height));
         out.extend(self.water.problems());
         out.extend(self.wells.problems(usize::MAX));
+        out.extend(self.tips.problems());
         let p = &self.patches;
         let pc = p.patch_cells.max(1);
         if p.patch_cells == 0
@@ -1161,7 +1201,10 @@ impl Land {
             let held = b.initial_kg.is_finite()
                 && b.initial_kg >= 0.0
                 && d.taken_kg.is_finite()
-                && (0.0..=b.initial_kg * (1.0 + 1e-9)).contains(&d.taken_kg);
+                && d.removed_kg.is_finite()
+                && (0.0..=b.initial_kg * (1.0 + 1e-9)).contains(&d.taken_kg)
+                && (0.0..=b.initial_kg * (1.0 + 1e-9)).contains(&d.removed_kg)
+                && d.taken_kg + d.removed_kg <= b.initial_kg * (1.0 + 1e-9);
             if !sized || !held || !(0.0..=1.0).contains(&b.quality) {
                 out.push(format!("deposit {} has an invalid body or inventory", d.id));
             }
@@ -1287,7 +1330,11 @@ impl Land {
             ]
             .iter()
             .all(|v| v.is_finite() && *v >= 0.0);
-            if !ids.insert(f.id) || f.id.get() >= next_id || f.household.get() >= next_id {
+            if !ids.insert(f.id)
+                || f.id.get() >= next_id
+                || f.household.get() >= next_id
+                || f.left_by.is_some_and(|h| h.get() >= next_id)
+            {
                 out.push(format!("field {} has a duplicate or unallocated id", f.id));
             }
             if !inside || !finite {
@@ -1519,39 +1566,72 @@ impl Land {
 
     /// What `hours` of a capable adult's work around each patch would gather of resource `r` if
     /// the land were at its equilibrium on `day`, units, by patch: what people expect of land they
-    /// have not worked. The stock of the block a trip ranges over is pooled and drawn down as the
-    /// work goes on, so a block with little of the resource promises little however rich it is
-    /// per hectare (a few cells of river hold few fish).
+    /// have not worked. It is what the harvest would take there ([`Land::gather_around`]): the
+    /// richest patch of the block a trip ranges over at each step, at that patch's own density,
+    /// drawn down as the work goes on. A block with little of the resource promises little however
+    /// rich it is per hectare (a few cells of river hold few fish), and one rich patch among bare
+    /// ones promises what working it gives (M11d, thirteenth part: the block's stock pooled over
+    /// all its ground, bare patches too, promised a third of that for bog ore in a single wet
+    /// patch).
     pub fn typical_yields(&self, params: &LandParams, r: usize, hours: f64, day: i64) -> Vec<f32> {
-        const STEPS: u32 = 12;
+        let mut kept = KeptYields::default();
+        self.typical_yields_kept(params, r, hours, day, &mut kept);
+        kept.yields
+    }
+
+    /// [`Land::typical_yields`], kept in `kept`: where the stocks and densities every patch is
+    /// expected at are, bit for bit, those it was last worked out from for the same resource and
+    /// hours, what it gave then (the harvest is a function of them alone). A stock that does not
+    /// grow with the seasons (game, fish, stone, ore) is expected at the same level every day.
+    pub fn typical_yields_kept<'a>(
+        &self,
+        params: &LandParams,
+        r: usize,
+        hours: f64,
+        day: i64,
+        kept: &'a mut KeptYields,
+    ) -> &'a [f32] {
         let res = &params.resources[r];
         let n = self.patches.len();
         let standing = self.standing(params, r, day);
         let stock: Vec<f64> = (0..n)
             .map(|p| self.equilibrium_at(params, r, p, standing))
             .collect();
-        let area: Vec<f64> = (0..n).map(|p| self.patches.resource_ha(res, p)).collect();
-        let dt = hours.max(0.0) / f64::from(STEPS);
-        (0..n)
+        let half: Vec<f64> = (0..n)
+            .map(|p| res.half_rate_stock_per_ha * self.patches.resource_ha(res, p))
+            .collect();
+        let key = (
+            r,
+            hours.to_bits(),
+            res.max_rate_per_hour.to_bits(),
+            res.range_patches,
+            (self.patches.cols, self.patches.rows),
+        );
+        let same = |a: &[f64], b: &[f64]| {
+            a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.to_bits() == y.to_bits())
+        };
+        if kept.key == Some(key) && same(&kept.stock, &stock) && same(&kept.half, &half) {
+            return &kept.yields;
+        }
+        let mut block: Vec<(f64, f64)> = Vec::new();
+        let yields = (0..n)
             .map(|p| {
-                let (mut s, mut a) = (0.0, 0.0);
-                for q in self.block(p, res.range_patches) {
-                    s += stock[q];
-                    a += area[q];
-                }
-                let half = res.half_rate_stock_per_ha * a;
-                if s <= 0.0 || half <= 0.0 {
-                    return 0.0;
-                }
-                let mut total = 0.0;
-                for _ in 0..STEPS {
-                    let take = (res.max_rate_per_hour * s / (s + half) * dt).min(s);
-                    s -= take;
-                    total += take;
-                }
-                total as f32
+                block.clear();
+                block.extend(
+                    self.block(p, res.range_patches)
+                        .map(|q| (stock[q], half[q]))
+                        .filter(|&(s, _)| s > 0.0),
+                );
+                harvest_steps(&mut block, res.max_rate_per_hour, 1.0, hours) as f32
             })
-            .collect()
+            .collect();
+        *kept = KeptYields {
+            key: Some(key),
+            stock,
+            half,
+            yields,
+        };
+        &kept.yields
     }
 
     /// Lives every day up to and including `day`: each day's weather (snow, the soil under the
@@ -1606,6 +1686,13 @@ impl Land {
                     f.soil.turn(&params.soil, f64::from(f.ground), year);
                     f.regrow(params.soil.regrown_years, year);
                 }
+                // A way's cleared margin left unkept grows over with the same wild cover (backlog
+                // D, fourteenth item).
+                self.ways.regrow(
+                    params.soil.regrown_years,
+                    year,
+                    carting::TRAIL_TREAD_M as f32,
+                );
             }
             let month_start = MONTH_STARTS[..12].contains(&day_of_year(d));
             for (r, res) in params.resources.iter().enumerate() {
@@ -1908,6 +1995,30 @@ impl Land {
         total
     }
 
+    /// What `hours` more of one person's gathering of resource `r` around patch `p` at
+    /// `efficiency` would take now, as [`Land::gather_around`] would take it, without taking
+    /// anything: what a gatherer sees is left of a place as they leave it (ADR-0043 §1).
+    pub fn yield_around(
+        &self,
+        params: &LandParams,
+        r: usize,
+        p: usize,
+        hours: f64,
+        efficiency: f64,
+    ) -> f64 {
+        let res = &params.resources[r];
+        let mut block: Vec<(f64, f64)> = self
+            .block(p, res.range_patches)
+            .map(|q| {
+                (
+                    f64::from(self.stocks[r][q]).max(0.0),
+                    res.half_rate_stock_per_ha * self.patches.resource_ha(res, q),
+                )
+            })
+            .collect();
+        harvest_steps(&mut block, res.max_rate_per_hour, efficiency, hours)
+    }
+
     /// Takes `hours` of one person's gathering of resource `r` from patch `p`, scaled by
     /// `efficiency` (skill and capacity, 1 = a capable adult). Returns what was gathered. The
     /// rate falls as the stock falls, integrated in small steps.
@@ -1930,6 +2041,55 @@ impl Land {
         }
         total
     }
+}
+
+/// What `hours` of one person's gathering at `efficiency` would take from a block whose patches
+/// hold `block` (stock, units; the stock at which the rate is half `max_rate`, units), as
+/// [`Land::gather_around`] takes it: at each of a dozen small steps the richest patch, at the rate
+/// its own stock gives. The stocks are drawn down as it goes.
+/// Today's flood depth at a point (metres) in `depths` (one per cell), read at the cell holding
+/// it, as a building's or a field's exposure reads it.
+fn flood_depth_at(depths: &[f32], map: &WorldMap, x_m: f64, y_m: f64) -> f32 {
+    let cell_size = f64::from(map.cell_size_m).max(1e-3);
+    let mw = map.width as usize;
+    let mh = map.height as usize;
+    let cx = ((x_m / cell_size).floor() as usize).min(mw.saturating_sub(1));
+    let cy = ((y_m / cell_size).floor() as usize).min(mh.saturating_sub(1));
+    depths.get(cy * mw + cx).copied().unwrap_or(0.0)
+}
+
+fn harvest_steps(block: &mut [(f64, f64)], max_rate: f64, efficiency: f64, hours: f64) -> f64 {
+    const STEPS: u32 = 12;
+    let dt = hours.max(0.0) / f64::from(STEPS);
+    let mut total = 0.0;
+    for _ in 0..STEPS {
+        let Some(best) = block.iter_mut().max_by(|a, b| a.0.total_cmp(&b.0)) else {
+            break;
+        };
+        let (s, half) = *best;
+        if s <= 0.0 || half <= 0.0 {
+            break;
+        }
+        let take = (max_rate * s / (s + half) * efficiency * dt).min(s);
+        best.0 -= take;
+        total += take;
+    }
+    total
+}
+
+/// What kept expected yields are keyed on: the resource, the hours' bits, its rate's bits, its
+/// range and the patch grid.
+type YieldKey = (usize, u64, u64, u32, (u32, u32));
+
+/// What [`Land::typical_yields_kept`] last worked out for one resource and length of work, with
+/// the stocks and densities by patch it was worked out from. Derived, never saved.
+#[derive(Clone, Debug, Default)]
+pub struct KeptYields {
+    /// The resource, the hours' bits, its rate's bits, its range and the patch grid.
+    key: Option<YieldKey>,
+    stock: Vec<f64>,
+    half: Vec<f64>,
+    yields: Vec<f32>,
 }
 
 /// A physical storm evaluation, kept apart from historical damage records.
@@ -2022,6 +2182,7 @@ mod tests {
                     },
                     max_rate_per_hour: 1000.0,
                     half_rate_stock_per_ha: 100.0,
+                    reaped: false,
                 },
                 ResourceParams {
                     id: "deer".into(),
@@ -2038,6 +2199,7 @@ mod tests {
                     },
                     max_rate_per_hour: 2.0,
                     half_rate_stock_per_ha: 50.0,
+                    reaped: false,
                 },
                 ResourceParams {
                     id: "fish".into(),
@@ -2054,6 +2216,7 @@ mod tests {
                     },
                     max_rate_per_hour: 2.0,
                     half_rate_stock_per_ha: 100.0,
+                    reaped: false,
                 },
             ],
             weather: weather::tests::params(),
@@ -2071,6 +2234,7 @@ mod tests {
             way_works: ways::WayWorkParams::default(),
             track: None,
             gas_main: None,
+            wire: None,
             contamination: ContaminationParams::default(),
         }
     }
@@ -2132,6 +2296,76 @@ mod tests {
             },
             drainage_area_m2: vec![64.0; n],
         }
+    }
+
+    #[test]
+    fn the_deepest_flood_over_works_is_read_at_each_ones_centre() {
+        // A flood keeps the deepest water over a building or a field on any of its days (plan §8
+        // 34, twelfth item): each read at its centre's cell, as wetting and drowning read it,
+        // never water over ground nobody built or sowed on.
+        let p = params();
+        let m = map();
+        let mut land = create(&p, 1, 0);
+        assert_eq!(
+            land.deepest_flood_over_works(&m),
+            0.0,
+            "nothing built or sown"
+        );
+        let id = |n| PermanentId::from_raw(n).expect("id");
+        // A hut whose centre stands at (12, 44) m, in cell (1, 5).
+        land.buildings.push(Building::new(
+            id(9),
+            id(2),
+            id(8),
+            civ_grammar::BuildingSpec {
+                program: "core:building/hut".into(),
+                version: civ_grammar::HUT_VERSION,
+                footprint: civ_grammar::Footprint::Round {
+                    x: 1200,
+                    y: 4400,
+                    radius: 300,
+                },
+                storeys: 1,
+                params: [0; civ_grammar::PARAMS],
+                materials: Vec::new(),
+                style_seed: 0,
+            },
+            SimTime::ZERO,
+        ));
+        // A field 10 m by 20 m whose centre is (25, 10) m, in cell (3, 1).
+        let mut field = fields::tests::field();
+        field.rect = RectCm {
+            x: 2000,
+            y: 0,
+            w: 1000,
+            h: 2000,
+        };
+        land.fields.push(field);
+        let cell = |x: usize, y: usize| y * m.width as usize + x;
+        land.flood_depths[cell(7, 7)] = 2.0; // deep water over nothing of anyone's
+        land.flood_depths[cell(2, 5)] = 1.5; // beside the hut's cell
+        assert_eq!(
+            land.deepest_flood_over_works(&m),
+            0.0,
+            "no work under water"
+        );
+        land.flood_depths[cell(1, 5)] = 0.4;
+        land.flood_depths[cell(3, 1)] = 0.3;
+        assert_eq!(land.deepest_flood_over_works(&m), 0.4, "over the hut");
+        land.flood_depths[cell(1, 5)] = 0.1;
+        assert_eq!(land.deepest_flood_over_works(&m), 0.3, "over the field");
+        // A work whose centre lies past the map's edge reads the edge's cell.
+        land.fields[0].rect.x = 7000;
+        land.flood_depths[cell(7, 1)] = 0.9;
+        assert_eq!(land.deepest_flood_over_works(&m), 0.9, "at the map's edge");
+        land.fields[0].rect.x = 2000;
+        land.fields[0].rect.y = 7000;
+        land.flood_depths[cell(3, 7)] = 0.8;
+        assert_eq!(
+            land.deepest_flood_over_works(&m),
+            0.8,
+            "at the map's south edge"
+        );
     }
 
     #[test]
@@ -2245,6 +2479,158 @@ mod tests {
         let rate = p.resources[2].max_rate_per_hour * stock / (stock + half);
         let short = land.typical_yields(&p, 2, 0.01, 400);
         assert!((f64::from(short[0]) - rate * 0.01).abs() < 1e-3 * rate * 0.01);
+    }
+
+    /// M11d, thirteenth part: a block whose ore lies in one patch is expected to give what working
+    /// that patch gives, as the harvest works the richest patch at its own density. Pooling the ore
+    /// over the block's bare ground too promised a third of it in the M11 demo, so a rich patch 45
+    /// minutes out lost to a block 75 minutes out holding more ore, spread thinner.
+    #[test]
+    fn expected_yields_are_what_the_harvest_takes_from_one_rich_patch_among_bare_ones() {
+        let mut p = params();
+        p.resources.push(ResourceParams {
+            id: "ore".into(),
+            name: "Ore".into(),
+            good: 3,
+            unit_kg: 1.0,
+            discrete: false,
+            in_water: false,
+            range_patches: 1,
+            // Only on the flat north-east patch.
+            growth: Growth::Deposit {
+                stock_per_ha: vec![0.0, 3000.0, 0.0],
+            },
+            max_rate_per_hour: 6.0,
+            half_rate_stock_per_ha: 3000.0,
+            reaped: false,
+        });
+        let r = p.resources.len() - 1;
+        let mut land = create(&p, 1, 400);
+        let stock: Vec<f64> = (0..4).map(|q| land.equilibrium(&p, r, q, 400)).collect();
+        assert_eq!(stock.iter().filter(|&&s| s > 0.0).count(), 1, "{stock:?}");
+        for (q, s) in stock.iter().enumerate() {
+            land.stocks[r][q] = *s as f32;
+        }
+        let hours = 3.0;
+        let expected = land.typical_yields(&p, r, hours, 400);
+        let taken = land.gather_around(&p, r, 0, hours, 1.0);
+        assert!(taken > 0.0);
+        for y in &expected {
+            assert!(
+                (f64::from(*y) - taken).abs() < 1e-3 * taken,
+                "expected {y} against {taken} taken"
+            );
+        }
+        // The block's ore over the block's land, as before: well under what is taken.
+        let (s, a): (f64, f64) = (
+            stock.iter().sum(),
+            (0..4)
+                .map(|q| land.patches.resource_ha(&p.resources[r], q))
+                .sum(),
+        );
+        let pooled = 6.0 * s / (s + 3000.0 * a) * hours;
+        assert!(taken > 1.5 * pooled, "{taken} against {pooled} pooled");
+    }
+
+    /// M11d, thirteenth part: on every patch, for every resource, what is expected of land not yet
+    /// worked is what the harvest would take there at equilibrium, its stocks uneven or not.
+    #[test]
+    fn expected_yields_are_what_the_harvest_takes_on_every_patch() {
+        // Plants grow ten times as fast on the flat patches as on the slope: an uneven block.
+        let p = params();
+        let mut land = create(&p, 1, 400);
+        for r in 0..p.resources.len() {
+            for q in 0..land.patches.len() {
+                land.stocks[r][q] = land.equilibrium(&p, r, q, 400) as f32;
+            }
+        }
+        for r in 0..p.resources.len() {
+            for hours in [0.5, 3.0, 40.0] {
+                let expected = land.typical_yields(&p, r, hours, 400);
+                for (q, y) in expected.iter().enumerate() {
+                    let taken = land.clone().gather_around(&p, r, q, hours, 1.0);
+                    assert!(
+                        (f64::from(*y) - taken).abs() <= 1e-4 * taken.max(1.0),
+                        "resource {r}, patch {q}, {hours} h: expected {y} against {taken} taken"
+                    );
+                }
+            }
+        }
+    }
+
+    /// Kept expected yields are those worked out afresh, bit for bit, day after day and resource
+    /// after resource: kept where nothing they are worked out from has changed, worked out again
+    /// where it has (poorer patches).
+    #[test]
+    fn kept_expected_yields_are_those_worked_out_afresh() {
+        let p = params();
+        let mut land = create(&p, 1, 400);
+        let mut kept = KeptYields::default();
+        for day in [400, 400, 401, 450, 600] {
+            for r in 0..p.resources.len() {
+                for hours in [0.5, 3.0] {
+                    let afresh = land.typical_yields(&p, r, hours, day);
+                    let again = land.typical_yields_kept(&p, r, hours, day, &mut kept);
+                    assert_eq!(again, &afresh[..], "resource {r}, day {day}, {hours} h");
+                }
+            }
+        }
+        let r = 0;
+        let before = land
+            .typical_yields_kept(&p, r, 3.0, 600, &mut kept)
+            .to_vec();
+        for rich in &mut land.patches.richness {
+            *rich *= 0.001;
+        }
+        let afresh = land.typical_yields(&p, r, 3.0, 600);
+        assert_ne!(afresh, before);
+        assert_eq!(
+            land.typical_yields_kept(&p, r, 3.0, 600, &mut kept),
+            &afresh[..]
+        );
+    }
+
+    /// ADR-0043 §1: what is left of a place is seen without taking it, as the harvest would then
+    /// take it, and a stock laid down once never renews, so what was seen of it never fades.
+    #[test]
+    fn what_is_left_is_seen_without_taking_it() {
+        let mut p = params();
+        p.resources.push(ResourceParams {
+            id: "ore".into(),
+            name: "Ore".into(),
+            good: 3,
+            unit_kg: 1.0,
+            discrete: false,
+            in_water: false,
+            range_patches: 1,
+            // Only on the flat north-east patch.
+            growth: Growth::Deposit {
+                stock_per_ha: vec![0.0, 3000.0, 0.0],
+            },
+            max_rate_per_hour: 6.0,
+            half_rate_stock_per_ha: 3000.0,
+            reaped: false,
+        });
+        let r = p.resources.len() - 1;
+        let mut land = create(&p, 1, 400);
+        for q in 0..4 {
+            land.stocks[r][q] = land.equilibrium(&p, r, q, 400) as f32;
+        }
+        let hours = 3.0;
+        let taken = land.gather_around(&p, r, 0, hours, 1.0);
+        assert!(taken > 0.0);
+        let stocks = land.stocks[r].clone();
+        let left = land.yield_around(&p, r, 0, hours, 0.5);
+        assert_eq!(land.stocks[r], stocks, "nothing taken");
+        let again = land.gather_around(&p, r, 0, hours, 0.5);
+        assert!(left > 0.0 && left < taken, "{left} left after {taken}");
+        assert!(
+            (left - again).abs() < 1e-3 * again,
+            "{left} against {again}"
+        );
+        assert!(!p.resources[r].renews() && p.resources[0].renews());
+        assert_eq!(p.resources[r].memory_days(), f64::INFINITY);
+        assert_eq!(p.resources[0].memory_days(), p.resources[0].renewal_days());
     }
 
     #[test]

@@ -26,7 +26,19 @@ import { Application, Container, Graphics, Sprite, Text, Texture } from "pixi.js
 import { buildingAt, buildingMarks, type Mark } from "../buildings.js";
 import { homeAt, lensMarks, placeAt, type LensLayer } from "../coverage.js";
 import { crossingAt, crossingEnds, crossingLook } from "../crossings.js";
-import { lampAt, lampLook, lineLook, mainAt, mainLook, STATION_COLOUR, stationEnds, wayAt, wayLook } from "../ways.js";
+import {
+  currentAt,
+  currentLook,
+  lampAt,
+  lampLook,
+  lineLook,
+  mainAt,
+  mainLook,
+  STATION_COLOUR,
+  stationEnds,
+  wayAt,
+  wayLook,
+} from "../ways.js";
 import { vehicleAt, vehicleLook, vehiclePosition } from "../vehicles.js";
 import {
   BUILT_COLOUR,
@@ -41,9 +53,21 @@ import { depositAt, depositLook } from "../deposits.js";
 import { landAt, landKind, landLook } from "../land.js";
 import { DITCH_COLOUR, PALISADE_COLOUR, changedTiles, detailTilesOver, earthworkAt, earthworkLook, sectorLook } from "../earthworks.js";
 import { fieldAt, fieldLook } from "../fields.js";
+import { nearestReach } from "../godtools.js";
 import type { HostClient } from "../net/client.js";
 import { TRAIL_COLOUR, pathAt, smoothed, trailLook, wornPixels } from "../paths.js";
-import { BANK_COLOUR, MILL_COLOUR, SPRING_COLOUR, bankAt, millAt, springAt, wellAt, wellLook } from "../water.js";
+import {
+  BANK_COLOUR,
+  MILL_COLOUR,
+  SPRING_COLOUR,
+  bankAt,
+  millAt,
+  springAt,
+  tipAt,
+  tipLook,
+  wellAt,
+  wellLook,
+} from "../water.js";
 import {
   RasterLayer,
   type ActivityInfo,
@@ -55,6 +79,7 @@ import {
   type CoverageInfo,
   type CrossingInfo,
   type CrossingsInfo,
+  type CurrentLineInfo,
   type GasMainInfo,
   type StreetLampInfo,
   type WayInfo,
@@ -67,6 +92,7 @@ import {
   type LandInfo,
   type LandPlot,
   type MillInfo,
+  type TipInfo,
   type DepositInfo,
   type EarthworkInfo,
   type EarthworksInfo,
@@ -74,6 +100,7 @@ import {
   type GoodInfo,
   type Hydrography,
   type PathsInfo,
+  type Reach,
   type BandBrief,
   type PersonBrief,
   type SettlementBrief,
@@ -135,6 +162,8 @@ export interface PointerInfo {
   /** The gas main and the street lamp under the pointer, if any (M10b slice DY). */
   main: GasMainInfo | null;
   lamp: StreetLampInfo | null;
+  /** The line of current under the pointer, if any (M11a). */
+  current: CurrentLineInfo | null;
   /** The boat or cart under the pointer, if any (M8b slice CP). */
   vehicle: VehicleInfo | null;
   /** The plan under the pointer and which of its layers, if any (M8c slice CT). */
@@ -149,6 +178,8 @@ export interface PointerInfo {
   flow: number | null;
   /** The water mill under the pointer, if any (M10a slice DR). */
   mill: MillInfo | null;
+  /** The tip whose ground is under the pointer, if any (wire 1.113). */
+  tip: TipInfo | null;
   /** The home under the pointer while a lens is shown, with what the lens reads of it (M6a slice
    * BB, step three). */
   home: CoverageHome | null;
@@ -287,6 +318,7 @@ export class MapView {
   private ways: WayInfo[] = [];
   private mains: GasMainInfo[] = [];
   private lamps: StreetLampInfo[] = [];
+  private currents: CurrentLineInfo[] = [];
   private vehicles: VehicleInfo[] = [];
   private wayScale = 0;
   private readonly plansLayer = new Graphics();
@@ -323,6 +355,7 @@ export class MapView {
   private tripsInFlight = false;
   private colours: number[] = [];
   private selected: number | null = null;
+  private followId: number | null = null;
 
   status: MapStatus = { state: "empty", message: "" };
   onStatus: (status: MapStatus) => void = () => {};
@@ -330,6 +363,10 @@ export class MapView {
   onCamera: () => void = () => {};
   /** A click on the map: the person under it, or null for empty ground. */
   onSelect: (id: number | null) => void = () => {};
+  /** A click on a building with nobody under the pointer (plan §2, core loop 3). */
+  onBuilding: (building: BuildingInfo) => void = () => {};
+  /** The viewer moved the camera themselves: dragged, panned with a key or fitted the map. */
+  onUserMove: () => void = () => {};
   /** A click on the map while placing (see `setPlacing`): where, metres. */
   onPlace: (xM: number, yM: number) => void = () => {};
   private placing = false;
@@ -416,6 +453,7 @@ export class MapView {
     this.ways = [];
     this.mains = [];
     this.lamps = [];
+    this.currents = [];
     this.waysLayer.clear();
     this.plans = [];
     this.plansLayer.clear();
@@ -604,6 +642,7 @@ export class MapView {
     this.ways = info?.ways ?? [];
     this.mains = info?.mains ?? [];
     this.lamps = info?.lamps ?? [];
+    this.currents = info?.currents ?? [];
     this.drawWays();
     if (this.lastPointer) this.onPointer(this.pointerInfo(this.lastPointer.x, this.lastPointer.y));
   }
@@ -611,7 +650,8 @@ export class MapView {
   /** Each stretch of a way along its centre line at its usable width, never thinner than about two
    * pixels, so a lane shows at any zoom. A line of track is drawn as its bed, with two rails at its
    * gauge once it is all laid. Over them, each gas main along its route, never thinner than a pixel,
-   * and each street lamp as a dot, haloed while it burns (M10b slice DY). */
+   * and each street lamp as a dot, haloed while it burns (M10b slice DY); and each line of current
+   * along its route (M11a). */
   private drawWays(): void {
     const g = this.waysLayer;
     g.clear();
@@ -660,6 +700,14 @@ export class MapView {
       const look = mainLook(m);
       g.moveTo(first[0], first[1]);
       if (rest.length === 0) g.lineTo(first[0] + 0.01, first[1]);
+      for (const [x, y] of rest) g.lineTo(x, y);
+      g.stroke({ width: Math.max(look.widthM, pxM), color: look.colour, alpha: look.alpha, cap: "round", join: "round" });
+    }
+    for (const c of this.currents) {
+      const [first, ...rest] = c.points;
+      if (!first || rest.length === 0) continue;
+      const look = currentLook(c);
+      g.moveTo(first[0], first[1]);
       for (const [x, y] of rest) g.lineTo(x, y);
       g.stroke({ width: Math.max(look.widthM, pxM), color: look.colour, alpha: look.alpha, cap: "round", join: "round" });
     }
@@ -775,6 +823,14 @@ export class MapView {
     const water = this.water;
     if (!water) return;
     const pxM = 1 / Math.max(this.scale, 1e-6);
+    // A tip's ground (wire 1.113): a faint square under everything else drawn here, stronger
+    // while refuse lies open on it, with its edge a pixel wide.
+    for (const t of water.tips) {
+      const look = tipLook(t);
+      g.rect(t.x - t.wM / 2, t.y - t.hM / 2, t.wM, t.hM);
+      g.fill({ color: look.colour, alpha: look.fill });
+      g.rect(t.x - t.wM / 2, t.y - t.hM / 2, t.wM, t.hM).stroke({ width: pxM, color: look.colour, alpha: look.edge });
+    }
     for (const b of water.banks) {
       g.circle(b.x, b.y, (1.2 + Math.min(2, Math.sqrt(b.trips) / 4)) * pxM);
       g.fill({ color: BANK_COLOUR, alpha: 0.7 });
@@ -836,6 +892,28 @@ export class MapView {
   /** The building under a point in metres, if any (the fire tool's target, M6b slice BC). */
   buildingUnder(xM: number, yM: number): BuildingInfo | null {
     return buildingAt(this.buildings, xM, yM);
+  }
+
+  /** The deposit under a point in metres, if any (the removal tool's target, wire 1.117). */
+  depositUnder(xM: number, yM: number): DepositInfo | null {
+    return depositAt(this.deposits, xM, yM);
+  }
+
+  /** Whether a pit is dug on deposit `id`, as the host last listed the earthworks (wire 1.21). */
+  pitOn(id: number): boolean {
+    return this.earthworks.some((w) => w.kind === 1 && w.deposit === id);
+  }
+
+  /** The river reach whose line passes nearest a point in metres, within a dozen pixels or 50 m
+   * (the river tool's target, wire 1.69). */
+  reachNear(xM: number, yM: number): Reach | null {
+    if (!this.hydro) return null;
+    return nearestReach(this.hydro.reaches, xM, yM, Math.max(50, 12 / this.scale));
+  }
+
+  /** The rivers' flow today against their mean, null when not read. */
+  riverFlow(): number | null {
+    return this.water?.flow ?? null;
   }
 
   /** The buildings, as the host last listed them. */
@@ -902,6 +980,29 @@ export class MapView {
   /** Marks a person as selected (or nobody). */
   setSelected(id: number | null): void {
     this.selected = id;
+  }
+
+  /** Keeps person `id` at the centre of the view, where they are drawn each frame, at the zoom
+   * the viewer chose; null stops. */
+  setFollowing(id: number | null): void {
+    this.followId = id;
+    this.cameraChanged = true;
+  }
+
+  /** Centres the view on the person followed, where they are drawn now. */
+  private keepFollowed(): void {
+    const app = this.app;
+    if (this.followId === null || !app) return;
+    const i = this.people.findIndex((p) => p.id === this.followId);
+    if (i < 0) return;
+    const [x, y] = this.drawnPositions()[i]!;
+    const s = this.scale;
+    const wx = app.screen.width / 2 - x * s;
+    const wy = app.screen.height / 2 - y * s;
+    if (Math.abs(wx - this.world.x) < 0.25 && Math.abs(wy - this.world.y) < 0.25) return;
+    this.world.position.set(wx, wy);
+    this.clampPosition();
+    this.cameraChanged = true;
   }
 
   private async fetchTrips(): Promise<void> {
@@ -1227,6 +1328,7 @@ export class MapView {
     canvas.addEventListener("pointermove", (e) => {
       if (drag) {
         moved = Math.max(moved, Math.hypot(e.clientX - drag.x, e.clientY - drag.y));
+        if (moved >= 5) this.onUserMove();
         this.world.position.set(drag.wx + e.clientX - drag.x, drag.wy + e.clientY - drag.y);
         this.clampPosition();
         this.cameraChanged = true;
@@ -1246,7 +1348,18 @@ export class MapView {
       if (this.placing) {
         this.onPlace((e.offsetX - this.world.x) / this.scale, (e.offsetY - this.world.y) / this.scale);
       } else {
-        this.onSelect(this.personAt(e.offsetX, e.offsetY));
+        // People keep priority; with nobody under the pointer, a building opens its page.
+        const person = this.personAt(e.offsetX, e.offsetY);
+        const building =
+          person === null
+            ? buildingAt(
+                this.buildings,
+                (e.offsetX - this.world.x) / this.scale,
+                (e.offsetY - this.world.y) / this.scale,
+              )
+            : null;
+        if (building) this.onBuilding(building);
+        else this.onSelect(person);
       }
     });
     canvas.addEventListener("pointercancel", end);
@@ -1277,6 +1390,7 @@ export class MapView {
       const action = keys[e.key];
       if (action) {
         e.preventDefault();
+        if (!"+=-".includes(e.key)) this.onUserMove();
         action();
       }
     });
@@ -1312,6 +1426,7 @@ export class MapView {
       way: wayAt(this.ways, xM, yM, 3 / this.scale),
       main: mainAt(this.mains, xM, yM, 3 / this.scale),
       lamp: lampAt(this.lamps, xM, yM, 4 / this.scale),
+      current: currentAt(this.currents, xM, yM, 3 / this.scale),
       vehicle:
         this.vehicles.length > 0 ? vehicleAt(this.vehicles, this.positionsById(), xM, yM, 6 / this.scale) : null,
       plan: planAt(this.plans, xM, yM),
@@ -1321,6 +1436,7 @@ export class MapView {
       bank: bankAt(this.water?.banks ?? [], xM, yM, 4 / this.scale),
       flow: this.water?.flow ?? null,
       mill: millAt(this.water?.mills ?? [], xM, yM, 5 / this.scale),
+      tip: tipAt(this.water?.tips ?? [], xM, yM),
       home: homeAt(this.lens, xM, yM, 5 / this.scale),
       place: placeAt(this.lens, xM, yM, 5 / this.scale),
       path: pathAt(this.paths, cellX, cellY),
@@ -1329,6 +1445,7 @@ export class MapView {
 
   private frame(): void {
     if (!this.info || !this.base) return;
+    this.keepFollowed();
     if (this.cameraChanged) {
       this.cameraChanged = false;
       const scale = this.scale;
@@ -1339,7 +1456,7 @@ export class MapView {
         this.drawTrails();
       }
       if (
-        (this.ways.length > 0 || this.mains.length > 0 || this.lamps.length > 0) &&
+        (this.ways.length > 0 || this.mains.length > 0 || this.lamps.length > 0 || this.currents.length > 0) &&
         Math.abs(Math.log(scale / this.wayScale)) > 0.15
       ) {
         this.drawWays();
@@ -1525,6 +1642,11 @@ export class MapView {
       detailTiles: [...this.tiles.values()].filter((t) => t.patch).length,
       detailVisible: this.detail.visible && this.wantsDetail(),
       reaches: this.hydro?.reaches.length ?? 0,
+      // Wire 1.69: each reach's number, mean flow and the middle of its line, for the river tool.
+      rivers: (this.hydro?.reaches ?? []).map((r) => {
+        const k = 2 * Math.floor(r.points.length / 4);
+        return { id: r.id, dischargeM3s: r.dischargeM3s, x: r.points[k] ?? 0, y: r.points[k + 1] ?? 0 };
+      }),
       people: this.people.length,
       tripsCached: this.trips.size,
       settlements: this.settlements.map((s) => s.name),
@@ -1598,6 +1720,8 @@ export class MapView {
       // M10b slice DY: gas mains, their share laid and homes lit, and street lamps burning.
       mains: this.mains.map((m) => ({ id: m.id, laid: m.laid, homes: m.homes, lit: m.lit, words: m.words })),
       lamps: this.lamps.map((l) => ({ x: l.x, y: l.y, lit: l.lit, words: l.words })),
+      // M11a: lines of current, their share strung and homes lit.
+      currents: this.currents.map((c) => ({ id: c.id, laid: c.laid, homes: c.homes, lit: c.lit, words: c.words })),
       // M5c slice AW: crossings over water, where each lies and how far along it is.
       crossings: this.crossings.map((c) => ({
         x: (c.ax + c.bx) / 2,
@@ -1616,6 +1740,8 @@ export class MapView {
       springs: this.water?.springs.length ?? 0,
       // M10a slice DR: water mills, where each wheel stands and what it gives today.
       mills: (this.water?.mills ?? []).map((m) => ({ x: m.x, y: m.y, kw: m.kw, dug: m.dug, words: m.words })),
+      // Wire 1.113: each tip's ground, whether it is covered, and its words.
+      tips: (this.water?.tips ?? []).map((t) => ({ x: t.x, y: t.y, wM: t.wM, hM: t.hM, covered: t.covered, words: t.words })),
       banks: this.water?.banks.length ?? 0,
       flow: this.water?.flow ?? null,
       groundTiles: this.groundSeen.size,

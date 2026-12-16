@@ -99,8 +99,13 @@ findsLength():number {
   return offset ? this.bb!.__vector_len(this.bb_pos + offset) : 0;
 }
 
+removedKg():number {
+  const offset = this.bb!.__offset(this.bb_pos, 30);
+  return offset ? this.bb!.readFloat64(this.bb_pos + offset) : 0.0;
+}
+
 static startDepositInfo(builder:flatbuffers.Builder) {
-  builder.startObject(13);
+  builder.startObject(14);
 }
 
 static addId(builder:flatbuffers.Builder, id:bigint) {
@@ -179,12 +184,16 @@ static startFindsVector(builder:flatbuffers.Builder, numElems:number) {
   builder.startVector(4, numElems, 4);
 }
 
+static addRemovedKg(builder:flatbuffers.Builder, removedKg:number) {
+  builder.addFieldFloat64(13, removedKg, 0.0);
+}
+
 static endDepositInfo(builder:flatbuffers.Builder):flatbuffers.Offset {
   const offset = builder.endObject();
   return offset;
 }
 
-static createDepositInfo(builder:flatbuffers.Builder, id:bigint, good:number, x:number, y:number, radiusM:number, exposed:boolean, coverM:number, thicknessM:number, quality:number, leftKg:number, takenKg:number, knownByOffset:flatbuffers.Offset, findsOffset:flatbuffers.Offset):flatbuffers.Offset {
+static createDepositInfo(builder:flatbuffers.Builder, id:bigint, good:number, x:number, y:number, radiusM:number, exposed:boolean, coverM:number, thicknessM:number, quality:number, leftKg:number, takenKg:number, knownByOffset:flatbuffers.Offset, findsOffset:flatbuffers.Offset, removedKg:number):flatbuffers.Offset {
   DepositInfo.startDepositInfo(builder);
   DepositInfo.addId(builder, id);
   DepositInfo.addGood(builder, good);
@@ -199,6 +208,7 @@ static createDepositInfo(builder:flatbuffers.Builder, id:bigint, good:number, x:
   DepositInfo.addTakenKg(builder, takenKg);
   DepositInfo.addKnownBy(builder, knownByOffset);
   DepositInfo.addFinds(builder, findsOffset);
+  DepositInfo.addRemovedKg(builder, removedKg);
   return DepositInfo.endDepositInfo(builder);
 }
 }

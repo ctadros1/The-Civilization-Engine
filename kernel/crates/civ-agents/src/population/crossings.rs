@@ -90,6 +90,14 @@ pub(super) fn better_corner(nav: &civ_world::nav::NavGrid, a: u32, b: u32) -> u3
     }
 }
 
+/// The reach a crossing spanning water cells `cells` stands over: the first whose own cells hold
+/// one of them, so at a confluence the river it starts, never a brook that ends there.
+fn reach_under(map: &WorldMap, cells: &[u32]) -> Option<usize> {
+    map.reaches
+        .iter()
+        .position(|r| cells.iter().any(|cell| r.own_cells().contains(cell)))
+}
+
 /// The site at river cell `cell`, if a crossing could stand there.
 fn site_at(ctx: &Ctx, cell: u32) -> Option<Site> {
     let map = ctx.map;
@@ -107,11 +115,7 @@ fn site_at(ctx: &Ctx, cell: u32) -> Option<Site> {
     let banks = [[cell - 1, cell + 1], [cell - w, cell + w]]
         .into_iter()
         .find(|b| b.iter().all(|&c| land(c)))?;
-    let width_m = map
-        .reaches
-        .iter()
-        .find(|r| r.cells.contains(&cell))?
-        .width_m;
+    let width_m = map.reaches.get(reach_under(map, &[cell])?)?.width_m;
     Some(Site {
         cell,
         banks,
@@ -159,11 +163,7 @@ impl Population {
             let Some(def) = ctx.catalog.bridges.get(usize::from(c.system)) else {
                 continue;
             };
-            let reach_idx = ctx
-                .map
-                .reaches
-                .iter()
-                .position(|r| c.cells.iter().any(|cell| r.cells.contains(cell)));
+            let reach_idx = reach_under(ctx.map, &c.cells);
             if let Some(r) = reach_idx {
                 let q = ctx.land.reach_discharges.get(r).copied().unwrap_or(0.0);
                 let q_bf = ctx
@@ -261,6 +261,13 @@ impl Population {
     /// The travel field from household `x`'s settlement's hearth (from its home, for one without
     /// a hearth), as its people's decisions keep it, and its key.
     fn reach_of(&self, ctx: &Ctx, x: &Household) -> Option<(&TravelField, PermanentId)> {
+        let (key, _) = Self::reach_key(ctx, x);
+        self.homes.get(&key).map(|f| (&f.reach, key))
+    }
+
+    /// The key of household `x`'s travel field ([`Population::reach_of`]) and where it is walked
+    /// from: its settlement's hearth, or its home for one without a hearth.
+    fn reach_key(ctx: &Ctx, x: &Household) -> (PermanentId, (f32, f32)) {
         let hearth = x.settlement.and_then(|s| {
             ctx.land
                 .settlements
@@ -268,11 +275,10 @@ impl Population {
                 .find(|t| t.id == s)
                 .map(|t| t.hearth_m)
         });
-        let key = match (x.settlement, hearth) {
-            (Some(s), Some(_)) => s,
-            _ => x.id,
-        };
-        self.homes.get(&key).map(|f| (&f.reach, key))
+        match (x.settlement, hearth) {
+            (Some(s), Some(at)) => (s, at),
+            _ => (x.id, x.home),
+        }
     }
 
     /// How skilled at building crossings of system `def` household `x`'s people old enough to
@@ -333,6 +339,16 @@ impl Population {
             .iter()
             .find(|a| a.behavior == Behavior::Bridge)
         else {
+            return;
+        };
+        // The field it weighs from is brought up to date first, as a decision's is. Kept fields
+        // are never saved: one read as it stood was there in a world that had lived on and
+        // missing from its save loaded until someone of the settlement next decided, as a
+        // household-resolved settlement's people do only at midnight (ADR-0011 §1; plan §8 36,
+        // thirty-third).
+        let (key, origin) = Self::reach_key(ctx, x);
+        self.home_field(ctx, key, origin);
+        let Some(x) = self.household(household) else {
             return;
         };
         let Some((reach, _)) = self.reach_of(ctx, x) else {
@@ -1123,5 +1139,21 @@ impl Population {
         for who in dead {
             self.die(ctx, who, Cause::Fell);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_crossing_at_a_confluence_stands_over_the_river_it_starts() {
+        // A crossing at a confluence spans the river below it, as wide as that river and scoured
+        // by its flow, never the brook that ends there.
+        let (map, confluence) = super::super::a_brook_joining_a_river();
+        assert_eq!(reach_under(&map, &[confluence]), Some(2));
+        assert_eq!(reach_under(&map, &[confluence - 1]), Some(0));
+        assert_eq!(reach_under(&map, &[confluence - 32]), Some(1));
+        assert_eq!(reach_under(&map, &[0]), None, "dry land");
     }
 }

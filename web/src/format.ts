@@ -70,6 +70,17 @@ export function formatBytes(bytes: number): string {
   return `${bytes} B`;
 }
 
+/**
+ * The line a save belongs to, from its file's folder as the kernel names it
+ * (`<world>-<id8>/...` for the line a world began, `<world>-<id8>-b<n>/...` for branch n, begun by
+ * loading a save that was not its line's newest): "branch 2", or "" for the first line.
+ */
+export function saveLineText(file: string): string {
+  const folder = file.split("/")[0] ?? "";
+  const branch = /-[0-9a-f]{8}-b([1-9][0-9]*)$/.exec(folder);
+  return branch ? `branch ${branch[1]}` : "";
+}
+
 export function formatPercent(fraction: number): string {
   return `${Math.round(fraction * 100)}%`;
 }

@@ -231,6 +231,12 @@ pub enum Reason {
     /// A law keeps the sick apart: their household has someone ill, or the household they would
     /// tend at has (M10c slice EE).
     KeepApart = 166,
+    /// A law keeps the stubble for those who cannot earn the harvest wage, and they could (§8 17,
+    /// fourth, slice 2): what keeping it weighs with them.
+    Stubble = 167,
+    /// Rain on a hearth in the open, no hall of its polity standing: what it takes from company
+    /// there, as from a gathering held there (§8 36, twenty-sixth; M8d slice DC's `wet_attend`).
+    Rain = 168,
     /// The walking a crossing the household is building would save its people over the
     /// crossing's life, for the work this session puts into it (M5c slice AW, step two).
     Crossing = 32,
@@ -242,7 +248,7 @@ pub enum Reason {
 
 impl Reason {
     /// Every reason, for the observer's label table.
-    pub const ALL: [Reason; 100] = [
+    pub const ALL: [Reason; 102] = [
         Reason::Hunger,
         Reason::Sleep,
         Reason::Loneliness,
@@ -343,6 +349,8 @@ impl Reason {
         Reason::Writing,
         Reason::Reading,
         Reason::KeepApart,
+        Reason::Stubble,
+        Reason::Rain,
     ];
 
     /// The reason with this code.
@@ -455,6 +463,8 @@ impl Reason {
             Reason::Writing => "nobody else of theirs knows it, and no record keeps it",
             Reason::Reading => "their household holds a record of it",
             Reason::KeepApart => "a law keeps the sick and their households apart from others",
+            Reason::Stubble => "a law keeps the stubble for those who cannot earn the harvest wage",
+            Reason::Rain => "rain on the hearth, with no roof over it",
         }
     }
 }
@@ -940,6 +950,77 @@ pub enum ChronicleKind {
     /// A record of a technique was lost (M10c slice EC, second part): burned with the building
     /// that kept it; `people` is its writer, `settlement` the holder's, and `name` the sentence.
     RecordLost,
+    /// A polity's sewer fell in where its walls wore through, or its people relined it so that it
+    /// carries again (ADR-0044 §5; backlog D, fifth item): `people` is the elder of the household
+    /// that finished the relining (none for a collapse), `settlement` the polity's seat, `place`
+    /// the stretch that fell in or was rebuilt last, `number` the step ([`SewerStep`]), and `name`
+    /// the sentence.
+    Sewer,
+    /// A way a polity's gathering asked for was finished (M8b slice CQ, third part's "Not yet";
+    /// backlog D, sixth item), found grown over or cleared again (fourteenth item), or a
+    /// household's long way for its carts was cleared (fourteenth item): `people` is the elder of
+    /// the household whose work finished it (nobody for one found grown over), `settlement` the
+    /// polity's seat or the household's settlement, `place` the way's first cell, `number` the
+    /// step ([`WayStep`]), and `name` the sentence.
+    Way,
+    /// A conveyance was laid whole, so that it carries (backlog D, twelfth item; the fifth item's
+    /// "Not yet"): a polity's sewer laid by law, a gasworks' main, or a line of current, a
+    /// station's own or one strung by law, or a telegraph wire an office strung (fifteenth item).
+    /// `people` is the elder of the household whose work laid its last length, `settlement` the
+    /// polity's seat or that household's settlement, `place` the far end of its route, `number`
+    /// which conveyance ([`Conveyance`]), and `name` the sentence.
+    ConveyanceLaid,
+    /// A household took up a boat or cart nobody was left to take, made or half made, rather than
+    /// make one of its own (backlog D, seventeenth item; the eleventh item's "Not yet"): `people`
+    /// is the household's elder, `settlement` the household's, `place` where it stands, `number`
+    /// what it took up ([`TakenUp`]), and `name` the sentence.
+    VehicleTakenUp,
+    /// A household took up a line of track nobody was left to keep, with the wagons and engines
+    /// nobody held standing at its ends, rather than lay one of its own (backlog D, nineteenth
+    /// item; the eighteenth item's "Not yet"): `people` is the household's elder, `settlement`
+    /// the household's, `place` the line's end beside its home, `number` how many wagons and
+    /// engines it took up with the line, and `name` the sentence.
+    LineTakenUp,
+    /// A road line's runs were posted, passed with its motor cart to the household its keeper's
+    /// people joined, or ended (backlog D, twenty-second item): `people` is the elder of the
+    /// household that posts or took over its runs, or that stopped them (none where nobody was
+    /// left to run them), `settlement` that household's or, with none, the settlement whose hearth
+    /// lies nearest its door, `place` the door its runs leave from, `number` the step
+    /// ([`RoadStep`]), and `name` the sentence.
+    RoadLine,
+    /// Someone a gathering's finding sent away left the valley, with nowhere among their kin to
+    /// go (M4b slice AB, ADR-0015 §5): `people` is the one sent away, `settlement` where they
+    /// lived, `place` where they were, `number` 1, and `name` that settlement's name. Before
+    /// 2026-11-23 such a leaving was told as a household's ([`ChronicleKind::Left`]).
+    Exiled,
+    /// A household whose hunger brought it to weigh leaving stayed (giving up, slice 1's "Not
+    /// yet"): `people` is the household's elder, `settlement` the household's, `place` none,
+    /// `number` 1 where it stayed over another plan it could carry out or 2 where staying was all
+    /// it could do, and `name` that settlement's name. Told once in `stayed_told_days`.
+    Stayed,
+    /// A household that gave up left goods behind it could not carry (giving up, brief §3.4,
+    /// §9.4(a); plan §8 30, fifth item): `people` its members as it set off, `settlement` the one
+    /// it moved to (none where it left by the map's edge), `place` its old home, `number` the
+    /// kilograms left, and `name` that settlement's name.
+    LeftBehind,
+    /// The observer took what was left in a deposit out of the ground (the god tool, ADR-0010 §1
+    /// amended 2026-12-03): `place` the body, `settlement` the nearest settlement if any, `number`
+    /// the influence's number, and `name` what was taken in words ("4200 kg of clay left near
+    /// Heronbank").
+    DepositRemoved,
+}
+
+/// What happened to a road line, in a [`ChronicleKind::RoadLine`] entry. Numeric in saves: append
+/// only.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RoadStep {
+    /// Its keeper posted its runs.
+    Posted = 0,
+    /// Its runs passed with its motor cart to the household its keeper's people joined.
+    Passed = 1,
+    /// Its runs stopped: nobody rode them in a year, its cart was gone, or nobody was left to run
+    /// them.
+    Ended = 2,
 }
 
 /// What happened in a flood, in a [`ChronicleKind::Flood`] entry. Numeric in saves: append only.
@@ -1001,6 +1082,71 @@ pub enum WellStep {
     FellIn = 2,
     /// Its household made it a lid and curb (M6a slice BA).
     Covered = 3,
+    /// Its rotting lining was relined, so that it is sound again (backlog D, second item's "Not
+    /// yet").
+    Relined = 4,
+}
+
+/// What happened to a sewer, in a [`ChronicleKind::Sewer`] entry. Numeric in saves: append only.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SewerStep {
+    /// A stretch of it wore through and fell in.
+    Collapsed = 0,
+    /// The last of its stretches that had fallen in was relined: nothing of it is broken now.
+    Mended = 1,
+    /// What settled in it first turned homes' drains away, so that they back up (backlog D, fifth
+    /// item's "Not yet").
+    Blocked = 2,
+    /// Its polity's gathering asked its people to mend it: to reline it where it fell in, or clear
+    /// what settled in it (backlog D, fifth item's "Not yet").
+    MendAsked = 3,
+}
+
+/// What happened to a way, in a [`ChronicleKind::Way`] entry. Numeric in saves: append only.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WayStep {
+    /// A passing place a polity's gathering asked for was cleared to its full width: two carts
+    /// pass there.
+    PassingPlaceCleared = 0,
+    /// A passing place a polity keeps under the law that cleared it was found grown over, and
+    /// clearing it again was asked of its households (backlog D, fourteenth item).
+    PassingPlaceOvergrown = 1,
+    /// A passing place a polity keeps was cleared again to its full width after growing over:
+    /// two carts pass there again (backlog D, fourteenth item).
+    PassingPlaceClearedAgain = 2,
+    /// A household finished clearing a long way it laid for its carts near its home (backlog D,
+    /// fourteenth item).
+    ApproachCleared = 3,
+}
+
+/// Which conveyance was laid whole, in a [`ChronicleKind::ConveyanceLaid`] entry. Numeric in saves:
+/// append only.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Conveyance {
+    /// A polity's sewer, laid by its households under its law: homes beside it can drain to it.
+    Sewer = 0,
+    /// A gasworks' main, laid by its own household: homes along it can take gas.
+    GasMain = 1,
+    /// A line of current, strung by its station's household or by a polity's households under its
+    /// law: homes along it can be lit by wire.
+    LineOfCurrent = 2,
+    /// A telegraph wire, strung by an office's household to another office (backlog D, fifteenth
+    /// item): the two offices can send messages along it.
+    Telegraph = 3,
+}
+
+/// What a household took up, in a [`ChronicleKind::VehicleTakenUp`] entry. Numeric in saves:
+/// append only.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TakenUp {
+    /// A boat, made, drawn up on a bank.
+    Boat = 0,
+    /// A boat half made, on the bank where it was being worked.
+    BoatHalfMade = 1,
+    /// A cart, made.
+    Cart = 2,
+    /// A cart half made, where it was being worked.
+    CartHalfMade = 3,
 }
 
 /// What happened to a crossing, in a [`ChronicleKind::Crossing`] entry. Numeric in saves:
@@ -1312,6 +1458,50 @@ pub fn render(event: &ChronicleEvent, name_of: &dyn Fn(PermanentId) -> String) -
             spans.push(Span::Text(".".to_owned()));
             spans
         }
+        ChronicleKind::Exiled => {
+            let Some(who) = person(0) else {
+                return vec![Span::Text("Someone was sent away by a finding.".to_owned())];
+            };
+            let mut spans = vec![who, Span::Text(" was sent from ".to_owned())];
+            spans.push(settlement(event));
+            spans.push(Span::Text(" by a finding and left the valley.".to_owned()));
+            spans
+        }
+        ChronicleKind::Stayed => {
+            let Some(eldest) = person(0) else {
+                return vec![Span::Text("A hungry household stayed.".to_owned())];
+            };
+            let trapped = event.number.round() as i64 == 2;
+            let mut spans = vec![Span::Text("The household of ".to_owned()), eldest];
+            spans.push(Span::Text(if trapped {
+                " would have left ".to_owned()
+            } else {
+                " weighed leaving ".to_owned()
+            }));
+            spans.push(settlement(event));
+            spans.push(Span::Text(if trapped {
+                " but could go nowhere, and stayed.".to_owned()
+            } else {
+                " and stayed.".to_owned()
+            }));
+            spans
+        }
+        ChronicleKind::LeftBehind => {
+            let kg = event.number.max(0.0).round() as i64;
+            let mut spans = match person(0) {
+                Some(eldest) => vec![Span::Text("The household of ".to_owned()), eldest],
+                None => vec![Span::Text("A household".to_owned())],
+            };
+            spans.push(Span::Text(format!(" left {kg} kg of goods behind")));
+            if event.settlement.is_some() {
+                spans.push(Span::Text(" on moving to ".to_owned()));
+                spans.push(settlement(event));
+                spans.push(Span::Text(".".to_owned()));
+            } else {
+                spans.push(Span::Text(" on leaving the valley.".to_owned()));
+            }
+            spans
+        }
         ChronicleKind::TakenIn => {
             let Some(taker) = person(0) else {
                 return vec![Span::Text("Children were taken in.".to_owned())];
@@ -1515,6 +1705,12 @@ pub fn render(event: &ChronicleEvent, name_of: &dyn Fn(PermanentId) -> String) -
                 event.name
             ))]
         }
+        ChronicleKind::DepositRemoved => {
+            vec![Span::Text(format!(
+                "The observer took the {} out of the ground.",
+                event.name
+            ))]
+        }
         ChronicleKind::Influence => {
             let verb = match crate::influence::InfluenceKind::from_code(event.number.round() as u8)
             {
@@ -1557,6 +1753,13 @@ pub fn render(event: &ChronicleEvent, name_of: &dyn Fn(PermanentId) -> String) -
                 Some(crate::influence::InfluenceKind::Climate) => {
                     return vec![Span::Text(format!(
                         "One recorded influence: the observer changed the climate{}",
+                        event.name
+                    ))];
+                }
+                // A deposit's remainder taken (told as its own kind, [`ChronicleKind::DepositRemoved`]).
+                Some(crate::influence::InfluenceKind::DepositRemoved) => {
+                    return vec![Span::Text(format!(
+                        "One recorded influence: the observer took the {} out of the ground.",
                         event.name
                     ))];
                 }
@@ -1619,7 +1822,13 @@ pub fn render(event: &ChronicleEvent, name_of: &dyn Fn(PermanentId) -> String) -
         | ChronicleKind::LineLaid
         | ChronicleKind::StationsOpened
         | ChronicleKind::RecordWritten
-        | ChronicleKind::RecordLost => {
+        | ChronicleKind::RecordLost
+        | ChronicleKind::Sewer
+        | ChronicleKind::Way
+        | ChronicleKind::ConveyanceLaid
+        | ChronicleKind::VehicleTakenUp
+        | ChronicleKind::LineTakenUp
+        | ChronicleKind::RoadLine => {
             vec![Span::Text(event.name.clone())]
         }
         ChronicleKind::CaseBrought | ChronicleKind::RevoltCalled | ChronicleKind::CoupCalled => {
@@ -1778,6 +1987,118 @@ mod tests {
         assert_eq!(
             plain(&render(&left(""), &name_of)),
             "The household of Iver (2 people) gave up and left the valley."
+        );
+    }
+
+    #[test]
+    fn someone_sent_away_with_nowhere_to_go_is_told_as_sent_away() {
+        let (village, who) = (
+            PermanentId::from_raw(7).expect("non-zero"),
+            PermanentId::from_raw(9).expect("non-zero"),
+        );
+        let event = ChronicleEvent {
+            seq: 4,
+            at: SimTime::ZERO,
+            kind: ChronicleKind::Exiled,
+            people: vec![who],
+            settlement: Some(village),
+            place: None,
+            number: 1.0,
+            name: "Hazelstead".to_owned(),
+            firm: None,
+        };
+        let spans = render(&event, &|_| "Iver".to_owned());
+        assert!(spans.contains(&Span::Person(who, "Iver".to_owned())));
+        assert!(spans.contains(&Span::Settlement(village, "Hazelstead".to_owned())));
+        assert_eq!(
+            plain(&spans),
+            "Iver was sent from Hazelstead by a finding and left the valley."
+        );
+    }
+
+    #[test]
+    fn a_household_that_reconsidered_and_stayed_is_told_by_why() {
+        let (village, who) = (
+            PermanentId::from_raw(7).expect("non-zero"),
+            PermanentId::from_raw(9).expect("non-zero"),
+        );
+        let stayed = |number: f64| ChronicleEvent {
+            seq: 4,
+            at: SimTime::ZERO,
+            kind: ChronicleKind::Stayed,
+            people: vec![who],
+            settlement: Some(village),
+            place: None,
+            number,
+            name: "Hazelstead".to_owned(),
+            firm: None,
+        };
+        let name_of = |_| "Iver".to_owned();
+        let chose = render(&stayed(1.0), &name_of);
+        assert!(chose.contains(&Span::Person(who, "Iver".to_owned())));
+        assert!(chose.contains(&Span::Settlement(village, "Hazelstead".to_owned())));
+        assert_eq!(
+            plain(&chose),
+            "The household of Iver weighed leaving Hazelstead and stayed."
+        );
+        assert_eq!(
+            plain(&render(&stayed(2.0), &name_of)),
+            "The household of Iver would have left Hazelstead but could go nowhere, and stayed."
+        );
+    }
+
+    /// The observer's removal of a deposit names the kilograms and the good taken.
+    #[test]
+    fn a_deposit_removed_by_the_observer_is_told_with_its_kilograms() {
+        let e = ChronicleEvent {
+            seq: 3,
+            at: SimTime::ZERO,
+            kind: ChronicleKind::DepositRemoved,
+            people: Vec::new(),
+            settlement: PermanentId::from_raw(7),
+            place: Some((1.0, 2.0)),
+            number: 4.0,
+            name: "4200 kg of clay left near Heronbank".to_owned(),
+            firm: None,
+        };
+        assert_eq!(
+            plain(&render(&e, &|_| String::new())),
+            "The observer took the 4200 kg of clay left near Heronbank out of the ground."
+        );
+    }
+
+    /// The twenty-sixth coverage pass: a move's goods left behind by a household with nobody left
+    /// to name (every member who arrived died while waiting) are told of "a household"; one with
+    /// a member names them, and an exit is "leaving the valley".
+    #[test]
+    fn what_a_household_with_nobody_left_left_behind_is_told() {
+        let (village, who) = (
+            PermanentId::from_raw(7).expect("non-zero"),
+            PermanentId::from_raw(9).expect("non-zero"),
+        );
+        let left = |people: Vec<PermanentId>, settlement: Option<PermanentId>| ChronicleEvent {
+            seq: 5,
+            at: SimTime::ZERO,
+            kind: ChronicleKind::LeftBehind,
+            people,
+            settlement,
+            place: Some((1.0, 2.0)),
+            number: 1239.6,
+            name: "Heronbank".to_owned(),
+            firm: None,
+        };
+        let name_of = |_| "Ama".to_owned();
+        assert_eq!(
+            plain(&render(&left(Vec::new(), Some(village)), &name_of)),
+            "A household left 1240 kg of goods behind on moving to Heronbank."
+        );
+        assert_eq!(
+            plain(&render(&left(Vec::new(), None), &name_of)),
+            "A household left 1240 kg of goods behind on leaving the valley."
+        );
+        assert_eq!(
+            plain(&render(&left(vec![who], Some(village)), &name_of)),
+            "The household of Ama left 1240 kg of goods behind on moving to Heronbank."
         );
     }
 }

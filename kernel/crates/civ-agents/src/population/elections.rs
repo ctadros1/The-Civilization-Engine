@@ -144,11 +144,13 @@ impl Population {
             e.ended = Some(day);
         }
         // A seat whose holder died or no longer lives where the polity holds stays empty until
-        // the next election; so does one whose term has run out.
+        // the next election; so does one whose term has run out. Seats the custom no longer has
+        // lapse.
         let members = self.members_of_polity(pi, ctx.now, ctx.params);
         self.polities[pi]
             .seated
             .retain(|s| s.until > day && members.binary_search_by_key(&s.holder, |m| m.0).is_ok());
+        self.polities[pi].lapse_seats_beyond_custom();
         if !self.polities[pi].elections.iter().any(|e| e.stage.open()) {
             self.call_election(ctx, pi, seats);
         }
@@ -189,8 +191,9 @@ impl Population {
             .rev()
             .find(|e| e.called >= since && e.seats == seats);
         let lead = i64::from(ep.stand_days) + 2;
-        // Too few seated for its quorum: the seats are called again, `stand_days` after the last
-        // election closed, and those seated give theirs up to the winners as at a term's end.
+        // Too few seated for a quorum of all its seats: the seats are called again, `stand_days`
+        // after the last election closed, and those seated give theirs up to the winners as at a
+        // term's end (ADR-0024 §1: an empty seat stays empty until its election).
         let too_few = (polity.seated.len() as u32) < polity.body.quorum(u32::from(seats.n));
         let why = match last {
             None => ElectionWhy::Amendment,
@@ -226,6 +229,13 @@ impl Population {
         };
         if let Some(by) = polity.versions.last().and_then(|v| v.seized_by) {
             first.push(by);
+        }
+        // An election is the polity's business: with nobody seated, no member of the council is
+        // there to carry word of it, so its electorate is told at first hand (plan §8 36,
+        // fourteenth). Else, after an election nobody stood for, or for a council a settlement
+        // founded as a copy with no law behind it, nobody would ever hear of one again.
+        if polity.seated.is_empty() {
+            first.extend(self.electorate(ctx, pi, &seats).into_iter().map(|e| e.0));
         }
         first.sort_unstable();
         first.dedup();
@@ -1441,8 +1451,8 @@ mod tests {
         assert_eq!(lot.changes_from(&body), 1);
         assert_eq!(
             body.eligible(2),
-            5,
-            "a council counts its seats, filled or not"
+            2,
+            "a council counts the seats filled, not those left empty"
         );
         assert_eq!(gathering.eligible(40), 40);
     }

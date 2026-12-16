@@ -176,3 +176,157 @@ time), 01-08 (routing at scale), 09-16 (information flow), 07-02 (technology dif
 - People stay away overnight, or work away for seasons (residence apart from the household).
 - The map gains an outside world with stocks and prices (trade or migration beyond the edge).
 - Aggregate settlements arrive (M9), when presence and detail may part.
+
+## Amendment (2026-11-28, the owner's choices on the giving-up brief): where a household that gives up goes, slice 1
+
+Decided by the owner (2026-11-28, "go with your migration recommendations"; plan §9), from
+`docs/briefs/giving-up-plans.md` §9.
+
+**§3, off the map.** Off the map stays an account, not a place, a stock or a destination: nobody
+comes back from it and nothing draws from it. What changes is how a household comes to leave by it:
+
+- **Exits are connections a household knows**, never edges the walking grid can route to. A
+  household knows an exit (an edge cell) only through what it holds: a member's walk that came
+  within sight of the map's edge there; the edge it came in by (a sent family's or a wave's
+  household, the edge nearest where it was set down, as a wave's edge is); or word of it told at
+  the hearth, by the places' chance of telling. The record (cell, how, teller, first and last day)
+  is saved per household and goes with it as its places do. Founders placed at setup came in by
+  no recorded way.
+- **Each known exit is screened as any plan is** (below), on today's walking grid: one across an
+  unfordable river, a flooded strip or out of a day's reach is not a way out tonight.
+- **Off-map is eligible in the emergency only when no internal plan is believed viable**:
+  staying, a known settlement within or beyond the day's bound, or one whose reachability is
+  unknown. A reachable destination too far to walk to in a day still counts, and still keeps the
+  household from the edge. Beyond the map is believed at a content prior (`outside_fed`,
+  `outside_weight`), wider than a lived-in place's, with no kin, ties or raids.
+- **Leaving is lived**: the household walks to the exit carrying what it can, and is booked off
+  the map (its records closed, its goods departed, its land handed over) when its last member
+  still on the move reaches the edge.
+
+**§5, where to live.** A household out of food reconsiders daily as before, but reconsidering is
+not leaving: a draw under the hazard means it **reconsiders tonight among screened plans, staying
+among them**.
+
+- Plans: staying; each known settlement lived in; each known exit (as above). Every plan but
+  staying passes a physical screen first: a route on today's grid; the members who cannot walk
+  (under the walking age, ill or hurt, or worn past the collapse depletion) carried within the
+  carriers' loads with the walk's water; food it holds and can carry for the walk; and no carrier
+  worn past the collapse depletion by the walk's end.
+- Beliefs are the household's own: a dated impression of the share fed at a place, a member's
+  sight or a report told with its original date, discounted by `told_share` and drawn back to a
+  content prior `prior_fed` as it ages. A place known only by word is the prior, never no food.
+- Each plan's coverage of its need to the first harvest it could bring in there counts what it
+  carries beyond the walk's food (the walk charged once) and its access to others' spare, which
+  kin and ties raise. A plan is believed viable when its coverage at a pessimistic reading
+  reaches a content share. Staying stays eligible whenever it passes the survival screen (the
+  owner's call of 2026-11-25); a plan far below the best one's pessimistic coverage is dropped; a
+  fixed-temperature keyed draw chooses among the rest. Households reconsider in id order, and one
+  that drew an exit is weighed once more after the night's others, kin and ties who chose a move
+  counted where they are going.
+- **The move is charged and lived within one day.** A move whose walk, at the slowest carrier's
+  pace, fits the day's light from first light (at most `walk_hours_day`) is walked the next day
+  as an ordinary activity, *moving house*: carriers at its effort, the carried at rest, the
+  day's work forgone. Its record, residence, land and carried goods change **on arrival** of the
+  last member still on the move, through a small saved pending move (the seed of a later journey
+  record), so the accounts agree with where people belong at every minute. What it cannot carry
+  (after the carried, the walk's water and food for the horizon, other goods by worth a kilogram)
+  is left, booked as abandoned. A move every member abandoned on the way turns back. A move beyond
+  the day's bound is not made: the household stays, held by the bound.
+- Ordinary moving (the yearly and event reviews) is unchanged. Households that split, founding
+  by those who give up and ordinary off-map plans are later slices.
+
+## Amendment (2026-11-30): a short outlook is a reason to reconsider
+
+Decided by the owner (2026-11-30, "go with your recommendations on all four briefs"; plan §9),
+option (a) of `docs/briefs/hungry-outlook.md`.
+
+**§5, where to live.** A household reconsiders among the same screened plans (slice 1's: staying
+always among them, the physical and survival screens, the keyed draw) not only when its hazard of
+giving up fires but also when its **outlook is short**, whatever its depletion: its food in hand,
+its share of others' spare and any relief it may ask the common store for, against the wait to its
+next harvest (as the hazard reckons them), covering less than `outlook_short` (0.5) of its need
+over the wait. The hazard's door, out of food and worn into the body's reserve, stays as it was
+and keeps the households out of food (under a day's need): the outlook is a second, earlier door
+to the same choice for a household **with food in hand**, so it weighs leaving while its members
+can still walk. Reconsidering is still not leaving: with food in hand most stay. A household may
+reconsider on its outlook at most once in `outlook_review_days` (7): only on the nights of its own
+phase of that period, a phase keyed on the world's seed and the household, and only once its
+people have lived where they live for that period (from their saved residences: a move makes a
+new household, and the week runs from the move). The cool-down is so a function of saved state and
+the day (ADR-0011 §4). Both are content priors (content API 240, NUDGE in plan §9). **No save
+change**: nothing new is kept.
+
+Why the two limits (measured 2026-11-30, plan §9): without them the door also took households
+out of food, which the hazard holds back by depletion and a daily rate, and re-asked newcomers
+within days of a move (the move's new household had a new phase). A newcomer arrives with what it
+could carry and no harvest of its own, so its staying reads near nothing against the beliefs it
+moved on, and it went again, often back; in the famine-wave scene that churned the valley empty.
+
+## Amendment (2026-11-30): a settlement is seen by its hearth smoke along a line of sight
+
+Decided by the owner (2026-11-30, "go with your recommendations on all four briefs"; plan §9),
+option (a) of `docs/briefs/unseen-neighbours.md`, with its distance (3 km) and with exits kept on
+the 500 m sight.
+
+**§4, households know places only by contact.** Seeing a settlement stays a contact, and it now
+reaches as far as its hearth smoke and roofs can be seen. As before, a walk passing within
+`places.sight_m` (500 m) of a lived-in settlement's hearth makes it known, whatever the ground
+(homes close by). Beyond that, a settlement the walker's household does not know yet is seen from
+a point along the walk within `places.smoke_sight_m` (3,000 m) of its hearth when the line of
+sight clears the ground between: from an eye `eye_height_m` (1.6 m) above the walker's ground to the
+top of its smoke, `smoke_height_m` (10 m) above the hearth's ground, the line marched a cell at a
+time over the map's elevation. The walk is looked along every few cells, and a household learns
+the place as seen (`PlaceHow::Seen`) on the day it walks. Settlements a household knows are not
+looked for this way, so the work falls to the years before neighbours know each other. Nothing is
+kept: whether a point sees a hearth is a function of the map and the hearth (ADR-0011 §4), so
+there is no save change. `sight_m` keeps its other job, the map's exits a walk makes known (the
+giving-up slice's `edge_in_sight`), which this leaves unchanged. The three values are content
+priors (content API 241, NUDGE in plan §9): no source gives a distance at which a village's smoke
+is seen, and the smoke's height has no source.
+
+Why: founding groups that camp more than about 5 km apart never came within 500 m of each other's
+hearths on daily walks, so on open ground an hour and a half apart they lived fifty years unknown
+to each other (the brief §1: the dashboard's worlds 2 and 5). A wider `sight_m` alone would see
+through hills and bring the map's edges in sooner. The brief's per-settlement viewshed was not
+needed for the cost: the line is tried only for unknown settlements within reach, and stops at the
+first blocking cell and the first sighting (plan §9 gives the timing).
+
+## Amendment (2026-12-01): vehicles pulled are carrying capacity when giving up
+
+Building the owner's choice of 2026-11-28 (`docs/briefs/giving-up-plans.md` §3.2, §9.4: "Capacity
+is `carry_kg` (20 kg) for each able member not pulling a vehicle, plus each vehicle that a way
+would bring (the `vehicles_move` test) and an able member pulls", and "Under §9.3(b) this happens
+at arrival, and only for a vehicle someone pulled"), gated on the hungry outlook, which the owner
+answered on 2026-11-30 ("go with your recommendations on all four briefs"). Details decided by
+Claude under standing owner authority (2026-12-01; plan §9).
+
+**§5, where to live: the carrying test.** A plan to a settlement counts the household's made boats
+and carts that a way would bring today to the settlement's hearth (`way_home`, the test
+`vehicles_move` uses: a boat to a bank near it where the water carries it, a cart along a way for
+its wheels) and that carry more than a back (`carry_kg`). Its able members (the carriers) take
+them largest payload first, one each. The party carries `carry_kg` for each carrier not pulling a
+vehicle plus the payloads of those pulled, and the carried, the walk's water and its food come out
+of that. A plan to an exit counts no vehicle (slice 1). A made motor cart counts where the
+household holds the fuel its drive to the hearth burns (`drive_home`, `vehicles_move`'s test, each
+besides the drives of those before it), and an able member drives it in the same order. Its payload
+counts whole in place of the driver's back; the trip's fuel rides in it and comes off the room
+first with the water. A boat's paddler arrives with the walkers; the water journey's own timing is
+a later slice's.
+
+**§5: arrival.** The vehicles pulled, and who pulls each, are kept on the saved pending move. On
+arrival the household keeps what the arrived carriers' backs and the vehicles pulled there carry:
+those whose puller arrived, still the household's and made, and that a way would bring to the
+door of the home it is given there (a motor cart, where the household still holds that drive's
+fuel). That home is sited on arrival, before what is carried is reckoned, so the payload counted
+and the vehicle moved always agree; the plan was weighed by the way to the hearth, since the home
+is not sited until then, and a vehicle whose way reaches the hearth but not the door is not
+counted and stays (plan §8 29, second item, as first built the arrival tested the hearth, and
+such a vehicle's payload came without it). A driven motor cart's fuel is kept apart from the
+goods packed, never left, and burnt as it is driven to the new door. Only those vehicles go with
+it to its new home. Every other vehicle, including one nobody could
+pull, one whose puller never arrived and a motor cart without its trip's fuel, stays where it
+stands, in the old household's name. Ordinary moving (the yearly and event reviews) still takes every vehicle a
+way would bring, as before.
+
+**Saves stay 221** (unreleased): the pending-move table appends `has_pulled` and `pulled` (vehicle
+and puller). A save without them loads every move under way as pulling nothing.

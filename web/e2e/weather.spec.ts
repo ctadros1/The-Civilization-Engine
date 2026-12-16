@@ -30,6 +30,15 @@ test("the clock and the weather panel tell the weather the world lives", async (
     expect(today).toMatch(/°C, /);
     // The panel: today, then the months, newest first, against the usual, then the years.
     await expect(panel).toContainText("Today:");
+    // Today's fire danger (wire 1.67): thatch's moisture against an average day's, and "too damp
+    // to catch" exactly when the kernel says so, with its moisture of extinction (wire 1.122).
+    await expect(panel.locator(".weather-fuel")).toHaveText(
+      /^Thatch and dry fuel: [a-z ,-]+ \(moisture \d+% against \d+%(; fuel at \d+% or more does not catch)?\)\.$/,
+    );
+    const fuel = await page.evaluate(() => window.__TCE__.state().weather);
+    expect(fuel?.fuelExtinction).toBeCloseTo(0.35, 5);
+    const fuelLine = (await panel.locator(".weather-fuel").textContent()) ?? "";
+    expect(fuelLine.includes("too damp to catch")).toBe(fuel?.fuelTooDamp);
     await expect(panel.locator(".weather-months tbody tr").first()).toContainText("May 1");
     await expect(panel.locator(".weather-months tbody tr")).toHaveCount(12);
     await expect(panel).toContainText("what it usually brings");

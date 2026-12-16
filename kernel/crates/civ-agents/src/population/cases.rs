@@ -13,7 +13,7 @@ use crate::crime::{
 };
 use crate::forum::{ForumDef, ForumSeat};
 use crate::polity::{
-    Gathering, LawStatus, Outcome as Decided, PolicyDef, PolicyKind, Sanction, Stance,
+    Body, Gathering, LawStatus, Outcome as Decided, PolicyDef, PolicyKind, Sanction, Stance,
 };
 
 /// Purpose tag for the lot that draws a forum's panel for a sitting (M7b slice BR).
@@ -521,9 +521,17 @@ impl Population {
 
     /// The findings `p` remembers that they recall at a hearing of case `own` tagged `tags` (M7b
     /// slice BS, ADR-0025 §2): up to `k`, those whose tags match most, newest first; each (case,
-    /// direction: 1 found, -1 not, share of tags matched).
-    fn recall(&self, p: PermanentId, own: u32, tags: u8, k: usize) -> Vec<(u32, f64, f64)> {
-        let mut out: Vec<(u32, f64, f64)> = self
+    /// direction: 1 found, -1 not, share of tags matched). Besides those whose word they still
+    /// hold, a reader recalls those their household keeps written ([`Self::findings_read`]).
+    fn recall(
+        &self,
+        ctx: &Ctx,
+        p: PermanentId,
+        own: u32,
+        tags: u8,
+        k: usize,
+    ) -> Vec<(u32, f64, f64)> {
+        let mut ids: Vec<u32> = self
             .word
             .heard_by(p)
             .iter()
@@ -531,6 +539,12 @@ impl Population {
                 let claim = self.word.claim(h.claim)?;
                 (claim.kind == crate::word::ClaimKind::Finding).then_some(claim.event?)
             })
+            .chain(self.findings_read(ctx, p))
+            .collect();
+        ids.sort_unstable();
+        ids.dedup();
+        let mut out: Vec<(u32, f64, f64)> = ids
+            .into_iter()
             .filter(|&id| id != own)
             .filter_map(|id| {
                 let c = self.order.case(id)?;
@@ -549,6 +563,103 @@ impl Population {
         out.sort_by(|a, b| b.2.total_cmp(&a.2).then(b.0.cmp(&a.0)));
         out.truncate(k);
         out
+    }
+
+    /// At a hearing of case `own` tagged `tags`, those of `present` who can read read aloud the
+    /// findings their households keep written that they recall for it (ADR-0025's "Writing
+    /// arrives"; research 09-05 §2.1: Iceland's lawspeaker published the law by reciting it; 09-07
+    /// §6.4: writing expands reach): everyone there hears each as news made on `day`, at
+    /// `settlement`, unless every one of them already holds its word. Whether anything was read.
+    fn read_aloud(
+        &mut self,
+        ctx: &Ctx,
+        own: u32,
+        tags: u8,
+        present: &[PermanentId],
+        settlement: PermanentId,
+        day: i64,
+    ) -> bool {
+        if self.order.written.is_empty() {
+            return false;
+        }
+        let k = ctx.params.crime.recall_k as usize;
+        // Each finding read, with the first there (in the order present) who read it.
+        let mut read: Vec<(u32, PermanentId)> = Vec::new();
+        for &p in present {
+            let page = self.findings_read(ctx, p);
+            if page.is_empty() {
+                continue;
+            }
+            read.extend(
+                self.recall(ctx, p, own, tags, k)
+                    .into_iter()
+                    .map(|r| r.0)
+                    .filter(|id| page.contains(id))
+                    .map(|id| (id, p)),
+            );
+        }
+        read.sort_by_key(|r| r.0);
+        read.dedup_by_key(|r| r.0);
+        let mut any = false;
+        for (id, reader) in read {
+            let holds = |q: PermanentId| {
+                self.word.heard_by(q).iter().any(|h| {
+                    self.word.claim(h.claim).is_some_and(|c| {
+                        c.kind == crate::word::ClaimKind::Finding && c.event == Some(id)
+                    })
+                })
+            };
+            if present.iter().all(|&q| holds(q)) {
+                continue;
+            }
+            any = true;
+            let claim = self.word.make(crate::word::Claim {
+                id: 0,
+                kind: crate::word::ClaimKind::Finding,
+                settlement,
+                day,
+                subject: None,
+                grievance: None,
+                suspected: None,
+                fire: None,
+                event: Some(id),
+            });
+            for &q in present {
+                if self.person(q).is_some() {
+                    self.word.hear(q, claim, day, None, None);
+                }
+            }
+            // For the record (§8 19, first): which finding was read at which hearing, by whom.
+            self.order.read_aloud.push(crate::crime::ReadAloud {
+                case: own,
+                finding: id,
+                reader,
+                day,
+            });
+        }
+        any
+    }
+
+    /// Whether any of findings `recalled` is one `p` recalls only from the page: their household
+    /// keeps it written, and they hold no word of it (ADR-0025's "Writing arrives").
+    fn recalled_from_page(&self, p: PermanentId, recalled: &[(u32, f64, f64)]) -> bool {
+        if self.order.written.is_empty() || recalled.is_empty() {
+            return false;
+        }
+        let Some(household) = self.person(p).map(|q| q.household) else {
+            return false;
+        };
+        recalled.iter().any(|&(id, _, _)| {
+            self.order
+                .written
+                .iter()
+                .any(|w| w.case == id && w.holder == household)
+                && !self.word.heard_by(p).iter().any(|h| {
+                    self.word.claim(h.claim).is_some_and(|c| {
+                        c.kind == crate::word::ClaimKind::Finding && c.event == Some(id)
+                    })
+                })
+        })
     }
 
     /// Whether anyone of polity `pi` challenges a law in force that a limit in force forbids, at
@@ -725,11 +836,13 @@ impl Population {
     /// reading, -1 clearly none to 1 clearly a breach), what their household gains if the law no
     /// longer binds, their regard for the one who brought it against the law's sponsor, and the
     /// findings on challenges they recall. A finding strikes the law down: it binds no more.
+    #[allow(clippy::too_many_arguments)]
     fn hear_challenge(
         &mut self,
         ctx: &mut Ctx,
         pi: usize,
         heard_by: &[PermanentId],
+        drawn: usize,
         def: &ForumDef,
         holder: Option<PermanentId>,
         id: u32,
@@ -807,6 +920,9 @@ impl Population {
             }
         };
         let mut recalled_all: Vec<(u32, f64, f64)> = Vec::new();
+        // Whether one who sat recalled a finding they hold only on the page (ADR-0025's "Writing
+        // arrives"): for the record, it changes nothing.
+        let page = std::cell::Cell::new(false);
         let stances: Vec<CaseStance> = heard_by
             .iter()
             .filter_map(|&p| {
@@ -814,12 +930,13 @@ impl Population {
                 let stake = -pp.w_gain * fc.gain(&m, household, policies, params);
                 let read = cp.w_reading * reading;
                 let regard_points = pp.w_regard * (regard(p, c.by) - regard(p, c.accused));
-                let recalled = self.recall(p, c.id, tags, cp.recall_k as usize);
+                let recalled = self.recall(ctx, p, c.id, tags, cp.recall_k as usize);
                 let precedent = crate::forum::precedent_points(
                     def.authority,
                     &recalled.iter().map(|r| (r.1, r.2)).collect::<Vec<_>>(),
                     cp,
                 );
+                page.set(page.get() || self.recalled_from_page(p, &recalled));
                 recalled_all.extend(recalled);
                 let s = stake + read + regard_points + precedent;
                 let stance = if s > pp.stance_margin {
@@ -840,9 +957,10 @@ impl Population {
                 })
             })
             .collect();
+        self.order.read_hearings += u32::from(page.get());
         let pairs: Vec<(PermanentId, Stance)> =
             stances.iter().map(|r| (r.person, r.stance)).collect();
-        let decided = crate::forum::forum_decides(def, heard_by, &pairs);
+        let decided = crate::forum::forum_decides(def, drawn, heard_by, &pairs);
         let who = format!(
             "{} at {name}",
             crate::forum::hearers_words(def, holder.map(|h| self.name_of(h)).as_deref())
@@ -888,9 +1006,14 @@ impl Population {
                      It binds no more."
                 )
             }
-            Decided::NoQuorum => {
+            Decided::NoQuorum if heard_by.is_empty() => {
                 format!("Nobody sat to hear the challenge of {law_words} at {name}.")
             }
+            Decided::NoQuorum => format!(
+                "Too few sat to hear the challenge of {law_words} at {name}: {} of the {drawn} \
+                 drawn came.",
+                heard_by.len()
+            ),
             _ => format!(
                 "{who} did not find that {law_words} breaks the limit that {limit_words}: \
                  {tally}. It stands."
@@ -967,12 +1090,74 @@ impl Population {
                 }
                 continue;
             };
-            let sitters = self.forum_sitters(ctx, pi, &def, holder, id);
+            // Those of the sitters drawn for it last evening who came (ADR-0025 §1); a case that
+            // sat before no sitting of this forum (one put before it today, or from a save made
+            // before forums sat) is heard by all its sitters, as before.
+            let sat = self.polities[pi]
+                .sitting
+                .as_ref()
+                .filter(|t| t.day == day - 1 && t.law == law)
+                .and_then(|t| {
+                    let drawn = t.sitters(id)?;
+                    let came: Vec<PermanentId> = drawn
+                        .iter()
+                        .copied()
+                        .filter(|p| t.present.binary_search(p).is_ok())
+                        .collect();
+                    Some((drawn.len(), came))
+                });
+            let (drawn, sitters) = match sat {
+                Some(s) => s,
+                None => {
+                    let all = self.forum_sitters(ctx, pi, &def, holder, id);
+                    (all.len(), all)
+                }
+            };
             if challenge {
-                self.hear_challenge(ctx, pi, &sitters, &def, holder, id);
+                self.hear_challenge(ctx, pi, &sitters, drawn, &def, holder, id);
             } else {
-                self.hear_case(ctx, pi, &sitters, Some((&def, holder)), id);
+                self.hear_case(ctx, pi, &sitters, Some((&def, holder, drawn)), None, id);
             }
+        }
+    }
+
+    /// Each polity's forum sits this evening (ADR-0025 §1: the evening after a case is brought
+    /// to it, at the seat's hearth): every case before its forum in force, each with those drawn
+    /// to hear it, who may come; with none before it, it does not sit. Run last at midnight, once
+    /// every case put before a forum today is before it.
+    pub(super) fn sit_forums(&mut self, ctx: &Ctx) {
+        let day = ctx.now.day_index();
+        for pi in 0..self.polities.len() {
+            let forum = self.polities[pi]
+                .forum(&ctx.catalog.policies)
+                .map(|(l, f)| (l.id, l.holder, f.clone()));
+            let tonight = forum.and_then(|(law, holder, def)| {
+                let ids: Vec<u32> = self
+                    .order
+                    .cases
+                    .iter()
+                    .filter(|c| {
+                        c.forum == Some(law)
+                            && c.stage == CaseStage::Open
+                            && (c.challenge.is_none() || def.review)
+                    })
+                    .map(|c| c.id)
+                    .collect();
+                if ids.is_empty() {
+                    return None;
+                }
+                let cases = ids
+                    .into_iter()
+                    .map(|id| (id, self.forum_sitters(ctx, pi, &def, holder, id)))
+                    .collect();
+                Some(crate::polity::Sitting {
+                    law,
+                    day,
+                    cases,
+                    present: Vec::new(),
+                })
+            });
+            self.polities[pi].sitting = tonight;
         }
     }
 
@@ -1038,11 +1223,13 @@ impl Population {
         heard_by: &[PermanentId],
         id: u32,
     ) {
-        self.hear_case(ctx, pi, heard_by, None, id);
+        self.hear_case(ctx, pi, heard_by, None, None, id);
     }
 
     /// Case `id` is heard at polity `pi` by those `heard_by` (ADR-0015 §4): at a gathering, who
-    /// came of its body's members; before a forum (M7b slice BR), those who sit in it. Each
+    /// came of its body's members; before a forum (M7b slice BR), those who sit in it. `sat` is
+    /// the gathering's body and its members as it opened, when the gathering gives them: its
+    /// cases are heard by the body that sat (§8 36, twenty-fifth). Each
     /// stands for a finding or against it, by what they believe (or make of the accounts told
     /// there), what their household stands to gain or lose by it, and their regard for the one
     /// who brought it against their regard for the accused; the body decides by its rule, a forum
@@ -1053,7 +1240,8 @@ impl Population {
         ctx: &mut Ctx,
         pi: usize,
         heard_by: &[PermanentId],
-        forum: Option<(&ForumDef, Option<PermanentId>)>,
+        forum: Option<(&ForumDef, Option<PermanentId>, usize)>,
+        sat: Option<(Body, &[(PermanentId, PermanentId)])>,
         id: u32,
     ) {
         let (now, params) = (ctx.now, ctx.params);
@@ -1077,10 +1265,20 @@ impl Population {
             });
         let accuser_words = self.household_words(ctx, c.accuser);
         let accused_name = self.name_of(c.accused);
-        // The household that brought it, or the accused, is gone: nothing is heard.
+        // The household that brought it, or the accused, is gone: nothing is heard. One who
+        // lived here when it was brought, or since, and has left is no longer here to be heard;
+        // one who never lived here since is heard as of another settlement (M6c slice BI, below;
+        // §8 36, sixteenth: they lapsed with the rest, so the branch was never taken).
+        let brought = SimTime::from_minutes(c.opened * civ_core::time::MINUTES_PER_DAY);
+        let lived_here = self.records.get(&c.accused).is_some_and(|r| {
+            r.residence_at(brought) == Some(settlement)
+                || r.residence
+                    .iter()
+                    .any(|s| s.since >= brought && s.settlement == Some(settlement))
+        });
         let accused_hh = self.person(c.accused).map(|p| p.household).filter(|&h| {
             self.household(h)
-                .is_some_and(|x| x.settlement == Some(settlement))
+                .is_some_and(|x| x.settlement == Some(settlement) || !lived_here)
         });
         let (Some(accused_hh), true) = (accused_hh, self.household(c.accuser).is_some()) else {
             let why = match self.records.get(&c.accused) {
@@ -1126,8 +1324,16 @@ impl Population {
             .iter()
             .find(|l| l.id == c.law)
             .is_some_and(|l| l.kind == PolicyKind::AgainstCounterfeiting);
+        // Or the stubble gleaned against a law keeping it (§8 19, seventh, slice 2), which those
+        // there saw.
+        let stubble = self.polities[pi]
+            .laws
+            .iter()
+            .find(|l| l.id == c.law)
+            .is_some_and(|l| l.kind == PolicyKind::KeepStubble);
         let breach = c.building.is_some()
             || counterfeit
+            || stubble
             || self.polities[pi]
                 .laws
                 .iter()
@@ -1137,6 +1343,8 @@ impl Population {
             "the plan by building on ground it reserves".to_owned()
         } else if counterfeit {
             "the law against counterfeiting by passing false notes".to_owned()
+        } else if stubble {
+            "the law keeping the stubble for those who cannot earn by gleaning it".to_owned()
         } else if breach {
             self.law_words_of(ctx, pi, c.law)
         } else {
@@ -1200,8 +1408,21 @@ impl Population {
             }
             None => (gain, loss),
         };
-        // Its body's members now (M4c slice AF).
-        let members = self.body_members(&ctx.land.fields, pi, now, params);
+        // Its body and that body's members (M4c slice AF): those of the sitting that hears it, as
+        // the gathering opened, where it gives them (§8 36, twenty-fifth: the cases before a
+        // sitting are heard by the body that sat, an amendment it passes taking effect after
+        // them); else now.
+        let (body, members) = match sat {
+            Some((body, members)) => (body, members.to_vec()),
+            None => (
+                self.polities[pi].body,
+                self.body_members(&ctx.land.fields, pi, now, params),
+            ),
+        };
+        // Its fact tags (M7b slice BS); and those there who can read read aloud the findings
+        // their households keep written that they recall for it (ADR-0025's "Writing arrives").
+        let tags = self.case_tags(ctx, pi, &c, outsider);
+        let read = self.read_aloud(ctx, c.id, tags, heard_by, settlement, day);
         let regard = |p: PermanentId, q: PermanentId| {
             if p == q {
                 1.0
@@ -1211,10 +1432,14 @@ impl Population {
         };
         // Its fact tags, and how far those hearing it follow the findings they remember (M7b
         // slice BS, ADR-0025 §2): the gathering's are informative.
-        let tags = self.case_tags(ctx, pi, &c, outsider);
-        let authority = forum.map_or(crate::forum::Authority::Informative, |(d, _)| d.authority);
+        let authority = forum.map_or(crate::forum::Authority::Informative, |(d, _, _)| {
+            d.authority
+        });
         // Every finding recalled, (case, direction, share of tags matched).
         let mut recalled_all: Vec<(u32, f64, f64)> = Vec::new();
+        // Whether one who sat recalled a finding they hold only on the page (ADR-0025's "Writing
+        // arrives"): for the record, it changes nothing.
+        let page = std::cell::Cell::new(read);
         let stances: Vec<CaseStance> = heard_by
             .iter()
             .filter_map(|&p| {
@@ -1241,12 +1466,13 @@ impl Population {
                         .is_some_and(|b| b.taker == Some(c.accused));
                 let belief = belief_points(believes, c.leads.len(), cp);
                 let regard_points = pp.w_regard * (regard(p, c.by) - regard(p, c.accused));
-                let recalled = self.recall(p, c.id, tags, cp.recall_k as usize);
+                let recalled = self.recall(ctx, p, c.id, tags, cp.recall_k as usize);
                 let precedent = crate::forum::precedent_points(
                     authority,
                     &recalled.iter().map(|r| (r.1, r.2)).collect::<Vec<_>>(),
                     cp,
                 );
+                page.set(page.get() || self.recalled_from_page(p, &recalled));
                 recalled_all.extend(recalled);
                 let stance = if p == c.by {
                     Stance::Support
@@ -1273,15 +1499,15 @@ impl Population {
                 })
             })
             .collect();
-        let body = self.polities[pi].body;
-        // A council counts its seats, filled or empty (M7a slice BO); a forum, those who sit.
+        self.order.read_hearings += u32::from(page.get());
+        // A council counts those seated (research 09-05 §1.4, §2.1); a forum, those who sit.
         let eligible = match forum {
             Some(_) => heard_by.len() as u32,
             None => body.eligible(members.len()),
         };
         // Who heard it, to begin a sentence (M7b slice BR).
         let who = match forum {
-            Some((def, holder)) => {
+            Some((def, holder, _)) => {
                 let holder = holder.map(|h| self.name_of(h));
                 format!(
                     "{} at {name}",
@@ -1298,7 +1524,7 @@ impl Population {
         case.heard = Some(now);
         let (came, support, oppose) = case.counts();
         let decided = match forum {
-            Some((def, _)) => crate::forum::forum_decides(def, heard_by, &pairs),
+            Some((def, _, drawn)) => crate::forum::forum_decides(def, drawn, heard_by, &pairs),
             None => body.decide(eligible, came, support, oppose),
         };
         let present = came;
@@ -1327,7 +1553,7 @@ impl Population {
             _ => String::new(),
         };
         let tally = match forum {
-            Some((def, _)) if def.seat == ForumSeat::Holder => "heard alone".to_owned(),
+            Some((def, _, _)) if def.seat == ForumSeat::Holder => "heard alone".to_owned(),
             Some(_) => format!("{support} for, {oppose} against, of {eligible} who sat"),
             None => format!("{support} for, {oppose} against; {present} of {eligible} adults came"),
         };
@@ -1418,9 +1644,15 @@ impl Population {
                 "{who} was evenly split on whether {accused_name} took food from \
                  {accuser_words}, so it found nothing: {tally}."
             ),
-            Decided::NoQuorum if forum.is_some() => format!(
+            Decided::NoQuorum if forum.is_some() && heard_by.is_empty() => format!(
                 "Nobody sat to hear the case {accuser_words} brought against {accused_name} at \
                  {name}."
+            ),
+            Decided::NoQuorum if forum.is_some() => format!(
+                "Too few sat to hear the case {accuser_words} brought against {accused_name} at \
+                 {name}: {} of the {} drawn came.",
+                heard_by.len(),
+                forum.map_or(0, |f| f.2)
             ),
             Decided::NoQuorum => format!(
                 "Too few came to the gathering at {name} to hear the case {accuser_words} \
@@ -1466,6 +1698,13 @@ impl Population {
                 if self.person(h).is_some() {
                     self.word.hear(h, claim, day, None, None);
                 }
+            }
+            // A forum's finding is written down by the first of those who sat on it who knows
+            // writing, and kept by their household (ADR-0025's "Writing arrives"; research 09-07
+            // §6.4: writing expands persistence and reach; M10c slice EC: a record is kept as a
+            // household's).
+            if forum.is_some() {
+                self.write_finding(ctx, c.id, heard_by, day);
             }
         }
         // What the decision leaves people holding against the gathering (M4c slice AE).

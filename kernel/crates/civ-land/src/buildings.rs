@@ -172,7 +172,8 @@ pub struct GroupCondition {
     /// The group's semantic id in its building's expansion (`civ_grammar::Group::id`).
     pub group: u32,
     /// Its quality: how well its members were fitted, as a share of what sound members of its
-    /// sizes carry, drawn once from its builders' skill (ADR-0009 §6).
+    /// sizes carry, drawn once from its builders' skill (ADR-0009 §6). Bare steel keeps only a
+    /// share of it once its building has burnt out (ADR-0037 §5).
     pub quality: f32,
     /// Its loss: the share of its members' effective section lost, or of a covering worn.
     pub loss: f32,
@@ -241,6 +242,9 @@ pub struct Building {
     /// The polity that raised and owns it, if any (M8d slice DC, ADR-0031 §6): its work is the
     /// polity's households', given by choice, and `household` is only the one that keeps it.
     pub polity: Option<PermanentId>,
+    /// The settlement it was begun in: its household's then. It stands there whoever comes to
+    /// own it, an heir in another settlement included. `None` for one begun before it was kept.
+    pub settlement: Option<PermanentId>,
 }
 
 /// Physical work on a threatened building, separate from its eventual historical record.
@@ -292,6 +296,7 @@ impl Building {
             days_wet: 0,
             demolition: None,
             polity: None,
+            settlement: None,
         }
     }
 

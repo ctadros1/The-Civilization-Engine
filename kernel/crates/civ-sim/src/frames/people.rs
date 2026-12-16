@@ -659,6 +659,38 @@ pub fn places_words(sim: &Sim, household: PermanentId) -> Vec<String> {
                 season_words(since)
             )
         })
+        .chain(exits_words(sim, household))
+        .collect()
+}
+
+/// The edges of the map household `household` knows it could leave by (giving up's slice 1),
+/// each in words, after the settlements it knows: "the map's edge 1.8 km north of home: walked
+/// within sight of in the spring of year 1", with who told of it, if anyone (§8 30, sixth item).
+fn exits_words(sim: &Sim, household: PermanentId) -> Vec<String> {
+    let Some(home) = sim.people.household(household).map(|h| h.home) else {
+        return Vec::new();
+    };
+    sim.people
+        .known_places
+        .exits_of(household)
+        .iter()
+        .map(|e| {
+            let since = SimTime::from_minutes(e.first * civ_core::time::MINUTES_PER_DAY);
+            let at = population::cell_centre(&sim.map, e.cell as usize);
+            let how = match e.how {
+                civ_agents::places::ExitHow::Walked => "walked within sight of".to_owned(),
+                civ_agents::places::ExitHow::CameBy => "came into the valley by".to_owned(),
+                civ_agents::places::ExitHow::Told => match e.from {
+                    Some(f) => format!("told of by {}", sim.people.name_of(f)),
+                    None => "told of".to_owned(),
+                },
+            };
+            format!(
+                "the map's edge {} of home: {how} in {}",
+                bearing(home, at),
+                season_words(since)
+            )
+        })
         .collect()
 }
 
@@ -837,7 +869,14 @@ pub fn describe_target(
             let at = population::cell_centre(&sim.map, cell as usize);
             format!("water {} of home", bearing(home, at))
         }
+        // Another household's field is named by its household (§8 18, fourth): a reaper hired
+        // there is not working their own.
         Target::Field(id) => match sim.land.fields.iter().find(|f| f.id == id) {
+            Some(f) if f.household != household => format!(
+                "the field of {} {} of home",
+                household_name(sim, f.household),
+                bearing(home, f.rect.centre_m())
+            ),
             Some(f) => format!("the field {} of home", bearing(home, f.rect.centre_m())),
             None => "a field".to_owned(),
         },
@@ -1143,10 +1182,61 @@ pub fn household_name(sim: &Sim, id: PermanentId) -> String {
     }
 }
 
+/// What the field person `p` works for hire needs now, if they are working another household's
+/// field for hire: `None` when they are not; `Some(None)` when it needs nothing.
+fn hired_field_task(sim: &Sim, p: &Person) -> Option<Option<civ_land::FieldTask>> {
+    let def = sim.rules.catalog.activities.get(usize::from(p.act.def));
+    let (Some(d), Target::Field(f)) = (def, p.act.target) else {
+        return None;
+    };
+    if d.behavior != civ_agents::Behavior::Hire {
+        return None;
+    }
+    let day = sim.now().day_index();
+    Some(sim.land.fields.iter().find(|x| x.id == f).and_then(|x| {
+        sim.rules
+            .catalog
+            .crops
+            .get(usize::from(x.crop))
+            .and_then(|c| x.task(c, day))
+    }))
+}
+
+/// The field work person `p` is at for hire, if they are working another household's field for
+/// hire: what the field needs now says which (§8 21, twelfth), carrying the sheaves home while
+/// any lie at the field (wire 1.116), and reaping when it needs nothing else; `None` otherwise
+/// (wire 1.114, with [`doing`]'s words).
+pub fn hired_task(sim: &Sim, p: &Person) -> wire::HiredTask {
+    let Some(task) = hired_field_task(sim, p) else {
+        return wire::HiredTask::None;
+    };
+    match task {
+        Some(civ_land::FieldTask::Thresh) => wire::HiredTask::Thresh,
+        Some(civ_land::FieldTask::Prepare) => wire::HiredTask::Prepare,
+        Some(civ_land::FieldTask::Sow) => wire::HiredTask::Sow,
+        Some(civ_land::FieldTask::Carry) => wire::HiredTask::Carry,
+        _ => wire::HiredTask::Reap,
+    }
+}
+
 /// What a living person is doing now, in words.
 pub fn doing(sim: &Sim, p: &Person) -> String {
     let def = sim.rules.catalog.activities.get(usize::from(p.act.def));
-    let what = def.map_or("busy", |d| d.doing.as_str());
+    if def.is_some_and(|d| d.behavior == civ_agents::Behavior::Move)
+        && let Some(words) = moving_words(sim, p)
+    {
+        return words;
+    }
+    // Work for hire on a field is reaping another household's crop (§8 17, fourth; §8 18,
+    // fourth), or threshing its sheaves (§8 21, twelfth): said as such, not as a workshop's hand.
+    let what = match hired_task(sim, p) {
+        wire::HiredTask::Carry => "carrying sheaves home for wages",
+        wire::HiredTask::Thresh => "threshing for wages",
+        wire::HiredTask::Prepare => "preparing ground for wages",
+        wire::HiredTask::Sow => "sowing for wages",
+        wire::HiredTask::Reap => "reaping for wages",
+        _ => def.map_or("busy", |d| d.doing.as_str()),
+    };
     let home = sim.people.household(p.household).map(|h| h.home);
     let place = home.map_or_else(String::new, |h| {
         describe_target(sim, h, p.household, p.act.target)
@@ -1244,6 +1334,113 @@ pub fn doing(sim: &Sim, p: &Person) -> String {
         Some(Step::Deposit) => "putting away what they brought".to_owned(),
         Some(Step::Wait { .. }) => "waiting".to_owned(),
         None => "deciding what to do".to_owned(),
+    }
+}
+
+/// Names in a list: "Ama", "Ama and Bo", "Ama, Bo and Cai".
+fn names_listed(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+/// What person `p`, on their household's move house, is doing, in words (plan §8 29, seventh
+/// item): where the move goes, and whom they carry, who carries them, or what they pull. The
+/// carried go on their carriers' timings without a carrier of their own, so a carrier with
+/// others carrying beside them helps carry. `None` when `p` is not on a move under way.
+fn moving_words(sim: &Sim, p: &Person) -> Option<String> {
+    use civ_agents::giving_up::{MoveTo, MoverState};
+    let m = sim.people.moves.get(&p.household)?;
+    let me = m.mover(p.id)?;
+    let home = sim.people.household(p.household).map_or(p.pos, |h| h.home);
+    let (going, to) = match m.to {
+        MoveTo::Settlement(s) => {
+            let name = sim
+                .land
+                .settlements
+                .iter()
+                .find(|x| x.id == s)
+                .map_or_else(|| "another settlement".to_owned(), |x| x.name.clone());
+            (format!("moving house to {name}"), name)
+        }
+        MoveTo::Exit(cell) => {
+            let at = population::cell_centre(&sim.map, cell as usize);
+            let edge = format!("the map's edge {} of home", bearing(home, at));
+            (format!("leaving by {edge}"), edge)
+        }
+    };
+    let name = |id: PermanentId| {
+        sim.people
+            .records
+            .get(&id)
+            .map_or_else(|| "someone".to_owned(), |r| r.given.clone())
+    };
+    let with_move = |v: &&civ_agents::giving_up::Mover| v.state != MoverState::Dropped;
+    // Carriers carrying on their backs: those on the move not pulling a vehicle.
+    let bearers: Vec<PermanentId> = m
+        .movers
+        .iter()
+        .filter(with_move)
+        .filter(|v| v.carrier && !m.pulled.iter().any(|x| x.by == v.person))
+        .map(|v| v.person)
+        .collect();
+    match (me.state, p.act.steps.get(usize::from(p.act.step))) {
+        (MoverState::Arrived, _) => Some(format!(
+            "at {to}, waiting for the rest of the household (moving house)"
+        )),
+        (MoverState::Going, Some(Step::Wait { .. })) => {
+            Some(format!("waiting for daylight ({going})"))
+        }
+        (MoverState::Going, Some(Step::Deposit)) => {
+            Some(format!("setting down their load at {to} (moving house)"))
+        }
+        (MoverState::Going, Some(Step::Walk { .. })) => {
+            if let Some(x) = m.pulled.iter().find(|x| x.by == p.id) {
+                let land = &sim.land;
+                let def = land
+                    .boats
+                    .list
+                    .iter()
+                    .chain(land.carts.list.iter())
+                    .find(|v| v.id == x.vehicle)
+                    .and_then(|v| sim.rules.catalog.vehicles.get(usize::from(v.vehicle)));
+                let what = def.map_or_else(
+                    || "pulling the household's vehicle".to_owned(),
+                    |d| {
+                        let verb = match d.mode {
+                            civ_agents::params::VehicleMode::Boat => "taking",
+                            _ if d.engine.is_some() => "driving",
+                            _ => "pulling",
+                        };
+                        format!("{verb} the household's {}", d.name.to_lowercase())
+                    },
+                );
+                return Some(format!("{going}, {what}"));
+            }
+            if me.carrier {
+                let carried: Vec<String> = m
+                    .movers
+                    .iter()
+                    .filter(with_move)
+                    .filter(|v| !v.carrier)
+                    .map(|v| name(v.person))
+                    .collect();
+                return Some(match (carried.is_empty(), bearers.len()) {
+                    (true, _) => going,
+                    (false, 0 | 1) => format!("{going}, carrying {}", names_listed(&carried)),
+                    (false, _) => format!("{going}, helping carry {}", names_listed(&carried)),
+                });
+            }
+            let by: Vec<String> = bearers.iter().map(|&b| name(b)).collect();
+            Some(if by.is_empty() {
+                format!("carried ({going})")
+            } else {
+                format!("carried by {} ({going})", names_listed(&by))
+            })
+        }
+        _ => None,
     }
 }
 
@@ -1465,6 +1662,34 @@ pub fn family_notes(sim: &Sim, p: &Person) -> Vec<String> {
     if let Some(child) = p.nursing.and_then(|c| pop.person(c)) {
         out.push(format!("Nursing {}.", child.given));
     }
+    // Where their household lodges, or whom it lets to (ADR-0040 §6).
+    for w in lodging_words(sim, p.household) {
+        out.push(format!("Household {w}."));
+    }
+    out
+}
+
+/// Household `household`'s lets in words (ADR-0040 §6): "lodges with Ada's household, 9 m², 4 kg
+/// of food a month", or for each household it lets to, "lets 9 m² to Bo's household".
+pub fn lodging_words(sim: &Sim, household: PermanentId) -> Vec<String> {
+    let letting = &sim.people.letting;
+    let mut out = Vec::new();
+    if let Some(l) = letting.lodging(household) {
+        out.push(format!(
+            "lodges with {}, {:.0} m², {:.0} kg of food a month{}",
+            household_name(sim, l.landlord),
+            l.floor_m2,
+            l.rent_kg,
+            if l.unpaid > 0 { ", a month behind" } else { "" }
+        ));
+    }
+    for l in letting.letting(household) {
+        out.push(format!(
+            "lets {:.0} m² to {}",
+            l.floor_m2,
+            household_name(sim, l.lodger)
+        ));
+    }
     out
 }
 
@@ -1609,6 +1834,7 @@ pub fn person_response(sim: &Sim, id: u64, decisions: u32) -> Result<Vec<u8>, Qu
         args.settlement_name = settlement_name;
         args.activity = p.act.def;
         args.doing = Some(doing);
+        args.hired_task = hired_task(sim, p);
         args.since_minute = p.act.started.minutes();
         args.until_minute = p.act.step_ends.minutes();
         args.hunger = population::hunger(p, now, params) as f32;
@@ -1851,7 +2077,7 @@ pub fn teaching_words(sim: &Sim, id: PermanentId) -> String {
 /// Person `id`'s light, in words (wire 1.99, M10b slice DU): at work by lamplight now, or the
 /// lamp their household holds and the hours of light its fuel gives; empty when it holds none.
 /// A home lit by gas from a main now (wire 1.103, M10b slice DY): at work by gaslight, or lit by
-/// gas until its burners go out.
+/// gas until its burners go out; and by the wire (wire 1.107, M11a), by electric light.
 pub fn light_words(sim: &Sim, id: PermanentId) -> String {
     let people = sim.people();
     let (catalog, params, now) = (&sim.rules().catalog, &sim.rules().people, sim.now());
@@ -1862,7 +2088,7 @@ pub fn light_words(sim: &Sim, id: PermanentId) -> String {
         return String::new();
     };
     if let Some(until) = sim.land.gas.lit_until(x.id, now.minutes()) {
-        let working = people.lamp_lit_home(catalog, params, &sim.land.gas, now, x.id)
+        let working = people.lamp_lit_home(catalog, params, &sim.land, now, x.id)
             && !p.asleep
             && civ_agents::population::Population::works_by_lamp(catalog, p);
         return if working {
@@ -1870,6 +2096,19 @@ pub fn light_words(sim: &Sim, id: PermanentId) -> String {
         } else {
             format!(
                 "Their home is lit by gas until {}",
+                super::ways::clock_at(until)
+            )
+        };
+    }
+    if let Some(until) = sim.land.wires.lit_until(x.id, now.minutes()) {
+        let working = people.lamp_lit_home(catalog, params, &sim.land, now, x.id)
+            && !p.asleep
+            && civ_agents::population::Population::works_by_lamp(catalog, p);
+        return if working {
+            "Working by electric light at home".to_owned()
+        } else {
+            format!(
+                "Their home is lit by the wire until {}",
                 super::ways::clock_at(until)
             )
         };
@@ -1903,7 +2142,7 @@ pub fn light_words(sim: &Sim, id: PermanentId) -> String {
     } else {
         format!("no {fuel}")
     };
-    let working = people.lamp_lit_home(catalog, params, &sim.land.gas, now, x.id)
+    let working = people.lamp_lit_home(catalog, params, &sim.land, now, x.id)
         && !p.asleep
         && civ_agents::population::Population::works_by_lamp(catalog, p);
     if working {

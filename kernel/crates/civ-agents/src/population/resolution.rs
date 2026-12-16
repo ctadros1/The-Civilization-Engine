@@ -13,15 +13,45 @@ const NEEDS_DAY_PAR: f64 = 1.6;
 /// activity restarted on load, or a newborn's or founder's first, has no steps and stands at 0).
 pub const PARKED_STEP: u8 = u8::MAX;
 
-/// The minutes after sunset a household-resolved day's people turn in: the middle of the four-hour
-/// evening a decision reads (a design prior, NUDGE in PROJECT_PLAN §9: a Detailed day's bedtimes
-/// spread over the evening as its choices do).
-const TURN_IN_AFTER_SUNSET_MIN: i64 = 120;
+/// The minute of the day a household-resolved member turns in, having woken at minute `wake` with
+/// sleep pressure `waking` and stayed up since: the first minute from sunset at which that
+/// pressure, risen awake, weighted by the content's circadian gate (open over the hour before its
+/// bedtime, [`needs::circadian`]) reaches the pressure a sleeper wakes at; midnight if it never
+/// does. It is the minute a Detailed day's sleep becomes an option (`decide.rs`'s Sleep,
+/// [`leisure_until`]; plan §9, "The household day turns in at the content's bedtime", which
+/// replaced a fixed two hours after sunset).
+fn turn_in_minute(
+    sleep: &crate::params::SleepParams,
+    waking: f64,
+    wake: i64,
+    sun: (i64, i64),
+) -> i64 {
+    let open = |m: i64| {
+        needs::sleep_pressure(sleep, waking, (m - wake) as f64, false)
+            * needs::circadian(sleep, m, sun)
+            >= sleep.wake_pressure
+    };
+    // After sunset the drive only rises (the pressure awake and the gate both do), so its first
+    // open minute is found by halves: shut at `lo`, open at `hi` or `hi` is midnight.
+    let mut lo = sun.1.clamp(0, MINUTES_PER_DAY);
+    if lo == MINUTES_PER_DAY || open(lo) {
+        return lo;
+    }
+    let mut hi = MINUTES_PER_DAY;
+    while hi - lo > 1 {
+        let mid = lo + (hi - lo) / 2;
+        if open(mid) {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    hi
+}
 
-/// Minutes of sleep a day: from turning in after sunset ([`TURN_IN_AFTER_SUNSET_MIN`]) to
-/// sunrise, within the content's sleep range.
-fn night_minutes(sleep: &crate::params::SleepParams, sun: (i64, i64)) -> f64 {
-    let turn_in = (sun.1 + TURN_IN_AFTER_SUNSET_MIN).min(MINUTES_PER_DAY);
+/// Minutes of sleep a day: from turning in at minute `turn_in` ([`turn_in_minute`]) to sunrise,
+/// within the content's sleep range.
+fn night_minutes(sleep: &crate::params::SleepParams, sun: (i64, i64), turn_in: i64) -> f64 {
     let night = (MINUTES_PER_DAY - turn_in + sun.0) as f64;
     night.clamp(sleep.min_hours * 60.0, sleep.max_hours * 60.0)
 }
@@ -72,12 +102,13 @@ fn work_place(c: &decide::Candidate, home: (f32, f32)) -> (f32, f32) {
 
 /// Behaviours a household-resolved day shares hours among (slice DG): the rest wait for slice DH
 /// or are not taken while household-resolved (ADR-0032 §2).
-const SHARED: [Behavior; 35] = [
+const SHARED: [Behavior; 36] = [
     Behavior::Gather,
     Behavior::Farm,
     Behavior::Build,
     Behavior::Make,
     Behavior::Dig,
+    Behavior::Pick,
     Behavior::Try,
     Behavior::Rest,
     Behavior::Play,
@@ -115,7 +146,7 @@ const SHARED: [Behavior; 35] = [
 /// (a visit, a fetch, carrying dues, a band, grain to a mill) and the fire behaviours, as no fire
 /// starts there and a burning settlement is held Detailed. Sleep, meals and water are lived apart
 /// from the shares.
-pub const NOT_TAKEN: [Behavior; 9] = [
+pub const NOT_TAKEN: [Behavior; 10] = [
     Behavior::Visit,
     Behavior::Fetch,
     Behavior::Carry,
@@ -125,6 +156,7 @@ pub const NOT_TAKEN: [Behavior; 9] = [
     Behavior::Salvage,
     Behavior::Pull,
     Behavior::Mill,
+    Behavior::Move,
 ];
 
 /// Behaviours taken at most once a day: a claim on someone else's goods or work, a round of the
@@ -147,6 +179,24 @@ const ONCE: [Behavior; 16] = [
     Behavior::Poll,
     Behavior::Petition,
 ];
+
+/// The company a behaviour's work is done in, as [`Population::start_work`] sets it: `Some(true)`
+/// at the hearth, `Some(false)` among the household at home, `None` away from both.
+fn kept_among(b: Behavior) -> Option<bool> {
+    match b {
+        Behavior::Socialize | Behavior::Attend | Behavior::Petition | Behavior::Poll => Some(true),
+        Behavior::Eat
+        | Behavior::Rest
+        | Behavior::Play
+        | Behavior::Make
+        | Behavior::Try
+        | Behavior::Tend
+        | Behavior::Teach
+        | Behavior::Write
+        | Behavior::Read => Some(false),
+        _ => None,
+    }
+}
 
 fn behavior_of(ctx: &Ctx, c: &decide::Candidate) -> Option<Behavior> {
     ctx.catalog
@@ -180,6 +230,44 @@ fn option_minutes(ctx: &Ctx, c: &decide::Candidate, home: (f32, f32)) -> f64 {
         }
     }
     (f64::from(work_minutes(c)) + walk).max(1.0)
+}
+
+/// Whether option `c` is lived at most once a day: a [`ONCE`] behaviour, or a claim to new
+/// ground, a home or a workshop.
+fn once(ctx: &Ctx, c: &decide::Candidate) -> bool {
+    behavior_of(ctx, c).is_some_and(|b| ONCE.contains(&b))
+        || matches!(
+            c.scored.target,
+            Target::NewField | Target::NewBuilding | Target::NewFirm
+        )
+}
+
+/// Whether nothing is left of what option `c` does (ADR-0032 §2, a block whose precondition no
+/// longer holds): field work on a field that no longer needs its task today, done by an earlier
+/// repetition or a member lived before (plan §8 36, twenty-first). Manuring is no stage's task
+/// and is never done so.
+fn task_done(ctx: &Ctx, c: &decide::Candidate) -> bool {
+    let Target::Field(field) = c.scored.target else {
+        return false;
+    };
+    let Some(def) = ctx.catalog.activities.get(usize::from(c.scored.def)) else {
+        return false;
+    };
+    let Some(task) = def.task.filter(|_| def.behavior == Behavior::Farm) else {
+        return false;
+    };
+    if task == FieldTask::Manure {
+        return false;
+    }
+    ctx.land
+        .fields
+        .iter()
+        .find(|f| f.id == field)
+        .and_then(|f| {
+            let crop = ctx.catalog.crops.get(usize::from(f.crop))?;
+            Some(f.task(crop, ctx.now.day_index()) != Some(task))
+        })
+        .unwrap_or(true)
 }
 
 /// How many times a day each option is lived (ADR-0032 §2): each option is chosen with the
@@ -216,13 +304,11 @@ fn shares(ctx: &Ctx, plan: &Planned, waking: f64, home: (f32, f32)) -> Vec<(usiz
         return Vec::new();
     }
     let cap = |i: usize| {
-        let c = &plan.cands[i];
-        let once = behavior_of(ctx, c).is_some_and(|b| ONCE.contains(&b))
-            || matches!(
-                c.scored.target,
-                Target::NewField | Target::NewBuilding | Target::NewFirm
-            );
-        if once { 1.0 } else { f64::INFINITY }
+        if once(ctx, &plan.cands[i]) {
+            1.0
+        } else {
+            f64::INFINITY
+        }
     };
     let want: Vec<f64> = idx
         .iter()
@@ -320,7 +406,8 @@ impl Population {
 
     /// Works out which household-resolved settlements are held Detailed (ADR-0032 §1): any where
     /// a fire burns, and any a band was called from, or set off for, and is not yet home or
-    /// dispersed; a band camped by a line or holding a place keeps both held.
+    /// dispersed; a band camped by a line or holding a place keeps both held; and the home and
+    /// destination of a move under way.
     fn refresh_holds(&mut self) {
         self.held.clear();
         if self.resolved.is_empty() {
@@ -350,6 +437,11 @@ impl Population {
             if let Some(s) = self.household(target).and_then(|x| x.settlement) {
                 self.held.insert(s);
             }
+        }
+        // A move under way holds the home it leaves and the settlement it goes to (ADR-0032 §1
+        // as amended 2026-11-28: its residence changes on arrival, not at midnight).
+        for s in self.moves_hold() {
+            self.held.insert(s);
         }
         self.held.retain(|s| self.resolved.contains(s));
     }
@@ -478,9 +570,6 @@ impl Population {
             .iter()
             .find(|a| a.behavior == Behavior::Sleep)
             .map_or(1.0, |a| a.par);
-        // The night runs from turning in after sunset to sunrise.
-        let sleep_min = night_minutes(&params.sleep, sun);
-        let turn_in = (sun.1 + TURN_IN_AFTER_SUNSET_MIN).min(MINUTES_PER_DAY);
         let def_of = |b: Behavior| {
             ctx.catalog
                 .activities
@@ -499,6 +588,9 @@ impl Population {
         self.resolving = true;
         for s in settlements {
             let mut company: Vec<(PermanentId, u32, u32)> = Vec::new();
+            // Each member's minutes from waking to the next midnight away from company and at the
+            // hearth, and that span: the company their relatedness eases toward until then.
+            let mut relating: Vec<(Handle<Person>, f64, f64, f64)> = Vec::new();
             let households: Vec<PermanentId> = self.households_in(s).map(|x| x.id).collect();
             for id in households {
                 let Some(hh) = self.household(id).cloned() else {
@@ -512,15 +604,28 @@ impl Population {
                     if !self.parked(h) {
                         continue;
                     }
-                    // The night, asleep to sunrise.
+                    // The night, asleep to sunrise, among the household as a night's sleep is
+                    // (the day before was settled at its own company, set when it was lived).
+                    // They wake with the sleep pressure the night leaves, as a Detailed sleeper
+                    // does: asleep it falls by its time constant, never to nought, and the
+                    // morning's weighing prices hard work's effort by it (plan §9, "The household
+                    // day dug ditches by a morning of no effort"). They turn in when, by that
+                    // pressure risen awake, the content's sleep gate opens for them, and the
+                    // night runs from then to sunrise (plan §9, "The household day turns in at
+                    // the content's bedtime").
+                    let mut turn_in = MINUTES_PER_DAY;
                     if let Some(p) = self.people.get_mut(h) {
                         settle(p, midnight, params);
                         p.asleep = true;
+                        p.company = params.social.household_quality as f32;
                         p.burn_kcal_min = burn_rate(p, midnight, params, sleep_par);
                         settle(p, wake, params);
                         p.asleep = false;
-                        p.sleep_pressure = 0.0;
+                        let woke = wake.minutes() - midnight.minutes();
+                        turn_in =
+                            turn_in_minute(&params.sleep, f64::from(p.sleep_pressure), woke, sun);
                     }
+                    let sleep_min = night_minutes(&params.sleep, sun, turn_in);
                     let plan = self.plan_day(ctx, h, wake);
                     // The afternoon is weighed as it stands at midday, the evening an hour after
                     // sunset, in the dark (ADR-0032 §2, amended): what they weigh changes nobody's
@@ -557,6 +662,7 @@ impl Population {
                         .find(|a| a.behavior == Behavior::Rest)
                         .map_or(NEEDS_DAY_PAR, |a| a.par);
                     let (mut par_minutes, mut active) = (0.0, 0.0);
+                    let (mut away, mut at_hearth) = (0.0, 0.0);
                     // Each half of the daylight is weighed at its start, the evening in the dark.
                     let parts = [
                         Some((&plan, daylight / 2.0, sunrise, noon)),
@@ -576,10 +682,50 @@ impl Population {
                     let mut blocks = vec![night(0, sunrise)];
                     for (part, minutes_to_share, from, to) in parts.into_iter().flatten() {
                         let mut t = from;
-                        for (i, reps) in shares(ctx, part, minutes_to_share, hh.home) {
+                        // Minutes of blocks whose task was done before they were all lived
+                        // (ADR-0032 §2): they go to the part's next block, as many whole
+                        // repetitions of it as they hold, and what is left at the part's end
+                        // to rest at home.
+                        let mut spare = 0.0;
+                        for (i, shared) in shares(ctx, part, minutes_to_share, hh.home) {
                             let cand = &part.cands[i];
-                            let lasts = option_minutes(ctx, cand, hh.home) * f64::from(reps);
+                            let one = option_minutes(ctx, cand, hh.home);
+                            let more = if once(ctx, cand) {
+                                0
+                            } else {
+                                (spare / one).floor() as u32
+                            };
+                            spare -= one * f64::from(more);
+                            let planned = shared + more;
                             let start = t;
+                            // Each repetition is enacted now, unless what it does is done, its
+                            // making's dark minutes counted to when it would have ended in the
+                            // day: within its part, as its block is, so an afternoon's making
+                            // that its shares round past sunset burns no lamp the observer is
+                            // not shown.
+                            let whole = one * f64::from(planned);
+                            let each = whole / f64::from(planned.max(1));
+                            let mut reps = 0;
+                            for k in 0..planned {
+                                if task_done(ctx, cand) {
+                                    spare += each * f64::from(planned - k);
+                                    break;
+                                }
+                                let ends =
+                                    (start + (each * f64::from(k + 1)).round() as i64).min(to);
+                                self.enact_end = Some(midnight.plus_minutes(ends));
+                                self.enact(ctx, h, cand, part.site, &hh);
+                                reps += 1;
+                            }
+                            self.enact_end = None;
+                            if reps == 0 {
+                                continue;
+                            }
+                            let lasts = if reps == planned {
+                                whole
+                            } else {
+                                each * f64::from(reps)
+                            };
                             let end = (t + lasts.round() as i64).min(to);
                             if end > t {
                                 blocks.push(DayBlock {
@@ -599,6 +745,13 @@ impl Population {
                                 .map_or(rest_par, |a| a.par);
                             par_minutes += par * minutes;
                             active += minutes;
+                            // Walks are kept alone, as a walk's step keeps them.
+                            away += (lasts - minutes).max(0.0);
+                            match behavior_of(ctx, cand).and_then(kept_among) {
+                                Some(true) => at_hearth += minutes,
+                                Some(false) => {}
+                                None => away += minutes,
+                            }
                             if behavior_of(ctx, cand) == Some(Behavior::Socialize) {
                                 let minutes = work_minutes(cand) * reps;
                                 let session = ctx
@@ -608,15 +761,6 @@ impl Population {
                                     .map_or(minutes, |a| a.min_minutes.max(1));
                                 company.push((m, minutes, (minutes / session.max(1)).max(1)));
                             }
-                            // Each repetition is enacted now, its making's dark minutes
-                            // counted to when it would have ended in the day.
-                            let each = lasts / f64::from(reps.max(1));
-                            for k in 0..reps {
-                                let ends = start + (each * f64::from(k + 1)).round() as i64;
-                                self.enact_end = Some(midnight.plus_minutes(ends));
-                                self.enact(ctx, h, cand, part.site, &hh);
-                            }
-                            self.enact_end = None;
                         }
                         if t < to {
                             blocks.push(DayBlock {
@@ -630,6 +774,7 @@ impl Population {
                     }
                     blocks.push(night(turn_in, MINUTES_PER_DAY));
                     self.day_blocks.insert(m, blocks);
+                    relating.push((h, away, at_hearth, (MINUTES_PER_DAY - sunrise) as f64));
                     let awake = (MINUTES_PER_DAY - sunrise).max(1) as f64;
                     let day_par =
                         (par_minutes + (awake - active).max(0.0) * rest_par) / awake.max(active);
@@ -638,7 +783,8 @@ impl Population {
                     }
                 }
                 // Water the household uses in a day, by the trip a member would make for it.
-                if let Some((h, cand)) = water_cand {
+                if let Some((h, mut cand)) = water_cand {
+                    let who = self.people.get(h).map(|p| p.id);
                     for _ in 0..MAX_WATER_TRIPS {
                         let short = self.household(id).map_or(0.0, |x| {
                             let day =
@@ -647,6 +793,24 @@ impl Population {
                         });
                         if short <= 0.0 {
                             break;
+                        }
+                        // Each trip asks, as one set off would, whether the spring it goes to has
+                        // a load left (§9, "A spring counts the loads promised as well as
+                        // drawn"): once it has none, the trip is planned again from first light
+                        // and goes where the household's people would go now (the river or lake,
+                        // another spring, a well), or, with nowhere, no more are made.
+                        if self.spring_spent(ctx, cand.scored.target, who) {
+                            let again = self.plan_evening(ctx, h, wake).and_then(|p| {
+                                p.cands
+                                    .into_iter()
+                                    .find(|c| behavior_of(ctx, c) == Some(Behavior::FetchWater))
+                            });
+                            match again {
+                                Some(c) if !self.spring_spent(ctx, c.scored.target, who) => {
+                                    cand = c;
+                                }
+                                _ => break,
+                            }
                         }
                         self.enact(ctx, h, &cand, None, &hh);
                     }
@@ -664,8 +828,31 @@ impl Population {
             for (me, minutes, sessions) in company {
                 self.keep_company(ctx, me, &pool, minutes, sessions);
             }
+            // Relatedness eases toward the company the day kept (research 04-01 §2.3), as each
+            // step's company would have it in a Detailed day: the hearth's for its hours, with
+            // the day's pool there; the household's at home, at meals, for hours no block took
+            // and for the night's start; none away or walking. Set once the day is lived, it is
+            // settled from waking to the next midnight.
+            let social = &params.social;
+            let hearth_q =
+                (social.quality_per_companion * pool.len().saturating_sub(1) as f64).min(1.0);
+            for (h, away, at_hearth, span) in relating {
+                let away = away.min(span);
+                let at_hearth = at_hearth.min(span - away);
+                let home = span - away - at_hearth;
+                if let Some(p) = self.people.get_mut(h) {
+                    p.company = ((social.household_quality * home + hearth_q * at_hearth)
+                        / span.max(1.0)) as f32;
+                }
+            }
         }
         self.resolving = false;
+        // The views the day's weighings kept (ADR-0032's serial amendment) are set aside, as
+        // midnight's day of work set aside the day before's (ADR-0011 §4): kept, they were read by
+        // the household's first Detailed decision of the day (one moved since into a Detailed
+        // settlement), and a save made at this midnight, which never holds them, did not read
+        // them (plan §8 36, thirty-third).
+        self.forget_views();
     }
 
     /// Person `h` scored as they would stand at `at`, in the evening, with their needs then put
@@ -864,5 +1051,147 @@ mod tests {
         for b in ONCE {
             assert!(SHARED.contains(&b), "{b:?} is once a day but not shared");
         }
+    }
+
+    #[test]
+    fn a_shared_behaviours_company_is_the_hearths_the_households_or_none_as_a_step_keeps_it() {
+        // The company a household-resolved day keeps for a behaviour's work is the company
+        // `start_work` gives the step (§9, "The household day keeps no company"): the hearth's
+        // for sitting with others and gatherings at it, the household's for work at home, none
+        // for work away from both.
+        let hearth = [
+            Behavior::Socialize,
+            Behavior::Attend,
+            Behavior::Petition,
+            Behavior::Poll,
+        ];
+        let home = [
+            Behavior::Eat,
+            Behavior::Rest,
+            Behavior::Play,
+            Behavior::Make,
+            Behavior::Try,
+            Behavior::Tend,
+            Behavior::Teach,
+            Behavior::Write,
+            Behavior::Read,
+        ];
+        for b in SHARED.into_iter().chain(APART) {
+            let want = if hearth.contains(&b) {
+                Some(true)
+            } else if home.contains(&b) {
+                Some(false)
+            } else {
+                None
+            };
+            assert_eq!(kept_among(b), want, "{b:?}");
+        }
+        for b in hearth.into_iter().chain(home) {
+            assert!(
+                SHARED.contains(&b) || APART.contains(&b),
+                "{b:?} is lived by a household day"
+            );
+        }
+        assert_eq!(
+            kept_among(Behavior::Farm),
+            None,
+            "a field is away from both"
+        );
+    }
+
+    fn sleep_params() -> crate::params::SleepParams {
+        crate::params::SleepParams {
+            tau_awake_h: 18.0,
+            tau_asleep_h: 4.0,
+            wake_pressure: 0.1,
+            min_hours: 6.0,
+            max_hours: 10.0,
+            nap_min_minutes: 10.0,
+            nap_max_minutes: 60.0,
+            day_factor: 0.3,
+            bedtime_after_sunset_hours: 3.3,
+        }
+    }
+
+    /// Coverage (backlog E; ADR-0032 §2): a household-resolved night runs from turning in to
+    /// sunrise, within the content's sleep range: a winter's long night is cut to the longest
+    /// sleep, a summer's short one raised to the shortest, a spring night kept whole. (The turns
+    /// in are the old fixed two hours after sunset, now given: plan §9, "The household day turns
+    /// in at the content's bedtime".)
+    #[test]
+    fn a_household_resolved_night_runs_from_turning_in_to_sunrise_in_range() {
+        let sleep = sleep_params();
+        // Spring: sunrise 06:00, in at 20:00, up at 06:00, ten hours.
+        assert_eq!(night_minutes(&sleep, (360, 1080), 1200), 600.0);
+        // Winter: sunrise 08:00, in at 18:00, fourteen hours, cut to ten.
+        assert_eq!(night_minutes(&sleep, (480, 960), 1080), 600.0);
+        // Summer: sunrise 04:00, in at 23:00, five hours, raised to six.
+        assert_eq!(night_minutes(&sleep, (240, 1260), 1380), 360.0);
+        // In at midnight, up at 04:00, raised to six.
+        assert_eq!(night_minutes(&sleep, (240, 1410), MINUTES_PER_DAY), 360.0);
+        // Late spring: sunrise 05:00, in at 21:30, seven and a half hours, kept.
+        assert_eq!(night_minutes(&sleep, (300, 1170), 1290), 450.0);
+    }
+
+    /// Plan §9, "The household day turns in at the content's bedtime": a household-resolved
+    /// member turns in at the first minute from sunset that the sleep pressure they woke with,
+    /// risen awake, weighted by the circadian gate, reaches the pressure a sleeper wakes at (a
+    /// Detailed day's sleep becomes an option there); found by halves, it is the minute a scan
+    /// finds. The gate opens over the hour before the content's bedtime, so a later bedtime turns
+    /// them in later, and one who wakes more tired turns in no later; one already past the
+    /// threshold at sunset turns in at sunset, one never reaching it by midnight at midnight.
+    #[test]
+    fn a_household_resolved_member_turns_in_when_the_sleep_gate_opens() {
+        let scan = |s: &crate::params::SleepParams, waking: f64, wake: i64, sun: (i64, i64)| {
+            (sun.1..MINUTES_PER_DAY)
+                .find(|&m| {
+                    needs::sleep_pressure(s, waking, (m - wake) as f64, false)
+                        * needs::circadian(s, m, sun)
+                        >= s.wake_pressure
+                })
+                .unwrap_or(MINUTES_PER_DAY)
+        };
+        let mut sleep = sleep_params();
+        sleep.day_factor = 0.15;
+        sleep.wake_pressure = 0.12;
+        for sun in [
+            (360, 1080),
+            (480, 960),
+            (240, 1260),
+            (240, 1410),
+            (300, 1170),
+        ] {
+            for waking in [0.0, 0.05, 0.12, 0.18, 0.3, 0.6] {
+                let at = turn_in_minute(&sleep, waking, sun.0, sun);
+                assert_eq!(at, scan(&sleep, waking, sun.0, sun), "{sun:?} {waking}");
+                assert!((sun.1..=MINUTES_PER_DAY).contains(&at));
+            }
+        }
+        // Spring, waking at 0.18: the gate opens within the hour before the content's bedtime
+        // (3.3 h after sunset), not two hours after sunset.
+        let sun = (360, 1080);
+        let at = turn_in_minute(&sleep, 0.18, sun.0, sun);
+        let bedtime = sun.1 + (sleep.bedtime_after_sunset_hours * 60.0).round() as i64;
+        assert!(at > bedtime - 60 && at <= bedtime, "in at {at}");
+        assert_ne!(at, sun.1 + 120);
+        // A bedtime two hours later turns them in about two hours later.
+        let mut later = sleep.clone();
+        later.bedtime_after_sunset_hours += 2.0;
+        let late = turn_in_minute(&later, 0.18, sun.0, sun);
+        assert!(
+            late > at + 90 && late <= at + 120,
+            "in at {late}, against {at}"
+        );
+        // More tired on waking, no later.
+        assert!(turn_in_minute(&sleep, 0.4, sun.0, sun) <= at);
+        // Past the threshold at sunset already: in at sunset.
+        let mut weary = sleep.clone();
+        weary.day_factor = 1.0;
+        assert_eq!(turn_in_minute(&weary, 0.6, sun.0, sun), sun.1);
+        // A sunset at 23:30 and a bedtime past midnight: in at midnight, not later.
+        assert_eq!(
+            turn_in_minute(&sleep, 0.0, 240, (240, 1410)),
+            MINUTES_PER_DAY
+        );
     }
 }

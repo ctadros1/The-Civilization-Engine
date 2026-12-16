@@ -19,7 +19,12 @@ enum RasterFormat : ubyte { U8 = 0, U16 = 1, U32 = 2, F32 = 3 }
 
 enum EventKind : ubyte { Info = 0, WorldCreated = 1, Saved = 2, Loaded = 3, Autosaved = 4, Warning = 5, Failure = 6 }
 
-enum ErrorCode : ushort { Unknown = 0, BadRequest = 1, Busy = 2, NoWorld = 3, NotFound = 4, Incompatible = 5, Internal = 6 }
+// Wire 1.110 (M12b, ADR-0039 §6): NotDriver refuses a spectator's command.
+enum ErrorCode : ushort { Unknown = 0, BadRequest = 1, Busy = 2, NoWorld = 3, NotFound = 4, Incompatible = 5, Internal = 6, NotDriver = 7 }
+
+// Wire 1.110 (M12b, ADR-0039 §6): a connection's role. The driver commands the world and its
+// time; a spectator receives what the driver does and may query, not command.
+enum ViewerRole : ubyte { Spectator = 0, Driver = 1 }
 
 enum Sex : ubyte { Female = 0, Male = 1 }
 
@@ -247,6 +252,13 @@ table DayWeather {
   fuel_usual: float (id: 12);
   // Rendered by the kernel: "a gentle breeze from the west-south-west; thatch drier than usual".
   wind_words: string (id: 13);
+  // Wire 1.122 (plan §8 36, tenth item; ADR-0022 §14): the moisture at and above which exposed
+  // fuel does not catch at all (the people's `[fire]` extinction_moisture), and whether today's
+  // fuel stands there by the fire's own rule: if so, no covering catches from a neighbour's fire
+  // and no fire in use escapes today, though a covering the observer sets alight still burns.
+  // 0 and false from an older host.
+  fuel_extinction: float (id: 14);
+  fuel_too_damp: bool (id: 15);
 }
 
 table WorldInfo {
@@ -452,8 +464,34 @@ table Event {
   text: string (id: 4);
 }
 
+// Wire 1.110 (M12b, ADR-0039 §6): one connection to the observer socket.
+table ViewerInfo {
+  id: ulong (id: 0);
+  // The client's name from its hello.
+  name: string (id: 1);
+  // Connects from this machine (a loopback address); otherwise from the local network.
+  local: bool (id: 2);
+  role: ViewerRole (id: 3);
+}
+
+// Wire 1.110: who watches and who drives, as this connection sees it, carried by an Events frame
+// (Events.viewers).
+table Viewers {
+  // This connection's id and role.
+  you: ulong (id: 0);
+  role: ViewerRole (id: 1);
+  // The connection that drives; 0 when none does.
+  driver: ulong (id: 2);
+  // Every connection, oldest first.
+  viewers: [ViewerInfo] (id: 3);
+}
+
 table Events {
   events: [Event] (id: 0);
+  // Wire 1.110 (M12b, ADR-0039 §6): who watches and who drives. The host sends an Events frame
+  // with it right after Welcome and again whenever a connection comes, goes or changes role,
+  // with no events then; absent otherwise.
+  viewers: Viewers (id: 1);
 }
 
 // ---- Commands: change state ----------------------------------------------------------------
@@ -468,7 +506,8 @@ table NewWorld {
   // The property regime, by content id; empty = the content's default (M3a slice K).
   regime_id: string (id: 5);
   // People in each further founding group, a band of its own placed together with the first
-  // (wire 1.49, ADR-0018 §6); 0 = the content's default. At most two.
+  // (wire 1.49, ADR-0018 §6); 0 = the content's default. At most 29 (the kernel founds at most
+  // 30 groups in all, `MAX_FOUNDING_GROUPS`).
   neighbours: [uint] (id: 6);
   // Whether the founding groups know where each other camped when they arrive (wire 1.50,
   // ADR-0018 §6); otherwise each finds the others only by contact.
@@ -534,6 +573,13 @@ table PlaceDeposit {
   good: string (id: 1);
   radius_m: float (id: 2);
   exposed: bool (id: 3);
+}
+
+// Wire 1.117 (ADR-0010 §1, amended 2026-12-03): the observer takes what is left in deposit
+// `deposit` out of the ground. The body stays, with nothing left in it; refused for an id that is
+// not a body and for a body already empty.
+table RemoveDeposit {
+  deposit: ulong (id: 0);
 }
 
 // Wire 1.47 (M4c slice AJ, ADR-0016 §5): the observer whispers a true claim to a person: one
@@ -603,6 +649,12 @@ table ForceClimate {
   ramp_years: uint (id: 2);
 }
 
+// Wire 1.110 (M12b, ADR-0039 §6): the driver hands the driving to the connection `to` (a
+// ViewerInfo id); refused from anyone but the driver.
+table HandOver {
+  to: ulong (id: 0);
+}
+
 // Wire 1.68 (M6b slice BC, step three; ADR-0022 §14): the observer sets a building's covering
 // alight; it burns as any fire does, and what follows is the fire's and people's. Refused for a
 // building that is not roofed, already burns, or has no covering left to burn.
@@ -642,7 +694,7 @@ table SetResolution {
   follow_person: ulong (id: 3);
 }
 
-union CommandBody { NewWorld, SaveWorld, LoadWorld, SetClock, CancelTask, RecoverWorld, SpawnFamily, RunUntil, IntroduceTechnique, PlaceDeposit, Whisper, TellOfIdeology, SendAgitator, Bless, SendWave, Plague, Drought, SetFire, RaiseRiver, SendStorm, Shake, SetResolution, ForceClimate }
+union CommandBody { NewWorld, SaveWorld, LoadWorld, SetClock, CancelTask, RecoverWorld, SpawnFamily, RunUntil, IntroduceTechnique, PlaceDeposit, Whisper, TellOfIdeology, SendAgitator, Bless, SendWave, Plague, Drought, SetFire, RaiseRiver, SendStorm, Shake, SetResolution, ForceClimate, HandOver, RemoveDeposit }
 
 table Command {
   body: CommandBody (id: 1);
@@ -883,6 +935,16 @@ table SaveEntry {
   content_changed: bool (id: 9);
   note: string (id: 10);
   world_id: string (id: 11);
+  // Wire 1.119: the line the save is on: 0 for the line a world began, n for its branch n (the
+  // folder `<world>-<id8>-b<n>`, begun by loading a save that was not its line's newest).
+  branch: uint (id: 12);
+  // Wire 1.119: where a branch left its parent line, from the branch folder's `branch.json`:
+  // the folder it left ("" for the first line, or a branch made before 1.119), and the
+  // generation and simulation minute of the save it was loaded from (0 when unknown). A branch's
+  // generations go on from that save's.
+  parent_folder: string (id: 13);
+  from_generation: ulong (id: 14);
+  from_sim_minute: long (id: 15);
 }
 
 table SaveList {
@@ -983,6 +1045,10 @@ struct StoreLine {
   good: ushort;
   kg: float;
 }
+
+// The field work someone at work for hire does (wire 1.114): what the field needs now. Wire
+// 1.116: Carry, carrying the reaped sheaves home from the field (content API 243).
+enum HiredTask : ubyte { None = 0, Reap = 1, Thresh = 2, Prepare = 3, Sow = 4, Carry = 5 }
 
 table PersonInfo {
   id: ulong (id: 0);
@@ -1118,6 +1184,9 @@ table PersonInfo {
   // pottery, kept by Ada's household; reading laying out from a record Bo wrote, 12 of 80
   // hours"); empty for none.
   letters: string (id: 62);
+  // Wire 1.114 (backlog E, observer states): the field work they are at for hire, by what the
+  // field needs now, as `doing` says it; None when not working another household's field for hire.
+  hired_task: HiredTask (id: 63);
 }
 
 // Wire 1.47 (M4c slice AJ): a claim that may be whispered.
@@ -1326,7 +1395,8 @@ table FieldInfo {
   woodland: bool (id: 10);
   // The grain its crop is expected to give, kilograms (0 when nothing is planned for it).
   expected_kg: float (id: 11);
-  // Reaped and not yet threshed, kilograms.
+  // Reaped and not yet threshed, kilograms: at the field and at home together (`home_kg` says
+  // how much of it is home, wire 1.116).
   sheaves_kg: float (id: 12);
   harvests: uint (id: 13);
   // Its state in words, rendered by the kernel: "growing; ripe in about 20 days".
@@ -1346,6 +1416,19 @@ table FieldInfo {
   // holds.
   water_had: float = -1 (id: 20);
   soil_water: float (id: 21);
+  // Wire 1.115 (backlog E, observer states): the field work the household that works it would
+  // hire now for this field, as someone weighing work for hire would find it offered: the work
+  // (None when it offers none for this field; Sow is preparing and sowing), the hours of a
+  // capable adult's work wanted, and the pay for an hour, kilograms of `hire_good` (the crop's
+  // grain; -1 for none).
+  hire_task: HiredTask (id: 22);
+  hire_hours: float (id: 23);
+  hire_kg_per_hour: float (id: 24);
+  hire_good: int = -1 (id: 25);
+  // Wire 1.116 (backlog E, observer states): of `sheaves_kg`, the grain carried home in sheaves
+  // and not yet threshed, kilograms; the rest still lies at the field (content API 243). 0 from an
+  // older kernel.
+  home_kg: float (id: 26);
 }
 
 table Fields {
@@ -1363,6 +1446,9 @@ enum BuildingState : ubyte { Standing = 0, Damaged = 1, Ruin = 2 }
 // The condition of one component group of a building (wire 1.17, ADR-0009 §4).
 table GroupInfo {
   // Its semantic id in the building's expansion, and its kind in words: "posts", "covering".
+  // The id's top byte is its level's code: 0 the first storey, 1 the second, 2 a loft, 3 the
+  // roof, 4 and 5 the third and fourth storeys, and (wire 1.111, ADR-0042 §3) 6 to 13 the fifth
+  // to twelfth storeys of a steel skeleton.
   id: uint (id: 0);
   kind: string (id: 1);
   // Its quality: a share of what sound members of its sizes carry, drawn once from its
@@ -1499,8 +1585,18 @@ table BuildingInfo {
   // Wire 1.106 (M10c slice EC): the records kept in it, each with its writer ("Records: laying
   // out by cord and stake, by Nell"); empty for none.
   records: string (id: 50);
-  // Wire 1.107 (M2): derived from the saved design, never saved again by a renderer.
-  parts: [BuildingPart] (id: 51);
+  // Wire 1.107 (M11a, fifth part): its current in words: a building hooked up to a line, what it
+  // asks and how its last evening went, lit or not and why ("Current: 0.2 kW from Ada's station;
+  // lit until 22:40"); the station of the household that keeps it, its dynamos and the lines and
+  // homes it feeds ("Station: a dynamo beside its own water installation; feeds 2 lines, 3 homes
+  // hooked up"); empty for neither.
+  wire: string (id: 51);
+  // Wire 1.109 (M11b, third part): the road line its household keeps, in words ("Motor cart runs
+  // to Elmhollow: 1 a day, leaving at 06:00, back at 07:12; fare 210 kcal; 4 rides since day
+  // 120"), on its first building; empty for none.
+  road: string (id: 52);
+  // Wire 1.112 (M2, merged after M11e; id 51 was taken by `wire`): derived from the saved design, never saved again by a renderer.
+  parts: [BuildingPart] (id: 53);
 }
 
 table Buildings {
@@ -1846,6 +1942,73 @@ table SettlementWealth {
   // issue ("Its households hold 243 pieces: 200 of Ashford's issue, 43 of Bree's, taken by weight
   // 10 % off"). Empty where there is no coin.
   coin: [string] (id: 6);
+  // Wire 1.118 (plan §8 34, ADR-0018 §3): its people a year, oldest first, for each year that has
+  // ended since its founding (up to the year it was abandoned), the latest hundred at most.
+  people_years: [PeopleYear] (id: 7);
+  // Wire 1.121 (plan §8 34, eighth item; M8b slice CR): its travel as the tally holds it, the
+  // year before this one and this year so far, oldest first; a year it counted no day of is left
+  // out.
+  travel: [TravelYear] (id: 8);
+}
+
+// Wire 1.121 (plan §8 34, eighth item; M8b slice CR, research 12-05 §4.1): a settlement's year of
+// travel as the tally (civ_agents::travel) holds it: its residents' days counted at midnight,
+// minutes a day travelled by what their household lives by and by purpose, trips by mode, and
+// waits at bottlenecks. A tally, read by nothing in the world.
+table TravelYear {
+  // The calendar year.
+  year: long (id: 0);
+  // Residents' days counted, and the minutes a day they travelled on average.
+  days: uint (id: 1);
+  minutes_a_day: float (id: 2);
+  // By what their household lives by, in the tally's order, those with a day counted.
+  groups: [TravelGroup] (id: 3);
+  // By purpose, the most minutes first.
+  purposes: [TravelTally] (id: 4);
+  // By mode, those with a trip, in the tally's order.
+  modes: [TravelTally] (id: 5);
+  // Waits at bottlenecks of a minute or more, and their minutes.
+  waits: uint (id: 6);
+  waited_min: float (id: 7);
+}
+
+// Wire 1.121: residents of one kind in a year of travel.
+table TravelGroup {
+  // "farming households", "workshop households", "other households", "the young".
+  name: string (id: 0);
+  // Their days counted, the minutes a day they travelled on average, and the band their median
+  // day fell in, in words ("none", "under 15 min", "15–30 min", "120 min or more").
+  days: uint (id: 1);
+  minutes_a_day: float (id: 2);
+  median: string (id: 3);
+}
+
+// Wire 1.121: trips of one purpose or mode in a year of travel.
+table TravelTally {
+  // A purpose, the behaviour of the activity gone for ("farm", "fetch water", "other"), or a mode
+  // ("on foot", "by boat", "by cart").
+  name: string (id: 0);
+  trips: uint (id: 1);
+  minutes: float (id: 2);
+  // Its minutes over every resident's day counted that year: a share of `minutes_a_day`.
+  minutes_a_day: float (id: 3);
+}
+
+// Wire 1.118 (plan §8 34, ADR-0018 §3): a settlement's people over one year, from its residents'
+// histories: residents at the year's start (just after its founding, in the year it was founded),
+// those born to it, those of it who died, those who came to live there and those who went, and
+// residents at the year's end, the next year's start. start + born - died + came - went = end.
+table PeopleYear {
+  // The calendar year.
+  year: long (id: 0);
+  // The minute the count begins: the year's first, or just after its founding.
+  from_minute: long (id: 1);
+  people_start: uint (id: 2);
+  born: uint (id: 3);
+  died: uint (id: 4);
+  came: uint (id: 5);
+  went: uint (id: 6);
+  people_end: uint (id: 7);
 }
 
 table Wealth {
@@ -1926,6 +2089,8 @@ table DepositInfo {
   // of Alderford in year 3".
   known_by: [ulong] (id: 11);
   finds: [string] (id: 12);
+  // Wire 1.117: the kilograms the observer took out of the ground (0: none); `left_kg` is then 0.
+  removed_kg: double (id: 13);
 }
 
 table Deposits {
@@ -2099,6 +2264,27 @@ table MillInfo {
   words: string (id: 8);
 }
 
+// A tip's ground (wire 1.113, ADR-0038's amendment of 2026-11-18): the rectangle the land keeps
+// for it, metres from the map's north-west corner, whether all that was tipped there lies under
+// earth, the kilograms tipped and those lying open, and all of it in words.
+table TipInfo {
+  id: ulong (id: 0);
+  x: float (id: 1);
+  y: float (id: 2);
+  w_m: float (id: 3);
+  h_m: float (id: 4);
+  covered: bool (id: 5);
+  tipped_kg: float (id: 6);
+  open_kg: float (id: 7);
+  // "The tip north of the hearth holds 1.2 t, 300 kg of it ash, from 6 households; on 200 m²".
+  words: string (id: 8);
+  // Wire 1.116 (backlog E, observer states): how full it is (ADR-0038's amendment of
+  // 2026-11-30), cubic metres filled of the cubic metres it holds; capacity 0 for a tip with no
+  // ground, which never fills (and from an older kernel).
+  filled_m3: float (id: 9);
+  capacity_m3: float (id: 10);
+}
+
 table Water {
   // The snapshot revision this is at.
   rev: ulong (id: 0);
@@ -2112,6 +2298,9 @@ table Water {
   flooded: [FloodCell] (id: 5);
   // Every water mill, its race dug or not (wire 1.97).
   mills: [MillInfo] (id: 6);
+  // Every tip's ground (wire 1.113); a tip opened before tips took ground has none and is not
+  // listed.
+  tips: [TipInfo] (id: 7);
 }
 
 // A tile of what earthworks have done to the ground, numbered row by row across the map. Its
@@ -2362,6 +2551,10 @@ table PolityLine {
   // of 533 hours given by 4 households; stalled since 2 October of year 2, nobody having worked
   // on it since 30 May of year 2").
   projects: [string] (id: 30);
+  // Wire 1.120 (plan §8 34, first item; ADR-0023 §9): the settlements it took in, by id, in the
+  // order taken, each the one `settlements` words after its seat (`held[i]` is
+  // `settlements[i + 1]`); empty for none. A polity whose deciding closed keeps its list.
+  held: [ulong] (id: 31);
 }
 
 // One election of a council (wire 1.77, ADR-0024 §3), in words rendered by the kernel: which, when
@@ -2978,6 +3171,26 @@ table StreetLampInfo {
   words: string (id: 3);
 }
 
+// Wire 1.107 (M11a, fifth part; ADR-0036 §3): a line of current: the household whose station
+// feeds it; its centre line from the station, metres from the map's north-west corner, as x, y
+// pairs; its length, metres, and the share of it strung, 0-1; the most it passes, kW; whether it
+// is broken; the buildings hooked up to it and those lit now; and the line in words.
+table CurrentLineInfo {
+  id: ulong (id: 0);
+  station: ulong (id: 1);
+  points: [float] (id: 2);
+  length_m: float (id: 3);
+  laid: float (id: 4);
+  rating_kw: float (id: 5);
+  broken: bool (id: 6);
+  homes: uint (id: 7);
+  lit: uint (id: 8);
+  words: string (id: 9);
+  // Wire 1.108 (M11c): a telegraph wire between two offices, carrying messages, not current;
+  // `station` is the office that strings it.
+  telegraph: bool (id: 10);
+}
+
 // Wire 1.84: every way, in the order begun.
 table Ways {
   rev: ulong (id: 0);
@@ -2985,6 +3198,8 @@ table Ways {
   // Wire 1.103 (M10b slice DY, fifth part): every gas main and street lamp, in the order made.
   mains: [GasMainInfo] (id: 2);
   lamps: [StreetLampInfo] (id: 3);
+  // Wire 1.107 (M11a, fifth part): every line of current, in the order made.
+  currents: [CurrentLineInfo] (id: 4);
 }
 
 // Wire 1.86 (M8b slices CO and CP): a boat or a cart: its mode (0 a boat, 1 a cart; 2 a wagon on

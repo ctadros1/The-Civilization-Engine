@@ -12,9 +12,14 @@ use std::path::Path;
 use std::sync::OnceLock;
 
 use civ_agents::ChronicleKind;
-use civ_agents::polity::{Body, CustomVersion, Membership, PassRule};
+use civ_agents::crime::{Case, CaseStage, CaseStance};
+use civ_agents::polity::{
+    Body, CustomVersion, IssueKind, Law, LawStatus, Membership, Outcome, PassRule, PolicyKind,
+    Stance, StanceRecord,
+};
 use civ_agents::seats::{ElectionStage, ElectionWhy, SeatMethod, Seats};
 use civ_content::ContentRegistry;
+use civ_core::{PermanentId, SimTime};
 use civ_sim::persist;
 use civ_sim::{NewWorld, Sim};
 
@@ -371,6 +376,23 @@ fn a_council_is_elected_sits_as_the_body_and_is_elected_again_as_its_term_ends()
     let next = polity.elections.last().expect("another election");
     assert_eq!(next.why, ElectionWhy::TermEnding);
     assert!(next.id > 1);
+    // With its seats filled, word of it goes first to those who sit, and they carry it: its
+    // electorate is told at first hand only while nobody sits (plan §8 36, fourteenth).
+    let called = sim
+        .people()
+        .chronicle
+        .iter()
+        .rev()
+        .find(|c| c.kind == ChronicleKind::ElectionCalled && c.at.day_index() == next.called)
+        .expect("the election's calling is told");
+    assert!(
+        called
+            .people
+            .iter()
+            .all(|p| sitting.binary_search(p).is_ok()),
+        "told at first hand: {:?}, sitting {sitting:?}",
+        called.people
+    );
     assert!(
         !next.stage.open(),
         "called before the term ended, it is done by then ({:?})",
@@ -750,4 +772,854 @@ fn a_council_too_few_sat_for_is_called_again() {
         "enough sit: {:?}",
         polity.seated
     );
+}
+
+/// The settlement's adults, with their households, in id order.
+fn adults_of(sim: &Sim) -> Vec<(PermanentId, PermanentId)> {
+    let (now, adult) = (sim.now(), sim.rules().people.family.independent_age);
+    let settlement = sim.people().polities[0].settlement;
+    let mut adults: Vec<(PermanentId, PermanentId)> = sim
+        .people()
+        .people
+        .iter()
+        .map(|(_, p)| p)
+        .filter(|p| p.age_years(now) >= adult)
+        .filter(|p| {
+            sim.people()
+                .household(p.household)
+                .is_some_and(|x| x.settlement == Some(settlement))
+        })
+        .map(|p| (p.id, p.household))
+        .collect();
+    adults.sort_unstable();
+    adults
+}
+
+/// Plan §8 36, fourteenth (2026-12-05): a council the gathering amended the custom to, whose
+/// first election everyone heard of and nobody stood for, is called again for too few sitting,
+/// and word of that election reaches someone, as the first's did: with nobody seated, its
+/// electorate is told at first hand. Before, it was told only to those seated and those who
+/// stood last time (`call_election`, `ElectionWhy::TooFewSat`), here nobody, so nobody heard of
+/// it, nobody stood, and the next was called to nobody again, every `stand_days` for good. In run
+/// 47462630699 this is why all 95 stubble cases of world 5 and 65 of world 1's 66 went unheard:
+/// the gathering's body was a council nobody sat in ("0 of 0 adults, where 1 were needed"),
+/// Willowfield's from year 4 to the end, through 1,134 elections nobody considered.
+#[test]
+fn a_council_nobody_stood_for_is_called_again_to_someone() {
+    let mut sim = world_with(content(), 3);
+    sim.advance_minutes(DAY).expect("advances");
+    // Nobody stands at first (a test's setting).
+    sim.rules_mut_for_tests()
+        .expect("rules of its own")
+        .people
+        .elections
+        .sit_cost = 100.0;
+    let seats = Seats {
+        n: 5,
+        electorate: Membership::Adults,
+        method: SeatMethod::Election,
+        term_days: 360,
+        by_settlement: false,
+    };
+    let body = Body {
+        members: Membership::Seats,
+        quorum_share: 0.5,
+        pass: PassRule::MoreForThanAgainst,
+        seats: Some(seats),
+    };
+    let now = sim.now();
+    let adults = adults_of(&sim);
+    assert!(adults.len() > 10, "a village ({})", adults.len());
+    // The gathering amends the custom to the council, every adult there and for it (set down as
+    // if decided: the amendment is weighed elsewhere). Nobody seizes it.
+    let council = sim
+        .rules()
+        .catalog
+        .policies
+        .iter()
+        .position(|p| p.id == "core:policy/seat_a_council")
+        .expect("in core");
+    let kind = sim.rules().catalog.policies[council].kind;
+    let mut law = abstained(&sim, 0, &adults, now);
+    law.id = sim.allocate_id_for_tests();
+    law.policy = u16::try_from(council).expect("few policies");
+    law.kind = kind;
+    law.status = LawStatus::InForce;
+    law.outcome = Some(Outcome::Passed);
+    law.body = Some(body);
+    for r in &mut law.stances {
+        r.stance = Stance::Support;
+    }
+    {
+        let polity = &mut sim.people_mut_for_tests().polities[0];
+        polity.body = body;
+        polity.versions.push(CustomVersion {
+            body,
+            since: now,
+            law: Some(law.id),
+            seized_by: None,
+        });
+        polity.laws.push(law);
+    }
+    let stand_days = i64::from(sim.rules().people.elections.stand_days);
+    sim.advance_minutes((stand_days + 4) * DAY)
+        .expect("advances");
+    {
+        let polity = &sim.people().polities[0];
+        let e = polity.elections.first().expect("an election");
+        assert_eq!(e.why, ElectionWhy::Amendment);
+        assert_eq!(e.stage, ElectionStage::NoCandidates, "{:?}", e.stage);
+        assert!(
+            !e.considered.is_empty(),
+            "those at the amendment heard of the first election"
+        );
+        assert!(polity.seated.is_empty());
+    }
+    // Standing costs nothing now; the seats are called again within a stand's length of the last
+    // election's close, and those who hear of it may stand.
+    sim.rules_mut_for_tests()
+        .expect("rules of its own")
+        .people
+        .elections
+        .sit_cost = 0.0;
+    sim.advance_minutes((3 * stand_days + 6) * DAY)
+        .expect("advances");
+    let polity = &sim.people().polities[0];
+    let again: Vec<_> = polity
+        .elections
+        .iter()
+        .filter(|e| e.why == ElectionWhy::TooFewSat)
+        .map(|e| (e.id, e.stage, e.considered.len(), e.candidates.len()))
+        .collect();
+    assert!(!again.is_empty(), "the seats are called again");
+    assert!(
+        again.iter().any(|e| e.2 > 0),
+        "someone hears of an election called again for too few sitting \
+         ((id, stage, considered, stood): {again:?})"
+    );
+    assert!(
+        (polity.seated.len() as u32) >= body.quorum(5),
+        "enough sit: {:?}",
+        polity.seated
+    );
+}
+
+/// Plan §8 36, fourteenth (2026-12-05): a settlement founded from one under a council takes a
+/// copy of its body, with nobody seated and no law behind it (`found_settlement`); its first
+/// election, `ElectionWhy::Amendment`, reaches its electorate, told at first hand as nobody sits.
+/// Before, it was told only to those at the gathering that amended the custom, here none, so
+/// nobody heard of it, nor of any called after it. In run 47462630699 none of the nine daughter
+/// polities of worlds 1, 3 and 5
+/// ever seated anyone (9 to 1,054 elections each, every one considered by nobody), so nothing
+/// put to their gatherings could be heard or decided.
+#[test]
+fn a_council_taken_as_a_copy_with_no_law_calls_its_election_to_someone() {
+    let mut sim = world_with(content(), 3);
+    sim.advance_minutes(DAY).expect("advances");
+    // Standing costs nothing, so any who hear of it may stand (a test's setting).
+    sim.rules_mut_for_tests()
+        .expect("rules of its own")
+        .people
+        .elections
+        .sit_cost = 0.0;
+    let seats = Seats {
+        n: 5,
+        electorate: Membership::Adults,
+        method: SeatMethod::Lot,
+        term_days: 360,
+        by_settlement: false,
+    };
+    let body = Body {
+        members: Membership::Seats,
+        quorum_share: 0.5,
+        pass: PassRule::MoreForThanAgainst,
+        seats: Some(seats),
+    };
+    assert!(adults_of(&sim).len() > 10, "a village");
+    // As a daughter settlement's polity is founded: the body copied, no law, nobody seizing it.
+    {
+        let polity = &mut sim.people_mut_for_tests().polities[0];
+        polity.body = body;
+        for v in &mut polity.versions {
+            v.body = body;
+        }
+    }
+    let stand_days = i64::from(sim.rules().people.elections.stand_days);
+    sim.advance_minutes((stand_days + 4) * DAY)
+        .expect("advances");
+    let polity = &sim.people().polities[0];
+    let e = polity.elections.first().expect("an election is called");
+    assert_eq!(e.why, ElectionWhy::Amendment);
+    assert!(
+        !e.considered.is_empty(),
+        "someone hears of the council's first election ({:?}, considered {}, stood {})",
+        e.stage,
+        e.considered.len(),
+        e.candidates.len()
+    );
+}
+
+/// A law of the common store's template, decided today and turned down, at which `came` (person,
+/// household) each took no side: under any body nothing would have gone otherwise, so only the
+/// evenings weigh.
+fn abstained(sim: &Sim, n: u64, came: &[(PermanentId, PermanentId)], when: SimTime) -> Law {
+    let policy = sim
+        .rules()
+        .catalog
+        .policies
+        .iter()
+        .position(|p| p.kind == PolicyKind::CommonStore)
+        .expect("in core") as u16;
+    Law {
+        id: PermanentId::from_raw(sim.ids().peek_next() + 1_000_000 + n).expect("non-zero"),
+        policy,
+        kind: PolicyKind::CommonStore,
+        levy_share: 0.1,
+        holder: None,
+        relief_days: 5.0,
+        sanction: Default::default(),
+        hours: (0, 0),
+        status: LawStatus::Rejected,
+        sponsor: came[0].0,
+        proposed: when,
+        issue: IssueKind::FoodShort,
+        meets_day: when.day_index(),
+        decided: Some(when),
+        outcome: Some(Outcome::Tied),
+        eligible: 40,
+        stances: came
+            .iter()
+            .map(|&(person, household)| StanceRecord {
+                person,
+                household,
+                stance: Stance::Abstain,
+                gain: 0.0,
+                regard: 0.0,
+                opinion: 0.0,
+                values: 0.0,
+                view: 0.0,
+                owed: 0.0,
+            })
+            .collect(),
+        known: vec![(came[0].0, when.day_index())],
+        compliance: Default::default(),
+        watch: Default::default(),
+        body: None,
+        ends: None,
+        agreement: None,
+        target: None,
+    }
+}
+
+/// ADR-0024 §6 (a household weighs the evenings a council would save it, a gathering's hours
+/// priced as attending is) and research 05-lawmaking §5.2 (a council member "must find time to
+/// attend"): a council is forecast against the custom in force evening by evening, at each
+/// decision seen at its sittings: the evenings a household's people gave there less those the
+/// council would ask of them. A household is spared each evening one of its people came to and
+/// would not sit for, and charged each one one of its people would sit for and did not come to;
+/// under a council in force, a seating in place of it charges those who would sit in it as it
+/// spares those who would sit no longer. A case a forum heard spares no evening of the custom's,
+/// and decisions made before the custom in force are not weighed.
+#[test]
+fn a_council_is_forecast_to_cost_its_sitters_their_evenings_against_the_custom_in_force() {
+    let mut sim = world_with(content(), 3);
+    let start = sim.now();
+    sim.advance_minutes(40 * DAY).expect("advances");
+    let (now, adult) = (sim.now(), sim.rules().people.family.independent_age);
+    let settlement = sim.people().polities[0].settlement;
+    let mut adults: Vec<(PermanentId, PermanentId)> = sim
+        .people()
+        .people
+        .iter()
+        .map(|(_, p)| p)
+        .filter(|p| p.age_years(now) >= adult)
+        .filter(|p| {
+            sim.people()
+                .household(p.household)
+                .is_some_and(|x| x.settlement == Some(settlement))
+        })
+        .map(|p| (p.id, p.household))
+        .collect();
+    adults.sort_unstable();
+    assert!(adults.len() > 14, "a village ({})", adults.len());
+    let household_of = |p: PermanentId| {
+        adults
+            .iter()
+            .find(|a| a.0 == p)
+            .map(|a| a.1)
+            .expect("an adult")
+    };
+    let council = |n: u8| {
+        let seats = Seats {
+            n,
+            electorate: Membership::Adults,
+            method: SeatMethod::Election,
+            term_days: 360,
+            by_settlement: false,
+        };
+        (
+            seats,
+            Body {
+                members: Membership::Seats,
+                quorum_share: 0.5,
+                pass: PassRule::MoreForThanAgainst,
+                seats: Some(seats),
+            },
+        )
+    };
+    let w_evening = sim.rules().people.elections.w_evening;
+    // Nothing decided within memory but what this sets down (what people made of the village's
+    // first weeks is their own, and not what this weighs).
+    {
+        let pop = sim.people_mut_for_tests();
+        for l in &mut pop.polities[0].laws {
+            l.stances.clear();
+        }
+        for c in &mut pop.order.cases {
+            c.stances.clear();
+        }
+    }
+    // Under the gathering in force: who the sponsor expects would sit in a council of five, and
+    // three decisions at which the sponsor, one of those sitters and every other adult who would
+    // not sit came, alike.
+    let (seats5, body5) = council(5);
+    let sponsor = adults[0].0;
+    let (sit5, _) =
+        sim.with_ctx_for_tests(|pop, ctx| pop.forecast_sitters_for_tests(ctx, 0, &seats5, sponsor));
+    assert!(sit5.len() >= 2, "the sponsor knows some to sit: {sit5:?}");
+    let sits = |sit: &[PermanentId], p: PermanentId| sit.binary_search(&p).is_ok();
+    let came: Vec<(PermanentId, PermanentId)> = adults
+        .iter()
+        .copied()
+        .enumerate()
+        .filter(|&(k, (p, _))| p == sponsor || p == sit5[0] || (k % 2 == 0 && !sits(&sit5, p)))
+        .map(|x| x.1)
+        .collect();
+    let stay_away: Vec<PermanentId> = sit5
+        .iter()
+        .copied()
+        .filter(|&p| p != sponsor && !came.iter().any(|c| c.0 == p))
+        .collect();
+    assert!(!stay_away.is_empty(), "some who would sit did not come");
+    // On three evenings: each is given once (one evening at the hearth serves every decision made
+    // at it, as a forum's are counted).
+    let gathered = 3u64;
+    let evening = |at: SimTime, k: u64| SimTime::from_minutes(at.minutes() - k as i64 * DAY);
+    for k in 0..gathered {
+        let l = abstained(&sim, k, &came, evening(now, k));
+        sim.people_mut_for_tests().polities[0].laws.push(l);
+    }
+    // And a case a forum heard, by one of those who came who would not sit: an evening the
+    // forum's, which no council would spare.
+    let (hearer, hearer_home) = came
+        .iter()
+        .copied()
+        .find(|&(p, _)| p != sponsor && !sits(&sit5, p))
+        .expect("one who came would not sit");
+    {
+        let pop = sim.people_mut_for_tests();
+        let forum = pop.polities[0].laws[pop.polities[0].laws.len() - 1].id;
+        let id = pop.order.cases.last().map_or(1, |c| c.id + 1);
+        pop.order.cases.push(Case {
+            id,
+            incident: 0,
+            settlement,
+            law: forum,
+            accuser: hearer_home,
+            by: hearer,
+            accused: sponsor,
+            accused_household: adults[0].1,
+            kcal: 8_000.0,
+            leads: Vec::new(),
+            opened: now.day_index(),
+            stage: CaseStage::NotFound,
+            heard: Some(now),
+            eligible: 0,
+            stances: vec![CaseStance {
+                person: hearer,
+                household: hearer_home,
+                stance: Stance::Abstain,
+                stake: 0.0,
+                belief: 0.0,
+                regard: 0.0,
+                precedent: 0.0,
+            }],
+            exiled: false,
+            forum: Some(forum),
+            challenge: None,
+            tags: 0,
+            departed: None,
+            loan: None,
+            building: None,
+        });
+    }
+    // Each household's evenings, those of its people who came less those of its people who would
+    // sit, at each decision: as the sponsor reckons it, and as each household reckons it from what
+    // its own people saw.
+    let expect = |h: PermanentId, sit: &[PermanentId], spent: &dyn Fn(PermanentId) -> f64| {
+        let theirs: Vec<PermanentId> = adults.iter().filter(|a| a.1 == h).map(|a| a.0).collect();
+        theirs
+            .iter()
+            .map(|&p| spent(p) - f64::from(u8::from(sits(sit, p))))
+            .sum::<f64>()
+    };
+    let came_to = |p: PermanentId| f64::from(u8::from(came.iter().any(|c| c.0 == p)));
+    let stakes = sim.with_ctx_for_tests(|pop, ctx| {
+        pop.amendment_stakes_for_tests(ctx, settlement, sponsor, &body5)
+    });
+    let mut charged = 0;
+    for &(h, own, as_sponsor) in &stakes {
+        let evenings = expect(h, &sit5, &came_to) * gathered as f64 * w_evening;
+        assert!(
+            (as_sponsor - evenings).abs() < 1e-6,
+            "household {h:?}: {as_sponsor} against {evenings}"
+        );
+        let saw = came.iter().any(|c| c.1 == h);
+        let own_evenings = if saw { evenings } else { 0.0 };
+        assert!(
+            (own - own_evenings).abs() < 1e-6,
+            "household {h:?}: {own} against {own_evenings}"
+        );
+        if stay_away.iter().any(|&p| household_of(p) == h) {
+            charged += 1;
+        }
+    }
+    assert!(charged > 0);
+    for &p in &stay_away {
+        let h = household_of(p);
+        let (_, _, as_sponsor) = stakes.iter().find(|s| s.0 == h).copied().expect("theirs");
+        let came_of_theirs = adults
+            .iter()
+            .filter(|a| a.1 == h && came_to(a.0) > 0.0 && !sits(&sit5, a.0))
+            .count();
+        if came_of_theirs == 0 {
+            assert!(
+                as_sponsor < 0.0,
+                "one who would sit and did not come costs their household its evenings"
+            );
+        }
+    }
+    // A council of five sits now, chosen apart from those the sponsor expects would sit in one of
+    // nine, but for the sponsor; the gathering's decisions were made before it.
+    let (seats9, body9) = council(9);
+    let (sit9, _) =
+        sim.with_ctx_for_tests(|pop, ctx| pop.forecast_sitters_for_tests(ctx, 0, &seats9, sponsor));
+    let mut seated: Vec<PermanentId> = vec![sponsor];
+    seated.extend(
+        adults
+            .iter()
+            .map(|a| a.0)
+            .filter(|&p| p != sponsor && !sits(&sit9, p))
+            .take(4),
+    );
+    seated.sort_unstable();
+    assert_eq!(seated.len(), 5);
+    let since = sim.now();
+    {
+        let pop = sim.people_mut_for_tests();
+        for l in &mut pop.polities[0].laws {
+            if l.decided
+                .is_some_and(|t| t <= now && t >= evening(now, gathered - 1))
+            {
+                l.decided = Some(start);
+            }
+        }
+        for c in &mut pop.order.cases {
+            if c.heard == Some(now) {
+                c.heard = Some(start);
+            }
+        }
+        let polity = &mut pop.polities[0];
+        polity.body = body5;
+        polity.versions.push(CustomVersion {
+            body: body5,
+            since: evening(since, 2),
+            law: None,
+            seized_by: Some(sponsor),
+        });
+        polity.seated = seated
+            .iter()
+            .enumerate()
+            .map(|(k, &holder)| civ_agents::seats::Seat {
+                seat: k as u8,
+                holder,
+                since: since.day_index(),
+                until: since.day_index() + 360,
+                election: 1,
+            })
+            .collect();
+    }
+    // Two decisions of the council, at which the sponsor and two others who sit came; one who
+    // sits stayed away.
+    let came: Vec<(PermanentId, PermanentId)> = std::iter::once(sponsor)
+        .chain(seated.iter().copied().filter(|&p| p != sponsor).take(2))
+        .map(|p| (p, household_of(p)))
+        .collect();
+    // On two evenings since the council sat, and a third decision on the first of them, which
+    // asks nobody another evening.
+    let sat = 2u64;
+    for k in 0..sat {
+        let l = abstained(&sim, 10 + k, &came, evening(since, k));
+        sim.people_mut_for_tests().polities[0].laws.push(l);
+    }
+    let l = abstained(&sim, 10 + sat, &came, since);
+    sim.people_mut_for_tests().polities[0].laws.push(l);
+    // Seating nine in place of the five is weighed evening by evening against the council's
+    // sittings: those who came and would sit no longer are spared theirs, and those who would
+    // sit and did not come are charged theirs; the gathering's evenings, before the council,
+    // weigh nothing.
+    let in_council = |p: PermanentId| f64::from(u8::from(came.iter().any(|c| c.0 == p)));
+    let stakes = sim.with_ctx_for_tests(|pop, ctx| {
+        pop.amendment_stakes_for_tests(ctx, settlement, sponsor, &body9)
+    });
+    let (mut spared, mut charged) = (0, 0);
+    for &(h, own, as_sponsor) in &stakes {
+        let evenings = expect(h, &sit9, &in_council) * sat as f64 * w_evening;
+        assert!(
+            (as_sponsor - evenings).abs() < 1e-6,
+            "household {h:?}: {as_sponsor} against {evenings}"
+        );
+        let saw = came.iter().any(|c| c.1 == h);
+        let own_evenings = if saw { evenings } else { 0.0 };
+        assert!(
+            (own - own_evenings).abs() < 1e-6,
+            "household {h:?}: {own} against {own_evenings}"
+        );
+        spared += usize::from(evenings > 0.0);
+        charged += usize::from(evenings < 0.0);
+    }
+    assert!(
+        spared > 0 && charged > 0,
+        "{spared} spared, {charged} charged"
+    );
+}
+
+/// A council of nine with three seats filled (homelab diagnosis of the notables' fixture 1: nine
+/// seats for nine elders, one to three ever standing, and every sitting short of a quorum of
+/// nine): its quorum is counted against those seated (research 09-05 §1.4, §2.1), so the three
+/// who sit decide; with no seat filled, nobody is there to decide, and it fails for want of
+/// a quorum, recorded.
+#[test]
+fn a_council_with_seats_left_empty_sits_on_a_quorum_of_those_seated() {
+    let mut sim = world_with(content(), 3);
+    sim.advance_minutes(DAY).expect("advances");
+    let seats = Seats {
+        n: 9,
+        electorate: Membership::Elders,
+        method: SeatMethod::Election,
+        term_days: 360,
+        by_settlement: false,
+    };
+    let body = Body {
+        members: Membership::Seats,
+        quorum_share: 0.5,
+        pass: PassRule::MoreForThanAgainst,
+        seats: Some(seats),
+    };
+    let now = sim.now();
+    let (pi, settlement) = (0, sim.people().polities[0].settlement);
+    let mut adults: Vec<PermanentId> = sim
+        .people()
+        .people
+        .iter()
+        .filter(|(_, p)| p.age_years(now) >= 18.0)
+        .map(|(_, p)| p.id)
+        .collect();
+    adults.sort_unstable();
+    let three: Vec<PermanentId> = adults.iter().copied().take(3).collect();
+    assert_eq!(three.len(), 3);
+    let seat = |pop: &mut civ_agents::Population, holders: &[PermanentId]| {
+        pop.polities[pi].seated = holders
+            .iter()
+            .enumerate()
+            .map(|(k, &holder)| civ_agents::seats::Seat {
+                seat: k as u8,
+                holder,
+                since: now.day_index(),
+                until: now.day_index() + 360,
+                election: 1,
+            })
+            .collect();
+    };
+    {
+        let pop = sim.people_mut_for_tests();
+        let polity = &mut pop.polities[pi];
+        polity.body = body;
+        polity.versions.push(CustomVersion {
+            body,
+            since: now,
+            law: None,
+            seized_by: Some(three[0]),
+        });
+        seat(pop, &three);
+    }
+    let policies = sim.rules().catalog.policies.clone();
+    let store = policies
+        .iter()
+        .position(|d| d.id == "core:policy/common_store")
+        .expect("in core") as u16;
+    let sit = |sim: &mut Sim, present: Vec<PermanentId>| {
+        let id = sim
+            .with_ctx_for_tests(|pop, ctx| {
+                pop.propose_for_tests(ctx, settlement, three[0], store, IssueKind::FoodShort)
+            })
+            .expect("proposed");
+        let today = sim.now().day_index();
+        let g = sim.people_mut_for_tests().polities[pi]
+            .gathering
+            .as_mut()
+            .expect("called");
+        g.day = today;
+        g.present = present;
+        sim.with_ctx_for_tests(|pop, ctx| pop.decide_gathering_for_tests(ctx, pi));
+        sim.people().polities[pi]
+            .laws
+            .iter()
+            .find(|l| l.id == id)
+            .expect("the law")
+            .clone()
+    };
+    // The three seated come: they are all its members, and decide.
+    let decided = sit(&mut sim, three.clone());
+    assert_eq!(decided.eligible, 3, "{decided:?}");
+    assert_ne!(decided.outcome, Some(Outcome::NoQuorum), "{decided:?}");
+    // With every seat empty, nobody sits to decide.
+    seat(sim.people_mut_for_tests(), &[]);
+    let decided = sit(&mut sim, Vec::new());
+    assert_eq!(decided.outcome, Some(Outcome::NoQuorum), "{decided:?}");
+}
+
+/// A council that sits on an amendment of its own custom and on a case at the one gathering
+/// (plan §8 36, "Cases unheard with members eligible": world 3's Alderstead, homelab 47542014067,
+/// case 75 in year 24, where all four councillors came, passed a gathering of the elders, and the
+/// stubble case before them was then counted against the 17 elders, 4 of 17 where 9 were needed;
+/// cases 333, 410 and 411 there and 14 to 16 at world 5's Willowfield alike). Only the council's
+/// members could come to that gathering (`gathering_facts` admits the body's members alone), so
+/// the case is heard by the body that sat: its quorum is counted against those seated, not
+/// against the members of a custom that was not in force while they were called and came.
+#[test]
+fn a_council_that_amends_its_custom_hears_the_cases_before_it_as_the_body_that_sat() {
+    let (sim, pi, amend_id, case_id, gathering) = a_council_amends_its_custom_with_a_case(0.5, 3);
+    let pop = sim.people();
+    let passed = pop.polities[pi]
+        .laws
+        .iter()
+        .find(|l| l.id == amend_id)
+        .expect("kept");
+    assert_eq!(passed.outcome, Some(Outcome::Passed), "{passed:?}");
+    assert_eq!(passed.eligible, 3, "the council decided it: {passed:?}");
+    assert_eq!(pop.polities[pi].body, gathering, "the custom changed");
+    let members_now = pop.body_members(&sim.land().fields, pi, sim.now(), &sim.rules().people);
+    assert!(
+        members_now.len() > 6,
+        "the new body is the adults: {}",
+        members_now.len()
+    );
+    let case = pop.order.case(case_id).expect("kept");
+    // All three who sat came: the case before them is heard, counted against those seated.
+    assert_ne!(
+        case.stage,
+        CaseStage::Unheard,
+        "the case before the council that sat went unheard: {} came of {} counted, the adults of \
+         the custom it passed that evening, whom the council's custom kept from coming",
+        case.counts().0,
+        case.eligible
+    );
+    assert_eq!(case.eligible, 3, "{case:?}");
+}
+
+/// The body that sat hears the cases before it by its own rule, not only against its own members
+/// (plan §8 36, twenty-fifth; thirty-first coverage pass): a council whose quorum is one of its
+/// three seats, one councillor come, passes a gathering of the adults half of whom must come; the
+/// case before it is heard at the council's quorum, one of three, not the new custom's two.
+#[test]
+fn a_council_that_amends_its_custom_hears_the_cases_before_it_at_its_own_quorum() {
+    let (sim, pi, amend_id, case_id, gathering) = a_council_amends_its_custom_with_a_case(0.3, 1);
+    let pop = sim.people();
+    let passed = pop.polities[pi]
+        .laws
+        .iter()
+        .find(|l| l.id == amend_id)
+        .expect("kept");
+    assert_eq!(passed.outcome, Some(Outcome::Passed), "{passed:?}");
+    assert_eq!(pop.polities[pi].body, gathering, "the custom changed");
+    assert_eq!(
+        gathering.quorum(3),
+        2,
+        "the new custom would want two of three"
+    );
+    let case = pop.order.case(case_id).expect("kept");
+    assert_eq!((case.counts().0, case.eligible), (1, 3), "{case:?}");
+    assert_ne!(
+        case.stage,
+        CaseStage::Unheard,
+        "the one councillor who came is the council's quorum: {case:?}"
+    );
+}
+
+/// The council scene of plan §8 36, twenty-fifth: three councillors seated by lot with
+/// `council_quorum` of them to come, an amendment before them to a gathering of the adults (half
+/// to come) and a case of the stubble law, the first `came` of the three come; the gathering
+/// decided. The world, the polity, the amendment, the case and the gathering's body.
+fn a_council_amends_its_custom_with_a_case(
+    council_quorum: f32,
+    came: usize,
+) -> (Sim, usize, PermanentId, u32, Body) {
+    let mut sim = world_with(content(), 3);
+    sim.advance_minutes(DAY).expect("advances");
+    let (now, adult) = (sim.now(), sim.rules().people.family.independent_age);
+    let (pi, settlement) = (0, sim.people().polities[0].settlement);
+    // One adult of each household, in household order.
+    let pop = sim.people();
+    let mut homes: Vec<_> = pop
+        .households
+        .iter()
+        .map(|(_, h)| h)
+        .filter(|h| h.settlement == Some(settlement))
+        .collect();
+    homes.sort_by_key(|h| h.id);
+    let adults: Vec<(PermanentId, PermanentId)> = homes
+        .iter()
+        .filter_map(|h| {
+            h.members
+                .iter()
+                .copied()
+                .find(|&m| pop.person(m).is_some_and(|p| p.age_years(now) >= adult))
+                .map(|m| (m, h.id))
+        })
+        .collect();
+    assert!(adults.len() >= 6, "{adults:?}");
+    let council = Body {
+        members: Membership::Seats,
+        quorum_share: council_quorum,
+        pass: PassRule::MoreForThanAgainst,
+        seats: Some(Seats {
+            n: 3,
+            electorate: Membership::Adults,
+            method: SeatMethod::Lot,
+            term_days: 360,
+            by_settlement: false,
+        }),
+    };
+    // The amendment before it: a gathering of the adults, half of them to come.
+    let gathering = Body {
+        members: Membership::Adults,
+        quorum_share: 0.5,
+        pass: PassRule::MoreForThanAgainst,
+        seats: None,
+    };
+    let three: Vec<(PermanentId, PermanentId)> = adults.iter().copied().take(3).collect();
+    let policy_of = |kind: PolicyKind| {
+        sim.rules()
+            .catalog
+            .policies
+            .iter()
+            .position(|p| p.kind == kind)
+            .expect("in core") as u16
+    };
+    let (amend_policy, stubble_policy) = (
+        policy_of(PolicyKind::AmendBody),
+        policy_of(PolicyKind::KeepStubble),
+    );
+    let blank = |n: u64, policy: u16, sponsor: PermanentId| Law {
+        id: PermanentId::from_raw(sim.ids().peek_next() + 1_000_000 + n).expect("non-zero"),
+        policy,
+        kind: sim.rules().catalog.policies[usize::from(policy)].kind,
+        levy_share: 0.0,
+        holder: None,
+        relief_days: 0.0,
+        sanction: Default::default(),
+        hours: (0, 0),
+        status: LawStatus::Proposed,
+        sponsor,
+        proposed: now,
+        issue: IssueKind::Overruled,
+        meets_day: now.day_index(),
+        decided: None,
+        outcome: None,
+        eligible: 0,
+        stances: Vec::new(),
+        known: vec![(sponsor, now.day_index())],
+        compliance: Default::default(),
+        watch: Default::default(),
+        body: None,
+        ends: None,
+        agreement: None,
+        target: None,
+    };
+    let mut amend = blank(1, amend_policy, three[0].0);
+    amend.body = Some(gathering);
+    let mut stubble = blank(2, stubble_policy, three[1].0);
+    stubble.status = LawStatus::InForce;
+    stubble.issue = IssueKind::FoodShort;
+    stubble.decided = Some(now);
+    stubble.outcome = Some(Outcome::Passed);
+    let (amend_id, stubble_id) = (amend.id, stubble.id);
+    // Every household stands to gain by the amendment, so the councillors who come back it.
+    let mut stakes: Vec<(PermanentId, f32)> = sim
+        .people()
+        .households
+        .iter()
+        .map(|(_, h)| (h.id, 5.0))
+        .collect();
+    stakes.sort_by_key(|s| s.0);
+    let (by, accused) = (adults[3], adults[4]);
+    let pop = sim.people_mut_for_tests();
+    let case_id = pop.order.cases.last().map_or(1, |c| c.id + 1);
+    pop.order.cases.push(Case {
+        id: case_id,
+        incident: 0,
+        settlement,
+        law: stubble_id,
+        accuser: by.1,
+        by: by.0,
+        accused: accused.0,
+        accused_household: accused.1,
+        kcal: 0.0,
+        leads: vec![by.0],
+        opened: now.day_index(),
+        stage: CaseStage::Open,
+        heard: None,
+        eligible: 0,
+        stances: Vec::new(),
+        exiled: false,
+        forum: None,
+        challenge: None,
+        tags: 0,
+        departed: None,
+        loan: None,
+        building: None,
+    });
+    let p = &mut pop.polities[pi];
+    p.body = council;
+    p.versions.push(CustomVersion {
+        body: council,
+        since: now,
+        law: None,
+        seized_by: Some(three[0].0),
+    });
+    p.seated = three
+        .iter()
+        .enumerate()
+        .map(|(k, &(holder, _))| civ_agents::seats::Seat {
+            seat: k as u8,
+            holder,
+            since: now.day_index(),
+            until: now.day_index() + 360,
+            election: 1,
+        })
+        .collect();
+    p.laws.retain(|l| l.kind != PolicyKind::Plan);
+    p.laws.push(amend);
+    p.laws.push(stubble);
+    // The council's gathering tonight: those of its three members who came, and they alone could.
+    p.gathering = Some(civ_agents::polity::Gathering {
+        law: Some(amend_id),
+        day: now.day_index(),
+        stakes,
+        present: three.iter().take(came).map(|m| m.0).collect(),
+        cases: vec![case_id],
+    });
+    sim.with_ctx_for_tests(|pop, ctx| pop.decide_gathering_for_tests(ctx, pi));
+    (sim, pi, amend_id, case_id, gathering)
 }

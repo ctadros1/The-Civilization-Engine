@@ -1,7 +1,7 @@
 // M4c slice AJ, end to end (ADR-0016 §5): the observer tells an adult of an ideology from the
 // inspector; they weigh it by what they hold dear, the inspector says what came of it as one
 // recorded influence, the chronicle records it, and telling them again adds nothing. Then a
-// blessing, an agitator and a migration wave (M5a slice AN).
+// blessing, a curse on another, an agitator and a migration wave (M5a slice AN).
 
 import { expect, test } from "@playwright/test";
 
@@ -69,6 +69,33 @@ test("the observer tells someone of an ideology, and a repeat adds nothing", asy
     await expect(lines.first()).toContainText("Blessed until");
     await expect(lines.first()).toContainText("illness or accident at 0.75 of what it was");
     await expect(page.locator("#chronicle")).toContainText(`One recorded influence: the observer blessed ${name} for 365 days`);
+    // Their history in the inspector (plan §2) lists both, newest first, their name a link.
+    const history = inspector.locator(".history li");
+    await expect(history.first()).toContainText(`One recorded influence: the observer blessed ${name} for 365 days`);
+    await expect(inspector.locator(".history")).toContainText(
+      `One recorded influence: the observer told ${name} of common provision.`,
+    );
+    await expect(history.first().getByRole("button", { name: name ?? "" })).toBeVisible();
+
+    // A curse on another adult, for a year, a quarter of the way: their own chances turn the
+    // other way from a blessing's, and the chronicle says it was a curse.
+    const other = adults.find((id) => id !== chosen);
+    if (other == null) throw new Error("no second adult");
+    await page.evaluate((x) => window.__TCE__.select(x), other);
+    await page.waitForFunction(
+      (x) => window.__TCE__.state().selected?.id === x && window.__TCE__.state().selected?.name != null,
+      other,
+    );
+    const cursedName = (await page.evaluate(() => window.__TCE__.state().selected?.name)) ?? "";
+    await expect(inspector.locator(".person-head h3")).toHaveText(cursedName);
+    await inspector.getByRole("button", { name: "Curse" }).click();
+    const curse = inspector.locator(".observer-hand .influences li").filter({ hasText: "Cursed until" });
+    await expect(curse).toHaveCount(1);
+    await expect(curse).toContainText("illness or accident at 1.33 of what it was, finding things out at 0.75");
+    await expect(inspector.locator(".observer-hand .influences")).not.toContainText("Blessed");
+    await expect(page.locator("#chronicle")).toContainText(
+      `One recorded influence: the observer cursed ${cursedName} for 365 days`,
+    );
 
     // An agitator, sent with the map tool to the village.
     // The settlement's link, the chronicle's first, centres the map on its hearth.

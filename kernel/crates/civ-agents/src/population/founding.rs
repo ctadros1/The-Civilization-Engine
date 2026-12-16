@@ -23,10 +23,30 @@ const RECRUIT_PASSES: usize = 3;
 
 /// The ground a plan weighs: the site, the hectares that could be cropped within a field walk of
 /// it, and those still vacant within a field walk of home.
+#[derive(Clone, Copy)]
 struct Ground {
     site: (f32, f32),
     site_ha: f64,
     vacant: f64,
+}
+
+/// What founding is worth to a household and what it is made of: the share of the coalition's
+/// need the site would bring and the share staying would (each at most 1), its close kin among
+/// the households going and staying at home, how well its members know those going and those
+/// staying, its most keenly felt grievance, the walk there in hours, and the worth in moving's
+/// points.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FoundParts {
+    pub there: f64,
+    pub here: f64,
+    pub kin: usize,
+    pub kin_home: usize,
+    pub known: f64,
+    pub known_home: f64,
+    pub grievance: f64,
+    pub walk_h: f64,
+    pub worth: f64,
 }
 
 /// A plan to found: where, what it is worth to the household that weighs it, and who would go
@@ -101,13 +121,16 @@ impl Population {
         };
         let alone = vec![household];
         // Every close kin coming could not carry it past its best plan: no coalition is sought.
-        let kin_all = x
-            .members
-            .iter()
-            .map(|&m| self.close_kin(m).len())
-            .sum::<usize>();
-        let most = self.found_worth(ctx, household, &ground, &alone, x.members.len() as u32)
-            + ctx.params.moving.w_kin * kin_all as f64;
+        // Going alone leaves every kin and everyone known at home; were they all to come, kin and
+        // ties would weigh as much for it as they weigh against it alone.
+        let mp = &ctx.params.moving;
+        let most = self
+            .found_parts(ctx, household, &ground, &alone, x.members.len() as u32)
+            .map_or(f64::NEG_INFINITY, |p| {
+                p.worth
+                    + 2.0 * mp.w_kin * p.kin_home as f64
+                    + 2.0 * mp.w_ties * p.known_home / (1.0 + p.known_home)
+            });
         if most <= best_move.max(0.0) {
             return None;
         }
@@ -119,6 +142,38 @@ impl Population {
             members,
             people,
         })
+    }
+
+    /// [`Self::founding_plan`] for tests: who would go with `household`, their people and what
+    /// founding is worth to it, beside a best other plan worth `best_move`.
+    #[doc(hidden)]
+    pub fn founding_plan_for_tests(
+        &mut self,
+        ctx: &Ctx,
+        household: PermanentId,
+        best_move: f64,
+    ) -> Option<(Vec<PermanentId>, u32, f64)> {
+        self.refresh_kin();
+        self.founding_plan(ctx, household, best_move)
+            .map(|p| (p.members, p.people, p.worth))
+    }
+
+    /// For tests: the cropland within a field walk of `household`'s home, hectares, what of it is
+    /// vacant, and what its people need at the believed yield.
+    #[doc(hidden)]
+    pub fn founding_land_for_tests(
+        &self,
+        ctx: &Ctx,
+        household: PermanentId,
+    ) -> Option<(f64, f64, f64)> {
+        let x = self.household(household)?;
+        let home = x.settlement?;
+        let hearth = ctx.land.settlements.iter().find(|s| s.id == home)?.hearth_m;
+        Some((
+            crate::found::cropland_ha(ctx, ctx.params, hearth),
+            self.vacant_cropland(ctx, hearth),
+            Self::crop_need_ha(ctx, x.members.len() as u32, 1.0),
+        ))
     }
 
     /// The cells `household` might found at: centres of the patches its people have walked, on
@@ -182,16 +237,19 @@ impl Population {
     }
 
     /// Hectares that could still be cropped within a field walk of `hearth`: its cropland less
-    /// the fields there now, whoever's (none below nothing).
+    /// the fields there now, whoever's (none below nothing). A field the regime counts as vacant
+    /// (its household is no more: it left, or died out with no heir) is the settlement's to give
+    /// at its next review (`review_land`), so it counts as ground to be had, not as cropped.
     fn vacant_cropland(&self, ctx: &Ctx, hearth: (f32, f32)) -> f64 {
         let reach = crate::found::field_reach_m(ctx.params);
+        let regime_use = ctx.regime.land_use;
         let cropped: f64 = ctx
             .land
             .fields
             .iter()
             .filter(|f| {
                 let c = f.rect.centre_m();
-                (c.0 - hearth.0).hypot(c.1 - hearth.1) <= reach
+                (c.0 - hearth.0).hypot(c.1 - hearth.1) <= reach && !self.vacant(regime_use, f)
             })
             .map(civ_land::Field::area_ha)
             .sum();
@@ -199,7 +257,7 @@ impl Population {
     }
 
     /// Hectares of the content's crop `people` people need, at `share` of its believed yield.
-    fn crop_need_ha(ctx: &Ctx, people: u32, share: f64) -> f64 {
+    pub(super) fn crop_need_ha(ctx: &Ctx, people: u32, share: f64) -> f64 {
         ctx.catalog
             .crops
             .get(ctx.params.farm.crop)
@@ -219,8 +277,9 @@ impl Population {
     /// `household`, points (ADR-0018 §5; the people profile's `[founding]`): the share of their
     /// yearly need the site's cropland would bring at a low share of the believed yield, against
     /// the share its own fields and home's vacant cropland would; its most keenly felt grievance;
-    /// its close kin among the households going; against moving's cost and founding's besides,
-    /// and the walk there once.
+    /// kin and those known as moving weighs them, its close kin among the households going less
+    /// those staying at home and how well its members know those going against those staying;
+    /// against moving's cost and founding's besides, and the walk there once.
     fn found_worth(
         &self,
         ctx: &Ctx,
@@ -229,10 +288,21 @@ impl Population {
         going: &[PermanentId],
         people: u32,
     ) -> f64 {
+        self.found_parts(ctx, household, ground, going, people)
+            .map_or(f64::NEG_INFINITY, |p| p.worth)
+    }
+
+    /// [`Self::found_worth`] and what it is made of.
+    fn found_parts(
+        &self,
+        ctx: &Ctx,
+        household: PermanentId,
+        ground: &Ground,
+        going: &[PermanentId],
+        people: u32,
+    ) -> Option<FoundParts> {
         let (site, vacant) = (ground.site, ground.vacant);
-        let Some(x) = self.household(household) else {
-            return f64::NEG_INFINITY;
-        };
+        let x = self.household(household)?;
         let (mp, fp) = (&ctx.params.moving, &ctx.params.founding);
         let need_there = Self::crop_need_ha(ctx, people.max(1), fp.yield_share);
         let there = if need_there > 0.0 {
@@ -249,13 +319,40 @@ impl Population {
         } else {
             1.0
         };
-        let mut kin = 0usize;
+        // Kin and those known as moving weighs them (ADR-0018 §5, `move_worth`): close kin of a
+        // member among the households going less those staying at home, outside the household;
+        // how well its members know those going against those staying.
+        let home = x.settlement;
+        let side = |q: PermanentId| -> Option<bool> {
+            let h = self.person(q)?.household;
+            if h == household {
+                return None;
+            }
+            if going.contains(&h) {
+                Some(true)
+            } else {
+                let at = self.household(h)?.settlement;
+                (at.is_some() && at == home).then_some(false)
+            }
+        };
+        let (mut kin, mut kin_home) = (0usize, 0usize);
+        let (mut known, mut known_home) = (0.0, 0.0);
+        let day = ctx.now.day_index();
         for &m in &x.members {
             for q in self.close_kin(m) {
-                let goes = self
-                    .person(q)
-                    .is_some_and(|p| p.household != household && going.contains(&p.household));
-                kin += usize::from(goes);
+                match side(q) {
+                    Some(true) => kin += 1,
+                    Some(false) => kin_home += 1,
+                    None => {}
+                }
+            }
+            for t in self.ties.of(m) {
+                let k = t.known_at(day, &ctx.params.ties);
+                match side(t.to) {
+                    Some(true) => known += k,
+                    Some(false) => known_home += k,
+                    None => {}
+                }
             }
         }
         let walk_h = x.settlement.map_or(0.0, |home| {
@@ -269,18 +366,64 @@ impl Population {
                 / ctx.nav.params().top_speed_ms().max(0.1)
                 / 3600.0
         });
-        mp.w_stake * (there - here)
-            + mp.w_grievance * self.grievance_of(ctx, household)
-            + mp.w_kin * kin as f64
+        let grievance = self.grievance_of(ctx, household);
+        let sat = |s: f64| s / (1.0 + s);
+        let worth = mp.w_stake * (there - here)
+            + mp.w_grievance * grievance
+            + mp.w_kin * (kin as f64 - kin_home as f64)
+            + mp.w_ties * (sat(known) - sat(known_home))
             - mp.cost
             - fp.cost
-            - ctx.params.decision.w_walk_hour * walk_h
+            - ctx.params.decision.w_walk_hour * walk_h;
+        Some(FoundParts {
+            there,
+            here,
+            kin,
+            kin_home,
+            known,
+            known_home,
+            grievance,
+            walk_h,
+            worth,
+        })
+    }
+
+    /// For tests: what founding at `site` with the households `going` is worth to `household`,
+    /// and what it is made of, with `freed_ha` hectares counted vacant at home besides
+    /// ([`Self::recruit`]).
+    #[doc(hidden)]
+    pub fn found_parts_for_tests(
+        &mut self,
+        ctx: &Ctx,
+        household: PermanentId,
+        site: (f32, f32),
+        going: &[PermanentId],
+        freed_ha: f64,
+    ) -> Option<FoundParts> {
+        self.refresh_kin();
+        let home = self.household(household)?.settlement?;
+        let hearth = ctx.land.settlements.iter().find(|s| s.id == home)?.hearth_m;
+        let ground = Ground {
+            site,
+            site_ha: crate::found::cropland_ha(ctx, ctx.params, site),
+            vacant: self.vacant_cropland(ctx, hearth) + freed_ha,
+        };
+        let people = going
+            .iter()
+            .chain(std::iter::once(&household))
+            .filter_map(|&h| self.household(h))
+            .map(|x| x.members.len() as u32)
+            .sum();
+        self.found_parts(ctx, household, &ground, going, people)
     }
 
     /// The households of `home` that would go with `organizer` to found on `ground`, the organizer
     /// first, and their people: in passes, each household tied to those already going (a close
     /// kin of theirs, or someone a member of theirs regards) goes if founding with them beats its
-    /// own best plan.
+    /// own best plan. A household asked weighs staying with the fields of those already going
+    /// within a field walk of home counted as vacant: their going frees them (ADR-0018 §1, §5), so
+    /// a crowded village splinters until those staying would have the land they need, and does not
+    /// go whole for a crowding its own going would end.
     fn recruit(
         &self,
         ctx: &Ctx,
@@ -308,6 +451,26 @@ impl Population {
         let mut gone_people: Vec<PermanentId> = self
             .household(organizer)
             .map_or_else(Vec::new, |x| x.members.clone());
+        // The hectares the households going work within a field walk of home: theirs to free.
+        let hearth = ctx
+            .land
+            .settlements
+            .iter()
+            .find(|s| s.id == home)
+            .map(|s| s.hearth_m);
+        let reach = crate::found::field_reach_m(ctx.params);
+        let frees = |h: PermanentId| -> f64 {
+            hearth.map_or(0.0, |at| {
+                self.fields_of(ctx.land, h)
+                    .filter(|f| {
+                        let c = f.rect.centre_m();
+                        (c.0 - at.0).hypot(c.1 - at.1) <= reach
+                    })
+                    .map(civ_land::Field::area_ha)
+                    .sum()
+            })
+        };
+        let mut freed = frees(organizer);
         // The factions a member of the organizing household organizes: their members leave
         // together with it (M5a slice AO; a faction's organizer's "leave together").
         let led: Vec<PermanentId> = gone_people
@@ -362,7 +525,11 @@ impl Population {
                 let mut with = going.clone();
                 with.push(c);
                 let n = people + x.members.len() as u32;
-                let worth = self.found_worth(ctx, c, ground, &with, n);
+                let staying = Ground {
+                    vacant: ground.vacant + freed,
+                    ..*ground
+                };
+                let worth = self.found_worth(ctx, c, &staying, &with, n);
                 let own = self
                     .move_worth(ctx, c)
                     .into_iter()
@@ -375,6 +542,7 @@ impl Population {
                     going.push(c);
                     people = n;
                     gone_people.extend_from_slice(&x.members);
+                    freed += frees(c);
                     joined = true;
                 }
             }

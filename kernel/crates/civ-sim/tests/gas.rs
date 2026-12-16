@@ -21,10 +21,15 @@ fn content() -> &'static ContentRegistry {
 }
 
 fn world() -> Sim {
+    world_of(3)
+}
+
+/// A world of seed `seed`, with a fixed identity so it lives the same life every run.
+fn world_of(seed: u64) -> Sim {
     Sim::create_for_tests(
         &NewWorld {
             name: "Gasworks".to_owned(),
-            seed: 3,
+            seed,
             preset_id: "core:worldgen/river_valley".to_owned(),
             size_cells: 768,
             band_size: 30,
@@ -463,6 +468,110 @@ fn a_main_is_laid_along_ways_with_leave_by_its_works_pipe_and_carries_gas_once_w
     saves_alike(&mut sim);
 }
 
+/// The chronicle's entries telling a conveyance laid whole, oldest first.
+fn laid_entries(sim: &Sim) -> Vec<civ_agents::ChronicleEvent> {
+    sim.people()
+        .chronicle
+        .iter()
+        .filter(|e| e.kind == civ_agents::ChronicleKind::ConveyanceLaid)
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn a_main_laid_whole_by_its_works_is_told_once_in_the_chronicle() {
+    use civ_agents::Conveyance;
+    use civ_land::ways::{Keeper, Rank, Segment, Surface, WALK, Way};
+    let mut sim = world();
+    let iron = index(&sim, "core:good/iron");
+    let map = sim.map().clone();
+    let cell = |at: (f32, f32)| civ_agents::population::cell_of(&map, at) as u32;
+    let homes: Vec<(PermanentId, u32)> = sim
+        .people()
+        .households
+        .iter()
+        .map(|(_, h)| (h.id, cell(h.home)))
+        .collect();
+    let (works, from) = homes[0];
+    let to = homes
+        .iter()
+        .find_map(|&(h, c)| {
+            let w = i64::from(map.width);
+            let d = (i64::from(c) % w - i64::from(from) % w)
+                .abs()
+                .max((i64::from(c) / w - i64::from(from) / w).abs());
+            (h != works && d >= 3).then_some(c)
+        })
+        .expect("a home some cells off");
+    let cells = line(map.width, from, to);
+    let way = sim.allocate_id_for_tests();
+    let today = sim.now().day_index();
+    sim.land_mut_for_tests().ways.add(Way {
+        id: way,
+        begun: today,
+        segments: vec![Segment {
+            cells: cells[1..cells.len() - 1].to_vec(),
+            corridor_m: 4.0,
+            built_m: 4.0,
+            usable_m: 4.0,
+            surface: Surface::Cleared,
+            keeper: Keeper::Nobody,
+            kept: today,
+        }],
+        modes: WALK,
+        trips: 0.0,
+        trips_day: today,
+        rank: Rank::Lane,
+        track: None,
+    });
+    let main = sim
+        .with_ctx_for_tests(|pop, ctx| pop.begin_main_for_tests(ctx, works, to))
+        .expect("a main");
+    let m = sim.land().gas.mains[0].clone();
+    let need = f64::from(m.length_m) * 25.0;
+    let work = |sim: &mut Sim| {
+        sim.with_ctx_for_tests(|pop, ctx| pop.main_work_for_tests(ctx, works, main, 10_000.0));
+    };
+    // Marked out, and half laid, it is told nowhere.
+    assert!(laid_entries(&sim).is_empty());
+    set(&mut sim, works, iron, need / 2.0);
+    work(&mut sim);
+    assert!(!sim.land().gas.mains[0].whole());
+    assert!(laid_entries(&sim).is_empty());
+    // The rest laid, it is told once: the works' elder, its length from the works, and that
+    // homes along it can take gas, at its far end.
+    set(&mut sim, works, iron, need);
+    work(&mut sim);
+    assert!(sim.land().gas.mains[0].whole());
+    let told = laid_entries(&sim);
+    assert_eq!(told.len(), 1, "{told:?}");
+    let e = &told[0];
+    assert_eq!(e.number, f64::from(Conveyance::GasMain as u8));
+    let x = sim.people().household(works).expect("the works");
+    assert_eq!(e.settlement, x.settlement);
+    assert_eq!(e.people.len(), 1);
+    assert!(x.members.contains(&e.people[0]));
+    assert_eq!(
+        e.place,
+        Some(civ_agents::population::cell_centre(&map, to as usize))
+    );
+    let elder = sim.people().name_of(e.people[0]);
+    let words = sim.chronicle_words(e);
+    eprintln!("{words}");
+    assert_eq!(
+        words,
+        format!(
+            "{elder}'s household finished laying its gas main: it runs {:.0} m from its works, \
+             and homes along it can take gas.",
+            f64::from(m.length_m)
+        )
+    );
+    // More work on it, whole, tells nothing more; it saves and loads exactly, the entry with it.
+    work(&mut sim);
+    assert_eq!(laid_entries(&sim).len(), 1);
+    saves_alike(&mut sim);
+}
+
 #[test]
 fn a_home_along_a_main_connects_where_gas_light_costs_it_less_and_pays_by_the_meter() {
     use civ_agents::ledger::Channel;
@@ -561,6 +670,24 @@ fn a_home_along_a_main_connects_where_gas_light_costs_it_less_and_pays_by_the_me
     // A burner held whole, it is fitted at the consumer's home, lit, and paid for by the meter
     // in coal: four hours of a burner's gas at the coal a retort charges for it.
     set(&mut sim, works, burner, 1.0);
+    // A lamp held whole whose hour costs it less than gas light's, it keeps to its lamp (backlog
+    // E, coverage): knowing how to render tallow it puts a figure on its lamp's fuel, and an
+    // hour of the lamp's tallow costs it less than an hour of a burner's gas at the meter.
+    teach(&mut sim, consumer, "core:technique/lamps");
+    set(&mut sim, consumer, lamp, 1.0);
+    let tallow = index(&sim, "core:good/tallow");
+    let priced = sim.with_ctx_for_tests(|pop, ctx| pop.own_costs_for_tests(ctx, consumer));
+    let lamp_def = &sim.rules().catalog.goods[lamp];
+    let lamp_h = lamp_def.light.expect("a lamp").kg_per_hour
+        * priced[tallow].expect("it prices tallow, knowing how to render it");
+    let gas_h = 0.071 / 0.14 * coal_h;
+    assert!(
+        lamp_h < gas_h,
+        "a lamp's hour {lamp_h} against gas light's {gas_h}"
+    );
+    assert!(evening(&mut sim).is_none(), "it keeps to its lamp");
+    // Without the lamp it weighs gas against an hour of its work, as below.
+    set(&mut sim, consumer, lamp, 0.0);
     let works_coal = held(&sim, works, coal);
     let c = evening(&mut sim).expect("connected");
     assert_eq!(
@@ -741,12 +868,17 @@ fn a_works_begins_a_main_where_the_homes_along_it_repay_it_and_its_people_lay_it
     saves_alike(&mut sim);
 }
 
+/// The world of the street lamps' scenes: one whose first proposal at its review, with a taking
+/// unseen in the dark and lamps known, is streets lit (on generator 2's seed 3 it is a watch, an
+/// answer to the same taking, at every review of the day).
+const LAMPS_SEED: u64 = 8;
+
 #[test]
 fn a_taking_unseen_in_the_dark_puts_streets_lit_by_a_lamplighter_before_the_gathering() {
     use civ_agents::crime::{Incident, KnownAmount, Outcome};
     use civ_agents::polity::{IssueKind, LawStatus, PolicyKind};
     use civ_land::ways::{Keeper, Rank, Segment, Surface, WALK, Way};
-    let mut sim = world();
+    let mut sim = world_of(LAMPS_SEED);
     // The settlement's polity is founded at its first midnight.
     sim.advance_minutes(24 * 60).expect("advances");
     let (victim, _) = adult(&sim);
@@ -1044,7 +1176,7 @@ fn streets_lit_by_law(sim: &mut Sim) -> (usize, PermanentId, PermanentId, Perman
 
 #[test]
 fn the_lamplighter_lights_the_street_lamps_after_dark_and_where_they_burn_takers_are_seen() {
-    let mut sim = world();
+    let mut sim = world_of(LAMPS_SEED);
     let (pi, law, lamplighter, household) = streets_lit_by_law(&mut sim);
     let tallow = index(&sim, "core:good/tallow");
     let map = sim.map().clone();

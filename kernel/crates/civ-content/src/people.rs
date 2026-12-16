@@ -61,6 +61,8 @@ pub(crate) struct PeopleFile {
     /// How households come to know other places (M5a slice AM; content API 52).
     pub places: PlacesFile,
     pub moving: MovingFile,
+    /// Where a household that gives up goes (the giving-up brief, slice 1; content API 239).
+    pub giving_up: GivingUpFile,
     /// What founding a settlement is worth, and what a coalition must hold (M5a slice AO; content
     /// API 55).
     pub founding: FoundingFile,
@@ -87,6 +89,81 @@ pub(crate) struct PeopleFile {
     pub elections: ElectionsFile,
     /// How households borrow and lend food (M7d slice CA; content API 119).
     pub credit: CreditFile,
+    /// How households let spare floor and seek a room (ADR-0040; content API 212).
+    pub letting: LettingFile,
+    /// How long people take to climb to the storeys they live on (ADR-0042 §1; content API 214).
+    pub climbing: ClimbingFile,
+}
+
+/// How long people take to climb a storey by a stair (ADR-0042 §1; content API 214). See
+/// [`civ_agents::climb::ClimbParams`] for what each means.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ClimbingFile {
+    pub up_s_per_storey: f64,
+    pub down_s_per_storey: f64,
+}
+
+impl ClimbingFile {
+    fn params(&self) -> civ_agents::climb::ClimbParams {
+        civ_agents::climb::ClimbParams {
+            up_s_per_storey: self.up_s_per_storey,
+            down_s_per_storey: self.down_s_per_storey,
+        }
+    }
+
+    fn problems(&self, p: &mut Vec<String>) {
+        for (name, v) in [
+            ("climbing.up_s_per_storey", self.up_s_per_storey),
+            ("climbing.down_s_per_storey", self.down_s_per_storey),
+        ] {
+            if !(v.is_finite() && (0.0..=600.0).contains(&v)) {
+                p.push(format!("`{name}` must be between 0 and 600 (got {v})"));
+            }
+        }
+    }
+}
+
+/// How households let spare floor and seek a room (ADR-0040 §2; content API 212). See
+/// [`civ_agents::letting::LettingParams`] for what each means.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct LettingFile {
+    pub asking_rent_food_days_per_person_month: f64,
+    pub step: f64,
+    pub candidates: u32,
+}
+
+impl LettingFile {
+    fn params(&self) -> civ_agents::letting::LettingParams {
+        civ_agents::letting::LettingParams {
+            asking_rent_food_days_per_person_month: self.asking_rent_food_days_per_person_month,
+            step: self.step,
+            candidates: self.candidates,
+        }
+    }
+
+    fn problems(&self, p: &mut Vec<String>) {
+        for (name, v, lo, hi) in [
+            (
+                "letting.asking_rent_food_days_per_person_month",
+                self.asking_rent_food_days_per_person_month,
+                0.0,
+                365.0,
+            ),
+            ("letting.step", self.step, 0.0, 365.0),
+        ] {
+            if !(v.is_finite() && (lo..=hi).contains(&v)) {
+                p.push(format!("`{name}` must be between {lo} and {hi} (got {v})"));
+            }
+        }
+        if !(1..=64).contains(&self.candidates) {
+            p.push(format!(
+                "`letting.candidates` must be between 1 and 64 (got {})",
+                self.candidates
+            ));
+        }
+    }
 }
 
 /// How households borrow and lend food (M7d slice CA, ADR-0027 §2; content API 119). See
@@ -1241,6 +1318,11 @@ pub(crate) struct PlacesFile {
     /// Content API 59 (M5c slice AT): days over which what a household holds of the places its
     /// people work halves.
     pub use_half_life_days: f64,
+    /// Content API 241 (the unseen-neighbours brief, option (a)): how far a settlement's hearth
+    /// smoke is seen along a clear line of sight, the walker's eye and the smoke's top.
+    pub smoke_sight_m: f32,
+    pub eye_height_m: f32,
+    pub smoke_height_m: f32,
 }
 
 /// What moving to another settlement is worth to a household (M5a slice AN, ADR-0018 §5; content
@@ -1261,6 +1343,34 @@ pub(crate) struct MovingFile {
     pub w_raids: f64,
     /// Content API 139 (M8b slice CR, second part).
     pub w_walk: f64,
+}
+
+/// Where a household that gives up goes (the giving-up brief, slice 1; content API 239). See
+/// [`civ_agents::giving_up::GivingUpParams`] for what each means.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct GivingUpFile {
+    pub prior_fed: f64,
+    pub prior_weight: f64,
+    pub fed_half_life_days: f64,
+    pub told_share: f64,
+    pub stranger_access: f64,
+    pub viable_quantile: f64,
+    pub viable_coverage: f64,
+    pub survival_margin: f64,
+    pub plan_temperature: f64,
+    pub stayed_told_days: f64,
+    pub outlook_short: f64,
+    pub outlook_review_days: f64,
+    pub walk_hours_day: f64,
+    pub walking_age_years: f64,
+    pub collapse_depletion: f64,
+    pub outside_fed: f64,
+    pub outside_weight: f64,
+    pub w_support: f64,
+    pub w_safety: f64,
+    pub w_stake: f64,
+    pub carried_par: f64,
 }
 
 /// What founding a settlement of its own is worth to a household, and what a coalition must hold
@@ -1962,6 +2072,8 @@ pub(crate) struct MiddenFile {
     pub half_life_days: f64,
     pub load_kg: f64,
     pub spread_h_per_t: f64,
+    /// Kilograms of a heap or a tip sorted by hand in an hour (ADR-0044 §2; content API 221).
+    pub sort_kg_h: f64,
 }
 
 /// Taste in building, as authored: roof pitch in degrees, eaves and overhang in metres; and the
@@ -2100,10 +2212,24 @@ pub(crate) struct Firm {
     /// Content API 164 (M10a slice DT): hours of a works' shift from its bell, by daylight.
     #[serde(default = "shift_h")]
     pub shift_h: f64,
+    /// Content API 238 (bounded hiring): distinct farm employers a seeker of field work weighs
+    /// at a decision, and the most of them its contacts take.
+    #[serde(default = "hire_search")]
+    pub hire_search: u32,
+    #[serde(default = "hire_contacts")]
+    pub hire_contacts: u32,
 }
 
 fn shift_h() -> f64 {
     10.0
+}
+
+fn hire_search() -> u32 {
+    8
+}
+
+fn hire_contacts() -> u32 {
+    4
 }
 
 #[derive(Debug, Deserialize)]
@@ -2166,6 +2292,8 @@ pub(crate) struct Farm {
     pub field_m: f64,
     pub max_walk_minutes: f64,
     pub site_candidates: u32,
+    /// Content API 243: minutes to load and set down a load of sheaves carried home.
+    pub carry_load_min: f64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -2594,6 +2722,7 @@ impl PeopleFile {
                 field_m: self.farm.field_m,
                 max_walk_minutes: self.farm.max_walk_minutes,
                 site_candidates: self.farm.site_candidates,
+                carry_load_min: self.farm.carry_load_min,
             },
             build: BuildParams {
                 programs,
@@ -2695,6 +2824,8 @@ impl PeopleFile {
                 wage_max_change: self.firm.wage_max_change,
                 max_hire_hours: self.firm.max_hire_hours,
                 shift_h: self.firm.shift_h,
+                hire_search: self.firm.hire_search,
+                hire_contacts: self.firm.hire_contacts,
             },
             knowledge: KnowledgeParams {
                 founders,
@@ -2730,6 +2861,7 @@ impl PeopleFile {
                 half_life_days: self.midden.half_life_days,
                 load_kg: self.midden.load_kg,
                 spread_h_per_t: self.midden.spread_h_per_t,
+                sort_kg_h: self.midden.sort_kg_h,
             },
             ties: self.ties.params(),
             standing: civ_agents::standing::StandingParams {
@@ -2752,6 +2884,9 @@ impl PeopleFile {
                 seek_days: self.places.seek_days,
                 revisit_days: self.places.revisit_days,
                 use_half_life_days: self.places.use_half_life_days,
+                smoke_sight_m: self.places.smoke_sight_m,
+                eye_height_m: self.places.eye_height_m,
+                smoke_height_m: self.places.smoke_height_m,
             },
             moving: civ_agents::places::MovingParams {
                 w_kin: self.moving.w_kin,
@@ -2764,6 +2899,32 @@ impl PeopleFile {
                 w_sickness: self.moving.w_sickness,
                 w_raids: self.moving.w_raids,
                 w_walk: self.moving.w_walk,
+            },
+            giving_up: {
+                let g = &self.giving_up;
+                civ_agents::giving_up::GivingUpParams {
+                    prior_fed: g.prior_fed,
+                    prior_weight: g.prior_weight,
+                    fed_half_life_days: g.fed_half_life_days,
+                    told_share: g.told_share,
+                    stranger_access: g.stranger_access,
+                    viable_quantile: g.viable_quantile,
+                    viable_coverage: g.viable_coverage,
+                    survival_margin: g.survival_margin,
+                    plan_temperature: g.plan_temperature,
+                    stayed_told_days: g.stayed_told_days,
+                    outlook_short: g.outlook_short,
+                    outlook_review_days: g.outlook_review_days,
+                    walk_hours_day: g.walk_hours_day,
+                    walking_age_years: g.walking_age_years,
+                    collapse_depletion: g.collapse_depletion,
+                    outside_fed: g.outside_fed,
+                    outside_weight: g.outside_weight,
+                    w_support: g.w_support,
+                    w_safety: g.w_safety,
+                    w_stake: g.w_stake,
+                    carried_par: g.carried_par,
+                }
             },
             founding: civ_agents::places::FoundingParams {
                 cost: self.founding.cost,
@@ -2787,6 +2948,8 @@ impl PeopleFile {
             enclosures: self.enclosures.params(),
             elections: self.elections.params(),
             credit: self.credit.params(),
+            letting: self.letting.params(),
+            climbing: self.climbing.params(),
             relations: civ_agents::views::RelationsParams {
                 prior: self.relations.prior,
                 half_life_days: self.relations.half_life_days,
@@ -2836,11 +2999,32 @@ impl PeopleFile {
         self.enclosures.problems(&mut p);
         self.elections.problems(&mut p);
         self.credit.problems(&mut p);
+        self.letting.problems(&mut p);
+        self.climbing.problems(&mut p);
         if !(self.places.sight_m.is_finite() && (0.0..=10_000.0).contains(&self.places.sight_m)) {
             p.push(format!(
                 "`places.sight_m` must be between 0 and 10000 (got {})",
                 self.places.sight_m
             ));
+        }
+        for (key, v, lo, hi) in [
+            (
+                "places.smoke_sight_m",
+                self.places.smoke_sight_m,
+                0.0,
+                20_000.0,
+            ),
+            ("places.eye_height_m", self.places.eye_height_m, 0.0, 10.0),
+            (
+                "places.smoke_height_m",
+                self.places.smoke_height_m,
+                0.0,
+                200.0,
+            ),
+        ] {
+            if !(v.is_finite() && (lo..=hi).contains(&v)) {
+                p.push(format!("`{key}` must be between {lo} and {hi} (got {v})"));
+            }
         }
         if !(self.places.share_told.is_finite() && (0.0..=1.0).contains(&self.places.share_told)) {
             p.push(format!(
@@ -2886,6 +3070,64 @@ impl PeopleFile {
         ] {
             if !(v.is_finite() && (0.0..=100.0).contains(&v)) {
                 p.push(format!("`{key}` must be between 0 and 100 (got {v})"));
+            }
+        }
+        let g = &self.giving_up;
+        for (key, v, lo, hi) in [
+            ("giving_up.prior_fed", g.prior_fed, 0.0, 1.0),
+            ("giving_up.prior_weight", g.prior_weight, 0.01, 100.0),
+            (
+                "giving_up.fed_half_life_days",
+                g.fed_half_life_days,
+                1.0,
+                3650.0,
+            ),
+            ("giving_up.told_share", g.told_share, 0.0, 1.0),
+            ("giving_up.stranger_access", g.stranger_access, 0.0, 1.0),
+            ("giving_up.viable_quantile", g.viable_quantile, 0.01, 0.99),
+            ("giving_up.viable_coverage", g.viable_coverage, 0.0, 1.0),
+            ("giving_up.survival_margin", g.survival_margin, 0.0, 1.0),
+            (
+                "giving_up.plan_temperature",
+                g.plan_temperature,
+                0.001,
+                10.0,
+            ),
+            (
+                "giving_up.stayed_told_days",
+                g.stayed_told_days,
+                1.0,
+                3650.0,
+            ),
+            ("giving_up.outlook_short", g.outlook_short, 0.0, 1.0),
+            (
+                "giving_up.outlook_review_days",
+                g.outlook_review_days,
+                1.0,
+                365.0,
+            ),
+            ("giving_up.walk_hours_day", g.walk_hours_day, 0.5, 24.0),
+            (
+                "giving_up.walking_age_years",
+                g.walking_age_years,
+                0.0,
+                18.0,
+            ),
+            (
+                "giving_up.collapse_depletion",
+                g.collapse_depletion,
+                0.05,
+                1.0,
+            ),
+            ("giving_up.outside_fed", g.outside_fed, 0.0, 1.0),
+            ("giving_up.outside_weight", g.outside_weight, 0.01, 100.0),
+            ("giving_up.w_support", g.w_support, 0.0, 10.0),
+            ("giving_up.w_safety", g.w_safety, 0.0, 10.0),
+            ("giving_up.w_stake", g.w_stake, 0.0, 10.0),
+            ("giving_up.carried_par", g.carried_par, 0.5, 5.0),
+        ] {
+            if !(v.is_finite() && (lo..=hi).contains(&v)) {
+                p.push(format!("`{key}` must be between {lo} and {hi} (got {v})"));
             }
         }
         let f = &self.founding;
@@ -3064,6 +3306,7 @@ impl PeopleFile {
             ("midden.half_life_days", m.half_life_days, 0.0, 36_500.0),
             ("midden.load_kg", m.load_kg, 1.0, 200.0),
             ("midden.spread_h_per_t", m.spread_h_per_t, 0.0, 100.0),
+            ("midden.sort_kg_h", m.sort_kg_h, 1.0, 10_000.0),
         ] {
             if !(v.is_finite() && (lo..=hi).contains(&v)) {
                 p.push(format!("`{name}` must be between {lo} and {hi} (got {v})"));
@@ -3491,6 +3734,9 @@ impl PeopleFile {
         if f.site_candidates == 0 {
             p.push("`farm.site_candidates` must be at least 1".to_owned());
         }
+        if !(f.carry_load_min.is_finite() && (0.0..=60.0).contains(&f.carry_load_min)) {
+            p.push("`farm.carry_load_min` must be between 0 and 60 minutes".to_owned());
+        }
         unit("band.elder_chance", b.elder_chance, &mut p);
         unit("band.young_adult_chance", b.young_adult_chance, &mut p);
         positive("band.birth_spacing_months", b.birth_spacing_months, &mut p);
@@ -3547,6 +3793,18 @@ impl PeopleFile {
             p.push(format!(
                 "`firm.shift_h` must be between 1 and 16 (got {})",
                 self.firm.shift_h
+            ));
+        }
+        if !(1..=64).contains(&self.firm.hire_search) {
+            p.push(format!(
+                "`firm.hire_search` must be between 1 and 64 (got {})",
+                self.firm.hire_search
+            ));
+        }
+        if self.firm.hire_contacts > self.firm.hire_search {
+            p.push(format!(
+                "`firm.hire_contacts` must be at most `firm.hire_search` (got {} of {})",
+                self.firm.hire_contacts, self.firm.hire_search
             ));
         }
         let m = &self.mortality;

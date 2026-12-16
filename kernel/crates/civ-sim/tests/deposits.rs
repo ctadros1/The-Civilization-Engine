@@ -566,3 +566,173 @@ fn a_household_builds_an_oven_of_clay_it_digs_and_bakes_in_it() {
         ovens(&sim)
     );
 }
+
+/// Kilograms taken from deposit `id` so far.
+fn taken(sim: &Sim, id: civ_core::PermanentId) -> f64 {
+    sim.land()
+        .deposits
+        .iter()
+        .find(|d| d.id == id)
+        .map_or(0.0, |d| d.taken_kg)
+}
+
+/// A save and a load of `sim`, in a temporary directory.
+fn saved_and_loaded(sim: &mut Sim) -> Sim {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let saves = SaveDir::create(dir.path().join("saves"), civ_schema::SAVE_EXTENSION).expect("dir");
+    let saved = persist::save(sim, &saves, SaveKind::Manual, "removed").expect("saves");
+    persist::load(&saved.path, content()).expect("loads")
+}
+
+/// The observer's removal of a deposit (ADR-0010 §1, amended 2026-12-03; the remove-deposit
+/// brief §5): a village digging clay it knows has what is left taken out of the ground mid-dig.
+/// The body stays, its pit yields nothing more and nobody sets out to dig it again; the chronicle
+/// tells it with the kilograms as one recorded influence; taken plus removed plus left is still
+/// what it began with; and a save and load in between is exact. Removing it again, or removing
+/// what is not a deposit, is refused.
+#[test]
+fn the_observer_takes_a_dug_clay_body_out_of_the_ground_and_its_pit_yields_no_more() {
+    let mut sim = world(3);
+    let (settlement, name, hearth) = {
+        let s = sim.land().settlements.first().expect("a settlement");
+        (s.id, s.name.clone(), s.hearth_m)
+    };
+    let clay = sim
+        .place_deposit((hearth.0 + 30.0, hearth.1), "core:good/clay", 8.0, true)
+        .expect("laid down");
+    let goods = &content().catalog.goods;
+    let grain = goods
+        .iter()
+        .position(|g| g.id == "core:good/grain")
+        .expect("grain");
+    for (_, h) in sim.people_mut_for_tests().households.iter_mut() {
+        h.stores[grain] += 2_000.0;
+    }
+    let at_the_clay = |sim: &Sim| {
+        sim.people()
+            .people
+            .iter()
+            .filter(|(_, p)| matches!(p.act.target, Target::Deposit(d) if d == clay))
+            .count()
+    };
+    // Hour by hour until the village knows the clay and has dug some of it.
+    for _ in 0..120 * 24 {
+        sim.advance_minutes(60).expect("advances");
+        if taken(&sim, clay) > 0.0 {
+            break;
+        }
+    }
+    assert!(taken(&sim, clay) > 0.0, "the clay is being dug");
+    assert!(
+        sim.people()
+            .deposits_known
+            .iter()
+            .any(|k| k.settlement == settlement && k.deposit == clay),
+        "the village knows it"
+    );
+    assert!(
+        sim.land()
+            .earthworks
+            .iter()
+            .any(|w| w.kind == civ_land::earth::EarthKind::Pit && w.deposit == Some(clay)),
+        "a pit is open on it"
+    );
+    let before = *sim
+        .land()
+        .deposits
+        .iter()
+        .find(|d| d.id == clay)
+        .expect("the clay");
+    let left = before.left_kg();
+    assert!(left > 0.0);
+
+    // The observer takes what is left out of the ground.
+    let record = sim.remove_deposit(clay).expect("removed");
+    let after = *sim
+        .land()
+        .deposits
+        .iter()
+        .find(|d| d.id == clay)
+        .expect("the body stays");
+    assert_eq!(after.left_kg(), 0.0, "nothing is left");
+    assert_eq!(after.removed_kg, left, "what was left is what was removed");
+    assert_eq!(after.taken_kg, before.taken_kg);
+    let whole = after.taken_kg + after.removed_kg + after.left_kg();
+    assert!(
+        (whole - after.body.initial_kg).abs() < 1e-6 * after.body.initial_kg,
+        "taken plus removed plus left is what it began with: {whole} vs {}",
+        after.body.initial_kg
+    );
+    // What the village knows of it stays: only what is left in it changed.
+    assert!(
+        sim.people()
+            .deposits_known
+            .iter()
+            .any(|k| k.settlement == settlement && k.deposit == clay)
+    );
+    // One recorded influence, and the chronicle tells it with the kilograms.
+    let influence = sim
+        .people()
+        .influences
+        .list
+        .iter()
+        .find(|i| i.id == record)
+        .expect("the influence is recorded");
+    assert_eq!(
+        influence.kind,
+        civ_agents::influence::InfluenceKind::DepositRemoved
+    );
+    assert_eq!(influence.target, clay);
+    assert_eq!(f64::from(influence.subject), left.round());
+    let entry = sim
+        .people()
+        .chronicle
+        .iter()
+        .find(|e| e.kind == ChronicleKind::DepositRemoved)
+        .expect("the chronicle tells it");
+    assert_eq!(entry.number, f64::from(record), "it carries the influence");
+    assert_eq!(entry.settlement, Some(settlement));
+    let words = civ_agents::history::plain(&civ_agents::history::render(entry, &|_| String::new()));
+    assert_eq!(
+        words,
+        format!("The observer took the {left:.0} kg of clay left near {name} out of the ground.")
+    );
+    // Removing it again, or removing what is not a deposit, is refused and changes nothing.
+    let chronicled = sim.people().chronicle.len();
+    let err = sim.remove_deposit(clay).expect_err("already empty");
+    assert!(err.contains("nothing left"), "{err}");
+    let err = sim.remove_deposit(settlement).expect_err("not a deposit");
+    assert!(err.contains("no deposit"), "{err}");
+    assert_eq!(sim.people().chronicle.len(), chronicled);
+    assert_eq!(
+        sim.land().deposits.iter().find(|d| d.id == clay),
+        Some(&after)
+    );
+
+    // A save and a load in between are exact: every section saves again to the same bytes.
+    let mut loaded = saved_and_loaded(&mut sim);
+    for (a, b) in persist::encode_sections(&sim)
+        .iter()
+        .zip(persist::encode_sections(&loaded))
+    {
+        assert_eq!(a.bytes, b.bytes, "section {}", a.tag);
+    }
+    assert_eq!(loaded.land().deposits, sim.land().deposits);
+
+    // The pit's next days yield nothing more, in the world and in the one loaded, and after the
+    // first day nobody sets out for the clay again.
+    for day in 0..5 {
+        sim.advance_minutes(24 * 60).expect("advances");
+        loaded.advance_minutes(24 * 60).expect("advances");
+        for s in [&sim, &loaded] {
+            assert_eq!(
+                taken(s, clay),
+                before.taken_kg,
+                "day {day}: nothing more is dug"
+            );
+            if day > 0 {
+                assert_eq!(at_the_clay(s), 0, "day {day}: nobody goes to dig it");
+            }
+        }
+    }
+}

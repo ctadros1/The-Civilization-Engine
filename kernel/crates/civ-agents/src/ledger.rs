@@ -90,11 +90,19 @@ pub enum Channel {
     /// Notes presented at their issuer's door and the good they are redeemed in (M10d slice EH;
     /// brief m10-money §9).
     Redeemed = 33,
+    /// What a household pays a station for the current its home was served, by the meter (M11a,
+    /// fifth part; ADR-0036 §6).
+    Wire = 34,
+    /// What a household pays an office for a telegram it hands in (M11c; ADR-0036 §8).
+    Telegraph = 35,
+    /// What a household on a refuse round pays its keeper for a call, in food (M11f, third part;
+    /// ADR-0038 §4).
+    Refuse = 36,
 }
 
 impl Channel {
     /// Every channel, in code order.
-    pub const ALL: [Channel; 33] = [
+    pub const ALL: [Channel; 36] = [
         Channel::Gift,
         Channel::Share,
         Channel::Allocation,
@@ -128,6 +136,9 @@ impl Channel {
         Channel::Fee,
         Channel::Custody,
         Channel::Redeemed,
+        Channel::Wire,
+        Channel::Telegraph,
+        Channel::Refuse,
     ];
 
     /// The channel with this code.
@@ -171,6 +182,9 @@ impl Channel {
             Channel::Fee => "fee for care",
             Channel::Custody => "kept for another",
             Channel::Redeemed => "redeemed",
+            Channel::Wire => "current by the meter",
+            Channel::Telegraph => "telegram",
+            Channel::Refuse => "refuse round fee",
         }
     }
 }
@@ -245,6 +259,33 @@ impl Transfers {
             .copied()
             .unwrap_or(0.0)
     }
+}
+
+/// What the harvest's margins gave since the counters began (§8 18, first): reaping hired and
+/// grain gleaned, for the dashboard's report. Counters for reports, not world state, never saved;
+/// no decision reads them.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Margins {
+    /// Times a hired reaper was paid for a session on another household's field.
+    pub reapings: u32,
+    /// Hours of a capable adult's reaping those sessions gave.
+    pub reaped_h: f64,
+    /// What they were paid, kilograms of the crops' grain.
+    pub reaped_paid_kg: f64,
+    /// Grain gleaned, kilograms, by those who could earn the harvest wage (§8 17, fourth, slice
+    /// 2: of an age to work for hire) and by the others.
+    pub gleaned_able_kg: f64,
+    pub gleaned_other_kg: f64,
+    /// Hours of a capable adult's work carrying sheaves home took (own and hired: the loads'
+    /// walks and loading), and the grain carried, kilograms (the owner's choice of 2026-11-30).
+    pub carried_h: f64,
+    pub carried_kg: f64,
+    /// Grain lost in sheaves left lying at the field, kilograms.
+    pub sheaves_lost_kg: f64,
+    /// Hours of a capable adult's field work given, by task in [`civ_land::FieldTask::ALL`]'s
+    /// order (own and hired): what sessions gave, which may pass what the task took (carrying's
+    /// took `carried_h`).
+    pub field_h: [f64; 7],
 }
 
 #[cfg(test)]

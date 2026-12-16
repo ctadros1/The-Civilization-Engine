@@ -81,6 +81,10 @@ pub struct Facts {
     /// Points they find in an evening at the hearth while an election they stand in runs, to
     /// tell that they stand and where (M7a slice BP, ADR-0024 §4); 0 when they stand in none.
     pub campaign: f64,
+    /// Points rain takes today from company at their settlement's hearth (§8 36, twenty-sixth):
+    /// sitting, a petition or a poll there, as from a gathering there (M8d slice DC's
+    /// `wet_attend`, already in [`Self::gathering`]'s points); 0 on a dry day or under a hall.
+    pub hearth_rain: f64,
     /// The round of the watch they keep, if they keep one and may walk it now (M4b slice AC).
     pub watch: Option<WatchFacts>,
     /// The round of the street lamps they light, if their polity names them its lamplighter and
@@ -108,6 +112,9 @@ pub struct Facts {
     /// The cart their household is making at its door, if any (M8b slice CP, third part): as a
     /// boat's, its place the door.
     pub cart: Option<BoatFacts>,
+    /// A boat or cart of their household standing away from home that they could fetch home
+    /// today, if any (backlog D, ninth item).
+    pub fetch_vehicle: Option<VehicleFetch>,
     /// The passing place their household is making on its carts' way, if any (M8b slice CQ,
     /// second part): as a boat's, its place the stretch it widens.
     pub way: Option<WayFacts>,
@@ -278,6 +285,24 @@ pub struct BoatFacts {
     pub left_h: f64,
     pub saves_per_hour: f64,
     pub full: bool,
+}
+
+/// A made boat or cart of someone's household that stands away from home (backlog D, ninth
+/// item): one an heir in another settlement took from a household that is no more, or one left
+/// where a trip could not bring it back. Where it stands; the bank near home it would be paddled
+/// to, or none for a cart, pulled to the door (`door`, the household's home); the minutes its trip
+/// takes, on foot there and with it back; and what it is worth to the household in hours.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct VehicleFetch {
+    pub vehicle: PermanentId,
+    pub at: (f32, f32),
+    pub bank: Option<u32>,
+    pub door: (f32, f32),
+    pub trip_min: f64,
+    pub worth_h: f64,
+    /// A motor cart's fuel for the drive home, hours at the household's own cost of it (backlog
+    /// D, ninth item's "Not yet"); 0 for a boat or a cart pulled.
+    pub fuel_h: f64,
 }
 
 /// A passing place someone's household is making, or one their polity is clearing under a law
@@ -460,7 +485,10 @@ pub struct PatchOption {
     /// For a material: kilograms of it the tools the household lacks are made of, beyond what
     /// it holds.
     pub tool_need_kg: f64,
-    /// For a material: whether work waits on the tool it is for.
+    /// For a fuel: kilograms of it the materials of the tools the household lacks are made of
+    /// (wood for their charcoal), beyond what its hearth keeps (M11d, sixth part).
+    pub fuel_tool_kg: f64,
+    /// For a material or fuel: whether work waits on the tool it is for.
     pub tool_blocked: bool,
     /// Where to stand, metres.
     pub at: (f32, f32),
@@ -469,7 +497,31 @@ pub struct PatchOption {
     /// For digging: a ride out to the pit on a line's train, where it is quicker for its fare
     /// than walking there (M10b slice DX, fourth part).
     pub by_ride: Option<RideLegs>,
+    /// For digging where the settlement knows no body of the good within reach: a walk to look
+    /// for one over the kind of ground it lies in, out to `at` and on ([`ProspectWalk`]; M11d;
+    /// ADR-0010 §1: a body is found when a route passes near it). Nothing is dug.
+    pub prospect: Option<ProspectWalk>,
+    /// For picking: `at` is a heap or a tip sorted over, not a patch (ADR-0044 §2); a session
+    /// sorts only as long as what the household wants of the good calls for.
+    pub picks: bool,
 }
+
+/// A walk to look for a body (M11d): from `at` across to `across` and home, `loop_min` the
+/// minutes of the whole loop; `fresh` the share of the reachable ground of the right kind its
+/// settlement has not yet looked over, to which its hope is held (ADR-0043 §3).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ProspectWalk {
+    pub across: (f32, f32),
+    pub loop_min: f64,
+    pub fresh: f64,
+}
+
+/// What a walk over the right ground to look for a body is worth, in loads of what the household
+/// is short of (M11d): a body found gives many loads, and a day's walk finds one with well under
+/// certainty, so about one load's worth together, while none of the ground has been looked over;
+/// it falls with the share looked over (ADR-0043 §3). A tuning value, logged as a nudge (plan
+/// §9): the research gives no figure for how often prospecting found an outcrop.
+pub const PROSPECT_HOPE: f64 = 1.0;
 
 /// A ride out on a line's train (M10b slice DX, fourth part): the station to walk to, and the
 /// line's end cell to ride to.
@@ -536,6 +588,9 @@ pub struct GiverOption {
     pub at: (f32, f32),
     /// Food energy it would give, kcal.
     pub kcal: f64,
+    /// Fuel it would give a household whose food waits on a fire, kilograms of the first fuel
+    /// by heat.
+    pub fuel_kg: f64,
 }
 
 /// Another settlement's hearth someone could visit (M5a slice AM): which, where, the walk one
@@ -550,6 +605,9 @@ pub struct VisitOption {
     pub walk_min: f64,
     /// Points: kin there, those they know there, and the hope of meeting someone.
     pub points: f64,
+    /// Points rain takes today from company at its hearth (§8 36, twenty-sixth): 0 on a dry day
+    /// or under a hall of its polity.
+    pub rain: f64,
 }
 
 /// A household whose store someone could take from (M4b slice AA, ADR-0015 §2), with what
@@ -596,6 +654,9 @@ pub struct TradeOption {
     /// The way by the household's cart, when it goes by cart (M8b slice CP); `walk_min` is then
     /// half the travel there and back.
     pub by_cart: Option<CartLegs>,
+    /// The way by a road line's motor cart, out and back, when it rides (M11b, third part);
+    /// `walk_min` is then half the travel there and back.
+    pub by_ride: Option<crate::population::RoadRide>,
 }
 
 /// A trip's handling by cart (M8b slice CP): the minutes its load takes to load at the seller's
@@ -636,12 +697,14 @@ pub enum TradeWorth {
 /// The longest a hand goes ahead of a works' bell to wait for it, minutes (a design prior).
 const BELL_EARLY_MIN: f64 = 60.0;
 
-/// Paid work at a workshop of another household (slice J): where, for how long, and what the
-/// pay brings the worker's household.
+/// Paid work at a workshop of another household (slice J), or reaping another household's field
+/// for hire (§8 17, fourth): where, for how long, and what the pay brings the worker's household.
 #[derive(Clone, Copy, Debug)]
 pub struct JobOption {
-    /// The workshop.
+    /// The workshop; for reaping, the household whose field it is.
     pub firm: PermanentId,
+    /// For reaping for hire, the field reaped (the work is then the field's, not a workshop's).
+    pub field: Option<PermanentId>,
     /// One-way walk to it, minutes.
     pub walk_min: f64,
     /// Where it is, metres.
@@ -1051,16 +1114,33 @@ pub fn candidates(
     // Work left out only because another member has the tools for it.
     let mut busy: Vec<u16> = Vec::new();
     // Make activities wait until the tools work waits on are known: food recipes first, then the
-    // ones that make tools.
-    let mut order: Vec<usize> = (0..defs.len())
-        .filter(|&i| defs[i].behavior != Behavior::Make)
-        .collect();
-    order.extend(
-        (0..defs.len()).filter(|&i| defs[i].behavior == Behavior::Make && !(shop.makes_tool)(i)),
-    );
-    order.extend(
-        (0..defs.len()).filter(|&i| defs[i].behavior == Behavior::Make && (shop.makes_tool)(i)),
-    );
+    // ones that make tools. Sorted in one pass over the activities, each asked once, into room
+    // for them all (an exact cut, ADR-0028 §1: three passes, two asks of each make activity and
+    // the growing of the list were 4 % of a village's day).
+    let mut order: Vec<usize> = Vec::with_capacity(defs.len());
+    let mut makes: Vec<(usize, bool)> = Vec::with_capacity(defs.len());
+    for (i, d) in defs.iter().enumerate() {
+        if d.behavior != Behavior::Make {
+            order.push(i);
+        } else {
+            makes.push((i, (shop.makes_tool)(i)));
+        }
+    }
+    order.extend(makes.iter().filter(|m| !m.1).map(|m| m.0));
+    order.extend(makes.iter().filter(|m| m.1).map(|m| m.0));
+    debug_assert_eq!(order, {
+        let mut slow: Vec<usize> = (0..defs.len())
+            .filter(|&i| defs[i].behavior != Behavior::Make)
+            .collect();
+        slow.extend(
+            (0..defs.len())
+                .filter(|&i| defs[i].behavior == Behavior::Make && !(shop.makes_tool)(i)),
+        );
+        slow.extend(
+            (0..defs.len()).filter(|&i| defs[i].behavior == Behavior::Make && (shop.makes_tool)(i)),
+        );
+        slow
+    });
     for i in order {
         let def = &defs[i];
         let id = i as u16;
@@ -1260,8 +1340,12 @@ pub fn candidates(
                     excluded.push((id, Reason::Unreachable));
                     continue;
                 }
-                let mut short =
-                    (1.0 - f.water_days / f.water_target_days.max(1e-6)).clamp(0.0, 1.0);
+                // Water that will not last the day counts twice over, as fuel does: a dry home by
+                // noon is not put off for the fields until dusk as a thin store is (a tuning
+                // value; smoke's water check on ria_coast seed 5).
+                let mut short = (1.0 - f.water_days / f.water_target_days.max(1e-6))
+                    .clamp(0.0, 1.0)
+                    + (1.0 - f.water_days).clamp(0.0, 1.0);
                 // No water is fetched in the dark: late in the day, what is at home must last
                 // until morning, through the first meal and the trip to the water at first light.
                 // In the last of the light it counts as a full shortage; once the light left would
@@ -1272,7 +1356,7 @@ pub fn candidates(
                     if f.daylight_left_min < trip + f64::from(limits.meal_min) {
                         short = (w.w_hunger * w.max_hunger_drive + w.w_water) / w.w_water.max(1e-6);
                     } else if f.daylight_left_min < LAST_WATER_BEFORE_DARK_MIN {
-                        short = 1.0;
+                        short = short.max(1.0);
                     }
                 }
                 term(&mut terms, Reason::WaterShortage, w.w_water * short);
@@ -1290,13 +1374,60 @@ pub fn candidates(
                 let target = water.well.map_or(Target::Water(water.cell), Target::Well);
                 out.push(finish(id, target, terms, steps));
             }
-            // Digging is gathering at a deposit (M3b slice Q).
-            Behavior::Gather | Behavior::Dig => {
+            // Digging is gathering at a deposit (M3b slice Q), and picking gathering at a heap or a
+            // tip (ADR-0044 §2).
+            Behavior::Gather | Behavior::Dig | Behavior::Pick => {
                 let Some(patch) = best_patch(i) else {
-                    excluded.push((id, Reason::NoPlace));
+                    // Picking is weighed only where something wanted lies to be picked: no part of
+                    // anyone else's choice, not even a reason it was left out.
+                    if def.behavior != Behavior::Pick {
+                        excluded.push((id, Reason::NoPlace));
+                    }
                     continue;
                 };
                 let walk = patch.walk_min;
+                // A walk to look for a body nobody here knows of (M11d): out, across and home, in
+                // daylight, worth what a found body would bring toward the tools it is for, as
+                // far as such a walk is believed to find one.
+                if let Some(ProspectWalk {
+                    across,
+                    loop_min: out_and_home,
+                    fresh,
+                }) = patch.prospect
+                {
+                    if def.daylight_only && light < out_and_home + 20.0 {
+                        excluded.push((id, Reason::NotInDark));
+                        continue;
+                    }
+                    if patch.tool_need_kg <= 0.0 {
+                        excluded.push((id, Reason::NotNeeded));
+                        continue;
+                    }
+                    let scale = patch.tool_need_kg.min(limits.carry_kg);
+                    // As far as the ground is fresh: where they have looked they found nothing.
+                    let found = scale / (scale + scale / 2.0).max(1e-6) * fresh.clamp(0.0, 1.0);
+                    term(&mut terms, Reason::Tools, w.w_tools * found * PROSPECT_HOPE);
+                    if patch.tool_blocked {
+                        term(
+                            &mut terms,
+                            Reason::Deadline,
+                            w.w_deadline * found * PROSPECT_HOPE,
+                        );
+                    }
+                    // Only walking: nothing is dug.
+                    term(
+                        &mut terms,
+                        Reason::Walking,
+                        -w.w_walk_hour * out_and_home / 60.0,
+                    );
+                    let steps = vec![
+                        Step::Walk { to: patch.at },
+                        Step::Walk { to: across },
+                        Step::Walk { to: f.home },
+                    ];
+                    out.push(finish(id, Target::None, terms, steps));
+                    continue;
+                }
                 // How long daylight allows, after the walk there and back.
                 let room = if def.daylight_only {
                     light - 2.0 * walk - 20.0
@@ -1307,15 +1438,31 @@ pub fn candidates(
                     excluded.push((id, Reason::NotInDark));
                     continue;
                 }
-                // Work until a load is full, or as long as daylight and the authored range allow.
+                // Work until a load is full, or as long as daylight and the authored range allow;
+                // picking, until what is wanted of the good is (ADR-0044 §2).
                 let pace = f.capacity * def.rate;
-                let fill = limits.carry_kg / (patch.kg_per_hour * pace).max(1e-9) * 60.0;
+                let load = if patch.picks {
+                    (patch.need_kg + patch.tool_need_kg).clamp(1e-3, limits.carry_kg)
+                } else {
+                    limits.carry_kg
+                };
+                let fill = load / (patch.kg_per_hour * pace).max(1e-9) * 60.0;
                 let minutes = room
                     .min(f64::from(def.max_minutes))
                     .min(fill.max(f64::from(def.min_minutes)))
                     .max(1.0);
                 let hours = minutes / 60.0;
-                let kg = (patch.kg_per_hour * hours * pace).min(limits.carry_kg);
+                let kg = (patch.kg_per_hour * hours * pace).min(load);
+                // A load is worth what it brings toward what is still needed: two thirds for a
+                // full one, or for one that brings all that is still missing.
+                let toward = |need: f64| {
+                    if need <= 0.0 {
+                        return 0.0;
+                    }
+                    let useful = kg.min(need);
+                    let scale = need.min(limits.carry_kg);
+                    useful / (useful + scale / 2.0).max(1e-6)
+                };
                 // A trip's worth saturates with what it brings (a response curve, research
                 // 01-09 §4.3): a haul of `trip_half_worth_days` of the household's need is worth
                 // half. Beyond any shortage, more of a good is worth less the more of that good
@@ -1352,7 +1499,11 @@ pub fn candidates(
                         let heat = kg * patch.fuel_ratio;
                         let worth = heat / (heat + half);
                         let target = f.fuel_target_days.max(1e-6);
-                        let short = (1.0 - f.fuel_days / target).clamp(0.0, 1.0);
+                        // Fuel that will not last the day counts twice over: a cold hearth
+                        // tonight is not put off for the fields as a thin stock is (a tuning
+                        // value).
+                        let short = (1.0 - f.fuel_days / target).clamp(0.0, 1.0)
+                            + (1.0 - f.fuel_days).clamp(0.0, 1.0);
                         let room = target / (target + patch.stored_days.max(0.0));
                         term(&mut terms, Reason::FuelShortage, w.w_fuel * short * worth);
                         term(&mut terms, Reason::UsefulWork, w.w_work * worth * room);
@@ -1360,22 +1511,21 @@ pub fn candidates(
                             // Food that needs cooking, and nothing to cook it on.
                             term(&mut terms, Reason::Hunger, w.w_hunger * f.hunger * worth);
                         }
+                        // And toward what a tool's materials are made of beyond the hearth's
+                        // (wood for its charcoal), as a material is (M11d, sixth part).
+                        let tools = toward(patch.fuel_tool_kg);
+                        if tools > 0.0 {
+                            term(&mut terms, Reason::Tools, w.w_tools * tools);
+                            if patch.tool_blocked {
+                                term(&mut terms, Reason::Deadline, w.w_deadline * tools);
+                            }
+                        }
                     }
                     GoodUse::Material | GoodUse::Tool | GoodUse::Store => {
                         if patch.need_kg <= 0.0 && patch.tool_need_kg <= 0.0 {
                             excluded.push((id, Reason::NotNeeded));
                             continue;
                         }
-                        // A load is worth what it brings toward what is still needed: two thirds
-                        // for a full one, or for one that brings all that is still missing.
-                        let toward = |need: f64| {
-                            if need <= 0.0 {
-                                return 0.0;
-                            }
-                            let useful = kg.min(need);
-                            let scale = need.min(limits.carry_kg);
-                            useful / (useful + scale / 2.0).max(1e-6)
-                        };
                         let (build, tools) = (toward(patch.need_kg), toward(patch.tool_need_kg));
                         term(&mut terms, Reason::Shelter, w.w_shelter * build);
                         term(
@@ -1419,9 +1569,13 @@ pub fn candidates(
                         Step::Deposit,
                     ],
                 };
-                let target = patch
-                    .deposit
-                    .map_or(Target::Patch(patch.patch), Target::Deposit);
+                let target = if patch.picks {
+                    Target::None
+                } else {
+                    patch
+                        .deposit
+                        .map_or(Target::Patch(patch.patch), Target::Deposit)
+                };
                 out.push(finish(id, target, terms, steps));
             }
             Behavior::Farm => {
@@ -1484,8 +1638,16 @@ pub fn candidates(
                     Reason::Effort,
                     -w.w_effort * (def.par - 1.0).max(0.0) * hours * f.sleep_pressure,
                 );
+                // A session sized to finish the task is rounded up to the whole minute that
+                // finishes it: rounded to the nearest, it fell up to half a minute short, and the
+                // sliver left was never come back to (plan §8 36, thirtieth (a)).
+                let whole = if minutes >= needed {
+                    minutes.ceil()
+                } else {
+                    minutes.round()
+                };
                 let work = Step::Work {
-                    minutes: minutes.round().max(1.0) as u32,
+                    minutes: whole.max(1.0) as u32,
                 };
                 let steps = if field.at_home {
                     let mut steps = walk_home_first(f);
@@ -1572,7 +1734,9 @@ pub fn candidates(
                 // need-based help between households, no debt kept).
                 let target = f.food_target_days.max(1e-6);
                 let short = (1.0 - f.food_days / target).clamp(0.0, 1.0);
-                if short <= 0.0 {
+                // A household whose food waits on a fire it has nothing to light is in need
+                // however much of that food it holds.
+                if short <= 0.0 && !f.food_needs_fire {
                     excluded.push((id, Reason::NotShort));
                     continue;
                 }
@@ -1589,6 +1753,19 @@ pub fn candidates(
                 term(&mut terms, Reason::FoodShortage, w.w_food * short * worth);
                 if !f.has_food {
                     term(&mut terms, Reason::Hunger, w.w_hunger * f.hunger * worth);
+                }
+                // Fuel asked for as fuel fetched is weighed: toward the hearth's days of it, and
+                // toward a meal when the food at home waits on the fire.
+                if giver.fuel_kg > 0.0 {
+                    let half = w.trip_half_worth_days * f.household_fuel_day.max(0.1);
+                    let worth = giver.fuel_kg / (giver.fuel_kg + half);
+                    let target = f.fuel_target_days.max(1e-6);
+                    let short = (1.0 - f.fuel_days / target).clamp(0.0, 1.0)
+                        + (1.0 - f.fuel_days).clamp(0.0, 1.0);
+                    term(&mut terms, Reason::FuelShortage, w.w_fuel * short * worth);
+                    if f.food_needs_fire {
+                        term(&mut terms, Reason::Hunger, w.w_hunger * f.hunger * worth);
+                    }
                 }
                 term(
                     &mut terms,
@@ -1657,6 +1834,40 @@ pub fn candidates(
                 // by a report, from a seller in another settlement (M5b slice AP, ADR-0019 §2):
                 // reached in daylight, home within the day.
                 let fetching = def.behavior == Behavior::Fetch;
+                // Or their own boat or cart, standing away from home (backlog D, ninth item):
+                // walked to and paddled or pulled home within the day's light, worth what it is
+                // to the household against the trip, an option beside any purchase.
+                let mut fetches = false;
+                if fetching
+                    && let Some(v) = f.fetch_vehicle
+                    && v.trip_min / 2.0 <= f64::from(def.max_walk_minutes)
+                    && f.daylight_left_min >= v.trip_min
+                {
+                    fetches = true;
+                    let mut terms = Vec::new();
+                    let reason = if v.bank.is_some() {
+                        Reason::Boat
+                    } else {
+                        Reason::Cart
+                    };
+                    term(&mut terms, reason, w.w_walk_hour * v.worth_h);
+                    // A motor cart's fuel is paid for as its trip is, at the household's own cost
+                    // (M11b, second part).
+                    term(
+                        &mut terms,
+                        Reason::Walking,
+                        -w.w_walk_hour * (v.trip_min / 60.0 + v.fuel_h),
+                    );
+                    let steps = match v.bank {
+                        Some(bank) => vec![
+                            Step::Walk { to: v.at },
+                            Step::Paddle { to: bank },
+                            Step::Walk { to: f.home },
+                        ],
+                        None => vec![Step::Walk { to: v.at }, Step::Haul { to: v.door }],
+                    };
+                    out.push(finish(id, Target::Boat(v.vehicle), terms, steps));
+                }
                 let found = if fetching {
                     fetch()
                 } else {
@@ -1665,16 +1876,22 @@ pub fn candidates(
                 let t = match found {
                     Ok(t) => t,
                     Err(why) => {
-                        excluded.push((id, why));
+                        if !fetches {
+                            excluded.push((id, why));
+                        }
                         continue;
                     }
                 };
                 if t.walk_min > f64::from(def.max_walk_minutes) {
-                    excluded.push((id, Reason::Unreachable));
+                    if !fetches {
+                        excluded.push((id, Reason::Unreachable));
+                    }
                     continue;
                 }
                 if fetching && f.daylight_left_min < t.walk_min {
-                    excluded.push((id, Reason::NotInDark));
+                    if !fetches {
+                        excluded.push((id, Reason::NotInDark));
+                    }
                     continue;
                 }
                 match t.worth {
@@ -1754,7 +1971,22 @@ pub fn candidates(
                                 unload: true,
                             },
                         ],
-                        None => vec![Step::Walk { to: t.at }, work, Step::Walk { to: f.home }],
+                        None => match t.by_ride {
+                            // To the station, out on the motor cart, to the door; back to the
+                            // far end, home on the cart, and home.
+                            Some(r) => vec![
+                                Step::Walk { to: r.station },
+                                Step::Ride { to: r.out_to },
+                                Step::Walk { to: t.at },
+                                work,
+                                Step::Walk { to: r.end_at },
+                                Step::Ride { to: r.back_to },
+                                Step::Walk { to: f.home },
+                            ],
+                            None => {
+                                vec![Step::Walk { to: t.at }, work, Step::Walk { to: f.home }]
+                            }
+                        },
                     },
                 };
                 let target = if t.firm {
@@ -1843,7 +2075,8 @@ pub fn candidates(
                     minutes: minutes.round().max(1.0) as u32,
                 });
                 steps.push(Step::Walk { to: f.home });
-                out.push(finish(id, Target::Firm(j.firm), terms, steps));
+                let target = j.field.map_or(Target::Firm(j.firm), Target::Field);
+                out.push(finish(id, target, terms, steps));
             }
             Behavior::Try => {
                 // Spare hours at home trying toward a technique that would answer a problem
@@ -1880,6 +2113,8 @@ pub fn candidates(
                 );
                 // One who stands tells the hearth so, and where they stand (M7a slice BP).
                 term(&mut terms, Reason::Campaign, f.campaign);
+                // Rain on a hearth in the open, as on a gathering held there.
+                term(&mut terms, Reason::Rain, -f.hearth_rain);
                 let steps = vec![
                     Step::Walk { to: hearth },
                     Step::Work {
@@ -1913,13 +2148,15 @@ pub fn candidates(
                     excluded.push((id, Reason::NoPetition));
                     continue;
                 };
-                // What joining the petition is worth to them, and the company of those who come.
+                // What joining the petition is worth to them, and the company of those who come,
+                // less the rain on a hearth in the open.
                 term(&mut terms, Reason::Petition, g.points);
                 term(
                     &mut terms,
                     Reason::Loneliness,
                     w.w_social * f.loneliness * f.evening.max(0.25),
                 );
+                term(&mut terms, Reason::Rain, -f.hearth_rain);
                 let steps = vec![
                     Step::Walk { to: hearth },
                     Step::Work {
@@ -1934,13 +2171,14 @@ pub fn candidates(
                     continue;
                 };
                 // What naming their choices is worth to them (M7a slice BO), and the company
-                // of those who come.
+                // of those who come, less the rain on a hearth in the open.
                 term(&mut terms, Reason::Poll, g.points);
                 term(
                     &mut terms,
                     Reason::Loneliness,
                     w.w_social * f.loneliness * f.evening.max(0.25),
                 );
+                term(&mut terms, Reason::Rain, -f.hearth_rain);
                 let steps = vec![
                     Step::Walk { to: hearth },
                     Step::Work {
@@ -1953,7 +2191,7 @@ pub fn candidates(
                 // Company at another settlement's hearth (M5a slice AM): reached before dark,
                 // home again the same day. Its company is worth what being alone makes it, as
                 // at home, and what those they would see there are to them; the walk there and
-                // back is its cost.
+                // back is its cost, and the rain on its hearth if it is in the open.
                 let mut any = false;
                 for v in visits() {
                     if f.daylight_left_min < v.walk_min {
@@ -1967,6 +2205,7 @@ pub fn candidates(
                         w.w_social * f.loneliness * f.evening.max(0.25),
                     );
                     term(&mut terms, Reason::Company, v.points);
+                    term(&mut terms, Reason::Rain, -v.rain);
                     term(
                         &mut terms,
                         Reason::Walking,
@@ -2274,6 +2513,9 @@ pub fn candidates(
                     Err(why) => excluded.push((id, why)),
                 }
             }
+            // Moving house is never weighed: a moving household's members take it at their
+            // first decision (the giving-up brief §3.4).
+            Behavior::Move => continue,
             Behavior::Band => {
                 // A band they said they would go with (M6c slice BJ, ADR-0023 §3): to the hearth
                 // for the muster, the walk there at the band's hour, the stay, and home.
@@ -2763,6 +3005,13 @@ pub fn choose(totals: &[f32], w: &DecisionParams, u: f64) -> (usize, f64, f64) {
     let mean = values.iter().sum::<f64>() / n;
     let var = values.iter().map(|t| (t - mean).powi(2)).sum::<f64>() / n;
     let temperature = (w.temperature_sd_fraction * var.sqrt()).max(w.min_temperature);
+    let (k, p) = softmax_draw(&values, temperature, u);
+    (pool[k], p, temperature)
+}
+
+/// The softmax draw [`choose`] and [`choose_eligible`] share: the index `u` (0–1) falls on among
+/// `values` weighted `exp((v − max) / temperature)`, and its probability.
+fn softmax_draw(values: &[f64], temperature: f64, u: f64) -> (usize, f64) {
     let max = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let weights: Vec<f64> = values
         .iter()
@@ -2774,11 +3023,31 @@ pub fn choose(totals: &[f32], w: &DecisionParams, u: f64) -> (usize, f64, f64) {
     for (k, wt) in weights.iter().enumerate() {
         acc += wt;
         if target < acc {
-            return (pool[k], wt / sum, temperature);
+            return (k, wt / sum);
         }
     }
     let last = weights.len() - 1;
-    (pool[last], weights[last] / sum, temperature)
+    (last, weights[last] / sum)
+}
+
+/// A draw among plans already found eligible (the giving-up brief §3.3, step 4): every one of
+/// `values` takes part, whatever its sign, at the fixed `temperature` in the values' own units, so
+/// a gap means the same however the values spread. The index drawn by `u` (0–1) and its
+/// probability; `(0, 1.0)` for no values.
+pub fn choose_eligible(values: &[f64], temperature: f64, u: f64) -> (usize, f64) {
+    if values.is_empty() {
+        return (0, 1.0);
+    }
+    softmax_draw(values, temperature.max(1e-9), u)
+}
+
+/// The probability [`choose_eligible`] gives each of `values` at `temperature`.
+pub fn eligible_shares(values: &[f64], temperature: f64) -> Vec<f64> {
+    let t = temperature.max(1e-9);
+    let max = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let weights: Vec<f64> = values.iter().map(|v| ((v - max) / t).exp()).collect();
+    let sum: f64 = weights.iter().sum();
+    weights.iter().map(|w| w / sum).collect()
 }
 
 #[cfg(test)]
@@ -2856,6 +3125,7 @@ mod tests {
             petition: None,
             poll: None,
             campaign: 0.0,
+            hearth_rain: 0.0,
             hurt: false,
             ill: false,
             home_afire: false,
@@ -2905,6 +3175,7 @@ mod tests {
             levee: None,
             boat: None,
             cart: None,
+            fetch_vehicle: None,
             way: None,
             raise: None,
             enclosure: None,
@@ -2936,6 +3207,7 @@ mod tests {
             task: (behavior == Behavior::Farm).then_some(civ_land::FieldTask::Reap),
             recipe: (behavior == Behavior::Make).then_some(0),
             digs: None,
+            picks: None,
             tools,
             rate,
             par: 3.0,
@@ -3083,6 +3355,7 @@ mod tests {
             hearth: (3000.0, 0.0),
             walk_min,
             points,
+            rain: 0.0,
         };
         let run = |f: &Facts, options: Vec<VisitOption>| {
             candidates(
@@ -3179,6 +3452,151 @@ mod tests {
         );
     }
 
+    /// A session sized to finish a field's task does all of it (plan §8 36, thirtieth (a)): the
+    /// minutes it needs at the worker's pace are rounded up, not to the nearest. Before, 127.3
+    /// minutes were rounded to 127, and the work fell 0.0035 h short of the stage, a sliver nobody
+    /// came back to, so a field sown but for it lapsed at the window's close.
+    #[test]
+    fn a_session_sized_to_finish_a_field_does_all_its_work() {
+        let defs = vec![activity("sow", Behavior::Farm, Vec::new(), 1.0)];
+        let shop = Workshop {
+            free_tools: &[],
+            held_tools: &[],
+            best_make: &|_, _| Err((Reason::NoMaterials, None)),
+            makes_tool: &|_| false,
+            knows: &|_| true,
+        };
+        let pace = 0.7;
+        let f = Facts {
+            capacity: pace,
+            ..facts()
+        };
+        for needed in [127.3, 127.5, 127.9, 128.0, 45.2, 239.6] {
+            let hours_left = needed * pace / 60.0;
+            let option = FieldOption {
+                hours_left,
+                ..field()
+            };
+            let (cands, excluded) = candidates(
+                &defs,
+                &weights(),
+                &f,
+                &limits(),
+                &|_| None,
+                &|_| Ok(option),
+                None,
+                &|| None,
+                &|| None,
+                &|| Err(Reason::NoReport),
+                &|| None,
+                Err(Reason::Built),
+                &shop,
+                &|| Err(Reason::NoProblem),
+                &|| Err(Reason::WouldNotTake),
+                &Vec::new,
+            );
+            let sow = cands
+                .iter()
+                .find(|c| c.scored.def == 0)
+                .unwrap_or_else(|| panic!("a session to sow: {excluded:?}"));
+            let worked: u32 = sow
+                .steps
+                .iter()
+                .map(|s| match s {
+                    Step::Work { minutes } => *minutes,
+                    _ => 0,
+                })
+                .sum();
+            let done = f64::from(worked) / 60.0 * pace;
+            assert!(
+                done + 1e-9 >= hours_left,
+                "{worked} minutes do {done:.6} h of {hours_left:.6} h left ({needed} minutes needed)"
+            );
+            // Rounded up only to the minute that finishes it, and never past the authored range.
+            assert!(
+                f64::from(worked) < needed.max(30.0) + 1.0 && worked <= 240,
+                "{worked} minutes for {needed} needed"
+            );
+        }
+    }
+
+    #[test]
+    fn a_hearth_that_will_not_last_the_day_comes_before_the_fields() {
+        // Good 0 is firewood, gathered by hand; the field's work is pressing.
+        let defs = vec![
+            ActivityDef {
+                resource: Some(0),
+                ..activity("gather_wood", Behavior::Gather, Vec::new(), 1.0)
+            },
+            activity("prepare_field", Behavior::Farm, Vec::new(), 1.0),
+        ];
+        let wood = |_: usize| {
+            Some(PatchOption {
+                patch: 3,
+                walk_min: 10.0,
+                kg_per_hour: 20.0,
+                purpose: GoodUse::Fuel,
+                kcal_per_kg: 0.0,
+                fuel_ratio: 1.0,
+                stored_days: 0.0,
+                need_kg: 0.0,
+                urgency: 1.0,
+                tool_need_kg: 0.0,
+                fuel_tool_kg: 0.0,
+                tool_blocked: false,
+                at: (50.0, 0.0),
+                deposit: None,
+                by_ride: None,
+                prospect: None,
+                picks: false,
+            })
+        };
+        let shop = Workshop {
+            free_tools: &[],
+            held_tools: &[],
+            best_make: &|_, _| Err((Reason::NoMaterials, None)),
+            makes_tool: &|_| false,
+            knows: &|_| true,
+        };
+        let totals = |fuel_days: f64| {
+            let f = Facts {
+                fuel_days,
+                ..facts()
+            };
+            let (cands, _) = candidates(
+                &defs,
+                &weights(),
+                &f,
+                &limits(),
+                &wood,
+                &|_| Ok(field()),
+                None,
+                &|| None,
+                &|| None,
+                &|| Err(Reason::NoReport),
+                &|| None,
+                Err(Reason::Built),
+                &shop,
+                &|| Err(Reason::NoProblem),
+                &|| Err(Reason::WouldNotTake),
+                &Vec::new,
+            );
+            let of = |def: u16| {
+                cands
+                    .iter()
+                    .find(|c| c.scored.def == def)
+                    .map(|c| c.scored.total)
+                    .expect("scored")
+            };
+            (of(0), of(1))
+        };
+        // A day and more in store: the fields first. None for tonight: the wood.
+        let (wood_then, field_then) = totals(1.5);
+        assert!(field_then > wood_then, "{wood_then} {field_then}");
+        let (wood_now, field_now) = totals(0.0);
+        assert!(wood_now > field_now, "{wood_now} {field_now}");
+    }
+
     #[test]
     fn wood_is_cut_by_hand_only_in_a_household_without_an_axe() {
         // Good 0 is the axe. Cutting poles with it and cutting rods by hand gather the same wood
@@ -3203,10 +3621,13 @@ mod tests {
                 need_kg: 200.0,
                 urgency: 1.0,
                 tool_need_kg: 0.0,
+                fuel_tool_kg: 0.0,
                 tool_blocked: false,
                 at: (50.0, 0.0),
                 deposit: None,
                 by_ride: None,
+                prospect: None,
+                picks: false,
             })
         };
         let none = |_: usize| false;
@@ -3346,6 +3767,7 @@ mod tests {
         let firm = PermanentId::from_raw(9).expect("nonzero");
         let job = |bell: Option<(u16, u16)>| JobOption {
             firm,
+            field: None,
             walk_min: 20.0,
             at: (5.0, 5.0),
             minutes: 600.0,
@@ -3484,6 +3906,76 @@ mod tests {
         let (cands, excluded) = score(&defs, &[], &lacking, &none);
         assert!(cands.is_empty());
         assert_eq!(excluded, vec![(0, Reason::NoTool)]);
+    }
+
+    #[test]
+    fn a_home_dry_by_noon_fetches_water_before_the_fields() {
+        // Mid-morning, the field's work pressing: with a day's water and more at home the fields
+        // come first; with none, the water (smoke's water check on ria_coast seed 5).
+        let mut fetch = activity("fetch_water", Behavior::FetchWater, Vec::new(), 1.0);
+        fetch.min_minutes = 5;
+        fetch.max_walk_minutes = 45;
+        let defs = vec![
+            fetch,
+            activity("prepare_field", Behavior::Farm, Vec::new(), 1.0),
+        ];
+        let water = WaterOption {
+            cell: 1,
+            walk_min: 10.0,
+            at: (50.0, 0.0),
+            well: None,
+            lift_min: 0.0,
+        };
+        let shop = Workshop {
+            free_tools: &[],
+            held_tools: &[],
+            best_make: &|_, _| Err((Reason::NoMaterials, None)),
+            makes_tool: &|_| false,
+            knows: &|_| true,
+        };
+        // The core content's weight on water.
+        let w = DecisionParams {
+            w_water: 8.0,
+            ..weights()
+        };
+        let totals = |water_days: f64| {
+            let f = Facts {
+                water_days,
+                dark: false,
+                daylight_left_min: 480.0,
+                ..facts()
+            };
+            let (cands, _) = candidates(
+                &defs,
+                &w,
+                &f,
+                &limits(),
+                &|_| None,
+                &|_| Ok(field()),
+                Some(water),
+                &|| None,
+                &|| None,
+                &|| Err(Reason::NoReport),
+                &|| None,
+                Err(Reason::Built),
+                &shop,
+                &|| Err(Reason::NoProblem),
+                &|| Err(Reason::WouldNotTake),
+                &Vec::new,
+            );
+            let of = |def: u16| {
+                cands
+                    .iter()
+                    .find(|c| c.scored.def == def)
+                    .map(|c| c.scored.total)
+                    .expect("scored")
+            };
+            (of(0), of(1))
+        };
+        let (water_then, field_then) = totals(1.5);
+        assert!(field_then > water_then, "{water_then} {field_then}");
+        let (water_now, field_now) = totals(0.0);
+        assert!(water_now > field_now, "{water_now} {field_now}");
     }
 
     #[test]

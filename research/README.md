@@ -1,6 +1,6 @@
 # Research topics
 
-170 deep-research topics across 16 domains, from the simulation engine to how each part of a society works. 165 are needed before v1 (M0–M8); the rest come after. Priorities: 100 High, 63 Medium, 7 Low.
+180 deep-research topics across 16 domains, from the simulation engine to how each part of a society works. 170 are needed before v1 (M0–M8); the rest come after. Priorities: 100 High, 72 Medium, 8 Low.
 
 ## Research files
 
@@ -81,7 +81,7 @@ When a report changes a decision, update `PROJECT_PLAN.md` and its decisions log
 | 14-12 | [Visualizing construction stages and collapses](14-rendering/12-construction-collapse-vfx.md) | Unreal Engine rendering and pipeline | Medium |
 | 14-14 | [Rendering rivers and lakes from generated hydrology](14-rendering/14-water-rendering.md) | Unreal Engine rendering and pipeline | Medium |
 
-### M3: Village economy (38)
+### M3: Village economy (41)
 
 | ID | Topic | Domain | Priority |
 |---|---|---|---|
@@ -119,6 +119,9 @@ When a report changes a decision, update `PROJECT_PLAN.md` and its decisions log
 | 08-14 | [Wealth and income distribution dynamics](08-economy/14-inequality-dynamics.md) | Economy | Medium |
 | 08-17 | [Guilds: economic, political and knowledge institutions](08-economy/17-guilds.md) | Economy | Medium |
 | 08-21 | [Classifying economic systems](08-economy/21-economic-system-typology.md) | Economy | Medium |
+| 08-22 | [Gleaning: what the harvest leaves, who may take it, and what it was worth](08-economy/22-gleaning.md) | Economy | Medium |
+| 08-23 | [Household fuel: gathering, buying, going without, and fuel against food](08-economy/23-household-fuel.md) | Economy | Medium |
+| 08-24 | [Fuel by dish on an open hearth: wood per kilogram of food and per meal](08-economy/24-fuel-by-dish.md) | Economy | Medium |
 | 11-02 | [How architectural styles evolve and spread](11-architecture-construction/02-style-evolution.md) | Architecture and construction | Medium |
 | 11-12 | [Earthworks: terraces, canals, levees and leveling](11-architecture-construction/12-earthworks.md) | Architecture and construction | Medium |
 | 14-06 | [Condition-driven weathering and aging materials](14-rendering/06-procedural-weathering.md) | Unreal Engine rendering and pipeline | Medium |
@@ -174,12 +177,13 @@ When a report changes a decision, update `PROJECT_PLAN.md` and its decisions log
 | 11-11 | [Fortifications: forms, costs and effectiveness](11-architecture-construction/11-fortifications.md) | Architecture and construction | Medium |
 | 06-06 | [Visual culture: emblems, flags, heraldry, clothing and ornament](06-culture-society/06-visual-culture.md) | Culture and society | Low |
 
-### M6: Towns & their troubles (20)
+### M6: Towns & their troubles (22)
 
 | ID | Topic | Domain | Priority |
 |---|---|---|---|
 | 05-03 | [Epidemiology of historical diseases](05-demography-health/03-disease-epidemiology.md) | Demography and health | High |
 | 05-04 | [The urban mortality penalty and sanitation history](05-demography-health/04-urban-penalty-sanitation.md) | Demography and health | High |
+| 05-07 | [Enteric disease between people who work or keep company together: hands, tools and shared food](05-demography-health/07-enteric-contact-transmission.md) | Demography and health | Medium |
 | 12-01 | [Water supply systems through history](12-services-infrastructure/01-water-supply.md) | City services and infrastructure | High |
 | 12-02 | [Sanitation and waste management history](12-services-infrastructure/02-sanitation-waste.md) | City services and infrastructure | High |
 | 12-03 | [Urban fires and firefighting](12-services-infrastructure/03-urban-fire.md) | City services and infrastructure | High |
@@ -198,6 +202,7 @@ When a report changes a decision, update `PROJECT_PLAN.md` and its decisions log
 | 13-09 | [Social and economic consequences of war](13-diplomacy-war/09-war-consequences.md) | Diplomacy and war | Medium |
 | 14-05 | [Interior mapping and fake interiors](14-rendering/05-interior-mapping.md) | Unreal Engine rendering and pipeline | Medium |
 | 11-13 | [Interior layouts and room use](11-architecture-construction/13-interior-programs.md) | Architecture and construction | Low |
+| 03-09 | [Lightning on buildings: how often a building is struck and how often a strike burns it](03-world/09-lightning.md) | World and environment | Low |
 
 ### M7: Politics deepens (5)
 
@@ -236,12 +241,17 @@ When a report changes a decision, update `PROJECT_PLAN.md` and its decisions log
 |---|---|---|---|
 | 07-12 | [Preconditions and cluster of the Industrial Revolution](07-technology/12-industrialization.md) | Technology and knowledge | Low |
 
-### M11: Modern content (2)
+### M11: Modern content (7)
 
 | ID | Topic | Domain | Priority |
 |---|---|---|---|
 | 07-13 | [Modern technology: electricity, combustion and telecommunications](07-technology/13-modern-tech.md) | Technology and knowledge | Low |
 | 12-09 | [Electric power, gas and modern utilities](12-services-infrastructure/09-modern-utilities.md) | City services and infrastructure | Low |
+| 11-14 | [Modern construction: iron and steel frames, reinforced concrete, glass, elevators and the tall building](11-architecture-construction/14-modern-construction.md) | Architecture and construction | Medium |
+| 12-10 | [Modern waste: refuse, collection, disposal, sewage treatment and industrial residues](12-services-infrastructure/10-modern-waste.md) | City services and infrastructure | Medium |
+| 03-08 | [Judging a failing source and searching for ore: depletion, giving up and prospecting](03-world/08-depletion-and-prospecting.md) | World and environment | Medium |
+| 12-11 | [What leaks out of a worn sewer: exfiltration, how far it reaches and what it depends on](12-services-infrastructure/11-sewer-exfiltration.md) | City services and infrastructure | Medium |
+| 12-12 | [What a sewage farm's produce and its workers carry: crops, handling and the guidance](12-services-infrastructure/12-sewage-farm-exposure.md) | City services and infrastructure | Medium |
 
 ### M12: LLM notables, multi-viewer, close-up fidelity (1)
 
@@ -281,7 +291,7 @@ When a report changes a decision, update `PROJECT_PLAN.md` and its decisions log
 | 02-06 | [Academic simulations of societies and states](02-reference-sims/06-academic-society-sims.md) | M4 | Medium | Design |
 | 02-07 | [Guided emergence: balancing authored structure and emergent behavior](02-reference-sims/07-guided-emergence.md) | M1 | Medium | Design |
 
-### 03. World and environment (7)
+### 03. World and environment (8)
 
 | ID | Topic | Needed by | Priority | Type |
 |---|---|---|---|---|
@@ -292,6 +302,8 @@ When a report changes a decision, update `PROJECT_PLAN.md` and its decisions log
 | 03-05 | [Where natural resources are and how accessible they were](03-world/05-resource-geology.md) | M3 | Medium | Simulation |
 | 03-06 | [Ecology: vegetation, forests, wildlife and foraging yields](03-world/06-ecology-foraging.md) | M1 | High | Simulation |
 | 03-07 | [Natural hazards: frequency, magnitude and impact on settlements](03-world/07-natural-hazards.md) | M6 | Medium | Simulation |
+| 03-08 | [Judging a failing source and searching for ore: depletion, giving up and prospecting](03-world/08-depletion-and-prospecting.md) | M11 | Medium | Simulation |
+| 03-09 | [Lightning on buildings: how often a building is struck and how often a strike burns it](03-world/09-lightning.md) | M6 | Low | Simulation |
 
 ### 04. People: psychology, daily life and social behavior (13)
 
@@ -311,7 +323,7 @@ When a report changes a decision, update `PROJECT_PLAN.md` and its decisions log
 | 04-12 | [Gender, age and the division of labor](04-people/12-gender-age-labor.md) | M1 | Medium | Simulation |
 | 04-13 | [Inheritance systems and their consequences](04-people/13-inheritance.md) | M3 | Medium | Simulation |
 
-### 05. Demography and health (6)
+### 05. Demography and health (7)
 
 | ID | Topic | Needed by | Priority | Type |
 |---|---|---|---|---|
@@ -321,6 +333,7 @@ When a report changes a decision, update `PROJECT_PLAN.md` and its decisions log
 | 05-04 | [The urban mortality penalty and sanitation history](05-demography-health/04-urban-penalty-sanitation.md) | M6 | High | Simulation |
 | 05-05 | [Healing, medicine and health institutions](05-demography-health/05-medicine-healing.md) | M6 → M10 | Medium | Simulation |
 | 05-06 | [Migration: why and how people move](05-demography-health/06-migration.md) | M5 | High | Simulation |
+| 05-07 | [Enteric disease between people who work or keep company together: hands, tools and shared food](05-demography-health/07-enteric-contact-transmission.md) | M6 | Medium | Simulation |
 
 ### 06. Culture and society (10)
 
@@ -355,7 +368,7 @@ When a report changes a decision, update `PROJECT_PLAN.md` and its decisions log
 | 07-12 | [Preconditions and cluster of the Industrial Revolution](07-technology/12-industrialization.md) | M10 | Low | Simulation |
 | 07-13 | [Modern technology: electricity, combustion and telecommunications](07-technology/13-modern-tech.md) | M11 | Low | Simulation |
 
-### 08. Economy (21)
+### 08. Economy (24)
 
 | ID | Topic | Needed by | Priority | Type |
 |---|---|---|---|---|
@@ -380,6 +393,9 @@ When a report changes a decision, update `PROJECT_PLAN.md` and its decisions log
 | 08-19 | [Housing markets, land value and rents](08-economy/19-housing-land-rent.md) | M8 | Medium | Simulation |
 | 08-20 | [Pre-industrial economic crises](08-economy/20-economic-crises.md) | M7 | Medium | Simulation |
 | 08-21 | [Classifying economic systems](08-economy/21-economic-system-typology.md) | M3 | Medium | Simulation |
+| 08-22 | [Gleaning: what the harvest leaves, who may take it, and what it was worth](08-economy/22-gleaning.md) | M3 | Medium | Simulation |
+| 08-23 | [Household fuel: gathering, buying, going without, and fuel against food](08-economy/23-household-fuel.md) | M3 | Medium | Simulation |
+| 08-24 | [Fuel by dish on an open hearth: wood per kilogram of food and per meal](08-economy/24-fuel-by-dish.md) | M3 | Medium | Simulation |
 
 ### 09. Government, law and politics (17)
 
@@ -417,7 +433,7 @@ When a report changes a decision, update `PROJECT_PLAN.md` and its decisions log
 | 10-08 | [Urban density and crowding across history](10-settlements-urbanism/08-density-crowding.md) | M8 | Medium | Simulation |
 | 10-09 | [Procedural city and parcel generation techniques](10-settlements-urbanism/09-procedural-city-generation.md) | M1 | High | Engineering |
 
-### 11. Architecture and construction (13)
+### 11. Architecture and construction (14)
 
 | ID | Topic | Needed by | Priority | Type |
 |---|---|---|---|---|
@@ -434,8 +450,9 @@ When a report changes a decision, update `PROJECT_PLAN.md` and its decisions log
 | 11-11 | [Fortifications: forms, costs and effectiveness](11-architecture-construction/11-fortifications.md) | M5 | Medium | Simulation |
 | 11-12 | [Earthworks: terraces, canals, levees and leveling](11-architecture-construction/12-earthworks.md) | M3 | Medium | Simulation |
 | 11-13 | [Interior layouts and room use](11-architecture-construction/13-interior-programs.md) | M6 | Low | Simulation |
+| 11-14 | [Modern construction: iron and steel frames, reinforced concrete, glass, elevators and the tall building](11-architecture-construction/14-modern-construction.md) | M11 | Medium | Simulation |
 
-### 12. City services and infrastructure (9)
+### 12. City services and infrastructure (12)
 
 | ID | Topic | Needed by | Priority | Type |
 |---|---|---|---|---|
@@ -448,6 +465,9 @@ When a report changes a decision, update `PROJECT_PLAN.md` and its decisions log
 | 12-07 | [Emergency dispatch and service coverage models](12-services-infrastructure/07-emergency-response.md) | M6 | Medium | Simulation |
 | 12-08 | [Public works: organization, financing and maintenance](12-services-infrastructure/08-public-works.md) | M6 | Medium | Simulation |
 | 12-09 | [Electric power, gas and modern utilities](12-services-infrastructure/09-modern-utilities.md) | M11 | Low | Simulation |
+| 12-10 | [Modern waste: refuse, collection, disposal, sewage treatment and industrial residues](12-services-infrastructure/10-modern-waste.md) | M11 | Medium | Simulation |
+| 12-11 | [What leaks out of a worn sewer: exfiltration, how far it reaches and what it depends on](12-services-infrastructure/11-sewer-exfiltration.md) | M11 | Medium | Simulation |
+| 12-12 | [What a sewage farm's produce and its workers carry: crops, handling and the guidance](12-services-infrastructure/12-sewage-farm-exposure.md) | M11 | Medium | Simulation |
 
 ### 13. Diplomacy and war (9)
 

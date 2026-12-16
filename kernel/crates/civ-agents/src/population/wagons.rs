@@ -74,8 +74,7 @@ impl Population {
         hearth: Option<(f32, f32)>,
         pit: Option<(f32, f32)>,
     ) -> Option<(bool, u32)> {
-        way.track.as_ref()?;
-        if way.modes & RAIL == 0 || way.segments.iter().any(|s| s.built_m + 1e-3 < s.corridor_m) {
+        if !Self::laid_whole(way) {
             return None;
         }
         let home = if way
@@ -93,16 +92,60 @@ impl Population {
         } else {
             return None;
         };
-        let near = |cell: u32, at: (f32, f32)| {
-            let c = cell_centre(ctx.map, cell as usize);
-            f64::from((c.0 - at.0).hypot(c.1 - at.1)) <= DOOR_LEG_M
-        };
-        let at_pit = |cell: u32| pit.is_none_or(|p| near(cell, p));
+        Self::ends_by(ctx, way, home, pit)
+    }
+
+    /// Whether way `way` is a line laid whole: serving wagons, with its track, and every stretch
+    /// laid as wide as it is to be.
+    pub(super) fn laid_whole(way: &civ_land::ways::Way) -> bool {
+        way.track.is_some()
+            && way.modes & RAIL != 0
+            && way
+                .segments
+                .iter()
+                .all(|s| s.built_m + 1e-3 >= s.corridor_m)
+    }
+
+    /// The share of line `way`'s track not yet laid, 0 to 1: what is left of its bed's widening
+    /// to the corridor, stretch by stretch by their cells, as its laying measures it
+    /// ([`Population::way_work`]) and the observer shows it.
+    pub(super) fn left_to_lay(way: &civ_land::ways::Way) -> f64 {
+        let from = f64::from(super::way_works::LAID_FROM_M);
+        let (left, whole) = way.segments.iter().fold((0.0, 0.0), |(l, w), s| {
+            let n = s.cells.len() as f64;
+            (
+                l + n * (f64::from(s.corridor_m) - f64::from(s.built_m)).max(0.0),
+                w + n * (f64::from(s.corridor_m) - from).max(0.0),
+            )
+        });
+        if whole > 0.0 {
+            (left / whole).clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
+    }
+
+    /// Whether cell `cell`'s centre lies within [`DOOR_LEG_M`] of `at`.
+    fn by(ctx: &Ctx, cell: u32, at: (f32, f32)) -> bool {
+        let c = cell_centre(ctx.map, cell as usize);
+        f64::from((c.0 - at.0).hypot(c.1 - at.1)) <= DOOR_LEG_M
+    }
+
+    /// Whether way `way` runs from beside a pit at `pit` (any pit, where `None`) to beside
+    /// `home`, each end within [`DOOR_LEG_M`]: whether homeward runs from its last cell to its
+    /// first, and its cell beside home.
+    fn ends_by(
+        ctx: &Ctx,
+        way: &civ_land::ways::Way,
+        home: (f32, f32),
+        pit: Option<(f32, f32)>,
+    ) -> Option<(bool, u32)> {
+        let at_pit = |cell: u32| pit.is_none_or(|p| Self::by(ctx, cell, p));
         let (first, last) = way.ends()?;
         // Homeward is first to last when the first end lies by the pit.
-        if at_pit(first) && near(last, home) {
+        if at_pit(first) && Self::by(ctx, last, home) {
             Some((false, last))
-        } else if at_pit(last) && near(first, home) {
+        } else if at_pit(last) && Self::by(ctx, first, home) {
             Some((true, first))
         } else {
             None
@@ -251,14 +294,20 @@ impl Population {
         {
             return;
         }
-        let mine = |w: &civ_land::ways::Way| {
-            w.modes & RAIL != 0
-                && w.segments
-                    .iter()
-                    .all(|s| s.keeper == Keeper::Household(household))
-        };
-        if let Some(line) = ctx.land.ways.list.iter().find(|w| mine(w)) {
-            let home_end = line.ends().map(|e| e.1);
+        // A line of its own is one it keeps alone that ends beside its home (backlog D,
+        // eighteenth item): one it took from a household that is no more, running to that
+        // household's home, is no line home, and leaves it to weigh one of its own.
+        let home = x.home;
+        if let Some(line) = ctx
+            .land
+            .ways
+            .list
+            .iter()
+            .find(|w| Self::line_of_its_own(ctx, w, household, home))
+        {
+            let home_end = line
+                .ends()
+                .map(|(a, b)| if Self::by(ctx, b, home) { b } else { a });
             if let Some(home_end) = home_end
                 && ctx.land.wagons.of(household).next().is_none()
             {
@@ -291,6 +340,19 @@ impl Population {
             self.review_timetable(ctx, household);
             return;
         }
+        // A line nobody holds any more from the pit it digs most to beside its home (backlog D,
+        // eighteenth item), laid whole or still being laid (backlog D: a line nobody is left to
+        // finish): taken up, with what stands on it, rather than another laid beside it, and a
+        // wagon begun on it where none stands there; the rest of its track is then its own to lay.
+        if let Some((way, home_end, saves_h_year)) =
+            self.nobodys_line(ctx, household, vehicle, None)
+        {
+            self.take_up_line(ctx, household, way, home_end, saves_h_year);
+            if ctx.land.wagons.of(household).next().is_none() {
+                self.begin_wagon(ctx, household, vehicle, home_end, saves_h_year);
+            }
+            return;
+        }
         let Some(r) = self.line_reckoning(ctx, household, vehicle) else {
             return;
         };
@@ -309,6 +371,60 @@ impl Population {
             params.shoulder_m,
         );
         self.begin_wagon(ctx, household, vehicle, home_end, r.saves_h_year);
+    }
+
+    /// Whether way `w` is a line household `household` keeps alone that ends beside its home at
+    /// `home` (within the door leg): its line home, as its review counts it (backlog D,
+    /// eighteenth item).
+    fn line_of_its_own(
+        ctx: &Ctx,
+        w: &civ_land::ways::Way,
+        household: PermanentId,
+        home: (f32, f32),
+    ) -> bool {
+        w.modes & RAIL != 0
+            && w.segments
+                .iter()
+                .all(|s| s.keeper == Keeper::Household(household))
+            && w.ends()
+                .is_some_and(|(a, b)| Self::by(ctx, a, home) || Self::by(ctx, b, home))
+    }
+
+    /// The line still being laid of household `from`, no more, that household `heir`, which its
+    /// people joined, would take up at its line review as it stands now (backlog D,
+    /// twenty-eighth item): where one of it knows how to make the wagon, it has no line home of
+    /// its own and no wagon of its own to put on its polity's line from the pit it digs most, and
+    /// the line runs from that pit to beside its home and its rest repays it
+    /// ([`Population::nobodys_line`]): its id and the hours a year a wagon on it would spare.
+    fn heir_takes_line(
+        &self,
+        ctx: &Ctx,
+        heir: PermanentId,
+        from: PermanentId,
+        vehicle: usize,
+    ) -> Option<(PermanentId, f64)> {
+        let x = self.household(heir)?;
+        let def = ctx.catalog.vehicles.get(vehicle)?;
+        if x.members.is_empty()
+            || def
+                .technique
+                .is_some_and(|t| !self.household_knows(&x.members, t))
+        {
+            return None;
+        }
+        let home = x.home;
+        if ctx
+            .land
+            .ways
+            .list
+            .iter()
+            .any(|w| Self::line_of_its_own(ctx, w, heir, home))
+            || self.public_wagon(ctx, heir, vehicle).is_some()
+        {
+            return None;
+        }
+        let (way, _, saves_h_year) = self.nobodys_line(ctx, heir, vehicle, Some(from))?;
+        Some((way, saves_h_year))
     }
 
     /// Household `household`'s settlement's hearth, if it has a settlement.
@@ -736,6 +852,400 @@ impl Population {
             kg_h,
             walk_h,
         })
+    }
+
+    /// Whether the rail vehicle `w` is of the gauge `gauge_m` and a wagon (not an engine).
+    fn wagon_of_gauge(ctx: &Ctx, w: &civ_land::boats::Boat, gauge_m: f32) -> bool {
+        ctx.catalog
+            .vehicles
+            .get(usize::from(w.vehicle))
+            .is_some_and(|d| d.is_wagon() && (d.gauge_m - f64::from(gauge_m)).abs() < 1e-3)
+    }
+
+    /// The line nobody holds any more that household `household` would take up for a wagon of
+    /// vehicle `vehicle`, if any (backlog D, eighteenth item; research 08-09 §1.2: what nobody
+    /// holds any more is taken up by first use, and a claim is made by the investment): a line
+    /// of the wagon's gauge whose every stretch a household that is no more kept, running from
+    /// beside the pit it digs most to beside its home, laid whole or still being laid. It is
+    /// weighed as a line of its own is ([`Population::line_reckoning`]), on what is left to do:
+    /// the hours a year a wagon on it would spare over the wagon's life against the labour and
+    /// timber of the track not yet laid (none on a line laid whole) and of the wagon, at its own
+    /// cost, the wagon's nothing where a made wagon nobody holds stands at an end of it; the
+    /// track already laid is no cost of its (08-09 §1.3's investment rule weighs what is still to
+    /// be spent). The first such line, in the order lines were begun, of the household `of` where
+    /// one is named: its id, its cell beside home and the hours a year it would spare.
+    fn nobodys_line(
+        &self,
+        ctx: &Ctx,
+        household: PermanentId,
+        vehicle: usize,
+        of: Option<PermanentId>,
+    ) -> Option<(PermanentId, u32, f64)> {
+        let x = self.household(household)?;
+        let def = ctx.catalog.vehicles.get(vehicle)?;
+        let params = ctx.land_params.track?;
+        let p = self.dig_profile(ctx, household)?;
+        let carry = ctx.params.household.carry_kg;
+        let gone = |k: Keeper| {
+            matches!(k, Keeper::Household(g) if self.household(g).is_none()
+                && of.is_none_or(|o| o == g))
+        };
+        for way in &ctx.land.ways.list {
+            let Some(track) = &way.track else {
+                continue;
+            };
+            let keeper = way.segments.first().map(|s| s.keeper);
+            if way.modes & RAIL == 0
+                || !keeper.is_some_and(gone)
+                || way.segments.iter().any(|s| Some(s.keeper) != keeper)
+                || (def.gauge_m - f64::from(track.gauge_m)).abs() >= 1e-3
+            {
+                continue;
+            }
+            let Some((back, home_end)) = Self::ends_by(ctx, way, x.home, Some(p.pit)) else {
+                continue;
+            };
+            let Some((first, last)) = way.ends() else {
+                continue;
+            };
+            let cells: Vec<u32> = way
+                .segments
+                .iter()
+                .flat_map(|s| s.cells.iter().copied())
+                .collect();
+            let runs = rail::runs(&cells, ctx.map.width, f64::from(ctx.map.cell_size_m));
+            let load = rail::most_load(
+                &track.bed,
+                &runs,
+                back,
+                def.tare_kg,
+                def.payload_kg,
+                def.rail_resistance,
+                def.pull_n,
+            );
+            let by_wagon = load.min(p.kg_h * p.session_h);
+            if by_wagon <= carry {
+                continue;
+            }
+            let saves_h_year =
+                p.days_year * (p.session_h + 2.0 * p.walk_h) * (1.0 - carry / by_wagon);
+            let standing = ctx.land.wagons.list.iter().any(|w| {
+                w.made()
+                    && self.household(w.owner).is_none()
+                    && (w.at == first || w.at == last)
+                    && Self::wagon_of_gauge(ctx, w, track.gauge_m)
+            });
+            // What is left of its track to lay (backlog D: a line still being laid nobody is
+            // left to finish), and the wagon unless one stands there made.
+            let left = if Self::laid_whole(way) {
+                0.0
+            } else {
+                Self::left_to_lay(way)
+            };
+            let (labour_h, timber_kg) = (
+                left * f64::from(track.labour_h) + if standing { 0.0 } else { def.labour_h },
+                left * f64::from(track.good_kg) + if standing { 0.0 } else { def.material_kg },
+            );
+            let cost_h = if timber_kg > 0.0 {
+                let Some(timber_h) = self
+                    .own_costs_of(ctx, x)
+                    .get(params.good)
+                    .copied()
+                    .flatten()
+                else {
+                    continue;
+                };
+                labour_h + timber_kg * timber_h
+            } else {
+                labour_h
+            };
+            if saves_h_year * def.life_years > cost_h {
+                return Some((way.id, home_end, saves_h_year));
+            }
+        }
+        None
+    }
+
+    /// Household `household` takes up line `way`, which nobody holds any more (backlog D,
+    /// eighteenth item): it keeps every stretch, and the wagons and engines standing at its ends
+    /// whose household is no more, made or being made, are its own, with any run of theirs; each
+    /// wagon is reckoned to spare it `saves_h_year`, what its review found a wagon there would
+    /// (the reckoning of the household that made it was that household's, and a line still being
+    /// laid is weighed for its laying by its wagon's). It is told in the chronicle, placed at
+    /// `home_end`, its end beside the household's home.
+    fn take_up_line(
+        &mut self,
+        ctx: &mut Ctx,
+        household: PermanentId,
+        way: PermanentId,
+        home_end: u32,
+        saves_h_year: f64,
+    ) {
+        let cell_m = f64::from(ctx.map.cell_size_m);
+        let land = &mut *ctx.land;
+        let Some(w) = land.ways.list.iter_mut().find(|w| w.id == way) else {
+            return;
+        };
+        let was = w.segments.first().and_then(|s| match s.keeper {
+            Keeper::Household(g) => Some(g),
+            _ => None,
+        });
+        for s in &mut w.segments {
+            s.keeper = Keeper::Household(household);
+        }
+        let ends = w.ends();
+        let length_m = cell_m * w.segments.iter().map(|s| s.cells.len()).sum::<usize>() as f64;
+        let laid = (!Self::laid_whole(w)).then(|| 1.0 - Self::left_to_lay(w));
+        land.ways.changed();
+        let taken: Vec<PermanentId> = match ends {
+            Some((first, last)) => land
+                .wagons
+                .list
+                .iter()
+                .filter(|v| (v.at == first || v.at == last) && self.household(v.owner).is_none())
+                .map(|v| v.id)
+                .collect(),
+            None => Vec::new(),
+        };
+        Self::rail_vehicles_to(land, &taken, household);
+        for v in land
+            .wagons
+            .list
+            .iter_mut()
+            .filter(|v| taken.contains(&v.id))
+        {
+            if ctx
+                .catalog
+                .vehicles
+                .get(usize::from(v.vehicle))
+                .is_some_and(crate::params::VehicleDef::is_wagon)
+            {
+                v.saves_h_year = saves_h_year as f32;
+            }
+        }
+        self.tell_line_taken_up(ctx, household, &taken, length_m, laid, home_end, was);
+    }
+
+    /// The chronicle's word that household `household` took up a line of track of `length_m`
+    /// nobody was left to keep, with rail vehicles `taken` (backlog D, nineteenth item): its
+    /// elder, the line's length, and what stood at its ends, wagons and engines, made or half
+    /// made ("Runa's household took up a line of track nobody was left to keep, 140 m from a pit
+    /// to its home, with a wagon and an engine, one half made, standing at its ends."); placed at
+    /// `home_end`, the line's end beside its home. Whose it had been (`was`, the household no
+    /// more) is said where it is kept (backlog D, twenty-third item). A line still being laid,
+    /// `laid` the share of it laid, is one nobody was left to finish, and says how much of it was
+    /// laid ("…, 140 m from a pit to its home, 40% laid, with nothing standing on it.").
+    #[allow(clippy::too_many_arguments)]
+    fn tell_line_taken_up(
+        &mut self,
+        ctx: &Ctx,
+        household: PermanentId,
+        taken: &[PermanentId],
+        length_m: f64,
+        laid: Option<f64>,
+        home_end: u32,
+        was: Option<PermanentId>,
+    ) {
+        let (mut wagons, mut engines, mut half) = (0usize, 0usize, 0usize);
+        for v in ctx
+            .land
+            .wagons
+            .list
+            .iter()
+            .filter(|v| taken.contains(&v.id))
+        {
+            match ctx.catalog.vehicles.get(usize::from(v.vehicle)) {
+                Some(d) if d.is_wagon() => wagons += 1,
+                _ => engines += 1,
+            }
+            if !v.made() {
+                half += 1;
+            }
+        }
+        let count = |n: usize, what: &str| match n {
+            0 => None,
+            1 => Some(format!(
+                "{} {what}",
+                if what == "engine" { "an" } else { "a" }
+            )),
+            n => Some(format!("{n} {what}s")),
+        };
+        let stock: Vec<String> = [count(wagons, "wagon"), count(engines, "engine")]
+            .into_iter()
+            .flatten()
+            .collect();
+        let total = wagons + engines;
+        let stood = if total == 0 {
+            "with nothing standing on it".to_owned()
+        } else {
+            let half = match (half, total) {
+                (0, _) => String::new(),
+                (1, 1) => ", half made".to_owned(),
+                (h, t) if h == t => ", all half made".to_owned(),
+                (1, _) => ", one half made".to_owned(),
+                (h, _) => format!(", {h} half made"),
+            };
+            format!("with {}{half}, standing at its ends", stock.join(" and "))
+        };
+        let elder = self.elder_of(household, ctx.now, ctx.params);
+        let who = elder.map_or_else(
+            || "A household".to_owned(),
+            |e| format!("{}'s household", self.name_of(e)),
+        );
+        let settlement = self.household(household).and_then(|x| x.settlement);
+        let at = cell_centre(ctx.map, home_end as usize);
+        self.chronicle_push(
+            ctx.now,
+            ChronicleKind::LineTakenUp,
+            elder.into_iter().collect(),
+            settlement,
+            Some(at),
+            total as f64,
+            {
+                let (left, laid) = match laid {
+                    Some(l) => ("finish", format!(", {:.0}% laid", (l * 100.0).floor())),
+                    None => ("keep", String::new()),
+                };
+                match was.map(|g| self.had_been(g)).unwrap_or_default() {
+                    had if had.is_empty() => format!(
+                        "{who} took up a line of track nobody was left to {left}, {length_m:.0} m \
+                         from a pit to its home{laid}, {stood}."
+                    ),
+                    had => format!(
+                        "{who} took up a line of track{had}, which nobody was left to {left}, \
+                         {length_m:.0} m from a pit to its home{laid}, {stood}."
+                    ),
+                }
+            },
+        );
+    }
+
+    /// Rail vehicles `ids` are household `to`'s, with the runs their engines are on.
+    fn rail_vehicles_to(land: &mut civ_land::Land, ids: &[PermanentId], to: PermanentId) {
+        if ids.is_empty() {
+            return;
+        }
+        for v in land.wagons.list.iter_mut().filter(|v| ids.contains(&v.id)) {
+            v.owner = to;
+        }
+        land.wagons.changed();
+        let mut runs = false;
+        for r in land
+            .runs
+            .list
+            .iter_mut()
+            .filter(|r| ids.contains(&r.engine))
+        {
+            r.owner = to;
+            runs = true;
+        }
+        if runs {
+            land.runs.changed();
+        }
+    }
+
+    /// Household `from` is no more and its people joined household `to` (backlog D, eighteenth
+    /// item): where `to` lives in the settlement `from` lived in (`near`), every line `from` kept
+    /// alone and laid whole passes to `to`, as the ways it keeps do ([`Population::works_pass`]),
+    /// and so do `from`'s wagons and engines standing at an end of one, made or being made, with
+    /// the runs they are on; a line still being laid passes with them where `to` would take it up
+    /// as it stands (backlog D, twenty-eighth item: from the pit it digs most to beside its home,
+    /// its rest repaying it), its wagons reckoned at what they would spare `to`, and else stays
+    /// `from`'s, as a way being widened does, with what stands on it. Its wagons and engines on a line `to` may run its own on (its
+    /// polity's, ending by the hearth) pass too, as its carts do; to a household of another
+    /// settlement, only those made and standing at an end of such a line, since a line is fixed
+    /// and a rail vehicle goes nowhere off it. The goods aboard went with its loads in transit.
+    pub(super) fn lines_pass(
+        &mut self,
+        ctx: &mut Ctx,
+        (from, to): (PermanentId, PermanentId),
+        near: bool,
+    ) {
+        let Some((home, hearth)) = self
+            .household(to)
+            .map(|x| (x.home, Self::hearth_of(ctx, x)))
+        else {
+            return;
+        };
+        let mut passed: Vec<PermanentId> = Vec::new();
+        if near {
+            for w in ctx.land.ways.list.iter_mut().filter(|w| {
+                Self::laid_whole(w)
+                    && w.segments
+                        .iter()
+                        .all(|s| s.keeper == Keeper::Household(from))
+            }) {
+                for s in &mut w.segments {
+                    s.keeper = Keeper::Household(to);
+                }
+                passed.push(w.id);
+            }
+            // A line still being laid passes where the heir would take it up as it stands (backlog
+            // D, twenty-eighth item): from the pit it digs most to beside its home, its rest
+            // repaying it; else it stays `from`'s, for whoever takes it up by first use.
+            let mut reckoned: Vec<(PermanentId, f64)> = Vec::new();
+            if let Some(vehicle) = Self::wagon_vehicle(ctx) {
+                while let Some((way, saves_h_year)) = self.heir_takes_line(ctx, to, from, vehicle) {
+                    let Some(w) = ctx.land.ways.list.iter_mut().find(|w| w.id == way) else {
+                        break;
+                    };
+                    for s in &mut w.segments {
+                        s.keeper = Keeper::Household(to);
+                    }
+                    passed.push(way);
+                    reckoned.push((way, saves_h_year));
+                }
+            }
+            if !passed.is_empty() {
+                ctx.land.ways.changed();
+            }
+            Self::reckon_passed_wagons(ctx, from, &reckoned);
+        }
+        let on_line = |v: &civ_land::boats::Boat| {
+            ctx.land.ways.list.iter().any(|w| {
+                w.ends().is_some_and(|(a, b)| v.at == a || v.at == b)
+                    && (passed.contains(&w.id)
+                        || Self::line_home(ctx, w, to, home, hearth, None).is_some())
+            })
+        };
+        let ids: Vec<PermanentId> = ctx
+            .land
+            .wagons
+            .list
+            .iter()
+            .filter(|v| v.owner == from && (near || v.made()) && on_line(v))
+            .map(|v| v.id)
+            .collect();
+        Self::rail_vehicles_to(ctx.land, &ids, to);
+    }
+
+    /// The wagons of household `from` standing at an end of each line still being laid that
+    /// passed to its heir, `reckoned` with the hours a year a wagon on it would spare the heir,
+    /// are reckoned so (backlog D, twenty-eighth item), as a line taken up reckons its wagons:
+    /// they pass with it in [`Population::lines_pass`].
+    fn reckon_passed_wagons(ctx: &mut Ctx, from: PermanentId, reckoned: &[(PermanentId, f64)]) {
+        if reckoned.is_empty() {
+            return;
+        }
+        let ends: Vec<((u32, u32), f64)> = reckoned
+            .iter()
+            .filter_map(|&(way, saves)| {
+                let w = ctx.land.ways.list.iter().find(|w| w.id == way)?;
+                Some((w.ends()?, saves))
+            })
+            .collect();
+        let catalog = ctx.catalog;
+        for v in ctx.land.wagons.list.iter_mut().filter(|v| v.owner == from) {
+            let wagon = catalog
+                .vehicles
+                .get(usize::from(v.vehicle))
+                .is_some_and(crate::params::VehicleDef::is_wagon);
+            if let Some(&(_, saves)) = ends.iter().find(|((a, b), _)| v.at == *a || v.at == *b)
+                && wagon
+            {
+                v.saves_h_year = saves as f32;
+            }
+        }
     }
 
     /// Household `household` begins a wagon of vehicle `vehicle` at cell `at`, the home end of its

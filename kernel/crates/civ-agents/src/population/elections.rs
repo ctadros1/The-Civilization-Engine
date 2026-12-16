@@ -208,12 +208,17 @@ impl Population {
         let poll_day = stand_until + 1;
         let until = poll_day + 1 + i64::from(seats.term_days);
         // Those who know first: under a new council, those who saw the custom change (the
-        // amendment's gathering, or whoever took it); else those who sit now.
+        // amendment's gathering, or whoever took it); else those who sit now. Whoever took it is
+        // told only of the election its taking calls, not of every later one (plan §9, "Who is
+        // told of a council's elections").
         let mut first: Vec<PermanentId> = match why {
             ElectionWhy::Amendment => polity.versions.last().map_or_else(Vec::new, |v| {
                 v.law
                     .and_then(|l| polity.laws.iter().find(|x| x.id == l))
-                    .map_or_else(Vec::new, |l| l.stances.iter().map(|r| r.person).collect())
+                    .into_iter()
+                    .flat_map(|l| l.stances.iter().map(|r| r.person))
+                    .chain(v.seized_by)
+                    .collect()
             }),
             ElectionWhy::TermEnding => polity.seated.iter().map(|s| s.holder).collect(),
             // Those seated, and those who stood last time.
@@ -227,9 +232,6 @@ impl Population {
                 )
                 .collect(),
         };
-        if let Some(by) = polity.versions.last().and_then(|v| v.seized_by) {
-            first.push(by);
-        }
         // An election is the polity's business: with nobody seated, no member of the council is
         // there to carry word of it, so its electorate is told at first hand (plan §8 36,
         // fourteenth). Else, after an election nobody stood for, or for a council a settlement

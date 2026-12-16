@@ -575,6 +575,12 @@ pub const SCHEMA_V218: u32 = 218;
 pub const SCHEMA_V219: u32 = 219;
 /// The wire saved with the land (M11a part 3b), before the giving-up brief's slice 1.
 pub const SCHEMA_V220: u32 = 220;
+/// The giving-up brief's slice 1 (dated impressions, known exits, pending moves), before the
+/// fixed-wage candidate's agreements (schema 228).
+pub const SCHEMA_V221: u32 = 221;
+/// Schema numbers claimed by work this build does not have (partial sowing, the crowding
+/// calculation and others, 2026-12-16): a save of one is refused, never guessed at.
+pub const SCHEMA_CLAIMED_ELSEWHERE: std::ops::RangeInclusive<u32> = 222..=227;
 
 /// Section: identity and provenance.
 pub const SECTION_META: SectionTag = SectionTag::new("meta");
@@ -1251,10 +1257,12 @@ fn unreadable(tag: SectionTag, e: &InvalidFlatbuffer) -> LoadError {
 fn check_compatible(info: &SnapshotInfo) -> Result<(), LoadError> {
     info.expect_engine(SAVE_ENGINE_TAG)
         .map_err(|e| LoadError::Incompatible(e.to_string()))?;
-    if !(SCHEMA_V1..=SAVE_SCHEMA_VERSION).contains(&info.schema_version) {
+    if !(SCHEMA_V1..=SAVE_SCHEMA_VERSION).contains(&info.schema_version)
+        || SCHEMA_CLAIMED_ELSEWHERE.contains(&info.schema_version)
+    {
         return Err(LoadError::Incompatible(format!(
             "it uses world schema version {}; this build reads versions {SCHEMA_V1} to \
-             {SAVE_SCHEMA_VERSION}",
+             {SCHEMA_V221} and {SAVE_SCHEMA_VERSION}",
             info.schema_version
         )));
     }

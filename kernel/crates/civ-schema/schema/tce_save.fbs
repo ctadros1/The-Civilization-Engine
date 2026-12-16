@@ -313,6 +313,12 @@ table Activity {
   version: uint (id: 8);
   // Schema 4: the permanent id a Field target names.
   target_id: ulong (id: 9);
+  // Schema 228 (the fixed-wage candidate, ADR-0006 §5 as amended 2026-12-16): the pay a session
+  // of work for hire was taken up on, paid at the work as agreed. `agreed_good` indexes
+  // People.goods, -1 for none; `agreed_per_hour` its amount for an hour of a capable adult's
+  // work, absent for none. Both or neither; only on a work-for-hire activity.
+  agreed_good: int = -1 (id: 10);
+  agreed_per_hour: double = null (id: 11);
 }
 
 // Schema 141 (M8b slice CN, ADR-0029 §4): the next bottleneck a walk reaches. `kind` 0 a

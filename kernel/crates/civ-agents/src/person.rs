@@ -145,6 +145,23 @@ pub struct Activity {
     pub step_ends: SimTime,
     /// Version, for stale-event detection.
     pub version: u32,
+    /// For a session of work for hire, the pay it was taken up on (ADR-0006 §5 as amended,
+    /// 2026-12-16): paid at the work as agreed, never read again. None for any other activity,
+    /// and for a hire session under way in a save from before schema 228, paid as read at the
+    /// work as the build that saved it would.
+    pub agreed: Option<Agreed>,
+}
+
+/// The pay a session of work for hire was taken up on (the fixed-wage candidate; research 08-10
+/// §1.1, §5.6: a review revises the offer, not a bargain already struck): the good paid, and how
+/// much of it an hour of a capable adult's work earns, as the offer weighed said. The session is
+/// paid by it, whatever the field or the workshop offers by the time the work is done.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Agreed {
+    /// The good paid, by index in the catalog.
+    pub good: u16,
+    /// Its amount for an hour of a capable adult's work (kilograms, or the good's unit).
+    pub per_hour: f64,
 }
 
 /// A walk: a route with timings (ADR-0003). Positions in between are interpolated.

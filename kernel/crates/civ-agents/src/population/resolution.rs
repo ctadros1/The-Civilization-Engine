@@ -503,6 +503,7 @@ impl Population {
             step_started: ctx.now,
             step_ends: ctx.now,
             version: p.act.version.wrapping_add(1),
+            agreed: None,
         };
     }
 

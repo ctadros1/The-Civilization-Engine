@@ -709,6 +709,11 @@ pub struct JobOption {
     /// Its works' bell, the minute of the day its shift begins and the shift's minutes, when it
     /// has one (M10a slice DT): the work is taken only for the shift.
     pub bell: Option<(u16, u16)>,
+    /// The pay offered, as weighed: what the session is agreed at if it is taken up (ADR-0006
+    /// §5 as amended, 2026-12-16).
+    pub pay: crate::person::Agreed,
+    /// The kind of work, for the report of wages promised and paid.
+    pub kind: crate::ledger::WageKind,
 }
 
 /// A session of trying toward a technique (ADR-0008 §3): which, and what it is worth.
@@ -815,6 +820,8 @@ pub struct Candidate {
     pub scored: Scored,
     /// The steps.
     pub steps: Vec<Step>,
+    /// For work for hire, the pay it is agreed at if taken up, and its kind.
+    pub agreed: Option<(crate::person::Agreed, crate::ledger::WageKind)>,
 }
 
 /// Inputs that are not facts about the person: sleep length, meal length, carry limits.
@@ -981,6 +988,7 @@ fn finish(def: u16, target: Target, mut terms: Vec<Term>, steps: Vec<Step>) -> C
             terms,
         },
         steps,
+        agreed: None,
     }
 }
 
@@ -2069,7 +2077,10 @@ pub fn candidates(
                 });
                 steps.push(Step::Walk { to: f.home });
                 let target = j.field.map_or(Target::Firm(j.firm), Target::Field);
-                out.push(finish(id, target, terms, steps));
+                // Taken up, the session is paid as offered here (ADR-0006 §5 as amended).
+                let mut c = finish(id, target, terms, steps);
+                c.agreed = Some((j.pay, j.kind));
+                out.push(c);
             }
             Behavior::Try => {
                 // Spare hours at home trying toward a technique that would answer a problem
@@ -3758,6 +3769,11 @@ mod tests {
             minutes: 600.0,
             worth: TradeWorth::Goods { hours: 4.0 },
             bell,
+            pay: crate::person::Agreed {
+                good: 0,
+                per_hour: 1.0,
+            },
+            kind: crate::ledger::WageKind::Workshop,
         };
         let none = |_: usize| false;
         let make = |_: usize, _: &[usize]| Err((Reason::NoInputs, None));

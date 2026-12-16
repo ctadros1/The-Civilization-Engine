@@ -13,10 +13,10 @@ use civ_land::{Field, FieldStage, FieldTask};
 
 use super::{Ctx, Population, peak_ratio, stores_now};
 use crate::decide::MIN_TOOL;
-use crate::ledger::{Channel, Leg};
+use crate::ledger::{Channel, Leg, WageKind};
 use crate::make;
 use crate::params::{Behavior, interpolate};
-use crate::person::{Person, Step, Target};
+use crate::person::{Agreed, Person, Step, Target};
 
 /// Field work a household would hire, reaping, carrying or threshing: the field it is for, where
 /// it is done, the hours wanted and the pay for an hour of a capable adult's work, kilograms of
@@ -163,7 +163,33 @@ impl Population {
         minutes: u32,
     ) {
         if let Some(&h) = self.index.get(&person) {
-            self.hired_reaping(ctx, h, field, minutes);
+            self.hired_reaping(ctx, h, field, minutes, None);
+        }
+    }
+
+    /// The pay for an hour of field work for hire on `field` as read from it now, by the work it
+    /// needs (reaping, carrying, threshing, preparing or sowing): what an offer for it says, and
+    /// what a session with no agreement is paid at the work. 0 where none is offered: for tests.
+    #[doc(hidden)]
+    pub fn hire_rate_for_tests(&self, ctx: &Ctx, field: PermanentId) -> f64 {
+        let day = ctx.now.day_index();
+        let Some(fi) = ctx.land.fields.iter().position(|f| f.id == field) else {
+            return 0.0;
+        };
+        let f = &ctx.land.fields[fi];
+        let Some(crop) = ctx.catalog.crops.get(usize::from(f.crop)) else {
+            return 0.0;
+        };
+        match f.task(crop, day) {
+            Some(FieldTask::Reap) => self.reap_wage(ctx, fi, day),
+            Some(FieldTask::Prepare | FieldTask::Sow) => self.sow_wage(ctx, fi, day),
+            Some(FieldTask::Carry) => self
+                .hh_index
+                .get(&f.household)
+                .and_then(|&hh| self.carry_h_per_kg(ctx, hh, fi))
+                .map_or(0.0, |h_per_kg| Self::carry_wage(ctx, crop, h_per_kg)),
+            Some(FieldTask::Thresh) => ctx.params.firm.wage_share / crop.thresh_h_per_kg.max(1e-9),
+            _ => 0.0,
         }
     }
 
@@ -640,13 +666,18 @@ impl Population {
     /// household's own would be (its grain goes to that household's store), at the rate of the
     /// best reaping the worker's household holds the tools for, wearing them; and the field's
     /// household pays the worker's household the wage for the hours through the ledger (the
-    /// `wage` channel), working no longer than it can pay for.
+    /// `wage` channel), working no longer than it can pay for. The wage is the one `agreed` when
+    /// the session was taken up, in its good, whatever the field offers now (ADR-0006 §5 as
+    /// amended, 2026-12-16: the bid and the work done since reach the next session's offer, not
+    /// this one), else the field's as it stands. Whatever the field needs by the time the work
+    /// is done, carrying, threshing, preparing or sowing, is done on the same terms.
     pub(super) fn hired_reaping(
         &mut self,
         ctx: &mut Ctx,
         h: Handle<Person>,
         field: PermanentId,
         minutes: u32,
+        agreed: Option<Agreed>,
     ) {
         let (now, params) = (ctx.now, ctx.params);
         let day = now.day_index();
@@ -671,8 +702,8 @@ impl Population {
         // those at home threshed there (§8 21, twelfth).
         if ctx.land.fields[fi].stage == FieldStage::Reaped {
             match ctx.land.fields[fi].task(crop, day) {
-                Some(FieldTask::Carry) => self.hired_carrying(ctx, h, field, minutes),
-                Some(FieldTask::Thresh) => self.hired_threshing(ctx, h, field, minutes),
+                Some(FieldTask::Carry) => self.hired_carrying(ctx, h, field, minutes, agreed),
+                Some(FieldTask::Thresh) => self.hired_threshing(ctx, h, field, minutes, agreed),
                 _ => {}
             }
             return;
@@ -681,13 +712,13 @@ impl Population {
         if let Some(task @ (FieldTask::Prepare | FieldTask::Sow)) =
             ctx.land.fields[fi].task(crop, day)
         {
-            self.hired_sowing(ctx, h, field, task, minutes);
+            self.hired_sowing(ctx, h, field, task, minutes, agreed);
             return;
         }
-        let good = crop.good;
         let left = (ctx.land.fields[fi].stage_work_h(crop) - f64::from(ctx.land.fields[fi].work_h))
             .max(0.0);
-        let kg_per_hour = self.reap_wage(ctx, fi, day);
+        let read = self.reap_wage(ctx, fi, day);
+        let (good, kg_per_hour) = terms(agreed, crop.good, read);
         if kg_per_hour <= 0.0 || left <= 0.0 {
             return;
         }
@@ -725,6 +756,7 @@ impl Population {
         if hours <= 1e-6 {
             return;
         }
+        let short = kg_per_hour * (full.min(left) - hours).max(0.0);
         self.field_work(ctx, who, employer, field, FieldTask::Reap, hours);
         // The tools are worn for the time they were used.
         let used = f64::from(minutes) / 60.0 * (hours / full.max(1e-9));
@@ -741,10 +773,38 @@ impl Population {
             self.margins.reapings += 1;
             self.margins.reaped_h += hours;
             self.margins.reaped_paid_kg += kg_per_hour * hours;
+            self.note_field_agreed(
+                WageKind::Reap,
+                agreed,
+                (good, crop.good),
+                read,
+                hours,
+                short,
+            );
             // The worker saw the wages paid; the field's household saw the work done (ADR-0014
             // §2).
             let (wages, work) = (crate::ties::Act::WagesPaid, crate::ties::Act::WorkSeen);
             self.note_between(ctx, Some(who), worker, employer, wages, work, 0.0);
+        }
+    }
+
+    /// A session of field work for hire paid `hours` at the rate `agreed` (the fixed-wage
+    /// candidate), counted by `kind` for the report beside what the rate `read` at the work in
+    /// the crop's grain would have paid (`goods`: the agreed good and the crop's), and the pay
+    /// the employer fell `short` of. Nothing for a session with no agreement; it changes nothing.
+    fn note_field_agreed(
+        &mut self,
+        kind: WageKind,
+        agreed: Option<Agreed>,
+        (good, grain): (usize, usize),
+        read: f64,
+        hours: f64,
+        short: f64,
+    ) {
+        if let Some(a) = agreed {
+            let drifted = good != grain || (read - a.per_hour).abs() > 1e-9 * a.per_hour.max(1.0);
+            let paid = (a.per_hour * hours, read * hours);
+            self.note_agreed(kind, (hours, paid.0, paid.1), drifted, short);
         }
     }
 
@@ -759,6 +819,7 @@ impl Population {
         h: Handle<Person>,
         field: PermanentId,
         minutes: u32,
+        agreed: Option<Agreed>,
     ) {
         let (now, params) = (ctx.now, ctx.params);
         let Some((who, worker, age)) = self
@@ -775,7 +836,9 @@ impl Population {
         let Some(crop) = ctx.catalog.crops.get(usize::from(ctx.land.fields[fi].crop)) else {
             return;
         };
-        let (good, per_kg) = (crop.good, crop.thresh_h_per_kg.max(1e-9));
+        let per_kg = crop.thresh_h_per_kg.max(1e-9);
+        let read = params.firm.wage_share / per_kg;
+        let (good, kg_per_hour) = terms(agreed, crop.good, read);
         let left = per_kg * f64::from(ctx.land.fields[fi].home_kg);
         let Some(held) = self
             .household(worker)
@@ -814,7 +877,7 @@ impl Population {
             .and_then(|s| s.get(good).copied())
             .unwrap_or(0.0)
             .max(0.0);
-        let pay = (params.firm.wage_share / per_kg * hours).min(can);
+        let pay = (kg_per_hour * hours).min(can);
         if pay <= 1e-9 {
             return;
         }
@@ -825,6 +888,12 @@ impl Population {
             amount: pay,
         }];
         if self.transfer(now, params, goods, &leg, Channel::Wage) {
+            if let Some(a) = agreed {
+                let drifted =
+                    good != crop.good || (read - a.per_hour).abs() > 1e-9 * a.per_hour.max(1.0);
+                let short = (kg_per_hour * hours - pay).max(0.0);
+                self.note_agreed(WageKind::Thresh, (hours, pay, read * hours), drifted, short);
+            }
             let (wages, work) = (crate::ties::Act::WagesPaid, crate::ties::Act::WorkSeen);
             self.note_between(ctx, Some(who), worker, employer, wages, work, 0.0);
         }
@@ -841,6 +910,7 @@ impl Population {
         h: Handle<Person>,
         field: PermanentId,
         minutes: u32,
+        agreed: Option<Agreed>,
     ) {
         let (now, params) = (ctx.now, ctx.params);
         let Some((who, worker, age)) = self
@@ -857,7 +927,6 @@ impl Population {
         let Some(crop) = ctx.catalog.crops.get(usize::from(ctx.land.fields[fi].crop)) else {
             return;
         };
-        let good = crop.good;
         let Some(h_per_kg) = self
             .hh_index
             .get(&employer)
@@ -865,7 +934,8 @@ impl Population {
         else {
             return;
         };
-        let kg_per_hour = Self::carry_wage(ctx, crop, h_per_kg);
+        let read = Self::carry_wage(ctx, crop, h_per_kg);
+        let (good, kg_per_hour) = terms(agreed, crop.good, read);
         let left = h_per_kg * f64::from(ctx.land.fields[fi].sheaves_kg);
         let Some(held) = self
             .household(worker)
@@ -900,6 +970,8 @@ impl Population {
         if hours <= 1e-6 {
             return;
         }
+        let short = kg_per_hour * (full.min(left) - hours).max(0.0);
+        let grain = crop.good;
         self.field_work(ctx, who, employer, field, FieldTask::Carry, hours);
         let used = f64::from(minutes) / 60.0 * (hours / full.max(1e-9));
         self.wear_tools(ctx, worker, &def.tools, used);
@@ -911,6 +983,7 @@ impl Population {
             amount: kg_per_hour * hours,
         }];
         if self.transfer(now, params, goods, &leg, Channel::Wage) {
+            self.note_field_agreed(WageKind::Carry, agreed, (good, grain), read, hours, short);
             let (wages, work) = (crate::ties::Act::WagesPaid, crate::ties::Act::WorkSeen);
             self.note_between(ctx, Some(who), worker, employer, wages, work, 0.0);
         }
@@ -928,6 +1001,7 @@ impl Population {
         field: PermanentId,
         task: FieldTask,
         minutes: u32,
+        agreed: Option<Agreed>,
     ) {
         let (now, params) = (ctx.now, ctx.params);
         let day = now.day_index();
@@ -945,8 +1019,8 @@ impl Population {
         let Some(crop) = ctx.catalog.crops.get(usize::from(ctx.land.fields[fi].crop)) else {
             return;
         };
-        let good = crop.good;
-        let kg_per_hour = self.sow_wage(ctx, fi, day);
+        let read = self.sow_wage(ctx, fi, day);
+        let (good, kg_per_hour) = terms(agreed, crop.good, read);
         let Some(held) = self
             .household(worker)
             .map(|x| stores_now(x, now, params, &ctx.catalog.goods))
@@ -976,7 +1050,8 @@ impl Population {
             return;
         }
         let eff = interpolate(&params.capacity_by_age, age) * def.rate;
-        let full = (f64::from(minutes) / 60.0 * eff).min(can / kg_per_hour);
+        let session = f64::from(minutes) / 60.0 * eff;
+        let full = session.min(can / kg_per_hour);
         if full <= 1e-6 {
             return;
         }
@@ -986,6 +1061,8 @@ impl Population {
             (f.stage, f64::from(f.work_h))
         };
         let left = (ctx.land.fields[fi].stage_work_h(crop) - before).max(0.0);
+        let short = kg_per_hour * (session.min(left) - full.min(left)).max(0.0);
+        let grain = crop.good;
         self.field_work(ctx, who, employer, field, task, full);
         let f = &ctx.land.fields[fi];
         let done = if f.stage != stage {
@@ -1007,8 +1084,16 @@ impl Population {
             amount: kg_per_hour * done,
         }];
         if self.transfer(now, params, goods, &leg, Channel::Wage) {
+            self.note_field_agreed(WageKind::Sow, agreed, (good, grain), read, done, short);
             let (wages, work) = (crate::ties::Act::WagesPaid, crate::ties::Act::WorkSeen);
             self.note_between(ctx, Some(who), worker, employer, wages, work, 0.0);
         }
     }
+}
+
+/// The good and the pay for an hour a session of field work for hire is paid at: as `agreed` when
+/// it was taken up (ADR-0006 §5 as amended, 2026-12-16), else the crop's `grain` at the rate
+/// `read` from the field at the work, the rule before agreements.
+fn terms(agreed: Option<Agreed>, grain: usize, read: f64) -> (usize, f64) {
+    agreed.map_or((grain, read), |a| (usize::from(a.good), a.per_hour))
 }

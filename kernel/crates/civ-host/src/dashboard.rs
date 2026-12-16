@@ -204,6 +204,9 @@ pub struct WorldRun {
     /// The harvest's margins over the run: reaping hired, grain gleaned, fuel traded and the
     /// stubble laws (§8 18, first).
     pub margins: MarginsSeen,
+    /// Meals eaten by a hearth lit only for them over the run (ADR-0033 §1, amended 2026-12-16):
+    /// reported, never graded.
+    pub hearths: HearthsSeen,
     /// What households that gave up did over the run (plan §8 29, fifth item): reported, never
     /// graded.
     pub giving_up: GivingUpSeen,
@@ -1519,6 +1522,44 @@ impl MarginsSeen {
     }
 }
 
+/// A world's meals by a fire lit only for them over a run (ADR-0033 §1, amended 2026-12-16;
+/// `docs/briefs/cooking-fuel.md` §7): the meals, the wood their dishes took and the kcal eaten
+/// at them. Reported, never graded, read by no decision.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+pub struct HearthsSeen {
+    pub meals: u64,
+    pub dish_wood_kg: f64,
+    pub kcal: f64,
+}
+
+impl HearthsSeen {
+    /// The meals of `sim` by a fire lit for them since its counters began.
+    pub fn of(sim: &Sim) -> HearthsSeen {
+        let lit = sim.people().hearths_lit;
+        HearthsSeen {
+            meals: lit.meals,
+            dish_wood_kg: lit.dish_wood_kg,
+            kcal: lit.kcal,
+        }
+    }
+
+    /// In words: "1204 meals by a fire lit for them, 310 kg of wood for their dishes, 0.6 Mcal
+    /// eaten", or "no fire lit for a meal".
+    pub fn words(&self) -> String {
+        if self.meals == 0 {
+            return "no fire lit for a meal".to_owned();
+        }
+        format!(
+            "{} {} by a fire lit for {}, {:.0} kg of wood for their dishes, {:.1} Mcal eaten",
+            self.meals,
+            if self.meals == 1 { "meal" } else { "meals" },
+            if self.meals == 1 { "it" } else { "them" },
+            self.dish_wood_kg,
+            self.kcal / 1e6
+        )
+    }
+}
+
 /// A world's land at the end of a run (M8c slice CX, ADR-0030 §7), by research 10-08 §1.1's
 /// quantities with their denominators: each settlement's residents against its footprint (the
 /// least rectangle about every plot of its households, streets and open ground within) and
@@ -2172,6 +2213,7 @@ fn live(sim: &mut Sim, options: DashboardOptions, saves: Option<&Path>, world: &
     world.travel = TravelSeen::of(&sim.people().travel);
     world.land = LandSeen::of(sim);
     world.margins = MarginsSeen::of(sim);
+    world.hearths = HearthsSeen::of(sim);
     let name = |id| {
         sim.land()
             .settlements
@@ -2239,6 +2281,7 @@ pub fn grade(worlds: &[WorldRun], years: u32) -> Vec<Row> {
         land(worlds),
         margins(worlds),
         cut_off(worlds),
+        hearths(worlds),
     ]
 }
 
@@ -2302,6 +2345,27 @@ fn margins(worlds: &[WorldRun]) -> Row {
     let parts: Vec<String> = worlds
         .iter()
         .map(|w| format!("world {}: {}", w.seed, w.margins.words()))
+        .collect();
+    let text = if parts.is_empty() {
+        "no world was lived".to_owned()
+    } else {
+        format!("reported, not graded: {}", parts.join("; "))
+    };
+    row.graded(Grade::Gray, text)
+}
+
+/// Meals by a fire lit only for them, below the wood of a household's next day of meals
+/// (ADR-0033 §1, amended 2026-12-16), each world: reported, never graded.
+fn hearths(worlds: &[WorldRun]) -> Row {
+    let row = Row::new(
+        "Hearths lit for meals",
+        "meals by a fire lit only for them, the wood of their dishes and the kcal eaten",
+        "reported",
+    )
+    .source("ADR-0033 §1 (amended 2026-12-16); research 08-23 §4, 08-24 §1, §5");
+    let parts: Vec<String> = worlds
+        .iter()
+        .map(|w| format!("world {}: {}", w.seed, w.hearths.words()))
         .collect();
     let text = if parts.is_empty() {
         "no world was lived".to_owned()
@@ -3921,6 +3985,30 @@ mod tests {
     }
 
     #[test]
+    fn the_hearths_row_reports_meals_by_a_fire_lit_for_them_and_is_never_graded() {
+        let mut worlds = vec![world(1, &[40]), world(2, &[40]), world(3, &[40])];
+        worlds[0].hearths = HearthsSeen {
+            meals: 1204,
+            dish_wood_kg: 310.4,
+            kcal: 612_000.0,
+        };
+        worlds[2].hearths = HearthsSeen {
+            meals: 1,
+            dish_wood_kg: 0.2,
+            kcal: 500.0,
+        };
+        let row = hearths(&worlds);
+        assert_eq!(row.grade, Grade::Gray);
+        assert_eq!(
+            row.text,
+            "reported, not graded: world 1: 1204 meals by a fire lit for them, 310 kg of wood for \
+             their dishes, 0.6 Mcal eaten; world 2: no fire lit for a meal; world 3: 1 meal by a \
+             fire lit for it, 0 kg of wood for their dishes, 0.0 Mcal eaten"
+        );
+        assert_eq!(hearths(&[]).text, "no world was lived");
+    }
+
+    #[test]
     fn the_land_row_reports_densities_ground_paid_for_plans_and_reckoned_worth() {
         // M8c slice CX (ADR-0030 §7): reported, never graded; grey with nothing to say.
         assert_eq!(land(&[world(1, &[30])]).grade, Grade::Gray);
@@ -4283,6 +4371,7 @@ mod tests {
             "Harvest margins",
             "Vital rates",
             "Cut off by water",
+            "Hearths lit for meals",
         ] {
             assert!(grey.contains(&name), "{name} grey: {grey:?}");
         }
@@ -4304,9 +4393,10 @@ mod tests {
         };
         // Only population and the accounts are graded, both worlds keep their bands and no
         // settlement's accounts failed: a pass, but no grey row counts as one (the Cut off by
-        // water row, reported and never graded, the twenty-second).
+        // water and Hearths lit for meals rows, reported and never graded, the twenty-second
+        // and twenty-third).
         assert!(dashboard.passed());
-        assert_eq!(dashboard.summary(), "2 passed, 22 not yet applicable");
+        assert_eq!(dashboard.summary(), "2 passed, 23 not yet applicable");
     }
 
     #[test]

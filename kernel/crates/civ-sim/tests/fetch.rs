@@ -4189,3 +4189,87 @@ fn while_one_member_is_out_in_the_household_boat_no_other_sets_off_in_it() {
     assert_eq!(boat_at(&sim), bank, "the boat is home");
     assert!(sim.people().problems(u64::MAX, usize::MAX).is_empty());
 }
+
+/// With two boats of a household drawn up at one bank, an errand goes in the boat it was planned
+/// by (the ferry brief §7, found item 2): the other stays where it lies, and the load in transit
+/// is aboard the boat that carries it. The other is the elder, listed first (boats are kept in
+/// the order they were begun): one begun by a household that is no more, passed on half made and
+/// finished after the errand was planned by the household's made one.
+#[test]
+fn an_errand_goes_in_the_boat_it_names_where_two_are_drawn_up_at_one_bank() {
+    let (sc, stone, other) = boat_scene();
+    let Scene {
+        mut sim,
+        a,
+        b,
+        seller,
+        buyer,
+        ..
+    } = sc;
+    let bank = sim.land().boats.list[0].at;
+    // The elder is half made when the errand is planned; the younger, made, beside it.
+    let boat = sim.allocate_id_for_tests();
+    let elder = sim.land().boats.list[0].clone();
+    let land = sim.land_mut_for_tests();
+    land.boats
+        .list
+        .push(civ_land::boats::Boat { id: boat, ..elder });
+    land.boats.list[0].labour_h = 100.0;
+    land.boats.changed();
+    past_review(&mut sim, buyer);
+    let errand = sim.people().reports.errands.get(&buyer).copied();
+    assert_eq!(
+        errand.and_then(|e| e.by_boat).map(|b| b.boat),
+        Some(boat),
+        "an errand by the made boat: {errand:?}"
+    );
+    // Finished: two made boats at the bank, the elder first.
+    let land = sim.land_mut_for_tests();
+    land.boats.list[0].work_h = 100.0;
+    land.boats.changed();
+    let ids: Vec<PermanentId> = sim.land().boats.made_of(buyer).map(|x| x.id).collect();
+    assert_eq!(ids, vec![other, boat]);
+    let at = |sim: &Sim, id: PermanentId| {
+        sim.land()
+            .boats
+            .list
+            .iter()
+            .find(|x| x.id == id)
+            .expect("a boat")
+            .at
+    };
+    let grain = good(&sim, "core:good/grain");
+    let since = sim.now();
+    let (mut went, mut afloat_load, mut trade) = (false, 0.0f64, None);
+    for _ in 0..7 * 24 * 6 {
+        if trade.is_none() {
+            offer_stone(&mut sim, seller, stone, grain);
+            only_stone(&mut sim, seller, stone);
+        }
+        sim.advance_minutes(10).expect("advances");
+        assert_eq!(
+            at(&sim, other),
+            bank,
+            "the boat the errand does not name stays"
+        );
+        went |= at(&sim, boat) != bank;
+        for c in &sim.people().consignments {
+            assert_eq!((c.owner, c.boat), (buyer, boat));
+            afloat_load = afloat_load.max(c.stores[stone]);
+        }
+        trade = trade.or_else(|| {
+            bought_by(&sim, b, a)
+                .into_iter()
+                .find(|t| t.buyer == buyer && t.at > since && usize::from(t.good) == stone)
+        });
+        if trade.is_some() && sim.people().consignments.is_empty() && afloat_load > 0.0 {
+            break;
+        }
+    }
+    assert!(went, "the boat it names went");
+    assert!(trade.is_some(), "the errand was run");
+    assert!(afloat_load > 0.0, "a load carried in transit");
+    assert_eq!((at(&sim, boat), at(&sim, other)), (bank, bank), "both home");
+    assert!(sim.people().problems(u64::MAX, usize::MAX).is_empty());
+    saves_and_goes_on_alike(&mut sim, 60);
+}

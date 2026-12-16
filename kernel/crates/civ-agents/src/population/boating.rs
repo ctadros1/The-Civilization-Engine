@@ -31,14 +31,11 @@ impl Population {
         let Some(p) = self.people.get(h) else {
             return false;
         };
-        let (household, pos) = (p.household, p.pos);
+        let (household, pos, who, target) = (p.household, p.pos, p.id, p.act.target);
         let from = cell_of(ctx.map, pos) as u32;
-        let Some(hull) = ctx
-            .land
-            .boats
-            .list
-            .iter()
-            .find(|b| b.owner == household && b.at == from && b.made())
+        let Some(hull) = self
+            .paddled_boat(ctx, (who, target, household), from)
+            .and_then(|i| ctx.land.boats.list.get(i))
             .and_then(|b| ctx.catalog.vehicles.get(usize::from(b.vehicle)))
             .map(crate::params::VehicleDef::hull)
         else {
@@ -439,16 +436,46 @@ impl Population {
         }
     }
 
-    /// Someone of `household` drew up at bank `to` after paddling from bank `from`: their boat is
-    /// drawn up there now.
-    pub(super) fn paddled(ctx: &mut Ctx, household: PermanentId, (from, to): (u32, u32)) {
-        if let Some(b) = ctx
-            .land
-            .boats
-            .list
-            .iter_mut()
-            .find(|b| b.owner == household && b.at == from && b.made())
-        {
+    /// The boat (its index in the land's list) that `who` of `household`, at their activity's
+    /// `target`, paddles from bank `from`: of the household's made boats drawn up there, the one
+    /// their plan names (the boat they fetch home, the one their load in transit is aboard, or
+    /// the one their household's errand by boat sets off in), else the first (the ferry brief §7,
+    /// found item 2). Found alike as they push off and as they land.
+    pub(super) fn paddled_boat(
+        &self,
+        ctx: &Ctx,
+        (who, target, household): (PermanentId, Target, PermanentId),
+        from: u32,
+    ) -> Option<usize> {
+        let list = &ctx.land.boats.list;
+        let here = |b: &Boat| b.owner == household && b.at == from && b.made();
+        let fetched = match target {
+            Target::Boat(id) => Some(id),
+            _ => None,
+        };
+        let aboard = self
+            .consignments
+            .iter()
+            .find(|c| c.carrier == who)
+            .map(|c| c.boat);
+        let errand = self
+            .reports
+            .errands
+            .get(&household)
+            .and_then(|e| e.by_boat)
+            .filter(|b| b.from == from)
+            .map(|b| b.boat);
+        [fetched, aboard, errand]
+            .into_iter()
+            .flatten()
+            .find_map(|id| list.iter().position(|b| b.id == id && here(b)))
+            .or_else(|| list.iter().position(here))
+    }
+
+    /// Someone drew up at bank `to` in boat `boat` (its index in the land's list): it is drawn
+    /// up there now.
+    pub(super) fn paddled(ctx: &mut Ctx, boat: usize, to: u32) {
+        if let Some(b) = ctx.land.boats.list.get_mut(boat) {
             b.at = to;
             ctx.land.boats.changed();
         }

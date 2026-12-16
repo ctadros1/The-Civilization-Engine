@@ -740,10 +740,11 @@ impl Population {
                             let planned = shared + more;
                             let start = t;
                             // Each repetition is enacted now, unless what it does is done, its
-                            // making's dark minutes counted to when it would have ended in the
-                            // day: within its part, as its block is, so an afternoon's making
-                            // that its shares round past sunset burns no lamp the observer is
-                            // not shown.
+                            // making's dark minutes counted over when it would have been worked
+                            // in the day: within its part, as its block is, so an afternoon's
+                            // making that its shares round past sunset, or an evening's that
+                            // they round past turning in, burns no lamp the observer is not
+                            // shown.
                             let whole = one * f64::from(planned);
                             let each = whole / f64::from(planned.max(1));
                             let mut reps = 0;
@@ -752,13 +753,16 @@ impl Population {
                                     spare += each * f64::from(planned - k);
                                     break;
                                 }
-                                let ends =
-                                    (start + (each * f64::from(k + 1)).round() as i64).min(to);
-                                self.enact_end = Some(midnight.plus_minutes(ends));
+                                let at =
+                                    |n: u32| (start + (each * f64::from(n)).round() as i64).min(to);
+                                self.enact_span = Some((
+                                    midnight.plus_minutes(at(k)),
+                                    midnight.plus_minutes(at(k + 1)),
+                                ));
                                 self.enact(ctx, h, cand, part.site, &hh);
                                 reps += 1;
                             }
-                            self.enact_end = None;
+                            self.enact_span = None;
                             if reps == 0 {
                                 continue;
                             }

@@ -823,9 +823,11 @@ pub struct Population {
     /// (ADR-0032 §2): set and taken within [`Self::live_household_days`] only.
     planning: bool,
     planned: Option<resolution::Planned>,
-    /// When the making a household-resolved day enacts at midnight would have ended in its day
-    /// (M10b slice DU): its minutes after dark are counted from there, not from midnight.
-    enact_end: Option<SimTime>,
+    /// When the making a household-resolved day enacts at midnight would have begun and ended in
+    /// its day (M10b slice DU), both within its part, as its block is: its minutes after dark are
+    /// counted back from the end, not from midnight, and no further back than the beginning, so
+    /// a repetition its part's end cuts short burns no lamp for minutes the day did not give it.
+    enact_span: Option<(SimTime, SimTime)>,
     /// Sessions at a works' machine that wants a crew, lived in a household-resolved day (M10a
     /// slice DT; ADR-0032 §2, crews met in aggregate): held while the settlement's day is lived,
     /// then the machine runs for their summed minutes over its crew if as many hands as it
@@ -8528,6 +8530,22 @@ impl Population {
         self.make_work(ctx, h, &d, minutes);
     }
 
+    /// [`Self::make_work_for_tests`] as a household-resolved day enacts it at midnight: the
+    /// repetition would have been worked in its day from `from` to `end`, within its part.
+    #[doc(hidden)]
+    pub fn make_work_within_for_tests(
+        &mut self,
+        ctx: &mut Ctx,
+        who: PermanentId,
+        def: usize,
+        minutes: u32,
+        (from, end): (SimTime, SimTime),
+    ) {
+        self.enact_span = Some((from, end));
+        self.make_work_for_tests(ctx, who, def, minutes);
+        self.enact_span = None;
+    }
+
     /// Applies `minutes` of person `h` working the recipe of make activity `def` at home: what
     /// their skill and age let them make in that time, from what the household holds (seed only
     /// in hunger, and never the seed for the ground already cropped), the recipe's tools worn by
@@ -8773,8 +8791,16 @@ impl Population {
             // Work after dark by lamplight burns the lamp's fuel and wears the lamp (M10b slice
             // DU; research 11-13 §2.2: light's cost is its fuel and fixture by the hour lit).
             if def.daylight_only {
-                let end = self.enact_end.unwrap_or(now);
-                let dark_h = dark_minutes(params, end, minutes) / 60.0;
+                let (end, lit_min) = match self.enact_span {
+                    Some((from, end)) => (
+                        end,
+                        u32::try_from((end.minutes() - from.minutes()).max(0))
+                            .unwrap_or(u32::MAX)
+                            .min(minutes),
+                    ),
+                    None => (now, minutes),
+                };
+                let dark_h = dark_minutes(params, end, lit_min) / 60.0;
                 if dark_h > 0.0
                     && (ctx.land.gas.lit(household, end.minutes() - 1)
                         || ctx.land.wires.lit(household, end.minutes() - 1))

@@ -117,6 +117,65 @@ fn work_at_home_after_dark_burns_the_lamps_tallow_and_none_in_daylight() {
     assert_eq!((burned, worn, first), (0.0, 0.0, None));
 }
 
+/// A household-resolved day lays each repetition of its making within its part, the evening's
+/// ending at turning in (ADR-0032 §2): one its shares round past turning in is cut short there,
+/// and its lamp burns only for the minutes left it, not for its whole session counted back over
+/// the block before it. Until 2026-12-16 an evening's session of two hours and twenty-one
+/// minutes, with eighty-four minutes of the evening left, burned tallow for all of them.
+#[test]
+fn a_household_resolved_session_cut_short_at_turning_in_burns_tallow_only_for_its_minutes() {
+    let mut sim = world();
+    let (lamp, tallow, clay, wood) = (
+        index(&sim, "core:good/fat_lamp"),
+        index(&sim, "core:good/tallow"),
+        index(&sim, "core:good/clay"),
+        index(&sim, "core:good/firewood"),
+    );
+    let pots = sim
+        .rules()
+        .catalog
+        .activities
+        .iter()
+        .position(|a| a.id == "core:activity/make_pots")
+        .expect("pots");
+    let (hh, who) = adult(&sim);
+    for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+        if x.id == hh {
+            x.stores[lamp] = 1.0;
+            x.stores[tallow] = 1.0;
+            x.stores[clay] += 100.0;
+            x.stores[wood] += 100.0;
+        }
+    }
+    let held = |sim: &Sim| sim.people().household(hh).expect("household").stores[tallow];
+    // Tomorrow's evening, in the dark: 21:00 to turning in at 22:30.
+    let midnight = civ_core::SimTime::from_minutes((sim.now().day_index() + 1) * 1440);
+    let (nine, half_ten) = (
+        midnight.plus_minutes(21 * 60),
+        midnight.plus_minutes(22 * 60 + 30),
+    );
+    // A session of two hours laid whole within the evening burns two hours of tallow.
+    let before = held(&sim);
+    sim.with_ctx_for_tests(|pop, ctx| {
+        pop.make_work_within_for_tests(ctx, who, pots, 120, (nine.plus_minutes(-30), half_ten));
+    });
+    let burned = before - held(&sim);
+    assert!((burned - 2.0 * 0.008).abs() < 1e-9, "burned {burned} kg");
+    // The same session begun at 21:00 is cut short at 22:30: an hour and a half of tallow.
+    let before = held(&sim);
+    sim.with_ctx_for_tests(|pop, ctx| {
+        pop.make_work_within_for_tests(ctx, who, pots, 120, (nine, half_ten));
+    });
+    let burned = before - held(&sim);
+    assert!((burned - 1.5 * 0.008).abs() < 1e-9, "burned {burned} kg");
+    // One its shares put after turning in has no minutes of the evening, and burns none.
+    let before = held(&sim);
+    sim.with_ctx_for_tests(|pop, ctx| {
+        pop.make_work_within_for_tests(ctx, who, pots, 120, (half_ten, half_ten));
+    });
+    assert_eq!(before - held(&sim), 0.0);
+}
+
 /// In a household-resolved settlement (ADR-0032 §2) a day's making is lived at midnight, and a
 /// lamp burns only for the minutes of it that would have fallen after dark.
 #[test]

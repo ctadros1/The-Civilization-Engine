@@ -1,7 +1,10 @@
 # Brief: cooking fuel apart from the fire kept in, and the lean hearth
 
-Status: **design returned for the owner's approval** (2026-12-16). Nothing here is built, and
-nothing in the kernel changed. The owner approved a scoped design on 2026-12-10 (plan §9, "The
+Status: **built as a candidate on `claude/cooking-fuel`, held until measured** (2026-12-16). The
+owner's decisions on the designs of 2026-12-16 (plan §9, item 1): "Proceed with the cooking-fuel
+and fixed-wage candidates, measured separately. Protect cooking wood, count fuel once, and
+preserve each worker's accepted payment terms." What was built, and the questions of §10 decided
+under that item, are in §11. The design as returned follows unchanged. The owner approved a scoped design on 2026-12-10 (plan §9, "The
 owner's decisions on the review of 2026-12-10", item 9):
 
 - cooking fuel is separated from warmth and the hearth's other uses;
@@ -503,3 +506,87 @@ Small to medium: one slice, then the measurements.
    this slice, without a wire change if existing text fields serve.
 8. **Order.** **Recommended:** build after the household-day candidate (item 4 of 2026-12-10) and
    the held fixes are taken, and measure alone with its own dashboard pair.
+
+## 11. As built (2026-12-16): the candidate
+
+Built on `claude/cooking-fuel` from verification's `19103edd`, under the owner's decisions on the
+designs of 2026-12-16, item 1. It is measured alone with its own dashboard pair (§9, "Risks"),
+apart from the fixed-wage candidate.
+
+**What was built** (§8's slice, without the oven):
+
+- `civ-agents` `person.rs`: a hearth is passed to the burn as `HearthBurn` (its daily rate and
+  its reserve). Where the burn would leave less than a day's burning and the reserve is less than
+  that, the fire kept in burns only the fuel beyond the reserve (`stores_and_ash_at_time`). A bare
+  daily rate reckons no reserve, so every other caller is as before. The burn's take from the
+  fuels is one function, `burn_fuel`, shared with the meal.
+- `population.rs`: `HomeHearth` (a household's hearth by the profile) and `reserve_wood_kg` (§3.2:
+  a lean meal of `LEAN_FUEL_DAYS × members × daily_kcal_per_person` on a copy of the stores, each
+  kilogram eaten cooked at its `cook_wood_kg`, nothing kept back). Every household settling and
+  reading of stores goes through `HomeHearth`.
+- `Population::eat`: in the lit band (fuel held above 0, at or under the reserve, the reserve
+  under a day's burning), the meal is the lean meal with each dish held to the wood left
+  (`eat_lit_from`), and the dishes' wood is burned at the meal (`Flow::Burned`, ash to the heap).
+  No credit accrues there. Between the reserve and a day, the 2026-11-20 lean meal is unchanged.
+- Report-only counters, never saved and read by no decision: `Population::hearths_lit` (meals by
+  a fire lit for them, their dishes' wood, kcal eaten), and a grey dashboard row, "Hearths lit for
+  meals".
+- No save, schema, content or wire change. `SAVE_SCHEMA_VERSION` stays 221; no new value.
+
+**Questions of §10 decided** (Decided by Claude under standing owner authority (2026-12-16), each
+the most conservative reading of "protect cooking wood, count fuel once"):
+
+1. *The form*: as §3.4, approved by item 1 itself.
+2. *The reserve's horizon*: one day (`LEAN_FUEL_DAYS`, reused). It lets the fire go latest, so the
+   fewest households go unwarmed, and needs no new value.
+3. *Dishes dearer than the fire*: as today, inside the burn. Charging the larger of the two would
+   charge households that are not short, which item 1 did not ask for.
+4. *A cold hearth's consequence*: none. Nothing is invented without research and an ADR.
+5. *Warmth by the weather*: a later design. It would move every world.
+6. *The oven*: neither the rule (a) nor its count is built in this slice. The keep is unchanged
+   (§3.6, "What stays"). The count is the first part of a later oven slice.
+7. *The observer's words*: not in this slice. The dashboard row is report-only; no wire change.
+8. *Order*: measured alone, with its own dashboard pair.
+
+**Details decided in the build** (same authority):
+
+- *When the reserve is read.* §5 reads it at the settling's start. As built, it is read from the
+  stores at the settling's end, spoiled and not yet burned, so the meal at that instant reads the
+  same reserve the burn stopped at. Spoilage within the interval is taken into the reserve rather
+  than left out. The day's burning it is weighed against is that of the settling's first day.
+- *A meal with less wood than its dishes take.* No more of a dish is eaten than the wood held
+  cooks. The wood of a dish is taken whole or the dish is not eaten (§3.4: "each dish eaten takes
+  its own wood").
+- *Seed* (goods kept back) is not in the reserve: the household's next day of meals is reckoned
+  as it eats when not in hunger.
+- *The reserve is reckoned only when needed*: when the full burn would leave less than a day's
+  burning. Where it would not, nothing is read and the burn is the old one to the bit.
+
+**No new coefficient.** The rule reuses `LEAN_FUEL_DAYS` (1.0, the NUDGE of 2026-11-20),
+`daily_kcal_per_person` (2,100 kcal, 05-02 §2.2), `cook_wood_kg` (08-24 §2) and
+`fuel_kg_per_person_day` (03-06 §2.5). The "eight hours" and "a third of a day" in scene 3 are
+derived from these.
+
+**Scenes** (`kernel/crates/civ-sim/tests/cooking.rs`; the world starts in March, a day's burning
+1.3 kg a person, so scene 4 uses fish, 2.1 kg of wood a person-day, in place of July's groats):
+
+| Brief §6 | Scene | Rule off |
+|---|---|---|
+| 3, 7 | `a_hearth_down_to_the_wood_of_its_meals_is_lit_only_for_them` | fails |
+| 6, 7 | `above_the_wood_of_its_meals_the_fire_is_kept_in_from_the_wood_beyond_it` | fails |
+| 2's edge | `between_its_reserve_and_a_day_the_fire_is_kept_in_down_to_the_reserve` | fails |
+| 4 | `where_a_day_of_dishes_takes_more_than_the_fire_it_is_kept_in_to_the_last_stick` | passes (must change nothing) |
+| 5 | `with_nothing_waiting_on_a_fire_the_hearth_burns_to_the_last_stick` | passes (must change nothing) |
+| 8 | `a_hearth_lit_for_meals_saves_and_loads_as_it_was` | fails |
+| 9, 7 | `lived_in_detail_or_by_household_wood_leaves_a_lit_hearth_only_with_its_dishes` | fails |
+
+Scene 2 is the 2026-11-20 scene in `people.rs`, run unchanged. Scene 10 is the kiln's scene and
+the hearth's-keep scenes in `people.rs`, run unchanged. Scene 8 checks the stores, the hearth's next days, the next meal and save
+→ load → save; it does not compare a world lived on after a load, which the open save-continuity
+gap (plan §9, the release candidate of 2026-12-16) would confound. Scene 9 lives the first day in
+detail and switches to household resolution for the second. Scenes 1 and 11 are left to the
+dashboard pair and the bench digests.
+
+**Still to do:** the oven's count and §7's other measurements (bands at midnight, hours in the lit
+band, the edge by dish), each report-only; the observer's words, if the owner wants them.
+

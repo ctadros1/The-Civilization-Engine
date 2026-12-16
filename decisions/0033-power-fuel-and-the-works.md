@@ -120,14 +120,20 @@ name kilowatts). Each is a §9 entry when deferred.
 - No world in the demo builds a mill where its hours are dear (the hours answer is mis-weighed).
 - Textiles or draught animals are needed for a works to pay anywhere.
 
-## Proposed amendment (2026-12-16, awaiting the owner's approval): the hearth in two parts, and the fire let go before the meal
+## Amendment (2026-12-16, approved to build as a candidate; held until measured): the hearth in two parts, and the fire let go before the meal
 
-**Not accepted. Nothing in it is built.** Proposed under the owner's decision of 2026-12-10, item 9
-(plan §9, "The owner's decisions on the review of 2026-12-10"). That item approved a scoped design
-separating cooking fuel from warmth and the hearth's other uses, and asked that the design and
-this amendment come back before implementation. The design is
-[`docs/briefs/cooking-fuel.md`](../docs/briefs/cooking-fuel.md); its §10 holds the owner's
-questions. The text above stays as accepted until the owner approves this section.
+**Approved to build as a candidate** by the owner's decisions on the designs of 2026-12-16, item 1
+("Proceed with the cooking-fuel and fixed-wage candidates, measured separately. Protect cooking
+wood, count fuel once, and preserve each worker's accepted payment terms."). Built on
+`claude/cooking-fuel` as written below, with the brief's open questions decided as its §11
+records; it is taken onto verification only after its own dashboard pair is read.
+
+Proposed under the owner's decision of 2026-12-10, item 9 (plan §9, "The owner's decisions on the
+review of 2026-12-10"). That item approved a scoped design separating cooking fuel from warmth and
+the hearth's other uses, and asked that the design and this amendment come back before
+implementation. The design is [`docs/briefs/cooking-fuel.md`](../docs/briefs/cooking-fuel.md); its
+§10 holds the owner's questions. The text above stays as accepted; where the candidate is taken,
+this section amends §1.
 
 **Context.** §1 made a hearth's need one daily burn, and as built it is
 `fuel_kg_per_person_day` by calendar month times members. On 2026-11-20 two things were found

@@ -650,3 +650,215 @@ fn saves_and_goes_on_alike(sim: &mut Sim, minutes: i64) {
     loaded.advance_minutes(minutes).expect("advances");
     same(sim, &loaded);
 }
+
+/// Every stream that can be waded on `open`'s day runs past wading where `swell`, and each reach
+/// runs as `open` has it otherwise; the walking grid is laid again only when a figure changes,
+/// so a midnight's new water is put back to the scene's.
+fn swell_fords(sim: &mut Sim, open: &[f32], swell: bool) {
+    let ford_max = sim.nav().params().ford_max_discharge_m3s as f32;
+    let want: Vec<f32> = open
+        .iter()
+        .map(|&o| {
+            if swell && o <= ford_max {
+                ford_max * 10.0 + 1.0
+            } else {
+                o
+            }
+        })
+        .collect();
+    if sim.land().reach_discharges == want {
+        return;
+    }
+    sim.with_ctx_for_tests(|_, ctx| {
+        ctx.land.reach_discharges = want;
+        ctx.land.flood_revision += 1;
+    });
+}
+
+/// An adult a ford's closing leaves across: who, their home's cell, where they stand, and the
+/// reaches' water on the scene's day.
+struct Across {
+    walker: PermanentId,
+    home_cell: u32,
+    across: (f32, f32),
+    open: Vec<f32>,
+}
+
+/// World 4's hearth has dry ground that only a ford reaches from home (the way round runs into
+/// water no one wades). At dusk of the second day the first household's eldest-by-id adult stands
+/// there, every stream swollen past wading, and decides what to do.
+fn across_a_risen_ford() -> (Sim, Across) {
+    let mut sim = village(4);
+    sim.advance_minutes(DAY).expect("lives");
+    let household = sim
+        .people()
+        .households
+        .iter()
+        .filter(|(_, h)| !h.members.is_empty())
+        .map(|(_, h)| h.id)
+        .min()
+        .expect("a household");
+    let x = sim.people().household(household).expect("household");
+    let home = x.home;
+    let now = sim.now();
+    let walker = x
+        .members
+        .iter()
+        .copied()
+        .filter(|&m| {
+            sim.people()
+                .person(m)
+                .is_some_and(|p| p.age_years(now) >= 18.0)
+        })
+        .min()
+        .expect("an adult");
+    // Dry ground the walk from home reaches while the fords are open and not once they swell:
+    // the nearest the walking grid confirms.
+    let open = sim.land().reach_discharges.clone();
+    let home_cell = cell_of(&sim, home);
+    let reached = walked_from(&sim, home_cell);
+    swell_fords(&mut sim, &open, true);
+    let still = walked_from(&sim, home_cell);
+    let map = sim.map();
+    let mut cut: Vec<u32> = (0..reached.len() as u32)
+        .filter(|&c| {
+            reached[c as usize] && !still[c as usize] && map.water[c as usize] == WATER_LAND
+        })
+        .collect();
+    let d = |c: &u32| {
+        let p = cell_centre(&sim, *c);
+        (p.0 - home.0).hypot(p.1 - home.1)
+    };
+    cut.sort_by(|a, b| d(a).total_cmp(&d(b)));
+    let across = cut
+        .iter()
+        .take(50)
+        .copied()
+        .find(|&c| route(&sim, c, home_cell).is_none())
+        .map(|c| cell_centre(&sim, c))
+        .expect("dry ground a ford's closing cuts off");
+    swell_fords(&mut sim, &open, false);
+    assert!(
+        route(&sim, cell_of(&sim, across), home_cell).is_some(),
+        "waded while the fords are open"
+    );
+    // Dusk: the walker stands across, the fords swollen, and decides what to do.
+    let dusk = sim.now().plus_minutes(18 * 60);
+    sim.advance_minutes(dusk.minutes() - sim.now().minutes())
+        .expect("lives");
+    swell_fords(&mut sim, &open, true);
+    {
+        let p = sim
+            .people_mut_for_tests()
+            .people
+            .iter_mut()
+            .map(|(_, p)| p)
+            .find(|p| p.id == walker)
+            .expect("alive");
+        p.trip = None;
+        p.pos = across;
+    }
+    sim.with_ctx_for_tests(|pop, ctx| pop.decide_now_for_tests(ctx, walker));
+    let a = Across {
+        walker,
+        home_cell,
+        across,
+        open,
+    };
+    (sim, a)
+}
+
+/// A walker a ford's closing leaves across (the ferry brief §7, found item 3): no walk takes them
+/// home while the water stays up, a day and a half from dusk, so nothing that begins with one is
+/// begun: they do not decide again every ten minutes, waiting on a walk that fails, and they
+/// sleep the night where they stand. Once the water falls they walk home.
+#[test]
+fn a_walker_a_ford_leaves_across_sleeps_where_they_stand_and_does_not_retry_every_ten_minutes() {
+    let (mut sim, a) = across_a_risen_ford();
+    let Across {
+        walker,
+        across,
+        home_cell,
+        open,
+        ..
+    } = a;
+    let since = sim.now();
+    let (mut decisions, mut asleep_min, mut waiting_min, mut last) = (0u32, 0i64, 0i64, since);
+    let mut minutes = 0;
+    while minutes < 36 * 60 {
+        sim.advance_minutes(10).expect("lives");
+        minutes += 10;
+        swell_fords(&mut sim, &open, true);
+        let p = sim.people().person(walker).expect("alive");
+        let seen = last;
+        for r in p.receipts.iter().filter(|r| r.at > seen) {
+            decisions += 1;
+            last = r.at;
+        }
+        if p.act.steps == [civ_agents::Step::Wait { minutes: 10 }] {
+            waiting_min += 10;
+        }
+        if p.asleep {
+            asleep_min += 10;
+        }
+        assert_eq!(p.pos, across, "they stay where they stand");
+        assert!(
+            route(&sim, cell_of(&sim, p.pos), home_cell).is_none(),
+            "still across"
+        );
+    }
+    assert_eq!(waiting_min, 0, "they wait on a walk home that fails");
+    assert!(
+        decisions < 36 * 2,
+        "they decide again {decisions} times in a day and a half"
+    );
+    assert!(
+        asleep_min >= 6 * 60,
+        "they slept {asleep_min} minutes of a night and a day"
+    );
+    // The water falls: a walk home opens, and they take it.
+    let mut home_again = false;
+    for _ in 0..24 * 6 {
+        swell_fords(&mut sim, &open, false);
+        sim.advance_minutes(10).expect("lives");
+        let p = sim.people().person(walker).expect("alive");
+        home_again |= cell_of(&sim, p.pos) == home_cell;
+    }
+    assert!(home_again, "home once the water falls");
+}
+
+/// The cells a walk from `from` reaches on the walking grid as it stands, by its steps: to the
+/// eight cells about each, a diagonal one where either cell at its corner can be walked.
+fn walked_from(sim: &Sim, from: u32) -> Vec<bool> {
+    let (map, nav) = (sim.map(), sim.nav());
+    let (w, h) = (map.width as i64, map.height as i64);
+    let ok =
+        |x: i64, y: i64| x >= 0 && y >= 0 && x < w && y < h && nav.walkable((y * w + x) as usize);
+    let mut seen = vec![false; (w * h) as usize];
+    let mut stack = vec![from as i64];
+    seen[from as usize] = true;
+    while let Some(c) = stack.pop() {
+        let (x, y) = (c % w, c / w);
+        for dy in -1..=1 {
+            for dx in -1..=1 {
+                let (nx, ny) = (x + dx, y + dy);
+                if (dx == 0 && dy == 0) || !ok(nx, ny) {
+                    continue;
+                }
+                if dx != 0 && dy != 0 && !ok(x + dx, y) && !ok(x, y + dy) {
+                    continue;
+                }
+                let n = (ny * w + nx) as usize;
+                if !seen[n] {
+                    seen[n] = true;
+                    stack.push(n as i64);
+                }
+            }
+        }
+    }
+    seen
+}
+
+fn cell_of(sim: &Sim, p: (f32, f32)) -> u32 {
+    civ_agents::population::cell_of(sim.map(), p) as u32
+}

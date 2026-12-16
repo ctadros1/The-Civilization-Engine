@@ -1,6 +1,11 @@
 # Brief: across a river nobody wades, in stages (the household ferry)
 
-Status: **design returned for approval** (2026-12-16). The owner approved a staged
+Status: **stage 1 approved; stage 2 revised and returned for approval** (2026-12-16). The
+owner's decision of 2026-12-16 (plan §9, "The owner's decisions on the designs of 2026-12-16",
+item 2) approved stage 1 (§6) as written, to proceed once the map-edge fix is validated, and asked
+for stage 2 to come back covering boat location, capacity, competing users, return routes,
+stranded travellers and save/load before crossings are implemented: §7 is that revision, and §12
+holds the revised questions. The first version's status read: the owner approved a staged
 household-ferry design on 2026-12-10 (plan §9, "The owner's decisions on the review of
 2026-12-10", item 5): "actual boat capacity, location, access, boarding, crossing conditions and
 interruption, with its saved state and routing changes specified before implementation approval.
@@ -180,12 +185,15 @@ How the owner's six named properties are met:
 
 | Property | Where |
 |---|---|
-| Boat capacity | Stage 2 (one adult, a hand load, checked against payload); stage 3 (parties and loads, several crossings); stage 4 (passengers and a queue) |
-| Location | Stage 2: the boat is where it was drawn up, on one bank; the crossing moves it; only that bank can use it |
-| Access | Stage 2 and 3: the owner household's members only (ADR-0029 §5); stage 4: others, on the keeper's terms |
+| Boat capacity | Stage 2: the holder and their loads by mass within payload, round trips for more (§7.4); stage 3: parties split across trips (§7.4.3); stage 4: passengers and a queue |
+| Location | Stage 2: drawn up free, held, afloat or gone, every state from saved state; known to its own household (§7.3) |
+| Access | Stage 2 and 3: the owner household's members only (ADR-0029 §5), one holder at a time (§7.5); stage 4: others, on the keeper's terms |
 | Boarding | Stage 2: at the boat's bank cell, into a river cell beside it, a boarding time; stage 4: a landing as a facility |
-| Crossing conditions | Stage 2: the hull floats and can be brought back up along the banks today; neither bank flooded |
-| Interruption | Stage 2: closed by water, boat on the other bank or gone; a person on the far bank waits; stage 4: the keeper absent |
+| Crossing conditions | Stage 2: the hull floats and can be brought back up along the banks; neither bank flooded; light (§7.1); both ways at choosing (§7.6.1) |
+| Interruption | Stage 2: closed by water, flood or night, the boat gone; a person across lives where they stand, told (§7.6, §7.7); stage 4: the keeper absent |
+
+The owner's decision of 2026-12-16 added competing users, return routes, stranded travellers and
+save/load; they are §7.5 to §7.8.
 
 ## 6. Stage 1: crossings wanted, recorded and reported
 
@@ -241,8 +249,9 @@ and forgotten with the household (as `Fords::forget`).
 - **Routing:** unchanged.
 - **Saves (explicit):** `CrossingsSave` appends `wanted: [WantSave] (id: 5)`, with
   `struct WantSave { household: ulong; day: long; bank: uint; wants: float; hours: float; }`, in
-  household and bank order. **`SAVE_SCHEMA_VERSION` → the next free version** (224 if partial
-  sowing and the crowding calculation take 222 and 223 first). The meaning of no existing
+  household and bank order. **`SAVE_SCHEMA_VERSION` → the next free version** (225 as numbers
+  are claimed on 2026-12-16: 222 the price at purchase, 223 and 224 partial sowing and the
+  crowding calculation). The meaning of no existing
   section changes, so there is **no migration**: an older save loads with no wants. The bump is
   asked for anyway so that an older build refuses a newer save instead of loading it and
   silently dropping the wants, which would make it live on differently (ADR-0002 §5: refusal,
@@ -295,8 +304,54 @@ On the fixed head, alone, against the fix's own pair:
 
 ## 7. Stage 2: ferrying one's own across
 
-ADR-0029 §5's decided, deferred part, built: a household's own made boat, drawn up at a bank,
-carries one of its adults across and back. Nobody else's.
+**Revised 2026-12-16 after the owner's decision** (plan §9, "The owner's decisions on the designs
+of 2026-12-16", item 2): "proceed with ferry-demand recording (`docs/briefs/ferry.md` stage 1)
+after the map-edge fix is validated; before implementing crossings, return the revised design
+covering boat location, capacity, competing users, return routes, stranded travellers and
+save/load." Stage 1 (§6) stands as approved. This section replaces the first version of stage 2;
+§7.3 to §7.8 answer the six points in the owner's order, each with its acceptance scenes in
+§7.11. **Nothing here is built.**
+
+ADR-0029 §5's decided, deferred part: a household's own made boat, drawn up at a bank, carries
+its own members across and back. Nobody else's.
+
+**What changed from the first version.**
+
+- **A hold** (§7.3, §7.5): the boat is spoken for by the member who chooses a trip in it, from
+  that choice until it is drawn up where the plan returns it, and saved. The first version let
+  the first to reach it take it, with nothing saying it was in use.
+- **Loads within payload** (§7.4), by the people aboard and what they carry, not one adult and a
+  hand load; loads beyond in several round trips. Parties (several members in one boat, split
+  across trips) are designed in §7.4.3 and built in stage 3.
+- **The return is part of the choice** (§7.6), and a holder across reaches home through the
+  boat in every option that walks home first.
+- **Stranded people live where they stand** (§7.7): sleep, water, food, asking, how long, and
+  how it is told. The first version had them wait and decide again, which today means a
+  ten-minute wait loop (below).
+- **Crossing by daylight only** (§7.1), so night is one cause of a stay across.
+- **Saves made explicit, with an older-save migration and continuity scenes** (§7.8).
+
+**Found while revising (read, not run).** Four things in today's code bear on this design; none
+is changed here.
+
+1. **Two members can set off in one boat.** `start_paddle` (`population/boating.rs`) and the
+   errand's check before setting off (`population/market.rs`, "only while the boat is still drawn
+   up where it was planned from") look only at `Boat.at`, which moves only when the paddler lands
+   (`paddled`). While one member is afloat the boat still reads as drawn up where they left, so a
+   second member of the household can plan and start a paddle in it. The first to land moves it;
+   the second's landing moves nothing, and their paddle back finds no boat and walks home. The
+   hold (§7.5) closes this for every use of a boat; question 11 asks whether to close it first,
+   on its own.
+2. **A paddle finds its boat by owner and bank alone** (`b.owner == household && b.at == from`),
+   so with two made boats at one bank the step does not say which. The hold names the boat.
+3. **A walker cut off from home lives in a ten-minute loop.** Sleep and meals begin with
+   `Step::Walk` home (`walk_home_first`, `decide.rs`). Where no walk reaches home (a ford closed
+   at midnight with the walker across), the walk fails, they wait `WAIT_AFTER_FAILURE_MIN` (10)
+   and decide again, and the next sleep or meal begins with the same walk. Whether such a walker
+   ever sleeps or eats is not tested. §7.7's rules would serve them too; question 7 asks when.
+4. **A demotion places everyone at home** (`park`, ADR-0032 §3), wherever they stand. A person
+   across water at a midnight switch would be set down at home without crossing. §7.7.6 holds
+   such a settlement Detailed.
 
 ### 7.1 The crossing
 
@@ -304,176 +359,574 @@ carries one of its adults across and back. Nobody else's.
   from `A` by the shortest straight run of river cells in one of the eight directions, ties to
   the lower cell, as a crossing's `cells` run from `banks[0]` (`civ-land/src/crossings.rs`).
   `A` and `B` must board into the same reach. The channel's width is the reach's `width_m`
-  (16.4 m on reach 292), not the cells' count.
-- **Open today** (availability, 11-07; 07-08 §1.3), all three:
+  (16.4 m on reach 292), not the cells' count. The pair is a function of the map: derived, never
+  saved.
+- **Open** (availability, 11-07; 07-08 §1.3), all four:
   1. the hull floats at `A` and at `B` (`RiverGraph::floats`: stage above draft at today's
      discharge);
-  2. the boat can be brought back up along the banks: `going(...).up_m_s` is `Some` (paddle
-     speed exceeds `slack_share` × mean velocity; for the dugout, a mean under 3 m/s). This is
-     the rule boats already go by (ADR-0029 §5 as amended); **no new current limit** (question 3);
-  3. neither `A` nor `B` is under flood depth over 0.5 m (the walking grid's own rule).
+  2. the boat can be brought back up along the banks: `going(...).up_m_s` is `Some` (paddle speed
+     exceeds `slack_share` × mean velocity; for the dugout, a mean under 3 m/s). The rule boats
+     already go by (ADR-0029 §5 as amended); **no new current limit** (question 12);
+  3. neither `A` nor `B` is under flood depth over 0.5 m (the walking grid's own rule);
+  4. **it is light** (new, question 5): no crossing is begun between dusk and dawn, either way.
+     Walks home may be made in the dark today; water is not, because the one safety margin this
+     design has is to keep crossings off the worst water (§7.13), and dark water is that. The
+     calendar's sunrise and sunset already set `daylight_left_min` for errands.
+  Conditions 1 to 3 hold for a day (discharge and flood depth are a day's figures); condition 4
+  changes within it.
 - **Time** (seconds): `board_s + W/p + d/u`, where `W` is the channel width, `p` the paddle
   speed, `d = v·W/p` the drift downstream while crossing at mean velocity `v`, and `u` the
   upstream speed along the banks (`up_m_s`). The crosser lands where the current takes them and
-  paddles the slack water back up to `B`, so the place stays a fixed pair and the boat does not
-  walk downstream crossing by crossing. `board_s` covers boarding, pushing off, landing and
-  drawing up (a design prior, content). *Illustrative only:* at a velocity of 1.7 m/s on a 16.4 m
-  channel (not measured on reach 292), 14 s across, 23 m of drift, 45 s back up: about a minute
-  besides boarding, as `ore-across-water.md` foresaw.
-- **Capacity** (07-08 §1.1): one adult and what they carry (at most a hand load, 20 kg), checked
-  as `person_kg + load_kg ≤ payload_kg`, with `person_kg` 100 kg (11-07 §2.2's person with
-  baggage, `WALKER_N`). The dugout's 400 kg never binds at this stage; a test hull does (scene 6).
-  Parties and bulk loads are stage 3.
-- **Access:** members of the owner household only (ADR-0029 §5). An adult crosses; a child is
-  not taken (stage 3).
-- **Location and use:** the boat goes with whoever crossed in it and is drawn up at `B` while
-  they are over (`Boat.at` = `B`). Only a member on the boat's bank can use it. Two members
-  setting off for it: the first to reach it takes it; the second finds it gone and decides again
-  (no reservation; first by arrival, ties by trip, as bottlenecks are, ADR-0029 §4).
+  paddles the slack water back up to `B`, so the place stays a fixed pair. `board_s` covers
+  boarding, pushing off, landing and drawing up (content, `board_min`). *Illustrative only:* at
+  1.7 m/s on a 16.4 m channel (not measured on reach 292), 14 s across, 23 m of drift, 45 s back
+  up: about a minute besides boarding. Handling a load aboard and ashore is `handling_kg_min`'s,
+  as for errands by boat.
 
 ### 7.2 Routing (explicit)
 
-As rail (ADR-0034 §5): **the crossing is never in the walking search.**
+As rail (ADR-0034 §5): **the crossing is never in the walking search.** Unchanged from the first
+version except the last two items.
 
 - The walking grid, its landmarks, A*, `travel_revision` and every route cache stay as stage 0
   leaves them. No ferry edge is laid on the grid and no deck is opened.
-- **A household's field with its boat** (derived, never saved): for a household with a made
-  boat at `A`, inside its settlement's walking field, and the crossing open today, a second field
-  is walked out from `B` (`travel_field`, bounded as the home field is) and offset by the walk
-  from the hearth to `A` plus the crossing's time. Where a cell is in both, the lower time is
-  taken. Places, water edges and field sites in reach are read from the two together.
-  - Kept per boat household, beside the settlement's shared `HomeField`, keyed to the day, the
-    route revision, the boats' revision and the crossing's open state. Households without a made
-    boat at an open place read the shared field alone, as now.
-  - Its cost is one more bounded field a day for each such household (measured, §7.7).
-- **A trip across** is planned as legs at departure: `Walk` to `A`, `Cross` to `B` (afloat),
-  `Walk` to the place; back: `Walk` to `B`, `Cross` to `A`, `Walk` home. Its times are the legs'
-  own, so the composed time to every far-bank cell equals Dijkstra's on the walking graph with
-  one edge `A`↔`B` at the crossing's seconds (01-08's oracle on the same snapshot; scene 2).
-- **Invalidation** (01-08 §4): a crossing found closed, or the boat not at `A`, on arrival is a
-  hard failure: the person decides again where they stand, as walkers do when a crossing has
-  fallen (`population/crossings.rs`). "No walk" stays apart from "the search gave up".
+- **A household's field with its boat** (derived, never saved): for a household with a made,
+  free boat at `A` inside its settlement's walking field and the crossing open, a second field is
+  walked out from `B` (`travel_field`, bounded as the home field is) and offset by the walk from
+  the hearth to `A` plus the crossing's time. Where a cell is in both, the lower time is taken.
+  Keyed to the day, the route revision and the boats' revision; the hold (§7.5) and daylight are
+  applied when it is read, not in its key, so a hold taken or released does not rebuild it.
+  Households without such a boat read the shared field alone, as now.
+- **A trip across** is planned as legs at departure: `Walk` to `A`, `Cross` to `B`, `Walk` to the
+  place, the work, `Walk` to `B`, `Cross` to `A`, `Walk` home, with `Handle` steps where a load
+  goes aboard or ashore. The composed time to every far-bank cell equals Dijkstra's on the
+  walking graph with one edge `A`↔`B` at the crossing's seconds (01-08's oracle; scene O1).
+- **Invalidation** (01-08 §4): a crossing found closed, or the boat not where the plan has it, is
+  a hard failure on arrival: the person decides again where they stand (§7.6, §7.7). "No walk"
+  stays apart from "the search gave up".
 - **The bound:** fields and legs are composed, so no heuristic sees a ferry; ADR-0029 §7's
   admissible bound is untouched.
+- **A person across** (new): someone standing on the far side of unwadeable water from their
+  home plans from a bounded walking field from the cell they stand on (`travel_field`, keyed to
+  the cell, the day and the route revision; derived, never saved, and brought up to date at every
+  read, §7.8). Home-side places are reached only through the crossing, when it is open, light,
+  and their boat is at their bank (§7.6).
+- **The way home first** (new): `walk_home_first` (the first leg of sleep, meals and every option
+  that starts at home) becomes, for a person across holding the boat at their bank with the
+  crossing open: `Walk` to `B`, `Cross` to `A`, `Walk` home. Where none is open it is not offered,
+  and §7.7's options stand in its place. This is what keeps a person across out of the ten-minute
+  loop (found item 3).
 
-### 7.3 Interruption
+### 7.3 Point 1: boat location
 
-- **Closed while over.** A reach's discharge is a day's figure, so a crossing open when a member
-  sets off stays open that day; one that closes at a midnight finds a member on the far bank.
-  They walk to `B`, find it closed, and **wait there** (`Step::Wait`) and decide again, as any
-  walker who cannot be routed home does now. They are not moved, despawned or carried.
-  11-07 §4.2: travellers "wait for low water". A wait of a quarter-hour or more is told as a wait
-  incident (kind 10, ADR-0029 §4's) at the household's boat place (an appended place kind).
-- **The boat on the other bank** (location): members at home plan without it until it is back.
-- **The boat gone** (aged out, passed on with its household): it is no longer in anyone's field.
-  A member across with no boat left waits as above, until the water falls to a ford or they
-  live where they are. Nothing brings them home.
-- **The household gone:** its boat passes on as `boats.rs` already passes it.
+**Where every boat is at every moment.** A boat is always in exactly one of four states, each a
+function of saved state (§7.8):
 
-### 7.4 Who makes a boat to cross
+| State | `Boat.at` | Hold (§7.5) | Where it is drawn |
+|---|---|---|---|
+| **Drawn up, free** | the bank it lies at | none | at `at` |
+| **Drawn up, held** | the bank it lies at | `holder`, `back` | at `at`; the holder walking to it, working across, or stranded |
+| **Afloat** | the bank pushed off from | `holder`, `back` | along the holder's trip (`Trip.points`, `minutes`): the holder's step is `Cross` (or an errand's `Paddle`) with `Trip.afloat` |
+| **Gone** | (not in the list) | (none) | worn out, as `Boats::age` takes it now |
+
+- `Boat.at` changes only when the holder lands (`paddled`, and the new `crossed`), as now. Its
+  place afloat is never stored twice: it is read from the holder's trip, and `out_with` in the
+  observer's vehicle line is the hold's holder instead of today's search for someone paddling
+  from that cell.
+- A crossing takes a minute or two. The holder's own events end it: if the holder dies, is
+  parked, or leaves the household while afloat, the crossing is completed first (they and the
+  boat are set down at its far bank as its step's end would set them), then the death, parking or
+  leaving applies to someone ashore. A boat is never left in mid-stream.
+- **Moored on the far bank.** A boat is drawn up across only while it is held (its holder across)
+  or after it has been freed there (§7.6.3, §7.6.5). A free boat that no walk from home reaches is
+  in no field: nobody plans with it, and it is fetched only by the existing *Fetch* option, when a
+  walk reaches it and the water brings it home (`way_home`).
+- Floods do not carry boats away (no figure; §10). A flooded bank closes the place (§7.1) and
+  leaves the boat where it lies.
+
+**How households know where their boat is: beliefs and truth.** A household knows **its own**
+boat's bank and hold, as it knows its stores: every member's decision reads the household's
+stores wherever the member stands, and a boat moves only by its own members' plans, which are the
+household's. Nothing else moves a boat in stage 2: it ages at midnight, passes on with a
+household that is no more, goes with a household that moves (now only when free, §7.5), and is
+fetched by its own people. So the household's knowledge of its boat is its own doing, and reading
+the record is not a hidden truth. What it does **not** know: another household's boat (in nobody
+else's field in stage 2; stage 4 makes a ferry known by word); tomorrow's water; and whether a
+member across has found the crossing closed (it learns nothing it would act on: the boat is not on
+its side either way). The alternative, each member knowing only what they saw or were told at home,
+saved per member, is question 2; it changes nothing a member can do in stage 2 but the walk to a
+boat that is not there.
+
+**When it is not where expected.** A plan is made with the boat drawn up at `A` and held by the
+planner, so within the household nobody else moves it (§7.5). It can still fail to be there on
+arrival only if it was worn out or passed on at a midnight between choosing and arriving. Then the
+`Cross` step is a hard failure: the person decides again where they stand. On the home side that
+is an ordinary decision; across, §7.7. Nothing is created, no step across is started, and the
+failure is counted (§7.12).
+
+### 7.4 Point 2: capacity
+
+#### 7.4.1 What one crossing carries
+
+Each crossing checks, at choosing and again at pushing off:
+
+    Σ over those aboard (mass_kg(person) + what they carry) + consigned loads aboard ≤ payload_kg
+
+- `mass_kg` is the kernel's body mass by sex and age (`needs::mass_kg`), so an adult of 65 kg and
+  a child of 20 kg count as they are. What each carries is their hand load (`carrying.kg`, water
+  by its weight). Loads beyond a hand load go aboard as a consignment (ADR-0029 §3), as errands by
+  boat already carry them, handled at `handling_kg_min`.
+- 11-07 §2.2's person with baggage (1 kN, `WALKER_N`) stays the bridges' test body; the boat
+  uses the people actually aboard, since the boat's content gives a payload in kilograms
+  (07-08 §1.1: "passengers, provisions, fuel, and commercial cargo all consume payload").
+- **The paddler is aboard every crossing** and is the holder. A holder is a member of an age and
+  state to take the work that wants the trip (the option's own `min_age_years`, not ill or hurt
+  as decisions already exclude). A child never holds a boat.
+- For the dugout (400 kg), one adult of 65 kg can take some 330 kg besides. A test hull with a
+  payload under its holder's mass offers no crossing (scene C2).
+
+#### 7.4.2 Several trips for one person's load (stage 2)
+
+- **Out:** the holder and whatever of the trip's goods fits in one crossing.
+- **Back with more than fits** (dug ore, a harvest across, timber): the plan lays round trips at
+  departure: across with the first load, unload (`Handle`), back empty, load the next, across,
+  and so on. The trip's time is the sum of its legs, and the option is weighed on it in the
+  household's hours as every trip is. The last crossing ends at `A`, so the boat ends where it
+  began.
+- **Each load across is a consignment** that stays where it was set down (ADR-0029 §3: nothing
+  vanishes or is delivered unseen). A load left on the far bank because the crossing closed
+  between round trips stays there, owned and spoiling by its own clock, until fetched.
+- **The size of one trip** is the work's own (a session's dig or gathering); stage 2 adds no
+  separate hauling trip. A plan whose round trips would end past dusk carries fewer loads, or is
+  not offered (§7.6.1).
+
+#### 7.4.3 A party split across trips (designed now, built in stage 3; question 4)
+
+The engine has no joint plan: each person decides alone, and nothing today has two people travel
+together. A party needs one, so it is stage 3's. Its design, so that stage 2's state is ready for
+it:
+
+- **Joining.** The holder's plan posts, in the hold, its push-off minute from `A` and from `B`. A
+  member whose own chosen option lies across the same crossing may **join** it, if they can be at
+  `A` by the first and at `B` by the second, and the party fits (§7.4.1) on each crossing or on
+  the trips the holder's plan adds for them. Joining adds them to the hold's passengers. A
+  passenger's crossing is a step that ends when the boat they are in lands (an appended
+  `StepKind`), not a paddle.
+- **Split.** Where a party exceeds the payload, the holder carries the first group, returns empty
+  and carries the next, each crossing a step of the holder's. Who goes first is by arrival at the
+  bank, ties by person id (ADR-0029 §4's rule at a bottleneck). Those waiting stand at the bank
+  (`Step::Wait`, re-timed when the boat is late, as a trip is at a bottleneck); those across wait
+  for the rest before going on, or go on, as their own plan says.
+- **Late at the far bank.** The holder waits for a passenger up to `LONG_WAIT_MIN` (a quarter
+  hour, ADR-0029 §4) past the posted minute, then leaves (the boat must come back by daylight).
+  A passenger left across is stranded (§7.7) and told so.
+- **Closed between trips.** Those across are stranded; those on the near bank go home.
+- **Moving house across** (a giving-up plan's destination across water): a party of everyone,
+  with the household's goods as consignments, in as many trips as payload sets.
+- **Saved** (stage 3): the hold appends its passengers and its two push-off minutes; `StepKind`
+  appends the passenger's step. Nothing of stage 2's changes meaning.
+
+### 7.5 Point 3: competing users
+
+**Who gets the boat.** The first member to **choose** an option that uses the boat holds it
+(question 1). Options are chosen one person at a time as the scheduler brings each to a decision;
+two choosing at the same minute are taken in person-id order, the lower first. The tie rule is
+written down because a loaded world rebuilds its scheduled step events from the saved step ends,
+so the order of ties must be a function of saved state, not of the order events were queued in a
+world lived straight through (§7.8; scene K5).
+
+**The hold** is taken at choosing, not at arrival, and covers **every use of the boat**: a
+crossing, an errand by boat (`Paddle`), fetching it home, a move whole, taking it up as nobody's.
+It names the holder and `back`, the bank the holder's plan leaves the boat at (for a crossing or
+an errand, the bank it set off from; for a fetch, the bank nearest home). It is released when the
+holder draws the boat up at `back`, or, the boat where it lies, when the holder dies, leaves the
+household or is parked (§7.3), or when the holder walks home without it (§7.6.3). Every hold and
+release bumps `Boats::revision`.
+
+**What the others see.** While a boat is held, other members' options that would use it are
+excluded with a reason the inspector shows ("the household's boat is out with <name>"), as an
+option is excluded today for want of daylight. Nobody plans with a held boat, so nobody walks to
+a boat that is spoken for, and two members never set off in one boat (found item 1, scene K3).
+
+**How waiting is decided.** Nobody stands waiting for a held boat in stage 2. The option comes
+back at the member's next decision after the boat is drawn up free; until then they do other
+things. Two reasons: a holder's return is a plan, not a promise (they may be stranded), so a member
+waiting at the bank could wait for days; and a queue for one's own household's boat would add a
+saved list to buy a few minutes. The hours lost are counted (§7.12), and an option dropped for a
+held boat may be counted as a want (question 10), so a household that often finds its boat out
+weighs a second one in its own hours (§7.9).
+
+**No hidden truth.** A decision reads its household's own boat and hold (§7.3), today's water and
+flood (as every walker reads fords today: stage 1 rejected crossings as believed), the light, and
+where the person stands. It reads no other household's boat, no future water, no other member's
+future choice and no global assignment: nobody is given the boat because they would value it most.
+
+**Others (stages 3 and 4).** Members joining a holder are passengers on the holder's hold
+(§7.4.3); they never hold it. In stage 4 a ferry's boat is held by its keeper on the keeper's
+terms; riders queue at a landing as at any bottleneck, first by arrival (ADR-0029 §4; 10-07), and
+know of the ferry only as places are known (ADR-0020 §2).
+
+### 7.6 Point 4: return routes
+
+#### 7.6.1 The planned return is part of choosing to cross
+
+An option across is offered only if, at choosing:
+
+1. the boat is drawn up free at `A` in the household's field (or is held by the chooser there);
+2. the crossing is open (§7.1, conditions 1 to 3) **both ways today**, since a flooded `B` closes
+   the return as surely as the way out;
+3. the whole plan, the crossing back included, ends before dusk (as errands are checked against
+   `daylight_left_min` now);
+4. what the holder will bring back fits, on as many round trips as the plan lays (§7.4.2).
+
+The option is weighed on its whole trip, both crossings and every round trip, in the household's
+hours. Its last leg is `Cross` to `A`, so a trip chosen leaves the boat where it found it.
+
+#### 7.6.2 The boat on the far bank
+
+The boat is on the far bank only while its holder is over there with it (§7.3). For them, the way
+home is always through it while it is open (§7.2, "the way home first"), whatever they do in the
+meantime: if they fall ill, tire, or decide on something else across, the walk home that sleep or
+a meal begins with goes by the boat. Members at home plan without it until it is drawn up at
+`back`.
+
+#### 7.6.3 Closed at the return
+
+Water is a day's figure, so the plan's own day keeps its crossings open. A crossing can close on a
+holder across only when they are still across at a midnight (delayed, ill, or by choice) and the
+water rose, a bank flooded, or dusk fell. Then:
+
+- **A walk round exists** (a ford opens, a log crossing has been built, or stage 0's map gives a
+  way): they walk home. The boat cannot come with them, so it stays drawn up at `B`, the hold is
+  released, and it is a boat standing away, fetched by the existing *Fetch* when a walk reaches it
+  and water brings it home. Low water can do this: a hull aground at a discharge low enough for
+  the river to be waded. Where the crossing is open they take the boat, even if a walk round is
+  faster, because the hold binds them to bring it back.
+- **No walk round:** they are stranded (§7.7).
+
+#### 7.6.4 Someone else took it over
+
+Within the household nobody can: the hold is the holder's until released (§7.5). No other
+household uses another's boat in stage 2 (ADR-0029 §5), and nothing takes boats (the *Take*
+behaviour does not reach vehicles). A household that moves whole while a member is across does
+not set off until they are back: a held boat stays in the household's name, and a move whole may
+not leave a member across water. In stage 4 a keeper's boat on the wrong bank is a rider's wait
+(§9).
+
+#### 7.6.5 The boat gone while across
+
+Worn out at a midnight while its holder is across, or passed on: the hold ends with it. The holder
+is stranded with no boat, and stays until a walk opens (§7.7). Nothing brings them home.
+
+### 7.7 Point 5: stranded travellers
+
+#### 7.7.1 Who is stranded
+
+A person is **across** when they stand where their home is not in their own walking field (§7.2,
+"a person across") and is not reached through a crossing they can make now. They are **stranded**
+from the first time a decision finds them so, with its cause: the water (closed by low or fast
+water), a flooded bank, night, the boat gone, or (stage 3) left by the holder. In stage 2 these
+rules serve only people across with, or left across by, their household's boat (question 7), so a
+world with no boat lives as before.
+
+#### 7.7.2 What they do
+
+They decide as everyone does, among the options they have where they stand. None is a new kind
+of behaviour: each is an existing option, done where they stand instead of at home:
+
+- **Cross home** when the crossing opens and it is light (they hold the boat at their bank), or
+  **walk round** when a walk opens. Either ends the stranding.
+- **Sleep** where they stand, or at a settlement's hearth in their field (presence, never
+  residence, as a visit is, ADR-0018 §2; as a flooded household sleeps at its own hearth now).
+  In the open costs what sleeping in the open costs now: nothing is added (no exposure model).
+- **Drink** at the water they stand beside: the fetch of water from their field's nearest edge,
+  drunk where they are, not carried home.
+- **Eat** what they carry, of what needs no fire; with none, **gather** in their field food that
+  needs no fire and eat it there (the cooking rule the household already keeps: no hearth, no
+  cooked dish). Hunger and its harm follow the needs as they do anywhere.
+- **Ask:** short of food, ask a household whose home is in their field and whom their household
+  knows (kin, or one of a settlement it knows), on the terms *Ask* has now within a settlement
+  (question 6). The giver decides by its own rule.
+- **Work across:** options in their field that need nothing from home (the dig, a gathering) stay
+  open; what they win is held with them as a consignment until they cross.
+- **Never into the river**: no option leads into unwadeable water; nobody swims (§10).
+
+#### 7.7.3 How long
+
+No timer, no end authored. They stay while no way home is open and live on, or die there if it
+never opens (in a test world whose river never falls). Joining a household across is a change
+of residence (ADR-0018) and is not designed; question 6 asks only for asking. The water usually
+falls within days (the discharge is a daily series), so most strandings are short; the counters
+show how long they are (§7.12).
+
+#### 7.7.4 Food and sleep
+
+As §7.7.2: sleep by the existing two-process model wherever they lie down; food from what they
+carry, what they gather that needs no fire, and what they are given. Their household at home eats
+from its stores without them; nothing they carry goes into its stores until they are home.
+
+#### 7.7.5 How it is told to the observer
+
+- **The person inspector** (words): "across the river at <place> since <day>, <cause>", the cause
+  as found first, then what they are doing.
+- **The vehicle line** (existing `words` and `out_with`): "drawn up across the river, out with
+  <name>", or "across the river, nobody with it" once freed there.
+- **A wait incident when it ends** (the existing wait row, ADR-0029 §4): "waited <n> days across
+  the river at <bank>, <cause>; came home" (or "walked round", or "died there"), at an appended
+  facility code for a bank. A night across is told this way only if it passes `LONG_WAIT_MIN`,
+  as every wait is.
+- **The dashboard's Travel row**, reported and not graded: person-days across, the longest stay,
+  deaths across, crossings closed on a holder (§7.12).
+- **The m11 demo's record**: Stonefield's crossings and stays across, reported, never graded.
+
+#### 7.7.6 Resolution
+
+A settlement with a member across is **held Detailed** until they are home (ADR-0032 §1's holds:
+a fire burning, a band out, a move under way, and now a member across), so no midnight switch
+parks them at home across water (found item 4). Household-resolved days take a crossing as a block
+(question 8): the block's water is the day's, it ends before dusk, so it always comes back, the
+boat ends at `A`, and nobody is ever across at a household-resolved midnight.
+
+### 7.8 Point 6: save and load
+
+**Every new piece of state, and where it is saved.** Rule: saved state is authoritative and
+exact; everything else is a function of it, rebuilt on load, and brought up to date at every read,
+never read as kept (the lesson of §8 36's thirty-third item, where three kept states a save did
+not carry made loaded worlds part from those lived straight through).
+
+| State | Saved as | Notes |
+|---|---|---|
+| Where a boat lies | `BoatSave.at` (exists) | unchanged meaning: the bank drawn up at, or pushed off from while afloat |
+| Who holds a boat | `BoatSave` appends `holder: ulong (id: 11)` (0 free), `held_at: long (id: 12)` (the minute it was taken), `back: uint (id: 13)` (the bank it is to be drawn up at) | §7.5 |
+| A crossing under way | `StepKind` appends `Cross = 8`, its far bank in `Step.cell` (id 3); the leg in `Trip` with `afloat` (exists) | as `Paddle` |
+| Where a boat is afloat | not saved | the holder's saved trip and step ends |
+| A load across | consignments (exists) | ADR-0029 §3 |
+| A person across | `Person` appends `across_since: long (id: 39)` (0 none) and `across_cause: ubyte (id: 40)` | the cause found first, for the telling (§7.7.5) |
+| The stay's telling | the wait incident (exists), `Facility` code 3 a bank, `id` its cell | appended code; no existing code changes meaning |
+| The counters | `TravelYearSave` appends `crossings: uint (id: 8)`, `across_minutes: double (id: 9)`, `closed_on_holder: uint (id: 10)`, `held_dropped: uint (id: 11)` | saved so a dashboard over a loaded save reads the same |
+| The held-boat wants (if question 10 is taken) | `CrossingsSave` appends `wanted_held: [WantSave] (id: 6)`, stage 1's struct | a struct cannot grow, so a second list |
+| Content | vehicle appends `board_min` | content API +1 |
+
+**Derived, never saved:** the crossing's pair, openness and seconds; the household's field with its
+boat; a person-across field; the hold's gate on fields (applied at read); `out_with`; whether a
+person is across now (the saved `across_since` records only when it began). Each is keyed to what
+it reads (cell, day, route revision, boats' revision) and rebuilt before it is read.
+
+**The order of ties** (§7.5) is by person id, so choices at one minute go the same way in a world
+loaded and one lived on.
+
+**Version.** `SAVE_SCHEMA_VERSION` → **the next free number after stage 1's** (as claimed today,
+222 is the price at purchase, 223 and 224 partial sowing and the crowding calculation, 225 stage
+1, so 226 unless another claims it first). Question 9 asks for an **explicit migration** from
+older saves: on load, for each person whose activity has a `Paddle` at or after its current step,
+the household's oldest made boat at the bank that paddle starts from is held by them, `back` the
+bank of the activity's last paddle, `held_at` the activity's start. A function of saved state, so
+a save at 225 loaded into 226 lives as the same world lived at 226. Nobody in an older save is
+across with a household boat (there was no `Cross`), so `across_since` is 0.
+
+**Refused at load** (ADR-0002 §5, refusal never repair): a holder who is not a living member of
+the boat's owner household; a boat not made, held; one person holding two boats; `back` not a
+bank the river graph knows; a `Cross` step whose cell is not the far bank of where it begins; an
+afloat trip whose boat is not held by its traveller or does not lie at the trip's first cell;
+`across_since` after the save's time; `across_cause` outside its codes.
+
+**Scenes** (§7.11, S1 to S6): the round trip exact at every state of the table; continuity for 30
+days from each; forgetting every derived part before the save; the older save migrated; the
+refusals.
+
+### 7.9 Who makes a boat to cross
 
 The existing choice to begin a dugout (M8b CO, third part: the hours a year a boat would save,
 over its life, against its making) adds the household's **wanted hours at a bank** from stage 1,
 at the bank nearest its strongest want that a boat floats at today within the work's 30-minute
-walk: the hours of the options the boat would open, a year, fading as the wants fade. Nothing
-else changes: a member must know `wood_shaping`, the household must hold an axe, and the work
-must be worth more than its other work. With no want held, the choice is as today (question 6).
+walk: the hours of the options the boat would open, a year, fading as the wants fade. With
+question 10 taken, wants dropped because the household's own boat was held count too, toward a
+second boat. Nothing else changes: a member must know `wood_shaping`, the household must hold an
+axe, and the work must be worth more than its other work. With no want held, the choice is as
+today (question 13).
 
-### 7.5 What changes
+### 7.10 What changes
 
-- **Content** (content API +1): the vehicle appends `board_min` (minutes to board, push off,
-  land and draw up; the dugout's a design prior of 2, inside "a few minutes with boarding",
-  `ore-across-water.md` §3 (b)). `person_kg` 100 (11-07 §2.2) is a code constant beside
-  `WALKER_N`, not content.
+- **Content** (content API +1): the vehicle appends `board_min` (minutes to board, push off, land
+  and draw up; the dugout's a design prior of 2, inside "a few minutes with boarding",
+  `ore-across-water.md` §3 (b)).
 - **Kernel:**
   - `civ-land` `boating.rs`: the far bank of a bank cell; `crossing(...)` giving open or closed
-    and its seconds.
-  - `civ-agents`: `Step::Cross { to }`; the trip legs; the household's field with its boat; the
-    hard failure; the wait; the dugout choice's wanted hours; the reports' counters.
-  - `civ-sim`: the step's save and load; the person inspector's words ("crossing the river in
-    the household's boat"); the chronicle's wait.
-  - `civ-host`: the dashboard's Travel row adds crossings by boat a year, households crossing,
-    days a place was closed and person-days waited across, reported and not graded.
-- **Saves (explicit):** `StepKind` appends `Cross = 8`, its far bank in `Step.cell` (id 3), as
-  `Paddle` keeps its bank. The trip afloat keeps `Trip.afloat`. The boat's `at` already says
-  which bank it is on. The wait incident's place kind appends a code for a boat place. Nothing
-  else is saved: the crossing's openness and time, the far bank and the household's field with
-  its boat are derived. **`SAVE_SCHEMA_VERSION` → the next free version** after stage 1's,
-  **no migration** (an older save has no crossing step, and its boats lie where they lay). A save
-  with a `Cross` step whose cell is not a bank across from where the step begins is refused.
-- **Wire:** none required (words only, as M8b CO's paddling was). Boats are already drawn.
-- **ADR:** an amendment to ADR-0029 §5 (crossing conditions, the composed field, the step), not
-  a new ADR.
+    and its seconds. `boats.rs`: the hold (`holder`, `held_at`, `back`), `hold`, `release`, the
+    invariant checks.
+  - `civ-agents`: `Step::Cross { to }` and `crossed`; the hold taken at choosing for every use of
+    a boat (crossing, `Paddle`, fetch, move, taking up), so `start_paddle`, the errand's check and
+    `out_with` read the hold; the household's field with its boat; a person-across field; the way
+    home first; the hard failure; the stranded options of §7.7.2; `across_since` and its cause;
+    the settlement held Detailed; a move whole waiting for a member across; the dugout choice's
+    wanted hours; the counters.
+  - `civ-sim`: the saves of §7.8, the migration, the refusals; the inspector's and the vehicle
+    line's words; the wait incident at a bank.
+  - `civ-host`: the dashboard's Travel row adds crossings a year, households crossing, days a
+    place was closed, person-days across, the longest stay, deaths across, options dropped for a
+    held boat, reported and not graded.
+- **Wire:** none required (words, the existing `out_with`, the existing wait rows).
+- **ADR:** an amendment to ADR-0029 §5 (crossing conditions with daylight, the hold, the composed
+  fields, the step, a person across), and a line in ADR-0032 §1's holds. No new ADR.
 
-### 7.6 Acceptance scenes
+### 7.11 Acceptance scenes
 
-1. **Across and back.** A household with a made dugout at `A`, a gathering patch (or a showing
-   deposit) only on the far bank: a member crosses, works, crosses back; the boat is at `A` at
-   the end; the trip's minutes are the legs' sums; the ledger balances; nothing is carried that
-   was not taken.
-2. **The oracle.** On the same snapshot, the composed time to every far-bank cell within the
-   field equals Dijkstra on the walking graph with one `A`↔`B` edge at the crossing's seconds.
-3. **The wrong bank.** With the boat at `B`, a second member at home has no option across.
-4. **Closed by low or fast water.** At a discharge where the hull does not float, or where it
-   could not be brought back up, no crossing is planned. A member across when it closes waits at
-   `B`, is still there and alive at the next midnight, and crosses once it opens.
-5. **Flooded bank.** A flood depth over 0.5 m at `A` closes the place.
-6. **Capacity.** A test hull of 90 kg payload never carries an adult.
-7. **No boat, no change.** A world with no boat beside a river too big to wade gives every
-   section's digests as stage 1's build gave.
-8. **Making to cross.** A household with the technique, an axe and wants at a bank within the
-   work's walk begins a dugout there when the wants' hours over the boat's life exceed its
-   labour. Without the technique, or the axe, or the wants, it does not. The scene asserts the
-   rule, never that a boat appears in a lived world.
-9. **Saves mid-crossing.** Saved afloat, and saved while the member is across: loaded and lived
-   on, every digest matches the world lived straight through; the round trip is exact.
-10. **Resolutions** (ADR-0032, ADR-0011): a household-resolved day takes a crossing as a block
-    (as ADR-0034 §7's ride), leaving the boat where Detailed would and taking the same minutes;
-    a switch with a member across keeps ADR-0032 §3's invariants; Accelerated lives the same
-    events.
-11. **Stage 0 holds.** In a world where the way round existed before the fix, the far bank is
-    reached only by the boat, and with the boat gone, not at all.
+All in a two-bank test world (a river above the ford limit entering from beyond the map, so no
+way round once stage 0 is in), unless a scene says otherwise. Each scene asserts the rule, never
+that a boat appears in a lived world.
 
-### 7.7 Measurements
+**Point 1, location.**
+
+- **L1. Every moment.** For every minute of an across-and-back trip, the boat's state (§7.3's
+  table) matches its holder's step: drawn up free at `A`; held at `A` while they walk to it;
+  afloat; held at `B` while they work; afloat back; free at `A`. The vehicle line's `out_with`
+  and words agree at each.
+- **L2. Not there on arrival.** The boat is worn out at the midnight between choosing and
+  arriving: the member finds no boat, no `Cross` starts, they decide again where they stand, and
+  the failure is counted.
+- **L3. Its own, not others'.** A made boat of another household at the same bank gives the
+  household no option across.
+- **L4. Never in mid-stream.** The holder dies (a test hook) while afloat: the crossing completes,
+  the body and the boat are at `B`, the hold is released, the boat lies across, free.
+
+**Point 2, capacity.**
+
+- **C1. Payload.** A holder of 65 kg brings 300 kg of ore back in one crossing of a 400 kg hull;
+  with 700 kg, the plan lays three round trips, the trip's minutes are the legs' sums with their
+  handling, and the ledger balances.
+- **C2. Too small.** A test hull of 60 kg payload offers no adult of 65 kg a crossing.
+- **C3. No child holds.** A child of the household has no option across.
+- **C4. Left across.** The crossing closes between round trips: the load not yet brought stays
+  across as a consignment, owned, spoiling by its clock, never delivered unseen.
+- **C5 (stage 3).** A party heavier than the payload crosses in two trips, the holder returning
+  empty between; first by arrival at the bank, ties by id; a passenger late at `B` past a quarter
+  hour is left across and stranded.
+
+**Point 3, competing users.**
+
+- **K1. One holder.** Two members choose a crossing at the same minute: the lower id holds the
+  boat; the other has no option across, excluded with the reason "the household's boat is out
+  with <name>".
+- **K2. Every use.** A member's errand by boat holds the boat; another member's crossing is not
+  offered until the errand draws it up at `back`.
+- **K3. The shared-boat fault.** Two members with errands by boat from the same bank never
+  paddle one boat at once. Fails on today's code (found item 1), passes with the hold.
+- **K4. Released.** Once the boat is drawn up at `back`, the other member's next decision offers
+  the crossing.
+- **K5. Ties after a load.** Saved at the minute before a tie and loaded, the same member holds
+  the boat as in the world lived straight through.
+
+**Point 4, return routes.**
+
+- **R1. The return is chosen.** No option across where the crossing is open out but `B` is
+  flooded, or where the plan, back across, would end after dusk; one is offered when both hold.
+- **R2. The way home first.** A holder across who tires or falls ill goes home to sleep through
+  the boat, with no ten-minute wait.
+- **R3. Walk round.** Closed by low water (hull aground) with the ford open: the holder walks
+  home, the boat stays at `B`, free, and is fetched by *Fetch* once a walk reaches it and water
+  floats it home.
+- **R4. Nobody takes it.** No other household's option uses the boat, held or free; a household
+  moving whole does not set off with a member across.
+- **R5. Stage 0 holds.** In a world where the way round existed before the fix, the far bank is
+  reached only by the boat, and with the boat gone, not at all.
+
+**Point 5, stranded travellers.**
+
+- **T1. By water.** A rise at midnight closes the crossing with the holder across: they sleep
+  there, drink at the water, eat what they carry, gather food that needs no fire when that is
+  gone, never enter the river, and cross home on the first light day it opens. Their household
+  eats from its stores without them.
+- **T2. Boat gone.** The boat is worn out while they are across, in a world whose river never
+  falls: they live across until they die there, told as a death across; nothing brings them home.
+- **T3. Night.** Delayed past dusk at `B` (a test hook), they sleep across and cross at first
+  light; a night that passes `LONG_WAIT_MIN` is a wait incident.
+- **T4. Asking.** Stranded and short of food with a known household in their field that can
+  spare some, they ask as at home; with none known, they do not.
+- **T5. Told.** The inspector's words, the vehicle line, the wait incident at the end and the
+  counters each say what the scene lived.
+- **T6. Held Detailed.** Their settlement set to household resolution at a midnight while they
+  are across stays Detailed until they are home; nobody is set down at home across water; ADR-0032
+  §3's invariants hold at the switch when it comes.
+- **T7. No boat, no change.** A world with no boat beside a river too big to wade, and a walker a
+  ford's closing leaves across, live as stage 1's build lived them (question 7).
+
+**Point 6, save and load.**
+
+- **S1. Round trip.** Save → load → save gives identical raw digests at each of: the hold taken
+  while walking to `A`; afloat out; working across with the boat held at `B`; afloat back with a
+  load; stranded, asleep across; stranded with the boat gone; the midnight a settlement with a
+  member across would switch.
+- **S2. Continuity.** Each of S1's saves loaded and lived 30 days beside the world lived straight
+  through: every section's digest equal on every day (the method of
+  `roundtrip::a_visit_to_a_household_resolved_hearth_meets_the_same_company_after_a_load`).
+- **S3. Nothing kept.** Every derived part (the fields with a boat, the person-across fields, the
+  home fields) forgotten before each save: the same 30 days.
+- **S4. Older save.** A save of the previous version with an errand by boat under way loads with
+  the hold the migration gives and lives as the same world saved at the new version.
+- **S5. Refusals.** Each refusal of §7.8 is met with a hand-made save.
+- **S6. Resolutions.** A household-resolved day takes a crossing as a block, leaving the boat
+  where Detailed would and taking the same minutes; Accelerated lives the same events (Gate B).
+
+**Routing and making.**
+
+- **O1. The oracle.** On the same snapshot, the composed time to every far-bank cell in the field
+  equals Dijkstra on the walking graph with one `A`↔`B` edge at the crossing's seconds.
+- **O2. Making to cross.** A household with the technique, an axe and wants at a bank within the
+  work's walk begins a dugout there when the wants' hours over the boat's life exceed its labour;
+  without the technique, the axe or the wants, it does not.
+
+### 7.12 Measurements
 
 Alone, with a dashboard pair against stage 1's build (which equals the fix's pair in every row):
 
-- boats made, crossings a year, households crossing, days closed, person-days waited across;
+- boats made, crossings a year, households crossing, days a place was closed, options dropped for
+  a held boat, arrivals that found no boat;
+- person-days across, the longest stay, deaths across, crossings closed on a holder, boats left
+  across and fetched;
 - the fix's 3c and 5d costs (moves, trades, trips between cut-off pairs): how much ferrying one's
   own gives back, reported, **with no target**: stage 2 carries no one between households, so
-  most of what the fix cut (trade, kin, moves) is expected to stay cut until stages 3 and 4;
-- the m11 demo: whether Stonefield makes a boat, crosses, and digs copper, **reported, not
-  graded**;
-- Gate B and Gate C (the household day's crossing block), and a node3 bench (the extra fields).
+  most of what the fix cut is expected to stay cut until stages 3 and 4;
+- the m11 demo: whether Stonefield makes a boat, crosses, stays across, and digs copper,
+  **reported, not graded**;
+- Gate B and Gate C (the household day's crossing block), the save continuity of S2 on the m11
+  demo's year-4 save lived 30 days, and a node3 bench (the extra fields).
 
-### 7.8 Risks
+### 7.13 Risks
 
-- **Optimism.** No swamping, capsizing or drowning is modelled, for want of any figure (§2). A
-  dugout ferrying on a trunk of this size was a real risk. The crossing closes where the boat
-  could not get back up, which excludes the steepest and fastest water, but it is still safer
-  than life. Declared, and a research gap to log.
-- **A boat-making surge.** Wants make boats worth more; more households may fell trunks and
-  spend 200 hours. Watched in the pair (timber, labour, boats made).
-- **Per-household fields** cost a field a day for each boat household on an open place.
-- **Stranding.** A member across when water rises may wait days. That is the honest result; it
-  shows in the wait counters.
-- **Interplay** with partial sowing, the crowding calculation and the household-day candidate,
-  each measured alone first (the owner's priority).
+- **Optimism.** No swamping, capsizing or drowning is modelled, for want of any figure (§2). The
+  crossing closes where the boat could not get back up, and by night, which keeps it off the
+  fastest and darkest water, but it is still safer than life. Declared, and a research gap to log.
+- **Stays across that last.** With the boat gone and a river that seldom falls below the ford
+  limit, a member may live across for months on gathered food. That is the honest result of a
+  design with no swimming, rafts or joining a household across; the longest stay is reported, and
+  question 6 decides whether more comes later.
+- **The hold's cost.** An option across offered less often (the boat held) costs households hours;
+  counted, and the reason for question 10.
+- **A boat-making surge.** Wants make boats worth more; more households may fell trunks and spend
+  200 hours. Watched in the pair (timber, labour, boats made).
+- **Per-household and per-person fields** cost a field a day for each boat household on an open
+  place and one for each person across. Measured (node3).
+- **Continuity.** The new saved state is small, but the derived fields are exactly the kind §8 36's
+  thirty-third item found kept between reads. S2 and S3 exist for that, and the m11 save is lived
+  on as part of the measurement.
+- **Interplay** with partial sowing, the crowding calculation, the price at purchase and the
+  household-day candidate, each measured alone first (the owner's priority).
 
 ## 8. Stage 3: the household's loads and people across (outline)
 
-Its exact design comes back after stage 2 is measured. In outline:
+Its exact design comes back after stage 2 is measured. In outline (revised 2026-12-16):
 
-- **Parties:** several members (children carried) cross together within payload
-  (`n·person_kg + loads ≤ payload_kg`), or in shuttles where they exceed it, each crossing a
-  `Cross` step; the paddler returns empty between. Moving house across water (a giving-up plan's
-  destination across) by shuttles of people and goods.
-- **Loads beyond a hand load:** dug ore, harvest from fields across, timber; afloat in a
-  consignment (ADR-0029 §3, the `consigns` section), handled at `handling_kg_min`.
+- **Parties:** several members (children carried with an adult) cross together within payload
+  by the people aboard (§7.4.1), joining a holder's posted crossing, split across trips where
+  they exceed it, as designed in §7.4.3. Moving house across water (a giving-up plan's
+  destination across) by such trips of people and goods. A party also lets a member fetch one
+  stranded across, which stage 2 cannot (one person a crossing).
+- **Loads beyond a hand load** are stage 2's now (§7.4.2).
 - **Fields and homes across:** field sites and building plots in the household's field with its
   boat, so a household may come to farm or live across.
-- **Saves:** expected none beyond stage 2's (consignments and steps exist); a kept place for the
-  boat if measurement shows boats drifting from their place. Routing: as stage 2.
+- **Saves:** the hold's passengers and its two push-off minutes, and a passenger's step
+  (§7.4.3); a kept place for the boat if measurement shows boats drifting from their place.
+  Routing: as stage 2.
 
 ## 9. Stage 4: a ferry kept for others (outline, its own ADR)
 
@@ -487,7 +940,8 @@ from the research:
   privilege's term, ADR-0026; a toll channel as the mill's, ADR-0033 §4), its hours, and its
   riders since its last review. The keeper chooses whether to operate, by fares against their
   own hours (07-08 §5.1).
-- **Capacity and the queue:** passengers by payload (the dugout: three and the keeper), a landing
+- **Capacity and the queue:** passengers by payload as stage 2 reckons it (§7.4.1), the keeper
+  the holder (§7.5), riders never; a landing
   on each bank as a bottleneck facility with waiting space and first-come passage (ADR-0029 §4;
   10-07: ferries "should have their own queues").
 - **Known as places are known:** seen, used, or heard of by word (ADR-0020 §2); a ferry nobody
@@ -508,46 +962,90 @@ from the research:
 - **Tolls on ways and crossings by law:** ADR-0029 §6, deferred.
 - **Swimming, waiting for low water as a plan, rafts** (W01, one way), **rope and cable ferries,
   pontoon bridges** (11-07 §1.5): not designed; the index has no figures for most.
-- **Swamping, capsizing, drowning:** no figures (§7.8).
+- **Swamping, capsizing, drowning:** no figures (§7.13).
 - **Lakes and the sea** as water a boat crosses: `boating.rs` does not yet use them.
-- **Night:** a crossing is open by day and night alike, as walking is.
+- **Crossing at night:** revised 2026-12-16, a crossing is begun only in light (§7.1, question
+  5).
+- **Floods carrying boats away; exposure from sleeping in the open; joining a household across:**
+  not modelled (§7.3, §7.7).
 
 ## 11. Cost and order
 
 1. **Stage 0** (separate, approved): the fix on verification, its pair read.
 2. **Stage 1**, small: one record, five hooks, a dashboard row, saves +1. Tests §6.3; measured
    alone (§6.4).
-3. **Stage 2**, medium: the crossing in `civ-land`, the composed field, the step, the
-   interruption, the boat choice, saves +1, content API +1, ADR-0029 §5 amended. Tests §7.6;
-   measured alone with a dashboard pair (§7.7).
+3. **Stage 2**, medium to large as revised: the crossing in `civ-land`, the hold on every use
+   of a boat, the composed fields and the person-across field, the step, the way home first, the
+   stranded options, the settlement held Detailed, the boat choice, saves +1 with a migration,
+   content API +1, ADR-0029 §5 amended. Tests §7.11; measured alone with a dashboard pair
+   (§7.12). If question 11 is taken, the hold on today's boat errands goes first as its own
+   slice, with scene K3, so the fault it closes is measured apart from crossings.
 4. **Stage 3** and **stage 4** each come back as a design before they are built.
 
 ## 12. Questions for the owner
 
-1. **Stages and order:** stage 1 (wants recorded and reported, no behaviour) only once the
-   map-edge fix is on verification with its pair read; stage 2 only once stage 1 is measured;
-   stages 3 and 4 each returned as a design. **Recommended:** as written.
-2. **What counts as a want:** the five kinds of §6.1, including ground across water for a dug
-   material the household is short of (kind 5, the only one that bears on Stonefield's copper),
-   or the first four only (trips to places already known). **Recommended:** all five; kind 5
-   is an option the prospecting walk would weigh if it could.
-3. **Crossing conditions:** open where the hull floats and can be brought back up along the
-   banks (the rule boats already go by), with no new limit on the current and no capsizing; or
-   a content limit on current speed besides. **Recommended:** the existing rule; a limit only
-   with a figure to set it by.
-4. **Saves:** each stage bumps `SAVE_SCHEMA_VERSION` with no migration (additive state; an older
-   build refuses a newer save rather than drop what it cannot read), or one bump for stages 1
-   and 2 built together. **Recommended:** a bump each, so each is measured alone.
-5. **Stage 2's reach:** one adult with a hand load a crossing, the owner household only; or
-   parties and loads within payload from the start (stage 3 folded in). **Recommended:** one
-   adult; parties and loads after stage 2 is measured.
-6. **Boats made to cross:** wanted hours count in the choice to make a dugout (§7.4); or only
-   boats already made for errands ferry. Without it few worlds will have a boat to cross in.
-   **Recommended:** count them.
-7. **The household's field with its boat:** a composed field per boat household, used by every
-   decision that reads the home field (recommended: what people can reach should be one thing);
-   or crossings only on errands and digging trips, planned one by one (cheaper, narrower).
-8. **Stage 4:** confirm that carrying others waits for its own ADR after stage 3, and whether
-   fares should wait for ADR-0029 §6's tolls or come with the ferry as posted terms.
-9. **The m11 demo's line:** after each stage, Stonefield's wants, boats, crossings and copper
-   are reported in the demo's record and never graded. **Recommended:** as written.
+**Settled by the owner's decision of 2026-12-16.** The first version's questions 1 (stages and
+order: stage 1 once the map-edge fix is validated; stage 2 only once stage 1 is measured and this
+revision approved), 2 (all five kinds of want) and 4 as it bears on stage 1 (a bump of its own,
+no migration) are settled by stage 1's approval as written. The rest are restated below, revised
+for stage 2.
+
+**Revised questions for stage 2** (numbers as §7 cites them):
+
+1. **The hold:** a boat is spoken for by the member who chooses a trip in it, from that choice
+   until it is drawn up where the plan returns it, for every use (crossing, errand, fetch,
+   move), and the household's other members plan without it meanwhile, nobody waiting at the
+   bank for it (§7.5); or no hold, the first to reach it taking it, as the first version had.
+   **Recommended:** the hold; without it two members can set off in one boat (§7, found item 1).
+2. **What a household knows of its boat:** its own boat's bank and hold, as it knows its stores
+   (§7.3); or each member only what they saw or were told at home, saved per member.
+   **Recommended:** the household's knowledge; per member changes only a walk to a boat that is
+   not there, at the cost of saved state per person.
+3. **Capacity:** each crossing carries the holder and whatever fits beside them, by body mass
+   plus what each carries plus consigned loads within payload, with round trips for a load beyond
+   (§7.4.1, §7.4.2); or the first version's one adult with a hand load. **Recommended:** by
+   payload; errands by boat already carry consignments.
+4. **Parties:** several members in one boat, split across trips, built in stage 3 to the design
+   of §7.4.3; or built in stage 2. **Recommended:** stage 3, since it needs a joint plan the
+   engine does not have.
+5. **Night:** a crossing begun only in light, both ways, so a holder delayed past dusk sleeps
+   across and crosses at first light (§7.1); or open by night as walking is. **Recommended:**
+   light only; dark water is the worst water, and capsizing is not modelled.
+6. **Stranded people:** sleep where they stand or at a hearth in reach, drink at the water, eat
+   what they carry or gather food that needs no fire, ask, work across, and stay with no timer
+   while no way home is open (§7.7); and whether asking reaches any known household in their
+   field (kin, or one of a settlement their household knows) or kin only. **Recommended:** as
+   written, asking any known household; joining a household across stays undesigned.
+7. **Who the stranded rules serve:** in stage 2, only people across with, or left across by,
+   their household's boat, so worlds with no boat live as before, and walkers a ford's closing
+   leaves across (today's ten-minute loop, §7 found item 3) served by the same rules as a slice
+   of their own after stage 2 is measured; or everyone cut off from home from the start.
+   **Recommended:** boat people first, the ford's walkers next, so each change is measured alone.
+8. **Household resolution:** a crossing is a block in a household-resolved day, and a settlement
+   with a member across is held Detailed until they are home (§7.7.6); or crossings left out of
+   household-resolved days, as boat errands are now. **Recommended:** the block; otherwise a
+   household-resolved settlement never crosses and Gate C reads the difference.
+9. **Saves:** stage 2 takes the next free number after stage 1's (226 as claimed today), with an
+   explicit migration that gives a hold to anyone mid-errand by boat in an older save (§7.8); or
+   refusing older saves with a boat trip under way. **Recommended:** the migration; it is a
+   function of saved state, and refusing would strand the owner's saved worlds.
+10. **Wants while the boat is held:** counted in stage 1's record as their own list and toward a
+    second boat (§7.5, §7.9); or not counted. **Recommended:** counted; it is the household's own
+    hours, and it is how a busy household might come to need two boats.
+11. **The shared-boat fault** (§7, found item 1): close it with the hold on today's boat errands as
+    its own slice before stage 2, with scene K3; or within stage 2. **Recommended:** its own slice,
+    since it changes worlds that have boats today and should be measured apart from crossings.
+12. **Crossing conditions** (the first version's question 3): open where the hull floats and can
+    be brought back up along the banks, with no new limit on the current; or a content limit on
+    current speed besides. **Recommended:** the existing rule; a limit only with a figure.
+13. **Boats made to cross** (the first version's 6): wanted hours count in the choice to make a
+    dugout (§7.9); or only boats already made for errands ferry. **Recommended:** count them.
+14. **The household's field with its boat** (the first version's 7): a composed field per boat
+    household, read by every decision that reads the home field; or crossings only on errands
+    and digging trips, planned one by one. **Recommended:** the composed field.
+15. **Stage 4** (the first version's 8): confirm that carrying others waits for its own ADR after
+    stage 3, and whether fares wait for ADR-0029 §6's tolls or come with the ferry as posted
+    terms.
+16. **The m11 demo's line** (the first version's 9): after each stage, Stonefield's wants, boats,
+    crossings, stays across and copper are reported in the demo's record and never graded.
+    **Recommended:** as written.

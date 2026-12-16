@@ -5488,6 +5488,19 @@ impl Population {
         let grain_days = held(crop.map(|c| c.good)) * grain_kcal / kcal_day.max(1.0);
         let target_days = params.farm.grain_target_days.max(1e-6);
         let labour_per_day = self.labour_per_day(&hh.members, now, params);
+        // Its fields beyond the farthest walk to a field, read from the walking field its
+        // decisions plan from (plan §8 37, seventh).
+        let field_walk_s = params.farm.max_walk_minutes * 60.0;
+        let walks = self.homes.get(&field_key).map(|h| &h.reach);
+        let beyond_walk: Vec<PermanentId> = self
+            .fields_of(ctx.land, hh_id)
+            .filter(|f| {
+                walks
+                    .and_then(|r| r.seconds_to(cell_of(ctx.map, f.rect.centre_m())))
+                    .is_none_or(|s| f64::from(s) > field_walk_s)
+            })
+            .map(|f| f.id)
+            .collect();
         let farm_view = crop.map(|c| FarmView {
             crop: c,
             kcal_per_kg: grain_kcal,
@@ -5502,6 +5515,7 @@ impl Population {
                         )
                 })
                 .collect(),
+            beyond_walk,
             day: today,
             labour_per_day,
             seed_kg,
@@ -6219,9 +6233,18 @@ impl Population {
             let (Some(task), Some(view)) = (a.task, farm_view.as_ref()) else {
                 return Err(Reason::NoPlace);
             };
+            // Ground is prepared and sown within the task's own walk (plan §8 37, seventh); a
+            // crop standing is reaped, tended and carried home wherever it lies.
+            let longest = match task {
+                FieldTask::Prepare | FieldTask::Sow => f64::from(a.max_walk_minutes),
+                _ => f64::INFINITY,
+            };
             let walk = |f: &Field| {
                 let cell = cell_of(map, f.rect.centre_m());
-                reach?.seconds_to(cell).map(|s| f64::from(s) / 60.0)
+                reach?
+                    .seconds_to(cell)
+                    .map(|s| f64::from(s) / 60.0)
+                    .filter(|&m| m <= longest)
             };
             // Rain, snow or frost keep people off the ground today (ADR-0012 §5).
             let weather = |r: &civ_land::RectCm| {

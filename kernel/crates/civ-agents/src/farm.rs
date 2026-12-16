@@ -37,6 +37,10 @@ pub struct FarmView<'a> {
     pub kcal_per_kg: f64,
     /// Its fields.
     pub fields: Vec<&'a Field>,
+    /// Those of its fields that lie beyond the farthest walk to a field the content authors
+    /// (`farm.max_walk_minutes`), by id: it neither plans, prepares nor sows them, and a crop
+    /// already standing on one is still brought in (plan §8 37, seventh).
+    pub beyond_walk: Vec<PermanentId>,
     /// The day.
     pub day: i64,
     /// Hours of a capable adult's field work the household can give a day.
@@ -295,16 +299,26 @@ impl<'a> FarmView<'a> {
         (expected * self.plan_yield_share - self.crop.seed_kg_per_ha).max(0.0)
     }
 
+    /// Whether field `f` counts in the household's plan: it lies within a field's walk, or a
+    /// crop stands on it, which is brought in wherever it lies (plan §8 37, seventh).
+    fn in_plan(&self, f: &Field) -> bool {
+        f.stage == FieldStage::Sown || !self.beyond_walk.contains(&f.id)
+    }
+
     /// The fields the household means to crop in the coming season (ADR-0012 §4): those
     /// prepared, sown or begun, then the others, best first by the grain each is expected to
     /// give for the work it needs before it is sown, until they are expected to grow what the
     /// household needs. The fields it can spare rest (research 08-02 §6: the land a household
-    /// holds is not the land it sows).
+    /// holds is not the land it sows), and ground beyond a field's walk is not cropped
+    /// ([`FarmView::beyond_walk`]).
     pub fn cropping(&self) -> Vec<&'a Field> {
         let crop = self.crop;
         let mut chosen: Vec<&'a Field> = Vec::new();
         let mut spare: Vec<(f64, &'a Field)> = Vec::new();
         for &f in &self.fields {
+            if !self.in_plan(f) {
+                continue;
+            }
             let begun = matches!(f.stage, FieldStage::Prepared | FieldStage::Sown)
                 || (f.stage == FieldStage::Fallow && f.work_h > 0.0);
             if begun {
@@ -327,17 +341,18 @@ impl<'a> FarmView<'a> {
     }
 
     /// Whether the household would mark out a new field of `ha` hectares, needing
-    /// `clear_h_per_ha` of clearing, today: all its fields cropped would not grow what it
-    /// needs, it has the seed for the new ground and every field it means to crop, and it can
-    /// work them all in time. In the sowing season that is clearing, breaking and sowing the new
-    /// ground and the rest before the window closes. Out of it (ADR-0012 §4: break ground outside
-    /// the sowing season) it is clearing and breaking the new ground before the next window
-    /// opens, and preparing and sowing everything in that window.
+    /// `clear_h_per_ha` of clearing, today: all its fields within a field's walk cropped would not
+    /// grow what it needs, it has the seed for the new ground and every field it means to crop,
+    /// and it can work them all in time. In the sowing season that is clearing, breaking and
+    /// sowing the new ground and the rest before the window closes. Out of it (ADR-0012 §4: break
+    /// ground outside the sowing season) it is clearing and breaking the new ground before the
+    /// next window opens, and preparing and sowing everything in that window.
     pub fn wants_new_field(&self, ha: f64, clear_h_per_ha: f64) -> bool {
         let crop = self.crop;
         let all: f64 = self
             .fields
             .iter()
+            .filter(|f| self.in_plan(f))
             .map(|f| self.net_kg_ha(f) * f.area_ha())
             .sum();
         if all + 1e-9 >= self.need_kg {
@@ -595,6 +610,10 @@ impl<'a> FarmView<'a> {
             .map(|f| f.area_ha())
             .sum();
         let mut seedless = false;
+        // Ground beyond the walk the content authors for preparing and sowing is left out (plan
+        // §8 37, seventh): beyond a field's walk, or beyond the task's own walk (`walk_min` gives
+        // none there).
+        let mut beyond = false;
         let consider = |option: FieldOption, best: &mut Option<(f64, FieldOption)>| {
             let walk_h = if option.at_home {
                 0.0
@@ -610,11 +629,14 @@ impl<'a> FarmView<'a> {
             if f.task(crop, self.day) != Some(task) {
                 continue;
             }
-            if matches!(task, FieldTask::Prepare | FieldTask::Sow) && !cropping.contains(&f.id) {
+            let sowing = matches!(task, FieldTask::Prepare | FieldTask::Sow);
+            if sowing && !cropping.contains(&f.id) {
+                beyond |= !self.in_plan(f);
                 continue;
             }
             any = true;
             if task == FieldTask::Sow && self.seed_kg <= 1e-6 {
+                seedless = true;
                 continue;
             }
             if seeding {
@@ -633,6 +655,7 @@ impl<'a> FarmView<'a> {
             }
             let walk = if at_home { Some(0.0) } else { walk_min(f) };
             let Some(walk) = walk else {
+                beyond |= sowing;
                 continue;
             };
             // Carrying is walked a load at a time: its hours are the walk's (the owner's choice of
@@ -715,8 +738,9 @@ impl<'a> FarmView<'a> {
         match best {
             Some((_, option)) => Ok(option),
             None if let Some(why) = held_back => Err(why),
-            None if task == FieldTask::Sow && any => Err(Reason::NoSeed),
             None if seedless => Err(Reason::NoSeed),
+            None if beyond => Err(Reason::Unreachable),
+            None if task == FieldTask::Sow && any => Err(Reason::NoSeed),
             None if task == FieldTask::Prepare && self.fields.is_empty() => Err(Reason::NoPlace),
             None => Err(Reason::NoFieldWork),
         }
@@ -1089,6 +1113,7 @@ mod tests {
             crop,
             kcal_per_kg: 3340.0,
             fields,
+            beyond_walk: Vec::new(),
             day,
             labour_per_day: 20.0,
             seed_kg: 100.0,
@@ -1273,6 +1298,43 @@ mod tests {
         assert_eq!(dig.expect("the worn field").field, Some(worn.id));
         // Out of the season nothing presses.
         assert_eq!(v.urgency(FieldTask::Prepare), 0.0);
+    }
+
+    /// Ground beyond a field's walk (plan §8 37, seventh): not cropped, not counted against new
+    /// ground, and left out of preparing and sowing as out of reach; a crop standing on it is
+    /// still counted and reaped.
+    #[test]
+    fn ground_beyond_a_field_s_walk_is_neither_planned_prepared_nor_sown() {
+        let c = crop();
+        let far = field(2, FieldStage::Fallow);
+        let mut v = view(&c, vec![&far], 60);
+        // The field would grow all it needs.
+        v.need_kg = 0.25 * 710.0;
+        let prepare = |v: &FarmView, walk: Option<f64>| {
+            v.best(FieldTask::Prepare, 4.0, None, &|_| walk, &|_| None)
+        };
+        assert_eq!(v.cropping().len(), 1);
+        assert!(!v.wants_new_field(0.25, 0.0), "enough land within reach");
+        assert_eq!(prepare(&v, Some(90.0)).expect("dug").field, Some(far.id));
+        v.beyond_walk = vec![far.id];
+        assert!(v.cropping().is_empty(), "far ground is not cropped");
+        assert!(v.wants_new_field(0.25, 0.0), "it wants ground near home");
+        assert_eq!(prepare(&v, Some(90.0)).err(), Some(Reason::Unreachable));
+        // Beyond the task's own walk (`walk_min` gives none), ground in the plan is not sown.
+        let mut dug = far.clone();
+        dug.stage = FieldStage::Prepared;
+        let near = view(&c, vec![&dug], 90);
+        let sow = near.best(FieldTask::Sow, 4.0, None, &|_| None, &|_| None);
+        assert_eq!(sow.err(), Some(Reason::Unreachable));
+        // A crop standing beyond the walk is still counted and reaped.
+        let mut ripe = far.clone();
+        ripe.stage = FieldStage::Sown;
+        ripe.sown_day = 80;
+        let mut summer = view(&c, vec![&ripe], 200);
+        summer.beyond_walk = vec![ripe.id];
+        assert_eq!(summer.cropping().len(), 1, "its crop stands");
+        let reap = summer.best(FieldTask::Reap, 4.0, None, &|_| Some(90.0), &|_| None);
+        assert_eq!(reap.expect("reaped").field, Some(ripe.id));
     }
 
     #[test]

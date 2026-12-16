@@ -301,11 +301,13 @@ impl Population {
     ///   term is over are renewed while the holder can spare the field and the tenant still needs
     ///   it, and otherwise end;
     /// - households short of the area they need take, the furthest short first and nearest their
-    ///   home first: under allocation by need, fields of the settlement that are vacant or beyond
-    ///   what the household working them needs (never leaving it short; research 08-09 §5.2);
-    ///   under holders, ground nobody holds any more, which the taker then holds (first
-    ///   occupation, 08-09 §1.2), and failing that, where leasing is allowed, a field a household
-    ///   holds beyond its own need, let to the taker for a share of its grain (08-09 §1.4).
+    ///   home first, and none beyond a field's walk of it (`farm.max_walk_minutes`, read from the
+    ///   walking field its decisions plan from; plan §8 37, seventh): under allocation by need,
+    ///   fields of the settlement that are vacant or beyond what the household working them needs
+    ///   (never leaving it short; research 08-09 §5.2); under holders, ground nobody holds any
+    ///   more, which the taker then holds (first occupation, 08-09 §1.2), and failing that, where
+    ///   leasing is allowed, a field a household holds beyond its own need, let to the taker for a
+    ///   share of its grain (08-09 §1.4).
     ///
     /// Only fields between crops change hands. Returns how many did.
     pub(super) fn review_land(&mut self, ctx: &mut Ctx, settlement: PermanentId) -> usize {
@@ -418,13 +420,23 @@ impl Population {
             let Some((taker, home)) = taker else {
                 break;
             };
+            // No field beyond the farthest walk to a field the content authors, read as the
+            // taker's decisions read it: it could not work it (plan §8 37, seventh).
+            let (key, _) = self.walking_field_of(ctx, (taker, Some(settlement), home));
+            let walks = self.homes.get(&key).map(|h| &h.reach);
+            let field_walk_s = ctx.params.farm.max_walk_minutes * 60.0;
+            let within = |f: &Field| {
+                walks
+                    .and_then(|r| r.seconds_to(super::cell_of(ctx.map, f.rect.centre_m())))
+                    .is_some_and(|s| f64::from(s) <= field_walk_s)
+            };
             // Vacant ground before a field someone holds, then the nearest.
             let pick = candidates
                 .iter()
                 .copied()
                 .filter(|&i| {
                     let f = &ctx.land.fields[i];
-                    if f.household == taker || f.lease.is_some() {
+                    if f.household == taker || f.lease.is_some() || !within(f) {
                         return false;
                     }
                     if self.vacant(regime_use, f) {

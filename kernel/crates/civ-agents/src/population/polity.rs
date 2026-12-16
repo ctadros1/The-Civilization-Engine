@@ -5419,6 +5419,10 @@ impl Population {
                     keep
                 });
             }
+            // Twins count once (ADR-0046, option D): a law that several templates differing only
+            // in their words would make, or one move listed twice, is one alternative in the
+            // draw, not one for each way of reaching it.
+            crate::polity::merge_twins(&mut moves, policies, |m| deliberator.score(m));
             let u =
                 Rng64::from_key(&[ctx.seed, PURPOSE_DELIBERATE, d.get(), day as u64]).next_f64();
             // A model may choose in the rule's place (ADR-0039 §2); rules decide on the same

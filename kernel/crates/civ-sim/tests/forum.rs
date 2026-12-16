@@ -40,6 +40,11 @@ fn content() -> &'static ContentRegistry {
 const SITTING_SEED: u64 = 8;
 
 fn world(seed: u64) -> Sim {
+    world_of(content(), seed)
+}
+
+/// [`world`], of `content`.
+fn world_of(content: &ContentRegistry, seed: u64) -> Sim {
     let mut sim = Sim::create_for_tests(
         &NewWorld {
             name: "Forum".to_owned(),
@@ -51,7 +56,7 @@ fn world(seed: u64) -> Sim {
             neighbours_known: false,
             regime_id: String::new(),
         },
-        content(),
+        content,
         [7; 16],
     )
     .expect("generates");
@@ -2573,5 +2578,212 @@ fn the_one_removed_by_a_recall_is_not_drawn_for_the_next_lot() {
     assert!(
         after_lapse.contains(&Some(hearer)),
         "one whose law lapsed may be drawn again: {after_lapse:?}"
+    );
+}
+
+/// A model that never answers (ADR-0039 §2: rules then choose, on the same draw) and keeps every
+/// request it is shown: what each deliberator weighed.
+struct Listener(
+    std::sync::Arc<std::sync::Mutex<Vec<civ_agents::deliberation::DeliberationRequest>>>,
+);
+
+impl civ_agents::deliberation::ModelProvider for Listener {
+    fn fingerprint(&self) -> civ_agents::deliberation::ProviderFingerprint {
+        civ_agents::deliberation::ProviderFingerprint {
+            kind: "stub".into(),
+            model: "listener".into(),
+        }
+    }
+    fn answer(
+        &mut self,
+        request: &civ_agents::deliberation::DeliberationRequest,
+    ) -> civ_agents::deliberation::ModelAnswer {
+        if let Ok(mut heard) = self.0.lock() {
+            heard.push(request.clone());
+        }
+        civ_agents::deliberation::ModelAnswer::Unanswered
+    }
+}
+
+/// A proposal as (day, sponsor, template's id, the one it names).
+type Proposed = (i64, PermanentId, String, Option<PermanentId>);
+
+/// What a village with a case waiting and no forum weighs and proposes, every adult weighing,
+/// over `days` days with a review each day: each request its deliberators were shown, and each
+/// proposal. A proposal is turned down at once, so the case keeps waiting and the next review
+/// weighs it again.
+fn weighed_with_a_case_waiting(
+    content: &ContentRegistry,
+    days: usize,
+) -> (
+    Vec<civ_agents::deliberation::DeliberationRequest>,
+    Vec<Proposed>,
+) {
+    let mut sim = world_of(content, 3);
+    sim.set_notable_tier(false);
+    let heard = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    sim.set_deliberation(civ_agents::deliberation::DeliberationMode::Model(Box::new(
+        Listener(std::sync::Arc::clone(&heard)),
+    )));
+    let hh = households(&sim);
+    assert!(hh.len() >= 3, "three households: {hh:?}");
+    let settlement = sim.people().polities[0].settlement;
+    // Heard by the gathering and not found: it waits for a forum within memory.
+    let id = case(&mut sim, &hh[0], &hh[1]);
+    let now = sim.now();
+    let c = sim
+        .people_mut_for_tests()
+        .order
+        .cases
+        .iter_mut()
+        .find(|c| c.id == id)
+        .expect("the case");
+    (c.stage, c.heard) = (CaseStage::NotFound, Some(now));
+    let policies = sim.rules().catalog.policies.clone();
+    let mut proposed = Vec::new();
+    for _ in 0..days {
+        if sim.with_ctx_for_tests(|pop, ctx| pop.cases_waiting_for_tests(ctx, settlement)) {
+            sim.with_ctx_for_tests(|pop, ctx| pop.review_for_tests(ctx, settlement));
+        }
+        let pop = sim.people_mut_for_tests();
+        for l in &mut pop.polities[0].laws {
+            if l.status == LawStatus::Proposed {
+                proposed.push((
+                    l.proposed.day_index(),
+                    l.sponsor,
+                    policies[usize::from(l.policy)].id.clone(),
+                    l.holder,
+                ));
+                l.status = LawStatus::Rejected;
+            }
+        }
+        pop.polities[0].gathering = None;
+        sim.advance_minutes(DAY).expect("advances");
+    }
+    let heard = heard.lock().map(|h| h.clone()).unwrap_or_default();
+    (heard, proposed)
+}
+
+/// Duplicate templates do not inflate a proposal's chance (ADR-0046, option D; the owner's
+/// decisions of 2026-12-10, item 8): with a second template that is the hearer in other words,
+/// the hearer is weighed once, as the twin it is, and the village weighs and proposes exactly as
+/// it does without the twin. Before, each template had its own share of the draw against
+/// proposing nothing, so the twin raised how often a hearer was proposed.
+#[test]
+fn a_hearer_two_templates_would_name_alike_is_weighed_once_and_proposed_as_often() {
+    let mut twinned = content().clone();
+    let hearer = twinned
+        .catalog
+        .policies
+        .iter()
+        .find(|d| d.id == "core:policy/name_a_hearer")
+        .expect("in core")
+        .clone();
+    // Its id sorts after every other template's, so no other template's place moves.
+    let twin_id = "core:policy/zzz_name_a_hearer_again";
+    twinned
+        .catalog
+        .policies
+        .push(civ_agents::polity::PolicyDef {
+            id: twin_id.to_owned(),
+            name: "Hearer, again".to_owned(),
+            description: "The hearer, in other words.".to_owned(),
+            question: None,
+            ..hearer
+        });
+    let days = 21;
+    let (plain_heard, plain) = weighed_with_a_case_waiting(content(), days);
+    let (twin_heard, twin) = weighed_with_a_case_waiting(&twinned, days);
+    let offers = |heard: &[civ_agents::deliberation::DeliberationRequest], id: &str| {
+        heard
+            .iter()
+            .flat_map(|r| &r.moves)
+            .filter(|m| m.policy == id)
+            .count()
+    };
+    assert!(
+        offers(&plain_heard, "core:policy/name_a_hearer") > 0,
+        "a case waiting with no forum: a hearer is weighed"
+    );
+    assert_eq!(
+        offers(&twin_heard, twin_id),
+        0,
+        "the twin is merged into the hearer"
+    );
+    assert_eq!(
+        offers(&twin_heard, "core:policy/name_a_hearer"),
+        offers(&plain_heard, "core:policy/name_a_hearer"),
+        "the hearer is weighed as often"
+    );
+    // The same alternatives, each the same draw: the same proposals, on the same days.
+    let moves = |heard: &[civ_agents::deliberation::DeliberationRequest]| {
+        heard
+            .iter()
+            .map(|r| (r.notable, r.day, r.moves.clone()))
+            .collect::<Vec<_>>()
+    };
+    assert!(moves(&twin_heard) == moves(&plain_heard));
+    assert!(!plain.is_empty(), "a hearer or another forum is proposed");
+    assert_eq!(twin, plain);
+}
+
+/// Substantively distinct proposals are all kept (ADR-0046, option D; the owner's decisions of
+/// 2026-12-10, item 8): a hearer named for good and one named for a year may name the same
+/// person, but one holds the office until they die or leave and the other for a year; a hearer
+/// for a year who may not be named again at once is forecast exactly as one who may (the forecast
+/// sees the term, not whether it is renewed), and names the same one; the elders and a panel name
+/// nobody, but different people sit. Each is weighed as its own proposal, beside the others.
+#[test]
+fn a_hearer_for_good_and_one_for_a_year_and_the_elders_and_a_panel_are_each_weighed() {
+    let mut once = content().clone();
+    let year = once
+        .catalog
+        .policies
+        .iter()
+        .find(|d| d.id == "core:policy/zestfully_name_a_hearer_for_a_year")
+        .expect("in core")
+        .clone();
+    let tenure = year.tenure.expect("held for a year");
+    assert!(
+        tenure.renewable,
+        "the core hearer for a year may be named again"
+    );
+    // Its id sorts after every other template's, so no other template's place moves.
+    let once_id = "core:policy/zzz_name_a_hearer_for_a_year_once";
+    once.catalog.policies.push(civ_agents::polity::PolicyDef {
+        id: once_id.to_owned(),
+        name: "Hearer for a year, once".to_owned(),
+        tenure: Some(civ_agents::polity::Tenure {
+            renewable: false,
+            ..tenure
+        }),
+        ..year
+    });
+    let (heard, _) = weighed_with_a_case_waiting(&once, 21);
+    let both = |a: &str, b: &str| {
+        heard.iter().any(|r| {
+            r.moves.iter().any(|x| {
+                x.policy == a
+                    && r.moves
+                        .iter()
+                        .any(|y| y.policy == b && y.terms == x.terms && y.issue == x.issue)
+            })
+        })
+    };
+    assert!(
+        both(
+            "core:policy/name_a_hearer",
+            "core:policy/zestfully_name_a_hearer_for_a_year"
+        ),
+        "the hearer for good and the one for a year, naming the same one, were weighed side by side"
+    );
+    assert!(
+        both("core:policy/zestfully_name_a_hearer_for_a_year", once_id),
+        "a hearer for a year who may be named again and one who may not, naming the same one, \
+         were weighed side by side"
+    );
+    assert!(
+        both("core:policy/hear_by_elders", "core:policy/hear_by_panel"),
+        "the elders and a panel were weighed side by side"
     );
 }

@@ -4335,6 +4335,88 @@ pub struct MoveOption {
     pub support: f64,
 }
 
+impl MoveOption {
+    /// Whether this move and `other` are twins (ADR-0046, option D): they would put the same law
+    /// to the body. Every term a move sets is equal (the issue, the levy share, the one named,
+    /// the bundle, the hours, the body, the law it ends, the site and the settlement it goes
+    /// against), and their templates are one, or differ only in their words
+    /// ([`same_but_words`]). The forecasts (`own_gain`, `followers_gain`, `support`) are what the
+    /// sponsor expects of the law, not terms of it.
+    pub fn twin_of(&self, other: &MoveOption, policies: &[PolicyDef]) -> bool {
+        let terms = self.issue == other.issue
+            && self.levy_share.to_bits() == other.levy_share.to_bits()
+            && self.nominee == other.nominee
+            && self.sanction == other.sanction
+            && self.hours == other.hours
+            && self.body == other.body
+            && self.ends == other.ends
+            && self.site == other.site
+            && self.target == other.target;
+        if !terms {
+            return false;
+        }
+        if self.policy == other.policy {
+            return true;
+        }
+        match (
+            policies.get(usize::from(self.policy)),
+            policies.get(usize::from(other.policy)),
+        ) {
+            (Some(a), Some(b)) => same_but_words(a, b),
+            _ => false,
+        }
+    }
+}
+
+/// Whether templates `a` and `b` would make the same law (ADR-0046, option D): equal in every
+/// field but their words, the id, name, description and question. What a law of it does, the
+/// issues it answers, the terms a sponsor may choose from, how it bears on values, its tenure,
+/// its forum and every other section are substance: templates that differ in any of them are
+/// distinct proposals.
+pub fn same_but_words(a: &PolicyDef, b: &PolicyDef) -> bool {
+    let unworded = |d: &PolicyDef| PolicyDef {
+        id: String::new(),
+        name: String::new(),
+        description: String::new(),
+        question: None,
+        ..d.clone()
+    };
+    unworded(a) == unworded(b)
+}
+
+/// Merges twins among `moves` (ADR-0046, option D): of each set of moves that would put the same
+/// law to the body ([`MoveOption::twin_of`]), only the one `score` scores highest is kept, the
+/// first of equals, so a law that several templates reach counts once in the draw and not once
+/// for each template. Distinct moves are all kept, in their order. Returns how many were dropped.
+pub fn merge_twins(
+    moves: &mut Vec<MoveOption>,
+    policies: &[PolicyDef],
+    score: impl Fn(&MoveOption) -> f64,
+) -> usize {
+    let scores: Vec<f64> = moves.iter().map(&score).collect();
+    let keep: Vec<bool> = (0..moves.len())
+        .map(|i| {
+            !(0..moves.len()).any(|j| {
+                j != i
+                    && moves[i].twin_of(&moves[j], policies)
+                    && match scores[j].total_cmp(&scores[i]) {
+                        std::cmp::Ordering::Greater => true,
+                        std::cmp::Ordering::Equal => j < i,
+                        std::cmp::Ordering::Less => false,
+                    }
+            })
+        })
+        .collect();
+    let before = moves.len();
+    let mut i = 0;
+    moves.retain(|_| {
+        let k = keep[i];
+        i += 1;
+        k
+    });
+    before - moves.len()
+}
+
 /// A deliberator's choice and its receipt.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Choice {
@@ -5115,5 +5197,117 @@ pub(crate) mod tests {
         // A move nobody would back costs more than it could bring.
         let c = d.choose(&[hopeless], 0.5);
         assert_eq!(c.chosen, None);
+    }
+
+    /// ADR-0046, option D: a law two templates differing only in their words would make counts
+    /// once; templates that differ in substance, or moves that differ in a term, are all kept.
+    #[test]
+    fn twins_count_once_and_distinct_proposals_are_all_kept() {
+        let hearer = PolicyDef {
+            id: "core:policy/name_a_hearer".to_owned(),
+            name: "Hearer".to_owned(),
+            description: "One named hears the cases.".to_owned(),
+            kind: PolicyKind::HearCases,
+            answers: vec![IssueKind::CasesWaiting],
+            levy_shares: Vec::new(),
+            relief_days: 0.0,
+            bundles: Vec::new(),
+            hours: Vec::new(),
+            bodies: Vec::new(),
+            question: Some("whether one named should hear the cases".to_owned()),
+            bears: vec![(0, 0.5)],
+            rule: None,
+            raise: None,
+            tenure: None,
+            forum: None,
+            limit: None,
+            duty: None,
+            privilege: None,
+            debts: None,
+            lending: None,
+            mint: None,
+            pay: None,
+            medium: None,
+            plan: None,
+            licence: None,
+            keep_apart: None,
+            holder_needs: None,
+            register: None,
+            middens: None,
+            tip: None,
+            round: None,
+            sewer: None,
+            cover: None,
+            notes: None,
+        };
+        // The same law in other words, and a hearer for a year: the term is substance.
+        let again = PolicyDef {
+            id: "test:policy/hearer_again".to_owned(),
+            name: "Hearer again".to_owned(),
+            description: "Another way of saying it.".to_owned(),
+            question: None,
+            ..hearer.clone()
+        };
+        let for_a_year = PolicyDef {
+            id: "test:policy/hearer_for_a_year".to_owned(),
+            tenure: Some(Tenure {
+                term_days: 360,
+                renewable: true,
+                by_lot: false,
+            }),
+            ..hearer.clone()
+        };
+        // Bearing otherwise on a value is substance too.
+        let otherwise = PolicyDef {
+            id: "test:policy/hearer_otherwise".to_owned(),
+            bears: vec![(0, -0.5)],
+            ..hearer.clone()
+        };
+        let policies = [hearer, again, for_a_year, otherwise];
+        assert!(same_but_words(&policies[0], &policies[1]));
+        assert!(!same_but_words(&policies[0], &policies[2]));
+        assert!(!same_but_words(&policies[0], &policies[3]));
+        let m = |policy: u16, nominee: u64, own_gain: f64| MoveOption {
+            policy,
+            levy_share: 0.0,
+            issue: IssueKind::CasesWaiting,
+            nominee: Some(pid(nominee)),
+            sanction: Sanction::default(),
+            hours: (0, 0),
+            body: None,
+            ends: None,
+            site: None,
+            target: None,
+            own_gain,
+            followers_gain: 0.0,
+            support: 0.5,
+        };
+        let p = params();
+        let d = RuleDeliberator { params: &p };
+        let score = |x: &MoveOption| d.score(x);
+        // The twin template naming the same one, scored the same: one alternative, the first.
+        let mut moves = vec![m(0, 7, 0.1), m(1, 7, 0.1)];
+        assert_eq!(merge_twins(&mut moves, &policies, score), 1);
+        assert_eq!(moves, vec![m(0, 7, 0.1)]);
+        // Scored higher by its sponsor, the twin is the one kept.
+        let mut moves = vec![m(0, 7, 0.1), m(1, 7, 0.3)];
+        assert_eq!(merge_twins(&mut moves, &policies, score), 1);
+        assert_eq!(moves, vec![m(1, 7, 0.3)]);
+        // One move listed twice counts once.
+        let mut moves = vec![m(0, 7, 0.1), m(0, 7, 0.1)];
+        assert_eq!(merge_twins(&mut moves, &policies, score), 1);
+        // Naming another, for a year, bearing otherwise: each is its own proposal.
+        let distinct = vec![m(0, 7, 0.1), m(1, 8, 0.1), m(2, 7, 0.1), m(3, 7, 0.1)];
+        let mut moves = distinct.clone();
+        assert_eq!(merge_twins(&mut moves, &policies, score), 0);
+        assert_eq!(moves, distinct);
+        // So a twin no longer raises the chance of proposing: the draw over the merged list is
+        // the draw over the law alone, every score the same, where unmerged the law had two
+        // shares of the draw against nothing's one.
+        let alone = d.choose(&[m(0, 7, 0.1)], 0.3);
+        let mut twins = vec![m(0, 7, 0.1), m(1, 7, 0.1)];
+        assert_eq!(d.choose(&twins, 0.3).scores.len(), 3);
+        merge_twins(&mut twins, &policies, score);
+        assert_eq!(d.choose(&twins, 0.3), alone);
     }
 }

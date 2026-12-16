@@ -1,7 +1,9 @@
 # ADR-0046: Whether to propose, and what
 
-Status: Proposed (2026-11-18), for the owner. Not accepted: it changes how every sponsor in every
-world chooses, and the notables' gate's tolerances were calibrated on the present choice.
+Status: Option D accepted (2026-12-16; the owner's decisions of 2026-12-10, item 8), with the
+twin rule of "Accepted: option D" below. Options B and C are not accepted; C and any retune of
+`propose_cost` and `temperature` wait for separate review of what they do to contested proposals.
+Proposed (2026-11-18), for the owner.
 Date: 2026-11-18
 Milestone: M4c's deliberation (ADR-0013 §5), found by the seventh coverage pass's diagnosis
 Amends (if accepted): ADR-0013 §5 (the rule-based deliberator's choice), ADR-0039 §2 (the rule
@@ -157,6 +159,54 @@ Before the draw, drop a move whose template kind, nominee and score equal an ear
 - **D can land on its own now if the owner wants the twin symptom gone before that work.** It is
   near-neutral and needs no recalibration, but it leaves the real dependence in place. It is
   subsumed by C.
+
+## Accepted: option D (2026-12-16)
+
+The owner's decisions of 2026-12-10, item 8: "option D first: genuine duplicate alternatives are
+removed so duplicated templates do not inflate their chance; substantively distinct proposals are
+kept. Option C and a broad retune of proposal costs and temperatures are not accepted yet; their
+effect on contested proposals needs separate review, and a greener notables comparison alone does
+not establish more plausible politics."
+
+**The twin rule.** Two moves on a sponsor's list are twins when they would put the same law to
+the body (`MoveOption::twin_of`, civ-agents `polity.rs`):
+
+1. every term the move sets is equal: the issue, the levy share (bit for bit), the one it names,
+   the bundle, the hours, the body, the law it ends, the site and the settlement it goes against;
+   and
+2. they come from one template, or from two templates equal in every field but their words: the
+   id, name, description and question (`same_but_words`). What a law of it does, the issues it
+   answers, the menus a sponsor chooses from, how it bears on values, its tenure, forum and every
+   other section are substance.
+
+The forecasts (`own_gain`, `followers_gain`, `support`) are what the sponsor expects, not terms.
+Before the draw, of each set of twins only the one the rule deliberator scores highest is kept,
+the first of equals (`merge_twins`); distinct moves keep their order. The draw, its temperature,
+`propose_cost` and the outside option are unchanged, and a model (ADR-0039) is shown the merged
+list.
+
+**How this differs from the D measured above.** The table's D dropped a move whose template
+*kind*, nominee and *score* equalled an earlier move's. Equal scores are not the same law: on the
+present base that rule would merge two levels of one common store, two bodies of one amendment,
+or a hearer for a year who may be named again and one who may not (the forecast sees the term,
+not its renewal, so their scores tie; scene
+`forum::a_hearer_for_good_and_one_for_a_year_and_the_elders_and_a_panel_are_each_weighed` fails
+under that rule). The owner's decision keeps such proposals, so the accepted rule compares the
+law, not the score.
+
+**What it changes in the core content.** No two core templates differ only in their words (read
+from `content/core/policy`, every pair compared without comments and words). The notables' gate
+(ten runs a side on each fixture, base `97639e30`, a scratch build counting merges) lived all 40
+runs exactly as the base did, every aggregate equal; the twin rule merged nothing in any run. The
+table's rule would have merged 0 to 13 moves a run (fixture 1: 0 to 2; fixture 2: 0 to 13), every
+one two moves of one template scored alike: levels of the common store, bodies of `amend_custom`
+and of `seat_a_council`. The rule takes effect where content authors twins (a pack that restates a
+template, ADR-0046's "Revisit when"). The option-count dependence C addresses is untouched.
+
+**Saves.** None change: the merge is applied to a list built afresh at each review and nothing of
+it is kept. A saved model answer (ADR-0039 §4) is matched by a digest of the moves offered; where
+a content has twins the list offered is shorter, so an answer recorded before against such a list
+no longer matches and rules choose, as for any unmatched answer.
 
 ## Consequences
 

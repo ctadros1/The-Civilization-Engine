@@ -407,8 +407,8 @@ impl Population {
     /// Works out which household-resolved settlements are held Detailed (ADR-0032 §1): any where
     /// a fire burns, and any a band was called from, or set off for, and is not yet home or
     /// dispersed; a band camped by a line or holding a place keeps both held; and the home and
-    /// destination of a move under way.
-    fn refresh_holds(&mut self) {
+    /// destination of a move under way; and any with a member no walk takes home.
+    fn refresh_holds(&mut self, ctx: &Ctx) {
         self.held.clear();
         if self.resolved.is_empty() {
             return;
@@ -443,7 +443,48 @@ impl Population {
         for s in self.moves_hold() {
             self.held.insert(s);
         }
+        // A member standing where no walk takes them home (a ford risen behind them) holds their
+        // settlement: parked, they would be set down at home without crossing (the ferry brief
+        // §7, found item 4).
+        for s in self.across_hold(ctx) {
+            self.held.insert(s);
+        }
         self.held.retain(|s| self.resolved.contains(s));
+    }
+
+    /// The household-resolved settlements not yet held with a member, not parked, who stands
+    /// away from home where no walk takes them home today.
+    fn across_hold(&mut self, ctx: &Ctx) -> Vec<PermanentId> {
+        let mut away = Vec::new();
+        for (_, x) in self.households.iter() {
+            let Some(s) = x.settlement.filter(|s| self.resolved_settlement(*s)) else {
+                continue;
+            };
+            for m in &x.members {
+                let Some(&h) = self.index.get(m) else {
+                    continue;
+                };
+                let Some(p) = self.people.get(h) else {
+                    continue;
+                };
+                let home = (p.pos.0 - x.home.0).abs() < 1.0 && (p.pos.1 - x.home.1).abs() < 1.0;
+                if !home && !self.parked(h) {
+                    away.push((s, (x.id, x.settlement, x.home), p.pos));
+                }
+            }
+        }
+        let mut out: Vec<PermanentId> = Vec::new();
+        for (s, (id, settlement, home), pos) in away {
+            if out.contains(&s) {
+                continue;
+            }
+            let (key, _) = self.walking_field_of(ctx, (id, settlement, home));
+            let supply = Self::supply_point(ctx, home, settlement);
+            if self.cut_off_from(ctx, pos, supply, key) {
+                out.push(s);
+            }
+        }
+        out
     }
 
     /// The parked residents of settlement `s`, in id order: whom a Detailed visitor to its hearth
@@ -517,7 +558,7 @@ impl Population {
     /// Parks everyone of a household-resolved settlement not yet parked, in person-table order.
     /// It changes nobody, no holding and no good the books do not account for.
     pub fn park_resolved(&mut self, ctx: &mut Ctx) {
-        self.refresh_holds();
+        self.refresh_holds(ctx);
         if self.resolved.is_empty() {
             return;
         }

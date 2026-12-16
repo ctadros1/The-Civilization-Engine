@@ -130,7 +130,7 @@ jobs:
           set -euo pipefail
           cargo build --locked --release -p civ-host
           # Diagnostic (scratch, never merged; plan §9 2026-12-16): the notables' gate and the
-          # dashboard alone, identity 3c, saves from year 44, the baseline of 2026-12-16 for the fixes after it
+          # dashboard alone, identity 3c, saves from year 44, the with the Elmbank field walk (claude/elmbank-walk f2bf298e)
           # on verification's head 05d03e75.
           mkdir -p "$RUNNER_TEMP/saves"
           target/release/civ-host notables --json "$RUNNER_TEMP/notables.json" || true

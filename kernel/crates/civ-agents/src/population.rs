@@ -2779,6 +2779,7 @@ impl Population {
             step_started: now,
             step_ends: now,
             version: p.act.version.wrapping_add(1),
+            agreed: None,
         };
         p.trip = None;
         Some(p.act.version)
@@ -5303,6 +5304,7 @@ impl Population {
                     step_started: now,
                     step_ends: now,
                     version: p.act.version.wrapping_add(1),
+                    agreed: None,
                 };
                 p.trip = None;
             }
@@ -7299,6 +7301,25 @@ impl Population {
                 }
             }
         }
+        // Work for hire is taken up on the pay offered as weighed (ADR-0006 §5 as amended,
+        // 2026-12-16): promised now, for the report (research 08-10 §2.4).
+        let agreed = chosen.agreed;
+        if let Some((a, kind)) = agreed {
+            let hours = f64::from(
+                steps
+                    .iter()
+                    .map(|s| match s {
+                        Step::Work { minutes } => *minutes,
+                        _ => 0,
+                    })
+                    .sum::<u32>(),
+            ) / 60.0;
+            if let Some(m) = self.margins.agreed.get_mut(kind as usize) {
+                m.taken += 1;
+                m.promised_h += hours;
+                m.promised += a.per_hour * hours;
+            }
+        }
         let Some(p) = self.people.get_mut(h) else {
             return;
         };
@@ -7311,6 +7332,7 @@ impl Population {
             step_started: now,
             step_ends: now,
             version: p.act.version.wrapping_add(1),
+            agreed: agreed.map(|(a, _)| a),
         };
         if let Some(r) = receipt {
             p.push_receipt(r);
@@ -7389,6 +7411,7 @@ impl Population {
             step_started: ctx.now,
             step_ends: ctx.now,
             version: p.act.version.wrapping_add(1),
+            agreed: None,
         };
         p.trip = None;
         self.start_work(ctx, h, minutes, None);
@@ -8409,15 +8432,17 @@ impl Population {
                         self.note_worked_ground(ctx, who, at, f64::from(minutes) / 60.0);
                     }
                 }
-                Some(Behavior::Hire) => match p.act.target {
-                    Target::Firm(firm) => {
-                        self.hired_work(ctx, h, firm, minutes);
+                // Paid as agreed when the session was taken up, if it was (ADR-0006 §5 as
+                // amended, 2026-12-16).
+                Some(Behavior::Hire) => match (p.act.target, p.act.agreed) {
+                    (Target::Firm(firm), agreed) => {
+                        self.hired_work(ctx, h, firm, minutes, agreed);
                         // Where they shed while they work for a firm (ADR-0021 §4).
                         self.note_worked_ground(ctx, who, at, f64::from(minutes) / 60.0);
                     }
                     // Reaping another household's field for hire (§8 17, fourth).
-                    Target::Field(field) => {
-                        self.hired_reaping(ctx, h, field, minutes);
+                    (Target::Field(field), agreed) => {
+                        self.hired_reaping(ctx, h, field, minutes, agreed);
                         // Where they shed while they work (ADR-0021 §4).
                         self.note_worked(ctx, who, field, f64::from(minutes) / 60.0);
                     }

@@ -1432,6 +1432,17 @@ pub struct MarginsSeen {
     pub stubble_proposed: u32,
     pub stubble_passed: u32,
     pub stubble_in_force: u32,
+    /// Sessions of field work for hire paid as agreed at the offer (the fixed-wage candidate),
+    /// those whose rate read at the work had drifted from the agreed, their pay and what the
+    /// rate read at the work would have paid, and what employers fell short of, kilograms of
+    /// grain; and workshop sessions paid as agreed, and those drifted.
+    pub agreed_field: u32,
+    pub agreed_field_drifted: u32,
+    pub agreed_field_paid_kg: f64,
+    pub agreed_field_read_kg: f64,
+    pub agreed_field_short_kg: f64,
+    pub agreed_workshop: u32,
+    pub agreed_workshop_drifted: u32,
 }
 
 impl MarginsSeen {
@@ -1450,6 +1461,19 @@ impl MarginsSeen {
             gleaned_other_kg: m.gleaned_other_kg,
             ..MarginsSeen::default()
         };
+        for kind in civ_agents::ledger::WageKind::ALL {
+            let a = m.agreed[kind as usize];
+            if kind == civ_agents::ledger::WageKind::Workshop {
+                seen.agreed_workshop += a.paid_sessions;
+                seen.agreed_workshop_drifted += a.drifted;
+            } else {
+                seen.agreed_field += a.paid_sessions;
+                seen.agreed_field_drifted += a.drifted;
+                seen.agreed_field_paid_kg += a.paid;
+                seen.agreed_field_read_kg += a.read_at_work;
+                seen.agreed_field_short_kg += a.short;
+            }
+        }
         for (g, d) in sim.rules().catalog.goods.iter().enumerate() {
             if d.purpose == GoodUse::Fuel {
                 seen.fuel_sold_kg += people.transfers.get(Channel::Sale, g);
@@ -1518,7 +1542,32 @@ impl MarginsSeen {
                 self.stubble_in_force
             )
         };
-        format!("{reaping}; {gleaning}; {fuel}; {stubble}")
+        let agreed = if self.agreed_field + self.agreed_workshop == 0 {
+            "no session paid as agreed".to_owned()
+        } else {
+            format!(
+                "{} field {} paid as agreed ({} drifted), {:.0} kg of grain against {:.0} kg at \
+                 the rate read at the work, {:.0} kg short; {} workshop {} ({} drifted)",
+                self.agreed_field,
+                if self.agreed_field == 1 {
+                    "session"
+                } else {
+                    "sessions"
+                },
+                self.agreed_field_drifted,
+                self.agreed_field_paid_kg,
+                self.agreed_field_read_kg,
+                self.agreed_field_short_kg,
+                self.agreed_workshop,
+                if self.agreed_workshop == 1 {
+                    "session"
+                } else {
+                    "sessions"
+                },
+                self.agreed_workshop_drifted
+            )
+        };
+        format!("{reaping}; {gleaning}; {fuel}; {stubble}; {agreed}")
     }
 }
 
@@ -3952,6 +4001,7 @@ mod tests {
                 stubble_proposed: base.stubble_proposed + 3,
                 stubble_passed: base.stubble_passed + 2,
                 stubble_in_force: base.stubble_in_force + 1,
+                ..MarginsSeen::default()
             }
         );
     }
@@ -3970,6 +4020,13 @@ mod tests {
             stubble_proposed: 2,
             stubble_passed: 1,
             stubble_in_force: 1,
+            agreed_field: 9,
+            agreed_field_drifted: 4,
+            agreed_field_paid_kg: 12.0,
+            agreed_field_read_kg: 12.6,
+            agreed_field_short_kg: 0.4,
+            agreed_workshop: 1,
+            agreed_workshop_drifted: 0,
         };
         let row = margins(&worlds);
         assert_eq!(row.grade, Grade::Gray);
@@ -3978,8 +4035,10 @@ mod tests {
             "reported, not graded: world 1: 12 sessions of reaping hired, 30 h, paid 45 kg of \
              grain; 120 kg gleaned, 20 kg of it by those who could earn the harvest wage; 60 kg \
              of fuel sold, 15 kg bartered; 2 laws keeping the stubble proposed, 1 passed, 1 in \
-             force; world 2: no reaping hired; nothing gleaned; no fuel traded; no law keeping \
-             the stubble proposed"
+             force; 9 field sessions paid as agreed (4 drifted), 12 kg of grain against 13 kg at \
+             the rate read at the work, 0 kg short; 1 workshop session (0 drifted); world 2: no \
+             reaping hired; nothing gleaned; no fuel traded; no law keeping the stubble \
+             proposed; no session paid as agreed"
         );
         assert_eq!(margins(&[]).text, "no world was lived");
     }

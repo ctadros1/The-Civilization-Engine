@@ -11,10 +11,10 @@ use super::{Ctx, Population, cell_of, home_hearth, stores_now};
 use crate::decide::{JobOption, TradeWorth};
 use crate::firm::{BookKind, Entry, Exit, Firm, WageOffer};
 use crate::history::ChronicleKind;
-use crate::ledger::{Channel, Leg};
+use crate::ledger::{Channel, Leg, WageKind};
 use crate::make;
 use crate::params::{ActivityDef, Behavior, GoodUse, interpolate};
-use crate::person::{Flow, Household, Person, Step, Target, stock_kcal};
+use crate::person::{Agreed, Flow, Household, Person, Step, Target, stock_kcal};
 
 /// A session at a works' machine that wants a crew, held in a household-resolved day (M10a slice
 /// DT): the works, the make activity worked, the person and the minutes.
@@ -1160,6 +1160,11 @@ impl Population {
                         minutes,
                         worth,
                         bell,
+                        pay: crate::person::Agreed {
+                            good: w.pay,
+                            per_hour: f64::from(w.per_hour),
+                        },
+                        kind: crate::ledger::WageKind::Workshop,
                     },
                 ));
             }
@@ -1212,6 +1217,12 @@ impl Population {
                         minutes,
                         worth,
                         bell: None,
+                        pay: crate::person::Agreed {
+                            good: o.good as u16,
+                            per_hour: o.kg_per_hour,
+                        },
+                        kind: crate::ledger::WageKind::of_task(o.task)
+                            .unwrap_or(crate::ledger::WageKind::Reap),
                     },
                 ));
             }
@@ -1303,14 +1314,17 @@ impl Population {
 
     /// Person `h` has worked `minutes` for workshop `id`: the work is done as its owners' would
     /// be (see [`Population::firm_make`]), and it pays the person's household its wage for the
-    /// time through the ledger (the `wage` channel). What it lacks of the pay its owners put in,
-    /// for they answer for what it owes; if they cannot, it pays what it can, and fails.
+    /// time through the ledger (the `wage` channel): the pay `agreed` when the session was taken
+    /// up, in its good, whatever a review has set since (ADR-0006 §5 as amended, 2026-12-16;
+    /// research 08-10 §5.6), else its wage as it stands. What it lacks of the pay its owners put
+    /// in, for they answer for what it owes; if they cannot, it pays what it can, and fails.
     pub(super) fn hired_work(
         &mut self,
         ctx: &mut Ctx,
         h: Handle<Person>,
         id: PermanentId,
         minutes: u32,
+        agreed: Option<Agreed>,
     ) {
         let Some(w) = self.firm(id).filter(|f| f.is_open()).and_then(|f| f.wage) else {
             return;
@@ -1326,8 +1340,11 @@ impl Population {
         let Some(owner) = self.firm(id).filter(|f| f.is_open()).map(|f| f.owner) else {
             return;
         };
-        let pay = usize::from(w.pay);
-        let owed = f64::from(w.per_hour) * f64::from(minutes) / 60.0;
+        let (pay, per_hour) = match agreed {
+            Some(a) => (usize::from(a.good), a.per_hour),
+            None => (usize::from(w.pay), f64::from(w.per_hour)),
+        };
+        let owed = per_hour * f64::from(minutes) / 60.0;
         self.settle_firm(ctx, id);
         let held = |pop: &Population| {
             pop.firm(id)
@@ -1376,7 +1393,9 @@ impl Population {
             good: pay,
             amount: paid,
         }];
+        let mut paid_out = 0.0;
         if paid > 1e-9 && self.transfer(now, params, goods, &leg, Channel::Wage) {
+            paid_out = paid;
             // The worker saw the wages paid; the owners saw the work done (ADR-0014 §2).
             if owner != worker {
                 let (wages, work) = (crate::ties::Act::WagesPaid, crate::ties::Act::WorkSeen);
@@ -1401,6 +1420,57 @@ impl Population {
         // of wage grace run out; it fails only if it is still unpaid then (M7d slice CB).
         if paid + 1e-6 < owed {
             self.owe_wages(ctx, id, worker, pay, owed - paid);
+        }
+        if let Some(a) = agreed {
+            let hours = f64::from(minutes) / 60.0;
+            let read = f64::from(w.per_hour);
+            let drifted = w.pay != a.good || (read - a.per_hour).abs() > 1e-9 * a.per_hour.max(1.0);
+            self.note_agreed(
+                WageKind::Workshop,
+                (hours, paid_out, read * hours),
+                drifted,
+                (owed - paid_out).max(0.0),
+            );
+        }
+    }
+
+    /// A session of work for hire taken up on an agreement was paid (the fixed-wage candidate):
+    /// counted by `kind` for the report, `done` the hours paid for, the pay, and what the rate
+    /// read at the work would have paid for them; whether that rate or good `drifted` from the
+    /// agreed; and the pay the employer fell `short` of (research 08-10 §2.4). It changes nothing.
+    pub(super) fn note_agreed(
+        &mut self,
+        kind: WageKind,
+        (hours, paid, read): (f64, f64, f64),
+        drifted: bool,
+        short: f64,
+    ) {
+        if let Some(m) = self.margins.agreed.get_mut(kind as usize) {
+            m.paid_sessions += 1;
+            m.paid_h += hours;
+            m.paid += paid;
+            m.read_at_work += read;
+            m.drifted += u32::from(drifted);
+            m.short += short;
+        }
+    }
+
+    /// Person `person` ends a work step of `minutes` of the work for hire they are at, as their
+    /// activity's step would end: at its workshop or on its field, paid as agreed if their
+    /// session was taken up on an agreement: for tests.
+    #[doc(hidden)]
+    pub fn hired_session_for_tests(&mut self, ctx: &mut Ctx, person: PermanentId, minutes: u32) {
+        let Some(&h) = self.index.get(&person) else {
+            return;
+        };
+        let Some((target, agreed)) = self.people.get(h).map(|p| (p.act.target, p.act.agreed))
+        else {
+            return;
+        };
+        match target {
+            Target::Firm(id) => self.hired_work(ctx, h, id, minutes, agreed),
+            Target::Field(field) => self.hired_reaping(ctx, h, field, minutes, agreed),
+            _ => {}
         }
     }
 

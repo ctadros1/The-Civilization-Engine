@@ -33226,6 +33226,8 @@ impl<'a> Activity<'a> {
   pub const VT_STEP_ENDS: ::flatbuffers::VOffsetT = 18;
   pub const VT_VERSION: ::flatbuffers::VOffsetT = 20;
   pub const VT_TARGET_ID: ::flatbuffers::VOffsetT = 22;
+  pub const VT_AGREED_GOOD: ::flatbuffers::VOffsetT = 24;
+  pub const VT_AGREED_PER_HOUR: ::flatbuffers::VOffsetT = 26;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -33237,10 +33239,12 @@ impl<'a> Activity<'a> {
     args: &'args ActivityArgs<'args>
   ) -> ::flatbuffers::WIPOffset<Activity<'bldr>> {
     let mut builder = ActivityBuilder::new(_fbb);
+    if let Some(x) = args.agreed_per_hour { builder.add_agreed_per_hour(x); }
     builder.add_target_id(args.target_id);
     builder.add_step_ends(args.step_ends);
     builder.add_step_started(args.step_started);
     builder.add_started(args.started);
+    builder.add_agreed_good(args.agreed_good);
     builder.add_version(args.version);
     if let Some(x) = args.steps { builder.add_steps(x); }
     builder.add_target_index(args.target_index);
@@ -33321,6 +33325,20 @@ impl<'a> Activity<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<u64>(Activity::VT_TARGET_ID, Some(0)).unwrap()}
   }
+  #[inline]
+  pub fn agreed_good(&self) -> i32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<i32>(Activity::VT_AGREED_GOOD, Some(-1)).unwrap()}
+  }
+  #[inline]
+  pub fn agreed_per_hour(&self) -> Option<f64> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f64>(Activity::VT_AGREED_PER_HOUR, None)}
+  }
 }
 
 impl ::flatbuffers::Verifiable for Activity<'_> {
@@ -33339,6 +33357,8 @@ impl ::flatbuffers::Verifiable for Activity<'_> {
      .visit_field::<i64>("step_ends", Self::VT_STEP_ENDS, false)?
      .visit_field::<u32>("version", Self::VT_VERSION, false)?
      .visit_field::<u64>("target_id", Self::VT_TARGET_ID, false)?
+     .visit_field::<i32>("agreed_good", Self::VT_AGREED_GOOD, false)?
+     .visit_field::<f64>("agreed_per_hour", Self::VT_AGREED_PER_HOUR, false)?
      .finish();
     Ok(())
   }
@@ -33354,6 +33374,8 @@ pub struct ActivityArgs<'a> {
     pub step_ends: i64,
     pub version: u32,
     pub target_id: u64,
+    pub agreed_good: i32,
+    pub agreed_per_hour: Option<f64>,
 }
 impl<'a> Default for ActivityArgs<'a> {
   #[inline]
@@ -33369,6 +33391,8 @@ impl<'a> Default for ActivityArgs<'a> {
       step_ends: 0,
       version: 0,
       target_id: 0,
+      agreed_good: -1,
+      agreed_per_hour: None,
     }
   }
 }
@@ -33419,6 +33443,14 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> ActivityBuilder<'a, 'b, A> {
     self.fbb_.push_slot::<u64>(Activity::VT_TARGET_ID, target_id, 0);
   }
   #[inline]
+  pub fn add_agreed_good(&mut self, agreed_good: i32) {
+    self.fbb_.push_slot::<i32>(Activity::VT_AGREED_GOOD, agreed_good, -1);
+  }
+  #[inline]
+  pub fn add_agreed_per_hour(&mut self, agreed_per_hour: f64) {
+    self.fbb_.push_slot_always::<f64>(Activity::VT_AGREED_PER_HOUR, agreed_per_hour);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> ActivityBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     ActivityBuilder {
@@ -33446,6 +33478,8 @@ impl ::core::fmt::Debug for Activity<'_> {
       ds.field("step_ends", &self.step_ends());
       ds.field("version", &self.version());
       ds.field("target_id", &self.target_id());
+      ds.field("agreed_good", &self.agreed_good());
+      ds.field("agreed_per_hour", &self.agreed_per_hour());
       ds.finish()
   }
 }

@@ -3228,20 +3228,27 @@ fn crossings_wanted_round_trip_exactly() {
     let sim = with_crossings_wanted();
     let held = sim.people().wants();
     assert_eq!(held.households.values().map(Vec::len).sum::<usize>(), 2);
-    let mut info = fixture().first_info.clone();
-    info.schema_version = SAVE_SCHEMA_VERSION;
-    let path = republish("wanted-225", &info, &persist::encode_sections(&sim));
-    let mut loaded = persist::load(&path, content()).expect("loads");
-    assert_eq!(loaded.people().wants(), held);
-    let (x, y) = (
-        persist::encode_sections(&sim),
-        persist::encode_sections(&loaded),
-    );
-    assert_eq!(x.len(), y.len());
-    for (x, y) in x.iter().zip(&y) {
-        assert!(x.bytes == y.bytes, "section `{}` differs", x.tag);
+    // A save of schema 225, which brought them, and one of the schema this build writes.
+    for version in [persist::SCHEMA_V225, SAVE_SCHEMA_VERSION] {
+        let mut info = fixture().first_info.clone();
+        info.schema_version = version;
+        let path = republish(
+            &format!("wanted-{version}"),
+            &info,
+            &persist::encode_sections(&sim),
+        );
+        let mut loaded = persist::load(&path, content()).expect("loads");
+        assert_eq!(loaded.people().wants(), held, "{version}");
+        let (x, y) = (
+            persist::encode_sections(&sim),
+            persist::encode_sections(&loaded),
+        );
+        assert_eq!(x.len(), y.len());
+        for (x, y) in x.iter().zip(&y) {
+            assert!(x.bytes == y.bytes, "{version}: section `{}` differs", x.tag);
+        }
+        loaded.advance_minutes(24 * 60).expect("goes on");
     }
-    loaded.advance_minutes(24 * 60).expect("goes on");
 }
 
 #[test]
@@ -3413,7 +3420,8 @@ fn every_schema_since_171_loads_with_the_current_sections() {
     // Schemas 171 onward share one people-and-land decoder (each added a field read wherever
     // saved): a save of any of them loads. Schema 179 once had no arm, so saves made between the
     // first lamp lit and ways' track would not load. This build has no schemas 223 and 224
-    // (claimed by work not in it, 2026-12-16; it writes 225): a save of one is refused.
+    // (claimed by work not in it, 2026-12-16; it writes 226): a save of one is refused, as is a
+    // save of any schema past the one it writes.
     let sim = load_first();
     let sections = persist::encode_sections(&sim);
     for version in persist::SCHEMA_V171..=SAVE_SCHEMA_VERSION {
@@ -3429,6 +3437,17 @@ fn every_schema_since_171_loads_with_the_current_sections() {
         }
         persist::load(&path, content())
             .unwrap_or_else(|e| panic!("schema {version} does not load: {e:?}"));
+    }
+    // Nothing past the schema this build writes loads (228, the number the fixed-wage candidate
+    // held before it was taken as 226, among them).
+    for version in SAVE_SCHEMA_VERSION + 1..=228.max(SAVE_SCHEMA_VERSION + 1) {
+        let mut info = fixture().first_info.clone();
+        info.schema_version = version;
+        let path = republish(&format!("schema-{version}"), &info, &sections);
+        assert!(
+            persist::load(&path, content()).is_err(),
+            "schema {version} is past this build's and is refused"
+        );
     }
 }
 

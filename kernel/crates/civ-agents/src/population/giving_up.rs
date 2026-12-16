@@ -863,6 +863,7 @@ impl Population {
             step_started: now,
             step_ends: now,
             version: p.act.version.wrapping_add(1),
+            agreed: None,
         };
         p.trip = None;
         true

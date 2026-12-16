@@ -79,13 +79,13 @@ use civ_agents::history::{
 use civ_agents::knowledge::{KnowledgeEvent, KnowledgeEventKind};
 use civ_agents::ledger::{Channel, Trade};
 use civ_agents::market::{Market, MoneyBelief, MonthOfTrade, Offer};
-use civ_agents::person::{Know, KnowSource};
+use civ_agents::person::{Agreed, Know, KnowSource};
 use civ_agents::population::{DepositKnown, GroundLooked};
 use civ_agents::seats::Seats;
 use civ_agents::wealth::{Spread, WealthYear};
 use civ_agents::{
-    Activity, AgentEvent, Cause, Household, KnownPatch, Load, Person, Population, Reason, Receipt,
-    Repro, Scored, Sex, Step, Target, Term, Traits, Trip, Union,
+    Activity, AgentEvent, Behavior, Cause, Household, KnownPatch, Load, Person, Population, Reason,
+    Receipt, Repro, Scored, Sex, Step, Target, Term, Traits, Trip, Union,
 };
 use civ_core::scheduler::PendingEvent;
 use civ_core::{PermanentId, SimTime};
@@ -134,7 +134,7 @@ use super::{
     SCHEMA_V202, SCHEMA_V203, SCHEMA_V204, SCHEMA_V205, SCHEMA_V206, SCHEMA_V207, SCHEMA_V208,
     SCHEMA_V209, SCHEMA_V210, SCHEMA_V211, SCHEMA_V212, SCHEMA_V213, SCHEMA_V214, SCHEMA_V215,
     SCHEMA_V216, SCHEMA_V217, SCHEMA_V218, SCHEMA_V219, SCHEMA_V220, SCHEMA_V221, SCHEMA_V222,
-    finish, section, section_root, single_chunk, unreadable,
+    SCHEMA_V225, finish, section, section_root, single_chunk, unreadable,
 };
 use crate::{Rules, Sim, SimEvent};
 
@@ -729,6 +729,9 @@ enum Schema {
     /// Crossings wanted, by household, near bank and kind (the ferry brief, stage 1: the
     /// `crossings` section). Schemas 223 and 224 are claimed by work this build does not have.
     V225,
+    /// A hire session's pay agreed at the offer (the fixed-wage candidate, ADR-0006 §5 as
+    /// amended 2026-12-16: `Activity.agreed_good`, `agreed_per_hour`).
+    V226,
 }
 
 /// Decodes and checks the people-and-land sections of a save of schema version `version` (2 or
@@ -938,7 +941,8 @@ pub(super) fn decode<R: Read + Seek>(
         SCHEMA_V220 => Schema::V220,
         SCHEMA_V221 => Schema::V221,
         SCHEMA_V222 => Schema::V222,
-        SAVE_SCHEMA_VERSION => Schema::V225,
+        SCHEMA_V225 => Schema::V225,
+        SAVE_SCHEMA_VERSION => Schema::V226,
         other => {
             return Err(LoadError::Incompatible(format!(
                 "world schema version {other} has no people-and-land decoder"
@@ -5590,6 +5594,8 @@ fn encode_person<'a>(fbb: &mut FlatBufferBuilder<'a>, p: &Person) -> WIPOffset<s
             step_started: p.act.step_started.minutes(),
             step_ends: p.act.step_ends.minutes(),
             version: p.act.version,
+            agreed_good: p.act.agreed.map_or(-1, |a| i32::from(a.good)),
+            agreed_per_hour: p.act.agreed.map(|a| a.per_hour),
         },
     );
     let trip = p.trip.as_ref().map(|t| {
@@ -5905,6 +5911,17 @@ fn decode_people(
                 step_started: time(a.step_started()),
                 step_ends: time(a.step_ends()),
                 version: a.version(),
+                agreed: agreed_of(
+                    &a,
+                    &goods,
+                    rules,
+                    schema,
+                    redecide.contains(&person_id),
+                    def,
+                )
+                .map_err(|why| {
+                    LoadError::Malformed(format!("person {person_id}'s activity {why}"))
+                })?,
             },
             trip,
             carrying: carried(&p, &goods, rules, schema, person_id)?,
@@ -6007,6 +6024,55 @@ fn decode_people(
 }
 
 /// What a saved person carries, in the loaded content's goods.
+/// The pay a saved activity's session of work for hire was agreed at (schema 226; the fixed-wage
+/// candidate): none in a save from before, whose sessions were paid as read at the work, nor
+/// where the person decides again or the content no longer has the good (then the session is
+/// paid as read at the work). Refused, with why: an agreement in a save from before 226, one
+/// half of one without the other, a good past the save's dictionary, a pay for an hour negative
+/// or not finite, or one on an activity that is not work for hire (ADR-0002: refusal, never
+/// repair).
+fn agreed_of(
+    a: &save::Activity<'_>,
+    goods: &[Option<usize>],
+    rules: &Rules,
+    schema: Schema,
+    redecides: bool,
+    def: u16,
+) -> Result<Option<Agreed>, String> {
+    let (good, per_hour) = (a.agreed_good(), a.agreed_per_hour());
+    if good == -1 && per_hour.is_none() {
+        return Ok(None);
+    }
+    if schema < Schema::V226 {
+        return Err("has an agreed wage in a save from before schema 226".to_owned());
+    }
+    let Some(per_hour) = per_hour.filter(|_| good != -1) else {
+        return Err("has half an agreed wage".to_owned());
+    };
+    if !per_hour.is_finite() || per_hour < 0.0 {
+        return Err(format!("is agreed at {per_hour} an hour"));
+    }
+    let found = u32::try_from(good)
+        .ok()
+        .and_then(|i| goods.get(i as usize))
+        .ok_or_else(|| format!("is agreed in good {good} of {}", goods.len()))?;
+    if redecides {
+        return Ok(None);
+    }
+    let hire = rules
+        .catalog
+        .activities
+        .get(usize::from(def))
+        .is_some_and(|d| d.behavior == Behavior::Hire);
+    if !hire {
+        return Err(format!("{def} is not work for hire but has an agreed wage"));
+    }
+    // A good the content no longer has: the session is paid as read at the work.
+    Ok(found
+        .and_then(|g| u16::try_from(g).ok())
+        .map(|good| Agreed { good, per_hour }))
+}
+
 fn carried(
     p: &save::Person<'_>,
     goods: &[Option<usize>],
@@ -6194,7 +6260,8 @@ fn carried(
         | Schema::V220
         | Schema::V221
         | Schema::V222
-        | Schema::V225 => {
+        | Schema::V225
+        | Schema::V226 => {
             match p.carry_good() {
                 -1 => (None, 0.0),
                 i => match usize::try_from(i).ok().and_then(|i| goods.get(i)) {
@@ -6602,7 +6669,8 @@ fn decode_households(
             | Schema::V220
             | Schema::V221
             | Schema::V222
-            | Schema::V225 => {
+            | Schema::V225
+            | Schema::V226 => {
                 let saved: Vec<f64> = h.stores().map(|v| v.iter().collect()).unwrap_or_default();
                 if saved.len() != goods.len() {
                     return Err(LoadError::Malformed(format!(
@@ -16650,6 +16718,88 @@ mod tests {
         let root = save::Person::create(&mut fbb, args);
         fbb.finish(root, None);
         fbb.finished_data().to_vec()
+    }
+
+    /// An activity saved with agreed good `good` and pay `per_hour`, nothing else.
+    fn activity(good: i32, per_hour: Option<f64>) -> Vec<u8> {
+        let mut fbb = FlatBufferBuilder::new();
+        let root = save::Activity::create(
+            &mut fbb,
+            &save::ActivityArgs {
+                agreed_good: good,
+                agreed_per_hour: per_hour,
+                ..Default::default()
+            },
+        );
+        fbb.finish(root, None);
+        fbb.finished_data().to_vec()
+    }
+
+    /// The fixed-wage candidate's agreement as a save of schema 226 holds it (B4): kept on work
+    /// for hire; none, or dropped where the person decides again or the content lost the good;
+    /// and every malformed one refused, never repaired.
+    #[test]
+    fn an_agreed_wage_loads_only_whole_on_work_for_hire_and_is_refused_otherwise() {
+        let rules = rules();
+        let defs = &rules.catalog.activities;
+        let hire = defs
+            .iter()
+            .position(|d| d.behavior == Behavior::Hire)
+            .expect("work for hire") as u16;
+        let other = defs
+            .iter()
+            .position(|d| d.behavior != Behavior::Hire)
+            .expect("other work") as u16;
+        let goods: Vec<Option<usize>> = vec![Some(3), None];
+        let read = |bytes: &[u8], schema: Schema, redecides: bool, def: u16| {
+            let a = section_root::<save::Activity>(bytes).expect("decodes");
+            agreed_of(&a, &goods, &rules, schema, redecides, def)
+        };
+        let whole = activity(0, Some(1.25));
+        assert_eq!(
+            read(&whole, Schema::V226, false, hire),
+            Ok(Some(Agreed {
+                good: 3,
+                per_hour: 1.25
+            }))
+        );
+        assert_eq!(
+            read(&activity(-1, None), Schema::V226, false, other),
+            Ok(None)
+        );
+        assert_eq!(
+            read(&activity(-1, None), Schema::V221, false, hire),
+            Ok(None)
+        );
+        assert_eq!(
+            read(&activity(-1, None), Schema::V225, false, hire),
+            Ok(None)
+        );
+        // Dropped, paid as read at the work: one who decides again, a good the content lost.
+        assert_eq!(read(&whole, Schema::V226, true, hire), Ok(None));
+        assert_eq!(
+            read(&activity(1, Some(1.25)), Schema::V226, false, hire),
+            Ok(None)
+        );
+        // Refused.
+        for (bytes, schema, def) in [
+            (activity(0, Some(1.25)), Schema::V221, hire),
+            (activity(0, Some(1.25)), Schema::V222, hire),
+            (activity(0, Some(1.25)), Schema::V225, hire),
+            (activity(0, None), Schema::V226, hire),
+            (activity(-1, Some(1.25)), Schema::V226, hire),
+            (activity(2, Some(1.25)), Schema::V226, hire),
+            (activity(-7, Some(1.25)), Schema::V226, hire),
+            (activity(0, Some(-0.5)), Schema::V226, hire),
+            (activity(0, Some(f64::NAN)), Schema::V226, hire),
+            (activity(0, Some(f64::INFINITY)), Schema::V226, hire),
+            (activity(0, Some(1.25)), Schema::V226, other),
+        ] {
+            assert!(
+                read(&bytes, schema, false, def).is_err(),
+                "{schema:?} {def}"
+            );
+        }
     }
 
     #[test]

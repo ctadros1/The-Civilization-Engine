@@ -1,11 +1,15 @@
 # Five river-valley worlds live fifty years and grade plan §4.7. The shorter smoke,
 # consistency and notables checks stay nightly in nightly.yml.
-# GitHub-hosted runners keep this background work out of the homelab development queue.
 #
-# Five lived at once do not finish within a hosted job's six hours, so each world lives alone in
-# its own job (`dashboard --only <seed>`: its seed, name and regime as in the five lived at once)
-# and a last job grades the five worlds' reports together (`dashboard-combine`), the same report
-# and grades as `dashboard`. All five are required: a world without a report fails the grade.
+# Each world lives alone in its own job (`dashboard --only <seed>`: its seed, name and regime as in
+# the five lived at once) and a last job grades the five worlds' reports together
+# (`dashboard-combine`), the same report and grades as `dashboard`. All five are required: a world
+# without a report fails the grade.
+#
+# The worlds live on the homelab's long runners (`tce-auto-long`: node1 and node3, never node4),
+# with up to twelve hours each: one world alone outlived a hosted job's six hours (world 4 of run
+# 49834214685 was cancelled at 360 minutes). Only the owner's scheduled and dispatched runs enter
+# the homelab, as in homelab.yml. The short grading job stays on a hosted runner.
 name: Weekly fifty-year dashboard
 
 on:
@@ -35,9 +39,10 @@ env:
 jobs:
   world:
     name: Fifty years of world ${{ matrix.seed }}
-    runs-on: ubuntu-24.04
-    # GitHub's six-hour limit for a hosted job.
-    timeout-minutes: 360
+    if: github.event_name == 'schedule' || github.actor == 'ctadros1'
+    runs-on: [self-hosted, Linux, X64, tce-ci, tce-auto-long]
+    # The long runners' twelve hours; tce-auto-long never routes to node4.
+    timeout-minutes: 720
     strategy:
       fail-fast: false
       matrix:
@@ -47,12 +52,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Toolchain (from rust-toolchain.toml)
-        run: rustup show active-toolchain
-
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-        with:
-          workspaces: kernel -> target
+      - name: Attach local Rust build directories
+        run: tools/ci/prepare-workspace.sh
 
       - name: Build civ-host
         working-directory: kernel

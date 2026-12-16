@@ -4077,3 +4077,115 @@ fn a_household_fetches_firewood_to_sell_at_home_where_its_neighbours_want_it() {
     assert_eq!(usize::from(errand.good), wood, "{errand:?}");
     assert!(errand.units >= 1.0, "{errand:?}");
 }
+
+/// The members of household `h`, by id.
+fn members_of(sim: &Sim, h: PermanentId) -> Vec<PermanentId> {
+    let mut m = sim
+        .people()
+        .household(h)
+        .expect("household")
+        .members
+        .clone();
+    m.sort_unstable();
+    m
+}
+
+/// Whether person `p` has a paddle in the household's boat under way or still to come.
+fn paddles(sim: &Sim, p: PermanentId) -> bool {
+    sim.people().person(p).is_some_and(|q| {
+        q.act
+            .steps
+            .iter()
+            .skip(usize::from(q.act.step))
+            .any(|s| matches!(s, civ_agents::Step::Paddle { .. }))
+    })
+}
+
+/// Two members of a household with an errand by its boat never paddle the one boat at once (the
+/// ferry brief §7, found item 1; its scene K3). While one is out on the errand, afloat with the
+/// errand still on record, or ashore across with the boat drawn up on the far bank, every other
+/// member who decides again, or could fetch a boat home, takes up no step in the boat: one of
+/// a household goes on an errand at a time, and nobody fetches a boat someone has out. The boat
+/// comes home with the one who took it.
+#[test]
+fn while_one_member_is_out_in_the_household_boat_no_other_sets_off_in_it() {
+    let (sc, stone, boat) = boat_scene();
+    let Scene {
+        mut sim,
+        seller,
+        buyer,
+        ..
+    } = sc;
+    let bank = sim.land().boats.list[0].at;
+    let grain = good(&sim, "core:good/grain");
+    past_review(&mut sim, buyer);
+    let errand = sim.people().reports.errands.get(&buyer).copied();
+    assert_eq!(
+        errand.and_then(|e| e.by_boat).map(|b| b.boat),
+        Some(boat),
+        "an errand by boat: {errand:?}"
+    );
+    let members = members_of(&sim, buyer);
+    assert!(members.len() >= 2, "a household of several: {members:?}");
+    let boat_at = |sim: &Sim| {
+        sim.land()
+            .boats
+            .list
+            .iter()
+            .find(|b| b.id == boat)
+            .expect("the boat")
+            .at
+    };
+    // Asked while the one out is afloat, and while they are ashore across with the boat there.
+    let (mut afloat_asked, mut across_asked, mut back) = (false, false, false);
+    for _ in 0..7 * 24 * 6 {
+        offer_stone(&mut sim, seller, stone, grain);
+        only_stone(&mut sim, seller, stone);
+        sim.advance_minutes(10).expect("advances");
+        let out: Vec<PermanentId> = members
+            .iter()
+            .copied()
+            .filter(|&m| paddles(&sim, m))
+            .collect();
+        assert!(out.len() <= 1, "more than one in the boat: {out:?}");
+        let Some(&goer) = out.first() else {
+            if afloat_asked && across_asked {
+                back = true;
+                break;
+            }
+            continue;
+        };
+        let afloat = sim
+            .people()
+            .person(goer)
+            .and_then(|p| p.trip.as_ref())
+            .is_some_and(|t| t.afloat);
+        let across = !afloat && boat_at(&sim) != bank;
+        if !(afloat && !afloat_asked || across && !across_asked) {
+            continue;
+        }
+        if afloat {
+            // Afloat on the way: the boat still reads as drawn up where it set off, and the
+            // errand by it is still on record: only that another goes keeps the others off it.
+            assert_eq!(boat_at(&sim), bank);
+            let errand = sim.people().reports.errands.get(&buyer).copied();
+            assert_eq!(errand.and_then(|e| e.by_boat).map(|b| b.boat), Some(boat));
+        }
+        for &m in members.iter().filter(|&&m| m != goer) {
+            let fetch = sim.with_ctx_for_tests(|pop, ctx| pop.vehicle_fetch_for_tests(ctx, m));
+            assert_eq!(fetch, None, "{m:?} may fetch the boat {goer:?} has out");
+            sim.with_ctx_for_tests(|pop, ctx| pop.decide_now_for_tests(ctx, m));
+            assert!(
+                !paddles(&sim, m),
+                "{m:?} set off in the boat {goer:?} has out"
+            );
+        }
+        afloat_asked |= afloat;
+        across_asked |= across;
+    }
+    assert!(afloat_asked, "asked while the boat was afloat");
+    assert!(across_asked, "asked while the boat was drawn up across");
+    assert!(back, "the errand ended");
+    assert_eq!(boat_at(&sim), bank, "the boat is home");
+    assert!(sim.people().problems(u64::MAX, usize::MAX).is_empty());
+}

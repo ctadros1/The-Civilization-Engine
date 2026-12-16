@@ -575,6 +575,9 @@ pub const SCHEMA_V218: u32 = 218;
 pub const SCHEMA_V219: u32 = 219;
 /// The wire saved with the land (M11a part 3b), before the giving-up brief's slice 1.
 pub const SCHEMA_V220: u32 = 220;
+/// The giving-up brief's slice 1, before each purchase between settlements was kept with the deal
+/// its buyer had open at home (the price convergence row measured at the purchase).
+pub const SCHEMA_V221: u32 = 221;
 
 /// Section: identity and provenance.
 pub const SECTION_META: SectionTag = SectionTag::new("meta");

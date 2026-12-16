@@ -3098,6 +3098,85 @@ fn a_schema_56_save_loads_with_no_convergence_on_record() {
     loaded.advance_minutes(24 * 60).expect("goes on");
 }
 
+/// The first save with purchases between two settlements on record, each with the deal its buyer
+/// had open at home (schema 222), and what they carried.
+fn with_purchases_between_settlements() -> Sim {
+    use civ_agents::convergence::Bought;
+    let mut sim = load_first();
+    let id = |n| civ_core::PermanentId::from_raw(n).expect("non-zero");
+    let (a, b) = (id(900_001), id(900_002));
+    let bought = |good, units, ask_h, home_h| Bought {
+        good,
+        units,
+        ask_h,
+        home_h,
+    };
+    let conv = &mut sim.people_mut_for_tests().convergence;
+    conv.trip(40, a, b, 3.5);
+    conv.carry(40, a, b, bought(3, 1.0, 2.5, Some(0.5)));
+    conv.carry(40, a, b, bought(3, 0.5, 2.5, None));
+    conv.trip(41, b, a, 3.0);
+    conv.carry(41, b, a, bought(5, 20.0, 0.3, Some(0.4)));
+    assert!(sim.people().convergence.problems().is_empty());
+    sim
+}
+
+#[test]
+fn purchases_between_settlements_and_the_deals_open_at_home_survive_a_save_exactly() {
+    // Schema 222 (the price convergence row measured at the purchase): each purchase keeps the
+    // ask paid and the ask of the deal its buyer had open at home, or that none was.
+    let mut sim = with_purchases_between_settlements();
+    let carried = sim.people().convergence.carried.clone();
+    let saved = persist::save(
+        &mut sim,
+        &scratch_dir("bought-222"),
+        SaveKind::Manual,
+        "bought",
+    )
+    .expect("saves");
+    let mut loaded = persist::load(&saved.path, content()).expect("loads");
+    assert_eq!(loaded.people().convergence.carried, carried);
+    let homes: Vec<Option<f32>> = carried
+        .values()
+        .flat_map(|c| c.bought.iter().map(|b| b.home_h))
+        .collect();
+    assert_eq!(homes, vec![Some(0.5), None, Some(0.4)]);
+    let (x, y) = (
+        persist::encode_sections(&sim),
+        persist::encode_sections(&loaded),
+    );
+    assert_eq!(x.len(), y.len());
+    for (x, y) in x.iter().zip(&y) {
+        assert!(x.bytes == y.bytes, "section `{}` differs", x.tag);
+    }
+    loaded.advance_minutes(24 * 60).expect("goes on");
+}
+
+#[test]
+fn a_schema_221_save_loads_what_was_carried_between_settlements_as_not_judged() {
+    // A schema-221 save, from before each purchase was kept with the deal open at home: what was
+    // carried loads as it was, with no purchase, so the row shows it as not judged and never
+    // guesses a deal at home for it.
+    let sim = with_purchases_between_settlements();
+    let mut info = fixture().first_info.clone();
+    info.schema_version = persist::SCHEMA_V221;
+    let path = republish("bought-221", &info, &persist::encode_sections(&sim));
+    let mut loaded = persist::load(&path, content()).expect("a schema-221 save loads");
+    let (was, now) = (
+        &sim.people().convergence.carried,
+        &loaded.people().convergence.carried,
+    );
+    assert_eq!(was.len(), now.len());
+    for (k, c) in now {
+        let w = &was[k];
+        assert_eq!((c.trips, c.walk_h, &c.goods), (w.trips, w.walk_h, &w.goods));
+        assert!(!w.bought.is_empty());
+        assert!(c.bought.is_empty(), "no purchase guessed: {c:?}");
+    }
+    assert!(loaded.people().convergence.problems().is_empty());
+    loaded.advance_minutes(24 * 60).expect("goes on");
+}
+
 #[test]
 fn a_schema_55_save_loads_with_no_price_report_or_purchase_between_settlements() {
     // A schema-55 save, from before households bought from other settlements (M5b slice AP).

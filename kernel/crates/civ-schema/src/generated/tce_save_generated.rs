@@ -68427,6 +68427,7 @@ impl<'a> CarriedSave<'a> {
   pub const VT_WALK_H: ::flatbuffers::VOffsetT = 12;
   pub const VT_GOODS: ::flatbuffers::VOffsetT = 14;
   pub const VT_UNITS: ::flatbuffers::VOffsetT = 16;
+  pub const VT_BOUGHT: ::flatbuffers::VOffsetT = 18;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -68440,6 +68441,7 @@ impl<'a> CarriedSave<'a> {
     let mut builder = CarriedSaveBuilder::new(_fbb);
     builder.add_to(args.to);
     builder.add_from(args.from);
+    if let Some(x) = args.bought { builder.add_bought(x); }
     if let Some(x) = args.units { builder.add_units(x); }
     if let Some(x) = args.goods { builder.add_goods(x); }
     builder.add_walk_h(args.walk_h);
@@ -68498,6 +68500,13 @@ impl<'a> CarriedSave<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, f32>>>(CarriedSave::VT_UNITS, None)}
   }
+  #[inline]
+  pub fn bought(&self) -> Option<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<BoughtSave<'a>>>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<BoughtSave>>>>(CarriedSave::VT_BOUGHT, None)}
+  }
 }
 
 impl ::flatbuffers::Verifiable for CarriedSave<'_> {
@@ -68513,6 +68522,7 @@ impl ::flatbuffers::Verifiable for CarriedSave<'_> {
      .visit_field::<f32>("walk_h", Self::VT_WALK_H, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, u32>>>("goods", Self::VT_GOODS, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, f32>>>("units", Self::VT_UNITS, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<BoughtSave>>>>("bought", Self::VT_BOUGHT, false)?
      .finish();
     Ok(())
   }
@@ -68525,6 +68535,7 @@ pub struct CarriedSaveArgs<'a> {
     pub walk_h: f32,
     pub goods: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, u32>>>,
     pub units: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, f32>>>,
+    pub bought: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<BoughtSave<'a>>>>>,
 }
 impl<'a> Default for CarriedSaveArgs<'a> {
   #[inline]
@@ -68537,6 +68548,7 @@ impl<'a> Default for CarriedSaveArgs<'a> {
       walk_h: 0.0,
       goods: None,
       units: None,
+      bought: None,
     }
   }
 }
@@ -68575,6 +68587,10 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> CarriedSaveBuilder<'a, 'b, A>
     self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(CarriedSave::VT_UNITS, units);
   }
   #[inline]
+  pub fn add_bought(&mut self, bought: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , ::flatbuffers::ForwardsUOffset<BoughtSave<'b >>>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(CarriedSave::VT_BOUGHT, bought);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> CarriedSaveBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     CarriedSaveBuilder {
@@ -68599,6 +68615,154 @@ impl ::core::fmt::Debug for CarriedSave<'_> {
       ds.field("walk_h", &self.walk_h());
       ds.field("goods", &self.goods());
       ds.field("units", &self.units());
+      ds.field("bought", &self.bought());
+      ds.finish()
+  }
+}
+pub enum BoughtSaveOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+pub struct BoughtSave<'a> {
+  pub _tab: ::flatbuffers::Table<'a>,
+}
+
+impl<'a> ::flatbuffers::Follow<'a> for BoughtSave<'a> {
+  type Inner = BoughtSave<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+  }
+}
+
+impl<'a> BoughtSave<'a> {
+  pub const VT_GOOD: ::flatbuffers::VOffsetT = 4;
+  pub const VT_UNITS: ::flatbuffers::VOffsetT = 6;
+  pub const VT_ASK_H: ::flatbuffers::VOffsetT = 8;
+  pub const VT_HOME_H: ::flatbuffers::VOffsetT = 10;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+    BoughtSave { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args BoughtSaveArgs
+  ) -> ::flatbuffers::WIPOffset<BoughtSave<'bldr>> {
+    let mut builder = BoughtSaveBuilder::new(_fbb);
+    builder.add_home_h(args.home_h);
+    builder.add_ask_h(args.ask_h);
+    builder.add_units(args.units);
+    builder.add_good(args.good);
+    builder.finish()
+  }
+
+
+  #[inline]
+  pub fn good(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(BoughtSave::VT_GOOD, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn units(&self) -> f32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f32>(BoughtSave::VT_UNITS, Some(0.0)).unwrap()}
+  }
+  #[inline]
+  pub fn ask_h(&self) -> f32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f32>(BoughtSave::VT_ASK_H, Some(0.0)).unwrap()}
+  }
+  #[inline]
+  pub fn home_h(&self) -> f32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f32>(BoughtSave::VT_HOME_H, Some(-1.0)).unwrap()}
+  }
+}
+
+impl ::flatbuffers::Verifiable for BoughtSave<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.visit_table(pos)?
+     .visit_field::<u32>("good", Self::VT_GOOD, false)?
+     .visit_field::<f32>("units", Self::VT_UNITS, false)?
+     .visit_field::<f32>("ask_h", Self::VT_ASK_H, false)?
+     .visit_field::<f32>("home_h", Self::VT_HOME_H, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct BoughtSaveArgs {
+    pub good: u32,
+    pub units: f32,
+    pub ask_h: f32,
+    pub home_h: f32,
+}
+impl<'a> Default for BoughtSaveArgs {
+  #[inline]
+  fn default() -> Self {
+    BoughtSaveArgs {
+      good: 0,
+      units: 0.0,
+      ask_h: 0.0,
+      home_h: -1.0,
+    }
+  }
+}
+
+pub struct BoughtSaveBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> BoughtSaveBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_good(&mut self, good: u32) {
+    self.fbb_.push_slot::<u32>(BoughtSave::VT_GOOD, good, 0);
+  }
+  #[inline]
+  pub fn add_units(&mut self, units: f32) {
+    self.fbb_.push_slot::<f32>(BoughtSave::VT_UNITS, units, 0.0);
+  }
+  #[inline]
+  pub fn add_ask_h(&mut self, ask_h: f32) {
+    self.fbb_.push_slot::<f32>(BoughtSave::VT_ASK_H, ask_h, 0.0);
+  }
+  #[inline]
+  pub fn add_home_h(&mut self, home_h: f32) {
+    self.fbb_.push_slot::<f32>(BoughtSave::VT_HOME_H, home_h, -1.0);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> BoughtSaveBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    BoughtSaveBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> ::flatbuffers::WIPOffset<BoughtSave<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    ::flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl ::core::fmt::Debug for BoughtSave<'_> {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    let mut ds = f.debug_struct("BoughtSave");
+      ds.field("good", &self.good());
+      ds.field("units", &self.units());
+      ds.field("ask_h", &self.ask_h());
+      ds.field("home_h", &self.home_h());
       ds.finish()
   }
 }

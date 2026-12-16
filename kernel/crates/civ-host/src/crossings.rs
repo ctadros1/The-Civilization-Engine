@@ -16,12 +16,12 @@ use civ_agents::knowledge::KnowledgeEventKind;
 use civ_agents::person::KnowSource;
 use civ_core::PermanentId;
 use civ_sim::Sim;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::economy::Grade;
 
 /// What crossed one way between two settlements over a run.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Crossed {
     /// Standing buildings whose chain of followed buildings reaches the other settlement.
     pub buildings: u32,
@@ -41,7 +41,7 @@ impl Crossed {
 }
 
 /// One direction between two settlements: what could carry a way across, and what crossed.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Way {
     /// Visits, trips to buy, moves and marriages that could carry it.
     pub contact: u32,
@@ -54,11 +54,17 @@ pub struct Way {
 }
 
 /// A pair of settlements (`a` before `b` by id), each way: `to_b` is what reached `b` from `a`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PairSeen {
-    #[serde(serialize_with = "raw_id")]
+    #[serde(
+        serialize_with = "raw_id",
+        deserialize_with = "crate::trade::from_raw_id"
+    )]
     pub a: PermanentId,
-    #[serde(serialize_with = "raw_id")]
+    #[serde(
+        serialize_with = "raw_id",
+        deserialize_with = "crate::trade::from_raw_id"
+    )]
     pub b: PermanentId,
     pub to_b: Way,
     pub to_a: Way,

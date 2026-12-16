@@ -895,7 +895,7 @@ impl Population {
                     .and_then(|&hd| self.households.get_mut(hd))
                 {
                     let members = x.members.len().max(1);
-                    x.settle_stores(now, &catalog.goods, &|d| fuel_per_day(params, members, d));
+                    x.settle_stores(now, &catalog.goods, &home_hearth(params, members));
                 }
                 ctx.land.buildings.remove(bi);
                 ctx.land.plots.retain(|p| p.id != plot);

@@ -1344,7 +1344,19 @@ impl Household {
         goods: &[GoodDef],
         fuel_kg_per_day: &dyn Fn(i64) -> f64,
     ) -> Vec<f64> {
-        self.stores_and_ash_at_time(t, goods, fuel_kg_per_day).0
+        self.stores_and_ash_at_time(t, goods, &fuel_kg_per_day).0
+    }
+
+    /// The stores at `t` as [`Household::stores_at_time`] gives them, burned by `hearth`: where
+    /// the wood of its next day of meals (its reserve) is less than a day's burning, the fire kept
+    /// in burns only the fuel beyond the reserve (ADR-0033 §1, amended 2026-12-16).
+    pub fn stores_by_hearth(
+        &self,
+        t: SimTime,
+        goods: &[GoodDef],
+        hearth: &dyn HearthBurn,
+    ) -> Vec<f64> {
+        self.stores_and_ash_at_time(t, goods, hearth).0
     }
 
     /// The stores at `t` as [`Household::stores_at_time`] gives them, and the kilograms of ash
@@ -1353,7 +1365,7 @@ impl Household {
         &self,
         t: SimTime,
         goods: &[GoodDef],
-        fuel_kg_per_day: &dyn Fn(i64) -> f64,
+        hearth: &dyn HearthBurn,
     ) -> (Vec<f64>, f64) {
         let (t0, t1) = (self.stores_at.minutes(), t.minutes());
         let mut out = self.stores.clone();
@@ -1364,7 +1376,8 @@ impl Household {
         let days = (t1 - t0) as f64 / MINUTES_PER_DAY as f64;
         // The dishes skipped while short of fuel are not burned (§8 20, eleventh): with none
         // skipped, the full burn to the bit.
-        let mut burned = (burned_kg(t0, t1, fuel_kg_per_day) - self.fuel_credit_kg).max(0.0);
+        let per_day = |d: i64| hearth.kg_on(d);
+        let mut burned = (burned_kg(t0, t1, &per_day) - self.fuel_credit_kg).max(0.0);
         // Shares of each good under the roof, when the roof and its pots cannot hold them all.
         let keeping = self.keeping.with_stores(&self.stores, goods);
         let shares = (self.sheltered && !keeping.holds_all(&self.stores, goods))
@@ -1396,15 +1409,23 @@ impl Household {
                     }
                 }
             }
-            if g.purpose == GoodUse::Fuel && burned > 0.0 {
-                // `burned` is in kilograms of the first fuel; another burns by its heat.
-                let per_kg = crate::params::fuel_ratio(goods, i);
-                let take = (burned / per_kg).min(*kg);
-                *kg -= take;
-                burned -= take * per_kg;
-                ash += take * g.fuel.map_or(0.0, |f| f.ash_share.max(0.0));
+        }
+        // The fire let go before the meal (ADR-0033 §1, amended 2026-12-16): where the burn would
+        // leave less than a day's burning and the wood of the next day's meals is less than that,
+        // the fire kept in burns only the fuel beyond the meals' wood. Read from the stores as
+        // they stand at `t`, spoiled and not yet burned, as the meal at `t` reads them.
+        if burned > 0.0 {
+            let held = fuel_kg(&out, goods);
+            let day =
+                crate::population::LEAN_FUEL_DAYS * hearth.kg_on(t0.div_euclid(MINUTES_PER_DAY));
+            if held > 0.0 && held - burned < day {
+                let reserve = hearth.reserve_kg(&out, goods);
+                if reserve > 0.0 && reserve < day {
+                    burned = burned.min((held - reserve).max(0.0));
+                }
             }
         }
+        ash += burn_fuel(&mut out, goods, burned, &mut |_, _| {});
         // Gas beyond its holders' room is lost to the air (M10b slice DY).
         crate::make::keep_to_holders(goods, &mut out);
         (out, ash)
@@ -1412,14 +1433,9 @@ impl Household {
 
     /// Brings the stores up to `t` (see [`Household::stores_at_time`]), counting what spoiled and
     /// what burned; the ash of what burned goes on the heap (ADR-0038 §2).
-    pub fn settle_stores(
-        &mut self,
-        t: SimTime,
-        goods: &[GoodDef],
-        fuel_kg_per_day: &dyn Fn(i64) -> f64,
-    ) {
+    pub fn settle_stores(&mut self, t: SimTime, goods: &[GoodDef], hearth: &dyn HearthBurn) {
         if t > self.stores_at {
-            let (after, ash) = self.stores_and_ash_at_time(t, goods, fuel_kg_per_day);
+            let (after, ash) = self.stores_and_ash_at_time(t, goods, hearth);
             self.midden.ash_kg += ash;
             for (g, (b, a)) in self.stores.iter().zip(&after).enumerate() {
                 let lost = b - a;
@@ -1434,7 +1450,8 @@ impl Household {
             }
             self.stores = after;
             if self.fuel_credit_kg > 0.0 {
-                let full = burned_kg(self.stores_at.minutes(), t.minutes(), fuel_kg_per_day);
+                let per_day = |d: i64| hearth.kg_on(d);
+                let full = burned_kg(self.stores_at.minutes(), t.minutes(), &per_day);
                 self.fuel_credit_kg = (self.fuel_credit_kg - full).max(0.0);
             }
             self.stores_at = t;
@@ -1489,6 +1506,50 @@ pub fn fuel_kg(stores: &[f64], goods: &[GoodDef]) -> f64 {
         .filter(|(_, (_, g))| g.purpose == GoodUse::Fuel)
         .map(|(i, (kg, _))| kg.max(0.0) * crate::params::fuel_ratio(goods, i))
         .sum()
+}
+
+/// A household's hearth as its stores are burned by (ADR-0033 §1, amended 2026-12-16): the fire
+/// kept in, at a daily rate, and the wood of its next day of meals, which the fire kept in leaves
+/// when that wood is less than a day's burning. A bare daily rate reckons no meals: the fire is
+/// kept in to the last stick.
+pub trait HearthBurn {
+    /// Kilograms of the first fuel the fire kept in burns on `day`.
+    fn kg_on(&self, day: i64) -> f64;
+    /// The wood of the household's next day of meals from `stores`, kilograms of the first fuel
+    /// (its reserve); 0 reckons none.
+    fn reserve_kg(&self, _stores: &[f64], _goods: &[GoodDef]) -> f64 {
+        0.0
+    }
+}
+
+impl<F: Fn(i64) -> f64> HearthBurn for F {
+    fn kg_on(&self, day: i64) -> f64 {
+        self(day)
+    }
+}
+
+/// Burns `kg` of the first fuel from the fuels in `stores`, in catalogue order, each by its heat,
+/// as far as they go, telling `burnt` each good and kilograms taken. Returns the ash left
+/// (ADR-0038 §2).
+pub fn burn_fuel(
+    stores: &mut [f64],
+    goods: &[GoodDef],
+    mut kg: f64,
+    burnt: &mut dyn FnMut(usize, f64),
+) -> f64 {
+    let mut ash = 0.0;
+    for (i, (held, g)) in stores.iter_mut().zip(goods).enumerate() {
+        if g.purpose == GoodUse::Fuel && kg > 0.0 {
+            // `kg` is in kilograms of the first fuel; another burns by its heat.
+            let per_kg = crate::params::fuel_ratio(goods, i);
+            let take = (kg / per_kg).min(*held);
+            *held -= take;
+            kg -= take * per_kg;
+            ash += take * g.fuel.map_or(0.0, |f| f.ash_share.max(0.0));
+            burnt(i, take);
+        }
+    }
+    ash
 }
 
 /// Kilograms burned between minutes `t0` and `t1` at `per_day(day)` per day.
@@ -1806,6 +1867,69 @@ mod tests {
         assert!((h.stores[2] - 12.0).abs() < 1e-9, "{}", h.stores[2]);
         assert_eq!(h.fuel_credit_kg, 0.0);
         assert!((h.flows.get(Flow::Burned, 2) - 18.0).abs() < 1e-9);
+    }
+
+    /// A hearth burning `per_day` with a fixed reserve: the wood of the next day's meals.
+    struct Kept(f64, f64);
+
+    impl HearthBurn for Kept {
+        fn kg_on(&self, _: i64) -> f64 {
+            self.0
+        }
+
+        fn reserve_kg(&self, _: &[f64], _: &[GoodDef]) -> f64 {
+            self.1
+        }
+    }
+
+    #[test]
+    fn the_fire_kept_in_leaves_the_wood_of_the_next_days_meals_when_it_is_under_a_day() {
+        // ADR-0033 §1, amended 2026-12-16: with a reserve under a day's burning, the fire kept
+        // in burns only the fuel beyond it; with none, or one of a day or more, it burns to the
+        // last stick, to the bit; above the reserve it burns as before, to the bit.
+        let goods = goods();
+        let bare = |_: i64| 10.0;
+        for (t1, reserve) in [(1440, 0.0), (1440, 10.0), (1440, 12.0), (3 * 1440, 0.0)] {
+            let h = household(vec![0.0, 0.0, 15.0]);
+            let t = SimTime::from_minutes(t1);
+            assert_eq!(
+                h.stores_by_hearth(t, &goods, &Kept(10.0, reserve))[2].to_bits(),
+                h.stores_at_time(t, &goods, &bare)[2].to_bits(),
+                "to {t1} with a reserve of {reserve}: as before"
+            );
+        }
+        // Above the reserve until it is reached, as before.
+        let h = household(vec![0.0, 0.0, 15.0]);
+        let six = SimTime::from_minutes(360);
+        assert_eq!(
+            h.stores_by_hearth(six, &goods, &Kept(10.0, 4.0))[2].to_bits(),
+            h.stores_at_time(six, &goods, &bare)[2].to_bits()
+        );
+        // Down to the reserve and no further, settled at once or in pieces, the wood that left
+        // burned once and its ash on the heap.
+        let mut goods = goods;
+        goods[2].fuel = Some(GoodFuel {
+            mj_per_kg: 15.6,
+            smoke: 1.0,
+            technique: None,
+            ash_share: 0.01,
+        });
+        let hearth = Kept(10.0, 4.0);
+        let whole = h.stores_by_hearth(SimTime::from_minutes(3 * 1440), &goods, &hearth);
+        assert_eq!(whole[2], 4.0);
+        let mut h = household(vec![0.0, 0.0, 15.0]);
+        h.fuel_credit_kg = 0.5;
+        for m in [100, 1000, 1440, 2000, 3 * 1440] {
+            h.settle_stores(SimTime::from_minutes(m), &goods, &hearth);
+        }
+        assert!((h.stores[2] - 4.0).abs() < 1e-12, "{}", h.stores[2]);
+        assert!((h.flows.get(Flow::Burned, 2) - 11.0).abs() < 1e-12);
+        assert!((h.midden.ash_kg - 0.11).abs() < 1e-12);
+        assert_eq!(h.fuel_credit_kg, 0.0, "the credit lapses as before");
+        // Holding no more than the reserve, nothing burns between meals.
+        let h = household(vec![0.0, 0.0, 3.0]);
+        let later = h.stores_by_hearth(SimTime::from_minutes(5 * 1440), &goods, &hearth);
+        assert_eq!(later[2], 3.0);
     }
 
     #[test]

@@ -438,7 +438,7 @@ impl Population {
             .and_then(|&hd| self.households.get_mut(hd))
         {
             let members = x.members.len().max(1);
-            x.settle_stores(now, goods, &|d| fuel_per_day(params, members, d));
+            x.settle_stores(now, goods, &home_hearth(params, members));
             x.stores.resize(goods.len(), 0.0);
             units = units.min(x.stores[grain] / per_in.max(1e-9));
             if units <= 0.0 {
@@ -470,7 +470,7 @@ impl Population {
             .and_then(|&hd| self.households.get_mut(hd))
         {
             let members = o.members.len().max(1);
-            o.settle_stores(now, goods, &|d| fuel_per_day(params, members, d));
+            o.settle_stores(now, goods, &home_hearth(params, members));
             o.stores.resize(goods.len(), 0.0);
             let before = o.stores.clone();
             for (g, kg) in make::wear(&mut o.stores, goods, &r.tools, turned.min(hours)) {

@@ -12,7 +12,7 @@ use civ_core::{PermanentId, Rng64};
 use civ_land::gas::{Cause, Connection, Main};
 use civ_land::ways::Keeper;
 
-use super::{AgentEvent, Ctx, Flow, Household, Population, cell_centre, cell_of, fuel_per_day};
+use super::{AgentEvent, Ctx, Flow, Household, Population, cell_centre, cell_of, home_hearth};
 use crate::decide::WayFacts;
 use crate::history::Conveyance;
 use crate::ledger::{Channel, Leg};
@@ -150,7 +150,7 @@ impl Population {
             {
                 Some(x) => {
                     let members = x.members.len().max(1);
-                    x.settle_stores(now, goods, &|d| fuel_per_day(params, members, d));
+                    x.settle_stores(now, goods, &home_hearth(params, members));
                     x.stores.resize(goods.len(), 0.0);
                     x.stores[gas]
                 }
@@ -328,7 +328,7 @@ impl Population {
             let held = match self.household_mut(household) {
                 Some(x) => {
                     let members = x.members.len().max(1);
-                    x.settle_stores(now, goods, &|d| fuel_per_day(params, members, d));
+                    x.settle_stores(now, goods, &home_hearth(params, members));
                     x.stores.get(coal).copied().unwrap_or(0.0).max(0.0)
                 }
                 None => 0.0,

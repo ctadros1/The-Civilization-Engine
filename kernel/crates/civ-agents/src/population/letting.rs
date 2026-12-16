@@ -167,7 +167,7 @@ impl Population {
             let shelter = shelter_with(&self.letting.lets, land, catalog, params, h);
             if let Some(x) = self.households.get_mut(hd) {
                 let members = x.members.len().max(1);
-                x.settle_stores(now, &catalog.goods, &|d| fuel_per_day(params, members, d));
+                x.settle_stores(now, &catalog.goods, &home_hearth(params, members));
                 (x.sheltered, x.keeping) = shelter;
             }
         }

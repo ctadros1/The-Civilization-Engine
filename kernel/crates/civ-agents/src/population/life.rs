@@ -192,7 +192,7 @@ impl Population {
         let (now, params, goods) = (ctx.now, ctx.params, &ctx.catalog.goods);
         if let Some(x) = self.household_mut(id) {
             let members = x.members.len();
-            x.settle_stores(now, goods, &|d| fuel_per_day(params, members, d));
+            x.settle_stores(now, goods, &home_hearth(params, members));
             let use_l = x.water_use(&params.household);
             x.settle_water(now, members as f64 * use_l);
             let len = goods.len().max(x.stores.len());

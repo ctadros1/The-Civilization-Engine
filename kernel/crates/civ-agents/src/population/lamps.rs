@@ -222,7 +222,7 @@ impl Population {
         let held = match self.household_mut(household) {
             Some(x) => {
                 let members = x.members.len().max(1);
-                x.settle_stores(now, goods, &|d| fuel_per_day(params, members, d));
+                x.settle_stores(now, goods, &home_hearth(params, members));
                 x.stores.resize(goods.len(), 0.0);
                 x.stores[fuel].max(0.0)
             }

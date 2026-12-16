@@ -409,10 +409,11 @@ fn copper_near(sim: &Sim, s: PermanentId) -> String {
     let reached = match walk {
         Some(w) => format!("{w:.0} minutes' walk"),
         None => {
-            // How long a walk the nearest body is, however far round (Stonefield's, 0.5 km off
-            // across the river nobody fords, is 6.9 hours', up the river to where it enters the
-            // map and back: §9, "Brooks carry their own flow"), and a body no walk reaches at
-            // all, told apart from one too far to dig from.
+            // How long a walk the nearest body is, however far round, and a body no walk reaches
+            // at all, told apart from one too far to dig from (Stonefield's, 0.5 km off across
+            // the river nobody fords, was 6.9 hours' round the river's entry at the map's edge
+            // until that way was closed: §9, "A river entering from beyond the map is not walked
+            // round"; no walk reaches it now).
             let anywhere = sim.nav().travel_field(
                 &map.elevation,
                 civ_agents::population::cell_of(map, hearth),

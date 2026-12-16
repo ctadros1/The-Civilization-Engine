@@ -1,9 +1,11 @@
 # Brief: ore near as the crow flies, far by the way
 
-Status: **proposed** (2026-12-04). This answers M11d's open question (backlog A): why
-Stonefield's showing body of copper ore, 0.5 km from its hearth in the m11 demo world, is hours
-away on foot. A defect found on the way is fixed (§9, "Brooks carry their own flow"); what is
-left is a design question for the owner. Nothing here is built until the owner chooses.
+Status: **proposed** (2026-12-04); **option (a) built** (2026-12-05, §9 "A river entering from
+beyond the map is not walked round"), as the fault it is whichever else is chosen. This answers
+M11d's open question (backlog A): why Stonefield's showing body of copper ore, 0.5 km from its
+hearth in the m11 demo world, is hours away on foot. A defect found on the way is fixed (§9,
+"Brooks carry their own flow"); what is left, (b) to (f), is a design question for the owner and
+is not built until the owner chooses.
 
 ## 1. What there is now
 
@@ -67,6 +69,14 @@ most `ford_max_discharge_m3s` = 3 m³/s, and never crossed on foot above that.
   water, so no walk steps round its end. Stonefield's body then reads "which no walk from it
   reaches", as §9 first said. Settlements on opposite banks of an entering river stop reaching each
   other where that was their only way; the demo record would say so.
+  **Built (2026-12-05):** in the walking grid only (`nav.rs`, `close_round_entries`): where an
+  inflow's river cell cannot be waded today, the cells from it to the nearest edge (one, as
+  generation places an inflow on the second ring) are closed; a river leaving the map leaves from
+  an edge cell and needs nothing. On the demo's world the trunk's entry at (2046,85) is the only
+  such entry; Stonefield's body now reads "which no walk from it reaches" (6.9 hours before), and
+  Sedgehollow's buried body 1.7 km off the same (3.6 hours before); Stonefield, between the trunk
+  and the north edge, no longer reaches any other settlement on foot. No save, wire, content or
+  generation change.
 - **(b) Ferries: crossing a big river by boat** (ADR-0029 §5's deferred "ferrying one's own
   across", built). A household's dugout at a bank makes a crossing its own walks can use: boarding and paddling across at the hull's pace (16 m in under a
   minute, a few minutes with boarding), the hull's draft against the day's stage as boats already

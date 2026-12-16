@@ -400,6 +400,120 @@ fn a_council_is_elected_sits_as_the_body_and_is_elected_again_as_its_term_ends()
     );
 }
 
+/// Who is told at first hand of a council's elections (ADR-0024 §1; plan §8 36, fourteenth):
+/// the election its amendment calls, while nobody sits, is told to its electorate and to the one
+/// who took the custom to the council; the next, as the term ends, only to those who sit, who
+/// carry it. Before, `call_election` told the custom's seizer at first hand of every election the
+/// council held, so one who took it and was not elected still heard of each before anyone sitting
+/// had carried it. The scene above passes in world 3 only because there the seizer is elected;
+/// here, in world 2, the seizer is not (found by the map-edge port, `claude/edge-river-2`, where
+/// that scene failed on worlds 2, 3, 4, 5, 7 and 8).
+#[test]
+fn a_council_tells_its_term_end_election_only_to_those_who_sit_not_its_seizer() {
+    let mut sim = world_with(content(), 2);
+    sim.advance_minutes(DAY).expect("advances");
+    // Standing costs nothing here, so the field is contested and polled (a test's setting).
+    {
+        let rules = sim.rules_mut_for_tests().expect("rules of its own");
+        rules.people.elections.sit_cost = 0.0;
+        rules.people.elections.w_standing = 0.0;
+    }
+    let seats = Seats {
+        n: 5,
+        electorate: Membership::Adults,
+        method: SeatMethod::Election,
+        term_days: 40,
+        by_settlement: false,
+    };
+    let body = Body {
+        members: Membership::Seats,
+        quorum_share: 0.5,
+        pass: PassRule::MoreForThanAgainst,
+        seats: Some(seats),
+    };
+    let now = sim.now();
+    let adults = adults_of(&sim);
+    assert!(
+        adults.len() > 10,
+        "a village to elect from ({})",
+        adults.len()
+    );
+    let seizer = adults[0].0;
+    // The custom is taken to a council (set down as if taken: the taking is a choice weighed
+    // elsewhere).
+    {
+        let polity = &mut sim.people_mut_for_tests().polities[0];
+        polity.body = body;
+        polity.versions.push(CustomVersion {
+            body,
+            since: now,
+            law: None,
+            seized_by: Some(seizer),
+        });
+    }
+    sim.advance_minutes(DAY).expect("advances");
+    let first = {
+        let polity = &sim.people().polities[0];
+        let e = polity.elections.last().expect("an election is called");
+        assert_eq!(e.why, ElectionWhy::Amendment);
+        e.called
+    };
+    // The election its amendment calls is told to the one who took the custom.
+    let told = sim
+        .people()
+        .chronicle
+        .iter()
+        .rev()
+        .find(|c| c.kind == ChronicleKind::ElectionCalled && c.at.day_index() == first)
+        .expect("the election's calling is told");
+    assert!(
+        told.people.contains(&seizer),
+        "the seizer is told of the election the custom's taking calls"
+    );
+    // The count is made and those chosen sit.
+    let stand_days = i64::from(sim.rules().people.elections.stand_days);
+    while sim.now().day_index() <= first + stand_days + 2 {
+        sim.advance_minutes(DAY).expect("advances");
+    }
+    let (until, sitting) = {
+        let polity = &sim.people().polities[0];
+        let e = polity.elections.last().expect("the election");
+        assert_eq!(e.stage, ElectionStage::Installed, "{:?}", e.stage);
+        let mut sitting: Vec<_> = polity.seated.iter().map(|s| s.holder).collect();
+        sitting.sort_unstable();
+        (e.until, sitting)
+    };
+    assert!(!sitting.is_empty(), "some sit");
+    // In this world the one who took the custom is not chosen to sit.
+    assert!(
+        sitting.binary_search(&seizer).is_err(),
+        "the seizer sits here: {sitting:?}"
+    );
+    // As the term ends, the next election is called: word of it goes first to those who sit, and
+    // they carry it; the one who took the custom long ago is not told it at first hand.
+    while sim.now().day_index() < until + 2 {
+        sim.advance_minutes(DAY).expect("advances");
+    }
+    let polity = &sim.people().polities[0];
+    let next = polity.elections.last().expect("another election");
+    assert_eq!(next.why, ElectionWhy::TermEnding);
+    let called = sim
+        .people()
+        .chronicle
+        .iter()
+        .rev()
+        .find(|c| c.kind == ChronicleKind::ElectionCalled && c.at.day_index() == next.called)
+        .expect("the election's calling is told");
+    assert!(
+        called
+            .people
+            .iter()
+            .all(|p| sitting.binary_search(p).is_ok()),
+        "told at first hand: {:?}, sitting {sitting:?}, seizer {seizer:?}",
+        called.people
+    );
+}
+
 /// M7a slice BQ (ADR-0024 §1): a polity of two settlements whose council's seats are shared
 /// among them: each settlement's share follows the size of its electorate; each who stands
 /// stands where they live; each voter names only those of their own district, as many as its

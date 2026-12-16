@@ -675,10 +675,11 @@ fn swell_fords(sim: &mut Sim, open: &[f32], swell: bool) {
     });
 }
 
-/// An adult a ford's closing leaves across: who, their home's cell, where they stand, and the
-/// reaches' water on the scene's day.
+/// An adult a ford's closing leaves across: who, their household's settlement, their home's cell,
+/// where they stand, and the reaches' water on the scene's day.
 struct Across {
     walker: PermanentId,
+    settlement: PermanentId,
     home_cell: u32,
     across: (f32, f32),
     open: Vec<f32>,
@@ -699,7 +700,7 @@ fn across_a_risen_ford() -> (Sim, Across) {
         .min()
         .expect("a household");
     let x = sim.people().household(household).expect("household");
-    let home = x.home;
+    let (home, settlement) = (x.home, x.settlement.expect("a settlement"));
     let now = sim.now();
     let walker = x
         .members
@@ -761,6 +762,7 @@ fn across_a_risen_ford() -> (Sim, Across) {
     sim.with_ctx_for_tests(|pop, ctx| pop.decide_now_for_tests(ctx, walker));
     let a = Across {
         walker,
+        settlement,
         home_cell,
         across,
         open,
@@ -861,4 +863,47 @@ fn walked_from(sim: &Sim, from: u32) -> Vec<bool> {
 
 fn cell_of(sim: &Sim, p: (f32, f32)) -> u32 {
     civ_agents::population::cell_of(sim.map(), p) as u32
+}
+
+/// A walker across a risen ford at the midnight their settlement turns household-resolved (the
+/// ferry brief §7, found item 4; ADR-0032 §1, §3): the settlement is held Detailed while they
+/// stand where no walk takes them home, so they are not set down at home without crossing; once
+/// the water falls, the next midnight parks them at home as everyone else.
+#[test]
+fn a_switch_to_household_resolution_does_not_set_down_at_home_one_across_a_risen_ford() {
+    let (mut sim, a) = across_a_risen_ford();
+    let Across {
+        walker,
+        settlement,
+        home_cell,
+        across,
+        open,
+    } = a;
+    sim.set_household_resolved([settlement]);
+    // Past the midnight the switch takes effect at, the water still up.
+    while sim.now().minute_of_day() != 0 {
+        sim.advance_minutes(10).expect("lives");
+        swell_fords(&mut sim, &open, true);
+    }
+    sim.advance_minutes(1).expect("lives");
+    let p = sim.people().person(walker).expect("alive");
+    assert!(
+        route(&sim, cell_of(&sim, p.pos), home_cell).is_none(),
+        "still across, not set down at home: {:?} against {across:?}",
+        p.pos
+    );
+    assert!(
+        sim.people().held_detailed().contains(&settlement),
+        "held Detailed with a member across"
+    );
+    // The water falls: by the next midnight but one they are home, and it is household-resolved.
+    swell_fords(&mut sim, &open, false);
+    for _ in 0..2 {
+        sim.advance_minutes(DAY).expect("lives");
+        swell_fords(&mut sim, &open, false);
+    }
+    let home = sim.people().person(walker).expect("alive").pos;
+    assert_eq!(cell_of(&sim, home), home_cell, "parked at home");
+    assert!(!sim.people().held_detailed().contains(&settlement));
+    assert!(sim.household_resolved().contains(&settlement));
 }

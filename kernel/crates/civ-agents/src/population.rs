@@ -5338,6 +5338,8 @@ impl Population {
             Self::short_of_water(water_l, water_day),
             field_key,
         );
+        let at_home = (pos.0 - hh.home.0).abs() < 1.0 && (pos.1 - hh.home.1).abs() < 1.0;
+        let home_cut_off = !at_home && self.cut_off_from(ctx, pos, supply_at, field_key);
         let Some(p) = self.people.get(h) else {
             return;
         };
@@ -5414,7 +5416,8 @@ impl Population {
             fuel_days: fuel / household_fuel_day.max(1e-6),
             fuel_target_days: params.household.fuel_target_days,
             household_fuel_day,
-            at_home: (pos.0 - hh.home.0).abs() < 1.0 && (pos.1 - hh.home.1).abs() < 1.0,
+            at_home,
+            home_cut_off,
             home: supply_at,
             hearth: hh.settlement.zip(hearth),
             // A gathering, or a forum's sitting, at the hearth tonight: one evening there serves
@@ -7555,6 +7558,32 @@ impl Population {
                 (found, exhausted)
             }
         }
+    }
+
+    /// Whether no walk goes from `pos` to `home` today (a ford risen behind someone; the ferry
+    /// brief §7, found item 3). Where the walking field `field_key` (which holds `home`) reaches
+    /// `pos`, a walk does; elsewhere the walk home is looked for as a walk there would be.
+    fn cut_off_from(
+        &mut self,
+        ctx: &Ctx,
+        pos: (f32, f32),
+        home: (f32, f32),
+        field_key: PermanentId,
+    ) -> bool {
+        let (from, to) = (cell_of(ctx.map, pos), cell_of(ctx.map, home));
+        if from == to
+            || self
+                .homes
+                .get(&field_key)
+                .is_some_and(|f| f.reach.seconds_to(from).is_some())
+        {
+            return false;
+        }
+        self.sync_routes(ctx);
+        let cache_max = ROUTE_CACHE_MAX.max(ROUTE_CACHE_PER_PERSON * self.people.len());
+        self.route_between(ctx, (from as u32, to as u32), cache_max)
+            .0
+            .is_none()
     }
 
     fn start_walk(&mut self, ctx: &mut Ctx, h: Handle<Person>, to: (f32, f32)) -> bool {

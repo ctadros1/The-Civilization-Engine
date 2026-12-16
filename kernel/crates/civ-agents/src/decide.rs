@@ -66,6 +66,9 @@ pub struct Facts {
     pub household_fuel_day: f64,
     /// Whether the person stands at home.
     pub at_home: bool,
+    /// Whether no walk takes them home from where they stand today: a ford risen behind them (the
+    /// ferry brief §7, found item 3).
+    pub home_cut_off: bool,
     /// Home position, metres.
     pub home: (f32, f32),
     /// The household's settlement and where its hearth is, if it has one.
@@ -2939,6 +2942,34 @@ pub fn candidates(
         out.retain(|c| c.scored.target != Target::Home);
         excluded.extend(home.into_iter().map(|d| (d, Reason::HomeFlooded)));
     }
+    // Someone no walk takes home from where they stand sleeps and rests where they stand, and
+    // sets off for nothing: the walks the options plan are from home's side, and one that fails
+    // has them decide again every ten minutes, never sleeping (the ferry brief §7, found item 3).
+    if f.home_cut_off {
+        let goes = |c: &Candidate| {
+            c.steps.iter().any(|s| {
+                matches!(
+                    s,
+                    Step::Walk { .. } | Step::Paddle { .. } | Step::Haul { .. } | Step::Ride { .. }
+                )
+            })
+        };
+        for c in &mut out {
+            let behavior = defs[usize::from(c.scored.def)].behavior;
+            if matches!(behavior, Behavior::Sleep | Behavior::Rest)
+                && matches!(c.steps.first(), Some(Step::Walk { .. }))
+            {
+                c.steps.remove(0);
+                c.scored.target = Target::None;
+            }
+        }
+        excluded.extend(
+            out.iter()
+                .filter(|c| goes(c))
+                .map(|c| (c.scored.def, Reason::Unreachable)),
+        );
+        out.retain(|c| !goes(c));
+    }
     (out, excluded)
 }
 
@@ -3148,6 +3179,7 @@ mod tests {
             fuel_target_days: 3.0,
             household_fuel_day: 6.0,
             at_home: true,
+            home_cut_off: false,
             home: (0.0, 0.0),
             hearth: None,
             gathering: None,

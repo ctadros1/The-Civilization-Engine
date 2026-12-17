@@ -381,7 +381,7 @@ fn aggregates(sim: &Sim) -> Vec<f64> {
                 .record
                 .iter()
                 .filter(|r| r.year == year)
-                .map(|r| f64::from(r.kg_per_ha) * f.area_ha())
+                .map(|r| r.kg(f.area_ha()))
                 .sum::<f64>()
         })
         .sum();

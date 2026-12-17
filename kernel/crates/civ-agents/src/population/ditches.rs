@@ -144,7 +144,7 @@ impl Population {
             // costs the household to grow.
             let lost = 1.0 - cw.raw_factor(need, got);
             let gain_h =
-                crop.yield_kg_per_ha * f64::from(f.ground) * f.area_ha() * lost * hours_per_kg;
+                crop.yield_kg_per_ha * f64::from(f.ground) * f.crop_ha() * lost * hours_per_kg;
             let Some(plan) = self.ditch_site(ctx, f, gain_h) else {
                 continue;
             };

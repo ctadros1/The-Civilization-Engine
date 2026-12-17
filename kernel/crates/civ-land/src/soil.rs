@@ -92,10 +92,21 @@ impl Limit {
 pub struct HarvestRecord {
     /// The calendar year it was reaped.
     pub year: i32,
-    /// The grain it gave, kilograms per hectare.
+    /// The grain it gave, kilograms per hectare sown.
     pub kg_per_ha: f32,
     /// What held it back.
     pub limit: Limit,
+    /// The share of the field sown for it: 1 for a whole field, less for a share kept at the
+    /// sowing window's close (`docs/briefs/partial-sowing.md` §3.6).
+    pub sown_share: f32,
+}
+
+impl HarvestRecord {
+    /// The grain it gave from a field of `area_ha` hectares, kilograms: its yield a hectare
+    /// sown over the share sown.
+    pub fn kg(&self, area_ha: f64) -> f64 {
+        f64::from(self.kg_per_ha) * area_ha * f64::from(self.sown_share)
+    }
 }
 
 /// What a field's soil holds, kilograms of nitrogen per hectare, and the record of its harvests.
@@ -186,6 +197,22 @@ impl FieldSoil {
         limit: Limit,
         year: i32,
     ) -> f64 {
+        self.harvested_sown(crop, grown_kg_ha, taken_kg_ha, limit, year, 1.0)
+    }
+
+    /// [`FieldSoil::harvested`] for a crop grown on a share `sown_share` of the field: the
+    /// nitrogen per hectare of the field as there (the unsown share took up none), and the
+    /// harvest recorded per hectare sown, with its share beside it, so that what people expect
+    /// of the ground is not lowered by a year part-sown.
+    pub fn harvested_sown(
+        &mut self,
+        crop: &CropParams,
+        grown_kg_ha: f64,
+        taken_kg_ha: f64,
+        limit: Limit,
+        year: i32,
+        sown_share: f32,
+    ) -> f64 {
         let (grown, taken) = (grown_kg_ha.max(0.0), taken_kg_ha.max(0.0));
         let straw = crop.straw.map_or(0.0, |(_, kg)| kg.max(0.0));
         let up = grown * crop.crop_n.max(0.0);
@@ -194,10 +221,12 @@ impl FieldSoil {
         if self.record.len() >= RECORD_KEPT {
             self.record.remove(0);
         }
+        let share = f64::from(sown_share);
         self.record.push(HarvestRecord {
             year,
-            kg_per_ha: taken as f32,
+            kg_per_ha: (if share > 0.0 { taken / share } else { taken }) as f32,
             limit,
+            sown_share,
         });
         off
     }

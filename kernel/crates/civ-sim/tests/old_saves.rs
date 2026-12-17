@@ -145,3 +145,172 @@ fn a_main_219_save_loads_lives_on_and_resaves_at_the_current_schema() {
     .expect("saves again");
     assert_eq!(digests(&first.chunks), digests(&second.chunks));
 }
+
+/// The fields of the save at `path` as written: id, stage, work done, last sowing day.
+fn saved_fields(path: &Path) -> Vec<(u64, civ_schema::save::FieldStage, f32, i64)> {
+    let mut reader = SnapshotReader::open_file(path, Default::default()).expect("opens");
+    let chunks = reader
+        .require_section(persist::agents::SECTION_FIELDS)
+        .expect("a fields section");
+    let root = civ_schema::flatbuffers::root::<civ_schema::save::Fields>(&chunks[0].bytes)
+        .expect("fields root");
+    root.fields()
+        .expect("fields")
+        .iter()
+        .map(|f| {
+            assert!(f.record_sown().is_none(), "no harvest part-sown before 229");
+            assert_eq!(f.sown_share(), 1.0, "no field part-sown before 229");
+            (f.id(), f.stage(), f.work_h(), f.sown_day())
+        })
+        .collect()
+}
+
+/// A save from before schema 229 (`docs/briefs/partial-sowing.md` §4), when a field partly sown
+/// at its window's close lapsed whole: main's real schema-219 save, and a field of it made
+/// prepared with sowing under way and last season's sowing day, published as 226 (the newest
+/// schema before 229 this build reads; 227 and 228 are refused). Every field loads whole or
+/// unsown as it was saved, its stage as saved, every harvest whole; a field with sowing under way
+/// counts its seed as gone in on the save's day, so at the close its share is kept as sown then,
+/// never as a crop sown a year before and lost at once; every other field's sowing day is as
+/// saved.
+#[test]
+fn a_save_from_before_229_loads_every_field_whole_and_keeps_a_share_from_its_next_close() {
+    let check = |path: &Path, sim: &Sim| {
+        let day = sim.now().day_index();
+        let saved = saved_fields(path);
+        assert_eq!(saved.len(), sim.land().fields.len());
+        for (id, stage, work_h, sown_day) in saved {
+            let f = sim
+                .land()
+                .fields
+                .iter()
+                .find(|f| f.id.get() == id)
+                .expect("every field loads");
+            let as_saved = match stage {
+                civ_schema::save::FieldStage::Fallow => civ_land::FieldStage::Fallow,
+                civ_schema::save::FieldStage::Prepared => civ_land::FieldStage::Prepared,
+                civ_schema::save::FieldStage::Sown => civ_land::FieldStage::Sown,
+                _ => civ_land::FieldStage::Reaped,
+            };
+            assert_eq!(f.stage, as_saved, "field {id} as saved");
+            assert_eq!(f.sown_share, 1.0, "field {id} whole");
+            assert!(f.soil.record.iter().all(|r| r.sown_share == 1.0));
+            assert_eq!(f.work_h, work_h);
+            let under_way = as_saved == civ_land::FieldStage::Prepared && work_h > 0.0;
+            assert_eq!(
+                f.sown_day,
+                if under_way { day } else { sown_day },
+                "field {id}"
+            );
+        }
+    };
+    let mut sim = persist::load(&main_219(), content()).expect("the schema 219 save loads");
+    check(&main_219(), &sim);
+    let day = sim.now().day_index();
+    let rules = sim.rules().clone();
+    let crop = rules.catalog.crops[rules.people.farm.crop].clone();
+    assert!(crop.can_sow(day), "saved in the sowing window, day {day}");
+
+    // One of its fields with 40 % of its sowing done, last sown a season ago, and no seed left to
+    // its household; saved, then published as 226.
+    let id = sim
+        .land()
+        .fields
+        .iter()
+        .filter(|f| usize::from(f.crop) == rules.people.farm.crop)
+        .map(|f| f.id)
+        .min()
+        .expect("a field of the crop");
+    let hh = {
+        let land = sim.land_mut_for_tests();
+        let f = land
+            .fields
+            .iter_mut()
+            .find(|f| f.id == id)
+            .expect("the field");
+        f.stage = civ_land::FieldStage::Prepared;
+        f.broken = true;
+        f.work_h = (0.4 * f.stage_work_h(&crop)) as f32;
+        f.sown_day = day - 300;
+        f.household
+    };
+    let now = sim.now();
+    for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+        if x.id == hh {
+            x.stores[crop.seed_good] = 0.0;
+            x.stores_at = now;
+        }
+    }
+    sim.people_mut_for_tests().forget_views();
+    let dir = tempfile::tempdir().expect("temp folder");
+    let saved = persist::save(
+        &mut sim,
+        &SaveDir::create(dir.path().join("a"), SAVE_EXTENSION).expect("save dir"),
+        SaveKind::Manual,
+        "mid-sowing",
+    )
+    .expect("saves");
+    let publish = |version: u32| {
+        let mut info = SnapshotReader::open_file(&saved.path, Default::default())
+            .expect("opens")
+            .info()
+            .clone();
+        info.schema_version = version;
+        let out = dir.path().join(format!("v{version}"));
+        std::fs::create_dir_all(&out).expect("a folder for the version");
+        commons_persist::publish_file(
+            &out,
+            "g0000000002-manual.tcesave",
+            &info,
+            &persist::encode_sections(&sim),
+            commons_persist::DEFAULT_ZSTD_LEVEL,
+        )
+        .expect("publishes")
+        .path
+    };
+    for version in [227, 228] {
+        assert!(
+            persist::load(&publish(version), content()).is_err(),
+            "{version} is not this build's"
+        );
+    }
+    let old = publish(persist::SCHEMA_V226);
+    let mut loaded = persist::load(&old, content()).expect("a schema 226 save loads");
+    check(&old, &loaded);
+    let f = loaded
+        .land()
+        .fields
+        .iter()
+        .find(|f| f.id == id)
+        .cloned()
+        .expect("the field");
+    assert_eq!((f.stage, f.sown_day), (civ_land::FieldStage::Prepared, day));
+
+    // Lived to the close: its share is kept, as sown on the save's day.
+    let close =
+        day - day.rem_euclid(civ_core::time::DAYS_PER_YEAR) + i64::from(crop.sow_until_day) + 1;
+    while loaded.now().day_index() < close {
+        loaded
+            .advance_minutes(24 * 60)
+            .expect("lives on to the close");
+    }
+    let f = loaded
+        .land()
+        .fields
+        .iter()
+        .find(|f| f.id == id)
+        .cloned()
+        .expect("the field");
+    assert_eq!(f.stage, civ_land::FieldStage::Sown, "{f:?}");
+    assert_eq!(f.sown_day, day, "sown on the save's day");
+    assert!(
+        (f64::from(f.sown_share) - 0.4).abs() < 1e-6,
+        "{}",
+        f.sown_share
+    );
+    assert!(
+        f.ripe_day(&crop) > loaded.now().day_index(),
+        "not ripe at once"
+    );
+    assert_eq!(problems(&loaded), Vec::<String>::new());
+}

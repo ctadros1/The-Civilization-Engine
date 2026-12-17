@@ -53,8 +53,8 @@ pub use buildings::{
     workable_h,
 };
 pub use fields::{
-    Allowance, CropParams, Field, FieldStage, FieldTask, Lease, Party, RectCm, WorkDone,
-    calendar_year,
+    Allowance, CropParams, Field, FieldStage, FieldTask, KEPT_SOWING_H, Lease, Party, RectCm,
+    WorkDone, calendar_year,
 };
 pub use paths::{PathParams, Trail, ViewTile, Wear, WearTile};
 pub use soil::{FieldSoil, HarvestRecord, Limit, SoilParams};
@@ -1803,7 +1803,10 @@ impl Land {
                     .crops
                     .get(usize::from(f.crop))
                     .is_some_and(|cw| (0..i64::from(cw.grow_days)).contains(&(day - f.sown_day)));
-            let area = f64::from(f.rect.w) * f64::from(f.rect.h) / 10_000.0;
+            // The area under the crop, square metres: a share kept at the sowing window's close
+            // is watered alone.
+            let area =
+                f64::from(f.rect.w) * f64::from(f.rect.h) / 10_000.0 * f64::from(f.sown_share);
             if !growing || area <= 0.0 {
                 continue;
             }

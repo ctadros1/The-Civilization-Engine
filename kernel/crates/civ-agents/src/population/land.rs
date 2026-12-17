@@ -117,6 +117,7 @@ impl Population {
             let f = &mut ctx.land.fields[fi];
             f.stage = FieldStage::Fallow;
             f.work_h = 0.0;
+            f.sown_share = 1.0;
             (f.sheaves_kg, f.home_kg) = (0.0, 0.0);
             f.stage_since = ctx.now;
             self.fields_moved();

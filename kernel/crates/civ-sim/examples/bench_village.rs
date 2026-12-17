@@ -337,6 +337,17 @@ fn main() {
              field",
             m.carried_h, m.carried_kg, m.sheaves_lost_kg
         );
+        // Prepared ground at its sowing window's close (`docs/briefs/partial-sowing.md`): the
+        // fields kept part-sown and the seed lost in ground that lapsed.
+        println!(
+            "sowing closes: {} fields kept part-sown, {:.3} ha under the shares; {:.3} kg of seed \
+             lost in ground that lapsed; lived from day {} to day {}",
+            m.sowing_kept,
+            m.sowing_kept_ha,
+            m.sowing_lapsed_seed_kg,
+            lived_from.div_euclid(MINUTES_PER_DAY),
+            sim.now().day_index()
+        );
     }
     if a.digest {
         // Hours a person-day by what people did (every finished step's minutes).

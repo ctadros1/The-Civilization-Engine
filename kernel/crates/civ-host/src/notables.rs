@@ -308,13 +308,7 @@ fn aggregates(sim: &Sim) -> Vec<f64> {
         .land()
         .fields
         .iter()
-        .map(|f| {
-            f.soil
-                .record
-                .iter()
-                .map(|r| f64::from(r.kg_per_ha) * f.area_ha())
-                .sum::<f64>()
-        })
+        .map(|f| f.soil.record.iter().map(|r| r.kg(f.area_ha())).sum::<f64>())
         .sum();
     vec![
         laws.len() as f64,

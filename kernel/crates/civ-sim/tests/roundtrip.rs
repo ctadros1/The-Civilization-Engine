@@ -3420,15 +3420,23 @@ fn every_schema_since_171_loads_with_the_current_sections() {
     // Schemas 171 onward share one people-and-land decoder (each added a field read wherever
     // saved): a save of any of them loads. Schema 179 once had no arm, so saves made between the
     // first lamp lit and ways' track would not load. This build has no schemas 223 and 224
-    // (claimed by work not in it, 2026-12-16; it writes 226): a save of one is refused, as is a
-    // save of any schema past the one it writes.
+    // (claimed by work not in it, 2026-12-16) nor 227 and 228 (taken or refused elsewhere,
+    // 2026-12-17; it writes 229): a save of one is refused, as is a save of any schema past the
+    // one it writes.
     let sim = load_first();
     let sections = persist::encode_sections(&sim);
+    assert_eq!(
+        persist::SCHEMA_SKIPPED,
+        227..229,
+        "the numbers skipped before the one this build writes"
+    );
     for version in persist::SCHEMA_V171..=SAVE_SCHEMA_VERSION {
         let mut info = fixture().first_info.clone();
         info.schema_version = version;
         let path = republish(&format!("schema-{version}"), &info, &sections);
-        if persist::SCHEMA_CLAIMED_ELSEWHERE.contains(&version) {
+        if persist::SCHEMA_CLAIMED_ELSEWHERE.contains(&version)
+            || persist::SCHEMA_SKIPPED.contains(&version)
+        {
             assert!(
                 persist::load(&path, content()).is_err(),
                 "schema {version} is not this build's and is refused"

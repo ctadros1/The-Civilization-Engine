@@ -1443,6 +1443,12 @@ pub struct MarginsSeen {
     pub agreed_field_short_kg: f64,
     pub agreed_workshop: u32,
     pub agreed_workshop_drifted: u32,
+    /// Prepared fields kept part-sown at their sowing window's close, the hectares under those
+    /// shares, and the seed lost in prepared ground that lapsed with sowing in it, kilograms
+    /// (`docs/briefs/partial-sowing.md` §5.3).
+    pub sowing_kept: u32,
+    pub sowing_kept_ha: f64,
+    pub sowing_lapsed_seed_kg: f64,
 }
 
 impl MarginsSeen {
@@ -1459,6 +1465,9 @@ impl MarginsSeen {
             reaped_paid_kg: m.reaped_paid_kg,
             gleaned_able_kg: m.gleaned_able_kg,
             gleaned_other_kg: m.gleaned_other_kg,
+            sowing_kept: m.sowing_kept,
+            sowing_kept_ha: m.sowing_kept_ha,
+            sowing_lapsed_seed_kg: m.sowing_lapsed_seed_kg,
             ..MarginsSeen::default()
         };
         for kind in civ_agents::ledger::WageKind::ALL {
@@ -1567,7 +1576,23 @@ impl MarginsSeen {
                 self.agreed_workshop_drifted
             )
         };
-        format!("{reaping}; {gleaning}; {fuel}; {stubble}; {agreed}")
+        let sowing = if self.sowing_kept == 0 && self.sowing_lapsed_seed_kg <= 0.0 {
+            "no field kept part-sown at a close, no seed lost".to_owned()
+        } else {
+            format!(
+                "{} {} kept part-sown at a close, {:.2} ha under the shares; {:.1} kg of seed \
+                 lost in ground that lapsed",
+                self.sowing_kept,
+                if self.sowing_kept == 1 {
+                    "field"
+                } else {
+                    "fields"
+                },
+                self.sowing_kept_ha,
+                self.sowing_lapsed_seed_kg
+            )
+        };
+        format!("{reaping}; {gleaning}; {fuel}; {stubble}; {agreed}; {sowing}")
     }
 }
 
@@ -3987,6 +4012,9 @@ mod tests {
         pop.margins.reaped_paid_kg = 4.0;
         pop.margins.gleaned_able_kg = 1.0;
         pop.margins.gleaned_other_kg = 6.0;
+        pop.margins.sowing_kept = 2;
+        pop.margins.sowing_kept_ha = 0.3;
+        pop.margins.sowing_lapsed_seed_kg = 0.004;
         let seen = MarginsSeen::of(&sim);
         assert_eq!(
             seen,
@@ -4001,6 +4029,9 @@ mod tests {
                 stubble_proposed: base.stubble_proposed + 3,
                 stubble_passed: base.stubble_passed + 2,
                 stubble_in_force: base.stubble_in_force + 1,
+                sowing_kept: 2,
+                sowing_kept_ha: 0.3,
+                sowing_lapsed_seed_kg: 0.004,
                 ..MarginsSeen::default()
             }
         );
@@ -4027,6 +4058,9 @@ mod tests {
             agreed_field_short_kg: 0.4,
             agreed_workshop: 1,
             agreed_workshop_drifted: 0,
+            sowing_kept: 3,
+            sowing_kept_ha: 0.4625,
+            sowing_lapsed_seed_kg: 0.01,
         };
         let row = margins(&worlds);
         assert_eq!(row.grade, Grade::Gray);
@@ -4036,9 +4070,11 @@ mod tests {
              grain; 120 kg gleaned, 20 kg of it by those who could earn the harvest wage; 60 kg \
              of fuel sold, 15 kg bartered; 2 laws keeping the stubble proposed, 1 passed, 1 in \
              force; 9 field sessions paid as agreed (4 drifted), 12 kg of grain against 13 kg at \
-             the rate read at the work, 0 kg short; 1 workshop session (0 drifted); world 2: no \
-             reaping hired; nothing gleaned; no fuel traded; no law keeping the stubble \
-             proposed; no session paid as agreed"
+             the rate read at the work, 0 kg short; 1 workshop session (0 drifted); 3 fields \
+             kept part-sown at a close, 0.46 ha under the shares; 0.0 kg of seed lost in ground \
+             that lapsed; world 2: no reaping hired; nothing gleaned; no fuel traded; no law \
+             keeping the stubble proposed; no session paid as agreed; no field kept part-sown \
+             at a close, no seed lost"
         );
         assert_eq!(margins(&[]).text, "no world was lived");
     }

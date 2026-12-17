@@ -7202,6 +7202,7 @@ impl Population {
                         clear_h_per_ha: site.clear_h_per_ha as f32,
                         broken: false,
                         sown_day: 0,
+                        sown_share: 1.0,
                         sheaves_kg: 0.0,
                         home_kg: 0.0,
                         harvests: 0,
@@ -10688,7 +10689,10 @@ impl Population {
         // The season turns for every field: a sowing window passes, a crop left standing is lost.
         // A sown crop drowned under water is a loss its household saw (M6b slice BG): the seed
         // it was sown with and the work put into it.
+        // A prepared field whose window closes keeps the share of it sown, its root zone at
+        // field capacity (`docs/briefs/partial-sowing.md`).
         let day = now.day_index();
+        let capacity_mm = ctx.land_params.weather.soil_water_mm;
         let mut drowned: Vec<(PermanentId, crate::person::FloodLoss)> = Vec::new();
         let mut released = false;
         for f in &mut ctx.land.fields {
@@ -10699,7 +10703,7 @@ impl Population {
                     cell: cell_of(ctx.map, f.rect.centre_m()) as u32,
                     depth_cm: f.last_flood_depth_cm,
                     kcal: (crop.seed_kg_per_ha
-                        * f.area_ha()
+                        * f.crop_ha()
                         * ctx
                             .catalog
                             .goods
@@ -10710,10 +10714,26 @@ impl Population {
                 // Sheaves lying at the field past their grace lose to the weather (the owner's
                 // choice of 2026-11-30).
                 let at_field = f.sheaves_kg;
-                if f.new_day(crop, day, now) && under {
+                let sowing = (f.stage == FieldStage::Prepared && f.work_h > 0.0)
+                    .then(|| f64::from(f.work_h));
+                if f.new_day(crop, day, now, capacity_mm) && under {
                     drowned.push((f.household, loss));
                 }
                 self.margins.sheaves_lost_kg += f64::from((at_field - f.sheaves_kg).max(0.0));
+                // What the close did with ground sown in part (report counters).
+                if let Some(work_h) = sowing {
+                    match f.stage {
+                        FieldStage::Sown => {
+                            self.margins.sowing_kept += 1;
+                            self.margins.sowing_kept_ha += f.crop_ha();
+                        }
+                        FieldStage::Fallow => {
+                            self.margins.sowing_lapsed_seed_kg +=
+                                work_h * crop.seed_kg_per_ha / crop.sow_h_per_ha.max(1e-9);
+                        }
+                        FieldStage::Prepared | FieldStage::Reaped => {}
+                    }
+                }
             }
             // A crop come back for from another settlement, lost standing: the field is left.
             if land::crop_brought_in(f) {

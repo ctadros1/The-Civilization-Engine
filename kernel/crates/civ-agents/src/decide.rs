@@ -507,6 +507,11 @@ pub struct PatchOption {
     /// For picking: `at` is a heap or a tip sorted over, not a patch (ADR-0044 §2); a session
     /// sorts only as long as what the household wants of the good calls for.
     pub picks: bool,
+    /// For picking: kilograms of the good others of its settlement want that it would pick to
+    /// sell, beyond what it wants itself, and the share of what they would give that it keeps
+    /// over its hours (salvage picked to sell, ADR-0044 §2 as amended 2026-12-17); 0 for none.
+    pub sale_kg: f64,
+    pub sale_share: f64,
 }
 
 /// A walk to look for a body (M11d): from `at` across to `across` and home, `loop_min` the
@@ -1453,7 +1458,8 @@ pub fn candidates(
                 // picking, until what is wanted of the good is (ADR-0044 §2).
                 let pace = f.capacity * def.rate;
                 let load = if patch.picks {
-                    (patch.need_kg + patch.tool_need_kg).clamp(1e-3, limits.carry_kg)
+                    (patch.need_kg + patch.tool_need_kg + patch.sale_kg.max(0.0))
+                        .clamp(1e-3, limits.carry_kg)
                 } else {
                     limits.carry_kg
                 };
@@ -1533,9 +1539,22 @@ pub fn candidates(
                         }
                     }
                     GoodUse::Material | GoodUse::Tool | GoodUse::Store => {
-                        if patch.need_kg <= 0.0 && patch.tool_need_kg <= 0.0 {
+                        let selling = patch.picks && patch.sale_kg > 0.0 && patch.sale_share > 0.0;
+                        if patch.need_kg <= 0.0 && patch.tool_need_kg <= 0.0 && !selling {
                             excluded.push((id, Reason::NotNeeded));
                             continue;
+                        }
+                        // Salvage others want, picked to sell as a tool is made to sell: the share
+                        // of what they would give it keeps, as far as the load brings what they
+                        // want (ADR-0044 §2 as amended 2026-12-17). Its hours there, the walk and
+                        // the effort are weighed below as any gathering's are.
+                        if selling {
+                            let sale = toward(patch.sale_kg);
+                            term(
+                                &mut terms,
+                                Reason::ForSale,
+                                w.w_tools * patch.sale_share.clamp(0.0, 1.0) * sale,
+                            );
                         }
                         let (build, tools) = (toward(patch.need_kg), toward(patch.tool_need_kg));
                         term(&mut terms, Reason::Shelter, w.w_shelter * build);
@@ -3592,6 +3611,8 @@ mod tests {
                 by_ride: None,
                 prospect: None,
                 picks: false,
+                sale_kg: 0.0,
+                sale_share: 0.0,
             })
         };
         let shop = Workshop {
@@ -3671,6 +3692,8 @@ mod tests {
                 by_ride: None,
                 prospect: None,
                 picks: false,
+                sale_kg: 0.0,
+                sale_share: 0.0,
             })
         };
         let none = |_: usize| false;

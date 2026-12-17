@@ -157,3 +157,14 @@ the owner's choice of 2026-11-30 ("go with your recommendations on all four brie
 
 Not built, as the brief proposed: compaction, burning a tip, raising it higher by work, densities
 by stream, and a price for another's tip.
+
+## Amendment (2026-12-17): §6's salvage trades taken up
+
+Decided by Claude under the owner's standing authority (plan §9, "Salvage picked to sell"). §6's
+deferral of "salvage trades beyond what a recipe already takes" is taken up: by ADR-0044
+(2026-11-01: discards on heaps and tips, picking for use, a round's sorting) and by its amendment
+of 2026-12-17, building the owner's approval of 2026-12-10 (item 10): salvage picked to sell on
+demand from a household's own heap or its polity's open tip, a buyer's want on record, the picking
+hours and walk weighed, every kilogram accounted for. Residues' uses (slag as fill or way metal,
+tar as fuel) and carrying residues to tips stay deferred, as do toxicity, compaction and burning
+tips, and hog feeding.

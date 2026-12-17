@@ -1,6 +1,9 @@
 # Brief: salvage picked to sell
 
-Status: **proposed** (2026-12-04), the owner's choice. Written by Claude under standing owner
+Status: **approved and built** (approved by the owner 2026-12-10, the review's item 10, "salvage
+collected for sale on demand, keeping ownership, collection costs and material accounting";
+built 2026-12-17 on `claude/salvage-sale` as option (a), plan §9 "Salvage picked to sell",
+ADR-0044's amendment of that day). Proposed 2026-12-04, the owner's choice. Written by Claude under standing owner
 authority for ADR-0038 §6's "salvage trades beyond what a recipe already takes". ADR-0044 (backlog
 C, built 2026-11-01 and 2026-11-02) took up most of it. What is left is the question the plan has
 carried since as the owner's: "picking salvage only to sell (ADR-0044 §2)" (§8 28, eighth;

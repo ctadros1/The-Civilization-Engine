@@ -85,7 +85,7 @@ These generated previews show the project's longer-term historical and modern sc
 - **Emergent simulation:** event-scheduled people and household economies, authored building grammars, institutions, weather, water, disease, conflict and transport.
 - **Many-settlement scale:** each person remains individually represented; settlements away from the observer's focus can resolve household work once per day.
 - **Industrial systems:** river-powered installations drive recipes; households can build mills, mines and works, lay rail, operate trains, and produce and distribute gas light.
-- **Persistence:** checksummed versioned snapshots with explicit migrations. Current boundaries: wire 1.122, save schema 226 (223 and 224 are claimed by work not yet built, and refused) and content API 243.
+- **Persistence:** checksummed versioned snapshots with explicit migrations. Current boundaries: wire 1.122, save schema 229 (223, 224, 227 and 228 are claimed or refused elsewhere, and refused) and content API 243.
 
 ## Run it
 

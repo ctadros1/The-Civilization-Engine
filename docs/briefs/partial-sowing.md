@@ -1,12 +1,14 @@
 # Brief: a field partly sown when the sowing window closes
 
-Status: **design returned for approval** (2026-12-10). The owner approved the direction in
-principle on 2026-12-10, together with the save-format amendment it needs (plan §9, "The owner's
-decisions on the review of 2026-12-10", item 2): at the window's close the share actually sown
-is kept and grows, instead of the whole planting being discarded. This note is the short research
-and design note that decision asks for. **Nothing here is built.** The new saved meaning is built
-only once the owner approves this design and answers §10. Source: plan §8 36, thirtieth item (a); §8 37,
-"For the owner".
+Status: **built on `claude/partial-sowing` (2026-12-17), save schema 229; to be measured alone
+with its dashboard pair.** Approved as written under the owner's decision of 2026-12-17 ("All
+other decisions I missed, go with what you recommend"; plan §9, "Pending questions settled as
+recommended", item 1), with §10 settled as recommended. What was built, and where it departs
+from the text below, is in §12, "As built". The owner approved the direction in principle on
+2026-12-10, together with the save-format amendment it needs (plan §9, "The owner's decisions on
+the review of 2026-12-10", item 2): at the window's close the share actually sown is kept and
+grows, instead of the whole planting being discarded. Source: plan §8 36, thirtieth item (a); §8
+37, "For the owner".
 
 ## 1. What happens now, and what it costs
 
@@ -503,3 +505,102 @@ A scratch workflow run copied it on 2026-12-10, before it expired:
 
 To keep the saves longer, run the same step again before 2027-03-10, or keep them as release
 assets, which do not expire. Release assets are the owner's choice, as they are outward-facing.
+
+## 12. As built (2026-12-17)
+
+Built on `claude/partial-sowing` from `2ab8098c` (the sliver fix already on it), approved as
+written under the owner's decision of 2026-12-17, §10 settled as recommended: one field with a sown
+share and a save bump with its migration (Q1); the share counts as sown on its last sowing day
+(Q2); emmer's 0.5 % a day unchanged (Q3); the root zone at field capacity at the close (Q4); no
+observer words and no wire change (Q5); measured alone with a dashboard pair (Q6). One slice.
+
+**What was built.**
+
+- **civ-land.** `Field.sown_share` (1 whole) and `Field::crop_ha`. `Field::work` records the day
+  in `sown_day` whenever seed goes in. The close (`Field::new_day`, which now takes the field
+  capacity, and `Field::close_sowing`): a prepared field past its window with `work_h ≥
+  KEPT_SOWING_H` (1/60 h) becomes sown at `work_h / stage_work_h`, its `sown_day` kept, work,
+  tending, need and water had 0, root zone at capacity, submersion 0; less lapses as before.
+  `Field::sowing_share` reads the share sown while prepared. `crop_ha` replaces `area_ha` in
+  `task`'s tending, `stage_work_h` (sown), `tending`, `season_kg`, `harvest_kg`'s soil limit,
+  `expected_kg` (sown) and `remaining_work_h`. Reaped, the harvest is recorded per hectare sown
+  (`FieldSoil::harvested_sown`; `harvested` is it at share 1) with `HarvestRecord.sown_share`,
+  nitrogen still per field hectare, and the share returns to 1; a sown field that lapses (left
+  standing, drowned) or goes to the wild stocks returns to 1 too. A ditch waters the crop's
+  area alone (`Land::irrigate`).
+- **civ-agents.** `farm::sown_ha` and `begun_ha` count a sown field at `crop_ha`; the tending
+  urgency and a tending session's hours left read `crop_ha`; the flood loss is the seed of
+  `crop_ha`; a ditch's gain is weighed by `crop_ha`. Report counters (`Margins`, never saved):
+  `sowing_kept`, `sowing_kept_ha` and `sowing_lapsed_seed_kg`.
+- **civ-sim.** Save schema **229** (`SAVE_SCHEMA_VERSION`, the one constant to change if the
+  number is taken at integration; `persist::SCHEMA_SKIPPED`, 227 and 228, follows it, and
+  `SCHEMA_V226` names the last before). `Field.sown_share` (id 36) and `record_sown` (id 37),
+  generated code regenerated with flatc 25.12.19. The field frame's tending progress reads
+  `crop_ha`. No wire change.
+- **civ-host.** Gate C's harvest, the notables' gate's and `report_soil` read `HarvestRecord::kg`
+  (and `report_soil` divides by hectares sown); the water report weights by `crop_ha`; the
+  dashboard's Harvest margins row adds "N fields kept part-sown at a close, X ha under the shares;
+  Y kg of seed lost in ground that lapsed". `bench_village --digest` prints the same counters.
+
+**Where it departs from the text above, and why.**
+
+1. **The saved value is the share, not its complement.** §4 named `unsown_share` (default 0)
+   and `record_unsown`. Built as `sown_share: float = 1.0` and `record_sown`: a FlatBuffers
+   default of 1 writes nothing for a whole field just as well, and the domain value is saved
+   exactly. Stored as `1 − share` in `f32`, a share below one half does not come back bit for bit
+   (`1 − (1 − s) ≠ s`), so a world loaded after a close would differ from the one lived
+   straight through. The refusals read accordingly: a share not in (0, 1], below 1 on a field
+   not sown, a `record_sown` of another length or with a share not in (0, 1], and any of them in
+   a save before 229.
+2. **Schema 229, not 222**, which is long taken (and 223 to 228 are taken or refused elsewhere).
+   Loading 226 maps to `Schema::V226`; 227 and 228 are refused.
+3. **A share's tending, rounded.** `tended_h` is an `f32`, and a share's need (`tend_h_per_ha ×
+   area × share`) is rarely one, so the hours could stop a hair short and the field ask to be
+   tended for a crumb until ripe. For a share, within 1e-4 h of its need counts as tended. A
+   whole field compares exactly, as it always has, so nothing moves where nothing is part-sown.
+4. **The ditch's water.** Not named in §3.5: a ditch now fills the root zone of the crop's area
+   only, as its gain is weighed by it.
+5. **The migration's test save.** §6 scene 7 names a hand-built 221 save. Built against main's
+   real schema-219 save (`tests/fixtures`) and a field of it made part-sown and published as 226,
+   the newest older schema this build reads. The kept 221 saves of 47607406345 (artifact
+   16355438543) are not in this container and were not loaded (§6 scene 12, the replay, is
+   likewise not run).
+
+**Scenes.** Each fails with the rule off (the field lapses to fallow at the close) and passes
+with it on.
+
+- `civ-land` units: a field 40 % sown on day 123 keeps 0.4 sown on day 123 at the close, 4 kg of
+  10 in and none back, its tending and reaping 0.4 of a whole field's, its harvest 0.4 of the same
+  field sown whole that day within the `f32` hours' precision and never more, its record the same
+  yield a hectare; half a minute's sowing lapses, an empty field lapses, a 99.7 % sliver is kept
+  at 0.997 and not sown further, a whole field sown before the close is untouched; a kept share
+  left standing lapses whole again.
+- `tests/sowing.rs`: the share is kept at the close, sown on its last day, root zone at capacity,
+  its water balance running after, in a Detailed settlement and a household-resolved one alike
+  (scene 2 and 11); a world saved on day 120 with a field 30 % sown goes on as the world lived
+  straight through, every section alike to day 130, both keeping the same share (scene 5); a world
+  saved on day 130 tends and reaps the same share, records the same harvest per hectare sown with
+  its share, every section alike to the harvest (scene 6); the refusals (scene 9).
+- `tests/old_saves.rs`: main's schema-219 save loads with every field as saved and whole, a field
+  with sowing under way counting its seed as gone in on the save's day; a field of it made 40 %
+  sown with last season's day, published as 226, loads so and at the close keeps 0.4 sown on the
+  save's day, not ripe at once; 227 and 228 are refused (scenes 7 and 8).
+- `tests/roundtrip.rs`: every schema since 171 loads, but 223, 224, 227 and 228, refused.
+
+With the close turned off (the field left to lapse, as before), the three new `civ-land` units and
+the five new scenes fail; main's 219 scene still passes. Run with the rule on (simcheck): civ-land
+lib 160, civ-agents lib 351, civ-sim lib 35, civ-host lib 112; scenes `sowing:: people:: hiring::
+soil:: carrying:: giving_up:: roundtrip:: old_saves:: determinism::` 301, all passed.
+
+**Measured (bench digests, against `2ab8098c`).** `bench_village --digest` with
+`tools/ci/bench-compare.sh`'s flags, release:
+
+- **village500** (days 59 to 149, through the close on day 126): every section identical but
+  `meta`, which holds the wall-clock creation time and differs on every run. No field was part-sown
+  at the close (0 kept, 0 kg of seed lapsed): scene 3 of §6, measured.
+- **ten60** (days 60 to 100, before the close): `meta` and `fields` differ. The fields differ only
+  in a prepared field's `sown_day`, now the last day seed went in: rebuilt with that one line
+  disabled, ten60's every section but `meta` matched the base exactly.
+
+Not yet measured: a dashboard pair at identity 3c against 47607406345, Gate C before and after,
+and the replay (§6 scene 12). These need the homelab.

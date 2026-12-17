@@ -1,7 +1,9 @@
 # Brief: a world created with a chosen known-technology set
 
-Status: **proposed** (2026-12-04), the owner's choice. Written by Claude under standing owner
-authority for plan §8 33, tenth item. Plan §2 (core loop 1) promises "the known-technology set at
+Status: **built as a candidate, held until measured** (2026-12-17, branch
+`claude/start-technology`; §6 below). Proposed 2026-12-04; the owner approved option (a) as an
+isolated implementation candidate on 2026-12-10 (plan §9, "The owner's decisions on the review of
+2026-12-10", item 10). Written by Claude under standing owner authority for plan §8 33, tenth item. Plan §2 (core loop 1) promises "the known-technology set at
 founding (default: early agrarian)", and §9 "start point configurable as a known-technology set".
 It would add a content kind, a wire field and a saved field, and amend ADR-0008 §1, so nothing is
 built until the owner chooses.
@@ -130,3 +132,61 @@ knowing less than early farmers (foragers need a crop choice; `[farm] crop` is o
 draft animals and bronze (not in the content, 07-03 §5's content horizon); goods, buildings,
 fields and institutions at founding ((b)); a god tool teaching a whole settlement; starts for
 families sent by the observer that differ from the world's.
+
+## 6. Built as a candidate (2026-12-17), held until measured
+
+Option (a), within the owner's item 10 (knowledge, skills and justified founding tools; never
+industries, institutions or prosperous cities made automatically; default worlds unchanged;
+current schema versions and explicit migrations; a save needing missing content refused with a
+clear explanation). Branch `claude/start-technology` from `claude/take-weather` `a6e624e7`.
+
+- **Content** (API 244): `kind = "start"` (`civ-content/src/start.rs`), `founders` and optional
+  `skills`; `content/README.md` documents it. Core ships `core:start/kilns_and_copper`.
+- **Kernel:** `NewWorld.start_id` and `WorldMeta.start_id`; `Rules::started(content, start)`
+  appends the start's founders after the profile's and sets `knowledge.start_skills`;
+  `SimError::UnknownStart` before any work begins. `Population::give_start_skills` gives the
+  start's skill to founders (and families the observer sends) who bring a technique of it, from
+  its own keyed stream (`PURPOSE_START_SKILLS`, keyed by the skill's id). Tools, at least one
+  knower a band, the settlement's record and upbringing follow by the existing rules.
+- **Saves** (schema 230): `Meta.start_id` (id 14), written only when one was chosen; saves of 225
+  and earlier load as worlds without a start; 226 to 229 are refused as claimed by other work; a
+  save naming a start the loaded content lacks is refused (`LoadError::Incompatible`, naming the
+  start and why), and the save browser marks it incompatible with the same note.
+- **Host:** `civ-host new|run --start <id>`; `run` says which start its founders brought.
+
+Decided by Claude under standing owner authority (2026-12-17):
+
+1. **A save whose start the content lacks is refused, not loaded with the profile's founders**
+   (§4 said it would fall back as a regime does). Reason: item 10 forbids a default given in
+   silence, and the owner's words govern the brief.
+2. **Schema 230, not 222.** Reason: 221 to 229 are claimed by other work in flight; 230 is the
+   number assigned, and only `meta` changes, so 225 and 230 share the people-and-land decoder.
+3. **A start's skill goes only to founders who bring a technique of that skill**, not to every
+   founder as a profile's `founder_level` does. Reason: a specialised stage takes 500-5,000 hours
+   to learn (07-02 §2.3), so the skill follows the few who carry the work.
+4. **A start may give only a skill the profile's founders bring no level of** (today smithing).
+   Reason: no default founder's level moves or is replaced, and a start can only add.
+5. **No new tool rule.** Households bring the movable tools of work founders may know, as before;
+   fixed ones (the kiln) are built where worth it. Reason: the most conservative reading of
+   "justified founding tools". The core start's recipes need no movable tool the profile's work
+   does not, so its households hold exactly what the same seed's do.
+6. **Every core share is one founder in ten** (firing, charcoal burning, copper smelting, jointed
+   framing), smithing `[0.2, 0.6]`. Reason: §4 named one in ten for smelting and no other figure;
+   the profile's precedent for a craft few carry is laying out's 0.1 (10-04 §4). All priors.
+7. **The validator also refuses a start technique that gates no work a founder could do**, a
+   technique or skill named twice, and a skill none of the start's techniques is the work of.
+   Reason: each would be silently ignored by the draws.
+8. **The wire, the Create dialog and the world panel are left for a later slice.** Reason: they
+   change nothing about what a start does; while the candidate is held it is created and measured
+   with `civ-host`, and an observer loading a start world's save runs it correctly but does not
+   yet name its start.
+9. **ADR-0008 §1 is amended as §4 proposed**, marked as the candidate's.
+
+**Measured so far:** with no start, `bench_village --digest` on village500, three400 and ten60
+leaves every section as base `a6e624e7`'s but `meta` and `content`, which carry the content
+fingerprint (the new start file and API 244); counts of people, fields and buildings alike day by
+day. **Not yet measured:** §4's paired ten-year run (default against kilns and copper: the first
+copper smelted, the first kiln built, whether ore was found) and gate100k's digest. **Left for a
+later slice:** the wire (`NewWorld.start_id`, `Welcome.starts`, `WorldInfo.start_id`), the Create
+dialog's "Known techniques" select and the world panel's "Founders brought" row, with their unit
+and browser tests; §5's exclusions stand.

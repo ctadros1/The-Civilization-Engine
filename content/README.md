@@ -122,8 +122,8 @@ How a world's people live. Exactly one profile. `names` is the id of a name list
 | | `walk_speed_by_age`, `capacity_by_age` | `[[age, factor], …]`, ascending: walking speed and work efficiency by age. |
 | `walking` | `top_speed_kmh`, `slope_sensitivity`, `best_slope_offset` | Tobler's hiking function: speed peaks at `top_speed_kmh` on a slope of −`best_slope_offset`. |
 | | `offtrail_factor`, `wading_factor`, `ford_max_discharge_m3s`, `max_slope` | Speed off worn trails; speed wading; the largest river that can be waded; the steepest walkable slope. |
-| `energy` | `bmr_band_starts`, `bmr_male`, `bmr_female` | Schofield basal metabolism: `[[kcal/kg/day, kcal/day], …]` per age band. |
-| | `mass_by_age` | `[[age, male kg, female kg], …]`. |
+| `energy` | `bmr_band_starts`, `bmr_male`, `bmr_female` | Schofield basal metabolism: `[[kcal/kg/day, kcal/day], …]` per age band, at the body's present mass (what a person spends; a meal is reckoned at the age table's mass). |
+| | `mass_by_age` | `[[age, male kg, female kg], …]`: the healthy body. The body's present mass is this less a third of it in proportion to the share of `reserve_kcal_per_kg` drawn (the kernel's `RESERVE_MASS_SHARE`, a design prior). |
 | | `walk_par`, `idle_par` | Physical activity ratios while walking and between activities. |
 | | `satiety_hours`, `hunger_ramp_hours`, `deficit_unit_kcal`, `max_surplus_kcal`, `meal_minutes` | How long a meal keeps someone full, how hunger rises after, how an energy deficit adds to hunger, the largest banked surplus, a meal's length. |
 | | `reserve_kcal_per_kg` | What the body can draw on in a shortage, per kilogram of body mass: the floor of the energy balance. The share of it drawn is what hunger's hazards and its effect on conception follow. |

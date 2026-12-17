@@ -641,13 +641,30 @@ fn found_by_search(task: FieldTask, stage: impl Fn(&mut Sim, PermanentId)) {
     let wages = sim.people().transfers.get(civ_agents::Channel::Wage, grain);
     let tally = sim.people().hire_tally();
     let mut went: Vec<PermanentId> = Vec::new();
+    let knows_it = |sim: &mut Sim, h: PermanentId| contacts(sim, h).contains(&employer);
     for _ in 0..3 * 24 {
         let weighing = weighing_now(&mut sim);
+        // Who had the employer among their contacts at the hour's start: a household that meets
+        // it within the hour weighs it by contact from then on, so its search at the decision
+        // was not its search the hour before (first seen when expenditure came to follow the
+        // body's present mass, plan §9).
+        let knew: Vec<PermanentId> = everyone
+            .iter()
+            .copied()
+            .filter(|&h| knows_it(&mut sim, h))
+            .collect();
         sim.advance_minutes(60).expect("advances");
         for h in set_out_for(&sim, &everyone, &fields) {
             if !went.contains(&h) {
+                let met = !knew.contains(&h) && knows_it(&mut sim, h) && {
+                    let day = sim.now().day_index();
+                    weighed(&mut sim, h, day)
+                        .0
+                        .iter()
+                        .any(|&(e, _)| e == employer)
+                };
                 assert!(
-                    weighing.contains(&h),
+                    weighing.contains(&h) || met,
                     "{h} went without its search weighing it"
                 );
                 went.push(h);

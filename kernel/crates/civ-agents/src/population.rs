@@ -1872,8 +1872,42 @@ pub fn settle(p: &mut Person, now: SimTime, params: &PeopleParams) {
     p.needs_at = now;
 }
 
-/// Basal metabolism of a person now, kcal per day.
+/// The share of the age table's body mass a body has lost once it has drawn its whole reserve
+/// (`energy.reserve_kcal_per_kg` × that mass): a third. `NUDGE:` (plan §9, "Expenditure follows
+/// the body's present mass"): the content's own reckoning of that reserve, "fat and lean tissue
+/// down to about a third of body mass lost, at roughly 6,000 kcal a kilogram of mixed tissue"
+/// (`early_farmers.toml`), taken as the body's mass lost in proportion to the reserve drawn. The
+/// research gives the mass in the basal equations (05-02 §1.2, §2.1) but no energy of the tissue
+/// lost, and warns against counting every kilogram lost alike (05-02 §5.3); a design prior.
+pub const RESERVE_MASS_SHARE: f64 = 1.0 / 3.0;
+
+/// A person's body mass now, kg: the age table's mass less the tissue drawn, a share of it in
+/// proportion to the share of their body's reserve drawn ([`RESERVE_MASS_SHARE`] once it is all
+/// drawn). A surplus banked adds nothing. Derived, never saved.
+pub fn present_mass_kg(p: &Person, now: SimTime, params: &PeopleParams) -> f64 {
+    let mass = needs::mass_kg(&params.energy, p.sex, p.age_years(now));
+    let reserve = params.energy.reserve_kcal_per_kg * mass;
+    if reserve <= 0.0 {
+        return mass;
+    }
+    let drawn = (-energy_now(p, now, params) / reserve).clamp(0.0, 1.0);
+    mass * (1.0 - RESERVE_MASS_SHARE * drawn)
+}
+
+/// Basal metabolism of a person now, kcal per day: the age band's equation at the body's
+/// present mass ([`present_mass_kg`]), so it falls as the body wastes (research 05-02 §1.2:
+/// "actual expenditure can fall when people ... lose body mass"; §2.1's equations, `BMR(M)`).
+/// No adaptive thermogenesis beyond the mass lost: the research names it and gives no number.
 pub fn bmr(p: &Person, now: SimTime, params: &PeopleParams) -> f64 {
+    let age = p.age_years(now);
+    needs::bmr_kcal_day(&params.energy, p.sex, age, present_mass_kg(p, now, params))
+}
+
+/// Basal metabolism of a person at the age table's mass, kcal per day: what the healthy body
+/// they are to recover would burn. A meal is reckoned by it, not by the wasted body's
+/// [`bmr`] (research 05-02 §1.2: keep expenditure under the debilitated condition apart from the
+/// intake needed for healthy functioning and recovery).
+pub fn healthy_bmr(p: &Person, now: SimTime, params: &PeopleParams) -> f64 {
     let age = p.age_years(now);
     let mass = needs::mass_kg(&params.energy, p.sex, age);
     needs::bmr_kcal_day(&params.energy, p.sex, age, mass)
@@ -10360,7 +10394,7 @@ impl Population {
         let Some(p) = self.people.get(h) else {
             return;
         };
-        let day_kcal = bmr(p, now, params) * 1.6;
+        let day_kcal = healthy_bmr(p, now, params) * 1.6;
         let want =
             (-f64::from(p.energy_kcal)).max(0.0) + day_kcal / 24.0 * params.energy.satiety_hours;
         let reserve_ok = may_eat_reserve(p, now, params);

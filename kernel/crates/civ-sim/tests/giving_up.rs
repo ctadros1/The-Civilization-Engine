@@ -940,9 +940,12 @@ fn a_moving_household_walks_the_day_carrying_its_young_and_arrives_depleted() {
             let p = pop.person(v.person).expect("lives");
             if v.state == MoverState::Going && p.trip.is_some() && p.act.def == def {
                 seen_walking = true;
+                // The rate is set as the leg begins, when the person's needs were last settled:
+                // their basal rate is their body's at that mass (plan §9, "Expenditure follows the
+                // body's present mass"), which the walk has since drawn on.
                 let rate = civ_agents::population::burn_rate(
                     p,
-                    sim.now(),
+                    p.needs_at,
                     &params,
                     if v.carrier {
                         par
@@ -952,7 +955,7 @@ fn a_moving_household_walks_the_day_carrying_its_young_and_arrives_depleted() {
                 );
                 assert!(
                     (p.burn_kcal_min - rate).abs() < 1e-3,
-                    "{} burns {}",
+                    "{} burns {}, at its effort {rate}",
                     v.person,
                     p.burn_kcal_min
                 );

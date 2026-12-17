@@ -1181,6 +1181,134 @@ fn lone_elder(sim: &mut Sim, age: f64, grain: f64) -> (PermanentId, PermanentId)
     (hh, elder)
 }
 
+/// Expenditure follows the body's present mass (plan §9, "Expenditure follows the body's present
+/// mass"; research 05-02 §1.2: "actual expenditure can fall when people stop working, lose body
+/// mass, or undergo metabolic adaptation"; §2.1: BMR is an equation in the body's mass). A grown
+/// person alone, holding no food, the wild food about gathered bare, lives the same evening and
+/// night in two twin worlds that differ only in how much of their body's reserve they have drawn
+/// by evening: a tenth, or four fifths. Asleep from one to four in the morning, the starving twin
+/// burns less, by their basal equation at their wasted mass: the body's mass falls a third of the
+/// way for the whole reserve drawn (`RESERVE_MASS_SHARE`). What a meal is reckoned to make good
+/// stays the healthy body's. Before, basal metabolism read the age table's mass whatever the
+/// body had drawn, and both twins burned alike.
+#[test]
+fn a_starving_adults_expenditure_falls_as_their_reserve_is_drawn() {
+    let twin = |drawn: f64| {
+        let mut sim = new_world(3, 0);
+        sim.advance_minutes(5 * 24 * 60).expect("advances");
+        let (_, who) = lone_elder(&mut sim, 38.0, 0.0);
+        let params = sim.rules().people.clone();
+        let wild: Vec<usize> = sim
+            .rules()
+            .land
+            .resources
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| ["wild_plants", "game", "fish"].contains(&r.id.as_str()))
+            .map(|(i, _)| i)
+            .collect();
+        let goods = sim.rules().catalog.goods.clone();
+        // Nobody holds food or seed (so nobody gives any), and the wild about is bare.
+        let bare = |sim: &mut Sim| {
+            for &r in &wild {
+                sim.land_mut_for_tests().stocks[r]
+                    .iter_mut()
+                    .for_each(|s| *s = 0.0);
+            }
+            let now = sim.now();
+            let pop = sim.people_mut_for_tests();
+            let food = |g: usize| {
+                goods[g].purpose == civ_agents::params::GoodUse::Food || goods[g].kept_back()
+            };
+            for (_, x) in pop.households.iter_mut() {
+                x.stores = population::stores_now(x, now, &params, &goods);
+                x.stores_at = now;
+                for (g, kg) in x.stores.iter_mut().enumerate() {
+                    if food(g) {
+                        *kg = 0.0;
+                    }
+                }
+            }
+            for polity in &mut pop.polities {
+                for (g, kg) in polity.stores.iter_mut().enumerate() {
+                    if food(g) {
+                        *kg = 0.0;
+                    }
+                }
+            }
+            pop.forget_views();
+        };
+        bare(&mut sim);
+        let wait = until_hour(&sim, 16);
+        sim.advance_minutes(wait).expect("lives");
+        let now = sim.now();
+        {
+            let pop = sim.people_mut_for_tests();
+            for (_, p) in pop.people.iter_mut().filter(|(_, p)| p.id == who) {
+                population::settle(p, now, &params);
+                let reserve = population::reserve_kcal(p, now, &params);
+                p.energy_kcal = (-drawn * reserve) as f32;
+                p.needs_at = now;
+            }
+        }
+        bare(&mut sim);
+        let wait = until_hour(&sim, 1);
+        sim.advance_minutes(wait).expect("lives");
+        let read = |sim: &Sim| {
+            let p = sim.people().person(who).expect("alive");
+            let now = sim.now();
+            (
+                p.asleep,
+                population::energy_now(p, now, &params),
+                population::bmr(p, now, &params),
+                population::healthy_bmr(p, now, &params),
+                population::present_mass_kg(p, now, &params),
+                civ_agents::needs::mass_kg(&params.energy, p.sex, p.age_years(now)),
+            )
+        };
+        let (asleep_1, at_1, bmr, healthy, mass, table) = read(&sim);
+        sim.advance_minutes(3 * 60).expect("lives");
+        let (asleep_4, at_4, ..) = read(&sim);
+        assert!(asleep_1 && asleep_4, "asleep at one and at four ({drawn})");
+        (at_1 - at_4, bmr, healthy, mass, table)
+    };
+    let (fed_burn, fed_bmr, fed_healthy, fed_mass, table) = twin(0.1);
+    let (starving_burn, starving_bmr, starving_healthy, starving_mass, _) = twin(0.8);
+    // The wasted body: a third of the way for the whole reserve, so its mass is lower.
+    assert!(
+        starving_mass < fed_mass && fed_mass < table,
+        "mass {table:.1} kg in the table, {fed_mass:.1} at a tenth drawn, {starving_mass:.1} at \
+         four fifths"
+    );
+    let share = population::RESERVE_MASS_SHARE;
+    assert!(
+        ((fed_mass - starving_mass) - table * share * 0.7).abs() < 0.02 * table * share,
+        "the mass lost follows the reserve drawn: {fed_mass:.2} and {starving_mass:.2} of {table:.2}"
+    );
+    // The basal rate at that mass falls; the healthy body's, which a meal is reckoned by, does not.
+    assert!(
+        starving_bmr < fed_bmr,
+        "BMR {starving_bmr:.0} kcal a day starving against {fed_bmr:.0}"
+    );
+    assert_eq!(fed_healthy.to_bits(), starving_healthy.to_bits());
+    // What the night burned falls with it, in the same proportion.
+    assert!(
+        fed_burn > 0.0 && starving_burn > 0.0,
+        "{fed_burn} and {starving_burn}"
+    );
+    assert!(
+        starving_burn < 0.97 * fed_burn,
+        "the starving twin burned {starving_burn:.1} kcal asleep from one to four, the fed one \
+         {fed_burn:.1}"
+    );
+    let ratio = starving_burn / fed_burn;
+    assert!(
+        (ratio - starving_bmr / fed_bmr).abs() < 0.01,
+        "the night's burn fell by {ratio:.3}, the basal rate by {:.3}",
+        starving_bmr / fed_bmr
+    );
+}
+
 #[test]
 fn a_lone_elder_with_grain_and_a_quern_but_no_firewood_asks_for_fuel_and_eats() {
     // An elder of 72, alone, holds 198 kg of grain and a quern and knows how to grind, pound and

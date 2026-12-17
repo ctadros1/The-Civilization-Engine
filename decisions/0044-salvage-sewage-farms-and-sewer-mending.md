@@ -136,3 +136,36 @@ connected homes (it would need a channel).
 - A food or handling route exists: farm produce and pickers' exposure.
 - A demo shows sewers failing unseen for years: inspection as a law's term.
 - A non-pathogen harm model exists: farm soils and tips get a dose (ADR-0038's revisit).
+
+## Amendment (2026-12-17): salvage picked to sell
+
+Decided by Claude under the owner's standing authority (plan §9, "Salvage picked to sell"),
+building the owner's approval of 2026-12-10 (item 10: "salvage collected for sale on demand,
+keeping ownership, collection costs and material accounting") as option (a) of
+`docs/briefs/salvage-trades.md`. §2 gains:
+
+- **Demand on record.** At its weekly review a household records, as tools' wants are recorded,
+  the salvage it would buy that nobody of its settlement offers: what it keeps beyond what it
+  holds, worth its own cost of it; and, for a material it is short of that a way it can work
+  would make of salvage it may not pick, what that way takes, worth the hours a kilogram saves it
+  against the way it makes the material by now (the price at which the two cost it alike, as
+  `way_to_material` reckons a way). Nothing where it has no other way to weigh it against.
+- **Picked to sell, as a tool is made to sell.** A housed household may pick a salvage good it
+  does not want when others' wants on record come to an offer's lot (5 kg) at least, nobody
+  offers it, it holds no lot of it to sell, and the share of what they would give that it keeps,
+  `1 − own picking hours × (1 + margin) / worth`, is above zero; its own picking hours include the
+  walk there and back over a load. The decision weighs the trip under `ForSale` by that share as
+  far as the load brings what is wanted, with its walk and effort as any gathering's. It picks no
+  more than is wanted, a load, or what lies there. An unhoused household keeps all it builds with,
+  so it does not pick to sell.
+- **Ownership is as before:** a household picks only its own heap and its polity's tips while the
+  law that opened them is in force. Nobody picks another's heap (§7's deferral stands).
+- **Bought as offered salvage.** Salvage a neighbour offers is to be had for a buyer's ways, at
+  its own hours at the offer's terms where the buyer may not pick it; the buyer then keeps it and
+  buys it by the existing branch.
+- **Counted.** Time use records the minutes walked for each behaviour beside its work (counters,
+  not saved). No save, wire or content change: the wants are the market's saved unmet tallies.
+
+Not built: picking another's heap with leave; residues' uses (§7, ADR-0038 §6); a margin of
+salvage's own; scrap from a single tool (0.6 kg) never makes an offer's lot, so it is sold only
+where several lie together.

@@ -105,7 +105,7 @@ pub use fire::softening;
 pub use founding::FoundParts;
 pub use payments::Burden;
 pub use picking::PickPlace;
-pub use polity::{SitPools, Sitters};
+pub use polity::{SitPools, Sitters, periodic_turn};
 pub use resolution::{DayBlock, NOT_TAKEN, SwitchInvariants};
 pub use rounds::{MAX_ROUND_HOMES, ROUND_EVERY_DAYS};
 pub use search::{HireTally, Outcome as HireOutcome, PURPOSE_HIRE};
@@ -979,6 +979,12 @@ pub struct Population {
     /// review, not only the notables and those an issue reaches. A run setting for the gate that
     /// checks the tier, never saved; off unless set.
     pub every_adult_deliberates: bool,
+    /// Periodic participation under the notables' tier (the owner's decisions of 2026-12-10, item
+    /// 7): with the tier on, each member of a polity's body also weighs moves at one review in
+    /// every this many, at their own keyed phase (`periodic_turn`), beside the notables
+    /// and those an issue reaches. 0, the default, gives no periodic turn. A run setting, never
+    /// saved: a loaded world has it at 0 unless set.
+    pub participation_every: u32,
     /// How notables choose their moves, and the model's answers saved so far (ADR-0039 §2–§4):
     /// the mode is a session setting, never saved; the answers are saved.
     pub deliberation: crate::deliberation::Deliberation,

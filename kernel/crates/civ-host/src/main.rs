@@ -411,6 +411,14 @@ struct NotablesArgs {
     /// Runs at a time [default: the cores, at most four].
     #[arg(long)]
     threads: Option<usize>,
+    /// Runs with the tier and without it from each fixture [default: ten; twelve when
+    /// calibrating].
+    #[arg(long)]
+    runs: Option<usize>,
+    /// Periodic participation on the runs with the tier: each member also weighs moves at one
+    /// weekly review in every this many [default: 0, none].
+    #[arg(long, default_value_t = 0)]
+    participation: u32,
     /// Also write the report as JSON to this file.
     #[arg(long)]
     json: Option<PathBuf>,
@@ -826,11 +834,11 @@ fn run_notables(args: NotablesArgs) -> anyhow::Result<ExitCode> {
             .map_or(1, std::num::NonZero::get)
             .min(4)
     });
-    let runs = if args.calibrate {
+    let runs = args.runs.filter(|&r| r > 0).unwrap_or(if args.calibrate {
         notables::CALIBRATION_RUNS
     } else {
         notables::RUNS
-    };
+    });
     println!(
         "The notables' gate (ADR-0014 §4): {} fixture worlds at {}² cells, each lived its first \
          month by the minute and saved; from each, {runs} runs {} at Max to the end of year {}, \
@@ -849,6 +857,8 @@ fn run_notables(args: NotablesArgs) -> anyhow::Result<ExitCode> {
         &content,
         notables::NotablesOptions {
             calibrate: args.calibrate,
+            runs,
+            participation: args.participation,
         },
         dir.path(),
         threads,

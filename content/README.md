@@ -2373,7 +2373,7 @@ it gives no goods, buildings, fields or institutions and gates nothing.
 The validator refuses an unknown technique or skill (E2006), and a technique the profile gives,
 one that gates no work, a share or range out of bounds, a skill founders already bring, or a skill
 none of the start's techniques is the work of (E3001). A save records its world's start (schema
-230), and one whose start the loaded content lacks is refused, never loaded with the profile's
+227), and one whose start the loaded content lacks is refused, never loaded with the profile's
 founders in its place. The core pack has one, `core:start/kilns_and_copper`: firing, charcoal
 burning, copper smelting and jointed framing, one founder in ten each, and smithing `[0.2, 0.6]`
 for those who smelt (authoring priors).
@@ -2401,7 +2401,7 @@ difference.
 
 At least one table must name something. The validator refuses an unknown value, norm or ideology
 (E2006), and an offset or share out of these bounds (E3001). A save records each founding group
-created under a culture (schema 231), and one whose culture the loaded content lacks is refused,
+created under a culture (schema 228), and one whose culture the loaded content lacks is refused,
 never loaded with its founders drawn otherwise. The core pack has one,
 `core:culture/households_first`: autonomy +0.4, `gathering_binds` −0.5 and `own_say` one founder in
 four (each at half its spread; authoring priors, a claim about no people).

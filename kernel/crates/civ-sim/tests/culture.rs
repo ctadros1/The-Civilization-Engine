@@ -434,10 +434,10 @@ fn a_save_from_before_cultures_loads_as_a_world_without_one() {
         .info()
         .clone();
     let sections = persist::encode_sections(&sim);
-    // Schemas 230 (the start, the last before cultures), 226 (the fixed-wage candidate's
+    // Schemas 227 (the start, the last before cultures), 226 (the fixed-wage candidate's
     // agreements) and 225: each loads, with no culture, and is saved again at the current schema.
     for version in [
-        persist::SCHEMA_V230,
+        persist::SCHEMA_V227,
         persist::SCHEMA_V226,
         persist::SCHEMA_V225,
     ] {
@@ -463,8 +463,10 @@ fn a_save_from_before_cultures_loads_as_a_world_without_one() {
             .clone();
         assert_eq!(header.schema_version, SAVE_SCHEMA_VERSION);
     }
-    // Schemas claimed by other work are still refused, never guessed at.
-    for version in 227..=229 {
+    // Nothing past this build's schema is guessed at: 229 to 231 (231, the number culture priors
+    // held before they were taken as 228, among them) are refused.
+    assert_eq!(SAVE_SCHEMA_VERSION, 228);
+    for version in SAVE_SCHEMA_VERSION + 1..=231 {
         info.schema_version = version;
         let dir = tempfile::tempdir().expect("tempdir");
         let path = commons_persist::publish_file(

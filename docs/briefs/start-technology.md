@@ -148,8 +148,10 @@ clear explanation). Branch `claude/start-technology` from `claude/take-weather` 
   start's skill to founders (and families the observer sends) who bring a technique of it, from
   its own keyed stream (`PURPOSE_START_SKILLS`, keyed by the skill's id). Tools, at least one
   knower a band, the settlement's record and upbringing follow by the existing rules.
-- **Saves** (schema 230): `Meta.start_id` (id 14), written only when one was chosen; saves of 225
-  and earlier load as worlds without a start; 226 to 229 are refused as claimed by other work; a
+- **Saves** (schema 227; built as 230 and renumbered when integrated after the fixed wage's 226,
+  2026-12-17): `Meta.start_id` (id 14), written only when one was chosen; saves of 226 and earlier
+  load as worlds without a start; 223 and 224 are refused as claimed by other work, as is any
+  schema past the build's; a
   save naming a start the loaded content lacks is refused (`LoadError::Incompatible`, naming the
   start and why), and the save browser marks it incompatible with the same note.
 - **Host:** `civ-host new|run --start <id>`; `run` says which start its founders brought.
@@ -159,8 +161,10 @@ Decided by Claude under standing owner authority (2026-12-17):
 1. **A save whose start the content lacks is refused, not loaded with the profile's founders**
    (§4 said it would fall back as a regime does). Reason: item 10 forbids a default given in
    silence, and the owner's words govern the brief.
-2. **Schema 230, not 222.** Reason: 221 to 229 are claimed by other work in flight; 230 is the
-   number assigned, and only `meta` changes, so 225 and 230 share the people-and-land decoder.
+2. **Schema 230, not 222** (renumbered 227 at integration, 2026-12-17, once the fixed wage had
+   taken 226 and 227 to 229 were free). Reason: 221 to 229 were claimed by other work in flight;
+   230 was the number assigned, and only `meta` changes, so 226 and 227 share the people-and-land
+   decoder.
 3. **A start's skill goes only to founders who bring a technique of that skill**, not to every
    founder as a profile's `founder_level` does. Reason: a specialised stage takes 500-5,000 hours
    to learn (07-02 §2.3), so the skill follows the few who carry the work.

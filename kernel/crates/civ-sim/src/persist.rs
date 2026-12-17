@@ -585,14 +585,14 @@ pub const SCHEMA_V222: u32 = 222;
 /// (schema 226).
 pub const SCHEMA_V225: u32 = 225;
 /// The fixed-wage candidate's agreements, before a world kept the start it was created with
-/// (schema 230, brief `start-technology.md`): every save of 226 and earlier was made without a
+/// (schema 227, brief `start-technology.md`): every save of 226 and earlier was made without a
 /// start, and loads as a world whose founders brought the people profile's alone.
 pub const SCHEMA_V226: u32 = 226;
 /// The start a world was created with (brief `start-technology.md`), before a world kept the
-/// founding groups created under a culture prior (schema 231, brief `culture-priors.md`): every
-/// save of 230 and earlier was made without one, and loads as a world whose groups drew as the
+/// founding groups created under a culture prior (schema 228, brief `culture-priors.md`): every
+/// save of 227 and earlier was made without one, and loads as a world whose groups drew as the
 /// content does.
-pub const SCHEMA_V230: u32 = 230;
+pub const SCHEMA_V227: u32 = 227;
 
 /// Schema numbers this build does not read.
 #[derive(Clone, Copy, Debug)]
@@ -618,10 +618,9 @@ impl IntoIterator for Claimed {
 }
 
 /// Schema numbers claimed by work this build does not have (partial sowing and the crowding
-/// calculation, 2026-12-16; 227 to 229 by other candidates in flight, 2026-12-17; 230 is the
-/// start a world was created with, which this build reads, and 231 the culture priors, its
-/// current): a save of one is refused, never guessed at.
-pub const SCHEMA_CLAIMED_ELSEWHERE: Claimed = Claimed(&[223..=224, 227..=229]);
+/// calculation, 2026-12-16): a save of one is refused, never guessed at. Every number past
+/// [`SAVE_SCHEMA_VERSION`] is refused too.
+pub const SCHEMA_CLAIMED_ELSEWHERE: Claimed = Claimed(&[223..=224]);
 
 /// Section: identity and provenance.
 pub const SECTION_META: SectionTag = SectionTag::new("meta");
@@ -1013,7 +1012,7 @@ pub fn load(path: &Path, content: &ContentRegistry) -> Result<Sim, LoadError> {
     Ok(sim)
 }
 
-/// The start a save's world was created with: kept from schema 230 (brief
+/// The start a save's world was created with: kept from schema 227 (brief
 /// `start-technology.md`); empty for every older save, which was made without one.
 fn saved_start<'a>(meta: &save::Meta<'a>, schema_version: u32) -> &'a str {
     if schema_version > SCHEMA_V226 {
@@ -1023,13 +1022,13 @@ fn saved_start<'a>(meta: &save::Meta<'a>, schema_version: u32) -> &'a str {
     }
 }
 
-/// The founding groups a save's world created under a culture prior: kept from schema 231 (brief
+/// The founding groups a save's world created under a culture prior: kept from schema 228 (brief
 /// `culture-priors.md`); none for every older save, which was made without one.
 fn saved_cultures(
     meta: &save::Meta<'_>,
     schema_version: u32,
 ) -> Result<Vec<(civ_core::PermanentId, String)>, LoadError> {
-    if schema_version <= SCHEMA_V230 {
+    if schema_version <= SCHEMA_V227 {
         return Ok(Vec::new());
     }
     let mut out = Vec::new();
@@ -1425,7 +1424,7 @@ fn check_compatible(info: &SnapshotInfo) -> Result<(), LoadError> {
     {
         return Err(LoadError::Incompatible(format!(
             "it uses world schema version {}; this build reads versions {SCHEMA_V1} to \
-             {SCHEMA_V222}, {SCHEMA_V225}, {SCHEMA_V226}, {SCHEMA_V230} and {SAVE_SCHEMA_VERSION}",
+             {SCHEMA_V222}, {SCHEMA_V225}, {SCHEMA_V226}, {SCHEMA_V227} and {SAVE_SCHEMA_VERSION}",
             info.schema_version
         )));
     }

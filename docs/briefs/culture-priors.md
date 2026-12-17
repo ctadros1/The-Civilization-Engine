@@ -166,9 +166,10 @@ explanation, never given a default culture in silence). Branch `claude/culture-p
   the content's means as always (a child of two founders under +0.4 takes +0.2 at heritability
   0.5). Personality, skills, knowledge, goods, buildings, expectations, thresholds and the
   objection to taking are never moved.
-- **Saves** (schema 231, a placeholder to renumber at integration): `Meta.cultures` (id 15,
-  `FoundingCulture` of settlement and culture id), written only when a group was given one; 230
-  and earlier load as worlds without one; 226 to 229 still refused as claimed elsewhere. On load,
+- **Saves** (schema 228; built as 231, a placeholder, and renumbered at integration, 2026-12-17):
+  `Meta.cultures` (id 15, `FoundingCulture` of settlement and culture id), written only when a
+  group was given one; 227 and earlier load as worlds without one; 223 and 224 still refused as
+  claimed elsewhere, as is any schema past the build's. On load,
   founders still to draw (id above the ideologies' `seen` mark: the world saved before its first
   midnight) are given their group's prior again, so they draw as an unbroken run's; after it,
   nothing is. A save naming a culture the loaded content lacks is refused
@@ -196,8 +197,9 @@ Decided by Claude under standing owner authority (2026-12-17):
    under which culture in `meta` only, to give it back to founders who have still to draw.
 5. **A save whose culture the content lacks is refused** (§4 said it would draw what is left with
    the profile's). Reason: item 10's words govern, as the start's decision 1.
-6. **Schema 231, not 222.** Reason: 222 to 230 are taken or claimed (230 by the start, which this
-   build reads); only `meta` changes, so 230 and 231 share the 225 people-and-land decoder.
+6. **Schema 231, not 222** (renumbered 228 at integration, 2026-12-17, after the start's 227).
+   Reason: 222 to 230 were taken or claimed (230 by the start, which this build reads); only `meta`
+   changes, so 227 and 228 share the 226 people-and-land decoder.
 7. **The core culture is named for what it shifts (`households_first`), not a people or region
    (`upland_folk`).** Reason: a regional name reads as a temperament (11-02 §3, §5.1) and as a
    claim about real people; its numbers are §4's.

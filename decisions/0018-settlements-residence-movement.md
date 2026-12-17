@@ -132,7 +132,7 @@ time), 01-08 (routing at scale), 09-16 (information flow), 07-02 (technology dif
   prior on how founders are drawn, never a state: it is let go once they have drawn, those born
   later or sent from the wider world draw about the content's priors, pulled toward their
   parents', and a settlement's culture stays derived. A save names each group's culture (schema
-  231), and one whose culture the content lacks is refused.
+  228), and one whose culture the content lacks is refused.
 - Their sites are chosen together. Each group draws candidates as `choose_site` does, and one
   joint assignment is drawn over the summed scores of the assignments whose fields' reaches do not
   overlap, so the order in which groups are listed cannot decide who gets the best land.

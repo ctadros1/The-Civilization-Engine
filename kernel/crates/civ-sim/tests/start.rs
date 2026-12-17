@@ -282,6 +282,22 @@ fn a_save_keeps_its_start_and_one_whose_start_is_missing_is_refused() {
         .info()
         .clone();
     assert_eq!(info.schema_version, SAVE_SCHEMA_VERSION);
+    // A save of schema 227 (the start, before founding cultures) keeps it too.
+    let mut v227 = info.clone();
+    v227.schema_version = persist::SCHEMA_V227;
+    let old = tempfile::tempdir().expect("tempdir");
+    let path = commons_persist::publish_file(
+        old.path(),
+        "g0000000001-manual.tcesave",
+        &v227,
+        &persist::encode_sections(&sim),
+        DEFAULT_ZSTD_LEVEL,
+    )
+    .expect("publishes")
+    .path;
+    let from_227 = persist::load(&path, content()).expect("a 227 save loads");
+    assert_eq!(from_227.meta().start_id, START);
+    assert_eq!(from_227.rules().people, sim.rules().people);
 
     // Families the observer sends after loading draw the same set, as people of the wider world.
     let before: Vec<PermanentId> = loaded.people().people.iter().map(|(_, p)| p.id).collect();
@@ -341,8 +357,13 @@ fn a_save_from_before_starts_loads_as_a_world_without_one() {
         .clone();
     let sections = persist::encode_sections(&sim);
     // Schema 225, and 226 (the fixed-wage candidate's agreements), the last before a world kept
-    // its start: each loads, with no start, and is saved again at the current schema.
-    for version in [persist::SCHEMA_V225, persist::SCHEMA_V226] {
+    // its start, and 227 (the start, before founding cultures) of this world made without one:
+    // each loads, with no start, and is saved again at the current schema.
+    for version in [
+        persist::SCHEMA_V225,
+        persist::SCHEMA_V226,
+        persist::SCHEMA_V227,
+    ] {
         info.schema_version = version;
         let old = tempfile::tempdir().expect("tempdir");
         let path = commons_persist::publish_file(
@@ -366,8 +387,10 @@ fn a_save_from_before_starts_loads_as_a_world_without_one() {
             .clone();
         assert_eq!(header.schema_version, SAVE_SCHEMA_VERSION);
     }
-    // Schemas claimed by other work are refused, never guessed at.
-    for version in 227..=229 {
+    // Nothing past this build's schema is guessed at: 229 to 231 (230, the number this start held
+    // before it was taken as 227, among them) are refused.
+    assert_eq!(SAVE_SCHEMA_VERSION, 228);
+    for version in SAVE_SCHEMA_VERSION + 1..=231 {
         info.schema_version = version;
         let dir = tempfile::tempdir().expect("tempdir");
         let path = commons_persist::publish_file(

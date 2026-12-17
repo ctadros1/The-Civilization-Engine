@@ -907,3 +907,221 @@ fn a_switch_to_household_resolution_does_not_set_down_at_home_one_across_a_risen
     assert!(!sim.people().held_detailed().contains(&settlement));
     assert!(sim.household_resolved().contains(&settlement));
 }
+
+// ---- crossings wanted (the ferry brief, stage 1) -------------------------------------------------
+
+/// World 2's two camps, of thirty each and knowing each other, stand on either bank of the trunk
+/// river, which nobody can wade (as the giving-up scenes found): the first camp's settlement, the
+/// second's, a household of two or more of the first and its eldest-by-id adult, lived to its
+/// first noon.
+fn two_banks() -> (Sim, PermanentId, PermanentId, PermanentId, PermanentId) {
+    let mut sim = Sim::create_for_tests(
+        &NewWorld {
+            name: "Two banks".to_owned(),
+            seed: 2,
+            preset_id: PRESET.to_owned(),
+            size_cells: 768,
+            band_size: 30,
+            neighbours: vec![30],
+            neighbours_known: true,
+            regime_id: String::new(),
+        },
+        content(),
+        [7; 16],
+    )
+    .expect("generates");
+    let (a, b) = (sim.land().settlements[0].id, sim.land().settlements[1].id);
+    let to_noon = (12 * 60 - sim.now().minutes().rem_euclid(DAY)).rem_euclid(DAY);
+    sim.advance_minutes(to_noon.max(1)).expect("lives");
+    let mut homes: Vec<(PermanentId, Vec<PermanentId>)> = sim
+        .people()
+        .households
+        .iter()
+        .filter(|(_, x)| x.settlement == Some(a) && x.members.len() >= 2)
+        .map(|(_, x)| (x.id, x.members.clone()))
+        .collect();
+    homes.sort();
+    let (household, members) = homes.into_iter().next().expect("a household of two");
+    let now = sim.now();
+    let person = members
+        .into_iter()
+        .filter(|&m| {
+            sim.people()
+                .person(m)
+                .is_some_and(|p| p.age_years(now) >= 18.0)
+        })
+        .min()
+        .expect("an adult");
+    (sim, a, b, household, person)
+}
+
+fn hearth_of(sim: &Sim, s: PermanentId) -> (f32, f32) {
+    sim.land()
+        .settlements
+        .iter()
+        .find(|x| x.id == s)
+        .expect("a settlement")
+        .hearth_m
+}
+
+/// What `household` holds of crossings wanted, faded to today.
+fn wanted(sim: &Sim, household: PermanentId) -> Vec<civ_agents::wants::Want> {
+    let half = sim.rules().people.places.use_half_life_days;
+    sim.people()
+        .wants()
+        .held(household, sim.now().day_index(), half)
+        .collect()
+}
+
+/// The giving-up plans `household` weighs now.
+fn move_plans(sim: &mut Sim, household: PermanentId) -> Vec<civ_agents::population::PlanView> {
+    sim.with_ctx_for_tests(|pop, ctx| pop.give_up_plans_for_tests(ctx, household, 0.0, 0.0, 0))
+}
+
+/// Whether `bank` is a near bank as the brief has it: land, a walk from hearth `from` reaches it,
+/// beside a river cell nobody can wade, and within 500 m of the straight line to `to`.
+fn is_near_bank(sim: &Sim, bank: u32, from: (f32, f32), to: (f32, f32)) -> bool {
+    let map = sim.map();
+    let w = map.width as i64;
+    let (bx, by) = (i64::from(bank) % w, i64::from(bank) / w);
+    let beside = civ_world::grid::D8.iter().any(|&(dx, dy)| {
+        let n = ((by + i64::from(dy)) * w + bx + i64::from(dx)) as usize;
+        map.water[n] == WATER_RIVER && !sim.nav().walkable(n)
+    });
+    let p = cell_centre(sim, bank);
+    let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+    let t = (((p.0 - from.0) * dx + (p.1 - from.1) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+    let off = (p.0 - from.0 - t * dx).hypot(p.1 - from.1 - t * dy);
+    map.water[bank as usize] == WATER_LAND
+        && beside
+        && off <= 500.0
+        && route(sim, cell_of(sim, from), bank).is_some()
+}
+
+#[test]
+fn a_village_across_a_river_nobody_wades_is_wanted_at_the_near_bank() {
+    // The second camp is no plan and no visit (no walk reaches it), so the household holds one
+    // move and one visit wanted, at a near bank on the line between the hearths; weighed again
+    // the same day, still one of each.
+    let (mut sim, a, b, household, person) = two_banks();
+    let (here, there) = (hearth_of(&sim, a), hearth_of(&sim, b));
+    assert!(
+        route(&sim, cell_of(&sim, here), cell_of(&sim, there)).is_none(),
+        "no walk joins the camps"
+    );
+    // The morning lived already recorded what its people weighed across the water; the scene
+    // starts from none.
+    sim.people_mut_for_tests()
+        .set_wants(civ_agents::wants::Wants::default());
+    let plans = move_plans(&mut sim, household);
+    assert!(
+        plans
+            .iter()
+            .all(|p| p.to != Some(civ_agents::giving_up::MoveTo::Settlement(b))),
+        "{plans:?}"
+    );
+    let held = wanted(&sim, household);
+    assert_eq!(held.len(), 1, "{held:?}");
+    assert_eq!(held[0].kind, civ_agents::wants::WantKind::Move);
+    assert_eq!((held[0].wants, held[0].hours), (1.0, 0.0));
+    assert!(is_near_bank(&sim, held[0].bank, here, there), "{held:?}");
+    let visits = sim.with_ctx_for_tests(|pop, ctx| pop.visit_options_for_tests(ctx, person));
+    assert!(!visits.contains(&b), "{visits:?}");
+    let held = wanted(&sim, household);
+    let visit = held
+        .iter()
+        .find(|w| w.kind == civ_agents::wants::WantKind::Visit)
+        .expect("a visit wanted");
+    assert_eq!(visit.wants, 1.0);
+    assert!(is_near_bank(&sim, visit.bank, here, there), "{held:?}");
+    // Weighed again today: counted once a day.
+    move_plans(&mut sim, household);
+    sim.with_ctx_for_tests(|pop, ctx| pop.visit_options_for_tests(ctx, person));
+    assert_eq!(wanted(&sim, household), held);
+    assert!(sim.people().wants().problems().is_empty());
+}
+
+#[test]
+fn nothing_is_wanted_where_a_ford_serves() {
+    // The same world with every river at 2 m³/s, under the 3 a ford is waded at: the walk joins
+    // the camps, and neither the move nor the visit is wanted across.
+    let (mut sim, a, b, household, person) = two_banks();
+    let reaches = sim.map().reaches.len();
+    for r in 0..reaches {
+        sim.map_mut_for_tests().reaches[r].discharge_m3s = 2.0;
+    }
+    sim.with_ctx_for_tests(|_, ctx| {
+        ctx.land.reach_discharges = vec![2.0; reaches];
+        ctx.land.flood_revision += 1;
+    });
+    sim.lay_decks_for_tests();
+    let (here, there) = (hearth_of(&sim, a), hearth_of(&sim, b));
+    assert!(
+        route(&sim, cell_of(&sim, here), cell_of(&sim, there)).is_some(),
+        "the ford joins the camps"
+    );
+    // What the morning lived recorded before the water fell is let go of.
+    sim.people_mut_for_tests()
+        .set_wants(civ_agents::wants::Wants::default());
+    move_plans(&mut sim, household);
+    sim.with_ctx_for_tests(|pop, ctx| pop.visit_options_for_tests(ctx, person));
+    assert!(
+        wanted(&sim, household).is_empty(),
+        "{:?}",
+        wanted(&sim, household)
+    );
+    assert!(sim.people().wants().is_empty());
+}
+
+#[test]
+fn crossings_wanted_save_load_and_go_on_exactly_and_a_want_off_the_land_is_refused() {
+    let (mut sim, _, _, household, person) = two_banks();
+    move_plans(&mut sim, household);
+    sim.with_ctx_for_tests(|pop, ctx| pop.visit_options_for_tests(ctx, person));
+    let held = sim.people().wants();
+    assert!(!held.is_empty());
+    // Saved, loaded: the record as it was, every section alike, and alike a day on.
+    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("temp dir");
+    let saves =
+        commons_persist::SaveDir::create(dir.path(), civ_schema::SAVE_EXTENSION).expect("dir");
+    let saved = persist::save(
+        &mut sim,
+        &saves,
+        commons_persist::SaveKind::Manual,
+        "wanted",
+    )
+    .expect("saves");
+    let loaded = persist::load(&saved.path, content()).expect("loads");
+    assert_eq!(loaded.people().wants(), held);
+    saves_and_goes_on_alike(&mut sim, DAY);
+    // A crossing wanted at a bank in the river is refused, never repaired.
+    let mut bad = sim.people().wants();
+    let river = (0..sim.map().water.len())
+        .find(|&c| sim.map().water[c] == WATER_RIVER)
+        .expect("a river") as u32;
+    bad.wanted(
+        household,
+        river,
+        civ_agents::wants::WantKind::Visit,
+        0,
+        0.0,
+        180.0,
+    );
+    bad.households
+        .get_mut(&household)
+        .expect("held")
+        .sort_by_key(|w| (w.bank, w.kind));
+    bad.households
+        .get_mut(&household)
+        .expect("held")
+        .dedup_by_key(|w| (w.bank, w.kind));
+    sim.people_mut_for_tests().set_wants(bad);
+    let saved =
+        persist::save(&mut sim, &saves, commons_persist::SaveKind::Manual, "bad").expect("saves");
+    let refused = persist::load(&saved.path, content());
+    assert!(
+        matches!(refused, Err(persist::LoadError::Malformed(_))),
+        "{:?}",
+        refused.err()
+    );
+}

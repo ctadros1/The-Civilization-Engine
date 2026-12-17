@@ -1058,11 +1058,11 @@ impl Population {
         // neighbouring village's hands, not a gang come from afar. Weighed within a bounded
         // search (the owner's decisions of 2026-11-26): contacts first, then the employers within
         // reach kept for the travel field (`field_search`).
-        let reaping = self
+        let (reaping, unreached) = self
             .field_search(ctx, hh, settlement, field_key, ctx.now.day_index())
-            .map(|s| s.found)
+            .map(|s| (s.found, s.unreached))
             .unwrap_or_default();
-        if hiring.is_empty() && reaping.is_empty() {
+        if hiring.is_empty() && reaping.is_empty() && unreached.is_empty() {
             return None;
         }
         let (catalog, goods) = (ctx.catalog, &ctx.catalog.goods);
@@ -1163,6 +1163,33 @@ impl Population {
                     },
                 ));
             }
+        }
+        // Field work offered where no walk reaches: wanted across the water, if a river cuts the
+        // way, worth what its pay brings the household less the walk there and back in a
+        // straight line at an easy pace off the trails (the ferry brief, stage 1).
+        let pace = ctx.params.nav.tobler_ms(0.0) * ctx.params.nav.offtrail_factor;
+        let hire_walk_min = catalog
+            .activities
+            .iter()
+            .filter(|a| a.behavior == Behavior::Hire)
+            .map(|a| f64::from(a.max_walk_minutes))
+            .fold(0.0, f64::max);
+        for (_, o) in &unreached {
+            let minutes = (o.hours * 60.0).min(session_min);
+            let Some((hours, _)) = worth_of(o.good, o.kg_per_hour * minutes / 60.0) else {
+                continue;
+            };
+            let walk_h =
+                f64::from((o.at.0 - hh.home.0).hypot(o.at.1 - hh.home.1)) / pace.max(1e-9) / 3600.0;
+            self.want_across(
+                ctx,
+                hh.id,
+                field_key,
+                o.at,
+                crate::wants::WantKind::Hire,
+                (hours - 2.0 * walk_h).max(0.0),
+                hire_walk_min,
+            );
         }
         // Field work for hire, for as long as a session or the hours wanted, paid in grain: the
         // walk to its place was found within reach when it was weighed.

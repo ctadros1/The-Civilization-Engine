@@ -95,6 +95,7 @@ mod tips;
 mod trains;
 mod transit;
 mod wagons;
+mod wanting;
 mod war;
 mod way_works;
 mod wires;
@@ -1055,6 +1056,13 @@ pub struct Population {
     pub agreements: crate::agreements::Agreements,
     /// The river cells each household's people wade (M5c slice AW, step two).
     pub fords: crate::fords::Fords,
+    /// What households wanted across water no walk crosses, at the near bank (the ferry brief,
+    /// stage 1): written by the decisions that drop such options, which borrow the population
+    /// immutably, so kept behind a lock. Saved with the crossings.
+    wants: std::sync::Mutex<crate::wants::Wants>,
+    /// The near banks those decisions worked out, kept while the walking fields they read stand.
+    /// Derived, never saved.
+    want_banks: std::sync::Mutex<wanting::WantBanks>,
     /// Turn-taking at bottlenecks, their tallies and the waits households hold (M8b slice CN,
     /// ADR-0029 §4).
     pub traffic: crate::traffic::Traffic,
@@ -2321,6 +2329,7 @@ impl Population {
         out.extend(self.polity_views.problems());
         out.extend(self.claims_heard.problems());
         out.extend(self.fords.problems());
+        out.extend(self.wants().problems());
         out.extend(self.traffic.problems());
         out.extend(self.travel.problems());
         out.extend(self.agreements.problems());
@@ -5948,6 +5957,20 @@ impl Population {
                         centre
                     };
                     let Some(secs) = reach.seconds_to(cell_of(map, at)) else {
+                        // A body it knows and is short of, where no walk reaches: wanted across
+                        // the water, if a river cuts the way, worth a session's digging (the
+                        // ferry brief, stage 1).
+                        if needed {
+                            self.want_across(
+                                ctx,
+                                hh.id,
+                                field_key,
+                                at,
+                                crate::wants::WantKind::Ground,
+                                hours,
+                                f64::from(a.max_walk_minutes),
+                            );
+                        }
                         continue;
                     };
                     let walk = f64::from(secs) / 60.0;
@@ -6010,6 +6033,16 @@ impl Population {
                     if tool_need_kg <= 0.0 || gathers_it || !raw {
                         return None;
                     }
+                    // Ground of the kind across water no walk crosses: wanted there (the ferry
+                    // brief, stage 1).
+                    self.want_ground_across(
+                        ctx,
+                        (hh.id, field_key),
+                        reach,
+                        g,
+                        f64::from(a.max_walk_minutes),
+                        hours,
+                    );
                     let deposits::Prospect {
                         at,
                         across,
@@ -6292,6 +6325,9 @@ impl Population {
             let trip = hh_view
                 .fetch
                 .get_or_init(|| {
+                    // What it would buy elsewhere were the water no bar is recorded first (the
+                    // ferry brief, stage 1); it chooses among the doors a walk reaches.
+                    self.want_fetch(ctx, &hh, &stores, field_key);
                     self.best_fetch(ctx, &hh, &stores, reach)
                         .or_else(|| self.errand_trip(ctx, &hh, reach))
                 })
@@ -10707,6 +10743,9 @@ impl Population {
         if !self.fords.households.is_empty() {
             self.crossing_reviews(ctx, day);
         }
+        // What households wanted across the water, faded below its least, let go of (the ferry
+        // brief, stage 1).
+        self.forget_wants(ctx, day);
         // Lines of track weighed and trains timetabled (M10b slices DV and DW), every day
         // whether or not anyone has waded (M10b slice DX, second part: they had been weighed only
         // where someone had).

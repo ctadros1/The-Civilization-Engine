@@ -205,6 +205,9 @@ pub enum Outcome {
 /// and how many of the first were contacts.
 pub(super) struct Search {
     pub found: Vec<Weighed>,
+    /// Offers passed over because the travel field does not reach their place at all (not those
+    /// beyond the work's walk): what the ferry brief's stage 1 counts as wanted across water.
+    pub unreached: Vec<(PermanentId, ReapOffer)>,
     pub weighed: Vec<(PermanentId, Outcome)>,
     pub from_contacts: usize,
 }
@@ -485,6 +488,7 @@ impl Population {
         let (mut slots, mut passed, mut lookups) = (0usize, 0u64, 0u64);
         let mut weighed: Vec<(PermanentId, Outcome)> = Vec::new();
         let mut found: Vec<Weighed> = Vec::new();
+        let mut unreached: Vec<(PermanentId, ReapOffer)> = Vec::new();
         let mut weigh = |(e, other): (PermanentId, bool),
                          slots: &mut usize,
                          weighed: &mut Vec<(PermanentId, Outcome)>| {
@@ -506,7 +510,10 @@ impl Population {
                     weighed.push((e, Outcome::Found));
                     found.push((e, o, w));
                 }
-                _ => {
+                w => {
+                    if w.is_none() {
+                        unreached.push((e, o));
+                    }
                     passed += 1;
                     weighed.push((e, Outcome::PassedOver));
                 }
@@ -547,6 +554,7 @@ impl Population {
             .fetch_max(offers as u64, Ordering::Relaxed);
         Search {
             found,
+            unreached,
             weighed,
             from_contacts,
         }

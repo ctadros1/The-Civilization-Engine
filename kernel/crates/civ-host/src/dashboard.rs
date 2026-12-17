@@ -39,6 +39,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Instant;
 
 use civ_content::ContentRegistry;
+use civ_core::PermanentId;
 use civ_core::time::MINUTES_PER_YEAR;
 use civ_schema::SAVE_EXTENSION;
 use civ_sim::{NewWorld, SPEED_MAX, Sim, persist};
@@ -209,6 +210,115 @@ pub struct WorldRun {
     /// Its births, deaths and the ages they came at over the run (plan §8 32, second item):
     /// reported, never graded.
     pub vitals: VitalsSeen,
+    /// Crossings wanted at the end, across water no walk crosses (the ferry brief, stage 1):
+    /// reported, never graded.
+    pub wanted: WantedSeen,
+}
+
+/// What a world's households held of crossings wanted at its end (the ferry brief, stage 1,
+/// §6.2): options dropped for want of a walk across a river nobody wades, counted at the near
+/// bank and fading. Reported, never graded (the owner's decision 6 keeps new acceptance rules
+/// apart).
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct WantedSeen {
+    /// Households and settlements holding any.
+    pub households: u32,
+    pub settlements: u32,
+    /// Days wanted and the hours of their own work those options were worth, faded, all
+    /// together.
+    pub wants: f64,
+    pub hours: f64,
+    /// Days wanted by kind, in [`civ_agents::wants::WantKind::ALL`]'s order.
+    pub by_kind: Vec<(String, f64)>,
+    /// The busiest near banks, most wanted first (at most three): the settlement most of its
+    /// wants came from, the bank's cell column and row, and the days wanted there.
+    pub banks: Vec<(String, u32, u32, f64)>,
+}
+
+impl WantedSeen {
+    /// What world `sim`'s households hold now.
+    pub fn of(sim: &Sim) -> WantedSeen {
+        let pop = sim.people();
+        let half = sim.rules().people.places.use_half_life_days;
+        let day = sim.now().day_index();
+        let wants = pop.wants();
+        let mut out = WantedSeen::default();
+        let mut settlements = std::collections::BTreeSet::new();
+        let mut kinds = vec![0.0f64; civ_agents::wants::WantKind::ALL.len()];
+        // By bank: days wanted, and by settlement.
+        let mut banks: BTreeMap<u32, BTreeMap<Option<PermanentId>, f64>> = BTreeMap::new();
+        for &h in wants.households.keys() {
+            out.households += 1;
+            let settlement = pop.household(h).and_then(|x| x.settlement);
+            if let Some(s) = settlement {
+                settlements.insert(s);
+            }
+            for w in wants.held(h, day, half) {
+                out.wants += f64::from(w.wants);
+                out.hours += f64::from(w.hours);
+                kinds[usize::from(w.kind.code())] += f64::from(w.wants);
+                *banks
+                    .entry(w.bank)
+                    .or_default()
+                    .entry(settlement)
+                    .or_default() += f64::from(w.wants);
+            }
+        }
+        out.settlements = settlements.len() as u32;
+        out.by_kind = civ_agents::wants::WantKind::ALL
+            .iter()
+            .zip(kinds)
+            .map(|(k, n)| (k.word().to_owned(), n))
+            .collect();
+        let name = |s: Option<PermanentId>| {
+            s.and_then(|s| sim.land().settlements.iter().find(|x| x.id == s))
+                .map_or_else(|| "no settlement".to_owned(), |x| x.name.clone())
+        };
+        let width = sim.map().width;
+        let mut list: Vec<(String, u32, u32, f64)> = banks
+            .into_iter()
+            .map(|(bank, by)| {
+                let total: f64 = by.values().sum();
+                let most = by
+                    .iter()
+                    .max_by(|a, b| a.1.total_cmp(b.1).then(b.0.cmp(a.0)))
+                    .and_then(|(s, _)| *s);
+                (name(most), bank % width, bank / width, total)
+            })
+            .collect();
+        list.sort_by(|a, b| b.3.total_cmp(&a.3).then((a.1, a.2).cmp(&(b.1, b.2))));
+        list.truncate(3);
+        out.banks = list;
+        out
+    }
+
+    /// In words, for the row.
+    pub fn words(&self) -> String {
+        if self.households == 0 {
+            return "none held".to_owned();
+        }
+        let kinds: Vec<String> = self
+            .by_kind
+            .iter()
+            .filter(|(_, n)| *n > 0.0)
+            .map(|(k, n)| format!("{k} {n:.1}"))
+            .collect();
+        let banks: Vec<String> = self
+            .banks
+            .iter()
+            .map(|(s, x, y, n)| format!("{s} at ({x},{y}) {n:.1}"))
+            .collect();
+        format!(
+            "{} households of {} settlements hold {:.1} days wanted ({}), {:.0} hours; busiest \
+             banks {}",
+            self.households,
+            self.settlements,
+            self.wants,
+            kinds.join(", "),
+            self.hours,
+            banks.join(", ")
+        )
+    }
 }
 
 /// A world's giving-up counts over its run (the brief's §6 metrics, never targeted): households
@@ -2048,6 +2158,7 @@ fn live(sim: &mut Sim, options: DashboardOptions, saves: Option<&Path>, world: &
     world.accounting = run.accounting.clone();
     world.moves = run.moves;
     world.giving_up = GivingUpSeen::of(sim);
+    world.wanted = WantedSeen::of(sim);
     world.vitals = VitalsSeen::of(sim, start);
     world.contacts = sim
         .people()
@@ -2127,7 +2238,32 @@ pub fn grade(worlds: &[WorldRun], years: u32) -> Vec<Row> {
         travel(worlds),
         land(worlds),
         margins(worlds),
+        cut_off(worlds),
     ]
+}
+
+/// Crossings wanted, each world (the ferry brief, stage 1, §6.2): households and settlements
+/// holding options dropped for want of a walk across a river nobody wades, the days wanted and
+/// hours held, by kind, and the busiest near banks. Reported, never graded; beside it, the map-edge
+/// fix's own report of the settlements no walk joins.
+fn cut_off(worlds: &[WorldRun]) -> Row {
+    let row = Row::new(
+        "Cut off by water",
+        "households holding crossings wanted (errands, visits, moves, hired work, ground to dig \
+         across a river nobody wades), days wanted and hours, the busiest near banks",
+        "reported",
+    )
+    .source("docs/briefs/ferry.md §6; ADR-0029 §5");
+    let parts: Vec<String> = worlds
+        .iter()
+        .map(|w| format!("world {}: {}", w.seed, w.wanted.words()))
+        .collect();
+    let text = if parts.is_empty() {
+        "no world was lived".to_owned()
+    } else {
+        format!("reported, not graded: {}", parts.join("; "))
+    };
+    row.graded(Grade::Gray, text)
 }
 
 /// Births, deaths and the ages they came at, each world (plan §8 32, second item): reported,
@@ -4146,6 +4282,7 @@ mod tests {
             "Land",
             "Harvest margins",
             "Vital rates",
+            "Cut off by water",
         ] {
             assert!(grey.contains(&name), "{name} grey: {grey:?}");
         }
@@ -4166,9 +4303,35 @@ mod tests {
             rows,
         };
         // Only population and the accounts are graded, both worlds keep their bands and no
-        // settlement's accounts failed: a pass, but no grey row counts as one.
+        // settlement's accounts failed: a pass, but no grey row counts as one (the Cut off by
+        // water row, reported and never graded, the twenty-second).
         assert!(dashboard.passed());
-        assert_eq!(dashboard.summary(), "2 passed, 21 not yet applicable");
+        assert_eq!(dashboard.summary(), "2 passed, 22 not yet applicable");
+    }
+
+    #[test]
+    fn the_cut_off_row_reports_crossings_wanted_and_grades_nothing() {
+        let mut a = world(1, &[40]);
+        a.wanted = WantedSeen {
+            households: 3,
+            settlements: 1,
+            wants: 12.5,
+            hours: 40.0,
+            by_kind: vec![("errands".to_owned(), 2.5), ("visits".to_owned(), 10.0)],
+            banks: vec![("Ashford".to_owned(), 990, 222, 9.0)],
+        };
+        let b = world(2, &[40]);
+        let row = cut_off(&[a, b]);
+        assert_eq!(row.grade, Grade::Gray);
+        assert!(
+            row.text.contains(
+                "world 1: 3 households of 1 settlements hold 12.5 days wanted (errands 2.5, \
+                 visits 10.0), 40 hours; busiest banks Ashford at (990,222) 9.0"
+            ),
+            "{}",
+            row.text
+        );
+        assert!(row.text.contains("world 2: none held"), "{}", row.text);
     }
 
     #[test]

@@ -700,6 +700,45 @@ pub struct HearthsLit {
     pub kcal: f64,
 }
 
+/// Households' waits for a hearth tool (an oven in the core pack, [`make::hearth_tool`]) and the
+/// hearth's keep holding back its fuel (`docs/briefs/cooking-fuel.md` §3.6 (a)'s count, §7):
+/// counters, not saved, read by no decision, for the record. A loaded world counts afresh: a
+/// wait open when it was saved starts again at its household's next weighing.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OvenCount {
+    /// Each household waiting: the day one of its members first weighed building one toward its
+    /// need while it had none standing.
+    pub waiting: BTreeMap<PermanentId, i64>,
+    /// Each wait ended by one standing, in the order they stood: days from the day of the first
+    /// weighing to the day it stood (seen at the midnight after).
+    pub waits: Vec<i64>,
+    /// Waits ended by the household's going (it died out, merged or left) before one stood.
+    pub gone: u32,
+    /// Weighings of building one at which the keep held back its fuel: so that none could be
+    /// begun, and so that less could be built that session than the household's own fuel allowed.
+    pub not_begun: u64,
+    pub cut_short: u64,
+    /// The weighings so held back, by household.
+    pub held: BTreeMap<PermanentId, u64>,
+}
+
+impl OvenCount {
+    /// One weighing by a member of `household` on `day` of building a hearth tool toward its
+    /// need, with whether the keep held back its fuel (`kept`: units with the keep, `free`: units
+    /// with all the household holds, each to the most the session would build).
+    fn weighed(&mut self, household: PermanentId, day: i64, kept: f64, free: f64) {
+        self.waiting.entry(household).or_insert(day);
+        if free > kept + 1e-9 && free > 1e-6 {
+            if kept <= 1e-6 {
+                self.not_begun += 1;
+            } else {
+                self.cut_short += 1;
+            }
+            *self.held.entry(household).or_default() += 1;
+        }
+    }
+}
+
 /// What a gathering activity is expected to bring from each patch on one day, at equilibrium
 /// (see [`Land::typical_yields`]). Derived.
 #[derive(Debug, Default)]
@@ -930,6 +969,9 @@ pub struct Population {
     pub water_draws: WaterDraws,
     /// Meals by a fire lit for them (counters, not saved; ADR-0033 §1, amended 2026-12-16).
     pub hearths_lit: HearthsLit,
+    /// Households' waits for an oven and the keep holding back its fuel (counters, not saved;
+    /// `docs/briefs/cooking-fuel.md` §3.6 (a)'s count).
+    pub ovens: OvenCount,
     /// Each settlement's market (slice I).
     pub markets: Vec<crate::market::Market>,
     /// Every firm there has been, open and closed, in the order they were founded (slice J).
@@ -1812,6 +1854,43 @@ impl HearthBurn for HomeHearth<'_> {
 
     fn reserve_kg(&self, stores: &[f64], goods: &[GoodDef]) -> f64 {
         reserve_wood_kg(stores, goods, LEAN_FUEL_DAYS * self.meals_kcal())
+    }
+}
+
+/// What a household's hearth does now, by the bands [`Population::eat`] reads (ADR-0033 §1,
+/// amended 2026-12-16; `docs/briefs/cooking-fuel.md` §3.3): for the observer's words, read by no
+/// decision.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HearthNow {
+    /// Fuel held, kilograms of the first fuel by heat.
+    pub held_kg: f64,
+    /// A day's burning of the fire kept in, and the wood of its next day of meals (its reserve),
+    /// kilograms of the first fuel.
+    pub day_kg: f64,
+    pub reserve_kg: f64,
+    /// Whether the fire is lit only for meals: some fuel held, at or under the reserve, which is
+    /// under a day's burning. With fuel held and not so, the fire is kept in; with none, it is out.
+    pub lit: bool,
+}
+
+/// Household `h`'s hearth at `now`, from its stores as its hearth leaves them then (nothing kept
+/// back for seed, which is never eaten unmade).
+pub fn hearth_now(
+    h: &Household,
+    now: SimTime,
+    params: &PeopleParams,
+    goods: &[GoodDef],
+) -> HearthNow {
+    let members = h.members.len().max(1);
+    let stores = h.stores_by_hearth(now, goods, &home_hearth(params, members));
+    let held_kg = fuel_kg(&stores, goods);
+    let day_kg = LEAN_FUEL_DAYS * fuel_per_day(params, members, now.day_index());
+    let reserve_kg = home_hearth(params, members).reserve_kg(&stores, goods);
+    HearthNow {
+        held_kg,
+        day_kg,
+        reserve_kg,
+        lit: held_kg > 0.0 && held_kg < day_kg && held_kg <= reserve_kg && reserve_kg < day_kg,
     }
 }
 
@@ -6443,6 +6522,9 @@ impl Population {
         let capacity = facts.capacity;
         let ready_target = params.household.ready_food_days.max(1e-6);
         let processed_target = params.household.processed_food_days.max(1e-6);
+        // A hearth tool weighed toward the household's need, as units with the hearth's keep and
+        // with all it holds (the cooking-fuel brief's §3.6 (a) count): for the record only.
+        let oven_weighed: std::cell::Cell<Option<(f64, f64)>> = std::cell::Cell::new(None);
         let best_make = |def: usize,
                          _blocked: &[usize]|
          -> Result<MakeOption, (Reason, Option<usize>)> {
@@ -6698,6 +6780,18 @@ impl Population {
                 let with = |g: usize| have(g) + f.in_progress(g, out);
                 from_inputs = make::units_from_inputs(r, &with) + waiting;
             }
+            // Counted, not weighed: what the keep held back of a hearth tool's fuel, against all
+            // the household holds, each to the most the session would build.
+            if hearth_kept
+                && matches!(worth, MakeWorth::Tool { .. })
+                && make::in_use(goods, out, held_of(out)) < decide::MIN_TOOL
+                && make::hearth_tool(&catalog.recipes, goods, out)
+            {
+                let all = |g: usize| make::available(&stores, goods, g, reserve_ok, protected);
+                let most = wanted.min(make::units_in(r, f64::from(a.max_minutes), speed));
+                let free = (make::units_from_inputs(r, &all) + waiting).min(most);
+                oven_weighed.set(Some((from_inputs.min(most), free)));
+            }
             if from_inputs <= 1e-6 {
                 return Err((Reason::NoInputs, None));
             }
@@ -6885,6 +6979,9 @@ impl Population {
             &take,
             &visits,
         );
+        if let Some((kept, free)) = oven_weighed.get() {
+            self.ovens.weighed(hh_id, ctx.now.day_index(), kept, free);
+        }
         if ctx.approx.household_view {
             self.views.insert(hh_id, hh_view.kept());
         }
@@ -10651,7 +10748,73 @@ impl Population {
         self.look_over_storehouses(ctx);
     }
 
+    /// Ends the waits for a hearth tool (an oven in the core pack) of households now holding a
+    /// whole one, or now gone, as of `day` (the cooking-fuel brief's §3.6 (a) count; for the
+    /// record only).
+    fn ovens_day(&mut self, catalog: &crate::params::Catalog, day: i64) {
+        if self.ovens.waiting.is_empty() {
+            return;
+        }
+        let goods = &catalog.goods;
+        let tools: Vec<usize> = (0..goods.len())
+            .filter(|&g| make::hearth_tool(&catalog.recipes, goods, g))
+            .collect();
+        let waiting = std::mem::take(&mut self.ovens.waiting);
+        for (household, since) in waiting {
+            match self.household(household).filter(|x| !x.members.is_empty()) {
+                None => self.ovens.gone += 1,
+                Some(x) => {
+                    let stands = tools.iter().any(|&g| {
+                        make::in_use(goods, g, x.stores.get(g).copied().unwrap_or(0.0))
+                            >= decide::MIN_TOOL
+                    });
+                    if stands {
+                        // It stood on the day just ended.
+                        self.ovens.waits.push(day - 1 - since);
+                    } else {
+                        self.ovens.waiting.insert(household, since);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Living households that know how to build a hearth tool (an oven in the core pack), and
+    /// those holding a whole one now (the cooking-fuel brief's §3.6 (a) count).
+    pub fn ovens_now(&self, catalog: &crate::params::Catalog) -> (u32, u32) {
+        let goods = &catalog.goods;
+        let tools: Vec<usize> = (0..goods.len())
+            .filter(|&g| make::hearth_tool(&catalog.recipes, goods, g))
+            .collect();
+        let techniques: Vec<Option<usize>> = catalog
+            .recipes
+            .iter()
+            .filter(|r| r.outputs.first().is_some_and(|&(o, _)| tools.contains(&o)))
+            .map(|r| r.technique)
+            .collect();
+        let (mut knowing, mut standing) = (0, 0);
+        for (_, x) in self
+            .households
+            .iter()
+            .filter(|(_, x)| !x.members.is_empty())
+        {
+            if techniques
+                .iter()
+                .any(|t| t.is_none_or(|t| self.household_knows(&x.members, t)))
+            {
+                knowing += 1;
+            }
+            if tools.iter().any(|&g| {
+                make::in_use(goods, g, x.stores.get(g).copied().unwrap_or(0.0)) >= decide::MIN_TOOL
+            }) {
+                standing += 1;
+            }
+        }
+        (knowing, standing)
+    }
+
     pub fn on_day(&mut self, ctx: &mut Ctx) {
+        self.ovens_day(ctx.catalog, ctx.now.day_index());
         self.pay_for_work_given(ctx);
         self.close_travel_day(ctx);
         // What each money is worth to those who used it, afresh for the day (M10d slice EF).

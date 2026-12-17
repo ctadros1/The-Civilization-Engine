@@ -119,6 +119,13 @@ pub fn run(
         let flows = sim.people().flows();
         report_food(&sim, &flows_before, &flows, out)?;
         report_giving_up(&sim, civ_core::SimTime::from_minutes(start), out)?;
+        // Ovens and the hearth's keep since the run began (the cooking-fuel brief's §3.6 (a)
+        // count): reported, read by no decision.
+        writeln!(
+            out,
+            "  ovens and the keep (run so far): {}",
+            crate::dashboard::OvensSeen::of(&sim).words()
+        )?;
         flows_before = flows;
         let moved = sim.people().transfers.clone();
         report_moved(&sim, &moved_before, &moved, out)?;

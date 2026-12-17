@@ -1166,7 +1166,10 @@ table PersonInfo {
   suspicions: [string] (id: 58);
   // Their light, in words (wire 1.99, M10b slice DU): "Working by lamplight at home; their
   // household's fat lamp has tallow for 12 hours", "Their household holds a fat lamp, with tallow
-  // for 30 hours of light", or empty when it holds none.
+  // for 30 hours of light", or empty when it holds none. Since the cooking-fuel slice of
+  // 2026-12-17 (no wire change), its household's hearth comes first, as a sentence of its own:
+  // "Their household's fire is kept in, burning 1.3 kg of wood a day; its next day of meals takes
+  // 0.9 kg of wood", "... is lit only for meals: ...", or "... is out, with no wood; ...".
   light: string (id: 59);
   // Their care of other homes, in words (wire 1.104, M10c slice DZ): the sick of other homes they
   // were first to tend and what came of it, and the calls for carers their household stands in

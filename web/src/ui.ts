@@ -1718,11 +1718,18 @@ export function bindUi(store: Store, actions: Actions): void {
         ),
       );
     }
-    // Their light (wire 1.99, M10b slice DU): at work by lamplight, or the lamp their household
-    // holds and how long its fuel lasts.
+    // Their household's fire and their light, in the kernel's words: the hearth's fire kept in,
+    // lit only for meals or out, and the wood of its next day of meals (the cooking-fuel brief
+    // §10, item 7, in the same field, no wire change); then at work by lamplight, or the lamp
+    // their household holds and how long its fuel lasts (wire 1.99, M10b slice DU).
     if (p.alive && p.light) {
       nodes.push(
-        el("div", { className: "light" }, el("h4", { text: "Light" }), el("p", { text: `${p.light}.` })),
+        el(
+          "div",
+          { className: "light" },
+          el("h4", { text: "Fire and light" }),
+          el("p", { text: `${p.light}.` }),
+        ),
       );
     }
     // Their care of other homes (wire 1.104, M10c slice DZ): the sick they were first to tend and

@@ -1905,7 +1905,14 @@ pub fn person_response(sim: &Sim, id: u64, decisions: u32) -> Result<Vec<u8>, Qu
         args.errand = Some(fbb.create_string(&super::markets::errand_words(sim, p.household)));
         args.seen_away = Some(fbb.create_string(&seen_away_words(sim, p.id)));
         args.water = Some(fbb.create_string(&super::water::water_words(sim, p.household)));
-        args.light = Some(fbb.create_string(&light_words(sim, p.id)));
+        // The hearth's fire, then any lamp or main's light, in the one text field (no wire
+        // change; `docs/briefs/cooking-fuel.md` §10, item 7).
+        let light = [hearth_words(sim, p.household), light_words(sim, p.id)]
+            .into_iter()
+            .filter(|w| !w.is_empty())
+            .collect::<Vec<_>>()
+            .join(". ");
+        args.light = Some(fbb.create_string(&light));
         args.care = Some(fbb.create_string(&super::sickness::care_words(sim, p.id)));
         args.teaching = Some(fbb.create_string(&teaching_words(sim, p.id)));
         args.letters = Some(fbb.create_string(&letters_words(sim, p.id)));
@@ -2072,6 +2079,44 @@ pub fn teaching_words(sim: &Sim, id: PermanentId) -> String {
         ));
     }
     said.join("; ")
+}
+
+/// Household `household`'s hearth, in words (ADR-0033 §1, amended 2026-12-16;
+/// `docs/briefs/cooking-fuel.md` §10, item 7): its fire kept in, at a day's burning, or lit only
+/// for meals, or out, and the wood of its next day of meals. Empty for no household.
+pub fn hearth_words(sim: &Sim, household: PermanentId) -> String {
+    let Some(x) = sim
+        .people()
+        .household(household)
+        .filter(|x| !x.members.is_empty())
+    else {
+        return String::new();
+    };
+    let h = civ_agents::population::hearth_now(
+        x,
+        sim.now(),
+        &sim.rules().people,
+        &sim.rules().catalog.goods,
+    );
+    let meals = if h.reserve_kg < 0.05 {
+        "its next day of meals needs no fire".to_owned()
+    } else {
+        format!("its next day of meals takes {:.1} kg of wood", h.reserve_kg)
+    };
+    if h.held_kg <= 0.0 {
+        "Their household's fire is out: it holds no wood to cook on".to_owned()
+    } else if h.lit {
+        format!(
+            "Their household's fire is lit only for meals: its {:.1} kg of wood is no more than \
+             its next day of meals takes, {:.1} kg",
+            h.held_kg, h.reserve_kg
+        )
+    } else {
+        format!(
+            "Their household's fire is kept in, burning {:.1} kg of wood a day; {meals}",
+            h.day_kg
+        )
+    }
 }
 
 /// Person `id`'s light, in words (wire 1.99, M10b slice DU): at work by lamplight now, or the

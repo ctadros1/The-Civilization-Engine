@@ -207,6 +207,9 @@ pub struct WorldRun {
     /// Meals eaten by a hearth lit only for them over the run (ADR-0033 §1, amended 2026-12-16):
     /// reported, never graded.
     pub hearths: HearthsSeen,
+    /// Its ovens and the hearth's keep over the run (`docs/briefs/cooking-fuel.md` §3.6 (a)):
+    /// reported, never graded.
+    pub ovens: OvensSeen,
     /// What households that gave up did over the run (plan §8 29, fifth item): reported, never
     /// graded.
     pub giving_up: GivingUpSeen,
@@ -1609,6 +1612,112 @@ impl HearthsSeen {
     }
 }
 
+/// A world's ovens and the hearth's keep over a run (`docs/briefs/cooking-fuel.md` §3.6 (a)'s
+/// count, §7): households that know how to build one and ovens standing at the end; each
+/// household's days from its first weighing of building one to its oven standing, those still
+/// waiting and those whose household went first; and the weighings at which the keep held back
+/// its wood. Reported, never graded, read by no decision; counted afresh after a load.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct OvensSeen {
+    pub knowing: u32,
+    pub standing: u32,
+    /// Days each ended wait took, in the order the ovens stood.
+    pub waits: Vec<i64>,
+    /// Days each wait still open at the end has run, longest first.
+    pub open: Vec<i64>,
+    pub gone: u32,
+    /// Weighings the keep held back: none could be begun, or less built than the wood held
+    /// allowed.
+    pub not_begun: u64,
+    pub cut_short: u64,
+    /// Households so held back at least once, and the most weighings held back at one.
+    pub held_households: u32,
+    pub most_held: u64,
+}
+
+impl OvensSeen {
+    /// The ovens of `sim` as they stand, and its count since its counters began.
+    pub fn of(sim: &Sim) -> OvensSeen {
+        let pop = sim.people();
+        let (knowing, standing) = pop.ovens_now(&sim.rules().catalog);
+        let c = &pop.ovens;
+        let today = sim.now().day_index();
+        let mut open: Vec<i64> = c.waiting.values().map(|&d| today - d).collect();
+        open.sort_unstable_by(|a, b| b.cmp(a));
+        OvensSeen {
+            knowing,
+            standing,
+            waits: c.waits.clone(),
+            open,
+            gone: c.gone,
+            not_begun: c.not_begun,
+            cut_short: c.cut_short,
+            held_households: c.held.len() as u32,
+            most_held: c.held.values().copied().max().unwrap_or(0),
+        }
+    }
+
+    /// In words: "12 households know how to build an oven, 5 ovens standing; 5 waits ended with
+    /// an oven standing (median 40 days, longest 300), 7 open (longest 1100 days), 1 ended with its
+    /// household gone; the keep held back an oven's wood at 3400 weighings (1200 not begun, 2200
+    /// cut short) by 9 households, at most 800 at one".
+    pub fn words(&self) -> String {
+        let plural =
+            |n: u64, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+        let mut parts = vec![format!(
+            "{} how to build an oven, {} standing",
+            plural(
+                u64::from(self.knowing),
+                "household knows",
+                "households know"
+            ),
+            plural(u64::from(self.standing), "oven", "ovens"),
+        )];
+        let mut waits = Vec::new();
+        if !self.waits.is_empty() {
+            let mut sorted = self.waits.clone();
+            sorted.sort_unstable();
+            waits.push(format!(
+                "{} with an oven standing (median {} days, longest {})",
+                plural(sorted.len() as u64, "wait ended", "waits ended"),
+                sorted[(sorted.len() - 1) / 2],
+                sorted[sorted.len() - 1]
+            ));
+        }
+        if let Some(&longest) = self.open.first() {
+            waits.push(format!(
+                "{} (longest {longest} days)",
+                plural(self.open.len() as u64, "wait open", "waits open"),
+            ));
+        }
+        if self.gone > 0 {
+            waits.push(format!(
+                "{} with its household gone",
+                plural(u64::from(self.gone), "wait ended", "waits ended"),
+            ));
+        }
+        if waits.is_empty() {
+            waits.push("no household weighed building one".to_owned());
+        }
+        parts.push(waits.join(", "));
+        let held = self.not_begun + self.cut_short;
+        parts.push(if held == 0 {
+            "the keep held back no oven's wood".to_owned()
+        } else {
+            format!(
+                "the keep held back an oven's wood at {} ({} not begun, {} cut short) by {}, at \
+                 most {} at one",
+                plural(held, "weighing", "weighings"),
+                self.not_begun,
+                self.cut_short,
+                plural(u64::from(self.held_households), "household", "households"),
+                self.most_held
+            )
+        });
+        parts.join("; ")
+    }
+}
+
 /// A world's land at the end of a run (M8c slice CX, ADR-0030 §7), by research 10-08 §1.1's
 /// quantities with their denominators: each settlement's residents against its footprint (the
 /// least rectangle about every plot of its households, streets and open ground within) and
@@ -2263,6 +2372,7 @@ fn live(sim: &mut Sim, options: DashboardOptions, saves: Option<&Path>, world: &
     world.land = LandSeen::of(sim);
     world.margins = MarginsSeen::of(sim);
     world.hearths = HearthsSeen::of(sim);
+    world.ovens = OvensSeen::of(sim);
     let name = |id| {
         sim.land()
             .settlements
@@ -2331,6 +2441,7 @@ pub fn grade(worlds: &[WorldRun], years: u32) -> Vec<Row> {
         margins(worlds),
         cut_off(worlds),
         hearths(worlds),
+        ovens(worlds),
     ]
 }
 
@@ -2415,6 +2526,30 @@ fn hearths(worlds: &[WorldRun]) -> Row {
     let parts: Vec<String> = worlds
         .iter()
         .map(|w| format!("world {}: {}", w.seed, w.hearths.words()))
+        .collect();
+    let text = if parts.is_empty() {
+        "no world was lived".to_owned()
+    } else {
+        format!("reported, not graded: {}", parts.join("; "))
+    };
+    row.graded(Grade::Gray, text)
+}
+
+/// Ovens and the hearth's keep, each world (`docs/briefs/cooking-fuel.md` §3.6 (a)'s count): who
+/// knows how to build one, ovens standing, the days from a household's first weighing to its oven
+/// standing, and how often the keep held back its wood. Reported, never graded.
+fn ovens(worlds: &[WorldRun]) -> Row {
+    let row = Row::new(
+        "Ovens and the keep",
+        "households knowing how to build an oven, ovens standing, the days from a household's \
+         first weighing of building one to its oven standing, and the weighings at which the \
+         hearth's keep held back its wood",
+        "reported",
+    )
+    .source("docs/briefs/cooking-fuel.md §3.6 (a), §7; research 08-23 §6, 11-13 §1.2");
+    let parts: Vec<String> = worlds
+        .iter()
+        .map(|w| format!("world {}: {}", w.seed, w.ovens.words()))
         .collect();
     let text = if parts.is_empty() {
         "no world was lived".to_owned()
@@ -4068,6 +4203,38 @@ mod tests {
     }
 
     #[test]
+    fn the_ovens_row_reports_waits_and_the_keep_and_is_never_graded() {
+        let mut worlds = vec![world(1, &[40]), world(2, &[40])];
+        worlds[0].ovens = OvensSeen {
+            knowing: 12,
+            standing: 5,
+            waits: vec![300, 12, 40, 9, 55],
+            open: vec![1100, 20],
+            gone: 1,
+            not_begun: 1200,
+            cut_short: 2200,
+            held_households: 9,
+            most_held: 800,
+        };
+        worlds[1].ovens = OvensSeen {
+            knowing: 1,
+            ..OvensSeen::default()
+        };
+        let row = ovens(&worlds);
+        assert_eq!(row.grade, Grade::Gray);
+        assert_eq!(
+            row.text,
+            "reported, not graded: world 1: 12 households know how to build an oven, 5 ovens \
+             standing; 5 waits ended with an oven standing (median 40 days, longest 300), 2 waits \
+             open (longest 1100 days), 1 wait ended with its household gone; the keep held back \
+             an oven's wood at 3400 weighings (1200 not begun, 2200 cut short) by 9 households, \
+             at most 800 at one; world 2: 1 household knows how to build an oven, 0 ovens \
+             standing; no household weighed building one; the keep held back no oven's wood"
+        );
+        assert_eq!(ovens(&[]).text, "no world was lived");
+    }
+
+    #[test]
     fn the_land_row_reports_densities_ground_paid_for_plans_and_reckoned_worth() {
         // M8c slice CX (ADR-0030 §7): reported, never graded; grey with nothing to say.
         assert_eq!(land(&[world(1, &[30])]).grade, Grade::Gray);
@@ -4431,6 +4598,7 @@ mod tests {
             "Vital rates",
             "Cut off by water",
             "Hearths lit for meals",
+            "Ovens and the keep",
         ] {
             assert!(grey.contains(&name), "{name} grey: {grey:?}");
         }
@@ -4452,10 +4620,10 @@ mod tests {
         };
         // Only population and the accounts are graded, both worlds keep their bands and no
         // settlement's accounts failed: a pass, but no grey row counts as one (the Cut off by
-        // water and Hearths lit for meals rows, reported and never graded, the twenty-second
-        // and twenty-third).
+        // water, Hearths lit for meals and Ovens and the keep rows, reported and never graded,
+        // the twenty-second to the twenty-fourth).
         assert!(dashboard.passed());
-        assert_eq!(dashboard.summary(), "2 passed, 23 not yet applicable");
+        assert_eq!(dashboard.summary(), "2 passed, 24 not yet applicable");
     }
 
     #[test]

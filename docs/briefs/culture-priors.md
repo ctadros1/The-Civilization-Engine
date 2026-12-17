@@ -1,7 +1,11 @@
 # Brief: culture priors for founding groups
 
-Status: **proposed** (2026-12-04), the owner's choice. Written by Claude under standing owner
-authority for plan §8 34, tenth item. Plan §2 (core loop 1) promises "founding groups (count,
+Status: **built as a candidate, held until measured** (2026-12-17, branch
+`claude/culture-priors`; §6 below). Proposed 2026-12-04; the owner approved optional culture
+priors as an isolated implementation candidate on 2026-12-10 (plan §9, "The owner's decisions on
+the review of 2026-12-10", item 10: "overlapping initial distributions that change through life
+and contact, never permanent group traits or biological differences"). Written by Claude under
+standing owner authority for plan §8 34, tenth item. Plan §2 (core loop 1) promises "founding groups (count,
 size, culture priors)"; no ADR, brief or §9 entry says what culture priors are. It would add a
 content kind, wire and saved fields, and amend ADR-0018 §6, so nothing is built until the owner
 chooses. Knowledge and skills are left to `start-technology.md`, which it sits beside.
@@ -134,3 +138,86 @@ Techniques and skills per group (`start-technology.md` §5 defers them); persona
 children first, 06-07 §1.1); crops, diet, fertility and other profile numbers ((b)); values
 passing between adults (ADR-0016 §4 draws them at birth); families or agitators the observer sends
 with a culture; a culture as a stored, drifting entity (plan §9, M5b design (7)).
+
+## 6. Built as a candidate (2026-12-17), held until measured
+
+Option (a), the smallest slice within the owner's item 10 (optional culture priors for founding
+groups, as overlapping initial distributions that change through life and contact, never
+permanent group traits or biological differences; default worlds unchanged; current schema
+versions and explicit migrations; a save needing missing content refused with a clear
+explanation, never given a default culture in silence). Branch `claude/culture-priors` from
+`claude/start-technology` `5493258d`.
+
+- **Content** (API 245): `kind = "culture"` (`civ-content/src/culture.rs`), with `[values]`,
+  `[norms]` and `[ideologies]` tables; `content/README.md` documents it. Core ships
+  `core:culture/households_first`: autonomy +0.4, `gathering_binds` −0.5 and `own_say` one founder
+  in four, each at half its spread (authoring priors, a claim about no people).
+- **Kernel:** `civ_agents::culture::Prior` (offsets by catalog index, and founder shares);
+  `NewWorld.cultures` (one per group, the first band's first; empty entries and none past the end
+  are groups as before) and `WorldMeta.cultures` (settlement and culture per group given one);
+  `SimError::UnknownCulture` and `TooManyCultures` before any work begins. After founding, each
+  group's founders (records of origin `Founder` whose first stay is its settlement) are put in
+  `Population::founding_priors`; `ensure_values`, `ensure_norm_state` and `take_ideology_starts`
+  draw them under it (the value's or endorsement's mean moved, so parents are standardised about
+  the moved mean too and a founding child takes the same offset; the ideology's founder share
+  replaced for founders with no parents among them), each by the same key as before, so a world
+  with a culture has the same people with shifted holdings. The first midnight clears it: nothing
+  after founding reads a culture. Those born later, and families the observer sends, draw about
+  the content's means as always (a child of two founders under +0.4 takes +0.2 at heritability
+  0.5). Personality, skills, knowledge, goods, buildings, expectations, thresholds and the
+  objection to taking are never moved.
+- **Saves** (schema 231, a placeholder to renumber at integration): `Meta.cultures` (id 15,
+  `FoundingCulture` of settlement and culture id), written only when a group was given one; 230
+  and earlier load as worlds without one; 226 to 229 still refused as claimed elsewhere. On load,
+  founders still to draw (id above the ideologies' `seen` mark: the world saved before its first
+  midnight) are given their group's prior again, so they draw as an unbroken run's; after it,
+  nothing is. A save naming a culture the loaded content lacks is refused
+  (`LoadError::Incompatible`, naming it and why), and the save browser marks it incompatible.
+- **Host:** `civ-host new|run --cultures a,b` (`,core:culture/households_first` for the second
+  group alone); `run` says whose founders were drawn under which.
+- **ADR-0018 §6** amended as §4 proposed, without the tradition, marked as the candidate's.
+
+Decided by Claude under standing owner authority (2026-12-17):
+
+1. **Values, norm endorsements and ideology shares only; the tradition is left out.** Reason: the
+   smallest faithful slice; a band's way of building is a settlement's saved state that its
+   builders read for years (`founding_ways`), the nearest thing here to a group trait, and wants
+   its own measurement before a culture moves it.
+2. **An offset may move a mean by at most half its spread** (§4 said the whole spread). Reason:
+   item 10's "overlapping", and 04-03 §3.3: two groups under opposite priors then differ by at
+   most one spread, and §4's own figures all sit at half.
+3. **A share must lie in (0, 1), differ from the ideology's `founders`, and stay within half the
+   spread of holding it (`sqrt(p (1 - p))`) of it.** Reason: the same bound for a share as for a
+   mean, and every group's founders may both bring an ideology and not, so none holds or lacks it
+   as a group.
+4. **The prior is held only until the founders draw, and let go on the first midnight; never
+   saved in the population** (§4 kept `Population::founding_cultures` for the world's life).
+   Reason: item 10's "never permanent group traits"; the save keeps which group was created
+   under which culture in `meta` only, to give it back to founders who have still to draw.
+5. **A save whose culture the content lacks is refused** (§4 said it would draw what is left with
+   the profile's). Reason: item 10's words govern, as the start's decision 1.
+6. **Schema 231, not 222.** Reason: 222 to 230 are taken or claimed (230 by the start, which this
+   build reads); only `meta` changes, so 230 and 231 share the 225 people-and-land decoder.
+7. **The core culture is named for what it shifts (`households_first`), not a people or region
+   (`upland_folk`).** Reason: a regional name reads as a temperament (11-02 §3, §5.1) and as a
+   claim about real people; its numbers are §4's.
+8. **The validator also refuses an offset of 0, a share equal to the ideology's own and a culture
+   naming nothing.** Reason: each would be silently without effect.
+9. **The wire, the Create dialog's select per group, the settlement page's "Founded by" and the
+   dashboard measure are left for a later slice.** Reason: they change nothing about what a prior
+   does; while the candidate is held it is created and measured with `civ-host`, and an observer
+   loading a culture world's save runs it correctly but does not yet name the culture.
+
+**Measured so far:** with no culture, `bench_village --digest` on village500, three400 and ten60
+leaves every section as base `5493258d`'s but `meta` and `content`, which carry the content
+fingerprint (the new culture file and API 245). Seed 3, two groups, the second under
+`households_first`, one minute past the first midnight: every section but values, norms and
+ideologies is as the default world's; the second group's 40 founders hold autonomy at a mean
+0.302 against the first group's 0.083, every founder's value exactly the default draw moved by
+0.4, and 8 more of them hold `own_say`, none fewer; the two groups' autonomy overlaps. **Not yet
+measured:** §4's fifty-year run on the dashboard's five valleys (values among founders and the
+born, `own_say` holders, laws, the Neighbours row) and gate100k's digest. **Left for a later
+slice:** the tradition (decision 1), the wire (`NewWorld.cultures`, `Welcome.cultures`,
+`SettlementBrief.founding_culture`), the dialog and settlement page with their unit and browser
+tests; §5's exclusions stand.
+

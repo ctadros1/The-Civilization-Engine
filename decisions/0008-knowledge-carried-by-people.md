@@ -85,6 +85,13 @@ Reports read: 07-01 (invention), 07-02 (diffusion and loss), 07-03 (the graph), 
 - The people profile's `[knowledge]` table gives the share of grown founders who know each
   technique. A band with a share above zero always brings at least one knower. Families sent by
   the observer draw the same way.
+- *Amended 2026-12-17 (a candidate held until measured; brief `docs/briefs/start-technology.md`,
+  the owner's decisions of 2026-12-10, item 10):* the people profile's `[knowledge]` table, and the
+  start a world is created with (a content kind adding techniques and skill ranges), give the
+  share of grown founders who know each technique. A start is a set people carry, never an era: it
+  gates nothing and gives no goods but the movable tools known work needs, and no building, field
+  or institution. A save names its start (schema 230), and one whose start the content lacks is
+  refused.
 - Skills stay one per domain (ADR-0006 §2): knowing is a gate, skill is how well. Per-technique
   proficiency (07-02 §5.1) is left for later.
 

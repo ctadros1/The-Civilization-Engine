@@ -1,0 +1,29 @@
+# A culture prior for a founding group (the owner's decisions of 2026-12-10, item 10; brief
+# docs/briefs/culture-priors.md, option (a), built as a candidate held until measured). It is how
+# this group's founders are drawn, never a trait of the group or of anyone in it: each founder still
+# draws by their own key, about a mean moved by at most half the spread within a group, so groups
+# always overlap (research 04-03 §3.3: more variation within populations than between). Those born
+# later draw about the content's own priors, pulled toward their parents' (04-03 §5.2: do not
+# inherit an identifier), and life and contact move what anyone holds as they always do. It gives
+# no goods, skills, knowledge, buildings or abilities, and no biological difference (04-03 §2.3).
+# It names what it shifts and is a claim about no real people. Every number is an authoring prior
+# (no report gives how far founding groups' values, endorsements or ideologies differ), chosen to
+# be visible: each at half its spread, the most a culture may move.
+kind = "culture"
+id = "core:culture/households_first"
+name = "Households first"
+description = "Its founders tend to hold a household's say over what is its own a little dearer, doubt a little more that the gathering binds everyone, and more of them bring the creed that each household answers for its own."
+
+# A value's mean before it is squashed into -1 to 1 (its spread is 0.8; half of it at most).
+[values]
+"core:value/autonomy" = 0.4
+
+# A norm's endorsement mean in log-odds (its spread is 1.0; half of it at most). Never what
+# founders believe others do, nor anyone's threshold: those are learned (06-05 §1.7, §5.4).
+[norms]
+"core:norm/gathering_binds" = -0.5
+
+# The share of founders with no parents among them who bring an ideology (the content's is one in
+# ten; at most half the spread of holding it, 0.15, away).
+[ideologies]
+"core:ideology/own_say" = 0.25

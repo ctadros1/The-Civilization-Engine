@@ -18,6 +18,10 @@ impl Population {
             return;
         };
         let (mother, father) = (p.mother, p.father);
+        // A founder of a group created under a culture prior draws about its mean (brief
+        // `culture-priors.md`); everyone else, and every founder of a world without one, about
+        // the content's.
+        let prior = self.founding_prior(id).cloned();
         for (k, def) in ctx.catalog.values.iter().enumerate() {
             let k = k as u16;
             if self.values.get(id, k).is_some() {
@@ -25,7 +29,13 @@ impl Population {
             }
             let held = |q: Option<PermanentId>| q.and_then(|q| self.values.get(q, k));
             let mut rng = Rng64::from_key(&[ctx.seed, PURPOSE_VALUE, id.get(), id_key(&def.id)]);
-            let v = draw(held(mother), held(father), def, &mut rng);
+            let shifted = prior.as_ref().and_then(|x| x.value(k, def));
+            let v = draw(
+                held(mother),
+                held(father),
+                shifted.as_ref().unwrap_or(def),
+                &mut rng,
+            );
             self.values.insert(Held {
                 holder: id,
                 value: k,
@@ -47,6 +57,41 @@ impl Population {
         for id in ids {
             self.ensure_values(ctx, id);
         }
+    }
+
+    /// The culture prior `id` was founded under, while its founders have still to draw (brief
+    /// `culture-priors.md`): none for anyone else, and none once the world's first midnight has
+    /// passed.
+    pub(super) fn founding_prior(&self, id: PermanentId) -> Option<&crate::culture::Prior> {
+        self.founding_priors
+            .iter()
+            .find(|f| f.founders.binary_search(&id).is_ok())
+            .map(|f| &f.prior)
+    }
+
+    /// Founders of `settlement` draw what they hold under `prior` (brief `culture-priors.md`):
+    /// those who came with its founding group and have not drawn yet. Nothing is kept once they
+    /// have; a world loaded before its first midnight gives each group's prior again.
+    pub fn give_founding_prior(&mut self, settlement: PermanentId, prior: crate::culture::Prior) {
+        let seen = self.ideologies.seen;
+        let founders: Vec<PermanentId> = self
+            .records
+            .values()
+            .filter(|r| {
+                r.origin == crate::history::Origin::Founder
+                    && r.id.get() > seen
+                    && r.residence.first().and_then(|s| s.settlement) == Some(settlement)
+            })
+            .map(|r| r.id)
+            .collect();
+        if founders.is_empty() {
+            return;
+        }
+        self.founding_priors.push(crate::culture::FoundingPrior {
+            settlement,
+            founders,
+            prior,
+        });
     }
 
     /// Midnight: anyone who holds no value or norm content names yet (the founders on the first

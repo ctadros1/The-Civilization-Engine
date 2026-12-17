@@ -47,6 +47,7 @@ fn village(kg: f64) -> Scene {
             neighbours: Vec::new(),
             neighbours_known: false,
             start_id: String::new(),
+            cultures: Vec::new(),
             regime_id: String::new(),
         },
         content(),

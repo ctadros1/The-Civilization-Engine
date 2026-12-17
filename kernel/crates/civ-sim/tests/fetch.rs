@@ -41,6 +41,7 @@ fn world(seed: u64, band: u32, neighbours: &[u32]) -> Sim {
             neighbours: neighbours.to_vec(),
             neighbours_known: true,
             start_id: String::new(),
+            cultures: Vec::new(),
             regime_id: String::new(),
         },
         content(),

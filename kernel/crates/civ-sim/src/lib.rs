@@ -117,6 +117,10 @@ pub struct NewWorld {
     /// Content id of the start: techniques founders bring besides the people profile's (brief
     /// `start-technology.md`); empty means the profile's alone, a world as it was before starts.
     pub start_id: String,
+    /// Content id of each founding group's culture prior, the first band's first (brief
+    /// `culture-priors.md`): how that group's founders are drawn. An empty entry, or none past the
+    /// list's end, means the content's own priors, a group as it was before cultures.
+    pub cultures: Vec<String>,
 }
 
 /// Who and what a world is. Fixed when the world is created.
@@ -143,6 +147,10 @@ pub struct WorldMeta {
     /// Content id of the start the world was created with (brief `start-technology.md`), fixed
     /// when it is created; empty for a world whose founders brought the people profile's alone.
     pub start_id: String,
+    /// Each founding group created under a culture prior (brief `culture-priors.md`): the
+    /// settlement it founded and the culture's content id, in founding order. Provenance and the
+    /// founders' first draws only; empty for a world whose groups drew as the content does.
+    pub cultures: Vec<(civ_core::PermanentId, String)>,
 }
 
 impl WorldMeta {
@@ -302,6 +310,10 @@ pub enum SimError {
     UnknownRegime(String),
     /// The content has no start with this id (brief `start-technology.md`).
     UnknownStart(String),
+    /// The content has no culture with this id (brief `culture-priors.md`).
+    UnknownCulture(String),
+    /// More cultures were named than the world has founding groups.
+    TooManyCultures { cultures: usize, groups: usize },
     /// A world is made with at most [`civ_agents::MAX_FOUNDING_GROUPS`] founding groups.
     TooManyGroups(usize),
     /// A founding band must have between the people profile's smallest and largest size.
@@ -329,6 +341,13 @@ impl fmt::Display for SimError {
             SimError::UnknownStart(id) => {
                 write!(f, "there is no start `{id}` in the loaded content")
             }
+            SimError::UnknownCulture(id) => {
+                write!(f, "there is no culture `{id}` in the loaded content")
+            }
+            SimError::TooManyCultures { cultures, groups } => write!(
+                f,
+                "{cultures} cultures were named for {groups} founding groups (at most one each)"
+            ),
             SimError::TooManyGroups(n) => write!(
                 f,
                 "{n} founding groups is too many (at most {})",
@@ -523,6 +542,25 @@ impl Sim {
                     .ok_or_else(|| SimError::UnknownStart(id.to_owned()))?,
             ),
         };
+        // So is a culture it does not have, or more than there are groups (brief
+        // `culture-priors.md`).
+        if request.cultures.len() > groups {
+            return Err(SimError::TooManyCultures {
+                cultures: request.cultures.len(),
+                groups,
+            });
+        }
+        let mut cultures = Vec::with_capacity(request.cultures.len());
+        for id in &request.cultures {
+            cultures.push(match id.as_str() {
+                "" => None,
+                id => Some(
+                    content
+                        .culture(id)
+                        .ok_or_else(|| SimError::UnknownCulture(id.to_owned()))?,
+                ),
+            });
+        }
         let generate = GenerateRequest {
             seed: request.seed,
             width_cells: request.size_cells,
@@ -569,6 +607,7 @@ impl Sim {
                 .collect(),
             regime_id,
             start_id: start.map(|s| s.id.clone()).unwrap_or_default(),
+            cultures: Vec::new(),
         };
         let tiebreak_seed = civ_core::rng::key(&[
             request.seed,
@@ -605,6 +644,7 @@ impl Sim {
         // Groups that find no room apart are left out, the last listed first, and the problem
         // kept to tell.
         let mut placed = sizes.len();
+        let mut settled = Vec::new();
         while placed > 0 {
             match sim.found_bands(&sizes[..placed]) {
                 Ok(founded) if founded.len() == sizes.len() => {
@@ -612,6 +652,7 @@ impl Sim {
                         let day = sim.now().day_index();
                         sim.people.know_each_other(&founded, day);
                     }
+                    settled = founded;
                     break;
                 }
                 Ok(founded) => {
@@ -624,6 +665,7 @@ impl Sim {
                         founded.len(),
                         sizes.len()
                     ));
+                    settled = founded;
                     break;
                 }
                 Err(why) if placed == 1 => {
@@ -631,6 +673,18 @@ impl Sim {
                     break;
                 }
                 Err(_) => placed -= 1,
+            }
+        }
+        // Each group founded under a culture prior: its founders draw under it on the first
+        // midnight, and the world records which group that was (brief `culture-priors.md`). A
+        // group that found no room takes its culture with it.
+        for (group, culture) in settled.iter().zip(&cultures) {
+            if let Some(culture) = culture {
+                sim.people
+                    .give_founding_prior(group.settlement, culture.prior.clone());
+                sim.meta
+                    .cultures
+                    .push((group.settlement, culture.id.clone()));
             }
         }
         // Deposits are laid down once, after the band arrives so its founding draws are as they

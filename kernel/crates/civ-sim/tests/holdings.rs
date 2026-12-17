@@ -40,6 +40,7 @@ fn two_villages(seed: u64, band: u32) -> Sim {
             neighbours: vec![band],
             neighbours_known: false,
             start_id: String::new(),
+            cultures: Vec::new(),
             regime_id: String::new(),
         },
         content(),

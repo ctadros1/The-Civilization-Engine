@@ -13,6 +13,13 @@ table Param {
   value: double (id: 1);
 }
 
+// Schema 231 (brief `culture-priors.md`): a founding group created under a culture prior, by the
+// settlement it founded and the culture's content id.
+table FoundingCulture {
+  settlement: ulong (id: 0);
+  culture_id: string (id: 1);
+}
+
 table Meta {
   world_name: string (id: 0);
   seed: ulong (id: 1);
@@ -36,6 +43,11 @@ table Meta {
   // whose founders brought the people profile's techniques alone; a save naming a start the loaded
   // content does not have is refused.
   start_id: string (id: 14);
+  // Schema 231 (brief `culture-priors.md`): each founding group created under a culture prior,
+  // written only when one was. Absent in older saves and in worlds made without one, whose groups
+  // drew as the content does; a save naming a culture the loaded content does not have is
+  // refused.
+  cultures: [FoundingCulture] (id: 15);
 }
 
 // Section "clock": simulation time and the scheduler's state.

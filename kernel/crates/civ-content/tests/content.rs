@@ -76,7 +76,7 @@ id = "core"
 name = "Core"
 version = "0.1.0"
 content_schema = 1
-kernel_content_api = 244
+kernel_content_api = 245
 "#;
 
 /// Writes a pack named `core` containing exactly the given files and loads it.
@@ -4740,4 +4740,186 @@ fn a_start_adds_techniques_and_the_validator_refuses_what_it_may_not_give() {
                 .collect::<Vec<_>>()
         );
     }
+}
+
+#[test]
+fn a_culture_shifts_founders_priors_and_the_validator_keeps_groups_overlapping() {
+    // Content API 245 (the owner's decisions of 2026-12-10, item 10; brief
+    // `docs/briefs/culture-priors.md`): the core culture compiles, by catalog index.
+    let preset = real_preset();
+    let culture = real("culture/households_first.toml");
+    let with = |body: &str| -> Vec<(&'static str, String)> {
+        vec![
+            ("worldgen/river_valley.toml", preset.clone()),
+            ("value/security.toml", real("value/security.toml")),
+            ("value/autonomy.toml", real("value/autonomy.toml")),
+            ("value/reciprocity.toml", real("value/reciprocity.toml")),
+            (
+                "norm/gathering_binds.toml",
+                real("norm/gathering_binds.toml"),
+            ),
+            ("ideology/own_say.toml", real("ideology/own_say.toml")),
+            ("culture/households_first.toml", body.to_owned()),
+        ]
+    };
+    let load = |files: &[(&'static str, String)]| {
+        let refs: Vec<(&str, &str)> = files.iter().map(|(p, b)| (*p, b.as_str())).collect();
+        load_fixture(&refs)
+    };
+    let content = registry(load(&with(&culture)));
+    let def = content
+        .culture("core:culture/households_first")
+        .expect("the core culture");
+    let index = |ids: Vec<&str>, id: &str| ids.iter().position(|x| *x == id).expect(id) as u16;
+    let values: Vec<&str> = content
+        .catalog
+        .values
+        .iter()
+        .map(|v| v.id.as_str())
+        .collect();
+    let norms: Vec<&str> = content
+        .catalog
+        .norms
+        .iter()
+        .map(|n| n.id.as_str())
+        .collect();
+    let ideas: Vec<&str> = content
+        .catalog
+        .ideologies
+        .iter()
+        .map(|i| i.id.as_str())
+        .collect();
+    assert_eq!(
+        def.prior.values,
+        vec![(index(values, "core:value/autonomy"), 0.4)]
+    );
+    assert_eq!(
+        def.prior.norms,
+        vec![(index(norms, "core:norm/gathering_binds"), -0.5)]
+    );
+    assert_eq!(
+        def.prior.ideologies,
+        vec![(index(ideas, "core:ideology/own_say"), 0.25)]
+    );
+    // A culture is not needed: content without one has none, and the catalog is unchanged.
+    let mut without = with(&culture);
+    without.pop();
+    let without = registry(load(&without));
+    assert!(without.cultures.is_empty());
+    assert_eq!(without.catalog.values, content.catalog.values);
+    assert_eq!(without.people, content.people);
+
+    for (body, code, needle) in [
+        (
+            culture.replace("core:value/autonomy", "core:value/valour"),
+            "E2006",
+            "`values` refers to `core:value/valour`",
+        ),
+        (
+            culture.replace("core:norm/gathering_binds", "core:norm/obedience"),
+            "E2006",
+            "`norms` refers to `core:norm/obedience`",
+        ),
+        (
+            culture.replace("core:ideology/own_say", "core:ideology/destiny"),
+            "E2006",
+            "`ideologies` refers to `core:ideology/destiny`",
+        ),
+        // Beyond half a spread: groups would differ more than people within one.
+        (
+            culture.replace(
+                "\"core:value/autonomy\" = 0.4",
+                "\"core:value/autonomy\" = 0.41",
+            ),
+            "E3001",
+            "beyond half its spread",
+        ),
+        (
+            culture.replace(
+                "\"core:norm/gathering_binds\" = -0.5",
+                "\"core:norm/gathering_binds\" = -0.6",
+            ),
+            "E3001",
+            "beyond half its endorsement's spread",
+        ),
+        (
+            culture.replace(
+                "\"core:ideology/own_say\" = 0.25",
+                "\"core:ideology/own_say\" = 0.3",
+            ),
+            "E3001",
+            "half the spread of holding it",
+        ),
+        (
+            culture.replace(
+                "\"core:ideology/own_say\" = 0.25",
+                "\"core:ideology/own_say\" = 0.1",
+            ),
+            "E3001",
+            "shifts nothing",
+        ),
+        // Every group's founders may both bring an ideology and not.
+        (
+            culture.replace(
+                "\"core:ideology/own_say\" = 0.25",
+                "\"core:ideology/own_say\" = 0.0",
+            ),
+            "E3001",
+            "must be above 0 and below 1",
+        ),
+        (
+            culture.replace(
+                "\"core:value/autonomy\" = 0.4",
+                "\"core:value/autonomy\" = 0.0",
+            ),
+            "E3001",
+            "must be a number other than 0",
+        ),
+        // A culture names priors on drawing, never goods, skills or abilities.
+        (
+            culture.replace("kind = \"culture\"", "kind = \"culture\"\nskills = []"),
+            "E1001",
+            "skills",
+        ),
+        (
+            culture.replace("kind = \"culture\"", "kind = \"culture\"\npersonality = {}"),
+            "E1001",
+            "personality",
+        ),
+    ] {
+        assert_ne!(
+            body, culture,
+            "the fixture for {needle} changes the culture"
+        );
+        let report = load(&with(&body));
+        assert!(report.registry.is_none(), "{needle} is refused");
+        assert!(
+            report
+                .diagnostics
+                .iter()
+                .any(|d| d.code == code && d.message.contains(needle)),
+            "{code} {needle}: {:#?}",
+            report
+                .diagnostics
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+        );
+    }
+    // Naming nothing is refused too.
+    let empty = culture
+        .split("\n[values]")
+        .next()
+        .expect("the header")
+        .to_owned();
+    let report = load(&with(&empty));
+    assert!(report.registry.is_none());
+    assert!(
+        report
+            .diagnostics
+            .iter()
+            .any(|d| d.code == "E3001" && d.message.contains("at least one")),
+        "{:?}",
+        report.diagnostics
+    );
 }

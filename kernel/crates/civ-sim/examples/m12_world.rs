@@ -321,6 +321,7 @@ fn make(
             neighbours: vec![people; groups.saturating_sub(1) as usize],
             neighbours_known: true,
             start_id: String::new(),
+            cultures: Vec::new(),
             regime_id: String::new(),
         },
         &content,

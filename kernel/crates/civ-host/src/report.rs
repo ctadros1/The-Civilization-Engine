@@ -31,6 +31,9 @@ pub struct RunOptions {
     pub regime: Option<String>,
     /// The start (techniques founders bring besides the people profile's), or none.
     pub start: Option<String>,
+    /// The culture prior the band's founders are drawn under, if any (at most one: `run` founds
+    /// one band).
+    pub cultures: Vec<String>,
     /// Families the observer sends to the village as it is founded.
     pub families: u32,
     /// Techniques the observer introduces to the band's eldest grown founder as the world begins,
@@ -58,6 +61,7 @@ pub fn run(
             neighbours: Vec::new(),
             neighbours_known: false,
             start_id: options.start.clone().unwrap_or_default(),
+            cultures: options.cultures.clone(),
             regime_id: options.regime.clone().unwrap_or_default(),
         },
         content,
@@ -83,6 +87,22 @@ pub fn run(
             "founders brought the start {} ({})",
             start.name.to_lowercase(),
             start.id
+        )?;
+    }
+    // Said only when a group was founded under a culture prior, so a world without one reports
+    // as before.
+    for (settlement, id) in &sim.meta().cultures {
+        let name = sim
+            .land()
+            .settlements
+            .iter()
+            .find(|s| s.id == *settlement)
+            .map_or("a settlement", |s| s.name.as_str());
+        let culture = content.culture(id).map_or(id.as_str(), |c| c.name.as_str());
+        writeln!(
+            out,
+            "{name}'s founders were drawn under the culture prior {} ({id})",
+            culture.to_lowercase()
         )?;
     }
     for technique in &options.introduce {

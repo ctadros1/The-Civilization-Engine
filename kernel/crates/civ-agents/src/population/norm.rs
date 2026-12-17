@@ -24,6 +24,10 @@ impl Population {
             return;
         };
         let (mother, father, household) = (p.mother, p.father, p.household);
+        // A founder of a group created under a culture prior draws their endorsement about its
+        // mean (brief `culture-priors.md`); their threshold and what they believe of others are
+        // as everyone's.
+        let prior = self.founding_prior(id).cloned();
         for (k, def) in ctx.catalog.norms.iter().enumerate() {
             let k = k as u16;
             if self.norms.state(id, k).is_some() {
@@ -49,7 +53,8 @@ impl Population {
                 others.iter().sum::<f64>() / others.len() as f64
             };
             let mut rng = Rng64::from_key(&[ctx.seed, PURPOSE_NORM, id.get(), id_key(&def.id)]);
-            let endorse = draw_endorse(m, f, def, &mut rng);
+            let shifted = prior.as_ref().and_then(|x| x.norm(k, def));
+            let endorse = draw_endorse(m, f, shifted.as_ref().unwrap_or(def), &mut rng);
             let threshold = draw_threshold(def, &mut rng);
             self.norms.insert(NormState {
                 holder: id,

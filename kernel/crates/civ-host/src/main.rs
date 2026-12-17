@@ -157,6 +157,11 @@ struct RunArgs {
     /// `core:start/kilns_and_copper` [default: none].
     #[arg(long)]
     start: Option<String>,
+    /// Culture id of each founding group, the first band's first, comma-separated; an empty
+    /// entry is a group drawn as the content does, for example `,core:culture/households_first`
+    /// [default: none].
+    #[arg(long, value_delimiter = ',')]
+    cultures: Vec<String>,
     /// Families the observer sends to the village as it is founded, in groups of up to 20.
     #[arg(long, default_value_t = 0)]
     families: u32,
@@ -328,6 +333,11 @@ struct NewArgs {
     /// `core:start/kilns_and_copper` [default: none].
     #[arg(long)]
     start: Option<String>,
+    /// Culture id of each founding group, the first band's first, comma-separated; an empty
+    /// entry is a group drawn as the content does, for example `,core:culture/households_first`
+    /// [default: none].
+    #[arg(long, value_delimiter = ',')]
+    cultures: Vec<String>,
     /// Founding band size [default: the content's].
     #[arg(long, default_value_t = 0)]
     band: u32,
@@ -541,6 +551,7 @@ fn run_world(args: RunArgs) -> anyhow::Result<ExitCode> {
         years: args.years,
         regime: args.regime,
         start: args.start,
+        cultures: args.cultures,
         families: args.families,
         introduce: args.introduce,
     };
@@ -811,6 +822,7 @@ fn new(args: NewArgs) -> anyhow::Result<ExitCode> {
             days: args.days,
             regime: args.regime,
             start: args.start,
+            cultures: args.cultures,
             band: args.band,
             families: args.families,
             introduce: args.introduce,

@@ -18,6 +18,7 @@
 //! - [`wealth`]: what households have, measured several ways, and how it spreads (ADR-0007 §4).
 //! - [`ties`]: what people remember of one another, written by the acts they see (ADR-0014).
 //! - [`standing`]: what a settlement's adults think of one another, summed monthly, and notables.
+//! - [`culture`]: priors on how a founding group's founders are drawn, read once and let go.
 //! - [`crime`]: takings as the kernel's truth, what people believe of them, and what is owed.
 //! - [`deliberation`]: a model choosing among a notable's moves, and its saved answers (ADR-0039).
 //!
@@ -39,6 +40,7 @@ pub mod convergence;
 pub mod count;
 pub mod credit;
 pub mod crime;
+pub mod culture;
 pub mod custody;
 pub mod decide;
 pub mod deliberation;

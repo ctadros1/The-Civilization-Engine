@@ -1482,6 +1482,9 @@ impl Population {
         // brings or a parent holds (M4c slice AG).
         self.take_new_holdings(ctx);
         self.take_ideology_starts(ctx);
+        // Founders under a culture prior have drawn (brief `culture-priors.md`): it is let go, and
+        // nothing after founding asks which one a group came with.
+        self.founding_priors.clear();
         // Households tell their members of gatherings ahead, and those short of food who find
         // the common store empty hold it against it (M4c slice AE).
         self.word_day(ctx);

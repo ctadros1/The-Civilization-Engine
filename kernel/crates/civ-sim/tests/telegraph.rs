@@ -35,6 +35,7 @@ fn world_of(identity: [u8; 16]) -> Sim {
             neighbours: vec![0],
             neighbours_known: true,
             start_id: String::new(),
+            cultures: Vec::new(),
             regime_id: String::new(),
         },
         content(),

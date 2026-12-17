@@ -337,3 +337,20 @@ digests at 1, 2, 4 and 8 workers: **not worth it**, and not built. "What may sti
 core" stands as allowed, not planned. Weighing was 51 % of a steady household day with the
 approximations on and 70 % with `--exact`, its scoring (the purchase's walk over every seller,
 paid work) the largest part, which reads what earlier households leave.
+
+## Amendment (2026-12-16, the owner's decisions of 2026-12-10, item 4): the fraction of a repetition, and walks between blocks
+
+Decided by the owner (2026-12-10, plan §9, item 4: a focused candidate, not a rewrite), built by
+Claude under standing owner authority (plan §9, "The household day lives the fraction of a
+repetition"). Amends the DG amendment's "hours are shared by expected repetitions" and §2's blocks:
+
+- **The fraction lived.** Each option of a part is lived its whole repetitions and the fraction of
+  one it wants as a last repetition shortened to fit, as a Detailed session fits the light left,
+  where that work holds its activity's shortest session and the option is not taken once a day;
+  other fractions are rounded by largest remainder as before.
+- **Walks between blocks.** Within a part a member sets off from where their last repetition left
+  them, walks home first to work at home, and walks home at the part's end for the meal or the
+  night, as a Detailed day's next activity does.
+- **Unchanged:** effects land at midnight through each behaviour's own function, every member is
+  parked at home at the day's end, nothing is saved that was not, and Detailed worlds are
+  untouched. Gate C still governs the default (§5); its tolerances are not widened.

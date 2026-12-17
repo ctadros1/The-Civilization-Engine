@@ -1059,6 +1059,9 @@ pub struct Population {
     /// cell, hours of walking a year it would save): begun as the day's reviews end (M8b slice
     /// CO, third part), so never held across a save.
     pub(crate) boat_wishes: Vec<(PermanentId, usize, u32, f32)>,
+    /// Errands to sell that reviews left out because no walk could be known to reach the seller's
+    /// door today: counters, never saved.
+    pub errands_unwalked: crate::reports::ErrandsUnwalked,
     /// The buildings of other settlements each person has seen, newest first, until their
     /// household's next taste review (M5b slice AR).
     pub seen_away: BTreeMap<PermanentId, Vec<PermanentId>>,

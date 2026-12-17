@@ -496,7 +496,8 @@ impl Population {
     /// was found ([`Reach::Within`], the day's bound not yet weighed) or the search ran out of its
     /// budget first ([`Reach::Unknown`]), and whether it passes a river or a lake; or
     /// [`ScreenFail::Route`] where no walk joins them today. A household giving up screens each
-    /// plan by it, and one reviewing where it lives each settlement it weighs.
+    /// plan by it, one reviewing where it lives each settlement it weighs, and one reviewing its
+    /// offers the door of each errand to sell it would run.
     pub(super) fn route_today(
         &mut self,
         ctx: &Ctx,

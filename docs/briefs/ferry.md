@@ -328,9 +328,14 @@ building:
 - **Errands:** a purchase for itself is wanted when the best deal over every reported seller,
   with a straight line's walk at an easy pace for the doors no walk reaches (within the fetch's
   walk), is at such a door; its hours are the deal's own `saving_h` (the hours it saves, the walk
-  included). An errand to sell at home is planned at the review without asking whether a walk
-  reaches the seller (it is dropped later, at the decision), so it is counted at the review, worth
-  what the trip keeps less the walk there and back at its margin.
+  included). An errand to sell at home was planned at the review without asking whether a walk
+  reaches the seller (it was dropped later, at the decision), so it was counted at the review,
+  worth what the trip keeps less the walk there and back at its margin. **Fixed 2026-12-17**
+  (plan §9, "An errand to sell is planned only to a door a walk reaches"; the as-built entry's
+  finding 4): the review now tests the best errand on foot by the route test giving up screens
+  its plans by (`Population::route_today`) and plans the best a walk reaches; each better one
+  left out is counted, and one with no route is wanted here, at the review, with the same
+  hours.
 - **Moves** are counted where the plan's route search finds none (`ScreenFail::Route`), exits
   included, from the hearth's field as the walking stands, walked out afresh (and never kept)
   when no current one is kept, so a world lived through and one loaded count alike.

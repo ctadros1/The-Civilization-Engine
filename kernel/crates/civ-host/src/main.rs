@@ -900,9 +900,14 @@ fn run_consistency(args: ConsistencyArgs) -> anyhow::Result<ExitCode> {
         consistency::SIZE,
         consistency::RUN_YEAR,
         if args.calibrate {
-            "in Detailed mode only (calibration)"
+            "in Detailed mode only (calibration)".to_owned()
+        } else if args.household {
+            format!(
+                "in Detailed mode and {} household-resolved (the first day Accelerated)",
+                consistency::HOUSEHOLD_RUNS
+            )
         } else {
-            "in each mode"
+            "in each mode".to_owned()
         },
     );
     let dir = tempfile::tempdir().map_err(|e| anyhow::anyhow!("no temporary folder: {e}"))?;

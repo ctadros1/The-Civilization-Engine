@@ -355,3 +355,24 @@ repetition"). Amends the DG amendment's "hours are shared by expected repetition
 - **Unchanged:** effects land at midnight through each behaviour's own function, every member is
   parked at home at the day's end, nothing is saved that was not, and Detailed worlds are
   untouched. Gate C still governs the default (§5); its tolerances are not widened.
+
+## Amendment (2026-12-17, the owner's decisions of 2026-12-17): Gate C's household side lives three runs a fixture
+
+Decided under the owner's "All other decisions I missed, go with what you recommend" (plan §9,
+"Pending questions settled as recommended", item 12), built by Claude (plan §9, "Gate C's household
+side lives three runs a fixture"). Amends §5's runs:
+
+- **Three household runs a fixture** (`consistency::HOUSEHOLD_RUNS`), against the same twenty
+  Detailed runs, so a per-head aggregate is not decided by one event in one run (an infant who dies
+  in one run and not another). Since 2026-12-05 the gate had lived one, because household runs
+  that differ only by tie-break stream are identical figure for figure.
+- **How the runs differ.** Each lives the fixture's first day in Accelerated mode (Gate B's
+  compared mode), the events of an instant ordered by its own tie-break stream, and lives
+  household-resolved from the second midnight; a resolution set after a midnight takes effect at
+  the next, as an observer's switch does. Keyed draws (a death's, a sickness's) stay the world's on
+  both sides, as the Detailed runs' do, so the two sides stay paired by those draws and differ by
+  the order of events alone, as the Detailed runs differ from each other.
+- **The verdict:** for each aggregate, the mean of the three household runs against the mean of the
+  Detailed runs, within the aggregate's tolerance, as Gate B's mean of its Accelerated runs is. The
+  tolerances are unchanged and are not widened; the calibrated column is still the Detailed runs'
+  alone.

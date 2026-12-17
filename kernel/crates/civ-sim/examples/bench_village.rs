@@ -356,6 +356,29 @@ fn main() {
              {moved} people moved between settlements, {left} left the map",
             minutes as f64 / 60.0
         );
+        // Crossings wanted across water no walk crosses (the ferry brief, stage 1), by kind.
+        {
+            let wants = sim.people().wants();
+            let half = sim.rules().people.places.use_half_life_days;
+            let day = sim.now().day_index();
+            let mut kinds = [0.0f64; civ_agents::wants::WantKind::ALL.len()];
+            let mut banks = std::collections::BTreeSet::new();
+            for (_, w) in wants.all_held(day, half) {
+                kinds[usize::from(w.kind.code())] += f64::from(w.wants);
+                banks.insert(w.bank);
+            }
+            let by: Vec<String> = civ_agents::wants::WantKind::ALL
+                .iter()
+                .zip(kinds)
+                .map(|(k, n)| format!("{} {n:.1}", k.word()))
+                .collect();
+            println!(
+                "crossings wanted: {} households at {} near banks, days wanted by kind: {}",
+                wants.households.len(),
+                banks.len(),
+                by.join(", ")
+            );
+        }
         // Buying between settlements by report (M5b slice AP).
         let pop = sim.people();
         let (bought, missed) = pop.contacts.years.values().fold(

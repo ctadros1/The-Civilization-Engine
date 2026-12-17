@@ -24,7 +24,7 @@
 //! cargo run --release -p civ-sim --example m11_world -- <saves folder> [groups] [people] [years] [size]
 //! ```
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
@@ -610,6 +610,7 @@ fn make(saves: &Path, groups: u32, people: u32, years: i64, size: u32) -> Result
         say("  none".to_owned());
     }
     reach(&sim, &leaks);
+    wanted(&sim);
     // The control: whether any of it reached where nobody was taught (ADR-0036: a world without
     // them lives as before), as people may carry it there.
     for s in &sim.land().settlements {
@@ -645,6 +646,58 @@ fn make(saves: &Path, groups: u32, people: u32, years: i64, size: u32) -> Result
         sim.people().living()
     ));
     Ok(())
+}
+
+/// Each settlement's crossings wanted at the end, by near bank and kind (the ferry brief, stage
+/// 1, §6.2): options its households dropped for want of a walk across a river nobody wades.
+/// Reported, never graded: nothing here names or targets any settlement.
+fn wanted(sim: &Sim) {
+    let pop = sim.people();
+    let half = sim.rules().people.places.use_half_life_days;
+    let day = sim.now().day_index();
+    let wants = pop.wants();
+    // By settlement, bank and kind: days wanted and hours.
+    let mut by: BTreeMap<(PermanentId, u32, civ_agents::wants::WantKind), (f64, f64)> =
+        BTreeMap::new();
+    for &h in wants.households.keys() {
+        let Some(s) = pop.household(h).and_then(|x| x.settlement) else {
+            continue;
+        };
+        for w in wants.held(h, day, half) {
+            let e = by.entry((s, w.bank, w.kind)).or_default();
+            e.0 += f64::from(w.wants);
+            e.1 += f64::from(w.hours);
+        }
+    }
+    say(
+        "crossings wanted (the ferry brief, stage 1), by settlement, near bank and kind:"
+            .to_owned(),
+    );
+    if by.is_empty() {
+        say("  none held".to_owned());
+    }
+    let width = sim.map().width;
+    let cell = sim.map().cell_size_m;
+    for ((s, bank, kind), (n, hours)) in by {
+        say(format!(
+            "  {}: bank ({},{}) {:.1} km from the hearth: {} {n:.1} days, {hours:.1} hours",
+            settlement_name(sim, s),
+            bank % width,
+            bank / width,
+            sim.land()
+                .settlements
+                .iter()
+                .find(|x| x.id == s)
+                .map_or(0.0, |x| {
+                    let b = (
+                        ((bank % width) as f32 + 0.5) * cell,
+                        ((bank / width) as f32 + 0.5) * cell,
+                    );
+                    (b.0 - x.hearth_m.0).hypot(b.1 - x.hearth_m.1) / 1000.0
+                }),
+            kind.word()
+        ));
+    }
 }
 
 /// Sewer leaks that reached a well, counted day by day as the contagion makes them.

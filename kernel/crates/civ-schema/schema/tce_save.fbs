@@ -3342,6 +3342,20 @@ struct WadeSave {
   wades: float;
 }
 
+// A crossing wanted (schema 225, the ferry brief, stage 1): options of one kind household
+// `household` dropped for want of a walk across a river nobody wades, counted at `bank` (a land
+// cell beside that river in its walking field), as days wanted and hours of its own work they
+// were worth, fading from `day`, the last day it wanted one there. `kind`: 0 an errand, 1 a
+// visit, 2 a move, 3 hired work, 4 ground to dig.
+struct WantSave {
+  household: ulong;
+  day: long;
+  bank: uint;
+  kind: ubyte;
+  wants: float;
+  hours: float;
+}
+
 // A stretch of an enclosure's line (schema 113, M6c slice BK): its ends in metres, its cells,
 // its work in hours, its gate (0 none, 1 open, 2 shut) and the share of its posts lost to rot.
 table EnclosureSectorSave {
@@ -3386,6 +3400,9 @@ table CrossingsSave {
   // bars walking.
   enclosures: [EnclosureSave] (id: 3);
   enclosures_revision: uint (id: 4);
+  // Schema 225 (the ferry brief, stage 1): what households wanted across water no walk crosses,
+  // by household, near bank and kind. None in a save made before it.
+  wanted: [WantSave] (id: 5);
 }
 
 // A well (schema 74, M6a slice AY, step three): `system` its well system's content id; its

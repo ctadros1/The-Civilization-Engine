@@ -231,6 +231,84 @@ impl Population {
         })
     }
 
+    /// Ground of the kind a body of good `good` lies in, across water: of the places drawn today
+    /// as [`Self::prospect_points`] draws them for household `household` (with walking field
+    /// `field_key`, `reach`, within `max_walk_min`), those on ground of the kind, not yet looked
+    /// over, that no walk reaches: each near bank their lines meet is wanted, worth the hope of
+    /// the ground there (the share of the day's places of the kind whose lines meet it, as the
+    /// walk's hope is the share of fresh ground) times a session's `session_h` hours (the ferry brief, stage 1,
+    /// §6.1; the brief's "a load's worth" has no price for an ore nobody holds, so the session's
+    /// hours stand for it, declared).
+    pub(super) fn want_ground_across(
+        &self,
+        ctx: &Ctx,
+        (household, field_key): (PermanentId, PermanentId),
+        reach: &TravelField,
+        good: usize,
+        max_walk_min: f64,
+        session_h: f64,
+    ) {
+        let Some(hh) = self.household(household) else {
+            return;
+        };
+        let (home, key) = (hh.home, hh.settlement.unwrap_or(household));
+        let Some(rule) = ctx.land_params.deposits.iter().find(|r| r.good == good) else {
+            return;
+        };
+        let map = ctx.map;
+        let day = ctx.now.day_index();
+        let mut rng = Rng64::from_key(&[ctx.seed, PURPOSE_PROSPECT, household.get(), day as u64]);
+        let radius =
+            max_walk_min * 60.0 * ctx.params.nav.tobler_ms(0.0) * ctx.params.nav.offtrail_factor;
+        let (w, h) = (map.width as f64, map.height as f64);
+        let cell_m = f64::from(map.cell_size_m);
+        let (mut of_kind, mut across) = (0u32, Vec::new());
+        for _ in 0..PROSPECT_DRAWS {
+            let angle = rng.next_f64() * std::f64::consts::TAU;
+            let r = radius * rng.next_f64().sqrt();
+            let (x, y) = (
+                f64::from(home.0) + r * angle.cos(),
+                f64::from(home.1) + r * angle.sin(),
+            );
+            if !(x >= 0.0 && y >= 0.0 && x < w * cell_m && y < h * cell_m) {
+                continue;
+            }
+            let at = (x as f32, y as f32);
+            let cell = cell_of(map, at);
+            if map.water[cell] != WATER_LAND {
+                continue;
+            }
+            let slope = f64::from(civ_world::terrain::slope_at(map, cell));
+            if slope < rule.slope.0 || slope > rule.slope.1 {
+                continue;
+            }
+            of_kind += 1;
+            if reach.seconds_to(cell).is_none()
+                && !self.ground_looked.looked(key, looked_block(map, cell))
+            {
+                across.push(at);
+            }
+        }
+        // The places across, by the near bank their line meets, each bank worth its places'
+        // share of the day's places of the kind.
+        let mut banks: BTreeMap<u32, u32> = BTreeMap::new();
+        for at in across {
+            if let Some(bank) = self.bank_across(ctx, field_key, at, max_walk_min) {
+                *banks.entry(bank).or_default() += 1;
+            }
+        }
+        for (bank, n) in banks {
+            let hope = f64::from(n) / f64::from(of_kind.max(1));
+            self.record_want(
+                ctx,
+                household,
+                bank,
+                crate::wants::WantKind::Ground,
+                hope * session_h,
+            );
+        }
+    }
+
     /// Person `who` of household `household` walked the land cells `cells` looking for a body
     /// (ADR-0043 §2): its settlement's prospectors have looked over the blocks they cross.
     pub(super) fn look_over(

@@ -3177,6 +3177,89 @@ fn a_schema_221_save_loads_what_was_carried_between_settlements_as_not_judged() 
     loaded.advance_minutes(24 * 60).expect("goes on");
 }
 
+/// The fixture's first save with crossings wanted held by hand (the ferry brief, stage 1): two
+/// of its first household's at land cells, of two kinds.
+fn with_crossings_wanted() -> Sim {
+    let mut sim = load_first();
+    let household = sim
+        .people()
+        .households
+        .iter()
+        .map(|(_, x)| x.id)
+        .min()
+        .expect("a household");
+    let land: Vec<u32> = (0..sim.map().water.len())
+        .filter(|&c| sim.map().water[c] == civ_world::WATER_LAND)
+        .take(2)
+        .map(|c| c as u32)
+        .collect();
+    let day = sim.now().day_index();
+    let mut wants = civ_agents::wants::Wants::default();
+    wants.wanted(
+        household,
+        land[0],
+        civ_agents::wants::WantKind::Errand,
+        day - 3,
+        2.5,
+        180.0,
+    );
+    wants.wanted(
+        household,
+        land[0],
+        civ_agents::wants::WantKind::Errand,
+        day,
+        1.5,
+        180.0,
+    );
+    wants.wanted(
+        household,
+        land[1],
+        civ_agents::wants::WantKind::Ground,
+        day,
+        0.75,
+        180.0,
+    );
+    sim.people_mut_for_tests().set_wants(wants);
+    sim
+}
+
+#[test]
+fn crossings_wanted_round_trip_exactly() {
+    let sim = with_crossings_wanted();
+    let held = sim.people().wants();
+    assert_eq!(held.households.values().map(Vec::len).sum::<usize>(), 2);
+    let mut info = fixture().first_info.clone();
+    info.schema_version = SAVE_SCHEMA_VERSION;
+    let path = republish("wanted-225", &info, &persist::encode_sections(&sim));
+    let mut loaded = persist::load(&path, content()).expect("loads");
+    assert_eq!(loaded.people().wants(), held);
+    let (x, y) = (
+        persist::encode_sections(&sim),
+        persist::encode_sections(&loaded),
+    );
+    assert_eq!(x.len(), y.len());
+    for (x, y) in x.iter().zip(&y) {
+        assert!(x.bytes == y.bytes, "section `{}` differs", x.tag);
+    }
+    loaded.advance_minutes(24 * 60).expect("goes on");
+}
+
+#[test]
+fn a_schema_222_save_loads_with_no_crossing_wanted() {
+    // A schema-222 save, from before crossings wanted were recorded: it loads with none, never
+    // guessed, and every other section as it was.
+    let sim = with_crossings_wanted();
+    assert!(!sim.people().wants().is_empty());
+    let mut info = fixture().first_info.clone();
+    info.schema_version = persist::SCHEMA_V222;
+    let path = republish("wanted-222", &info, &persist::encode_sections(&sim));
+    let mut loaded = persist::load(&path, content()).expect("a schema-222 save loads");
+    assert!(loaded.people().wants().is_empty());
+    assert_eq!(loaded.people().fords, sim.people().fords);
+    assert_eq!(loaded.land().crossings, sim.land().crossings);
+    loaded.advance_minutes(24 * 60).expect("goes on");
+}
+
 #[test]
 fn a_schema_55_save_loads_with_no_price_report_or_purchase_between_settlements() {
     // A schema-55 save, from before households bought from other settlements (M5b slice AP).
@@ -3329,13 +3412,21 @@ fn slice_q_saves_load_with_each_household_s_taste_drawn_as_its_band_s() {
 fn every_schema_since_171_loads_with_the_current_sections() {
     // Schemas 171 onward share one people-and-land decoder (each added a field read wherever
     // saved): a save of any of them loads. Schema 179 once had no arm, so saves made between the
-    // first lamp lit and ways' track would not load.
+    // first lamp lit and ways' track would not load. This build has no schemas 223 and 224
+    // (claimed by work not in it, 2026-12-16; it writes 225): a save of one is refused.
     let sim = load_first();
     let sections = persist::encode_sections(&sim);
     for version in persist::SCHEMA_V171..=SAVE_SCHEMA_VERSION {
         let mut info = fixture().first_info.clone();
         info.schema_version = version;
         let path = republish(&format!("schema-{version}"), &info, &sections);
+        if persist::SCHEMA_CLAIMED_ELSEWHERE.contains(&version) {
+            assert!(
+                persist::load(&path, content()).is_err(),
+                "schema {version} is not this build's and is refused"
+            );
+            continue;
+        }
         persist::load(&path, content())
             .unwrap_or_else(|e| panic!("schema {version} does not load: {e:?}"));
     }

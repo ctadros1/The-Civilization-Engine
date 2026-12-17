@@ -1140,6 +1140,13 @@ impl Population {
                     .get(usize::from(e.good))
                     .is_none_or(|d| !staples.contains(&d.purpose))
             });
+            // An errand on foot to a seller no walk reaches: wanted across the water, if a river
+            // cuts the way (the ferry brief, stage 1).
+            if let Some(e) =
+                errand.filter(|e| e.by_boat.is_none() && e.by_cart.is_none() && e.by_ride.is_none())
+            {
+                self.want_errand(ctx, id, &e);
+            }
             // Where it could ask by wire what is offered there first, and it is worth the fee
             // (M11c).
             let ask = errand.and_then(|e| {
@@ -2578,6 +2585,93 @@ impl Population {
         })
     }
 
+    /// The purchase in another settlement household `hh`, with its `stores`, would go and make
+    /// ([`Self::best_fetch`]) were every reported seller's door a straight line's walk at an easy
+    /// pace off the trails where its walking field `field_key` does not reach it (and within the
+    /// fetch's walk): if that is at a door no walk reaches, it is wanted across the water at the
+    /// near bank, worth the hours of its own work the purchase saves it, the walk included (the
+    /// ferry brief, stage 1, §6.1). Reads, never chooses: [`Self::best_fetch`] goes on choosing
+    /// among the doors a walk reaches.
+    pub(super) fn want_fetch(
+        &self,
+        ctx: &Ctx,
+        hh: &Household,
+        stores: &[f64],
+        field_key: PermanentId,
+    ) {
+        let Some(reach) = self.homes.get(&field_key).map(|f| &f.reach) else {
+            return;
+        };
+        let Some(home) = hh.settlement else {
+            return;
+        };
+        let reports = self.reports.of(hh.id);
+        if reports.is_empty() {
+            return;
+        }
+        let Some(fetch) = ctx
+            .catalog
+            .activities
+            .iter()
+            .find(|a| a.behavior == crate::params::Behavior::Fetch)
+        else {
+            return;
+        };
+        let pace = ctx.params.nav.tobler_ms(0.0) * ctx.params.nav.offtrail_factor;
+        if pace <= 0.0 {
+            return;
+        }
+        let (day, rp) = (ctx.now.day_index(), &ctx.params.reports);
+        let mut sellers: Vec<Seller> = Vec::new();
+        let mut across = false;
+        for r in reports.iter().filter(|r| r.market != home && r.units > 0.0) {
+            let Some(at) = self.seller_home(r.seller, r.firm, r.market) else {
+                continue;
+            };
+            let walk_min = match reach.seconds_to(cell_of(ctx.map, at)) {
+                Some(secs) => f64::from(secs) / 60.0,
+                None => {
+                    let line = f64::from((at.0 - hh.home.0).hypot(at.1 - hh.home.1));
+                    let min = line / pace / 60.0;
+                    if min > f64::from(fetch.max_walk_minutes) {
+                        continue;
+                    }
+                    across = true;
+                    min
+                }
+            };
+            sellers.push(Seller {
+                id: r.seller,
+                at,
+                offers: std::borrow::Cow::Owned(vec![Offer {
+                    good: r.good,
+                    payment: r.payment,
+                    price: r.price,
+                    units: r.units,
+                    ask_h: r.ask_h,
+                }]),
+                firm: r.firm,
+                walk_min: Some(walk_min),
+                weight: r.weight(day, rp.half_life_days),
+            });
+        }
+        if !across {
+            return;
+        }
+        let Some(d) = self.best_deal(ctx, hh, stores, sellers, &|_| None, None) else {
+            return;
+        };
+        self.want_across(
+            ctx,
+            hh.id,
+            field_key,
+            d.at,
+            crate::wants::WantKind::Errand,
+            d.saving_h,
+            f64::INFINITY,
+        );
+    }
+
     /// The good, seller and walk of the best purchase household `household` could go and make in
     /// another settlement it holds a report of ([`Self::best_fetch`]), from its settlement's
     /// walking field as it stands: for tests.
@@ -2922,6 +3016,29 @@ impl Population {
             )
             .collect();
         (best, wishes)
+    }
+
+    /// Household `household` planned errand `e` on foot: if no walk reaches its seller's door, it
+    /// is wanted across the water at the near bank, worth what it would keep of the sale, as the
+    /// errand was priced with the walk a straight line at an easy pace off the trails (the
+    /// ferry brief, stage 1, §6.1: the walk there and back at its margin taken off what the trip
+    /// is worth).
+    fn want_errand(&self, ctx: &Ctx, household: PermanentId, e: &Errand) {
+        let Some(hh) = self.household(household) else {
+            return;
+        };
+        let Some(at) = self.seller_home(e.seller, e.firm, e.market) else {
+            return;
+        };
+        let pace = ctx.params.nav.tobler_ms(0.0) * ctx.params.nav.offtrail_factor;
+        if pace <= 0.0 {
+            return;
+        }
+        let walk_h = f64::from((at.0 - hh.home.0).hypot(at.1 - hh.home.1)) / pace / 3600.0;
+        let units = f64::from(e.units);
+        let kept = units * f64::from(e.share) / units.clamp(1e-9, 1.0) * f64::from(e.home_h);
+        let hours = (kept - 2.0 * walk_h * (1.0 + ctx.params.market.margin)).max(0.0);
+        self.want_across_now(ctx, household, at, crate::wants::WantKind::Errand, hours);
     }
 
     /// The way by household `hh`'s boat to the bank nearest a seller's door at `at`, open both

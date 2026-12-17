@@ -18,6 +18,7 @@ use crate::giving_up::{
     assign_pullers, carrying_kg, coverage, food_belief, outside_belief,
 };
 use crate::places::ExitHow;
+use crate::wants::WantKind;
 
 /// Purpose tag for the draw among a reconsidering household's eligible plans.
 pub const PURPOSE_PLAN: u64 = 0x706c_616e_7330_3031; // "plans001"
@@ -420,7 +421,14 @@ impl Population {
             );
             match plan {
                 Ok(p) => plans.push(p),
-                Err(why) => weighed.screened.count(why),
+                Err(why) => {
+                    // No route there today: wanted across the water, if a river cuts the way (the
+                    // ferry brief, stage 1).
+                    if why == ScreenFail::Route {
+                        self.want_across_now(ctx, household, hearth, WantKind::Move, 0.0);
+                    }
+                    weighed.screened.count(why)
+                }
             }
         }
         // Off the map only when no internal plan is believed viable (brief §3.3, step 2): a place
@@ -453,7 +461,12 @@ impl Population {
                 );
                 match plan {
                     Ok(p) => plans.push(p),
-                    Err(why) => weighed.screened.count(why),
+                    Err(why) => {
+                        if why == ScreenFail::Route {
+                            self.want_across_now(ctx, household, at, WantKind::Move, 0.0);
+                        }
+                        weighed.screened.count(why)
+                    }
                 }
             }
         }

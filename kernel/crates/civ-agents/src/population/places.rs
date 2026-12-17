@@ -230,6 +230,31 @@ impl Population {
         }
     }
 
+    /// The settlements adult `person` could visit now, by daylight, as their decision weighs
+    /// them ([`Self::visit_options`]), from their household's walking field: for tests.
+    #[doc(hidden)]
+    pub fn visit_options_for_tests(&mut self, ctx: &Ctx, person: PermanentId) -> Vec<PermanentId> {
+        let Some(household) = self.person(person).map(|p| p.household) else {
+            return Vec::new();
+        };
+        let Some(hh) = self.household(household) else {
+            return Vec::new();
+        };
+        let (id, settlement, home) = (hh.id, hh.settlement, hh.home);
+        let (key, _) = self.walking_field_of(ctx, (id, settlement, home));
+        let max = ctx
+            .catalog
+            .activities
+            .iter()
+            .filter(|a| a.behavior == Behavior::Visit)
+            .map(|a| f64::from(a.max_walk_minutes))
+            .fold(0.0, f64::max);
+        self.visit_options(ctx, person, household, key, max, false)
+            .into_iter()
+            .map(|v| v.settlement)
+            .collect()
+    }
+
     /// The other settlements `person` of `household` could visit, from their settlement's
     /// travel field `field_key`: those their household knows that are lived in and lie within
     /// `max_walk_min` of their hearth, each with what those they would see there are worth to
@@ -264,6 +289,19 @@ impl Population {
                 continue;
             };
             let Some(secs) = reach.seconds_to(cell_of(ctx.map, s.hearth_m)) else {
+                // No walk reaches it: wanted across the water, if a river cuts the way (the ferry
+                // brief, stage 1).
+                if s.id != home {
+                    self.want_across(
+                        ctx,
+                        household,
+                        field_key,
+                        s.hearth_m,
+                        crate::wants::WantKind::Visit,
+                        0.0,
+                        max_walk_min,
+                    );
+                }
                 continue;
             };
             let walk_min = f64::from(secs) / 60.0;

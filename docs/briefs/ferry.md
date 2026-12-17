@@ -1,6 +1,7 @@
 # Brief: across a river nobody wades, in stages (the household ferry)
 
-Status: **stage 1 approved; stage 2 revised and returned for approval** (2026-12-16). The
+Status: **stage 1 built (2026-12-16, `claude/ferry-stage1`; §6.6 says how it differs from §6 as
+written); stage 2 revised and returned for approval** (2026-12-16). The
 owner's decision of 2026-12-16 (plan §9, "The owner's decisions on the designs of 2026-12-16",
 item 2) approved stage 1 (§6) as written, to proceed once the map-edge fix is validated, and asked
 for stage 2 to come back covering boat location, capacity, competing users, return routes,
@@ -301,6 +302,48 @@ On the fixed head, alone, against the fix's own pair:
 - **Attributing a want to the wrong bank** where two rivers lie between: the near bank is the
   first unwadeable edge on the line; a second river beyond is not seen until the first is
   crossed. Declared.
+
+### 6.6 As built (2026-12-16)
+
+Built on `claude/ferry-stage1` (plan §9, "Ferry stage 1: crossings wanted, recorded"), with these
+differences from §6.1 and §6.2, each a reading the design left open or a correction found while
+building:
+
+- **Counted once a day.** A want is counted at most once a day for each household, near bank and
+  kind, with the hours of the first such option that day: decisions weigh an option many times a
+  day in Detailed mode and once in a kept household view, and the record should count days
+  wanted, not how often a mode asks.
+- **The kind is saved.** `WantSave` carries `kind` (0 errand, 1 visit, 2 move, 3 hired work, 4
+  ground), so §6.2's record "by bank and kind" can be read back; entries are by household, bank
+  and kind.
+- **Saves 225**, with 223 and 224 refused as claimed by work this build does not have. A save of
+  222 or before is read explicitly with nothing wanted (the same as "no migration": nothing is
+  guessed).
+- **The near bank** is sought within 500 m (`sight_m`) of the cell where the straight line from
+  the field's origin first meets a river nobody can wade (a diagonal step tests both corner
+  cells), not among every edge in the field: the land cell the field reaches beside such a river
+  nearest the option, ties to the lower cell. A line that meets a lake, the sea, a flood or the
+  map's closed edge first is no crossing want (§6.3's lake), as is one whose river has no reached
+  bank there.
+- **Errands:** a purchase for itself is wanted when the best deal over every reported seller,
+  with a straight line's walk at an easy pace for the doors no walk reaches (within the fetch's
+  walk), is at such a door; its hours are the deal's own `saving_h` (the hours it saves, the walk
+  included). An errand to sell at home is planned at the review without asking whether a walk
+  reaches the seller (it is dropped later, at the decision), so it is counted at the review, worth
+  what the trip keeps less the walk there and back at its margin.
+- **Moves** are counted where the plan's route search finds none (`ScreenFail::Route`), exits
+  included, from the hearth's field as the walking stands, walked out afresh (and never kept)
+  when no current one is kept, so a world lived through and one loaded count alike.
+- **Hired work:** only contacts' offers can be unreached (the seen ground holds only employers a
+  walk reaches, by construction), within the work's walk; worth what the pay brings less the
+  walk there and back.
+- **Ground:** a known body of a good the household is short of, where no walk reaches it, is
+  counted too, worth a session's hours; and the prospecting draws of the right kind not looked
+  over that no walk reaches, by near bank, each worth its share of the day's draws of the kind
+  times a session's hours. "A load's worth in the household's hours" has no price for an ore
+  nobody holds, so the session's hours stand for it.
+- **Wire:** none. The dashboard's Cut off by water row and `m11_world`'s record are built;
+  `bench_village` prints the wants by kind.
 
 ## 7. Stage 2: ferrying one's own across
 

@@ -133,8 +133,8 @@ use super::{
     SCHEMA_V195, SCHEMA_V196, SCHEMA_V197, SCHEMA_V198, SCHEMA_V199, SCHEMA_V200, SCHEMA_V201,
     SCHEMA_V202, SCHEMA_V203, SCHEMA_V204, SCHEMA_V205, SCHEMA_V206, SCHEMA_V207, SCHEMA_V208,
     SCHEMA_V209, SCHEMA_V210, SCHEMA_V211, SCHEMA_V212, SCHEMA_V213, SCHEMA_V214, SCHEMA_V215,
-    SCHEMA_V216, SCHEMA_V217, SCHEMA_V218, SCHEMA_V219, SCHEMA_V220, SCHEMA_V221, finish, section,
-    section_root, single_chunk, unreadable,
+    SCHEMA_V216, SCHEMA_V217, SCHEMA_V218, SCHEMA_V219, SCHEMA_V220, SCHEMA_V221, SCHEMA_V222,
+    finish, section, section_root, single_chunk, unreadable,
 };
 use crate::{Rules, Sim, SimEvent};
 
@@ -334,7 +334,7 @@ pub(super) fn encode(sim: &Sim) -> Vec<SectionData> {
         section(
             SECTION_CROSSINGS,
             0,
-            encode_crossings(&sim.land, &sim.people.fords, rules),
+            encode_crossings(&sim.land, &sim.people.fords, &sim.people.wants(), rules),
         ),
         section(SECTION_WELLS, 0, encode_wells(&sim.land, rules)),
         section(SECTION_SICKNESS, 0, encode_sickness(&sim.people, rules)),
@@ -726,6 +726,9 @@ enum Schema {
     /// Each purchase between settlements kept with the deal its buyer had open at home (the
     /// price convergence row measured at the purchase: the `places` section).
     V222,
+    /// Crossings wanted, by household, near bank and kind (the ferry brief, stage 1: the
+    /// `crossings` section). Schemas 223 and 224 are claimed by work this build does not have.
+    V225,
 }
 
 /// Decodes and checks the people-and-land sections of a save of schema version `version` (2 or
@@ -934,7 +937,8 @@ pub(super) fn decode<R: Read + Seek>(
         | SCHEMA_V216 | SCHEMA_V217 | SCHEMA_V218 | SCHEMA_V219 => Schema::V186,
         SCHEMA_V220 => Schema::V220,
         SCHEMA_V221 => Schema::V221,
-        SAVE_SCHEMA_VERSION => Schema::V222,
+        SCHEMA_V222 => Schema::V222,
+        SAVE_SCHEMA_VERSION => Schema::V225,
         other => {
             return Err(LoadError::Incompatible(format!(
                 "world schema version {other} has no people-and-land decoder"
@@ -1189,7 +1193,10 @@ pub(super) fn decode<R: Read + Seek>(
     // none.
     if schema >= Schema::V68 {
         let bytes = single_chunk(reader, SECTION_CROSSINGS)?;
-        (land.crossings, people.fords, land.enclosures) = decode_crossings(&bytes, rules, map)?;
+        let wants;
+        (land.crossings, people.fords, land.enclosures, wants) =
+            decode_crossings(&bytes, rules, map, schema)?;
+        people.set_wants(wants);
     }
     // Turn-taking at bottlenecks (schema 141); before, nobody had taken a turn.
     if schema >= Schema::V141 {
@@ -6186,7 +6193,8 @@ fn carried(
         | Schema::V186
         | Schema::V220
         | Schema::V221
-        | Schema::V222 => {
+        | Schema::V222
+        | Schema::V225 => {
             match p.carry_good() {
                 -1 => (None, 0.0),
                 i => match usize::try_from(i).ok().and_then(|i| goods.get(i)) {
@@ -6593,7 +6601,8 @@ fn decode_households(
             | Schema::V186
             | Schema::V220
             | Schema::V221
-            | Schema::V222 => {
+            | Schema::V222
+            | Schema::V225 => {
                 let saved: Vec<f64> = h.stores().map(|v| v.iter().collect()).unwrap_or_default();
                 if saved.len() != goods.len() {
                     return Err(LoadError::Malformed(format!(
@@ -12927,7 +12936,12 @@ fn decode_relations(bytes: &[u8], rules: &Rules) -> Result<Relations, LoadError>
 
 // ---- crossings ---------------------------------------------------------------------------------
 
-fn encode_crossings(land: &Land, fords: &civ_agents::fords::Fords, rules: &Rules) -> Vec<u8> {
+fn encode_crossings(
+    land: &Land,
+    fords: &civ_agents::fords::Fords,
+    wants: &civ_agents::wants::Wants,
+    rules: &Rules,
+) -> Vec<u8> {
     use civ_land::crossings::{CrossingOwner, CrossingState};
     let mut fbb = FlatBufferBuilder::new();
     let list: Vec<_> = land
@@ -12996,6 +13010,17 @@ fn encode_crossings(land: &Land, fords: &civ_agents::fords::Fords, rules: &Rules
         })
         .collect();
     let wades = (!wades.is_empty()).then(|| fbb.create_vector(&wades));
+    // Crossings wanted (schema 225), written only when any is held, by household, bank and kind.
+    let wanted: Vec<save::WantSave> = wants
+        .households
+        .iter()
+        .flat_map(|(&h, list)| {
+            list.iter().map(move |w| {
+                save::WantSave::new(h.get(), w.day, w.bank, w.kind.code(), w.wants, w.hours)
+            })
+        })
+        .collect();
+    let wanted = (!wanted.is_empty()).then(|| fbb.create_vector(&wanted));
     let enclosures: Vec<_> = land
         .enclosures
         .list
@@ -13058,24 +13083,29 @@ fn encode_crossings(land: &Land, fords: &civ_agents::fords::Fords, rules: &Rules
             wades,
             enclosures,
             enclosures_revision: land.enclosures.revision(),
+            wanted,
         },
     );
     finish(fbb, root)
 }
 
-/// The crossings saved in `bytes`, and the streams households wade. A crossing of a bridge
-/// system the loaded content no longer has is dropped; one spanning cells off the map is
-/// malformed, as is a wade of a cell off the map.
+/// The crossings saved in `bytes` by a save of `schema`, the streams households wade and the
+/// crossings they wanted. A crossing of a bridge system the loaded content no longer has is
+/// dropped; one spanning cells off the map is malformed, as is a wade of a cell off the map, and a
+/// crossing wanted at a bank off the map or not on land, of no known kind, with counts or hours
+/// that are not counts or hours, or out of order.
 #[allow(clippy::type_complexity)]
 fn decode_crossings(
     bytes: &[u8],
     rules: &Rules,
     map: &WorldMap,
+    schema: Schema,
 ) -> Result<
     (
         civ_land::crossings::Crossings,
         civ_agents::fords::Fords,
         civ_land::enclosures::Enclosures,
+        civ_agents::wants::Wants,
     ),
     LoadError,
 > {
@@ -13215,10 +13245,47 @@ fn decode_crossings(
     if let Some(p) = problems.first() {
         return Err(LoadError::Malformed(p.clone()));
     }
+    // Crossings wanted (schema 225, the ferry brief, stage 1). A save made before them held
+    // none: it loads with nothing wanted, never guessed.
+    let mut wants = civ_agents::wants::Wants::default();
+    if schema >= Schema::V225 {
+        for w in root.wanted().iter().flatten() {
+            let household = required(w.household(), "a crossing wanted's household")?;
+            let bad = |what: &str| {
+                LoadError::Malformed(format!(
+                    "household {household} wanted a crossing at bank {} with {what}",
+                    w.bank()
+                ))
+            };
+            if u64::from(w.bank()) >= cells_on_map {
+                return Err(bad("the bank off the map"));
+            }
+            if map.water[w.bank() as usize] != civ_world::WATER_LAND {
+                return Err(bad("the bank not on land"));
+            }
+            let kind = civ_agents::wants::WantKind::from_code(w.kind())
+                .ok_or_else(|| bad(&format!("kind code {}", w.kind())))?;
+            wants
+                .households
+                .entry(household)
+                .or_default()
+                .push(civ_agents::wants::Want {
+                    bank: w.bank(),
+                    kind,
+                    wants: w.wants(),
+                    hours: w.hours(),
+                    day: w.day(),
+                });
+        }
+        if let Some(p) = wants.problems().first() {
+            return Err(LoadError::Malformed(p.clone()));
+        }
+    }
     Ok((
         Crossings::with_revision(list, root.revision()),
         fords,
         enclosures,
+        wants,
     ))
 }
 

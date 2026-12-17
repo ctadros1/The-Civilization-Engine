@@ -1,6 +1,6 @@
 # Brief: salvage picked to sell
 
-Status: **approved and built** (approved by the owner 2026-12-10, the review's item 10, "salvage
+Status: **approved, built and taken** (measured 2026-12-17, plan §9 "Salvage picked to sell: measured and taken"; approved by the owner 2026-12-10, the review's item 10, "salvage
 collected for sale on demand, keeping ownership, collection costs and material accounting";
 built 2026-12-17 on `claude/salvage-sale` as option (a), plan §9 "Salvage picked to sell",
 ADR-0044's amendment of that day). Proposed 2026-12-04, the owner's choice. Written by Claude under standing owner

@@ -199,17 +199,7 @@ pub fn new_world(
             sim.people().chronicle.len()
         );
     }
-    let dir = SaveDir::create(
-        saves.join(persist::world_dir_name(sim.meta())),
-        SAVE_EXTENSION,
-    )
-    .with_context(|| format!("could not create a save folder in {}", saves.display()))?;
-    let published = persist::save(
-        &mut sim,
-        &dir,
-        SaveKind::Manual,
-        "Created from the command line",
-    )?;
+    let published = save_world(&mut sim, saves, "Created from the command line")?;
     let (meta, stats, map) = (sim.meta(), sim.stats(), sim.map());
     let (x, y) = map.extent_m();
     println!(
@@ -246,6 +236,22 @@ pub fn new_world(
         published.file_len
     );
     Ok(())
+}
+
+/// Saves `sim` as a new manual save in its own world folder in `saves` (the folder's name from
+/// the world's name and identity, made if need be), as `civ-host new` and `civ-host run
+/// --save-at` do.
+pub fn save_world(
+    sim: &mut Sim,
+    saves: &Path,
+    label: &str,
+) -> anyhow::Result<commons_persist::Published> {
+    let dir = SaveDir::create(
+        saves.join(persist::world_dir_name(sim.meta())),
+        SAVE_EXTENSION,
+    )
+    .with_context(|| format!("could not create a save folder in {}", saves.display()))?;
+    Ok(persist::save(sim, &dir, SaveKind::Manual, label)?)
 }
 
 /// Civil date and time of Unix milliseconds, UTC (proleptic Gregorian).

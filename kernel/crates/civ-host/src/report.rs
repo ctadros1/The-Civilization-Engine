@@ -129,11 +129,12 @@ pub fn run(
         let flows = sim.people().flows();
         report_food(&sim, &flows_before, &flows, out)?;
         giving_up(&sim, civ_core::SimTime::from_minutes(began), tally, out)?;
-        // Ovens and the hearth's keep since the run began (the cooking-fuel brief's §3.6 (a)
-        // count): reported, read by no decision.
+        // Ovens and the hearth's keep since the run began, or since the save was loaded, as
+        // its counters are never saved (the cooking-fuel brief's §3.6 (a) count): reported,
+        // read by no decision.
         writeln!(
             out,
-            "  ovens and the keep (run so far): {}",
+            "  ovens and the keep ({tally}): {}",
             crate::dashboard::OvensSeen::of(&sim).words()
         )?;
         flows_before = flows;
@@ -1271,11 +1272,14 @@ mod tests {
         assert!(was.len() > 5, "year 2 is reported: {unbroken}");
         assert_eq!(was.len(), now.len(), "{was:#?}\n{now:#?}");
         for (w, n) in was.iter().zip(&now) {
-            // The giving-up counters are never saved: the continued run's count from the load,
-            // and say so. Every other line is the unbroken run's.
-            match w.strip_prefix("  giving up (run so far): ") {
-                Some(_) => assert!(
-                    n.starts_with("  giving up (since the save was loaded): "),
+            // The giving-up and oven counters are never saved: the continued run's count from
+            // the load, and say so. Every other line is the unbroken run's.
+            let never_saved = ["giving up", "ovens and the keep"]
+                .into_iter()
+                .find(|k| w.starts_with(&format!("  {k} (run so far): ")));
+            match never_saved {
+                Some(k) => assert!(
+                    n.starts_with(&format!("  {k} (since the save was loaded): ")),
                     "{n}"
                 ),
                 None if w.starts_with("  saved ") => {}

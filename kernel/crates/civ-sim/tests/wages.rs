@@ -947,10 +947,14 @@ fn an_older_save_pays_a_session_under_way_as_read_and_bad_agreements_are_refused
     );
     a_day_on(&mut loaded, fx.employer);
     let (_, _, day_rate) = offer(&mut loaded, fx.employer).expect("still offered");
-    let (w0, p0) = (work_h(&loaded, field), wages(&loaded, g));
+    // The hours paid are read as the reaping paid them (in full precision), the field's hours,
+    // kept as a float, checked against them, as the agreed sessions' scene does.
+    let reaped_h = |sim: &Sim| sim.people().margins.reaped_h;
+    let (w0, h0, p0) = (work_h(&loaded, field), reaped_h(&loaded), wages(&loaded, g));
     session(&mut loaded, who, 120);
-    let (hours, paid) = (work_h(&loaded, field) - w0, wages(&loaded, g) - p0);
+    let (hours, paid) = (reaped_h(&loaded) - h0, wages(&loaded, g) - p0);
     assert!(hours > 0.1);
+    worked_as_paid(work_h(&loaded, field) - w0, hours);
     assert!(
         (paid - day_rate * hours).abs() <= 1e-9 * paid,
         "the session under way is paid as read at the work: {paid} for {hours} h at {day_rate}"

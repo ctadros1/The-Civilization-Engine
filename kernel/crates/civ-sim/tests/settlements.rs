@@ -2609,8 +2609,14 @@ fn households_that_come_to_a_hearth_together_spread_about_it_and_build_beyond_a_
     // World 2: on world 3 the second village's hearth lies three minutes from where the valley's
     // river, too big to wade, enters the map, and the ground about it across the river was
     // reached round that entry, a way closed as not existing (§9, "A river entering from beyond
-    // the map is not walked round"); the movers set there never began a home.
-    let mut sim = world(2, 30, &[30]).expect("generates");
+    // the map is not walked round"); the movers set there never began a home. World 9: world 2's
+    // second village lies across that river from the first, and no walk joins them at any flow
+    // (none in two years lived), so the movers stood in the first, cut off from their new homes.
+    // A decision once still laid out a home from there that nobody could walk to, which this
+    // scene read as begun; since one cut off takes up nothing that sets off (§9, "Four faults the
+    // ferry review read", item 3), they rested where they stood and starved beside their stores
+    // (§9, "Movers who could never walk to their new hearth").
+    let mut sim = world(9, 30, &[30]).expect("generates");
     for _ in 0..180 {
         sim.advance_minutes(day).expect("lives");
         let land = sim.land();
@@ -2626,6 +2632,19 @@ fn households_that_come_to_a_hearth_together_spread_about_it_and_build_beyond_a_
     }
     let (a, b) = (sim.land().settlements[0].id, sim.land().settlements[1].id);
     let hearth = sim.land().settlements[1].hearth_m;
+    // The movers walk there: a walk joins the two hearths today.
+    let cell = |p: (f32, f32)| civ_agents::population::cell_of(sim.map(), p);
+    let walk = sim.nav().route(
+        &sim.map().elevation,
+        cell(sim.land().settlements[0].hearth_m),
+        cell(hearth),
+        &|_| 0.0,
+        20_000_000,
+    );
+    assert!(
+        matches!(walk, civ_world::nav::RouteResult::Found(_)),
+        "no walk from the first hearth to the second"
+    );
     let mut movers: Vec<_> = sim
         .people()
         .households

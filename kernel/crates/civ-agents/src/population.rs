@@ -5563,6 +5563,25 @@ impl Population {
         let grain_days = held(crop.map(|c| c.good)) * grain_kcal / kcal_day.max(1.0);
         let target_days = params.farm.grain_target_days.max(1e-6);
         let labour_per_day = self.labour_per_day(&hh.members, now, params);
+        // Its fields beyond the farthest walk to a field, read from the walking field its
+        // decisions plan from (plan §8 37, seventh), and whether the ground within it is as much
+        // as it needs, as the land review reckons need: until it is, the ground beyond is worked
+        // at its walk's cost (the owner's decision of 2026-12-17).
+        let field_walk_s = params.farm.max_walk_minutes * 60.0;
+        let walks = self.homes.get(&field_key).map(|h| &h.reach);
+        let (mut beyond_walk, mut near_ha) = (Vec::new(), 0.0);
+        for f in self.fields_of(ctx.land, hh_id) {
+            let within = walks
+                .and_then(|r| r.seconds_to(cell_of(ctx.map, f.rect.centre_m())))
+                .is_some_and(|s| f64::from(s) <= field_walk_s);
+            if within {
+                near_ha += f.rect.area_ha();
+            } else {
+                beyond_walk.push(f.id);
+            }
+        }
+        let near_enough =
+            beyond_walk.is_empty() || near_ha >= self.need_ha(ctx, hh_id, hh.members.len());
         let farm_view = crop.map(|c| FarmView {
             crop: c,
             kcal_per_kg: grain_kcal,
@@ -5577,6 +5596,8 @@ impl Population {
                         )
                 })
                 .collect(),
+            beyond_walk,
+            near_enough,
             day: today,
             labour_per_day,
             seed_kg,

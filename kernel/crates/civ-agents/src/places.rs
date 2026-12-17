@@ -761,6 +761,35 @@ pub struct Coalition {
     pub settlement: Option<PermanentId>,
 }
 
+/// Places residence reviews left out because their people could not be known to walk there
+/// today, by giving up's route test (`Population::route_today`): no walk joins the household's
+/// home and the place, or the search for one ran out of its budget first (a move giving up never
+/// makes: it holds such a plan). Counters, never saved.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Unwalked {
+    /// Settlements worth moving to, left out: no walk there, and reach unknown.
+    pub moves_no_route: u64,
+    pub moves_unknown: u64,
+    /// Plans to found that would have been weighed, left out: no walk to the site, and reach
+    /// unknown.
+    pub sites_no_route: u64,
+    pub sites_unknown: u64,
+    /// Households of a coalition that went that stayed home: no walk to the site from theirs, or
+    /// reach unknown.
+    pub founders_left: u64,
+}
+
+impl Unwalked {
+    /// Every place or household counted.
+    pub fn total(&self) -> u64 {
+        self.moves_no_route
+            + self.moves_unknown
+            + self.sites_no_route
+            + self.sites_unknown
+            + self.founders_left
+    }
+}
+
 /// A household's leaning toward moving: the place that last won its review, and how many
 /// reviews running it has won.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

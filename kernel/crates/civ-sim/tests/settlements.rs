@@ -65,6 +65,23 @@ fn dry_ground_apart(sim: &Sim, metres: f32) -> Option<(f32, f32)> {
         })
 }
 
+/// Whether a walk joins `from` and `to` on the ground as it lies (no trails worn), as a scene asks
+/// of a site before anyone is weighed going there: a residence review weighs only places its
+/// people can walk to (§9, "A residence move weighs only places its people can walk to").
+fn walk_joins(sim: &Sim, from: (f32, f32), to: (f32, f32)) -> bool {
+    let cell = |p: (f32, f32)| civ_agents::population::cell_of(sim.map(), p);
+    matches!(
+        sim.nav().route(
+            &sim.map().elevation,
+            cell(from),
+            cell(to),
+            &|_| 0.0,
+            20_000_000
+        ),
+        civ_world::nav::RouteResult::Found(_)
+    )
+}
+
 /// How far a field may lie from its hearth, metres, by the content.
 fn field_reach_m(sim: &Sim) -> f64 {
     let p = &sim.rules().people;
@@ -958,9 +975,23 @@ fn household_of(
 fn a_household_drawn_by_kin_elsewhere_moves_there_after_two_reviews() {
     // Five adults of the second settlement are children of a member of a household of the first:
     // once two of its reviews running find it worth more to live near them, it moves (M5a slice
-    // AN, ADR-0018 §5).
-    let mut sim = world_knowing(3, 50, &[50], true).expect("generates");
+    // AN, ADR-0018 §5). World 1: on world 3 the valley's river lies between the two villages and
+    // no walk joins them, so a review weighs no move there (§9, "A residence move weighs only
+    // places its people can walk to"; the next scene); here a walk joins them.
+    let mut sim = world_knowing(1, 50, &[50], true).expect("generates");
     let (a, b) = (sim.land().settlements[0].id, sim.land().settlements[1].id);
+    let cell = |sim: &Sim, p: (f32, f32)| civ_agents::population::cell_of(sim.map(), p);
+    let walk = sim.nav().route(
+        &sim.map().elevation,
+        cell(&sim, sim.land().settlements[0].hearth_m),
+        cell(&sim, sim.land().settlements[1].hearth_m),
+        &|_| 0.0,
+        20_000_000,
+    );
+    assert!(
+        matches!(walk, civ_world::nav::RouteResult::Found(_)),
+        "no walk from the first hearth to the second"
+    );
     let (household, parent) = household_of(&sim, a);
     kin_in(&mut sim, parent, b, 5);
     let members = sim
@@ -1019,6 +1050,100 @@ fn a_household_drawn_by_kin_elsewhere_moves_there_after_two_reviews() {
     assert!(pop.problems(u64::MAX, usize::MAX).is_empty());
     let words = civ_sim::frames::people::contacts_words(&sim, b);
     assert!(words.contains("moved here from"), "{words}");
+}
+
+#[test]
+fn a_household_drawn_by_kin_to_a_village_no_walk_reaches_does_not_move_there() {
+    // World 3: the valley's river, too big to wade, lies between the two villages and no walk
+    // joins them. Five adults of the second are children of a member of a household of the
+    // first, so its reviews find the second worth more than staying, and before the residence
+    // review asked for a route it moved there after two, its people left standing in the first,
+    // cut off from their new home and stores (§9, "Movers who could never walk to their new
+    // hearth"). Now the review weighs only places its people can walk to: it stays, leans
+    // nowhere, and counts the place left out and wants the move across the water.
+    let mut sim = world_knowing(3, 50, &[50], true).expect("generates");
+    let (a, b) = (sim.land().settlements[0].id, sim.land().settlements[1].id);
+    let cell = |sim: &Sim, p: (f32, f32)| civ_agents::population::cell_of(sim.map(), p);
+    let walk = sim.nav().route(
+        &sim.map().elevation,
+        cell(&sim, sim.land().settlements[0].hearth_m),
+        cell(&sim, sim.land().settlements[1].hearth_m),
+        &|_| 0.0,
+        20_000_000,
+    );
+    assert!(
+        matches!(walk, civ_world::nav::RouteResult::Unreachable),
+        "a walk joins the two hearths"
+    );
+    let (household, parent) = household_of(&sim, a);
+    kin_in(&mut sim, parent, b, 5);
+    let members = sim
+        .people()
+        .household(household)
+        .expect("lives")
+        .members
+        .clone();
+    sim.people_mut_for_tests()
+        .set_wants(civ_agents::wants::Wants::default());
+    let before = sim.people().unwalked;
+    sim.people_mut_for_tests().review_due.insert(household);
+    sim.advance_minutes(24 * 60).expect("lives");
+    // Its review, with everyone's kin as it counts them, found the second village worth most.
+    let worth = sim.with_ctx_for_tests(|pop, ctx| pop.move_worth_for_tests(ctx, household));
+    let best = worth
+        .iter()
+        .copied()
+        .filter(|&(_, v)| v > 0.0)
+        .max_by(|x, y| x.1.total_cmp(&y.1).then(y.0.cmp(&x.0)));
+    assert_eq!(
+        best.map(|x| x.0),
+        Some(b),
+        "the second village is worth most: {worth:?}"
+    );
+    assert!(
+        !sim.people().leanings.contains_key(&household),
+        "it leans toward a village no walk reaches"
+    );
+    sim.people_mut_for_tests().review_due.insert(household);
+    sim.advance_minutes(24 * 60).expect("lives");
+    let pop = sim.people();
+    assert_eq!(
+        pop.household(household).and_then(|x| x.settlement),
+        Some(a),
+        "it stays where its people can walk home"
+    );
+    assert!(!pop.leanings.contains_key(&household), "it leans nowhere");
+    for &m in &members {
+        let Some(p) = pop.person(m) else {
+            continue;
+        };
+        assert_eq!(p.household, household);
+        let last = pop.records[&m].residence.last().expect("a stay");
+        assert_ne!(last.why, ResidenceWhy::Moved);
+    }
+    assert!(
+        !pop.chronicle
+            .iter()
+            .any(|e| e.kind == civ_agents::ChronicleKind::Moved && e.settlement == Some(b))
+    );
+    assert_eq!(
+        pop.unwalked.moves_no_route - before.moves_no_route,
+        2,
+        "the second village is left out at each review"
+    );
+    let half = sim.rules().people.places.use_half_life_days;
+    let wanted: Vec<_> = pop
+        .wants()
+        .held(household, sim.now().day_index(), half)
+        .filter(|w| w.kind == civ_agents::wants::WantKind::Move)
+        .collect();
+    assert!(!wanted.is_empty(), "the move is wanted across the water");
+    assert!(
+        pop.residence_problems().is_empty(),
+        "{:?}",
+        pop.residence_problems()
+    );
+    assert!(pop.problems(u64::MAX, usize::MAX).is_empty());
 }
 
 #[test]
@@ -2173,6 +2298,7 @@ fn a_household_gathers_its_kin_and_founds_a_settlement_when_they_hold_enough_to_
                 && sim.nav().walkable(cell)
                 && f64::from(civ_world::terrain::slope_at(sim.map(), cell))
                     <= sim.rules().people.band.site_max_slope
+                && walk_joins(&sim, hearth, c)
         })
         .expect("dry, gentle land two field walks out");
     let day = sim.now().day_index();
@@ -2416,6 +2542,7 @@ fn a_refused_petition_has_its_organizer_weigh_leaving_together_with_its_faction(
                 && sim.nav().walkable(cell)
                 && f64::from(civ_world::terrain::slope_at(sim.map(), cell))
                     <= sim.rules().people.band.site_max_slope
+                && walk_joins(&sim, hearth, c)
         })
         .expect("dry, gentle land two field walks out");
     // The organizer's member leads a faction against the gathering; one of `joined` belongs.
@@ -2557,6 +2684,7 @@ fn a_household_going_with_anothers_coalition_gathers_none_of_its_own() {
                 && sim.nav().walkable(cell)
                 && f64::from(civ_world::terrain::slope_at(sim.map(), cell))
                     <= sim.rules().people.band.site_max_slope
+                && walk_joins(&sim, hearth, c)
         })
         .expect("dry, gentle land two field walks out");
     let (grain, seed) = {
@@ -3012,6 +3140,7 @@ fn crowded_village(
                 && sim.nav().walkable(cell)
                 && f64::from(civ_world::terrain::slope_at(sim.map(), cell))
                     <= sim.rules().people.band.site_max_slope
+                && walk_joins(&sim, hearth, c)
         })
         .expect("dry, gentle land two field walks out");
     let (cropland, _, need) = sim

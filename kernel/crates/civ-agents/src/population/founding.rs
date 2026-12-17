@@ -758,6 +758,16 @@ impl Population {
             if x.settlement != Some(c.from) {
                 continue;
             }
+            // A household whose people cannot walk to the site today stays home, as one moving
+            // weighs only places its people can walk to (§9, "A residence move weighs only places
+            // its people can walk to").
+            if self.walk_today(ctx, h, c.site).is_err() {
+                self.unwalked.founders_left += 1;
+                continue;
+            }
+            let Some(x) = self.household(h) else {
+                continue;
+            };
             people.extend_from_slice(&x.members);
             households += 1;
             self.relocate_as(ctx, h, id, ResidenceWhy::Founded);

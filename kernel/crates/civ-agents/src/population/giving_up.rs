@@ -53,7 +53,7 @@ pub(super) fn exit_radius_cells(ctx: &Ctx) -> u32 {
 
 /// How far a plan's walk could be made today.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Reach {
+pub(super) enum Reach {
     /// Routed, and within the day's bound.
     Within,
     /// Routed, beyond it.
@@ -491,6 +491,59 @@ impl Population {
         (eligible, trapped, weighed, party)
     }
 
+    /// The route test of a plan's physical screen (brief §3.2): the walk people would take today
+    /// from cell `from` to cell `to`, as its walking seconds at a speed factor of 1, whether it
+    /// was found ([`Reach::Within`], the day's bound not yet weighed) or the search ran out of its
+    /// budget first ([`Reach::Unknown`]), and whether it passes a river or a lake; or
+    /// [`ScreenFail::Route`] where no walk joins them today. A household giving up screens each
+    /// plan by it, and one reviewing where it lives each settlement it weighs.
+    pub(super) fn route_today(
+        &mut self,
+        ctx: &Ctx,
+        (from, to): (u32, u32),
+    ) -> Result<(f64, Reach, bool), ScreenFail> {
+        if from == to {
+            return Ok((0.0, Reach::Within, false));
+        }
+        self.sync_routes(ctx);
+        let cache_max = ROUTE_CACHE_MAX.max(ROUTE_CACHE_PER_PERSON * self.people.len());
+        let key = (from, to);
+        let kept = self.routes.contains_key(&key) || self.routes_old.contains_key(&key);
+        match self.route_between(ctx, key, cache_max) {
+            (Some(route), _) => {
+                let wet = route.0.iter().any(|&p| {
+                    let w = ctx.map.water[cell_of(ctx.map, p)];
+                    w == civ_world::WATER_RIVER || w == civ_world::WATER_LAKE
+                });
+                Ok((
+                    f64::from(route.1.last().copied().unwrap_or(0.0)),
+                    Reach::Within,
+                    wet,
+                ))
+            }
+            (None, true) => Ok((0.0, Reach::Unknown, false)),
+            (None, false) if !kept => Err(ScreenFail::Route),
+            (None, false) => {
+                // A route kept as none says nothing of why: asked again, uncached.
+                let wear = &ctx.land.wear;
+                match ctx.nav.route_with(
+                    &ctx.map.elevation,
+                    (from as usize, to as usize),
+                    &|c| wear.factor(c),
+                    wear.max_factor(),
+                    ROUTE_BUDGET,
+                    None,
+                ) {
+                    RouteResult::Found(r) => {
+                        Ok((f64::from(r.total_seconds()), Reach::Within, false))
+                    }
+                    RouteResult::BudgetExhausted => Ok((0.0, Reach::Unknown, false)),
+                    RouteResult::Unreachable => Err(ScreenFail::Route),
+                }
+            }
+        }
+    }
+
     /// The physical screen of a plan to go from `home` (cell `from`) to `at` (cell `to`) and, if
     /// it passes, the plan, else the first test it failed (brief §3.2): a route today, then
     /// carrying, provisions and walkers fit for it; the household's `belief` of the share fed
@@ -514,47 +567,7 @@ impl Population {
             return Err(ScreenFail::Walkers);
         }
         // The route: walking seconds at a speed factor of 1, and whether it passes water.
-        let (seconds, reach, water_on_way) = if from == to {
-            (0.0, Reach::Within, false)
-        } else {
-            self.sync_routes(ctx);
-            let cache_max = ROUTE_CACHE_MAX.max(ROUTE_CACHE_PER_PERSON * self.people.len());
-            let key = (from, to);
-            let kept = self.routes.contains_key(&key) || self.routes_old.contains_key(&key);
-            match self.route_between(ctx, key, cache_max) {
-                (Some(route), _) => {
-                    let wet = route.0.iter().any(|&p| {
-                        let w = ctx.map.water[cell_of(ctx.map, p)];
-                        w == civ_world::WATER_RIVER || w == civ_world::WATER_LAKE
-                    });
-                    (
-                        f64::from(route.1.last().copied().unwrap_or(0.0)),
-                        Reach::Within,
-                        wet,
-                    )
-                }
-                (None, true) => (0.0, Reach::Unknown, false),
-                (None, false) if !kept => return Err(ScreenFail::Route),
-                (None, false) => {
-                    // A route kept as none says nothing of why: asked again, uncached.
-                    let wear = &ctx.land.wear;
-                    match ctx.nav.route_with(
-                        &ctx.map.elevation,
-                        (from as usize, to as usize),
-                        &|c| wear.factor(c),
-                        wear.max_factor(),
-                        ROUTE_BUDGET,
-                        None,
-                    ) {
-                        RouteResult::Found(r) => {
-                            (f64::from(r.total_seconds()), Reach::Within, false)
-                        }
-                        RouteResult::BudgetExhausted => (0.0, Reach::Unknown, false),
-                        RouteResult::Unreachable => return Err(ScreenFail::Route),
-                    }
-                }
-            }
-        };
+        let (seconds, reach, water_on_way) = self.route_today(ctx, (from, to))?;
         let pace = party.pace.max(0.05);
         let walk_min = match reach {
             // Reachability unknown: the straight line at the top speed, a lower bound.

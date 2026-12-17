@@ -1407,9 +1407,10 @@ impl Sim {
 
     /// Periodic participation under the notables' tier (the owner's decisions of 2026-12-10, item
     /// 7): each member of a polity's body also weighs moves at one weekly review in every `every`,
-    /// at their own keyed phase; 0, the default, gives no periodic turn. A setting, never saved: a
-    /// loaded world has none until set. With the tier off every adult weighs at every review and
-    /// it changes nothing.
+    /// at their own keyed phase; 0 gives no periodic turn. On by default at
+    /// [`civ_agents::DEFAULT_PARTICIPATION_EVERY`] (four; the owner's decision of 2026-12-17). A
+    /// setting, never saved: a loaded world has the default until set. With the tier off every
+    /// adult weighs at every review and it changes nothing.
     pub fn set_participation_every(&mut self, every: u32) {
         self.people.participation_every = every;
     }

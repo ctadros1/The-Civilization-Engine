@@ -84,7 +84,7 @@ fn args() -> Args {
         stop_trade: false,
         no_sights: false,
         every_adult: false,
-        participation: 0,
+        participation: civ_agents::DEFAULT_PARTICIPATION_EVERY,
     };
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {

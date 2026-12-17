@@ -94,8 +94,9 @@ pub struct NotablesOptions {
     /// [`CALIBRATION_RUNS`] when calibrating).
     pub runs: usize,
     /// Periodic participation on the runs with the tier (the owner's decisions of 2026-12-10,
-    /// item 7): each member also weighs moves at one review in every this many; 0, the default,
-    /// for none. The runs without the tier are unchanged by it.
+    /// item 7): each member also weighs moves at one review in every this many; 0 for none. The
+    /// default is a world's (`civ_agents::DEFAULT_PARTICIPATION_EVERY`, four, the owner's decision
+    /// of 2026-12-17). The runs without the tier are unchanged by it.
     pub participation: u32,
 }
 

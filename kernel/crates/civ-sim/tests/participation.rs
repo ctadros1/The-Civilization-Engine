@@ -309,8 +309,15 @@ fn an_ordinary_adult_whose_case_waits_weighs_it_at_their_turn_and_can_propose() 
     assert!(without.notable_tier(), "the tier is on");
     assert_eq!(
         without.participation_every(),
+        civ_agents::DEFAULT_PARTICIPATION_EVERY,
+        "periodic turns on by default (the owner's decision of 2026-12-17)"
+    );
+    // The arm without turns is the tier alone, its turns switched off.
+    without.set_participation_every(0);
+    assert_eq!(
+        without.participation_every(),
         0,
-        "no periodic turn unless set"
+        "no periodic turn once set to 0"
     );
     let heard = record(&mut without, Some(a));
     let plain = live_reviews(&mut without, &heard, EVERY as usize);
@@ -447,7 +454,29 @@ fn each_adult_has_one_periodic_turn_in_four_reviews_and_none_more_saved_or_not()
     )
     .expect("saves");
     let mut loaded = persist::load(&saved.path, content()).expect("loads");
-    assert_eq!(loaded.participation_every(), 0, "a setting, never saved");
+    assert_eq!(
+        loaded.participation_every(),
+        civ_agents::DEFAULT_PARTICIPATION_EVERY,
+        "a setting, never saved: a loaded world has the default"
+    );
+    // Never saved: a world whose turns were switched off loads with the default again.
+    {
+        let mut off = world();
+        off.set_participation_every(0);
+        let saved_off = persist::save(
+            &mut off,
+            &saves,
+            commons_persist::SaveKind::Manual,
+            "turns off",
+        )
+        .expect("saves");
+        let reloaded = persist::load(&saved_off.path, content()).expect("loads");
+        assert_eq!(
+            reloaded.participation_every(),
+            civ_agents::DEFAULT_PARTICIPATION_EVERY,
+            "the setting 0 is not saved"
+        );
+    }
     no_settling(&mut loaded);
     loaded.set_participation_every(EVERY);
     let heard = record(&mut loaded, None);

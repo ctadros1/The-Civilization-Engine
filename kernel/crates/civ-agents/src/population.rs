@@ -717,6 +717,14 @@ struct Prior {
     kept: civ_land::KeptYields,
 }
 
+/// Weekly reviews in which each member of a polity's body has one periodic turn to weigh moves
+/// under the notables' tier, by default: one review in four, at their own keyed phase (the
+/// owner's decision of 2026-12-17, adopting the candidate measured that day; ADR-0014 §4 as
+/// amended). The cadence is set by the delay an ordinary adult's grievance may wait, about a
+/// month, not by cost: every adult weighing weekly cost about a tenth of a percent of a
+/// 2,000-person run (plan §9, "Periodic participation under the notables' tier: measured").
+pub const DEFAULT_PARTICIPATION_EVERY: u32 = 4;
+
 /// Every person and household of a world.
 #[derive(Debug, Default)]
 pub struct Population {
@@ -1001,8 +1009,9 @@ pub struct Population {
     /// Periodic participation under the notables' tier (the owner's decisions of 2026-12-10, item
     /// 7): with the tier on, each member of a polity's body also weighs moves at one review in
     /// every this many, at their own keyed phase (`periodic_turn`), beside the notables
-    /// and those an issue reaches. 0, the default, gives no periodic turn. A run setting, never
-    /// saved: a loaded world has it at 0 unless set.
+    /// and those an issue reaches; 0 gives no periodic turn. On by default at
+    /// [`DEFAULT_PARTICIPATION_EVERY`] (the owner's decision of 2026-12-17; ADR-0014 §4 as
+    /// amended). A run setting, never saved: a loaded world has the default unless set.
     pub participation_every: u32,
     /// How notables choose their moves, and the model's answers saved so far (ADR-0039 §2–§4):
     /// the mode is a session setting, never saved; the answers are saved.
@@ -2020,7 +2029,10 @@ impl Population {
 
     /// An empty population.
     pub fn new() -> Population {
-        Population::default()
+        Population {
+            participation_every: DEFAULT_PARTICIPATION_EVERY,
+            ..Population::default()
+        }
     }
 
     /// Adds a household.

@@ -113,6 +113,6 @@ pub use person::{
     Traits, Trip,
 };
 pub use population::{
-    AgentEvent, Approximations, Ctx, DayBlock, FieldHire, HireOutcome, HireTally, Population,
-    TimeUse, WaterDraws,
+    AgentEvent, Approximations, Ctx, DEFAULT_PARTICIPATION_EVERY, DayBlock, FieldHire, HireOutcome,
+    HireTally, Population, TimeUse, WaterDraws,
 };

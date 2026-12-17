@@ -463,8 +463,8 @@ struct NotablesArgs {
     #[arg(long)]
     runs: Option<usize>,
     /// Periodic participation on the runs with the tier: each member also weighs moves at one
-    /// weekly review in every this many [default: 0, none].
-    #[arg(long, default_value_t = 0)]
+    /// weekly review in every this many; 0 for none [default: a world's, four].
+    #[arg(long, default_value_t = civ_agents::DEFAULT_PARTICIPATION_EVERY)]
     participation: u32,
     /// Also write the report as JSON to this file.
     #[arg(long)]

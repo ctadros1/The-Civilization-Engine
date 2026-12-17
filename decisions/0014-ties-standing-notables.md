@@ -146,7 +146,11 @@ Their main points:
 - **What it changes is only how often people deliberate (ADR-0013 §5).**
   - Notables consider institutional moves weekly.
   - Everyone else considers them when something reaches them: a gathering they attend, a law
-    they learn, or their household running short against its outlook.
+    they learn, or their household running short against its outlook; and at one weekly review
+    in four, at their own phase (*amended 2026-12-17 by the owner's decision*: periodic
+    participation on by default, so an ordinary adult's grievance that nothing urgent raises
+    waits about a month at most, not for ever; plan §9, "Periodic participation under the
+    notables' tier: measured", and "Periodic participation on by default").
   - Anyone may propose at a gathering (ADR-0013 §1).
 - **The notable flag grants nothing.** It enters no score, gives no power and is never read by
   a choice. The module structure confines it to the deliberation scheduler.
@@ -196,7 +200,9 @@ Their main points:
   confer notability, and notability offices.
 - **Every adult deliberating weekly at every scale.** It is affordable to a few hundred people,
   not to 2,000 at Max (§9: scale at 1,000 people). It remains the reference that the tier is
-  checked against.
+  checked against. (*Note 2026-12-17:* a probe found every adult weighing weekly cost about a
+  tenth of a percent of a 2,000-person run; the tier stays, as the 10 × 10,000 gate workload was
+  not measured.)
 
 ## Revisit when
 

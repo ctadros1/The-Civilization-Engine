@@ -308,14 +308,46 @@ fn shortened(ctx: &Ctx, c: &decide::Candidate, minutes: f64, home: (f32, f32)) -
     (last > cut).then(|| last - cut)
 }
 
+/// The whole repetitions of each option of a part (ADR-0032 §2): `want` lived each, at most `cap`,
+/// rounded by largest remainder, ties to the earlier option, the total to the nearest whole; then
+/// an option whose fraction is `shortened` is lived its whole repetitions only (the fraction as a
+/// shortened one). Every other option's count is what it was before any fraction was lived: an
+/// option's fraction lived does not take a repetition from, or give one to, another (plan §9,
+/// "The household day lives the fraction of a repetition", probe of 2026-12-17).
+fn whole_counts(want: &[f64], cap: &[f64], shortened: &[bool]) -> Vec<u32> {
+    let mut counts: Vec<u32> = want.iter().map(|w| w.floor() as u32).collect();
+    let total = want.iter().sum::<f64>().round() as u32;
+    let mut order: Vec<usize> = (0..want.len()).collect();
+    order.sort_by(|&a, &b| {
+        let (ra, rb) = (want[a] - want[a].floor(), want[b] - want[b].floor());
+        rb.total_cmp(&ra).then(a.cmp(&b))
+    });
+    let mut left = total.saturating_sub(counts.iter().sum());
+    for k in order {
+        if left == 0 {
+            break;
+        }
+        if f64::from(counts[k]) + 1.0 <= cap[k] {
+            counts[k] += 1;
+            left -= 1;
+        }
+    }
+    for (k, &cut) in shortened.iter().enumerate() {
+        if cut {
+            counts[k] = want[k].floor() as u32;
+        }
+    }
+    counts
+}
+
 /// How many times a day each option is lived (ADR-0032 §2): each option is chosen with the
 /// probability [`decide::choose`] would give it, and lasts its work and its walk there and back,
 /// so over `waking` minutes it is chosen `waking · p / Σ p·T` times. Only [`SHARED`] behaviours
 /// count, [`ONCE`] at most once, and an option that lays claim to new ground, a home or a
 /// workshop once. Each is lived its whole repetitions, and the fraction of one left as a last
-/// repetition shortened to fit it where its work can be ([`shortened`]); the fractions that cannot
-/// be are rounded by largest remainder, ties to the earlier option, as every count was before
-/// (plan §9, "The household day lives the fraction of a repetition").
+/// repetition shortened to fit it where its work can be ([`shortened`]); every other option's
+/// count is rounded by largest remainder as it was before ([`whole_counts`]; plan §9, "The
+/// household day lives the fraction of a repetition").
 fn shares(ctx: &Ctx, plan: &Planned, waking: f64, home: (f32, f32)) -> Vec<Share> {
     // Options moved by a boat or a cart wait for the journeys they make (slice DH lists them); a
     // ride on a line's train is lived in the block (M10b slice DX, fourth part).
@@ -356,7 +388,6 @@ fn shares(ctx: &Ctx, plan: &Planned, waking: f64, home: (f32, f32)) -> Vec<Share
         .zip(&probs)
         .map(|(&i, p)| (waking * p / per).min(cap(i)))
         .collect();
-    let mut counts: Vec<u32> = want.iter().map(|w| w.floor() as u32).collect();
     // The fraction of a repetition each option wants, lived as a shortened one where it can be.
     let parts: Vec<Option<(u32, f64)>> = idx
         .iter()
@@ -366,28 +397,9 @@ fn shares(ctx: &Ctx, plan: &Planned, waking: f64, home: (f32, f32)) -> Vec<Share
             shortened(ctx, &plan.cands[i], minutes, home).map(|work| (work, minutes))
         })
         .collect();
-    // The rest are rounded by largest remainder, as every count was before.
-    let rounded = |k: usize| if parts[k].is_some() { 0.0 } else { want[k] };
-    let total = (0..want.len()).map(rounded).sum::<f64>().round() as u32;
-    let mut order: Vec<usize> = (0..want.len()).filter(|&k| parts[k].is_none()).collect();
-    order.sort_by(|&a, &b| {
-        let (ra, rb) = (want[a] - want[a].floor(), want[b] - want[b].floor());
-        rb.total_cmp(&ra).then(a.cmp(&b))
-    });
-    let floors: u32 = (0..want.len())
-        .filter(|&k| parts[k].is_none())
-        .map(|k| counts[k])
-        .sum();
-    let mut left = total.saturating_sub(floors);
-    for k in order {
-        if left == 0 {
-            break;
-        }
-        if f64::from(counts[k]) + 1.0 <= cap(idx[k]) {
-            counts[k] += 1;
-            left -= 1;
-        }
-    }
+    let caps: Vec<f64> = idx.iter().map(|&i| cap(i)).collect();
+    let shortened: Vec<bool> = parts.iter().map(Option::is_some).collect();
+    let counts = whole_counts(&want, &caps, &shortened);
     idx.into_iter()
         .zip(counts)
         .zip(parts)
@@ -1288,6 +1300,31 @@ mod tests {
             kept_among(Behavior::Farm),
             None,
             "a field is away from both"
+        );
+    }
+
+    /// Plan §9, "The household day lives the fraction of a repetition" (probe of 2026-12-17): an
+    /// option whose fraction is lived as a shortened repetition does not change how the others
+    /// are rounded. A once-a-day option wanted 0.4 times beside one wanted 1.3 times was taken as
+    /// the shares rounded before the fraction was lived (2 of 1.7 repetitions, the 0.4 the larger
+    /// remainder), and is taken still when the 0.3 is lived as a shortened repetition.
+    #[test]
+    fn a_fraction_lived_shortened_leaves_the_other_options_rounded_as_before() {
+        let want = [1.3, 0.4];
+        let cap = [f64::INFINITY, 1.0];
+        assert_eq!(whole_counts(&want, &cap, &[false, false]), vec![1, 1]);
+        assert_eq!(whole_counts(&want, &cap, &[true, false]), vec![1, 1]);
+        // Three options, the one with the largest remainder shortened: it is no longer rounded up,
+        // and its repetition is not handed to another.
+        let want = [2.45, 0.35, 0.2];
+        let cap = [f64::INFINITY, 1.0, f64::INFINITY];
+        assert_eq!(
+            whole_counts(&want, &cap, &[false, false, false]),
+            vec![3, 0, 0]
+        );
+        assert_eq!(
+            whole_counts(&want, &cap, &[true, false, false]),
+            vec![2, 0, 0]
         );
     }
 

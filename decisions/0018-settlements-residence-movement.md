@@ -124,6 +124,15 @@ time), 01-08 (routing at scale), 09-16 (information flow), 07-02 (technology dif
 
 - A new world takes 1–3 founding groups. Each is a band of its own: its own founding way of
   building (keyed by band) and kin only within it.
+- *Amended 2026-12-17 (a candidate held until measured; brief `docs/briefs/culture-priors.md`,
+  the owner's decisions of 2026-12-10, item 10):* each is a band of its own: its own founding way
+  of building (keyed by band), kin only within it, and, when the world is created with one, a
+  content culture whose priors its founders are drawn under: value and norm-endorsement means,
+  each moved by at most half its spread, and the share bringing each ideology. A culture is a
+  prior on how founders are drawn, never a state: it is let go once they have drawn, those born
+  later or sent from the wider world draw about the content's priors, pulled toward their
+  parents', and a settlement's culture stays derived. A save names each group's culture (schema
+  231), and one whose culture the content lacks is refused.
 - Their sites are chosen together. Each group draws candidates as `choose_site` does, and one
   joint assignment is drawn over the summed scores of the assignments whose fields' reaches do not
   overlap, so the order in which groups are listed cannot decide who gets the best land.

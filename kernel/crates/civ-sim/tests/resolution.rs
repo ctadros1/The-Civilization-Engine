@@ -1135,3 +1135,171 @@ fn a_household_resolved_block_whose_field_task_is_done_gives_its_minutes_to_the_
         .count();
     assert_eq!(at_field, 1, "one member is shown weeding it");
 }
+
+/// Person `id`'s household-resolved day as shown, block by block, in order.
+fn blocks_of(sim: &Sim, id: PermanentId) -> Vec<civ_agents::population::DayBlock> {
+    let mut out: Vec<civ_agents::population::DayBlock> = Vec::new();
+    for minute in 0..MINUTES_PER_DAY {
+        if let Some(b) = sim.people().day_block(id, sim.now().plus_minutes(minute))
+            && out
+                .last()
+                .is_none_or(|l| (l.from, l.until) != (b.from, b.until))
+        {
+            out.push(*b);
+        }
+    }
+    out
+}
+
+#[test]
+fn a_household_resolved_morning_lives_the_fraction_of_a_building_session_it_holds() {
+    // Plan §9, "The household day lives the fraction of a repetition" (the owner's item 4 of
+    // 2026-12-10; ADR-0032 §2): a part's shares were whole repetitions, so a building session
+    // wanted 1.3 times in a morning was lived once and the rest of the morning spent at home. A
+    // Detailed builder fits a last, shorter session to the light left (`decide.rs`, `room`); the
+    // household day now lives the fraction as a last repetition shortened to it, if it holds the
+    // shortest session. On day 11 of this world the second settlement's households build their
+    // homes at home: as built, 23 of its 25 grown builders were left at home a shortest session
+    // or more of the morning (most of them one session of 240 minutes and 106 at home).
+    use civ_agents::params::Behavior;
+    let mut sim = two_settlements();
+    let s = second(&sim);
+    let first = sim.land().settlements[0].id;
+    sim.set_household_resolved([first, s]);
+    sim.advance_to_midnight().expect("advances");
+    let rules = sim.rules().clone();
+    let behavior = |def: u16| rules.catalog.activities[usize::from(def)].behavior;
+    let shortest = rules
+        .catalog
+        .activities
+        .iter()
+        .filter(|a| a.behavior == Behavior::Build)
+        .map(|a| a.min_minutes)
+        .min()
+        .expect("building");
+    sim.advance_to_midnight().expect("advances");
+    let now = sim.now();
+    // The morning is shared from sunrise to noon (ADR-0032's slice DI amendment).
+    let sun = civ_agents::needs::daylight(
+        rules.people.latitude_deg,
+        civ_land::day_of_year(now.day_index()),
+    );
+    let noon = (sun.0 + sun.1) / 2;
+    let (mut builders, mut fitted) = (0usize, 0usize);
+    let mut left_home = Vec::new();
+    for id in residents(&sim, s) {
+        let grown = sim
+            .people()
+            .person(id)
+            .is_some_and(|p| p.age_years(now) >= 16.0);
+        if !grown {
+            continue;
+        }
+        let people = sim.people();
+        let home = people
+            .household(people.person(id).expect("lives").household)
+            .expect("household")
+            .home;
+        let morning: Vec<_> = blocks_of(&sim, id)
+            .into_iter()
+            .filter(|b| !b.asleep && i64::from(b.from) < noon)
+            .collect();
+        if !morning
+            .iter()
+            .any(|b| behavior(b.def) == Behavior::Build && b.at == home)
+        {
+            continue;
+        }
+        builders += 1;
+        // What the morning's shares left: the block at home, of no repetition, ending at noon.
+        let at_home: i64 = morning
+            .iter()
+            .filter(|b| behavior(b.def) == Behavior::Eat && b.at == home)
+            .filter(|b| i64::from(b.until) == noon)
+            .map(|b| i64::from(b.until) - i64::from(b.from))
+            .sum();
+        if at_home < i64::from(shortest) {
+            fitted += 1;
+        } else {
+            left_home.push((id.get(), at_home));
+        }
+    }
+    assert!(
+        builders >= 10,
+        "the premise: {builders} grown builders at home"
+    );
+    assert!(
+        4 * fitted >= 3 * builders,
+        "{fitted} of {builders} builders' mornings lived the fraction of a session they held; \
+         left at home a shortest session ({shortest} minutes) or more: {left_home:?}"
+    );
+}
+
+#[test]
+fn a_household_resolved_member_walks_home_from_the_hearth_for_the_night() {
+    // Plan §9, "The household day lives the fraction of a repetition" (short walks; §9 "A
+    // household block's repetitions lived in one stay", where the gap lies): a Detailed day's
+    // walk home from the hearth, or from wherever its last activity left them, is the next
+    // activity's first step, counted under the night's sleep or a meal; the household day set
+    // each member down at home without it, and walked out from home again for each repetition.
+    // Now a part's repetitions set off from where the last left them, and each part ends with
+    // the walk home: those who sat at the hearth in the evening walk home to sleep.
+    use civ_agents::params::Behavior;
+    let mut sim = two_settlements();
+    let s = second(&sim);
+    let first = sim.land().settlements[0].id;
+    sim.set_household_resolved([first, s]);
+    sim.advance_to_midnight().expect("advances");
+    let code = |b: Behavior| {
+        Behavior::ALL
+            .iter()
+            .position(|&x| x == b)
+            .expect("a behaviour") as u8
+    };
+    let trips = |sim: &Sim, b: Behavior| {
+        sim.people()
+            .travel
+            .years
+            .iter()
+            .filter(|((_, at), _)| *at == s)
+            .filter_map(|(_, y)| y.purposes.get(&code(b)))
+            .fold((0u32, 0.0f64), |(n, m), t| (n + t.trips, m + t.minutes))
+    };
+    let before = trips(&sim, Behavior::Sleep);
+    let walking = sim.people().time_use.walking;
+    sim.advance_to_midnight().expect("advances");
+    let after = trips(&sim, Behavior::Sleep);
+    let rules = sim.rules().clone();
+    // Those whose evening at the hearth runs to its end.
+    let at_hearth = residents(&sim, s)
+        .into_iter()
+        .filter(|&id| {
+            let blocks = blocks_of(&sim, id);
+            let evening = blocks.iter().rev().find(|b| !b.asleep);
+            evening.is_some_and(|b| {
+                rules.catalog.activities[usize::from(b.def)].behavior == Behavior::Socialize
+            })
+        })
+        .count();
+    assert!(
+        at_hearth > 0,
+        "the premise: someone ends the evening at the hearth"
+    );
+    let walked = after.0 - before.0;
+    assert!(
+        walked as usize >= at_hearth,
+        "{walked} walked home to sleep, of {at_hearth} at the hearth at the evening's end"
+    );
+    assert!(
+        walked as usize <= residents(&sim, s).len(),
+        "at most one walk home for the night each: {walked}"
+    );
+    assert!(
+        after.1 - before.1 >= f64::from(walked),
+        "each walk counts its minutes"
+    );
+    assert!(
+        sim.people().time_use.walking - walking >= after.1 - before.1,
+        "the walks home are walking"
+    );
+}

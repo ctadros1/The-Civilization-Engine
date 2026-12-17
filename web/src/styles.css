@@ -619,6 +619,12 @@ dialog label {
   margin: 2px 0 4px;
 }
 
+/* A culture select per founding group in the new-world dialog (wire 1.123). */
+.nw-cultures {
+  display: grid;
+  gap: 6px;
+}
+
 .form-error {
   color: var(--bad);
   font-size: 13px;

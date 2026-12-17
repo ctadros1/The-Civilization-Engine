@@ -339,6 +339,22 @@ fn main() {
              field",
             m.carried_h, m.carried_kg, m.sheaves_lost_kg
         );
+        // Ovens and the hearth's keep (the cooking-fuel brief's §3.6 (a) count): counters, never
+        // saved, read by no decision.
+        let (knowing, standing) = sim.people().ovens_now(&sim.rules().catalog);
+        let o = &sim.people().ovens;
+        println!(
+            "ovens and the keep: {knowing} households know how to build one, {standing} standing; \
+             waits ended {:?} days, {} open, {} with the household gone; the keep held back the \
+             wood at {} weighings ({} not begun, {} cut short) by {} households",
+            o.waits,
+            o.waiting.len(),
+            o.gone,
+            o.not_begun + o.cut_short,
+            o.not_begun,
+            o.cut_short,
+            o.held.len()
+        );
     }
     if a.digest {
         // Hours a person-day by what people did (every finished step's minutes).

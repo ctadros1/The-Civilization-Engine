@@ -957,7 +957,10 @@ export interface PersonInfo {
    * elsewhere"). What they believe, which may be wrong. */
   suspicions: string[];
   /** Wire 1.99 (M10b slice DU): their light ("Working by lamplight at home; their household's
-   * fat lamp has tallow for 12 hours"); empty when their household holds no lamp. */
+   * fat lamp has tallow for 12 hours"); empty when their household holds no lamp. Their
+   * household's hearth first, as a sentence of its own ("Their household's fire is kept in, burning
+   * 1.3 kg of wood a day; its next day of meals takes 0.9 kg of wood"), in the same field (the
+   * cooking-fuel slice, no wire change). */
   light: string;
   /** Wire 1.104 (M10c slice DZ): their care of other homes ("First to tend 3 of the sick of other
    * homes: 2 lived, 1 died; Their household is called to tend the sick at Ada's household, for

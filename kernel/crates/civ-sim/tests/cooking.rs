@@ -584,3 +584,160 @@ fn lived_in_detail_or_by_household_wood_leaves_a_lit_hearth_only_with_its_dishes
     );
     assert!(gaps.is_empty(), "unaccounted for: {gaps:?}");
 }
+
+/// The household page's words (brief §10, item 7): the hearth's fire kept in, lit only for meals
+/// or out, and the wood of the household's next day of meals, read from its stores by the bands
+/// the meal reads. One adult in March (a day's burning 1.3 kg) holding only groats: her next day
+/// of meals takes 0.88 kg of wood.
+#[test]
+fn the_household_page_says_whether_its_fire_is_kept_in_or_lit_only_for_meals() {
+    use civ_sim::frames::people::hearth_words;
+    let groats = [("core:good/groats", 3.0)];
+    let (sim, hh, _) = hearth(&groats, 0.5, 38.0);
+    let now = population::hearth_now(
+        sim.people().household(hh).expect("household"),
+        sim.now(),
+        &sim.rules().people,
+        &sim.rules().catalog.goods,
+    );
+    assert!(now.lit && (now.reserve_kg - 2100.0 / 3340.0 * 1.4).abs() < 1e-9);
+    assert_eq!(
+        hearth_words(&sim, hh),
+        "Their household's fire is lit only for meals: its 0.5 kg of wood is no more than its \
+         next day of meals takes, 0.9 kg"
+    );
+    let (sim, hh, _) = hearth(&groats, 50.0, 38.0);
+    assert_eq!(
+        hearth_words(&sim, hh),
+        "Their household's fire is kept in, burning 1.3 kg of wood a day; its next day of meals \
+         takes 0.9 kg of wood"
+    );
+    // Between the reserve and a day: the fire is still kept in, down to the reserve.
+    let (sim, hh, _) = hearth(&groats, 1.0, 38.0);
+    assert!(hearth_words(&sim, hh).starts_with("Their household's fire is kept in, burning 1.3"));
+    // Provisions need no fire.
+    let (sim, hh, _) = hearth(&[("core:good/provisions", 3.0)], 50.0, 38.0);
+    assert_eq!(
+        hearth_words(&sim, hh),
+        "Their household's fire is kept in, burning 1.3 kg of wood a day; its next day of meals \
+         needs no fire"
+    );
+    let (sim, hh, _) = hearth(&groats, 0.0, 38.0);
+    assert_eq!(
+        hearth_words(&sim, hh),
+        "Their household's fire is out: it holds no wood to cook on"
+    );
+    assert_eq!(
+        hearth_words(&sim, PermanentId::from_raw(u64::MAX - 1).expect("an id")),
+        ""
+    );
+}
+
+/// The oven's count (brief §3.6 (a), "First, count"; §7): counters, never saved, read by no
+/// decision. The founders know oven baking and want an oven. A household given an oven's clay and
+/// only the hearth's keep of wood weighs building it, and the keep holds its wood back: none can
+/// be begun. Given wood beyond the keep, it builds the oven, and its wait, from the day it first
+/// weighed building it to the day it stood, is counted once, at the midnight after. The hearth's
+/// keep, the oven's rule and every decision are as before: the count only reads them.
+#[test]
+fn an_oven_waited_for_is_counted_from_its_first_weighing_to_its_standing() {
+    let mut sim = new_world();
+    let catalog = sim.rules().catalog.clone();
+    let goods = &catalog.goods;
+    let oven = good(&sim, "core:good/oven");
+    let (clay, wood) = (
+        good(&sim, "core:good/clay"),
+        good(&sim, "core:good/firewood"),
+    );
+    // The oven alone is a hearth tool in the core pack: the kiln's recipes make bricks and tiles.
+    let tools: Vec<&str> = (0..goods.len())
+        .filter(|&g| civ_agents::make::hearth_tool(&catalog.recipes, goods, g))
+        .map(|g| goods[g].id.as_str())
+        .collect();
+    assert_eq!(tools, ["core:good/oven"]);
+    let (knowing, standing) = sim.people().ovens_now(&catalog);
+    assert!(knowing > 0, "founders know oven baking");
+    assert_eq!(standing, 0, "and bring no oven");
+    let hh = sim
+        .people()
+        .households
+        .iter()
+        .max_by_key(|(_, h)| (h.members.len(), std::cmp::Reverse(h.id)))
+        .map(|(_, h)| h.id)
+        .expect("a household");
+    let params = sim.rules().people.clone();
+    // Its clay, and its wood no more than the hearth's keep, which the burn then takes below.
+    let give = |sim: &mut Sim, clay_kg: f64, wood_kg: Option<f64>| {
+        let now = sim.now();
+        let pop = sim.people_mut_for_tests();
+        for (_, x) in pop.households.iter_mut().filter(|(_, x)| x.id == hh) {
+            x.stores = population::stores_now(x, now, &params, goods);
+            x.stores_at = now;
+            x.stores[clay] = clay_kg;
+            let keep = params.household.fuel_target_days
+                * population::fuel_per_day(&params, x.members.len(), now.day_index());
+            x.stores[wood] = wood_kg.unwrap_or(keep);
+        }
+    };
+    give(&mut sim, 300.0, None);
+    let first = sim.now().day_index();
+    for _ in 0..24 {
+        give(&mut sim, 300.0, None);
+        sim.advance_minutes(HOUR).expect("advances");
+    }
+    let count = sim.people().ovens.clone();
+    assert_eq!(
+        count.waiting.get(&hh),
+        Some(&first),
+        "it first weighed building one on the first day: {count:?}"
+    );
+    assert!(
+        count.not_begun > 0 && count.held.get(&hh).is_some_and(|&n| n > 0),
+        "the keep held its wood back, so none could be begun: {count:?}"
+    );
+    assert_eq!(held(&sim, hh, oven), 0.0, "nothing built within the keep");
+    // Its oven stands two days on, by its own work or not: the count reads what stands at
+    // midnight, however it came to stand. (Lived on from here with wood and clay kept up, its
+    // sessions came days apart, its oven stood weighed some thirty times a day at about 0.7
+    // points and outweighed at every one; and given 200 kg of wood once, it burned and built its
+    // way back down to the keep with the oven three quarters built, and waited there, §1.3.
+    // Building one is `deposits::a_household_builds_an_oven_of_clay_it_digs_and_bakes_in_it`.)
+    sim.advance_minutes(2 * DAY).expect("advances");
+    for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+        if x.id == hh {
+            x.stores[oven] = 1.0;
+        }
+    }
+    let stood = sim.now().day_index();
+    assert!(
+        sim.people().ovens.waiting.contains_key(&hh),
+        "counted at midnight"
+    );
+    let to_midnight = DAY - sim.now().minutes().rem_euclid(DAY) + HOUR;
+    sim.advance_minutes(to_midnight).expect("advances");
+    let count = sim.people().ovens.clone();
+    assert!(
+        !count.waiting.contains_key(&hh),
+        "its wait has ended: {count:?}"
+    );
+    assert!(
+        count.waits.contains(&(stood - first)),
+        "{} days from its first weighing to its oven standing: {count:?}",
+        stood - first
+    );
+    let (_, standing) = sim.people().ovens_now(&catalog);
+    assert!(standing >= 1);
+    // Never saved: a loaded world counts afresh.
+    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("temp dir");
+    let saves =
+        commons_persist::SaveDir::create(dir.path(), civ_schema::SAVE_EXTENSION).expect("dir");
+    let saved =
+        persist::save(&mut sim, &saves, commons_persist::SaveKind::Manual, "ovens").expect("saves");
+    let loaded = persist::load(&saved.path, content()).expect("loads");
+    assert_eq!(loaded.people().ovens, population::OvenCount::default());
+    assert_eq!(
+        loaded.people().ovens_now(&catalog).1,
+        standing,
+        "ovens stand as saved"
+    );
+}

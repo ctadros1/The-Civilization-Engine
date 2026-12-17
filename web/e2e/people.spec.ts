@@ -76,6 +76,10 @@ test("a founding band lives on the map and explains itself", async ({ page }) =>
     await expect(inspector).toContainText("likely");
     await expect(inspector.getByRole("meter", { name: "Hunger" })).toBeVisible();
     await expect(inspector).toContainText("firewood for");
+    // Their household's hearth in the kernel's words (the cooking-fuel brief §10, item 7).
+    await expect(inspector.locator(".light")).toContainText(
+      /Fire and light.*Their household's fire is (kept in, burning [\d.]+ kg of wood a day|lit only for meals|out)/,
+    );
     await expect(inspector).toContainText(/Stores.*Provisions [\d,.]+ kg/);
     // M3a: the household's tools in standard tools, and food ready to eat.
     await expect(inspector).toContainText(/Tools.*Sickle ×\d+\.\d/);

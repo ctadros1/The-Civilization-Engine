@@ -189,6 +189,27 @@ pub fn preserves(recipe: &RecipeDef, goods: &[GoodDef]) -> Option<usize> {
 /// as preserving it (a tuning value).
 pub const PRESERVES_FACTOR: f64 = 4.0;
 
+/// Whether good `g` is a hearth tool (`docs/briefs/cooking-fuel.md` §3.6 (a)): a tool that stays
+/// where it is made, which some recipe works with, and every recipe that works with it makes
+/// food. Read from the catalogue, not an id: in the core pack, the oven alone.
+pub fn hearth_tool(recipes: &[RecipeDef], goods: &[GoodDef], g: usize) -> bool {
+    if !goods
+        .get(g)
+        .and_then(|d| d.tool.as_ref())
+        .is_some_and(|t| t.fixed)
+    {
+        return false;
+    }
+    let mut uses = recipes.iter().filter(|r| r.tools.contains(&g)).peekable();
+    uses.peek().is_some()
+        && uses.all(|r| {
+            r.outputs
+                .first()
+                .and_then(|&(o, _)| goods.get(o))
+                .is_some_and(|d| d.purpose == GoodUse::Food)
+        })
+}
+
 /// How much of a tool a household still wants, 0–1, given what it wants and holds: a whole tool
 /// when it is short of one, less as the spare it keeps is worn down.
 pub fn tool_need(wanted: f64, held: f64) -> f64 {

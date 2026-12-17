@@ -1188,8 +1188,7 @@ impl Population {
             let Some(hh) = self.household(id) else {
                 break (None, Vec::new());
             };
-            let planned =
-                self.plan_errand(ctx, hh, &stores, &costs, &holding, &offered, &unwalked);
+            let planned = self.plan_errand(ctx, hh, &stores, &costs, &holding, &offered, &unwalked);
             let Some(e) = planned
                 .0
                 .filter(|e| e.by_boat.is_none() && e.by_cart.is_none() && e.by_ride.is_none())

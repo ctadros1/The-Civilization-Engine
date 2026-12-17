@@ -270,12 +270,53 @@ fn task_done(ctx: &Ctx, c: &decide::Candidate) -> bool {
         .unwrap_or(true)
 }
 
+/// One option's share of a part (ADR-0032 §2): its index among the part's options, the whole
+/// repetitions it is lived, and the shortened repetition lived after them, if any.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Share {
+    /// The option, an index into the part's candidates.
+    i: usize,
+    /// Whole repetitions.
+    whole: u32,
+    /// The last repetition shortened to the fraction of one the share holds (plan §9, "The
+    /// household day lives the fraction of a repetition"): the minutes of its last work step,
+    /// and the minutes it lasts with its walks.
+    part: Option<(u32, f64)>,
+}
+
+/// The minutes of option `c`'s last work step in a repetition shortened to last `minutes` with
+/// its walks (the walks reckoned as [`option_minutes`] reckons them), if one is lived: as a
+/// Detailed session fits the light left (`decide.rs`'s `room`), its work is at least the
+/// activity's shortest session and never cut to nothing. An option lived once a day, or with a
+/// wait, is never shortened.
+fn shortened(ctx: &Ctx, c: &decide::Candidate, minutes: f64, home: (f32, f32)) -> Option<u32> {
+    if once(ctx, c) || c.steps.iter().any(|s| matches!(s, Step::Wait { .. })) {
+        return None;
+    }
+    let def = ctx.catalog.activities.get(usize::from(c.scored.def))?;
+    let last = c.steps.iter().rev().find_map(|s| match s {
+        Step::Work { minutes } => Some(*minutes),
+        _ => None,
+    })?;
+    let full = work_minutes(c);
+    let walks = (option_minutes(ctx, c, home) - f64::from(full)).max(0.0);
+    let work = (minutes - walks).round();
+    if work < f64::from(def.min_minutes.max(1)) || work >= f64::from(full) {
+        return None;
+    }
+    let cut = full - work as u32;
+    (last > cut).then(|| last - cut)
+}
+
 /// How many times a day each option is lived (ADR-0032 §2): each option is chosen with the
 /// probability [`decide::choose`] would give it, and lasts its work and its walk there and back,
 /// so over `waking` minutes it is chosen `waking · p / Σ p·T` times. Only [`SHARED`] behaviours
 /// count, [`ONCE`] at most once, and an option that lays claim to new ground, a home or a
-/// workshop once. Counts are rounded by largest remainder, ties to the earlier option.
-fn shares(ctx: &Ctx, plan: &Planned, waking: f64, home: (f32, f32)) -> Vec<(usize, u32)> {
+/// workshop once. Each is lived its whole repetitions, and the fraction of one left as a last
+/// repetition shortened to fit it where its work can be ([`shortened`]); the fractions that cannot
+/// be are rounded by largest remainder, ties to the earlier option, as every count was before
+/// (plan §9, "The household day lives the fraction of a repetition").
+fn shares(ctx: &Ctx, plan: &Planned, waking: f64, home: (f32, f32)) -> Vec<Share> {
     // Options moved by a boat or a cart wait for the journeys they make (slice DH lists them); a
     // ride on a line's train is lived in the block (M10b slice DX, fourth part).
     let moved = |c: &decide::Candidate| {
@@ -316,13 +357,28 @@ fn shares(ctx: &Ctx, plan: &Planned, waking: f64, home: (f32, f32)) -> Vec<(usiz
         .map(|(&i, p)| (waking * p / per).min(cap(i)))
         .collect();
     let mut counts: Vec<u32> = want.iter().map(|w| w.floor() as u32).collect();
-    let total = want.iter().sum::<f64>().round() as u32;
-    let mut order: Vec<usize> = (0..want.len()).collect();
+    // The fraction of a repetition each option wants, lived as a shortened one where it can be.
+    let parts: Vec<Option<(u32, f64)>> = idx
+        .iter()
+        .zip(&want)
+        .map(|(&i, w)| {
+            let minutes = (w - w.floor()) * length(i);
+            shortened(ctx, &plan.cands[i], minutes, home).map(|work| (work, minutes))
+        })
+        .collect();
+    // The rest are rounded by largest remainder, as every count was before.
+    let rounded = |k: usize| if parts[k].is_some() { 0.0 } else { want[k] };
+    let total = (0..want.len()).map(rounded).sum::<f64>().round() as u32;
+    let mut order: Vec<usize> = (0..want.len()).filter(|&k| parts[k].is_none()).collect();
     order.sort_by(|&a, &b| {
         let (ra, rb) = (want[a] - want[a].floor(), want[b] - want[b].floor());
         rb.total_cmp(&ra).then(a.cmp(&b))
     });
-    let mut left = total.saturating_sub(counts.iter().sum());
+    let floors: u32 = (0..want.len())
+        .filter(|&k| parts[k].is_none())
+        .map(|k| counts[k])
+        .sum();
+    let mut left = total.saturating_sub(floors);
     for k in order {
         if left == 0 {
             break;
@@ -334,7 +390,9 @@ fn shares(ctx: &Ctx, plan: &Planned, waking: f64, home: (f32, f32)) -> Vec<(usiz
     }
     idx.into_iter()
         .zip(counts)
-        .filter(|&(_, n)| n > 0)
+        .zip(parts)
+        .map(|((i, whole), part)| Share { i, whole, part })
+        .filter(|s| s.whole > 0 || s.part.is_some())
         .collect()
 }
 
@@ -511,6 +569,13 @@ impl Population {
     /// activity is replaced by one of no steps, so any event of the old one does nothing. Parking
     /// someone already parked changes nothing.
     pub(super) fn park(&mut self, ctx: &mut Ctx, h: Handle<Person>) {
+        self.park_where(ctx, h, true);
+    }
+
+    /// Parks person `h` as [`Self::park`] does, set down at home if `home`, else left where they
+    /// stand (between the repetitions of a household-resolved day's part, whose next walk sets
+    /// off from there).
+    fn park_where(&mut self, ctx: &mut Ctx, h: Handle<Person>, home: bool) {
         if self.parked(h) {
             return;
         }
@@ -521,7 +586,7 @@ impl Population {
         if laden {
             self.deposit(ctx, h);
         }
-        let Some(home) = self
+        let Some(at_home) = self
             .people
             .get(h)
             .and_then(|p| self.household(p.household))
@@ -534,7 +599,9 @@ impl Population {
         };
         settle(p, ctx.now, ctx.params);
         p.trip = None;
-        p.pos = home;
+        if home {
+            p.pos = at_home;
+        }
         p.act = Activity {
             def: p.act.def,
             target: Target::None,
@@ -705,10 +772,15 @@ impl Population {
                     let (mut par_minutes, mut active) = (0.0, 0.0);
                     let (mut away, mut at_hearth) = (0.0, 0.0);
                     // Each half of the daylight is weighed at its start, the evening in the dark.
+                    // Each part ends at home, for a meal or the night.
                     let parts = [
-                        Some((&plan, daylight / 2.0, sunrise, noon)),
-                        afternoon.as_ref().map(|a| (a, daylight / 2.0, noon, sun.1)),
-                        evening.as_ref().map(|e| (e, evening_min, sun.1, turn_in)),
+                        Some((&plan, daylight / 2.0, sunrise, noon, eat_def)),
+                        afternoon
+                            .as_ref()
+                            .map(|a| (a, daylight / 2.0, noon, sun.1, eat_def)),
+                        evening
+                            .as_ref()
+                            .map(|e| (e, evening_min, sun.1, turn_in, sleep_def)),
                     ];
                     // What the observer is shown: the night to sunrise, each part's blocks laid
                     // end to end from its start, a meal at home in what is left of it, and the
@@ -721,15 +793,16 @@ impl Population {
                         asleep: true,
                     };
                     let mut blocks = vec![night(0, sunrise)];
-                    for (part, minutes_to_share, from, to) in parts.into_iter().flatten() {
+                    for (part, minutes_to_share, from, to, home_def) in parts.into_iter().flatten()
+                    {
                         let mut t = from;
                         // Minutes of blocks whose task was done before they were all lived
                         // (ADR-0032 §2): they go to the part's next block, as many whole
                         // repetitions of it as they hold, and what is left at the part's end
                         // to rest at home.
                         let mut spare = 0.0;
-                        for (i, shared) in shares(ctx, part, minutes_to_share, hh.home) {
-                            let cand = &part.cands[i];
+                        for share in shares(ctx, part, minutes_to_share, hh.home) {
+                            let cand = &part.cands[share.i];
                             let one = option_minutes(ctx, cand, hh.home);
                             let more = if once(ctx, cand) {
                                 0
@@ -737,30 +810,51 @@ impl Population {
                                 (spare / one).floor() as u32
                             };
                             spare -= one * f64::from(more);
-                            let planned = shared + more;
+                            let planned = share.whole + more;
                             let start = t;
                             // Each repetition is enacted now, unless what it does is done, its
                             // making's dark minutes counted over when it would have been worked
                             // in the day: within its part, as its block is, so an afternoon's
                             // making that its shares round past sunset, or an evening's that
                             // they round past turning in, burns no lamp the observer is not
-                            // shown.
+                            // shown. The whole repetitions come first, then the shortened one.
                             let whole = one * f64::from(planned);
                             let each = whole / f64::from(planned.max(1));
-                            let mut reps = 0;
-                            for k in 0..planned {
+                            let (cut, cut_lasts) = share.part.unzip();
+                            let cut_lasts = cut_lasts.unwrap_or(0.0);
+                            let reps_of = planned + u32::from(cut.is_some());
+                            let offset = |n: u32| {
+                                if n <= planned {
+                                    each * f64::from(n)
+                                } else {
+                                    whole + cut_lasts
+                                }
+                            };
+                            let (mut reps, mut worked) = (0, 0);
+                            // Work done at home is walked home to first from wherever the last
+                            // repetition left them, as a Detailed day's next activity is.
+                            let at_home = work_place(cand, hh.home) == hh.home;
+                            for k in 0..reps_of {
                                 if task_done(ctx, cand) {
-                                    spare += each * f64::from(planned - k);
+                                    spare += if k < planned {
+                                        each * f64::from(planned - k) + cut_lasts
+                                    } else {
+                                        cut_lasts
+                                    };
                                     break;
                                 }
-                                let at =
-                                    |n: u32| (start + (each * f64::from(n)).round() as i64).min(to);
+                                if at_home {
+                                    away += self.walk_home(ctx, h, cand.scored.def);
+                                }
+                                let at = |n: u32| (start + offset(n).round() as i64).min(to);
                                 self.enact_span = Some((
                                     midnight.plus_minutes(at(k)),
                                     midnight.plus_minutes(at(k + 1)),
                                 ));
-                                self.enact(ctx, h, cand, part.site, &hh);
+                                let work = if k < planned { None } else { cut };
+                                self.enact(ctx, h, cand, part.site, &hh, work, true);
                                 reps += 1;
+                                worked += work.unwrap_or_else(|| work_minutes(cand));
                             }
                             self.enact_span = None;
                             if reps == 0 {
@@ -768,6 +862,8 @@ impl Population {
                             }
                             let lasts = if reps == planned {
                                 whole
+                            } else if reps > planned {
+                                whole + cut_lasts
                             } else {
                                 each * f64::from(reps)
                             };
@@ -782,7 +878,7 @@ impl Population {
                                 });
                                 t = end;
                             }
-                            let minutes = f64::from(work_minutes(cand) * reps);
+                            let minutes = f64::from(worked);
                             let par = ctx
                                 .catalog
                                 .activities
@@ -798,7 +894,7 @@ impl Population {
                                 None => away += minutes,
                             }
                             if behavior_of(ctx, cand) == Some(Behavior::Socialize) {
-                                let minutes = work_minutes(cand) * reps;
+                                let minutes = worked;
                                 let session = ctx
                                     .catalog
                                     .activities
@@ -807,6 +903,9 @@ impl Population {
                                 company.push((m, minutes, (minutes / session.max(1)).max(1)));
                             }
                         }
+                        // Home for the meal or the night from wherever the part's last block left
+                        // them, as a Detailed day's next activity walks home first.
+                        away += self.walk_home(ctx, h, home_def);
                         if t < to {
                             blocks.push(DayBlock {
                                 from: minute(t),
@@ -857,7 +956,7 @@ impl Population {
                                 _ => break,
                             }
                         }
-                        self.enact(ctx, h, &cand, None, &hh);
+                        self.enact(ctx, h, &cand, None, &hh, None, false);
                     }
                 }
             }
@@ -946,9 +1045,53 @@ impl Population {
         self.planned.take()
     }
 
+    /// Person `h`, parked away from home between the blocks of a household-resolved day, walks
+    /// home, the walk counted as activity `def`'s, as a Detailed day's next activity at home walks
+    /// there first (`decide.rs`'s `walk_home_first`; plan §9, "The household day lives the
+    /// fraction of a repetition"). With no way home they are set down there, as parking sets
+    /// them. Parked at home after; the minutes walked.
+    fn walk_home(&mut self, ctx: &mut Ctx, h: Handle<Person>, def: u16) -> f64 {
+        let Some((pos, home)) = self.people.get(h).and_then(|p| {
+            let x = self.household(p.household)?;
+            Some((p.pos, x.home))
+        }) else {
+            return 0.0;
+        };
+        if (pos.0 - home.0).abs() < 1.0 && (pos.1 - home.1).abs() < 1.0 {
+            return 0.0;
+        }
+        let Some(p) = self.people.get_mut(h) else {
+            return 0.0;
+        };
+        p.act = Activity {
+            def,
+            target: Target::None,
+            steps: vec![Step::Walk { to: home }],
+            step: 0,
+            started: ctx.now,
+            step_started: ctx.now,
+            step_ends: ctx.now,
+            version: p.act.version.wrapping_add(1),
+        };
+        let mut took = 0.0;
+        if self.start_walk(ctx, h, home) {
+            if let Some(p) = self.people.get_mut(h) {
+                let t = (p.act.step_ends.minutes() - ctx.now.minutes()).max(0);
+                p.act.step_started = ctx.now.plus_minutes(-t);
+                took = t as f64;
+            }
+            self.end_step(ctx, h);
+        }
+        self.park_where(ctx, h, true);
+        took
+    }
+
     /// Takes up `cand` for person `h` and lives it at once through its steps: walks are walked
     /// along their routes and end where they lead, work has its effect as at a step's end, loads
-    /// are banked; the person is parked again after.
+    /// are banked; the person is parked again after, at home, or where the steps left them if
+    /// `stay` (a repetition of a part, whose next walk sets off from there). `work`, if given, is
+    /// the minutes of its last work step (a repetition shortened to fit its part).
+    #[allow(clippy::too_many_arguments)]
     fn enact(
         &mut self,
         ctx: &mut Ctx,
@@ -956,8 +1099,10 @@ impl Population {
         cand: &decide::Candidate,
         site: Option<Site>,
         hh: &Household,
+        work: Option<u32>,
+        stay: bool,
     ) {
-        self.take_up(ctx, h, cand, site, hh, None, None);
+        self.take_up(ctx, h, cand, site, hh, work.map(|m| (m, false)), None);
         let Some(version) = self.people.get(h).map(|p| p.act.version) else {
             return;
         };
@@ -1022,7 +1167,7 @@ impl Population {
             }
             i += 1;
         }
-        self.park(ctx, h);
+        self.park_where(ctx, h, !stay);
     }
     /// What a switch of resolution must leave unchanged (ADR-0032 §3).
     pub fn switch_invariants(&self, land: &Land) -> SwitchInvariants {

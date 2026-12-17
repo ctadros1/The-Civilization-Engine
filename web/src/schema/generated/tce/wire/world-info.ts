@@ -147,8 +147,22 @@ regimeName(optionalEncoding?:any):string|Uint8Array|null {
   return offset ? this.bb!.__string(this.bb_pos + offset, optionalEncoding) : null;
 }
 
+startId():string|null
+startId(optionalEncoding:flatbuffers.Encoding):string|Uint8Array|null
+startId(optionalEncoding?:any):string|Uint8Array|null {
+  const offset = this.bb!.__offset(this.bb_pos, 50);
+  return offset ? this.bb!.__string(this.bb_pos + offset, optionalEncoding) : null;
+}
+
+startName():string|null
+startName(optionalEncoding:flatbuffers.Encoding):string|Uint8Array|null
+startName(optionalEncoding?:any):string|Uint8Array|null {
+  const offset = this.bb!.__offset(this.bb_pos, 52);
+  return offset ? this.bb!.__string(this.bb_pos + offset, optionalEncoding) : null;
+}
+
 static startWorldInfo(builder:flatbuffers.Builder) {
-  builder.startObject(23);
+  builder.startObject(25);
 }
 
 static addWorldId(builder:flatbuffers.Builder, worldIdOffset:flatbuffers.Offset) {
@@ -243,12 +257,20 @@ static addRegimeName(builder:flatbuffers.Builder, regimeNameOffset:flatbuffers.O
   builder.addFieldOffset(22, regimeNameOffset, 0);
 }
 
+static addStartId(builder:flatbuffers.Builder, startIdOffset:flatbuffers.Offset) {
+  builder.addFieldOffset(23, startIdOffset, 0);
+}
+
+static addStartName(builder:flatbuffers.Builder, startNameOffset:flatbuffers.Offset) {
+  builder.addFieldOffset(24, startNameOffset, 0);
+}
+
 static endWorldInfo(builder:flatbuffers.Builder):flatbuffers.Offset {
   const offset = builder.endObject();
   return offset;
 }
 
-static createWorldInfo(builder:flatbuffers.Builder, worldIdOffset:flatbuffers.Offset, nameOffset:flatbuffers.Offset, seed:bigint, presetIdOffset:flatbuffers.Offset, width:number, height:number, cellSizeM:number, seaLevelM:number, minElevationM:number, maxElevationM:number, generatorVersion:number, lakes:number, reaches:number, riverLengthKm:number, maxDischargeM3s:number, gentleLandFraction:number, landFraction:number, oceanFraction:number, generation:bigint, contentChanged:boolean, createdUnixMs:bigint, regimeIdOffset:flatbuffers.Offset, regimeNameOffset:flatbuffers.Offset):flatbuffers.Offset {
+static createWorldInfo(builder:flatbuffers.Builder, worldIdOffset:flatbuffers.Offset, nameOffset:flatbuffers.Offset, seed:bigint, presetIdOffset:flatbuffers.Offset, width:number, height:number, cellSizeM:number, seaLevelM:number, minElevationM:number, maxElevationM:number, generatorVersion:number, lakes:number, reaches:number, riverLengthKm:number, maxDischargeM3s:number, gentleLandFraction:number, landFraction:number, oceanFraction:number, generation:bigint, contentChanged:boolean, createdUnixMs:bigint, regimeIdOffset:flatbuffers.Offset, regimeNameOffset:flatbuffers.Offset, startIdOffset:flatbuffers.Offset, startNameOffset:flatbuffers.Offset):flatbuffers.Offset {
   WorldInfo.startWorldInfo(builder);
   WorldInfo.addWorldId(builder, worldIdOffset);
   WorldInfo.addName(builder, nameOffset);
@@ -273,6 +295,8 @@ static createWorldInfo(builder:flatbuffers.Builder, worldIdOffset:flatbuffers.Of
   WorldInfo.addCreatedUnixMs(builder, createdUnixMs);
   WorldInfo.addRegimeId(builder, regimeIdOffset);
   WorldInfo.addRegimeName(builder, regimeNameOffset);
+  WorldInfo.addStartId(builder, startIdOffset);
+  WorldInfo.addStartName(builder, startNameOffset);
   return WorldInfo.endWorldInfo(builder);
 }
 }

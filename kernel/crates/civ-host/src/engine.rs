@@ -294,6 +294,37 @@ impl std::fmt::Debug for Engine {
     }
 }
 
+/// Why a new world's start or cultures are refused (the owner's decisions of 2026-12-10, item
+/// 10): one the content lacks, or more cultures than founding groups. `None` when they may be
+/// used. The kernel refuses the same before any work begins; asked here, the dialog that sent
+/// them hears why at once.
+fn founding_refusal(content: &ContentRegistry, request: &NewWorld) -> Option<String> {
+    if !request.start_id.is_empty() && content.start(&request.start_id).is_none() {
+        return Some(format!(
+            "{}; a world is never given other founders' knowledge in its place",
+            SimError::UnknownStart(request.start_id.clone())
+        ));
+    }
+    let groups = 1 + request.neighbours.len();
+    if request.cultures.len() > groups {
+        return Some(
+            SimError::TooManyCultures {
+                cultures: request.cultures.len(),
+                groups,
+            }
+            .to_string(),
+        );
+    }
+    let unknown = request
+        .cultures
+        .iter()
+        .find(|id| !id.is_empty() && content.culture(id).is_none())?;
+    Some(format!(
+        "{}; a founding group is never drawn under another in its place",
+        SimError::UnknownCulture(unknown.clone())
+    ))
+}
+
 fn panic_message(panic: &(dyn std::any::Any + Send)) -> String {
     panic
         .downcast_ref::<&str>()
@@ -782,6 +813,11 @@ impl Engine {
                 wire::ErrorCode::BadRequest,
                 format!("there is no property regime `{}`", request.regime_id),
             );
+        }
+        // A start or culture the content lacks is refused with the reason, never replaced by
+        // none (the owner's decisions of 2026-12-10, item 10).
+        if let Some(why) = founding_refusal(&self.config.content, &request) {
+            return Reply::Error(wire::ErrorCode::BadRequest, why);
         }
         let name = civ_sim::normalize_name(&request.name);
         let request = NewWorld {
@@ -4152,6 +4188,36 @@ mod tests {
             Some(wire::ErrorCode::BadRequest)
         );
         new_world.regime_id = "core:regime/village".to_owned();
+        // A start or culture the content lacks, or more cultures than groups, is refused with
+        // the reason (item 10), never made as a world without it.
+        new_world.start_id = "core:start/nowhere".to_owned();
+        let refused = h.ask(Request::NewWorld(new_world.clone()));
+        assert_eq!(error_code(&refused), Some(wire::ErrorCode::BadRequest));
+        assert!(
+            matches!(&refused, Reply::Error(_, why) if why.contains("no start `core:start/nowhere`")),
+            "{refused:?}"
+        );
+        new_world.start_id = "core:start/kilns_and_copper".to_owned();
+        new_world.cultures = vec![String::new(), "core:culture/nowhere".to_owned()];
+        new_world.neighbours = vec![30];
+        let refused = h.ask(Request::NewWorld(new_world.clone()));
+        assert!(
+            matches!(&refused, Reply::Error(wire::ErrorCode::BadRequest, why)
+                if why.contains("no culture `core:culture/nowhere`")),
+            "{refused:?}"
+        );
+        new_world.cultures = vec![
+            String::new(),
+            String::new(),
+            "core:culture/households_first".to_owned(),
+        ];
+        let refused = h.ask(Request::NewWorld(new_world.clone()));
+        assert!(
+            matches!(&refused, Reply::Error(wire::ErrorCode::BadRequest, why)
+                if why.contains("3 cultures were named for 2 founding groups")),
+            "{refused:?}"
+        );
+        new_world.cultures = vec![String::new(), "core:culture/households_first".to_owned()];
         assert!(matches!(
             h.ask(Request::NewWorld(new_world.clone())),
             Reply::Response(_)

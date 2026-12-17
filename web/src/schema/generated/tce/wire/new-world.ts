@@ -78,8 +78,27 @@ neighboursKnown():boolean {
   return offset ? !!this.bb!.readInt8(this.bb_pos + offset) : false;
 }
 
+startId():string|null
+startId(optionalEncoding:flatbuffers.Encoding):string|Uint8Array|null
+startId(optionalEncoding?:any):string|Uint8Array|null {
+  const offset = this.bb!.__offset(this.bb_pos, 20);
+  return offset ? this.bb!.__string(this.bb_pos + offset, optionalEncoding) : null;
+}
+
+cultures(index: number):string
+cultures(index: number,optionalEncoding:flatbuffers.Encoding):string|Uint8Array
+cultures(index: number,optionalEncoding?:any):string|Uint8Array|null {
+  const offset = this.bb!.__offset(this.bb_pos, 22);
+  return offset ? this.bb!.__string(this.bb!.__vector(this.bb_pos + offset) + index * 4, optionalEncoding) : null;
+}
+
+culturesLength():number {
+  const offset = this.bb!.__offset(this.bb_pos, 22);
+  return offset ? this.bb!.__vector_len(this.bb_pos + offset) : 0;
+}
+
 static startNewWorld(builder:flatbuffers.Builder) {
-  builder.startObject(8);
+  builder.startObject(10);
 }
 
 static addSeed(builder:flatbuffers.Builder, seed:bigint) {
@@ -131,12 +150,32 @@ static addNeighboursKnown(builder:flatbuffers.Builder, neighboursKnown:boolean) 
   builder.addFieldInt8(7, +neighboursKnown, +false);
 }
 
+static addStartId(builder:flatbuffers.Builder, startIdOffset:flatbuffers.Offset) {
+  builder.addFieldOffset(8, startIdOffset, 0);
+}
+
+static addCultures(builder:flatbuffers.Builder, culturesOffset:flatbuffers.Offset) {
+  builder.addFieldOffset(9, culturesOffset, 0);
+}
+
+static createCulturesVector(builder:flatbuffers.Builder, data:flatbuffers.Offset[]):flatbuffers.Offset {
+  builder.startVector(4, data.length, 4);
+  for (let i = data.length - 1; i >= 0; i--) {
+    builder.addOffset(data[i]!);
+  }
+  return builder.endVector();
+}
+
+static startCulturesVector(builder:flatbuffers.Builder, numElems:number) {
+  builder.startVector(4, numElems, 4);
+}
+
 static endNewWorld(builder:flatbuffers.Builder):flatbuffers.Offset {
   const offset = builder.endObject();
   return offset;
 }
 
-static createNewWorld(builder:flatbuffers.Builder, seed:bigint, presetIdOffset:flatbuffers.Offset, sizeCells:number, nameOffset:flatbuffers.Offset, bandSize:number, regimeIdOffset:flatbuffers.Offset, neighboursOffset:flatbuffers.Offset, neighboursKnown:boolean):flatbuffers.Offset {
+static createNewWorld(builder:flatbuffers.Builder, seed:bigint, presetIdOffset:flatbuffers.Offset, sizeCells:number, nameOffset:flatbuffers.Offset, bandSize:number, regimeIdOffset:flatbuffers.Offset, neighboursOffset:flatbuffers.Offset, neighboursKnown:boolean, startIdOffset:flatbuffers.Offset, culturesOffset:flatbuffers.Offset):flatbuffers.Offset {
   NewWorld.startNewWorld(builder);
   NewWorld.addSeed(builder, seed);
   NewWorld.addPresetId(builder, presetIdOffset);
@@ -146,6 +185,8 @@ static createNewWorld(builder:flatbuffers.Builder, seed:bigint, presetIdOffset:f
   NewWorld.addRegimeId(builder, regimeIdOffset);
   NewWorld.addNeighbours(builder, neighboursOffset);
   NewWorld.addNeighboursKnown(builder, neighboursKnown);
+  NewWorld.addStartId(builder, startIdOffset);
+  NewWorld.addCultures(builder, culturesOffset);
   return NewWorld.endNewWorld(builder);
 }
 }

@@ -412,6 +412,9 @@ async fn an_observer_creates_saves_and_loads_a_world() {
                     regime_id: Some(regime_id),
                     neighbours: None,
                     neighbours_known: false,
+                    // As an observer before wire 1.123 sends it: no start, no cultures.
+                    start_id: None,
+                    cultures: None,
                 },
             )
             .as_union_value()

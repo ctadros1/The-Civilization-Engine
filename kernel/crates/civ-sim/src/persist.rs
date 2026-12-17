@@ -1005,6 +1005,7 @@ pub fn load(path: &Path, content: &ContentRegistry) -> Result<Sim, LoadError> {
         sim.land
             .place_deposits(&sim.map, &sim.rules.land, seed, &mut sim.ids);
     }
+    sim.name_founding(content);
     sim.content_changed = saved_fingerprint != content.fingerprint;
     sim.last_snapshot = Some(info.snapshot_id);
     sim.generation = info.generation;

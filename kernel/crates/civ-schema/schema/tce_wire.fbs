@@ -158,6 +158,32 @@ table RegimeInfo {
   rules: [string] (id: 4);
 }
 
+// Wire 1.123 (the owner's decisions of 2026-12-10, item 10; brief start-technology.md): a start
+// a new world may be created with: techniques its founders bring besides the people profile's,
+// and a skill those who bring its work carry. A set people carry, never an era: it gates nothing.
+table StartInfo {
+  id: string (id: 0);
+  // "Kilns and copper".
+  name: string (id: 1);
+  description: string (id: 2);
+  // Indexes into Welcome.techniques of the techniques it adds, in the order founders draw them.
+  techniques: [ushort] (id: 3);
+  // What it adds, rendered by the kernel, one sentence each ("One founder in ten also knows
+  // Smelting copper").
+  adds: [string] (id: 4);
+}
+
+// Wire 1.123 (item 10; brief culture-priors.md): a culture a founding group may be created
+// under: a prior on how its founders are drawn, never a trait of the group or of anyone in it.
+table CultureInfo {
+  id: string (id: 0);
+  // "Households first".
+  name: string (id: 1);
+  description: string (id: 2);
+  // What it shifts, rendered by the kernel, one sentence each.
+  shifts: [string] (id: 3);
+}
+
 table Welcome {
   host: string (id: 0);
   version: string (id: 1);
@@ -195,6 +221,12 @@ table Welcome {
   ideologies: [IdeologyInfo] (id: 20);
   // Wire 1.62 (M6a slice AZ, step four): the diseases, which the observer may bring to someone.
   diseases: [DiseaseInfo] (id: 21);
+  // Wire 1.123 (item 10): the starts a new world may be created with, in id order; none chosen is
+  // a world whose founders bring the people profile's techniques alone.
+  starts: [StartInfo] (id: 22);
+  // Wire 1.123 (item 10): the cultures a founding group may be created under, in id order; none
+  // chosen is a group drawn as the content's people are.
+  cultures: [CultureInfo] (id: 23);
 }
 
 // ---- Snapshot: replaceable host and world state --------------------------------------------
@@ -288,6 +320,10 @@ table WorldInfo {
   // The property regime it lives under, fixed when it was made (M3a slice K).
   regime_id: string (id: 21);
   regime_name: string (id: 22);
+  // Wire 1.123 (item 10): the start it was created with, fixed then, by content id and name;
+  // both empty for a world whose founders brought the people profile's techniques alone.
+  start_id: string (id: 23);
+  start_name: string (id: 24);
 }
 
 table Task {
@@ -363,6 +399,11 @@ table SettlementBrief {
   // Wire 1.93 (M9b slice DK, ADR-0032 §1): its day is resolved household by household at
   // midnight, its people at home between; false when it is Detailed.
   household_resolved: bool (id: 14);
+  // Wire 1.123 (item 10; brief culture-priors.md): the culture the founding group that founded it
+  // was created under, by content id and name: a prior on how its founders were drawn, kept as
+  // provenance. Both empty for a settlement founded otherwise.
+  founding_culture: string (id: 15);
+  founding_culture_name: string (id: 16);
 }
 
 // Wire 1.74 (M6c slice BJ, ADR-0023 §11): a band not yet home or dispersed: the settlement it is
@@ -512,6 +553,14 @@ table NewWorld {
   // Whether the founding groups know where each other camped when they arrive (wire 1.50,
   // ADR-0018 §6); otherwise each finds the others only by contact.
   neighbours_known: bool (id: 7);
+  // Wire 1.123 (item 10; brief start-technology.md): the start, by content id: techniques
+  // founders bring besides the people profile's. Empty = none; an id the content lacks is
+  // refused, never replaced.
+  start_id: string (id: 8);
+  // Wire 1.123 (item 10; brief culture-priors.md): each founding group's culture, by content id,
+  // the first band's first. An empty entry, or none past the list's end, is a group drawn as the
+  // content's people are; an id the content lacks, or more entries than groups, is refused.
+  cultures: [string] (id: 9);
 }
 
 table SaveWorld {

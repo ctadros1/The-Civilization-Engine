@@ -211,6 +211,8 @@ fn new_world_command(preset: &str) -> Vec<u8> {
             neighbours: None,
             neighbours_known: false,
             regime_id: None,
+            start_id: None,
+            cultures: None,
         },
     )
     .as_union_value();

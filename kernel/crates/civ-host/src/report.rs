@@ -461,6 +461,14 @@ fn giving_up(
         t.vehicles_pulled,
         t.vehicles_came,
     )?;
+    let u = pop.unwalked;
+    writeln!(
+        out,
+        "  where to live (run so far): left out as no walk reaches them today, {} settlements \
+         worth moving to and {} sites to found; of unknown reach, {} and {}; {} households of \
+         coalitions that went stayed home",
+        u.moves_no_route, u.sites_no_route, u.moves_unknown, u.sites_unknown, u.founders_left,
+    )?;
     // The settlements' accounts since the run began (ADR-0018 §3): born less died plus came less
     // went is who lives there now.
     let to = sim.now().plus_minutes(1);

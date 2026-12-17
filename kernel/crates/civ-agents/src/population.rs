@@ -1037,6 +1037,9 @@ pub struct Population {
     pub moves: BTreeMap<PermanentId, crate::giving_up::PendingMove>,
     /// What came of the plans households that gave up weighed: counters, never saved.
     pub giving_up_tally: crate::giving_up::GivingUpTally,
+    /// Places residence reviews left out because no walk could be known to reach them today:
+    /// counters, never saved.
+    pub unwalked: crate::places::Unwalked,
     /// Every coalition gathered to found a settlement, in the order gathered (M5a slice AO).
     pub coalitions: Vec<crate::places::Coalition>,
     /// What each household believes other settlements' sellers offer (M5b slice AP, ADR-0019

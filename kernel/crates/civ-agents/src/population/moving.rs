@@ -9,9 +9,11 @@
 //! leave stand as a household's that left (ADR-0007 §2 decides who works the ground next), but a
 //! crop they sowed there and have not brought in is still theirs to come back and reap.
 
+use super::giving_up::Reach;
 use super::*;
 use crate::ResidenceWhy;
 use crate::places::{Leaning, PlaceHow};
+use crate::wants::WantKind;
 use civ_core::time::DAYS_PER_YEAR;
 
 /// Purpose tag for the day of the year a household reviews where it lives.
@@ -33,6 +35,15 @@ pub(super) struct NewHome {
 pub(super) struct Arrival<'a> {
     pub(super) home: NewHome,
     pub(super) vehicles: &'a [PermanentId],
+}
+
+/// Why a household's people cannot be known to walk to a place today ([`Population::walk_today`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum NoWalk {
+    /// No walk joins their home and it today.
+    Route,
+    /// The search for one ran out of its budget first.
+    Unknown,
 }
 
 /// What a household's members find at a settlement: close kin living there (outside the
@@ -85,18 +96,65 @@ impl Population {
     /// others (M5a slice AO), against staying; a place that wins the content's number of reviews
     /// running is where it goes, and a plan to found that wins gathers its coalition.
     fn review_residence(&mut self, ctx: &mut Ctx, household: PermanentId, day: i64) {
-        let best = self
+        // Only places its people can walk to today are weighed (§9, "A residence move weighs
+        // only places its people can walk to"): best first, each worth more than staying that no
+        // walk can be known to reach is left out, and counted, until one can be walked to.
+        let mut worth: Vec<(PermanentId, f64)> = self
             .move_worth(ctx, household)
             .into_iter()
             .filter(|&(_, v)| v > 0.0)
-            .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)));
+            .collect();
+        worth.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+        let mut best: Option<(PermanentId, f64)> = None;
+        for (to, v) in worth {
+            let Some(hearth) = ctx
+                .land
+                .settlements
+                .iter()
+                .find(|s| s.id == to)
+                .map(|s| s.hearth_m)
+            else {
+                continue;
+            };
+            match self.walk_today(ctx, household, hearth) {
+                Ok(()) => {
+                    best = Some((to, v));
+                    break;
+                }
+                Err(why) => {
+                    if why == NoWalk::Route {
+                        self.unwalked.moves_no_route += 1;
+                        // Wanted across the water, if a river cuts the way (the ferry brief,
+                        // stage 1), as a household giving up wants a move it cannot walk.
+                        self.want_across_now(ctx, household, hearth, WantKind::Move, 0.0);
+                    } else {
+                        self.unwalked.moves_unknown += 1;
+                    }
+                }
+            }
+        }
         let best_move = best.map_or(0.0, |b| b.1);
-        // A household going with another's coalition weighs no plan of its own to found.
-        if let Some(plan) = (!self.going_with_another(household, household))
+        // A household going with another's coalition weighs no plan of its own to found, nor one
+        // whose site its people cannot walk to today.
+        let plan = (!self.going_with_another(household, household))
             .then(|| self.founding_plan(ctx, household, best_move))
             .flatten()
-            .filter(|p| p.worth > best_move)
-        {
+            .filter(|p| p.worth > best_move);
+        let plan = match plan {
+            Some(p) => match self.walk_today(ctx, household, p.site) {
+                Ok(()) => Some(p),
+                Err(NoWalk::Route) => {
+                    self.unwalked.sites_no_route += 1;
+                    None
+                }
+                Err(NoWalk::Unknown) => {
+                    self.unwalked.sites_unknown += 1;
+                    None
+                }
+            },
+            None => None,
+        };
+        if let Some(plan) = plan {
             self.leanings.remove(&household);
             self.gather(ctx, household, plan, day);
             return;
@@ -341,6 +399,28 @@ impl Population {
             .count()
             .max(1);
         (sick.len() as f64 / here as f64).clamp(0.0, 1.0)
+    }
+
+    /// Whether household `household`'s people can walk from its home to `at` today, by the route
+    /// test a household giving up screens each plan by ([`Population::route_today`]); a walk of
+    /// any length will do, as moving's weighing charges its length. One whose search runs out of
+    /// its budget is not known to: giving up never makes such a move, but holds it.
+    pub(super) fn walk_today(
+        &mut self,
+        ctx: &Ctx,
+        household: PermanentId,
+        at: (f32, f32),
+    ) -> Result<(), NoWalk> {
+        let Some(home) = self.household(household).map(|x| x.home) else {
+            return Err(NoWalk::Route);
+        };
+        let key = (cell_of(ctx.map, home) as u32, cell_of(ctx.map, at) as u32);
+        match self.route_today(ctx, key) {
+            Ok((_, Reach::Unknown, _)) => Err(NoWalk::Unknown),
+            Ok(_) => Ok(()),
+            // The route test fails only for want of a route ([`crate::giving_up::ScreenFail::Route`]).
+            Err(_) => Err(NoWalk::Route),
+        }
     }
 
     /// Hours' walk from `from`'s hearth to `to`'s, as the straight line between them at the walking

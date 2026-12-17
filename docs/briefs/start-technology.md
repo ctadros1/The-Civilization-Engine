@@ -1,7 +1,9 @@
 # Brief: a world created with a chosen known-technology set
 
 Status: **built as a candidate, held until measured** (2026-12-17, branch
-`claude/start-technology`; §6 below). Proposed 2026-12-04; the owner approved option (a) as an
+`claude/start-technology`; §6 below); **its observer slice built** (2026-12-17, branch
+`claude/item10-observer`, wire 1.123: the Create dialog's "Known techniques" and the world panel's
+"Founders brought"; §6 item 8). Proposed 2026-12-04; the owner approved option (a) as an
 isolated implementation candidate on 2026-12-10 (plan §9, "The owner's decisions on the review of
 2026-12-10", item 10). Written by Claude under standing owner authority for plan §8 33, tenth item. Plan §2 (core loop 1) promises "the known-technology set at
 founding (default: early agrarian)", and §9 "start point configurable as a known-technology set".
@@ -183,14 +185,27 @@ Decided by Claude under standing owner authority (2026-12-17):
 8. **The wire, the Create dialog and the world panel are left for a later slice.** Reason: they
    change nothing about what a start does; while the candidate is held it is created and measured
    with `civ-host`, and an observer loading a start world's save runs it correctly but does not
-   yet name its start.
+   yet name its start. **Built in that slice** (2026-12-17, `claude/item10-observer`, wire
+   1.123, appended, field ids as §4 gave them): `NewWorld.start_id` (id 8); `Welcome.starts`
+   (id 22), each a `StartInfo` with id, name, description, its techniques by index into
+   `Welcome.techniques` and what it adds in the kernel's words; `WorldInfo.start_id` and
+   `start_name` (ids 23, 24). The Create dialog's "Known techniques" select under Land tenure,
+   "None (the people profile's alone)" first and chosen, its hint the start's description and
+   what it adds; the world panel's "Founders brought" row (the start's name and the techniques it
+   adds, or "the people profile's techniques alone"). The host refuses a start the content lacks
+   at once, with the kernel's reason, so the dialog shows it; nothing is made in its place. With
+   none chosen the dialog writes no start field, so a default world's command is byte for byte
+   as before. Tested: civ-host `a_start_and_cultures_decode_and_the_welcome_offers_them` and the
+   engine's refusals, the `start::` scenes (what the observer is told, as made, loaded and from a
+   227 save), web unit tests (`founding.test.ts`, `messages.test.ts`, `people.test.ts`) and
+   `e2e/founding.spec.ts`.
 9. **ADR-0008 §1 is amended as §4 proposed**, marked as the candidate's.
 
 **Measured so far:** with no start, `bench_village --digest` on village500, three400 and ten60
 leaves every section as base `a6e624e7`'s but `meta` and `content`, which carry the content
 fingerprint (the new start file and API 244); counts of people, fields and buildings alike day by
 day. **Not yet measured:** §4's paired ten-year run (default against kilns and copper: the first
-copper smelted, the first kiln built, whether ore was found) and gate100k's digest. **Left for a
-later slice:** the wire (`NewWorld.start_id`, `Welcome.starts`, `WorldInfo.start_id`), the Create
-dialog's "Known techniques" select and the world panel's "Founders brought" row, with their unit
-and browser tests; §5's exclusions stand.
+copper smelted, the first kiln built, whether ore was found) and gate100k's digest. **Built in the
+observer slice** (item 8): the wire (`NewWorld.start_id`, `Welcome.starts`, `WorldInfo.start_id`
+and `start_name`), the Create dialog's "Known techniques" select and the world panel's "Founders
+brought" row, with their unit and browser tests. §5's exclusions stand.

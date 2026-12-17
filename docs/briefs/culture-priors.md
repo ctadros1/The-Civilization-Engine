@@ -1,7 +1,9 @@
 # Brief: culture priors for founding groups
 
 Status: **built as a candidate, held until measured** (2026-12-17, branch
-`claude/culture-priors`; §6 below). Proposed 2026-12-04; the owner approved optional culture
+`claude/culture-priors`; §6 below); **its observer slice built** (2026-12-17, branch
+`claude/item10-observer`, wire 1.123: a culture select per group in the Create dialog and the
+settlement page's "Founded by"; §6 item 9). The dashboard measure stays deferred. Proposed 2026-12-04; the owner approved optional culture
 priors as an isolated implementation candidate on 2026-12-10 (plan §9, "The owner's decisions on
 the review of 2026-12-10", item 10: "overlapping initial distributions that change through life
 and contact, never permanent group traits or biological differences"). Written by Claude under
@@ -208,7 +210,24 @@ Decided by Claude under standing owner authority (2026-12-17):
 9. **The wire, the Create dialog's select per group, the settlement page's "Founded by" and the
    dashboard measure are left for a later slice.** Reason: they change nothing about what a prior
    does; while the candidate is held it is created and measured with `civ-host`, and an observer
-   loading a culture world's save runs it correctly but does not yet name the culture.
+   loading a culture world's save runs it correctly but does not yet name the culture. **Built in
+   that slice, but for the dashboard measure** (2026-12-17, `claude/item10-observer`, wire 1.123,
+   appended; ids moved up one after the start's, as §4 said): `NewWorld.cultures` (id 9);
+   `Welcome.cultures` (id 23), each a `CultureInfo` with id, name, description and what it
+   shifts in the kernel's words; `SettlementBrief.founding_culture` (id 15) and, beyond §4,
+   `founding_culture_name` (id 16), from `meta`'s record of which group was created under which,
+   so the page names it as the kernel does. The Create dialog's select per founding group (one
+   for the first band and one for each size typed under "Neighbouring groups", each keeping its
+   choice), "None (as the people profile draws them)" first and chosen, its hint the culture's
+   description and shifts; the settlement page's "Founded by" line, shown only for a settlement
+   whose founding group was created under one. The host refuses a culture the content lacks, or
+   more cultures than groups, at once with the kernel's reason; nothing is made in its place.
+   With none chosen the dialog sends no cultures (and none past the last chosen), so a default
+   world's command is as before. Tested: civ-host's decode, welcome and refusals, the `culture::`
+   scenes (what the observer is told after the first midnight and after loading, and of a world
+   without one), web unit tests and `e2e/founding.spec.ts`. **The dashboard measure** (§4
+   "Measure": the five valleys, fifty years) **stays deferred**: it is a reading for the
+   candidate, not part of the observer, and is the next step before the candidate is judged.
 
 **Measured so far:** with no culture, `bench_village --digest` on village500, three400 and ten60
 leaves every section as base `5493258d`'s but `meta` and `content`, which carry the content
@@ -218,8 +237,9 @@ ideologies is as the default world's; the second group's 40 founders hold autono
 0.302 against the first group's 0.083, every founder's value exactly the default draw moved by
 0.4, and 8 more of them hold `own_say`, none fewer; the two groups' autonomy overlaps. **Not yet
 measured:** §4's fifty-year run on the dashboard's five valleys (values among founders and the
-born, `own_say` holders, laws, the Neighbours row) and gate100k's digest. **Left for a later
-slice:** the tradition (decision 1), the wire (`NewWorld.cultures`, `Welcome.cultures`,
-`SettlementBrief.founding_culture`), the dialog and settlement page with their unit and browser
-tests; §5's exclusions stand.
+born, `own_say` holders, laws, the Neighbours row) and gate100k's digest. **Built in the
+observer slice** (item 9): the wire (`NewWorld.cultures`, `Welcome.cultures`,
+`SettlementBrief.founding_culture` and `founding_culture_name`), the dialog's select per group and
+the settlement page's "Founded by", with their unit and browser tests. **Still deferred:** the
+tradition (decision 1) and the dashboard measure; §5's exclusions stand.
 

@@ -7,7 +7,9 @@
 //! as lives of one world do. Every run's year is checked as every long run's is, exactly: nobody
 //! stuck, no problems, every good accounted for ([`LongRun::year_end`]). Then each aggregate's
 //! mean over the Accelerated runs is compared with its mean over the Detailed runs, and the gate
-//! fails where they differ by more than the aggregate's tolerance.
+//! fails where they differ by more than the aggregate's tolerance. Gate C (ADR-0032 §5) compares
+//! [`HOUSEHOLD_RUNS`] household-resolved runs a fixture with the same Detailed runs, by their
+//! mean, as Gate B compares its Accelerated runs.
 //!
 //! The tolerances were set once, from Detailed calibration runs (`--calibrate`) and before
 //! Accelerated mode was evaluated, and are recorded in PROJECT_PLAN §9. Widening one needs its own
@@ -44,6 +46,13 @@ pub const RUN_YEAR: i64 = 3;
 /// which a household lent away its harvest's spare (a loan is goods out of its stores) moved the
 /// coast's mean past its tolerance.
 pub const RUNS: usize = 20;
+/// Gate C's household-resolved runs from each fixture (ADR-0032 §5 as amended 2026-12-17;
+/// PROJECT_PLAN §9, "Gate C's household side lives three runs a fixture"). Three, so that a per-head
+/// aggregate is not decided by one event in one run, an infant who dies or lives. Each lives the
+/// fixture's first day Accelerated under its own tie-break stream (see `run`), since a
+/// household-resolved world draws nothing a stream orders; their mean is held to the Detailed
+/// mean by the same tolerances.
+pub const HOUSEHOLD_RUNS: usize = 3;
 /// Detailed runs from each fixture when calibrating.
 pub const CALIBRATION_RUNS: usize = 8;
 /// Standard errors of the difference of two means of [`RUNS`] runs each, at the Detailed spread,
@@ -246,7 +255,8 @@ fn fixture(
 }
 
 /// Lives a year from `save`, in Accelerated mode with `approximations` if any, else in Detailed
-/// mode, with tie-break stream `stream`.
+/// mode, with tie-break stream `stream`. A `household` Accelerated run (Gate C) lives the first day
+/// so and every later day household-resolved.
 fn run(
     content: &ContentRegistry,
     save: &Path,
@@ -290,12 +300,25 @@ fn run(
             .push(format!("the run began in {:?} mode", sim.mode()));
         return out;
     }
-    // Gate C: every settlement lives household-resolved from the fixture's midnight.
+    let mut long = LongRun::begin(&sim);
+    // Gate C: every settlement lives household-resolved from the fixture's second midnight. The
+    // first day is lived Accelerated, as Gate B's compared runs live it, in the order the run's
+    // own tie-break stream gives the events of an instant: a household-resolved world draws
+    // nothing a stream orders (its plans share hours by expectation and are applied in a fixed
+    // order), so runs household-resolved from the fixture's midnight are one run lived again,
+    // figure for figure (homelab run 47410629990, and again on 2026-12-17). Keyed draws, a death's
+    // among them, stay the world's, as the Detailed runs' do (PROJECT_PLAN §9, "Gate C's household
+    // side lives three runs a fixture").
     if accelerated && household {
+        // A resolution set after a midnight takes effect at the next one.
+        let first = sim.now().minutes() + 1;
+        if let Err(e) = long.live_to(&mut sim, first) {
+            out.failures.push(format!("the clock stopped: {e}"));
+            return out;
+        }
         let all: Vec<_> = sim.land().settlements.iter().map(|s| s.id).collect();
         sim.set_household_resolved(all);
     }
-    let mut long = LongRun::begin(&sim);
     let end = SimTime::from_date(RUN_YEAR + 1, 1, 1, 0, 0).map_or(0, |t| t.minutes());
     if let Err(e) = long.live_to(&mut sim, end) {
         out.failures.push(format!("the clock stopped: {e}"));
@@ -479,11 +502,17 @@ pub fn run_gate(
     } else {
         RUNS
     };
-    // A household-resolved world draws nothing a tie-break stream orders (plan §8 33, twelfth:
-    // Gate C's twenty household runs of a fixture were identical figure for figure, homelab run
-    // 47410629990), so Gate C lives its compared side once a fixture; its spread is then 0, as
-    // twenty identical runs gave. Gate B's Accelerated runs do differ by stream and keep them all.
-    let compared_each = if options.household { 1 } else { runs_each };
+    // Gate C lives [`HOUSEHOLD_RUNS`] household runs a fixture, each with its own stream and its
+    // first day Accelerated (see `run`), and their mean is compared as Gate B's is. It lived one
+    // from 2026-12-05 to 2026-12-17, when its runs, household-resolved from the fixture's
+    // midnight, were identical (plan §8 33, twelfth; homelab run 47410629990); one run decided a
+    // per-head row by one infant's life (PROJECT_PLAN §9, "Gate C's household side lives three
+    // runs a fixture"). Gate B's Accelerated runs differ by stream and keep all [`RUNS`].
+    let compared_each = if options.household {
+        HOUSEHOLD_RUNS.min(runs_each)
+    } else {
+        runs_each
+    };
     let mut jobs = Vec::new();
     for f in 0..fixtures.len() {
         for k in 0..runs_each {

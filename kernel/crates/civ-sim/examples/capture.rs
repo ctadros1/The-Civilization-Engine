@@ -307,6 +307,7 @@ fn make(saves: &Path, seed: u64) -> Result<String, String> {
             neighbours: vec![BAND, BAND],
             neighbours_known: true,
             start_id: String::new(),
+            cultures: Vec::new(),
             regime_id: String::new(),
         },
         &content,

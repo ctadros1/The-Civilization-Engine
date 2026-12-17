@@ -516,6 +516,7 @@ pub fn decode_request(kind: FrameKind, payload: &[u8]) -> Result<Request, String
                             .unwrap_or_default(),
                         neighbours_known: b.neighbours_known(),
                         start_id: String::new(),
+                        cultures: Vec::new(),
                         regime_id: b.regime_id().unwrap_or_default().to_owned(),
                     }))
                 }

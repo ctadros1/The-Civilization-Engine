@@ -36,6 +36,7 @@ fn create(seed: u64, regime: &str) -> Result<Sim, SimError> {
             neighbours: Vec::new(),
             neighbours_known: false,
             start_id: String::new(),
+            cultures: Vec::new(),
             regime_id: regime.to_owned(),
         },
         content(),

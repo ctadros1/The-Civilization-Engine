@@ -585,6 +585,11 @@ pub const SCHEMA_V222: u32 = 222;
 /// with (schema 230, brief `start-technology.md`): every save of 225 and earlier was made
 /// without a start, and loads as a world whose founders brought the people profile's alone.
 pub const SCHEMA_V225: u32 = 225;
+/// The start a world was created with (brief `start-technology.md`), before a world kept the
+/// founding groups created under a culture prior (schema 231, brief `culture-priors.md`): every
+/// save of 230 and earlier was made without one, and loads as a world whose groups drew as the
+/// content does.
+pub const SCHEMA_V230: u32 = 230;
 
 /// Schema numbers this build does not read.
 #[derive(Clone, Copy, Debug)]
@@ -598,8 +603,9 @@ impl Claimed {
 }
 
 /// Schema numbers claimed by work this build does not have (partial sowing and the crowding
-/// calculation, 2026-12-16; 226 to 229 by other candidates in flight, 2026-12-17): a save of one
-/// is refused, never guessed at.
+/// calculation, 2026-12-16; 226 to 229 by other candidates in flight, 2026-12-17; 230 is the
+/// start a world was created with, which this build reads, and 231 the culture priors, its
+/// current): a save of one is refused, never guessed at.
 pub const SCHEMA_CLAIMED_ELSEWHERE: Claimed = Claimed(&[223..=224, 226..=229]);
 
 /// Section: identity and provenance.
@@ -806,6 +812,7 @@ pub fn load(path: &Path, content: &ContentRegistry) -> Result<Sim, LoadError> {
             .unwrap_or_default(),
         regime_id: meta.regime_id().unwrap_or_default().to_owned(),
         start_id: saved_start(&meta, info.schema_version).to_owned(),
+        cultures: saved_cultures(&meta, info.schema_version)?,
     };
     // A start the loaded content does not have is refused, never replaced by the people
     // profile's founders in silence (the owner's decisions of 2026-12-10, item 10).
@@ -817,6 +824,14 @@ pub fn load(path: &Path, content: &ContentRegistry) -> Result<Sim, LoadError> {
                 .ok_or_else(|| LoadError::Incompatible(missing_start(id)))?,
         ),
     };
+    // So is a culture prior it lacks (brief `culture-priors.md`): never founders drawn otherwise.
+    let mut priors = Vec::with_capacity(world_meta.cultures.len());
+    for (settlement, id) in &world_meta.cultures {
+        let culture = content
+            .culture(id)
+            .ok_or_else(|| LoadError::Incompatible(missing_culture(id)))?;
+        priors.push((*settlement, culture.prior.clone()));
+    }
     let climate = Climate {
         precipitation_mm_per_yr: meta.precipitation_mm_per_yr(),
         evapotranspiration_mm_per_yr: meta.evapotranspiration_mm_per_yr(),
@@ -950,6 +965,13 @@ pub fn load(path: &Path, content: &ContentRegistry) -> Result<Sim, LoadError> {
         }
     }
 
+    // Founders under a culture prior who had still to draw when the world was saved draw under it
+    // at its first midnight, as they would have had it not been saved; once they have, nothing is
+    // given back.
+    for (settlement, prior) in priors {
+        people.give_founding_prior(settlement, prior);
+    }
+
     let mut sim = Sim::assemble(
         world_meta,
         map,
@@ -984,6 +1006,40 @@ fn saved_start<'a>(meta: &save::Meta<'a>, schema_version: u32) -> &'a str {
     } else {
         ""
     }
+}
+
+/// The founding groups a save's world created under a culture prior: kept from schema 231 (brief
+/// `culture-priors.md`); none for every older save, which was made without one.
+fn saved_cultures(
+    meta: &save::Meta<'_>,
+    schema_version: u32,
+) -> Result<Vec<(civ_core::PermanentId, String)>, LoadError> {
+    if schema_version <= SCHEMA_V230 {
+        return Ok(Vec::new());
+    }
+    let mut out = Vec::new();
+    for c in meta.cultures().iter().flatten() {
+        let settlement = civ_core::PermanentId::from_raw(c.settlement()).ok_or_else(|| {
+            LoadError::Malformed("a founding culture names no settlement".to_owned())
+        })?;
+        let id = c.culture_id().unwrap_or_default();
+        if id.is_empty() {
+            return Err(LoadError::Malformed(
+                "a founding culture names no culture".to_owned(),
+            ));
+        }
+        out.push((settlement, id.to_owned()));
+    }
+    Ok(out)
+}
+
+/// Why a save whose culture prior the loaded content lacks is refused.
+fn missing_culture(id: &str) -> String {
+    format!(
+        "a founding group of this world was created under the culture `{id}` (a prior on how its \
+         founders were drawn), which the loaded content does not have; load it with the content \
+         it was made with, since its founders would otherwise be drawn as another group's"
+    )
 }
 
 /// Why a save whose start the loaded content lacks is refused.
@@ -1022,21 +1078,30 @@ pub fn describe(path: &Path, content: &ContentRegistry) -> SaveSummary {
     }
     let schema_version = reader.info().schema_version;
     let name = single_chunk(&mut reader, SECTION_META).and_then(|bytes| {
-        section_root::<save::Meta>(&bytes)
-            .map(|meta| {
-                (
-                    meta.world_name().unwrap_or_default().to_owned(),
-                    saved_start(&meta, schema_version).to_owned(),
-                )
-            })
-            .map_err(|e| unreadable(SECTION_META, &e))
+        let meta = section_root::<save::Meta>(&bytes).map_err(|e| unreadable(SECTION_META, &e))?;
+        Ok((
+            meta.world_name().unwrap_or_default().to_owned(),
+            saved_start(&meta, schema_version).to_owned(),
+            saved_cultures(&meta, schema_version)?,
+        ))
     });
+    let lacking = |cultures: &[(civ_core::PermanentId, String)]| {
+        cultures
+            .iter()
+            .find(|(_, id)| content.culture(id).is_none())
+            .map(|(_, id)| id.clone())
+    };
     match name {
-        Ok((name, start)) if !start.is_empty() && content.start(&start).is_none() => {
+        Ok((name, start, _)) if !start.is_empty() && content.start(&start).is_none() => {
             summary.world_name = name;
             summary.note = LoadError::Incompatible(missing_start(&start)).to_string();
         }
-        Ok((name, _)) => {
+        Ok((name, _, cultures)) if lacking(&cultures).is_some() => {
+            summary.world_name = name;
+            let id = lacking(&cultures).unwrap_or_default();
+            summary.note = LoadError::Incompatible(missing_culture(&id)).to_string();
+        }
+        Ok((name, _, _)) => {
             summary.world_name = name;
             summary.compatible = true;
             if summary.content_changed {
@@ -1105,6 +1170,25 @@ fn encode_meta(sim: &Sim) -> Vec<u8> {
     let regime_id = fbb.create_string(&meta.regime_id);
     // Written only when the world was made with a start, so a world without one saves as before.
     let start_id = (!meta.start_id.is_empty()).then(|| fbb.create_string(&meta.start_id));
+    // Written only when a group was created under a culture prior, so a world without one saves
+    // its meta as before (brief `culture-priors.md`).
+    let cultures = (!meta.cultures.is_empty()).then(|| {
+        let list: Vec<_> = meta
+            .cultures
+            .iter()
+            .map(|(settlement, id)| {
+                let culture_id = Some(fbb.create_string(id));
+                save::FoundingCulture::create(
+                    &mut fbb,
+                    &save::FoundingCultureArgs {
+                        settlement: settlement.get(),
+                        culture_id,
+                    },
+                )
+            })
+            .collect();
+        fbb.create_vector(&list)
+    });
     let root = save::Meta::create(
         &mut fbb,
         &save::MetaArgs {
@@ -1123,6 +1207,7 @@ fn encode_meta(sim: &Sim) -> Vec<u8> {
             lake_evaporation_mm_per_yr: map.climate.lake_evaporation_mm_per_yr,
             regime_id: Some(regime_id),
             start_id,
+            cultures,
         },
     );
     finish(fbb, root)
@@ -1325,7 +1410,7 @@ fn check_compatible(info: &SnapshotInfo) -> Result<(), LoadError> {
     {
         return Err(LoadError::Incompatible(format!(
             "it uses world schema version {}; this build reads versions {SCHEMA_V1} to \
-             {SCHEMA_V222}, {SCHEMA_V225} and {SAVE_SCHEMA_VERSION}",
+             {SCHEMA_V222}, {SCHEMA_V225}, {SCHEMA_V230} and {SAVE_SCHEMA_VERSION}",
             info.schema_version
         )));
     }
@@ -1556,6 +1641,7 @@ mod tests {
             params: Vec::new(),
             regime_id: String::new(),
             start_id: String::new(),
+            cultures: Vec::new(),
         };
         assert_eq!(world_dir_name(&meta), "old-river-valley-abababab");
         let unnamed = WorldMeta {

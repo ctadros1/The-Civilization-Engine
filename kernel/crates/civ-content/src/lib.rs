@@ -32,6 +32,7 @@ mod activity;
 mod bridge;
 mod building;
 mod crop;
+mod culture;
 mod disease;
 mod good;
 mod ideology;
@@ -50,12 +51,13 @@ mod vehicle;
 mod well;
 mod worldgen;
 
+pub use culture::CultureDef;
 pub use start::StartDef;
 
 /// Version of the authoring format this build understands.
 pub const CONTENT_SCHEMA: u32 = 1;
 /// Version of the kernel's content API (which kinds and meanings exist).
-pub const KERNEL_CONTENT_API: u32 = 244;
+pub const KERNEL_CONTENT_API: u32 = 245;
 
 /// How serious a diagnostic is. Errors prevent the registry from being built.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -199,6 +201,9 @@ pub struct ContentRegistry {
     /// Starts: techniques founders may bring besides the people profile's, chosen when a world
     /// is created (brief `start-technology.md`), in id order.
     pub starts: Vec<StartDef>,
+    /// Cultures: optional priors on how a founding group's founders are drawn, chosen per group
+    /// when a world is created (brief `culture-priors.md`), in id order.
+    pub cultures: Vec<CultureDef>,
     /// BLAKE3 of the effective content (see the crate docs).
     pub fingerprint: [u8; 32],
 }
@@ -220,6 +225,11 @@ impl ContentRegistry {
     /// The start with `id`.
     pub fn start(&self, id: &str) -> Option<&StartDef> {
         self.starts.iter().find(|s| s.id == id)
+    }
+
+    /// The culture with `id`.
+    pub fn culture(&self, id: &str) -> Option<&CultureDef> {
+        self.cultures.iter().find(|x| x.id == id)
     }
 
     /// The semantic fingerprint as lowercase hex.
@@ -424,6 +434,7 @@ struct Parsed {
     skills: Vec<Def<skill::SkillFile>>,
     regimes: Vec<Def<regime::RegimeFile>>,
     starts: Vec<Def<start::StartFile>>,
+    cultures: Vec<Def<culture::CultureFile>>,
     techniques: Vec<Def<technique::TechniqueFile>>,
     policies: Vec<Def<policy::PolicyFile>>,
     norms: Vec<Def<norm::NormFile>>,
@@ -587,6 +598,7 @@ pub fn load(root: &Path) -> LoadReport {
     }
     let (people, land, catalog) = resolve(&mut c, &parsed);
     let starts = resolve_starts(&mut c, &parsed, &catalog, people.as_ref());
+    let cultures = resolve_cultures(&mut c, &parsed, &catalog);
 
     let has_errors = c.diagnostics.iter().any(|d| d.severity == Severity::Error);
     let registry = match (has_errors, people, land) {
@@ -602,6 +614,7 @@ pub fn load(root: &Path) -> LoadReport {
                 land,
                 catalog,
                 starts,
+                cultures,
                 fingerprint,
             })
         }
@@ -1684,10 +1697,6 @@ fn gate(
     }
 }
 
-/// The checks across techniques and recipes (ADR-0008 §1; research 07-03 §6): every technique
-/// gates some work (E3005), prerequisites form no cycle (E3006), and every recipe can be worked
-/// from goods the world provides: gathered, harvested, dug from its deposits, or made by recipes
-/// that can themselves be worked (E3007, the bootstrap test).
 /// Compiles the starts (brief `start-technology.md`): each technique must exist, gate work founders
 /// can do (a knowing age), and not be one the people profile already gives founders, nor be named
 /// twice (E2006, E3001). A skill must exist, be one the people profile gives founders no level of
@@ -1787,6 +1796,118 @@ fn resolve_starts(
     starts
 }
 
+/// Compiles the cultures (brief `culture-priors.md`): each value, norm and ideology must exist
+/// (E2006); an offset may move a mean by at most half its spread within a group, and a share may
+/// differ from the ideology's `founders` by at most half the spread of holding it among founders
+/// (`sqrt(p (1 - p))`), and must differ from it (E3001), so groups always overlap (research 04-03
+/// §3.3) and nothing a culture names is silently without effect.
+fn resolve_cultures(c: &mut Collector, parsed: &Parsed, catalog: &Catalog) -> Vec<CultureDef> {
+    use civ_agents::culture::{Prior, largest_offset, largest_share_change};
+    // A margin for the decimal figures authors write at the bound (0.25 against 0.1's 0.15).
+    const SLACK: f64 = 1e-9;
+    let mut cultures = Vec::new();
+    for d in &parsed.cultures {
+        let mut ok = true;
+        let mut prior = Prior::default();
+        let refuse = |c: &mut Collector, field: &str, id: &str, why: String| {
+            c.push(
+                "E3001",
+                &d.rel,
+                None,
+                format!("`{field}` names `{id}`: {why}"),
+            );
+        };
+        for (id, &offset) in &d.file.values {
+            let Some(k) = catalog.values.iter().position(|v| &v.id == id) else {
+                missing(c, parsed, &d.rel, "values", id);
+                ok = false;
+                continue;
+            };
+            let most = largest_offset(catalog.values[k].sd);
+            if offset.abs() > most + SLACK {
+                refuse(
+                    c,
+                    "values",
+                    id,
+                    format!(
+                        "an offset of {offset} is beyond half its spread ({most}), so groups would \
+                         differ more than people within one"
+                    ),
+                );
+                ok = false;
+                continue;
+            }
+            prior.values.push((k as u16, offset));
+        }
+        for (id, &offset) in &d.file.norms {
+            let Some(k) = catalog.norms.iter().position(|n| &n.id == id) else {
+                missing(c, parsed, &d.rel, "norms", id);
+                ok = false;
+                continue;
+            };
+            let most = largest_offset(catalog.norms[k].endorse_sd);
+            if offset.abs() > most + SLACK {
+                refuse(
+                    c,
+                    "norms",
+                    id,
+                    format!(
+                        "an offset of {offset} is beyond half its endorsement's spread ({most}), \
+                         so groups would differ more than people within one"
+                    ),
+                );
+                ok = false;
+                continue;
+            }
+            prior.norms.push((k as u16, offset));
+        }
+        for (id, &share) in &d.file.ideologies {
+            let Some(k) = catalog.ideologies.iter().position(|i| &i.id == id) else {
+                missing(c, parsed, &d.rel, "ideologies", id);
+                ok = false;
+                continue;
+            };
+            let founders = catalog.ideologies[k].founders;
+            let most = largest_share_change(founders);
+            let problem = if (share - founders).abs() > most + SLACK {
+                Some(format!(
+                    "a share of {share} is farther than {most} from its founders' {founders}, half \
+                     the spread of holding it, so groups would differ more than people within one"
+                ))
+            } else if (share - founders).abs() <= SLACK {
+                Some(format!(
+                    "a share of {share} is its founders' own, and shifts nothing"
+                ))
+            } else {
+                None
+            };
+            if let Some(why) = problem {
+                refuse(c, "ideologies", id, why);
+                ok = false;
+                continue;
+            }
+            prior.ideologies.push((k as u16, share));
+        }
+        if ok {
+            prior.values.sort_by_key(|x| x.0);
+            prior.norms.sort_by_key(|x| x.0);
+            prior.ideologies.sort_by_key(|x| x.0);
+            cultures.push(CultureDef {
+                id: d.file.id.clone(),
+                name: d.file.name.clone(),
+                description: d.file.description.clone(),
+                prior,
+            });
+        }
+    }
+    cultures.sort_by(|a, b| a.id.cmp(&b.id));
+    cultures
+}
+
+/// The checks across techniques and recipes (ADR-0008 §1; research 07-03 §6): every technique
+/// gates some work (E3005), prerequisites form no cycle (E3006), and every recipe can be worked
+/// from goods the world provides: gathered, harvested, dug from its deposits, or made by recipes
+/// that can themselves be worked (E3007, the bootstrap test).
 fn knowledge_problems(
     c: &mut Collector,
     parsed: &Parsed,
@@ -2028,6 +2149,7 @@ fn parsed_tables(parsed: &Parsed) -> Vec<(&str, &toml::Table)> {
     all.extend(tables(&parsed.skills, |f| &f.id));
     all.extend(tables(&parsed.regimes, |f| &f.id));
     all.extend(tables(&parsed.starts, |f| &f.id));
+    all.extend(tables(&parsed.cultures, |f| &f.id));
     all.extend(tables(&parsed.techniques, |f| &f.id));
     all.extend(tables(&parsed.policies, |f| &f.id));
     all.extend(tables(&parsed.norms, |f| &f.id));
@@ -2106,7 +2228,7 @@ fn range_problems(c: &mut Collector, rel: &str, problems: Vec<String>) {
     }
 }
 
-const KINDS: [&str; 21] = [
+const KINDS: [&str; 22] = [
     worldgen::KIND,
     people::KIND,
     land::KIND,
@@ -2119,6 +2241,7 @@ const KINDS: [&str; 21] = [
     skill::KIND,
     regime::KIND,
     start::KIND,
+    culture::KIND,
     technique::KIND,
     policy::KIND,
     norm::KIND,
@@ -2369,6 +2492,16 @@ fn compile_file(
             if check_identity(c, pack, rel, &file.id, start::ID_KIND, seen_ids) {
                 range_problems(c, rel, file.problems());
                 parsed.starts.push(def(rel, pack, file, table));
+            }
+        }
+        culture::KIND => {
+            let Some(file) = parse::<culture::CultureFile>(c, rel, source) else {
+                return;
+            };
+            debug_assert_eq!(file.kind, culture::KIND, "dispatched on kind");
+            if check_identity(c, pack, rel, &file.id, culture::ID_KIND, seen_ids) {
+                range_problems(c, rel, file.problems());
+                parsed.cultures.push(def(rel, pack, file, table));
             }
         }
         technique::KIND => {

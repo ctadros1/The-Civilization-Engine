@@ -44,13 +44,17 @@ impl Population {
                 continue;
             };
             let parents: Vec<PermanentId> = [p.mother, p.father].into_iter().flatten().collect();
+            // A founder of a group created under a culture prior brings each ideology by its
+            // share (brief `culture-priors.md`); a founding child takes up a parent's as any.
+            let prior = self.founding_prior(id).cloned();
             for (k, def) in ctx.catalog.ideologies.iter().enumerate() {
                 let k = k as u16;
                 let key = id_key(&def.id);
                 let from = if parents.is_empty() {
                     let u = Rng64::from_key(&[ctx.seed, PURPOSE_IDEOLOGY_FOUNDER, id.get(), key])
                         .next_f64();
-                    (u < def.founders).then_some(None)
+                    let founders = prior.as_ref().map_or(def.founders, |x| x.founders(k, def));
+                    (u < founders).then_some(None)
                 } else {
                     parents
                         .iter()

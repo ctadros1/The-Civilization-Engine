@@ -78,6 +78,9 @@ pub struct NewOptions {
     pub regime: Option<String>,
     /// Start id: techniques founders bring besides the people profile's; none when absent.
     pub start: Option<String>,
+    /// Culture id of each founding group, the first band's first; empty entries and none past
+    /// the end are groups drawn as the content does.
+    pub cultures: Vec<String>,
     /// Founding band size (0: the content's default).
     pub band: u32,
     /// Families the observer sends to the village as it is founded.
@@ -139,6 +142,7 @@ pub fn new_world(
         neighbours: options.neighbours.clone(),
         neighbours_known: options.neighbours_known,
         start_id: options.start.clone().unwrap_or_default(),
+        cultures: options.cultures.clone(),
         regime_id: options.regime.clone().unwrap_or_default(),
     };
     let mut sim = match options.identity {

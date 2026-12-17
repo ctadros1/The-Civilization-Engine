@@ -2377,3 +2377,31 @@ none of the start's techniques is the work of (E3001). A save records its world'
 founders in its place. The core pack has one, `core:start/kilns_and_copper`: firing, charcoal
 burning, copper smelting and jointed framing, one founder in ten each, and smithing `[0.2, 0.6]`
 for those who smelt (authoring priors).
+
+### `culture`
+
+Content API 245 (the owner's decisions of 2026-12-10, item 10; `docs/briefs/culture-priors.md`
+option (a), built as a candidate held until measured; ADR-0018 §6 as amended) adds the kind
+`culture`: an optional prior on how one founding group's founders are drawn, chosen per group when
+the world is created. None chosen is the group as it was. A culture is how founders are drawn,
+never a state of the group or of anyone in it: each founder still draws by their own key, about a
+mean moved by at most half the spread within a group, so groups always overlap (research 04-03
+§3.3). It is read for the founders' first draws only, on the world's first midnight, and let go:
+those born later draw about the content's own priors, pulled toward their parents', and life and
+contact move what anyone holds as they always do. It gives no goods, skills, knowledge, buildings
+or abilities, no personality, expectation, threshold or objection to taking, and no biological
+difference.
+
+| Field | Meaning |
+|---|---|
+| `name`, `description` | What the culture is called (by what it shifts, never a real people or region), and what it shifts. |
+| `[values]` | Value id to an offset of its mean before it is squashed into −1 to 1: a founder holds `tanh(atanh(v) + offset)` where the content's mean gives `v`. Not 0, and at most half the value's `sd`. |
+| `[norms]` | Norm id to an offset of its endorsement's mean, in log-odds. Not 0, and at most half its `[endorse] sd`. What founders believe others do, and their thresholds, are never moved. |
+| `[ideologies]` | Ideology id to the share of founders with no parents among them who bring it, in place of its `[spread] founders`: above 0 and below 1, other than that share, and at most half the spread of holding it (`sqrt(p (1 - p))`, `p` its `founders`) away from it. A founding child takes up a parent's as any child does. |
+
+At least one table must name something. The validator refuses an unknown value, norm or ideology
+(E2006), and an offset or share out of these bounds (E3001). A save records each founding group
+created under a culture (schema 231), and one whose culture the loaded content lacks is refused,
+never loaded with its founders drawn otherwise. The core pack has one,
+`core:culture/households_first`: autonomy +0.4, `gathering_binds` −0.5 and `own_say` one founder in
+four (each at half its spread; authoring priors, a claim about no people).

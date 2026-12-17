@@ -29387,6 +29387,119 @@ impl ::core::fmt::Debug for Param<'_> {
       ds.finish()
   }
 }
+pub enum FoundingCultureOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+pub struct FoundingCulture<'a> {
+  pub _tab: ::flatbuffers::Table<'a>,
+}
+
+impl<'a> ::flatbuffers::Follow<'a> for FoundingCulture<'a> {
+  type Inner = FoundingCulture<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+  }
+}
+
+impl<'a> FoundingCulture<'a> {
+  pub const VT_SETTLEMENT: ::flatbuffers::VOffsetT = 4;
+  pub const VT_CULTURE_ID: ::flatbuffers::VOffsetT = 6;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+    FoundingCulture { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args FoundingCultureArgs<'args>
+  ) -> ::flatbuffers::WIPOffset<FoundingCulture<'bldr>> {
+    let mut builder = FoundingCultureBuilder::new(_fbb);
+    builder.add_settlement(args.settlement);
+    if let Some(x) = args.culture_id { builder.add_culture_id(x); }
+    builder.finish()
+  }
+
+
+  #[inline]
+  pub fn settlement(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(FoundingCulture::VT_SETTLEMENT, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn culture_id(&self) -> Option<&'a str> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(FoundingCulture::VT_CULTURE_ID, None)}
+  }
+}
+
+impl ::flatbuffers::Verifiable for FoundingCulture<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.visit_table(pos)?
+     .visit_field::<u64>("settlement", Self::VT_SETTLEMENT, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("culture_id", Self::VT_CULTURE_ID, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct FoundingCultureArgs<'a> {
+    pub settlement: u64,
+    pub culture_id: Option<::flatbuffers::WIPOffset<&'a str>>,
+}
+impl<'a> Default for FoundingCultureArgs<'a> {
+  #[inline]
+  fn default() -> Self {
+    FoundingCultureArgs {
+      settlement: 0,
+      culture_id: None,
+    }
+  }
+}
+
+pub struct FoundingCultureBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> FoundingCultureBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_settlement(&mut self, settlement: u64) {
+    self.fbb_.push_slot::<u64>(FoundingCulture::VT_SETTLEMENT, settlement, 0);
+  }
+  #[inline]
+  pub fn add_culture_id(&mut self, culture_id: ::flatbuffers::WIPOffset<&'b  str>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(FoundingCulture::VT_CULTURE_ID, culture_id);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> FoundingCultureBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    FoundingCultureBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> ::flatbuffers::WIPOffset<FoundingCulture<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    ::flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl ::core::fmt::Debug for FoundingCulture<'_> {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    let mut ds = f.debug_struct("FoundingCulture");
+      ds.field("settlement", &self.settlement());
+      ds.field("culture_id", &self.culture_id());
+      ds.finish()
+  }
+}
 pub enum MetaOffset {}
 #[derive(Copy, Clone, PartialEq)]
 
@@ -29418,6 +29531,7 @@ impl<'a> Meta<'a> {
   pub const VT_LAKE_EVAPORATION_MM_PER_YR: ::flatbuffers::VOffsetT = 28;
   pub const VT_REGIME_ID: ::flatbuffers::VOffsetT = 30;
   pub const VT_START_ID: ::flatbuffers::VOffsetT = 32;
+  pub const VT_CULTURES: ::flatbuffers::VOffsetT = 34;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -29431,6 +29545,7 @@ impl<'a> Meta<'a> {
     let mut builder = MetaBuilder::new(_fbb);
     builder.add_created_unix_ms(args.created_unix_ms);
     builder.add_seed(args.seed);
+    if let Some(x) = args.cultures { builder.add_cultures(x); }
     if let Some(x) = args.start_id { builder.add_start_id(x); }
     if let Some(x) = args.regime_id { builder.add_regime_id(x); }
     builder.add_lake_evaporation_mm_per_yr(args.lake_evaporation_mm_per_yr);
@@ -29553,6 +29668,13 @@ impl<'a> Meta<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(Meta::VT_START_ID, None)}
   }
+  #[inline]
+  pub fn cultures(&self) -> Option<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<FoundingCulture<'a>>>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<FoundingCulture>>>>(Meta::VT_CULTURES, None)}
+  }
 }
 
 impl ::flatbuffers::Verifiable for Meta<'_> {
@@ -29576,6 +29698,7 @@ impl ::flatbuffers::Verifiable for Meta<'_> {
      .visit_field::<f32>("lake_evaporation_mm_per_yr", Self::VT_LAKE_EVAPORATION_MM_PER_YR, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("regime_id", Self::VT_REGIME_ID, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("start_id", Self::VT_START_ID, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<FoundingCulture>>>>("cultures", Self::VT_CULTURES, false)?
      .finish();
     Ok(())
   }
@@ -29596,6 +29719,7 @@ pub struct MetaArgs<'a> {
     pub lake_evaporation_mm_per_yr: f32,
     pub regime_id: Option<::flatbuffers::WIPOffset<&'a str>>,
     pub start_id: Option<::flatbuffers::WIPOffset<&'a str>>,
+    pub cultures: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<FoundingCulture<'a>>>>>,
 }
 impl<'a> Default for MetaArgs<'a> {
   #[inline]
@@ -29616,6 +29740,7 @@ impl<'a> Default for MetaArgs<'a> {
       lake_evaporation_mm_per_yr: 0.0,
       regime_id: None,
       start_id: None,
+      cultures: None,
     }
   }
 }
@@ -29686,6 +29811,10 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> MetaBuilder<'a, 'b, A> {
     self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(Meta::VT_START_ID, start_id);
   }
   #[inline]
+  pub fn add_cultures(&mut self, cultures: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , ::flatbuffers::ForwardsUOffset<FoundingCulture<'b >>>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(Meta::VT_CULTURES, cultures);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> MetaBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     MetaBuilder {
@@ -29718,6 +29847,7 @@ impl ::core::fmt::Debug for Meta<'_> {
       ds.field("lake_evaporation_mm_per_yr", &self.lake_evaporation_mm_per_yr());
       ds.field("regime_id", &self.regime_id());
       ds.field("start_id", &self.start_id());
+      ds.field("cultures", &self.cultures());
       ds.finish()
   }
 }

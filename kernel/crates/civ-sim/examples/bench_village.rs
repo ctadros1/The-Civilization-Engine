@@ -161,6 +161,7 @@ fn main() {
                 neighbours: vec![a.people; a.groups.saturating_sub(1) as usize],
                 neighbours_known: a.known,
                 start_id: String::new(),
+                cultures: Vec::new(),
                 regime_id: a.regime.clone(),
             },
             &content,

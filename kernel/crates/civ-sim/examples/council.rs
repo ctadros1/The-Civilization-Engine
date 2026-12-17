@@ -181,6 +181,7 @@ fn make(saves: &Path, seed: u64, name: &str) -> Result<(String, u8, PathBuf), St
             neighbours: Vec::new(),
             neighbours_known: false,
             start_id: String::new(),
+            cultures: Vec::new(),
             regime_id: String::new(),
         },
         &content,

@@ -134,7 +134,7 @@ use super::{
     SCHEMA_V202, SCHEMA_V203, SCHEMA_V204, SCHEMA_V205, SCHEMA_V206, SCHEMA_V207, SCHEMA_V208,
     SCHEMA_V209, SCHEMA_V210, SCHEMA_V211, SCHEMA_V212, SCHEMA_V213, SCHEMA_V214, SCHEMA_V215,
     SCHEMA_V216, SCHEMA_V217, SCHEMA_V218, SCHEMA_V219, SCHEMA_V220, SCHEMA_V221, SCHEMA_V222,
-    SCHEMA_V225, finish, section, section_root, single_chunk, unreadable,
+    SCHEMA_V225, SCHEMA_V230, finish, section, section_root, single_chunk, unreadable,
 };
 use crate::{Rules, Sim, SimEvent};
 
@@ -728,8 +728,9 @@ enum Schema {
     V222,
     /// Crossings wanted, by household, near bank and kind (the ferry brief, stage 1: the
     /// `crossings` section). Schemas 223 and 224 are claimed by work this build does not have;
-    /// schema 230 (the start a world was created with, in `meta`) reads its people and land as
-    /// this, and 226 to 229 are claimed by other work.
+    /// schemas 230 (the start a world was created with, in `meta`) and 231 (founding groups'
+    /// culture priors, in `meta`) read their people and land as this, and 226 to 229 are claimed
+    /// by other work.
     V225,
 }
 
@@ -940,9 +941,9 @@ pub(super) fn decode<R: Read + Seek>(
         SCHEMA_V220 => Schema::V220,
         SCHEMA_V221 => Schema::V221,
         SCHEMA_V222 => Schema::V222,
-        // The start a world was created with (schema 230) is kept in `meta`; its people and land
-        // are as a 225 save's.
-        SCHEMA_V225 | SAVE_SCHEMA_VERSION => Schema::V225,
+        // The start a world was created with (schema 230) and its founding groups' culture priors
+        // (231) are kept in `meta`; their people and land are as a 225 save's.
+        SCHEMA_V225 | SCHEMA_V230 | SAVE_SCHEMA_VERSION => Schema::V225,
         other => {
             return Err(LoadError::Incompatible(format!(
                 "world schema version {other} has no people-and-land decoder"

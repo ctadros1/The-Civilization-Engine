@@ -52,6 +52,7 @@ fn run(seed: u64, years: i64) -> Result<(), String> {
             neighbours: vec![BAND, BAND],
             neighbours_known: true,
             start_id: String::new(),
+            cultures: Vec::new(),
             regime_id: String::new(),
         },
         &content,

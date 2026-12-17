@@ -42,6 +42,7 @@ fn create(content: &ContentRegistry, start: &str) -> Result<Sim, SimError> {
             neighbours_known: false,
             regime_id: String::new(),
             start_id: start.to_owned(),
+            cultures: Vec::new(),
         },
         content,
         [7; 16],

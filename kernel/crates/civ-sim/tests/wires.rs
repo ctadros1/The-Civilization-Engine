@@ -32,6 +32,7 @@ fn world() -> Sim {
             neighbours: Vec::new(),
             neighbours_known: true,
             start_id: String::new(),
+            cultures: Vec::new(),
             regime_id: String::new(),
         },
         content(),

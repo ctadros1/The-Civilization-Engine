@@ -1043,6 +1043,11 @@ pub struct Population {
     /// three clocks, research 11-02 §4): a founding band's drawn way, else the mean taste of the
     /// households that founded it.
     pub founding_ways: BTreeMap<PermanentId, crate::params::Taste>,
+    /// The culture priors of founding groups whose founders have not yet drawn what they hold
+    /// (brief `culture-priors.md`): read only for those founders' first draws and let go on the
+    /// world's first midnight, so never saved (a save rebuilds it from the world's meta while its
+    /// founders have still to draw). Empty in a world created without one.
+    pub founding_priors: Vec<crate::culture::FoundingPrior>,
     /// The places each household's people work, and the outsiders they saw there (M5c slice AT,
     /// ADR-0020 §5).
     pub uses: crate::uses::Uses,

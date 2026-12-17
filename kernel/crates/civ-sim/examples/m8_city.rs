@@ -446,6 +446,7 @@ fn make(saves: &Path, seed: u64, people: u32, days: i64) -> Result<String, Strin
             neighbours: vec![people],
             neighbours_known: true,
             start_id: String::new(),
+            cultures: Vec::new(),
             regime_id: String::new(),
         },
         &content,

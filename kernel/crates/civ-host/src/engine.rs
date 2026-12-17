@@ -2128,6 +2128,7 @@ mod tests {
                 neighbours: Vec::new(),
                 neighbours_known: false,
                 start_id: String::new(),
+                cultures: Vec::new(),
                 regime_id: String::new(),
             }));
             assert!(matches!(reply, Reply::Response(_)), "{reply:?}");
@@ -4131,6 +4132,7 @@ mod tests {
             neighbours: Vec::new(),
             neighbours_known: false,
             start_id: String::new(),
+            cultures: Vec::new(),
             regime_id: String::new(),
         };
         assert_eq!(
@@ -4181,6 +4183,7 @@ mod tests {
                 neighbours: Vec::new(),
                 neighbours_known: false,
                 start_id: String::new(),
+                cultures: Vec::new(),
                 regime_id: String::new(),
             })),
             Reply::Response(_)

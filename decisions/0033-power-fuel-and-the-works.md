@@ -120,7 +120,7 @@ name kilowatts). Each is a §9 entry when deferred.
 - No world in the demo builds a mill where its hours are dear (the hours answer is mis-weighed).
 - Textiles or draught animals are needed for a works to pay anywhere.
 
-## Amendment (2026-12-16, approved to build as a candidate; held until measured): the hearth in two parts, and the fire let go before the meal
+## Amendment (2026-12-16, approved to build as a candidate; measured alone and taken 2026-12-17, plan §9): the hearth in two parts, and the fire let go before the meal
 
 **Approved to build as a candidate** by the owner's decisions on the designs of 2026-12-16, item 1
 ("Proceed with the cooking-fuel and fixed-wage candidates, measured separately. Protect cooking

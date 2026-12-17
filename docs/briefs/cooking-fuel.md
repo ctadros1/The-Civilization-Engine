@@ -1,6 +1,6 @@
 # Brief: cooking fuel apart from the fire kept in, and the lean hearth
 
-Status: **built as a candidate on `claude/cooking-fuel`, held until measured** (2026-12-16). The
+Status: **taken** (2026-12-17; measured alone, plan §9 "Cooking fuel apart from the fire kept in: measured and taken"; built as a candidate on `claude/cooking-fuel` 2026-12-16). The
 owner's decisions on the designs of 2026-12-16 (plan §9, item 1): "Proceed with the cooking-fuel
 and fixed-wage candidates, measured separately. Protect cooking wood, count fuel once, and
 preserve each worker's accepted payment terms." What was built, and the questions of §10 decided

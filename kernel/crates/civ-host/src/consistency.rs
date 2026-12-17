@@ -221,6 +221,7 @@ fn fixture(
             band_size: 0,
             neighbours: Vec::new(),
             neighbours_known: false,
+            start_id: String::new(),
             regime_id: String::new(),
         },
         content,
@@ -677,6 +678,7 @@ mod tests {
                 // A smaller band beside it: the largest settlement is the one measured.
                 neighbours: vec![30],
                 neighbours_known: true,
+                start_id: String::new(),
                 regime_id: String::new(),
             },
             &content,

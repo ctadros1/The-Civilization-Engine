@@ -29,6 +29,8 @@ pub struct RunOptions {
     pub years: u32,
     /// The property regime, or the content's default.
     pub regime: Option<String>,
+    /// The start (techniques founders bring besides the people profile's), or none.
+    pub start: Option<String>,
     /// Families the observer sends to the village as it is founded.
     pub families: u32,
     /// Techniques the observer introduces to the band's eldest grown founder as the world begins,
@@ -55,6 +57,7 @@ pub fn run(
             band_size: options.band,
             neighbours: Vec::new(),
             neighbours_known: false,
+            start_id: options.start.clone().unwrap_or_default(),
             regime_id: options.regime.clone().unwrap_or_default(),
         },
         content,
@@ -71,6 +74,15 @@ pub fn run(
             out,
             "{} families sent: {people} people came",
             options.families
+        )?;
+    }
+    // Said only when a start was chosen, so a world without one reports as before.
+    if let Some(start) = content.start(&sim.meta().start_id) {
+        writeln!(
+            out,
+            "founders brought the start {} ({})",
+            start.name.to_lowercase(),
+            start.id
         )?;
     }
     for technique in &options.introduce {

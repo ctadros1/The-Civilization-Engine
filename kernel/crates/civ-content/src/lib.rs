@@ -43,16 +43,19 @@ mod policy;
 mod recipe;
 mod regime;
 mod skill;
+mod start;
 mod technique;
 mod value;
 mod vehicle;
 mod well;
 mod worldgen;
 
+pub use start::StartDef;
+
 /// Version of the authoring format this build understands.
 pub const CONTENT_SCHEMA: u32 = 1;
 /// Version of the kernel's content API (which kinds and meanings exist).
-pub const KERNEL_CONTENT_API: u32 = 243;
+pub const KERNEL_CONTENT_API: u32 = 244;
 
 /// How serious a diagnostic is. Errors prevent the registry from being built.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -193,6 +196,9 @@ pub struct ContentRegistry {
     /// Activities, goods, crops and building programs, each in id order, with references
     /// resolved.
     pub catalog: Catalog,
+    /// Starts: techniques founders may bring besides the people profile's, chosen when a world
+    /// is created (brief `start-technology.md`), in id order.
+    pub starts: Vec<StartDef>,
     /// BLAKE3 of the effective content (see the crate docs).
     pub fingerprint: [u8; 32],
 }
@@ -209,6 +215,11 @@ impl ContentRegistry {
             .iter()
             .find(|p| p.is_default)
             .unwrap_or(&self.presets[0])
+    }
+
+    /// The start with `id`.
+    pub fn start(&self, id: &str) -> Option<&StartDef> {
+        self.starts.iter().find(|s| s.id == id)
     }
 
     /// The semantic fingerprint as lowercase hex.
@@ -412,6 +423,7 @@ struct Parsed {
     recipes: Vec<Def<recipe::RecipeFile>>,
     skills: Vec<Def<skill::SkillFile>>,
     regimes: Vec<Def<regime::RegimeFile>>,
+    starts: Vec<Def<start::StartFile>>,
     techniques: Vec<Def<technique::TechniqueFile>>,
     policies: Vec<Def<policy::PolicyFile>>,
     norms: Vec<Def<norm::NormFile>>,
@@ -574,6 +586,7 @@ pub fn load(root: &Path) -> LoadReport {
         );
     }
     let (people, land, catalog) = resolve(&mut c, &parsed);
+    let starts = resolve_starts(&mut c, &parsed, &catalog, people.as_ref());
 
     let has_errors = c.diagnostics.iter().any(|d| d.severity == Severity::Error);
     let registry = match (has_errors, people, land) {
@@ -588,6 +601,7 @@ pub fn load(root: &Path) -> LoadReport {
                 people,
                 land,
                 catalog,
+                starts,
                 fingerprint,
             })
         }
@@ -1674,6 +1688,105 @@ fn gate(
 /// gates some work (E3005), prerequisites form no cycle (E3006), and every recipe can be worked
 /// from goods the world provides: gathered, harvested, dug from its deposits, or made by recipes
 /// that can themselves be worked (E3007, the bootstrap test).
+/// Compiles the starts (brief `start-technology.md`): each technique must exist, gate work founders
+/// can do (a knowing age), and not be one the people profile already gives founders, nor be named
+/// twice (E2006, E3001). A skill must exist, be one the people profile gives founders no level of
+/// (so no default founder's level moves), and be the domain of one of the start's techniques: a
+/// start gives the skill of the work it brings, never a skill on its own.
+fn resolve_starts(
+    c: &mut Collector,
+    parsed: &Parsed,
+    catalog: &Catalog,
+    people: Option<&PeopleProfile>,
+) -> Vec<StartDef> {
+    let profile: Vec<usize> = people
+        .map(|p| {
+            p.params
+                .knowledge
+                .founders
+                .iter()
+                .filter(|&&(_, share)| share > 0.0)
+                .map(|&(t, _)| t)
+                .collect()
+        })
+        .unwrap_or_default();
+    let grown_at = people.map_or(15.0, |p| p.params.family.independent_age);
+    let mut starts = Vec::new();
+    for d in &parsed.starts {
+        let mut ok = true;
+        let mut founders: Vec<(usize, f64)> = Vec::new();
+        for f in &d.file.founders {
+            let Some(t) = catalog.technique_index(&f.technique) else {
+                missing(c, parsed, &d.rel, "founders", &f.technique);
+                ok = false;
+                continue;
+            };
+            let problem = if profile.contains(&t) {
+                Some("the people profile already gives founders it")
+            } else if founders.iter().any(|&(x, _)| x == t) {
+                Some("it is named twice")
+            } else if civ_agents::knowledge::knowing_age(catalog, t, grown_at).is_none() {
+                Some("it gates no work a founder could do")
+            } else {
+                None
+            };
+            if let Some(why) = problem {
+                c.push(
+                    "E3001",
+                    &d.rel,
+                    None,
+                    format!("`founders` names `{}`: {why}", f.technique),
+                );
+                ok = false;
+                continue;
+            }
+            founders.push((t, f.share));
+        }
+        let mut skills: Vec<(usize, [f64; 2])> = Vec::new();
+        for s in &d.file.skills {
+            let Some(k) = catalog.skill_index(&s.skill) else {
+                missing(c, parsed, &d.rel, "skills", &s.skill);
+                ok = false;
+                continue;
+            };
+            let problem = if catalog.skills[k].founder_level[1] > 0.0 {
+                Some("the people profile's founders already bring a level of it")
+            } else if skills.iter().any(|&(x, _)| x == k) {
+                Some("it is named twice")
+            } else if !founders
+                .iter()
+                .any(|&(t, _)| catalog.techniques[t].domain == Some(k))
+            {
+                Some("none of the start's techniques is its work")
+            } else {
+                None
+            };
+            if let Some(why) = problem {
+                c.push(
+                    "E3001",
+                    &d.rel,
+                    None,
+                    format!("`skills` names `{}`: {why}", s.skill),
+                );
+                ok = false;
+                continue;
+            }
+            skills.push((k, s.founder_level));
+        }
+        if ok {
+            starts.push(StartDef {
+                id: d.file.id.clone(),
+                name: d.file.name.clone(),
+                description: d.file.description.clone(),
+                founders,
+                skills,
+            });
+        }
+    }
+    starts.sort_by(|a, b| a.id.cmp(&b.id));
+    starts
+}
+
 fn knowledge_problems(
     c: &mut Collector,
     parsed: &Parsed,
@@ -1914,6 +2027,7 @@ fn parsed_tables(parsed: &Parsed) -> Vec<(&str, &toml::Table)> {
     all.extend(tables(&parsed.recipes, |f| &f.id));
     all.extend(tables(&parsed.skills, |f| &f.id));
     all.extend(tables(&parsed.regimes, |f| &f.id));
+    all.extend(tables(&parsed.starts, |f| &f.id));
     all.extend(tables(&parsed.techniques, |f| &f.id));
     all.extend(tables(&parsed.policies, |f| &f.id));
     all.extend(tables(&parsed.norms, |f| &f.id));
@@ -1992,7 +2106,7 @@ fn range_problems(c: &mut Collector, rel: &str, problems: Vec<String>) {
     }
 }
 
-const KINDS: [&str; 20] = [
+const KINDS: [&str; 21] = [
     worldgen::KIND,
     people::KIND,
     land::KIND,
@@ -2004,6 +2118,7 @@ const KINDS: [&str; 20] = [
     recipe::KIND,
     skill::KIND,
     regime::KIND,
+    start::KIND,
     technique::KIND,
     policy::KIND,
     norm::KIND,
@@ -2244,6 +2359,16 @@ fn compile_file(
             if check_identity(c, pack, rel, &file.id, regime::ID_KIND, seen_ids) {
                 range_problems(c, rel, file.problems());
                 parsed.regimes.push(def(rel, pack, file, table));
+            }
+        }
+        start::KIND => {
+            let Some(file) = parse::<start::StartFile>(c, rel, source) else {
+                return;
+            };
+            debug_assert_eq!(file.kind, start::KIND, "dispatched on kind");
+            if check_identity(c, pack, rel, &file.id, start::ID_KIND, seen_ids) {
+                range_problems(c, rel, file.problems());
+                parsed.starts.push(def(rel, pack, file, table));
             }
         }
         technique::KIND => {

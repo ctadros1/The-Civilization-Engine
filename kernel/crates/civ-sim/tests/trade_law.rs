@@ -83,6 +83,7 @@ fn scene() -> Scene {
             band_size: 30,
             neighbours: vec![30],
             neighbours_known: true,
+            start_id: String::new(),
             regime_id: String::new(),
         },
         content(),

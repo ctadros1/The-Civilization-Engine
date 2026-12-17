@@ -40,6 +40,7 @@ fn village(kg: f64) -> (Sim, PermanentId, PermanentId, PermanentId, usize) {
             band_size: 30,
             neighbours: Vec::new(),
             neighbours_known: false,
+            start_id: String::new(),
             regime_id: String::new(),
         },
         content(),

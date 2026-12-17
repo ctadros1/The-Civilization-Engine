@@ -189,6 +189,7 @@ fn make(saves: &Path, groups: u32, people: u32, years: i64, size: u32) -> Result
             band_size: people,
             neighbours: vec![people; groups.saturating_sub(1) as usize],
             neighbours_known: true,
+            start_id: String::new(),
             regime_id: String::new(),
         },
         &content,

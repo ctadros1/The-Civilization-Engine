@@ -45,6 +45,7 @@ fn create(seed: u64, size_cells: u32, band_size: u32) -> Sim {
             band_size,
             neighbours: Vec::new(),
             neighbours_known: false,
+            start_id: String::new(),
             regime_id: String::new(),
         },
         content(),

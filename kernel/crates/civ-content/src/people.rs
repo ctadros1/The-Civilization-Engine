@@ -2837,6 +2837,7 @@ impl PeopleFile {
                 try_gap_days: self.knowledge.try_gap_days,
                 watch_m: self.knowledge.watch_m,
                 record_h: self.knowledge.record_h,
+                start_skills: Vec::new(),
             },
             digging: civ_agents::params::Digging {
                 h_per_m3: self.digging.h_per_m3,

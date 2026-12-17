@@ -37,6 +37,7 @@ fn village(seed: u64) -> Sim {
             band_size: 60,
             neighbours: Vec::new(),
             neighbours_known: true,
+            start_id: String::new(),
             regime_id: String::new(),
         },
         content(),

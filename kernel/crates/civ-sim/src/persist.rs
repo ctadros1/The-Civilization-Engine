@@ -581,9 +581,26 @@ pub const SCHEMA_V221: u32 = 221;
 /// Each purchase between settlements kept with the deal its buyer had open at home, before the
 /// ferry brief's stage 1 recorded crossings wanted (schema 225).
 pub const SCHEMA_V222: u32 = 222;
+/// The ferry brief's stage 1 (crossings wanted), before a world kept the start it was created
+/// with (schema 230, brief `start-technology.md`): every save of 225 and earlier was made
+/// without a start, and loads as a world whose founders brought the people profile's alone.
+pub const SCHEMA_V225: u32 = 225;
+
+/// Schema numbers this build does not read.
+#[derive(Clone, Copy, Debug)]
+pub struct Claimed(&'static [std::ops::RangeInclusive<u32>]);
+
+impl Claimed {
+    /// Whether `version` is one of them.
+    pub fn contains(&self, version: &u32) -> bool {
+        self.0.iter().any(|r| r.contains(version))
+    }
+}
+
 /// Schema numbers claimed by work this build does not have (partial sowing and the crowding
-/// calculation, 2026-12-16): a save of one is refused, never guessed at.
-pub const SCHEMA_CLAIMED_ELSEWHERE: std::ops::RangeInclusive<u32> = 223..=224;
+/// calculation, 2026-12-16; 226 to 229 by other candidates in flight, 2026-12-17): a save of one
+/// is refused, never guessed at.
+pub const SCHEMA_CLAIMED_ELSEWHERE: Claimed = Claimed(&[223..=224, 226..=229]);
 
 /// Section: identity and provenance.
 pub const SECTION_META: SectionTag = SectionTag::new("meta");
@@ -788,6 +805,17 @@ pub fn load(path: &Path, content: &ContentRegistry) -> Result<Sim, LoadError> {
             })
             .unwrap_or_default(),
         regime_id: meta.regime_id().unwrap_or_default().to_owned(),
+        start_id: saved_start(&meta, info.schema_version).to_owned(),
+    };
+    // A start the loaded content does not have is refused, never replaced by the people
+    // profile's founders in silence (the owner's decisions of 2026-12-10, item 10).
+    let start = match world_meta.start_id.as_str() {
+        "" => None,
+        id => Some(
+            content
+                .start(id)
+                .ok_or_else(|| LoadError::Incompatible(missing_start(id)))?,
+        ),
     };
     let climate = Climate {
         precipitation_mm_per_yr: meta.precipitation_mm_per_yr(),
@@ -876,7 +904,7 @@ pub fn load(path: &Path, content: &ContentRegistry) -> Result<Sim, LoadError> {
     }
     map.rebuild_derived();
 
-    let rules = Arc::new(Rules::of(content));
+    let rules = Arc::new(Rules::started(content, start));
     let now = SimTime::from_minutes(clock_minute);
     let climatology = crate::climatology(&rules, &map, &world_meta.preset_id, world_meta.seed);
     let (land, people, events, redecide, place_deposits) = if info.schema_version == SCHEMA_V1 {
@@ -948,6 +976,25 @@ pub fn load(path: &Path, content: &ContentRegistry) -> Result<Sim, LoadError> {
     Ok(sim)
 }
 
+/// The start a save's world was created with: kept from schema 230 (brief
+/// `start-technology.md`); empty for every older save, which was made without one.
+fn saved_start<'a>(meta: &save::Meta<'a>, schema_version: u32) -> &'a str {
+    if schema_version > SCHEMA_V225 {
+        meta.start_id().unwrap_or_default()
+    } else {
+        ""
+    }
+}
+
+/// Why a save whose start the loaded content lacks is refused.
+fn missing_start(id: &str) -> String {
+    format!(
+        "this world was created with the start `{id}` (techniques its founders brought), which \
+         the loaded content does not have; load it with the content it was made with, since \
+         its people would otherwise be given other founders' knowledge"
+    )
+}
+
 /// Reads what the save browser shows about a file. Never fails: problems become a note on an
 /// incompatible entry.
 pub fn describe(path: &Path, content: &ContentRegistry) -> SaveSummary {
@@ -973,13 +1020,23 @@ pub fn describe(path: &Path, content: &ContentRegistry) -> SaveSummary {
         summary.note = e.to_string();
         return summary;
     }
+    let schema_version = reader.info().schema_version;
     let name = single_chunk(&mut reader, SECTION_META).and_then(|bytes| {
         section_root::<save::Meta>(&bytes)
-            .map(|meta| meta.world_name().unwrap_or_default().to_owned())
+            .map(|meta| {
+                (
+                    meta.world_name().unwrap_or_default().to_owned(),
+                    saved_start(&meta, schema_version).to_owned(),
+                )
+            })
             .map_err(|e| unreadable(SECTION_META, &e))
     });
     match name {
-        Ok(name) => {
+        Ok((name, start)) if !start.is_empty() && content.start(&start).is_none() => {
+            summary.world_name = name;
+            summary.note = LoadError::Incompatible(missing_start(&start)).to_string();
+        }
+        Ok((name, _)) => {
             summary.world_name = name;
             summary.compatible = true;
             if summary.content_changed {
@@ -1046,6 +1103,8 @@ fn encode_meta(sim: &Sim) -> Vec<u8> {
     let world_name = fbb.create_string(&meta.name);
     let preset_id = fbb.create_string(&meta.preset_id);
     let regime_id = fbb.create_string(&meta.regime_id);
+    // Written only when the world was made with a start, so a world without one saves as before.
+    let start_id = (!meta.start_id.is_empty()).then(|| fbb.create_string(&meta.start_id));
     let root = save::Meta::create(
         &mut fbb,
         &save::MetaArgs {
@@ -1063,6 +1122,7 @@ fn encode_meta(sim: &Sim) -> Vec<u8> {
             evapotranspiration_mm_per_yr: map.climate.evapotranspiration_mm_per_yr,
             lake_evaporation_mm_per_yr: map.climate.lake_evaporation_mm_per_yr,
             regime_id: Some(regime_id),
+            start_id,
         },
     );
     finish(fbb, root)
@@ -1265,7 +1325,7 @@ fn check_compatible(info: &SnapshotInfo) -> Result<(), LoadError> {
     {
         return Err(LoadError::Incompatible(format!(
             "it uses world schema version {}; this build reads versions {SCHEMA_V1} to \
-             {SCHEMA_V222} and {SAVE_SCHEMA_VERSION}",
+             {SCHEMA_V222}, {SCHEMA_V225} and {SAVE_SCHEMA_VERSION}",
             info.schema_version
         )));
     }
@@ -1495,6 +1555,7 @@ mod tests {
             created_unix_ms: 0,
             params: Vec::new(),
             regime_id: String::new(),
+            start_id: String::new(),
         };
         assert_eq!(world_dir_name(&meta), "old-river-valley-abababab");
         let unnamed = WorldMeta {

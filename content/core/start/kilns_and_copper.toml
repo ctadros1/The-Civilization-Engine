@@ -1,0 +1,32 @@
+# Founders who come from where kilns are fired and copper is smelted (brief start-technology.md;
+# plan §2, core loop 1: the known-technology set at founding). A few of them carry those crafts
+# as practised routines (research 07-02 §1.2: migrants carry routines; whether an industry
+# follows depends on inputs, equipment and successors). They bring knowledge and the tools that
+# work needs, never ore, metal, a kiln, a field or an office (02-07 §4.E): whether a kiln is built
+# or metal made is for the people who live here, and a valley with no ore near may never smelt.
+# Every share is an authoring prior (no report gives the share of founders who would know a later
+# craft): one founder in ten, as the profile gives laying out (10-04 §4), since a specialised
+# stage takes 500-5,000 hours to learn (07-02 §2.3). A band always brings at least one knower.
+# No closure over prerequisites (07-03 §3.3: a learner needs none); each technique is named with
+# its reason.
+kind = "start"
+id = "core:start/kilns_and_copper"
+name = "Kilns and copper"
+description = "A few founders also know firing brick and tile, burning charcoal, smelting copper and jointed timber framing, and those who smelt bring some smithing skill. They bring no ore, metal, kiln or building."
+
+founders = [
+  # Firing brick and tile in a kiln (07-05 §1.3, §3.1).
+  { technique = "core:technique/firing", share = 0.1 },
+  # Charring wood for a hotter fire (07-05 §2.1), which smelting is worked with.
+  { technique = "core:technique/charcoal_burning", share = 0.1 },
+  # Extractive copper metallurgy (07-05 §3.2, M2 and M3).
+  { technique = "core:technique/copper_smelting", share = 0.1 },
+  # Fitted timber joinery for framed houses (07-07 WO02).
+  { technique = "core:technique/jointed_frame", share = 0.1 },
+]
+
+# Those who bring smelting bring some skill at it (a prior; ADR-0006 §2's founders' ranges run
+# 0.2-0.9 for everyday work, lower here for a craft few practised).
+skills = [
+  { skill = "core:skill/smithing", founder_level = [0.2, 0.6] },
+]

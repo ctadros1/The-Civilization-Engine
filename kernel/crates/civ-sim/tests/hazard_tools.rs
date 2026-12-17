@@ -23,6 +23,7 @@ fn world() -> Sim {
             band_size: 30,
             neighbours: vec![],
             neighbours_known: true,
+            start_id: String::new(),
             regime_id: String::new(),
         },
         content(),

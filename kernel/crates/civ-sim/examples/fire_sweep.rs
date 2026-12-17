@@ -59,6 +59,7 @@ fn main() -> Result<(), String> {
             band_size: people,
             neighbours: Vec::new(),
             neighbours_known: false,
+            start_id: String::new(),
             regime_id: String::new(),
         };
         let mut identity = [7; 16];

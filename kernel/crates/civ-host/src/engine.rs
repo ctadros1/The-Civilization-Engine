@@ -2127,6 +2127,7 @@ mod tests {
                 band_size: 0,
                 neighbours: Vec::new(),
                 neighbours_known: false,
+                start_id: String::new(),
                 regime_id: String::new(),
             }));
             assert!(matches!(reply, Reply::Response(_)), "{reply:?}");
@@ -4129,6 +4130,7 @@ mod tests {
             band_size: 0,
             neighbours: Vec::new(),
             neighbours_known: false,
+            start_id: String::new(),
             regime_id: String::new(),
         };
         assert_eq!(
@@ -4178,6 +4180,7 @@ mod tests {
                 band_size: 0,
                 neighbours: Vec::new(),
                 neighbours_known: false,
+                start_id: String::new(),
                 regime_id: String::new(),
             })),
             Reply::Response(_)

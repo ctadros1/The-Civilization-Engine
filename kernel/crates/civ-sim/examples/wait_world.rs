@@ -93,6 +93,7 @@ fn make(saves: &Path) -> Result<String, String> {
             band_size: 30,
             neighbours: Vec::new(),
             neighbours_known: true,
+            start_id: String::new(),
             regime_id: String::new(),
         },
         &content,

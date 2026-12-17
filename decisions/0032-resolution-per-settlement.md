@@ -347,7 +347,8 @@ repetition"). Amends the DG amendment's "hours are shared by expected repetition
 - **The fraction lived.** Each option of a part is lived its whole repetitions and the fraction of
   one it wants as a last repetition shortened to fit, as a Detailed session fits the light left,
   where that work holds its activity's shortest session and the option is not taken once a day;
-  other fractions are rounded by largest remainder as before.
+  other fractions are rounded by largest remainder as before, and every other option's count is
+  what that rounding gave it before any fraction was lived (plan §9, probe of 2026-12-17).
 - **Walks between blocks.** Within a part a member sets off from where their last repetition left
   them, walks home first to work at home, and walks home at the part's end for the meal or the
   night, as a Detailed day's next activity does.

@@ -81,6 +81,9 @@ cargo run --release -p civ-host -- notables            # the notables' gate (ADR
 cargo run --release -p civ-host -- run --seed 2 --years 5   # one world, reported each year (calibration)
 cargo run --release -p civ-host -- run --seed 2 --years 3 --regime core:regime/village   # the same under village fields
 cargo run --release -p civ-host -- run --seed 2 --years 10 --band 125 --families 20   # a village of hundreds (the M3a demo's)
+cargo run --release -p civ-host -- run --seed 3 --years 10 --save-at 5   # and keep year 5's save (its path printed); the identity is the first line
+cargo run --release -p civ-host -- run --load <that save> --years 1      # year 6 lived again exactly, reported as the unbroken run did
+cargo run --release -p civ-host -- run --seed 3 --years 10 --identity <hex>   # the whole run lived again (same seed, options and build)
 cargo run --release -p civ-host -- weather --seed 2 --years 50   # the weather a world of the seed lives (ADR-0012)
 cargo run --release -p civ-host -- new --seed 7 --size 1024
 cargo run --release -p civ-host -- save info|verify <file>

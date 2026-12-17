@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 use std::io::Write;
+use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 
 use civ_agents::ledger::{Channel, Transfers};
@@ -11,11 +12,11 @@ use civ_agents::params::GoodUse;
 use civ_agents::person::{Flow, Flows, Step};
 use civ_content::ContentRegistry;
 use civ_core::PermanentId;
-use civ_core::time::MINUTES_PER_YEAR;
+use civ_core::time::{DEFAULT_WORLD_START, MINUTES_PER_YEAR};
 use civ_sim::{NewWorld, Sim};
 
 /// What to run.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct RunOptions {
     /// The world-generation preset, or the default one.
     pub preset: Option<String>,
@@ -34,6 +35,19 @@ pub struct RunOptions {
     /// Techniques the observer introduces to the band's eldest grown founder as the world begins,
     /// by id.
     pub introduce: Vec<String>,
+    /// The world's identity, which orders the events of an instant: the same seed, build and
+    /// identity make the same world and live the same life. A fresh one when absent.
+    pub identity: Option<[u8; 16]>,
+    /// A save to live on from instead of making a world: its years are numbered on from the whole
+    /// years it had lived, and the spans "since the run began" run from the world's first day, so
+    /// a save `save_at` kept lives on with the report the unbroken run gave (but the giving-up
+    /// counters, which no save keeps: those count from the load).
+    pub load: Option<PathBuf>,
+    /// The years (as the report numbers them) at whose end the world is saved, each a manual save
+    /// in the world's folder in `saves`, as `civ-host new` makes it.
+    pub save_at: Vec<u32>,
+    /// The saves folder, for `save_at`.
+    pub saves: PathBuf,
 }
 
 /// Lives the world and writes a report to `out`.
@@ -42,26 +56,134 @@ pub fn run(
     options: &RunOptions,
     out: &mut dyn Write,
 ) -> anyhow::Result<()> {
+    // `began`: the first minute of the run's first year, whose spans "since the run began" run
+    // from; `lived`: the whole years lived before this invocation's first.
+    let (mut sim, began, lived, tally) = match &options.load {
+        Some(path) => {
+            let sim = civ_sim::persist::load(path, content)
+                .map_err(|e| anyhow::anyhow!("cannot load {}: {e}", path.display()))?;
+            // Printed so that the world can be made again from its seed (`--identity`).
+            writeln!(out, "identity {}", sim.meta().world_id_hex())?;
+            let began = DEFAULT_WORLD_START.minutes();
+            let lived = u32::try_from((sim.now().minutes() - began).div_euclid(MINUTES_PER_YEAR))
+                .unwrap_or(0);
+            writeln!(
+                out,
+                "{} seed {} on a {}-cell map under {}: {} people, {}; lived on from {} after {lived} \
+                 years",
+                sim.meta().preset_id,
+                sim.meta().seed,
+                sim.map().width,
+                sim.regime().name.to_lowercase(),
+                sim.people().living(),
+                sim.date(),
+                path.display()
+            )?;
+            check_save_at(options, lived)?;
+            (sim, began, lived, "since the save was loaded")
+        }
+        None => {
+            check_save_at(options, 0)?;
+            let sim = make(content, options, out)?;
+            let began = sim.now().minutes();
+            (sim, began, 0, "run so far")
+        }
+    };
+    let last = lived + options.years;
+    let mut observation = civ_sim::observation::Observation::from_env(&sim);
+    observation.poll(&sim);
+    let start = sim.now().minutes();
+    let mut flows_before = sim.people().flows();
+    let mut moved_before = sim.people().transfers.clone();
+    let mut wealth_shown = sim.people().wealth_years.len();
+    for (i, year) in (lived + 1..=last).enumerate() {
+        let mut hours: BTreeMap<u16, f64> = BTreeMap::new();
+        let mut adult_hours = 0.0;
+        let end = start + (i as i64 + 1) * MINUTES_PER_YEAR;
+        while sim.now().minutes() < end {
+            let step = (end - sim.now().minutes()).min(60);
+            sim.advance_minutes(step)
+                .map_err(|e| anyhow::anyhow!("the world stopped: {e}"))?;
+            observation.poll(&sim);
+            let now = sim.now();
+            for (_, p) in sim.people().people.iter() {
+                if p.age_years(now) < 15.0 {
+                    continue;
+                }
+                let h = step as f64 / 60.0;
+                adult_hours += h;
+                let doing = match p.act.steps.get(p.act.step as usize) {
+                    Some(Step::Work { .. } | Step::Walk { .. } | Step::Deposit) => p.act.def,
+                    _ => u16::MAX,
+                };
+                *hours.entry(doing).or_default() += h;
+            }
+        }
+        let year_began = end - MINUTES_PER_YEAR;
+        report_year(&sim, year, year_began, &hours, adult_hours, out)?;
+        let flows = sim.people().flows();
+        report_food(&sim, &flows_before, &flows, out)?;
+        giving_up(&sim, civ_core::SimTime::from_minutes(began), tally, out)?;
+        flows_before = flows;
+        let moved = sim.people().transfers.clone();
+        report_moved(&sim, &moved_before, &moved, out)?;
+        report_market(&sim, &moved_before, &moved, out)?;
+        report_prices(&sim, out)?;
+        report_firms(&sim, civ_core::SimTime::from_minutes(began), out)?;
+        report_land(&sim, &moved_before, &moved, out)?;
+        report_wealth(&sim, &mut wealth_shown, out)?;
+        report_crafts(&sim, civ_core::SimTime::from_minutes(year_began), out)?;
+        moved_before = moved;
+        if options.save_at.contains(&year) {
+            let saved =
+                crate::commands::save_world(&mut sim, &options.saves, &format!("year {year}"))?;
+            writeln!(out, "  saved {}", saved.path.display())?;
+        }
+    }
+    Ok(())
+}
+
+/// Refuses a `save_at` year the run does not live to the end of, `lived` years having been lived
+/// before its first.
+fn check_save_at(options: &RunOptions, lived: u32) -> anyhow::Result<()> {
+    let last = lived + options.years;
+    match options.save_at.iter().find(|&&y| y <= lived || y > last) {
+        Some(y) => anyhow::bail!(
+            "--save-at {y}: this run reports years {} to {last}",
+            lived + 1
+        ),
+        None => Ok(()),
+    }
+}
+
+/// Makes the world `options` asks for, prints its identity, and sends the families and
+/// introduces the techniques asked.
+fn make(
+    content: &ContentRegistry,
+    options: &RunOptions,
+    out: &mut dyn Write,
+) -> anyhow::Result<Sim> {
     let preset = options
         .preset
         .clone()
         .unwrap_or_else(|| content.default_preset().id.clone());
-    let mut sim = Sim::create(
-        &NewWorld {
-            name: format!("Run {}", options.seed),
-            seed: options.seed,
-            preset_id: preset.clone(),
-            size_cells: options.size,
-            band_size: options.band,
-            neighbours: Vec::new(),
-            neighbours_known: false,
-            regime_id: options.regime.clone().unwrap_or_default(),
-        },
-        content,
-        &mut |_| {},
-        &AtomicBool::new(false),
-    )
+    let request = NewWorld {
+        name: format!("Run {}", options.seed),
+        seed: options.seed,
+        preset_id: preset.clone(),
+        size_cells: options.size,
+        band_size: options.band,
+        neighbours: Vec::new(),
+        neighbours_known: false,
+        regime_id: options.regime.clone().unwrap_or_default(),
+    };
+    let mut sim = match options.identity {
+        Some(id) => Sim::create_for_tests(&request, content, id),
+        None => Sim::create(&request, content, &mut |_| {}, &AtomicBool::new(false)),
+    }
     .map_err(|e| anyhow::anyhow!("generation failed: {e}"))?;
+    // Printed so that this world can be made again exactly (`--identity`).
+    writeln!(out, "identity {}", sim.meta().world_id_hex())?;
     if let Some(problem) = sim.founding_problem() {
         anyhow::bail!("the band could not settle: {problem}");
     }
@@ -86,52 +208,7 @@ pub fn run(
         sim.people().living(),
         sim.date()
     )?;
-    let mut observation = civ_sim::observation::Observation::from_env(&sim);
-    observation.poll(&sim);
-    let start = sim.now().minutes();
-    let mut flows_before = sim.people().flows();
-    let mut moved_before = sim.people().transfers.clone();
-    let mut wealth_shown = 0;
-    for year in 1..=options.years {
-        let mut hours: BTreeMap<u16, f64> = BTreeMap::new();
-        let mut adult_hours = 0.0;
-        let end = start + i64::from(year) * MINUTES_PER_YEAR;
-        while sim.now().minutes() < end {
-            let step = (end - sim.now().minutes()).min(60);
-            sim.advance_minutes(step)
-                .map_err(|e| anyhow::anyhow!("the world stopped: {e}"))?;
-            observation.poll(&sim);
-            let now = sim.now();
-            for (_, p) in sim.people().people.iter() {
-                if p.age_years(now) < 15.0 {
-                    continue;
-                }
-                let h = step as f64 / 60.0;
-                adult_hours += h;
-                let doing = match p.act.steps.get(p.act.step as usize) {
-                    Some(Step::Work { .. } | Step::Walk { .. } | Step::Deposit) => p.act.def,
-                    _ => u16::MAX,
-                };
-                *hours.entry(doing).or_default() += h;
-            }
-        }
-        report_year(&sim, year, start, &hours, adult_hours, out)?;
-        let flows = sim.people().flows();
-        report_food(&sim, &flows_before, &flows, out)?;
-        report_giving_up(&sim, civ_core::SimTime::from_minutes(start), out)?;
-        flows_before = flows;
-        let moved = sim.people().transfers.clone();
-        report_moved(&sim, &moved_before, &moved, out)?;
-        report_market(&sim, &moved_before, &moved, out)?;
-        report_prices(&sim, out)?;
-        report_firms(&sim, civ_core::SimTime::from_minutes(start), out)?;
-        report_land(&sim, &moved_before, &moved, out)?;
-        report_wealth(&sim, &mut wealth_shown, out)?;
-        let year_began = civ_core::SimTime::from_minutes(end - MINUTES_PER_YEAR);
-        report_crafts(&sim, year_began, out)?;
-        moved_before = moved;
-    }
-    Ok(())
+    Ok(sim)
 }
 
 /// What people came to know and lost, what gave way and how builders answered, and how they built,
@@ -307,11 +384,21 @@ pub fn report_giving_up(
     since: civ_core::SimTime,
     out: &mut dyn Write,
 ) -> anyhow::Result<()> {
+    giving_up(sim, since, "run so far", out)
+}
+
+/// [`report_giving_up`], its counters (never saved) said to cover `tally`.
+fn giving_up(
+    sim: &Sim,
+    since: civ_core::SimTime,
+    tally: &str,
+    out: &mut dyn Write,
+) -> anyhow::Result<()> {
     let pop = sim.people();
     let t = pop.giving_up_tally;
     writeln!(
         out,
-        "  giving up (run so far): {} reconsidered ({} on their outlook alone); {} stayed ({} with no other feasible plan, {} \
+        "  giving up ({tally}): {} reconsidered ({} on their outlook alone); {} stayed ({} with no other feasible plan, {} \
          of them knowing no place or exit), {} chose a place, {} an exit, {} held by the bound; \
          {} plans weighed, {} screened out (no walkers {}, no route {}, water {}, carrying {}, \
          provisions {}, a walker's collapse {}), {} exits held back, {} dropped as \
@@ -891,7 +978,7 @@ fn report_polity(sim: &Sim, from: i64, out: &mut dyn Write) -> anyhow::Result<()
 fn report_year(
     sim: &Sim,
     year: u32,
-    start: i64,
+    from: i64,
     hours: &BTreeMap<u16, f64>,
     adult_hours: f64,
     out: &mut dyn Write,
@@ -900,7 +987,6 @@ fn report_year(
     let pop = sim.people();
     let catalog = &sim.rules().catalog;
     let goods = &catalog.goods;
-    let from = start + i64::from(year - 1) * MINUTES_PER_YEAR;
     let within = |t: Option<civ_core::SimTime>| t.is_some_and(|t| t.minutes() >= from);
     let born = pop
         .records
@@ -1039,4 +1125,174 @@ fn report_year(
         .collect();
     writeln!(out, "  an adult's day (h): {}", day.join(", "))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::*;
+
+    fn content() -> ContentRegistry {
+        let root = civ_content::find_content_root(Path::new(env!("CARGO_MANIFEST_DIR")))
+            .expect("content/ is above the crate");
+        civ_content::load(&root).registry.expect("content loads")
+    }
+
+    fn report(content: &ContentRegistry, options: &RunOptions) -> String {
+        let mut out = Vec::new();
+        run(content, options, &mut out).expect("the run lives");
+        String::from_utf8(out).expect("the report is text")
+    }
+
+    /// The report's block of year `year`, from its heading to the next year's.
+    fn year_block(report: &str, year: u32) -> Vec<&str> {
+        let heading = format!("Year {year} (");
+        report
+            .lines()
+            .skip_while(|l| !l.starts_with(&heading))
+            .take_while(|l| !l.is_empty())
+            .collect()
+    }
+
+    /// The save the report says it kept at year `year`'s end.
+    fn saved(report: &str, year: u32) -> &str {
+        year_block(report, year)
+            .into_iter()
+            .find_map(|l| l.strip_prefix("  saved "))
+            .unwrap_or_else(|| panic!("no save reported at year {year}'s end: {report}"))
+    }
+
+    /// The raw digests of every section of a save but the world's header, which keeps the
+    /// wall-clock time the world was made at.
+    fn digests(save: &str) -> Vec<(commons_persist::SectionTag, u32, u64)> {
+        let reader =
+            commons_persist::SnapshotReader::open_file(Path::new(save), Default::default())
+                .expect("the save opens");
+        reader
+            .chunks()
+            .iter()
+            .filter(|c| c.tag != civ_sim::persist::SECTION_META)
+            .map(|c| (c.tag, c.index, c.raw_digest))
+            .collect()
+    }
+
+    /// A small world of seed 3 lived `years` with identity `3c…3c`, saved at `save_at` in `saves`.
+    fn options(years: u32, save_at: Vec<u32>, saves: &Path) -> RunOptions {
+        RunOptions {
+            seed: 3,
+            size: 256,
+            band: 30,
+            years,
+            identity: Some([0x3c; 16]),
+            save_at,
+            saves: saves.to_owned(),
+            ..RunOptions::default()
+        }
+    }
+
+    #[test]
+    fn a_save_kept_at_a_year_lives_on_as_the_unbroken_run() {
+        // A world seen to die off must be replayable (plan §9, seed 3's die-off): a save
+        // `--save-at` kept lives the next year exactly as the unbroken run lived it, and its
+        // report is the unbroken run's.
+        let content = content();
+        let saves = tempfile::tempdir().expect("temp dir");
+        let unbroken = report(&content, &options(2, vec![1, 2], saves.path()));
+        let continued = report(
+            &content,
+            &RunOptions {
+                years: 1,
+                load: Some(PathBuf::from(saved(&unbroken, 1))),
+                save_at: vec![2],
+                saves: saves.path().to_owned(),
+                ..RunOptions::default()
+            },
+        );
+        assert!(
+            continued.starts_with(&format!("identity {}\n", "3c".repeat(16))),
+            "the save's identity is the continued run's first line: {continued}"
+        );
+        let (was, now) = (year_block(&unbroken, 2), year_block(&continued, 2));
+        assert!(was.len() > 5, "year 2 is reported: {unbroken}");
+        assert_eq!(was.len(), now.len(), "{was:#?}\n{now:#?}");
+        for (w, n) in was.iter().zip(&now) {
+            // The giving-up counters are never saved: the continued run's count from the load,
+            // and say so. Every other line is the unbroken run's.
+            match w.strip_prefix("  giving up (run so far): ") {
+                Some(_) => assert!(
+                    n.starts_with("  giving up (since the save was loaded): "),
+                    "{n}"
+                ),
+                None if w.starts_with("  saved ") => {}
+                None => assert_eq!(w, n, "year 2 lived on from the save"),
+            }
+        }
+        // And year 2's end is the same state: the continued run's save, in the same world
+        // folder, has every section the unbroken run's has.
+        assert_ne!(saved(&unbroken, 2), saved(&continued, 2));
+        assert!(
+            digests(saved(&unbroken, 2)) == digests(saved(&continued, 2)),
+            "year 2's saves differ"
+        );
+    }
+
+    #[test]
+    fn an_identity_lives_a_run_again() {
+        // The run prints the identity its world was made with first, and the same seed, options
+        // and identity make the same world live the same year, its save the same but for the
+        // folder it went in.
+        let content = content();
+        let (first, second) = (
+            tempfile::tempdir().expect("temp dir"),
+            tempfile::tempdir().expect("temp dir"),
+        );
+        let (one, two) = std::thread::scope(|s| {
+            let one = s.spawn(|| report(&content, &options(1, vec![1], first.path())));
+            let two = s.spawn(|| report(&content, &options(1, vec![1], second.path())));
+            (
+                one.join().expect("the first run lives"),
+                two.join().expect("the second run lives"),
+            )
+        });
+        assert!(
+            one.starts_with(&format!("identity {}\n", "3c".repeat(16))),
+            "the identity is the run's first line: {one}"
+        );
+        assert!(one.contains("  saved "), "{one}");
+        assert_eq!(
+            one.replace(&first.path().display().to_string(), "<saves>"),
+            two.replace(&second.path().display().to_string(), "<saves>"),
+            "the identity makes the same world live the same year"
+        );
+        // And the same state: every section of the two saves alike but the world's header, which
+        // keeps the wall-clock time each was made at.
+        let (a, b) = (digests(saved(&one, 1)), digests(saved(&two, 1)));
+        assert!(a.len() > 10, "{a:?}");
+        assert!(a == b, "the two saves' sections differ");
+    }
+
+    #[test]
+    fn a_save_at_year_outside_the_run_is_refused() {
+        let content = content();
+        let saves = tempfile::tempdir().expect("temp dir");
+        let mut out = Vec::new();
+        let refused = run(
+            &content,
+            &RunOptions {
+                seed: 3,
+                size: 256,
+                band: 30,
+                years: 1,
+                save_at: vec![2],
+                saves: saves.path().to_owned(),
+                ..RunOptions::default()
+            },
+            &mut out,
+        );
+        let error = refused
+            .expect_err("year 2 is past a one-year run")
+            .to_string();
+        assert!(error.contains("reports years 1 to 1"), "{error}");
+    }
 }

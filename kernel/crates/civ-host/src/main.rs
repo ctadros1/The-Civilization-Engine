@@ -131,7 +131,18 @@ struct WeatherArgs {
     years: u32,
 }
 
+/// `run`'s arguments. The run prints the identity its world was made with first: a run is lived
+/// again exactly only from the same seed, build and identity (`--identity`), or from a save it
+/// kept (`--save-at`, then `--load`).
 #[derive(Args, Clone)]
+#[command(
+    after_help = "To see a year again: `run --seed 3 --years 10 --save-at 5` keeps a save at year \
+                  5's end in the world's folder under --saves and prints its path; `run --load \
+                  <that save> --years 1` lives year 6 again exactly, reported as the unbroken run \
+                  reported it (but the giving-up counters, which no save keeps, count from the \
+                  load). `--identity <the hex the run printed>` with the same seed and options \
+                  lives the whole run again."
+)]
 struct RunArgs {
     #[command(flatten)]
     folders: Folders,
@@ -160,6 +171,24 @@ struct RunArgs {
     /// world begins; repeat for more.
     #[arg(long)]
     introduce: Vec<String>,
+    /// Make the world with this identity (32 hex digits, as the run prints it) rather than a
+    /// fresh one: the same seed, options, build and identity make the same world and live the
+    /// same life.
+    #[arg(long)]
+    identity: Option<String>,
+    /// Save the world at the end of these years (as the report numbers them; comma-separated or
+    /// repeated), each a manual save in the world's folder under the saves folder (--saves), as
+    /// `new` makes it; the path is printed after the year.
+    #[arg(long, value_delimiter = ',')]
+    save_at: Vec<u32>,
+    /// Live on from this save rather than make a world: its years are numbered on from the whole
+    /// years the save had lived, so a save `--save-at` kept lives on with the unbroken run's
+    /// report.
+    #[arg(
+        long,
+        conflicts_with_all = ["seed", "preset", "size", "band", "regime", "families", "introduce", "identity"]
+    )]
+    load: Option<PathBuf>,
 }
 
 #[derive(Args, Clone, Default)]
@@ -534,6 +563,10 @@ fn run_world(args: RunArgs) -> anyhow::Result<ExitCode> {
         regime: args.regime,
         families: args.families,
         introduce: args.introduce,
+        identity: parse_identity(args.identity.as_deref())?,
+        load: args.load,
+        save_at: args.save_at,
+        saves: layout.saves,
     };
     civ_host::report::run(&content, &options, &mut std::io::stdout().lock())?;
     Ok(ExitCode::SUCCESS)

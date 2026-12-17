@@ -168,6 +168,18 @@ impl Population {
             .reduce(f64::min)
     }
 
+    /// Hours per kilogram of good `g` for household `hh` that its own costs leave out, where a way
+    /// to a material weighs it ([`super::market::way_to_material`]): digging it
+    /// ([`Population::dug_h`]), or, for salvage it may not pick, buying it at a neighbour's terms
+    /// ([`Population::bought_h`]; salvage picked to sell, ADR-0044 §2 as amended 2026-12-17).
+    pub(crate) fn unpriced_h(&self, ctx: &Ctx, hh: &Household, g: usize) -> Option<f64> {
+        self.dug_h(ctx, hh, g).or_else(|| {
+            make::is_salvage(&ctx.catalog.goods, g)
+                .then(|| self.bought_h(ctx, hh, g))
+                .flatten()
+        })
+    }
+
     /// The fewest hours of household `hh`'s own work a kilogram of good `g` costs at the terms a
     /// neighbour of its settlement posts now (a household's or an open workshop's, not its own):
     /// the price in each good taken in payment at its own cost of that good. `None` where nobody
@@ -255,6 +267,72 @@ impl Population {
             return None;
         }
         Some((place, walk, kg_per_hour))
+    }
+
+    /// For each salvage good household `hh`, holding `stores`, may pick to sell (ADR-0044 §2 as
+    /// amended 2026-12-17; brief `salvage-trades.md` §3 (a)): the share of what buyers would give
+    /// that it keeps, and the kilograms to pick, as a tool is made to sell
+    /// ([`Population::for_sale`]; research 08-04 §1.2: produce for funded demand). Others of its
+    /// settlement want it and nobody offers it (demand on record, [`Population::salvage_wanted`]);
+    /// what they would give a kilogram beats its own hours of picking it, walk and carrying
+    /// included, with its margin; it lies at a place it may pick over (its own heap, or its
+    /// polity's open tip: nobody's else); and what it would hold to sell comes to an offer at
+    /// least. Nothing while it holds a lot of it to sell, or while it is not housed (what it builds
+    /// with stays until then, so what it picked would not be offered). Zeros for every good where
+    /// nothing is wanted.
+    pub(crate) fn salvage_for_sale(
+        &self,
+        ctx: &Ctx,
+        hh: &Household,
+        stores: &[f64],
+        known: super::market::Known<'_>,
+    ) -> Vec<(f64, f64)> {
+        let goods = &ctx.catalog.goods;
+        let mut out = vec![(0.0, 0.0); goods.len()];
+        let Some(market) = hh.settlement.and_then(|s| self.market(s)) else {
+            return out;
+        };
+        let least = super::market::MIN_OFFER_KG;
+        let asked: Vec<(usize, f64, f64)> = (0..goods.len())
+            .filter(|&g| make::is_salvage(goods, g))
+            .filter_map(|g| {
+                let units = market.unmet.get(g).copied().unwrap_or(0.0);
+                let worth = market.unmet_worth(g)?;
+                (units >= least).then_some((g, units, worth))
+            })
+            .filter(|&(g, _, _)| {
+                !hh.offers.iter().any(|o| usize::from(o.good) == g) && !self.salvage_offered(hh, g)
+            })
+            .collect();
+        if asked.is_empty() || !self.housed(ctx, hh) {
+            return out;
+        }
+        let places = self.pick_places(ctx.catalog, ctx.params, hh, ctx.now);
+        let costs = known.costs.get_or_init(|| self.own_costs_of(ctx, hh));
+        let holding = self.holding_known(ctx, hh, stores, known);
+        let margin = ctx.params.market.margin;
+        for (g, units, worth) in asked {
+            let lies: f64 = places
+                .iter()
+                .flat_map(|p| p.site.goods.iter())
+                .filter(|&&(x, _)| x == g)
+                .map(|&(_, kg)| kg)
+                .sum();
+            let spare = stores.get(g).copied().unwrap_or(0.0).max(0.0)
+                - holding.keep.get(g).copied().unwrap_or(0.0);
+            let lot = units.min(lies + spare.max(0.0));
+            if spare >= least || lot < least {
+                continue;
+            }
+            let Some(cost) = costs.get(g).copied().flatten() else {
+                continue;
+            };
+            let share = 1.0 - cost * (1.0 + margin) / worth.max(1e-9);
+            if share > 0.0 {
+                out[g] = (share, lot - spare.max(0.0));
+            }
+        }
+        out
     }
 
     /// Household `household`'s member, standing at `pos`, sorts `sorted_kg` of the heap or tip it
@@ -434,7 +512,7 @@ impl Population {
         let stores = stores_now(hh, ctx.now, ctx.params, &ctx.catalog.goods);
         let can_work = |r: &crate::params::RecipeDef| self.can_work_way(ctx, hh, &stores, r);
         let costs = || self.own_costs_of(ctx, hh);
-        let dug = |x: usize| self.dug_h(ctx, hh, x);
+        let dug = |x: usize| self.unpriced_h(ctx, hh, x);
         super::market::way_to_material(ctx.catalog, g, &can_work, &costs, &dug)
             .map(|(r, _)| r.id.clone())
     }
@@ -443,6 +521,51 @@ impl Population {
     #[doc(hidden)]
     pub fn dug_h_for_tests(&self, ctx: &Ctx, household: PermanentId, g: usize) -> Option<f64> {
         self.dug_h(ctx, self.household(household)?, g)
+    }
+
+    /// What household `household` would pick to sell now, by good: the share it keeps and the
+    /// kilograms ([`Population::salvage_for_sale`]), with whether it is housed: for tests.
+    #[doc(hidden)]
+    pub fn salvage_for_sale_for_tests(
+        &self,
+        ctx: &Ctx,
+        household: PermanentId,
+    ) -> (Vec<(f64, f64)>, bool) {
+        let Some(hh) = self.household(household) else {
+            return (Vec::new(), false);
+        };
+        let stores = stores_now(hh, ctx.now, ctx.params, &ctx.catalog.goods);
+        let costs = std::cell::OnceCell::new();
+        let holding = std::cell::OnceCell::new();
+        let ages: Vec<f64> = hh
+            .members
+            .iter()
+            .filter_map(|m| self.person(*m))
+            .map(|p| p.age_years(ctx.now))
+            .collect();
+        let knows = |t: usize| self.household_knows(&hh.members, t);
+        let mut wants = make::tool_wants_for(
+            ctx.catalog,
+            &ages,
+            ctx.params.family.independent_age,
+            &knows,
+        );
+        self.cap_power_wants(ctx, hh, &knows, &mut wants);
+        let ways: Vec<std::cell::OnceCell<Option<usize>>> = (0..ctx.catalog.goods.len())
+            .map(|_| Default::default())
+            .collect();
+        let lookup = make::Lookup::of(ctx.catalog);
+        let known = super::market::Known {
+            costs: &costs,
+            wants: &wants,
+            holding: &holding,
+            ways: &ways,
+            lookup: &lookup,
+        };
+        (
+            self.salvage_for_sale(ctx, hh, &stores, known),
+            self.housed(ctx, hh),
+        )
     }
 
     /// What an hour of household `household`'s work brings it in food, kcal: for tests.

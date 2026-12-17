@@ -877,3 +877,690 @@ fn a_posted_rounds_fee_falls_below_zero_when_a_buyer_of_what_it_sorts_out_appear
     // A world whose round's fee is below zero and whose run kept a load saves and loads exactly.
     saves_and_goes_on_alike(&mut sim, DAY);
 }
+
+// Salvage picked to sell (the owner's decisions of 2026-12-10, item 10; ADR-0044 §2 as amended
+// 2026-12-17; brief `salvage-trades.md` §3 (a)): a household with no use for the ash on its own
+// heap picks it when a neighbour wants it and what the neighbour would give beats its hours of
+// picking, walk and carrying included; it offers what it picked at its next review and the
+// neighbour buys it. Nobody picks where nobody wants it, nobody picks another's heap or a tip no
+// law keeps open, the hours and the walk are counted, every kilogram of ash is accounted for from
+// the heap to the buyer, and a world mid-way saves and loads exactly.
+
+/// A finished hut for household `h` at its home: housed, so what it builds with does not keep
+/// what it picked from being offered.
+fn house(sim: &mut Sim, h: PermanentId) {
+    let home = sim.people().household(h).expect("there").home;
+    let catalog = &sim.rules().catalog;
+    let hut = &catalog.buildings[catalog.building_index("core:building/hut").expect("a hut")];
+    let spec = civ_agents::build::design_shape(
+        hut,
+        &catalog.goods,
+        civ_agents::build::Shape::Round { radius: 310 },
+        home,
+        None,
+    )
+    .expect("a hut");
+    sim.place_building_for_tests(h, spec, civ_grammar::Stage::ALL.len() as u8)
+        .expect("placed");
+}
+
+/// A world of seed 5 two days on, its first and third households housed before they began homes
+/// of their own, the first with a heap of 100 kg of decaying refuse and 100 kg of ash and food and firewood to spare; no
+/// tip anywhere. The world, the seller (that household), and two neighbours.
+fn a_heap_of_ash() -> (Sim, PermanentId, PermanentId, PermanentId) {
+    let mut sim = world_with(5);
+    // The band's households, by id: no polity is formed yet.
+    let mut households: Vec<PermanentId> = sim
+        .people()
+        .households
+        .iter()
+        .filter(|(_, x)| !x.members.is_empty())
+        .map(|(_, x)| x.id)
+        .collect();
+    households.sort_unstable();
+    let (seller, buyer, other) = (households[0], households[1], households[2]);
+    house(&mut sim, seller);
+    house(&mut sim, other);
+    sim.advance_minutes(2 * DAY).expect("advances");
+    assert!(sim.people().polities[0].tips.is_empty(), "no tip");
+    set_heap(&mut sim, seller, 100.0, 100.0, Vec::new());
+    let (provisions, firewood) = (
+        good(&sim, "core:good/provisions"),
+        good(&sim, "core:good/firewood"),
+    );
+    give(&mut sim, seller, provisions, 400.0);
+    give(&mut sim, seller, firewood, 300.0);
+    (sim, seller, buyer, other)
+}
+
+/// Household `buyer` would build a refuse destructor to drive a dynamo, as the round's buyer
+/// does: its bar, timber and refuse at hand, clay it knows a long walk off, and its hour bringing
+/// much food. It fires bricks, and wants ash in them only where it can get some.
+fn a_brickmaker(sim: &mut Sim, buyer: PermanentId) {
+    a_brickmaker_with_clay(sim, buyer, 1500.0);
+}
+
+/// [`a_brickmaker`], the clay it knows `clay_m` metres from the settlement's hearth: the farther,
+/// the more a kilogram of ash in its bricks saves it.
+fn a_brickmaker_with_clay(sim: &mut Sim, buyer: PermanentId, clay_m: f32) {
+    let now = sim.now();
+    let catalog = &sim.rules().catalog;
+    let techniques: Vec<usize> = [
+        "core:technique/refuse_destructor",
+        "core:technique/firing",
+        "core:technique/dynamo",
+    ]
+    .iter()
+    .map(|t| catalog.technique_index(t).expect(t))
+    .collect();
+    let (iron, timber, refuse) = (
+        good(sim, "core:good/iron"),
+        good(sim, "core:good/timber"),
+        good(sim, "core:good/refuse"),
+    );
+    let members = sim
+        .people()
+        .household(buyer)
+        .expect("there")
+        .members
+        .clone();
+    for (_, p) in sim.people_mut_for_tests().people.iter_mut() {
+        if members.contains(&p.id) {
+            for &t in &techniques {
+                p.come_to_know(t, civ_agents::person::KnowSource::Observer, now);
+            }
+        }
+    }
+    give(sim, buyer, iron, 1200.0);
+    give(sim, buyer, timber, 200.0);
+    give(sim, buyer, refuse, 100.0);
+    let (settlement, hearth) = {
+        let s = sim.land().settlements.first().expect("a settlement");
+        (s.id, s.hearth_m)
+    };
+    // The first dry ground found that far off in one of eight directions, or a little nearer.
+    let places: Vec<(f32, f32)> = (0..8)
+        .flat_map(|step| {
+            let d = clay_m * (1.0 - 0.05 * step as f32);
+            (0..8).map(move |k| {
+                let a = std::f32::consts::FRAC_PI_4 * k as f32;
+                (d * a.cos(), d * a.sin())
+            })
+        })
+        .collect();
+    let deposit = places
+        .iter()
+        .find_map(|&(dx, dy)| {
+            sim.place_deposit((hearth.0 + dx, hearth.1 + dy), "core:good/clay", 8.0, true)
+                .ok()
+        })
+        .expect("dry land a long walk off");
+    sim.people_mut_for_tests()
+        .deposits_known
+        .push(civ_agents::population::DepositKnown {
+            settlement,
+            deposit,
+            finder: members[0],
+            at: now,
+        });
+    let (resource, rate) = {
+        let land = &sim.rules().land;
+        let goods = &sim.rules().catalog.goods;
+        land.resources
+            .iter()
+            .enumerate()
+            .find(|(_, r)| goods[r.good].kcal_per_kg > 0.0 && r.max_rate_per_hour > 0.0)
+            .map(|(i, r)| (i, r.max_rate_per_hour * 10.0))
+            .expect("a wild food")
+    };
+    let today = sim.now().day_index();
+    for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+        if x.id == buyer {
+            x.known.push(civ_agents::person::KnownPatch {
+                resource: resource as u16,
+                patch: 0,
+                rate: rate as f32,
+                hours: 1000.0,
+                seen_day: today,
+            });
+        }
+    }
+}
+
+/// Every household of the first settlement reviews its offers and records what it wants and
+/// finds nobody offering, as on its day of the week.
+fn everyone_reviews(sim: &mut Sim) {
+    for h in our_households(sim) {
+        sim.with_ctx_for_tests(|pop, ctx| pop.review_offers_for_tests(ctx, h));
+    }
+}
+
+/// The first settlement's market's unmet demand for good `g`, units, and what a unit is worth.
+fn unmet(sim: &Sim, g: usize) -> (f64, Option<f64>) {
+    let s = sim.people().polities[0].settlement;
+    sim.people().market(s).map_or((0.0, None), |m| {
+        (m.unmet.get(g).copied().unwrap_or(0.0), m.unmet_worth(g))
+    })
+}
+
+/// Ash held in household `h`'s store.
+fn ash_held(sim: &Sim, h: PermanentId) -> f64 {
+    let ash = good(sim, "core:good/ash");
+    sim.people()
+        .household(h)
+        .and_then(|x| x.stores.get(ash).copied())
+        .unwrap_or(0.0)
+}
+
+/// Ash a member of household `h` is carrying, kilograms.
+fn ash_carried_by(sim: &Sim, h: PermanentId) -> f64 {
+    let ash = good(sim, "core:good/ash") as u16;
+    sim.people()
+        .people
+        .iter()
+        .filter(|(_, p)| p.household == h && p.carrying.good == Some(ash))
+        .map(|(_, p)| f64::from(p.carrying.kg))
+        .sum()
+}
+
+/// The ash outside every store: on heaps, at tips and carried, kilograms; and what has entered the
+/// world as ash since the counters began (the ash share of every fuel burned) less what came into
+/// a store as got (picked), kilograms. Their difference holds while nothing else moves ash.
+fn ash_ledger(sim: &Sim) -> (f64, f64) {
+    let goods = &sim.rules().catalog.goods;
+    let ash = good(sim, "core:good/ash");
+    let pop = sim.people();
+    let lying: f64 = pop
+        .households
+        .iter()
+        .map(|(_, x)| x.midden.ash_kg)
+        .chain(
+            pop.polities
+                .iter()
+                .flat_map(|p| p.tips.iter().map(|t| t.ash_kg)),
+        )
+        .sum::<f64>()
+        + pop
+            .people
+            .iter()
+            .filter(|(_, p)| p.carrying.good == Some(ash as u16))
+            .map(|(_, p)| f64::from(p.carrying.kg))
+            .sum::<f64>();
+    let flows = pop.flows();
+    let burned: f64 = goods
+        .iter()
+        .enumerate()
+        .filter_map(|(g, d)| {
+            d.fuel
+                .map(|f| flows.get(civ_agents::person::Flow::Burned, g) * f.ash_share.max(0.0))
+        })
+        .sum();
+    (
+        lying,
+        burned - flows.get(civ_agents::person::Flow::Got, ash),
+    )
+}
+
+#[test]
+fn salvage_is_picked_to_sell_when_a_buyer_wants_it_and_not_when_nobody_does() {
+    let (mut sim, seller, buyer, _) = a_heap_of_ash();
+    let ash = good(&sim, "core:good/ash");
+    // Nobody wants ash: nothing is on record, and the seller, with no use for it, leaves its heap
+    // as it lies for three days.
+    everyone_reviews(&mut sim);
+    assert_eq!(unmet(&sim, ash).0, 0.0, "nobody wants ash");
+    let (sale, housed) =
+        sim.with_ctx_for_tests(|pop, ctx| pop.salvage_for_sale_for_tests(ctx, seller));
+    assert!(housed, "the seller is housed");
+    assert_eq!(sale[ash], (0.0, 0.0), "nothing to pick to sell");
+    let heap_before = sim.people().household(seller).expect("there").midden.ash_kg;
+    for _ in 0..3 * 24 {
+        sim.advance_minutes(60).expect("advances");
+        assert_eq!(ash_carried_by(&sim, seller), 0.0, "nobody carries ash");
+    }
+    assert_eq!(ash_held(&sim, seller), 0.0, "none picked");
+    assert!(
+        sim.people().household(seller).expect("there").midden.ash_kg >= heap_before,
+        "the heap only grows by what burns"
+    );
+    // A neighbour that fires bricks, and has no ash of its own to put in them, wants it: demand
+    // on record at its review, worth what a kilogram saves it against digging clay.
+    a_brickmaker(&mut sim, buyer);
+    sim.with_ctx_for_tests(|pop, ctx| pop.review_offers_for_tests(ctx, buyer));
+    let (units, worth) = unmet(&sim, ash);
+    let keep = sim.with_ctx_for_tests(|pop, ctx| pop.keep_for_tests(ctx, buyer));
+    eprintln!(
+        "ash wanted: {units:.1} kg at {worth:?} h a kg; the brickmaker keeps {:.0} bricks and {:.0} kg of ash",
+        keep[good(&sim, "core:good/brick")],
+        keep[ash]
+    );
+    assert!(units > 5.0, "the brickmaker's want of ash is on record");
+    let worth = worth.expect("worth something");
+    let picking = sim.with_ctx_for_tests(|pop, ctx| pop.own_costs_for_tests(ctx, seller))[ash]
+        .expect("the seller may pick its own heap");
+    eprintln!("the seller picks it at {picking:.4} h a kg");
+    assert!(
+        picking < worth,
+        "picking costs the seller less than the buyer would give"
+    );
+    let (sale, housed) =
+        sim.with_ctx_for_tests(|pop, ctx| pop.salvage_for_sale_for_tests(ctx, seller));
+    eprintln!(
+        "the seller would pick to sell: {:?} (housed {housed})",
+        sale[ash]
+    );
+    assert!(
+        housed && sale[ash].0 > 0.0 && sale[ash].1 >= 5.0,
+        "worth picking to sell"
+    );
+    // Lived on, the seller picks ash out of its own heap, offers it at its review and the
+    // brickmaker buys it.
+    let mut picked = false;
+    let mut sold = None;
+    for _ in 0..10 * 24 {
+        sim.advance_minutes(60).expect("advances");
+        picked |= ash_carried_by(&sim, seller) > 0.0 || ash_held(&sim, seller) > 0.0;
+        let s = sim.people().polities[0].settlement;
+        sold = sim.people().market(s).and_then(|m| {
+            m.recent
+                .iter()
+                .find(|t| usize::from(t.good) == ash && t.seller == seller && t.buyer == buyer)
+                .copied()
+        });
+        if sold.is_some() {
+            break;
+        }
+    }
+    assert!(picked, "the seller picked ash to sell");
+    let sold = sold.expect("the brickmaker bought the seller's ash");
+    eprintln!("sold {sold:?}");
+    assert!(sold.units > 0.0);
+    assert!(
+        ash_held(&sim, buyer) > 0.0,
+        "the buyer holds what it bought"
+    );
+}
+
+/// The seller's ash picked to sell, lived hour by hour until the brickmaker has bought some or
+/// `days` pass, calling `each` after every hour: whether it was bought.
+fn live_until_sold(
+    sim: &mut Sim,
+    (seller, buyer): (PermanentId, PermanentId),
+    days: u32,
+    each: &mut dyn FnMut(&mut Sim),
+) -> bool {
+    let ash = good(sim, "core:good/ash");
+    for _ in 0..days * 24 {
+        sim.advance_minutes(60).expect("advances");
+        each(sim);
+        let s = sim.people().polities[0].settlement;
+        if sim.people().market(s).is_some_and(|m| {
+            m.recent
+                .iter()
+                .any(|t| usize::from(t.good) == ash && t.seller == seller && t.buyer == buyer)
+        }) {
+            return true;
+        }
+    }
+    false
+}
+
+#[test]
+fn nobody_picks_another_households_heap_or_a_tip_no_law_keeps_open() {
+    let (mut sim, seller, buyer, other) = a_heap_of_ash();
+    let ash = good(&sim, "core:good/ash");
+    // The third household is housed and fed as the seller is, with no ash of its own; a tip lies
+    // beside them with 500 kg of ash, opened by a law since ended.
+    set_heap(&mut sim, other, 20.0, 0.0, Vec::new());
+    let (provisions, firewood) = (
+        good(&sim, "core:good/provisions"),
+        good(&sim, "core:good/firewood"),
+    );
+    give(&mut sim, other, provisions, 400.0);
+    give(&mut sim, other, firewood, 300.0);
+    let (law, tip) = the_law_passed(&mut sim);
+    let tip = tip.expect("a place qualifies in this valley, or this test shows nothing");
+    set_tip(&mut sim, 500.0, 500.0, Vec::new());
+    for l in sim.people_mut_for_tests().polities[0].laws.iter_mut() {
+        if l.id == law {
+            l.status = LawStatus::Superseded;
+        }
+    }
+    a_brickmaker(&mut sim, buyer);
+    sim.with_ctx_for_tests(|pop, ctx| pop.review_offers_for_tests(ctx, buyer));
+    assert!(
+        unmet(&sim, ash).0 > 5.0,
+        "the brickmaker's want is on record"
+    );
+    // Neither the third household nor the brickmaker has any ash it may pick: not the seller's
+    // heap, and not the tip, whose law has ended. (The trace of ash their hearths leave on their
+    // own heaps is set aside first, so what shows is only what they may pick elsewhere.)
+    set_heap(&mut sim, other, 20.0, 0.0, Vec::new());
+    set_heap(&mut sim, buyer, 20.0, 0.0, Vec::new());
+    for h in [other, buyer] {
+        let cost = sim.with_ctx_for_tests(|pop, ctx| pop.own_costs_for_tests(ctx, h))[ash];
+        assert_eq!(cost, None, "no ash {h} may pick");
+        let place = sim.with_ctx_for_tests(|pop, ctx| pop.pick_place_for_tests(ctx, h, ash));
+        assert!(place.is_none(), "{h} has no place to pick ash");
+    }
+    let heap = |sim: &Sim| sim.people().household(seller).expect("there").midden.ash_kg;
+    let mut low = heap(&sim);
+    let sold = live_until_sold(&mut sim, (seller, buyer), 16, &mut |sim| {
+        // Only the seller's own people take ash out of its heap; nobody touches the tip.
+        for h in [other, buyer] {
+            assert_eq!(ash_carried_by(sim, h), 0.0, "{h} carries no ash");
+        }
+        assert_eq!(
+            ash_held(sim, other),
+            0.0,
+            "the third household holds no ash"
+        );
+        let t = sim.people().polities[0]
+            .tips
+            .iter()
+            .find(|t| t.id == tip.id)
+            .expect("the tip");
+        assert_eq!(t.ash_kg, 500.0, "the tip's ash lies as it was");
+        let now = heap(sim);
+        if now < low {
+            assert!(
+                ash_carried_by(sim, seller) > 0.0 || ash_held(sim, seller) > 0.0,
+                "what left the seller's heap went to the seller"
+            );
+        }
+        low = low.min(now);
+    });
+    // The owner picks its own heap and sells; the others buy or leave it.
+    assert!(sold, "the seller sold its ash");
+    assert!(ash_held(&sim, buyer) > 0.0);
+}
+
+/// Household `h`'s heap carried today to `at`, as a law clearing middens has it carried (it
+/// counts as lying there for the law's days): kept there as long as a test calls this.
+fn heap_carried_to(sim: &mut Sim, h: PermanentId, at: (f32, f32)) {
+    let today = sim.now().day_index();
+    for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+        if x.id == h {
+            x.midden.carried = today;
+            x.midden.site = at;
+        }
+    }
+}
+
+#[test]
+fn picking_to_sell_counts_its_hours_and_walk_and_a_heap_too_far_off_is_left() {
+    let (mut sim, seller, buyer, _) = a_heap_of_ash();
+    let ash = good(&sim, "core:good/ash");
+    let people = sim.rules().people.clone();
+    let (sort, carry, walk_ms, margin) = (
+        people.midden.sort_kg_h,
+        people.household.carry_kg,
+        people.nav.tobler_ms(0.0),
+        people.market.margin,
+    );
+    let pick_def = sim
+        .rules()
+        .catalog
+        .activities
+        .iter()
+        .position(|a| a.behavior == civ_agents::params::Behavior::Pick && a.picks == Some(ash))
+        .expect("picking ash");
+    let max_walk = f64::from(sim.rules().catalog.activities[pick_def].max_walk_minutes);
+    a_brickmaker_with_clay(&mut sim, buyer, 3000.0);
+    sim.with_ctx_for_tests(|pop, ctx| pop.review_offers_for_tests(ctx, buyer));
+    let worth = unmet(&sim, ash).1.expect("the brickmaker's want");
+    // The seller's heap was carried off under a law clearing middens, `metres` east of home.
+    let home = sim.people().household(seller).expect("there").home;
+    // Of the eight ways from home, the first where dry ground `metres` off lies within the
+    // settlement's walking field, so someone could walk out to the heap there.
+    let carried_to = |sim: &mut Sim, metres: f32| -> (f32, f32) {
+        let map = sim.map().clone();
+        let at = (0..8)
+            .map(|k| {
+                let a = std::f32::consts::FRAC_PI_4 * k as f32;
+                (home.0 + metres * a.cos(), home.1 + metres * a.sin())
+            })
+            .find(|&at| {
+                let cell = civ_agents::population::cell_of(&map, at);
+                if map.water[cell] != WATER_LAND {
+                    return false;
+                }
+                heap_carried_to(sim, seller, at);
+                sim.with_ctx_for_tests(|pop, ctx| pop.pick_place_for_tests(ctx, seller, ash))
+                    .is_some()
+            })
+            .unwrap_or_else(|| panic!("no ground {metres} m off within the walking field"));
+        heap_carried_to(sim, seller, at);
+        at
+    };
+    let at = carried_to(&mut sim, 200.0);
+    // Its own cost of a kilogram: the sorting at ash's half share of the heap, and the walk there
+    // and back over a load.
+    let walk_h = |at: (f32, f32)| {
+        f64::from(at.0 - home.0).hypot(f64::from(at.1 - home.1)) / walk_ms / 3600.0
+    };
+    let lying = |sim: &Sim| {
+        let x = sim.people().household(seller).expect("there");
+        (x.midden.ash_kg, x.midden.kg + x.midden.inert_kg())
+    };
+    let cost = |sim: &mut Sim| {
+        sim.with_ctx_for_tests(|pop, ctx| pop.own_costs_for_tests(ctx, seller))[ash]
+            .expect("its own heap")
+    };
+    let (kg, total) = lying(&sim);
+    let expected = 1.0 / (sort * kg / total) + 2.0 * walk_h(at) / carry.min(kg);
+    let c = cost(&mut sim);
+    eprintln!("200 m off: {c:.4} h a kg against the buyer's {worth:.4}");
+    assert!((c - expected).abs() < 1e-9, "{c} against {expected}");
+    assert!(
+        c * (1.0 + margin) < worth,
+        "worth picking to sell this near"
+    );
+    // Lived on, a member of the seller walks out to the heap, sorts it and walks home: the
+    // minutes of each are counted as picking's, and what it carries is what its sorting brings.
+    let before = sim.people().time_use.clone();
+    let pick_i = civ_agents::params::Behavior::ALL
+        .iter()
+        .position(|&b| b == civ_agents::params::Behavior::Pick)
+        .expect("a behaviour");
+    let mut trip: Option<(PermanentId, Vec<civ_agents::person::Step>)> = None;
+    for _ in 0..16 * 24 * 12 {
+        heap_carried_to(&mut sim, seller, at);
+        sim.advance_minutes(5).expect("advances");
+        trip = sim
+            .people()
+            .people
+            .iter()
+            .find(|(_, p)| p.household == seller && usize::from(p.act.def) == pick_def)
+            .map(|(_, p)| (p.id, p.act.steps.clone()));
+        if trip.is_some() {
+            break;
+        }
+    }
+    let (who, steps) = trip.expect("someone of the seller went out to pick ash");
+    let sold = live_until_sold(&mut sim, (seller, buyer), 16, &mut |sim| {
+        heap_carried_to(sim, seller, at)
+    });
+    eprintln!("{who}'s trip: {steps:?}");
+    let work: u32 = steps
+        .iter()
+        .filter_map(|s| match s {
+            civ_agents::person::Step::Work { minutes } => Some(*minutes),
+            _ => None,
+        })
+        .sum();
+    assert!(
+        matches!(steps.first(), Some(civ_agents::person::Step::Walk { to }) if f64::from(to.0 - at.0).hypot(f64::from(to.1 - at.1)) < 1.0),
+        "out to the heap: {steps:?}"
+    );
+    assert!(work > 0, "it sorts there");
+    let after = &sim.people().time_use;
+    let worked = after.work[pick_i] - before.work[pick_i];
+    let walked = after.walking_for[pick_i] - before.walking_for[pick_i];
+    eprintln!("picking: {worked:.0} min sorting, {walked:.0} min walking");
+    assert!(worked >= f64::from(work), "its sorting is counted");
+    // Out 200 m and home again: at least that at the fastest pace on any slope (Tobler's, a
+    // little downhill), and a level walk's 200 m out once more.
+    let least = 2.0 * 200.0 / people.nav.tobler_ms(-0.05) / 60.0;
+    assert!(
+        walked >= least,
+        "its walk is counted: {walked:.1} of {least:.1} min"
+    );
+    assert!(sold, "and the ash was sold");
+    // With the heap carried so far off that the walk takes what the buyer would give, it is
+    // left where it lies.
+    let (mut sim, seller, buyer, _) = a_heap_of_ash();
+    a_brickmaker_with_clay(&mut sim, buyer, 3000.0);
+    sim.with_ctx_for_tests(|pop, ctx| pop.review_offers_for_tests(ctx, buyer));
+    let worth = unmet(&sim, ash).1.expect("the brickmaker's want");
+    let (kg, total) = lying(&sim);
+    let sorting = 1.0 / (sort * kg / total);
+    let far_h = (worth / (1.0 + margin) - sorting) * carry.min(kg) / 2.0 * 1.25;
+    let metres = (far_h * 3600.0 * walk_ms) as f32;
+    eprintln!(
+        "too far: {metres:.0} m, {:.0} min against {max_walk} min",
+        far_h * 60.0
+    );
+    assert!(
+        far_h * 60.0 < max_walk,
+        "within the walk picking goes, so its cost decides"
+    );
+    let at = carried_to(&mut sim, metres);
+    let c = cost(&mut sim);
+    assert!(
+        c * (1.0 + margin) > worth,
+        "{c} a kg is more than the buyer gives"
+    );
+    for _ in 0..3 * 24 {
+        heap_carried_to(&mut sim, seller, at);
+        sim.advance_minutes(60).expect("advances");
+        assert_eq!(ash_carried_by(&sim, seller), 0.0, "nobody walks out for it");
+    }
+    assert_eq!(ash_held(&sim, seller), 0.0);
+}
+
+#[test]
+fn every_kilogram_of_ash_picked_to_sell_is_accounted_for_and_the_world_saves_and_loads_exactly() {
+    let (mut sim, seller, buyer, _) = a_heap_of_ash();
+    let ash = good(&sim, "core:good/ash");
+    a_brickmaker(&mut sim, buyer);
+    sim.with_ctx_for_tests(|pop, ctx| pop.review_offers_for_tests(ctx, buyer));
+    let n = sim.rules().catalog.goods.len();
+    let (lying0, entered0) = ash_ledger(&sim);
+    let (held0, flows0) = (sim.people().goods_held(), sim.people().flows());
+    // What the seller has brought into its store by picking, kilograms.
+    let got = |sim: &Sim| {
+        sim.people()
+            .household(seller)
+            .expect("there")
+            .flows
+            .get(civ_agents::person::Flow::Got, ash)
+    };
+    let mut carried = None;
+    let mut worst = 0.0f64;
+    let sold = live_until_sold(&mut sim, (seller, buyer), 16, &mut |sim| {
+        // What lies outside the stores changes only by what burning adds and picking takes into
+        // a store, to the precision a carried load is kept in.
+        let (lying, entered) = ash_ledger(sim);
+        let gap = (lying - lying0) - (entered - entered0);
+        worst = worst.max(gap.abs());
+        assert!(gap.abs() < 1e-4, "ash outside the stores off by {gap} kg");
+        // And every store's ash by its flows: picked as got, sold as given and received.
+        let gaps = civ_agents::population::unaccounted(
+            n,
+            (&held0, &flows0),
+            (&sim.people().goods_held(), &sim.people().flows()),
+        );
+        assert!(gaps.is_empty(), "unaccounted for: {gaps:?}");
+        if carried.is_none() && got(sim) > 0.0 {
+            carried = Some(sim.now());
+        }
+    });
+    eprintln!("ash ledger: worst gap {worst:e} kg; first picked by {carried:?}");
+    assert!(
+        carried.is_some(),
+        "the seller picked ash and carried it home"
+    );
+    assert!(sold, "and sold it");
+    // The trade moved ash from the seller's store to the buyer's, kilogram for kilogram.
+    let transfers = sim.people().transfers.clone();
+    let moved = transfers.get(Channel::Barter, ash) + transfers.get(Channel::Sale, ash);
+    let buyer_got = sim
+        .people()
+        .household(buyer)
+        .expect("there")
+        .flows
+        .get(civ_agents::person::Flow::Received, ash);
+    let seller_gave = sim
+        .people()
+        .household(seller)
+        .expect("there")
+        .flows
+        .get(civ_agents::person::Flow::Given, ash);
+    eprintln!("moved {moved} kg; the buyer received {buyer_got}, the seller gave {seller_gave}");
+    assert!(buyer_got > 0.0 && (buyer_got - seller_gave).abs() < 1e-9);
+    assert!((moved - buyer_got).abs() < 1e-9);
+}
+
+#[test]
+fn a_world_with_salvage_picked_to_sell_on_the_way_saves_and_loads_exactly() {
+    let (mut sim, seller, buyer, _) = a_heap_of_ash();
+    a_brickmaker_with_clay(&mut sim, buyer, 3000.0);
+    sim.with_ctx_for_tests(|pop, ctx| pop.review_offers_for_tests(ctx, buyer));
+    let ash = good(&sim, "core:good/ash");
+    let pick_def = sim
+        .rules()
+        .catalog
+        .activities
+        .iter()
+        .position(|a| a.behavior == civ_agents::params::Behavior::Pick && a.picks == Some(ash))
+        .expect("picking ash");
+    // The heap lies 200 m off, where a law clearing middens had it carried, so the load is
+    // walked home.
+    let home = sim.people().household(seller).expect("there").home;
+    let map = sim.map().clone();
+    let at = (0..8)
+        .map(|k| {
+            let a = std::f32::consts::FRAC_PI_4 * k as f32;
+            (home.0 + 200.0 * a.cos(), home.1 + 200.0 * a.sin())
+        })
+        .find(|&at| {
+            if map.water[civ_agents::population::cell_of(&map, at)] != WATER_LAND {
+                return false;
+            }
+            heap_carried_to(&mut sim, seller, at);
+            sim.with_ctx_for_tests(|pop, ctx| pop.pick_place_for_tests(ctx, seller, ash))
+                .is_some()
+        })
+        .expect("ground 200 m off within the walking field");
+    // Lived on to the minute someone of the seller is out picking ash to sell, then on to the
+    // minute they carry it home, and saved at each: the loaded world is the same in every
+    // section and goes on alike for a day.
+    let picking = |sim: &Sim| {
+        sim.people()
+            .people
+            .iter()
+            .any(|(_, p)| p.household == seller && usize::from(p.act.def) == pick_def)
+    };
+    let mut found = false;
+    for _ in 0..16 * 24 * 12 {
+        heap_carried_to(&mut sim, seller, at);
+        sim.advance_minutes(5).expect("advances");
+        if picking(&sim) {
+            found = true;
+            break;
+        }
+    }
+    assert!(found, "someone of the seller goes out to pick ash to sell");
+    saves_and_goes_on_alike(&mut sim, 1);
+    let mut carrying = false;
+    for _ in 0..120 {
+        sim.advance_minutes(1).expect("advances");
+        if ash_carried_by(&sim, seller) > 0.0 {
+            carrying = true;
+            break;
+        }
+    }
+    assert!(carrying, "and carries it home");
+    saves_and_goes_on_alike(&mut sim, DAY);
+}

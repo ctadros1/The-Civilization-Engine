@@ -659,6 +659,10 @@ pub struct TimeUse {
     pub work: [f64; Behavior::ALL.len()],
     /// Minutes walking.
     pub walking: f64,
+    /// Of `walking`, the minutes walked for each behaviour's activity, in [`Behavior::ALL`]
+    /// order (salvage picked to sell, ADR-0044 §2 as amended 2026-12-17: a trip's walk counted
+    /// with its work).
+    pub walking_for: [f64; Behavior::ALL.len()],
     /// Minutes waiting, where a step could not begin.
     pub waiting: f64,
 }
@@ -668,6 +672,7 @@ impl Default for TimeUse {
         TimeUse {
             work: [0.0; Behavior::ALL.len()],
             walking: 0.0,
+            walking_for: [0.0; Behavior::ALL.len()],
             waiting: 0.0,
         }
     }
@@ -5750,7 +5755,7 @@ impl Population {
                 }
             })
             .collect();
-        let dug = |g: usize| self.dug_h(ctx, &hh, g);
+        let dug = |g: usize| self.unpriced_h(ctx, &hh, g);
         let mut made_for: Vec<Option<(usize, f64)>> = vec![None; goods.len()];
         // A fuel goes toward what a tool's materials are made of beyond what its hearth keeps
         // (M11d, sixth part); the tool's own fuel and a pot's firing wood are weighed as before.
@@ -6014,6 +6019,8 @@ impl Population {
                                 by_ride: None,
                                 prospect: None,
                                 picks: false,
+                                sale_kg: 0.0,
+                                sale_share: 0.0,
                             },
                         ));
                     }
@@ -6079,6 +6086,8 @@ impl Population {
                             fresh,
                         }),
                         picks: false,
+                        sale_kg: 0.0,
+                        sale_share: 0.0,
                     });
                 };
                 // Out to the pit on a line's train (M10b slice DX, fourth part), where the ride's
@@ -6110,16 +6119,23 @@ impl Population {
             }
         };
         // Where each pick activity would pick its good (ADR-0044 §2): only while the household
-        // wants it, toward what it builds or the tools it lacks, at the place it may pick over
-        // that brings most for the walk, and not where a neighbour sells it for fewer of its
-        // hours.
+        // wants it, toward what it builds or the tools it lacks, or others of its settlement want
+        // it and it would sell it for more than its hours of picking it (salvage picked to sell,
+        // ADR-0044 §2 as amended 2026-12-17), at the place it may pick over that brings most for
+        // the walk, and not where a neighbour sells it for fewer of its hours.
+        let to_sell = OnceCell::new();
         let pick = |def: usize| -> Option<PatchOption> {
             let a = catalog.activities.get(def)?;
             let g = a.picks?;
             let good = catalog.goods.get(g)?;
             let need_kg = build_need.get(g).copied().unwrap_or(0.0);
             let tool_need_kg = tool_material.get(g).copied().unwrap_or(0.0);
-            if need_kg <= 0.0 && tool_need_kg <= 0.0 {
+            let (sale_share, sale_kg) = to_sell
+                .get_or_init(|| self.salvage_for_sale(ctx, &hh, &stores, known))
+                .get(g)
+                .copied()
+                .unwrap_or((0.0, 0.0));
+            if need_kg <= 0.0 && tool_need_kg <= 0.0 && sale_kg <= 0.0 {
                 return None;
             }
             let reach = &home?.reach;
@@ -6144,6 +6160,8 @@ impl Population {
                 by_ride: None,
                 prospect: None,
                 picks: true,
+                sale_kg,
+                sale_share,
             })
         };
         let find_patch = |def: usize| -> Option<PatchOption> {
@@ -6249,6 +6267,8 @@ impl Population {
                             by_ride: None,
                             prospect: None,
                             picks: false,
+                            sale_kg: 0.0,
+                            sale_share: 0.0,
                         },
                     ));
                 }
@@ -8442,7 +8462,15 @@ impl Population {
         match step {
             Some(
                 Step::Walk { .. } | Step::Paddle { .. } | Step::Haul { .. } | Step::Ride { .. },
-            ) => self.time_use.walking += took,
+            ) => {
+                self.time_use.walking += took;
+                let b = def.as_ref().map(|d| d.behavior);
+                if let Some(i) = b.and_then(|b| Behavior::ALL.iter().position(|&x| x == b))
+                    && let Some(m) = self.time_use.walking_for.get_mut(i)
+                {
+                    *m += took;
+                }
+            }
             Some(Step::Wait { .. } | Step::Handle { .. }) => self.time_use.waiting += took,
             Some(Step::Work { .. }) => {
                 let b = def.as_ref().map(|d| d.behavior);

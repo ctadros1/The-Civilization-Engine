@@ -311,13 +311,46 @@ impl Population {
     /// (ADR-0044 §2), or makes so in turn, as many
     /// steps back as it keeps materials ([`MATERIAL_DEPTH`]: bar from bloom, bloom from ore and
     /// charcoal, charcoal from wood). A way it believes cheap but cannot get the makings of is no
-    /// way.
+    /// way. Salvage a neighbour of its settlement offers is to be had too (salvage picked to
+    /// sell, ADR-0044 §2 as amended 2026-12-17).
     pub(crate) fn can_work_way(
         &self,
         ctx: &Ctx,
         hh: &Household,
         stores: &[f64],
         r: &crate::params::RecipeDef,
+    ) -> bool {
+        let offered = |g: usize| self.salvage_offered(hh, g);
+        self.can_work_way_with(ctx, hh, stores, r, &offered)
+    }
+
+    /// Whether a neighbour of household `hh`'s settlement (a household or an open workshop, not
+    /// its own) offers salvage good `g` now.
+    pub(crate) fn salvage_offered(&self, hh: &Household, g: usize) -> bool {
+        let Some(s) = hh.settlement else {
+            return false;
+        };
+        let offers = |o: &crate::market::Offer| usize::from(o.good) == g && o.units > 0.0;
+        self.households_in(s)
+            .filter(|x| x.id != hh.id)
+            .any(|x| x.offers.iter().any(offers))
+            || self
+                .firms
+                .iter()
+                .filter(|f| f.is_open() && f.settlement == Some(s) && f.owner != hh.id)
+                .any(|f| f.offers.iter().any(offers))
+    }
+
+    /// [`Self::can_work_way`], with the salvage it may count on beyond what it holds or may pick
+    /// out of a heap or a tip given by `had`: what a neighbour offers, or, weighing what it would
+    /// want were it to be had, every salvage good.
+    pub(crate) fn can_work_way_with(
+        &self,
+        ctx: &Ctx,
+        hh: &Household,
+        stores: &[f64],
+        r: &crate::params::RecipeDef,
+        had: &dyn Fn(usize) -> bool,
     ) -> bool {
         let catalog = ctx.catalog;
         let knows = |t: usize| self.household_knows(&hh.members, t);
@@ -352,6 +385,7 @@ impl Population {
                 || found(g)
                 || gathered(g)
                 || self.lies_to_pick(ctx, hh, g, amount)
+                || (make::is_salvage(&catalog.goods, g) && had(g))
         };
         r.technique.is_none_or(&knows)
             && r.inputs.iter().all(|&(g, amount)| {
@@ -847,7 +881,7 @@ impl Population {
             }
         };
         let can_work = |r: &crate::params::RecipeDef| self.can_work_way(ctx, hh, stores, r);
-        let dug = |g: usize| self.dug_h(ctx, hh, g);
+        let dug = |g: usize| self.unpriced_h(ctx, hh, g);
         let costs_here = std::cell::OnceCell::new();
         let costs_once = known.map_or(&costs_here, |k| k.costs);
         let costs = || {
@@ -899,16 +933,7 @@ impl Population {
         }
         // Until its home is finished, and while it builds or mends anything else it can work
         // on, what it builds with stays for that.
-        let mine = || ctx.land.buildings.iter().filter(|b| b.household == hh.id);
-        let mending = |b: &civ_land::Building| {
-            catalog
-                .building_index(&b.spec.program)
-                .is_some_and(|i| condition::repair_of(b, &catalog.buildings[i].upkeep).is_some())
-        };
-        let housed = mine()
-            .any(|b| b.finished() && b.standing() && ctx.catalog.is_dwelling(&b.spec.program))
-            && mine()
-                .all(|b| (b.finished() && !mending(b)) || !self.can_build(catalog, &hh.members, b));
+        let housed = self.housed(ctx, hh);
         // A money is kept to its balance and the dues it expects to pay in it (M10d slice EF).
         for (g, d) in goods.iter().enumerate() {
             if d.money.is_some() {
@@ -955,6 +980,22 @@ impl Population {
             spare_years,
             food_keep,
         }
+    }
+
+    /// Whether household `hh` is housed as what it keeps reckons it: its home finished and
+    /// standing, and nothing else of its that it can work on being built or mended. Until then
+    /// what it builds with stays for that ([`Self::holding_with`]).
+    pub(crate) fn housed(&self, ctx: &Ctx, hh: &Household) -> bool {
+        let catalog = ctx.catalog;
+        let mine = || ctx.land.buildings.iter().filter(|b| b.household == hh.id);
+        let mending = |b: &civ_land::Building| {
+            catalog
+                .building_index(&b.spec.program)
+                .is_some_and(|i| condition::repair_of(b, &catalog.buildings[i].upkeep).is_some())
+        };
+        mine().any(|b| b.finished() && b.standing() && catalog.is_dwelling(&b.spec.program))
+            && mine()
+                .all(|b| (b.finished() && !mending(b)) || !self.can_build(catalog, &hh.members, b))
     }
 
     /// What household `hh` keeps of each good for the fuel its open workshops' work burns
@@ -1006,8 +1047,7 @@ impl Population {
     /// needs and finds nobody offering are recorded as demand. Its workshops are reviewed the
     /// same day.
     pub(super) fn review_offers(&mut self, ctx: &Ctx, day: i64) {
-        let (now, params, goods) = (ctx.now, ctx.params, &ctx.catalog.goods);
-        let mp = &params.market;
+        let mp = &ctx.params.market;
         let review_days = i64::from(mp.review_days.max(1));
         let mut ids: Vec<PermanentId> = self
             .households
@@ -1022,160 +1062,7 @@ impl Population {
             .collect();
         ids.sort_unstable();
         for id in ids {
-            let Some(hh) = self.household(id) else {
-                continue;
-            };
-            let Some(settlement) = hh.settlement else {
-                continue;
-            };
-            let stores = stores_now(hh, now, params, goods);
-            let own = self.own_costs_of(ctx, hh);
-            // A money paid by weight is worth what it buys (M7d slice CD).
-            let costs = self.pay_costs(ctx, hh, &stores, own);
-            let holding = self.holding_of(ctx, hh, &stores);
-            let held = |g: usize| stores.get(g).copied().unwrap_or(0.0).max(0.0);
-            // What it can spare.
-            let mut offered: Vec<(usize, f64)> = Vec::new();
-            for (g, d) in goods.iter().enumerate() {
-                let spare = held(g) - holding.keep.get(g).copied().unwrap_or(0.0);
-                let least = if d.tool.is_some() {
-                    MIN_OFFER_TOOL
-                } else {
-                    MIN_OFFER_KG
-                };
-                // A note is paid, never offered as a ware (M10d slice EH).
-                let note = d.money.as_ref().is_some_and(|m| m.note);
-                if can_offer(d) && spare >= least && !note {
-                    offered.push((g, spare));
-                }
-            }
-            let old = hh.offers.clone();
-            // Asks may anchor on what replacing a good from another settlement would cost
-            // (M5b slice AQ, ADR-0019 §5).
-            let anchors: Option<Vec<Option<f64>>> = (!self.reports.of(id).is_empty()).then(|| {
-                costs
-                    .iter()
-                    .enumerate()
-                    .map(|(g, &own)| {
-                        if !offered.iter().any(|&(o, _)| o == g) {
-                            return own;
-                        }
-                        match (own, self.replacement_cost(ctx, hh, g, own, &costs)) {
-                            (Some(own), Some(r)) => Some(own.min(r)),
-                            (own, r) => own.or(r),
-                        }
-                    })
-                    .collect()
-            });
-            let rows = self.post_terms(
-                ctx,
-                settlement,
-                &costs,
-                anchors.as_deref().unwrap_or(&costs),
-                &holding,
-                &offered,
-                &old,
-            );
-            // The tools it needs and nobody in its settlement offers: demand on record, as much
-            // as it needs, weighted so that a want recorded at every review adds up, as the
-            // market forgets, to the want itself (a level, not a count of reviews).
-            let offered_here: Vec<usize> = self
-                .households
-                .iter()
-                .map(|(_, x)| x)
-                .filter(|x| x.settlement == Some(settlement) && x.id != id)
-                .flat_map(|x| x.offers.iter().map(|o| usize::from(o.good)))
-                .chain(
-                    self.firms
-                        .iter()
-                        .filter(|f| {
-                            f.is_open() && f.settlement == Some(settlement) && f.owner != id
-                        })
-                        .flat_map(|f| f.offers.iter().map(|o| usize::from(o.good))),
-                )
-                .collect();
-            let mut wanted: Vec<(usize, f64, f64)> = Vec::new();
-            for (t, d) in goods.iter().enumerate() {
-                // Demand is for the work: recorded for a tool, not for those that serve for it,
-                // and not while any of them is offered (M7d slice CE).
-                if d.tool.as_ref().is_none_or(|x| x.serves.is_some())
-                    || make::serving(goods, t).any(|g| offered_here.contains(&g))
-                {
-                    continue;
-                }
-                let wants =
-                    (holding.keep.get(t).copied().unwrap_or(0.0) - make::SPARE_TOOL).max(0.0);
-                let need = make::tool_need(wants, make::serving(goods, t).map(held).sum());
-                if need > 0.0
-                    && let Some(c) = costs.get(t).copied().flatten()
-                {
-                    wanted.push((t, need, c));
-                }
-            }
-            // A money it holds beyond what it keeps is taken or refused at the doors of those
-            // selling what it wants (M10d slice EF, first part).
-            let (spare_money, money_wanted) = Self::money_offered(goods, &stores, &holding);
-            // What it might fetch from elsewhere to sell at home (M5b slice AQ, ADR-0019 §6).
-            let (errand, wish) = self.plan_errand(ctx, hh, &stores, &costs, &holding, &offered);
-            // A boat or cart it could make that would save it more over its life than making
-            // it takes (M8b slice CO, third part; slice CP, third part): an errand a review, the
-            // hours it would keep beyond the walk's on the best of them.
-            for w in wish {
-                let saves_h_year = w.gain_h * DAYS_PER_YEAR as f64 / review_days as f64;
-                if ctx
-                    .catalog
-                    .vehicles
-                    .get(w.vehicle)
-                    .is_some_and(|v| saves_h_year * v.life_years > v.labour_h)
-                {
-                    self.boat_wishes
-                        .push((id, w.vehicle, w.at, saves_h_year as f32));
-                }
-            }
-            // A privilege that binds it, kept, withdraws the offers it covers, and one who keeps
-            // a staple fetches no such goods to sell (M7c slice BX).
-            let (rows, staples) = self.keep_privileges(ctx, id, rows);
-            let errand = errand.filter(|e| {
-                goods
-                    .get(usize::from(e.good))
-                    .is_none_or(|d| !staples.contains(&d.purpose))
-            });
-            // An errand on foot to a seller no walk reaches: wanted across the water, if a river
-            // cuts the way (the ferry brief, stage 1).
-            if let Some(e) =
-                errand.filter(|e| e.by_boat.is_none() && e.by_cart.is_none() && e.by_ride.is_none())
-            {
-                self.want_errand(ctx, id, &e);
-            }
-            // Where it could ask by wire what is offered there first, and it is worth the fee
-            // (M11c).
-            let ask = errand.and_then(|e| {
-                self.household(id)
-                    .and_then(|x| self.telegraph_ask(ctx, x, &e, &stores, &costs))
-            });
-            if let Some(x) = self.household_mut_by_id(id) {
-                x.offers = rows;
-            }
-            if let Some(&h) = self.hh_index.get(&id) {
-                self.offers_changed(h);
-            }
-            self.money_refusals(ctx, id, settlement, &spare_money, &money_wanted);
-            if let Some(t) = ask {
-                self.reports.telegrams.insert(id, t);
-            }
-            match errand {
-                Some(e) => {
-                    self.reports.errands.insert(id, e);
-                }
-                None => {
-                    self.reports.errands.remove(&id);
-                }
-            }
-            let weight = 1.0 - 0.5f64.powf(review_days as f64 / mp.memory_days.max(1e-6));
-            let m = self.market_mut(settlement, goods.len(), day, mp.memory_days);
-            for (t, need, worth_h) in wanted {
-                m.record_unmet(t, need * weight, worth_h * need * weight);
-            }
+            self.review_household_offers(ctx, id);
         }
         // Workshops are reviewed on their owners' day.
         let firms: Vec<PermanentId> = self
@@ -1187,6 +1074,280 @@ impl Population {
         for id in firms {
             self.review_firm(ctx, id);
         }
+    }
+
+    /// Household `id` reviews what it offers and on what terms, and records the tools and salvage
+    /// it wants and finds nobody offering ([`Self::review_offers`]).
+    fn review_household_offers(&mut self, ctx: &Ctx, id: PermanentId) {
+        let (now, params, goods) = (ctx.now, ctx.params, &ctx.catalog.goods);
+        let mp = &params.market;
+        let review_days = i64::from(mp.review_days.max(1));
+        let day = now.day_index();
+        let Some(hh) = self.household(id) else {
+            return;
+        };
+        let Some(settlement) = hh.settlement else {
+            return;
+        };
+        let stores = stores_now(hh, now, params, goods);
+        let own = self.own_costs_of(ctx, hh);
+        // A money paid by weight is worth what it buys (M7d slice CD).
+        let costs = self.pay_costs(ctx, hh, &stores, own);
+        let holding = self.holding_of(ctx, hh, &stores);
+        let held = |g: usize| stores.get(g).copied().unwrap_or(0.0).max(0.0);
+        // What it can spare.
+        let mut offered: Vec<(usize, f64)> = Vec::new();
+        for (g, d) in goods.iter().enumerate() {
+            let spare = held(g) - holding.keep.get(g).copied().unwrap_or(0.0);
+            let least = if d.tool.is_some() {
+                MIN_OFFER_TOOL
+            } else {
+                MIN_OFFER_KG
+            };
+            // A note is paid, never offered as a ware (M10d slice EH).
+            let note = d.money.as_ref().is_some_and(|m| m.note);
+            if can_offer(d) && spare >= least && !note {
+                offered.push((g, spare));
+            }
+        }
+        let old = hh.offers.clone();
+        // Asks may anchor on what replacing a good from another settlement would cost
+        // (M5b slice AQ, ADR-0019 §5).
+        let anchors: Option<Vec<Option<f64>>> = (!self.reports.of(id).is_empty()).then(|| {
+            costs
+                .iter()
+                .enumerate()
+                .map(|(g, &own)| {
+                    if !offered.iter().any(|&(o, _)| o == g) {
+                        return own;
+                    }
+                    match (own, self.replacement_cost(ctx, hh, g, own, &costs)) {
+                        (Some(own), Some(r)) => Some(own.min(r)),
+                        (own, r) => own.or(r),
+                    }
+                })
+                .collect()
+        });
+        let rows = self.post_terms(
+            ctx,
+            settlement,
+            &costs,
+            anchors.as_deref().unwrap_or(&costs),
+            &holding,
+            &offered,
+            &old,
+        );
+        // The tools it needs and nobody in its settlement offers: demand on record, as much
+        // as it needs, weighted so that a want recorded at every review adds up, as the
+        // market forgets, to the want itself (a level, not a count of reviews).
+        let offered_here: Vec<usize> = self
+            .households
+            .iter()
+            .map(|(_, x)| x)
+            .filter(|x| x.settlement == Some(settlement) && x.id != id)
+            .flat_map(|x| x.offers.iter().map(|o| usize::from(o.good)))
+            .chain(
+                self.firms
+                    .iter()
+                    .filter(|f| f.is_open() && f.settlement == Some(settlement) && f.owner != id)
+                    .flat_map(|f| f.offers.iter().map(|o| usize::from(o.good))),
+            )
+            .collect();
+        let mut wanted: Vec<(usize, f64, f64)> = Vec::new();
+        for (t, d) in goods.iter().enumerate() {
+            // Demand is for the work: recorded for a tool, not for those that serve for it,
+            // and not while any of them is offered (M7d slice CE).
+            if d.tool.as_ref().is_none_or(|x| x.serves.is_some())
+                || make::serving(goods, t).any(|g| offered_here.contains(&g))
+            {
+                continue;
+            }
+            let wants = (holding.keep.get(t).copied().unwrap_or(0.0) - make::SPARE_TOOL).max(0.0);
+            let need = make::tool_need(wants, make::serving(goods, t).map(held).sum());
+            if need > 0.0
+                && let Some(c) = costs.get(t).copied().flatten()
+            {
+                wanted.push((t, need, c));
+            }
+        }
+        // And the salvage it would take toward what it lacks that nobody of its settlement
+        // offers (ADR-0044 §2 as amended 2026-12-17): wanted as tools are.
+        wanted.extend(self.salvage_wanted(ctx, hh, &stores, &costs, &holding, &offered_here));
+        // A money it holds beyond what it keeps is taken or refused at the doors of those
+        // selling what it wants (M10d slice EF, first part).
+        let (spare_money, money_wanted) = Self::money_offered(goods, &stores, &holding);
+        // What it might fetch from elsewhere to sell at home (M5b slice AQ, ADR-0019 §6).
+        let (errand, wish) = self.plan_errand(ctx, hh, &stores, &costs, &holding, &offered);
+        // A boat or cart it could make that would save it more over its life than making
+        // it takes (M8b slice CO, third part; slice CP, third part): an errand a review, the
+        // hours it would keep beyond the walk's on the best of them.
+        for w in wish {
+            let saves_h_year = w.gain_h * DAYS_PER_YEAR as f64 / review_days as f64;
+            if ctx
+                .catalog
+                .vehicles
+                .get(w.vehicle)
+                .is_some_and(|v| saves_h_year * v.life_years > v.labour_h)
+            {
+                self.boat_wishes
+                    .push((id, w.vehicle, w.at, saves_h_year as f32));
+            }
+        }
+        // A privilege that binds it, kept, withdraws the offers it covers, and one who keeps
+        // a staple fetches no such goods to sell (M7c slice BX).
+        let (rows, staples) = self.keep_privileges(ctx, id, rows);
+        let errand = errand.filter(|e| {
+            goods
+                .get(usize::from(e.good))
+                .is_none_or(|d| !staples.contains(&d.purpose))
+        });
+        // An errand on foot to a seller no walk reaches: wanted across the water, if a river
+        // cuts the way (the ferry brief, stage 1).
+        if let Some(e) =
+            errand.filter(|e| e.by_boat.is_none() && e.by_cart.is_none() && e.by_ride.is_none())
+        {
+            self.want_errand(ctx, id, &e);
+        }
+        // Where it could ask by wire what is offered there first, and it is worth the fee
+        // (M11c).
+        let ask = errand.and_then(|e| {
+            self.household(id)
+                .and_then(|x| self.telegraph_ask(ctx, x, &e, &stores, &costs))
+        });
+        if let Some(x) = self.household_mut_by_id(id) {
+            x.offers = rows;
+        }
+        if let Some(&h) = self.hh_index.get(&id) {
+            self.offers_changed(h);
+        }
+        self.money_refusals(ctx, id, settlement, &spare_money, &money_wanted);
+        if let Some(t) = ask {
+            self.reports.telegrams.insert(id, t);
+        }
+        match errand {
+            Some(e) => {
+                self.reports.errands.insert(id, e);
+            }
+            None => {
+                self.reports.errands.remove(&id);
+            }
+        }
+        let weight = 1.0 - 0.5f64.powf(review_days as f64 / mp.memory_days.max(1e-6));
+        let m = self.market_mut(settlement, goods.len(), day, mp.memory_days);
+        for (t, need, worth_h) in wanted {
+            m.record_unmet(t, need * weight, worth_h * need * weight);
+        }
+    }
+
+    /// Household `household` reviews its offers now, as on its day of the week, and records what
+    /// it wants and finds nobody offering: for tests.
+    #[doc(hidden)]
+    pub fn review_offers_for_tests(&mut self, ctx: &Ctx, household: PermanentId) {
+        self.review_household_offers(ctx, household);
+    }
+
+    /// The salvage household `hh`, holding `stores`, would buy and nobody of its settlement
+    /// offers (`offered_here`), as (good, kilograms, hours a kilogram is worth to it): demand on
+    /// record, as a tool's is (salvage picked to sell; ADR-0044 §2 as amended 2026-12-17; brief
+    /// `salvage-trades.md` §3 (a)). What it keeps beyond what it holds, worth its own cost of
+    /// it where it may pick it itself; and, for a material it is short of (what it keeps of it
+    /// beyond what it holds) that a way it can work would make of salvage it may not get, what
+    /// that way would take, worth the hours a kilogram saves it against the way it makes the
+    /// material by now, as [`way_to_material`] reckons a way: the price at which the two cost
+    /// it alike. Nothing where that saves it nothing, or where it has no other way to the
+    /// material to weigh it against. No price, recovery rate or salvage share is authored.
+    pub(super) fn salvage_wanted(
+        &self,
+        ctx: &Ctx,
+        hh: &Household,
+        stores: &[f64],
+        costs: &[Option<f64>],
+        holding: &Holding,
+        offered_here: &[usize],
+    ) -> Vec<(usize, f64, f64)> {
+        let catalog = ctx.catalog;
+        let goods = &catalog.goods;
+        let salvage = make::salvage_goods(goods);
+        let held = |g: usize| stores.get(g).copied().unwrap_or(0.0).max(0.0);
+        let short = |g: usize| holding.keep.get(g).copied().unwrap_or(0.0) - held(g);
+        let open =
+            |g: usize| salvage.get(g).copied().unwrap_or(false) && !offered_here.contains(&g);
+        let mut out = Vec::new();
+        for g in (0..goods.len()).filter(|&g| open(g)) {
+            if short(g) > 1e-9
+                && let Some(c) = costs.get(g).copied().flatten()
+            {
+                out.push((g, short(g), c));
+            }
+        }
+        // The ways that take salvage, of a technique someone of it knows: few, so the rest is
+        // asked only of a household that could work one.
+        let knows = |t: usize| self.household_knows(&hh.members, t);
+        let ways: Vec<&RecipeDef> = catalog
+            .recipes
+            .iter()
+            .filter(|r| {
+                r.technique.is_none_or(knows)
+                    && r.inputs.iter().any(|&(i, _)| open(i) && short(i) <= 1e-9)
+            })
+            .collect();
+        if ways.is_empty() {
+            return out;
+        }
+        let can_work = |r: &RecipeDef| self.can_work_way(ctx, hh, stores, r);
+        let unpriced = |g: usize| self.unpriced_h(ctx, hh, g);
+        let all_costs = || costs.to_vec();
+        let had = |_: usize| true;
+        for r in ways {
+            let Some(&(m, per)) = r
+                .outputs
+                .iter()
+                .find(|&&(o, a)| a > 0.0 && !salvage[o] && short(o) > 1e-9)
+            else {
+                continue;
+            };
+            if !self.can_work_way_with(ctx, hh, stores, r, &had) {
+                continue;
+            }
+            let Some((first, first_per)) =
+                way_to_material(catalog, m, &can_work, &all_costs, &unpriced)
+            else {
+                continue;
+            };
+            if std::ptr::eq(first, r) {
+                continue;
+            }
+            let first_h = way_unit_h(goods, first, first_per, costs, &unpriced);
+            // The salvage good it would have to get from someone (the first it does not keep: a
+            // trace of it on its own heap, too little to work the way by, does not price it), and
+            // its own hours of the way's work and its other inputs.
+            let wanted = r
+                .inputs
+                .iter()
+                .copied()
+                .find(|&(i, _)| open(i) && short(i) <= 1e-9);
+            let mut rest = r.unit_h;
+            for &(i, a) in r
+                .inputs
+                .iter()
+                .filter(|&&(i, _)| Some(i) != wanted.map(|w| w.0))
+            {
+                rest += costs
+                    .get(i)
+                    .copied()
+                    .flatten()
+                    .or_else(|| unpriced(i))
+                    .map_or(f64::INFINITY, |c| a * c);
+            }
+            let Some((g, a)) = wanted.filter(|&(_, a)| a > 0.0) else {
+                continue;
+            };
+            let worth = (first_h * per - rest) / a;
+            if worth.is_finite() && worth > 0.0 {
+                out.push((g, short(m) / per * a, worth));
+            }
+        }
+        out
     }
 
     /// The terms a seller posts for what it offers (`offered`: (good, units)), at its own
@@ -3622,20 +3783,7 @@ pub(super) fn way_to_material<'r>(
         return Some(first);
     }
     let costs = costs();
-    let unit = |(m, per): (&RecipeDef, f64)| -> f64 {
-        m.inputs
-            .iter()
-            .map(|&(i, a)| {
-                costs
-                    .get(i)
-                    .copied()
-                    .flatten()
-                    .or_else(|| dug(i))
-                    .map(|c| a * c)
-            })
-            .sum::<Option<f64>>()
-            .map_or(f64::INFINITY, |inputs| (m.unit_h + inputs) / per)
-    };
+    let unit = |(m, per): (&RecipeDef, f64)| way_unit_h(&catalog.goods, m, per, &costs, dug);
     let mut best = (first, unit(first));
     for w in others {
         let h = unit(w);
@@ -3644,6 +3792,34 @@ pub(super) fn way_to_material<'r>(
         }
     }
     Some(best.0)
+}
+
+/// The hours a unit of what recipe `m` makes costs by it, `per` a unit of work: its work and its
+/// inputs at their own `costs`, or else at `dug` (a dug good, or salvage bought); salvage at the
+/// fewer of its own hours of picking it and of buying it (a trace on its own heap is dear to pick);
+/// infinite where an input has neither.
+fn way_unit_h(
+    goods: &[GoodDef],
+    m: &RecipeDef,
+    per: f64,
+    costs: &[Option<f64>],
+    dug: &dyn Fn(usize) -> Option<f64>,
+) -> f64 {
+    m.inputs
+        .iter()
+        .map(|&(i, a)| {
+            let own = costs.get(i).copied().flatten();
+            let c = match own {
+                Some(own) if make::is_salvage(goods, i) => {
+                    Some(dug(i).map_or(own, |bought| own.min(bought)))
+                }
+                Some(own) => Some(own),
+                None => dug(i),
+            };
+            c.map(|c| a * c)
+        })
+        .sum::<Option<f64>>()
+        .map_or(f64::INFINITY, |inputs| (m.unit_h + inputs) / per)
 }
 
 /// What `units` of recipe `r` are made of, by good: its inputs for each unit, and its session

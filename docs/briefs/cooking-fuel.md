@@ -1,6 +1,6 @@
 # Brief: cooking fuel apart from the fire kept in, and the lean hearth
 
-Status: **taken** (2026-12-17; measured alone, plan §9 "Cooking fuel apart from the fire kept in: measured and taken"; built as a candidate on `claude/cooking-fuel` 2026-12-16). The
+Status: **taken** (2026-12-17; measured alone, plan §9 "Cooking fuel apart from the fire kept in: measured and taken"; built as a candidate on `claude/cooking-fuel` 2026-12-16; the oven's count and the household page's words, report-only, §12, 2026-12-17). The
 owner's decisions on the designs of 2026-12-16 (plan §9, item 1): "Proceed with the cooking-fuel
 and fixed-wage candidates, measured separately. Protect cooking wood, count fuel once, and
 preserve each worker's accepted payment terms." What was built, and the questions of §10 decided
@@ -590,3 +590,72 @@ dashboard pair and the bench digests.
 **Still to do:** the oven's count and §7's other measurements (bands at midnight, hours in the lit
 band, the edge by dish), each report-only; the observer's words, if the owner wants them.
 
+
+## 12. As built (2026-12-17): the oven's count and the household page's words
+
+Built on `claude/oven-count` from `2ab8098c`, under the owner's decisions on the designs of
+2026-12-16, item 1. It is report-only: §3.6 (a)'s **count**, not its rule. The rule that would let
+a hearth tool draw on the fire kept in is not built, and the keep is unchanged.
+
+**The count** (`Population::ovens`, an `OvenCount`; counters never saved and read by no decision):
+
+- *Which tool.* A **hearth tool** is read from the catalogue, not an id (`make::hearth_tool`): a
+  tool that stays where it is made, which some recipe works with, every such recipe making food.
+  In the core pack it is the oven alone (the kiln's recipes make bricks and tiles; the water
+  wheel also grinds cement). The rule of §3.6 (a), if taken, can use the same test.
+- *Households that know oven baking* and *ovens standing* are read when asked
+  (`Population::ovens_now`): living households where someone knows the technique of a recipe
+  making a hearth tool, and those holding a whole one (`make::in_use`).
+- *The wait.* A household's wait opens on the day one of its members first weighs building a
+  hearth tool toward the household's need while it holds none whole (the `MakeWorth::Tool` arm of
+  the making choice). It ends at the first midnight at which one stands, counted as the days from
+  the day of that first weighing to the day it stood; or when the household is gone. Waits still
+  open are reported as open, with the days they have run.
+- *Held back by the keep.* At each such weighing, the units the session could build with the
+  hearth's keep set aside are set against the units with all the household holds, each to the
+  most the session would build. Where the keep lowers them, the weighing is counted as **not
+  begun** (none could be begun) or **cut short** (fewer), by household. Clay or anything else
+  short is not counted as the keep's.
+- *Saves.* Nothing is saved. A loaded world counts afresh: a wait open at the save starts again at
+  its household's next weighing, so a wait that spans a load is undercounted. The bench, smoke,
+  dashboard and `civ-host run` live without a load, so none is affected. `SAVE_SCHEMA_VERSION`
+  is unchanged.
+
+**Where it shows:** a line each year of `civ-host run` ("ovens and the keep (run so far)"), a line
+of `bench_village --digest`, and a grey dashboard row, **Ovens and the keep**, reported and never
+graded (`OvensSeen`).
+
+**The words** (§10, item 7): `frames::people::hearth_words` gives the household's hearth by the
+bands `Population::eat` reads (`population::hearth_now`): "Their household's fire is kept in,
+burning 1.3 kg of wood a day; its next day of meals takes 0.9 kg of wood" (or "... needs no
+fire"), "Their household's fire is lit only for meals: its 0.5 kg of wood is no more than its next
+day of meals takes, 0.9 kg", or "Their household's fire is out: it holds no wood to cook on". The
+day's cooking wood is the reserve of §3.2, the wood of the next day of meals. It goes first in the
+person's existing `light` text field (§3.1: the fire kept in is warmth and light), before any lamp
+or main's words, and the inspector's section is titled "Fire and light". **No wire change** (the wire
+stays TCE 1.122; only the schema's comment on `light` is updated, which generates no code).
+
+**Scenes** (`kernel/crates/civ-sim/tests/cooking.rs`):
+
+- `an_oven_waited_for_is_counted_from_its_first_weighing_to_its_standing`: the oven is the core
+  pack's only hearth tool; a household given an oven's clay and only the keep's wood weighs building
+  it on the first day and the keep holds its wood back (not begun); its oven standing two days on,
+  the wait closes at the next midnight with those days; a loaded world's count is empty and its
+  ovens stand as saved. Lived on with wood and clay kept up, the household's sessions came days
+  apart and its oven, weighed some thirty times a day at about 0.7 points, was outweighed at every
+  weighing, so the scene sets it whole rather than wait on that; building one is
+  `deposits::a_household_builds_an_oven_of_clay_it_digs_and_bakes_in_it`.
+- `the_household_page_says_whether_its_fire_is_kept_in_or_lit_only_for_meals`: the words in
+  each band, from scene 3's adult (groats only, March).
+
+**What it shows** (`civ-host run --seed 1 --years 10`): 12 households know how to build an oven
+and 12 ovens stand at the end; every wait ended with an oven standing, median 85 days, longest
+160, none open; the keep held back an oven's wood at 20,944 weighings (15,145 not begun, 5,799 cut
+short) by all 12 households, at most 3,350 at one. In `bench_village`'s village500 (90 days), 78
+of 107 households had an oven standing, their waits 42 to 87 days, 29 open, and the keep held back
+144,899 weighings by all 107. So in these worlds ovens do not wait for years, though the keep is
+what holds most of them back while they wait. §3.6 (a)'s rule is for "if ovens wait for years";
+the dashboard's fifty-year worlds are where that is read.
+
+**Defaults unchanged:** `bench_village --digest` on village500, three400 and ten60 against
+`2ab8098c`: every section equal but `meta` (65, 65 and 113 sections).

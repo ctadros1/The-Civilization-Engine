@@ -770,6 +770,62 @@ session.**
 5. **Where it is written:** an amendment to ADR-0006 §5 (recommended; it names firms' wage
    offers), with field hire's agreement under it.
 
+### B9. Built as the candidate (2026-12-16), measured and taken (2026-12-17)
+
+The owner approved the recommendations (plan §9, "The owner's decisions on the designs of
+2026-12-16", item 1: "preserve each worker's accepted payment terms"): one session, nothing
+contingent, field work stopping where the employer can pay, an ADR-0006 §5 amendment. Built on
+`claude/fixed-wage` as B3 to B5 have it; the coordinator's dashboard pair decides whether it is
+taken. No new coefficient: every rate is the offer's as it already was.
+
+- **Measured with the candidate, not before it (question 4).** B6's probe is the candidate's
+  own report counters (`Margins::agreed`, by kind: sessions taken, hours and pay promised, paid,
+  what the rate read at the work would have paid for the same hours, sessions whose rate
+  drifted, and pay short), so one dashboard pair sizes the drift and its effect together.
+
+**Decided by Claude under standing owner authority (2026-12-16)**, where the brief left a
+question the decision did not answer, each the most conservative reading of "preserve each
+worker's accepted payment terms":
+
+1. **A field's work changes kind within the session** (reaping finished by others, so the hand
+   carries; preparing done, so the hand sows): paid on the same agreed terms. *Reason:* the
+   agreement is the session's, as B3 has it, and the invariant holds without a saved task.
+2. **The field changes hands within the session:** whoever holds it at the work pays the agreed
+   terms, as the employer is read at the work today. *Reason:* no employer is added to the save.
+3. **The pay is saved as a double, not a float** (B4 said `float`). *Reason:* field rates are
+   reckoned in doubles; a float would re-price an agreement by up to one part in ten million and
+   make carrying and threshing differ from the rule before.
+4. **Accelerated mode:** the agreement is the offer as the household's kept view weighed it.
+   *Reason:* the hand is paid what they weighed; nothing is read again.
+5. **A save numbered 222 to 227** is refused by this build, which reads 1 to 221 and 228.
+   *Reason:* those numbers are claimed by work it does not have; refusal, never a guess. *As
+   taken (2026-12-17):* the save is 226, the next after ferry stage 1's 225; 1 to 222 and 225
+   load with no agreement, 223 and 224 stay refused as claimed elsewhere.
+6. **A saved agreement whose good the content no longer has, or whose person decides again**, is
+   dropped, the session paid as read at the work (a good the content lost is dropped elsewhere
+   too). Every malformed agreement is refused as B4 lists; a zero rate is kept.
+7. **Threshing's employer short** keeps its rule at the agreed rate: the sheaves are threshed and
+   the pay capped at the grain held, nothing owed.
+8. **A workshop whose offer is withdrawn before the work** does nothing and pays nothing, as now:
+   the agreement fixes the pay for work done, not the work.
+9. **B5.8's identity** is checked as the ledger's wage channel against the sum of each session's
+   agreed rate times the hours paid. "Promised" (the rate times the session's clock hours, as
+   weighed) also falls short of "paid" by a hand's capacity, work gone and sessions cut, so it is
+   reported beside "short" (the employer's inability alone), not equated with it.
+
+**Saves:** schema 228 (`Activity.agreed_good`, `agreed_per_hour`), loading 221 and before with
+no agreement; ADR-0006 §5 amended. **Scenes:** `civ-sim/tests/wages.rs`; refusals unit-tested
+in `persist/agents.rs`.
+
+**Taken (2026-12-17).** The dashboard pair (candidate 49903429013 against base 49871461797,
+both on `19103edd`) graded alike, 7 rows passed, 3 amber and 1 failed on each: both failed only
+Price convergence, on the old cheapest-ask measure the base predates the fix of, and the
+notables' gate passed on both. Over
+the five worlds the agreed pay was 90,957 kg of grain against 88,921 kg at the rate read at the
+work (+2.3 %), 381 kg short. Taken onto verification with the save renumbered 226 (plan §9,
+"The fixed-wage candidate: measured and taken"); hired reaping sessions (−16 % in that single
+pair) are watched.
+
 ---
 
 ## Part C. A durable valued over its discounted life

@@ -92,6 +92,17 @@ import {
 } from "./incidents.js";
 import { PATH_LEGEND } from "./paths.js";
 import { MAX_FOUNDING_GROUPS, neighbourSizes } from "./settlements.js";
+import {
+  chosenCultures,
+  cultureById,
+  cultureHint,
+  cultureLabel,
+  foundedBy,
+  foundersBrought,
+  groupCount,
+  startById,
+  startHint,
+} from "./founding.js";
 import { comparison, type Comparison } from "./compare.js";
 import {
   HOUSEHOLDS_SHOWN,
@@ -151,6 +162,11 @@ export interface Actions {
     neighbours: number[];
     /** The founding groups know where each other camped (ADR-0018 §6). */
     neighboursKnown: boolean;
+    /** The start, by content id (wire 1.123); empty = none, the people profile's alone. */
+    startId: string;
+    /** Each founding group's culture, by content id, the first band's first (wire 1.123); empty
+     * when none is chosen. */
+    cultures: string[];
   }): Promise<void>;
   save(label: string): Promise<void>;
   listSaves(): Promise<SaveEntry[]>;
@@ -371,6 +387,10 @@ export function bindUi(store: Store, actions: Actions): void {
   };
   nwNeighbours.addEventListener("input", knownApplies);
   const nwRegime = $<HTMLSelectElement>("nw-regime");
+  const nwStart = $<HTMLSelectElement>("nw-start");
+  const nwCultures = $("nw-cultures");
+  /** Each founding group's culture select, the first band's first (wire 1.123). */
+  let cultureSelects: HTMLSelectElement[] = [];
   const nwError = $("nw-error");
   const nwCreate = $<HTMLButtonElement>("nw-create");
   let filledFor: Welcome | null = null;
@@ -386,6 +406,50 @@ export function bindUi(store: Store, actions: Actions): void {
       ...(regime?.rules ?? []).map((rule) => el("li", { text: rule })),
     );
   };
+  const describeStart = () => {
+    const start = startById(store.state.welcome, nwStart.value);
+    setText($("nw-start-description"), startHint(start));
+    $("nw-start-adds").replaceChildren(...(start?.adds ?? []).map((a) => el("li", { text: a })));
+  };
+  /** A culture select for each founding group typed, keeping each group's choice; none at all
+   * when the content offers no culture. */
+  const fillCultures = () => {
+    const welcome = store.state.welcome;
+    const offered = welcome?.cultures ?? [];
+    const count = offered.length > 0 ? groupCount(nwNeighbours.value) : 0;
+    const kept = cultureSelects.map((x) => x.value);
+    if (cultureSelects.length === count && nwCultures.childElementCount > 0) return;
+    cultureSelects = [];
+    const nodes: Node[] = [];
+    for (let k = 0; k < count; k++) {
+      const select = el("select");
+      select.id = `nw-culture-${k}`;
+      select.name = `culture-${k}`;
+      const none = el("option", { text: "None (as the people profile draws them)" });
+      none.value = "";
+      select.append(
+        none,
+        ...offered.map((c) => {
+          const option = el("option", { text: c.name });
+          option.value = c.id;
+          return option;
+        }),
+      );
+      select.value = offered.some((c) => c.id === kept[k]) ? (kept[k] ?? "") : "";
+      const label = el("label", { text: cultureLabel(k) });
+      label.htmlFor = select.id;
+      const hint = el("p", { className: "hint", text: "" });
+      hint.id = `nw-culture-${k}-hint`;
+      const describe = () => setText(hint, cultureHint(cultureById(store.state.welcome, select.value)));
+      select.addEventListener("change", describe);
+      describe();
+      cultureSelects.push(select);
+      nodes.push(label, select, hint);
+    }
+    nwCultures.replaceChildren(...nodes);
+    nwCultures.hidden = count === 0;
+  };
+  nwNeighbours.addEventListener("input", fillCultures);
   const fillNewWorld = (welcome: Welcome) => {
     if (filledFor === welcome) return;
     filledFor = welcome;
@@ -414,6 +478,18 @@ export function bindUi(store: Store, actions: Actions): void {
       }),
     );
     nwRegime.disabled = welcome.regimes.length === 0;
+    // None first and chosen: a world as before unless the observer picks one (wire 1.123).
+    const noStart = el("option", { text: "None (the people profile's alone)" });
+    noStart.value = "";
+    nwStart.replaceChildren(
+      noStart,
+      ...welcome.starts.map((t) => {
+        const option = el("option", { text: t.name });
+        option.value = t.id;
+        return option;
+      }),
+    );
+    nwStart.disabled = welcome.starts.length === 0;
     nwBand.min = String(welcome.bandSizeMin);
     nwBand.max = String(welcome.bandSizeMax);
     setText(
@@ -428,9 +504,11 @@ export function bindUi(store: Store, actions: Actions): void {
     );
     describePreset();
     describeRegime();
+    describeStart();
   };
   nwPreset.addEventListener("change", describePreset);
   nwRegime.addEventListener("change", describeRegime);
+  nwStart.addEventListener("change", describeStart);
   $("nw-seed-random").addEventListener("click", () => {
     nwSeed.value = randomSeed().toString();
   });
@@ -443,6 +521,12 @@ export function bindUi(store: Store, actions: Actions): void {
     nwNeighbours.value = "";
     nwKnown.checked = false;
     knownApplies();
+    // Each opening begins with no start and no culture (wire 1.123).
+    nwStart.value = "";
+    describeStart();
+    cultureSelects = [];
+    nwCultures.replaceChildren();
+    fillCultures();
     nwError.hidden = true;
     nwCreate.disabled = false;
     nwDialog.showModal();
@@ -484,6 +568,8 @@ export function bindUi(store: Store, actions: Actions): void {
         regimeId: nwRegime.value,
         neighbours,
         neighboursKnown: neighbours.length > 0 && nwKnown.checked,
+        startId: nwStart.value,
+        cultures: chosenCultures(cultureSelects.slice(0, 1 + neighbours.length).map((x) => x.value)),
       })
       .then(() => nwDialog.close())
       .catch((e: unknown) => {
@@ -965,6 +1051,8 @@ export function bindUi(store: Store, actions: Actions): void {
       ],
       ["Lakes", String(world.lakes)],
       ["Land tenure", world.regimeName || "household fields"],
+      // Wire 1.123: the start it was created with, or the people profile's techniques alone.
+      ["Founders brought", foundersBrought(world, state.welcome)],
       ["Saved", world.generation ? `generation ${world.generation}` : "not yet"],
       ["Autosaved", formatAge(state.snapshot?.lastAutosaveUnixMs ?? 0)],
     ];
@@ -1827,6 +1915,9 @@ export function bindUi(store: Store, actions: Actions): void {
         text: `Founded ${formatSimMinute(s.foundedMinute)}${s.founding ? `, ${s.founding}` : ""}.`,
       }),
     ];
+    // Wire 1.123: the culture its founding group was created under, when it was.
+    const by = foundedBy(s);
+    if (by) nodes.push(el("p", { className: "person-sub settlement-founded-by", text: by }));
     const abandoned = s.abandonedMinute >= 0;
     const now: (Node | string)[] = [
       abandoned

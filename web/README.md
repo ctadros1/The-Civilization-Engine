@@ -62,6 +62,16 @@ world panel names the regime a world lives under and its rules, and the map's re
 holds the field under the pointer: its household, the settlement, or a holder that let it for a
 share of its grain until a date.
 
+The dialog's **Known techniques** (wire 1.123; brief `docs/briefs/start-technology.md`) lists the
+content's starts, "None (the people profile's alone)" first and chosen, with the start's
+description and what it adds in the kernel's words; below it, a **culture** select for the first
+band and for each further group typed under Neighbouring groups (brief
+`docs/briefs/culture-priors.md`), none chosen, each with what the culture shifts. With none chosen
+the dialog sends neither, so the world is made as before; a start or culture the kernel lacks is
+refused with its reason, shown in the dialog. The world panel's **Founders brought** row names
+the start a world was created with, and a settlement's page says **Founded by** a group drawn
+under a culture when its founding group was (`src/founding.ts`).
+
 The wealth panel, fetched with `GetWealth` when the snapshot's `wealth_rev` changes (at most
 every two seconds; it changes monthly, when households form or end and when a year is
 recorded), shows each settlement's measures as they stand: goods (in hours of work at its

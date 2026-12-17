@@ -63,6 +63,43 @@ describe("builders", () => {
     expect(known.neighboursKnown()).toBe(true);
   });
 
+  it("builds a NewWorld command with a start and a culture per group (wire 1.123)", () => {
+    const body = (args: Partial<Parameters<typeof M.newWorld>[0]>) =>
+      W.Command.getRootAsCommand(
+        bb(
+          M.newWorld({
+            seed: 1n,
+            presetId: "core:worldgen/river_valley",
+            sizeCells: 512,
+            name: "",
+            ...args,
+          }),
+        ),
+      ).body(new W.NewWorld()) as W.NewWorld;
+    const chosen = body({
+      neighbours: [30],
+      startId: "core:start/kilns_and_copper",
+      cultures: ["", "core:culture/households_first"],
+    });
+    expect(chosen.startId()).toBe("core:start/kilns_and_copper");
+    expect(chosen.culturesLength()).toBe(2);
+    expect([chosen.cultures(0), chosen.cultures(1)]).toEqual(["", "core:culture/households_first"]);
+    // None chosen: neither field is written, so the command is byte for byte as before.
+    const plain = M.newWorld({ seed: 1n, presetId: "core:worldgen/river_valley", sizeCells: 512, name: "" });
+    const empty = M.newWorld({
+      seed: 1n,
+      presetId: "core:worldgen/river_valley",
+      sizeCells: 512,
+      name: "",
+      startId: "",
+      cultures: [],
+    });
+    expect(Array.from(empty)).toEqual(Array.from(plain));
+    const none = body({});
+    expect(none.startId()).toBeNull();
+    expect(none.culturesLength()).toBe(0);
+  });
+
   it("builds the request that has settlements away from the focus lived by household", () => {
     const command = W.Command.getRootAsCommand(bb(M.setResolution(true, 7, [3, 5], 9)));
     expect(command.bodyType()).toBe(W.CommandBody.SetResolution);
@@ -229,6 +266,8 @@ describe("decoders", () => {
     const preset = b.createString("core:worldgen/ria_coast");
     const regimeId = b.createString("core:regime/village");
     const regimeName = b.createString("Village fields");
+    const startId = b.createString("core:start/kilns_and_copper");
+    const startName = b.createString("Kilns and copper");
     W.WorldInfo.startWorldInfo(b);
     W.WorldInfo.addWorldId(b, id);
     W.WorldInfo.addName(b, name);
@@ -241,6 +280,9 @@ describe("decoders", () => {
     W.WorldInfo.addContentChanged(b, true);
     W.WorldInfo.addRegimeId(b, regimeId);
     W.WorldInfo.addRegimeName(b, regimeName);
+    // Wire 1.123: the start it was created with.
+    W.WorldInfo.addStartId(b, startId);
+    W.WorldInfo.addStartName(b, startName);
     const world = W.WorldInfo.endWorldInfo(b);
     const season = b.createString("spring");
     // Wire 1.24: today's weather rides on the clock.
@@ -308,6 +350,10 @@ describe("decoders", () => {
     expect([snapshot.world?.regimeId, snapshot.world?.regimeName]).toEqual([
       "core:regime/village",
       "Village fields",
+    ]);
+    expect([snapshot.world?.startId, snapshot.world?.startName]).toEqual([
+      "core:start/kilns_and_copper",
+      "Kilns and copper",
     ]);
     expect(snapshot.clock).toMatchObject({
       minute: 85_320,

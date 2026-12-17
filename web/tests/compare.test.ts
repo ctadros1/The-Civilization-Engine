@@ -58,6 +58,8 @@ function settlement(over: Partial<SettlementBrief> = {}): SettlementBrief {
     coalitions: [],
     style: "founded to build 45° roofs",
     householdResolved: false,
+    foundingCulture: "",
+    foundingCultureName: "",
     ...over,
   };
 }

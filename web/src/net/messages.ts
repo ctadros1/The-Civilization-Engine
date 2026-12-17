@@ -102,6 +102,30 @@ export interface RegimeInfo {
   rules: string[];
 }
 
+/** A start a new world may be created with (wire 1.123; brief start-technology.md): techniques
+ * its founders bring besides the people profile's. A set people carry, never an era. */
+export interface StartInfo {
+  id: string;
+  /** "Kilns and copper" */
+  name: string;
+  description: string;
+  /** Indexes into Welcome.techniques of the techniques it adds. */
+  techniques: number[];
+  /** What it adds, in the kernel's words, one sentence each. */
+  adds: string[];
+}
+
+/** A culture a founding group may be created under (wire 1.123; brief culture-priors.md): a
+ * prior on how its founders are drawn, never a trait of the group. */
+export interface CultureInfo {
+  id: string;
+  /** "Households first" */
+  name: string;
+  description: string;
+  /** What it shifts, in the kernel's words, one sentence each. */
+  shifts: string[];
+}
+
 export interface Welcome {
   host: string;
   version: string;
@@ -135,6 +159,10 @@ export interface Welcome {
   ideologies: IdeologyInfo[];
   /** Wire 1.62 (M6a slice AZ): the diseases, which the observer may bring to someone. */
   diseases: DiseaseInfo[];
+  /** Wire 1.123: the starts a new world may be created with; empty from an older host. */
+  starts: StartInfo[];
+  /** Wire 1.123: the cultures a founding group may be created under; empty from an older host. */
+  cultures: CultureInfo[];
 }
 
 /** A disease content names (wire 1.62): how it passes, in words ("by water and between those
@@ -177,6 +205,10 @@ export interface WorldInfo {
   /** The property regime it lives under, fixed when it was made (M3a slice K). */
   regimeId: string;
   regimeName: string;
+  /** Wire 1.123: the start it was created with, by content id and name; both empty for a world
+   * whose founders brought the people profile's techniques alone, or from an older host. */
+  startId: string;
+  startName: string;
 }
 
 export interface Clock {
@@ -363,6 +395,10 @@ export interface SettlementBrief {
   /** Wire 1.93 (M9b slice DK, ADR-0032 §1): its day is lived household by household at
    * midnight, its people at home between; false when it is lived in detail. */
   householdResolved: boolean;
+  /** Wire 1.123: the culture its founding group was created under, by content id and name (a
+   * prior on how its founders were drawn, kept as provenance); both empty for none. */
+  foundingCulture: string;
+  foundingCultureName: string;
 }
 
 export interface Snapshot {
@@ -2692,12 +2728,27 @@ export function newWorld(args: {
   neighbours?: number[];
   /** The founding groups know where each other camped (wire 1.50, ADR-0018 §6). */
   neighboursKnown?: boolean;
+  /** The start, by content id (wire 1.123); empty or absent = none, the people profile's alone. */
+  startId?: string;
+  /** Each founding group's culture, by content id, the first band's first (wire 1.123); an empty
+   * entry, or none past the end, is a group drawn as the content's people are. */
+  cultures?: string[];
 }): Uint8Array {
   const b = new flatbuffers.Builder(128);
   const preset = b.createString(args.presetId);
   const name = b.createString(args.name);
   const regime = b.createString(args.regimeId ?? "");
   const neighbours = W.NewWorld.createNeighboursVector(b, args.neighbours ?? []);
+  // Neither field is written when none is chosen, so a default world's command is as before.
+  const start = args.startId ? b.createString(args.startId) : 0;
+  const cultureIds = args.cultures ?? [];
+  const cultures =
+    cultureIds.length > 0
+      ? W.NewWorld.createCulturesVector(
+          b,
+          cultureIds.map((id) => b.createString(id)),
+        )
+      : 0;
   const body = W.NewWorld.createNewWorld(
     b,
     args.seed,
@@ -2708,6 +2759,8 @@ export function newWorld(args: {
     regime,
     neighbours,
     args.neighboursKnown ?? false,
+    start,
+    cultures,
   );
   return command(b, W.CommandBody.NewWorld, body);
 }
@@ -3269,6 +3322,29 @@ export function decodeWelcome(payload: Uint8Array): Welcome {
     if (!d) continue;
     diseases.push({ id: d.id() ?? "", name: d.name() ?? "", routes: d.routes() ?? "" });
   }
+  const starts: StartInfo[] = [];
+  for (let i = 0; i < w.startsLength(); i++) {
+    const t = w.starts(i);
+    if (!t) continue;
+    starts.push({
+      id: t.id() ?? "",
+      name: t.name() ?? "",
+      description: t.description() ?? "",
+      techniques: Array.from(t.techniquesArray() ?? []),
+      adds: Array.from({ length: t.addsLength() }, (_, k) => t.adds(k) ?? ""),
+    });
+  }
+  const cultures: CultureInfo[] = [];
+  for (let i = 0; i < w.culturesLength(); i++) {
+    const c = w.cultures(i);
+    if (!c) continue;
+    cultures.push({
+      id: c.id() ?? "",
+      name: c.name() ?? "",
+      description: c.description() ?? "",
+      shifts: Array.from({ length: c.shiftsLength() }, (_, k) => c.shifts(k) ?? ""),
+    });
+  }
   const reasons: Record<number, string> = {};
   for (let i = 0; i < w.reasonsLength(); i++) {
     const r = w.reasons(i);
@@ -3297,6 +3373,8 @@ export function decodeWelcome(payload: Uint8Array): Welcome {
     techniques,
     ideologies,
     diseases,
+    starts,
+    cultures,
   };
 }
 
@@ -3327,6 +3405,8 @@ function worldInfo(w: W.WorldInfo): WorldInfo {
     createdUnixMs: Number(w.createdUnixMs()),
     regimeId: w.regimeId() ?? "",
     regimeName: w.regimeName() ?? "",
+    startId: w.startId() ?? "",
+    startName: w.startName() ?? "",
   };
 }
 
@@ -3893,6 +3973,8 @@ function settlementBriefs(s: W.Snapshot): SettlementBrief[] {
       coalitions: Array.from({ length: t.coalitionsLength() }, (_, k) => t.coalitions(k) ?? ""),
       style: t.style() ?? "",
       householdResolved: t.householdResolved(),
+      foundingCulture: t.foundingCulture() ?? "",
+      foundingCultureName: t.foundingCultureName() ?? "",
     });
   }
   return out;

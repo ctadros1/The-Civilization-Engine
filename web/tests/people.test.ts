@@ -155,6 +155,8 @@ describe("people payloads", () => {
     const year = b.createString("2 born, 1 died");
     const contacts = b.createString("in year 2: 3 visits from Brook, 4 hours at the hearth here");
     const style = b.createString("founded to build 48° roofs, 1.9 m to the eaves, 0.5 m out");
+    const culture = b.createString("core:culture/households_first");
+    const cultureName = b.createString("Households first");
     const coalitions = W.SettlementBrief.createCoalitionsVector(b, [
       b.createString("Ada's household and one more household mean to found a settlement 3.1 km north"),
     ]);
@@ -172,6 +174,9 @@ describe("people payloads", () => {
     W.SettlementBrief.addCoalitions(b, coalitions);
     // Wire 1.56 (M5b slice AR): its way of building on the three clocks.
     W.SettlementBrief.addStyle(b, style);
+    // Wire 1.123: the culture its founding group was created under.
+    W.SettlementBrief.addFoundingCulture(b, culture);
+    W.SettlementBrief.addFoundingCultureName(b, cultureName);
     const settlement = W.SettlementBrief.endSettlementBrief(b);
     const settlements = W.Snapshot.createSettlementsVector(b, [settlement]);
     W.Snapshot.startSnapshot(b);
@@ -213,6 +218,8 @@ describe("people payloads", () => {
         coalitions: ["Ada's household and one more household mean to found a settlement 3.1 km north"],
         style: "founded to build 48° roofs, 1.9 m to the eaves, 0.5 m out",
         householdResolved: false,
+        foundingCulture: "core:culture/households_first",
+        foundingCultureName: "Households first",
       },
     ]);
     expect(s.chronicleHead).toBe(2);
@@ -365,6 +372,9 @@ describe("people payloads", () => {
     expect(welcome.diseases).toEqual([
       { id: "core:disease/cholera", name: "Cholera", routes: "by water and between those who share a home" },
     ]);
+    // A welcome without starts or cultures (an older host, before wire 1.123) offers none.
+    expect(welcome.starts).toEqual([]);
+    expect(welcome.cultures).toEqual([]);
   });
 
   it("decode a person's partner and the kernel's sentences about their family", () => {
@@ -421,12 +431,50 @@ describe("people payloads", () => {
     const rules = W.RegimeInfo.createRulesVector(w, [rule]);
     const regime = W.RegimeInfo.createRegimeInfo(w, regimeId, regimeName, regimeText, false, rules);
     const regimes = W.Welcome.createRegimesVector(w, [regime]);
+    // Wire 1.123: a start, its techniques by index and what it adds, and a culture with what it
+    // shifts.
+    const startId = w.createString("core:start/kilns_and_copper");
+    const startName = w.createString("Kilns and copper");
+    const startText = w.createString("A few founders also know firing.");
+    const startTechniques = W.StartInfo.createTechniquesVector(w, [4, 9]);
+    const adds = W.StartInfo.createAddsVector(w, [
+      w.createString("One founder in ten also knows firing brick and tile"),
+    ]);
+    const start = W.StartInfo.createStartInfo(w, startId, startName, startText, startTechniques, adds);
+    const starts = W.Welcome.createStartsVector(w, [start]);
+    const cultureId = w.createString("core:culture/households_first");
+    const cultureName = w.createString("Households first");
+    const cultureText = w.createString("Its founders tend to hold a household's say dearer.");
+    const shifts = W.CultureInfo.createShiftsVector(w, [
+      w.createString("Its founders tend to hold autonomy dearer"),
+    ]);
+    const culture = W.CultureInfo.createCultureInfo(w, cultureId, cultureName, cultureText, shifts);
+    const cultures = W.Welcome.createCulturesVector(w, [culture]);
     W.Welcome.startWelcome(w);
     W.Welcome.addGoods(w, goods);
     W.Welcome.addSkills(w, skills);
     W.Welcome.addRegimes(w, regimes);
+    W.Welcome.addStarts(w, starts);
+    W.Welcome.addCultures(w, cultures);
     w.finish(W.Welcome.endWelcome(w));
     const welcome = M.decodeWelcome(w.asUint8Array());
+    expect(welcome.starts).toEqual([
+      {
+        id: "core:start/kilns_and_copper",
+        name: "Kilns and copper",
+        description: "A few founders also know firing.",
+        techniques: [4, 9],
+        adds: ["One founder in ten also knows firing brick and tile"],
+      },
+    ]);
+    expect(welcome.cultures).toEqual([
+      {
+        id: "core:culture/households_first",
+        name: "Households first",
+        description: "Its founders tend to hold a household's say dearer.",
+        shifts: ["Its founders tend to hold autonomy dearer"],
+      },
+    ]);
     expect(welcome.goods).toEqual([
       { id: "core:good/meat", name: "Meat", purpose: "food", kcalPerKg: 1500, eaten: "cooked", toolLifeH: 0 },
       { id: "core:good/sickle", name: "Sickle", purpose: "tool", kcalPerKg: 0, eaten: "never", toolLifeH: 100 },

@@ -1992,6 +1992,8 @@ const hooks = {
           coalitions: x.coalitions,
           style: x.style,
           householdResolved: x.householdResolved,
+          foundingCulture: x.foundingCulture,
+          foundingCultureName: x.foundingCultureName,
         })) ?? [],
       fieldsRev: s.snapshot?.fieldsRev ?? 0,
       buildingsRev: s.snapshot?.buildingsRev ?? 0,

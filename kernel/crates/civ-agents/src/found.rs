@@ -43,6 +43,9 @@ pub fn content_key(id: &str) -> u64 {
 /// Keyed-randomness purpose of the skills a founder brings: its own stream, so a skill added to
 /// the content changes none of the other founding draws.
 pub const PURPOSE_SKILLS: u64 = 0x736b_696c_6c73_3031; // "skills01"
+/// Keyed-randomness purpose of the skill levels a world's start gives the founders who bring its
+/// work (brief `start-technology.md`): its own stream, so a default world's draws are as they were.
+pub const PURPOSE_START_SKILLS: u64 = 0x7374_6172_7473_6b31; // "startsk1"
 /// A family the observer sends within this of a settlement's hearth, metres, joins it; farther
 /// away it makes camp where it was placed.
 pub const SPAWN_JOIN_M: f32 = 600.0;
@@ -1077,6 +1080,7 @@ fn settle_band(
     // The band brings at least one knower of each technique its people know (ADR-0008 §1), and
     // the settlement's record begins with what they brought.
     pop.ensure_knowers(ctx.catalog, params, now, &people);
+    pop.give_start_skills(ctx.catalog, params, ctx.seed, now, &people);
     pop.note_arrivals(ctx.catalog, now, settlement, &people);
     // Its way of building as it was founded (M5b slice AR): the band's.
     pop.founding_ways.insert(
@@ -1594,6 +1598,8 @@ fn spawn_one(
             pop.forget_kin();
         }
     }
+    // The skill a world's start gives those who bring its work, as founders bring it.
+    pop.give_start_skills(ctx.catalog, params, ctx.seed, now, &people);
     // What the family brings that its settlement did not know is noted (ADR-0008 §2).
     pop.note_arrivals(ctx.catalog, now, settlement, &people);
     // One sent alone is told by whoever sent them.
@@ -1826,6 +1832,7 @@ pub(crate) mod tests {
                 try_gap_days: 7.0,
                 watch_m: 100.0,
                 record_h: 20.0,
+                start_skills: Vec::new(),
             },
             digging: crate::params::Digging {
                 h_per_m3: 8.0,

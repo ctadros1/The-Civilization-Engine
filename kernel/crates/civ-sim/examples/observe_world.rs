@@ -22,6 +22,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             band_size: 80,
             neighbours: vec![],
             neighbours_known: false,
+            start_id: String::new(),
             regime_id: String::new(),
         },
         &content,

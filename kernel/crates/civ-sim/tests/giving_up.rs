@@ -39,6 +39,7 @@ fn world_knowing(seed: u64, band: u32, neighbours: &[u32], known: bool) -> Sim {
             band_size: band,
             neighbours: neighbours.to_vec(),
             neighbours_known: known,
+            start_id: String::new(),
             regime_id: String::new(),
         },
         content(),

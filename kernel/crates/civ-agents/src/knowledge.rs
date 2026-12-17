@@ -334,6 +334,7 @@ mod tests {
             try_gap_days: 7.0,
             watch_m: 100.0,
             record_h: 20.0,
+            start_skills: Vec::new(),
         }
     }
 

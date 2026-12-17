@@ -153,6 +153,10 @@ struct RunArgs {
     /// Property regime id [default: the content's default].
     #[arg(long)]
     regime: Option<String>,
+    /// Start id: techniques founders bring besides the people profile's, for example
+    /// `core:start/kilns_and_copper` [default: none].
+    #[arg(long)]
+    start: Option<String>,
     /// Families the observer sends to the village as it is founded, in groups of up to 20.
     #[arg(long, default_value_t = 0)]
     families: u32,
@@ -320,6 +324,10 @@ struct NewArgs {
     /// Property regime id [default: the content's default].
     #[arg(long)]
     regime: Option<String>,
+    /// Start id: techniques founders bring besides the people profile's, for example
+    /// `core:start/kilns_and_copper` [default: none].
+    #[arg(long)]
+    start: Option<String>,
     /// Founding band size [default: the content's].
     #[arg(long, default_value_t = 0)]
     band: u32,
@@ -532,6 +540,7 @@ fn run_world(args: RunArgs) -> anyhow::Result<ExitCode> {
         band: args.band,
         years: args.years,
         regime: args.regime,
+        start: args.start,
         families: args.families,
         introduce: args.introduce,
     };
@@ -801,6 +810,7 @@ fn new(args: NewArgs) -> anyhow::Result<ExitCode> {
             name: args.name,
             days: args.days,
             regime: args.regime,
+            start: args.start,
             band: args.band,
             families: args.families,
             introduce: args.introduce,

@@ -54,6 +54,7 @@ fn world_of(content: &ContentRegistry, seed: u64) -> Sim {
             band_size: 0,
             neighbours: Vec::new(),
             neighbours_known: false,
+            start_id: String::new(),
             regime_id: String::new(),
         },
         content,

@@ -983,6 +983,55 @@ impl Population {
         }
     }
 
+    /// Founders who bring a technique of a skill their world's start gives a level of (brief
+    /// `start-technology.md`, 2026-12-17) bring that level: drawn between the start's two, keyed
+    /// by the person and the skill's id so that no other draw moves, and grown with age as a
+    /// founder's skills are (from age 10). Nobody else gets it, and nobody who has a level of the
+    /// skill already loses theirs. Nothing happens without a start that names a skill.
+    pub fn give_start_skills(
+        &mut self,
+        catalog: &Catalog,
+        params: &PeopleParams,
+        seed: u64,
+        now: SimTime,
+        people: &[PermanentId],
+    ) {
+        let starts = &params.knowledge.start_skills;
+        if starts.is_empty() {
+            return;
+        }
+        let grown_at = params.family.independent_age;
+        for &id in people {
+            let Some(p) = self.person_mut_by_id(id) else {
+                continue;
+            };
+            let share = ((p.age_years(now) - 10.0) / (grown_at - 10.0).max(1.0)).clamp(0.0, 1.0);
+            for &(s, [lo, hi]) in starts {
+                let brings = p.knows.iter().any(|k| {
+                    k.known
+                        && k.source == KnowSource::Founder
+                        && catalog
+                            .techniques
+                            .get(usize::from(k.technique))
+                            .is_some_and(|d| d.domain == Some(s))
+                });
+                if !brings || p.skill(s) > 0.0 {
+                    continue;
+                }
+                let key = catalog
+                    .skills
+                    .get(s)
+                    .map_or(s as u64, |d| crate::found::content_key(&d.id));
+                let mut rng =
+                    Rng64::from_key(&[seed, crate::found::PURPOSE_START_SKILLS, id.get(), key]);
+                let level = (lo + (hi - lo) * rng.next_f64()) * share;
+                if level > 0.0 {
+                    p.set_skill(s, level);
+                }
+            }
+        }
+    }
+
     /// Children brought up with their household's work (ADR-0008 §4): once a day, each member of
     /// an age to learn an `upbringing` technique at home learns it, if someone in their household
     /// knows it.

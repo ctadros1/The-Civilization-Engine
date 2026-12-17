@@ -114,6 +114,9 @@ pub struct NewWorld {
     pub neighbours_known: bool,
     /// Content id of the property regime (ADR-0007); empty means the content's default.
     pub regime_id: String,
+    /// Content id of the start: techniques founders bring besides the people profile's (brief
+    /// `start-technology.md`); empty means the profile's alone, a world as it was before starts.
+    pub start_id: String,
 }
 
 /// Who and what a world is. Fixed when the world is created.
@@ -137,6 +140,9 @@ pub struct WorldMeta {
     /// Content id of the property regime the world lives under (ADR-0007), fixed when it is
     /// created; empty for the rules every world lived by before regimes.
     pub regime_id: String,
+    /// Content id of the start the world was created with (brief `start-technology.md`), fixed
+    /// when it is created; empty for a world whose founders brought the people profile's alone.
+    pub start_id: String,
 }
 
 impl WorldMeta {
@@ -209,8 +215,25 @@ pub struct Rules {
 impl Rules {
     /// The rules of the loaded content.
     pub fn of(content: &ContentRegistry) -> Rules {
+        Rules::started(content, None)
+    }
+
+    /// The rules of the loaded content for a world created with `start` (brief
+    /// `start-technology.md`): the start's techniques follow the people profile's founders, so
+    /// every draw of the profile's is as a world without it makes, and the skill levels it gives
+    /// go to the founders who bring its work. Nothing else differs: a start is knowledge people
+    /// carry, never goods, buildings, fields or institutions.
+    pub fn started(content: &ContentRegistry, start: Option<&civ_content::StartDef>) -> Rules {
+        let mut people = content.people.params.clone();
+        if let Some(start) = start {
+            people
+                .knowledge
+                .founders
+                .extend(start.founders.iter().copied());
+            people.knowledge.start_skills.clone_from(&start.skills);
+        }
         Rules {
-            people: content.people.params.clone(),
+            people,
             land: content.land.params.clone(),
             catalog: content.catalog.clone(),
         }
@@ -277,6 +300,8 @@ pub enum SimError {
     UnknownPreset(String),
     /// The content has no property regime with this id.
     UnknownRegime(String),
+    /// The content has no start with this id (brief `start-technology.md`).
+    UnknownStart(String),
     /// A world is made with at most [`civ_agents::MAX_FOUNDING_GROUPS`] founding groups.
     TooManyGroups(usize),
     /// A founding band must have between the people profile's smallest and largest size.
@@ -301,6 +326,9 @@ impl fmt::Display for SimError {
         match self {
             SimError::UnknownPreset(id) => write!(f, "there is no world preset `{id}`"),
             SimError::UnknownRegime(id) => write!(f, "there is no property regime `{id}`"),
+            SimError::UnknownStart(id) => {
+                write!(f, "there is no start `{id}` in the loaded content")
+            }
             SimError::TooManyGroups(n) => write!(
                 f,
                 "{n} founding groups is too many (at most {})",
@@ -486,6 +514,15 @@ impl Sim {
         for &size in &request.neighbours {
             sizes.push(size_of(size)?);
         }
+        // A start the content does not have is refused before any work begins, never replaced.
+        let start = match request.start_id.as_str() {
+            "" => None,
+            id => Some(
+                content
+                    .start(id)
+                    .ok_or_else(|| SimError::UnknownStart(id.to_owned()))?,
+            ),
+        };
         let generate = GenerateRequest {
             seed: request.seed,
             width_cells: request.size_cells,
@@ -531,13 +568,14 @@ impl Sim {
                 .map(|(name, value)| (name.to_owned(), value))
                 .collect(),
             regime_id,
+            start_id: start.map(|s| s.id.clone()).unwrap_or_default(),
         };
         let tiebreak_seed = civ_core::rng::key(&[
             request.seed,
             u64::from_le_bytes(world_id[..8].try_into().unwrap_or([0; 8])),
         ]);
         let scheduler = Scheduler::new(DEFAULT_WORLD_START, tiebreak_seed);
-        let rules = Arc::new(Rules::of(content));
+        let rules = Arc::new(Rules::started(content, start));
         progress(Progress {
             stage: "Growing wild plants",
             fraction: 1.0,

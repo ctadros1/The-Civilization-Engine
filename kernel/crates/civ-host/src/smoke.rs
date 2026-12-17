@@ -1747,6 +1747,7 @@ fn run_one(
         band_size: 0,
         neighbours: Vec::new(),
         neighbours_known: false,
+        start_id: String::new(),
         regime_id: regime.0,
     };
     let created = match options.identity {

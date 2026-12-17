@@ -102,6 +102,7 @@ fn fixture() -> &'static Fixture {
                 band_size: 0,
                 neighbours: Vec::new(),
                 neighbours_known: false,
+                start_id: String::new(),
                 regime_id: String::new(),
             },
             content(),
@@ -278,6 +279,7 @@ fn a_loaded_map_equals_a_regenerated_one() {
             band_size: 0,
             neighbours: Vec::new(),
             neighbours_known: false,
+            start_id: String::new(),
             regime_id: String::new(),
         },
         content(),
@@ -1321,6 +1323,7 @@ fn worn_ground_and_its_trails_survive_a_save_and_load() {
             band_size: 0,
             neighbours: Vec::new(),
             neighbours_known: false,
+            start_id: String::new(),
             regime_id: String::new(),
         },
         content(),
@@ -1912,6 +1915,7 @@ fn unknown_presets_are_refused() {
             band_size: 0,
             neighbours: Vec::new(),
             neighbours_known: false,
+            start_id: String::new(),
             regime_id: String::new(),
         },
         content(),
@@ -3419,9 +3423,10 @@ fn slice_q_saves_load_with_each_household_s_taste_drawn_as_its_band_s() {
 fn every_schema_since_171_loads_with_the_current_sections() {
     // Schemas 171 onward share one people-and-land decoder (each added a field read wherever
     // saved): a save of any of them loads. Schema 179 once had no arm, so saves made between the
-    // first lamp lit and ways' track would not load. This build has no schemas 223 and 224
-    // (claimed by work not in it, 2026-12-16; it writes 226): a save of one is refused, as is a
-    // save of any schema past the one it writes.
+    // first lamp lit and ways' track would not load. This build has no schemas 223, 224 and 227
+    // to 229 (claimed by work not in it, 2026-12-16 and 2026-12-17; it writes 230, the start a
+    // world was created with): a save of one is refused, as is a save of any schema past the one
+    // it writes.
     let sim = load_first();
     let sections = persist::encode_sections(&sim);
     for version in persist::SCHEMA_V171..=SAVE_SCHEMA_VERSION {
@@ -3466,6 +3471,7 @@ fn a_visited_household_resolved_settlement() -> (Sim, civ_core::PermanentId, civ
             band_size: 30,
             neighbours: vec![30],
             neighbours_known: true,
+            start_id: String::new(),
             regime_id: String::new(),
         },
         content(),

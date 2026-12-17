@@ -50,6 +50,7 @@ fn world() -> Sim {
             band_size: 0,
             neighbours: Vec::new(),
             neighbours_known: false,
+            start_id: String::new(),
             regime_id: String::new(),
         },
         content(),

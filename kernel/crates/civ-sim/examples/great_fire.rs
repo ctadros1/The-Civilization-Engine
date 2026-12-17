@@ -234,6 +234,7 @@ fn one(content: &civ_content::ContentRegistry, seed: u64) -> Result<(Sim, String
             band_size: 100,
             neighbours: Vec::new(),
             neighbours_known: false,
+            start_id: String::new(),
             regime_id: String::new(),
         },
         content,

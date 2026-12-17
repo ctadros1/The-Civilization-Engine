@@ -174,6 +174,7 @@ fn main() {
                 band_size: a.people,
                 neighbours: vec![a.people; a.groups.saturating_sub(1) as usize],
                 neighbours_known: a.known,
+                start_id: String::new(),
                 regime_id: a.regime.clone(),
             },
             &content,

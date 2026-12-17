@@ -35,6 +35,7 @@ fn create(seed: u64, regime: &str) -> Result<Sim, SimError> {
             band_size: 0,
             neighbours: Vec::new(),
             neighbours_known: false,
+            start_id: String::new(),
             regime_id: regime.to_owned(),
         },
         content(),

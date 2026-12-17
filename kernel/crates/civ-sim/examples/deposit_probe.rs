@@ -106,6 +106,7 @@ fn run(seed: u64, people: u32, days: i64) -> Result<(), String> {
             band_size: people,
             neighbours: vec![people],
             neighbours_known: true,
+            start_id: String::new(),
             regime_id: String::new(),
         },
         &content,

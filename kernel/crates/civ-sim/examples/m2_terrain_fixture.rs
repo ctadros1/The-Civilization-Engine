@@ -20,6 +20,7 @@ fn main() -> Result<(), String> {
             band_size: 32,
             neighbours: vec![],
             neighbours_known: true,
+            start_id: String::new(),
             regime_id: String::new(),
         },
         &content,

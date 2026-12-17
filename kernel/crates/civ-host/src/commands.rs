@@ -76,6 +76,8 @@ pub struct NewOptions {
     pub days: u32,
     /// Property regime id; the content's default when absent.
     pub regime: Option<String>,
+    /// Start id: techniques founders bring besides the people profile's; none when absent.
+    pub start: Option<String>,
     /// Founding band size (0: the content's default).
     pub band: u32,
     /// Families the observer sends to the village as it is founded.
@@ -136,6 +138,7 @@ pub fn new_world(
         band_size: options.band,
         neighbours: options.neighbours.clone(),
         neighbours_known: options.neighbours_known,
+        start_id: options.start.clone().unwrap_or_default(),
         regime_id: options.regime.clone().unwrap_or_default(),
     };
     let mut sim = match options.identity {

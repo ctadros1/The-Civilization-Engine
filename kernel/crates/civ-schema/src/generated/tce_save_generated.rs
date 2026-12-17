@@ -29417,6 +29417,7 @@ impl<'a> Meta<'a> {
   pub const VT_EVAPOTRANSPIRATION_MM_PER_YR: ::flatbuffers::VOffsetT = 26;
   pub const VT_LAKE_EVAPORATION_MM_PER_YR: ::flatbuffers::VOffsetT = 28;
   pub const VT_REGIME_ID: ::flatbuffers::VOffsetT = 30;
+  pub const VT_START_ID: ::flatbuffers::VOffsetT = 32;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -29430,6 +29431,7 @@ impl<'a> Meta<'a> {
     let mut builder = MetaBuilder::new(_fbb);
     builder.add_created_unix_ms(args.created_unix_ms);
     builder.add_seed(args.seed);
+    if let Some(x) = args.start_id { builder.add_start_id(x); }
     if let Some(x) = args.regime_id { builder.add_regime_id(x); }
     builder.add_lake_evaporation_mm_per_yr(args.lake_evaporation_mm_per_yr);
     builder.add_evapotranspiration_mm_per_yr(args.evapotranspiration_mm_per_yr);
@@ -29544,6 +29546,13 @@ impl<'a> Meta<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(Meta::VT_REGIME_ID, None)}
   }
+  #[inline]
+  pub fn start_id(&self) -> Option<&'a str> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(Meta::VT_START_ID, None)}
+  }
 }
 
 impl ::flatbuffers::Verifiable for Meta<'_> {
@@ -29566,6 +29575,7 @@ impl ::flatbuffers::Verifiable for Meta<'_> {
      .visit_field::<f32>("evapotranspiration_mm_per_yr", Self::VT_EVAPOTRANSPIRATION_MM_PER_YR, false)?
      .visit_field::<f32>("lake_evaporation_mm_per_yr", Self::VT_LAKE_EVAPORATION_MM_PER_YR, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("regime_id", Self::VT_REGIME_ID, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("start_id", Self::VT_START_ID, false)?
      .finish();
     Ok(())
   }
@@ -29585,6 +29595,7 @@ pub struct MetaArgs<'a> {
     pub evapotranspiration_mm_per_yr: f32,
     pub lake_evaporation_mm_per_yr: f32,
     pub regime_id: Option<::flatbuffers::WIPOffset<&'a str>>,
+    pub start_id: Option<::flatbuffers::WIPOffset<&'a str>>,
 }
 impl<'a> Default for MetaArgs<'a> {
   #[inline]
@@ -29604,6 +29615,7 @@ impl<'a> Default for MetaArgs<'a> {
       evapotranspiration_mm_per_yr: 0.0,
       lake_evaporation_mm_per_yr: 0.0,
       regime_id: None,
+      start_id: None,
     }
   }
 }
@@ -29670,6 +29682,10 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> MetaBuilder<'a, 'b, A> {
     self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(Meta::VT_REGIME_ID, regime_id);
   }
   #[inline]
+  pub fn add_start_id(&mut self, start_id: ::flatbuffers::WIPOffset<&'b  str>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(Meta::VT_START_ID, start_id);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> MetaBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     MetaBuilder {
@@ -29701,6 +29717,7 @@ impl ::core::fmt::Debug for Meta<'_> {
       ds.field("evapotranspiration_mm_per_yr", &self.evapotranspiration_mm_per_yr());
       ds.field("lake_evaporation_mm_per_yr", &self.lake_evaporation_mm_per_yr());
       ds.field("regime_id", &self.regime_id());
+      ds.field("start_id", &self.start_id());
       ds.finish()
   }
 }

@@ -39,6 +39,7 @@ fn world(seed: u64, band: u32) -> Sim {
             band_size: band,
             neighbours: Vec::new(),
             neighbours_known: false,
+            start_id: String::new(),
             regime_id: String::new(),
         },
         content(),

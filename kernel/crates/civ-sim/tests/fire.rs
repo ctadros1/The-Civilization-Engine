@@ -39,6 +39,7 @@ fn world_spec(seed: u64) -> NewWorld {
         band_size: 0,
         neighbours: Vec::new(),
         neighbours_known: false,
+        start_id: String::new(),
         regime_id: String::new(),
     }
 }

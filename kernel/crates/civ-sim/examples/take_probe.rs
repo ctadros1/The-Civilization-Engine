@@ -64,6 +64,7 @@ fn run(seed: u64, preset: &str, band: u32) -> Result<(), String> {
             band_size: band,
             neighbours: vec![band, band],
             neighbours_known: true,
+            start_id: String::new(),
             regime_id: String::new(),
         },
         &content,

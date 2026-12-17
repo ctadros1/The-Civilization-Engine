@@ -2544,6 +2544,10 @@ pub struct KnowledgeParams {
     /// Hours of writing that make a record of a technique (M10c slice EC; content API 182;
     /// research 07-09 §2.2: 20-90 worker-minutes a complex document, a technique many).
     pub record_h: f64,
+    /// The skill levels a world's start gives (brief `start-technology.md`; 2026-12-17):
+    /// `(skill index, [from, to])`, a level drawn for each grown founder who brings a technique
+    /// of that skill. Empty unless the world was created with a start that names one.
+    pub start_skills: Vec<(usize, [f64; 2])>,
 }
 
 /// [`interpolate`] in a table of `len` rows read through `row`, nothing gathered: the same

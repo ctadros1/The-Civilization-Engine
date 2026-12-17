@@ -76,7 +76,7 @@ id = "core"
 name = "Core"
 version = "0.1.0"
 content_schema = 1
-kernel_content_api = 243
+kernel_content_api = 244
 "#;
 
 /// Writes a pack named `core` containing exactly the given files and loads it.
@@ -4624,4 +4624,120 @@ fn the_core_carries_sheaves_home_and_bounds_the_loading() {
         "{:?}",
         report.diagnostics
     );
+}
+
+#[test]
+fn a_start_adds_techniques_and_the_validator_refuses_what_it_may_not_give() {
+    // Content API 244 (the owner's decisions of 2026-12-10, item 10; brief
+    // `docs/briefs/start-technology.md`): the core start compiles, its techniques and skill by
+    // index.
+    let preset = real_preset();
+    let start = real("start/kilns_and_copper.toml");
+    let content = registry(load_fixture(&[
+        ("worldgen/river_valley.toml", &preset),
+        ("start/kilns_and_copper.toml", &start),
+    ]));
+    let def = content
+        .start("core:start/kilns_and_copper")
+        .expect("the core start");
+    let technique = |id: &str| content.catalog.technique_index(id).expect(id);
+    assert_eq!(
+        def.founders,
+        vec![
+            (technique("core:technique/firing"), 0.1),
+            (technique("core:technique/charcoal_burning"), 0.1),
+            (technique("core:technique/copper_smelting"), 0.1),
+            (technique("core:technique/jointed_frame"), 0.1),
+        ]
+    );
+    let smithing = content
+        .catalog
+        .skill_index("core:skill/smithing")
+        .expect("smithing");
+    assert_eq!(def.skills, vec![(smithing, [0.2, 0.6])]);
+    // A start is not needed: content without one has none, and the people profile is unchanged.
+    let without = registry(load_fixture(&[("worldgen/river_valley.toml", &preset)]));
+    assert!(without.starts.is_empty());
+    assert_eq!(without.people, content.people);
+
+    for (body, code, needle) in [
+        (
+            start.replace("core:technique/firing", "core:technique/mystery"),
+            "E2006",
+            "`founders` refers to `core:technique/mystery`",
+        ),
+        (
+            start.replace("core:skill/smithing", "core:skill/juggling"),
+            "E2006",
+            "`skills` refers to `core:skill/juggling`",
+        ),
+        (
+            start.replace("core:technique/firing", "core:technique/pottery"),
+            "E3001",
+            "the people profile already gives founders it",
+        ),
+        (
+            start.replace("core:technique/firing", "core:technique/jointed_frame"),
+            "E3001",
+            "it is named twice",
+        ),
+        (
+            start.replace(
+                "core:technique/copper_smelting\", share = 0.1",
+                "core:technique/copper_smelting\", share = 1.5",
+            ),
+            "E3001",
+            "must be above 0 and at most 1",
+        ),
+        (
+            start.replace(
+                "core:technique/copper_smelting\", share = 0.1",
+                "core:technique/copper_smelting\", share = 0.0",
+            ),
+            "E3001",
+            "must be above 0 and at most 1",
+        ),
+        (
+            start.replace("[0.2, 0.6]", "[0.6, 1.2]"),
+            "E3001",
+            "founder level of `core:skill/smithing`",
+        ),
+        (
+            start.replace("core:skill/smithing", "core:skill/pottery"),
+            "E3001",
+            "already bring a level of it",
+        ),
+        (
+            start.replace(
+                "  { technique = \"core:technique/copper_smelting\", share = 0.1 },\n",
+                "",
+            ),
+            "E3001",
+            "none of the start's techniques is its work",
+        ),
+        (
+            start.replace("kind = \"start\"", "kind = \"start\"\ngoods = []"),
+            "E1001",
+            "goods",
+        ),
+    ] {
+        assert_ne!(body, start, "the fixture for {needle} changes the start");
+        let report = load_fixture(&[
+            ("worldgen/river_valley.toml", &preset),
+            ("start/kilns_and_copper.toml", &body),
+        ]);
+        assert!(report.registry.is_none(), "{needle} is refused");
+        assert!(
+            report
+                .diagnostics
+                .iter()
+                .any(|d| d.code == code && d.message.contains(needle)),
+            "{code} {needle}: {:#?}",
+            report
+                .diagnostics
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+        );
+    }
 }

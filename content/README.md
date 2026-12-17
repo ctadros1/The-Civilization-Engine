@@ -2355,3 +2355,25 @@ grain an hour of carrying and threshing brings in. Sheaves at the field lose the
 since reaping (the grace a standing crop has before a quarter is lost); those carried home lose
 nothing. The core's value: 2 minutes (no report gives it; it keeps a field beside the home from
 carrying for nothing).
+
+### `start`
+
+Content API 244 (the owner's decisions of 2026-12-10, item 10; `docs/briefs/start-technology.md`
+option (a), built as a candidate held until measured; ADR-0008 §1 as amended) adds the kind
+`start`: techniques a world's founders bring besides the people profile's, chosen when the world
+is created. None chosen is the world as it was. A start is knowledge people carry, never an era:
+it gives no goods, buildings, fields or institutions and gates nothing.
+
+| Field | Meaning |
+|---|---|
+| `name`, `description` | What the start is called, and what it adds. |
+| `founders` | `[{ technique, share }]`: as the people profile's `[knowledge] founders`, the share (above 0, at most 1) of founders old enough for each technique's work who know it. Each draw follows the profile's, so every founder knows what the same seed's world without a start gives them. A band brings at least one knower of each; households bring the movable tools the known work needs (no fixed ones: a kiln or furnace is built when worth it). The technique must gate work, and must not be one the profile already gives. |
+| `skills` | Optional `[{ skill, founder_level }]`: a founder who brings one of the start's techniques of that skill brings a level drawn between the two, as `founder_level` is drawn (from age 10). The skill must be one the profile's founders bring no level of (`founder_level = [0.0, 0.0]`), and the domain of one of the start's techniques. |
+
+The validator refuses an unknown technique or skill (E2006), and a technique the profile gives,
+one that gates no work, a share or range out of bounds, a skill founders already bring, or a skill
+none of the start's techniques is the work of (E3001). A save records its world's start (schema
+230), and one whose start the loaded content lacks is refused, never loaded with the profile's
+founders in its place. The core pack has one, `core:start/kilns_and_copper`: firing, charcoal
+burning, copper smelting and jointed framing, one founder in ten each, and smithing `[0.2, 0.6]`
+for those who smelt (authoring priors).

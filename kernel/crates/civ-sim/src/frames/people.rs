@@ -224,6 +224,10 @@ pub fn settlement_briefs<'a>(
                 .map(|w| fbb.create_string(w))
                 .collect();
             let coalitions = fbb.create_vector(&coalitions);
+            // The culture its founding group was created under (wire 1.123), if any.
+            let culture = sim.founding_culture(s.id);
+            let founding_culture = culture.map(|(id, _)| fbb.create_string(id));
+            let founding_culture_name = culture.map(|(_, name)| fbb.create_string(name));
             wire::SettlementBrief::create(
                 fbb,
                 &wire::SettlementBriefArgs {
@@ -243,6 +247,8 @@ pub fn settlement_briefs<'a>(
                     style: Some(style),
                     household_resolved: sim.household_resolved().contains(&s.id)
                         && !sim.people().held_detailed().contains(&s.id),
+                    founding_culture,
+                    founding_culture_name,
                 },
             )
         })

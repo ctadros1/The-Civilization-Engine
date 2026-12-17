@@ -66,6 +66,19 @@ fn smithing(sim: &Sim) -> usize {
         .expect("smithing")
 }
 
+/// The start the observer is told the world was created with (wire 1.123): its id and name.
+fn told(sim: &Sim) -> (String, String) {
+    use civ_schema::flatbuffers::{self, FlatBufferBuilder};
+    let mut fbb = FlatBufferBuilder::new();
+    let world = civ_sim::frames::world_info(&mut fbb, sim);
+    fbb.finish(world, None);
+    let w = flatbuffers::root::<civ_schema::wire::WorldInfo>(fbb.finished_data()).expect("decodes");
+    (
+        w.start_id().unwrap_or_default().to_owned(),
+        w.start_name().unwrap_or_default().to_owned(),
+    )
+}
+
 /// Each settlement's residents, by settlement.
 fn residents(sim: &Sim) -> Vec<(PermanentId, Vec<PermanentId>)> {
     let mut out: Vec<(PermanentId, Vec<PermanentId>)> = Vec::new();
@@ -120,6 +133,9 @@ fn a_world_without_a_start_is_as_it_was() {
     let loaded = persist::load(&saved.path, c).expect("loads");
     assert!(loaded.meta().start_id.is_empty());
     assert_eq!(loaded.rules().people, c.people.params);
+    // The observer is told of no start, before and after the save (wire 1.123).
+    assert_eq!(told(&sim), (String::new(), String::new()));
+    assert_eq!(told(&loaded), (String::new(), String::new()));
 }
 
 #[test]
@@ -298,6 +314,11 @@ fn a_save_keeps_its_start_and_one_whose_start_is_missing_is_refused() {
     let from_227 = persist::load(&path, content()).expect("a 227 save loads");
     assert_eq!(from_227.meta().start_id, START);
     assert_eq!(from_227.rules().people, sim.rules().people);
+    // The observer is told the start by id and name, as made and as loaded (wire 1.123).
+    let named = (START.to_owned(), "Kilns and copper".to_owned());
+    assert_eq!(told(&sim), named);
+    assert_eq!(told(&loaded), named);
+    assert_eq!(told(&from_227), named);
 
     // Families the observer sends after loading draw the same set, as people of the wider world.
     let before: Vec<PermanentId> = loaded.people().people.iter().map(|(_, p)| p.id).collect();

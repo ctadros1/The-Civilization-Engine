@@ -56,6 +56,36 @@ fn world(cultures: &[&str]) -> Sim {
     sim
 }
 
+/// Each settlement as the observer is told of it (wire 1.123): its id, and the culture its founding
+/// group was created under by id and name, empty for none.
+fn founded_by(sim: &Sim) -> Vec<(u64, String, String)> {
+    use civ_schema::flatbuffers::{self, FlatBufferBuilder};
+    use civ_schema::wire;
+    let mut fbb = FlatBufferBuilder::new();
+    let settlements = civ_sim::frames::people::settlement_briefs(&mut fbb, sim);
+    let snapshot = wire::Snapshot::create(
+        &mut fbb,
+        &wire::SnapshotArgs {
+            settlements: Some(settlements),
+            ..Default::default()
+        },
+    );
+    fbb.finish(snapshot, None);
+    let decoded = flatbuffers::root::<wire::Snapshot>(fbb.finished_data()).expect("decodes");
+    decoded
+        .settlements()
+        .expect("settlements")
+        .iter()
+        .map(|s| {
+            (
+                s.id(),
+                s.founding_culture().unwrap_or_default().to_owned(),
+                s.founding_culture_name().unwrap_or_default().to_owned(),
+            )
+        })
+        .collect()
+}
+
 /// The sections of what people hold of values, norms and ideologies.
 const HOLDINGS: &[commons_persist::SectionTag] = &[
     agents::SECTION_VALUES,
@@ -386,6 +416,22 @@ fn a_save_keeps_its_cultures_and_one_whose_culture_is_missing_is_refused() {
     assert_eq!(loaded.meta().cultures, sim.meta().cultures);
     assert_eq!(loaded.meta().cultures.len(), 1);
     assert!(loaded.people().founding_priors.is_empty());
+    // The observer is told which settlement's founding group was created under it, by id and
+    // name, after the prior is let go and after loading (wire 1.123); the other, of none.
+    let second = sim.meta().cultures[0].0.get();
+    let told = founded_by(&sim);
+    assert_eq!(told.len(), 2, "{told:?}");
+    for (id, culture, name) in &told {
+        if *id == second {
+            assert_eq!(
+                (culture.as_str(), name.as_str()),
+                (CULTURE, "Households first")
+            );
+        } else {
+            assert!(culture.is_empty() && name.is_empty(), "{told:?}");
+        }
+    }
+    assert_eq!(founded_by(&loaded), told);
     for (a, b) in persist::encode_sections(&sim)
         .iter()
         .zip(&persist::encode_sections(&loaded))
@@ -421,6 +467,11 @@ fn a_save_keeps_its_cultures_and_one_whose_culture_is_missing_is_refused() {
     let mut plain = world(&[]);
     let saved = persist::save(&mut plain, &saves, SaveKind::Manual, "plain").expect("saves");
     assert!(persist::load(&saved.path, &lacking).is_ok());
+    assert!(
+        founded_by(&plain)
+            .iter()
+            .all(|(_, culture, name)| culture.is_empty() && name.is_empty())
+    );
 }
 
 #[test]

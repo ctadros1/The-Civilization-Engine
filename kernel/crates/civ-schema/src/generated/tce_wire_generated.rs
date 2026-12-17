@@ -5694,6 +5694,317 @@ impl ::core::fmt::Debug for RegimeInfo<'_> {
       ds.finish()
   }
 }
+pub enum StartInfoOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+pub struct StartInfo<'a> {
+  pub _tab: ::flatbuffers::Table<'a>,
+}
+
+impl<'a> ::flatbuffers::Follow<'a> for StartInfo<'a> {
+  type Inner = StartInfo<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+  }
+}
+
+impl<'a> StartInfo<'a> {
+  pub const VT_ID: ::flatbuffers::VOffsetT = 4;
+  pub const VT_NAME: ::flatbuffers::VOffsetT = 6;
+  pub const VT_DESCRIPTION: ::flatbuffers::VOffsetT = 8;
+  pub const VT_TECHNIQUES: ::flatbuffers::VOffsetT = 10;
+  pub const VT_ADDS: ::flatbuffers::VOffsetT = 12;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+    StartInfo { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args StartInfoArgs<'args>
+  ) -> ::flatbuffers::WIPOffset<StartInfo<'bldr>> {
+    let mut builder = StartInfoBuilder::new(_fbb);
+    if let Some(x) = args.adds { builder.add_adds(x); }
+    if let Some(x) = args.techniques { builder.add_techniques(x); }
+    if let Some(x) = args.description { builder.add_description(x); }
+    if let Some(x) = args.name { builder.add_name(x); }
+    if let Some(x) = args.id { builder.add_id(x); }
+    builder.finish()
+  }
+
+
+  #[inline]
+  pub fn id(&self) -> Option<&'a str> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(StartInfo::VT_ID, None)}
+  }
+  #[inline]
+  pub fn name(&self) -> Option<&'a str> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(StartInfo::VT_NAME, None)}
+  }
+  #[inline]
+  pub fn description(&self) -> Option<&'a str> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(StartInfo::VT_DESCRIPTION, None)}
+  }
+  #[inline]
+  pub fn techniques(&self) -> Option<::flatbuffers::Vector<'a, u16>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, u16>>>(StartInfo::VT_TECHNIQUES, None)}
+  }
+  #[inline]
+  pub fn adds(&self) -> Option<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<&'a str>>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<&'a str>>>>(StartInfo::VT_ADDS, None)}
+  }
+}
+
+impl ::flatbuffers::Verifiable for StartInfo<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.visit_table(pos)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("id", Self::VT_ID, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("name", Self::VT_NAME, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("description", Self::VT_DESCRIPTION, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, u16>>>("techniques", Self::VT_TECHNIQUES, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<&'_ str>>>>("adds", Self::VT_ADDS, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct StartInfoArgs<'a> {
+    pub id: Option<::flatbuffers::WIPOffset<&'a str>>,
+    pub name: Option<::flatbuffers::WIPOffset<&'a str>>,
+    pub description: Option<::flatbuffers::WIPOffset<&'a str>>,
+    pub techniques: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, u16>>>,
+    pub adds: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<&'a str>>>>,
+}
+impl<'a> Default for StartInfoArgs<'a> {
+  #[inline]
+  fn default() -> Self {
+    StartInfoArgs {
+      id: None,
+      name: None,
+      description: None,
+      techniques: None,
+      adds: None,
+    }
+  }
+}
+
+pub struct StartInfoBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> StartInfoBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_id(&mut self, id: ::flatbuffers::WIPOffset<&'b  str>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(StartInfo::VT_ID, id);
+  }
+  #[inline]
+  pub fn add_name(&mut self, name: ::flatbuffers::WIPOffset<&'b  str>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(StartInfo::VT_NAME, name);
+  }
+  #[inline]
+  pub fn add_description(&mut self, description: ::flatbuffers::WIPOffset<&'b  str>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(StartInfo::VT_DESCRIPTION, description);
+  }
+  #[inline]
+  pub fn add_techniques(&mut self, techniques: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , u16>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(StartInfo::VT_TECHNIQUES, techniques);
+  }
+  #[inline]
+  pub fn add_adds(&mut self, adds: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , ::flatbuffers::ForwardsUOffset<&'b  str>>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(StartInfo::VT_ADDS, adds);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> StartInfoBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    StartInfoBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> ::flatbuffers::WIPOffset<StartInfo<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    ::flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl ::core::fmt::Debug for StartInfo<'_> {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    let mut ds = f.debug_struct("StartInfo");
+      ds.field("id", &self.id());
+      ds.field("name", &self.name());
+      ds.field("description", &self.description());
+      ds.field("techniques", &self.techniques());
+      ds.field("adds", &self.adds());
+      ds.finish()
+  }
+}
+pub enum CultureInfoOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+pub struct CultureInfo<'a> {
+  pub _tab: ::flatbuffers::Table<'a>,
+}
+
+impl<'a> ::flatbuffers::Follow<'a> for CultureInfo<'a> {
+  type Inner = CultureInfo<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+  }
+}
+
+impl<'a> CultureInfo<'a> {
+  pub const VT_ID: ::flatbuffers::VOffsetT = 4;
+  pub const VT_NAME: ::flatbuffers::VOffsetT = 6;
+  pub const VT_DESCRIPTION: ::flatbuffers::VOffsetT = 8;
+  pub const VT_SHIFTS: ::flatbuffers::VOffsetT = 10;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+    CultureInfo { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args CultureInfoArgs<'args>
+  ) -> ::flatbuffers::WIPOffset<CultureInfo<'bldr>> {
+    let mut builder = CultureInfoBuilder::new(_fbb);
+    if let Some(x) = args.shifts { builder.add_shifts(x); }
+    if let Some(x) = args.description { builder.add_description(x); }
+    if let Some(x) = args.name { builder.add_name(x); }
+    if let Some(x) = args.id { builder.add_id(x); }
+    builder.finish()
+  }
+
+
+  #[inline]
+  pub fn id(&self) -> Option<&'a str> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(CultureInfo::VT_ID, None)}
+  }
+  #[inline]
+  pub fn name(&self) -> Option<&'a str> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(CultureInfo::VT_NAME, None)}
+  }
+  #[inline]
+  pub fn description(&self) -> Option<&'a str> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(CultureInfo::VT_DESCRIPTION, None)}
+  }
+  #[inline]
+  pub fn shifts(&self) -> Option<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<&'a str>>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<&'a str>>>>(CultureInfo::VT_SHIFTS, None)}
+  }
+}
+
+impl ::flatbuffers::Verifiable for CultureInfo<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.visit_table(pos)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("id", Self::VT_ID, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("name", Self::VT_NAME, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("description", Self::VT_DESCRIPTION, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<&'_ str>>>>("shifts", Self::VT_SHIFTS, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct CultureInfoArgs<'a> {
+    pub id: Option<::flatbuffers::WIPOffset<&'a str>>,
+    pub name: Option<::flatbuffers::WIPOffset<&'a str>>,
+    pub description: Option<::flatbuffers::WIPOffset<&'a str>>,
+    pub shifts: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<&'a str>>>>,
+}
+impl<'a> Default for CultureInfoArgs<'a> {
+  #[inline]
+  fn default() -> Self {
+    CultureInfoArgs {
+      id: None,
+      name: None,
+      description: None,
+      shifts: None,
+    }
+  }
+}
+
+pub struct CultureInfoBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> CultureInfoBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_id(&mut self, id: ::flatbuffers::WIPOffset<&'b  str>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(CultureInfo::VT_ID, id);
+  }
+  #[inline]
+  pub fn add_name(&mut self, name: ::flatbuffers::WIPOffset<&'b  str>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(CultureInfo::VT_NAME, name);
+  }
+  #[inline]
+  pub fn add_description(&mut self, description: ::flatbuffers::WIPOffset<&'b  str>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(CultureInfo::VT_DESCRIPTION, description);
+  }
+  #[inline]
+  pub fn add_shifts(&mut self, shifts: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , ::flatbuffers::ForwardsUOffset<&'b  str>>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(CultureInfo::VT_SHIFTS, shifts);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> CultureInfoBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    CultureInfoBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> ::flatbuffers::WIPOffset<CultureInfo<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    ::flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl ::core::fmt::Debug for CultureInfo<'_> {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    let mut ds = f.debug_struct("CultureInfo");
+      ds.field("id", &self.id());
+      ds.field("name", &self.name());
+      ds.field("description", &self.description());
+      ds.field("shifts", &self.shifts());
+      ds.finish()
+  }
+}
 pub enum WelcomeOffset {}
 #[derive(Copy, Clone, PartialEq)]
 
@@ -5732,6 +6043,8 @@ impl<'a> Welcome<'a> {
   pub const VT_ACCELERATED_MULTIPLIERS: ::flatbuffers::VOffsetT = 42;
   pub const VT_IDEOLOGIES: ::flatbuffers::VOffsetT = 44;
   pub const VT_DISEASES: ::flatbuffers::VOffsetT = 46;
+  pub const VT_STARTS: ::flatbuffers::VOffsetT = 48;
+  pub const VT_CULTURES: ::flatbuffers::VOffsetT = 50;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -5743,6 +6056,8 @@ impl<'a> Welcome<'a> {
     args: &'args WelcomeArgs<'args>
   ) -> ::flatbuffers::WIPOffset<Welcome<'bldr>> {
     let mut builder = WelcomeBuilder::new(_fbb);
+    if let Some(x) = args.cultures { builder.add_cultures(x); }
+    if let Some(x) = args.starts { builder.add_starts(x); }
     if let Some(x) = args.diseases { builder.add_diseases(x); }
     if let Some(x) = args.ideologies { builder.add_ideologies(x); }
     if let Some(x) = args.accelerated_multipliers { builder.add_accelerated_multipliers(x); }
@@ -5923,6 +6238,20 @@ impl<'a> Welcome<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<DiseaseInfo>>>>(Welcome::VT_DISEASES, None)}
   }
+  #[inline]
+  pub fn starts(&self) -> Option<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<StartInfo<'a>>>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<StartInfo>>>>(Welcome::VT_STARTS, None)}
+  }
+  #[inline]
+  pub fn cultures(&self) -> Option<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<CultureInfo<'a>>>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<CultureInfo>>>>(Welcome::VT_CULTURES, None)}
+  }
 }
 
 impl ::flatbuffers::Verifiable for Welcome<'_> {
@@ -5953,6 +6282,8 @@ impl ::flatbuffers::Verifiable for Welcome<'_> {
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, f32>>>("accelerated_multipliers", Self::VT_ACCELERATED_MULTIPLIERS, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<IdeologyInfo>>>>("ideologies", Self::VT_IDEOLOGIES, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<DiseaseInfo>>>>("diseases", Self::VT_DISEASES, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<StartInfo>>>>("starts", Self::VT_STARTS, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<CultureInfo>>>>("cultures", Self::VT_CULTURES, false)?
      .finish();
     Ok(())
   }
@@ -5980,6 +6311,8 @@ pub struct WelcomeArgs<'a> {
     pub accelerated_multipliers: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, f32>>>,
     pub ideologies: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<IdeologyInfo<'a>>>>>,
     pub diseases: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<DiseaseInfo<'a>>>>>,
+    pub starts: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<StartInfo<'a>>>>>,
+    pub cultures: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<CultureInfo<'a>>>>>,
 }
 impl<'a> Default for WelcomeArgs<'a> {
   #[inline]
@@ -6007,6 +6340,8 @@ impl<'a> Default for WelcomeArgs<'a> {
       accelerated_multipliers: None,
       ideologies: None,
       diseases: None,
+      starts: None,
+      cultures: None,
     }
   }
 }
@@ -6105,6 +6440,14 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> WelcomeBuilder<'a, 'b, A> {
     self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(Welcome::VT_DISEASES, diseases);
   }
   #[inline]
+  pub fn add_starts(&mut self, starts: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , ::flatbuffers::ForwardsUOffset<StartInfo<'b >>>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(Welcome::VT_STARTS, starts);
+  }
+  #[inline]
+  pub fn add_cultures(&mut self, cultures: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , ::flatbuffers::ForwardsUOffset<CultureInfo<'b >>>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(Welcome::VT_CULTURES, cultures);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> WelcomeBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     WelcomeBuilder {
@@ -6144,6 +6487,8 @@ impl ::core::fmt::Debug for Welcome<'_> {
       ds.field("accelerated_multipliers", &self.accelerated_multipliers());
       ds.field("ideologies", &self.ideologies());
       ds.field("diseases", &self.diseases());
+      ds.field("starts", &self.starts());
+      ds.field("cultures", &self.cultures());
       ds.finish()
   }
 }
@@ -6854,6 +7199,8 @@ impl<'a> WorldInfo<'a> {
   pub const VT_CREATED_UNIX_MS: ::flatbuffers::VOffsetT = 44;
   pub const VT_REGIME_ID: ::flatbuffers::VOffsetT = 46;
   pub const VT_REGIME_NAME: ::flatbuffers::VOffsetT = 48;
+  pub const VT_START_ID: ::flatbuffers::VOffsetT = 50;
+  pub const VT_START_NAME: ::flatbuffers::VOffsetT = 52;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -6868,6 +7215,8 @@ impl<'a> WorldInfo<'a> {
     builder.add_created_unix_ms(args.created_unix_ms);
     builder.add_generation(args.generation);
     builder.add_seed(args.seed);
+    if let Some(x) = args.start_name { builder.add_start_name(x); }
+    if let Some(x) = args.start_id { builder.add_start_id(x); }
     if let Some(x) = args.regime_name { builder.add_regime_name(x); }
     if let Some(x) = args.regime_id { builder.add_regime_id(x); }
     builder.add_ocean_fraction(args.ocean_fraction);
@@ -7053,6 +7402,20 @@ impl<'a> WorldInfo<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(WorldInfo::VT_REGIME_NAME, None)}
   }
+  #[inline]
+  pub fn start_id(&self) -> Option<&'a str> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(WorldInfo::VT_START_ID, None)}
+  }
+  #[inline]
+  pub fn start_name(&self) -> Option<&'a str> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(WorldInfo::VT_START_NAME, None)}
+  }
 }
 
 impl ::flatbuffers::Verifiable for WorldInfo<'_> {
@@ -7084,6 +7447,8 @@ impl ::flatbuffers::Verifiable for WorldInfo<'_> {
      .visit_field::<i64>("created_unix_ms", Self::VT_CREATED_UNIX_MS, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("regime_id", Self::VT_REGIME_ID, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("regime_name", Self::VT_REGIME_NAME, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("start_id", Self::VT_START_ID, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("start_name", Self::VT_START_NAME, false)?
      .finish();
     Ok(())
   }
@@ -7112,6 +7477,8 @@ pub struct WorldInfoArgs<'a> {
     pub created_unix_ms: i64,
     pub regime_id: Option<::flatbuffers::WIPOffset<&'a str>>,
     pub regime_name: Option<::flatbuffers::WIPOffset<&'a str>>,
+    pub start_id: Option<::flatbuffers::WIPOffset<&'a str>>,
+    pub start_name: Option<::flatbuffers::WIPOffset<&'a str>>,
 }
 impl<'a> Default for WorldInfoArgs<'a> {
   #[inline]
@@ -7140,6 +7507,8 @@ impl<'a> Default for WorldInfoArgs<'a> {
       created_unix_ms: 0,
       regime_id: None,
       regime_name: None,
+      start_id: None,
+      start_name: None,
     }
   }
 }
@@ -7242,6 +7611,14 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> WorldInfoBuilder<'a, 'b, A> {
     self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(WorldInfo::VT_REGIME_NAME, regime_name);
   }
   #[inline]
+  pub fn add_start_id(&mut self, start_id: ::flatbuffers::WIPOffset<&'b  str>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(WorldInfo::VT_START_ID, start_id);
+  }
+  #[inline]
+  pub fn add_start_name(&mut self, start_name: ::flatbuffers::WIPOffset<&'b  str>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(WorldInfo::VT_START_NAME, start_name);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> WorldInfoBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     WorldInfoBuilder {
@@ -7282,6 +7659,8 @@ impl ::core::fmt::Debug for WorldInfo<'_> {
       ds.field("created_unix_ms", &self.created_unix_ms());
       ds.field("regime_id", &self.regime_id());
       ds.field("regime_name", &self.regime_name());
+      ds.field("start_id", &self.start_id());
+      ds.field("start_name", &self.start_name());
       ds.finish()
   }
 }
@@ -7876,6 +8255,8 @@ impl<'a> SettlementBrief<'a> {
   pub const VT_COALITIONS: ::flatbuffers::VOffsetT = 28;
   pub const VT_STYLE: ::flatbuffers::VOffsetT = 30;
   pub const VT_HOUSEHOLD_RESOLVED: ::flatbuffers::VOffsetT = 32;
+  pub const VT_FOUNDING_CULTURE: ::flatbuffers::VOffsetT = 34;
+  pub const VT_FOUNDING_CULTURE_NAME: ::flatbuffers::VOffsetT = 36;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -7890,6 +8271,8 @@ impl<'a> SettlementBrief<'a> {
     builder.add_abandoned_minute(args.abandoned_minute);
     builder.add_founded_minute(args.founded_minute);
     builder.add_id(args.id);
+    if let Some(x) = args.founding_culture_name { builder.add_founding_culture_name(x); }
+    if let Some(x) = args.founding_culture { builder.add_founding_culture(x); }
     if let Some(x) = args.style { builder.add_style(x); }
     if let Some(x) = args.coalitions { builder.add_coalitions(x); }
     if let Some(x) = args.contacts { builder.add_contacts(x); }
@@ -8011,6 +8394,20 @@ impl<'a> SettlementBrief<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<bool>(SettlementBrief::VT_HOUSEHOLD_RESOLVED, Some(false)).unwrap()}
   }
+  #[inline]
+  pub fn founding_culture(&self) -> Option<&'a str> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(SettlementBrief::VT_FOUNDING_CULTURE, None)}
+  }
+  #[inline]
+  pub fn founding_culture_name(&self) -> Option<&'a str> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(SettlementBrief::VT_FOUNDING_CULTURE_NAME, None)}
+  }
 }
 
 impl ::flatbuffers::Verifiable for SettlementBrief<'_> {
@@ -8034,6 +8431,8 @@ impl ::flatbuffers::Verifiable for SettlementBrief<'_> {
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<&'_ str>>>>("coalitions", Self::VT_COALITIONS, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("style", Self::VT_STYLE, false)?
      .visit_field::<bool>("household_resolved", Self::VT_HOUSEHOLD_RESOLVED, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("founding_culture", Self::VT_FOUNDING_CULTURE, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("founding_culture_name", Self::VT_FOUNDING_CULTURE_NAME, false)?
      .finish();
     Ok(())
   }
@@ -8054,6 +8453,8 @@ pub struct SettlementBriefArgs<'a> {
     pub coalitions: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<&'a str>>>>,
     pub style: Option<::flatbuffers::WIPOffset<&'a str>>,
     pub household_resolved: bool,
+    pub founding_culture: Option<::flatbuffers::WIPOffset<&'a str>>,
+    pub founding_culture_name: Option<::flatbuffers::WIPOffset<&'a str>>,
 }
 impl<'a> Default for SettlementBriefArgs<'a> {
   #[inline]
@@ -8074,6 +8475,8 @@ impl<'a> Default for SettlementBriefArgs<'a> {
       coalitions: None,
       style: None,
       household_resolved: false,
+      founding_culture: None,
+      founding_culture_name: None,
     }
   }
 }
@@ -8144,6 +8547,14 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> SettlementBriefBuilder<'a, 'b
     self.fbb_.push_slot::<bool>(SettlementBrief::VT_HOUSEHOLD_RESOLVED, household_resolved, false);
   }
   #[inline]
+  pub fn add_founding_culture(&mut self, founding_culture: ::flatbuffers::WIPOffset<&'b  str>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(SettlementBrief::VT_FOUNDING_CULTURE, founding_culture);
+  }
+  #[inline]
+  pub fn add_founding_culture_name(&mut self, founding_culture_name: ::flatbuffers::WIPOffset<&'b  str>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(SettlementBrief::VT_FOUNDING_CULTURE_NAME, founding_culture_name);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> SettlementBriefBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     SettlementBriefBuilder {
@@ -8176,6 +8587,8 @@ impl ::core::fmt::Debug for SettlementBrief<'_> {
       ds.field("coalitions", &self.coalitions());
       ds.field("style", &self.style());
       ds.field("household_resolved", &self.household_resolved());
+      ds.field("founding_culture", &self.founding_culture());
+      ds.field("founding_culture_name", &self.founding_culture_name());
       ds.finish()
   }
 }
@@ -9493,6 +9906,8 @@ impl<'a> NewWorld<'a> {
   pub const VT_REGIME_ID: ::flatbuffers::VOffsetT = 14;
   pub const VT_NEIGHBOURS: ::flatbuffers::VOffsetT = 16;
   pub const VT_NEIGHBOURS_KNOWN: ::flatbuffers::VOffsetT = 18;
+  pub const VT_START_ID: ::flatbuffers::VOffsetT = 20;
+  pub const VT_CULTURES: ::flatbuffers::VOffsetT = 22;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -9505,6 +9920,8 @@ impl<'a> NewWorld<'a> {
   ) -> ::flatbuffers::WIPOffset<NewWorld<'bldr>> {
     let mut builder = NewWorldBuilder::new(_fbb);
     builder.add_seed(args.seed);
+    if let Some(x) = args.cultures { builder.add_cultures(x); }
+    if let Some(x) = args.start_id { builder.add_start_id(x); }
     if let Some(x) = args.neighbours { builder.add_neighbours(x); }
     if let Some(x) = args.regime_id { builder.add_regime_id(x); }
     builder.add_band_size(args.band_size);
@@ -9572,6 +9989,20 @@ impl<'a> NewWorld<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<bool>(NewWorld::VT_NEIGHBOURS_KNOWN, Some(false)).unwrap()}
   }
+  #[inline]
+  pub fn start_id(&self) -> Option<&'a str> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(NewWorld::VT_START_ID, None)}
+  }
+  #[inline]
+  pub fn cultures(&self) -> Option<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<&'a str>>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<&'a str>>>>(NewWorld::VT_CULTURES, None)}
+  }
 }
 
 impl ::flatbuffers::Verifiable for NewWorld<'_> {
@@ -9588,6 +10019,8 @@ impl ::flatbuffers::Verifiable for NewWorld<'_> {
      .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("regime_id", Self::VT_REGIME_ID, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, u32>>>("neighbours", Self::VT_NEIGHBOURS, false)?
      .visit_field::<bool>("neighbours_known", Self::VT_NEIGHBOURS_KNOWN, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("start_id", Self::VT_START_ID, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<&'_ str>>>>("cultures", Self::VT_CULTURES, false)?
      .finish();
     Ok(())
   }
@@ -9601,6 +10034,8 @@ pub struct NewWorldArgs<'a> {
     pub regime_id: Option<::flatbuffers::WIPOffset<&'a str>>,
     pub neighbours: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, u32>>>,
     pub neighbours_known: bool,
+    pub start_id: Option<::flatbuffers::WIPOffset<&'a str>>,
+    pub cultures: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<&'a str>>>>,
 }
 impl<'a> Default for NewWorldArgs<'a> {
   #[inline]
@@ -9614,6 +10049,8 @@ impl<'a> Default for NewWorldArgs<'a> {
       regime_id: None,
       neighbours: None,
       neighbours_known: false,
+      start_id: None,
+      cultures: None,
     }
   }
 }
@@ -9656,6 +10093,14 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> NewWorldBuilder<'a, 'b, A> {
     self.fbb_.push_slot::<bool>(NewWorld::VT_NEIGHBOURS_KNOWN, neighbours_known, false);
   }
   #[inline]
+  pub fn add_start_id(&mut self, start_id: ::flatbuffers::WIPOffset<&'b  str>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(NewWorld::VT_START_ID, start_id);
+  }
+  #[inline]
+  pub fn add_cultures(&mut self, cultures: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , ::flatbuffers::ForwardsUOffset<&'b  str>>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(NewWorld::VT_CULTURES, cultures);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> NewWorldBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     NewWorldBuilder {
@@ -9681,6 +10126,8 @@ impl ::core::fmt::Debug for NewWorld<'_> {
       ds.field("regime_id", &self.regime_id());
       ds.field("neighbours", &self.neighbours());
       ds.field("neighbours_known", &self.neighbours_known());
+      ds.field("start_id", &self.start_id());
+      ds.field("cultures", &self.cultures());
       ds.finish()
   }
 }

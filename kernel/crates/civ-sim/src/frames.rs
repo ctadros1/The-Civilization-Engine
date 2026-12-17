@@ -33,6 +33,7 @@ pub mod deposits;
 pub mod earthworks;
 pub mod fields;
 pub mod firms;
+pub mod founding;
 pub mod government;
 pub mod incidents;
 pub mod knowledge;
@@ -113,6 +114,8 @@ pub fn world_info<'a>(
     let preset_id = fbb.create_string(&meta.preset_id);
     let regime_id = fbb.create_string(&sim.regime().id);
     let regime_name = fbb.create_string(&sim.regime().name);
+    let start_id = fbb.create_string(&meta.start_id);
+    let start_name = fbb.create_string(sim.start_name());
     wire::WorldInfo::create(
         fbb,
         &wire::WorldInfoArgs {
@@ -139,6 +142,8 @@ pub fn world_info<'a>(
             created_unix_ms: meta.created_unix_ms,
             regime_id: Some(regime_id),
             regime_name: Some(regime_name),
+            start_id: Some(start_id),
+            start_name: Some(start_name),
         },
     )
 }

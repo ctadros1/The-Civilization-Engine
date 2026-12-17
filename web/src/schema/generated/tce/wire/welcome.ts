@@ -6,6 +6,7 @@ import * as flatbuffers from 'flatbuffers';
 
 import { ActivityInfo } from '../../tce/wire/activity-info.js';
 import { CropInfo } from '../../tce/wire/crop-info.js';
+import { CultureInfo } from '../../tce/wire/culture-info.js';
 import { DiseaseInfo } from '../../tce/wire/disease-info.js';
 import { GoodInfo } from '../../tce/wire/good-info.js';
 import { IdeologyInfo } from '../../tce/wire/ideology-info.js';
@@ -13,6 +14,7 @@ import { PresetInfo } from '../../tce/wire/preset-info.js';
 import { ReasonInfo } from '../../tce/wire/reason-info.js';
 import { RegimeInfo } from '../../tce/wire/regime-info.js';
 import { SkillInfo } from '../../tce/wire/skill-info.js';
+import { StartInfo } from '../../tce/wire/start-info.js';
 import { TechniqueInfo } from '../../tce/wire/technique-info.js';
 
 
@@ -230,8 +232,28 @@ diseasesLength():number {
   return offset ? this.bb!.__vector_len(this.bb_pos + offset) : 0;
 }
 
+starts(index: number, obj?:StartInfo):StartInfo|null {
+  const offset = this.bb!.__offset(this.bb_pos, 48);
+  return offset ? (obj || new StartInfo()).__init(this.bb!.__indirect(this.bb!.__vector(this.bb_pos + offset) + index * 4), this.bb!) : null;
+}
+
+startsLength():number {
+  const offset = this.bb!.__offset(this.bb_pos, 48);
+  return offset ? this.bb!.__vector_len(this.bb_pos + offset) : 0;
+}
+
+cultures(index: number, obj?:CultureInfo):CultureInfo|null {
+  const offset = this.bb!.__offset(this.bb_pos, 50);
+  return offset ? (obj || new CultureInfo()).__init(this.bb!.__indirect(this.bb!.__vector(this.bb_pos + offset) + index * 4), this.bb!) : null;
+}
+
+culturesLength():number {
+  const offset = this.bb!.__offset(this.bb_pos, 50);
+  return offset ? this.bb!.__vector_len(this.bb_pos + offset) : 0;
+}
+
 static startWelcome(builder:flatbuffers.Builder) {
-  builder.startObject(22);
+  builder.startObject(24);
 }
 
 static addHost(builder:flatbuffers.Builder, hostOffset:flatbuffers.Offset) {
@@ -493,12 +515,44 @@ static startDiseasesVector(builder:flatbuffers.Builder, numElems:number) {
   builder.startVector(4, numElems, 4);
 }
 
+static addStarts(builder:flatbuffers.Builder, startsOffset:flatbuffers.Offset) {
+  builder.addFieldOffset(22, startsOffset, 0);
+}
+
+static createStartsVector(builder:flatbuffers.Builder, data:flatbuffers.Offset[]):flatbuffers.Offset {
+  builder.startVector(4, data.length, 4);
+  for (let i = data.length - 1; i >= 0; i--) {
+    builder.addOffset(data[i]!);
+  }
+  return builder.endVector();
+}
+
+static startStartsVector(builder:flatbuffers.Builder, numElems:number) {
+  builder.startVector(4, numElems, 4);
+}
+
+static addCultures(builder:flatbuffers.Builder, culturesOffset:flatbuffers.Offset) {
+  builder.addFieldOffset(23, culturesOffset, 0);
+}
+
+static createCulturesVector(builder:flatbuffers.Builder, data:flatbuffers.Offset[]):flatbuffers.Offset {
+  builder.startVector(4, data.length, 4);
+  for (let i = data.length - 1; i >= 0; i--) {
+    builder.addOffset(data[i]!);
+  }
+  return builder.endVector();
+}
+
+static startCulturesVector(builder:flatbuffers.Builder, numElems:number) {
+  builder.startVector(4, numElems, 4);
+}
+
 static endWelcome(builder:flatbuffers.Builder):flatbuffers.Offset {
   const offset = builder.endObject();
   return offset;
 }
 
-static createWelcome(builder:flatbuffers.Builder, hostOffset:flatbuffers.Offset, versionOffset:flatbuffers.Offset, presetsOffset:flatbuffers.Offset, mapSizesOffset:flatbuffers.Offset, cellSizeM:number, contentFingerprintOffset:flatbuffers.Offset, defaultMapSize:number, speed1x:number, speedMultipliersOffset:flatbuffers.Offset, activitiesOffset:flatbuffers.Offset, reasonsOffset:flatbuffers.Offset, bandSizeMin:number, bandSizeMax:number, bandSizeDefault:number, goodsOffset:flatbuffers.Offset, cropsOffset:flatbuffers.Offset, skillsOffset:flatbuffers.Offset, regimesOffset:flatbuffers.Offset, techniquesOffset:flatbuffers.Offset, acceleratedMultipliersOffset:flatbuffers.Offset, ideologiesOffset:flatbuffers.Offset, diseasesOffset:flatbuffers.Offset):flatbuffers.Offset {
+static createWelcome(builder:flatbuffers.Builder, hostOffset:flatbuffers.Offset, versionOffset:flatbuffers.Offset, presetsOffset:flatbuffers.Offset, mapSizesOffset:flatbuffers.Offset, cellSizeM:number, contentFingerprintOffset:flatbuffers.Offset, defaultMapSize:number, speed1x:number, speedMultipliersOffset:flatbuffers.Offset, activitiesOffset:flatbuffers.Offset, reasonsOffset:flatbuffers.Offset, bandSizeMin:number, bandSizeMax:number, bandSizeDefault:number, goodsOffset:flatbuffers.Offset, cropsOffset:flatbuffers.Offset, skillsOffset:flatbuffers.Offset, regimesOffset:flatbuffers.Offset, techniquesOffset:flatbuffers.Offset, acceleratedMultipliersOffset:flatbuffers.Offset, ideologiesOffset:flatbuffers.Offset, diseasesOffset:flatbuffers.Offset, startsOffset:flatbuffers.Offset, culturesOffset:flatbuffers.Offset):flatbuffers.Offset {
   Welcome.startWelcome(builder);
   Welcome.addHost(builder, hostOffset);
   Welcome.addVersion(builder, versionOffset);
@@ -522,6 +576,8 @@ static createWelcome(builder:flatbuffers.Builder, hostOffset:flatbuffers.Offset,
   Welcome.addAcceleratedMultipliers(builder, acceleratedMultipliersOffset);
   Welcome.addIdeologies(builder, ideologiesOffset);
   Welcome.addDiseases(builder, diseasesOffset);
+  Welcome.addStarts(builder, startsOffset);
+  Welcome.addCultures(builder, culturesOffset);
   return Welcome.endWelcome(builder);
 }
 }

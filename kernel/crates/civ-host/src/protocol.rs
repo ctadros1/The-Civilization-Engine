@@ -515,8 +515,11 @@ pub fn decode_request(kind: FrameKind, payload: &[u8]) -> Result<Request, String
                             .map(|v| v.iter().collect())
                             .unwrap_or_default(),
                         neighbours_known: b.neighbours_known(),
-                        start_id: String::new(),
-                        cultures: Vec::new(),
+                        start_id: b.start_id().unwrap_or_default().to_owned(),
+                        cultures: b
+                            .cultures()
+                            .map(|v| v.iter().map(str::to_owned).collect())
+                            .unwrap_or_default(),
                         regime_id: b.regime_id().unwrap_or_default().to_owned(),
                     }))
                 }
@@ -948,6 +951,8 @@ pub fn welcome_payload(content: &ContentRegistry) -> Vec<u8> {
     let techniques = civ_sim::frames::knowledge::technique_infos(&mut fbb, &content.catalog);
     let ideologies = civ_sim::frames::word::ideology_infos(&mut fbb, &content.catalog);
     let diseases = civ_sim::frames::sickness::disease_infos(&mut fbb, &content.catalog);
+    let starts = civ_sim::frames::founding::start_infos(&mut fbb, content);
+    let cultures = civ_sim::frames::founding::culture_infos(&mut fbb, content);
     let regimes: Vec<_> = content
         .catalog
         .regimes
@@ -1039,6 +1044,8 @@ pub fn welcome_payload(content: &ContentRegistry) -> Vec<u8> {
             accelerated_multipliers: Some(accelerated),
             ideologies: Some(ideologies),
             diseases: Some(diseases),
+            starts: Some(starts),
+            cultures: Some(cultures),
         },
     );
     finish(fbb, root)
@@ -1897,6 +1904,111 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn a_start_and_cultures_decode_and_the_welcome_offers_them() {
+        // The command (wire 1.123): the start and a culture per group go to the kernel as sent.
+        let mut fbb = FlatBufferBuilder::new();
+        let start_id = fbb.create_string("core:start/kilns_and_copper");
+        let none = fbb.create_string("");
+        let culture = fbb.create_string("core:culture/households_first");
+        let cultures = fbb.create_vector(&[none, culture]);
+        let neighbours = fbb.create_vector(&[30u32]);
+        let body = wire::NewWorld::create(
+            &mut fbb,
+            &wire::NewWorldArgs {
+                seed: 3,
+                neighbours: Some(neighbours),
+                start_id: Some(start_id),
+                cultures: Some(cultures),
+                ..Default::default()
+            },
+        );
+        let root = wire::Command::create(
+            &mut fbb,
+            &wire::CommandArgs {
+                body_type: wire::CommandBody::NewWorld,
+                body: Some(body.as_union_value()),
+            },
+        );
+        match decode_request(FrameKind::Command, &finish(fbb, root)) {
+            Ok(Request::NewWorld(w)) => {
+                assert_eq!(w.start_id, "core:start/kilns_and_copper");
+                assert_eq!(w.cultures, ["", "core:culture/households_first"]);
+            }
+            other => panic!("{other:?}"),
+        }
+        // A command from an older observer names neither: a world as before.
+        let mut fbb = FlatBufferBuilder::new();
+        let body = wire::NewWorld::create(&mut fbb, &wire::NewWorldArgs::default());
+        let root = wire::Command::create(
+            &mut fbb,
+            &wire::CommandArgs {
+                body_type: wire::CommandBody::NewWorld,
+                body: Some(body.as_union_value()),
+            },
+        );
+        match decode_request(FrameKind::Command, &finish(fbb, root)) {
+            Ok(Request::NewWorld(w)) => {
+                assert!(w.start_id.is_empty() && w.cultures.is_empty(), "{w:?}");
+            }
+            other => panic!("{other:?}"),
+        }
+
+        // The welcome offers the content's starts and cultures, with what each adds or shifts.
+        let root = civ_content::find_content_root(std::path::Path::new(env!("CARGO_MANIFEST_DIR")))
+            .expect("content/ is above the crate");
+        let content = civ_content::load(&root).registry.expect("content loads");
+        let payload = welcome_payload(&content);
+        let welcome = flatbuffers::root::<wire::Welcome>(&payload).expect("decodes");
+        let starts = welcome.starts().expect("starts");
+        assert_eq!(starts.len(), content.starts.len());
+        let start = starts.get(0);
+        assert_eq!(start.id(), Some("core:start/kilns_and_copper"));
+        assert_eq!(start.name(), Some("Kilns and copper"));
+        let techniques = welcome.techniques().expect("techniques");
+        let names: Vec<_> = start
+            .techniques()
+            .expect("its techniques")
+            .iter()
+            .map(|t| techniques.get(usize::from(t)).name().unwrap_or_default())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "Firing brick and tile",
+                "Burning charcoal",
+                "Smelting copper",
+                "Jointed timber framing"
+            ]
+        );
+        let adds: Vec<_> = start.adds().expect("adds").iter().collect();
+        assert_eq!(adds[2], "One founder in ten also knows smelting copper");
+        assert_eq!(
+            adds[4],
+            "Those who know its smithing work bring smithing at 0.20 to 0.60"
+        );
+        let cultures = welcome.cultures().expect("cultures");
+        assert_eq!(cultures.len(), content.cultures.len());
+        let culture = cultures.get(0);
+        assert_eq!(culture.id(), Some("core:culture/households_first"));
+        assert_eq!(culture.name(), Some("Households first"));
+        let shifts: Vec<_> = culture.shifts().expect("shifts").iter().collect();
+        assert_eq!(shifts.len(), 3, "{shifts:?}");
+        assert!(
+            shifts[0].contains("dearer") && shifts[0].contains("+0.40"),
+            "{shifts:?}"
+        );
+        assert!(
+            shifts[1].contains("“the gathering binds” less"),
+            "{shifts:?}"
+        );
+        assert!(
+            shifts[2].starts_with("One founder in four with no parents among them brings")
+                && shifts[2].ends_with("against one founder in ten as the content draws founders"),
+            "{shifts:?}"
+        );
     }
 
     #[test]

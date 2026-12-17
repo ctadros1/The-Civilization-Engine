@@ -442,12 +442,48 @@ pub struct Sim {
     people: Population,
     /// Why the founding band could not settle, when it could not. Not saved.
     founding_problem: Option<String>,
+    /// The names of the start and the cultures the world was created with, from the loaded
+    /// content by the ids its meta keeps, for the observer (wire 1.123). Not saved.
+    founding_names: FoundingNames,
     /// The snapshot this state was last written to or loaded from.
     last_snapshot: Option<[u8; 16]>,
     /// That snapshot's generation number (0 = never saved).
     generation: u64,
     /// The state changed since it was last saved or loaded.
     dirty: bool,
+}
+
+/// The display names of the start and the cultures a world was created with (wire 1.123),
+/// looked up in the loaded content by the ids [`WorldMeta`] keeps. Derived, never saved.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct FoundingNames {
+    /// The start's name; empty for a world created without one.
+    start: String,
+    /// Each culture's name by content id.
+    cultures: Vec<(String, String)>,
+}
+
+impl FoundingNames {
+    /// The names `meta`'s start and cultures have in `content`; an id it lacks is named by itself
+    /// (a world needing a start or culture the content lacks is refused before it gets here).
+    fn of(meta: &WorldMeta, content: &ContentRegistry) -> FoundingNames {
+        let start = match meta.start_id.as_str() {
+            "" => String::new(),
+            id => content
+                .start(id)
+                .map_or_else(|| id.to_owned(), |s| s.name.clone()),
+        };
+        let mut cultures: Vec<(String, String)> = Vec::new();
+        for (_, id) in &meta.cultures {
+            if cultures.iter().all(|(known, _)| known != id) {
+                let name = content
+                    .culture(id)
+                    .map_or_else(|| id.clone(), |c| c.name.clone());
+                cultures.push((id.clone(), name));
+            }
+        }
+        FoundingNames { start, cultures }
+    }
 }
 
 /// Normalises a world name: control characters become spaces, runs of whitespace collapse,
@@ -691,6 +727,7 @@ impl Sim {
         // were before deposits existed (ADR-0010 §1).
         sim.land
             .place_deposits(&sim.map, &sim.rules.land, sim.meta.seed, &mut sim.ids);
+        sim.name_founding(content);
         Ok(sim)
     }
 
@@ -1277,6 +1314,7 @@ impl Sim {
             land,
             people,
             founding_problem: None,
+            founding_names: FoundingNames::default(),
             last_snapshot: None,
             generation: 0,
             dirty: true,
@@ -1874,6 +1912,30 @@ impl Sim {
     /// Why the founding band of a new world could not settle, when it could not.
     pub fn founding_problem(&self) -> Option<&str> {
         self.founding_problem.as_deref()
+    }
+
+    /// The name of the start the world was created with (wire 1.123); empty for none.
+    pub fn start_name(&self) -> &str {
+        &self.founding_names.start
+    }
+
+    /// The culture founding group `settlement` was created under, as its content id and name
+    /// (wire 1.123): provenance, since nothing after its founders drew reads it. None for a
+    /// settlement founded otherwise.
+    pub fn founding_culture(&self, settlement: civ_core::PermanentId) -> Option<(&str, &str)> {
+        let (_, id) = self.meta.cultures.iter().find(|(s, _)| *s == settlement)?;
+        let name = self
+            .founding_names
+            .cultures
+            .iter()
+            .find(|(known, _)| known == id)
+            .map_or(id.as_str(), |(_, name)| name.as_str());
+        Some((id.as_str(), name))
+    }
+
+    /// Names the start and cultures the world keeps from the loaded content.
+    pub(crate) fn name_founding(&mut self, content: &ContentRegistry) {
+        self.founding_names = FoundingNames::of(&self.meta, content);
     }
 
     /// Number of pending scheduled events.

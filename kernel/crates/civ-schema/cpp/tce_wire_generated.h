@@ -53,6 +53,12 @@ struct ReasonInfoBuilder;
 struct RegimeInfo;
 struct RegimeInfoBuilder;
 
+struct StartInfo;
+struct StartInfoBuilder;
+
+struct CultureInfo;
+struct CultureInfoBuilder;
+
 struct Welcome;
 struct WelcomeBuilder;
 
@@ -3481,6 +3487,222 @@ inline ::flatbuffers::Offset<RegimeInfo> CreateRegimeInfoDirect(
       rules__);
 }
 
+struct StartInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef StartInfoBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_ID = 4,
+    VT_NAME = 6,
+    VT_DESCRIPTION = 8,
+    VT_TECHNIQUES = 10,
+    VT_ADDS = 12
+  };
+  const ::flatbuffers::String *id() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_ID);
+  }
+  const ::flatbuffers::String *name() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_NAME);
+  }
+  const ::flatbuffers::String *description() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_DESCRIPTION);
+  }
+  const ::flatbuffers::Vector<uint16_t> *techniques() const {
+    return GetPointer<const ::flatbuffers::Vector<uint16_t> *>(VT_TECHNIQUES);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>> *adds() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>> *>(VT_ADDS);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyOffset(verifier, VT_ID) &&
+           verifier.VerifyString(id()) &&
+           VerifyOffset(verifier, VT_NAME) &&
+           verifier.VerifyString(name()) &&
+           VerifyOffset(verifier, VT_DESCRIPTION) &&
+           verifier.VerifyString(description()) &&
+           VerifyOffset(verifier, VT_TECHNIQUES) &&
+           verifier.VerifyVector(techniques()) &&
+           VerifyOffset(verifier, VT_ADDS) &&
+           verifier.VerifyVector(adds()) &&
+           verifier.VerifyVectorOfStrings(adds()) &&
+           verifier.EndTable();
+  }
+};
+
+struct StartInfoBuilder {
+  typedef StartInfo Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_id(::flatbuffers::Offset<::flatbuffers::String> id) {
+    fbb_.AddOffset(StartInfo::VT_ID, id);
+  }
+  void add_name(::flatbuffers::Offset<::flatbuffers::String> name) {
+    fbb_.AddOffset(StartInfo::VT_NAME, name);
+  }
+  void add_description(::flatbuffers::Offset<::flatbuffers::String> description) {
+    fbb_.AddOffset(StartInfo::VT_DESCRIPTION, description);
+  }
+  void add_techniques(::flatbuffers::Offset<::flatbuffers::Vector<uint16_t>> techniques) {
+    fbb_.AddOffset(StartInfo::VT_TECHNIQUES, techniques);
+  }
+  void add_adds(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> adds) {
+    fbb_.AddOffset(StartInfo::VT_ADDS, adds);
+  }
+  explicit StartInfoBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<StartInfo> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<StartInfo>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<StartInfo> CreateStartInfo(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    ::flatbuffers::Offset<::flatbuffers::String> id = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> name = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> description = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<uint16_t>> techniques = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> adds = 0) {
+  StartInfoBuilder builder_(_fbb);
+  builder_.add_adds(adds);
+  builder_.add_techniques(techniques);
+  builder_.add_description(description);
+  builder_.add_name(name);
+  builder_.add_id(id);
+  return builder_.Finish();
+}
+
+struct StartInfo::Traits {
+  using type = StartInfo;
+  static auto constexpr Create = CreateStartInfo;
+};
+
+inline ::flatbuffers::Offset<StartInfo> CreateStartInfoDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    const char *id = nullptr,
+    const char *name = nullptr,
+    const char *description = nullptr,
+    const std::vector<uint16_t> *techniques = nullptr,
+    const std::vector<::flatbuffers::Offset<::flatbuffers::String>> *adds = nullptr) {
+  auto id__ = id ? _fbb.CreateString(id) : 0;
+  auto name__ = name ? _fbb.CreateString(name) : 0;
+  auto description__ = description ? _fbb.CreateString(description) : 0;
+  auto techniques__ = techniques ? _fbb.CreateVector<uint16_t>(*techniques) : 0;
+  auto adds__ = adds ? _fbb.CreateVector<::flatbuffers::Offset<::flatbuffers::String>>(*adds) : 0;
+  return tce::wire::CreateStartInfo(
+      _fbb,
+      id__,
+      name__,
+      description__,
+      techniques__,
+      adds__);
+}
+
+struct CultureInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef CultureInfoBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_ID = 4,
+    VT_NAME = 6,
+    VT_DESCRIPTION = 8,
+    VT_SHIFTS = 10
+  };
+  const ::flatbuffers::String *id() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_ID);
+  }
+  const ::flatbuffers::String *name() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_NAME);
+  }
+  const ::flatbuffers::String *description() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_DESCRIPTION);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>> *shifts() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>> *>(VT_SHIFTS);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyOffset(verifier, VT_ID) &&
+           verifier.VerifyString(id()) &&
+           VerifyOffset(verifier, VT_NAME) &&
+           verifier.VerifyString(name()) &&
+           VerifyOffset(verifier, VT_DESCRIPTION) &&
+           verifier.VerifyString(description()) &&
+           VerifyOffset(verifier, VT_SHIFTS) &&
+           verifier.VerifyVector(shifts()) &&
+           verifier.VerifyVectorOfStrings(shifts()) &&
+           verifier.EndTable();
+  }
+};
+
+struct CultureInfoBuilder {
+  typedef CultureInfo Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_id(::flatbuffers::Offset<::flatbuffers::String> id) {
+    fbb_.AddOffset(CultureInfo::VT_ID, id);
+  }
+  void add_name(::flatbuffers::Offset<::flatbuffers::String> name) {
+    fbb_.AddOffset(CultureInfo::VT_NAME, name);
+  }
+  void add_description(::flatbuffers::Offset<::flatbuffers::String> description) {
+    fbb_.AddOffset(CultureInfo::VT_DESCRIPTION, description);
+  }
+  void add_shifts(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> shifts) {
+    fbb_.AddOffset(CultureInfo::VT_SHIFTS, shifts);
+  }
+  explicit CultureInfoBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<CultureInfo> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<CultureInfo>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<CultureInfo> CreateCultureInfo(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    ::flatbuffers::Offset<::flatbuffers::String> id = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> name = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> description = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> shifts = 0) {
+  CultureInfoBuilder builder_(_fbb);
+  builder_.add_shifts(shifts);
+  builder_.add_description(description);
+  builder_.add_name(name);
+  builder_.add_id(id);
+  return builder_.Finish();
+}
+
+struct CultureInfo::Traits {
+  using type = CultureInfo;
+  static auto constexpr Create = CreateCultureInfo;
+};
+
+inline ::flatbuffers::Offset<CultureInfo> CreateCultureInfoDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    const char *id = nullptr,
+    const char *name = nullptr,
+    const char *description = nullptr,
+    const std::vector<::flatbuffers::Offset<::flatbuffers::String>> *shifts = nullptr) {
+  auto id__ = id ? _fbb.CreateString(id) : 0;
+  auto name__ = name ? _fbb.CreateString(name) : 0;
+  auto description__ = description ? _fbb.CreateString(description) : 0;
+  auto shifts__ = shifts ? _fbb.CreateVector<::flatbuffers::Offset<::flatbuffers::String>>(*shifts) : 0;
+  return tce::wire::CreateCultureInfo(
+      _fbb,
+      id__,
+      name__,
+      description__,
+      shifts__);
+}
+
 struct Welcome FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef WelcomeBuilder Builder;
   struct Traits;
@@ -3506,7 +3728,9 @@ struct Welcome FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_TECHNIQUES = 40,
     VT_ACCELERATED_MULTIPLIERS = 42,
     VT_IDEOLOGIES = 44,
-    VT_DISEASES = 46
+    VT_DISEASES = 46,
+    VT_STARTS = 48,
+    VT_CULTURES = 50
   };
   const ::flatbuffers::String *host() const {
     return GetPointer<const ::flatbuffers::String *>(VT_HOST);
@@ -3574,6 +3798,12 @@ struct Welcome FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::DiseaseInfo>> *diseases() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::DiseaseInfo>> *>(VT_DISEASES);
   }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::StartInfo>> *starts() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::StartInfo>> *>(VT_STARTS);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::CultureInfo>> *cultures() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::CultureInfo>> *>(VT_CULTURES);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -3625,6 +3855,12 @@ struct Welcome FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyOffset(verifier, VT_DISEASES) &&
            verifier.VerifyVector(diseases()) &&
            verifier.VerifyVectorOfTables(diseases()) &&
+           VerifyOffset(verifier, VT_STARTS) &&
+           verifier.VerifyVector(starts()) &&
+           verifier.VerifyVectorOfTables(starts()) &&
+           VerifyOffset(verifier, VT_CULTURES) &&
+           verifier.VerifyVector(cultures()) &&
+           verifier.VerifyVectorOfTables(cultures()) &&
            verifier.EndTable();
   }
 };
@@ -3699,6 +3935,12 @@ struct WelcomeBuilder {
   void add_diseases(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::DiseaseInfo>>> diseases) {
     fbb_.AddOffset(Welcome::VT_DISEASES, diseases);
   }
+  void add_starts(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::StartInfo>>> starts) {
+    fbb_.AddOffset(Welcome::VT_STARTS, starts);
+  }
+  void add_cultures(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::CultureInfo>>> cultures) {
+    fbb_.AddOffset(Welcome::VT_CULTURES, cultures);
+  }
   explicit WelcomeBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -3733,8 +3975,12 @@ inline ::flatbuffers::Offset<Welcome> CreateWelcome(
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::TechniqueInfo>>> techniques = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<float>> accelerated_multipliers = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::IdeologyInfo>>> ideologies = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::DiseaseInfo>>> diseases = 0) {
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::DiseaseInfo>>> diseases = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::StartInfo>>> starts = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::CultureInfo>>> cultures = 0) {
   WelcomeBuilder builder_(_fbb);
+  builder_.add_cultures(cultures);
+  builder_.add_starts(starts);
   builder_.add_diseases(diseases);
   builder_.add_ideologies(ideologies);
   builder_.add_accelerated_multipliers(accelerated_multipliers);
@@ -3788,7 +4034,9 @@ inline ::flatbuffers::Offset<Welcome> CreateWelcomeDirect(
     const std::vector<::flatbuffers::Offset<tce::wire::TechniqueInfo>> *techniques = nullptr,
     const std::vector<float> *accelerated_multipliers = nullptr,
     const std::vector<::flatbuffers::Offset<tce::wire::IdeologyInfo>> *ideologies = nullptr,
-    const std::vector<::flatbuffers::Offset<tce::wire::DiseaseInfo>> *diseases = nullptr) {
+    const std::vector<::flatbuffers::Offset<tce::wire::DiseaseInfo>> *diseases = nullptr,
+    const std::vector<::flatbuffers::Offset<tce::wire::StartInfo>> *starts = nullptr,
+    const std::vector<::flatbuffers::Offset<tce::wire::CultureInfo>> *cultures = nullptr) {
   auto host__ = host ? _fbb.CreateString(host) : 0;
   auto version__ = version ? _fbb.CreateString(version) : 0;
   auto presets__ = presets ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::PresetInfo>>(*presets) : 0;
@@ -3805,6 +4053,8 @@ inline ::flatbuffers::Offset<Welcome> CreateWelcomeDirect(
   auto accelerated_multipliers__ = accelerated_multipliers ? _fbb.CreateVector<float>(*accelerated_multipliers) : 0;
   auto ideologies__ = ideologies ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::IdeologyInfo>>(*ideologies) : 0;
   auto diseases__ = diseases ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::DiseaseInfo>>(*diseases) : 0;
+  auto starts__ = starts ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::StartInfo>>(*starts) : 0;
+  auto cultures__ = cultures ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::CultureInfo>>(*cultures) : 0;
   return tce::wire::CreateWelcome(
       _fbb,
       host__,
@@ -3828,7 +4078,9 @@ inline ::flatbuffers::Offset<Welcome> CreateWelcomeDirect(
       techniques__,
       accelerated_multipliers__,
       ideologies__,
-      diseases__);
+      diseases__,
+      starts__,
+      cultures__);
 }
 
 struct Clock FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -4312,7 +4564,9 @@ struct WorldInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_CONTENT_CHANGED = 42,
     VT_CREATED_UNIX_MS = 44,
     VT_REGIME_ID = 46,
-    VT_REGIME_NAME = 48
+    VT_REGIME_NAME = 48,
+    VT_START_ID = 50,
+    VT_START_NAME = 52
   };
   const ::flatbuffers::String *world_id() const {
     return GetPointer<const ::flatbuffers::String *>(VT_WORLD_ID);
@@ -4383,6 +4637,12 @@ struct WorldInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::String *regime_name() const {
     return GetPointer<const ::flatbuffers::String *>(VT_REGIME_NAME);
   }
+  const ::flatbuffers::String *start_id() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_START_ID);
+  }
+  const ::flatbuffers::String *start_name() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_START_NAME);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -4414,6 +4674,10 @@ struct WorldInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            verifier.VerifyString(regime_id()) &&
            VerifyOffset(verifier, VT_REGIME_NAME) &&
            verifier.VerifyString(regime_name()) &&
+           VerifyOffset(verifier, VT_START_ID) &&
+           verifier.VerifyString(start_id()) &&
+           VerifyOffset(verifier, VT_START_NAME) &&
+           verifier.VerifyString(start_name()) &&
            verifier.EndTable();
   }
 };
@@ -4491,6 +4755,12 @@ struct WorldInfoBuilder {
   void add_regime_name(::flatbuffers::Offset<::flatbuffers::String> regime_name) {
     fbb_.AddOffset(WorldInfo::VT_REGIME_NAME, regime_name);
   }
+  void add_start_id(::flatbuffers::Offset<::flatbuffers::String> start_id) {
+    fbb_.AddOffset(WorldInfo::VT_START_ID, start_id);
+  }
+  void add_start_name(::flatbuffers::Offset<::flatbuffers::String> start_name) {
+    fbb_.AddOffset(WorldInfo::VT_START_NAME, start_name);
+  }
   explicit WorldInfoBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -4526,11 +4796,15 @@ inline ::flatbuffers::Offset<WorldInfo> CreateWorldInfo(
     bool content_changed = false,
     int64_t created_unix_ms = 0,
     ::flatbuffers::Offset<::flatbuffers::String> regime_id = 0,
-    ::flatbuffers::Offset<::flatbuffers::String> regime_name = 0) {
+    ::flatbuffers::Offset<::flatbuffers::String> regime_name = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> start_id = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> start_name = 0) {
   WorldInfoBuilder builder_(_fbb);
   builder_.add_created_unix_ms(created_unix_ms);
   builder_.add_generation(generation);
   builder_.add_seed(seed);
+  builder_.add_start_name(start_name);
+  builder_.add_start_id(start_id);
   builder_.add_regime_name(regime_name);
   builder_.add_regime_id(regime_id);
   builder_.add_ocean_fraction(ocean_fraction);
@@ -4583,12 +4857,16 @@ inline ::flatbuffers::Offset<WorldInfo> CreateWorldInfoDirect(
     bool content_changed = false,
     int64_t created_unix_ms = 0,
     const char *regime_id = nullptr,
-    const char *regime_name = nullptr) {
+    const char *regime_name = nullptr,
+    const char *start_id = nullptr,
+    const char *start_name = nullptr) {
   auto world_id__ = world_id ? _fbb.CreateString(world_id) : 0;
   auto name__ = name ? _fbb.CreateString(name) : 0;
   auto preset_id__ = preset_id ? _fbb.CreateString(preset_id) : 0;
   auto regime_id__ = regime_id ? _fbb.CreateString(regime_id) : 0;
   auto regime_name__ = regime_name ? _fbb.CreateString(regime_name) : 0;
+  auto start_id__ = start_id ? _fbb.CreateString(start_id) : 0;
+  auto start_name__ = start_name ? _fbb.CreateString(start_name) : 0;
   return tce::wire::CreateWorldInfo(
       _fbb,
       world_id__,
@@ -4613,7 +4891,9 @@ inline ::flatbuffers::Offset<WorldInfo> CreateWorldInfoDirect(
       content_changed,
       created_unix_ms,
       regime_id__,
-      regime_name__);
+      regime_name__,
+      start_id__,
+      start_name__);
 }
 
 struct Task FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -4980,7 +5260,9 @@ struct SettlementBrief FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_CONTACTS = 26,
     VT_COALITIONS = 28,
     VT_STYLE = 30,
-    VT_HOUSEHOLD_RESOLVED = 32
+    VT_HOUSEHOLD_RESOLVED = 32,
+    VT_FOUNDING_CULTURE = 34,
+    VT_FOUNDING_CULTURE_NAME = 36
   };
   uint64_t id() const {
     return GetField<uint64_t>(VT_ID, 0);
@@ -5027,6 +5309,12 @@ struct SettlementBrief FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   bool household_resolved() const {
     return GetField<uint8_t>(VT_HOUSEHOLD_RESOLVED, 0) != 0;
   }
+  const ::flatbuffers::String *founding_culture() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_FOUNDING_CULTURE);
+  }
+  const ::flatbuffers::String *founding_culture_name() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_FOUNDING_CULTURE_NAME);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -5052,6 +5340,10 @@ struct SettlementBrief FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyOffset(verifier, VT_STYLE) &&
            verifier.VerifyString(style()) &&
            VerifyField<uint8_t>(verifier, VT_HOUSEHOLD_RESOLVED, 1) &&
+           VerifyOffset(verifier, VT_FOUNDING_CULTURE) &&
+           verifier.VerifyString(founding_culture()) &&
+           VerifyOffset(verifier, VT_FOUNDING_CULTURE_NAME) &&
+           verifier.VerifyString(founding_culture_name()) &&
            verifier.EndTable();
   }
 };
@@ -5105,6 +5397,12 @@ struct SettlementBriefBuilder {
   void add_household_resolved(bool household_resolved) {
     fbb_.AddElement<uint8_t>(SettlementBrief::VT_HOUSEHOLD_RESOLVED, static_cast<uint8_t>(household_resolved), 0);
   }
+  void add_founding_culture(::flatbuffers::Offset<::flatbuffers::String> founding_culture) {
+    fbb_.AddOffset(SettlementBrief::VT_FOUNDING_CULTURE, founding_culture);
+  }
+  void add_founding_culture_name(::flatbuffers::Offset<::flatbuffers::String> founding_culture_name) {
+    fbb_.AddOffset(SettlementBrief::VT_FOUNDING_CULTURE_NAME, founding_culture_name);
+  }
   explicit SettlementBriefBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -5132,11 +5430,15 @@ inline ::flatbuffers::Offset<SettlementBrief> CreateSettlementBrief(
     ::flatbuffers::Offset<::flatbuffers::String> contacts = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> coalitions = 0,
     ::flatbuffers::Offset<::flatbuffers::String> style = 0,
-    bool household_resolved = false) {
+    bool household_resolved = false,
+    ::flatbuffers::Offset<::flatbuffers::String> founding_culture = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> founding_culture_name = 0) {
   SettlementBriefBuilder builder_(_fbb);
   builder_.add_abandoned_minute(abandoned_minute);
   builder_.add_founded_minute(founded_minute);
   builder_.add_id(id);
+  builder_.add_founding_culture_name(founding_culture_name);
+  builder_.add_founding_culture(founding_culture);
   builder_.add_style(style);
   builder_.add_coalitions(coalitions);
   builder_.add_contacts(contacts);
@@ -5173,13 +5475,17 @@ inline ::flatbuffers::Offset<SettlementBrief> CreateSettlementBriefDirect(
     const char *contacts = nullptr,
     const std::vector<::flatbuffers::Offset<::flatbuffers::String>> *coalitions = nullptr,
     const char *style = nullptr,
-    bool household_resolved = false) {
+    bool household_resolved = false,
+    const char *founding_culture = nullptr,
+    const char *founding_culture_name = nullptr) {
   auto name__ = name ? _fbb.CreateString(name) : 0;
   auto founding__ = founding ? _fbb.CreateString(founding) : 0;
   auto year__ = year ? _fbb.CreateString(year) : 0;
   auto contacts__ = contacts ? _fbb.CreateString(contacts) : 0;
   auto coalitions__ = coalitions ? _fbb.CreateVector<::flatbuffers::Offset<::flatbuffers::String>>(*coalitions) : 0;
   auto style__ = style ? _fbb.CreateString(style) : 0;
+  auto founding_culture__ = founding_culture ? _fbb.CreateString(founding_culture) : 0;
+  auto founding_culture_name__ = founding_culture_name ? _fbb.CreateString(founding_culture_name) : 0;
   return tce::wire::CreateSettlementBrief(
       _fbb,
       id,
@@ -5196,7 +5502,9 @@ inline ::flatbuffers::Offset<SettlementBrief> CreateSettlementBriefDirect(
       contacts__,
       coalitions__,
       style__,
-      household_resolved);
+      household_resolved,
+      founding_culture__,
+      founding_culture_name__);
 }
 
 struct BandBrief FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -6080,7 +6388,9 @@ struct NewWorld FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_BAND_SIZE = 12,
     VT_REGIME_ID = 14,
     VT_NEIGHBOURS = 16,
-    VT_NEIGHBOURS_KNOWN = 18
+    VT_NEIGHBOURS_KNOWN = 18,
+    VT_START_ID = 20,
+    VT_CULTURES = 22
   };
   uint64_t seed() const {
     return GetField<uint64_t>(VT_SEED, 0);
@@ -6106,6 +6416,12 @@ struct NewWorld FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   bool neighbours_known() const {
     return GetField<uint8_t>(VT_NEIGHBOURS_KNOWN, 0) != 0;
   }
+  const ::flatbuffers::String *start_id() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_START_ID);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>> *cultures() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>> *>(VT_CULTURES);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -6121,6 +6437,11 @@ struct NewWorld FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyOffset(verifier, VT_NEIGHBOURS) &&
            verifier.VerifyVector(neighbours()) &&
            VerifyField<uint8_t>(verifier, VT_NEIGHBOURS_KNOWN, 1) &&
+           VerifyOffset(verifier, VT_START_ID) &&
+           verifier.VerifyString(start_id()) &&
+           VerifyOffset(verifier, VT_CULTURES) &&
+           verifier.VerifyVector(cultures()) &&
+           verifier.VerifyVectorOfStrings(cultures()) &&
            verifier.EndTable();
   }
 };
@@ -6153,6 +6474,12 @@ struct NewWorldBuilder {
   void add_neighbours_known(bool neighbours_known) {
     fbb_.AddElement<uint8_t>(NewWorld::VT_NEIGHBOURS_KNOWN, static_cast<uint8_t>(neighbours_known), 0);
   }
+  void add_start_id(::flatbuffers::Offset<::flatbuffers::String> start_id) {
+    fbb_.AddOffset(NewWorld::VT_START_ID, start_id);
+  }
+  void add_cultures(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> cultures) {
+    fbb_.AddOffset(NewWorld::VT_CULTURES, cultures);
+  }
   explicit NewWorldBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -6173,9 +6500,13 @@ inline ::flatbuffers::Offset<NewWorld> CreateNewWorld(
     uint32_t band_size = 0,
     ::flatbuffers::Offset<::flatbuffers::String> regime_id = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<uint32_t>> neighbours = 0,
-    bool neighbours_known = false) {
+    bool neighbours_known = false,
+    ::flatbuffers::Offset<::flatbuffers::String> start_id = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> cultures = 0) {
   NewWorldBuilder builder_(_fbb);
   builder_.add_seed(seed);
+  builder_.add_cultures(cultures);
+  builder_.add_start_id(start_id);
   builder_.add_neighbours(neighbours);
   builder_.add_regime_id(regime_id);
   builder_.add_band_size(band_size);
@@ -6200,11 +6531,15 @@ inline ::flatbuffers::Offset<NewWorld> CreateNewWorldDirect(
     uint32_t band_size = 0,
     const char *regime_id = nullptr,
     const std::vector<uint32_t> *neighbours = nullptr,
-    bool neighbours_known = false) {
+    bool neighbours_known = false,
+    const char *start_id = nullptr,
+    const std::vector<::flatbuffers::Offset<::flatbuffers::String>> *cultures = nullptr) {
   auto preset_id__ = preset_id ? _fbb.CreateString(preset_id) : 0;
   auto name__ = name ? _fbb.CreateString(name) : 0;
   auto regime_id__ = regime_id ? _fbb.CreateString(regime_id) : 0;
   auto neighbours__ = neighbours ? _fbb.CreateVector<uint32_t>(*neighbours) : 0;
+  auto start_id__ = start_id ? _fbb.CreateString(start_id) : 0;
+  auto cultures__ = cultures ? _fbb.CreateVector<::flatbuffers::Offset<::flatbuffers::String>>(*cultures) : 0;
   return tce::wire::CreateNewWorld(
       _fbb,
       seed,
@@ -6214,7 +6549,9 @@ inline ::flatbuffers::Offset<NewWorld> CreateNewWorldDirect(
       band_size,
       regime_id__,
       neighbours__,
-      neighbours_known);
+      neighbours_known,
+      start_id__,
+      cultures__);
 }
 
 struct SaveWorld FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {

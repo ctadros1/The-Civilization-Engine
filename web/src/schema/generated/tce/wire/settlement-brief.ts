@@ -117,8 +117,22 @@ householdResolved():boolean {
   return offset ? !!this.bb!.readInt8(this.bb_pos + offset) : false;
 }
 
+foundingCulture():string|null
+foundingCulture(optionalEncoding:flatbuffers.Encoding):string|Uint8Array|null
+foundingCulture(optionalEncoding?:any):string|Uint8Array|null {
+  const offset = this.bb!.__offset(this.bb_pos, 34);
+  return offset ? this.bb!.__string(this.bb_pos + offset, optionalEncoding) : null;
+}
+
+foundingCultureName():string|null
+foundingCultureName(optionalEncoding:flatbuffers.Encoding):string|Uint8Array|null
+foundingCultureName(optionalEncoding?:any):string|Uint8Array|null {
+  const offset = this.bb!.__offset(this.bb_pos, 36);
+  return offset ? this.bb!.__string(this.bb_pos + offset, optionalEncoding) : null;
+}
+
 static startSettlementBrief(builder:flatbuffers.Builder) {
-  builder.startObject(15);
+  builder.startObject(17);
 }
 
 static addId(builder:flatbuffers.Builder, id:bigint) {
@@ -191,6 +205,14 @@ static addStyle(builder:flatbuffers.Builder, styleOffset:flatbuffers.Offset) {
 
 static addHouseholdResolved(builder:flatbuffers.Builder, householdResolved:boolean) {
   builder.addFieldInt8(14, +householdResolved, +false);
+}
+
+static addFoundingCulture(builder:flatbuffers.Builder, foundingCultureOffset:flatbuffers.Offset) {
+  builder.addFieldOffset(15, foundingCultureOffset, 0);
+}
+
+static addFoundingCultureName(builder:flatbuffers.Builder, foundingCultureNameOffset:flatbuffers.Offset) {
+  builder.addFieldOffset(16, foundingCultureNameOffset, 0);
 }
 
 static endSettlementBrief(builder:flatbuffers.Builder):flatbuffers.Offset {

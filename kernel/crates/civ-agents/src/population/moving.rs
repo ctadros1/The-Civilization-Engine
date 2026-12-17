@@ -9,6 +9,7 @@
 //! leave stand as a household's that left (ADR-0007 §2 decides who works the ground next), but a
 //! crop they sowed there and have not brought in is still theirs to come back and reap.
 
+use super::giving_up::Reach;
 use super::*;
 use crate::ResidenceWhy;
 use crate::places::{Leaning, PlaceHow};
@@ -33,6 +34,15 @@ pub(super) struct NewHome {
 pub(super) struct Arrival<'a> {
     pub(super) home: NewHome,
     pub(super) vehicles: &'a [PermanentId],
+}
+
+/// Why a household's people cannot be known to walk to a place today ([`Population::walk_today`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum NoWalk {
+    /// No walk joins their home and it today.
+    Route,
+    /// The search for one ran out of its budget first.
+    Unknown,
 }
 
 /// What a household's members find at a settlement: close kin living there (outside the
@@ -341,6 +351,28 @@ impl Population {
             .count()
             .max(1);
         (sick.len() as f64 / here as f64).clamp(0.0, 1.0)
+    }
+
+    /// Whether household `household`'s people can walk from its home to `at` today, by the route
+    /// test a household giving up screens each plan by ([`Population::route_today`]); a walk of
+    /// any length will do, as moving's weighing charges its length. One whose search runs out of
+    /// its budget is not known to: giving up never makes such a move, but holds it.
+    pub(super) fn walk_today(
+        &mut self,
+        ctx: &Ctx,
+        household: PermanentId,
+        at: (f32, f32),
+    ) -> Result<(), NoWalk> {
+        let Some(home) = self.household(household).map(|x| x.home) else {
+            return Err(NoWalk::Route);
+        };
+        let key = (cell_of(ctx.map, home) as u32, cell_of(ctx.map, at) as u32);
+        match self.route_today(ctx, key) {
+            Ok((_, Reach::Unknown, _)) => Err(NoWalk::Unknown),
+            Ok(_) => Ok(()),
+            // The route test fails only for want of a route ([`crate::giving_up::ScreenFail::Route`]).
+            Err(_) => Err(NoWalk::Route),
+        }
     }
 
     /// Hours' walk from `from`'s hearth to `to`'s, as the straight line between them at the walking

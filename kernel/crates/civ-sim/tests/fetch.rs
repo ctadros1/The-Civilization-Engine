@@ -115,7 +115,12 @@ fn scene() -> Scene {
 
 /// [`scene`] in world `seed`.
 fn scene_in(seed: u64) -> Scene {
-    let mut sim = world(seed, 30, &[30]);
+    scene_among(seed, &[30])
+}
+
+/// [`scene`] in world `seed`, with a camp of each of `neighbours` beside the first.
+fn scene_among(seed: u64, neighbours: &[u32]) -> Scene {
+    let mut sim = world(seed, 30, neighbours);
     // Nobody borrows (M7d slice CA): a household fed by a loan would make and offer goods again.
     sim.rules_mut_for_tests()
         .expect("rules of its own")
@@ -1530,6 +1535,124 @@ fn a_household_fetches_to_sell_at_home_what_its_neighbours_want_and_nobody_offer
     assert!(sim.people().problems(u64::MAX, usize::MAX).is_empty());
 }
 
+/// Whether a walk joins `from` and `to` on the ground as it lies (no trails worn), asked of a
+/// seller's door before the scene weighs an errand there.
+fn walk_joins(sim: &Sim, from: (f32, f32), to: (f32, f32)) -> bool {
+    let cell = |p: (f32, f32)| civ_agents::population::cell_of(sim.map(), p);
+    matches!(
+        sim.nav().route(
+            &sim.map().elevation,
+            cell(from),
+            cell(to),
+            &|_| 0.0,
+            20_000_000
+        ),
+        civ_world::nav::RouteResult::Found(_)
+    )
+}
+
+/// The errands across the water `household` holds wanted, faded to today.
+fn errands_wanted(sim: &Sim, household: PermanentId) -> Vec<civ_agents::wants::Want> {
+    let half = sim.rules().people.places.use_half_life_days;
+    sim.people()
+        .wants()
+        .held(household, sim.now().day_index(), half)
+        .filter(|w| w.kind == civ_agents::wants::WantKind::Errand)
+        .collect()
+}
+
+/// An errand to sell is planned only to a door a walk reaches (§9, "An errand to sell is planned
+/// only to a door a walk reaches"). World 11's first camp has two neighbours: the second, about
+/// an hour and a quarter's walk off, which a walk reaches, and the third, nearer in a straight
+/// line, across the trunk river nobody can wade. The reseller hears that a household of the third
+/// asks a tenth less for sickles than the scene's seller does: by the straight line that is its
+/// best errand, but nobody can walk there. It plans the errand to the scene's seller, the best a
+/// walk reaches; the door across the water is counted as left out and wanted across the river. (Before, it planned the
+/// errand across the water, which the day's choice then dropped as no walk reached the door, so
+/// it was held to an errand it could not make until its next review.)
+#[test]
+fn an_errand_to_sell_goes_to_the_best_door_a_walk_reaches_not_one_across_the_water() {
+    let mut sc = scene_among(11, &[30, 30]);
+    let far = sc.sim.land().settlements[2].id;
+    let hearth = |sim: &Sim, s: PermanentId| {
+        sim.land()
+            .settlements
+            .iter()
+            .find(|x| x.id == s)
+            .expect("a settlement")
+            .hearth_m
+    };
+    let (here, near, there) = (
+        hearth(&sc.sim, sc.a),
+        hearth(&sc.sim, sc.b),
+        hearth(&sc.sim, far),
+    );
+    assert!(
+        walk_joins(&sc.sim, here, near),
+        "a walk joins the first two"
+    );
+    assert!(
+        !walk_joins(&sc.sim, here, there),
+        "no walk reaches the third"
+    );
+    let line = |p: (f32, f32)| (p.0 - here.0).hypot(p.1 - here.1);
+    assert!(
+        line(there) < line(near),
+        "the third is nearer in a straight line"
+    );
+    let keep = reseller(&mut sc, 4.0, 60.0);
+    let Scene {
+        mut sim,
+        b,
+        seller,
+        buyer,
+        sickle,
+        ..
+    } = sc;
+    // Told the far household's terms: the scene's seller's, a tenth cheaper.
+    let across = households_of(&sim, far)[0];
+    let teller = sim.people().household(across).expect("across").members[0];
+    let terms = held_of(&sim, buyer, seller, sickle);
+    assert!(!terms.is_empty());
+    for r in terms {
+        sim.people_mut_for_tests().reports.note(
+            buyer,
+            PriceReport {
+                market: far,
+                seller: across,
+                price: r.price * 0.9,
+                from: Some(teller),
+                ..r
+            },
+        );
+    }
+    let before = sim.people().errands_unwalked;
+    assert!(errands_wanted(&sim, buyer).is_empty());
+    review_holding(&mut sim, buyer, f64::from(keep) + 0.3);
+    let errand = *sim
+        .people()
+        .reports
+        .errands
+        .get(&buyer)
+        .expect("an errand is planned");
+    assert_eq!(
+        (errand.seller, errand.market),
+        (seller, b),
+        "the errand goes to the best door a walk reaches: {errand:?}"
+    );
+    assert_eq!(usize::from(errand.good), sickle);
+    let after = sim.people().errands_unwalked;
+    // And wanted across the water, at a bank on its side of the river.
+    let errands = errands_wanted(&sim, buyer);
+    assert_eq!(errands.len(), 1, "{errands:?}");
+    assert!(
+        errands[0].wants >= 1.0 && errands[0].hours > 0.0,
+        "{errands:?}"
+    );
+    assert!(after.total() > before.total(), "{before:?} {after:?}");
+    assert!(sim.people().problems(u64::MAX, usize::MAX).is_empty());
+}
+
 #[test]
 fn an_errand_to_a_seller_who_sold_out_buys_nothing_and_is_counted_with_why() {
     let mut sc = scene();
@@ -1584,25 +1707,33 @@ fn an_errand_to_a_seller_who_sold_out_buys_nothing_and_is_counted_with_why() {
 
 #[test]
 fn nobody_fetches_to_sell_what_their_neighbours_do_not_want_or_the_twin_stops() {
-    // World 3 throughout: its walk to the seller is long.
+    // World 10 throughout, whose seller a walk reaches. (Until 2026-12-17 the scene was in world
+    // 3, whose two camps no walk joins: its errands were planned to a door nobody could walk to,
+    // and since an errand to sell is planned only to a door a walk reaches (§9) none is planned
+    // there at all, so a scene in world 3 would show nothing of the price.)
     // Wanted for less than it would cost to fetch: no errand.
-    let mut sc = scene_in(3);
+    let mut sc = scene();
+    let home = |sim: &Sim, h: PermanentId| sim.people().household(h).expect("household").home;
+    assert!(
+        walk_joins(&sc.sim, home(&sc.sim, sc.buyer), home(&sc.sim, sc.seller)),
+        "a walk reaches the seller's door"
+    );
     let keep = reseller(&mut sc, 4.0, 0.5);
     review_holding(&mut sc.sim, sc.buyer, f64::from(keep) + 0.3);
     assert!(!sc.sim.people().reports.errands.contains_key(&sc.buyer));
 
     // Wanted for more than the sickles and the trading cost, but not enough to pay for the walk
-    // too (in world 3, whose way to the seller goes round the river, a unit costs it about 2.2
-    // hours without the walk and more than 2.6 with it, its margin included): no errand.
-    let mut sc = scene_in(3);
-    let keep = reseller(&mut sc, 4.0, 2.6);
+    // too (in world 10, a unit costs it about 1.15 hours without the walk and 1.93 with it, its
+    // margin included, measured from the errand it plans at 60 hours): no errand.
+    let mut sc = scene();
+    let keep = reseller(&mut sc, 4.0, 1.5);
     review_holding(&mut sc.sim, sc.buyer, f64::from(keep) + 0.3);
     assert!(!sc.sim.people().reports.errands.contains_key(&sc.buyer));
 
     // Wanted, but a neighbour at home already offers as many as are wanted: no errand (research
     // 08-12 §1.6: depth, not price alone). The neighbour reviews on another day, so its offer
     // stands at the reseller's review.
-    let mut sc = scene_in(3);
+    let mut sc = scene();
     let keep = reseller(&mut sc, 4.0, 60.0);
     let (buyer, sickle) = (sc.buyer, sc.sickle);
     let review_days = i64::from(sc.sim.rules().people.market.review_days.max(1));
@@ -1629,7 +1760,7 @@ fn nobody_fetches_to_sell_what_their_neighbours_do_not_want_or_the_twin_stops() 
     assert!(!sc.sim.people().reports.errands.contains_key(&buyer));
 
     // Wanted, but under the demo's twin (ADR-0019 §8): planned, never run.
-    let mut sc = scene_in(3);
+    let mut sc = scene();
     let keep = reseller(&mut sc, 4.0, 60.0);
     let Scene {
         mut sim,
@@ -1718,7 +1849,12 @@ fn bank_near_home(sim: &Sim, h: PermanentId) -> (u32, usize) {
 /// ADR-0029 §3). World 4: one camp beside water a dugout floats on, the other a mile and a half
 /// from it.
 fn stone_scene() -> (Scene, usize) {
-    let mut sc = scene_in(4);
+    stone_scene_in(4)
+}
+
+/// [`stone_scene`] in world `seed`.
+fn stone_scene_in(seed: u64) -> (Scene, usize) {
+    let mut sc = scene_in(seed);
     let (a, seller, buyer) = (sc.a, sc.seller, sc.buyer);
     let sim = &mut sc.sim;
     let stone = good(sim, "core:good/toolstone");
@@ -1859,13 +1995,22 @@ fn a_household_with_a_boat_fetches_a_boat_load_by_water_carried_home_in_transit(
 
 #[test]
 fn a_household_that_finds_a_boat_would_save_it_more_than_it_takes_makes_one_and_fetches_by_it() {
-    let (sc, stone) = stone_scene();
+    // World 88, whose seller a walk reaches and a dugout would reach by water. (Until 2026-12-17
+    // the scene was in world 4, whose two camps no walk joins: the errand on foot it planned
+    // there went to a door nobody could walk to, and since an errand to sell is planned only to a
+    // door a walk reaches (§9) none goes on foot there.)
+    let (sc, stone) = stone_scene_in(88);
     let Scene {
         mut sim,
         seller,
         buyer,
         ..
     } = sc;
+    let home = |sim: &Sim, h: PermanentId| sim.people().household(h).expect("household").home;
+    assert!(
+        walk_joins(&sim, home(&sim, buyer), home(&sim, seller)),
+        "a walk reaches the seller's door"
+    );
     let (bank, dugout) = bank_near_home(&sim, buyer);
     // A smaller labour than the content's, so the test runs in days, not weeks.
     let rules = sim.rules_mut_for_tests().expect("rules of its own");

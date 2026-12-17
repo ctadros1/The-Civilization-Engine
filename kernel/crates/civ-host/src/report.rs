@@ -471,6 +471,13 @@ fn report_market(
             money.join("; ")
         }
     )?;
+    let u = pop.errands_unwalked;
+    writeln!(
+        out,
+        "  errands to sell (run so far): left out as no walk reaches the seller's door today, {}; \
+         of unknown reach, {}",
+        u.no_route, u.unknown
+    )?;
     Ok(())
 }
 

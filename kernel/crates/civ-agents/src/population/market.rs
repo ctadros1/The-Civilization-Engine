@@ -1115,8 +1115,45 @@ impl Population {
             // A money it holds beyond what it keeps is taken or refused at the doors of those
             // selling what it wants (M10d slice EF, first part).
             let (spare_money, money_wanted) = Self::money_offered(goods, &stores, &holding);
-            // What it might fetch from elsewhere to sell at home (M5b slice AQ, ADR-0019 §6).
-            let (errand, wish) = self.plan_errand(ctx, hh, &stores, &costs, &holding, &offered);
+            // What it might fetch from elsewhere to sell at home (M5b slice AQ, ADR-0019 §6): on
+            // foot only to a door its people can walk to today (§9, "An errand to sell is planned
+            // only to a door a walk reaches"). The best is tested by the route test giving up
+            // screens its plans by; one no walk can be known to reach is left out, counted and,
+            // with no route, wanted across the water, and the errand planned again without it,
+            // until the best goes to a door a walk reaches, or by boat, cart or ride, or none is
+            // left.
+            let mut unwalked: Vec<u32> = Vec::new();
+            let (errand, wish) = loop {
+                let Some(hh) = self.household(id) else {
+                    break (None, Vec::new());
+                };
+                let planned =
+                    self.plan_errand(ctx, hh, &stores, &costs, &holding, &offered, &unwalked);
+                let Some(e) = planned
+                    .0
+                    .filter(|e| e.by_boat.is_none() && e.by_cart.is_none() && e.by_ride.is_none())
+                else {
+                    break planned;
+                };
+                let Some(at) = self.seller_home(e.seller, e.firm, e.market) else {
+                    break planned;
+                };
+                match self.walk_today(ctx, id, at) {
+                    Ok(()) => break planned,
+                    Err(why) => {
+                        unwalked.push(cell_of(ctx.map, at) as u32);
+                        match why {
+                            super::moving::NoWalk::Route => {
+                                self.errands_unwalked.no_route += 1;
+                                // Wanted across the water, if a river cuts the way (the ferry
+                                // brief, stage 1).
+                                self.want_errand(ctx, id, &e);
+                            }
+                            super::moving::NoWalk::Unknown => self.errands_unwalked.unknown += 1,
+                        }
+                    }
+                }
+            };
             // A boat or cart it could make that would save it more over its life than making
             // it takes (M8b slice CO, third part; slice CP, third part): an errand a review, the
             // hours it would keep beyond the walk's on the best of them.
@@ -1140,13 +1177,6 @@ impl Population {
                     .get(usize::from(e.good))
                     .is_none_or(|d| !staples.contains(&d.purpose))
             });
-            // An errand on foot to a seller no walk reaches: wanted across the water, if a river
-            // cuts the way (the ferry brief, stage 1).
-            if let Some(e) =
-                errand.filter(|e| e.by_boat.is_none() && e.by_cart.is_none() && e.by_ride.is_none())
-            {
-                self.want_errand(ctx, id, &e);
-            }
             // Where it could ask by wire what is offered there first, and it is worth the fee
             // (M11c).
             let ask = errand.and_then(|e| {
@@ -2722,7 +2752,9 @@ impl Population {
     /// sales over one and the demand nobody met, less what is on offer there already, its own
     /// included. The best is the one it keeps the largest share of, the walk paid for; the trip
     /// is worth that share without the walk, which the decision weighs as on any trip. None
-    /// without a `fetch` activity or a report.
+    /// without a `fetch` activity or a report. No errand goes on foot to a door in `unwalked`
+    /// (cells no walk can be known to reach from its home today, as the review found them).
+    #[allow(clippy::too_many_arguments)]
     fn plan_errand(
         &self,
         ctx: &Ctx,
@@ -2731,6 +2763,7 @@ impl Population {
         costs: &[Option<f64>],
         holding: &Holding,
         offered: &[(usize, f64)],
+        unwalked: &[u32],
     ) -> (Option<Errand>, Vec<VehicleWish>) {
         let reports = self.reports.of(hh.id);
         if reports.is_empty() {
@@ -2864,7 +2897,9 @@ impl Population {
                     * units.min(1.0);
                 Some((units, net, share))
             };
-            let on_foot = (walk_h * 60.0 <= f64::from(fetch.max_walk_minutes))
+            // On foot only to a door its people are not known to be unable to walk to today.
+            let walkable = !unwalked.contains(&(cell_of(ctx.map, at) as u32));
+            let on_foot = (walkable && walk_h * 60.0 <= f64::from(fetch.max_walk_minutes))
                 .then(|| priced(carry, 2.0 * walk_h, 0.0))
                 .flatten()
                 .map(|o| (o, None, None, None));
@@ -3018,11 +3053,11 @@ impl Population {
         (best, wishes)
     }
 
-    /// Household `household` planned errand `e` on foot: if no walk reaches its seller's door, it
-    /// is wanted across the water at the near bank, worth what it would keep of the sale, as the
-    /// errand was priced with the walk a straight line at an easy pace off the trails (the
-    /// ferry brief, stage 1, §6.1: the walk there and back at its margin taken off what the trip
-    /// is worth).
+    /// Household `household` left out errand `e` on foot, as no walk reaches its seller's door
+    /// today: it is wanted across the water at the near bank, if a river cuts the way, worth what
+    /// it would keep of the sale, as the errand was priced with the walk a straight line at an
+    /// easy pace off the trails (the ferry brief, stage 1, §6.1: the walk there and back at its
+    /// margin taken off what the trip is worth).
     fn want_errand(&self, ctx: &Ctx, household: PermanentId, e: &Errand) {
         let Some(hh) = self.household(household) else {
             return;

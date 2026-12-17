@@ -439,6 +439,12 @@ fn main() {
                 .collect::<std::collections::BTreeSet<_>>()
                 .len()
         );
+        let u = pop.errands_unwalked;
+        println!(
+            "errands to sell left out as no walk reaches the door today: {} (no route), {} \
+             (reach unknown)",
+            u.no_route, u.unknown
+        );
         // Diffusion through contact (M5b slice AR): what was seen elsewhere, the households whose
         // taste a building elsewhere moved most, and how far apart settlements' tastes are.
         let admired_away = pop

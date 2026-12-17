@@ -166,6 +166,24 @@ pub struct Errand {
     pub by_ride: Option<ByRide>,
 }
 
+/// Errands to sell at home that reviews left out because their people could not be known to walk
+/// to the seller's door today, by the route test a household giving up screens its plans by
+/// (`Population::route_today`), each better than the errand the review then planned: no walk
+/// joins the household's home and the door, or the search for one ran out of its budget first.
+/// Counters, never saved.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ErrandsUnwalked {
+    pub no_route: u64,
+    pub unknown: u64,
+}
+
+impl ErrandsUnwalked {
+    /// Every errand left out.
+    pub fn total(&self) -> u64 {
+        self.no_route + self.unknown
+    }
+}
+
 /// An errand's ride on a road line (M11b, third part): the line, and the minutes there and back as
 /// planned (walks, waits and rides).
 #[derive(Clone, Copy, Debug, PartialEq)]

@@ -125,6 +125,18 @@ Their main points:
   - a bounded ring of the latest ledger entries that touched the firm;
   - monthly statements, kept for the firm's life: income and costs in the unit of account, and
     stocks at the month's end, valued at its terms or at cost.
+- *Amended (2026-12-16, the fixed-wage candidate; the owner's decisions on the designs of
+  2026-12-16, item 1; `docs/briefs/deferred-mechanisms.md` part B; built, measured and taken
+  2026-12-17):*
+  a wage offer is the firm's to revise, a bargain struck is not (research 08-10 §1.1, §5.6). A
+  session of work for hire, at a workshop or on another household's field, carries the pay it
+  was taken up on, the good and its amount for an hour as the offer weighed said, and is paid by
+  exactly that at the work, whatever a review, the harvest bid or the work done since has made
+  the offer. The next session is a new offer, weighed afresh. An employer short of the agreed
+  pay keeps its rule at the agreed rate: field work stops where it can be paid, nothing owed; a
+  workshop's owners put in, then owe the rest as a wage claim in the agreed good. No form is
+  contingent. Saved on the person's activity (schema 226); a session under way in an older save
+  is paid as read at the work.
 
 ### 6. Saves and boundary
 

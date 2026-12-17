@@ -57,6 +57,7 @@ mod observation;
 mod old_saves;
 mod opinion;
 mod organization;
+mod participation;
 mod patronage;
 mod people;
 mod polity;

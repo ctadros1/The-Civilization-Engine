@@ -1275,6 +1275,20 @@ impl Sim {
         self.people.every_adult_deliberates = !on;
     }
 
+    /// Periodic participation under the notables' tier (the owner's decisions of 2026-12-10, item
+    /// 7): each member of a polity's body also weighs moves at one weekly review in every `every`,
+    /// at their own keyed phase; 0, the default, gives no periodic turn. A setting, never saved: a
+    /// loaded world has none until set. With the tier off every adult weighs at every review and
+    /// it changes nothing.
+    pub fn set_participation_every(&mut self, every: u32) {
+        self.people.participation_every = every;
+    }
+
+    /// Reviews in which each member has one periodic turn; 0 when there is no periodic turn.
+    pub fn participation_every(&self) -> u32 {
+        self.people.participation_every
+    }
+
     /// Sets how notables choose their moves (ADR-0039 §3): rules alone, answers read back from
     /// saved ones, or a provider the host owns. A session setting, never saved: a loaded world
     /// is rule-only until set.

@@ -1356,6 +1356,32 @@ impl Forecasts {
 pub const PURPOSE_DELIBERATE: u64 = 0x6465_6c69_6265_7231; // "deliber1"
 /// Purpose tag for the draw of whether someone pays a levy.
 pub const PURPOSE_LEVY: u64 = 0x6c65_7679_7061_7931; // "levypay1"
+/// Purpose tag for an adult's phase of the reviews at which they take their periodic turn.
+pub const PURPOSE_TURN: u64 = 0x7475_726e_7330_3031; // "turns001"
+
+/// Whether `person` takes their periodic turn to weigh moves at a polity's review on day `day`
+/// (the owner's decisions of 2026-12-10, item 7): one review in every `every`, at a phase keyed on
+/// the world's seed and the person, so the turns of a settlement's adults are spread over the
+/// reviews. Reviews fall `review_days` apart, so each falls in its own block of `review_days`
+/// days, and the person's turn is the review in every `every`th block, counted from their phase.
+/// A function of the seed, the person and the day alone: nothing is kept, a world loaded on any
+/// day gives the same turns, and nobody has more than one turn in `every` reviews. `every` 0 (or
+/// 1) is no cadence: 0 gives nobody a turn, 1 gives everybody one at every review.
+pub fn periodic_turn(
+    seed: u64,
+    person: PermanentId,
+    day: i64,
+    review_days: u32,
+    every: u32,
+) -> bool {
+    if every == 0 {
+        return false;
+    }
+    let every = i64::from(every);
+    let phase =
+        (Rng64::from_key(&[seed, PURPOSE_TURN, person.get()]).next_u64() % every as u64) as i64;
+    (day.div_euclid(i64::from(review_days.max(1))) + phase).rem_euclid(every) == 0
+}
 
 /// The shortest sitting worth walking to: a gathering about to rise is not.
 const LEAST_SITTING_MIN: i64 = 15;
@@ -4159,6 +4185,13 @@ impl Population {
                             })
                             .map(|h| h.holder),
                     )
+                    // And, with periodic participation, each member whose turn this review is
+                    // (the owner's decisions of 2026-12-10, item 7): one review in every
+                    // `participation_every`, whatever reached them. One already weighing for
+                    // another reason weighs once.
+                    .chain(members.iter().map(|m| m.0).filter(|&p| {
+                        periodic_turn(ctx.seed, p, day, pp.review_days, self.participation_every)
+                    }))
                     .collect()
             };
         deliberators.sort_unstable();
@@ -6968,6 +7001,42 @@ pub(crate) fn away_from_home(steps: &[Step], pos: (f32, f32), home: (f32, f32)) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Periodic participation (the owner's decisions of 2026-12-10, item 7): over any `every`
+    /// reviews a week apart, wherever they start, each person has exactly one turn; turns are
+    /// spread over the phases; and 0 gives none, 1 gives every review.
+    #[test]
+    fn each_has_one_periodic_turn_in_every_cycle_of_reviews_and_turns_are_spread() {
+        let people: Vec<PermanentId> = (1..=400).filter_map(PermanentId::from_raw).collect();
+        for seed in [1u64, 7, 0xdead_beef] {
+            // Reviews on day `first` and every seven days on, for several first days of a week.
+            for first in [0i64, 3, 6, 400, -13] {
+                for p in &people {
+                    for start in 0..8 {
+                        let turns = (start..start + 4)
+                            .filter(|k| periodic_turn(seed, *p, first + 7 * k, 7, 4))
+                            .count();
+                        assert_eq!(turns, 1, "{p:?} from review {start} after day {first}");
+                    }
+                }
+            }
+            let mut by_phase = [0usize; 4];
+            for p in &people {
+                let k = (0..4)
+                    .position(|k| periodic_turn(seed, *p, 7 * k, 7, 4))
+                    .expect("a turn in four reviews");
+                by_phase[k] += 1;
+            }
+            assert!(
+                by_phase.iter().all(|&n| (70..=130).contains(&n)),
+                "spread: {by_phase:?}"
+            );
+            for p in &people {
+                assert!((0..20).all(|d| !periodic_turn(seed, *p, d * 7, 7, 0)));
+                assert!((0..20).all(|d| periodic_turn(seed, *p, d * 7, 7, 1)));
+            }
+        }
+    }
 
     #[test]
     fn going_out_is_away_and_walking_home_is_not() {

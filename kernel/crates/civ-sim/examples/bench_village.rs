@@ -20,12 +20,15 @@
 //! leisure` or `--only view` keeps one. `--digest` also prints how people spent their time.
 //! `--groups N` founds N groups of `--people` each, their sites chosen together (ADR-0018 §6);
 //! `--known` has them know where each other camped. `--stop-trade` stops purchases between
-//! settlements (the twin harness, ADR-0019 §8), and `--no-sights` has nobody note the buildings
-//! they see in other settlements (M5b slice AR). Each settlement's residents, plots, footprint and
-//! home plots are printed at the end (M8c slice CX). `--household N` makes the last N settlements
-//! household-resolved and lives to the next midnight before the measured days, so each measured
-//! day is a whole household day (M9b slice DJ); `--save-to` also prints each save section's bytes
-//! a person. Measure speed with `--release`: the simcheck profile's debug checks scan whole tables.
+//! settlements (the twin harness, ADR-0019 §8), `--every-adult` switches the notables' tier off
+//! (every adult weighs moves at each review), `--participation N` gives each member a periodic
+//! turn at one review in N under the tier (both settings, never saved), and `--no-sights` has
+//! nobody note the buildings they see in other settlements (M5b slice AR). Each settlement's
+//! residents, plots, footprint and home plots are printed at the end (M8c slice CX). `--household
+//! N` makes the last N settlements household-resolved and lives to the next midnight before the
+//! measured days, so each measured day is a whole household day (M9b slice DJ); `--save-to` also
+//! prints each save section's bytes a person. Measure speed with `--release`: the simcheck
+//! profile's debug checks scan whole tables.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -55,6 +58,8 @@ struct Args {
     known: bool,
     stop_trade: bool,
     no_sights: bool,
+    every_adult: bool,
+    participation: u32,
 }
 
 fn args() -> Args {
@@ -78,6 +83,8 @@ fn args() -> Args {
         known: false,
         stop_trade: false,
         no_sights: false,
+        every_adult: false,
+        participation: 0,
     };
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
@@ -106,6 +113,11 @@ fn args() -> Args {
             a.no_sights = true;
             continue;
         }
+        // The notables' tier off: every adult weighs moves at each review (ADR-0014 §4).
+        if flag == "--every-adult" {
+            a.every_adult = true;
+            continue;
+        }
         let value = it.next().unwrap_or_default();
         match flag.as_str() {
             "--people" => a.people = value.parse().expect("--people N"),
@@ -122,6 +134,8 @@ fn args() -> Args {
             "--groups" => a.groups = value.parse().expect("--groups N"),
             // The last N settlements household-resolved (M9a slice DF, ADR-0032 §1).
             "--household" => a.household = value.parse().expect("--household N"),
+            // Periodic participation under the tier: each member weighs at one review in N.
+            "--participation" => a.participation = value.parse().expect("--participation N"),
             other => panic!("unknown flag {other}"),
         }
     }
@@ -179,6 +193,10 @@ fn main() {
     if a.stop_trade {
         sim.stop_trade_between(true);
     }
+    if a.every_adult {
+        sim.set_notable_tier(false);
+    }
+    sim.set_participation_every(a.participation);
     match a.only.as_str() {
         "" => {}
         "leisure" => sim.set_approximations(civ_sim::Approximations {

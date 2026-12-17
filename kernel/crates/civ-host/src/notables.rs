@@ -90,6 +90,13 @@ pub const AGGREGATES: [Aggregate; 4] = [
 pub struct NotablesOptions {
     /// Only runs with the tier, [`CALIBRATION_RUNS`] from each fixture, to set the tolerances.
     pub calibrate: bool,
+    /// Runs with the tier and without it from each fixture; 0 for [`RUNS`] (or
+    /// [`CALIBRATION_RUNS`] when calibrating).
+    pub runs: usize,
+    /// Periodic participation on the runs with the tier (the owner's decisions of 2026-12-10,
+    /// item 7): each member also weighs moves at one review in every this many; 0, the default,
+    /// for none. The runs without the tier are unchanged by it.
+    pub participation: u32,
 }
 
 /// One run: a fixture lived with the tier or without it.
@@ -146,6 +153,9 @@ pub struct Comparison {
 pub struct Report {
     /// Whether this was a calibration.
     pub calibration: bool,
+    /// Periodic participation on the runs with the tier: reviews in each member's cycle, 0 for
+    /// none.
+    pub participation: u32,
     /// The people of each fixture when saved.
     pub fixture_people: Vec<usize>,
     /// Every run.
@@ -202,7 +212,15 @@ fn fixture(content: &ContentRegistry, dir: &Path, index: usize) -> Made {
 
 /// Lives `save` at Max to the end of [`LAST_YEAR`], with the notables' tier on or off, with
 /// tie-break stream `stream`.
-fn run(content: &ContentRegistry, save: &Path, fixture: usize, tier: bool, stream: u64) -> Run {
+/// With the tier, each member also has a periodic turn in every `participation` reviews (0 for
+/// none).
+fn run(
+    content: &ContentRegistry,
+    save: &Path,
+    fixture: usize,
+    (tier, participation): (bool, u32),
+    stream: u64,
+) -> Run {
     let started = Instant::now();
     let mut out = Run {
         fixture,
@@ -222,6 +240,9 @@ fn run(content: &ContentRegistry, save: &Path, fixture: usize, tier: bool, strea
     };
     sim.redraw_tiebreak_for_tests(stream);
     sim.set_notable_tier(tier);
+    if tier {
+        sim.set_participation_every(participation);
+    }
     if let Err(e) = sim.set_speed(SPEED_MAX) {
         out.failures.push(e.to_string());
         return out;
@@ -392,7 +413,9 @@ pub fn run_gate(
             i + 1
         );
     }
-    let runs_each = if options.calibrate {
+    let runs_each = if options.runs > 0 {
+        options.runs
+    } else if options.calibrate {
         CALIBRATION_RUNS
     } else {
         RUNS
@@ -416,7 +439,13 @@ pub fn run_gate(
                     let Some(&(f, tier, stream)) = jobs.get(j) else {
                         return;
                     };
-                    let r = run(content, &fixtures[f].0, f, tier, stream);
+                    let r = run(
+                        content,
+                        &fixtures[f].0,
+                        f,
+                        (tier, options.participation),
+                        stream,
+                    );
                     println!(
                         "  fixture {} {} run {}: {:.0} s{}",
                         f + 1,
@@ -455,6 +484,7 @@ pub fn run_gate(
     }
     Ok(Report {
         calibration: options.calibrate,
+        participation: options.participation,
         fixture_people: fixtures.iter().map(|f| f.1).collect(),
         runs,
         comparisons,
@@ -520,6 +550,13 @@ pub fn print(report: &Report) {
         }
     }
     println!();
+    if report.participation > 0 {
+        println!(
+            "with the tier, each member also weighed moves at one review in every {} (periodic \
+             participation)",
+            report.participation
+        );
+    }
     if report.calibration {
         println!("calibration only: no runs without the tier, nothing graded");
     } else if report.passed() {

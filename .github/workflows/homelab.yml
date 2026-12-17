@@ -129,16 +129,23 @@ jobs:
         run: |
           set -euo pipefail
           cargo build --locked --release -p civ-host
-          target/release/civ-host smoke --years 10
-          target/release/civ-host consistency --json "$RUNNER_TEMP/consistency.json"
-          target/release/civ-host notables --json "$RUNNER_TEMP/notables.json"
-          target/release/civ-host dashboard --json "$RUNNER_TEMP/dashboard.json"
+          # Diagnostic (scratch, never merged; plan §9 2026-12-17): the starting-technology
+          # candidate's paired run (brief start-technology.md §4 "Measure"): the default founders
+          # against core:start/kilns_and_copper, ten years, seeds 1 to 3, six worlds at once.
+          mkdir -p "$RUNNER_TEMP/pair"
+          for seed in 1 2 3; do
+            target/release/civ-host run --seed "$seed" --years 10 > "$RUNNER_TEMP/pair/default-$seed.txt" 2>&1 &
+            target/release/civ-host run --seed "$seed" --years 10 --start core:start/kilns_and_copper > "$RUNNER_TEMP/pair/start-$seed.txt" 2>&1 &
+          done
+          wait
+          for f in "$RUNNER_TEMP"/pair/*.txt; do echo "===== $f"; cat "$f"; done
       - name: Keep gate reports
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: homelab-long-reports
           path: |
+            ${{ runner.temp }}/pair
             ${{ runner.temp }}/consistency.json
             ${{ runner.temp }}/notables.json
             ${{ runner.temp }}/dashboard.json

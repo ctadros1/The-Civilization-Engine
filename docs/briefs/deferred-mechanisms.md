@@ -461,6 +461,12 @@ Each fails with the rule off and passes with it on, unless it says otherwise.
 
 ### A6. What to measure
 
+**Built (2026-12-18, `bcb02425`; plan §9 "The A6 counter and the D6 probe"):** the report-only
+counter (`Population::vehicles_left`, never saved), read in `civ-host run` and as a grey dashboard
+row. Seeds 1 to 3 over ten years, one settlement each, counted nothing; the fifty-year dashboard's
+five worlds come next. Nothing a world does changed (digests equal but `meta`).
+
+
 **First, whether it happens at all (report only, before building).** A `Margins` counter, never
 saved, read on the five dashboard worlds over fifty years and on the kept saves of 47607406345:
 
@@ -1217,6 +1223,12 @@ a rate.
     there, plus what washed, seeped and decayed, plus what was handled.
 
 ### D6. What to measure
+
+**Built (2026-12-18, `bcb02425`; plan §9 "The A6 counter and the D6 probe"):** the report-only
+probe (`Population::handled_probe`, never saved) over `handled_m2_per_h` of 0.1, 1, 10, 100 and
+1,000, in `civ-host run` and as a grey dashboard row; a sewer scene reads it. No dose is given and
+no load taken. The value is chosen once the fifty-year dashboard's worlds are read.
+
 
 - **First, report only (before building):** a probe on the head that changes nothing. At each
   field work step it sums the would-be dose for a sweep of `handled_m2_per_h` values, by worker

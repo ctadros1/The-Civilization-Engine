@@ -631,6 +631,31 @@ impl Population {
         &self.across_fields[&who].field
     }
 
+    /// The field `who`, stranded across the water at `pos`, plans gathering from (the ferry brief
+    /// §7.7.2, "work across"): their field there, with the places in it, the home field
+    /// (`field_key`) lending its day and revision; derived, never saved.
+    pub(super) fn stranded_field(
+        &mut self,
+        ctx: &Ctx,
+        who: PermanentId,
+        pos: (f32, f32),
+        field_key: PermanentId,
+    ) -> Option<HomeField> {
+        let reach = self.across_field(ctx, who, pos).clone();
+        let home = self.homes.get(&field_key)?;
+        Some(HomeField {
+            cell: cell_of(ctx.map, pos),
+            day: home.day,
+            rev: home.rev,
+            water: None,
+            banks: Vec::new(),
+            springs: Vec::new(),
+            places: Self::places_in(&self.places, &reach),
+            reach,
+            candidates: std::sync::OnceLock::new(),
+        })
+    }
+
     /// The way home first (the ferry brief §7.2, §7.6.2): the options `h`, across the water with
     /// their household's boat and its crossing open (`a`), weighed are laid through the boat.
     /// Each walk to a place their own field across does not reach but the home field

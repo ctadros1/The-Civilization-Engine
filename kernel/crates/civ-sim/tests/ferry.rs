@@ -981,3 +981,142 @@ fn a_save_with_a_stay_across_begun_after_it_was_made_is_refused() {
     let refused = stay(&mut sc.sim, now.plus_minutes(60));
     assert!(refused.is_err(), "a stay begun after the save is refused");
 }
+
+/// `who` carries `kg` of the wild plant food gathered (eaten as it is, no fire needed), and is
+/// hungry (`energy_kcal` below normal) and no longer full. Returns the good's index.
+fn carrying_plants(sim: &mut Sim, who: PermanentId, kg: f32, energy_kcal: f32) -> u16 {
+    let good = sim
+        .rules()
+        .catalog
+        .good_index("core:good/wild_plant_food")
+        .expect("wild plant food") as u16;
+    let now = sim.now();
+    let p = sim
+        .people_mut_for_tests()
+        .people
+        .iter_mut()
+        .map(|(_, p)| p)
+        .find(|p| p.id == who)
+        .expect("alive");
+    p.carrying.good = (kg > 0.0).then_some(good);
+    p.carrying.kg = kg;
+    p.energy_kcal = energy_kcal;
+    p.satiety_until = now.plus_minutes(-60);
+    good
+}
+
+/// Scene T1's food (the ferry brief §7.7.2, §7.7.4): stranded by the water with food that needs
+/// no fire in hand and hungry, they eat it where they stand: their load goes down, they never
+/// wait ten minutes on a walk home to set it down, never go afloat, and stay across.
+#[test]
+fn a_stranded_holder_eats_what_they_carry_where_they_stand() {
+    let mut sc = scene();
+    let first = sc.first;
+    working_across(&mut sc, 240);
+    set_draft(&mut sc.sim, 50.0);
+    carrying_plants(&mut sc.sim, first, 3.0, -2_000.0);
+    sc.sim
+        .with_ctx_for_tests(|pop, ctx| pop.decide_now_for_tests(ctx, first));
+    assert!(
+        sc.sim
+            .people()
+            .person(first)
+            .expect("them")
+            .across
+            .is_some(),
+        "stranded"
+    );
+    let mut eaten = false;
+    for _ in 0..6 * 60 {
+        sc.sim.advance_minutes(1).expect("advances");
+        let p = sc.sim.people().person(first).expect("the member");
+        assert!(!p.trip.as_ref().is_some_and(|t| t.afloat), "never afloat");
+        assert_ne!(
+            p.act.steps,
+            [Step::Wait { minutes: 10 }],
+            "waiting on a walk home"
+        );
+        assert!(p.across.is_some(), "still across");
+        if p.carrying.kg < 3.0 {
+            eaten = true;
+            assert!(p.energy_kcal > -2_000.0, "fed by it");
+            break;
+        }
+    }
+    assert!(eaten, "ate what they carried");
+}
+
+/// Scene T1's gathering (the ferry brief §7.7.2): stranded by the water with nothing in hand and
+/// hungry, in daylight, they gather food that needs no fire in their field across and keep it
+/// with them, never going afloat or waiting on a walk home; then they eat of it there.
+#[test]
+fn a_stranded_holder_with_nothing_gathers_food_that_needs_no_fire_across_and_eats_it() {
+    let mut sc = scene();
+    let first = sc.first;
+    working_across(&mut sc, 240);
+    set_draft(&mut sc.sim, 50.0);
+    let plants = carrying_plants(&mut sc.sim, first, 0.0, -2_000.0);
+    sc.sim
+        .with_ctx_for_tests(|pop, ctx| pop.decide_now_for_tests(ctx, first));
+    assert!(
+        sc.sim
+            .people()
+            .person(first)
+            .expect("them")
+            .across
+            .is_some(),
+        "stranded"
+    );
+    let (mut gathered, mut ate) = (0.0f32, false);
+    for _ in 0..12 * 60 {
+        sc.sim.advance_minutes(1).expect("advances");
+        let p = sc.sim.people().person(first).expect("the member");
+        assert!(!p.trip.as_ref().is_some_and(|t| t.afloat), "never afloat");
+        assert_ne!(
+            p.act.steps,
+            [Step::Wait { minutes: 10 }],
+            "waiting on a walk home"
+        );
+        assert!(p.across.is_some(), "still across");
+        assert!(!walks_home(&sc.sim, first, sc.a), "no walk home");
+        if p.carrying.good == Some(plants) {
+            gathered = gathered.max(p.carrying.kg);
+            if p.carrying.kg < gathered {
+                ate = true;
+                break;
+            }
+        }
+    }
+    assert!(gathered > 0.0, "gathered food that needs no fire across");
+    assert!(ate, "and ate of it there");
+}
+
+/// The ferry brief §7.6.2 with a load: a holder across whose crossing is open, interrupted with
+/// a load in hand, takes it home through the boat and sets it down, never waiting ten minutes on
+/// a walk home that no walk makes.
+#[test]
+fn a_holder_across_with_a_load_takes_it_home_through_the_boat() {
+    let mut sc = scene();
+    let (first, boat, near) = (sc.first, sc.boat, sc.near);
+    working_across(&mut sc, 240);
+    carrying_plants(&mut sc.sim, first, 3.0, 0.0);
+    sc.sim
+        .with_ctx_for_tests(|pop, ctx| pop.decide_now_for_tests(ctx, first));
+    let mut home = false;
+    for _ in 0..4 * 60 {
+        sc.sim.advance_minutes(1).expect("advances");
+        let p = sc.sim.people().person(first).expect("the member");
+        assert_ne!(
+            p.act.steps,
+            [Step::Wait { minutes: 10 }],
+            "waiting on a walk home"
+        );
+        if p.carrying.kg <= 0.0 && boat_of(&sc.sim, boat).at == near {
+            home = true;
+            break;
+        }
+    }
+    assert!(home, "the load set down at home, the boat back");
+    assert!(walks_home(&sc.sim, first, sc.a), "home's side");
+    assert_eq!(sc.sim.people().person(first).expect("them").across, None);
+}

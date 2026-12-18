@@ -69,6 +69,10 @@ pub struct Facts {
     /// Whether no walk takes them home from where they stand today: a ford risen behind them (the
     /// ferry brief §7, found item 3).
     pub home_cut_off: bool,
+    /// Whether, cut off from home, they are stranded across the water (the ferry brief §7.7):
+    /// what they carry is their food (`has_food`, `food_needs_fire`), eaten where they stand, and
+    /// the gathering offered them is in their field there, kept with them.
+    pub stranded: bool,
     /// Home position, metres.
     pub home: (f32, f32),
     /// The household's settlement and where its hearth is, if it has one.
@@ -2997,21 +3001,32 @@ pub fn candidates(
                 )
             })
         };
+        // Stranded across the water (the ferry brief §7.7.2), they also eat what they carry
+        // where they stand, and gather food that needs no fire in their field there (the only
+        // gathering offered them), keeping it with them: no walk home, nothing set down.
+        let gathers = |c: &Candidate| {
+            f.stranded && defs[usize::from(c.scored.def)].behavior == Behavior::Gather
+        };
         for c in &mut out {
             let behavior = defs[usize::from(c.scored.def)].behavior;
-            if matches!(behavior, Behavior::Sleep | Behavior::Rest)
-                && matches!(c.steps.first(), Some(Step::Walk { .. }))
-            {
+            let here = matches!(behavior, Behavior::Sleep | Behavior::Rest)
+                || (f.stranded && behavior == Behavior::Eat);
+            if here && matches!(c.steps.first(), Some(Step::Walk { .. })) {
                 c.steps.remove(0);
                 c.scored.target = Target::None;
+            }
+            if gathers(c)
+                && let Some(work) = c.steps.iter().position(|s| matches!(s, Step::Work { .. }))
+            {
+                c.steps.truncate(work + 1);
             }
         }
         excluded.extend(
             out.iter()
-                .filter(|c| goes(c))
+                .filter(|c| goes(c) && !gathers(c))
                 .map(|c| (c.scored.def, Reason::Unreachable)),
         );
-        out.retain(|c| !goes(c));
+        out.retain(|c| !goes(c) || gathers(c));
     }
     (out, excluded)
 }
@@ -3224,6 +3239,7 @@ mod tests {
             household_fuel_day: 6.0,
             at_home: true,
             home_cut_off: false,
+            stranded: false,
             home: (0.0, 0.0),
             hearth: None,
             gathering: None,

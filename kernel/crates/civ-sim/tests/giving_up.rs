@@ -29,7 +29,23 @@ fn content() -> &'static ContentRegistry {
 
 /// World `seed` of `band` people and a neighbour of each of `neighbours`, its founding groups
 /// knowing where each other camped if `known`.
+///
+/// The scenes written before the destination-crowding calculation weigh a place by the share fed
+/// believed there and the household's access alone. Their premise is re-established here: the
+/// prior spare a home (`giving_up.prior_spare_days`) is set so high that every place's room is 1
+/// and a plan weighs as it did. The crowding scenes ([`crowding_world`]) keep the core's values.
 fn world_knowing(seed: u64, band: u32, neighbours: &[u32], known: bool) -> Sim {
+    let mut sim = crowding_world(seed, band, neighbours, known);
+    people_rules(&mut sim).giving_up.prior_spare_days = ROOM_FOR_ALL;
+    sim
+}
+
+/// A prior spare a home, person-days, under which any household's gap fits (a year's need of a
+/// thousand people in one home).
+const ROOM_FOR_ALL: f64 = 365_000.0;
+
+/// [`world_knowing`] with the core's rules, crowding as built.
+fn crowding_world(seed: u64, band: u32, neighbours: &[u32], known: bool) -> Sim {
     Sim::create_for_tests(
         &NewWorld {
             name: "Giving up".to_owned(),
@@ -133,9 +149,12 @@ fn exits_known_moves_under_way_and_dated_impressions_save_and_load_exactly() {
         .find(|k| k.settlement == b)
         .copied()
         .expect("known");
+    // Word is held in the told slot since schema 230 (the destination-crowding calculation
+    // §3.2), dated as told; the seen slot holds nothing.
+    let day = sim.now().day_index();
     assert_eq!(
-        (k.food, k.food_how),
-        (Some(0.7), FoodHow::Told),
+        (k.told_food, k.told_day, k.food),
+        (Some(0.7), Some(day - 3), None),
         "told, as it was"
     );
     assert_eq!(loaded.people().known_places.exits_of(household).len(), 2);
@@ -285,7 +304,11 @@ fn scene() -> (Sim, PermanentId, PermanentId, PermanentId) {
 
 /// [`scene`] in world `seed` of two bands of `band`.
 fn scene_in(seed: u64, band: u32) -> (Sim, PermanentId, PermanentId, PermanentId) {
-    let mut sim = world_knowing(seed, band, &[band], true);
+    scene_of(world_knowing(seed, band, &[band], true))
+}
+
+/// [`scene`] in world `sim`.
+fn scene_of(mut sim: Sim) -> (Sim, PermanentId, PermanentId, PermanentId) {
     let (a, b) = (sim.land().settlements[0].id, sim.land().settlements[1].id);
     let (household, _) = households_in(&sim, a)
         .into_iter()
@@ -413,7 +436,17 @@ fn an_old_good_impression_counts_less_than_a_fresh_one() {
     let (mut sim, _, b, household) = scene();
     let day = sim.now().day_index();
     let word = plan_to(&plans(&mut sim, household, 0.0), MoveTo::Settlement(b)).expect("weighed");
-    seen(&mut sim, household, b, 0.95, day - 400);
+    // Old, but of this crop year: one from before the last harvest no longer counts at all (the
+    // destination-crowding calculation §2.3), so the oldest of this year's is taken (it was 400
+    // days, which a harvest now always parts from today).
+    let crop = &sim.rules().catalog.crops[0];
+    let start = civ_agents::giving_up::crop_year_start(crop);
+    let old_day = day - (day - start).rem_euclid(365);
+    assert!(
+        day - old_day >= 30,
+        "an old impression: {old_day} against {day}"
+    );
+    seen(&mut sim, household, b, 0.95, old_day);
     let old = plan_to(&plans(&mut sim, household, 0.0), MoveTo::Settlement(b)).expect("weighed");
     seen(&mut sim, household, b, 0.95, day - 2);
     let fresh = plan_to(&plans(&mut sim, household, 0.0), MoveTo::Settlement(b)).expect("weighed");
@@ -2371,24 +2404,31 @@ fn impressions_and_exits_held_keep_to_their_rules() {
         .get_mut(&h)
         .and_then(|l| l.iter_mut().find(|k| k.settlement == b))
     {
+        // Since schema 230 word is held in its own slot (the destination-crowding calculation
+        // §3.2): an empty record is one with neither slot.
         r.food = None;
         r.food_day = None;
+        r.told_food = None;
+        r.told_day = None;
     }
     places.hear_food(h, b, 0.5, 20);
     let told = k(places);
     assert_eq!(
-        (told.food, told.food_day, told.food_how),
-        (Some(0.5), Some(20), FoodHow::Told)
+        (told.told_food, told.told_day, told.food),
+        (Some(0.5), Some(20), None)
     );
     assert_eq!(told.seen_food(), None, "word is no sighting");
     places.hear_food(h, b, 0.7, 15);
     assert_eq!(
-        k(places).food,
+        k(places).told_food,
         Some(0.5),
         "older word does not replace newer"
     );
     places.hear_food(h, b, 0.9, 25);
-    assert_eq!((k(places).food, k(places).food_day), (Some(0.9), Some(25)));
+    assert_eq!(
+        (k(places).told_food, k(places).told_day),
+        (Some(0.9), Some(25))
+    );
     places.exits.remove(&h);
     places.exits.remove(&g);
     places.learn_exit(h, 50 * w, 5, ExitHow::Walked, None, w, 2);
@@ -4431,4 +4471,732 @@ fn members_there_first_say_they_wait_for_the_rest() {
         .collect();
     assert!(!first.is_empty(), "{said:?}");
     assert!(!first.contains(&late), "{:?}", said[&late]);
+}
+
+// ---- the destination-crowding calculation (docs/briefs/destination-crowding-calculation.md) ----
+
+/// [`scene`] with the core's rules (crowding as built), in world `seed` with a neighbour of each
+/// of `neighbours`.
+fn crowd_scene(neighbours: &[u32]) -> (Sim, PermanentId, PermanentId, PermanentId) {
+    scene_of(crowding_world(10, 50, neighbours, true))
+}
+
+/// `household`'s seen slot of `settlement` set to a share `fed`, a spare of `spare`
+/// person-days among `homes` homes, seen on `day`.
+fn saw(
+    sim: &mut Sim,
+    household: PermanentId,
+    settlement: PermanentId,
+    (fed, spare, homes): (f32, Option<f32>, u32),
+    day: i64,
+) {
+    seen(sim, household, settlement, fed, day);
+    let pop = sim.people_mut_for_tests();
+    let k = pop
+        .known_places
+        .known
+        .get_mut(&household)
+        .and_then(|l| l.iter_mut().find(|k| k.settlement == settlement))
+        .expect("known");
+    k.spare = spare;
+    k.homes = homes;
+}
+
+/// Word that `subject`'s household decided on `day` to move to `to`, heard by `hearers` from them.
+fn going(
+    sim: &mut Sim,
+    subject: PermanentId,
+    to: PermanentId,
+    day: i64,
+    hearers: &[PermanentId],
+) -> u32 {
+    use civ_agents::word::{Claim, ClaimKind};
+    let pop = sim.people_mut_for_tests();
+    let c = pop.word.make(Claim {
+        id: 0,
+        kind: ClaimKind::Going,
+        settlement: to,
+        day,
+        subject: Some(subject),
+        grievance: None,
+        suspected: None,
+        fire: None,
+        event: None,
+    });
+    for &h in hearers {
+        let from = (h != subject).then_some(subject);
+        pop.word.hear(h, c, day, from, Some(subject));
+    }
+    c
+}
+
+fn members_of(sim: &Sim, household: PermanentId) -> Vec<PermanentId> {
+    sim.people()
+        .household(household)
+        .expect("lives")
+        .members
+        .clone()
+}
+
+/// The households of `s` but `not`, their members, and whether each is out of food.
+fn others_in(sim: &Sim, s: PermanentId, not: PermanentId) -> Vec<(PermanentId, Vec<PermanentId>)> {
+    households_in(sim, s)
+        .into_iter()
+        .filter(|h| h.0 != not)
+        .collect()
+}
+
+/// The good of `household`'s that is not food, that it can get by its own work at the most hours
+/// a kilogram, and those hours.
+fn dearest_made(sim: &mut Sim, household: PermanentId) -> (usize, f64) {
+    let goods = sim.rules().catalog.goods.clone();
+    let costs = sim.with_ctx_for_tests(|pop, ctx| pop.tool_way_for_tests(ctx, household, 0).1);
+    costs
+        .iter()
+        .enumerate()
+        .filter(|(g, _)| goods[*g].purpose != civ_agents::params::GoodUse::Food)
+        .filter_map(|(g, c)| c.filter(|&h| h > 0.0).map(|h| (g, h)))
+        .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))
+        .expect("a good it makes itself")
+}
+
+/// Sets `household`'s stores of good `g` to `kg`, as of now.
+fn hold(sim: &mut Sim, household: PermanentId, g: usize, kg: f64) {
+    let now = sim.now();
+    let pop = sim.people_mut_for_tests();
+    for (_, x) in pop.households.iter_mut() {
+        if x.id == household {
+            x.stores[g] = kg;
+            x.stores_at = now;
+        }
+    }
+    pop.forget_views();
+}
+
+/// Scene 1 of the calculation's §8: households heard to be going to a fed neighbour since its
+/// newest impression divide its believed spare with the household, and those short at home not
+/// heard of are expected to go too. The neighbour's room is the calculation's, and it is drawn
+/// less. Fail-before: today's code weighs it alike whatever is heard.
+#[test]
+fn a_neighbour_others_are_heard_going_to_has_less_room_and_is_drawn_less() {
+    let (mut sim, a, n, household) = crowd_scene(&[50, 50]);
+    let v = sim.land().settlements[2].id;
+    let day = sim.now().day_index();
+    let homes = others_in(&sim, a, household);
+    assert!(homes.len() >= 3, "{}", homes.len());
+    // The household weighs the neighbour alone: the third settlement, whose households are
+    // heard going, is one it does not know.
+    sim.people_mut_for_tests()
+        .known_places
+        .known
+        .get_mut(&household)
+        .expect("knows")
+        .retain(|k| k.settlement != v);
+    // Seen ten days ago: all fed, 300 person-days to spare among 20 homes.
+    saw(&mut sim, household, n, (1.0, Some(300.0), 20), day - 10);
+    let before = plan_to(&plans(&mut sim, household, 0.0), MoveTo::Settlement(n)).expect("a plan");
+    assert!(before.room < 1.0 && before.room > 0.0, "{before:?}");
+    // Six households of the third settlement heard to have decided in the last three days, and
+    // one decided before the impression (counted in it already). None is of the household's own
+    // settlement, so none is taken from those it expects to go unheard.
+    let hearers = members_of(&sim, household);
+    let people: Vec<PermanentId> = households_in(&sim, v).iter().map(|h| h.1[0]).collect();
+    assert!(people.len() >= 7, "{}", people.len());
+    for (i, &p) in people.iter().take(6).enumerate() {
+        going(&mut sim, p, n, day - 1 - (i as i64 % 3), &hearers);
+    }
+    going(&mut sim, people[6], n, day - 12, &hearers);
+    let after = plan_to(&plans(&mut sim, household, 0.0), MoveTo::Settlement(n)).expect("a plan");
+    assert!(
+        (after.room * 7.0 - before.room).abs() < 1e-9,
+        "seven claimants: {after:?} {before:?}"
+    );
+    assert!(after.share < before.share, "{after:?} {before:?}");
+    assert!(after.value < before.value);
+    // Those short at home not heard of: two of the other households out of food (besides the
+    // household itself, which does not expect itself), one of them heard going; `unknown_share`
+    // of the one unheard, spread over the one place weighed.
+    let (g1, g2) = (homes[homes.len() - 1].0, homes[homes.len() - 2].0);
+    holding(&mut sim, &[g1, g2], 0.2, 0.0);
+    let heard = members_of(&sim, g1)[0];
+    going(&mut sim, heard, n, day, &hearers);
+    let phi = sim.rules().people.giving_up.unknown_share;
+    let unheard = plan_to(&plans(&mut sim, household, 0.0), MoveTo::Settlement(n)).expect("a plan");
+    assert!(
+        (unheard.room * (8.0 + phi) - before.room).abs() < 1e-9,
+        "eight heard and {phi} unheard: {unheard:?} {before:?}"
+    );
+}
+
+/// Scene 2: households of a third settlement going to the neighbour, and the hosts' food given
+/// away, change nothing a household weighs until a member sees it; a visit then sees less to
+/// spare, and the neighbour's room falls. Fail-before: a visit holds no spare.
+#[test]
+fn crowding_unknown_to_a_household_is_invisible_until_a_member_sees_it() {
+    let (mut sim, _, n, household) = crowd_scene(&[50, 50]);
+    let v = sim.land().settlements[2].id;
+    let day = sim.now().day_index();
+    let before = plans(&mut sim, household, 0.0);
+    // V's households decide to go to N, and hold word of it among themselves.
+    for (_, members) in households_in(&sim, v) {
+        going(&mut sim, members[0], n, day, &members);
+    }
+    // N's hosts give away all their food but a day's grain more than they keep (their wait to
+    // the harvest and the margin, or twice their days of food if more).
+    let hosts = households_in(&sim, n);
+    let set_hosts = |sim: &mut Sim, extra: f64| {
+        let hh = sim.rules().people.household.clone();
+        for (h, _) in &hosts {
+            let wait = sim.with_ctx_for_tests(|pop, ctx| {
+                let x = pop.household(*h).expect("lives").clone();
+                let fields = ctx.land.fields.iter().filter(|f| f.household == x.id);
+                civ_agents::farm::days_to_harvest(
+                    &ctx.catalog.crops[0],
+                    fields,
+                    ctx.now.day_index(),
+                )
+            });
+            let keep = (2.0 * hh.food_target_days).max(wait + hh.harvest_margin_days);
+            holding(sim, &[*h], keep + extra, 0.0);
+        }
+    };
+    set_hosts(&mut sim, 1.0);
+    let unseen = plans(&mut sim, household, 0.0);
+    assert_eq!(unseen, before, "nothing it holds changed");
+    // A member visits N's hearth with its hosts there, before and after they spared more.
+    let me = members_of(&sim, household)[0];
+    let present: Vec<PermanentId> = hosts.iter().flat_map(|h| h.1.iter().copied()).collect();
+    let visit = |sim: &mut Sim| {
+        sim.with_ctx_for_tests(|pop, ctx| pop.visited_for_tests(ctx, me, n, &present, 60));
+        let k = sim
+            .people()
+            .known_places
+            .of(household)
+            .iter()
+            .find(|k| k.settlement == n)
+            .copied()
+            .expect("known");
+        (k.spare.expect("a spare seen"), k.homes)
+    };
+    set_hosts(&mut sim, 10.0);
+    let (rich, homes) = visit(&mut sim);
+    assert_eq!(homes as usize, hosts.len());
+    let rich_plan = plan_to(&plans(&mut sim, household, 0.0), MoveTo::Settlement(n)).expect("plan");
+    set_hosts(&mut sim, 1.0);
+    let (poor, _) = visit(&mut sim);
+    let poor_plan = plan_to(&plans(&mut sim, household, 0.0), MoveTo::Settlement(n)).expect("plan");
+    assert!(poor < rich, "{poor} against {rich}");
+    assert!(
+        (f64::from(rich) - 10.0 * present.len() as f64 / hosts.len() as f64 * f64::from(homes))
+            .abs()
+            < 1e-2 * f64::from(rich),
+        "ten days a head of those met, a home on average, times the homes: {rich}"
+    );
+    assert!(
+        poor_plan.room < rich_plan.room,
+        "{poor_plan:?} {rich_plan:?}"
+    );
+}
+
+/// Scene 3: an impression from before the last harvest is the prior; an arrival's account of the
+/// place it left hungry, and a resident's account of their own, reach a household that already
+/// knows the place and pool with its sighting; word no newer than what it holds is dropped; and
+/// word of a move is let go `going_days` after it was decided. Fail-before: the old sighting still
+/// weighs, and word never reaches a known place.
+#[test]
+fn stale_impressions_turn_with_the_crop_year_and_accounts_reach_known_places() {
+    let (mut sim, a, n, household) = crowd_scene(&[50]);
+    let day = sim.now().day_index();
+    let start = civ_agents::giving_up::crop_year_start(&sim.rules().catalog.crops[0]);
+    let own_homes = households_in(&sim, a).len() as u32;
+    let prior = plan_to(&plans(&mut sim, household, 0.0), MoveTo::Settlement(n)).expect("plan");
+    // A sighting of plenty from the crop year before: the prior, exactly.
+    let last_year = day - (day - start).rem_euclid(365) - 100;
+    saw(
+        &mut sim,
+        household,
+        n,
+        (1.0, Some(2_000.0), own_homes),
+        last_year,
+    );
+    let old = plan_to(&plans(&mut sim, household, 0.0), MoveTo::Settlement(n)).expect("plan");
+    assert_eq!(
+        old, prior,
+        "an impression from before the harvest counts for nothing"
+    );
+    // A sighting of plenty sixty days old, this crop year.
+    let this_year = day - 60;
+    assert_eq!(
+        civ_agents::giving_up::crop_year(this_year, start),
+        civ_agents::giving_up::crop_year(day, start)
+    );
+    saw(
+        &mut sim,
+        household,
+        n,
+        (1.0, Some(2_000.0), own_homes),
+        this_year,
+    );
+    let sighting = plan_to(&plans(&mut sim, household, 0.0), MoveTo::Settlement(n)).expect("plan");
+    // A household of N gives up and comes to live in A: it left N hungry.
+    let (leaver, leavers) = households_in(&sim, n)[0].clone();
+    sim.with_ctx_for_tests(|pop, ctx| pop.relocate_for_tests(ctx, leaver, a));
+    let newcomer = sim.people().person(leavers[0]).expect("lives").household;
+    assert_eq!(settlement_of(&sim, leavers[0]), Some(a), "arrived");
+    let lived = sim
+        .people()
+        .known_places
+        .of(newcomer)
+        .iter()
+        .find(|k| k.settlement == n)
+        .and_then(|k| k.seen_slot())
+        .expect("what it saw as it left");
+    assert_eq!((lived.fed, lived.spare, lived.day), (0.0, Some(0.0), day));
+    // Told at the hearth, at the urgent chance (here every time).
+    people_rules(&mut sim).word.share_urgent = 1.0;
+    let teller = members_of(&sim, newcomer)[0];
+    let listener = members_of(&sim, household)[0];
+    sim.with_ctx_for_tests(|pop, ctx| pop.share_places_for_tests(ctx, teller, listener));
+    let k = |sim: &Sim| {
+        sim.people()
+            .known_places
+            .of(household)
+            .iter()
+            .find(|k| k.settlement == n)
+            .copied()
+            .expect("known")
+    };
+    assert_eq!(k(&sim).told_slot(), Some(lived), "the arrival's account");
+    assert_eq!(k(&sim).food_day, Some(this_year), "the sighting stays");
+    let told = plan_to(&plans(&mut sim, household, 0.0), MoveTo::Settlement(n)).expect("plan");
+    assert!(told.value < sighting.value, "{told:?} {sighting:?}");
+    // Word no newer than what it holds is dropped: a household that saw N today takes nothing.
+    let other = others_in(&sim, a, household)
+        .into_iter()
+        .find(|h| h.0 != newcomer)
+        .expect("another household");
+    saw(&mut sim, other.0, n, (1.0, None, 0), day);
+    sim.with_ctx_for_tests(|pop, ctx| pop.share_places_for_tests(ctx, teller, other.1[0]));
+    let held = sim
+        .people()
+        .known_places
+        .of(other.0)
+        .iter()
+        .find(|k| k.settlement == n)
+        .copied()
+        .expect("known");
+    assert_eq!(held.told_slot(), None, "{held:?}");
+    // A resident of N says how it is there, dated today, to a household holding only last
+    // year's sighting.
+    let resident = households_in(&sim, n)[0].1[0];
+    saw(
+        &mut sim,
+        household,
+        n,
+        (1.0, Some(2_000.0), own_homes),
+        last_year,
+    );
+    {
+        let pop = sim.people_mut_for_tests();
+        let r = pop
+            .known_places
+            .known
+            .get_mut(&household)
+            .and_then(|l| l.iter_mut().find(|k| k.settlement == n))
+            .expect("known");
+        r.told_food = None;
+        r.told_day = None;
+    }
+    sim.with_ctx_for_tests(|pop, ctx| pop.share_places_for_tests(ctx, resident, listener));
+    let account = k(&sim).told_slot().expect("a resident's account");
+    assert_eq!(account.day, day);
+    assert_eq!(account.homes as usize, households_in(&sim, n).len());
+    assert!(account.spare.is_some());
+    // Word of a move is held `going_days` after it was decided, and let go the day after.
+    let days = i64::from(sim.rules().people.word.going_days);
+    let hearers = members_of(&sim, household);
+    let kept = going(&mut sim, resident, n, day - days, &hearers);
+    let gone = going(&mut sim, resident, n, day - days - 1, &hearers);
+    sim.with_ctx_for_tests(|pop, ctx| pop.household_word_for_tests(ctx));
+    let w = &sim.people().word;
+    assert!(w.has_heard(hearers[0], kept) && !w.has_heard(hearers[0], gone));
+}
+
+/// Scene 4: a household weighs what a move would leave of the goods it makes itself, at its own
+/// hours, against the plan; grain it cannot carry is no possession; and a move the survival
+/// screen makes is made whatever is left. Fail-before: both weigh alike.
+#[test]
+fn a_household_weighs_the_goods_a_move_would_leave() {
+    let (mut sim, _, n, household) = crowd_scene(&[50]);
+    let day = sim.now().day_index();
+    saw(&mut sim, household, n, (1.0, Some(1.0e6), 20), day);
+    let without = plans(&mut sim, household, 0.3);
+    let y = plan_to(&without, MoveTo::Settlement(n)).expect("plan");
+    assert_eq!((y.left, y.room), (0.0, 1.0), "{y:?}");
+    let (made, _) = dearest_made(&mut sim, household);
+    hold(&mut sim, household, made, 300.0);
+    let with = plans(&mut sim, household, 0.3);
+    let x = plan_to(&with, MoveTo::Settlement(n)).expect("plan");
+    let w_left = sim.rules().people.giving_up.w_left;
+    assert!(x.left > 0.0, "{x:?}");
+    assert!(
+        (y.value - x.value - w_left * x.left).abs() < 1e-9,
+        "{x:?} {y:?}"
+    );
+    assert!(staying(&with).expect("stays a plan").share > staying(&without).expect("a plan").share);
+    // 600 kg of grain in place of the goods: food in hand, never a possession.
+    hold(&mut sim, household, made, 0.0);
+    let grain = sim.rules().catalog.crops[0].good;
+    let held = sim.people().household(household).expect("lives").stores[grain];
+    hold(&mut sim, household, grain, held + 600.0);
+    let surplus = plan_to(&plans(&mut sim, household, 0.3), MoveTo::Settlement(n)).expect("plan");
+    assert_eq!(surplus.left, 0.0);
+    // Where the place is so much better that staying is dropped, it goes, whatever it leaves.
+    hold(&mut sim, household, grain, held);
+    hold(&mut sim, household, made, 800.0);
+    people_rules(&mut sim).giving_up.stranger_access = 1.0;
+    let forced = plans(&mut sim, household, 0.0);
+    assert!(staying(&forced).is_none(), "{forced:?}");
+    assert!(plan_to(&forced, MoveTo::Settlement(n)).expect("plan").left > x.left);
+    let moved = sim.with_ctx_for_tests(|pop, ctx| {
+        (0..200)
+            .filter(|&pass| {
+                pop.give_up_plan_for_tests(ctx, household, 0.0, 0.0, pass)
+                    .0
+                    .is_some()
+            })
+            .count()
+    });
+    assert_eq!(moved, 200);
+}
+
+/// Scene 6: migration still happens. A household decided to move holds word of it at first
+/// hand, which a companion is told at the hearth; with every place so crowded that none stands
+/// the survival margin above staying, staying stays eligible.
+#[test]
+fn a_move_decided_is_word_told_and_crowding_never_forbids_staying_or_going() {
+    use civ_agents::word::ClaimKind;
+    let (mut sim, a, n, household) = crowd_scene(&[50]);
+    let day = sim.now().day_index();
+    people_rules(&mut sim).giving_up.stranger_access = 1.0;
+    // Its neighbours hold two days each and have nothing to spare it ([`moving_scene`]'s
+    // premise), so staying at home feeds it nothing and the lived midnight goes.
+    let others: Vec<PermanentId> = others_in(&sim, a, household).iter().map(|h| h.0).collect();
+    nothing_to_spare(&mut sim, &others, 2.0);
+    saw(&mut sim, household, n, (1.0, Some(6_000.0), 20), day - 5);
+    let (made, _) = dearest_made(&mut sim, household);
+    hold(&mut sim, household, made, 800.0);
+    let views = plans(&mut sim, household, 0.0);
+    assert!(staying(&views).is_none(), "{views:?}");
+    // So crowded (two hundred heard going) that no plan stands the margin above staying.
+    let hearers = members_of(&sim, household);
+    let people: Vec<PermanentId> = others_in(&sim, a, household)
+        .iter()
+        .flat_map(|h| h.1.iter().copied())
+        .collect();
+    let mut crowded = sim.people().word.clone();
+    for i in 0..200u64 {
+        let p = people[(i as usize) % people.len()];
+        let c = crowded.make(civ_agents::word::Claim {
+            id: 0,
+            kind: ClaimKind::Going,
+            settlement: n,
+            day,
+            subject: PermanentId::from_raw(p.get() * 1_000 + i),
+            grievance: None,
+            suspected: None,
+            fire: None,
+            event: None,
+        });
+        for &h in &hearers {
+            crowded.hear(h, c, day, Some(p), Some(p));
+        }
+    }
+    let plain = sim.people().word.clone();
+    sim.people_mut_for_tests().word = crowded;
+    let views = plans(&mut sim, household, 0.0);
+    assert!(staying(&views).is_some(), "{views:?}");
+    assert!(
+        plan_to(&views, MoveTo::Settlement(n)).is_some(),
+        "{views:?}"
+    );
+    sim.people_mut_for_tests().word = plain;
+    // Lived: at midnight it goes, and its members hold word of it.
+    sim.advance_minutes(20).expect("lives");
+    let m = sim
+        .people()
+        .moves
+        .get(&household)
+        .cloned()
+        .expect("it moves");
+    assert_eq!(m.to, MoveTo::Settlement(n));
+    let w = &sim.people().word;
+    let claim = w
+        .claims
+        .iter()
+        .find(|c| c.kind == ClaimKind::Going && c.settlement == n && c.day == day + 1)
+        .copied()
+        .expect("word of it");
+    assert!(claim.subject.is_some_and(|s| hearers.contains(&s)));
+    assert!(hearers.iter().all(|&h| w.has_heard(h, claim.id)));
+    // Told at the hearth.
+    people_rules(&mut sim).word.share_going = 1.0;
+    let other = people[0];
+    sim.with_ctx_for_tests(|pop, ctx| pop.share_word_for_tests(ctx, hearers[0], other));
+    assert!(sim.people().word.has_heard(other, claim.id));
+}
+
+/// Scene 7: food is counted once. The load a plan is weighed by is what arrival keeps; seed is
+/// no food in hand but a possession; the worth of what is left grows with the goods left alone,
+/// never with grain. Fail-before: the screen loaded seed as food, so a household holding only
+/// seed had a plan.
+#[test]
+fn food_is_counted_once_and_the_load_weighed_is_the_load_kept() {
+    let (mut sim, _, n, household) = crowd_scene(&[50]);
+    let day = sim.now().day_index();
+    people_rules(&mut sim).giving_up.stranger_access = 1.0;
+    saw(&mut sim, household, n, (1.0, Some(1.0e6), 20), day);
+    let (grain, seed) = (
+        sim.rules().catalog.crops[0].good,
+        good(&sim, "core:good/seed_grain"),
+    );
+    let (made, _) = dearest_made(&mut sim, household);
+    let set = |sim: &mut Sim, g: f64, s: f64, m: f64| {
+        hold(sim, household, grain, g);
+        hold(sim, household, seed, s);
+        hold(sim, household, made, m);
+    };
+    set(&mut sim, 400.0, 100.0, 300.0);
+    let load = |sim: &mut Sim| {
+        sim.with_ctx_for_tests(|pop, ctx| pop.give_up_loads_for_tests(ctx, household))
+            .into_iter()
+            .find(|l| l.0 == MoveTo::Settlement(n))
+            .expect("a load")
+            .1
+    };
+    let weighed = load(&mut sim);
+    assert_eq!(
+        weighed[seed], 0.0,
+        "seed is no food in hand: {}",
+        weighed[seed]
+    );
+    assert!(weighed[grain] > 0.0);
+    let left = |sim: &mut Sim| {
+        plan_to(&plans(sim, household, 0.0), MoveTo::Settlement(n))
+            .expect("a plan")
+            .left
+    };
+    let l300 = left(&mut sim);
+    // The load arrival keeps, all arriving at once with nothing changed.
+    let m = sim
+        .with_ctx_for_tests(|pop, ctx| pop.give_up_plan_for_tests(ctx, household, 0.0, 0.0, 0))
+        .0
+        .expect("it goes");
+    sim.people_mut_for_tests().moves.insert(household, m);
+    // (What arrival leaves is booked against the household here; the scene resets its stores
+    // below.)
+    let mut kept_sim =
+        sim.with_ctx_for_tests(|pop, ctx| pop.kept_on_arrival_for_tests(ctx, household));
+    kept_sim.iter_mut().for_each(|kg| *kg = kg.max(0.0));
+    for (g, (&w, &k)) in weighed.iter().zip(&kept_sim).enumerate() {
+        assert!(
+            (w - k).abs() < 1e-9 * (1.0 + w),
+            "good {g}: weighed {w}, kept {k}"
+        );
+    }
+    sim.people_mut_for_tests().moves.remove(&household);
+    // The worth left grows with the goods left, linearly, and not with grain held.
+    set(&mut sim, 400.0, 100.0, 0.0);
+    let l0 = left(&mut sim);
+    set(&mut sim, 400.0, 100.0, 600.0);
+    let l600 = left(&mut sim);
+    assert!(l300 > l0 && l0 >= 0.0, "{l0} {l300}");
+    assert!(
+        ((l600 - l300) - (l300 - l0)).abs() < 1e-9,
+        "{l0} {l300} {l600}"
+    );
+    set(&mut sim, 800.0, 100.0, 300.0);
+    assert!((left(&mut sim) - l300).abs() < 1e-12, "grain doubled");
+    // Seed alone feeds no walk: no plan.
+    set(&mut sim, 0.0, 100.0, 0.0);
+    assert!(
+        plan_to(&plans(&mut sim, household, 0.0), MoveTo::Settlement(n)).is_none(),
+        "seed is not provisions"
+    );
+}
+
+/// Scene 8 (principle (f), world 1's chain): a host gives only food beyond its own wait to its
+/// next harvest and the margin, however often it is asked. Fail-before: it gave down to twice
+/// its days of food.
+#[test]
+fn a_host_keeps_its_wait_to_the_harvest_however_often_asked() {
+    let (mut sim, a, _, asker_home) = crowd_scene(&[50]);
+    let (host, host_members) = others_in(&sim, a, asker_home)
+        .into_iter()
+        .find(|h| h.1.len() >= 2)
+        .expect("a host");
+    let grain = sim.rules().catalog.crops[0].good;
+    let rules = sim.rules().people.clone();
+    let (k, kcal_kg) = (
+        rules.household.daily_kcal_per_person,
+        sim.rules().catalog.goods[grain].kcal_per_kg,
+    );
+    let need = host_members.len() as f64 * k;
+    let wait = sim.with_ctx_for_tests(|_, ctx| {
+        let fields = ctx.land.fields.iter().filter(|f| f.household == host);
+        civ_agents::farm::days_to_harvest(&ctx.catalog.crops[0], fields, ctx.now.day_index())
+    });
+    let keep_days =
+        (2.0 * rules.household.food_target_days).max(wait + rules.household.harvest_margin_days);
+    assert!(wait >= 100.0 && keep_days < 300.0, "{wait}");
+    // The host holds three hundred days of grain and no other food; the asker holds nothing.
+    holding(&mut sim, &[host], 300.0, 0.0);
+    holding(&mut sim, &[asker_home], 0.0, 0.0);
+    let spare = sim.with_ctx_for_tests(|pop, ctx| pop.spare_food_for_tests(ctx, host));
+    assert!(
+        (spare - (300.0 - keep_days) * need).abs() < 1e-6 * spare,
+        "{spare}"
+    );
+    let asker = members_of(&sim, asker_home)[0];
+    for _ in 0..5_000 {
+        hold(&mut sim, asker_home, grain, 0.0);
+        let before = sim.people().household(host).expect("lives").stores[grain];
+        sim.with_ctx_for_tests(|pop, ctx| pop.give_food_for_tests(ctx, host, asker_home, asker));
+        if sim.people().household(host).expect("lives").stores[grain] >= before {
+            break;
+        }
+    }
+    let held = sim.people().household(host).expect("lives").stores[grain] * kcal_kg;
+    assert!(
+        held >= keep_days * need - 1e-6,
+        "kept {} days of {keep_days}",
+        held / need
+    );
+    assert!(
+        held <= keep_days * need + 1e-6 * held,
+        "it gave what it could spare"
+    );
+    let spare = sim.with_ctx_for_tests(|pop, ctx| pop.spare_food_for_tests(ctx, host));
+    assert!(spare < 1e-6 * held, "{spare}");
+}
+
+/// Scene 9: Going claims, told slots and impressions of spare save and load exactly and a world
+/// goes on alike for sixty days; a save of schema 226 or 229 holding a told impression in its one
+/// slot loads it into the told slot, and the same in a save of this schema is refused.
+#[test]
+fn crowding_records_save_and_load_exactly_and_an_older_save_migrates_its_word() {
+    let mut sim = crowding_world(10, 50, &[50], true);
+    let (a, n) = (sim.land().settlements[0].id, sim.land().settlements[1].id);
+    let homes = households_in(&sim, a);
+    let day = sim.now().day_index();
+    let (h, g) = (homes[0].0, homes[1].0);
+    saw(&mut sim, h, n, (0.8, Some(250.0), 12), day - 4);
+    {
+        let pop = sim.people_mut_for_tests();
+        let told = civ_agents::places::Impression {
+            fed: 0.25,
+            spare: Some(0.0),
+            homes: 11,
+            day: day - 1,
+        };
+        assert!(pop.known_places.hear(h, n, told));
+        assert!(pop.known_places.hear_food(g, n, 0.5, day - 2));
+    }
+    let hearers = homes[2].1.clone();
+    going(&mut sim, homes[3].1[0], n, day, &hearers);
+    // The records a load brings back are the ones saved: both slots, spare and homes.
+    {
+        let (_dir, saves) = temp_saves("crowding-");
+        let saved = persist::save(&mut sim, &saves, SaveKind::Manual, "crowding").expect("saves");
+        let loaded = persist::load(&saved.path, content()).expect("loads");
+        for x in [h, g] {
+            assert_eq!(
+                loaded.people().known_places.of(x),
+                sim.people().known_places.of(x)
+            );
+        }
+        let k = loaded
+            .people()
+            .known_places
+            .of(h)
+            .iter()
+            .find(|k| k.settlement == n)
+            .copied()
+            .expect("known");
+        assert_eq!((k.spare, k.homes), (Some(250.0), 12));
+        assert_eq!(
+            (k.told_food, k.told_spare, k.told_homes),
+            (Some(0.25), Some(0.0), 11)
+        );
+    }
+    saves_and_goes_on_alike(&mut sim, 60 * 24 * 60);
+    // A save from before schema 230: word was held in the one slot, marked told.
+    let mut old = crowding_world(10, 50, &[50], true);
+    {
+        let pop = old.people_mut_for_tests();
+        let r = pop
+            .known_places
+            .known
+            .get_mut(&g)
+            .and_then(|l| l.iter_mut().find(|k| k.settlement == n))
+            .expect("known");
+        r.food = Some(0.5);
+        r.food_day = Some(day - 2);
+        r.food_how = FoodHow::Told;
+    }
+    let republished = |sim: &mut Sim, version: u32| {
+        let (dir, saves) = temp_saves("crowding-old-");
+        let saved = persist::save(sim, &saves, SaveKind::Manual, "old").expect("saves");
+        let mut info = commons_persist::SnapshotReader::open_file(
+            &saved.path,
+            commons_persist::Limits::default(),
+        )
+        .expect("opens")
+        .info()
+        .clone();
+        info.schema_version = version;
+        let (_old, out) = temp_saves("crowding-old-b-");
+        let path = commons_persist::publish_file(
+            out.path(),
+            "g0000000001-manual.tcesave",
+            &info,
+            &persist::encode_sections(sim),
+            DEFAULT_ZSTD_LEVEL,
+        )
+        .expect("publishes")
+        .path;
+        let bytes = std::fs::read(&path).expect("reads");
+        let kept = dir.path().join("republished.tcesave");
+        std::fs::write(&kept, bytes).expect("writes");
+        (dir, kept)
+    };
+    // 226, and 229 (partial sowing's, the newest before 230): each migrates alike.
+    for version in [persist::SCHEMA_V226, persist::SCHEMA_V229] {
+        let (_d, path) = republished(&mut old, version);
+        let loaded = persist::load(&path, content())
+            .unwrap_or_else(|e| panic!("a schema-{version} save loads: {e}"));
+        let k = loaded
+            .people()
+            .known_places
+            .of(g)
+            .iter()
+            .find(|k| k.settlement == n)
+            .copied()
+            .expect("known");
+        assert_eq!(
+            (k.food, k.food_day, k.told_food, k.told_day),
+            (None, None, Some(0.5), Some(day - 2)),
+            "{version}"
+        );
+        assert_eq!(
+            (k.spare, k.homes, k.told_spare, k.told_homes),
+            (None, 0, None, 0),
+            "{version}"
+        );
+    }
+    let (_d, path) = republished(&mut old, civ_schema::SAVE_SCHEMA_VERSION);
+    assert!(
+        persist::load(&path, content()).is_err(),
+        "word in the seen slot of a schema-230 save is refused"
+    );
 }

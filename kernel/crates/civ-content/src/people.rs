@@ -1371,6 +1371,10 @@ pub(crate) struct GivingUpFile {
     pub w_safety: f64,
     pub w_stake: f64,
     pub carried_par: f64,
+    /// Content API 246 (the destination-crowding calculation §2.3–§2.5).
+    pub prior_spare_days: f64,
+    pub unknown_share: f64,
+    pub w_left: f64,
 }
 
 /// What founding a settlement of its own is worth to a household, and what a coalition must hold
@@ -1453,6 +1457,9 @@ pub(crate) struct WordFile {
     pub share_sickness: f64,
     pub sickness_days: u32,
     pub sickness_spell_days: u32,
+    /// Content API 246 (the destination-crowding calculation §3.3).
+    pub share_going: f64,
+    pub going_days: u32,
 }
 
 impl WordFile {
@@ -1471,6 +1478,8 @@ impl WordFile {
             share_sickness: self.share_sickness,
             sickness_days: self.sickness_days,
             sickness_spell_days: self.sickness_spell_days,
+            share_going: self.share_going,
+            going_days: self.going_days,
         }
     }
 
@@ -1483,6 +1492,7 @@ impl WordFile {
             ("word.reminder", self.reminder, 0.0, 1.0),
             ("word.tell_floor", self.tell_floor, 0.0, 1.0),
             ("word.share_sickness", self.share_sickness, 0.0, 1.0),
+            ("word.share_going", self.share_going, 0.0, 1.0),
         ] {
             if !(v.is_finite() && (lo..=hi).contains(&v)) {
                 p.push(format!("`{name}` must be between {lo} and {hi} (got {v})"));
@@ -1516,6 +1526,7 @@ impl WordFile {
         for (name, v) in [
             ("word.sickness_days", self.sickness_days),
             ("word.sickness_spell_days", self.sickness_spell_days),
+            ("word.going_days", self.going_days),
         ] {
             if !(1..=365).contains(&v) {
                 p.push(format!("`{name}` must be 1 to 365 (got {v})"));
@@ -2925,6 +2936,9 @@ impl PeopleFile {
                     w_safety: g.w_safety,
                     w_stake: g.w_stake,
                     carried_par: g.carried_par,
+                    prior_spare_days: g.prior_spare_days,
+                    unknown_share: g.unknown_share,
+                    w_left: g.w_left,
                 }
             },
             founding: civ_agents::places::FoundingParams {
@@ -3126,6 +3140,14 @@ impl PeopleFile {
             ("giving_up.w_safety", g.w_safety, 0.0, 10.0),
             ("giving_up.w_stake", g.w_stake, 0.0, 10.0),
             ("giving_up.carried_par", g.carried_par, 0.5, 5.0),
+            (
+                "giving_up.prior_spare_days",
+                g.prior_spare_days,
+                0.0,
+                3650.0,
+            ),
+            ("giving_up.unknown_share", g.unknown_share, 0.0, 1.0),
+            ("giving_up.w_left", g.w_left, 0.0, 10.0),
         ] {
             if !(v.is_finite() && (lo..=hi).contains(&v)) {
                 p.push(format!("`{key}` must be between {lo} and {hi} (got {v})"));

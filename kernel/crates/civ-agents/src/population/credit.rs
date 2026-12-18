@@ -88,7 +88,7 @@ impl Population {
         lender: PermanentId,
         day: i64,
     ) -> Option<(PermanentId, PermanentId, f64)> {
-        let (now, params, goods) = (ctx.now, ctx.params, &ctx.catalog.goods);
+        let (now, params) = (ctx.now, ctx.params);
         let settlement = self.household(hh)?.settlement;
         let credit = &self.order.credit;
         self.households
@@ -103,7 +103,7 @@ impl Population {
                     && !credit.guarantees(h.id)
             })
             .filter_map(|h| {
-                let spare = spare_food_kcal(h, now, params, goods);
+                let spare = self.spare_food_of(ctx, h);
                 let elder = self.elder_of(h.id, now, params)?;
                 let regard = self.ties.regard(elder, borrower, day, &params.ties);
                 (spare > 1.0 && regard >= params.credit.guarantor_regard)
@@ -184,7 +184,7 @@ impl Population {
                 // what it promised.
                 .filter(|h| !self.order.credit.owes(h.id) && !self.order.credit.guarantees(h.id))
                 .filter_map(|h| {
-                    let spare = spare_food_kcal(h, now, params, goods);
+                    let spare = self.spare_food_of(ctx, h);
                     let notes = self.note_lending(ctx, h);
                     match notes {
                         Some((issue, kcal)) if kcal > spare && kcal > 1.0 => {

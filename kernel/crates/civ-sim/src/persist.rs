@@ -597,6 +597,12 @@ pub const SCHEMA_V227: u32 = 227;
 /// sowing window closed was kept (schema 229, brief `partial-sowing.md`): every field of a save of
 /// 228 and earlier was sown whole or not at all, and loads so.
 pub const SCHEMA_V228: u32 = 228;
+/// A share sown when the sowing window closed kept (brief `partial-sowing.md`), before the
+/// crowding calculation's two slots of an impression (schema 230, brief
+/// `destination-crowding-calculation.md`): every impression of a place a save of 229 and earlier
+/// holds is in one slot, seen or told, with what its hosts could spare and the homes it counted
+/// unknown; a told one loads into the told slot, dated as it was.
+pub const SCHEMA_V229: u32 = 229;
 
 /// Schema numbers this build does not read.
 #[derive(Clone, Copy, Debug)]
@@ -622,9 +628,8 @@ impl IntoIterator for Claimed {
 }
 
 /// Schema numbers claimed on 2026-12-16 by partial sowing and the crowding calculation before they
-/// were renumbered (partial sowing is 229 here; the crowding calculation, which this build does not
-/// have, takes a number past it): a save of one is refused, never guessed at. Every number past
-/// [`SAVE_SCHEMA_VERSION`] is refused too.
+/// were renumbered (partial sowing is 229 here and the crowding calculation 230): a save of one is
+/// refused, never guessed at. Every number past [`SAVE_SCHEMA_VERSION`] is refused too.
 pub const SCHEMA_CLAIMED_ELSEWHERE: Claimed = Claimed(&[223..=224]);
 
 /// Section: identity and provenance.
@@ -1430,8 +1435,8 @@ fn check_compatible(info: &SnapshotInfo) -> Result<(), LoadError> {
     {
         return Err(LoadError::Incompatible(format!(
             "it uses world schema version {}; this build reads versions {SCHEMA_V1} to \
-             {SCHEMA_V222}, {SCHEMA_V225}, {SCHEMA_V226}, {SCHEMA_V227}, {SCHEMA_V228} and \
-             {SAVE_SCHEMA_VERSION}",
+             {SCHEMA_V222}, {SCHEMA_V225}, {SCHEMA_V226}, {SCHEMA_V227}, {SCHEMA_V228}, \
+             {SCHEMA_V229} and {SAVE_SCHEMA_VERSION}",
             info.schema_version
         )));
     }

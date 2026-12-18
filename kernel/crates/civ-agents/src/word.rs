@@ -75,11 +75,16 @@ pub enum ClaimKind {
     /// as a default is: the guarantor's word failed as the debtor's did. A guarantor that paid
     /// anything, in full or in part, is told by [`ClaimKind::GuarantorPaid`] instead.
     GuarantorFailed = 16,
+    /// A household decided on a day to move to a settlement (the destination-crowding
+    /// calculation §3.3): `settlement` is where it goes, `subject` its elder, `day` the day
+    /// decided. Its members hold it at first hand; it is told at the hearth while news and let go
+    /// `going_days` after it was decided.
+    Going = 17,
 }
 
 impl ClaimKind {
     /// Every kind, in code order.
-    pub const ALL: [ClaimKind; 17] = [
+    pub const ALL: [ClaimKind; 18] = [
         ClaimKind::Gathering,
         ClaimKind::Grievance,
         ClaimKind::Petition,
@@ -97,6 +102,7 @@ impl ClaimKind {
         ClaimKind::Repaid,
         ClaimKind::GuarantorPaid,
         ClaimKind::GuarantorFailed,
+        ClaimKind::Going,
     ];
 
     /// Whether claims of this kind are news while they are held (a household's sickness, a
@@ -113,6 +119,7 @@ impl ClaimKind {
                 | ClaimKind::Repaid
                 | ClaimKind::GuarantorPaid
                 | ClaimKind::GuarantorFailed
+                | ClaimKind::Going
         )
     }
 
@@ -484,6 +491,8 @@ impl Word {
             | ClaimKind::GuarantorFailed => c.day + news_days < today,
             ClaimKind::Sickness | ClaimKind::Suspicion => c.day + sickness_days < today,
             ClaimKind::Finding => c.day + finding_days < today,
+            // Let go by `prune_going`.
+            ClaimKind::Going => false,
         };
         let claims = &self.claims;
         let find = |id: u32| {
@@ -494,6 +503,26 @@ impl Word {
         };
         self.heard
             .retain(|h| find(h.claim).is_some_and(|c| !stale(c, h.last)));
+        self.drop_unheld_claims();
+    }
+
+    /// Lets go of word of moves decided more than `going_days` before `today` (the
+    /// destination-crowding calculation §3.3), and of claims nobody holds.
+    pub fn prune_going(&mut self, today: i64, going_days: i64) {
+        if !self.claims.iter().any(|c| c.kind == ClaimKind::Going) {
+            return;
+        }
+        let claims = &self.claims;
+        let stale = |id: u32| {
+            claims
+                .binary_search_by_key(&id, |c| c.id)
+                .ok()
+                .is_some_and(|i| {
+                    let c = &claims[i];
+                    c.kind == ClaimKind::Going && c.day + going_days < today
+                })
+        };
+        self.heard.retain(|h| !stale(h.claim));
         self.drop_unheld_claims();
     }
 
@@ -797,6 +826,13 @@ pub struct WordParams {
     /// Days after a household's sickness was first seen before someone abed there again is new
     /// sickness, seen and told afresh (a design prior).
     pub sickness_spell_days: u32,
+    /// Content API 246 (the destination-crowding calculation §3.3): the chance someone tells a
+    /// companion at the hearth that a household decided to move, while it is news (09-16 §2.2:
+    /// 0.4–0.9 for urgent, personally relevant news; its low end).
+    pub share_going: f64,
+    /// Days word of a move decided is held after the day it was decided (09-16 §2.2: 30–180 for
+    /// personally important claims).
+    pub going_days: u32,
 }
 
 impl WordParams {
@@ -816,6 +852,8 @@ impl WordParams {
             share_sickness: 0.4,
             sickness_days: 30,
             sickness_spell_days: 14,
+            share_going: 0.4,
+            going_days: 60,
         }
     }
 
@@ -841,10 +879,39 @@ mod tests {
         }
         assert_eq!(ClaimKind::GuarantorPaid.code(), 15);
         assert_eq!(ClaimKind::GuarantorFailed.code(), 16);
-        assert_eq!(ClaimKind::from_code(17), None);
+        // Word of a move decided is appended after it (the destination-crowding calculation
+        // §3.3), and nothing past it is a kind.
+        assert_eq!(ClaimKind::Going.code(), 17);
+        assert_eq!(ClaimKind::from_code(18), None);
         // Word of a debt, told as news, like the default it follows.
         let k = ClaimKind::GuarantorFailed;
         assert!(k.of_a_debt() && k.held_news());
+    }
+
+    #[test]
+    fn word_of_a_move_is_held_going_days_after_it_was_decided_and_no_longer() {
+        let mut w = Word::default();
+        let c = w.make(Claim {
+            id: 0,
+            kind: ClaimKind::Going,
+            settlement: id(9),
+            day: 10,
+            subject: Some(id(1)),
+            grievance: None,
+            suspected: None,
+            fire: None,
+            event: None,
+        });
+        w.hear(id(1), c, 10, None, Some(id(1)));
+        w.hear(id(2), c, 12, Some(id(1)), Some(id(1)));
+        // The ordinary pruning never lets it go; its own does, on day `going_days` + 1.
+        w.prune(1_000, 60, 30, 365);
+        assert!(w.has_heard(id(2), c));
+        w.prune_going(70, 60);
+        assert!(w.has_heard(id(1), c) && w.has_heard(id(2), c));
+        w.prune_going(71, 60);
+        assert!(w.heard.is_empty() && w.claims.is_empty());
+        assert!(ClaimKind::Going.held_news() && !ClaimKind::Going.of_a_debt());
     }
 
     #[test]

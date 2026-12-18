@@ -1,6 +1,6 @@
 # Brief: the destination-crowding calculation, corrected for approval
 
-Status: **design returned for the owner's final approval** (2026-12-10). Nothing here is built.
+Status: **built (2026-12-18) on `claude/crowding-calc` and integrated on `claude/batch-1218c` (2026-12-18) as save schema 230 and content API 246**, under the owner's decision of 2026-12-17; §10 records what was built, and plan §9 "The crowding calculation taken (2026-12-18)" the integration. Returned for approval 2026-12-10.
 This is the calculation the owner asked for in decision 3 of 2026-12-10 (plan §9, "The owner's
 decisions on the review of 2026-12-10"). That decision approved principles (f), (a) and (d) of
 [`destination-crowding.md`](destination-crowding.md) together:
@@ -513,3 +513,62 @@ over many seeds or days, as the existing scenes do.
 4. **Exact or rounded accounts.** Visitors and residents report the hosts' spare as a figure, as
    the fed share is reported today. 09-16 §1.5 would round quantities as they are retold.
    Recommended: exact first, with rounding a later refinement.
+
+## 10. As built (2026-12-18)
+
+Built on `claude/crowding-calc` from `2ab8098c`, under the owner's decision of 2026-12-17 ("All
+other decisions I missed, go with what you recommend"), which settled §9 as recommended: `Û` on
+at `φ` = 0.5; food in hand without seed, seed weighed as a possession, until §8 37's eighth item's
+probe reads; possessions as §2.5 states them; exact accounts. Built as §2 to §5 give it, with
+these differences and choices (each recorded in plan §9, "Decided by Claude under the owner's
+decision of 2026-12-17"):
+
+- **Save schema 226 → 230**, one constant (`SAVE_SCHEMA_VERSION`), not 221 → 222: 222 to 226
+  were taken on the way, and 227 to 229 were claimed on other branches (`SCHEMA_CLAIMED_ELSEWHERE`);
+  integration renumbers. Saves of 221 to 226 migrate explicitly: an impression marked told moves
+  to the told slot, spare and homes unknown. *Integrated (2026-12-18):* 227 to 229 are the start,
+  culture priors and partial sowing, read as before; 230 stays this calculation's, and saves of
+  221 to 229 migrate alike. A 230 save holding a told impression in the seen
+  slot, or a told fed share without its day (or the reverse), is refused with the reason.
+  `food_how` stays in the record and the save, always `Seen` from 230; nothing is removed.
+  `ClaimKind::Going` = 17 is appended within 230.
+- **Content API 243 → 244** on the branch, **renumbered 246 at integration** (2026-12-18: 244 and
+  245 were taken by the start and culture priors; the ferry, which claimed 246, takes 247). `s0` is `[giving_up] prior_spare_days` (25), `φ` is `unknown_share`
+  (0.5), `w_left` (1.0); `[word] share_going` (0.4) and `going_days` (60). Ranges are checked in
+  `civ-content`.
+- **Going claims** are let go by a separate `Word::prune_going(today, going_days)` beside the
+  other kinds' pruning; their key at the hearth is their subject (one claim per household, its
+  elder the subject), and `Ĝ_d` counts distinct subjects. A subject is "from here" when its
+  household lives now in the decider's settlement. Kin and ties' households choosing tonight
+  count only on the second look (`pass > 0`), exactly as `draws_toward(pending)` counts them for
+  support; on the first look neither knows tonight's choices.
+- **`Ĥ`** is the homes of the newest slot that holds any, whatever its crop year; with none, the
+  decider's own settlement's households. **`r`**, the household's food an hour, is the most
+  kcal an hour any food it makes yields at its own hours (`own_costs_of`); goods it cannot make
+  weigh 0 in `L`.
+- **Accounts at the hearth** (`share_places`): a place the teller's household came to know by
+  living there (`Lived`) within `news_days` of its first knowing it is told at `share_urgent`; a
+  resident's account of its own settlement (`settlement_account`: the fed share as anyone living
+  there sees, the sum of its households' (f)-spare in person-days, its homes, today) is told at
+  `share_urgent` on its own keyed draw, only to a listener whose newest impression of that place
+  is older than today. On giving up, the place left is seen fed 0 and spare 0 with `homes` the
+  other households still living there.
+- **Scenes** (`civ-sim/tests/giving_up.rs`, "the destination-crowding calculation"): scenes 1 to
+  4 and 6 to 9 are built, as §8 lists them, in world 10 with one deciding household and the
+  shares read from `PlanView` (the keyed draw's shares) rather than counted over draws. Scene 1's
+  competitors are households of a third settlement the decider does not know, so its own
+  settlement's unheard short are counted apart. **Scene 5 (two famished neighbours over 20 seeds)
+  is not built**: its parts (c) and the arrival's account are checked in scene 3 (the `Lived`
+  slot fed 0 and spare 0, told at the hearth, lowering the place's value), and its lived count
+  belongs with the gates below.
+- **Scenes written before** whose premise moved, re-established without weakening an
+  assertion: `giving_up.rs`'s `world_knowing` gives every place room for all
+  (`prior_spare_days` = 365,000), since those scenes take a known place's share fed as what going
+  covers; `settlements.rs`'s `hungry_before_a_harvest` and the reaping scene's loaded world do the
+  same (`room_for_all`); `people.rs`'s failing founding brings ten days' food, not half a day's,
+  because seed no longer provisions the walk out, and weighs nothing it leaves (`w_left` = 0),
+  as it is already quick to give up; three `giving_up.rs` scenes read the told slot
+  or the current crop year where they read one slot or a sighting 400 days old.
+- **Gates not run here:** the famine wave against the fixed outlook build, the M10 exodus and
+  world 3 replays, the paired dashboard, node3 and gate100k. The bench digests of village500 and
+  ten60 against `2ab8098c` are in plan §9's entry.

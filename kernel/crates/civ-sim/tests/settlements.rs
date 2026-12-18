@@ -1577,15 +1577,31 @@ fn crop_sown_in_time(sim: &mut Sim) {
     }
 }
 
+/// The premise of the scenes written before the destination-crowding calculation that send
+/// households to fed kin: the second settlement is believed to have room for every household
+/// that goes there. With only the prior of what a home spares (`prior_spare_days`, 25) and the
+/// whole first settlement short, each household now expects its share of the second's spare to
+/// cover a small part of its need, and none went; that is the calculation working, so the
+/// premise is re-established by the prior, as `giving_up.rs`'s `world_knowing` does.
+fn room_for_all(sim: &mut Sim) {
+    sim.rules_mut_for_tests()
+        .expect("the rules are held once")
+        .people
+        .giving_up
+        .prior_spare_days = 365_000.0;
+}
+
 /// World 10 just before a midnight: every household of the first settlement out of food, its
 /// people a third into their bodies' reserve, each with a field sown whose crop, about a year and
 /// a fifth of its food, ripens `ripe_in` days on, and every adult of the second, which keeps its
 /// food, a child of the first member of one of them. The first settlement and its people.
+/// The second is believed to have room for all (`room_for_all`).
 fn hungry_before_a_harvest(
     ripe_in: i64,
 ) -> (Sim, civ_core::PermanentId, Vec<civ_core::PermanentId>) {
     use civ_land::{Field, FieldSoil, FieldStage, Party, RectCm};
     let mut sim = world_knowing(10, 50, &[50], true).expect("generates");
+    room_for_all(&mut sim);
     let (a, b) = (sim.land().settlements[0].id, sim.land().settlements[1].id);
     let mut homes: Vec<_> = sim
         .people()
@@ -2974,6 +2990,7 @@ fn a_household_gone_to_fed_kin_walks_back_to_reap_the_crop_it_sowed() {
             .expect("saves");
         let mut loaded = persist::load(&saved.path, content()).expect("loads");
         crop_sown_in_time(&mut loaded);
+        room_for_all(&mut loaded);
         let same = |x: &Sim, y: &Sim| {
             let (x, y) = (persist::encode_sections(x), persist::encode_sections(y));
             assert_eq!(x.len(), y.len());

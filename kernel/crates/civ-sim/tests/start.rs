@@ -393,14 +393,16 @@ fn a_save_from_before_starts_loads_as_a_world_without_one() {
         .clone();
     let sections = persist::encode_sections(&sim);
     // Schema 225, and 226 (the fixed-wage candidate's agreements), the last before a world kept
-    // its start, 227 (the start, before founding cultures) and 228 (the cultures, before a share
-    // sown at the window's close was kept) of this world made without one: each loads, with no
-    // start, and is saved again at the current schema.
+    // its start, 227 (the start, before founding cultures), 228 (the cultures, before a share
+    // sown at the window's close was kept) and 229 (the share sown, before the crowding
+    // calculation's two slots of an impression) of this world made without one: each loads, with
+    // no start, and is saved again at the current schema.
     for version in [
         persist::SCHEMA_V225,
         persist::SCHEMA_V226,
         persist::SCHEMA_V227,
         persist::SCHEMA_V228,
+        persist::SCHEMA_V229,
     ] {
         info.schema_version = version;
         let old = tempfile::tempdir().expect("tempdir");
@@ -425,10 +427,10 @@ fn a_save_from_before_starts_loads_as_a_world_without_one() {
             .clone();
         assert_eq!(header.schema_version, SAVE_SCHEMA_VERSION);
     }
-    // Nothing past this build's schema is guessed at: 230 and 231 (230, the number this start held
-    // before it was taken as 227, among them) are refused.
-    assert_eq!(SAVE_SCHEMA_VERSION, 229);
-    for version in SAVE_SCHEMA_VERSION + 1..=231 {
+    // Nothing past this build's schema is guessed at: 231 and 232 are refused. (230, the number
+    // this start held before it was taken as 227, is now the crowding calculation's, and loads.)
+    assert_eq!(SAVE_SCHEMA_VERSION, 230);
+    for version in SAVE_SCHEMA_VERSION + 1..=232 {
         info.schema_version = version;
         let dir = tempfile::tempdir().expect("tempdir");
         let path = commons_persist::publish_file(

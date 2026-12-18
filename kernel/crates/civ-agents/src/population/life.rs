@@ -828,7 +828,7 @@ impl Population {
             };
             // Others' spare: a household with food in hand counts its own once, as its food (one
             // out of food has none to spare).
-            let spare = (spare - spare_food_kcal(x, now, params, goods)).max(0.0);
+            let spare = (spare - self.spare_food_of(ctx, x)).max(0.0);
             let short = short.max(1) as f64;
             let relief = settlement
                 .and_then(|s| self.polity_of(s))
@@ -879,7 +879,7 @@ impl Population {
 
     /// What settlement `settlement`'s households could spare a household in need, kcal, and how
     /// many of its households are out of food.
-    fn village_food(&self, ctx: &Ctx, settlement: PermanentId) -> (f64, usize) {
+    pub(super) fn village_food(&self, ctx: &Ctx, settlement: PermanentId) -> (f64, usize) {
         let (now, params, goods) = (ctx.now, ctx.params, &ctx.catalog.goods);
         let mut out = (0.0, 0);
         let mut homes: Vec<&Household> = self
@@ -890,7 +890,7 @@ impl Population {
             .collect();
         homes.sort_by_key(|x| x.id);
         for x in homes {
-            out.0 += spare_food_kcal(x, now, params, goods);
+            out.0 += self.spare_food_of(ctx, x);
             let need = x.members.len() as f64 * params.household.daily_kcal_per_person;
             if stock_kcal(&stores_now(x, now, params, goods), goods) < need {
                 out.1 += 1;

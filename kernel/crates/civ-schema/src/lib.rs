@@ -63,8 +63,10 @@ pub const WIRE_SCHEMA: SchemaId = SchemaId::new(*b"TCE\0", WIRE_SCHEMA_MAJOR, WI
 pub const SAVE_ENGINE_TAG: [u8; 8] = *b"TCE\0\0\0\0\0";
 /// World-state schema version written into save headers. Bump it, and add a migration, whenever a
 /// section's meaning changes. 229: a field partly sown when its sowing window closed keeps its
-/// sown share (`docs/briefs/partial-sowing.md`).
-pub const SAVE_SCHEMA_VERSION: u32 = 229;
+/// sown share (`docs/briefs/partial-sowing.md`). 230: an impression of a place is held in two
+/// slots, seen and told, each with what its hosts could spare and the homes it counted
+/// (`docs/briefs/destination-crowding-calculation.md`).
+pub const SAVE_SCHEMA_VERSION: u32 = 230;
 /// File extension of save generations.
 pub const SAVE_EXTENSION: &str = "tcesave";
 

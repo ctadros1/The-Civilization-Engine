@@ -541,6 +541,13 @@ pub fn claim_words(sim: &Sim, c: &Claim) -> String {
                  {debtor} owed it ({owed:.0} kg of {good}), on {on}"
             )
         }
+        // A household decided to move (the destination-crowding calculation §3.3).
+        ClaimKind::Going => {
+            let on = day_words(SimTime::from_minutes(c.day * DAY));
+            let who = c.subject.map_or_else(|| "someone".to_owned(), name_of);
+            let place = place_name(sim, c.settlement);
+            format!("{who}'s household decided to move to {place}, on {on}")
+        }
         ClaimKind::Sickness => {
             let from = day_words(SimTime::from_minutes(c.day * DAY));
             match c.subject {
@@ -1156,7 +1163,8 @@ fn whisper_words(sim: &Sim, i: &Influence, p: PermanentId) -> String {
         | ClaimKind::Defaulted
         | ClaimKind::Repaid
         | ClaimKind::GuarantorPaid
-        | ClaimKind::GuarantorFailed => None,
+        | ClaimKind::GuarantorFailed
+        | ClaimKind::Going => None,
         ClaimKind::Grievance => {
             let against = c.grievance.map(|g| g.0);
             let m = pop.factions.membership(p).copied();

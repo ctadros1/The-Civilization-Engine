@@ -58041,6 +58041,12 @@ impl<'a> KnownPlaceSave<'a> {
   pub const VT_VISITED: ::flatbuffers::VOffsetT = 18;
   pub const VT_FOOD_DAY: ::flatbuffers::VOffsetT = 20;
   pub const VT_FOOD_HOW: ::flatbuffers::VOffsetT = 22;
+  pub const VT_SPARE: ::flatbuffers::VOffsetT = 24;
+  pub const VT_HOMES: ::flatbuffers::VOffsetT = 26;
+  pub const VT_TOLD_FOOD: ::flatbuffers::VOffsetT = 28;
+  pub const VT_TOLD_DAY: ::flatbuffers::VOffsetT = 30;
+  pub const VT_TOLD_SPARE: ::flatbuffers::VOffsetT = 32;
+  pub const VT_TOLD_HOMES: ::flatbuffers::VOffsetT = 34;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -58052,6 +58058,7 @@ impl<'a> KnownPlaceSave<'a> {
     args: &'args KnownPlaceSaveArgs
   ) -> ::flatbuffers::WIPOffset<KnownPlaceSave<'bldr>> {
     let mut builder = KnownPlaceSaveBuilder::new(_fbb);
+    builder.add_told_day(args.told_day);
     builder.add_food_day(args.food_day);
     builder.add_visited(args.visited);
     builder.add_last(args.last);
@@ -58059,6 +58066,11 @@ impl<'a> KnownPlaceSave<'a> {
     builder.add_from(args.from);
     builder.add_settlement(args.settlement);
     builder.add_household(args.household);
+    builder.add_told_homes(args.told_homes);
+    builder.add_told_spare(args.told_spare);
+    builder.add_told_food(args.told_food);
+    builder.add_homes(args.homes);
+    builder.add_spare(args.spare);
     builder.add_food(args.food);
     builder.add_food_how(args.food_how);
     builder.add_how(args.how);
@@ -58136,6 +58148,48 @@ impl<'a> KnownPlaceSave<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<u8>(KnownPlaceSave::VT_FOOD_HOW, Some(0)).unwrap()}
   }
+  #[inline]
+  pub fn spare(&self) -> f32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f32>(KnownPlaceSave::VT_SPARE, Some(-1.0)).unwrap()}
+  }
+  #[inline]
+  pub fn homes(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(KnownPlaceSave::VT_HOMES, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn told_food(&self) -> f32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f32>(KnownPlaceSave::VT_TOLD_FOOD, Some(-1.0)).unwrap()}
+  }
+  #[inline]
+  pub fn told_day(&self) -> i64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<i64>(KnownPlaceSave::VT_TOLD_DAY, Some(-1)).unwrap()}
+  }
+  #[inline]
+  pub fn told_spare(&self) -> f32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f32>(KnownPlaceSave::VT_TOLD_SPARE, Some(-1.0)).unwrap()}
+  }
+  #[inline]
+  pub fn told_homes(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(KnownPlaceSave::VT_TOLD_HOMES, Some(0)).unwrap()}
+  }
 }
 
 impl ::flatbuffers::Verifiable for KnownPlaceSave<'_> {
@@ -58154,6 +58208,12 @@ impl ::flatbuffers::Verifiable for KnownPlaceSave<'_> {
      .visit_field::<i64>("visited", Self::VT_VISITED, false)?
      .visit_field::<i64>("food_day", Self::VT_FOOD_DAY, false)?
      .visit_field::<u8>("food_how", Self::VT_FOOD_HOW, false)?
+     .visit_field::<f32>("spare", Self::VT_SPARE, false)?
+     .visit_field::<u32>("homes", Self::VT_HOMES, false)?
+     .visit_field::<f32>("told_food", Self::VT_TOLD_FOOD, false)?
+     .visit_field::<i64>("told_day", Self::VT_TOLD_DAY, false)?
+     .visit_field::<f32>("told_spare", Self::VT_TOLD_SPARE, false)?
+     .visit_field::<u32>("told_homes", Self::VT_TOLD_HOMES, false)?
      .finish();
     Ok(())
   }
@@ -58169,6 +58229,12 @@ pub struct KnownPlaceSaveArgs {
     pub visited: i64,
     pub food_day: i64,
     pub food_how: u8,
+    pub spare: f32,
+    pub homes: u32,
+    pub told_food: f32,
+    pub told_day: i64,
+    pub told_spare: f32,
+    pub told_homes: u32,
 }
 impl<'a> Default for KnownPlaceSaveArgs {
   #[inline]
@@ -58184,6 +58250,12 @@ impl<'a> Default for KnownPlaceSaveArgs {
       visited: -1,
       food_day: -1,
       food_how: 0,
+      spare: -1.0,
+      homes: 0,
+      told_food: -1.0,
+      told_day: -1,
+      told_spare: -1.0,
+      told_homes: 0,
     }
   }
 }
@@ -58234,6 +58306,30 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> KnownPlaceSaveBuilder<'a, 'b,
     self.fbb_.push_slot::<u8>(KnownPlaceSave::VT_FOOD_HOW, food_how, 0);
   }
   #[inline]
+  pub fn add_spare(&mut self, spare: f32) {
+    self.fbb_.push_slot::<f32>(KnownPlaceSave::VT_SPARE, spare, -1.0);
+  }
+  #[inline]
+  pub fn add_homes(&mut self, homes: u32) {
+    self.fbb_.push_slot::<u32>(KnownPlaceSave::VT_HOMES, homes, 0);
+  }
+  #[inline]
+  pub fn add_told_food(&mut self, told_food: f32) {
+    self.fbb_.push_slot::<f32>(KnownPlaceSave::VT_TOLD_FOOD, told_food, -1.0);
+  }
+  #[inline]
+  pub fn add_told_day(&mut self, told_day: i64) {
+    self.fbb_.push_slot::<i64>(KnownPlaceSave::VT_TOLD_DAY, told_day, -1);
+  }
+  #[inline]
+  pub fn add_told_spare(&mut self, told_spare: f32) {
+    self.fbb_.push_slot::<f32>(KnownPlaceSave::VT_TOLD_SPARE, told_spare, -1.0);
+  }
+  #[inline]
+  pub fn add_told_homes(&mut self, told_homes: u32) {
+    self.fbb_.push_slot::<u32>(KnownPlaceSave::VT_TOLD_HOMES, told_homes, 0);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> KnownPlaceSaveBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     KnownPlaceSaveBuilder {
@@ -58261,6 +58357,12 @@ impl ::core::fmt::Debug for KnownPlaceSave<'_> {
       ds.field("visited", &self.visited());
       ds.field("food_day", &self.food_day());
       ds.field("food_how", &self.food_how());
+      ds.field("spare", &self.spare());
+      ds.field("homes", &self.homes());
+      ds.field("told_food", &self.told_food());
+      ds.field("told_day", &self.told_day());
+      ds.field("told_spare", &self.told_spare());
+      ds.field("told_homes", &self.told_homes());
       ds.finish()
   }
 }

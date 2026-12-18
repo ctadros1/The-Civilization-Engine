@@ -3132,6 +3132,17 @@ table KnownPlaceSave {
   // in an older save, dated by `visited`, else `last`), and how it came: 0 seen, 1 told.
   food_day: long = -1 (id: 8);
   food_how: ubyte (id: 9);
+  // Schema 230 (the destination-crowding calculation §3.2, §5): `food`, `food_day` and
+  // `food_how` are the seen slot, with what its hosts could spare beyond their own wait,
+  // person-days (-1: unknown), and the homes it counted (0: unknown); the told slot holds the
+  // newest impression told, with its original day (-1: none), spare and homes alike. A save of
+  // schemas 221 to 229 holding a told impression in `food` loads it into the told slot.
+  spare: float = -1 (id: 10);
+  homes: uint (id: 11);
+  told_food: float = -1 (id: 12);
+  told_day: long = -1 (id: 13);
+  told_spare: float = -1 (id: 14);
+  told_homes: uint (id: 15);
 }
 
 // Schema 221 (the giving-up brief §3.5, §9.6(a)): an exit from the map a household knows, at

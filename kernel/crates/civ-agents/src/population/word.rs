@@ -30,7 +30,8 @@ fn claim_key(c: &Claim) -> u64 {
         | ClaimKind::Defaulted
         | ClaimKind::Repaid
         | ClaimKind::GuarantorPaid
-        | ClaimKind::GuarantorFailed => c.subject.map_or(0, PermanentId::get),
+        | ClaimKind::GuarantorFailed
+        | ClaimKind::Going => c.subject.map_or(0, PermanentId::get),
         _ => c.settlement.get(),
     };
     let event = c.event.map_or(0, |e| u64::from(e).rotate_left(8));
@@ -47,6 +48,8 @@ fn claim_key(c: &Claim) -> u64 {
 pub(super) fn hearth_chance(c: &Claim, day: i64, wp: &crate::word::WordParams) -> Option<f64> {
     if call_ahead(c, day) {
         Some(wp.share_urgent)
+    } else if c.kind == ClaimKind::Going {
+        Some(wp.share_going)
     } else if matches!(
         c.kind,
         ClaimKind::Fire | ClaimKind::Raid | ClaimKind::BandSeen
@@ -365,6 +368,7 @@ impl Population {
             i64::from(wp.sickness_days),
             i64::from(ctx.params.crime.remember_days),
         );
+        self.word.prune_going(day, i64::from(wp.going_days));
         // Each with what it is keyed by: never the claim's number, which unrelated claims move
         // (ADR-0016 §6).
         let ahead: Vec<(u32, u64)> = self

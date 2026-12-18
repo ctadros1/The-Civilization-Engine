@@ -134,7 +134,7 @@ use super::{
     SCHEMA_V202, SCHEMA_V203, SCHEMA_V204, SCHEMA_V205, SCHEMA_V206, SCHEMA_V207, SCHEMA_V208,
     SCHEMA_V209, SCHEMA_V210, SCHEMA_V211, SCHEMA_V212, SCHEMA_V213, SCHEMA_V214, SCHEMA_V215,
     SCHEMA_V216, SCHEMA_V217, SCHEMA_V218, SCHEMA_V219, SCHEMA_V220, SCHEMA_V221, SCHEMA_V222,
-    SCHEMA_V225, SCHEMA_V226, SCHEMA_V227, SCHEMA_V228, finish, section, section_root,
+    SCHEMA_V225, SCHEMA_V226, SCHEMA_V227, SCHEMA_V228, SCHEMA_V229, finish, section, section_root,
     single_chunk, unreadable,
 };
 use crate::{Rules, Sim, SimEvent};
@@ -739,6 +739,9 @@ enum Schema {
     /// field's `sown_day` is the last day seed went in, and a harvest is recorded per hectare
     /// sown (`docs/briefs/partial-sowing.md` §4: `Field.sown_share`, `record_sown`).
     V229,
+    /// An impression of a place held in two slots, seen and told, each with the hosts' spare and
+    /// homes (the destination-crowding calculation §3.2, §5: the `places` section).
+    V230,
 }
 
 /// Decodes and checks the people-and-land sections of a save of schema version `version` (2 or
@@ -952,7 +955,8 @@ pub(super) fn decode<R: Read + Seek>(
         // The start a world was created with (schema 227) and its founding groups' culture priors
         // (228) are kept in `meta`; their people and land are as a 226 save's.
         SCHEMA_V226 | SCHEMA_V227 | SCHEMA_V228 => Schema::V226,
-        SAVE_SCHEMA_VERSION => Schema::V229,
+        SCHEMA_V229 => Schema::V229,
+        SAVE_SCHEMA_VERSION => Schema::V230,
         other => {
             return Err(LoadError::Incompatible(format!(
                 "world schema version {other} has no people-and-land decoder"
@@ -6272,7 +6276,8 @@ fn carried(
         | Schema::V222
         | Schema::V225
         | Schema::V226
-        | Schema::V229 => {
+        | Schema::V229
+        | Schema::V230 => {
             match p.carry_good() {
                 -1 => (None, 0.0),
                 i => match usize::try_from(i).ok().and_then(|i| goods.get(i)) {
@@ -6682,7 +6687,8 @@ fn decode_households(
             | Schema::V222
             | Schema::V225
             | Schema::V226
-            | Schema::V229 => {
+            | Schema::V229
+            | Schema::V230 => {
                 let saved: Vec<f64> = h.stores().map(|v| v.iter().collect()).unwrap_or_default();
                 if saved.len() != goods.len() {
                     return Err(LoadError::Malformed(format!(
@@ -11622,6 +11628,12 @@ fn encode_places(people: &Population, goods: &[&str]) -> Vec<u8> {
                     visited: k.visited.unwrap_or(-1),
                     food_day: k.food_day.unwrap_or(-1),
                     food_how: k.food_how.code(),
+                    spare: k.spare.unwrap_or(-1.0),
+                    homes: k.homes,
+                    told_food: k.told_food.unwrap_or(-1.0),
+                    told_day: k.told_day.unwrap_or(-1),
+                    told_spare: k.told_spare.unwrap_or(-1.0),
+                    told_homes: k.told_homes,
                 },
             )
         })
@@ -12403,7 +12415,8 @@ fn decode_places(bytes: &[u8], rules: &Rules, schema: Schema) -> Result<PlacesDe
         } else {
             (food.map(|_| visited.unwrap_or(k.last())), FoodHow::Seen)
         };
-        list.push(KnownPlace {
+        let unknown = |v: f32| (v >= 0.0).then_some(v);
+        let mut place = KnownPlace {
             settlement,
             how,
             from: PermanentId::from_raw(k.from()),
@@ -12412,8 +12425,44 @@ fn decode_places(bytes: &[u8], rules: &Rules, schema: Schema) -> Result<PlacesDe
             food,
             visited,
             food_day,
-            food_how,
-        });
+            food_how: FoodHow::Seen,
+            spare: None,
+            homes: 0,
+            told_food: None,
+            told_day: None,
+            told_spare: None,
+            told_homes: 0,
+        };
+        if schema >= Schema::V230 {
+            // Schema 230: the seen slot is only ever seen; word is in the told slot, dated.
+            if food_how != FoodHow::Seen {
+                return Err(LoadError::Malformed(
+                    "an impression told held in the seen slot".to_owned(),
+                ));
+            }
+            let told_food = unknown(k.told_food());
+            let told_day = (k.told_day() >= 0).then_some(k.told_day());
+            if told_food.is_some() != told_day.is_some() {
+                return Err(LoadError::Malformed(
+                    "a told impression with no day, or a day with no impression".to_owned(),
+                ));
+            }
+            place.spare = unknown(k.spare());
+            place.homes = k.homes();
+            place.told_food = told_food;
+            place.told_day = told_day;
+            place.told_spare = unknown(k.told_spare());
+            place.told_homes = k.told_homes();
+        } else if food_how == FoodHow::Told {
+            // The migration to schema 230 (the destination-crowding calculation §5): an
+            // impression told moves to the told slot with its day; the seen slot is left empty,
+            // and spare and homes are unknown.
+            place.told_food = food;
+            place.told_day = food_day;
+            place.food = None;
+            place.food_day = None;
+        }
+        list.push(place);
     }
     // The exits households know (schema 221); before, none.
     for e in root.exits().iter().flatten() {

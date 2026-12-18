@@ -499,6 +499,8 @@ fn a_save_part_sown_where_it_cannot_be_is_refused() {
     let current = civ_schema::SAVE_SCHEMA_VERSION;
     let same = |b: &[u8]| b.to_vec();
     assert_eq!(loads(&mut sim, current, same), Ok(()));
+    // And in a save of 229, which brought it (its people as before the crowding calculation).
+    assert_eq!(loads(&mut sim, persist::SCHEMA_V229, same), Ok(()));
     // A kept share in a save from before 229 (each version this build reads after 221).
     for v in [
         persist::SCHEMA_V222,

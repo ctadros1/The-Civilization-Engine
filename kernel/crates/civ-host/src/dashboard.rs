@@ -482,6 +482,11 @@ impl VitalsSeen {
         out
     }
 
+    /// Deaths a person-year: the share of its people a world loses in a mean year.
+    pub fn mean_deaths(&self) -> Option<f64> {
+        (self.person_years > 0.0).then(|| f64::from(self.deaths) / self.person_years)
+    }
+
     /// Deaths a thousand person-years, and births.
     pub fn crude(&self) -> Option<(f64, f64)> {
         (self.person_years > 0.0).then(|| {
@@ -1446,6 +1451,10 @@ pub struct MarginsSeen {
     pub agreed_field_short_kg: f64,
     pub agreed_workshop: u32,
     pub agreed_workshop_drifted: u32,
+    /// Grain reaped from its fields over the run, kilograms: each field's harvest of each year,
+    /// read from its soil's record at each year's end (the dashboard's `live` sums it; the
+    /// counters hold no total). The denominator of the gleaned share the row is graded on.
+    pub harvest_kg: f64,
 }
 
 impl MarginsSeen {
@@ -1570,7 +1579,22 @@ impl MarginsSeen {
                 self.agreed_workshop_drifted
             )
         };
-        format!("{reaping}; {gleaning}; {fuel}; {stubble}; {agreed}")
+        let harvest = if self.harvest_kg > 0.0 {
+            format!(
+                "{:.0} kg reaped, {:.1} % of it gleaned",
+                self.harvest_kg,
+                100.0 * self.gleaned_share().unwrap_or(0.0)
+            )
+        } else {
+            "nothing reaped".to_owned()
+        };
+        format!("{harvest}; {reaping}; {gleaning}; {fuel}; {stubble}; {agreed}")
+    }
+
+    /// Grain gleaned as a share of the harvest, when anything was reaped.
+    pub fn gleaned_share(&self) -> Option<f64> {
+        (self.harvest_kg > 0.0)
+            .then(|| (self.gleaned_able_kg + self.gleaned_other_kg) / self.harvest_kg)
     }
 }
 
@@ -2281,6 +2305,10 @@ fn live(sim: &mut Sim, options: DashboardOptions, saves: Option<&Path>, world: &
     let start = sim.now().minutes();
     let mut most = run.founders;
     let dir = saves.map(|d| d.join(format!("dashboard-{}", world.seed)));
+    // Each field's harvest of each calendar year, counted once (a soil keeps its last few).
+    let mut reaped: std::collections::BTreeSet<(PermanentId, i32)> =
+        std::collections::BTreeSet::new();
+    let mut harvest_kg = 0.0;
     for y in 1..=years {
         if let Err(e) = run.live_to(sim, start + i64::from(y) * MINUTES_PER_YEAR) {
             world
@@ -2289,6 +2317,13 @@ fn live(sim: &mut Sim, options: DashboardOptions, saves: Option<&Path>, world: &
             break;
         }
         world.failures.extend(run.year_end(sim, y));
+        for f in &sim.land().fields {
+            for r in &f.soil.record {
+                if reaped.insert((f.id, r.year)) {
+                    harvest_kg += f64::from(r.kg_per_ha) * f.area_ha();
+                }
+            }
+        }
         let living = sim.people().living();
         world.people.push(living);
         world.fires.household_years += sim.people().households.len() as u64;
@@ -2373,6 +2408,7 @@ fn live(sim: &mut Sim, options: DashboardOptions, saves: Option<&Path>, world: &
     world.travel = TravelSeen::of(&sim.people().travel);
     world.land = LandSeen::of(sim);
     world.margins = MarginsSeen::of(sim);
+    world.margins.harvest_kg = harvest_kg;
     world.hearths = HearthsSeen::of(sim);
     world.ovens = OvensSeen::of(sim);
     let name = |id| {
@@ -2479,20 +2515,56 @@ fn vitals(worlds: &[WorldRun]) -> Row {
         "Vital rates",
         "births and deaths a thousand person-years, deaths before one, life expectancy at birth, \
          the worst year's deaths, mothers dying in childbirth attended and not",
-        "reported",
+        "every world's worst year within its mean yearly deaths plus a severe famine's excess \
+         (4.6 points); the rest reported",
     )
-    .source("research 05-01 §2.1, 05-02 (a severe famine near 4.6 % excess deaths), 05-05 §1.5; ADR-0035");
+    .source("research 05-01 §2.1, 05-02 §4.4 (a severe famine near 4.6 % excess deaths), 05-05 §1.5; ADR-0035; docs/briefs/dashboard-grades.md §6");
     let parts: Vec<String> = worlds
         .iter()
         .map(|w| format!("world {}: {}", w.seed, w.vitals.words()))
         .collect();
-    let text = if parts.is_empty() {
-        "no world was lived".to_owned()
+    if parts.is_empty() {
+        return row.graded(Grade::Gray, "no world was lived".to_owned());
+    }
+    let judged: Vec<(u64, u32, f64, f64)> = worlds
+        .iter()
+        .filter_map(|w| {
+            let (year, share) = w.vitals.worst_year?;
+            let mean = w.vitals.mean_deaths()?;
+            Some((w.seed, year, share, mean))
+        })
+        .collect();
+    let beyond: Vec<String> = judged
+        .iter()
+        .filter(|(_, _, share, mean)| *share > mean + WORST_YEAR_EXCESS)
+        .map(|(seed, year, share, mean)| {
+            format!(
+                "world {seed}'s year {year}, {:.1} % dying against a mean of {:.1} %",
+                100.0 * share,
+                100.0 * mean
+            )
+        })
+        .collect();
+    let (grade, verdict) = if judged.is_empty() {
+        (Grade::Gray, "no world lived a whole year".to_owned())
+    } else if beyond.is_empty() {
+        (
+            Grade::Green,
+            "no world's worst year beyond a severe famine's excess".to_owned(),
+        )
     } else {
-        format!("reported, not graded: {}", parts.join("; "))
+        (
+            Grade::Amber,
+            format!("worse than a severe famine: {}", beyond.join("; ")),
+        )
     };
-    row.graded(Grade::Gray, text)
+    row.graded(grade, format!("{verdict}; {}", parts.join("; ")))
 }
+
+/// A severe famine's excess deaths, a share of the people (research 05-02 §4.4, Somalia
+/// 2010–12): how far a world's worst year may stand above its mean before Vital rates is amber
+/// (`docs/briefs/dashboard-grades.md` §6).
+pub const WORST_YEAR_EXCESS: f64 = 0.046;
 
 /// Reaping hired, grain gleaned by who could earn and who could not, fuel traded and the laws
 /// keeping the stubble (§8 18, first), each world: reported, never graded, with no tolerance
@@ -2500,21 +2572,52 @@ fn vitals(worlds: &[WorldRun]) -> Row {
 fn margins(worlds: &[WorldRun]) -> Row {
     let row = Row::new(
         "Harvest margins",
-        "reaping hired, gleaning by who could earn, fuel sold and bartered, stubble laws",
-        "reported",
+        "the harvest and the share of it gleaned; reaping hired, gleaning by who could earn, \
+         fuel sold and bartered, stubble laws",
+        "every world that reaped gleaned 0.5 % to 5 % of its harvest; the rest reported",
     )
-    .source("research 08-10 §1.3, 08-16 §1.4, 08-22 §1, §4");
+    .source(
+        "research 08-10 §1.3, 08-16 §1.4, 08-22 §1, §3, §4; docs/briefs/dashboard-grades.md §2",
+    );
     let parts: Vec<String> = worlds
         .iter()
         .map(|w| format!("world {}: {}", w.seed, w.margins.words()))
         .collect();
-    let text = if parts.is_empty() {
-        "no world was lived".to_owned()
+    if parts.is_empty() {
+        return row.graded(Grade::Gray, "no world was lived".to_owned());
+    }
+    let shares: Vec<(u64, f64)> = worlds
+        .iter()
+        .filter_map(|w| Some((w.seed, w.margins.gleaned_share()?)))
+        .collect();
+    let outside: Vec<String> = shares
+        .iter()
+        .filter(|(_, share)| !GLEANED_SHARE.contains(share))
+        .map(|(seed, share)| format!("world {seed} gleaned {:.2} %", 100.0 * share))
+        .collect();
+    let (grade, verdict) = if shares.is_empty() {
+        (Grade::Gray, "no world reaped".to_owned())
+    } else if outside.is_empty() {
+        (
+            Grade::Green,
+            "every world gleaned 0.5 % to 5 % of its harvest".to_owned(),
+        )
     } else {
-        format!("reported, not graded: {}", parts.join("; "))
+        (
+            Grade::Amber,
+            format!(
+                "outside 0.5 % to 5 % of the harvest: {}",
+                outside.join(", ")
+            ),
+        )
     };
-    row.graded(Grade::Gray, text)
+    row.graded(grade, format!("{verdict}; {}", parts.join("; ")))
 }
+
+/// The share of a harvest gleaned that Harvest margins holds green: research 08-22 §3's 2–3 %
+/// (design prior 2 %), widened for a small sample and for gleaning that stops when nobody needs
+/// it (`docs/briefs/dashboard-grades.md` §2). Nothing gleaned of a harvest is outside it.
+pub const GLEANED_SHARE: std::ops::RangeInclusive<f64> = 0.005..=0.05;
 
 /// Meals by a fire lit only for them, below the wood of a household's next day of meals
 /// (ADR-0033 §1, amended 2026-12-16), each world: reported, never graded.
@@ -2568,21 +2671,59 @@ fn land(worlds: &[WorldRun]) -> Row {
     let row = Row::new(
         "Land",
         "densities, ground paid for, plans' shares, plots' reckoned worth by walk to the hearth",
-        "reported",
+        "every settlement standing at the end 1 to 1,000 people a hectare of its footprint; \
+         ground paid for and plans' shares reported",
     )
-    .source("ADR-0030 §7; research 10-08 §1.1");
+    .source("ADR-0030 §7; research 10-08 §1.1; docs/briefs/dashboard-grades.md §2");
     let parts: Vec<String> = worlds
         .iter()
         .map(|w| w.land.words())
         .filter(|t| !t.is_empty())
         .collect();
-    let text = if parts.is_empty() {
-        "no settlement stood at the end".to_owned()
+    if parts.is_empty() {
+        return row.graded(Grade::Gray, "no settlement stood at the end".to_owned());
+    }
+    let mut judged = 0;
+    let mut outside = Vec::new();
+    for w in worlds {
+        for (name, residents, footprint, _) in &w.land.settlements {
+            if *residents == 0 || *footprint <= 0.0 {
+                continue;
+            }
+            judged += 1;
+            let density = f64::from(*residents) / footprint;
+            if !FOOTPRINT_DENSITY.contains(&density) {
+                outside.push(format!(
+                    "world {}'s {name}, {residents} people on {footprint:.1} ha ({density:.1} a \
+                     hectare)",
+                    w.seed
+                ));
+            }
+        }
+    }
+    let (grade, verdict) = if judged == 0 {
+        (Grade::Gray, "no settlement had a footprint".to_owned())
+    } else if outside.is_empty() {
+        (
+            Grade::Green,
+            "every settlement 1 to 1,000 people a hectare".to_owned(),
+        )
     } else {
-        format!("reported, not graded: {}", parts.join("; "))
+        (
+            Grade::Amber,
+            format!(
+                "outside 1 to 1,000 people a hectare: {}",
+                outside.join("; ")
+            ),
+        )
     };
-    row.graded(Grade::Gray, text)
+    row.graded(grade, format!("{verdict}; {}", parts.join("; ")))
 }
+
+/// People a hectare of a settlement's footprint that Land holds green: research 10-08 §1.1's
+/// "a few residents per hectare" for dispersed farming to "hundreds" for compact districts, at
+/// its widest (`docs/briefs/dashboard-grades.md` §2).
+pub const FOOTPRINT_DENSITY: std::ops::RangeInclusive<f64> = 1.0..=1000.0;
 
 /// Daily travel by occupation and purpose, mode shares and waits (M8b slice CR, first part; the
 /// transport brief §1.7: "measured, never capped"), all worlds together: reported, never graded,
@@ -3101,9 +3242,10 @@ fn floods(worlds: &[WorldRun]) -> Row {
     let row = Row::new(
         "Floods and storms",
         "flood and storm episodes, high waters, buildings inundated, fields lost and stores spoiled",
-        "reported",
+        "floods, and a field lost or stores spoiled in some world; amber at 50 floods or more \
+         with neither",
     )
-    .source("research 03-07 §2, §4; ADR-0022 §13");
+    .source("research 03-07 §2, §4; ADR-0022 §13; docs/briefs/dashboard-grades.md §2");
     let mut all = FloodsSeen::default();
     for w in worlds {
         all.join(&w.floods);
@@ -3134,8 +3276,33 @@ fn floods(worlds: &[WorldRun]) -> Row {
             all.observer_high_waters, all.observer_storm_damages,
         )
     };
-    row.graded(Grade::Gray, text)
+    let lost = all.fields_lost > 0 || all.spoiled_kg > 0.0;
+    let (grade, text) = if all.flood_episodes == 0 {
+        (Grade::Gray, text)
+    } else if lost {
+        let note = if all.fields_lost == 0 {
+            "; no field lost in any world"
+        } else {
+            ""
+        };
+        (Grade::Green, format!("{text}{note}"))
+    } else if all.flood_episodes >= FLOODS_WITHOUT_LOSS {
+        (
+            Grade::Amber,
+            format!(
+                "{text}; floods without the loss to fields or stores research 03-07 §4 expects"
+            ),
+        )
+    } else {
+        (Grade::Gray, format!("{text}; too few floods to judge"))
+    };
+    row.graded(grade, text)
 }
+
+/// Flood episodes across the worlds with no field lost and nothing spoiled at which Floods and
+/// storms is amber: floods without the agricultural loss research 03-07 §4 expects
+/// (`docs/briefs/dashboard-grades.md` §2).
+pub const FLOODS_WITHOUT_LOSS: u32 = 50;
 
 /// The observer's shakings (M8d slice DA, ADR-0031 §4): buildings reached, fell, cracked and
 /// the dead, counted apart from what fell by itself. Reported and not graded.
@@ -4150,7 +4317,7 @@ mod tests {
     }
 
     #[test]
-    fn the_harvest_margins_row_reports_each_world_and_is_never_graded() {
+    fn the_harvest_margins_row_reports_each_world() {
         let mut worlds = vec![world(1, &[40]), world(2, &[40])];
         worlds[0].margins = MarginsSeen {
             reapings: 12,
@@ -4170,17 +4337,19 @@ mod tests {
             agreed_field_short_kg: 0.4,
             agreed_workshop: 1,
             agreed_workshop_drifted: 0,
+            harvest_kg: 6000.0,
         };
         let row = margins(&worlds);
-        assert_eq!(row.grade, Grade::Gray);
+        assert_eq!(row.grade, Grade::Green);
         assert_eq!(
             row.text,
-            "reported, not graded: world 1: 12 sessions of reaping hired, 30 h, paid 45 kg of \
+            "every world gleaned 0.5 % to 5 % of its harvest; world 1: 6000 kg reaped, 2.0 % of \
+             it gleaned; 12 sessions of reaping hired, 30 h, paid 45 kg of \
              grain; 120 kg gleaned, 20 kg of it by those who could earn the harvest wage; 60 kg \
              of fuel sold, 15 kg bartered; 2 laws keeping the stubble proposed, 1 passed, 1 in \
              force; 9 field sessions paid as agreed (4 drifted), 12 kg of grain against 13 kg at \
-             the rate read at the work, 0 kg short; 1 workshop session (0 drifted); world 2: no \
-             reaping hired; nothing gleaned; no fuel traded; no law keeping the stubble \
+             the rate read at the work, 0 kg short; 1 workshop session (0 drifted); world 2: \
+             nothing reaped; no reaping hired; nothing gleaned; no fuel traded; no law keeping the stubble \
              proposed; no session paid as agreed"
         );
         assert_eq!(margins(&[]).text, "no world was lived");
@@ -4244,7 +4413,8 @@ mod tests {
 
     #[test]
     fn the_land_row_reports_densities_ground_paid_for_plans_and_reckoned_worth() {
-        // M8c slice CX (ADR-0030 §7): reported, never graded; grey with nothing to say.
+        // M8c slice CX (ADR-0030 §7): reported; grey with nothing to say, graded on the
+        // footprint's density alone (`docs/briefs/dashboard-grades.md` §2).
         assert_eq!(land(&[world(1, &[30])]).grade, Grade::Gray);
         assert!(
             land(&[world(1, &[30])])
@@ -4260,7 +4430,7 @@ mod tests {
             reckoned: [(4, 20.0), (2, 2.0), (0, 0.0)],
         };
         let row = land(&[w]);
-        assert_eq!(row.grade, Grade::Gray);
+        assert_eq!(row.grade, Grade::Green);
         for words in [
             "Oakholt 40 residents, 20 a hectare of its 2.0 ha footprint and 160 of its 0.25 ha",
             "5000 kcal in fees",
@@ -4554,7 +4724,7 @@ mod tests {
     }
 
     #[test]
-    fn the_vital_rates_row_reports_each_world_and_is_never_graded() {
+    fn the_vital_rates_row_reports_each_world_and_grades_the_worst_year() {
         let mut w = world(3, &[40]);
         w.vitals = VitalsSeen {
             person_years: 400.0,
@@ -4568,16 +4738,108 @@ mod tests {
             maternal_deaths: 2,
             maternal_attended: 1,
         };
-        let row = vitals(&[w]);
-        assert_eq!(row.grade, Grade::Gray);
+        let row = vitals(&[w.clone()]);
+        // 12.5 % in its worst year against a mean of 12 in 400 person-years (3.0 %): beyond
+        // 3.0 + 4.6 points, worse than a severe famine.
+        assert_eq!(row.grade, Grade::Amber);
         assert_eq!(
             row.text,
-            "reported, not graded: world 3: 16 born and 12 died in 400 person-years (40 and 30 a \
+            "worse than a severe famine: world 3's year 7, 12.5 % dying against a mean of 3.0 %; \
+             world 3: 16 born and 12 died in 400 person-years (40 and 30 a \
              thousand), 200 of a thousand born died before one (2 of 10), too few deaths for a \
              life table (under 30), its worst year 7, 12.5 % of its people dying, 2 mothers died \
              in childbirth: 1 of 6 births attended, 1 of 10 not"
         );
         assert_eq!(vitals(&[]).text, "no world was lived");
+        // 7.5 % is within 3.0 + 4.6 points; another world with no whole year is not judged.
+        w.vitals.worst_year = Some((7, 0.075));
+        let mut young = world(4, &[40]);
+        young.vitals.person_years = 0.5;
+        let row = vitals(&[w.clone(), young.clone()]);
+        assert_eq!(row.grade, Grade::Green);
+        assert!(
+            row.text
+                .starts_with("no world's worst year beyond a severe famine's excess; world 3:"),
+            "{}",
+            row.text
+        );
+        assert_eq!(vitals(&[young]).grade, Grade::Gray);
+    }
+
+    #[test]
+    fn the_harvest_margins_row_grades_the_share_of_each_harvest_gleaned() {
+        let seen = |harvest_kg: f64, gleaned: f64| MarginsSeen {
+            harvest_kg,
+            gleaned_able_kg: gleaned / 2.0,
+            gleaned_other_kg: gleaned / 2.0,
+            ..MarginsSeen::default()
+        };
+        let mut a = world(1, &[40]);
+        a.margins = seen(10_000.0, 200.0);
+        let mut b = world(2, &[40]);
+        b.margins = seen(0.0, 0.0);
+        let row = margins(&[a.clone(), b.clone()]);
+        assert_eq!(row.grade, Grade::Green, "{}", row.text);
+        assert!(
+            row.text.starts_with(
+                "every world gleaned 0.5 % to 5 % of its harvest; world 1: 10000 kg reaped, 2.0 % \
+                 of it gleaned;"
+            ),
+            "{}",
+            row.text
+        );
+        assert!(
+            row.text.contains("world 2: nothing reaped;"),
+            "{}",
+            row.text
+        );
+        // A harvest nobody gleaned, and one gleaned past 5 %, are both outside.
+        b.margins = seen(5_000.0, 0.0);
+        let mut c = world(3, &[40]);
+        c.margins = seen(1_000.0, 80.0);
+        let row = margins(&[a, b.clone(), c]);
+        assert_eq!(row.grade, Grade::Amber);
+        assert!(
+            row.text.starts_with(
+                "outside 0.5 % to 5 % of the harvest: world 2 gleaned 0.00 %, world 3 gleaned \
+                 8.00 %;"
+            ),
+            "{}",
+            row.text
+        );
+        b.margins = seen(0.0, 0.0);
+        assert_eq!(
+            margins(&[b]).text.split(';').next(),
+            Some("no world reaped")
+        );
+    }
+
+    #[test]
+    fn the_land_row_grades_each_standing_settlements_footprint_density() {
+        let mut a = world(1, &[40]);
+        a.land.settlements = vec![
+            ("Ashford".to_owned(), 40, 1.6, 0.4),
+            ("Gone".to_owned(), 0, 3.0, 0.0),
+        ];
+        let row = land(&[a.clone()]);
+        assert_eq!(row.grade, Grade::Green, "{}", row.text);
+        assert!(
+            row.text
+                .starts_with("every settlement 1 to 1,000 people a hectare; Ashford 40 residents"),
+            "{}",
+            row.text
+        );
+        a.land.settlements.push(("Wide".to_owned(), 6, 20.2, 0.1));
+        let row = land(&[a]);
+        assert_eq!(row.grade, Grade::Amber);
+        assert!(
+            row.text.starts_with(
+                "outside 1 to 1,000 people a hectare: world 1's Wide, 6 people on 20.2 ha (0.3 a \
+                 hectare);"
+            ),
+            "{}",
+            row.text
+        );
     }
 
     #[test]
@@ -4804,11 +5066,32 @@ mod tests {
             storm_damages: 4,
             ..FloodsSeen::default()
         };
-        let row = floods(&[a, b]);
-        assert_eq!(row.grade, Grade::Gray);
+        let row = floods(&[a.clone(), b.clone()]);
+        assert_eq!(row.grade, Grade::Green);
         assert_eq!(
             row.text,
             "3 flood episodes (7 high waters); 6 buildings inundated, 1 fields lost, 100 kg spoiled; 3 storm episodes (7 damages)"
+        );
+        // Stores spoiled with no field lost is green, and says no field was lost.
+        let row = floods(std::slice::from_ref(&b));
+        assert_eq!(row.grade, Grade::Green);
+        assert!(
+            row.text.ends_with("; no field lost in any world"),
+            "{}",
+            row.text
+        );
+        // Floods without loss: too few to judge below 50 episodes, amber from 50.
+        b.floods.spoiled_kg = 0.0;
+        assert_eq!(floods(std::slice::from_ref(&b)).grade, Grade::Gray);
+        b.floods.flood_episodes = FLOODS_WITHOUT_LOSS;
+        let row = floods(&[b]);
+        assert_eq!(row.grade, Grade::Amber);
+        assert!(
+            row.text.ends_with(
+                "; floods without the loss to fields or stores research 03-07 §4 expects"
+            ),
+            "{}",
+            row.text
         );
     }
 

@@ -3065,6 +3065,7 @@ fn sow(sim: &mut Sim, household: PermanentId, slot: i32, ripe_in: i64) {
         clear_h_per_ha: 0.0,
         broken: true,
         sown_day: day + ripe_in - i64::from(crop.grow_days),
+        sown_share: 1.0,
         sheaves_kg: 0.0,
         home_kg: 0.0,
         harvests: 0,

@@ -593,6 +593,10 @@ pub const SCHEMA_V226: u32 = 226;
 /// save of 227 and earlier was made without one, and loads as a world whose groups drew as the
 /// content does.
 pub const SCHEMA_V227: u32 = 227;
+/// The founding groups' culture priors (brief `culture-priors.md`), before a share sown when the
+/// sowing window closed was kept (schema 229, brief `partial-sowing.md`): every field of a save of
+/// 228 and earlier was sown whole or not at all, and loads so.
+pub const SCHEMA_V228: u32 = 228;
 
 /// Schema numbers this build does not read.
 #[derive(Clone, Copy, Debug)]
@@ -617,8 +621,9 @@ impl IntoIterator for Claimed {
     }
 }
 
-/// Schema numbers claimed by work this build does not have (partial sowing and the crowding
-/// calculation, 2026-12-16): a save of one is refused, never guessed at. Every number past
+/// Schema numbers claimed on 2026-12-16 by partial sowing and the crowding calculation before they
+/// were renumbered (partial sowing is 229 here; the crowding calculation, which this build does not
+/// have, takes a number past it): a save of one is refused, never guessed at. Every number past
 /// [`SAVE_SCHEMA_VERSION`] is refused too.
 pub const SCHEMA_CLAIMED_ELSEWHERE: Claimed = Claimed(&[223..=224]);
 
@@ -1425,7 +1430,8 @@ fn check_compatible(info: &SnapshotInfo) -> Result<(), LoadError> {
     {
         return Err(LoadError::Incompatible(format!(
             "it uses world schema version {}; this build reads versions {SCHEMA_V1} to \
-             {SCHEMA_V222}, {SCHEMA_V225}, {SCHEMA_V226}, {SCHEMA_V227} and {SAVE_SCHEMA_VERSION}",
+             {SCHEMA_V222}, {SCHEMA_V225}, {SCHEMA_V226}, {SCHEMA_V227}, {SCHEMA_V228} and \
+             {SAVE_SCHEMA_VERSION}",
             info.schema_version
         )));
     }

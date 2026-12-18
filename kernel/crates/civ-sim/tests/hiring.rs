@@ -123,6 +123,7 @@ fn new_field(sim: &mut Sim, h: PermanentId, at: (f32, f32)) -> civ_land::Field {
         harvests: 0,
         stage: civ_land::FieldStage::Sown,
         sown_day: day,
+        sown_share: 1.0,
         work_h: 0.0,
         sheaves_kg: 0.0,
         home_kg: 0.0,

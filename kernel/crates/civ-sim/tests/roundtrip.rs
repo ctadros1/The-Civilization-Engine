@@ -3428,9 +3428,9 @@ fn every_schema_since_171_loads_with_the_current_sections() {
     // Schemas 171 onward share one people-and-land decoder (each added a field read wherever
     // saved): a save of any of them loads. Schema 179 once had no arm, so saves made between the
     // first lamp lit and ways' track would not load. This build has no schemas 223 and 224
-    // (claimed by work not in it, 2026-12-16; it writes 228, after 226's agreements, 227's start
-    // and 228's founding cultures): a save of one is refused, as is a save of any schema past the
-    // one it writes.
+    // (claimed by work not in it, 2026-12-16; it writes 229, after 226's agreements, 227's start,
+    // 228's founding cultures and 229's share sown): a save of one is refused, as is a save of any
+    // schema past the one it writes.
     let sim = load_first();
     let sections = persist::encode_sections(&sim);
     for version in persist::SCHEMA_V171..=SAVE_SCHEMA_VERSION {
@@ -3447,8 +3447,9 @@ fn every_schema_since_171_loads_with_the_current_sections() {
         persist::load(&path, content())
             .unwrap_or_else(|e| panic!("schema {version} does not load: {e:?}"));
     }
-    // Nothing past the schema this build writes loads (229 to 231 among them: 230 and 231, the
-    // numbers starting technology and culture priors held before they were taken as 227 and 228).
+    // Nothing past the schema this build writes loads (230 and 231 among them: the numbers
+    // starting technology and culture priors held before they were taken as 227 and 228, and those
+    // the crowding calculation and the ferry are to take).
     for version in SAVE_SCHEMA_VERSION + 1..=231.max(SAVE_SCHEMA_VERSION + 1) {
         let mut info = fixture().first_info.clone();
         info.schema_version = version;

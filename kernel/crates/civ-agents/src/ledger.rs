@@ -289,6 +289,13 @@ pub struct Margins {
     /// Sessions of work for hire paid as agreed at the offer, by [`WageKind`] (the fixed-wage
     /// candidate, ADR-0006 §5 as amended 2026-12-16).
     pub agreed: [AgreedWages; WageKind::ALL.len()],
+    /// Prepared fields with sowing done kept at their sowing window's close as a sown share
+    /// (`docs/briefs/partial-sowing.md` §5.3), and the hectares under those shares.
+    pub sowing_kept: u32,
+    pub sowing_kept_ha: f64,
+    /// Seed sown into prepared ground that lapsed at its window's close (less than a minute's
+    /// sowing, [`civ_land::KEPT_SOWING_H`]), kilograms.
+    pub sowing_lapsed_seed_kg: f64,
 }
 
 /// Work for hire, by what the session was taken up for: field work by its task when offered,

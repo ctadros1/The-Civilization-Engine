@@ -1432,6 +1432,7 @@ fn a_plan_takes_the_fields_under_it_or_pays_their_holders_who_may_refuse() {
             clear_h_per_ha: 0.0,
             broken: true,
             sown_day: 0,
+            sown_share: 1.0,
             sheaves_kg: 0.0,
             home_kg: 0.0,
             harvests: 1,

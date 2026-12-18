@@ -870,16 +870,16 @@ fn report_weather(sim: &Sim, held: &[&civ_land::Field], out: &mut dyn Write) -> 
     // This season's crops, weighted by area: the share of their water need they had, and the
     // share of an average year's harvest that allows.
     let sown: Vec<_> = held.iter().filter(|f| f.need_mm > 0.0).collect();
-    let area: f64 = sown.iter().map(|f| f.area_ha()).sum();
+    let area: f64 = sown.iter().map(|f| f.crop_ha()).sum();
     let water = if area > 0.0 {
         let need: f64 = sown
             .iter()
-            .map(|f| f64::from(f.need_mm) * f.area_ha())
+            .map(|f| f64::from(f.need_mm) * f.crop_ha())
             .sum();
-        let got: f64 = sown.iter().map(|f| f64::from(f.got_mm) * f.area_ha()).sum();
+        let got: f64 = sown.iter().map(|f| f64::from(f.got_mm) * f.crop_ha()).sum();
         let factor: f64 = sown
             .iter()
-            .map(|f| land.water_factor(f) * f.area_ha())
+            .map(|f| land.water_factor(f) * f.crop_ha())
             .sum::<f64>()
             / area;
         format!(
@@ -913,8 +913,9 @@ fn report_soil(sim: &Sim, held: &[&civ_land::Field], out: &mut dyn Write) -> any
     for f in held {
         if let Some(r) = f.soil.record.iter().rev().find(|r| r.year == last) {
             reaped += 1;
-            kg += f64::from(r.kg_per_ha) * f.area_ha();
-            ha += f.area_ha();
+            // Per hectare sown: a share kept at the sowing window's close counts its own ground.
+            kg += r.kg(f.area_ha());
+            ha += f.area_ha() * f64::from(r.sown_share);
             by_soil += usize::from(r.limit == civ_land::Limit::Soil);
         }
     }

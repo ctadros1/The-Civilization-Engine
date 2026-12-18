@@ -20,6 +20,13 @@ use crate::soil::{FieldSoil, Limit};
 pub const RECALL_HARVESTS: usize = 3;
 /// See [`RECALL_HARVESTS`].
 pub const RECALL_YEARS: i32 = 5;
+/// The least sowing a prepared field keeps when its window closes, person-hours: a minute's.
+/// Less lapses with the field, so float dust makes no crop (`docs/briefs/partial-sowing.md`
+/// §3.2). A numerical guard, not a tuning value.
+pub const KEPT_SOWING_H: f64 = 1.0 / 60.0;
+/// Tending hours a share kept at the sowing window's close may fall short of its need by the
+/// rounding of its `f32` hours and still count as tended (a numerical guard).
+const TENDING_ROUNDING_H: f64 = 1e-4;
 
 /// The calendar year, from 1, of day index `day`.
 pub fn calendar_year(day: i64) -> i32 {
@@ -308,8 +315,14 @@ pub struct Field {
     pub clear_h_per_ha: f32,
     /// The ground has been broken (cleared and dug for a first crop).
     pub broken: bool,
-    /// The day sowing finished (a day index); meaningful once sown.
+    /// The day sowing finished (a day index) once sown; while prepared, the last day seed went
+    /// in, which a share kept at the window's close counts as its sowing day
+    /// (`docs/briefs/partial-sowing.md` §3.3).
     pub sown_day: i64,
+    /// The share of its area under its crop while sown: 1 for a whole field, less for the share
+    /// sown when the sowing window closed (`docs/briefs/partial-sowing.md` §3.1). 1 at every
+    /// other stage.
+    pub sown_share: f32,
     /// Grain reaped and lying at the field in sheaves, not yet carried home, kilograms (grain
     /// alone: the straw bound with it is `CropParams::straw` more).
     pub sheaves_kg: f32,
@@ -386,6 +399,13 @@ impl Field {
         self.rect.area_ha()
     }
 
+    /// The area under its crop, hectares: its area, times its sown share while sown (a share
+    /// kept at the sowing window's close). What the crop needs and gives scales with it; the
+    /// ground, its soil and who holds it stay whole-field.
+    pub fn crop_ha(&self) -> f64 {
+        self.area_ha() * f64::from(self.sown_share)
+    }
+
     /// Grain reaped and not yet threshed, kilograms: at the field and at home.
     pub fn unthreshed_kg(&self) -> f32 {
         self.sheaves_kg + self.home_kg
@@ -434,10 +454,22 @@ impl Field {
             FieldStage::Fallow => crop.can_prepare(day).then_some(FieldTask::Prepare),
             FieldStage::Prepared => crop.can_sow(day).then_some(FieldTask::Sow),
             FieldStage::Sown if day >= self.ripe_day(crop) => Some(FieldTask::Reap),
-            FieldStage::Sown => (f64::from(self.tended_h) < crop.tend_h_per_ha * self.area_ha())
-                .then_some(FieldTask::Tend),
+            FieldStage::Sown => self.tending_short(crop).then_some(FieldTask::Tend),
             FieldStage::Reaped if self.sheaves_kg > 0.0 => Some(FieldTask::Carry),
             FieldStage::Reaped => (self.home_kg > 0.0).then_some(FieldTask::Thresh),
+        }
+    }
+
+    /// Whether the growing crop's tending is short of what its area needs. A share kept at the
+    /// sowing window's close needs an amount its `f32` hours may round just below: within
+    /// [`TENDING_ROUNDING_H`] of it counts as tended, so no session is spent on the crumb. A
+    /// whole field compares exactly, as it always has.
+    fn tending_short(&self, crop: &CropParams) -> bool {
+        let short = crop.tend_h_per_ha * self.crop_ha() - f64::from(self.tended_h);
+        if self.sown_share < 1.0 {
+            short > TENDING_ROUNDING_H
+        } else {
+            short > 0.0
         }
     }
 
@@ -451,14 +483,14 @@ impl Field {
             }
             FieldStage::Fallow => crop.prepare_h_per_ha * ha,
             FieldStage::Prepared => crop.sow_h_per_ha * ha,
-            FieldStage::Sown => crop.reap_h_per_ha * ha,
+            FieldStage::Sown => crop.reap_h_per_ha * self.crop_ha(),
             FieldStage::Reaped => crop.thresh_h_per_kg * f64::from(self.unthreshed_kg()),
         }
     }
 
     /// The share of the yield the crop's tending so far keeps (weeds take the rest).
     fn tending(&self, crop: &CropParams) -> f64 {
-        let needed = crop.tend_h_per_ha * self.area_ha();
+        let needed = crop.tend_h_per_ha * self.crop_ha();
         let done = if needed > 0.0 {
             (f64::from(self.tended_h) / needed).clamp(0.0, 1.0)
         } else {
@@ -468,11 +500,11 @@ impl Field {
     }
 
     /// The grain the season lets the crop grow, kilograms, when its water allows a share `water`
-    /// of the yield (1 in a year of average water): its area and ground, the timeliness of its
-    /// sowing, its tending and flood submersion.
+    /// of the yield (1 in a year of average water): the area under it and its ground, the
+    /// timeliness of its sowing, its tending and flood submersion.
     fn season_kg(&self, crop: &CropParams, water: f64) -> f64 {
         let flood_factor = (1.0 - 0.20 * f64::from(self.submerged_days)).clamp(0.0, 1.0);
-        self.area_ha()
+        self.crop_ha()
             * crop.yield_kg_per_ha
             * f64::from(self.ground)
             * water.max(0.0)
@@ -499,7 +531,8 @@ impl Field {
     /// standing ripe; and which of the two held it back.
     pub fn harvest_kg(&self, crop: &CropParams, day: i64, allow: Allowance) -> (f64, f64, Limit) {
         let season = self.season_kg(crop, allow.water);
-        let soil = allow.soil_kg_per_ha.max(0.0) * self.area_ha();
+        // The share under the crop draws on its own ground's nitrogen (one pool a hectare).
+        let soil = allow.soil_kg_per_ha.max(0.0) * self.crop_ha();
         let (grown, limit) = if soil < season {
             (soil, Limit::Soil)
         } else {
@@ -511,7 +544,8 @@ impl Field {
     /// What people expect a crop on the field to give a hectare in calendar year `year`, from
     /// what they can see (ADR-0012 §4): the mean of its last [`RECALL_HARVESTS`] harvests within
     /// [`RECALL_YEARS`], or with none, what the crop gives on ground of its quality in an average
-    /// year. They never see its soil.
+    /// year. They never see its soil. The record is per hectare sown, so a year part-sown is not
+    /// read as poor ground.
     pub fn expected_kg_per_ha(&self, crop: &CropParams, year: i32) -> f64 {
         let (mut sum, mut n) = (0.0, 0usize);
         for r in self
@@ -555,7 +589,7 @@ impl Field {
             FieldStage::Sown => {
                 let reap_day = day.max(self.ripe_day(crop));
                 let mut f = self.clone();
-                f.tended_h = (crop.tend_h_per_ha * ha) as f32;
+                f.tended_h = (crop.tend_h_per_ha * self.crop_ha()) as f32;
                 f.yield_kg(crop, reap_day, water)
             }
             FieldStage::Reaped => f64::from(self.unthreshed_kg()),
@@ -580,7 +614,8 @@ impl Field {
         expected_kg: f64,
         carry_h_per_kg: f64,
     ) -> f64 {
-        let ha = self.area_ha();
+        // The area under the crop: the field's own, but for a share kept at the window's close.
+        let ha = self.crop_ha();
         let this = (self.stage_work_h(crop) - f64::from(self.work_h)).max(0.0);
         let carry_h_per_kg = carry_h_per_kg.max(0.0);
         // The harvest to come is carried home and threshed.
@@ -622,7 +657,7 @@ impl Field {
             return done;
         }
         if task == FieldTask::Tend {
-            let needed = crop.tend_h_per_ha * self.area_ha();
+            let needed = crop.tend_h_per_ha * self.crop_ha();
             self.tended_h = (f64::from(self.tended_h) + hours).min(needed) as f32;
             return done;
         }
@@ -647,6 +682,10 @@ impl Field {
             let affordable = before + seed_kg.max(0.0) / per_hour.max(1e-12);
             after = after.min(affordable);
             done.seed_kg = (after - before).max(0.0) * per_hour;
+            // The last day seed went in: a share kept at the window's close counts as sown on it.
+            if after > before {
+                self.sown_day = day;
+            }
         }
         self.work_h = after as f32;
         if after + 1e-6 >= needed {
@@ -685,12 +724,21 @@ impl Field {
                 left = taken * crop.left_share.clamp(0.0, 1.0);
                 self.sheaves_kg = (taken - left) as f32;
                 self.harvests = self.harvests.saturating_add(1);
+                // Nitrogen per hectare of the field (the unsown share took up none); the record
+                // per hectare sown.
                 let ha = self.area_ha();
                 if ha > 0.0 {
                     let year = i32::try_from(now.date().year).unwrap_or(i32::MAX);
-                    self.soil
-                        .harvested(crop, grown / ha, taken / ha, limit, year);
+                    self.soil.harvested_sown(
+                        crop,
+                        grown / ha,
+                        taken / ha,
+                        limit,
+                        year,
+                        self.sown_share,
+                    );
                 }
+                self.sown_share = 1.0;
                 FieldStage::Reaped
             }
             FieldStage::Reaped => {
@@ -740,12 +788,13 @@ impl Field {
         at - left
     }
 
-    /// The turn of the day: a prepared field whose sowing window has passed, or a ripe crop
-    /// left standing until it is all lost, falls back to fallow, its work lost; and so does a
-    /// reaped field whose sheaves were all lost at the field ([`Field::sheaves_weather`]), or
-    /// were left lying there past [`Field::sheaves_lost_days`], with none waiting at home.
-    /// Returns whether the field changed stage.
-    pub fn new_day(&mut self, crop: &CropParams, day: i64, now: SimTime) -> bool {
+    /// The turn of the day: a ripe crop left standing until it is all lost falls back to fallow,
+    /// its work lost; and so does a reaped field whose sheaves were all lost at the field
+    /// ([`Field::sheaves_weather`]), or were left lying there past [`Field::sheaves_lost_days`],
+    /// with none waiting at home. A prepared field whose sowing window has passed keeps the share
+    /// of it sown ([`Field::close_sowing`]), its root zone at `capacity_mm`, or with none, falls
+    /// back to fallow. Returns whether the field changed stage.
+    pub fn new_day(&mut self, crop: &CropParams, day: i64, now: SimTime, capacity_mm: f64) -> bool {
         if self.stage == FieldStage::Reaped && self.sheaves_kg > 0.0 {
             let weathered = self.sheaves_weather(crop, day) > 0.0;
             // Left lying as long as a standing crop takes to be wholly lost, what is left is
@@ -764,6 +813,12 @@ impl Field {
                 return true;
             }
         }
+        if self.stage == FieldStage::Prepared
+            && !crop.can_prepare(day)
+            && self.close_sowing(crop, now, capacity_mm)
+        {
+            return true;
+        }
         let lapsed = match self.stage {
             FieldStage::Prepared => !crop.can_prepare(day),
             FieldStage::Sown => {
@@ -777,9 +832,42 @@ impl Field {
             self.work_h = 0.0;
             self.tended_h = 0.0;
             self.submerged_days = 0;
+            self.sown_share = 1.0;
             self.stage_since = now;
         }
         lapsed
+    }
+
+    /// The share of the field its sowing has done, while prepared: `work_h` over the sowing the
+    /// whole field needs (seed goes in with the work, in proportion: [`Field::work`]).
+    pub fn sowing_share(&self, crop: &CropParams) -> f64 {
+        let all = self.stage_work_h(crop);
+        if self.stage == FieldStage::Prepared && all > 0.0 {
+            (f64::from(self.work_h) / all).clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
+    }
+
+    /// The sowing window's close for a prepared field (`docs/briefs/partial-sowing.md` §3): with
+    /// a minute's sowing done or more ([`KEPT_SOWING_H`]), the share sown is kept as a sown crop
+    /// on part of the field, counted as sown on the last day seed went in, its tending and water
+    /// to come, its root zone at `capacity_mm` (field capacity: the water balance began before
+    /// it was sown). Returns whether a share was kept; with none, the field is left to lapse.
+    fn close_sowing(&mut self, crop: &CropParams, now: SimTime, capacity_mm: f64) -> bool {
+        let share = self.sowing_share(crop);
+        if f64::from(self.work_h) < KEPT_SOWING_H || share <= 0.0 {
+            return false;
+        }
+        self.stage = FieldStage::Sown;
+        self.sown_share = (share as f32).clamp(f32::MIN_POSITIVE, 1.0);
+        self.stage_since = now;
+        self.work_h = 0.0;
+        self.tended_h = 0.0;
+        (self.need_mm, self.got_mm) = (0.0, 0.0);
+        self.water_mm = capacity_mm.max(0.0) as f32;
+        self.submerged_days = 0;
+        true
     }
 }
 
@@ -842,6 +930,7 @@ pub(crate) mod tests {
             clear_h_per_ha: 0.0,
             broken: false,
             sown_day: 0,
+            sown_share: 1.0,
             sheaves_kg: 0.0,
             home_kg: 0.0,
             harvests: 0,
@@ -877,7 +966,7 @@ pub(crate) mod tests {
         );
         assert!(f.broken);
         // Prepared but never sown, it lies fallow again: still broken ground.
-        assert!(f.new_day(&c, 126, SimTime::ZERO));
+        assert!(f.new_day(&c, 126, SimTime::ZERO, 0.0));
         assert!((f.stage_work_h(&c) - 40.0).abs() < 1e-9);
     }
 
@@ -1017,8 +1106,8 @@ pub(crate) mod tests {
         poor.ground = 0.75;
         assert!((poor.yield_kg(&c, ripe, 1.0) - 0.75 * y).abs() < 1e-6);
         // Left standing until it is all gone, the field lies fallow.
-        assert!(!f.new_day(&c, ripe + 10, SimTime::ZERO));
-        assert!(f.new_day(&c, ripe + 50, SimTime::ZERO));
+        assert!(!f.new_day(&c, ripe + 10, SimTime::ZERO, 0.0));
+        assert!(f.new_day(&c, ripe + 50, SimTime::ZERO, 0.0));
         assert_eq!(f.stage, FieldStage::Fallow);
     }
 
@@ -1057,6 +1146,7 @@ pub(crate) mod tests {
                 year: 3,
                 kg_per_ha: 600.0,
                 limit: Limit::Soil,
+                sown_share: 1.0,
             }]
         );
         // 600 kg/ha took up 21 kg of nitrogen, 12 of it in the grain; no straw is carried home.
@@ -1104,6 +1194,7 @@ pub(crate) mod tests {
             year: 4,
             kg_per_ha: 700.0,
             limit: Limit::Season,
+            sown_share: 1.0,
         }];
         f.stage_since = SimTime::from_date(4, 9, 1, 0, 0).expect("a date");
         assert!(!f.regrow(3, 5) && !f.regrow(3, 7));
@@ -1139,6 +1230,7 @@ pub(crate) mod tests {
                 year,
                 kg_per_ha,
                 limit: Limit::Season,
+                sown_share: 1.0,
             })
             .collect();
         // The last three...
@@ -1154,9 +1246,189 @@ pub(crate) mod tests {
         let c = crop();
         let mut p = field();
         p.stage = FieldStage::Prepared;
-        assert!(!p.new_day(&c, 120, SimTime::ZERO));
-        assert!(p.new_day(&c, 126, SimTime::ZERO));
+        assert!(!p.new_day(&c, 120, SimTime::ZERO, 0.0));
+        assert!(p.new_day(&c, 126, SimTime::ZERO, 0.0));
         assert_eq!(p.stage, FieldStage::Fallow);
+    }
+
+    /// A prepared field (0.1 ha: 5 h of sowing, 10 kg of seed) sown `hours` on day `day`.
+    fn sown_for(hours: f64, day: i64) -> (Field, WorkDone) {
+        let c = crop();
+        let mut f = field();
+        f.broken = true;
+        f.stage = FieldStage::Prepared;
+        f.sown_day = 3; // last season's
+        let done = f.work(
+            &c,
+            FieldTask::Sow,
+            hours,
+            day,
+            Allowance::season(1.0),
+            100.0,
+            SimTime::ZERO,
+        );
+        (f, done)
+    }
+
+    #[test]
+    fn a_field_sown_in_part_keeps_its_share_when_the_window_closes() {
+        let c = crop();
+        let t = SimTime::ZERO;
+        // 40 % sown on day 123, and nothing more: 4 kg of seed went in.
+        let (mut part, done) = sown_for(2.0, 123);
+        assert!((done.seed_kg - 4.0).abs() < 1e-9 && !done.finished);
+        assert_eq!((part.stage, part.sown_day), (FieldStage::Prepared, 123));
+        assert!((part.sowing_share(&c) - 0.4).abs() < 1e-6);
+        // Still in the window on day 125: nothing changes.
+        assert!(!part.new_day(&c, 125, t, 120.0));
+        assert_eq!(part.stage, FieldStage::Prepared);
+        // The close: sown on its last sowing day, on 0.4 of the field, its root zone full.
+        assert!(part.new_day(&c, 126, t, 120.0));
+        assert_eq!(part.stage, FieldStage::Sown);
+        assert_eq!(part.sown_day, 123);
+        assert!((f64::from(part.sown_share) - 0.4).abs() < 1e-6);
+        assert!((part.crop_ha() - 0.04).abs() < 1e-8);
+        assert_eq!((part.work_h, part.tended_h), (0.0, 0.0));
+        assert_eq!(
+            (part.need_mm, part.got_mm, part.water_mm),
+            (0.0, 0.0, 120.0)
+        );
+        assert!(!part.lies_idle());
+        // The same field sown whole on day 123.
+        let (mut whole, done) = sown_for(5.0, 123);
+        assert!(done.finished && (done.seed_kg - 10.0).abs() < 1e-9);
+        assert_eq!((whole.stage, whole.sown_day), (FieldStage::Sown, 123));
+        assert_eq!(whole.sown_share, 1.0);
+        // Tending needs 40 % of a whole field's hours (200 h/ha: 20 h whole, 8 h the share).
+        assert_eq!(part.task(&c, 130), Some(FieldTask::Tend));
+        let share = f64::from(part.sown_share);
+        let mut rest = part.clone();
+        rest.work(
+            &c,
+            FieldTask::Tend,
+            7.9,
+            130,
+            Allowance::season(1.0),
+            0.0,
+            t,
+        );
+        assert_eq!(rest.task(&c, 130), Some(FieldTask::Tend));
+        part.work(
+            &c,
+            FieldTask::Tend,
+            100.0,
+            130,
+            Allowance::season(1.0),
+            0.0,
+            t,
+        );
+        assert!((f64::from(part.tended_h) - 20.0 * share).abs() < 1e-4);
+        assert_eq!(part.task(&c, 130), None);
+        whole.work(
+            &c,
+            FieldTask::Tend,
+            100.0,
+            130,
+            Allowance::season(1.0),
+            0.0,
+            t,
+        );
+        assert!((f64::from(whole.tended_h) - 20.0).abs() < 1e-4);
+        // Reaped, it gives 0.4 of the whole field's grain, never more, and needs 0.4 of the
+        // reaping.
+        let ripe = part.ripe_day(&c);
+        assert_eq!(ripe, whole.ripe_day(&c));
+        let allow = Allowance {
+            water: 0.9,
+            soil_kg_per_ha: 5000.0,
+        };
+        assert!((part.stage_work_h(&c) - share * whole.stage_work_h(&c)).abs() < 1e-9);
+        let (_, kg_part, _) = part.harvest_kg(&c, ripe, allow);
+        let (_, kg_whole, _) = whole.harvest_kg(&c, ripe, allow);
+        // Within the precision of the field's `f32` hours, and never more.
+        assert!((kg_part - share * kg_whole).abs() < 1e-6 * kg_whole);
+        assert!(kg_part <= share * kg_whole + 1e-12);
+        assert!(
+            (part.expected_kg(&c, ripe, 0.9) - share * whole.expected_kg(&c, ripe, 0.9)).abs()
+                < 1e-6 * kg_whole
+        );
+        let year = 1;
+        let at = SimTime::from_minutes(ripe * civ_core::time::MINUTES_PER_DAY);
+        assert!(
+            part.work(&c, FieldTask::Reap, 100.0, ripe, allow, 0.0, at)
+                .finished
+        );
+        assert!(
+            whole
+                .work(&c, FieldTask::Reap, 100.0, ripe, allow, 0.0, at)
+                .finished
+        );
+        assert!((f64::from(part.sheaves_kg) - share * f64::from(whole.sheaves_kg)).abs() < 1e-3);
+        // Its record reads the whole field's yield a hectare, with its share beside it; the
+        // field is whole again.
+        let (rp, rw) = (part.soil.record[0], whole.soil.record[0]);
+        assert_eq!(rp.year, rw.year);
+        assert!((rp.kg_per_ha - rw.kg_per_ha).abs() < 1e-3, "{rp:?} {rw:?}");
+        assert!((f64::from(rp.sown_share) - share).abs() < 1e-12 && rw.sown_share == 1.0);
+        assert!((rp.kg(part.area_ha()) - share * rw.kg(whole.area_ha())).abs() < 1e-3);
+        assert_eq!(part.sown_share, 1.0);
+        assert!(
+            (part.expected_kg_per_ha(&c, year) - whole.expected_kg_per_ha(&c, year)).abs() < 1e-3
+        );
+    }
+
+    #[test]
+    fn a_field_with_less_than_a_minutes_sowing_lapses_and_a_sliver_is_kept() {
+        let c = crop();
+        let t = SimTime::ZERO;
+        // Half a minute's sowing: it lapses, as before, broken, with no crop.
+        let (mut dust, done) = sown_for(0.5 / 60.0, 120);
+        assert!(done.seed_kg > 0.0);
+        assert!(dust.new_day(&c, 126, t, 120.0));
+        assert_eq!(
+            (dust.stage, dust.work_h, dust.sown_share),
+            (FieldStage::Fallow, 0.0, 1.0)
+        );
+        assert!(dust.broken);
+        // None at all: as before.
+        let mut empty = field();
+        empty.broken = true;
+        empty.stage = FieldStage::Prepared;
+        assert!(empty.new_day(&c, 126, t, 120.0));
+        assert_eq!(empty.stage, FieldStage::Fallow);
+        // 99.7 % sown: kept at 0.997, and not sown further.
+        let (mut sliver, _) = sown_for(0.997 * 5.0, 125);
+        assert!(sliver.new_day(&c, 126, t, 120.0));
+        assert_eq!((sliver.stage, sliver.sown_day), (FieldStage::Sown, 125));
+        assert!((f64::from(sliver.sown_share) - 0.997).abs() < 1e-6);
+        assert_ne!(sliver.task(&c, 126), Some(FieldTask::Sow));
+        let before = sliver.clone();
+        let done = sliver.work(
+            &c,
+            FieldTask::Sow,
+            1.0,
+            126,
+            Allowance::season(1.0),
+            10.0,
+            t,
+        );
+        assert_eq!((done.seed_kg, sliver.clone()), (0.0, before));
+        // A whole field sown before the close grows as it did.
+        let (mut whole, _) = sown_for(5.0, 100);
+        let kept = whole.clone();
+        assert!(!whole.new_day(&c, 126, t, 120.0));
+        assert_eq!(whole, kept);
+    }
+
+    #[test]
+    fn a_kept_share_drowned_or_left_standing_lapses_whole_again() {
+        let c = crop();
+        let t = SimTime::ZERO;
+        let (mut part, _) = sown_for(2.0, 123);
+        assert!(part.new_day(&c, 126, t, 120.0));
+        let ripe = part.ripe_day(&c);
+        assert!(part.new_day(&c, ripe + 50, t, 120.0));
+        assert_eq!((part.stage, part.sown_share), (FieldStage::Fallow, 1.0));
     }
 
     /// A field reaped on day 200 with `kg` of grain in sheaves at the field.
@@ -1256,25 +1528,25 @@ pub(crate) mod tests {
         f.home_kg = 50.0;
         for d in 0..=12 {
             assert_eq!(f.sheaves_weather(&c, reaped_on + d), 0.0, "day {d}");
-            assert!(!f.new_day(&c, reaped_on + d, SimTime::ZERO));
+            assert!(!f.new_day(&c, reaped_on + d, SimTime::ZERO, 0.0));
         }
         let lost = f.sheaves_weather(&c, reaped_on + 13);
         assert!((lost - 2.0).abs() < 1e-4, "{lost}");
         assert!((f.sheaves_kg - 98.0).abs() < 1e-4);
         assert_eq!(f.home_kg, 50.0, "home loses nothing");
         // Through the day's turn as well.
-        assert!(!f.new_day(&c, reaped_on + 14, SimTime::ZERO));
+        assert!(!f.new_day(&c, reaped_on + 14, SimTime::ZERO, 0.0));
         assert!((f.sheaves_kg - 98.0 * 0.98).abs() < 1e-3);
         assert_eq!(f.home_kg, 50.0);
         // Sheaves all at home lose nothing, however long they wait.
         let mut home = reaped(0.0);
         home.home_kg = 80.0;
         assert_eq!(home.sheaves_weather(&c, reaped_on + 400), 0.0);
-        assert!(!home.new_day(&c, reaped_on + 400, SimTime::ZERO));
+        assert!(!home.new_day(&c, reaped_on + 400, SimTime::ZERO, 0.0));
         assert_eq!((home.stage, home.home_kg), (FieldStage::Reaped, 80.0));
         // Sheaves all lost at the field, nothing at home: the field lies fallow.
         let mut gone = reaped(0.0005);
-        assert!(gone.new_day(&c, reaped_on + 20, SimTime::ZERO));
+        assert!(gone.new_day(&c, reaped_on + 20, SimTime::ZERO, 0.0));
         assert_eq!((gone.stage, gone.sheaves_kg), (FieldStage::Fallow, 0.0));
     }
 
@@ -1292,11 +1564,11 @@ pub(crate) mod tests {
         let mut f = reaped(2.0);
         f.home_kg = 30.0;
         for d in 0..=62 {
-            assert!(!f.new_day(&c, reaped_on + d, SimTime::ZERO), "day {d}");
+            assert!(!f.new_day(&c, reaped_on + d, SimTime::ZERO, 0.0), "day {d}");
         }
         assert!(f.sheaves_kg > 0.0, "still lying on day 62");
         assert_eq!(f.task(&c, reaped_on + 62), Some(FieldTask::Carry));
-        assert!(!f.new_day(&c, reaped_on + 63, SimTime::ZERO));
+        assert!(!f.new_day(&c, reaped_on + 63, SimTime::ZERO, 0.0));
         assert_eq!(
             (f.stage, f.sheaves_kg, f.home_kg),
             (FieldStage::Reaped, 0.0, 30.0)
@@ -1305,9 +1577,12 @@ pub(crate) mod tests {
         // A remnant alone: the field lies fallow, ready for its next crop.
         let mut alone = reaped(2.0);
         for d in 0..=62 {
-            assert!(!alone.new_day(&c, reaped_on + d, SimTime::ZERO), "day {d}");
+            assert!(
+                !alone.new_day(&c, reaped_on + d, SimTime::ZERO, 0.0),
+                "day {d}"
+            );
         }
-        assert!(alone.new_day(&c, reaped_on + 63, SimTime::ZERO));
+        assert!(alone.new_day(&c, reaped_on + 63, SimTime::ZERO, 0.0));
         assert_eq!((alone.stage, alone.sheaves_kg), (FieldStage::Fallow, 0.0));
     }
 
@@ -1323,10 +1598,10 @@ pub(crate) mod tests {
         let mut f = reaped(2.0);
         f.home_kg = 30.0;
         for d in 0..50 {
-            f.new_day(&c, reaped_on + d, SimTime::ZERO);
+            f.new_day(&c, reaped_on + d, SimTime::ZERO, 0.0);
         }
         assert!(f.sheaves_kg > 0.0, "still lying on day 49");
-        f.new_day(&c, reaped_on + 50, SimTime::ZERO);
+        f.new_day(&c, reaped_on + 50, SimTime::ZERO, 0.0);
         assert_eq!(f.sheaves_kg, 0.0, "lost on day 50");
         assert_eq!(f.task(&c, reaped_on + 50), Some(FieldTask::Thresh));
     }
@@ -1453,13 +1728,13 @@ pub(crate) mod tests {
         // At 4 days: 20% remains. Does not lapse yet.
         f.submerged_days = 4;
         assert!((f.yield_kg(&c, ripe, 1.0) - baseline * 0.2).abs() < 1e-4);
-        assert!(!f.new_day(&c, ripe, SimTime::ZERO));
+        assert!(!f.new_day(&c, ripe, SimTime::ZERO, 0.0));
         assert_eq!(f.stage, FieldStage::Sown);
 
         // At 5 days: yield is 0, and new_day lapses it to fallow.
         f.submerged_days = 5;
         assert_eq!(f.yield_kg(&c, ripe, 1.0), 0.0);
-        assert!(f.new_day(&c, ripe, SimTime::ZERO));
+        assert!(f.new_day(&c, ripe, SimTime::ZERO, 0.0));
         assert_eq!(f.stage, FieldStage::Fallow);
         assert_eq!(f.submerged_days, 0);
     }

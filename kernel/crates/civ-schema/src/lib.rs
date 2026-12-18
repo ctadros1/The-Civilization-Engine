@@ -62,8 +62,9 @@ pub const WIRE_SCHEMA: SchemaId = SchemaId::new(*b"TCE\0", WIRE_SCHEMA_MAJOR, WI
 /// Engine tag in save headers.
 pub const SAVE_ENGINE_TAG: [u8; 8] = *b"TCE\0\0\0\0\0";
 /// World-state schema version written into save headers. Bump it, and add a migration, whenever a
-/// section's meaning changes.
-pub const SAVE_SCHEMA_VERSION: u32 = 228;
+/// section's meaning changes. 229: a field partly sown when its sowing window closed keeps its
+/// sown share (`docs/briefs/partial-sowing.md`).
+pub const SAVE_SCHEMA_VERSION: u32 = 229;
 /// File extension of save generations.
 pub const SAVE_EXTENSION: &str = "tcesave";
 

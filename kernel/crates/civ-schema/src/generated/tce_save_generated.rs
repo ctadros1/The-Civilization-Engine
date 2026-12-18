@@ -38452,6 +38452,8 @@ impl<'a> Field<'a> {
   pub const VT_LEFT_BY: ::flatbuffers::VOffsetT = 70;
   pub const VT_HOME_KNOWN: ::flatbuffers::VOffsetT = 72;
   pub const VT_HOME_KG: ::flatbuffers::VOffsetT = 74;
+  pub const VT_SOWN_SHARE: ::flatbuffers::VOffsetT = 76;
+  pub const VT_RECORD_SOWN: ::flatbuffers::VOffsetT = 78;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -38472,6 +38474,8 @@ impl<'a> Field<'a> {
     builder.add_stage_since(args.stage_since);
     builder.add_household(args.household);
     builder.add_id(args.id);
+    if let Some(x) = args.record_sown { builder.add_record_sown(x); }
+    builder.add_sown_share(args.sown_share);
     builder.add_home_kg(args.home_kg);
     if let Some(x) = args.record { builder.add_record(x); }
     builder.add_supply_n(args.supply_n);
@@ -38755,6 +38759,20 @@ impl<'a> Field<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<f32>(Field::VT_HOME_KG, Some(0.0)).unwrap()}
   }
+  #[inline]
+  pub fn sown_share(&self) -> f32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f32>(Field::VT_SOWN_SHARE, Some(1.0)).unwrap()}
+  }
+  #[inline]
+  pub fn record_sown(&self) -> Option<::flatbuffers::Vector<'a, f32>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, f32>>>(Field::VT_RECORD_SOWN, None)}
+  }
 }
 
 impl ::flatbuffers::Verifiable for Field<'_> {
@@ -38799,6 +38817,8 @@ impl ::flatbuffers::Verifiable for Field<'_> {
      .visit_field::<u64>("left_by", Self::VT_LEFT_BY, false)?
      .visit_field::<bool>("home_known", Self::VT_HOME_KNOWN, false)?
      .visit_field::<f32>("home_kg", Self::VT_HOME_KG, false)?
+     .visit_field::<f32>("sown_share", Self::VT_SOWN_SHARE, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, f32>>>("record_sown", Self::VT_RECORD_SOWN, false)?
      .finish();
     Ok(())
   }
@@ -38840,6 +38860,8 @@ pub struct FieldArgs<'a> {
     pub left_by: u64,
     pub home_known: bool,
     pub home_kg: f32,
+    pub sown_share: f32,
+    pub record_sown: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, f32>>>,
 }
 impl<'a> Default for FieldArgs<'a> {
   #[inline]
@@ -38881,6 +38903,8 @@ impl<'a> Default for FieldArgs<'a> {
       left_by: 0,
       home_known: false,
       home_kg: 0.0,
+      sown_share: 1.0,
+      record_sown: None,
     }
   }
 }
@@ -39035,6 +39059,14 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> FieldBuilder<'a, 'b, A> {
     self.fbb_.push_slot::<f32>(Field::VT_HOME_KG, home_kg, 0.0);
   }
   #[inline]
+  pub fn add_sown_share(&mut self, sown_share: f32) {
+    self.fbb_.push_slot::<f32>(Field::VT_SOWN_SHARE, sown_share, 1.0);
+  }
+  #[inline]
+  pub fn add_record_sown(&mut self, record_sown: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , f32>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(Field::VT_RECORD_SOWN, record_sown);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> FieldBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     FieldBuilder {
@@ -39088,6 +39120,8 @@ impl ::core::fmt::Debug for Field<'_> {
       ds.field("left_by", &self.left_by());
       ds.field("home_known", &self.home_known());
       ds.field("home_kg", &self.home_kg());
+      ds.field("sown_share", &self.sown_share());
+      ds.field("record_sown", &self.record_sown());
       ds.finish()
   }
 }

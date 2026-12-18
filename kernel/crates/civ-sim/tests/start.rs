@@ -314,6 +314,21 @@ fn a_save_keeps_its_start_and_one_whose_start_is_missing_is_refused() {
     let from_227 = persist::load(&path, content()).expect("a 227 save loads");
     assert_eq!(from_227.meta().start_id, START);
     assert_eq!(from_227.rules().people, sim.rules().people);
+    // And one of schema 228 (the cultures, before a share sown at the window's close was kept).
+    let mut v228 = info.clone();
+    v228.schema_version = persist::SCHEMA_V228;
+    let path = commons_persist::publish_file(
+        old.path(),
+        "g0000000002-manual.tcesave",
+        &v228,
+        &persist::encode_sections(&sim),
+        DEFAULT_ZSTD_LEVEL,
+    )
+    .expect("publishes")
+    .path;
+    let from_228 = persist::load(&path, content()).expect("a 228 save loads");
+    assert_eq!(from_228.meta().start_id, START);
+    assert_eq!(from_228.rules().people, sim.rules().people);
     // The observer is told the start by id and name, as made and as loaded (wire 1.123).
     let named = (START.to_owned(), "Kilns and copper".to_owned());
     assert_eq!(told(&sim), named);
@@ -378,12 +393,14 @@ fn a_save_from_before_starts_loads_as_a_world_without_one() {
         .clone();
     let sections = persist::encode_sections(&sim);
     // Schema 225, and 226 (the fixed-wage candidate's agreements), the last before a world kept
-    // its start, and 227 (the start, before founding cultures) of this world made without one:
-    // each loads, with no start, and is saved again at the current schema.
+    // its start, 227 (the start, before founding cultures) and 228 (the cultures, before a share
+    // sown at the window's close was kept) of this world made without one: each loads, with no
+    // start, and is saved again at the current schema.
     for version in [
         persist::SCHEMA_V225,
         persist::SCHEMA_V226,
         persist::SCHEMA_V227,
+        persist::SCHEMA_V228,
     ] {
         info.schema_version = version;
         let old = tempfile::tempdir().expect("tempdir");
@@ -408,9 +425,9 @@ fn a_save_from_before_starts_loads_as_a_world_without_one() {
             .clone();
         assert_eq!(header.schema_version, SAVE_SCHEMA_VERSION);
     }
-    // Nothing past this build's schema is guessed at: 229 to 231 (230, the number this start held
+    // Nothing past this build's schema is guessed at: 230 and 231 (230, the number this start held
     // before it was taken as 227, among them) are refused.
-    assert_eq!(SAVE_SCHEMA_VERSION, 228);
+    assert_eq!(SAVE_SCHEMA_VERSION, 229);
     for version in SAVE_SCHEMA_VERSION + 1..=231 {
         info.schema_version = version;
         let dir = tempfile::tempdir().expect("tempdir");

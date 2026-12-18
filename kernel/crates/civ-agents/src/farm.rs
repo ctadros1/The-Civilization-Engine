@@ -163,8 +163,9 @@ pub fn protected_seed(
     Some((crop.seed_good, to_sow * crop.seed_kg_per_ha))
 }
 
-/// The ground of crop `crop` a household has begun this season, hectares: prepared, sown, or
-/// with preparing under way. Its plan is never less (brief `protected-seed`).
+/// The ground of crop `crop` a household has begun this season, hectares: prepared, sown (the
+/// share under its crop, for a share kept at the sowing window's close: the rest is no longer
+/// begun), or with preparing under way. Its plan is never less (brief `protected-seed`).
 pub fn begun_ha<'a>(fields: impl Iterator<Item = &'a Field>, crop: usize) -> f64 {
     fields
         .filter(|f| usize::from(f.crop) == crop)
@@ -172,18 +173,19 @@ pub fn begun_ha<'a>(fields: impl Iterator<Item = &'a Field>, crop: usize) -> f64
             matches!(f.stage, FieldStage::Prepared | FieldStage::Sown)
                 || (f.stage == FieldStage::Fallow && f.work_h > 0.0)
         })
-        .map(Field::area_ha)
+        .map(Field::crop_ha)
         .sum()
 }
 
-/// The ground of crop `ci` a household has sown this season, hectares: its fields sown, and the
+/// The ground of crop `ci` a household has sown this season, hectares: its fields sown (the share
+/// under its crop, for a share kept at the sowing window's close), and the
 /// share of a prepared field whose sowing is under way that its sowing has done (seed goes into
 /// the ground with the work, in proportion: [`Field::work`]), so that seed is in the ground.
 pub fn sown_ha<'a>(fields: impl Iterator<Item = &'a Field>, crop: &CropParams, ci: usize) -> f64 {
     fields
         .filter(|f| usize::from(f.crop) == ci)
         .map(|f| match f.stage {
-            FieldStage::Sown => f.area_ha(),
+            FieldStage::Sown => f.crop_ha(),
             FieldStage::Prepared => {
                 let all = f.stage_work_h(crop);
                 if all > 0.0 {
@@ -455,7 +457,7 @@ impl<'a> FarmView<'a> {
                 let mut days = f64::INFINITY;
                 for f in &self.fields {
                     if f.task(crop, day) == Some(FieldTask::Tend) {
-                        let needed = crop.tend_h_per_ha * f.area_ha();
+                        let needed = crop.tend_h_per_ha * f.crop_ha();
                         work += (needed - f64::from(f.tended_h)).max(0.0);
                         days = days.min((f.ripe_day(crop) - day).max(1) as f64);
                     }
@@ -542,7 +544,7 @@ impl<'a> FarmView<'a> {
         let remaining = f.remaining_work_h(crop, self.day, expected, self.carry_h_per_kg(walk));
         let per_hour = expected * self.kcal_per_kg / remaining.max(1e-6);
         let left = match task {
-            FieldTask::Tend => (crop.tend_h_per_ha * f.area_ha() - f64::from(f.tended_h)).max(0.0),
+            FieldTask::Tend => (crop.tend_h_per_ha * f.crop_ha() - f64::from(f.tended_h)).max(0.0),
             _ => (f.stage_work_h(crop) - f64::from(f.work_h)).max(0.0),
         };
         (per_hour, left)
@@ -757,6 +759,7 @@ impl<'a> FarmView<'a> {
                 clear_h_per_ha: site.clear_h_per_ha as f32,
                 broken: false,
                 sown_day: 0,
+                sown_share: 1.0,
                 sheaves_kg: 0.0,
                 home_kg: 0.0,
                 harvests: 0,
@@ -1144,6 +1147,7 @@ mod tests {
             clear_h_per_ha: 0.0,
             broken: true,
             sown_day: 0,
+            sown_share: 1.0,
             sheaves_kg: 0.0,
             home_kg: 0.0,
             harvests: 1,
@@ -1235,6 +1239,7 @@ mod tests {
             year,
             kg_per_ha,
             limit: civ_land::Limit::Season,
+            sown_share: 1.0,
         }
     }
 

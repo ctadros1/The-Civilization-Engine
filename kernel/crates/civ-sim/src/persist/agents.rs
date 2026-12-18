@@ -134,7 +134,8 @@ use super::{
     SCHEMA_V202, SCHEMA_V203, SCHEMA_V204, SCHEMA_V205, SCHEMA_V206, SCHEMA_V207, SCHEMA_V208,
     SCHEMA_V209, SCHEMA_V210, SCHEMA_V211, SCHEMA_V212, SCHEMA_V213, SCHEMA_V214, SCHEMA_V215,
     SCHEMA_V216, SCHEMA_V217, SCHEMA_V218, SCHEMA_V219, SCHEMA_V220, SCHEMA_V221, SCHEMA_V222,
-    SCHEMA_V225, SCHEMA_V226, SCHEMA_V227, finish, section, section_root, single_chunk, unreadable,
+    SCHEMA_V225, SCHEMA_V226, SCHEMA_V227, SCHEMA_V228, finish, section, section_root,
+    single_chunk, unreadable,
 };
 use crate::{Rules, Sim, SimEvent};
 
@@ -734,6 +735,10 @@ enum Schema {
     /// world was created with, in `meta`) and 228 (founding groups' culture priors, in `meta`)
     /// read their people and land as this.
     V226,
+    /// A field partly sown when its sowing window closed keeps its sown share, a prepared
+    /// field's `sown_day` is the last day seed went in, and a harvest is recorded per hectare
+    /// sown (`docs/briefs/partial-sowing.md` §4: `Field.sown_share`, `record_sown`).
+    V229,
 }
 
 /// Decodes and checks the people-and-land sections of a save of schema version `version` (2 or
@@ -946,7 +951,8 @@ pub(super) fn decode<R: Read + Seek>(
         SCHEMA_V225 => Schema::V225,
         // The start a world was created with (schema 227) and its founding groups' culture priors
         // (228) are kept in `meta`; their people and land are as a 226 save's.
-        SCHEMA_V226 | SCHEMA_V227 | SAVE_SCHEMA_VERSION => Schema::V226,
+        SCHEMA_V226 | SCHEMA_V227 | SCHEMA_V228 => Schema::V226,
+        SAVE_SCHEMA_VERSION => Schema::V229,
         other => {
             return Err(LoadError::Incompatible(format!(
                 "world schema version {other} has no people-and-land decoder"
@@ -1009,7 +1015,7 @@ pub(super) fn decode<R: Read + Seek>(
     let events = decode_events(&bytes)?;
     if schema >= Schema::V4 {
         let bytes = single_chunk(reader, SECTION_FIELDS)?;
-        land.fields = decode_fields(&bytes, rules, schema)?;
+        land.fields = decode_fields(&bytes, rules, schema, now.day_index())?;
     }
     if schema >= Schema::V5 {
         let bytes = single_chunk(reader, SECTION_PLOTS)?;
@@ -6265,7 +6271,8 @@ fn carried(
         | Schema::V221
         | Schema::V222
         | Schema::V225
-        | Schema::V226 => {
+        | Schema::V226
+        | Schema::V229 => {
             match p.carry_good() {
                 -1 => (None, 0.0),
                 i => match usize::try_from(i).ok().and_then(|i| goods.get(i)) {
@@ -6674,7 +6681,8 @@ fn decode_households(
             | Schema::V221
             | Schema::V222
             | Schema::V225
-            | Schema::V226 => {
+            | Schema::V226
+            | Schema::V229 => {
                 let saved: Vec<f64> = h.stores().map(|v| v.iter().collect()).unwrap_or_default();
                 if saved.len() != goods.len() {
                     return Err(LoadError::Malformed(format!(
@@ -8658,6 +8666,11 @@ fn encode_fields(fields: &[Field], rules: &Rules) -> Vec<u8> {
                 })
                 .collect();
             let record = fbb.create_vector(&record);
+            // Each harvest's sown share, written only when one was not whole (schema 229).
+            let record_sown = f.soil.record.iter().any(|r| r.sown_share != 1.0).then(|| {
+                let shares: Vec<f32> = f.soil.record.iter().map(|r| r.sown_share).collect();
+                fbb.create_vector(&shares)
+            });
             save::Field::create(
                 &mut fbb,
                 &save::FieldArgs {
@@ -8699,6 +8712,8 @@ fn encode_fields(fields: &[Field], rules: &Rules) -> Vec<u8> {
                     left_by: f.left_by.map_or(0, |h| h.get()),
                     home_known: true,
                     home_kg: f.home_kg,
+                    sown_share: f.sown_share,
+                    record_sown,
                 },
             )
         })
@@ -8714,7 +8729,16 @@ fn encode_fields(fields: &[Field], rules: &Rules) -> Vec<u8> {
     finish(fbb, root)
 }
 
-fn decode_fields(bytes: &[u8], rules: &Rules, schema: Schema) -> Result<Vec<Field>, LoadError> {
+/// The fields of a save of `schema`, made on day index `day`. A save from before 229 has every
+/// field and harvest whole; a field of one prepared with sowing under way counts its seed as gone
+/// in on the save's day (its saved `sown_day` is last season's), so the next close keeps its share
+/// as sown then at the latest (`docs/briefs/partial-sowing.md` §4).
+fn decode_fields(
+    bytes: &[u8],
+    rules: &Rules,
+    schema: Schema,
+    day: i64,
+) -> Result<Vec<Field>, LoadError> {
     let root = section_root::<save::Fields>(bytes).map_err(|e| unreadable(SECTION_FIELDS, &e))?;
     let crops: Vec<Option<u16>> = read_strings(root.crops())
         .iter()
@@ -8774,6 +8798,7 @@ fn decode_fields(bytes: &[u8], rules: &Rules, schema: Schema) -> Result<Vec<Fiel
                     year: r.year(),
                     kg_per_ha: r.kg_per_ha(),
                     limit,
+                    sown_share: 1.0,
                 });
             }
             if record.len() > RECORD_KEPT {
@@ -8781,6 +8806,29 @@ fn decode_fields(bytes: &[u8], rules: &Rules, schema: Schema) -> Result<Vec<Fiel
                     "field {id} remembers {} harvests",
                     record.len()
                 )));
+            }
+            // Schema 229: each harvest's sown share, beside the record; absent, all whole.
+            if let Some(shares) = f.record_sown() {
+                if schema < Schema::V229 {
+                    return Err(LoadError::Malformed(format!(
+                        "field {id} has harvests part-sown in a save from before schema 229"
+                    )));
+                }
+                if shares.len() != record.len() {
+                    return Err(LoadError::Malformed(format!(
+                        "field {id} has {} sown shares for {} harvests",
+                        shares.len(),
+                        record.len()
+                    )));
+                }
+                for (r, share) in record.iter_mut().zip(shares.iter()) {
+                    if !(share > 0.0 && share <= 1.0) {
+                        return Err(LoadError::Malformed(format!(
+                            "field {id} has a harvest sown on a share {share}"
+                        )));
+                    }
+                    r.sown_share = share;
+                }
             }
             FieldSoil {
                 fast_n: f.fast_n(),
@@ -8805,6 +8853,33 @@ fn decode_fields(bytes: &[u8], rules: &Rules, schema: Schema) -> Result<Vec<Fiel
                 "field {id} has invalid sheaves at home"
             )));
         }
+        // Schema 229: the share under its crop, whole unless sown and kept part-sown at a close.
+        let sown_share = f.sown_share();
+        if sown_share != 1.0 {
+            if schema < Schema::V229 {
+                return Err(LoadError::Malformed(format!(
+                    "field {id} is part-sown in a save from before schema 229"
+                )));
+            }
+            if !(sown_share > 0.0 && sown_share < 1.0) {
+                return Err(LoadError::Malformed(format!(
+                    "field {id} has a sown share {sown_share}"
+                )));
+            }
+            if stage != FieldStage::Sown {
+                return Err(LoadError::Malformed(format!(
+                    "field {id} is part-sown but not sown"
+                )));
+            }
+        }
+        // Before 229 a prepared field's `sown_day` was last season's until sowing finished: with
+        // sowing under way, its seed went in on the save's day at the latest.
+        let sown_day = if schema < Schema::V229 && stage == FieldStage::Prepared && f.work_h() > 0.0
+        {
+            day
+        } else {
+            f.sown_day()
+        };
         out.push(Field {
             id,
             household,
@@ -8824,7 +8899,8 @@ fn decode_fields(bytes: &[u8], rules: &Rules, schema: Schema) -> Result<Vec<Fiel
             ground: f.ground(),
             clear_h_per_ha: f.clear_h_per_ha(),
             broken: f.broken(),
-            sown_day: f.sown_day(),
+            sown_day,
+            sown_share,
             // Before carrying was counted (saves 221 without `home_known`) sheaves were threshed
             // where they lay, at home: they load as carried home, so none is carried again.
             sheaves_kg: if f.home_known() { f.sheaves_kg() } else { 0.0 },

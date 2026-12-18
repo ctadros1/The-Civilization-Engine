@@ -6,6 +6,8 @@ Milestone: M1
 Amended: 2026-10-10, M5c slice AW: §4's walking ground changes with crossings (§7).
 Amended: 2026-11-30, carrying the sheaves home: a field's reaped crop lies at the field until
 carried, and the field keeps what is home (§8).
+Amended: 2026-12-17, partial sowing: a field partly sown when its sowing window closes keeps
+the share sown as a crop on part of the field (§9; save schema 229).
 
 ## Context
 
@@ -167,6 +169,38 @@ change to them is recorded here.
   the wire (1.116, 2026-12-01) the observer's `sheaves_kg` reads both amounts together, as
   before, and the appended `home_kg` the part of it at home; a hired carrier's task is the
   appended `HiredTask.Carry`, no longer shown as reaping.
+
+### 9. A share sown when the sowing window closes is kept (amended 2026-12-17)
+
+`docs/briefs/partial-sowing.md`, approved as written under the owner's decision of 2026-12-17
+(plan §9, "Pending questions settled as recommended", item 1). This ADR owns the field record and
+the `fields` section, so the change is recorded here, as §8's was.
+
+- **One field with a sown share.** `Field.sown_share` is the share of the field's area under its
+  crop while it is sown: 1 for a whole field. At the midnight that begins the day after
+  `sow_until_day`, a prepared field with a minute's sowing or more (`KEPT_SOWING_H`, a numerical
+  guard) becomes sown with `sown_share = work_h / (sow_h_per_ha × area)`; less lapses as before.
+  The share counts as sown on its last sowing day: a prepared field's `sown_day` is now the last
+  day seed went in (`Field::work`), which a field that finishes overwrites with its finishing day
+  as before. Its tending, water had and need start at 0, and its root zone at field capacity.
+  The rest of the field holds nothing and is prepared again, whole, next season.
+- **Crop against ground.** `Field::crop_ha` (area × share) is what the crop needs and gives:
+  tending, reaping, the season's grain, the soil's limit, the flood loss, a ditch's gain and the
+  water it delivers. The footprint, holding, soil pools, manuring and wealth stay whole-field.
+  Nitrogen is still taken off per hectare of the field.
+- **Harvest record per hectare sown.** `HarvestRecord.sown_share` keeps the share beside the yield,
+  which is per hectare sown, so expectations learn the ground's yield; `HarvestRecord::kg` turns it
+  back into kilograms for the readers that sum harvests (Gate C, the notables' gate, the soil
+  report).
+- **Saves: schema 229** (after 227, the start a world was created with, and 228, the founding
+  groups' culture priors, both kept in `meta` and read with 226's people and land). `Field` appends
+  `sown_share: float = 1.0` (id 36) and `record_sown: [float]` (id 37, beside `record`, since
+  `HarvestRecord` is a struct). Both are stored as the share, not its complement as the brief
+  wrote, so a share round-trips exactly; whole fields and harvests write neither. Refused: a share
+  not in (0, 1], a share below 1 on a field not sown, a `record_sown` whose length differs from
+  `record`'s or holding a share not in (0, 1], and any of these in a save before 229. Migrated:
+  a save before 229 loads every field and harvest whole; a prepared field in it with sowing done
+  takes the save's day as its last sowing day (its saved `sown_day` is last season's).
 
 ## Consequences
 

@@ -118,6 +118,7 @@ fn scene(far: bool) -> (Sim, PermanentId, PermanentId) {
         clear_h_per_ha: 0.0,
         broken: true,
         sown_day: day - 200,
+        sown_share: 1.0,
         sheaves_kg: SHEAVES_KG,
         home_kg: 0.0,
         harvests: 1,
@@ -632,6 +633,8 @@ fn fields_before_carrying(bytes: &[u8]) -> Vec<u8> {
                 left_by: f.left_by(),
                 home_known: false,
                 home_kg: 0.0,
+                // Nor anything written since (schema 229's sown shares): whole.
+                ..Default::default()
             },
         ));
     }

@@ -823,6 +823,13 @@ table Field {
   // sheaves all load as at home (they were threshed at home), so nothing reaped is carried again.
   home_known: bool (id: 34);
   home_kg: float (id: 35);
+  // Schema 229 (`docs/briefs/partial-sowing.md` §4): the share of its area under its crop while
+  // sown, 1 for a whole field and less for the share sown when its sowing window closed; and, for
+  // each entry of `record`, the share of the field sown for that harvest (HarvestRecord is a
+  // struct and cannot grow). Written only when not whole; absent in older saves, whose fields and
+  // harvests were all whole.
+  sown_share: float = 1.0 (id: 36);
+  record_sown: [float] (id: 37);
 }
 
 table Fields {

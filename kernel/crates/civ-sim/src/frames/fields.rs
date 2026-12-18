@@ -54,7 +54,7 @@ fn progress(f: &Field, crop: &CropParams, day: i64) -> f64 {
     };
     match f.stage {
         FieldStage::Sown if day < f.ripe_day(crop) => {
-            share(f64::from(f.tended_h), crop.tend_h_per_ha * f.area_ha())
+            share(f64::from(f.tended_h), crop.tend_h_per_ha * f.crop_ha())
         }
         FieldStage::Reaped => 0.0,
         _ => share(f64::from(f.work_h), f.stage_work_h(crop)),
@@ -317,6 +317,7 @@ mod tests {
             clear_h_per_ha: 0.0,
             broken: true,
             sown_day: 90,
+            sown_share: 1.0,
             sheaves_kg: 0.0,
             home_kg: 0.0,
             harvests: 1,
@@ -349,6 +350,7 @@ mod tests {
             year: 7,
             kg_per_ha: 512.4,
             limit: civ_land::Limit::Soil,
+            sown_share: 1.0,
         }];
         assert_eq!(
             status(&worn, &c, 200),

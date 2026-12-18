@@ -444,6 +444,23 @@ fn a_save_keeps_its_cultures_and_one_whose_culture_is_missing_is_refused() {
         .info()
         .clone();
     assert_eq!(info.schema_version, SAVE_SCHEMA_VERSION);
+    // A save of schema 228 (the cultures, before a share sown at the window's close was kept)
+    // keeps them too.
+    let mut v228 = info.clone();
+    v228.schema_version = persist::SCHEMA_V228;
+    let old = tempfile::tempdir().expect("tempdir");
+    let path = commons_persist::publish_file(
+        old.path(),
+        "g0000000001-manual.tcesave",
+        &v228,
+        &persist::encode_sections(&sim),
+        DEFAULT_ZSTD_LEVEL,
+    )
+    .expect("publishes")
+    .path;
+    let from_228 = persist::load(&path, content()).expect("a 228 save loads");
+    assert_eq!(from_228.meta().cultures, sim.meta().cultures);
+    assert_eq!(founded_by(&from_228), told);
 
     // Content without the culture: the save is refused, naming it and why, and the browser says
     // so.
@@ -486,7 +503,8 @@ fn a_save_from_before_cultures_loads_as_a_world_without_one() {
         .clone();
     let sections = persist::encode_sections(&sim);
     // Schemas 227 (the start, the last before cultures), 226 (the fixed-wage candidate's
-    // agreements) and 225: each loads, with no culture, and is saved again at the current schema.
+    // agreements) and 225: each loads, with no culture, and is saved again at the current schema
+    // (229, a share sown at the window's close kept).
     for version in [
         persist::SCHEMA_V227,
         persist::SCHEMA_V226,
@@ -514,9 +532,9 @@ fn a_save_from_before_cultures_loads_as_a_world_without_one() {
             .clone();
         assert_eq!(header.schema_version, SAVE_SCHEMA_VERSION);
     }
-    // Nothing past this build's schema is guessed at: 229 to 231 (231, the number culture priors
+    // Nothing past this build's schema is guessed at: 230 and 231 (231, the number culture priors
     // held before they were taken as 228, among them) are refused.
-    assert_eq!(SAVE_SCHEMA_VERSION, 228);
+    assert_eq!(SAVE_SCHEMA_VERSION, 229);
     for version in SAVE_SCHEMA_VERSION + 1..=231 {
         info.schema_version = version;
         let dir = tempfile::tempdir().expect("tempdir");

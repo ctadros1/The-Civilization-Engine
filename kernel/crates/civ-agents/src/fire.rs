@@ -1058,6 +1058,55 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_fire_chars_for_the_minutes_it_was_involved_and_no_longer() {
+        let p = params();
+        let at = SimTime::from_minutes;
+        let hut = PermanentId::from_raw(7).expect("an id");
+        // Ended a quarter hour after its covering caught (its building gone, say): involved for
+        // those minutes less the covering's, read at any time after, not for its whole burn.
+        let short = fire_of(1, 7, 1_000, Some(1_015));
+        let minutes = 15.0 - p.involve_minutes;
+        assert!(minutes > 0.0 && minutes < p.involved_minutes);
+        assert_eq!(short.involved_minutes_at(&p, at(1_015)), minutes);
+        assert_eq!(short.involved_minutes_at(&p, at(9_000)), minutes);
+        assert_eq!(
+            charred_share(
+                std::slice::from_ref(&short),
+                hut,
+                at(0),
+                0.9,
+                100.0,
+                &p,
+                at(9_000)
+            ),
+            charred_loss(0.0, 100.0, p.char_mm(minutes))
+        );
+        // Still burning past its full involvement: involved for all of it, no more.
+        let alight = fire_of(2, 7, 1_000, None);
+        let past = at(1_000 + (p.involve_minutes + p.involved_minutes) as i64 + 30);
+        assert_eq!(alight.involved_minutes_at(&p, past), p.involved_minutes);
+        // A fire that began the minute the member was renewed charred the renewed member: only
+        // one that began before charred what the renewal replaced.
+        let out = fire_of(3, 7, 1_000, Some(1_031));
+        assert_eq!(
+            charred_share(
+                std::slice::from_ref(&out),
+                hut,
+                at(1_000),
+                0.9,
+                100.0,
+                &p,
+                at(5_000)
+            ),
+            charred_loss(0.0, 100.0, p.char_mm(p.involved_minutes))
+        );
+        assert_eq!(
+            charred_share(&[out], hut, at(1_001), 0.9, 100.0, &p, at(5_000)),
+            0.0
+        );
+    }
+
+    #[test]
     fn heat_falls_with_the_gap_as_measured_and_the_wind_carries_it_downwind() {
         let p = params();
         assert!((p.flux_at(1.0) - 36.0).abs() < 1e-9);

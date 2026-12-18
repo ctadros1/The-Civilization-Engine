@@ -1522,3 +1522,213 @@ fn a_shaking_brings_down_a_concrete_workshop_a_week_old_that_it_would_not_at_a_y
         "at {strength}"
     );
 }
+
+/// What the fires of `id` have charred of it now, by group ([`civ_agents::fire::charred_groups`]),
+/// with its expansion.
+fn charred_now(sim: &Sim, id: PermanentId) -> (Vec<(u32, f32)>, civ_grammar::Expansion) {
+    let def = workshop(sim);
+    let b = sim
+        .land()
+        .buildings
+        .iter()
+        .find(|b| b.id == id)
+        .expect("the workshop");
+    let e = civ_grammar::expand(&b.spec, &def.rules).expect("expands");
+    let charred = civ_agents::fire::charred_groups(
+        &sim.people().fires.list,
+        &sim.rules().catalog.goods,
+        def,
+        b,
+        &e,
+        &sim.rules().people.fire,
+        sim.now(),
+    );
+    (charred, e)
+}
+
+#[test]
+fn a_burnt_skeleton_s_steel_is_never_read_as_charred_and_its_timber_is_read_to_its_loss() {
+    use civ_agents::structure::group_timber;
+    let mut sim = world(2);
+    let (_, home) = first_household(&sim);
+    let (timber, steel) = workshops(&sim, (home.0 + 40.0, home.1));
+    let (_, _, skeleton) = burnt(&mut sim, steel);
+    let (_, _, framed) = burnt(&mut sim, timber);
+    let def = workshop(&sim).clone();
+    let goods = sim.rules().catalog.goods.clone();
+    let section = goods[good(&sim, "steel_section")].timber.expect("steel's");
+    // The skeleton's steel softened and lost nothing; worn by hand as far as its timber charred,
+    // it is still not read as charred, for steel does not char (ADR-0037 §5).
+    {
+        let e = civ_grammar::expand(
+            &sim.land()
+                .buildings
+                .iter()
+                .find(|b| b.id == skeleton)
+                .expect("the skeleton")
+                .spec,
+            &def.rules,
+        )
+        .expect("expands");
+        let b = sim
+            .land_mut_for_tests()
+            .buildings
+            .iter_mut()
+            .find(|b| b.id == skeleton)
+            .expect("the skeleton");
+        for c in &mut b.condition {
+            let g = e.groups.iter().find(|g| g.id == c.group).expect("a group");
+            if group_timber(&goods, &def, g) == Some(section) {
+                assert_eq!(c.loss, 0.0);
+                c.loss = 0.3;
+            }
+        }
+    }
+    let (charred, e) = charred_now(&sim, skeleton);
+    let mut steel_groups = 0;
+    let b = sim
+        .land()
+        .buildings
+        .iter()
+        .find(|b| b.id == skeleton)
+        .expect("the skeleton");
+    for c in &b.condition {
+        let g = e.groups.iter().find(|g| g.id == c.group).expect("a group");
+        let read = charred.iter().find(|&&(x, _)| x == c.group);
+        if group_timber(&goods, &def, g) == Some(section) {
+            steel_groups += 1;
+            assert_eq!(read, None, "{:?}", g.kind);
+        } else if g.kind == civ_grammar::GroupKind::RoofFrame {
+            let &(_, share) = read.expect("its rafters charred");
+            assert!((share - c.loss).abs() < 1e-5, "{share} of {}", c.loss);
+        }
+    }
+    assert!(steel_groups >= 3, "{steel_groups} steel groups");
+    // The timber workshop's parts that char, posts, tie beams, loft joists and rafters, are read
+    // as charred by exactly what they lost, none of it rot.
+    let (charred, e) = charred_now(&sim, framed);
+    let b = sim
+        .land()
+        .buildings
+        .iter()
+        .find(|b| b.id == framed)
+        .expect("the workshop");
+    let mut parts = 0;
+    for c in &b.condition {
+        let g = e.groups.iter().find(|g| g.id == c.group).expect("a group");
+        if !civ_agents::fire::chars(g.kind) {
+            continue;
+        }
+        let &(_, share) = charred
+            .iter()
+            .find(|&&(x, _)| x == c.group)
+            .expect("charred");
+        assert!(
+            (share - c.loss).abs() < 1e-5,
+            "{:?}: {share} of {}",
+            g.kind,
+            c.loss
+        );
+        parts += 1;
+    }
+    assert!(parts >= 4, "{parts} parts that char");
+}
+
+#[test]
+fn a_burnt_workshop_shaken_down_is_told_as_charred_not_rotted() {
+    use civ_agents::quake::Outcome;
+    let mut sim = world(2);
+    let (_, home) = first_household(&sim);
+    let (timber, _) = workshops(&sim, (home.0 + 40.0, home.1));
+    let (_, _, id) = burnt(&mut sim, timber);
+    // Roofed again on its frame and burnt out a second time: its posts have lost more than half
+    // their section, all of it to char.
+    {
+        let b = sim
+            .land_mut_for_tests()
+            .buildings
+            .iter_mut()
+            .find(|b| b.id == id)
+            .expect("the workshop");
+        for c in &mut b.condition {
+            if civ_grammar::GroupKind::of_group(c.group) == Some(civ_grammar::GroupKind::Covering) {
+                c.loss = 0.0;
+                c.state = civ_land::GroupState::Sound;
+            }
+        }
+        civ_agents::condition::settle_state(b);
+    }
+    sim.set_fire(id).expect("set alight again");
+    for _ in 0..120 {
+        sim.advance_minutes(1).expect("advances");
+        let out = sim
+            .people()
+            .fires
+            .list
+            .iter()
+            .filter(|f| f.building == id && f.ended.is_some())
+            .count();
+        if out == 2 {
+            break;
+        }
+    }
+    let b = sim
+        .land()
+        .buildings
+        .iter()
+        .find(|b| b.id == id)
+        .expect("the workshop");
+    let posts = b
+        .condition
+        .iter()
+        .find(|c| civ_grammar::GroupKind::of_group(c.group) == Some(civ_grammar::GroupKind::Posts))
+        .expect("posts");
+    assert!(posts.loss >= 0.5, "{}", posts.loss);
+    let (charred, _) = charred_now(&sim, id);
+    let &(_, share) = charred
+        .iter()
+        .find(|&&(g, _)| g == posts.group)
+        .expect("charred");
+    assert!(
+        (share - posts.loss).abs() < 1e-5,
+        "{share} of {}",
+        posts.loss
+    );
+    let mut base = copied(&mut sim);
+    // The least shaking, in steps of a twentieth, that brings it down: what the chronicle says.
+    let shaken = |base: &mut Sim, strength: f64| -> Option<String> {
+        let mut copy = copied(base);
+        let before = copy.people().chronicle.len();
+        copy.shake(strength, None).expect("shake");
+        let fell = copy
+            .people()
+            .quakes
+            .list
+            .last()
+            .expect("a record")
+            .shaken
+            .iter()
+            .find(|s| s.building == id)
+            .expect("the workshop is reached")
+            .outcome
+            == Outcome::Fell;
+        fell.then(|| {
+            copy.people().chronicle[before..]
+                .iter()
+                .filter(|e| e.kind == civ_agents::history::ChronicleKind::BuildingFailed)
+                .map(|e| e.name.clone())
+                .find(|n| n.starts_with("workshop"))
+                .expect("its fall told")
+        })
+    };
+    let mut strength = 0.05_f64;
+    let told = loop {
+        assert!(strength <= 0.6, "no shaking brings the burnt workshop down");
+        match shaken(&mut base, strength) {
+            Some(told) => break told,
+            None => strength *= 1.05,
+        }
+    };
+    assert!(told.contains("when the ground shook"), "{told}");
+    assert!(told.ends_with("; a fire had charred them"), "{told}");
+}

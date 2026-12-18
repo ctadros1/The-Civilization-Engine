@@ -2529,3 +2529,116 @@ fn charred_timber_is_shown_and_told_as_charred_not_rotted() {
     assert_eq!(told.len(), 1, "{told:?}");
     assert!(told[0].ends_with("; they had rotted"), "{}", told[0]);
 }
+
+#[test]
+fn char_is_read_apart_from_the_rot_before_a_fire_and_not_on_timber_renewed_since() {
+    // A hut whose timber had rotted a tenth before it burnt: the char its fire put on each part
+    // that chars is its loss less that rot, read from the fire's record; the rest is rot.
+    let mut sim = world(3);
+    sim.advance_minutes(6 * 60).expect("advances");
+    let (household, home) = first(&sim);
+    let id = hut(&mut sim, household, (home.0 + 40.0, home.1));
+    const ROT: f32 = 0.1;
+    {
+        let b = sim
+            .land_mut_for_tests()
+            .buildings
+            .iter_mut()
+            .find(|x| x.id == id)
+            .expect("the hut");
+        for c in &mut b.condition {
+            if GroupKind::of_group(c.group).is_some_and(civ_agents::fire::chars) {
+                c.loss = ROT;
+            }
+        }
+        civ_agents::condition::settle_state(b);
+    }
+    set_day(&mut sim, 1.0, 0.12);
+    sim.set_fire(id).expect("set alight");
+    sim.advance_minutes(41).expect("advances");
+    assert!(sim.people().fires.list[0].ended.is_some(), "burnt out");
+    let building = |sim: &Sim| {
+        sim.land()
+            .buildings
+            .iter()
+            .find(|b| b.id == id)
+            .expect("the hut")
+            .clone()
+    };
+    let charred_of = |sim: &Sim, b: &civ_land::Building| {
+        let e = civ_grammar::expand(&b.spec, &hut_def().rules).expect("expands");
+        civ_agents::fire::charred_groups(
+            &sim.people().fires.list,
+            &content().catalog.goods,
+            hut_def(),
+            b,
+            &e,
+            &sim.rules().people.fire,
+            sim.now(),
+        )
+    };
+    let b = building(&sim);
+    let charred = charred_of(&sim, &b);
+    let mut parts = 0;
+    for c in &b.condition {
+        let kind = GroupKind::of_group(c.group).expect("a kind");
+        if !civ_agents::fire::chars(kind) {
+            continue;
+        }
+        let share = charred
+            .iter()
+            .find(|&&(g, _)| g == c.group)
+            .map(|&(_, s)| s)
+            .expect("charred");
+        assert!(share > 0.0, "{kind:?}");
+        assert!(
+            (share - (c.loss - ROT)).abs() < 1e-5,
+            "{kind:?}: {share} charred of {} lost",
+            c.loss
+        );
+        parts += 1;
+    }
+    assert!(parts >= 2, "{parts} parts that char");
+    // Its rafters renewed after the fire and rotted since as far as the fire had charred them:
+    // that loss is rot, though a fire's record lies before it, and the page says so.
+    let rafters = b
+        .condition
+        .iter()
+        .find(|c| GroupKind::of_group(c.group) == Some(GroupKind::RoofFrame))
+        .expect("rafters")
+        .group;
+    let now = sim.now();
+    {
+        let b = sim
+            .land_mut_for_tests()
+            .buildings
+            .iter_mut()
+            .find(|x| x.id == id)
+            .expect("the hut");
+        for c in &mut b.condition {
+            if c.group == rafters {
+                c.repaired = now;
+                c.state = GroupState::Symptom;
+            }
+        }
+        civ_agents::condition::settle_state(b);
+    }
+    let b = building(&sim);
+    let charred = charred_of(&sim, &b);
+    assert!(charred.iter().all(|&(g, _)| g != rafters), "{charred:?}");
+    assert!(
+        !charred.is_empty(),
+        "the posts, not renewed, are charred still"
+    );
+    // The posts, not renewed, show char: they lost more to the fire than to the rot before it.
+    let words = shows(&sim, id);
+    assert!(words.contains("rot in the roofed timber"), "{words}");
+    assert!(!words.contains("char in the roofed timber"), "{words}");
+    assert!(words.contains("char on the posts"), "{words}");
+    // Thatched again, a storm brings the renewed rafters down: told as rot, the charred posts
+    // standing beside them.
+    let told = thatched_and_stormed(&mut sim, household, id, 3.0);
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0].contains("the rafters broke"), "{}", told[0]);
+    assert!(told[0].ends_with("; they had rotted"), "{}", told[0]);
+}

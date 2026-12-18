@@ -855,6 +855,133 @@ fn a_concrete_frame_cast_weeks_ago_sways_in_a_gust_it_would_not_at_a_year() {
     );
 }
 
+#[test]
+fn a_concrete_frame_cast_storey_by_storey_sways_as_each_storey_s_posts_age_lets_them() {
+    use civ_agents::structure;
+    use civ_land::GroupState;
+    let mut sim = tall_world(STORM_SEED);
+    let mut ids: Vec<PermanentId> = sim
+        .people()
+        .households
+        .iter()
+        .map(|(_, x)| x)
+        .filter(|x| !x.members.is_empty())
+        .map(|x| x.id)
+        .collect();
+    ids.sort_unstable();
+    let h = ids[0];
+    let home = sim.people().household(h).expect("it").home;
+    let finished = Stage::ALL.len() as u8;
+    // Two six-storey concrete frames of the slender design the scene above sways: one cast a
+    // year ago, the other's first storey cast a year ago and its posts above 18 days ago, as a
+    // frame raised storey by storey is.
+    let flexible = |at: (f32, f32)| {
+        use civ_grammar::frame_params as fp;
+        let mut spec = concrete_design(6, at);
+        spec.params[fp::POST_CM] = 12;
+        spec.params[fp::EAVE_CM] = 300;
+        spec
+    };
+    let staged = sim
+        .place_building_for_tests(h, flexible((home.0 + 30.0, home.1 + 30.0)), finished)
+        .expect("placed");
+    let old = sim
+        .place_building_for_tests(h, flexible((home.0 + 60.0, home.1 + 30.0)), finished)
+        .expect("placed");
+    const AGE: i64 = 18;
+    let now = sim.now();
+    let upper_post = |group: u32| {
+        civ_grammar::GroupKind::of_group(group) == Some(civ_grammar::GroupKind::Posts)
+            && civ_grammar::Level::from_code((group >> 24) as u8)
+                .and_then(civ_grammar::Level::storey_index)
+                .is_some_and(|t| t >= 1)
+    };
+    {
+        let spread = sim.rules().people.build.quality_spread;
+        let sigma = spread[0] + (spread[1] - spread[0]) * civ_agents::condition::MIDDLING_SKILL;
+        let mean = (1.0 - sigma * (2.0 / std::f64::consts::PI).sqrt()) as f32;
+        for b in [staged, old] {
+            let b = sim
+                .land_mut_for_tests()
+                .buildings
+                .iter_mut()
+                .find(|x| x.id == b)
+                .expect("it");
+            let id = b.id;
+            for c in b.condition.iter_mut() {
+                let days = if id == staged && upper_post(c.group) {
+                    AGE
+                } else {
+                    365
+                };
+                c.quality = mean;
+                c.installed = civ_core::SimTime::from_minutes(now.minutes() - days * DAY);
+            }
+        }
+    }
+    storm(&mut sim, h, 0.0);
+    for b in [staged, old] {
+        assert!(
+            posts_states(&sim, b)
+                .iter()
+                .all(|&(_, s)| s == GroupState::Sound),
+            "{:?}",
+            posts_states(&sim, b)
+        );
+    }
+    // Its sway a pascal of gust, each post group read at its own age, and the storey that sways
+    // most so; against the year-old frame's, every post at full stiffness.
+    let def = workshop_def();
+    let goods = &tall_content().catalog.goods;
+    let aged = |q: f64| {
+        let b = sim
+            .land()
+            .buildings
+            .iter()
+            .find(|x| x.id == staged)
+            .expect("it");
+        let e = civ_grammar::expand(&b.spec, &def.rules).expect("expands");
+        structure::wind_drift(&e, q, |g| {
+            let c = b.group(g.id)?;
+            structure::group_timber(goods, def, g).map(|t| t.at_age(c.installed, now).stiffness_pa)
+        })
+        .expect("it is weighed against the wind")
+    };
+    let (staged_pa, storey) = aged(1.0);
+    let (_, at_one) = wind_on(&sim, old, 1.0);
+    let (old_pa, _) = at_one.expect("it is weighed against the wind");
+    assert!(staged_pa > 1.005 * old_pa, "{staged_pa} against {old_pa}");
+    // A gust between the two: past H/500 on the staged frame read storey by storey, short of it
+    // at full stiffness, and short of straining any post enough to show.
+    let q = structure::DRIFT_SHOWS / (staged_pa * old_pa).sqrt();
+    assert!(q * old_pa < structure::DRIFT_SHOWS && q * staged_pa > structure::DRIFT_SHOWS);
+    let share = workshop_def()
+        .materials
+        .iter()
+        .filter_map(|&g| tall_content().catalog.goods[g].timber.and_then(|t| t.cast))
+        .next()
+        .expect("concrete cures")
+        .share(AGE as f64);
+    let (least, _) = wind_on(&sim, staged, q);
+    assert!(least * share > structure::STRAIN_SHOWS, "{least} at {q} Pa");
+    storm(&mut sim, h, q);
+    assert!(
+        posts_states(&sim, old)
+            .iter()
+            .all(|&(_, s)| s == GroupState::Sound),
+        "{:?}",
+        posts_states(&sim, old)
+    );
+    let states = posts_states(&sim, staged);
+    assert!(!states.is_empty());
+    assert!(
+        states
+            .iter()
+            .all(|&(t, s)| (s == GroupState::Symptom) == (t == storey)),
+        "{states:?} at {q} Pa, storey {storey}"
+    );
+}
+
 /// A skeleton longhouse of `storeys` storeys and two bays for household `h` at `at`, finished.
 fn tall_home(sim: &mut Sim, h: PermanentId, storeys: u8, at: (f32, f32)) -> PermanentId {
     let catalog = &tall_content().catalog;

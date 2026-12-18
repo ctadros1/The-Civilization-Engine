@@ -803,6 +803,27 @@ mod tests {
     }
 
     #[test]
+    fn a_failure_s_words_turn_at_their_thresholds_exactly() {
+        // Exactly a quarter of the section lost is told; a hair less is not.
+        assert_eq!(weakness_words(0.8, 0.25, 0.0), "; they had rotted");
+        assert_eq!(weakness_words(0.8, 0.25, 0.25), "; a fire had charred them");
+        assert_eq!(weakness_words(0.8, 0.249, 0.0), "");
+        // Exactly 0.6 of quality is made well enough; a hair less is poorly made.
+        assert_eq!(weakness_words(0.6, 0.1, 0.0), "");
+        assert_eq!(weakness_words(0.599, 0.1, 0.0), "; they were poorly made");
+        // Half char and half rot is told as the fire's first, and rot that alone took exactly a
+        // quarter is named too.
+        assert_eq!(
+            weakness_words(0.8, 0.5, 0.25),
+            "; a fire had charred them and they had rotted"
+        );
+        assert_eq!(
+            weakness_words(0.8, 0.375, 0.1875),
+            "; a fire had charred them"
+        );
+    }
+
+    #[test]
     fn a_tall_building_says_which_storey_shows_its_wear() {
         let (mut b, _) = hut();
         let u = upkeep();

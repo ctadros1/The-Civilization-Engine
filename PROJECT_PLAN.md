@@ -9013,7 +9013,43 @@ and M6a gives rivers a daily flow.
       tall, hazard_tools, rules, fire, roundtrip, upkeep and the whole suite target by target (94
       targets, 1,553 tests, none failing); the smoke seeds pass; fmt and clippy clean. No existing
       assertion moved. **Not yet:** the casing's stiffness and strength (it is cover only), young
-      concrete's stiffness in the sway, a lived world that casts or cases one.
+      concrete's stiffness in the sway (done 2026-12-18, the next entry), a lived world that casts
+      or cases one.
+    - *Backlog D, ADR-0037's last unblocked deferral (2026-12-18): young concrete's stiffness in
+      buckling, sag and sway* (§8 37, seventeenth; ADR-0037's amendment of 2026-11-02, "stiffness
+      stays at full in both"). **Research:** a short note, 11-15 (`research/11-architecture-
+      construction/15-young-concrete-stiffness.md`): the codes take the modulus at an age from the
+      strength at that age, ACI 209R-92's Eq. 2-5 as its square root (`E_ct = g_ct (w³ f'c(t))^½`),
+      CEB-FIP MC90 likewise (`β_E = β_cc^0.5`), Eurocode 2 to the power 0.3; the kernel's strength
+      curve, `days / (4 + 0.85 days)`, is ACI 209R-92's own for moist-cured Type I cement, so the
+      same report gives both. **Built** (physical only; no content, save, schema, wire or web
+      change): a cast member at an age is as stiff as its full stiffness times its strength share
+      to `CAST_STIFFNESS_POWER` (0.5; `Timber::at_age`), so at the 7 days its forms are stripped a
+      concrete post buckles at 0.84 of its cured load (it crushes at 0.70) and a joist sags 1.19
+      times as far; in its forms, and from about 27 days, as before. The daily check's sway of a
+      frame of more than four storeys (ADR-0042 §4) now reads each post group at its age
+      (`installed`, already saved), where it read every post at full stiffness. A shaking reads
+      strength only and is unchanged. **Found:** the core's designed concrete frame strains in a
+      gust before it sways (the six storeys' posts at 0.95 of the gust that sways them past H/500
+      are at 1.06 of their strength), the more so young, as strength falls faster than stiffness;
+      its sway shows first only on the slenderest posts the grammar allows (12 cm, storeys 3 m) and
+      only once they are some weeks old. **Tested:** civ-agents' structure (16, one new: slender
+      concrete posts a week old keep exactly the square root of their share of the buckling margin
+      a year's have, and its joists sag 1/√share as far; in their forms as at a year; and the
+      `at_age` test now asserts the young stiffness, where it asserted the full one, the
+      simplification this replaces; both fail without the change), tall (6, one new: two six-storey
+      concrete frames of posts 12 cm across, cast 18 days and a year ago, stand a calm day; a gust
+      that sways the year-old one to 0.98 of H/500 shows nothing on it, while the young one, its
+      posts strained less than showing, sways past H/500 and its first storey's posts lean, the
+      others' not; it fails without the sway change, every post sound), steel (19), hazard_tools,
+      public_buildings, roundtrip (115) and giving_up (94), the civ-agents unit tests (354); fmt
+      and clippy clean. **Unchanged worlds:** `bench_village --digest` against `be97d83d`:
+      village500 (90 days) 64 of 65 sections equal, ten60 (`--seed 1 --people 60 --groups 10
+      --size 2048 --known --max --days 40`) 112 of 113, each differing only in `meta` (the time a
+      world was made); no lived world casts a frame (the designer takes concrete only above four
+      storeys). No existing assertion loosened. **Not yet:** a young member's greater creep under
+      early load (the kernel keeps one φ a material), a power of its own per cast good (none
+      needs one), and a lived world that casts one.
     - *Backlog D, second item (2026-11-02): a polity's well kept, and a closing ended* (ADR-0021
       §7; M6a slice BA's two "Not yet" lines). No new ADR. **A polity's well kept:** at each
       review, after the review proper and whatever its agenda, a polity weighs each of its open
@@ -16284,7 +16320,9 @@ and M6a gives rivers a daily flow.
     17. *Young concrete's stiffness* (record: a research note, then a design addition; small to
         medium; backlog B): ADR-0037's last unblocked deferral, the stiffness of young concrete in
         buckling and sway, waits on a research note giving a modulus by age (11-14 gives none).
-        Source: 36's twenty-seventh, "Left".
+        Source: 36's twenty-seventh, "Left". **Done (2026-12-18):** research 11-15 and
+        `claude/young-concrete-stiffness` (§7, "Backlog D, ADR-0037's last unblocked deferral";
+        §9, "Young concrete's stiffness").
     18. *Copper smelting's slag, rolling's crops and scale* (record: research, then a design
         addition in content; small; backlog C): ADR-0038 §2's mass closing; no figure yet for the
         ore's earth or what goes to the air, and crops are steel no recipe takes back. Source:
@@ -18693,3 +18731,11 @@ One line each. Don't re-litigate without a reason written next to the entry.
   9. **Both also as grey dashboard rows.** *Reason:* A6 and D6 are to be read on the dashboard's five worlds over fifty years; a row carries them there with nothing graded.
   10. **A run setting, `handled_probe.off`, never saved,** switches the probe off. *Reason:* the scene shows the probe changes nothing by living the same world with it on and off.
   **Read:** seeds 1 to 3, ten years each, locally: every count 0, as one settlement with no sewer and no disease passing by water can show nothing (§7). **To read:** the five dashboard worlds over fifty years and the kept saves of 47607406345.
+- **Young concrete's stiffness (2026-12-18; §8 37, seventeenth; ADR-0037's last unblocked deferral; research 11-15):** Built on `claude/young-concrete-stiffness` from `be97d83d` (§7, "Backlog D, ADR-0037's last unblocked deferral"). No content, save, schema, wire or web change; village500 and ten60 digests equal the base's in every section but `meta`. **Decided by Claude under standing owner authority (2026-12-18):**
+  1. **This item, of the open ones.** *Reason:* it needs no Unreal and no owner's choice, changes no save, overlaps none of the work in flight, and was blocked only on a research note the design codes answer.
+  2. **The modulus at an age as the square root of the strength share** (ACI 209R-92 Eq. 2-5; MC90's β_E agrees), not Eurocode 2's 0.3. *Reason:* the kernel's strength curve is ACI 209R-92's own, so one report gives both; EC2's power is recorded in 11-15 as the stiffer reading.
+  3. **The power a kernel constant (`CAST_STIFFNESS_POWER`), not a content key.** *Reason:* both codes sharing the curve's form give 0.5, and no content needs another; a key would bump the content API for nothing.
+  4. **In its forms, stiff as cured,** as its strength is. *Reason:* the forms carry it (ADR-0037 §4 as built); the check reads what carries the load.
+  5. **The sway reads each post group at its own age** (`installed`). *Reason:* the daily check already reads strength so; a frame's storeys are cast on different days.
+  6. **The shaking unchanged.** *Reason:* its check reads strength only, so stiffness enters nowhere there.
+  7. **The sway scene uses the slenderest frame the grammar allows at 18 days.** *Reason:* the designed frame, and any at a week, strains in a gust before it sways (strength falls faster than stiffness), so the sway can be isolated only where it governs; recorded as a finding, not nudged.

@@ -727,6 +727,134 @@ fn a_storm_fails_a_weak_tall_frame_sways_a_flexible_one_and_leaves_lower_frames_
     );
 }
 
+/// The workshop of two bays and `storeys` storeys its builders would design knowing the concrete
+/// frame, at `at`.
+fn concrete_design(storeys: u8, at: (f32, f32)) -> civ_grammar::BuildingSpec {
+    let catalog = &tall_content().catalog;
+    let spec = build::design_cautious(
+        workshop_def(),
+        &catalog.goods,
+        Shape::Bays {
+            bays: 2,
+            storeys,
+            lofts: 0,
+        },
+        at,
+        None,
+        1.0,
+        None,
+        Some(build::FireDesign {
+            knows_systems: [false, false, false, false, true],
+            ..Default::default()
+        }),
+    )
+    .expect("a design");
+    assert_eq!(spec.params[civ_grammar::frame_params::POST_SYSTEM], 3);
+    spec
+}
+
+#[test]
+fn a_concrete_frame_cast_weeks_ago_sways_in_a_gust_it_would_not_at_a_year() {
+    use civ_agents::structure;
+    use civ_land::GroupState;
+    let mut sim = tall_world(STORM_SEED);
+    let mut ids: Vec<PermanentId> = sim
+        .people()
+        .households
+        .iter()
+        .map(|(_, x)| x)
+        .filter(|x| !x.members.is_empty())
+        .map(|x| x.id)
+        .collect();
+    ids.sort_unstable();
+    let h = ids[0];
+    let home = sim.people().household(h).expect("it").home;
+    let finished = Stage::ALL.len() as u8;
+    // Two six-storey concrete frames of one flexible design, posts 12 cm across and storeys 3 m
+    // high (the storm scene's skeleton's, the slenderest the grammar allows), one cast 18 days
+    // ago, one a year ago, their members made on the mean, as the storm scene's are. The
+    // designed frame's posts strain in a gust before it sways, and more so while young, so its
+    // sway shows only on posts this slender, and only once they are some weeks old.
+    let flexible = |at: (f32, f32)| {
+        use civ_grammar::frame_params as fp;
+        let mut spec = concrete_design(6, at);
+        spec.params[fp::POST_CM] = 12;
+        spec.params[fp::EAVE_CM] = 300;
+        spec
+    };
+    let young = sim
+        .place_building_for_tests(h, flexible((home.0 + 30.0, home.1 + 30.0)), finished)
+        .expect("placed");
+    let old = sim
+        .place_building_for_tests(h, flexible((home.0 + 60.0, home.1 + 30.0)), finished)
+        .expect("placed");
+    const AGE: i64 = 18;
+    let now = sim.now();
+    {
+        let spread = sim.rules().people.build.quality_spread;
+        let sigma = spread[0] + (spread[1] - spread[0]) * civ_agents::condition::MIDDLING_SKILL;
+        let mean = (1.0 - sigma * (2.0 / std::f64::consts::PI).sqrt()) as f32;
+        for (b, days) in [(young, AGE), (old, 365)] {
+            let b = sim
+                .land_mut_for_tests()
+                .buildings
+                .iter_mut()
+                .find(|x| x.id == b)
+                .expect("it");
+            for c in b.condition.iter_mut() {
+                c.quality = mean;
+                c.installed = civ_core::SimTime::from_minutes(now.minutes() - days * DAY);
+            }
+        }
+    }
+    // A calm day: both stand under their own weight, the young one's forms stripped.
+    storm(&mut sim, h, 0.0);
+    for b in [young, old] {
+        assert!(
+            posts_states(&sim, b)
+                .iter()
+                .all(|&(_, s)| s == GroupState::Sound),
+            "{:?}",
+            posts_states(&sim, b)
+        );
+    }
+    // A gust that sways the frame at its full stiffness to 0.98 of H/500: the year-old frame's
+    // sway does not show. Its sway goes as the gust, so it is found from a pascal's.
+    let (_, at_one) = wind_on(&sim, old, 1.0);
+    let (per_pa, _) = at_one.expect("it is weighed against the wind");
+    let q = 0.98 * structure::DRIFT_SHOWS / per_pa;
+    let (least, _) = wind_on(&sim, old, q);
+    // At 18 days its posts keep 0.93 of their strength: the gust leaves them beyond showing the
+    // strain even so, so whatever shows on the young frame is its sway.
+    let share = workshop_def()
+        .materials
+        .iter()
+        .filter_map(|&g| tall_content().catalog.goods[g].timber.and_then(|t| t.cast))
+        .next()
+        .expect("concrete cures")
+        .share(AGE as f64);
+    assert!(least * share > structure::STRAIN_SHOWS, "{least} at {q} Pa");
+    storm(&mut sim, h, q);
+    assert!(
+        posts_states(&sim, old)
+            .iter()
+            .all(|&(_, s)| s == GroupState::Sound),
+        "{:?}",
+        posts_states(&sim, old)
+    );
+    // At 18 days its stiffness is the square root of that share, 0.966 of a year's, so it sways
+    // 0.98 / 0.966 of H/500, past showing: the first storey's posts lean, the others' do not.
+    assert!(0.98 / share.sqrt() > 1.0);
+    let states = posts_states(&sim, young);
+    assert!(!states.is_empty());
+    assert!(
+        states
+            .iter()
+            .all(|&(t, s)| (s == GroupState::Symptom) == (t == 0)),
+        "{states:?} at {q} Pa"
+    );
+}
+
 /// A skeleton longhouse of `storeys` storeys and two bays for household `h` at `at`, finished.
 fn tall_home(sim: &mut Sim, h: PermanentId, storeys: u8, at: (f32, f32)) -> PermanentId {
     let catalog = &tall_content().catalog;

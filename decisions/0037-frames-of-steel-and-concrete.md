@@ -207,6 +207,15 @@ Decided by Claude under the owner's standing authority (plan §9):
   bearing those above); in the wind it changes nothing, as the gust's face is the outline's
   broadest side whether the walls are wattle or masonry, and weight is no part of that check.
 
+- **Amended (2026-12-18): young concrete's stiffness.** Decided by Claude under the owner's
+  standing authority (plan §9, "Young concrete's stiffness"), with no content, save or wire
+  change. A cast member's stiffness at an age is its full stiffness times its strength share
+  (§4's curve) to the power 0.5 (research 11-15: ACI 209R-92 Eq. 2-5, from the report that gives
+  the curve; CEB-FIP MC90 agrees), so a young post buckles and a young joist sags as that lets
+  it, and the daily check's sway of a frame of more than four storeys (ADR-0042 §4) reads each
+  post group at its age. In its forms it is stiff as cured. The shaking reads strength only and
+  is unchanged. This closes the 2026-11-02 amendment's "stiffness stays at full in both".
+
 ## Revisit when
 
 - Letting storeys is designed: lifts and wind follow.

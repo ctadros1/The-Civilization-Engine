@@ -324,14 +324,25 @@ impl Population {
         };
         let timber = |g: &Group| structure::group_timber(&catalog.goods, def, g);
         // A frame of more than four storeys meets the storm's gust on its face too, and sways
-        // (ADR-0042 §4): past H/500, the posts of the storey swaying most show it.
+        // (ADR-0042 §4): past H/500, the posts of the storey swaying most show it. A cast post
+        // sways as stiff as its age lets it, as it carries (research 11-15).
+        let now = ctx.now;
         let wind =
             (storm > 0.0 && structure::storeys(&e) > structure::WIND_FROM_STOREYS).then_some(storm);
         let swaying = wind
-            .and_then(|q| structure::wind_drift(&e, q, |g| timber(g).map(|t| t.stiffness_pa)))
+            .and_then(|q| {
+                structure::wind_drift(&e, q, |g| {
+                    let t = timber(g)?;
+                    let t = b
+                        .condition
+                        .iter()
+                        .find(|c| c.group == g.id)
+                        .map_or(t, |c| t.at_age(c.installed, now));
+                    Some(t.stiffness_pa)
+                })
+            })
             .filter(|&(drift, _)| drift > structure::DRIFT_SHOWS)
             .map(|(_, t)| t);
-        let now = ctx.now;
         let b = &mut ctx.land.buildings[i];
         let mut fell: Vec<Fell> = Vec::new();
         let mut torn = false;

@@ -97,9 +97,17 @@ impl Cast {
     }
 }
 
+/// The power of a cast member's share of its full strength that gives its share of its full
+/// stiffness: ACI 209R-92's Eq. 2-5 takes the modulus at an age from the square root of the
+/// strength at that age, the same curve [`Cast::share`] follows; CEB-FIP Model Code 1990's
+/// `β_E = β_cc^0.5` agrees (Eurocode 2's 0.3 is the stiffer reading; research 11-15 §2).
+pub const CAST_STIFFNESS_POWER: f64 = 0.5;
+
 impl Timber {
     /// What a member of this material put in place at `installed` carries at `now`: a cast one
-    /// weaker in bending and crushing while it is young ([`Cast::share`]), any other as ever.
+    /// weaker in bending and crushing while it is young ([`Cast::share`]) and less stiff, by
+    /// that share to [`CAST_STIFFNESS_POWER`], so it buckles, sags and sways more; any other as
+    /// ever.
     pub fn at_age(self, installed: civ_core::SimTime, now: civ_core::SimTime) -> Timber {
         let Some(cast) = self.cast else {
             return self;
@@ -110,6 +118,7 @@ impl Timber {
         Timber {
             bending_pa: self.bending_pa * share,
             compression_pa: self.compression_pa * share,
+            stiffness_pa: self.stiffness_pa * share.powf(CAST_STIFFNESS_POWER),
             ..self
         }
     }
@@ -965,7 +974,7 @@ mod tests {
         let young = t.at_age(day(10), day(17));
         assert!((young.bending_pa - 82e6 * cast.share(7.0)).abs() < 1e-3);
         assert!((young.compression_pa - 51e6 * cast.share(7.0)).abs() < 1e-3);
-        assert_eq!(young.stiffness_pa, t.stiffness_pa);
+        assert!((young.stiffness_pa - 98e9 * cast.share(7.0).sqrt()).abs() < 1e-3);
         assert_eq!(t.at_age(day(10), day(12)), t, "in its forms");
         assert_eq!(t.at_age(day(10), day(100)), t, "fully cured");
         // A timber, as ever.
@@ -1812,6 +1821,72 @@ mod tests {
         // In its forms it is carried; a timber frame is as strong at a week as at a year.
         assert_eq!(shaken(slot, &concrete, 3), year);
         assert_eq!(shaken(0, &oak(), 7), shaken(0, &oak(), 365));
+    }
+
+    #[test]
+    fn a_concrete_frame_a_week_old_buckles_and_sags_as_its_younger_stiffness_lets_it() {
+        // Young concrete is less stiff as well as weaker (research 11-15): by the square root of
+        // its share of its strength, so a slender post buckles sooner and a joist sags further.
+        let cast = Cast {
+            strip_days: 7.0,
+            a_days: 4.0,
+            b: 0.85,
+        };
+        let concrete = Timber {
+            bending_pa: 3.5e6,
+            compression_pa: 25e6,
+            stiffness_pa: 15e9,
+            creep: 2.0,
+            sustained: 0.85,
+            density_kg_m3: 2400.0,
+            burnt_keeps: Some(0.75),
+            cast: Some(cast),
+            protection_min: 60.0,
+        };
+        let loads = Loads {
+            covering_pa: 30.0 * G,
+            upper_pa: 100.0 * G,
+            ..Loads::default()
+        };
+        let day = |d: i64| SimTime::from_minutes(d * civ_core::time::MINUTES_PER_DAY);
+        let mut e = framed(civ_grammar::frame_materials::CONCRETE, false);
+        // Slender posts, 6 cm square, so buckling, not crushing, is what they meet.
+        for g in e.groups.iter_mut().filter(|g| g.kind == GroupKind::Posts) {
+            g.section_cm = [6, 6];
+        }
+        let at = |kind: GroupKind, age: i64| {
+            let g = e.groups.iter().find(|g| g.kind == kind).expect("a group");
+            margin(
+                g,
+                &sound(1.0),
+                &e,
+                &loads,
+                &concrete.at_age(day(0), day(age)),
+            )
+        };
+        let stiff = cast.share(7.0).sqrt();
+        let (week, year) = (at(GroupKind::Posts, 7), at(GroupKind::Posts, 365));
+        assert!(week.strength < year.strength);
+        assert!(
+            (week.strength / year.strength - stiff).abs() < 1e-9,
+            "{} against {}: buckling falls by the stiffness, not the strength",
+            week.strength,
+            year.strength
+        );
+        let (week, year) = (
+            at(GroupKind::FloorJoists, 7),
+            at(GroupKind::FloorJoists, 365),
+        );
+        assert!(year.sag > 0.0);
+        assert!(
+            (week.sag / year.sag - 1.0 / stiff).abs() < 1e-9,
+            "{} against {}",
+            week.sag,
+            year.sag
+        );
+        // In its forms, and fully cured, as ever.
+        assert_eq!(at(GroupKind::FloorJoists, 3), year);
+        assert_eq!(at(GroupKind::Posts, 3), at(GroupKind::Posts, 365));
     }
 
     #[test]

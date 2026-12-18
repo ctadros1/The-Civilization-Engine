@@ -1570,3 +1570,208 @@ fn a_world_saved_after_the_elder_of_a_household_the_asker_took_from_comes_of_age
     assert_eq!(kept, fresh, "as a world loaded now works them out");
     saves_and_goes_on_alike(&mut sim, 48);
 }
+
+/// A world of two settlements whose every household of the asker's settlement is made `age`
+/// years old, the asker (the smallest of them), if `leaking`, given a finished hut at its home whose
+/// thatch has lost 0.6, and the nearest household of the other settlement, given a finished hut of
+/// its own and thatch, made its kin: the world, the asker, its hut if any and the kin afar.
+fn with_kin_afar(
+    seed: u64,
+    age: f64,
+    leaking: bool,
+) -> (Sim, PermanentId, Option<PermanentId>, PermanentId) {
+    let mut sim = Sim::create_for_tests(
+        &NewWorld {
+            name: "Kin afar".to_owned(),
+            seed,
+            preset_id: "core:worldgen/river_valley".to_owned(),
+            size_cells: 512,
+            band_size: 30,
+            neighbours: vec![0],
+            neighbours_known: true,
+            start_id: String::new(),
+            cultures: Vec::new(),
+            regime_id: String::new(),
+        },
+        content(),
+        [9; 16],
+    )
+    .expect("generates");
+    assert_eq!(sim.land().settlements.len(), 2, "two settlements");
+    let (asker, home, ours, kin) = {
+        let pop = sim.people();
+        let settled: Vec<_> = pop
+            .households
+            .iter()
+            .map(|(_, h)| h)
+            .filter(|h| h.settlement.is_some())
+            .collect();
+        let asker = settled
+            .iter()
+            .min_by_key(|h| (h.members.len(), h.id))
+            .expect("a settled household");
+        let ours: Vec<PermanentId> = settled
+            .iter()
+            .filter(|h| h.settlement == asker.settlement)
+            .map(|h| h.id)
+            .collect();
+        let kin = settled
+            .iter()
+            .filter(|h| h.settlement != asker.settlement)
+            .min_by_key(|h| {
+                let d =
+                    f64::from(h.home.0 - asker.home.0).hypot(f64::from(h.home.1 - asker.home.1));
+                ((d * 1000.0) as i64, h.id)
+            })
+            .map(|h| h.id)
+            .expect("a household of the other settlement");
+        (asker.id, asker.home, ours, kin)
+    };
+    // The kin have a home of their own standing, so their own first home does not come first.
+    let kin_home = sim.people().household(kin).expect("the kin").home;
+    let own = build::design_shape(
+        hut_def(),
+        &content().catalog.goods,
+        Shape::Round { radius: 310 },
+        kin_home,
+        None,
+    )
+    .expect("a hut");
+    sim.place_building_for_tests(kin, own, Stage::ALL.len() as u8)
+        .expect("placed");
+    let hut = leaking.then(|| {
+        let spec = build::design_shape(
+            hut_def(),
+            &content().catalog.goods,
+            Shape::Round { radius: 310 },
+            home,
+            None,
+        )
+        .expect("a hut");
+        sim.place_building_for_tests(asker, spec, Stage::ALL.len() as u8)
+            .expect("placed")
+    });
+    if let Some(hut) = hut {
+        let g = covering(&sim, hut);
+        let b = sim
+            .land_mut_for_tests()
+            .buildings
+            .iter_mut()
+            .find(|b| b.id == hut)
+            .expect("the hut");
+        let c = b
+            .condition
+            .iter_mut()
+            .find(|c| c.group == g)
+            .expect("in place");
+        c.loss = 0.6;
+        c.state = GroupState::Symptom;
+    }
+    let now = sim.now();
+    let born = SimTime::from_minutes(now.minutes() - (age * 525_600.0) as i64);
+    let pop = sim.people_mut_for_tests();
+    for (_, p) in pop.people.iter_mut() {
+        if ours.contains(&p.household) {
+            p.born = born;
+        }
+    }
+    for (_, h) in pop.households.iter_mut() {
+        if h.id == kin {
+            h.stores[thatch()] += 1_500.0;
+        }
+    }
+    make_kin(&mut sim, asker, kin);
+    sim.with_ctx_for_tests(|pop, ctx| pop.derive_shelter(ctx.land, ctx.catalog, ctx.params));
+    (sim, asker, hut, kin)
+}
+
+/// Help across settlements (research 11-04 §1.6, 06-01: kin are claims over care, wherever they
+/// live): an elder household none of whose settlement may do building work, its only kin in the
+/// next settlement, 45 minutes' walk off, is asked, and mends the hut as kin at home would, with
+/// its own thatch, once its own work allows (its first mending day is about four months on), and is
+/// owed the work. Before, kin were asked only within the asker's settlement: nobody was asked and
+/// the hut went unmended.
+#[test]
+fn an_elder_households_hut_is_mended_by_its_kin_in_the_next_settlement_within_their_walk() {
+    let (mut sim, asker, hut, kin) = with_kin_afar(3, 67.0, true);
+    let hut = hut.expect("its hut");
+    // The asks kept today were worked out before the scene was set; as a world loaded now would
+    // work them out, the kin afar are asked.
+    let [_, fresh] = kept_and_fresh(&mut sim);
+    assert_eq!(
+        sim.people().kin_households_for_tests(asker),
+        vec![kin],
+        "its only kin"
+    );
+    let (ours, theirs) = {
+        let pop = sim.people();
+        let of = |h: PermanentId| pop.household(h).and_then(|x| x.settlement);
+        (of(asker), of(kin))
+    };
+    assert!(
+        ours.is_some() && theirs.is_some() && ours != theirs,
+        "kin of the next settlement"
+    );
+    let neighbours: Vec<PermanentId> = sim
+        .people()
+        .households
+        .iter()
+        .map(|(_, h)| h)
+        .filter(|h| h.id != asker && h.settlement == ours)
+        .map(|h| h.id)
+        .collect();
+    assert!(
+        able_to_mend(&sim, &neighbours).is_empty(),
+        "nobody of its settlement may mend it"
+    );
+    assert_eq!(asked_by(&fresh, asker), Some(kin), "its kin afar are asked");
+    assert!(until_mended(&mut sim, hut, 365), "mended within the year");
+    let pop = sim.people();
+    let used = |h: PermanentId| {
+        pop.household(h)
+            .expect("it")
+            .flows
+            .get(civ_agents::person::Flow::Built, thatch())
+    };
+    assert_eq!(used(asker), 0.0);
+    assert!(used(kin) > 0.0, "the kin brought the thatch");
+    let t = tie(&sim, asker, kin).expect("a tie to the kin");
+    assert_eq!(t.reason.map(|r| r.act), Some(Act::HelpedMend));
+    assert!(t.help_h > 0.0, "the asker owes the work: {}", t.help_h);
+}
+
+/// Help across settlements with a first home: an elder household with no home, none of whose
+/// settlement is of an age to build, asks its only kin, of the next settlement, whose walk reaches
+/// where its home would stand, and who may build it. Before, kin were asked only within the
+/// asker's settlement, and nobody was asked.
+#[test]
+fn an_elder_household_with_no_home_asks_its_kin_in_the_next_settlement_within_their_walk() {
+    let (mut sim, asker, hut, kin) = with_kin_afar(3, 67.0, false);
+    assert!(hut.is_none());
+    assert!(
+        !sim.land().buildings.iter().any(|b| b.household == asker),
+        "no home, standing or begun"
+    );
+    let [_, fresh] = kept_and_fresh(&mut sim);
+    assert_eq!(
+        sim.people().kin_households_for_tests(asker),
+        vec![kin],
+        "its only kin"
+    );
+    let ours = sim.people().household(asker).and_then(|x| x.settlement);
+    let roundhouse = hut_def().technique.expect("the hut's technique");
+    assert!(
+        sim.people()
+            .households
+            .iter()
+            .filter(|(_, h)| h.settlement == ours)
+            .all(|(_, h)| !builders(&sim, h.id, roundhouse).0),
+        "nobody of its settlement of an age to build"
+    );
+    assert_eq!(
+        builders(&sim, kin, roundhouse),
+        (true, true),
+        "kin who may build it"
+    );
+    assert_eq!(asked_by(&fresh, asker), Some(kin), "its kin afar are asked");
+}

@@ -34153,6 +34153,8 @@ impl<'a> Person<'a> {
   pub const VT_RISK_SEEN: ::flatbuffers::VOffsetT = 76;
   pub const VT_GUARDED: ::flatbuffers::VOffsetT = 78;
   pub const VT_GUARDED_AT: ::flatbuffers::VOffsetT = 80;
+  pub const VT_ACROSS_SINCE: ::flatbuffers::VOffsetT = 82;
+  pub const VT_ACROSS_CAUSE: ::flatbuffers::VOffsetT = 84;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -34164,6 +34166,7 @@ impl<'a> Person<'a> {
     args: &'args PersonArgs<'args>
   ) -> ::flatbuffers::WIPOffset<Person<'bldr>> {
     let mut builder = PersonBuilder::new(_fbb);
+    builder.add_across_since(args.across_since);
     builder.add_guarded_at(args.guarded_at);
     builder.add_guarded(args.guarded);
     builder.add_tried(args.tried);
@@ -34199,6 +34202,7 @@ impl<'a> Person<'a> {
     if let Some(x) = args.pos { builder.add_pos(x); }
     if let Some(x) = args.traits { builder.add_traits(x); }
     if let Some(x) = args.given { builder.add_given(x); }
+    builder.add_across_cause(args.across_cause);
     builder.add_loss(args.loss);
     builder.add_repro(args.repro);
     builder.add_asleep(args.asleep);
@@ -34480,6 +34484,20 @@ impl<'a> Person<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<i64>(Person::VT_GUARDED_AT, Some(0)).unwrap()}
   }
+  #[inline]
+  pub fn across_since(&self) -> i64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<i64>(Person::VT_ACROSS_SINCE, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn across_cause(&self) -> u8 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u8>(Person::VT_ACROSS_CAUSE, Some(0)).unwrap()}
+  }
 }
 
 impl ::flatbuffers::Verifiable for Person<'_> {
@@ -34527,6 +34545,8 @@ impl ::flatbuffers::Verifiable for Person<'_> {
      .visit_field::<f32>("risk_seen", Self::VT_RISK_SEEN, false)?
      .visit_field::<u64>("guarded", Self::VT_GUARDED, false)?
      .visit_field::<i64>("guarded_at", Self::VT_GUARDED_AT, false)?
+     .visit_field::<i64>("across_since", Self::VT_ACROSS_SINCE, false)?
+     .visit_field::<u8>("across_cause", Self::VT_ACROSS_CAUSE, false)?
      .finish();
     Ok(())
   }
@@ -34571,6 +34591,8 @@ pub struct PersonArgs<'a> {
     pub risk_seen: f32,
     pub guarded: u64,
     pub guarded_at: i64,
+    pub across_since: i64,
+    pub across_cause: u8,
 }
 impl<'a> Default for PersonArgs<'a> {
   #[inline]
@@ -34615,6 +34637,8 @@ impl<'a> Default for PersonArgs<'a> {
       risk_seen: -1.0,
       guarded: 0,
       guarded_at: 0,
+      across_since: 0,
+      across_cause: 0,
     }
   }
 }
@@ -34781,6 +34805,14 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> PersonBuilder<'a, 'b, A> {
     self.fbb_.push_slot::<i64>(Person::VT_GUARDED_AT, guarded_at, 0);
   }
   #[inline]
+  pub fn add_across_since(&mut self, across_since: i64) {
+    self.fbb_.push_slot::<i64>(Person::VT_ACROSS_SINCE, across_since, 0);
+  }
+  #[inline]
+  pub fn add_across_cause(&mut self, across_cause: u8) {
+    self.fbb_.push_slot::<u8>(Person::VT_ACROSS_CAUSE, across_cause, 0);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> PersonBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     PersonBuilder {
@@ -34837,6 +34869,8 @@ impl ::core::fmt::Debug for Person<'_> {
       ds.field("risk_seen", &self.risk_seen());
       ds.field("guarded", &self.guarded());
       ds.field("guarded_at", &self.guarded_at());
+      ds.field("across_since", &self.across_since());
+      ds.field("across_cause", &self.across_cause());
       ds.finish()
   }
 }

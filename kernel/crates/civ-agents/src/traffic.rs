@@ -61,6 +61,9 @@ pub enum Facility {
     /// A stretch of ground wheels take one at a time, by the cell a cart waited before (M8b slice
     /// CP, fourth part): where a cart met another coming the other way.
     Narrows(u32),
+    /// A river bank someone stood at across the water from home with no way home, by its cell
+    /// (the ferry brief §7.7.5): the stay is told as a wait there.
+    Bank(u32),
 }
 
 impl Facility {
@@ -70,6 +73,7 @@ impl Facility {
             Facility::Crossing(id) => (0, id.get(), 0),
             Facility::Gate { enclosure, sector } => (1, enclosure.get(), sector),
             Facility::Narrows(cell) => (2, u64::from(cell), 0),
+            Facility::Bank(cell) => (3, u64::from(cell), 0),
         }
     }
 
@@ -82,6 +86,7 @@ impl Facility {
                 sector,
             }),
             2 => u32::try_from(id).ok().map(Facility::Narrows),
+            3 => u32::try_from(id).ok().map(Facility::Bank),
             _ => None,
         }
     }

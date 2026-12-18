@@ -421,6 +421,8 @@ fn main() {
                 civ_agents::travel::FerryYear::default(),
                 |mut a, y| {
                     a.crossings += y.ferry.crossings;
+                    a.across_minutes += y.ferry.across_minutes;
+                    a.closed_on_holder += y.ferry.closed_on_holder;
                     a.held_dropped += y.ferry.held_dropped;
                     a.no_boat += y.ferry.no_boat;
                     a
@@ -429,8 +431,13 @@ fn main() {
             let held = sim.land().boats.holds().count();
             println!(
                 "ferrying: {} crossings by households' own boats, {held} boats held now, {} \
-                 options dropped for a boat another member held, {} crossings found no boat",
-                f.crossings, f.held_dropped, f.no_boat
+                 options dropped for a boat another member held, {} crossings found no boat, {} \
+                 found closed on a holder across, {:.1} person-days across ended",
+                f.crossings,
+                f.held_dropped,
+                f.no_boat,
+                f.closed_on_holder,
+                f.across_minutes / 1440.0
             );
         }
         // Buying between settlements by report (M5b slice AP).

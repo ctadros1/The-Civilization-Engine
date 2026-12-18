@@ -1374,6 +1374,7 @@ fn tally_since(
         chose_move: t.chose_move - before.chose_move,
         chose_exit: t.chose_exit - before.chose_exit,
         held_by_bound: t.held_by_bound - before.held_by_bound,
+        held_across: t.held_across - before.held_across,
         plans: t.plans - before.plans,
         screened_out: t.screened_out - before.screened_out,
         screened: s,

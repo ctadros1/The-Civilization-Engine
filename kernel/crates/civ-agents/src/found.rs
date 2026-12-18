@@ -904,6 +904,7 @@ fn add_family(
             ),
             risk_seen: params.crime.risk_prior as f32,
             guarded: None,
+            across: None,
         });
         people.push(id);
     }

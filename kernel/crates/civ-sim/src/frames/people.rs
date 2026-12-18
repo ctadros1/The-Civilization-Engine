@@ -1225,8 +1225,29 @@ pub fn hired_task(sim: &Sim, p: &Person) -> wire::HiredTask {
     }
 }
 
-/// What a living person is doing now, in words.
+/// What a living person is doing now, in words; across the water from home with no way home,
+/// that first, how long and why (the ferry brief §7.7.5).
 pub fn doing(sim: &Sim, p: &Person) -> String {
+    let now = doing_now(sim, p);
+    match p.across {
+        Some((since, cause)) => {
+            let h = (sim.now().minutes() - since.minutes()).max(0) as f64 / 60.0;
+            let long = if h < 48.0 {
+                format!("{h:.0} hours")
+            } else {
+                format!("{:.0} days", h / 24.0)
+            };
+            format!(
+                "across the river from home for {long}, {}; {now}",
+                cause.words()
+            )
+        }
+        None => now,
+    }
+}
+
+/// What a living person is doing now, in words, whatever their stay.
+fn doing_now(sim: &Sim, p: &Person) -> String {
     let def = sim.rules.catalog.activities.get(usize::from(p.act.def));
     if def.is_some_and(|d| d.behavior == civ_agents::Behavior::Move)
         && let Some(words) = moving_words(sim, p)

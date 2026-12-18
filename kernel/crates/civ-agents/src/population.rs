@@ -800,6 +800,9 @@ pub struct Population {
     homes: FastMap<PermanentId, HomeField>,
     /// Households' fields with their boats, by boat (the ferry brief §7.2). Derived, never saved.
     boat_fields: FastMap<PermanentId, ferry::BoatField>,
+    /// The fields of people across the water from home with their household's boat, by person
+    /// (the ferry brief §7.2, "a person across"). Derived, never saved.
+    across_fields: FastMap<PermanentId, ferry::AcrossField>,
     /// The kinds of place gathering trips go to.
     places: Vec<Places>,
     /// Routes by (from cell, to cell); `None` when there is none. Derived: kept until the paths
@@ -2985,6 +2988,8 @@ impl Population {
         self.children_indexed = usize::MAX;
         self.settled_stale = true;
         self.forget_offers();
+        self.boat_fields.clear();
+        self.across_fields.clear();
     }
 
     /// Starts a person's life in the simulation: they decide what to do first.
@@ -5541,7 +5546,31 @@ impl Population {
             field_key,
         );
         let at_home = (pos.0 - hh.home.0).abs() < 1.0 && (pos.1 - hh.home.1).abs() < 1.0;
-        let home_cut_off = !at_home && self.cut_off_from(ctx, pos, supply_at, field_key);
+        // Across the water with the household's boat (the ferry brief §7.2, §7.6): while its
+        // crossing is open their way home is through it, so no walk is looked for; closed, they
+        // walk round where a walk does, leaving the boat free where it lies (§7.6.3), or stay
+        // across where none does (§7.7).
+        let with_boat = if self.planning {
+            None
+        } else {
+            self.with_boat_across(ctx, who)
+        };
+        let home_cut_off = !at_home
+            && match with_boat {
+                Some(a) if a.closed.is_none() => false,
+                _ => self.cut_off_from(ctx, pos, supply_at, field_key),
+            };
+        if let Some(a) = with_boat
+            && a.closed.is_some()
+            && !home_cut_off
+        {
+            ctx.land.boats.release(a.boat);
+            self.changed(hh.id);
+            self.count_ferry(ctx, h, |y| y.closed_on_holder += 1);
+        }
+        if !self.planning {
+            self.note_across(ctx, h, home_cut_off, with_boat);
+        }
         let Some(p) = self.people.get(h) else {
             return;
         };
@@ -7073,7 +7102,7 @@ impl Population {
             self.ovens.weighed(hh_id, ctx.now.day_index(), kept, free);
         }
         // Not kept with the boat's field: what it offers turns on the light and the hold.
-        if ctx.approx.household_view && boat_key.is_none() {
+        if ctx.approx.household_view && boat_key.is_none() && with_boat.is_none() {
             self.views.insert(hh_id, hh_view.kept());
         }
         // Work that needs a technique the person does not know is left out, unless a member of
@@ -7212,6 +7241,10 @@ impl Population {
         // brief §7.2, §7.6.1).
         if let Some((boat, held)) = boat_key {
             self.lay_crossings(ctx, h, (field_key, boat, held), &mut cands, &mut excluded);
+        }
+        // Across with the boat and its crossing open, the way home first (§7.2, §7.6.2).
+        if let Some(a) = with_boat.filter(|a| a.closed.is_none()) {
+            self.lay_way_home(ctx, h, field_key, a, &mut cands, &mut excluded);
         }
         // A household-resolved day's planning takes the options as scored and stops here
         // (ADR-0032 §2): nothing is chosen, drawn or begun.

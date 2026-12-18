@@ -228,7 +228,11 @@ fn twin(sim: &mut Sim) -> Sim {
         commons_persist::SaveDir::create(dir.path(), civ_schema::SAVE_EXTENSION).expect("dir");
     let saved =
         persist::save(sim, &saves, commons_persist::SaveKind::Manual, "ferry").expect("saves");
-    let loaded = persist::load(&saved.path, content()).expect("loads");
+    let mut loaded = persist::load(&saved.path, content()).expect("loads");
+    // Rules are never saved: what a scene set for its own ends is set again on the world loaded.
+    let rules = loaded.rules_mut_for_tests().expect("rules of its own");
+    rules.people = sim.rules().people.clone();
+    rules.catalog = sim.rules().catalog.clone();
     same(sim, &loaded);
     loaded
 }
@@ -612,4 +616,368 @@ fn after_dusk_the_boat_takes_nobody_across() {
     sc.sim.advance_minutes(to_night).expect("lives");
     assert_eq!(field_for(&mut sc.sim, first, &[]), None);
     let _ = sc.b;
+}
+
+/// The scene's first member takes up a plan to work `work_min` minutes across the water (as in
+/// L1) and lives on to the work: they stand across, the boat drawn up at the far bank, held.
+fn working_across(sc: &mut Scene, work_min: u32) {
+    let at = across(sc);
+    let first = sc.first;
+    sc.sim
+        .with_ctx_for_tests(|pop, ctx| pop.cross_plan_for_tests(ctx, first, at, work_min))
+        .expect("the plan crosses");
+    for _ in 0..6 * 60 {
+        sc.sim.advance_minutes(1).expect("advances");
+        let p = sc.sim.people().person(first).expect("the member");
+        if p.act.step == 3 {
+            break;
+        }
+    }
+    let p = sc.sim.people().person(first).expect("the member");
+    assert_eq!(p.act.step, 3, "working across");
+    assert_eq!(boat_of(&sc.sim, sc.boat).at, sc.far);
+    assert_eq!(
+        sc.sim.land().boats.hold(sc.boat).map(|h| h.holder),
+        Some(first)
+    );
+}
+
+/// The dugout's draught set to `draft_m`: at 50 m it floats nowhere, as low water would leave it
+/// aground (the crossing closed by the water).
+fn set_draft(sim: &mut Sim, draft_m: f64) -> f64 {
+    let v = sim
+        .rules()
+        .catalog
+        .vehicle_index("core:vehicle/dugout")
+        .expect("the dugout");
+    let rules = sim.rules_mut_for_tests().expect("rules of its own");
+    std::mem::replace(&mut rules.catalog.vehicles[v].draft_m, draft_m)
+}
+
+/// Whether `who` stands where a walk takes them to the hearth of settlement `s`.
+fn walks_home(sim: &Sim, who: PermanentId, s: PermanentId) -> bool {
+    let p = sim.people().person(who).expect("the member");
+    walk_route(sim, cell_of(sim, p.pos), cell_of(sim, hearth_of(sim, s))).is_some()
+}
+
+/// Scene R1's second half (the ferry brief §7.6.1, condition 3): a plan across that would not be
+/// back across by dusk is not laid; one that would, is.
+#[test]
+fn a_plan_across_not_back_across_by_dusk_is_not_laid() {
+    let mut sc = scene();
+    let at = across(&sc);
+    let first = sc.first;
+    let late = sc
+        .sim
+        .with_ctx_for_tests(|pop, ctx| pop.cross_plan_for_tests(ctx, first, at, 20 * 60));
+    assert_eq!(late, None, "twenty hours' work across is not back by dusk");
+    assert!(sc.sim.land().boats.hold(sc.boat).is_none());
+    let soon = sc
+        .sim
+        .with_ctx_for_tests(|pop, ctx| pop.cross_plan_for_tests(ctx, first, at, 30));
+    assert!(soon.is_some(), "half an hour's is");
+}
+
+/// Scene R2 (the ferry brief §7.2, "the way home first"; §7.6.2): a holder across who decides
+/// again (an interruption, as tiring or falling ill has them do) plans with the way home through
+/// the boat: they are never cut off by their own decision, never wait ten minutes on a walk that
+/// fails, keep the boat while across, and bring it home, where it is drawn up free.
+#[test]
+fn a_holder_across_who_decides_again_goes_home_through_the_boat() {
+    let mut sc = scene();
+    let (first, boat, near) = (sc.first, sc.boat, sc.near);
+    working_across(&mut sc, 240);
+    sc.sim
+        .with_ctx_for_tests(|pop, ctx| pop.decide_now_for_tests(ctx, first));
+    let p = sc.sim.people().person(first).expect("the member");
+    assert_eq!(p.across, None, "not stranded: the crossing is open");
+    assert_ne!(p.act.steps, [Step::Wait { minutes: 10 }]);
+    let mut home = false;
+    for _ in 0..8 * 60 {
+        sc.sim.advance_minutes(1).expect("advances");
+        let p = sc.sim.people().person(first).expect("the member");
+        assert_ne!(
+            p.act.steps,
+            [Step::Wait { minutes: 10 }],
+            "waiting on a walk home"
+        );
+        let b = boat_of(&sc.sim, boat);
+        let held = sc.sim.land().boats.hold(boat).map(|h| h.holder);
+        if b.at != near {
+            assert_eq!(held, Some(first), "theirs while it lies across");
+        } else if held.is_none() {
+            home = true;
+            break;
+        }
+    }
+    assert!(home, "the boat is drawn up home, free");
+    assert!(walks_home(&sc.sim, first, sc.a), "home's side");
+}
+
+/// Scene R3 (the ferry brief §7.6.3): with the holder across, the crossing closed by low water
+/// (the hull aground) and a walk round open (a log laid over the river), they walk home; the
+/// boat stays drawn up across, free, counted closed on its holder; once the water floats it, the
+/// household crosses in it from where it lies, which a walk reaches.
+#[test]
+fn closed_by_low_water_with_a_walk_round_the_holder_walks_home_and_the_boat_waits_across_free() {
+    let mut sc = scene();
+    let (first, boat, near, far) = (sc.first, sc.boat, sc.near, sc.far);
+    working_across(&mut sc, 240);
+    lay_log(&mut sc.sim, near, far, sc.household);
+    assert!(
+        walk_route(&sc.sim, far, near).is_some(),
+        "a walk round over the log"
+    );
+    let draft = set_draft(&mut sc.sim, 50.0);
+    let before = ferry_year(&sc.sim, sc.a);
+    sc.sim
+        .with_ctx_for_tests(|pop, ctx| pop.decide_now_for_tests(ctx, first));
+    assert!(sc.sim.land().boats.hold(boat).is_none(), "released");
+    assert_eq!(boat_of(&sc.sim, boat).at, far, "drawn up across");
+    let after = ferry_year(&sc.sim, sc.a);
+    assert_eq!(after.closed_on_holder, before.closed_on_holder + 1);
+    assert_eq!(sc.sim.people().person(first).expect("them").across, None);
+    for _ in 0..4 * 60 {
+        sc.sim.advance_minutes(1).expect("advances");
+        let p = sc.sim.people().person(first).expect("the member");
+        assert!(!p.trip.as_ref().is_some_and(|t| t.afloat), "never afloat");
+        assert!(
+            !p.act.steps.iter().any(|s| matches!(s, Step::Cross { .. })),
+            "no crossing while it is closed"
+        );
+        assert_eq!(boat_of(&sc.sim, boat).at, far, "it waits across");
+    }
+    // The water floats it again: a walk reaches it, so it is the household's to cross from
+    // where it lies, as any of its boats at a bank its field reaches.
+    set_draft(&mut sc.sim, draft);
+    let second = sc.second;
+    let (from, ..) = field_for(&mut sc.sim, second, &[]).expect("its field with the boat");
+    assert_eq!(from, far, "from the bank it waits at");
+}
+
+/// A log footbridge over the run of river between banks `a` and `b`, owned by `household`.
+fn lay_log(sim: &mut Sim, a: u32, b: u32, household: PermanentId) {
+    use civ_land::crossings::{Crossing, CrossingOwner, CrossingState};
+    let w = sim.map().width as i64;
+    let (ax, ay) = (i64::from(a) % w, i64::from(a) / w);
+    let (bx, by) = (i64::from(b) % w, i64::from(b) / w);
+    let k = (bx - ax).abs().max((by - ay).abs());
+    let (sx, sy) = ((bx - ax) / k, (by - ay) / k);
+    let cells: Vec<u32> = (1..k)
+        .map(|i| ((ay + i * sy) * w + ax + i * sx) as u32)
+        .collect();
+    let system = sim
+        .rules()
+        .catalog
+        .bridge_index("core:bridge/log_beam")
+        .expect("a log footbridge");
+    let def = sim.rules().catalog.bridges[system].clone();
+    let span = (k as f32 * sim.map().cell_size_m).clamp(def.span_m.0 as f32, def.span_m.1 as f32);
+    let id = sim.allocate_id_for_tests();
+    let now = sim.now();
+    sim.land_mut_for_tests().crossings.list.push(Crossing {
+        id,
+        system: system as u16,
+        banks: [a, b],
+        cells,
+        span_m: span,
+        members: def.members as u8,
+        diameter_cm: 40.0,
+        quality: 1.0,
+        loss: 0.0,
+        owner: CrossingOwner::Household(household),
+        labour_h: 0.0,
+        skill_h: 0.0,
+        begun: now,
+        state: CrossingState::Open {
+            since: now.day_index(),
+        },
+        shares: Vec::new(),
+        crew: (0, 0),
+    });
+    sim.land_mut_for_tests().crossings.changed();
+    sim.lay_decks_for_tests();
+}
+
+/// Scenes T1, S2 and S3 (the ferry brief §7.7, §7.8): the water closes the crossing with the
+/// holder across and no walk round: they are stranded from that decision, the water its cause,
+/// counted closed on them; they keep the boat, never go afloat or wait ten minutes on a walk home,
+/// and sleep where they stand. Saved stranded, with every derived part forgotten, and loaded, the
+/// two live the night and its midnight alike. When the water floats the boat again they cross
+/// home on a light day, the stay ends, its minutes are counted and it is told as a wait at the
+/// bank.
+#[test]
+fn a_holder_the_water_strands_across_sleeps_there_lives_alike_after_a_load_and_crosses_when_it_opens()
+ {
+    let mut sc = scene();
+    let (first, boat, near, a) = (sc.first, sc.boat, sc.near, sc.a);
+    working_across(&mut sc, 240);
+    let draft = set_draft(&mut sc.sim, 50.0);
+    let before = ferry_year(&sc.sim, a);
+    sc.sim
+        .with_ctx_for_tests(|pop, ctx| pop.decide_now_for_tests(ctx, first));
+    let since = sc.sim.now();
+    let p = sc.sim.people().person(first).expect("the member");
+    assert_eq!(
+        p.across,
+        Some((since, civ_agents::AcrossCause::Water)),
+        "stranded by the water"
+    );
+    assert_eq!(
+        ferry_year(&sc.sim, a).closed_on_holder,
+        before.closed_on_holder + 1
+    );
+    assert!(civ_sim::frames::people::doing(&sc.sim, p).starts_with("across the river"));
+    // Nothing derived kept (S3): forgotten on both before they part.
+    sc.sim.people_mut_for_tests();
+    let mut loaded = twin(&mut sc.sim);
+    loaded.people_mut_for_tests();
+    let day = sc.sim.now().day_index();
+    let mut asleep = 0;
+    for minute in 0..20 * 60 {
+        sc.sim.advance_minutes(1).expect("advances");
+        loaded.advance_minutes(1).expect("advances");
+        if minute % 60 == 59 {
+            same(&sc.sim, &loaded);
+        }
+        let p = sc.sim.people().person(first).expect("the member");
+        assert!(!p.trip.as_ref().is_some_and(|t| t.afloat), "never afloat");
+        assert_ne!(
+            p.act.steps,
+            [Step::Wait { minutes: 10 }],
+            "waiting on a walk home"
+        );
+        assert!(p.across.is_some(), "still across");
+        assert!(!walks_home(&sc.sim, first, a), "no walk home");
+        assert_eq!(
+            sc.sim.land().boats.hold(boat).map(|h| h.holder),
+            Some(first),
+            "the boat is still theirs"
+        );
+        asleep += i32::from(p.asleep);
+    }
+    assert!(sc.sim.now().day_index() > day, "lived past a midnight");
+    assert!(asleep >= 4 * 60, "slept {asleep} minutes across");
+    // The water falls: home on a light day.
+    set_draft(&mut sc.sim, draft);
+    let mut home = false;
+    for _ in 0..24 * 60 {
+        sc.sim.advance_minutes(1).expect("advances");
+        let p = sc.sim.people().person(first).expect("the member");
+        if p.across.is_none() && boat_of(&sc.sim, boat).at == near {
+            home = sc.sim.land().boats.hold(boat).is_none();
+            if home {
+                break;
+            }
+        }
+    }
+    assert!(home, "home with the boat, drawn up free");
+    let minutes = ferry_year(&sc.sim, a).across_minutes - before.across_minutes;
+    assert!(minutes >= 20.0 * 60.0, "{minutes} minutes across counted");
+    let told = sc.sim.people().traffic.long_waits.iter().any(|w| {
+        w.person == first
+            && w.time == since
+            && matches!(w.facility, civ_agents::traffic::Facility::Bank(_))
+    });
+    assert!(told, "told as a wait at the bank");
+}
+
+/// Scene T2 (the ferry brief §7.6.5, §7.7.3): the boat of a holder stranded across ages away at
+/// a midnight: the hold ends with it and they are left across; when the water falls nothing
+/// brings them home, since no walk does.
+#[test]
+fn a_holder_whose_boat_is_gone_while_across_is_left_there() {
+    let mut sc = scene();
+    let (first, boat, a) = (sc.first, sc.boat, sc.a);
+    working_across(&mut sc, 240);
+    let draft = set_draft(&mut sc.sim, 50.0);
+    sc.sim
+        .with_ctx_for_tests(|pop, ctx| pop.decide_now_for_tests(ctx, first));
+    assert!(
+        sc.sim
+            .people()
+            .person(first)
+            .expect("them")
+            .across
+            .is_some()
+    );
+    let land = sc.sim.land_mut_for_tests();
+    land.boats
+        .list
+        .iter_mut()
+        .find(|b| b.id == boat)
+        .expect("the boat")
+        .wear = 0.9999;
+    land.boats.changed();
+    let day = sc.sim.now().day_index();
+    while sc.sim.now().day_index() == day {
+        sc.sim.advance_minutes(10).expect("advances");
+    }
+    assert!(
+        sc.sim.land().boats.list.iter().all(|b| b.id != boat),
+        "worn out"
+    );
+    assert!(sc.sim.land().boats.hold(boat).is_none());
+    set_draft(&mut sc.sim, draft);
+    for _ in 0..24 * 6 {
+        sc.sim.advance_minutes(10).expect("advances");
+        let p = sc.sim.people().person(first).expect("the member");
+        assert!(p.across.is_some(), "left across");
+        assert!(!p.trip.as_ref().is_some_and(|t| t.afloat), "never afloat");
+        assert!(!walks_home(&sc.sim, first, a), "no walk home");
+    }
+}
+
+/// Scene R5 (the ferry brief §7.11): where no walk goes round, the far bank is reached only by
+/// the boat, and with the boat gone, not at all.
+#[test]
+fn the_far_bank_is_reached_only_by_the_boat_and_without_it_not_at_all() {
+    let mut sc = scene();
+    let hearth = hearth_of(&sc.sim, sc.a);
+    let cells = far_cells(&sc.sim, sc.far, hearth, 400.0, 5);
+    assert!(!cells.is_empty());
+    let home = cell_of(&sc.sim, hearth);
+    assert!(
+        cells
+            .iter()
+            .all(|&c| walk_route(&sc.sim, home, c).is_none())
+    );
+    let (.., times) = field_for(&mut sc.sim, sc.first, &cells).expect("the field with it");
+    assert!(times.iter().any(Option::is_some), "reached by the boat");
+    let boat = sc.boat;
+    let land = sc.sim.land_mut_for_tests();
+    land.boats.list.retain(|b| b.id != boat);
+    land.boats.changed();
+    assert_eq!(field_for(&mut sc.sim, sc.first, &cells), None);
+}
+
+/// Scene S5's stay (the ferry brief §7.8): a save whose person has been across the water since
+/// after it was made is refused; one with a stay begun before it loads with the stay.
+#[test]
+fn a_save_with_a_stay_across_begun_after_it_was_made_is_refused() {
+    let mut sc = scene();
+    let first = sc.first;
+    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("temp dir");
+    let saves =
+        commons_persist::SaveDir::create(dir.path(), civ_schema::SAVE_EXTENSION).expect("dir");
+    let stay = |sim: &mut Sim, since: civ_core::SimTime| {
+        sim.people_mut_for_tests()
+            .people
+            .iter_mut()
+            .map(|(_, p)| p)
+            .find(|p| p.id == first)
+            .expect("alive")
+            .across = Some((since, civ_agents::AcrossCause::Night));
+        let saved =
+            persist::save(sim, &saves, commons_persist::SaveKind::Manual, "stay").expect("saves");
+        persist::load(&saved.path, content())
+    };
+    let now = sc.sim.now();
+    let loaded = stay(&mut sc.sim, now.plus_minutes(-60)).expect("a stay begun before loads");
+    assert_eq!(
+        loaded.people().person(first).expect("them").across,
+        Some((now.plus_minutes(-60), civ_agents::AcrossCause::Night))
+    );
+    let refused = stay(&mut sc.sim, now.plus_minutes(60));
+    assert!(refused.is_err(), "a stay begun after the save is refused");
 }

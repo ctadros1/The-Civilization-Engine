@@ -250,6 +250,6 @@ fn direction(ctx: &Ctx, ahead: &Ahead) -> u8 {
                 u8::from(cross < 0.0)
             }),
         // No walker takes turns at a narrows: carts do (see the boating module).
-        Facility::Narrows(_) => 0,
+        Facility::Narrows(_) | Facility::Bank(_) => 0,
     }
 }

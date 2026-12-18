@@ -219,6 +219,65 @@ pub struct WorldRun {
     /// Crossings wanted at the end, across water no walk crosses (the ferry brief, stage 1):
     /// reported, never graded.
     pub wanted: WantedSeen,
+    /// Ferrying one's own across over the run (the ferry brief §7.12): reported, never graded.
+    pub ferry: FerrySeen,
+}
+
+/// What a world's households did with their own boats across the water over its run (the ferry
+/// brief §7.12, stage 2): reported, never graded.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct FerrySeen {
+    /// Boats made and standing at the end.
+    pub boats: u32,
+    /// Crossings made, each way one; options left out for a boat another member held; crossings
+    /// found impossible on arrival; crossings found closed on a holder across.
+    pub crossings: u32,
+    pub held_dropped: u32,
+    pub no_boat: u32,
+    pub closed_on_holder: u32,
+    /// Person-days across of stays ended, and people across at the end.
+    pub days_across: f64,
+    pub across_now: u32,
+}
+
+impl FerrySeen {
+    /// What world `sim` lived.
+    pub fn of(sim: &Sim) -> FerrySeen {
+        let pop = sim.people();
+        let mut out = FerrySeen {
+            boats: sim.land().boats.list.iter().filter(|b| b.made()).count() as u32,
+            ..FerrySeen::default()
+        };
+        for y in pop.travel.years.values() {
+            out.crossings += y.ferry.crossings;
+            out.held_dropped += y.ferry.held_dropped;
+            out.no_boat += y.ferry.no_boat;
+            out.closed_on_holder += y.ferry.closed_on_holder;
+            out.days_across += y.ferry.across_minutes / 1440.0;
+        }
+        out.across_now = pop
+            .people
+            .iter()
+            .filter(|(_, p)| p.across.is_some())
+            .count() as u32;
+        out
+    }
+
+    /// In words, for the row.
+    pub fn words(&self) -> String {
+        format!(
+            "{} boats, {} crossings, {} options left out for a boat another member held, {} \
+             crossings found no boat, {} closed on a holder across, {:.1} person-days across \
+             ended, {} across now",
+            self.boats,
+            self.crossings,
+            self.held_dropped,
+            self.no_boat,
+            self.closed_on_holder,
+            self.days_across,
+            self.across_now
+        )
+    }
 }
 
 /// What a world's households held of crossings wanted at its end (the ferry brief, stage 1,
@@ -2360,6 +2419,7 @@ fn live(sim: &mut Sim, options: DashboardOptions, saves: Option<&Path>, world: &
     world.moves = run.moves;
     world.giving_up = GivingUpSeen::of(sim);
     world.wanted = WantedSeen::of(sim);
+    world.ferry = FerrySeen::of(sim);
     world.vitals = VitalsSeen::of(sim, start);
     world.contacts = sim
         .people()
@@ -2442,6 +2502,7 @@ pub fn grade(worlds: &[WorldRun], years: u32) -> Vec<Row> {
         land(worlds),
         margins(worlds),
         cut_off(worlds),
+        ferrying(worlds),
         hearths(worlds),
         ovens(worlds),
     ]
@@ -2462,6 +2523,29 @@ fn cut_off(worlds: &[WorldRun]) -> Row {
     let parts: Vec<String> = worlds
         .iter()
         .map(|w| format!("world {}: {}", w.seed, w.wanted.words()))
+        .collect();
+    let text = if parts.is_empty() {
+        "no world was lived".to_owned()
+    } else {
+        format!("reported, not graded: {}", parts.join("; "))
+    };
+    row.graded(Grade::Gray, text)
+}
+
+/// Ferrying one's own across, each world (the ferry brief §7.12, stage 2): households' own boats,
+/// their crossings, the options a held boat left out, the crossings found impossible or closed on
+/// a holder, and the stays across. Reported, never graded.
+fn ferrying(worlds: &[WorldRun]) -> Row {
+    let row = Row::new(
+        "Ferrying",
+        "households' own boats across the water: crossings, options left out for a held boat, \
+         crossings found no boat or closed on a holder, person-days across",
+        "reported",
+    )
+    .source("docs/briefs/ferry.md §7.12; ADR-0029 §5");
+    let parts: Vec<String> = worlds
+        .iter()
+        .map(|w| format!("world {}: {}", w.seed, w.ferry.words()))
         .collect();
     let text = if parts.is_empty() {
         "no world was lived".to_owned()
@@ -4609,6 +4693,7 @@ mod tests {
             "Harvest margins",
             "Vital rates",
             "Cut off by water",
+            "Ferrying",
             "Hearths lit for meals",
             "Ovens and the keep",
         ] {
@@ -4632,10 +4717,10 @@ mod tests {
         };
         // Only population and the accounts are graded, both worlds keep their bands and no
         // settlement's accounts failed: a pass, but no grey row counts as one (the Cut off by
-        // water, Hearths lit for meals and Ovens and the keep rows, reported and never graded,
-        // the twenty-second to the twenty-fourth).
+        // water, Ferrying, Hearths lit for meals and Ovens and the keep rows, reported and never
+        // graded, the twenty-second to the twenty-fifth).
         assert!(dashboard.passed());
-        assert_eq!(dashboard.summary(), "2 passed, 24 not yet applicable");
+        assert_eq!(dashboard.summary(), "2 passed, 25 not yet applicable");
     }
 
     #[test]
@@ -4661,6 +4746,37 @@ mod tests {
             row.text
         );
         assert!(row.text.contains("world 2: none held"), "{}", row.text);
+    }
+
+    #[test]
+    fn the_ferrying_row_reports_crossings_and_stays_across_and_grades_nothing() {
+        let mut a = world(1, &[40]);
+        a.ferry = FerrySeen {
+            boats: 2,
+            crossings: 14,
+            held_dropped: 3,
+            no_boat: 1,
+            closed_on_holder: 2,
+            days_across: 1.5,
+            across_now: 1,
+        };
+        let b = world(2, &[40]);
+        let row = ferrying(&[a, b]);
+        assert_eq!(row.grade, Grade::Gray);
+        assert!(
+            row.text.contains(
+                "world 1: 2 boats, 14 crossings, 3 options left out for a boat another member \
+                 held, 1 crossings found no boat, 2 closed on a holder across, 1.5 person-days \
+                 across ended, 1 across now"
+            ),
+            "{}",
+            row.text
+        );
+        assert!(
+            row.text.contains("world 2: 0 boats, 0 crossings"),
+            "{}",
+            row.text
+        );
     }
 
     #[test]

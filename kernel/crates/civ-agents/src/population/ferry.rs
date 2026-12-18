@@ -15,6 +15,8 @@
 //!   then; nobody else plans with it meanwhile.
 
 use super::*;
+use crate::person::AcrossCause;
+use crate::traffic;
 use civ_land::boats::Boat;
 
 /// A crossing a household's boat could make now (the ferry brief §7.1).
@@ -557,4 +559,238 @@ impl Population {
         }
         out
     }
+
+    /// Whether a boat lying at bank `at`, to be drawn up at `back`, lies across the water from
+    /// it: the two a crossing's banks (the ferry brief §7.3).
+    pub(super) fn lies_across(ctx: &Ctx, at: u32, back: u32) -> bool {
+        at != back && Self::crossing_pair(ctx, at, back).is_some()
+    }
+
+    /// Why boat `b` cannot take `who`, who may cross in it or not (`may`), from bank `from` to
+    /// bank `to` now; None while the crossing is open (the ferry brief §7.6.3).
+    fn closed_cause(ctx: &Ctx, b: &Boat, (from, to): (u32, u32), may: bool) -> Option<AcrossCause> {
+        if !Self::light_now(ctx) {
+            return Some(AcrossCause::Night);
+        }
+        let open = Self::crossing_pair(ctx, from, to).is_some_and(|(near, far)| {
+            Self::crossing_today(ctx, b, near).is_some_and(|(f, _)| f == far)
+        });
+        if open && may {
+            None
+        } else if !ctx.nav.walkable(from as usize) || !ctx.nav.walkable(to as usize) {
+            Some(AcrossCause::Flood)
+        } else {
+            Some(AcrossCause::Water)
+        }
+    }
+
+    /// `who` stands across the water from home with their household's boat (the ferry brief
+    /// §7.2, "a person across", §7.6.2): they hold it, it lies drawn up at the far bank of the
+    /// bank it is to be drawn up at, and they are not afloat. With why it cannot take them home
+    /// now, if it cannot.
+    pub(super) fn with_boat_across(&self, ctx: &Ctx, who: PermanentId) -> Option<WithBoat> {
+        let boats = &ctx.land.boats;
+        let b = boats.list.get(boats.held_by(who)?)?;
+        let back = boats.hold(b.id)?.back;
+        let p = self.person(who)?;
+        if p.trip.as_ref().is_some_and(|t| t.afloat) || !Self::lies_across(ctx, b.at, back) {
+            return None;
+        }
+        let payload = ctx
+            .catalog
+            .vehicles
+            .get(usize::from(b.vehicle))
+            .map_or(0.0, |v| v.payload_kg);
+        let may = self.may_cross(ctx, who, payload);
+        Some(WithBoat {
+            boat: b.id,
+            at: b.at,
+            back,
+            closed: Self::closed_cause(ctx, b, (b.at, back), may),
+        })
+    }
+
+    /// The field of `who`, across the water from home, walked out from the cell they stand on
+    /// (the ferry brief §7.2, "a person across"): kept while the cell, the day and the route
+    /// revision stand; derived, never saved.
+    fn across_field(&mut self, ctx: &Ctx, who: PermanentId, pos: (f32, f32)) -> &TravelField {
+        let cell = cell_of(ctx.map, pos);
+        let key = (
+            cell,
+            ctx.land.route_revision(ctx.nav.travel_revision()),
+            ctx.now.day_index(),
+        );
+        if self.across_fields.get(&who).is_none_or(|f| f.key != key) {
+            let reach = Self::field_reach_seconds(ctx.catalog);
+            let wear = &ctx.land.wear;
+            let field = ctx
+                .nav
+                .travel_field(&ctx.map.elevation, cell, reach, &|c| wear.factor(c));
+            self.across_fields.insert(who, AcrossField { key, field });
+        }
+        &self.across_fields[&who].field
+    }
+
+    /// The way home first (the ferry brief §7.2, §7.6.2): the options `h`, across the water with
+    /// their household's boat and its crossing open (`a`), weighed are laid through the boat.
+    /// Each walk to a place their own field across does not reach but the home field
+    /// (`field_key`) does goes to the boat, crosses, and walks on; a plan that would cross again,
+    /// or go by water, wheels or rail, or walk where neither field reaches, is left out.
+    pub(super) fn lay_way_home(
+        &mut self,
+        ctx: &Ctx,
+        h: Handle<Person>,
+        field_key: PermanentId,
+        a: WithBoat,
+        cands: &mut Vec<decide::Candidate>,
+        excluded: &mut Vec<(u16, Reason)>,
+    ) {
+        let Some((who, pos)) = self.people.get(h).map(|p| (p.id, p.pos)) else {
+            return;
+        };
+        self.across_field(ctx, who, pos);
+        let (Some(home), Some(across)) = (self.homes.get(&field_key), self.across_fields.get(&who))
+        else {
+            return;
+        };
+        let boat_at = ctx.land.rivers.centre(a.at);
+        let mut i = 0;
+        while i < cands.len() {
+            let mut crossed = false;
+            let mut out = Vec::with_capacity(cands[i].steps.len() + 2);
+            let laid = cands[i].steps.iter().all(|&s| match s {
+                Step::Walk { to } => {
+                    let c = cell_of(ctx.map, to);
+                    let near = home.reach.seconds_to(c).is_some();
+                    if !crossed && across.field.seconds_to(c).is_some() {
+                        out.push(s);
+                        true
+                    } else if near {
+                        if !crossed {
+                            out.extend([Step::Walk { to: boat_at }, Step::Cross { to: a.back }]);
+                            crossed = true;
+                        }
+                        out.push(s);
+                        true
+                    } else {
+                        false
+                    }
+                }
+                Step::Paddle { .. }
+                | Step::Haul { .. }
+                | Step::Ride { .. }
+                | Step::Cross { .. } => false,
+                _ => {
+                    out.push(s);
+                    true
+                }
+            });
+            if laid {
+                cands[i].steps = out;
+                i += 1;
+            } else {
+                let def = cands.remove(i).scored.def;
+                excluded.push((def, Reason::Unreachable));
+            }
+        }
+    }
+
+    /// The start or end of a stay across the water for `h` (the ferry brief §7.7.1, §7.7.5), as
+    /// a decision finds them: cut off from home (`cut_off`), and with their household's boat
+    /// across and why it cannot take them (`with`). A stay begins where they are cut off with
+    /// the boat closed to them; one begun (by that, or the boat gone) ends at the first decision
+    /// that finds a way home open, its minutes counted and, if long, told as a wait at the bank.
+    pub(super) fn note_across(
+        &mut self,
+        ctx: &Ctx,
+        h: Handle<Person>,
+        cut_off: bool,
+        with: Option<WithBoat>,
+    ) {
+        let Some(p) = self.people.get(h) else {
+            return;
+        };
+        let (who, household, pos, across) = (p.id, p.household, p.pos, p.across);
+        match (across, cut_off) {
+            (None, true) => {
+                if let Some(cause) = with.and_then(|a| a.closed) {
+                    if let Some(p) = self.people.get_mut(h) {
+                        p.across = Some((ctx.now, cause));
+                    }
+                    self.count_ferry(ctx, h, |y| y.closed_on_holder += 1);
+                }
+            }
+            (Some((since, _)), false) => {
+                if let Some(p) = self.people.get_mut(h) {
+                    p.across = None;
+                }
+                let minutes = (ctx.now.minutes() - since.minutes()).max(0) as f64;
+                self.count_ferry(ctx, h, |y| y.across_minutes += minutes);
+                if minutes >= f64::from(traffic::LONG_WAIT_MIN) {
+                    let settlement = self.household(household).and_then(|x| x.settlement);
+                    self.traffic.long_wait(traffic::LongWait {
+                        id: 0,
+                        person: who,
+                        household,
+                        settlement,
+                        facility: traffic::Facility::Bank(cell_of(ctx.map, pos) as u32),
+                        at: pos,
+                        time: since,
+                        minutes: minutes as f32,
+                        ahead: 0,
+                    });
+                }
+            }
+            _ => {}
+        }
+        if with.is_none() {
+            self.across_fields.remove(&who);
+        }
+    }
+
+    /// The holders whose boats were gone at a midnight while it lay across the water from where
+    /// it was to be drawn up (`gone`: holder and the bank the boat lay at), and who stand there
+    /// still: each begins a stay across, the boat gone (the ferry brief §7.6.5).
+    pub fn left_across(&mut self, ctx: &Ctx, gone: &[PermanentId]) {
+        for &who in gone {
+            let Some(&h) = self.index.get(&who) else {
+                continue;
+            };
+            if let Some(p) = self.people.get_mut(h)
+                && p.across.is_none()
+            {
+                p.across = Some((ctx.now, AcrossCause::BoatGone));
+            }
+        }
+    }
+
+    /// Whether `who` holds a boat lying across the water from where it is to be drawn up: they
+    /// are across with it, or afloat on their way back in it (the ferry brief §7.7.6).
+    pub(super) fn holds_boat_across(ctx: &Ctx, who: PermanentId) -> bool {
+        let boats = &ctx.land.boats;
+        boats
+            .held_by(who)
+            .and_then(|i| boats.list.get(i))
+            .and_then(|b| Some((b.at, boats.hold(b.id)?.back)))
+            .is_some_and(|(at, back)| Self::lies_across(ctx, at, back))
+    }
+}
+
+/// A person across the water with their household's boat (the ferry brief §7.6.2).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct WithBoat {
+    pub boat: PermanentId,
+    /// The bank it lies at, on their side, and the bank it is to be drawn up at, home's.
+    pub at: u32,
+    pub back: u32,
+    /// Why it cannot take them home now; None while its crossing is open.
+    pub closed: Option<AcrossCause>,
+}
+
+/// A person-across field (the ferry brief §7.2): derived, never saved.
+#[derive(Debug)]
+pub(super) struct AcrossField {
+    /// What it was walked from: the cell, the route revision and the day.
+    key: (usize, u64, i64),
+    field: TravelField,
 }

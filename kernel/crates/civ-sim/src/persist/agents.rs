@@ -1523,6 +1523,15 @@ pub(super) fn decode<R: Read + Seek>(
             )));
         }
     }
+    // A stay across the water begun after the save was made is refused (the ferry brief §7.8).
+    for (_, p) in people.people.iter() {
+        if p.across.is_some_and(|(since, _)| since > now) {
+            return Err(LoadError::Malformed(format!(
+                "{} has been across the water since after the save was made",
+                p.id
+            )));
+        }
+    }
     let mut problems = land.problems(map, rules.land.habitats.len(), next_id);
     problems.extend(land.boats.problems());
     problems.extend(land.wear.problems());
@@ -5762,6 +5771,8 @@ fn encode_person<'a>(fbb: &mut FlatBufferBuilder<'a>, p: &Person) -> WIPOffset<s
             risk_seen: p.risk_seen,
             guarded: raw(p.guarded.map(|(h, _)| h)),
             guarded_at: p.guarded.map_or(0, |(_, at)| at.minutes()),
+            across_since: p.across.map_or(0, |(since, _)| since.minutes()),
+            across_cause: p.across.map_or(0, |(_, cause)| cause.code()),
         },
     )
 }
@@ -6061,6 +6072,19 @@ fn decode_people(
                 -1.0
             },
             guarded: id(p.guarded()).map(|h| (h, time(p.guarded_at()))),
+            across: match p.across_since() {
+                0 => None,
+                since => Some((
+                    time(since),
+                    civ_agents::AcrossCause::from_code(p.across_cause()).ok_or_else(|| {
+                        LoadError::Malformed(format!(
+                            "person {} is across for a cause of code {}",
+                            p.id(),
+                            p.across_cause()
+                        ))
+                    })?,
+                )),
+            },
         });
     }
     Ok((

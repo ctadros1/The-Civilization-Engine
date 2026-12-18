@@ -518,7 +518,8 @@ impl Population {
     /// `h` has just taken up an activity: where its plan uses the household's boat, they hold it
     /// from now (the ferry brief §7.5: at choosing, not at arrival), `back` the bank its last
     /// paddle draws it up at. A boat someone else holds is not theirs to take: the plan then
-    /// finds no boat on arrival, as one not where expected (§7.3). Any other hold of theirs ends.
+    /// finds no boat on arrival, as one not where expected (§7.3). Any other hold of theirs ends,
+    /// but for a boat they stand across the water with.
     pub(super) fn take_boat_hold(&mut self, ctx: &mut Ctx, h: Handle<Person>) {
         let Some(p) = self.people.get(h) else {
             return;
@@ -533,7 +534,11 @@ impl Population {
                 Some((id, back))
             });
         let held = boats.held_by(who).map(|i| boats.list[i].id);
+        // A boat they stand across the water with stays theirs whatever they take up: their way
+        // home is through it (§7.6.2).
+        let across = held.is_some_and(|_| Self::holds_boat_across(ctx, who));
         if let Some(old) = held
+            && !across
             && boat.is_none_or(|(b, _)| b != old)
         {
             ctx.land.boats.release(old);
@@ -554,19 +559,24 @@ impl Population {
     }
 
     /// Holds whose plan is over are released, the boat where it lies (the ferry brief §7.5):
-    /// one whose holder is no more, is no longer of the boat's household, or is neither afloat
-    /// nor has a paddle or crossing left in what they are doing (they gave the plan up, were parked, or went
-    /// home without it). Run after every event and midnight, so a hold is a function of what
-    /// people are doing as saved.
+    /// one whose holder is no more, is no longer of the boat's household, or is neither afloat,
+    /// nor has a paddle or crossing left in what they are doing (they gave the plan up, were
+    /// parked, or went home without it), nor stands across the water with it drawn up at the far
+    /// bank of where it is to be drawn up (§7.6.2: their way home is through it; a crossing closed
+    /// with a walk round releases it at their decision). Run after every event and midnight, so a
+    /// hold is a function of what people are doing as saved.
     pub fn keep_holds(&mut self, ctx: &mut Ctx) {
-        let boats = &ctx.land.boats;
+        let read: &Ctx = ctx;
+        let boats = &read.land.boats;
         let ended: Vec<(PermanentId, PermanentId)> = boats
             .holds()
             .filter_map(|(boat, hold)| {
-                let owner = boats.list.iter().find(|b| b.id == boat)?.owner;
+                let b = boats.list.iter().find(|b| b.id == boat)?;
+                let owner = b.owner;
                 let keeps = self.person(hold.holder).is_some_and(|p| {
                     p.household == owner
                         && (p.trip.as_ref().is_some_and(|t| t.afloat)
+                            || Self::lies_across(read, b.at, hold.back)
                             || Self::steps_left(p)
                                 .iter()
                                 .any(|s| matches!(s, Step::Paddle { .. } | Step::Cross { .. })))

@@ -430,6 +430,11 @@ table Person {
   // wait before weighing taking again (minutes).
   guarded: ulong (id: 37);
   guarded_at: long (id: 38);
+  // Since when they have stood across the water from home with no way home (minutes; 0 none),
+  // and why, as found first: 0 the water, 1 a bank flooded, 2 night, 3 the boat gone (schema 231;
+  // the ferry brief §7.7).
+  across_since: long (id: 39);
+  across_cause: ubyte (id: 40);
 }
 
 // Schema 13: what a person knows of one technique, by index into People.techniques. `known`:

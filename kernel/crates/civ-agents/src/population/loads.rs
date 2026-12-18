@@ -81,6 +81,8 @@ fn kept_in(fill: &[Vec<f64>; 3], room_all: [f64; 3], room: [f64; 3]) -> [Vec<f64
 
 /// A group of a building that gave way today, and why it was weak.
 pub(super) struct Fell {
+    /// Its group's semantic id in its building's expansion.
+    pub(super) group: u32,
     pub(super) kind: GroupKind,
     pub(super) quality: f32,
     pub(super) loss: f32,
@@ -423,6 +425,7 @@ impl Population {
             c.state = condition::worse(wear, load);
             if c.state == GroupState::Failed && g.kind != GroupKind::Covering {
                 fell.push(Fell {
+                    group: c.group,
                     kind: g.kind,
                     quality: c.quality,
                     loss: c.loss,
@@ -491,6 +494,7 @@ impl Population {
                 {
                     c.state = GroupState::Failed;
                     fell.push(Fell {
+                        group: c.group,
                         kind: GroupKind::LoftJoists,
                         quality: c.quality,
                         loss: c.loss,
@@ -652,12 +656,20 @@ impl Population {
             words.push_str(" under snow");
         }
         if let Some(f) = fell.first() {
-            match (f.quality < 0.6, f.loss >= 0.25) {
-                (true, true) => words.push_str("; they were poorly made and had rotted"),
-                (true, false) => words.push_str("; they were poorly made"),
-                (false, true) => words.push_str("; they had rotted"),
-                (false, false) => {}
-            }
+            // Char told as char, not rot: what the building's fires took since it was renewed.
+            let charred = crate::fire::charred_groups(
+                &self.fires.list,
+                goods,
+                def,
+                &ctx.land.buildings[i],
+                &e,
+                &ctx.params.fire,
+                now,
+            )
+            .into_iter()
+            .find(|&(g, _)| g == f.group)
+            .map_or(0.0, |(_, share)| share);
+            words.push_str(condition::weakness_words(f.quality, f.loss, charred));
         }
         let owner = self
             .household(household)

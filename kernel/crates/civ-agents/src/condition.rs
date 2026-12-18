@@ -554,8 +554,53 @@ pub fn room_left(b: &Building, upkeep: &Upkeep, e: &Expansion, room: [f64; 3]) -
 }
 
 /// Words for what building `b` shows, worst first: "the thatch leaks; rot at the posts' foot".
-/// Empty when nothing shows.
+/// Empty when nothing shows. Its fires are not read: [`symptoms_charred`] tells char apart.
 pub fn symptoms(b: &Building, upkeep: &Upkeep) -> String {
+    symptoms_charred(b, upkeep, &[])
+}
+
+/// Why a group that gave way was weak, in the chronicle's words ("; they were poorly made and
+/// had rotted"), from its `quality`, its `loss` and the share of that loss fire charred
+/// (`charred`, as [`crate::fire::charred_share`] reckons it; the rest is rot): poorly made below
+/// 0.6 of quality; and, once a quarter or more of its section is lost, what took it, the larger
+/// first, the smaller named too where it alone took a quarter. Empty when neither.
+pub fn weakness_words(quality: f32, loss: f32, charred: f32) -> &'static str {
+    const POOR: f32 = 0.6;
+    const LOST: f32 = 0.25;
+    let poor = quality < POOR;
+    let charred = charred.clamp(0.0, loss.max(0.0));
+    let rot = loss - charred;
+    // What took the section: (fire first, rot named, fire named).
+    let (fire_first, rotted, burnt) = if loss < LOST {
+        (false, false, false)
+    } else if charred > 0.0 && charred >= rot {
+        (true, rot >= LOST, true)
+    } else {
+        (false, true, charred >= LOST)
+    };
+    match (poor, fire_first, rotted, burnt) {
+        (false, _, false, false) => "",
+        (true, _, false, false) => "; they were poorly made",
+        (false, _, true, false) => "; they had rotted",
+        (true, _, true, false) => "; they were poorly made and had rotted",
+        (false, _, false, true) => "; a fire had charred them",
+        (true, _, false, true) => "; they were poorly made and a fire had charred them",
+        (false, true, true, true) => "; a fire had charred them and they had rotted",
+        (false, false, true, true) => "; they had rotted and a fire had charred them",
+        (true, true, true, true) => {
+            "; they were poorly made, a fire had charred them and they had rotted"
+        }
+        (true, false, true, true) => {
+            "; they were poorly made, had rotted and a fire had charred them"
+        }
+    }
+}
+
+/// Words for what building `b` shows, worst first, as [`symptoms`] gives them, telling timber
+/// charred apart from rotted: `charred` holds each group its fires have charred since it was last
+/// renewed and the share charred ([`crate::fire::charred_groups`]); a group whose loss is more
+/// char than rot shows char ("char in the roofed timber", "char on the posts").
+pub fn symptoms_charred(b: &Building, upkeep: &Upkeep, charred: &[(u32, f32)]) -> String {
     if b.state == BuildingState::Ruin {
         let what = if b.condition.iter().any(|c| {
             c.state == GroupState::Failed
@@ -583,6 +628,11 @@ pub fn symptoms(b: &Building, upkeep: &Upkeep) -> String {
         };
         // What its load alone shows: it sags, or leans.
         let loaded = c.state == GroupState::Symptom && state_at(c.loss, w) == GroupState::Sound;
+        // Its loss more char than rot: a fire's, not the weather's.
+        let burnt = charred
+            .iter()
+            .find(|&&(g, _)| g == c.group)
+            .is_some_and(|&(_, share)| share > 0.0 && share >= c.loss - share);
         let words = match (kind, c.state) {
             (_, GroupState::Sound) => continue,
             (GroupKind::LoftJoists, _) if loaded => "the loft sags",
@@ -598,6 +648,7 @@ pub fn symptoms(b: &Building, upkeep: &Upkeep) -> String {
             (GroupKind::Covering, GroupState::Failed) => "the thatch is gone",
             (GroupKind::Covering, _) => "the thatch leaks",
             (GroupKind::Posts, GroupState::Failed) => "the posts gave way",
+            (GroupKind::Posts, _) if burnt => "char on the posts",
             (GroupKind::Posts, _) => "rot at the posts' foot",
             (GroupKind::MassWall, GroupState::Failed) => "a wall gave way",
             (GroupKind::MassWall, _) => "wear at the wall's foot",
@@ -610,6 +661,7 @@ pub fn symptoms(b: &Building, upkeep: &Upkeep) -> String {
             (GroupKind::Ties, GroupState::Failed) => "a wall tie rotted through",
             (GroupKind::Ties, _) => "rot in the wall ties",
             (_, GroupState::Failed) => "timber gave way",
+            (_, _) if burnt => "char in the roofed timber",
             (_, _) => "rot in the roofed timber",
         };
         let words = match storey_of(c.group, kind, tall) {
@@ -708,6 +760,46 @@ mod tests {
             SimTime::ZERO,
         );
         (b, e)
+    }
+
+    #[test]
+    fn a_failure_is_told_by_what_took_its_section_char_or_rot() {
+        // As before for a member no fire reached.
+        assert_eq!(weakness_words(0.8, 0.1, 0.0), "");
+        assert_eq!(weakness_words(0.5, 0.1, 0.0), "; they were poorly made");
+        assert_eq!(weakness_words(0.8, 0.3, 0.0), "; they had rotted");
+        assert_eq!(
+            weakness_words(0.5, 0.3, 0.0),
+            "; they were poorly made and had rotted"
+        );
+        // Mostly charred: the fire's, not rot.
+        assert_eq!(weakness_words(0.8, 0.42, 0.42), "; a fire had charred them");
+        assert_eq!(weakness_words(0.8, 0.3, 0.15), "; a fire had charred them");
+        assert_eq!(
+            weakness_words(0.5, 0.42, 0.3),
+            "; they were poorly made and a fire had charred them"
+        );
+        // Mostly rot: told as rot, with char only where it alone took a quarter.
+        assert_eq!(weakness_words(0.8, 0.42, 0.2), "; they had rotted");
+        assert_eq!(
+            weakness_words(0.8, 0.6, 0.25),
+            "; they had rotted and a fire had charred them"
+        );
+        assert_eq!(
+            weakness_words(0.8, 0.6, 0.35),
+            "; a fire had charred them and they had rotted"
+        );
+        assert_eq!(
+            weakness_words(0.5, 0.6, 0.35),
+            "; they were poorly made, a fire had charred them and they had rotted"
+        );
+        assert_eq!(
+            weakness_words(0.5, 0.6, 0.25),
+            "; they were poorly made, had rotted and a fire had charred them"
+        );
+        // Too little lost to tell, however it was lost; char beyond the loss is the loss.
+        assert_eq!(weakness_words(0.8, 0.2, 0.2), "");
+        assert_eq!(weakness_words(0.8, 0.3, 0.9), "; a fire had charred them");
     }
 
     #[test]
@@ -905,6 +997,43 @@ mod tests {
         assert_eq!(wet.state, BuildingState::Ruin);
         assert_eq!(room_left(&wet, &u, &e, [0.0, 0.0, 3000.0]), [0.0; 3]);
         assert_eq!(worst(&wet, &u), None, "a ruin is not mended");
+    }
+
+    #[test]
+    fn timber_whose_loss_is_more_char_than_rot_shows_char() {
+        let (mut b, e) = hut();
+        let u = upkeep();
+        let (posts, rafters) = (
+            group_of(&e, GroupKind::Posts),
+            group_of(&e, GroupKind::RoofFrame),
+        );
+        for c in &mut b.condition {
+            if c.group == posts || c.group == rafters {
+                c.loss = 0.42;
+                c.state = GroupState::Symptom;
+            }
+        }
+        settle_state(&mut b);
+        let rot = symptoms(&b, &u);
+        assert!(rot.contains("rot at the posts' foot"), "{rot}");
+        assert!(rot.contains("rot in the roofed timber"), "{rot}");
+        // Read with its fires: the rafters all char, the posts half: char on the rafters, and
+        // the posts' rot as much as their char, so char.
+        let charred = [(rafters, 0.42), (posts, 0.21)];
+        let words = symptoms_charred(&b, &u, &charred);
+        assert!(words.contains("char on the posts"), "{words}");
+        assert!(words.contains("char in the roofed timber"), "{words}");
+        assert!(!words.contains("rot"), "{words}");
+        // Posts a fifth charred are more rot than char.
+        let words = symptoms_charred(&b, &u, &[(rafters, 0.42), (posts, 0.2)]);
+        assert!(words.contains("rot at the posts' foot"), "{words}");
+        assert!(words.contains("char in the roofed timber"), "{words}");
+        // The order is the wear's, worst first, whatever the cause.
+        assert_eq!(
+            words.split("; ").count(),
+            rot.split("; ").count(),
+            "{words} against {rot}"
+        );
     }
 
     #[test]

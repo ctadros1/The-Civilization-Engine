@@ -205,6 +205,7 @@ impl Population {
             if m.strength < 1.0 {
                 c.state = GroupState::Failed;
                 fell.push(Fell {
+                    group: c.group,
                     kind: g.kind,
                     quality: c.quality,
                     loss: c.loss,

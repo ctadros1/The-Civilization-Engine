@@ -2383,3 +2383,149 @@ fn a_record_kept_in_a_hut_burns_with_it() {
         "{line}"
     );
 }
+
+/// What the observer's buildings panel says building `id` shows.
+fn shows(sim: &Sim, id: PermanentId) -> String {
+    use civ_schema::{flatbuffers, wire};
+    let payload = civ_sim::frames::buildings::buildings_response(sim);
+    let response = flatbuffers::root::<wire::Response>(&payload).expect("a response");
+    response
+        .body_as_buildings()
+        .expect("buildings")
+        .buildings()
+        .expect("a list")
+        .iter()
+        .find(|i| i.id() == id.get())
+        .expect("the building")
+        .symptoms()
+        .unwrap_or_default()
+        .to_owned()
+}
+
+/// Hut `id`'s covering laid again as if new, its timber left as it is, and a storm of `times` the
+/// landscape's median on `household`'s buildings: the chronicle's words for what gave way.
+fn thatched_and_stormed(
+    sim: &mut Sim,
+    household: PermanentId,
+    id: PermanentId,
+    times: f64,
+) -> Vec<String> {
+    let before = sim.people().chronicle.len();
+    {
+        let b = sim
+            .land_mut_for_tests()
+            .buildings
+            .iter_mut()
+            .find(|b| b.id == id)
+            .expect("the hut");
+        for c in &mut b.condition {
+            if GroupKind::of_group(c.group) == Some(GroupKind::Covering) {
+                c.loss = 0.0;
+                c.state = GroupState::Sound;
+            }
+        }
+        civ_agents::condition::settle_state(b);
+    }
+    let storm = times * sim.rules().land.weather.storm_median_pa;
+    sim.with_ctx_for_tests(|pop, ctx| pop.storm_for_tests(ctx, household, storm, 0));
+    sim.people().chronicle[before..]
+        .iter()
+        .filter(|e| e.kind == ChronicleKind::BuildingFailed)
+        .map(|e| e.name.clone())
+        .collect()
+}
+
+#[test]
+fn charred_timber_is_shown_and_told_as_charred_not_rotted() {
+    // A burnt hut's posts and rafters lose section to char, not rot (ADR-0022 §5; 11-08 §2.5).
+    // The building's page said "rot in the roofed timber" and a failure under them "they had
+    // rotted": the loss is one figure, and the fire's share of it is read from the fire's record.
+    let mut sim = world(3);
+    sim.advance_minutes(6 * 60).expect("advances");
+    let (household, home) = first(&sim);
+    let id = hut(&mut sim, household, (home.0 + 40.0, home.1));
+    set_day(&mut sim, 1.0, 0.12);
+    sim.set_fire(id).expect("set alight");
+    sim.advance_minutes(41).expect("advances");
+    assert!(sim.people().fires.list[0].ended.is_some(), "burnt out");
+    let b = sim
+        .land()
+        .buildings
+        .iter()
+        .find(|b| b.id == id)
+        .expect("the hut")
+        .clone();
+    let e = civ_grammar::expand(&b.spec, &hut_def().rules).expect("expands");
+    let charred = civ_agents::fire::charred_groups(
+        &sim.people().fires.list,
+        &content().catalog.goods,
+        hut_def(),
+        &b,
+        &e,
+        &sim.rules().people.fire,
+        sim.now(),
+    );
+    // Every part of it that chars lost exactly what its fire's record says, and nothing else.
+    let mut kinds = Vec::new();
+    for c in &b.condition {
+        let kind = GroupKind::of_group(c.group).expect("a kind");
+        let share = charred
+            .iter()
+            .find(|&&(g, _)| g == c.group)
+            .map(|&(_, s)| s);
+        if civ_agents::fire::chars(kind) {
+            let share = share.expect("charred");
+            assert!(
+                (share - c.loss).abs() < 1e-5,
+                "{kind:?}: {share} against {}",
+                c.loss
+            );
+            kinds.push(kind);
+        } else {
+            assert_eq!(share, None, "{kind:?}");
+        }
+    }
+    assert!(kinds.contains(&GroupKind::Posts) && kinds.contains(&GroupKind::RoofFrame));
+    // The page shows char, not rot (the posts, thicker, have not lost enough to show).
+    let words = shows(&sim, id);
+    assert_eq!(
+        words,
+        "the thatch is gone; the daub is worn; char in the roofed timber"
+    );
+    // Thatched again on its charred rafters, a storm brings them down: told as the fire's.
+    let told = thatched_and_stormed(&mut sim, household, id, 3.0);
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(
+        told[0].ends_with("; a fire had charred them"),
+        "{}",
+        told[0]
+    );
+
+    // The same loss with no fire behind it is rot, as before, shown and told.
+    let mut sim = world(3);
+    sim.advance_minutes(6 * 60).expect("advances");
+    let (household, home) = first(&sim);
+    let id = hut(&mut sim, household, (home.0 + 40.0, home.1));
+    {
+        let fresh = sim
+            .land_mut_for_tests()
+            .buildings
+            .iter_mut()
+            .find(|x| x.id == id)
+            .expect("the hut");
+        for c in &mut fresh.condition {
+            let burnt = b.group(c.group).expect("the same design");
+            c.loss = burnt.loss;
+            c.state = burnt.state;
+        }
+        civ_agents::condition::settle_state(fresh);
+    }
+    let words = shows(&sim, id);
+    assert_eq!(
+        words,
+        "the thatch is gone; the daub is worn; rot in the roofed timber"
+    );
+    let told = thatched_and_stormed(&mut sim, household, id, 3.0);
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0].ends_with("; they had rotted"), "{}", told[0]);
+}

@@ -558,9 +558,22 @@ pub fn buildings_response(sim: &Sim) -> Vec<u8> {
             let firm_name = fbb.create_string(&firm_name);
             let upkeep_words = fbb.create_string(&upkeep(b, expansion.as_ref()));
             let style = fbb.create_string(&style_words(sim, b, def));
-            let symptoms = fbb.create_string(
-                &def.map_or_else(String::new, |d| condition::symptoms(b, &d.upkeep)),
-            );
+            // Char told apart from rot: what the building's fires took since each part was renewed.
+            let charred = match (def, expansion.as_ref()) {
+                (Some(d), Some(e)) => civ_agents::fire::charred_groups(
+                    &sim.people.fires.list,
+                    &catalog.goods,
+                    d,
+                    b,
+                    e,
+                    &sim.rules.people.fire,
+                    sim.now(),
+                ),
+                _ => Vec::new(),
+            };
+            let symptoms = fbb.create_string(&def.map_or_else(String::new, |d| {
+                condition::symptoms_charred(b, &d.upkeep, &charred)
+            }));
             let leak = def.map_or(0.0, |d| condition::leak(b, &d.upkeep)) as f32;
             let mut groups = Vec::with_capacity(b.condition.len());
             for c in &b.condition {

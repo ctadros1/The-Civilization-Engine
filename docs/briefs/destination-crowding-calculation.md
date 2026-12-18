@@ -564,7 +564,7 @@ decision of 2026-12-17"):
   covers; `settlements.rs`'s `hungry_before_a_harvest` and the reaping scene's loaded world do the
   same (`room_for_all`); `people.rs`'s failing founding brings ten days' food, not half a day's,
   because seed no longer provisions the walk out, and weighs nothing it leaves (`w_left` = 0),
-  as it is already quick to give up; four `giving_up.rs` scenes read the told slot
+  as it is already quick to give up; three `giving_up.rs` scenes read the told slot
   or the current crop year where they read one slot or a sighting 400 days old.
 - **Gates not run here:** the famine wave against the fixed outlook build, the M10 exodus and
   world 3 replays, the paired dashboard, node3 and gate100k. The bench digests of village500 and

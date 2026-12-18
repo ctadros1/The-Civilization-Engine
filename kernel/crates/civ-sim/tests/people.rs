@@ -4115,6 +4115,117 @@ fn threshing_is_offered_for_hire_only_for_sheaves_carried_home() {
     );
 }
 
+/// The threshing offer weighs the ground a household means to sow, not all it holds (§8 36,
+/// thirtieth (d); research 08-02 §6: the land held is not the land sown; 08-10 §1.3: hands are
+/// hired for the work the household's own calendar cannot cover). In the window's last week a
+/// household has sown all the ground its plan holds, its seed in the ground, and has ten
+/// kilograms of sheaves at home, an hour's threshing, with ground besides that it holds and
+/// rests: no threshing is offered, as it is not when it holds only the ground it sowed. Sheaves
+/// beyond its hands still bring the offer. Before, the ground it rests was counted as sowing
+/// waiting behind the sheaves, and the hour's threshing was offered for hire.
+#[test]
+fn ground_held_and_rested_does_not_make_a_household_hire_threshers() {
+    let (mut sim, employer, fields) = sheaves_in_the_window();
+    let rules = sim.rules().clone();
+    let ci = rules.people.farm.crop;
+    let crop = rules.catalog.crops[ci].clone();
+    let day = sim.now().day_index();
+    assert!(crop.can_sow(day), "the sowing window is open");
+    let mut ids = fields.clone();
+    ids.sort_unstable();
+    let sheaves_field = ids[0];
+    let protected = |sim: &mut Sim| {
+        sim.with_ctx_for_tests(|p, c| p.protected_seed_for_tests(c, employer))
+            .map_or(0.0, |(_, kg)| kg)
+    };
+    let threshing = |sim: &mut Sim| {
+        sim.people_mut_for_tests().forget_views();
+        sim.with_ctx_for_tests(|pop, ctx| pop.field_hire_for_tests(ctx, employer))
+            .filter(|(task, _, _)| *task == civ_land::FieldTask::Thresh)
+    };
+    let set_sheaves = |sim: &mut Sim, kg: f32| {
+        let now = sim.now();
+        for f in sim.land_mut_for_tests().fields.iter_mut() {
+            if f.id == sheaves_field {
+                f.stage = civ_land::FieldStage::Reaped;
+                f.stage_since = now;
+                f.work_h = 0.0;
+                (f.sheaves_kg, f.home_kg) = (0.0, kg);
+            }
+        }
+    };
+    // Its other fields sown, and more of the crop's fields made its own and sown until its plan
+    // holds no ground still to sow (the seed it keeps for its plan is none).
+    let mut others: Vec<PermanentId> = sim
+        .land()
+        .fields
+        .iter()
+        .filter(|f| f.household != employer && usize::from(f.crop) == ci)
+        .map(|f| f.id)
+        .collect();
+    others.sort_unstable();
+    let mut others = others.into_iter();
+    let sow = |sim: &mut Sim, id: PermanentId| {
+        for f in sim.land_mut_for_tests().fields.iter_mut() {
+            if f.id == id {
+                f.household = employer;
+                f.holder = civ_land::Party::Household(employer);
+                f.stage = civ_land::FieldStage::Sown;
+                f.sown_day = day;
+                f.work_h = 0.0;
+                (f.sheaves_kg, f.home_kg) = (0.0, 0.0);
+            }
+        }
+    };
+    for &id in &ids[1..] {
+        sow(&mut sim, id);
+    }
+    set_sheaves(&mut sim, 10.0);
+    while protected(&mut sim) > 1e-6 {
+        let id = others.next().expect("fields enough to sow its plan");
+        sow(&mut sim, id);
+    }
+    // Its seed is in the ground.
+    for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+        if x.id == employer {
+            x.stores[crop.seed_good] = 0.0;
+        }
+    }
+    // Holding only the ground it sowed, its hands thresh the hour's sheaves themselves.
+    assert!(
+        threshing(&mut sim).is_none(),
+        "no threshing offered with only the ground it sowed"
+    );
+    // Three fields more that it holds and rests, ground cropped before and lying fallow.
+    let rested: Vec<PermanentId> = others.by_ref().take(3).collect();
+    assert_eq!(rested.len(), 3, "fields enough to rest");
+    for f in sim.land_mut_for_tests().fields.iter_mut() {
+        if rested.contains(&f.id) {
+            f.household = employer;
+            f.holder = civ_land::Party::Household(employer);
+            f.stage = civ_land::FieldStage::Fallow;
+            f.broken = true;
+            f.work_h = 0.0;
+            (f.sheaves_kg, f.home_kg) = (0.0, 0.0);
+        }
+    }
+    assert!(
+        protected(&mut sim) <= 1e-6,
+        "the ground it rests is not in its plan"
+    );
+    assert!(
+        threshing(&mut sim).is_none(),
+        "the ground it rests makes it no shorter of hands for an hour's threshing"
+    );
+    // Sheaves beyond its hands over the window's days left are still offered, all of them.
+    set_sheaves(&mut sim, 40_000.0);
+    let (_, hours, _) = threshing(&mut sim).expect("it offers threshing it cannot do in time");
+    assert!(
+        hours > 0.5 && hours <= 40_000.0 * crop.thresh_h_per_kg + 1e-6,
+        "{hours} hours offered"
+    );
+}
+
 /// The seed a household never eats is its plan's, not the seed for all the ground it holds
 /// (brief `protected-seed`; research 08-02, planning behaviour: a *minimum viable* reserve, and
 /// §6: the land held is not the land sown): ground it holds and rests raises it not at all, and

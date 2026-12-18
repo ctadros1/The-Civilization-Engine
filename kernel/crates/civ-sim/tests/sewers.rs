@@ -2414,3 +2414,135 @@ fn a_review_that_asks_both_relining_and_clearing_tells_both_in_one_entry() {
     );
     saves_and_goes_on_alike(&mut sim, DAY);
 }
+
+/// Person `who` set to tending field `field` as their own household's work, a four-hour work step
+/// under way: as a decision would leave them, set by hand (the derived lists let go so they see
+/// it).
+fn tending(sim: &mut Sim, who: PermanentId, field: PermanentId) {
+    let now = sim.now();
+    let def = sim
+        .rules()
+        .catalog
+        .activities
+        .iter()
+        .position(|a| {
+            a.behavior == civ_agents::Behavior::Farm && a.task == Some(civ_land::FieldTask::Tend)
+        })
+        .expect("tending a field is an activity") as u16;
+    let pop = sim.people_mut_for_tests();
+    for (_, p) in pop.people.iter_mut() {
+        if p.id == who {
+            p.act.def = def;
+            p.act.target = civ_agents::person::Target::Field(field);
+            p.act.steps = vec![civ_agents::person::Step::Work { minutes: 240 }];
+            p.act.step = 0;
+            p.act.started = now;
+            p.act.step_started = now;
+            p.act.agreed = None;
+        }
+    }
+    pop.forget_derived();
+}
+
+/// The sewage-farm brief's D6 probe (report only): an outbreak brought upstream by the observer's
+/// plague tool reaches a sewage farm through its sewer, and the farm household's own worker tending
+/// the loaded field is reckoned a would-be dose at every value of the sweep, in proportion to it
+/// until an hour's handled ground passes the field's area, and none of it on other fields. Nothing
+/// is dosed: the same world lived with the probe switched off keeps every section alike.
+#[test]
+fn the_sewage_farm_probe_reckons_a_workers_would_be_dose_and_changes_nothing() {
+    let (mut sim, _, homes, _, f, _) = a_sewer_with_a_field(false, 10.0, Limit::Soil);
+    let d = cholera(&sim);
+    // The outbreak brought upstream: someone of the second home, connected to the sewer.
+    let upstream = sim
+        .people()
+        .household(homes[1])
+        .and_then(|x| x.members.first().copied())
+        .expect("someone lives upstream");
+    sim.plague(upstream, CHOLERA).expect("brought");
+    let mut days = 0;
+    while sim.people().contagion.load(Node::Field(f), d) <= 0.0 {
+        assert!(days < 30, "no load reached the farm in {days} days");
+        sim.advance_minutes(DAY).expect("lives");
+        days += 1;
+    }
+    assert_eq!(sim.people().polities[0].sewers[0].farm, Some(f));
+    eprintln!(
+        "{:.1} doses on the farm {days} days after the outbreak was brought",
+        sim.people().contagion.load(Node::Field(f), d)
+    );
+    // The field sown and growing, its household's grown member set to tend it.
+    let now = sim.now();
+    for x in sim.land_mut_for_tests().fields.iter_mut() {
+        if x.id == f {
+            x.stage = FieldStage::Sown;
+            x.stage_since = now;
+            x.sown_day = now.day_index();
+            x.tended_h = 0.0;
+        }
+    }
+    let worker = sim
+        .people()
+        .household(homes[0])
+        .and_then(|x| {
+            x.members.iter().copied().find(|&m| {
+                sim.people()
+                    .person(m)
+                    .is_some_and(|p| p.age_years(now) >= 18.0)
+            })
+        })
+        .expect("a grown member of the farm's household");
+    // The same world, its probe switched off: a save loaded, alike in every section.
+    let mut off = {
+        let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("temp dir");
+        let saves =
+            commons_persist::SaveDir::create(dir.path(), civ_schema::SAVE_EXTENSION).expect("dir");
+        let saved = persist::save(&mut sim, &saves, commons_persist::SaveKind::Manual, "probe")
+            .expect("saves");
+        persist::load(&saved.path, content()).expect("loads")
+    };
+    off.people_mut_for_tests().handled_probe.off = true;
+    sim.people_mut_for_tests().handled_probe = Default::default();
+    for s in [&mut sim, &mut off] {
+        tending(s, worker, f);
+        s.advance_minutes(DAY).expect("lives");
+    }
+    let (a, b) = (
+        persist::encode_sections(&sim),
+        persist::encode_sections(&off),
+    );
+    assert_eq!(a.len(), b.len());
+    for (x, y) in a.iter().zip(&b) {
+        assert!(x.bytes == y.bytes, "section `{}` differs", x.tag);
+    }
+    // The probe on: the worker's steps on the farm reckoned, and every value of the sweep gives a
+    // dose; off: nothing.
+    let p = sim.people().handled_probe.clone();
+    let words = probe_words(&p);
+    eprintln!("{words}");
+    assert!(p.loaded_steps[1][0] > 0, "{words}");
+    assert!(p.workers[1].contains(&worker), "{words}");
+    let dose = p.dose[1][0];
+    assert!(dose.iter().all(|&x| x > 0.0), "{words}");
+    // A 10 m field is 100 m²: below 100 / hours m² an hour the dose is in proportion to the value.
+    assert!(
+        (dose[1] - 10.0 * dose[0]).abs() <= 1e-9 * dose[1],
+        "{dose:?}"
+    );
+    assert!(
+        (dose[2] - 10.0 * dose[1]).abs() <= 1e-9 * dose[2],
+        "{dose:?}"
+    );
+    assert!(dose[4] >= dose[3] && dose[3] >= dose[2], "{dose:?}");
+    let q = &off.people().handled_probe;
+    assert_eq!((q.steps, q.loaded_steps), (0, [[0; 2]; 2]));
+}
+
+/// The probe's tallies in a line, for the scene's log.
+fn probe_words(p: &civ_agents::population::HandledProbe) -> String {
+    format!(
+        "{} field work steps; on the farm {:?} steps, {:?} h; doses own {:?}, hired {:?}; other \
+         fields {:?} steps",
+        p.steps, p.loaded_steps[1], p.loaded_h[1], p.dose[1][0], p.dose[1][1], p.loaded_steps[0]
+    )
+}

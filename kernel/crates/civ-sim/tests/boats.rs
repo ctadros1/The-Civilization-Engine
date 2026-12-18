@@ -857,6 +857,12 @@ fn an_heir_in_another_settlement_fetches_the_boat_and_cart_it_took_by_paddling_a
     assert_ne!(land.boats.revision(), boats_rev);
     assert_ne!(land.carts.revision(), carts_rev);
     assert!(land.boats.problems().is_empty() && land.carts.problems().is_empty());
+    // The A6 counter (report only): two passed whole to the heir far off, one was left being
+    // made, and the revised rule would owe it to `c`.
+    let left = &sim.people().vehicles_left;
+    assert_eq!(left.passed_far, 2);
+    assert_eq!(left.at_passing, [1, 0, 0, 0, 0]);
+    assert_eq!(left.owed.get(&unmade), Some(&c));
     // Someone of `c` walks to each and brings it home: the boat paddled to a bank near home, the
     // cart pulled to the door, each a trip of its own.
     let fetch = sim
@@ -1000,6 +1006,11 @@ fn a_boat_or_cart_nobody_is_left_to_take_weathers_and_is_taken_up_by_a_household
         .list
         .push(vehicle(sound, cart_v, gone, door(e_home)));
     land.carts.changed();
+    // For the A6 counter (report only): the revised rule would owe the hull near `a`'s home to
+    // `b`, and the sound cart to `e`, as if each were left at a passing far off.
+    let left = &mut sim.people_mut_for_tests().vehicles_left;
+    left.owed.insert(near, b);
+    left.owed.insert(sound, e);
     let find = |sim: &Sim, id| {
         sim.land()
             .boats
@@ -1086,6 +1097,29 @@ fn a_boat_or_cart_nobody_is_left_to_take_weathers_and_is_taken_up_by_a_household
     assert!((held(&sim, e) - enough).abs() < 1e-6, "and kept its timber");
     assert_ne!(sim.land().carts.revision(), carts_rev);
     assert!(sim.land().boats.problems().is_empty() && sim.land().carts.problems().is_empty());
+    // The A6 counter: the hull was taken while `b`, whose it would be by right, lived, counted as
+    // tied where someone of `a` holds a tie to someone of `b`; the cart by `e` itself.
+    let (pop, now) = (sim.people(), sim.now().day_index());
+    let tied = pop.household(a).expect("a").members.iter().any(|&m| {
+        pop.household(b)
+            .expect("b")
+            .members
+            .iter()
+            .any(|&o| pop.ties.of(m).iter().any(|t| t.to == o))
+    });
+    let left = &pop.vehicles_left;
+    assert!(left.taken_up >= 2, "{left:?} on day {now}");
+    assert_eq!(
+        (
+            left.taken_up_left,
+            left.against_right,
+            left.against_right_tied,
+            left.by_right
+        ),
+        (2, 1, u32::from(tied), 1),
+        "{left:?}"
+    );
+    assert!(left.owed.is_empty(), "both forgotten once taken up");
     // The far hull nobody takes is gone once a dugout's life is spent.
     let i = sim
         .land()

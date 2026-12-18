@@ -286,9 +286,10 @@ impl Population {
 
     /// The households household `household` knows to be going to a settlement (the
     /// destination-crowding calculation §2.4): the Going claims its members hold, not its own,
-    /// and the households of its members' kin and ties that chose a move tonight (as
-    /// `draws_toward(pending)` counts them), each once.
-    fn going_known(&self, ctx: &Ctx, household: PermanentId) -> Vec<Going> {
+    /// and, on the second look (`pending`), the households of its members' kin and ties that
+    /// chose a move tonight, as `draws_toward(pending)` counts them for support, each once. On
+    /// the first look it knows nothing of tonight's choices, for crowding as for support.
+    fn going_known(&self, ctx: &Ctx, household: PermanentId, pending: bool) -> Vec<Going> {
         let Some(x) = self.household(household) else {
             return Vec::new();
         };
@@ -320,7 +321,10 @@ impl Population {
                 });
             }
         }
-        // Kin and ties whose households chose a move tonight.
+        // Kin and ties whose households chose a move tonight, known on the second look.
+        if !pending {
+            return out;
+        }
         let mut tonight: Vec<PermanentId> = Vec::new();
         for &m in &x.members {
             let ties = self.ties.of(m).iter().map(|t| t.to);
@@ -553,7 +557,7 @@ impl Population {
         };
         let weighing = places.iter().filter(|k| lived_in(k.settlement)).count();
         let going = if weighing > 0 {
-            self.going_known(ctx, household)
+            self.going_known(ctx, household, pass > 0)
         } else {
             Vec::new()
         };

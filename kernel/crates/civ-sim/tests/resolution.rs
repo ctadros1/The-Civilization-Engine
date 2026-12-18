@@ -1303,3 +1303,140 @@ fn a_household_resolved_member_walks_home_from_the_hearth_for_the_night() {
         "the walks home are walking"
     );
 }
+
+#[test]
+fn a_household_resolved_block_whose_field_is_weeded_goes_on_to_the_households_next_field() {
+    // Held candidate (plan §9, "The household day's field block goes on to the next field";
+    // ADR-0032 §2 as built 2026-12-05 hands the minutes of a block whose field's task is done to
+    // the part's next block, else to rest at home). A Detailed member who finishes a field
+    // decides again and goes on to the household's next field. The household has two sown fields
+    // to weed: one with a quarter of an hour left, the more worth an hour, which its members'
+    // weeding blocks are weighed onto at the day's start, and one beside it with all its weeding
+    // left. In this world one member weeds the first field in the morning, and their afternoon's
+    // weeding block, weighed at midday onto the first field too, finds it weeded: as built, its
+    // hours went to rest at home, and the second field was weeded only by those weighed after the
+    // first was done; now the block goes on to the second field.
+    let mut sim = two_settlements();
+    let s = second(&sim);
+    let first = sim.land().settlements[0].id;
+    let rules = sim.rules().clone();
+    let crop_i = rules.people.farm.crop;
+    sim.set_household_resolved([first, s]);
+    sim.advance_to_midnight().expect("advances");
+    let now = sim.now();
+    let pop = sim.people();
+    let (household, near) = pop
+        .households
+        .iter()
+        .map(|(_, x)| x)
+        .filter(|x| x.settlement == Some(s))
+        .filter(|x| {
+            x.members
+                .iter()
+                .filter_map(|m| pop.person(*m))
+                .any(|p| p.age_years(now) >= 16.0)
+        })
+        .find_map(|x| {
+            sim.land()
+                .fields
+                .iter()
+                .find(|f| f.household == x.id && usize::from(f.crop) == crop_i)
+                .map(|f| (x.id, f.id))
+        })
+        .expect("a household with a field and a grown member");
+    let members = pop.household(household).expect("lives").members.clone();
+    // The second field: the first's ground again, beside it to the east.
+    let far = sim.allocate_id_for_tests();
+    let mut second_field = sim
+        .land()
+        .fields
+        .iter()
+        .find(|f| f.id == near)
+        .expect("the field")
+        .clone();
+    second_field.id = far;
+    second_field.rect.x += second_field.rect.w;
+    sim.land_mut_for_tests().fields.push(second_field);
+    // Every field sown today, so none is ripe in the day, and weeded, but the household's two:
+    // the first with a quarter of an hour of weeding left, the second with all of it.
+    let left_h = 0.25;
+    let day = sim.now().day_index() + 1;
+    let crops = rules.catalog.crops.clone();
+    for f in sim.land_mut_for_tests().fields.iter_mut() {
+        let Some(c) = crops.get(usize::from(f.crop)) else {
+            continue;
+        };
+        let weeding = c.tend_h_per_ha * f.area_ha();
+        f.stage = civ_land::FieldStage::Sown;
+        f.broken = true;
+        f.sown_day = day;
+        f.work_h = 0.0;
+        f.tended_h = if f.id == near {
+            weeding - left_h
+        } else if f.id == far {
+            0.0
+        } else {
+            weeding
+        } as f32;
+    }
+    let place = |id: PermanentId| {
+        sim.land()
+            .fields
+            .iter()
+            .find(|f| f.id == id)
+            .expect("the field")
+            .rect
+            .centre_m()
+    };
+    let (near_at, far_at) = (place(near), place(far));
+    // The next midnight lives the day.
+    sim.advance_to_midnight().expect("advances");
+    let weeded = |id: PermanentId| {
+        sim.land()
+            .fields
+            .iter()
+            .find(|f| f.id == id)
+            .and_then(|f| f.task(&crops[usize::from(f.crop)], day))
+            .is_none()
+    };
+    assert!(weeded(near), "the premise: the first field is weeded");
+    let tend_defs: Vec<u16> = rules
+        .catalog
+        .activities
+        .iter()
+        .enumerate()
+        .filter(|(_, a)| a.task == Some(civ_land::FieldTask::Tend))
+        .map(|(i, _)| i as u16)
+        .collect();
+    let weeding = |b: &civ_agents::population::DayBlock, at: (f32, f32)| {
+        tend_defs.contains(&b.def) && b.at == at
+    };
+    let days: Vec<(PermanentId, Vec<civ_agents::population::DayBlock>)> =
+        members.iter().map(|&m| (m, blocks_of(&sim, m))).collect();
+    assert!(
+        days.iter()
+            .any(|(_, blocks)| blocks.iter().any(|b| weeding(b, near_at))),
+        "the premise: a member is shown weeding the first field"
+    );
+    // Whoever weeded the first field goes on to the second later in the day.
+    let went_on = days.iter().any(|(_, blocks)| {
+        blocks
+            .iter()
+            .position(|b| weeding(b, near_at))
+            .is_some_and(|i| blocks[i + 1..].iter().any(|b| weeding(b, far_at)))
+    });
+    assert!(
+        went_on,
+        "the block that weeded the first field went on to the second: {:?}",
+        days.iter()
+            .map(|(m, blocks)| (
+                m.get(),
+                blocks
+                    .iter()
+                    .filter(|b| !b.asleep)
+                    .map(|b| (b.from, b.until, b.def, b.at))
+                    .collect::<Vec<_>>()
+            ))
+            .collect::<Vec<_>>()
+    );
+}

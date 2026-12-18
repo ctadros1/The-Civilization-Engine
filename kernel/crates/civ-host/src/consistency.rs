@@ -30,6 +30,7 @@ use commons_persist::{SaveDir, SaveKind};
 use serde::Serialize;
 
 use crate::smoke::LongRun;
+use crate::spreads::{self, spread};
 
 /// The fixture worlds, by preset and seed: two landscapes.
 pub const FIXTURES: [(&str, u64); 2] = [
@@ -179,6 +180,20 @@ pub struct Comparison {
     /// The tolerance the Detailed spread would set ([`CALIBRATION_SIGMAS`] standard errors of a
     /// difference of means of [`RUNS`] runs each), as a share of the Detailed mean.
     pub calibrated: f64,
+    /// Welch's t of the difference: the difference of the means over the standard error both
+    /// modes' spreads and run counts give (none when calibrating, when either mode has fewer than
+    /// two runs to give a spread, or when neither varies). Read, not graded.
+    pub t: Option<f64>,
+    /// The least difference, as a share of the Detailed mean, that [`CALIBRATION_SIGMAS`] of
+    /// those standard errors would tell from none: what the runs can detect (none when calibrating
+    /// or when either mode has fewer than two runs). Read, not graded.
+    pub detectable: Option<f64>,
+    /// Whether the difference is beyond [`Comparison::detectable`] (|t| above
+    /// [`CALIBRATION_SIGMAS`]): the notables' gate's grade by both sides' spreads (§8 37,
+    /// sixteenth). None when calibrating, or when either mode has fewer than two runs and so no
+    /// spread: unavailable, not guessed. Reported beside the tolerance, never in its place:
+    /// [`Report::passed`] reads the tolerance alone.
+    pub beyond_detectable: Option<bool>,
     /// Whether it is within its tolerance (always, when calibrating).
     pub pass: bool,
 }
@@ -204,6 +219,28 @@ impl Report {
     /// Whether every run passed its checks and every aggregate is within its tolerance.
     pub fn passed(&self) -> bool {
         self.runs.iter().all(|r| r.failures.is_empty()) && self.comparisons.iter().all(|c| c.pass)
+    }
+
+    /// The comparisons graded by both modes' spreads in words, beside the tolerances' verdict:
+    /// those beyond what the runs detect, those out of tolerance yet within it (a difference the
+    /// runs cannot tell from noise), and those not graded for want of a spread. None when
+    /// calibrating.
+    pub fn spreads_words(&self) -> Option<String> {
+        if self.calibration {
+            return None;
+        }
+        let graded: Vec<spreads::Graded> = self
+            .comparisons
+            .iter()
+            .map(|c| spreads::Graded {
+                name: format!("fixture {}'s {}", c.fixture + 1, c.aggregate),
+                difference: c.difference,
+                detectable: c.detectable,
+                beyond: c.beyond_detectable,
+                pass: c.pass,
+            })
+            .collect();
+        Some(spreads::words(&graded))
     }
 }
 
@@ -446,18 +483,46 @@ fn aggregates(sim: &Sim) -> Vec<f64> {
     ]
 }
 
-/// Mean and standard deviation (with Bessel's correction).
-fn spread(xs: &[f64]) -> (f64, f64) {
-    let n = xs.len() as f64;
-    if xs.is_empty() {
-        return (0.0, 0.0);
+/// One aggregate of one fixture compared: its `detailed` runs' values with its `accelerated`
+/// runs' (Gate B's Accelerated runs, or Gate C's household-resolved ones; none when calibrating).
+fn compare(
+    fixture: usize,
+    agg: &Aggregate,
+    detailed: &[f64],
+    accelerated: Option<&[f64]>,
+) -> Comparison {
+    let detailed_runs = detailed.len();
+    let detailed = spread(detailed);
+    let scale = detailed.0.abs().max(1e-9);
+    let calibrated = CALIBRATION_SIGMAS * detailed.1 * (2.0 / RUNS as f64).sqrt() / scale;
+    let compared = accelerated.map(|xs| (spread(xs), xs.len()));
+    let accelerated = compared.map(|(acc, _)| acc);
+    let difference = accelerated.map(|acc| (acc.0 - detailed.0) / scale);
+    // The difference graded by both modes' spreads and run counts, as the notables' gate grades
+    // its own; a mode with fewer than two runs has no spread, so no grade.
+    let graded = compared
+        .filter(|&(_, n)| n >= 2 && detailed_runs >= 2)
+        .map(|(acc, n)| {
+            spreads::grade(
+                (detailed, detailed_runs),
+                (acc, n),
+                scale,
+                CALIBRATION_SIGMAS,
+            )
+        });
+    Comparison {
+        fixture,
+        aggregate: agg.name,
+        detailed,
+        accelerated,
+        difference,
+        tolerance: agg.tolerance,
+        calibrated,
+        t: graded.and_then(|g| g.t),
+        detectable: graded.map(|g| g.detectable),
+        beyond_detectable: graded.map(|g| g.beyond),
+        pass: difference.is_none_or(|d| d.abs() <= agg.tolerance),
     }
-    let mean = xs.iter().sum::<f64>() / n;
-    if xs.len() < 2 {
-        return (mean, 0.0);
-    }
-    let var = xs.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / (n - 1.0);
-    (mean, var.sqrt())
 }
 
 /// Runs the gate (or its calibration) on `threads` threads, printing each run as it ends.
@@ -578,21 +643,8 @@ pub fn run_gate(
                     .filter_map(|r| r.values.get(a).copied())
                     .collect()
             };
-            let detailed = spread(&values(false));
-            let scale = detailed.0.abs().max(1e-9);
-            let calibrated = CALIBRATION_SIGMAS * detailed.1 * (2.0 / RUNS as f64).sqrt() / scale;
-            let accelerated = (!options.calibrate).then(|| spread(&values(true)));
-            let difference = accelerated.map(|acc| (acc.0 - detailed.0) / scale);
-            comparisons.push(Comparison {
-                fixture: f,
-                aggregate: agg.name,
-                detailed,
-                accelerated,
-                difference,
-                tolerance: agg.tolerance,
-                calibrated,
-                pass: difference.is_none_or(|d| d.abs() <= agg.tolerance),
-            });
+            let accelerated = (!options.calibrate).then(|| values(true));
+            comparisons.push(compare(f, agg, &values(false), accelerated.as_deref()));
         }
     }
     Ok(Report {
@@ -646,8 +698,16 @@ pub fn print(report: &Report) {
             takings(true)
         );
         println!(
-            "  {:<10} {:>18} {:>18} {:>10} {:>10} {:>10}",
-            "aggregate", "Detailed", compared, "difference", "tolerance", "calibrated"
+            "  {:<10} {:>18} {:>18} {:>10} {:>10} {:>10} {:>7} {:>9} {:>8}",
+            "aggregate",
+            "Detailed",
+            compared,
+            "difference",
+            "tolerance",
+            "calibrated",
+            "t",
+            "detects",
+            "spreads"
         );
         for c in report.comparisons.iter().filter(|c| c.fixture == f) {
             let acc = c
@@ -656,19 +716,34 @@ pub fn print(report: &Report) {
             let diff = c
                 .difference
                 .map_or("-".to_owned(), |d| format!("{:+.1} %", 100.0 * d));
+            let t = c.t.map_or("-".to_owned(), |t| format!("{t:+.2}"));
+            let detects = c
+                .detectable
+                .map_or("-".to_owned(), |d| format!("{:.1}%", 100.0 * d));
+            let spreads = match c.beyond_detectable {
+                Some(true) => "beyond",
+                Some(false) => "within",
+                None => "-",
+            };
             println!(
-                "  {:<10} {:>18} {:>18} {:>10} {:>9.1}% {:>9.1}%{}",
+                "  {:<10} {:>18} {:>18} {:>10} {:>9.1}% {:>9.1}% {:>7} {:>9} {:>8}{}",
                 c.aggregate,
                 format!("{:.3} ± {:.3}", c.detailed.0, c.detailed.1),
                 acc,
                 diff,
                 100.0 * c.tolerance,
                 100.0 * c.calibrated,
+                t,
+                detects,
+                spreads,
                 if c.pass { "" } else { "  OUT OF TOLERANCE" }
             );
         }
     }
     println!();
+    if let Some(words) = report.spreads_words() {
+        println!("{words}");
+    }
     if report.calibration {
         println!("calibration only: no Accelerated runs, nothing graded");
     } else if report.passed() {
@@ -688,6 +763,125 @@ pub fn print(report: &Report) {
 mod tests {
     use super::*;
     use civ_agents::credit::{Claim, Standing};
+
+    /// Twenty runs alternating `a` and `b`.
+    fn alternating(a: f64, b: f64) -> Vec<f64> {
+        (0..RUNS).map(|i| if i % 2 == 0 { a } else { b }).collect()
+    }
+
+    /// §8 37, sixteenth, carried to Gates B and C: a difference is graded by both modes' spreads
+    /// and run counts (|t| above three), beside its tolerance, which alone decides.
+    #[test]
+    fn a_difference_is_graded_by_what_both_modes_runs_detect_beside_its_tolerance() {
+        let people = &AGGREGATES[0];
+        let detailed = alternating(99.5, 100.5);
+        // +2 % on a spread of about half a person: within the 3 % tolerance and beyond what twenty
+        // runs a mode detect.
+        let c = compare(0, people, &detailed, Some(&alternating(101.5, 102.5)));
+        assert!(c.pass);
+        assert_eq!(c.beyond_detectable, Some(true));
+        assert!(c.t.expect("a t") > 3.0);
+        // +0.1 % on the same spreads: within both.
+        let c = compare(0, people, &detailed, Some(&alternating(99.6, 100.6)));
+        assert!(c.pass);
+        assert_eq!(c.beyond_detectable, Some(false));
+        // Gate C's shape: twenty Detailed runs 100 ± 20 and three household runs 105 ± 10, +5 %:
+        // out of the 3 % tolerance, inside what the runs detect.
+        let wide = alternating(80.0, 120.0);
+        let c = compare(0, people, &wide, Some(&[95.0, 105.0, 115.0]));
+        assert!(!c.pass);
+        assert_eq!(c.beyond_detectable, Some(false));
+        // Calibrating grades nothing.
+        let c = compare(0, people, &detailed, None);
+        assert!(c.pass && c.difference.is_none());
+        assert!(c.t.is_none() && c.detectable.is_none() && c.beyond_detectable.is_none());
+        // A mode with one run has no spread: no grade rather than a guess, the tolerance as before.
+        let c = compare(0, people, &detailed, Some(&[110.0]));
+        assert!(!c.pass && c.difference.is_some());
+        assert!(c.t.is_none() && c.detectable.is_none() && c.beyond_detectable.is_none());
+        let c = compare(0, people, &[100.0], Some(&detailed));
+        assert!(c.pass && c.beyond_detectable.is_none());
+    }
+
+    #[test]
+    fn the_grade_reads_both_modes_spreads_and_counts_and_exactly_three_errors_is_within() {
+        let people = &AGGREGATES[0];
+        // Detailed 10 ± 2 over four runs, the compared mode 15 ± 4 over three: the standard error
+        // is √(2²/4 + 4²/3), not either mode's alone, nor with the counts swapped.
+        let detailed = [7.0, 11.0, 11.0, 11.0];
+        let compared = [11.0, 15.0, 19.0];
+        assert_eq!(spread(&detailed), (10.0, 2.0));
+        assert_eq!(spread(&compared), (15.0, 4.0));
+        let c = compare(0, people, &detailed, Some(&compared));
+        let se = (4.0_f64 / 4.0 + 16.0 / 3.0).sqrt();
+        assert!((c.t.expect("a t") - 5.0 / se).abs() < 1e-12);
+        assert!((c.detectable.expect("detects") - 3.0 * se / 10.0).abs() < 1e-12);
+        // t ≈ 1.99: within, though out of tolerance.
+        assert_eq!(c.beyond_detectable, Some(false));
+        assert!(!c.pass);
+        // No Detailed spread: the compared mode's alone gives the error, over its own count.
+        let c = compare(0, people, &[10.0; 4], Some(&compared));
+        let se = (16.0_f64 / 3.0).sqrt();
+        assert!((c.detectable.expect("detects") - 3.0 * se / 10.0).abs() < 1e-12);
+        // Exactly three standard errors is not beyond: |t| must pass three. Detailed 10 ± 2 over
+        // four runs (a standard error of 1), every compared run 13.
+        let c = compare(0, people, &detailed, Some(&[13.0; 5]));
+        assert_eq!(c.t, Some(3.0));
+        assert_eq!(c.beyond_detectable, Some(false));
+        let c = compare(0, people, &detailed, Some(&[13.5; 5]));
+        assert_eq!(c.beyond_detectable, Some(true));
+        // Neither mode varies: no t, and any difference is beyond.
+        let c = compare(0, people, &[10.0; 4], Some(&[10.5; 4]));
+        assert!(c.t.is_none() && c.detectable == Some(0.0));
+        assert_eq!(c.beyond_detectable, Some(true));
+    }
+
+    #[test]
+    fn gate_bs_report_tells_the_spreads_grade_beside_the_tolerances() {
+        let wide = alternating(80.0, 120.0);
+        let narrow = alternating(99.5, 100.5);
+        let noisy = compare(1, &AGGREGATES[0], &wide, Some(&[95.0, 105.0, 115.0]));
+        let beyond = compare(0, &AGGREGATES[5], &narrow, Some(&alternating(101.5, 102.5)));
+        let quiet = compare(0, &AGGREGATES[3], &narrow, Some(&narrow));
+        let lone = compare(1, &AGGREGATES[9], &narrow, Some(&[100.0]));
+        let report = |comparisons: Vec<Comparison>, calibration: bool| Report {
+            calibration,
+            household: true,
+            fixture_people: vec![45, 45],
+            runs: Vec::new(),
+            comparisons,
+            seconds: 0.0,
+        };
+        assert_eq!(
+            report(vec![quiet.clone()], false)
+                .spreads_words()
+                .as_deref(),
+            Some(
+                "By both runs' spreads, no difference is beyond what the runs detect. Read beside \
+                 the tolerances, which alone decide."
+            )
+        );
+        let r = report(
+            vec![beyond.clone(), quiet.clone(), noisy.clone(), lone.clone()],
+            false,
+        );
+        assert_eq!(
+            r.spreads_words().expect("graded"),
+            format!(
+                "By both runs' spreads, 1 difference is beyond what the runs detect: fixture 1's \
+                 food (+2.0 %, detects {:.1} %); out of tolerance but within what the runs detect: \
+                 fixture 2's people (detects {:.1} %); not graded, a side having fewer than two \
+                 runs: fixture 2's gini. Read beside the tolerances, which alone decide.",
+                100.0 * beyond.detectable.expect("detects"),
+                100.0 * noisy.detectable.expect("detects"),
+            )
+        );
+        // The tolerances alone decide the gate: the noisy row fails it, the beyond row does not.
+        assert!(!r.passed());
+        assert!(report(vec![beyond, quiet], false).passed());
+        // Calibrating: nothing to grade.
+        assert_eq!(report(Vec::new(), true).spreads_words(), None);
+    }
 
     /// The twenty-eighth coverage pass (plan §9, 2026-12-04): Gate B's inequality aggregate is
     /// the Gini of worth per head, goods and claims, of the largest settlement's households, each

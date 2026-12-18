@@ -26,6 +26,7 @@ pub mod report;
 pub mod server;
 pub mod session;
 pub mod smoke;
+mod spreads;
 pub mod trade;
 pub mod twin;
 pub mod weather;

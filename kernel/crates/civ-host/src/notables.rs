@@ -28,6 +28,7 @@ use serde::Serialize;
 
 use crate::consistency::{FIXTURES, SIZE};
 use crate::smoke::LongRun;
+use crate::spreads::{self, spread};
 
 /// The last calendar year the runs live: from the first month to its end.
 pub const LAST_YEAR: i64 = 3;
@@ -185,58 +186,18 @@ impl Report {
         if self.calibration {
             return None;
         }
-        let name = |c: &Comparison| format!("fixture {}'s {}", c.fixture + 1, c.aggregate);
-        let pct = |v: Option<f64>| v.map_or("-".to_owned(), |v| format!("{:.1} %", 100.0 * v));
-        let beyond: Vec<String> = self
+        let graded: Vec<spreads::Graded> = self
             .comparisons
             .iter()
-            .filter(|c| c.beyond_detectable == Some(true))
-            .map(|c| {
-                format!(
-                    "{} ({}, detects {})",
-                    name(c),
-                    c.difference
-                        .map_or("-".to_owned(), |d| format!("{:+.1} %", 100.0 * d)),
-                    pct(c.detectable)
-                )
+            .map(|c| spreads::Graded {
+                name: format!("fixture {}'s {}", c.fixture + 1, c.aggregate),
+                difference: c.difference,
+                detectable: c.detectable,
+                beyond: c.beyond_detectable,
+                pass: c.pass,
             })
             .collect();
-        let noise: Vec<String> = self
-            .comparisons
-            .iter()
-            .filter(|c| !c.pass && c.beyond_detectable == Some(false))
-            .map(|c| format!("{} (detects {})", name(c), pct(c.detectable)))
-            .collect();
-        let mut words = if beyond.is_empty() {
-            "By both runs' spreads, no difference is beyond what the runs detect".to_owned()
-        } else {
-            format!(
-                "By both runs' spreads, {} beyond what the runs detect: {}",
-                if beyond.len() == 1 {
-                    "1 difference is".to_owned()
-                } else {
-                    format!("{} differences are", beyond.len())
-                },
-                list(&beyond)
-            )
-        };
-        if !noise.is_empty() {
-            words.push_str(&format!(
-                "; out of tolerance but within what the runs detect: {}",
-                list(&noise)
-            ));
-        }
-        words.push_str(". Read beside the tolerances, which alone decide.");
-        Some(words)
-    }
-}
-
-/// "a", "a and b", "a, b and c".
-fn list(items: &[String]) -> String {
-    match items {
-        [] => String::new(),
-        [one] => one.clone(),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+        Some(spreads::words(&graded))
     }
 }
 
@@ -391,20 +352,6 @@ fn aggregates(sim: &Sim) -> Vec<f64> {
     ]
 }
 
-/// Mean and standard deviation (with Bessel's correction).
-fn spread(xs: &[f64]) -> (f64, f64) {
-    let n = xs.len() as f64;
-    if xs.is_empty() {
-        return (0.0, 0.0);
-    }
-    let mean = xs.iter().sum::<f64>() / n;
-    if xs.len() < 2 {
-        return (mean, 0.0);
-    }
-    let var = xs.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / (n - 1.0);
-    (mean, var.sqrt())
-}
-
 /// The comparison of one aggregate's runs with the tier (`tier`) and without it (`every_adult`,
 /// none when calibrating).
 fn compare(
@@ -418,16 +365,13 @@ fn compare(
     let calibrated = CALIBRATION_SIGMAS * with.1 * (2.0 / RUNS as f64).sqrt() / scale;
     let without = every_adult.map(spread);
     let difference = without.map(|w| (w.0 - with.0) / scale);
-    // The standard error of the difference from both sides' spreads and run counts.
-    let se = every_adult.zip(without).map(|(xs, w)| {
-        let (n1, n2) = (tier.len().max(1) as f64, xs.len().max(1) as f64);
-        (with.1.powi(2) / n1 + w.1.powi(2) / n2).sqrt()
+    // The difference graded by both sides' spreads and run counts.
+    let graded = every_adult.zip(without).map(|(xs, w)| {
+        spreads::grade((with, tier.len()), (w, xs.len()), scale, CALIBRATION_SIGMAS)
     });
-    let t = without
-        .zip(se)
-        .and_then(|(w, se)| (se > 0.0).then(|| (w.0 - with.0) / se));
-    let detectable = se.map(|se| CALIBRATION_SIGMAS * se / scale);
-    let beyond_detectable = difference.zip(detectable).map(|(d, least)| d.abs() > least);
+    let t = graded.and_then(|g| g.t);
+    let detectable = graded.map(|g| g.detectable);
+    let beyond_detectable = graded.map(|g| g.beyond);
     Comparison {
         fixture,
         aggregate: agg.name,

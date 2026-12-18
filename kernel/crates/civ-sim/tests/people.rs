@@ -989,17 +989,12 @@ fn children_are_born_to_couples_and_the_chronicle_notes_every_birth_and_death() 
 fn households_out_of_food_and_worn_down_give_up_and_leave() {
     // Research 05-06 §5.2: a founding can fail, and its households withdraw. A band arriving with
     // half a day's food, quick to give up, is soon gone; nobody it leaves behind is stranded.
-    // Premise re-established for the destination-crowding calculation (2026-12-18): seed is no
-    // longer food in hand for the walk out (the owner's choice of 2026-12-17), and a band that
-    // brought half a day's food held nothing else for it once worn down, so every exit failed
-    // the provisions screen (492 of 513 plans) and none left. With ten days' food it weighs
-    // leaving on its outlook while it holds the walk's food, but staying then wins, since the
-    // move would leave its seed and tools (`w_left`). The band quick to give up now brings ten
-    // days' food and weighs nothing it would leave (`w_left` = 0), as it is already quick to
-    // give up by `leave_at_depletion` and `leave_per_day`.
+    // Its premise restored (2026-12-18): re-established for a while with ten days' food and
+    // `w_left` = 0, as once seed was no longer food in hand a band worn down held no walk food
+    // for any exit; now that the seed a move carries is walk food where its food in hand falls
+    // short (§9, "The seed a move carries is walk food"), the band with half a day's food leaves.
     let mut hungry = content().clone();
-    hungry.people.params.band.provisions_days = 10.0;
-    hungry.people.params.giving_up.w_left = 0.0;
+    hungry.people.params.band.provisions_days = 0.5;
     hungry.people.params.household.leave_at_depletion = 0.02;
     hungry.people.params.household.leave_per_day = 1.0;
     let mut sim = world_with(&hungry, 3);

@@ -85,6 +85,9 @@ struct Plan {
     /// destination-crowding calculation §2.2, §2.5.
     room: f64,
     left: f64,
+    /// Seed it carries that the walk eats, kcal: where its food in hand falls short of the
+    /// walk's food, after that food (§9, "The seed a move carries is walk food", 2026-12-18).
+    walk_seed: f64,
 }
 
 /// A plan as a test sees it: where it goes (none for staying), whether it is within the day's
@@ -103,6 +106,8 @@ pub struct PlanView {
     /// `R` and `L` (the destination-crowding calculation §2.2, §2.5).
     pub room: f64,
     pub left: f64,
+    /// The seed its walk would eat, kcal (§9, "The seed a move carries is walk food").
+    pub walk_seed: f64,
 }
 
 /// What a reconsidering household drew.
@@ -112,8 +117,9 @@ pub(super) enum Drawn {
     Stay { trapped: bool },
     /// A plan beyond the day's bound: it stays tonight (brief §3.3, step 5).
     Held,
-    /// A move within the bound, to a settlement or to an exit.
-    Go(PendingMove),
+    /// A move within the bound, to a settlement or to an exit, with the seed its walk eats, kcal
+    /// to each who goes.
+    Go(PendingMove, Vec<(PermanentId, f64)>),
 }
 
 /// What a reconsidering weighed, for the counts reported.
@@ -203,7 +209,7 @@ impl Population {
             let (drawn, weighed) = self.reconsider(ctx, household, stay, stake, 0);
             self.count_weighed(weighed);
             match drawn {
-                Drawn::Go(m) if matches!(m.to, MoveTo::Exit(_)) => {
+                Drawn::Go(m, _) if matches!(m.to, MoveTo::Exit(_)) => {
                     held.push((household, stay, stake));
                 }
                 d => self.carry_out(ctx, household, d),
@@ -239,7 +245,7 @@ impl Population {
                 self.tell_stayed(ctx, household, trapped);
             }
             Drawn::Held => t.held_by_bound += 1,
-            Drawn::Go(m) => {
+            Drawn::Go(m, ration) => {
                 match m.to {
                     MoveTo::Settlement(_) => t.chose_move += 1,
                     MoveTo::Exit(_) => t.chose_exit += 1,
@@ -248,6 +254,7 @@ impl Population {
                 if let MoveTo::Settlement(s) = m.to {
                     self.going_word(ctx, household, s, m.day);
                 }
+                self.eat_seed_for_the_walk(ctx, household, &ration);
                 self.moves.insert(household, m);
             }
         }
@@ -452,15 +459,34 @@ impl Population {
                     })
                     .collect();
                 movers.sort_by_key(|m| m.person);
-                Drawn::Go(PendingMove {
-                    to,
-                    day,
-                    pace: party.pace as f32,
-                    food_kcal: chosen.food_kcal,
-                    water_kg: chosen.water_kg as f32,
-                    movers,
-                    pulled,
-                })
+                // The seed the walk eats, shared by each one's burn over it.
+                let burns: Vec<(PermanentId, f64)> = party
+                    .carriers
+                    .iter()
+                    .map(|c| (c.0, c.1))
+                    .chain(party.carried.iter().map(|c| (c.0, c.1)))
+                    .collect();
+                let all: f64 = burns.iter().map(|b| b.1).sum();
+                let ration: Vec<(PermanentId, f64)> = if chosen.walk_seed > 0.0 && all > 0.0 {
+                    burns
+                        .iter()
+                        .map(|&(who, burn)| (who, chosen.walk_seed * burn / all))
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                Drawn::Go(
+                    PendingMove {
+                        to,
+                        day,
+                        pace: party.pace as f32,
+                        food_kcal: chosen.food_kcal,
+                        water_kg: chosen.water_kg as f32,
+                        movers,
+                        pulled,
+                    },
+                    ration,
+                )
             }
             (Some(_), Reach::Within, None) => Drawn::Stay { trapped },
         };
@@ -469,7 +495,7 @@ impl Population {
                 Drawn::Stay { trapped: true } => SeedDecision::Trapped,
                 Drawn::Stay { trapped: false } => SeedDecision::Stayed,
                 Drawn::Held => SeedDecision::Held,
-                Drawn::Go(m) => match m.to {
+                Drawn::Go(m, _) => match m.to {
                     MoveTo::Settlement(_) => SeedDecision::Place,
                     MoveTo::Exit(_) => SeedDecision::Exit,
                 },
@@ -534,6 +560,7 @@ impl Population {
             water_kg: 0.0,
             room: 1.0,
             left: 0.0,
+            walk_seed: 0.0,
         };
         let mut loads: Vec<(MoveTo, Vec<f64>)> = Vec::new();
         // The outlook's seed probe's variants of each plan screened, in the plans' order.
@@ -1075,7 +1102,21 @@ impl Population {
             );
             self.seed_probe.last = Some(cf);
         }
-        if carried_kcal + 1e-9 < walk_kcal {
+        // The seed it carries is walk food where its food in hand falls short, eaten after that
+        // food, and counted nowhere else (§9, "The seed a move carries is walk food").
+        let walk_seed = if carried_kcal + 1e-9 < walk_kcal {
+            let goods = &ctx.catalog.goods;
+            let seed: f64 = (0..stores.len())
+                .filter_map(|g| {
+                    let d = goods.get(g).filter(|d| is_seed(d))?;
+                    Some(kept[g] * d.kcal_per_kg)
+                })
+                .sum();
+            seed.min(walk_kcal - carried_kcal)
+        } else {
+            0.0
+        };
+        if carried_kcal + walk_seed + 1e-9 < walk_kcal {
             return Err(ScreenFail::Provisions);
         }
         // Walkers who can make it: none past `collapse_depletion` by the walk's end.
@@ -1088,7 +1129,7 @@ impl Population {
         // Coverage, at the belief's mean and at its pessimistic reading, each times the room
         // believed there for its gap (the destination-crowding calculation §2.2); the walk's food
         // is charged once, here (brief §3.3).
-        let own = (carried_kcal - walk_kcal) / need;
+        let own = (carried_kcal + walk_seed - walk_kcal) / need;
         let r_d = crowding.map_or(1.0, |(spare, claimants)| {
             crate::giving_up::room(spare, claimants, (1.0 - own).max(0.0) * need)
         });
@@ -1106,9 +1147,84 @@ impl Population {
                 water_kg,
                 room: r_d,
                 left,
+                walk_seed,
             },
             kept,
         ))
+    }
+
+    /// Household `household`, having decided to move, takes for the road the seed its walk eats
+    /// (§9, "The seed a move carries is walk food", 2026-12-18): `ration`, kcal to each who goes,
+    /// each no more than their body can yet hold, is taken from its seed, by good in catalogue
+    /// order, eaten and credited to them. Nothing where its food in hand covers the walk. It is
+    /// eaten as the household sets out, as `PendingMove` keeps no seed apart for the road.
+    fn eat_seed_for_the_walk(
+        &mut self,
+        ctx: &Ctx,
+        household: PermanentId,
+        ration: &[(PermanentId, f64)],
+    ) {
+        let (now, params, goods) = (ctx.now, ctx.params, &ctx.catalog.goods);
+        let most = params.energy.max_surplus_kcal;
+        let eats: Vec<(PermanentId, f64)> = ration
+            .iter()
+            .map(|&(who, kcal)| {
+                let room = self
+                    .person(who)
+                    .map_or(0.0, |p| (most - f64::from(p.energy_kcal)).max(0.0));
+                (who, kcal.min(room).max(0.0))
+            })
+            .collect();
+        let want: f64 = eats.iter().map(|e| e.1).sum();
+        if want <= 0.0 {
+            return;
+        }
+        let Some(&hh) = self.hh_index.get(&household) else {
+            return;
+        };
+        let Some(x) = self.households.get_mut(hh) else {
+            return;
+        };
+        let members = x.members.len().max(1);
+        x.settle_stores(now, goods, &home_hearth(params, members));
+        x.stores.resize(goods.len(), 0.0);
+        let before = x.stores.clone();
+        let mut left = want;
+        for (g, d) in goods.iter().enumerate() {
+            if left <= 0.0 || !is_seed(d) {
+                continue;
+            }
+            let kg = x.stores[g].max(0.0).min(left / d.kcal_per_kg);
+            x.stores[g] -= kg;
+            left -= kg * d.kcal_per_kg;
+        }
+        x.flows
+            .add_changes(&before, &x.stores, Flow::Eaten, Flow::Eaten);
+        let eaten: Vec<(usize, f64, f64)> = before
+            .iter()
+            .zip(&x.stores)
+            .enumerate()
+            .filter(|(_, (b, a))| *b > *a)
+            .map(|(g, (b, a))| (g, b - a, *b))
+            .collect();
+        let share = ((want - left) / want).clamp(0.0, 1.0);
+        let loaded = self.contagion.food_loaded();
+        let mut stock: Vec<(usize, f64, f64)> = eaten;
+        for &(who, kcal) in &eats {
+            if let Some(p) = self.person_mut(who) {
+                p.energy_kcal = (f64::from(p.energy_kcal) + kcal * share).min(most) as f32;
+            }
+            // What of each seed each ate, and its stock before, for what the food carries.
+            if loaded && kcal > 0.0 {
+                let part = kcal / want;
+                let theirs: Vec<(usize, f64, f64)> =
+                    stock.iter().map(|&(g, kg, b)| (g, kg * part, b)).collect();
+                self.food_eaten(who, household, &theirs);
+                for (s, t) in stock.iter_mut().zip(&theirs) {
+                    s.2 -= t.1;
+                }
+            }
+        }
     }
 
     /// Household `household`'s members as a move would take them, carriers at `move_par`:
@@ -1885,6 +2001,7 @@ impl Population {
                 share,
                 room: p.room,
                 left: p.left,
+                walk_seed: p.walk_seed,
             })
             .collect()
     }
@@ -1929,7 +2046,7 @@ impl Population {
         pass: u64,
     ) -> (Option<PendingMove>, bool) {
         match self.reconsider(ctx, household, stay, stake, pass).0 {
-            Drawn::Go(m) => (Some(m), false),
+            Drawn::Go(m, _) => (Some(m), false),
             Drawn::Held => (None, true),
             Drawn::Stay { .. } => (None, false),
         }
@@ -2033,7 +2150,8 @@ fn seed_variants(
             viable: pess >= gp.viable_coverage,
         })
     };
-    // Walk food only: the seed the rule's load carries, eaten on the walk once food in hand is.
+    // Walk food only: the seed the rule's load carries, eaten on the walk once food in hand is
+    // (the rule itself since 2026-12-18, reckoned here as the probe built it).
     let seed_kcal: f64 = (0..stores.len())
         .filter(|&g| seed(g))
         .filter_map(|g| Some(kept.get(g)? * goods.get(g)?.kcal_per_kg))
@@ -2044,6 +2162,11 @@ fn seed_variants(
         plan(carried_kcal, crop_kcal, left, night.stay[1]),
         plan(carried_kcal + walk_seed, 0.0, left, night.stay[2]),
     ]
+}
+
+/// Whether good `d` is seed: of purpose food and kept back.
+fn is_seed(d: &crate::params::GoodDef) -> bool {
+    d.purpose == crate::params::GoodUse::Food && d.kept_back() && d.kcal_per_kg > 0.0
 }
 
 /// Whether good `d` is food in hand (`F`, the destination-crowding calculation §4.1): of purpose

@@ -801,13 +801,13 @@ fn a_plan_ruled_out_for_the_walk_s_food_is_counted_under_provisions() {
     assert_eq!(t.screened_out, t.screened.total(), "{t:?}");
 }
 
-/// The outlook's seed probe (plan §8 37, eighth item; read by no decision): a household out of
-/// food holding half a day's seed is refused the walk to its neighbour for want of walk food under
-/// the rule, and the probe counts that the walk would pass with its seed counted as food in hand,
-/// records what it held in days a head, and weighs it again under that food set; what it draws
-/// under the rule is its own.
+/// The outlook's seed probe (plan §8 37, eighth item; read by no decision), now that the seed a
+/// move carries is walk food (§9, 2026-12-18): a household out of food holding half a day's seed,
+/// once refused the walk to its neighbour for want of walk food, now passes the provisions screen
+/// on its seed; the probe counts no refusal for seed for it, records what it held in days a head,
+/// weighs it again under each food set, and its walk-food variant draws what the rule draws.
 #[test]
-fn the_seed_probe_counts_a_walk_refused_only_because_seed_is_not_walk_food() {
+fn the_seed_probe_counts_no_walk_refused_for_seed_now_seed_is_walk_food() {
     let (mut sim, _, b, household) = scene();
     hungry(&mut sim, &[household], 0.0, 0.35);
     let seed = sim.rules().catalog.crops[0].seed_good;
@@ -826,15 +826,16 @@ fn the_seed_probe_counts_a_walk_refused_only_because_seed_is_not_walk_food() {
         x.stores[seed] = 0.5 * x.members.len() as f64 * daily / kcal_kg;
         pop.forget_views();
     }
-    // Under the rule the walk to the neighbour is refused at the provisions screen.
-    assert!(plan_to(&plans(&mut sim, household, 0.0), MoveTo::Settlement(b)).is_none());
+    // Under the rule the walk to the neighbour passes the provisions screen on its seed.
+    let to_b = plan_to(&plans(&mut sim, household, 0.0), MoveTo::Settlement(b))
+        .expect("the walk to the neighbour");
+    assert!(to_b.walk_seed > 0.0, "{to_b:?}");
     let before = sim.people().giving_up_tally;
     sim.advance_minutes(20).expect("lives");
     let t = sim.people().giving_up_tally;
     assert!(t.reconsidered > before.reconsidered, "{t:?}");
     let p = &sim.people().seed_probe;
     assert_eq!(p.mismatched, 0);
-    assert!(p.provisions_seed_pass[0] >= 1, "{p:?}");
     assert!(p.provisions_refused[0] >= p.provisions_seed_pass[0]);
     assert_eq!(
         p.provisions_refused[0] + p.provisions_refused[1],
@@ -849,11 +850,13 @@ fn the_seed_probe_counts_a_walk_refused_only_because_seed_is_not_walk_food() {
     assert_eq!(s.why, civ_agents::population::SeedWhy::Hazard);
     assert!(s.food_days.abs() < 1e-9, "{s:?}");
     assert!((s.seed_days - 0.5).abs() < 1e-3, "{s:?}");
-    assert!(s.refused_for_seed[0] >= 1, "{s:?}");
+    assert_eq!(s.refused_for_seed, [0, 0], "{s:?}");
+    assert!(!p.refused.iter().any(|r| r.0 == household));
     assert!(!s.real.leaves() || sim.people().moves.contains_key(&household));
-    // Half a day of seed leaves it out of food under either food set: it weighs under both.
+    // Half a day of seed leaves it out of food under either food set: it weighs under both, and
+    // the walk-food variant is the rule.
     assert_ne!(s.cf[0], civ_agents::population::SeedDecision::NotWeighed);
-    assert!(p.refused.iter().any(|r| r.0 == household));
+    assert_eq!(s.cf[2], s.real, "{s:?}");
 }
 
 /// The outlook's seed probe reads only: a settlement out of food whose households hold three
@@ -1171,6 +1174,101 @@ fn what_it_cannot_carry_is_left_and_booked() {
         goods,
         (&held_before, &flows_before),
         (&pop.goods_held(), &flows),
+    );
+    assert!(gaps.is_empty(), "unaccounted for: {gaps:?}");
+}
+
+/// Household `household` holds `grain` days of grain and `seed` days of seed, nothing else.
+fn grain_and_seed(sim: &mut Sim, household: PermanentId, grain: f64, seed: f64) {
+    let (g, s) = (
+        sim.rules().catalog.crops[0].good,
+        sim.rules().catalog.crops[0].seed_good,
+    );
+    let daily = sim.rules().people.household.daily_kcal_per_person;
+    let (g_kcal, s_kcal) = (
+        sim.rules().catalog.goods[g].kcal_per_kg,
+        sim.rules().catalog.goods[s].kcal_per_kg,
+    );
+    let now = sim.now();
+    let pop = sim.people_mut_for_tests();
+    let x = pop
+        .households
+        .iter_mut()
+        .map(|(_, x)| x)
+        .find(|x| x.id == household)
+        .expect("the household");
+    let need = x.members.len() as f64 * daily;
+    x.stores.iter_mut().for_each(|kg| *kg = 0.0);
+    x.stores[g] = grain * need / g_kcal;
+    x.stores[s] = seed * need / s_kcal;
+    x.stores_at = now;
+    pop.forget_views();
+}
+
+/// A household that has decided to move counts the seed it carries as walk food where its food
+/// in hand falls short of the walk, and eats it on the walk after that food (§9, "The seed a move
+/// carries is walk food", 2026-12-18). Half a day of grain covers the walk to the neighbour: no
+/// seed is walk food. Seed alone: the walk passes the provisions screen on it. A little grain: the
+/// grain goes first, the seed only the rest. And at midnight the household holding only seed sets
+/// out, the seed its walk eats eaten and booked, its people fed by it, nothing unaccounted.
+#[test]
+fn a_household_holding_only_seed_eats_it_on_the_walk_and_goes() {
+    let (mut sim, _, b, household, members) = moving_scene();
+    let seed = sim.rules().catalog.crops[0].seed_good;
+    let seed_kcal = sim.rules().catalog.goods[seed].kcal_per_kg;
+    let need = members.len() as f64 * sim.rules().people.household.daily_kcal_per_person;
+    let to_b = |sim: &mut Sim| plan_to(&plans(sim, household, 0.0), MoveTo::Settlement(b));
+    grain_and_seed(&mut sim, household, 0.5, 2.0);
+    let fed = to_b(&mut sim).expect("the walk on half a day of grain");
+    assert_eq!(fed.walk_seed, 0.0, "{fed:?}");
+    grain_and_seed(&mut sim, household, 0.0, 2.0);
+    let only = to_b(&mut sim).expect("the walk passes the provisions screen on seed alone");
+    assert!(only.walk_seed > 0.0, "{only:?}");
+    let little = 0.25 * only.walk_seed;
+    grain_and_seed(&mut sim, household, little / need, 2.0);
+    let both = to_b(&mut sim).expect("the walk on a little grain and seed");
+    assert!(
+        (only.walk_seed - both.walk_seed - little).abs() < 1e-6 * only.walk_seed,
+        "the grain goes first: {only:?} {both:?} {little}"
+    );
+    grain_and_seed(&mut sim, household, 0.0, 2.0);
+    let energy = |sim: &Sim| -> f64 {
+        members
+            .iter()
+            .filter_map(|&p| sim.people().person(p))
+            .map(|p| f64::from(p.energy_kcal))
+            .sum()
+    };
+    let (held_before, flows_before) = (sim.people().goods_held(), sim.people().flows());
+    let seed_before = sim.people().household(household).expect("lives").stores[seed];
+    let energy_before = energy(&sim);
+    let goods = sim.rules().catalog.goods.len();
+    sim.advance_minutes(11).expect("lives");
+    let pop = sim.people();
+    let eaten = pop.flows().get(civ_agents::person::Flow::Eaten, seed)
+        - flows_before.get(civ_agents::person::Flow::Eaten, seed);
+    let seed_after = pop.household(household).expect("lives").stores[seed];
+    assert_eq!(
+        pop.moves.get(&household).map(|m| m.to),
+        Some(MoveTo::Settlement(b))
+    );
+    // The seed its walk eats, eaten as it sets out and booked so; its people fed by it.
+    assert!(
+        (eaten * seed_kcal - only.walk_seed).abs() < 1e-3 * only.walk_seed,
+        "{eaten} kg eaten for {only:?}"
+    );
+    // What else went of its seed over those minutes is what spoiled, booked (nothing unaccounted).
+    let other = seed_before - seed_after - eaten;
+    assert!(other > -1e-9 && other < 1e-3 * eaten, "{other} kg");
+    let gained = energy(&sim) - energy_before;
+    assert!(
+        gained > 0.99 * only.walk_seed && gained < only.walk_seed + 1.0,
+        "{gained} kcal gained for {only:?}"
+    );
+    let gaps = civ_agents::population::unaccounted(
+        goods,
+        (&held_before, &flows_before),
+        (&pop.goods_held(), &pop.flows()),
     );
     assert!(gaps.is_empty(), "unaccounted for: {gaps:?}");
 }
@@ -5048,7 +5146,9 @@ fn a_move_decided_is_word_told_and_crowding_never_forbids_staying_or_going() {
 /// Scene 7: food is counted once. The load a plan is weighed by is what arrival keeps; seed is
 /// no food in hand but a possession; the worth of what is left grows with the goods left alone,
 /// never with grain. Fail-before: the screen loaded seed as food, so a household holding only
-/// seed had a plan.
+/// seed had a plan. Since 2026-12-18 the seed a move carries is walk food where its food in hand
+/// falls short of the walk (§9, "The seed a move carries is walk food"), and nowhere else: a
+/// household holding only seed has a plan whose walk eats seed, its coverage that of no food.
 #[test]
 fn food_is_counted_once_and_the_load_weighed_is_the_load_kept() {
     let (mut sim, _, n, household) = crowd_scene(&[50]);
@@ -5116,11 +5216,19 @@ fn food_is_counted_once_and_the_load_weighed_is_the_load_kept() {
     );
     set(&mut sim, 800.0, 100.0, 300.0);
     assert!((left(&mut sim) - l300).abs() < 1e-12, "grain doubled");
-    // Seed alone feeds no walk: no plan.
+    // Seed alone feeds the walk and nothing beyond it: twice the seed, the same walk eaten and
+    // the same coverage.
     set(&mut sim, 0.0, 100.0, 0.0);
+    let p100 = plan_to(&plans(&mut sim, household, 0.0), MoveTo::Settlement(n))
+        .expect("seed is walk food");
+    assert!(p100.walk_seed > 0.0, "{p100:?}");
+    set(&mut sim, 0.0, 200.0, 0.0);
+    let p200 = plan_to(&plans(&mut sim, household, 0.0), MoveTo::Settlement(n))
+        .expect("seed is walk food");
     assert!(
-        plan_to(&plans(&mut sim, household, 0.0), MoveTo::Settlement(n)).is_none(),
-        "seed is not provisions"
+        (p200.walk_seed - p100.walk_seed).abs() < 1e-9 * p100.walk_seed
+            && (p200.pessimistic - p100.pessimistic).abs() < 1e-12,
+        "seed counts as walk food only: {p100:?} {p200:?}"
     );
 }
 

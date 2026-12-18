@@ -13,7 +13,9 @@ use crate::giving_up::ScreenFail;
 /// The other food sets the probe reckons beside the rule built (food in hand without seed):
 /// the seed held counted as food in hand, the crop the seed held would sow, and the rule's with
 /// the seed a move carries eaten on the walk where food in hand falls short of it (walk food
-/// only: the rule's doors and coverage).
+/// only: the rule's doors and coverage). The last has been the rule since 2026-12-18 (§9, "The
+/// seed a move carries is walk food"): it now draws what the rule draws, and the first two are
+/// reckoned against food in hand without seed, as the probe found them.
 pub const SEED_VARIANTS: usize = 3;
 
 /// Why a household reconsidered: its hazard fired, or its outlook alone was short.

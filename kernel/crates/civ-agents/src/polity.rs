@@ -5199,11 +5199,9 @@ pub(crate) mod tests {
         assert_eq!(c.chosen, None);
     }
 
-    /// ADR-0046, option D: a law two templates differing only in their words would make counts
-    /// once; templates that differ in substance, or moves that differ in a term, are all kept.
-    #[test]
-    fn twins_count_once_and_distinct_proposals_are_all_kept() {
-        let hearer = PolicyDef {
+    /// The hearer template the twin tests restate.
+    fn hearer_def() -> PolicyDef {
+        PolicyDef {
             id: "core:policy/name_a_hearer".to_owned(),
             name: "Hearer".to_owned(),
             description: "One named hears the cases.".to_owned(),
@@ -5239,7 +5237,14 @@ pub(crate) mod tests {
             sewer: None,
             cover: None,
             notes: None,
-        };
+        }
+    }
+
+    /// ADR-0046, option D: a law two templates differing only in their words would make counts
+    /// once; templates that differ in substance, or moves that differ in a term, are all kept.
+    #[test]
+    fn twins_count_once_and_distinct_proposals_are_all_kept() {
+        let hearer = hearer_def();
         // The same law in other words, and a hearer for a year: the term is substance.
         let again = PolicyDef {
             id: "test:policy/hearer_again".to_owned(),
@@ -5309,5 +5314,159 @@ pub(crate) mod tests {
         assert_eq!(d.choose(&twins, 0.3).scores.len(), 3);
         merge_twins(&mut twins, &policies, score);
         assert_eq!(d.choose(&twins, 0.3), alone);
+    }
+
+    /// ADR-0046, option D: every term a move sets is part of the law it would make. A move that
+    /// differs from another in any one term, on the same template or on its twin in other words,
+    /// is its own proposal; so is a move on a template answering other issues or offering other
+    /// levy shares; and a move on a template the catalog does not hold is the twin of no move on
+    /// another template, though listed twice it counts once like any move.
+    #[test]
+    fn a_move_differing_in_any_one_term_or_in_its_template_s_substance_is_its_own_proposal() {
+        let hearer = hearer_def();
+        let again = PolicyDef {
+            id: "test:policy/hearer_again".to_owned(),
+            name: "Hearer again".to_owned(),
+            description: "Another way of saying it.".to_owned(),
+            question: None,
+            ..hearer.clone()
+        };
+        let other_issues = PolicyDef {
+            id: "test:policy/hearer_for_takings_too".to_owned(),
+            answers: vec![IssueKind::CasesWaiting, IssueKind::Takings],
+            ..hearer.clone()
+        };
+        let other_shares = PolicyDef {
+            id: "test:policy/hearer_with_a_levy".to_owned(),
+            levy_shares: vec![0.25],
+            ..hearer.clone()
+        };
+        let policies = [hearer, again, other_issues, other_shares];
+        assert!(same_but_words(&policies[0], &policies[1]));
+        assert!(!same_but_words(&policies[0], &policies[2]));
+        assert!(!same_but_words(&policies[0], &policies[3]));
+        let base = MoveOption {
+            policy: 0,
+            levy_share: 0.0,
+            issue: IssueKind::CasesWaiting,
+            nominee: Some(pid(7)),
+            sanction: Sanction::default(),
+            hours: (0, 0),
+            body: None,
+            ends: None,
+            site: None,
+            target: None,
+            own_gain: 0.1,
+            followers_gain: 0.0,
+            support: 0.5,
+        };
+        let p = params();
+        let d = RuleDeliberator { params: &p };
+        let score = |x: &MoveOption| d.score(x);
+        // The premise: on the twin template, with every term the same, it is a twin.
+        let twin = MoveOption { policy: 1, ..base };
+        assert!(base.twin_of(&twin, &policies) && twin.twin_of(&base, &policies));
+        let terms = [
+            (
+                "issue",
+                MoveOption {
+                    issue: IssueKind::Takings,
+                    ..base
+                },
+            ),
+            (
+                "levy share",
+                MoveOption {
+                    levy_share: 0.25,
+                    ..base
+                },
+            ),
+            (
+                "bundle",
+                MoveOption {
+                    sanction: Sanction {
+                        exile: true,
+                        ..Sanction::default()
+                    },
+                    ..base
+                },
+            ),
+            (
+                "hours",
+                MoveOption {
+                    hours: (20, 6),
+                    ..base
+                },
+            ),
+            (
+                "body",
+                MoveOption {
+                    body: Some(Body::gathering(&p)),
+                    ..base
+                },
+            ),
+            (
+                "law it ends",
+                MoveOption {
+                    ends: Some(pid(9)),
+                    ..base
+                },
+            ),
+            (
+                "site",
+                MoveOption {
+                    site: Some(42),
+                    ..base
+                },
+            ),
+            (
+                "settlement it goes against",
+                MoveOption {
+                    target: Some(pid(9)),
+                    ..base
+                },
+            ),
+        ];
+        for (term, other) in terms {
+            for policy in [0, 1] {
+                let other = MoveOption { policy, ..other };
+                assert!(
+                    !base.twin_of(&other, &policies) && !other.twin_of(&base, &policies),
+                    "another {term}, template {policy}"
+                );
+                let mut moves = vec![base, other];
+                assert_eq!(
+                    merge_twins(&mut moves, &policies, score),
+                    0,
+                    "another {term}, template {policy}"
+                );
+                assert_eq!(
+                    moves,
+                    vec![base, other],
+                    "another {term}, template {policy}"
+                );
+            }
+        }
+        // Templates of other substance, and one the catalog does not hold, every term the same.
+        let distinct = vec![
+            base,
+            MoveOption { policy: 2, ..base },
+            MoveOption { policy: 3, ..base },
+            MoveOption { policy: 9, ..base },
+        ];
+        for a in &distinct {
+            for b in &distinct {
+                assert_eq!(
+                    a.twin_of(b, &policies),
+                    a.policy == b.policy,
+                    "templates {} and {}",
+                    a.policy,
+                    b.policy
+                );
+            }
+        }
+        let mut moves = distinct.clone();
+        assert_eq!(merge_twins(&mut moves, &policies, score), 0);
+        assert_eq!(moves, distinct);
     }
 }

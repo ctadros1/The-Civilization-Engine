@@ -33,6 +33,7 @@
 //! Nothing here decides what anyone does.
 
 use civ_core::{PermanentId, SimTime};
+use civ_grammar::GroupKind;
 
 /// The heat that boils off a litre of water, kJ.
 pub const LATENT_KJ_PER_L: f64 = 2257.0;
@@ -303,6 +304,75 @@ pub fn charred_loss(loss: f32, size_mm: f64, char_mm: f64) -> f32 {
         return loss;
     }
     (f64::from(loss) + 2.0 * char_mm.max(0.0) / size_mm).clamp(0.0, 1.0) as f32
+}
+
+/// The group kinds of timber members that char while a building is fully involved (members of a
+/// material that softens instead do not: ADR-0037 §5).
+pub fn chars(kind: GroupKind) -> bool {
+    matches!(
+        kind,
+        GroupKind::Posts
+            | GroupKind::TieBeams
+            | GroupKind::LoftJoists
+            | GroupKind::FloorJoists
+            | GroupKind::RaisedFloor
+            | GroupKind::RoofFrame
+    )
+}
+
+/// The share of a member's section, its smaller dimension `size_mm`, that the fires of building
+/// `building` in `fires` have charred away since it was last renewed (`renewed`), at `now`: the
+/// char each fire put on every face while fully involved, as [`charred_loss`] added it, and never
+/// more than `loss`, all it has lost. A fire that began before the member was renewed charred
+/// what the renewal replaced. Derived from the fires' saved records, so nothing more is saved.
+pub fn charred_share(
+    fires: &[Fire],
+    building: PermanentId,
+    renewed: SimTime,
+    loss: f32,
+    size_mm: f64,
+    p: &FireParams,
+    now: SimTime,
+) -> f32 {
+    let char_mm: f64 = fires
+        .iter()
+        .filter(|f| f.building == building && f.began >= renewed)
+        .map(|f| p.char_mm(f.involved_minutes_at(p, now)))
+        .sum();
+    charred_loss(0.0, size_mm, char_mm).min(loss.max(0.0))
+}
+
+/// Each group of building `b` (program `def`, expanded as `e`) whose members its fires have
+/// charred since they were last renewed, with the share of their section charred
+/// ([`charred_share`]), in the order of its condition; none for a building that never burned.
+/// Members of a material that softens rather than chars are left out (ADR-0037 §5).
+pub fn charred_groups(
+    fires: &[Fire],
+    goods: &[crate::params::GoodDef],
+    def: &crate::params::BuildingDef,
+    b: &civ_land::Building,
+    e: &civ_grammar::Expansion,
+    p: &FireParams,
+    now: SimTime,
+) -> Vec<(u32, f32)> {
+    if !fires.iter().any(|f| f.building == b.id) {
+        return Vec::new();
+    }
+    b.condition
+        .iter()
+        .filter_map(|c| {
+            let g = e.groups.iter().find(|g| g.id == c.group)?;
+            if !chars(g.kind)
+                || crate::structure::group_timber(goods, def, g)
+                    .is_some_and(|t| t.burnt_keeps.is_some())
+            {
+                return None;
+            }
+            let size_mm = f64::from(g.section_cm[0].min(g.section_cm[1])) * 10.0;
+            let share = charred_share(fires, b.id, c.repaired, c.loss, size_mm, p, now);
+            (share > 0.0).then_some((c.group, share))
+        })
+        .collect()
 }
 
 /// A building's outline as fire sees it: the edge of its roof, metres from the map's north-west
@@ -601,6 +671,14 @@ impl Fire {
         (now.minutes() - self.began.minutes()) as f64
     }
 
+    /// The minutes it has been fully involved, at `now`: all of `p.involved_minutes` once it
+    /// has burnt out, as its building's timber charred minute by minute.
+    pub fn involved_minutes_at(&self, p: &FireParams, now: SimTime) -> f64 {
+        let end = self.ended.unwrap_or(now);
+        ((end.minutes() - self.began.minutes()) as f64 - p.involve_minutes)
+            .clamp(0.0, p.involved_minutes)
+    }
+
     /// Whether it still burns.
     pub fn burning(&self) -> bool {
         self.ended.is_none()
@@ -860,6 +938,123 @@ pub(crate) mod tests {
 
     pub(crate) fn params() -> FireParams {
         FireParams::core()
+    }
+
+    fn fire_of(id: u32, building: u64, began: i64, ended: Option<i64>) -> Fire {
+        Fire {
+            id,
+            building: PermanentId::from_raw(building).expect("an id"),
+            household: PermanentId::from_raw(1).expect("an id"),
+            settlement: None,
+            at: (0.0, 0.0),
+            began: SimTime::from_minutes(began),
+            kindled: Kindled::Observer { influence: 1 },
+            episode: None,
+            ended: ended.map(SimTime::from_minutes),
+            goods_kg: 0.0,
+            deaths: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn what_a_building_s_fires_charred_is_reckoned_from_their_records() {
+        let p = params();
+        let at = SimTime::from_minutes;
+        let hut = PermanentId::from_raw(7).expect("an id");
+        // Burnt out: fully involved for all of its burn, as the minutes charred it.
+        let out = fire_of(1, 7, 1_000, Some(1_031));
+        assert_eq!(out.involved_minutes_at(&p, at(5_000)), p.involved_minutes);
+        // Still burning: involved for the minutes since it was involved.
+        let alight = fire_of(2, 7, 1_000, None);
+        assert_eq!(alight.involved_minutes_at(&p, at(1_000)), 0.0);
+        assert_eq!(alight.involved_minutes_at(&p, at(1_011)), 10.0);
+        // A 100 mm member renewed before the fire: the char on both faces, as charred_loss adds.
+        let full = p.char_mm(p.involved_minutes);
+        let share = charred_share(
+            std::slice::from_ref(&out),
+            hut,
+            at(0),
+            0.9,
+            100.0,
+            &p,
+            at(5_000),
+        );
+        assert!(
+            (f64::from(share) - 2.0 * full / 100.0).abs() < 1e-6,
+            "{share}"
+        );
+        assert_eq!(share, charred_loss(0.0, 100.0, full));
+        // Two fires add their char; never more than all the member has lost.
+        let again = fire_of(3, 7, 3_000, Some(3_031));
+        let twice = charred_share(
+            &[out.clone(), again.clone()],
+            hut,
+            at(0),
+            0.99,
+            100.0,
+            &p,
+            at(5_000),
+        );
+        assert!(
+            (f64::from(twice) - 4.0 * full / 100.0).abs() < 1e-6,
+            "{twice}"
+        );
+        assert_eq!(
+            charred_share(
+                std::slice::from_ref(&out),
+                hut,
+                at(0),
+                0.1,
+                100.0,
+                &p,
+                at(5_000)
+            ),
+            0.1
+        );
+        // Renewed since the first fire: only the second counts; renewed since both, none.
+        let since = charred_share(
+            &[out.clone(), again.clone()],
+            hut,
+            at(2_000),
+            0.9,
+            100.0,
+            &p,
+            at(5_000),
+        );
+        assert_eq!(since, share);
+        assert_eq!(
+            charred_share(
+                &[out.clone(), again],
+                hut,
+                at(4_000),
+                0.9,
+                100.0,
+                &p,
+                at(5_000)
+            ),
+            0.0
+        );
+        // Another building's fire chars nothing here; nor does a member of no size.
+        let other = PermanentId::from_raw(8).expect("an id");
+        assert_eq!(
+            charred_share(
+                std::slice::from_ref(&out),
+                other,
+                at(0),
+                0.9,
+                100.0,
+                &p,
+                at(5_000)
+            ),
+            0.0
+        );
+        assert_eq!(
+            charred_share(&[out], hut, at(0), 0.9, 0.0, &p, at(5_000)),
+            0.0
+        );
+        // A fire still burning has charred what its minutes so far did.
+        let so_far = charred_share(&[alight], hut, at(0), 0.9, 100.0, &p, at(1_011));
+        assert_eq!(so_far, charred_loss(0.0, 100.0, p.char_mm(10.0)));
     }
 
     #[test]

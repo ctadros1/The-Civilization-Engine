@@ -20,7 +20,7 @@ use super::*;
 use crate::decide::{FireFacts, FireTarget, FireWater};
 use crate::fire::{
     Conflagration, Fire, FireParams, Hearth, Ignition, Kindled, Knew, Noticed, Outline, Salvaged,
-    Stage, Stripped, Thrown, Weighed, charred_loss,
+    Stage, Stripped, Thrown, Weighed, charred_loss, chars,
 };
 use crate::history::{Cause, FireStep};
 use crate::influence::InfluenceKind;
@@ -170,20 +170,6 @@ pub fn softening(
             ))
         })
         .collect()
-}
-
-/// The group kinds of timber members that char while a building is fully involved (members of a
-/// material that softens instead do not: ADR-0037 §5).
-fn chars(kind: GroupKind) -> bool {
-    matches!(
-        kind,
-        GroupKind::Posts
-            | GroupKind::TieBeams
-            | GroupKind::LoftJoists
-            | GroupKind::FloorJoists
-            | GroupKind::RaisedFloor
-            | GroupKind::RoofFrame
-    )
 }
 
 impl Population {

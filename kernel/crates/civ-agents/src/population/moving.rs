@@ -606,6 +606,7 @@ impl Population {
         // Its boats and carts that a way would bring to the new home go with it (backlog D,
         // twenty-fifth item); on a giving-up move, only those pulled there (brief §9.4).
         self.vehicles_move(ctx, from, id, vehicles);
+        self.vehicles_left_follow(from, Some(id));
         // The household they leave: its workshops close and its ground and home stand empty.
         if let Some(gone) = self.take_household(from) {
             self.homes_moved += 1;

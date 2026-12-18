@@ -12708,6 +12708,49 @@ and M6a gives rivers a daily flow.
     run 46954551697). Done since: the chronicle word for a household that reconsidered and stayed
     (2026-11-29); Gate C and the Moves rows over long runs (155 onward); the chain, a long run and
     a node3 bench before promotion (2026-11-29, §9).
+- **Backlog: the deferred mechanisms, measured first** ([deferred-mechanisms.md](docs/briefs/deferred-mechanisms.md);
+  the owner's decisions of 2026-12-17, §9 "Pending questions settled as recommended", items 3 and 4:
+  "The counter first", "The probe first").
+  - *A6's counter and D6's probe (2026-12-17), report only,* on `claude/a6-d6-probes` from
+    `5b570c82` (§9, "The A6 counter and the D6 probe"). Neither changes a world or a save.
+    **A6** (`Population::vehicles_left`, `civ_agents::population::VehiclesLeft`, never saved):
+    at a passing to an heir in another settlement, the boats and carts that passed whole and those
+    that did not, by why (being made; beyond a fetch's walk; within it but no fuel; within it but
+    no way that day); at a move whole, those that went along and those left, by the same kinds and
+    one more (not pulled on a giving-up move); each left vehicle's would-be right, the household
+    the revised rule would owe it to (A3.2), followed as that household's people join another or
+    it moves, ended when it ends with nobody to join or leaves the world; and of the boats and
+    carts nobody held that a household took up, those left so, those taken while the would-be
+    right's household lived and was another (a right the rule would leave standing against the
+    taker), those whose taker's household held a tie to someone of it, and those taken by that
+    household itself. **D6** (`Population::handled_probe`, `HandledProbe`, never saved): at each
+    field work step's end (`note_worked`'s two calls: a household's own field work at any task, and
+    hire onto a field), where the field holds a load of a disease that passes by water, the would-be
+    dose `load × min(1, hours × v / area)` for `v` in 0.1, 1, 10, 100 and 1000 m²/h
+    (`HANDLED_SWEEP_M2_PER_H`), summed by whether a sewer is led onto the field and by the worker's
+    footing, with the steps, hours, workers and the largest one-step dose; nothing is dosed or taken
+    from the load. Both are lines of `civ-host run`'s yearly report ("vehicles left", "field work on
+    loaded ground", counted afresh after a load) and two grey dashboard rows ("Vehicles left
+    behind", "Field work on loaded ground"), reported, never graded.
+    **Unchanged worlds:** `bench_village --digest` against `5b570c82`, bench-compare's flags:
+    village500 (90 days) 64 of 65 sections equal, ten60 (40 days) 112 of 113, each differing only
+    in `meta`; no schema, save, wire or content change. **Scene:**
+    `sewers::the_sewage_farm_probe_reckons_a_workers_would_be_dose_and_changes_nothing`: cholera
+    brought by the plague tool to a home connected upstream reaches the sewage farm the next day
+    (2.5 doses on a 10 m field); the farm household's grown member tending it four hours is reckoned
+    0.0100, 0.100, 1.00, 2.50 and 2.50 doses across the sweep (in proportion until an hour handles
+    the field's 100 m² over four hours, then the whole load), none on other fields; the same world,
+    saved and loaded with the probe off, lives the day alike in every section. The boats scenes
+    gain the counter's checks: the heir far off (two passed whole, one left being made, owed to the
+    heir) and the taking up (a hull taken while the household it would be owed to lived, a cart by
+    that household itself, the tie as the ties stand). **Read locally** (`civ-host run --seed N
+    --years 10`, release, one settlement each): seeds 1, 2 and 3 ended year 10 with 53, 51 and 54
+    people; the A6 counter read 0 in every kind (no passing far off, no move between settlements,
+    nothing taken up); the probe counted 69,807, 65,487 and 68,065 field work steps and none on a
+    field holding a load (no sewer laid, no disease passing by water came). **Not yet:** the
+    readings the brief asks for, the dashboard's five worlds over fifty years and the kept saves
+    of 47607406345, where settlements are several and outbreaks come (a homelab run); then A's
+    stage 1 and D's route as their readings decide (§9 item 5's order).
 
 ---
 
@@ -18638,3 +18681,15 @@ One line each. Don't re-litigate without a reason written next to the entry.
 - **An errand to sell is planned only to a door a walk reaches: measured and taken (2026-12-17; the entry of that name):** Decided by Claude under standing owner authority (2026-12-17). **Measured:** its fifty-year dashboard (homelab 50065299214, scratch `claude/errand-dash-1217`, on `b1d20415` over `a6e624e7`) reads as its base's (49991948481) in every row, word for word, the notables' gate alike on both (the recurring fixture 1 `enacted` red, on the base as well). **Taken:** in the batch, ported into salvage's `review_household_offers` (salvage drew the review's per-household body out into that function; the errand's route test is the same loop there). **Reason:** it closes a fault scenes show and moves no default world.
 - **A hiring scene's premise re-established under periodic participation (2026-12-17; the entry "Periodic participation on by default"):** Decided by Claude under standing owner authority (2026-12-17). With turns on by default, `hiring::a_short_handed_thresher_among_many_employers_is_found_by_search` failed ("… went without its search weighing it"); with the default set back to 0 the three short-handed scenes pass, so the turns moved it. The scene checked each household that went against its search the hour before; a household that meets the employer within that hour weighs it by contact from then on. The assertion now also accepts a household that had no contact with the employer at the hour's start, has one by its end, and weighs the employer at its decision (the same re-establishment the expenditure-follows-mass candidate made for the reaper, `5c2d7fa9`); every household that goes must still have the employer in its search. All 16 hiring scenes pass. **Reason:** the scene's claim is that work is found through a search, and it still holds; only the hour it was read at moved.
 - **The dashboard's grades for the standing ambers built (2026-12-17; §9 "Pending questions settled as recommended", item 18; [dashboard-grades.md](docs/briefs/dashboard-grades.md) §2, §5, §6):** Decided by Claude under the owner's decision of 2026-12-17 ("All other decisions I missed, go with what you recommend"), as the brief recommends. On `claude/dash-grades` from the batch `5b570c82`, `civ-host/src/dashboard.rs` only; no save, wire or world change. **Floods and storms:** green when floods happened and some world lost a field or spoiled stores (saying so when no field was lost); amber at 50 episodes or more with neither (`FLOODS_WITHOUT_LOSS`); grey with no flood, or with fewer than 50 and nothing lost ("too few floods to judge", a case the brief left unsaid, read as too little to grade). The brief's second amber clause (the observer's floods counted in) is not built: the row already counts them apart and a test holds that, so nothing at the row could see such a regression. **Harvest margins:** each world's harvest is added to the row, summed in the dashboard's yearly loop from each field's soil record (each field's harvest of each calendar year counted once; a soil keeps only its last eight, so the sum is read each year's end), with the share of it gleaned; green when every world that reaped gleaned 0.5 % to 5 % of its harvest (`GLEANED_SHARE`), amber when one did not, grey when none reaped. Hired reaping, fuel and stubble laws stay reported. **Land:** green when every settlement standing at the end (residents, a footprint) holds 1 to 1,000 people a hectare of its footprint (`FOOTPRINT_DENSITY`), amber naming each outside; ground paid for and plans' shares stay reported (ADR-0030 §7). **Vital rates:** green when every world's worst whole year is within its mean (deaths a person-year) plus 4.6 points (`WORST_YEAR_EXCESS`, 05-02 §4.4), amber naming each beyond, grey when no world lived a whole year. **Travel and Justice** stay grey. **Expected on the next long run:** Floods green; Vital rates amber where a world falls as the 2026-12-04 reading's world 1 did; Land amber if a shrunken settlement keeps a wide footprint; Harvest margins unread until its first run. **Checks** (`simcheck`, `-j 2`): civ-host lib 119, main 2, ws 8; clippy (civ-host, all targets, `-D warnings`); rustfmt. Three tests changed from "never graded" to their grades (vitals, harvest margins, land's grey with nothing to say kept), and four grades tested each way (floods green, green with no field lost, grey under 50, amber at 50; margins green, amber both ways, grey; land green and amber; vitals amber, green, grey).
+- **The A6 counter and the D6 probe (2026-12-17; the owner's decisions of 2026-12-17, §9 "Pending questions settled as recommended", items 3 to 5; [deferred-mechanisms.md](docs/briefs/deferred-mechanisms.md) A6, D6):** Built on `claude/a6-d6-probes` from `5b570c82`, report only (§7, "Backlog: the deferred mechanisms, measured first"). No world changes (village500 and ten60 digests equal the base's in every section but `meta`) and no save, wire or content change. **Decided by Claude under standing owner authority (2026-12-17)**, where the brief left a reading open:
+  1. **"While someone of the household that left them still lived in another household"** is read as the household the revised rule would owe the vehicle to (the heir at a passing, the moved household at a move), followed as A3.2 has it through merges and moves, living and not the taker. *Reason:* a passing's right is the heir household's whatever its people, and at a last member's death, the commonest passing, nobody of the gone household lives, so a reading by its people would count none of the rights the rule makes.
+  2. **One kind a vehicle, the first that holds:** being made; (at a move) not pulled on a giving-up move; beyond a fetch's walk; within it but no fuel; within it but no way that day. *Reason:* one being made is owed wherever it stands, and the walk decides whether A3.3's delivery could ever hold.
+  3. **At a move, "beyond a fetch's walk" is measured from the new home**, though a move takes a vehicle any distance a way brings it, and a fifth kind counts what a giving-up move left out of its pull. *Reason:* the delivery test needs the walk; what a household chose not to pull is not the way's doing.
+  4. **"A tie"** is any tie a member of the taker's household holds to a member of the owed household (ADR-0014), whatever its strength. *Reason:* the brief asks a rough bound on knowing takings, and word travels by such contact.
+  5. **A household leaving the world** ends the would-be rights it held; what it leaves is not counted as left. *Reason:* neither a passing nor a move within the world, and the household is no more.
+  6. **The sweep is 0.1, 1, 10, 100 and 1000 m² an hour**, one value a decade. *Reason:* from a hand's breadth an hour to a tenth of a hectare; with fields of tenths of a hectare, the top values reach the whole load and the bottom ones show where the dose is in proportion. The value to build with is chosen from the dashboard's reading, flagged as tuning (D6).
+  7. **Clock hours, by footing:** the probe takes the minutes worked over 60, as `note_worked` does (D3), and splits the field's own household from hired hands, with a count of distinct workers, rather than listing each person. *Reason:* D3's formula and a report line.
+  8. **Not conserved:** each step is reckoned on the whole load, nothing taken. *Reason:* report only; with several workers on one field it is an upper bound, said in the doc comment.
+  9. **Both also as grey dashboard rows.** *Reason:* A6 and D6 are to be read on the dashboard's five worlds over fifty years; a row carries them there with nothing graded.
+  10. **A run setting, `handled_probe.off`, never saved,** switches the probe off. *Reason:* the scene shows the probe changes nothing by living the same world with it on and off.
+  **Read:** seeds 1 to 3, ten years each, locally: every count 0, as one settlement with no sewer and no disease passing by water can show nothing (§7). **To read:** the five dashboard worlds over fifty years and the kept saves of 47607406345.

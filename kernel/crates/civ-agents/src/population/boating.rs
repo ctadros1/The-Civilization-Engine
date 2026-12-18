@@ -1010,6 +1010,7 @@ impl Population {
                 list.changed();
                 if let Some((b, was)) = taken {
                     self.tell_taken_up(ctx, household, &b, cart, was);
+                    self.count_taken_up(household, b.id);
                 }
                 continue;
             }
@@ -1389,6 +1390,41 @@ impl Population {
             }
             carts.push(goes);
         }
+        // What does not pass to an heir far off, by why, for the A6 counter (report only).
+        if !near {
+            let motor = |v: &Boat| {
+                ctx.catalog
+                    .vehicles
+                    .get(usize::from(v.vehicle))
+                    .is_some_and(|d| d.engine.is_some())
+            };
+            let kind = |v: &Boat, at: (f32, f32)| {
+                if !v.made() {
+                    LeftKind::BeingMade
+                } else if !within(at) {
+                    LeftKind::Beyond
+                } else if motor(v) && Self::drive_home(&*ctx, home, v).is_some() {
+                    LeftKind::NoFuel
+                } else {
+                    LeftKind::NoWay
+                }
+            };
+            let land = &*ctx.land;
+            let mut left = Vec::new();
+            for (b, &goes) in land.boats.list.iter().zip(&boats) {
+                if b.owner == from && !goes {
+                    left.push((b.id, kind(b, land.rivers.centre(b.at))));
+                }
+            }
+            for (c, &goes) in land.carts.list.iter().zip(&carts) {
+                if c.owner == from && !goes {
+                    left.push((c.id, kind(c, cell_centre(ctx.map, c.at as usize))));
+                }
+            }
+            let passed = boats.iter().chain(&carts).filter(|&&g| g).count() as u32;
+            self.vehicles_left.passed_far += passed;
+            self.vehicles_left.left(&left, to, false);
+        }
         let land = &mut *ctx.land;
         if boats.contains(&true) {
             for (b, _) in land.boats.list.iter_mut().zip(&boats).filter(|x| *x.1) {
@@ -1628,6 +1664,43 @@ impl Population {
                 fuel: Some((fuel, kg)),
             });
         }
+        // What stays behind in the old household's name, by why, for the A6 counter (report
+        // only).
+        {
+            let range_m = Self::fetch_range_m(ctx);
+            let land = &*ctx.land;
+            let gone = |cart: bool, i: usize| going.iter().any(|g| g.cart == cart && g.index == i);
+            let kind = |v: &Boat, at: (f32, f32)| {
+                let motor = catalog
+                    .vehicles
+                    .get(usize::from(v.vehicle))
+                    .is_some_and(|d| d.engine.is_some());
+                if !v.made() {
+                    LeftKind::BeingMade
+                } else if !may(v.id) {
+                    LeftKind::NotPulled
+                } else if f64::from((at.0 - home.0).hypot(at.1 - home.1)) > range_m {
+                    LeftKind::Beyond
+                } else if motor && Self::drive_home(ctx, home, v).is_some() {
+                    LeftKind::NoFuel
+                } else {
+                    LeftKind::NoWay
+                }
+            };
+            let mut left = Vec::new();
+            for (i, b) in land.boats.list.iter().enumerate() {
+                if b.owner == from && !gone(false, i) {
+                    left.push((b.id, kind(b, land.rivers.centre(b.at))));
+                }
+            }
+            for (i, c) in land.carts.list.iter().enumerate() {
+                if c.owner == from && !gone(true, i) {
+                    left.push((c.id, kind(c, cell_centre(map, c.at as usize))));
+                }
+            }
+            self.vehicles_left.moved_along += going.len() as u32;
+            self.vehicles_left.left(&left, to, true);
+        }
         if going.is_empty() {
             return 0;
         }
@@ -1668,5 +1741,153 @@ impl Population {
         to: PermanentId,
     ) -> usize {
         self.vehicles_move(ctx, from, to, None)
+    }
+}
+
+/// Why a boat or cart did not go whole with its household's people (the vehicle-inheritance
+/// brief's A6 counter, report only): the first that holds, in this order. At a move a vehicle may
+/// also be left out of a giving-up move's pull.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LeftKind {
+    /// Still being made.
+    BeingMade = 0,
+    /// Left out of what a giving-up move pulled or drove there (moves only).
+    NotPulled = 1,
+    /// Standing beyond a fetch's walk of the new home.
+    Beyond = 2,
+    /// Within it, a motor cart whose drive home burns fuel the household lacked that day.
+    NoFuel = 3,
+    /// Within it, but no way brought it that day.
+    NoWay = 4,
+}
+
+impl LeftKind {
+    /// Every kind, in index order.
+    pub const ALL: [LeftKind; 5] = [
+        LeftKind::BeingMade,
+        LeftKind::NotPulled,
+        LeftKind::Beyond,
+        LeftKind::NoFuel,
+        LeftKind::NoWay,
+    ];
+}
+
+/// Boats and carts left behind by people who live on elsewhere, and what became of them when
+/// taken up (the vehicle-inheritance brief's A6 counter, "measure first"): whether the revised
+/// rule's right would arise in lived worlds at all. Counters for reports, not world state, never
+/// saved; no decision reads them. A loaded world counts afresh.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct VehiclesLeft {
+    /// Boats and carts that passed whole to an heir in another settlement, and those that did not,
+    /// by [`LeftKind`].
+    pub passed_far: u32,
+    pub at_passing: [u32; LeftKind::ALL.len()],
+    /// Boats and carts that went with a household moving whole, and those left behind, by kind.
+    pub moved_along: u32,
+    pub at_move: [u32; LeftKind::ALL.len()],
+    /// Every boat or cart nobody held that a household took up.
+    pub taken_up: u32,
+    /// Of those, the ones left at a passing far off or a move since the counters began.
+    pub taken_up_left: u32,
+    /// Of those, taken while the household the revised rule would owe it to (`owed`) lived and
+    /// was another than the taker: a right the rule would leave standing against the taker.
+    pub against_right: u32,
+    /// Of those, where someone of the taker's household held a tie to someone of that household:
+    /// a rough bound on how often a taking would be knowing.
+    pub against_right_tied: u32,
+    /// Taken up by the household it would be owed to: the right and the holding would meet.
+    pub by_right: u32,
+    /// Left vehicles whose would-be right ended with its household: it ended with nobody to join,
+    /// or left the world (A3.4, fourth).
+    pub line_ended: u32,
+    /// Each vehicle left since the counters began, by id, and the household the revised rule
+    /// would owe it to, following that household as its people join another or it moves (A3.2);
+    /// forgotten once taken up, ended or no more.
+    pub owed: BTreeMap<PermanentId, PermanentId>,
+}
+
+impl VehiclesLeft {
+    /// Vehicles `left` behind with the kind of each, to be owed to household `to`, at a passing
+    /// far off (`at_move` false) or a move.
+    fn left(&mut self, left: &[(PermanentId, LeftKind)], to: PermanentId, at_move: bool) {
+        for &(v, kind) in left {
+            let row = if at_move {
+                &mut self.at_move
+            } else {
+                &mut self.at_passing
+            };
+            row[kind as usize] += 1;
+            self.owed.insert(v, to);
+        }
+    }
+
+    /// Household `from` is household `to` now, or its people joined it: would-be rights follow.
+    fn follow(&mut self, from: PermanentId, to: PermanentId) {
+        for h in self.owed.values_mut().filter(|h| **h == from) {
+            *h = to;
+        }
+    }
+
+    /// Household `household` ended with nobody to join, or left the world: its would-be rights
+    /// end with it.
+    fn ended(&mut self, household: PermanentId) {
+        let before = self.owed.len();
+        self.owed.retain(|_, h| *h != household);
+        self.line_ended += (before - self.owed.len()) as u32;
+    }
+}
+
+impl Population {
+    /// Household `taker` took up `vehicle`, a boat or cart nobody held: counted against the
+    /// would-be right on it, if one was left since the counters began (the A6 counter). Reads
+    /// state only.
+    fn count_taken_up(&mut self, taker: PermanentId, vehicle: PermanentId) {
+        self.vehicles_left.taken_up += 1;
+        let Some(right) = self.vehicles_left.owed.remove(&vehicle) else {
+            return;
+        };
+        self.vehicles_left.taken_up_left += 1;
+        if right == taker {
+            self.vehicles_left.by_right += 1;
+            return;
+        }
+        let Some(owed) = self
+            .household(right)
+            .filter(|x| !x.members.is_empty())
+            .map(|x| x.members.clone())
+        else {
+            return;
+        };
+        self.vehicles_left.against_right += 1;
+        let tied = self.household(taker).is_some_and(|x| {
+            x.members.iter().any(|&m| {
+                let ties = self.ties.of(m);
+                owed.iter()
+                    .any(|o| ties.binary_search_by_key(o, |t| t.to).is_ok())
+            })
+        });
+        if tied {
+            self.vehicles_left.against_right_tied += 1;
+        }
+    }
+
+    /// Household `from`, gone, left its people's would-be rights to household `to` (a merge or a
+    /// move), or ended with nobody to join (`to` none): the A6 counter follows.
+    pub(super) fn vehicles_left_follow(&mut self, from: PermanentId, to: Option<PermanentId>) {
+        match to {
+            Some(to) => self.vehicles_left.follow(from, to),
+            None => self.vehicles_left.ended(from),
+        }
+    }
+
+    /// Forgets would-be rights on vehicles no more (monthly, beside the gone households').
+    pub(super) fn vehicles_left_month(&mut self, ctx: &Ctx) {
+        if self.vehicles_left.owed.is_empty() {
+            return;
+        }
+        let land = &*ctx.land;
+        self.vehicles_left.owed.retain(|&v, _| {
+            land.boats.list.iter().any(|b| b.id == v) || land.carts.list.iter().any(|c| c.id == v)
+        });
     }
 }

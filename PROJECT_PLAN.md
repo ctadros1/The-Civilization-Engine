@@ -10483,6 +10483,57 @@ and M6a gives rivers a daily flow.
       without them), polity, determinism, roundtrip (110), the civ-sim unit tests; smoke; fmt
       and clippy clean; the web shell builds, its unit tests pass (223), and its browser tests
       pass on the container's own Chromium (31 passed, 16 skipped, none failed).
+    - *Backlog E, the observer's states (2026-12-18): the pages added on 2026-12-04 and 05, while
+      a read is on its way, once it failed, and with nothing yet* (§9, "The observer's states of
+      the 2026-12-04 and 05 pages"; §8 37, twenty-first; research 15-04, "clearly distinguish 'no
+      matching entities', 'not recorded', 'still loading'"). Each page was read against the code
+      that draws it, then shown in a browser with the host's answers held or failed by a gate on the
+      page's socket (`web/e2e/query-gate.ts`: queries of the kinds a test names are held
+      unanswered, or answered with an error frame as civ-host sends one; every other frame passes
+      as sent, and the host is not changed). **Right already, now tested:** a settlement's page
+      says "Asking the host…" for its people a year and its travel while the wealth reply is on
+      its way, "Its years could not be read: …" and "Its travel could not be read: …" when it
+      failed, and once read on its founding day "Its people are counted at each year's end; none
+      has ended here yet." and "No day of its people's travel is counted yet …"; the comparison's
+      Travel row reads "none counted" and its Services rows count each settlement's homes; a
+      building's page has no loading state (it opens only on a building the map drew from the
+      buildings read), says "This building is no longer on the map." of one the last read does not
+      list, "The buildings could not be read: …" of one once a read failed, and for a building
+      listed whose next read failed, "Not read again: …. Shown as last read." over its last-read
+      facts. **Fixed (two faults; web only):** (1) the comparison told a source whose read failed
+      before anything came as on its way and as out of date at once ("Asking the host for the
+      wealth measures, the travel tally, the services; their rows follow." beside "Not up to date:
+      the services: …"); it now says "The wealth measures and the travel tally could not be read:
+      …" and "The services could not be read: …" (`compareNotes`), keeps "Asking the host for" for
+      what is on its way and "Not up to date" for what was read once. (2) A person's history and
+      the Chronicle panel said "Nothing has been recorded yet." while the chronicle was being read,
+      and said it again when the read failed, which went only to the console; the web now keeps the
+      read's error (`chronicleError`) and both say "Asking the host…" while the host holds entries
+      and none is loaded, "The chronicle could not be read: …" once that read failed, and under
+      entries shown, "Not up to date: newer entries could not be read: …" (`chronicleRead`,
+      `chronicleEmptyText`, `chronicleNote`). A test hook opens a building's page
+      (`window.__TCE__.openBuilding`). No kernel, wire, save or content change. **Tested:** the
+      web shell builds and its unit tests pass (312, four new: the comparison's notes, and how far
+      the chronicle is read and what an empty list then says; each fails without its function);
+      a new browser spec, `page-states` (2: a settlement's page, the comparison and a person's
+      history held, failed, then read on a world's founding day; a building's page gone, failed
+      and failed again while listed), fails on the base at both faults (the comparison's "Asking
+      the host for" beside its error; the history's "Nothing has been recorded yet." while the
+      chronicle is held) and its building test passes there with only the hook added; ten breaks
+      of the new and the covered code (a failed read ignored by `compareNotes`; either branch of
+      `chronicleEmptyText` dropped; `chronicleNote` silent; the error not kept; the inspector not
+      redrawn as the chronicle is read; the building page's two error branches and the settlement
+      page's dropped; the Chronicle panel reading only its length) are each caught, by a unit test,
+      the browser spec or both. The browser specs nearest the change pass on the container's own
+      Chromium (`page-states`, `people`, `settlements`, `settlement-page`, `building`, `observer`
+      and `panels`: 9 passed, none failed). Kernel: fmt and clippy clean, civ-sim's `scenes`
+      module `roundtrip::` (115 passed); `bench_village --digest` on the base and the head,
+      village500 64 of 65 sections equal and ten60 112 of 113, each differing only in `meta`, the
+      time the world was made (the kernel is the base's, byte for byte). **Not yet:** "Not up to
+      date" after a later read fails, on a settlement's page and in the comparison, is tested only
+      in the comparison's unit test (the wealth measures and the services are read again monthly
+      and daily, too slowly for a browser test); the Wealth at each year's end has no line of its
+      own when no year has ended (its people a year say so).
     - *Fuel weighed with hunger (2026-11-19): one whose grain waits on a fire weighs fuel by the
       meals it makes* (§9, "Fuel weighed with hunger"; §8 18, sixth; research 08-23 §4, §6; the
       fuel item's "Not yet"). Fuel bought was worth only the hours of gathering it saved, so one
@@ -16340,7 +16391,10 @@ and M6a gives rivers a daily flow.
         small; web): a building's page, a settlement's page and its timeline, the comparison's
         Services, Travel and a person's history, each checked for its empty, loading and error
         state (plan §1 rule 2), a browser test where one is missing. Source: §8 34, items 1, 3, 4
-        and 8; backlog E.
+        and 8; backlog E. **Done (2026-12-18):** `claude/page-states` (§7, "Backlog E, the
+        observer's states (2026-12-18)"; §9, "The observer's states of the 2026-12-04 and 05
+        pages"): two faults fixed, a failed read told as on its way in the comparison and the
+        chronicle told as empty while read or after its read failed; a browser spec for the rest.
     22. *Held, not reachable now:* 36's twelfth (f) (iron by trade) and ADR-0035's "Revisit when"
         with the M10 NUDGEs read on the M10 demo, which need a world that takes up M10's
         vocabulary; in the fifteen-year demo the taught settlements emptied by year 8 in the
@@ -18765,3 +18819,4 @@ One line each. Don't re-litigate without a reason written next to the entry.
 
   14 not caught before; 12 of those caught now by 1 test added; 1 equivalent and 1 left for the reasons above. **Checks** (`simcheck`, `CARGO_INCREMENTAL=0`, `-j 2`): fmt; clippy `-D warnings` (workspace, all targets); civ-agents' 355 lib tests; civ-sim's `scenes` module `forum::` (30 scenes); all green. **Reason:** option D was taken for the owner's gates on 2026-12-16 with a unit test that varied one term of nine; a merge of two distinct proposals would have passed every test.
 - **The A6/D6 dashboard read, and a running dashboard cancelled by a dispatch (2026-12-18):** Recorded by Claude. **Reading** (50-year dashboard 50233180014 on `bcb02425`, `5b570c82` with A6/D6 report-only, against base226 50178400702 on `2ab8098c`): passed, 7 passed, 3 amber, 18 n/a; the new grey rows are present (Vehicles left behind: 0 in all five worlds over 50 years, so no vehicle was ever left at a passing or a move; Ovens and the keep; Field work on loaded ground). Price convergence went from green to grey (one founded-village pair, chance). A6/D6 are report-only (digests equal), so the world change against base226 is `5b570c82`'s: periodic participation on by default (the owner, 2026-12-17; ADR-0014 amended). Populations at year 50 191, 126, 129, 129 and 147, a sum of 722 against 807 (−10.5 %); mean life expectancy 31.3 against 32.3 years, the lowest sum of the five samples of 2026-12-17 and 18 (bmr 814, far fields 846, sowing 822, crowding 777). **One sample: a reading to watch** in the dashboards on periodic bases (boatfix, threshing, ferry, seed walk, flood siting); to be investigated if it recurs in two or more. **Process error:** while moving queued dashboards behind chain 50327800179, the flood-siting dashboard 50290688458 was found running (the status check rightly skipped its cancel), but its ref was dispatched again; homelab.yml's concurrency group (per ref, suite and runner; `cancel-in-progress: true`) then cancelled the running run about 3.5 hours in on node3. Re-dispatched as 50339282645. **Rule added:** before any homelab dispatch on a ref, check that the ref has no queued or in-progress run (`runs?branch=<ref>&status=in_progress` and `status=queued`, both `total_count` 0); a dispatch on a ref with a running run cancels it.
+- **The observer's states of the 2026-12-04 and 05 pages (2026-12-18; §8 37, twenty-first; backlog E; research 15-04):** Decided by Claude under standing owner authority (2026-12-18). Built on `claude/page-states` from `892f2dec`; web only (§7, "Backlog E, the observer's states (2026-12-18)"). Chosen as a report-only item that changes no lived world, outside the areas other agents held that day. **Decisions, each with its reason:** (1) *A read that failed before anything came is told as failed, never as on its way* (the comparison's `compareNotes`; the chronicle's `chronicleEmptyText`): plan §1 rule 2 asks for loading and error states, and research 15-04 asks that "still loading" and "not recorded" be told apart; the comparison said both at once, and the chronicle said neither. (2) *The chronicle's last read error is kept in the web's state (`chronicleError`), and whether the host holds newer entries is read from the snapshot's chronicle head*: both were already on hand (the error was logged, the head on every snapshot), so no wire change; the kernel still owns the chronicle. (3) *Browser tests reach a slow or failing host through a gate on the page's socket (`web/e2e/query-gate.ts`), not a host flag*: it needs no kernel change, holds or fails only the queries named, and the page meets the same frames a real host's timeout or error would bring. (4) *A building's page keeps no loading state*: it opens only on a building drawn from the buildings already read, so there is nothing to wait for; its gone and error states are tested instead. (5) *A test hook `openBuilding(id)`*: the click on a building is already covered by `building.spec.ts`, and these states need only the page; a hook beside `openFirm` and `select` keeps the spec off canvas coordinates. **Checks:** web build and unit tests (312), the browser specs nearest the change (9 passed); kernel fmt, clippy `-D warnings` (workspace, all targets), `scenes` `roundtrip::` (115); digests on base and head equal but `meta`. No NUDGE: nothing was tuned.

@@ -6,7 +6,7 @@
 
 use super::*;
 use crate::decide::VisitOption;
-use crate::places::PlaceHow;
+use crate::places::{Impression, PlaceHow};
 use civ_core::time::DAYS_PER_YEAR;
 
 /// Purpose tag for the draw of whether a place is told at the hearth.
@@ -14,14 +14,24 @@ pub const PURPOSE_PLACE: u64 = 0x706c_6163_6530_3031; // "place001"
 /// Purpose tag for the draw of whether a price report is told at the hearth (M5b slice AP).
 pub const PURPOSE_REPORT: u64 = 0x7072_6963_6530_3031; // "price001"
 
+/// Purpose tag for the draw of whether someone from another settlement says how it is there (the
+/// destination-crowding calculation §3.2).
+pub const PURPOSE_ACCOUNT: u64 = 0x6163_636f_756e_7431; // "account1"
+
 /// A household that learns of a settlement from a teller, with the teller's household's dated
-/// impression of its food, if it holds one.
-type Learnt = (PermanentId, PermanentId, PermanentId, Option<(f32, i64)>);
+/// impression of it, if it holds one.
+type Learnt = (PermanentId, PermanentId, PermanentId, Option<Impression>);
 
 impl Population {
     /// `a` and `b` keep company at the hearth: each learns where the other is from, if it is
-    /// another settlement, and each tells the other of the places their household knows that
-    /// the other's does not, each by the content's chance (ADR-0018 §4).
+    /// another settlement, and each tells the other of the places their household knows, each by
+    /// the content's chance (ADR-0018 §4). A place the other's household does not know is told
+    /// with the teller's newest impression of it; one it knows, only when the teller's household
+    /// holds a newer impression than any it holds, which it takes into its told slot with its
+    /// original date (the destination-crowding calculation §3.2: telling never makes news
+    /// fresher). A place the teller's household lived in and left within `news_days` is told at
+    /// the urgent chance, by what they saw as they left (an arrival's account); and someone from
+    /// another settlement says how it is there at the urgent chance (a resident's account).
     pub(crate) fn share_places(&mut self, ctx: &Ctx, a: PermanentId, b: PermanentId) {
         let home_of = |p: PermanentId| {
             let q = self.person(p)?;
@@ -30,21 +40,61 @@ impl Population {
         let (Some(ha), Some(hb)) = (home_of(a), home_of(b)) else {
             return;
         };
-        // Who learns of which place from whom, and the teller's household's impression of its
-        // food with its day, if it holds one (the giving-up brief §3.3: passed on with its
-        // original date).
+        let wp = &ctx.params.word;
+        let day = ctx.now.day_index();
         let mut learnt: Vec<Learnt> = Vec::new();
+        // Residents' accounts: (listener's household, settlement, teller).
+        let mut accounts: Vec<(PermanentId, PermanentId, PermanentId)> = Vec::new();
         for ((teller, (th, ts)), (listener, (lh, ls))) in [((a, ha), (b, hb)), ((b, hb), (a, ha))] {
-            // Someone from elsewhere says where they are from.
+            // Someone from elsewhere says where they are from, and with the urgent chance how it
+            // is there, unless the listener's household holds word of it as new.
             if let Some(s) = ts
                 && Some(s) != ls
-                && !self.known_places.knows(lh, s)
             {
-                learnt.push((lh, s, teller, None));
+                if !self.known_places.knows(lh, s) {
+                    learnt.push((lh, s, teller, None));
+                }
+                let held = self
+                    .known_places
+                    .of(lh)
+                    .binary_search_by_key(&s, |k| k.settlement)
+                    .ok()
+                    .and_then(|i| self.known_places.of(lh)[i].newest_day());
+                if held.is_none_or(|d| d < day) {
+                    let key = [
+                        ctx.seed,
+                        PURPOSE_ACCOUNT,
+                        teller.get(),
+                        listener.get(),
+                        s.get(),
+                        ctx.now.minutes() as u64,
+                    ];
+                    if Rng64::from_key(&key).next_f64() < wp.share_urgent {
+                        accounts.push((lh, s, teller));
+                    }
+                }
             }
+            let theirs = self.known_places.of(lh);
             for k in self.known_places.of(th) {
-                if Some(k.settlement) == ls || self.known_places.knows(lh, k.settlement) {
+                if Some(k.settlement) == ls {
                     continue;
+                }
+                let held = theirs
+                    .binary_search_by_key(&k.settlement, |x| x.settlement)
+                    .ok()
+                    .map(|i| &theirs[i]);
+                // An arrival's account: of a place it lived in and left lately, what it saw as
+                // it left.
+                let lived = k.how == PlaceHow::Lived && k.first + i64::from(wp.news_days) >= day;
+                let told = if lived { k.seen_slot() } else { k.newest() };
+                if let Some(x) = held {
+                    // A place the listener knows is told only with news newer than it holds.
+                    let Some(i) = told else {
+                        continue;
+                    };
+                    if x.newest_day().is_some_and(|d| d >= i.day) {
+                        continue;
+                    }
                 }
                 let key = [
                     ctx.seed,
@@ -54,24 +104,79 @@ impl Population {
                     k.settlement.get(),
                     ctx.now.minutes() as u64,
                 ];
-                if Rng64::from_key(&key).next_f64() < ctx.params.places.share_told {
-                    let seen = k.food.zip(k.food_day);
-                    learnt.push((lh, k.settlement, teller, seen));
+                let chance = if lived {
+                    wp.share_urgent
+                } else {
+                    ctx.params.places.share_told
+                };
+                if Rng64::from_key(&key).next_f64() < chance {
+                    learnt.push((lh, k.settlement, teller, told));
                 }
             }
         }
-        let day = ctx.now.day_index();
-        for (household, settlement, from, seen) in learnt {
+        for (household, settlement, from, told) in learnt {
             self.known_places
                 .learn(household, settlement, day, PlaceHow::Told, Some(from));
-            if let Some((fed, on)) = seen {
-                self.known_places.hear_food(household, settlement, fed, on);
+            if let Some(i) = told {
+                self.known_places.hear(household, settlement, i);
             }
+        }
+        for (household, settlement, _) in accounts {
+            if self
+                .known_places
+                .of(household)
+                .iter()
+                .any(|k| k.settlement == settlement && k.newest_day().is_some_and(|d| d >= day))
+            {
+                continue;
+            }
+            let i = self.settlement_account(ctx, settlement);
+            self.known_places.hear(household, settlement, i);
         }
         // And each of the exits their household knows that the other's does not (the giving-up
         // brief §3.5, §9.6(a)).
         self.share_exits(ctx, a, b);
         self.share_exits(ctx, b, a);
+    }
+
+    /// `me` came to the hearth of `settlement`, where `present` are, for `minutes`: for tests.
+    #[doc(hidden)]
+    pub fn visited_for_tests(
+        &mut self,
+        ctx: &Ctx,
+        me: PermanentId,
+        settlement: PermanentId,
+        present: &[PermanentId],
+        minutes: u32,
+    ) {
+        self.visited(ctx, me, settlement, present, minutes);
+    }
+
+    /// `a` and `b` keep company at the hearth and tell each other of places: for tests.
+    #[doc(hidden)]
+    pub fn share_places_for_tests(&mut self, ctx: &Ctx, a: PermanentId, b: PermanentId) {
+        self.share_places(ctx, a, b);
+    }
+
+    /// How it is at `settlement` today, as anyone living there sees (the destination-crowding
+    /// calculation §3.2): the share of its people not going hungry, what its households could
+    /// spare beyond their own wait, person-days, and its homes.
+    pub(super) fn settlement_account(&self, ctx: &Ctx, settlement: PermanentId) -> Impression {
+        let k = ctx.params.household.daily_kcal_per_person.max(1e-9);
+        let (mut homes, mut spare) = (0u32, 0.0);
+        for x in self.households_in(settlement) {
+            if x.members.is_empty() {
+                continue;
+            }
+            homes += 1;
+            spare += self.spare_food_of(ctx, x);
+        }
+        Impression {
+            fed: self.fed_share(ctx, settlement) as f32,
+            spare: Some((spare / k) as f32),
+            homes,
+            day: ctx.now.day_index(),
+        }
     }
 
     /// `a` and `b` keep company at the hearth (M5b slice AP, ADR-0019 §1): someone from another
@@ -435,22 +540,42 @@ impl Population {
         let (now, params) = (ctx.now, ctx.params);
         let day = now.day_index();
         let (mut met, mut fed) = (0u32, 0u32);
+        let mut met_homes: Vec<PermanentId> = Vec::new();
         for q in present.iter().filter_map(|&q| self.person(q)) {
             if self.household(q.household).and_then(|x| x.settlement) == Some(settlement) {
                 met += 1;
                 if !may_eat_reserve(q, now, params) {
                     fed += 1;
                 }
+                met_homes.push(q.household);
             }
         }
+        met_homes.sort_unstable();
+        met_homes.dedup();
+        // What those met could spare by their own rule, a home on average, person-days, times
+        // the homes seen from the hearth (the destination-crowding calculation §3.2).
+        let seen = (met > 0).then(|| {
+            let k = params.household.daily_kcal_per_person.max(1e-9);
+            let spare: f64 = met_homes
+                .iter()
+                .filter_map(|&h| self.household(h))
+                .map(|x| self.spare_food_of(ctx, x) / k)
+                .sum();
+            let homes = self
+                .households_in(settlement)
+                .filter(|x| !x.members.is_empty())
+                .count() as u32;
+            Impression {
+                fed: fed as f32 / met as f32,
+                spare: Some((spare / met_homes.len().max(1) as f64 * f64::from(homes)) as f32),
+                homes,
+                day,
+            }
+        });
         self.known_places
             .learn(household, settlement, day, PlaceHow::Visited, None);
-        self.known_places.went(
-            household,
-            settlement,
-            day,
-            (met > 0).then(|| fed as f32 / met as f32),
-        );
+        self.known_places
+            .went_seeing(household, settlement, day, seen);
         self.contacts
             .visit(day.div_euclid(DAYS_PER_YEAR), home, settlement, minutes);
         // What they see of its new buildings from its hearth (M5b slice AR).

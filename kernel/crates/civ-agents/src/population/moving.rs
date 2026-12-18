@@ -119,6 +119,8 @@ impl Population {
             } else {
                 ResidenceWhy::Moved
             };
+            // Word that it is going there (the destination-crowding calculation §3.3).
+            self.going_word(ctx, household, to, day);
             self.relocate_as(ctx, household, to, why);
         } else {
             self.leanings.insert(
@@ -282,7 +284,7 @@ impl Population {
 
     /// The share of those living in `settlement` who are not going hungry (drawing on their
     /// body's reserve), as anyone living there sees.
-    fn fed_share(&self, ctx: &Ctx, settlement: PermanentId) -> f64 {
+    pub(super) fn fed_share(&self, ctx: &Ctx, settlement: PermanentId) -> f64 {
         let (mut all, mut fed) = (0u32, 0u32);
         for x in self.households_in(settlement) {
             for p in x.members.iter().filter_map(|&m| self.person(m)) {
@@ -461,10 +463,21 @@ impl Population {
         // What they see of the place they leave, their own household among its people. Giving
         // up on it, they judged that what they hold, what its households could spare and its
         // common store would not see them to their harvest: none of its food is theirs to eat.
-        let fed_left = if gave_up {
-            0.0
+        // And what its hosts could spare and its homes (the destination-crowding calculation
+        // §3.2): giving up, none of it theirs, among the homes they leave; else as anyone living
+        // there sees.
+        let seen_left = if gave_up {
+            crate::places::Impression {
+                fed: 0.0,
+                spare: Some(0.0),
+                homes: self
+                    .households_in(left)
+                    .filter(|x| x.id != from && !x.members.is_empty())
+                    .count() as u32,
+                day: now.day_index(),
+            }
         } else {
-            self.fed_share(ctx, left)
+            self.settlement_account(ctx, left)
         };
         self.insert_household(Household {
             id,
@@ -516,8 +529,7 @@ impl Population {
             .learn(id, left, day, PlaceHow::Lived, None);
         // They lived there and saw how its people ate as they left: a place they know (ADR-0018
         // §5), with what they last saw of its food, as one they visited is.
-        self.known_places
-            .saw_on_leaving(id, left, fed_left as f32, day);
+        self.known_places.saw_on_leaving_as(id, left, seen_left);
         self.leanings.remove(&from);
         // The crops they sowed and have not brought in are still theirs to reap (research 05-06
         // §1.4, §5.3: return, with surviving property rights), as a crop stays at a review with

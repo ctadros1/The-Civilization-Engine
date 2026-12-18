@@ -930,6 +930,13 @@ remind_days = 7
 share_sickness = 0.4
 sickness_days = 30
 sickness_spell_days = 14
+# A household that decides to move to a settlement holds word of it (a Going claim, the
+# destination-crowding calculation §3.3, content API 244): someone tells a companion at the hearth
+# with `share_going` (09-16 §2.2: 0.4-0.9 for urgent, personally relevant news; its low end), and
+# it is let go `going_days` after the move was decided (09-16 §2.2: personally important claims
+# kept 30-180 days). Design priors.
+share_going = 0.4
+going_days = 60
 
 [opinion]                        # where people stand on the questions content names (M4c slice AG, ADR-0016 §4)
 # Each adult holds a position, 0 against to 1 for, on each question a policy template asks. Its
@@ -1261,6 +1268,17 @@ w_support = 0.2
 w_safety = 0.2
 w_stake = 0.3
 carried_par = 1.2
+# Where everyone goes at once (the destination-crowding calculation, content API 244; design
+# priors, NUDGE). A household believes the hosts of a place it holds no figure of could spare
+# `prior_spare_days` person-days a home (a store a little above a year's need: about a week a
+# head beyond their own wait); it divides what it believes they could spare among itself, those it
+# heard are going there and `unknown_share` of the households short at home it has not heard of,
+# spread over the places it weighs; and a plan's score loses `w_left` times the worth of the goods
+# the move would leave, at the household's own hours a kilogram and its own food per hour, in
+# shares of the horizon's need.
+prior_spare_days = 25.0
+unknown_share = 0.5
+w_left = 1.0
 
 [founding]                       # founding a settlement of their own (M5a slice AO); design priors
 # At the same review, a household also weighs founding a settlement with others at a site a member

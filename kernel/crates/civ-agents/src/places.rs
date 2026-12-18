@@ -229,11 +229,81 @@ pub struct KnownPlace {
     /// The day of the impression in `food`: when a member saw it, or when the teller's household
     /// did (schema 221).
     pub food_day: Option<i64>,
-    /// How the impression in `food` came (schema 221).
+    /// How the impression in `food` came (schema 221). Since schema 230 `food` is the seen slot
+    /// and this is always [`FoodHow::Seen`]: word is held in the told slot (the
+    /// destination-crowding calculation §3.2). Kept so an older save's code is read.
     pub food_how: FoodHow,
+    /// What the hosts there could spare beyond their own wait, person-days, as the seen slot's
+    /// impression has it: none unknown (schema 230).
+    pub spare: Option<f32>,
+    /// The homes the seen slot's impression counted there: 0 unknown (schema 230).
+    pub homes: u32,
+    /// The told slot (schema 230): the share fed, its day, the spare in person-days and the homes
+    /// of the newest impression a member was told, with its original date.
+    pub told_food: Option<f32>,
+    pub told_day: Option<i64>,
+    pub told_spare: Option<f32>,
+    pub told_homes: u32,
+}
+
+/// One impression of a place (the destination-crowding calculation §3.2): the share of its people
+/// not going hungry, what its hosts could spare beyond their own wait, person-days (none:
+/// unknown), its homes (0: unknown), and the day it was had.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Impression {
+    pub fed: f32,
+    pub spare: Option<f32>,
+    pub homes: u32,
+    pub day: i64,
+}
+
+impl Impression {
+    /// An impression of the share fed alone.
+    pub fn fed(fed: f32, day: i64) -> Impression {
+        Impression {
+            fed,
+            spare: None,
+            homes: 0,
+            day,
+        }
+    }
 }
 
 impl KnownPlace {
+    /// The seen slot: what a member last saw there, if anything and dated.
+    pub fn seen_slot(&self) -> Option<Impression> {
+        let fed = self.seen_food()?;
+        Some(Impression {
+            fed,
+            spare: self.spare,
+            homes: self.homes,
+            day: self.food_day?,
+        })
+    }
+
+    /// The told slot: the newest impression a member was told, if any.
+    pub fn told_slot(&self) -> Option<Impression> {
+        Some(Impression {
+            fed: self.told_food?,
+            spare: self.told_spare,
+            homes: self.told_homes,
+            day: self.told_day?,
+        })
+    }
+
+    /// The newer of the two slots (the seen one on a tie), if either holds an impression.
+    pub fn newest(&self) -> Option<Impression> {
+        match (self.seen_slot(), self.told_slot()) {
+            (Some(s), Some(t)) => Some(if t.day > s.day { t } else { s }),
+            (s, t) => s.or(t),
+        }
+    }
+
+    /// The day of the newest impression held, if any.
+    pub fn newest_day(&self) -> Option<i64> {
+        self.newest().map(|i| i.day)
+    }
+
     /// What a member last saw of its food there, if anything: word of it is left out. Ordinary
     /// moving and raids weigh only this, as before impressions travelled by word (the giving-up
     /// brief §3.3 adds word for the giving-up belief alone).
@@ -295,6 +365,12 @@ impl Places {
                         visited: None,
                         food_day: None,
                         food_how: FoodHow::Seen,
+                        spare: None,
+                        homes: 0,
+                        told_food: None,
+                        told_day: None,
+                        told_spare: None,
+                        told_homes: 0,
                     },
                 );
                 true
@@ -311,16 +387,39 @@ impl Places {
         day: i64,
         fed: Option<f32>,
     ) {
+        self.went_seeing(
+            household,
+            settlement,
+            day,
+            fed.map(|f| Impression::fed(f, day)),
+        );
+    }
+
+    /// A member of `household` went to `settlement` on `day` and saw `seen` there (None: they met
+    /// none of its people): the seen slot takes it (the destination-crowding calculation §3.2).
+    pub fn went_seeing(
+        &mut self,
+        household: PermanentId,
+        settlement: PermanentId,
+        day: i64,
+        seen: Option<Impression>,
+    ) {
         if let Some(list) = self.known.get_mut(&household)
             && let Ok(i) = list.binary_search_by_key(&settlement, |k| k.settlement)
         {
             list[i].visited = Some(day);
-            if let Some(fed) = fed {
-                list[i].food = Some(fed.clamp(0.0, 1.0));
-                list[i].food_day = Some(day);
-                list[i].food_how = FoodHow::Seen;
+            if let Some(seen) = seen {
+                Self::set_seen(&mut list[i], seen);
             }
         }
+    }
+
+    fn set_seen(k: &mut KnownPlace, seen: Impression) {
+        k.food = Some(seen.fed.clamp(0.0, 1.0));
+        k.food_day = Some(seen.day);
+        k.food_how = FoodHow::Seen;
+        k.spare = seen.spare.map(|s| s.max(0.0));
+        k.homes = seen.homes;
     }
 
     /// `household`'s members saw, as they left `settlement` where they lived, that a share `fed`
@@ -333,36 +432,63 @@ impl Places {
         fed: f32,
         day: i64,
     ) {
+        self.saw_on_leaving_as(household, settlement, Impression::fed(fed, day));
+    }
+
+    /// [`Places::saw_on_leaving`], with what its hosts could spare and its homes as they left
+    /// (the destination-crowding calculation §3.2): the seen slot takes `seen`.
+    pub fn saw_on_leaving_as(
+        &mut self,
+        household: PermanentId,
+        settlement: PermanentId,
+        seen: Impression,
+    ) {
         if let Some(list) = self.known.get_mut(&household)
             && let Ok(i) = list.binary_search_by_key(&settlement, |k| k.settlement)
         {
-            list[i].food = Some(fed.clamp(0.0, 1.0));
-            list[i].food_day = Some(day);
-            list[i].food_how = FoodHow::Seen;
+            Self::set_seen(&mut list[i], seen);
         }
     }
 
     /// A member of `household` was told, by someone whose household saw it on `day`, that a share
-    /// `fed` of `settlement`'s people were not going hungry (brief §3.3): held as told, with its
-    /// original date, unless the household holds a newer impression.
+    /// `fed` of `settlement`'s people were not going hungry: [`Places::hear`] of the share alone.
     pub fn hear_food(
         &mut self,
         household: PermanentId,
         settlement: PermanentId,
         fed: f32,
         day: i64,
-    ) {
-        // Word never replaces what a member saw: only an empty or an older told impression
-        // gives way to it.
-        if let Some(list) = self.known.get_mut(&household)
-            && let Ok(i) = list.binary_search_by_key(&settlement, |k| k.settlement)
-            && (list[i].food.is_none()
-                || (list[i].food_how == FoodHow::Told && list[i].food_day.is_none_or(|d| d < day)))
+    ) -> bool {
+        self.hear(household, settlement, Impression::fed(fed, day))
+    }
+
+    /// A member of `household` was told `told` of `settlement`, with its original date (the
+    /// destination-crowding calculation §3.2): the told slot takes it if it is newer than the one
+    /// held there and than the seen slot; else it is dropped, adding nothing a member did not see
+    /// or hear later (09-16 §1.6: one observation enters the belief once). Whether it was taken.
+    pub fn hear(
+        &mut self,
+        household: PermanentId,
+        settlement: PermanentId,
+        told: Impression,
+    ) -> bool {
+        let Some(list) = self.known.get_mut(&household) else {
+            return false;
+        };
+        let Ok(i) = list.binary_search_by_key(&settlement, |k| k.settlement) else {
+            return false;
+        };
+        let k = &mut list[i];
+        if k.seen_slot().is_some_and(|s| s.day >= told.day)
+            || k.told_day.is_some_and(|d| d >= told.day)
         {
-            list[i].food = Some(fed.clamp(0.0, 1.0));
-            list[i].food_day = Some(day);
-            list[i].food_how = FoodHow::Told;
+            return false;
         }
+        k.told_food = Some(told.fed.clamp(0.0, 1.0));
+        k.told_day = Some(told.day);
+        k.told_spare = told.spare.map(|s| s.max(0.0));
+        k.told_homes = told.homes;
+        true
     }
 
     /// The exits `household` knows, in cell order.
@@ -895,6 +1021,39 @@ mod tests {
         assert_eq!((k[1].how, k[1].first, k[1].last), (PlaceHow::Seen, 5, 9));
         assert!(p.knows(pid(1), pid(20)) && !p.knows(pid(2), pid(20)));
         assert!(p.problems(|_| Some(None), |_| true).is_empty());
+    }
+
+    #[test]
+    fn word_fills_the_told_slot_only_when_newer_than_both_slots() {
+        // The destination-crowding calculation §3.2.
+        let mut p = Places::default();
+        p.learn(pid(1), pid(20), 0, PlaceHow::Seen, None);
+        let told = |fed, day| Impression {
+            fed,
+            spare: Some(40.0),
+            homes: 9,
+            day,
+        };
+        assert!(p.hear(pid(1), pid(20), told(0.4, 30)));
+        let k = p.of(pid(1))[0];
+        assert_eq!(k.told_slot(), Some(told(0.4, 30)));
+        assert_eq!((k.seen_slot(), k.newest_day()), (None, Some(30)));
+        // Older or as old word is dropped; newer replaces.
+        assert!(!p.hear(pid(1), pid(20), told(0.9, 30)));
+        assert!(!p.hear(pid(1), pid(20), told(0.9, 25)));
+        assert!(p.hear(pid(1), pid(20), told(0.1, 31)));
+        // A sighting is the seen slot whatever the told one holds; word dated on or before it
+        // is dropped, and the newest is the sighting.
+        p.went_seeing(pid(1), pid(20), 40, Some(told(0.8, 40)));
+        let k = p.of(pid(1))[0];
+        assert_eq!(k.seen_slot(), Some(told(0.8, 40)));
+        assert_eq!(k.told_slot().map(|i| i.day), Some(31));
+        assert_eq!(k.newest().map(|i| i.fed), Some(0.8));
+        assert!(!p.hear(pid(1), pid(20), told(0.2, 40)));
+        assert!(p.hear(pid(1), pid(20), told(0.2, 41)));
+        assert_eq!(p.of(pid(1))[0].newest().map(|i| i.fed), Some(0.2));
+        // A place not known takes no word.
+        assert!(!p.hear(pid(1), pid(21), told(0.2, 41)));
     }
 
     #[test]

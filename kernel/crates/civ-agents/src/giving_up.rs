@@ -10,7 +10,7 @@
 
 use civ_core::PermanentId;
 
-use crate::places::{FoodHow, KnownPlace};
+use crate::places::KnownPlace;
 
 /// How a household that gives up weighs its plans (the people profile's `[giving_up]` table;
 /// content API 239). Every value is a design prior, logged as a NUDGE in plan §9: the research
@@ -68,6 +68,16 @@ pub struct GivingUpParams {
     /// The physical activity ratio of a member carried on the move (the carriers' is the moving
     /// activity's own `par`).
     pub carried_par: f64,
+    /// The food a home of a place is believed to spare with no impression of it, person-days
+    /// (`s0`; the destination-crowding calculation §2.3; content API 244). A design prior.
+    pub prior_spare_days: f64,
+    /// The share of the households short at home not heard to be going that a household expects
+    /// to go too, spread over the settlements it weighs (`φ`; the calculation §2.4). A design
+    /// prior.
+    pub unknown_share: f64,
+    /// For the worth of the goods a move would leave, in shares of the horizon's need (the
+    /// calculation §2.5). A design prior.
+    pub w_left: f64,
 }
 
 impl GivingUpParams {
@@ -95,6 +105,9 @@ impl GivingUpParams {
             w_safety: 0.2,
             w_stake: 0.3,
             carried_par: 1.2,
+            prior_spare_days: 25.0,
+            unknown_share: 0.5,
+            w_left: 1.0,
         }
     }
 }
@@ -118,29 +131,141 @@ impl FoodBelief {
     }
 }
 
-/// What household's record `k` gives it to believe of the share fed at the place on `day`
-/// (the brief's `food_belief`): the prior of mean `prior_fed` and weight `prior_weight`, and the
-/// impression held weighted `0.5^(age / fed_half_life_days)`, times `told_share` if it was told.
-/// A place known only by word is the prior; an old impression drifts back to it; a fresh one
-/// dominates. It reads only what the household holds.
-pub fn food_belief(k: &KnownPlace, day: i64, gp: &GivingUpParams) -> FoodBelief {
+/// The crop year `day` falls in, when crop years begin on day of year `start` (the
+/// destination-crowding calculation §2.3: each year on `sow_from_day + grow_days`).
+pub fn crop_year(day: i64, start: i64) -> i64 {
+    (day - start).div_euclid(civ_core::time::DAYS_PER_YEAR)
+}
+
+/// The day of year a crop year begins for `crop`: its first harvest from the start of sowing.
+pub fn crop_year_start(crop: &civ_land::CropParams) -> i64 {
+    i64::from(crop.sow_from_day) + i64::from(crop.grow_days)
+}
+
+/// What an impression of `day` weighs on `today`: `0.5^(age / fed_half_life_days)`, times
+/// `told_share` if it was told, and nothing once a crop year has turned since it was had (when
+/// crop years begin on day of year `year_start`; the calculation §2.3).
+pub fn impression_weight(
+    day: i64,
+    today: i64,
+    told: bool,
+    gp: &GivingUpParams,
+    year_start: Option<i64>,
+) -> f64 {
+    if year_start.is_some_and(|s| crop_year(day, s) != crop_year(today, s)) {
+        return 0.0;
+    }
+    let age = (today - day).max(0) as f64;
+    let w = 0.5f64.powf(age / gp.fed_half_life_days.max(1e-6));
+    if told { w * gp.told_share } else { w }
+}
+
+/// What household's record `k` gives it to believe of the share fed at the place on `day` (the
+/// brief's `food_belief`, the destination-crowding calculation §2.2): the prior of mean
+/// `prior_fed` and weight `prior_weight`, pooled with the seen slot and the told slot, each
+/// weighted by [`impression_weight`] (crop years beginning on day of year `year_start`, if
+/// given). A place known only by word is the prior; an old impression drifts back to it, and one
+/// from before the last harvest is no longer counted; a fresh one dominates. It reads only what
+/// the household holds.
+pub fn food_belief(
+    k: &KnownPlace,
+    day: i64,
+    gp: &GivingUpParams,
+    year_start: Option<i64>,
+) -> FoodBelief {
     let (w0, m0) = (gp.prior_weight.max(1e-6), gp.prior_fed.clamp(0.0, 1.0));
-    let Some(o) = k.food else {
-        return FoodBelief {
-            mean: m0,
-            weight: w0,
-        };
-    };
-    let age = (day - k.food_day.unwrap_or(day)).max(0) as f64;
-    let mut w = 0.5f64.powf(age / gp.fed_half_life_days.max(1e-6));
-    if k.food_how == FoodHow::Told {
-        w *= gp.told_share;
+    let (mut num, mut den) = (w0 * m0, w0);
+    for (slot, told) in [(k.seen_slot(), false), (k.told_slot(), true)] {
+        if let Some(i) = slot {
+            let w = impression_weight(i.day, day, told, gp, year_start);
+            num += w * f64::from(i.fed).clamp(0.0, 1.0);
+            den += w;
+        }
     }
-    let o = f64::from(o).clamp(0.0, 1.0);
     FoodBelief {
-        mean: (w0 * m0 + w * o) / (w0 + w),
-        weight: w0 + w,
+        mean: num / den,
+        weight: den,
     }
+}
+
+/// What a household believes the hosts of a place could spare beyond their own wait (the
+/// calculation §2.3).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SpareBelief {
+    /// `Ŝ`, kcal.
+    pub kcal: f64,
+    /// `τ`: the day of the newest slot it drew on, if it drew on one.
+    pub newest: Option<i64>,
+}
+
+/// What household's record `k` gives it to believe the hosts there could spare on `day` (the
+/// calculation §2.3): `k · (w0 · s0 · Ĥ + w_s · S_s + w_t · S_t) / (w0 + w_s + w_t)`, for `k`
+/// the daily need a head `kcal_day`, `s0` the prior spare a home, `Ĥ` the homes of the newest
+/// slot that counted any, else `own_homes` (its own settlement's: "a place like ours"), and each
+/// slot's spare weighted as its share fed is (a slot with no spare figure weighing nothing here).
+pub fn spare_belief(
+    k: &KnownPlace,
+    day: i64,
+    gp: &GivingUpParams,
+    year_start: Option<i64>,
+    kcal_day: f64,
+    own_homes: usize,
+) -> SpareBelief {
+    let slots = [(k.seen_slot(), false), (k.told_slot(), true)];
+    let homes = slots
+        .iter()
+        .filter_map(|s| s.0)
+        .filter(|i| i.homes > 0)
+        .max_by_key(|i| i.day)
+        .map_or(own_homes as f64, |i| f64::from(i.homes));
+    let w0 = gp.prior_weight.max(1e-6);
+    let (mut num, mut den) = (w0 * gp.prior_spare_days.max(0.0) * homes, w0);
+    let mut newest: Option<i64> = None;
+    for (slot, told) in slots {
+        let Some(i) = slot else {
+            continue;
+        };
+        let Some(spare) = i.spare else {
+            continue;
+        };
+        let w = impression_weight(i.day, day, told, gp, year_start);
+        if w <= 0.0 {
+            continue;
+        }
+        num += w * f64::from(spare).max(0.0);
+        den += w;
+        newest = Some(newest.map_or(i.day, |d| d.max(i.day)));
+    }
+    SpareBelief {
+        kcal: kcal_day * num / den,
+        newest,
+    }
+}
+
+/// The room a place is believed to have for a household short by `gap` kcal (the calculation
+/// §2.2): `min(1, Ŝ / (claimants · gap))`, `claimants` being the household itself, the households
+/// known to be going there and those expected to go unheard (`1 + Ĝ + Û`). With no gap, 1.
+pub fn room(spare_kcal: f64, claimants: f64, gap: f64) -> f64 {
+    if gap <= 0.0 {
+        return 1.0;
+    }
+    (spare_kcal.max(0.0) / (claimants.max(1.0) * gap)).min(1.0)
+}
+
+/// The households a household expects to go from its settlement without having heard (`Û`, the
+/// calculation §2.4): a share `unknown_share` of the `short` households there, less itself if it
+/// is short and the `heard` it holds Going claims of, spread over the `places` it weighs.
+pub fn unknown_going(
+    gp: &GivingUpParams,
+    short: usize,
+    own_short: bool,
+    heard: usize,
+    places: usize,
+) -> f64 {
+    let rest = short
+        .saturating_sub(usize::from(own_short))
+        .saturating_sub(heard);
+    gp.unknown_share.max(0.0) * rest as f64 / places.max(1) as f64
 }
 
 /// What a household believes of what lies beyond the map: the outside's prior alone.
@@ -529,23 +654,32 @@ pub fn beta_quantile(a: f64, b: f64, q: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::places::PlaceHow;
+    use crate::places::{FoodHow, PlaceHow};
 
     fn pid(n: u64) -> PermanentId {
         PermanentId::from_raw(n).expect("non-zero")
     }
 
+    /// A place known by word holding an impression `food` of `day`: in the seen slot if `how` is
+    /// seen, else in the told slot (schema 230).
     fn place(food: Option<f32>, day: Option<i64>, how: FoodHow) -> KnownPlace {
+        let told = how == FoodHow::Told;
         KnownPlace {
             settlement: pid(9),
             how: PlaceHow::Told,
             from: None,
             first: 0,
             last: 0,
-            food,
+            food: food.filter(|_| !told),
             visited: None,
-            food_day: day,
-            food_how: how,
+            food_day: day.filter(|_| !told),
+            food_how: FoodHow::Seen,
+            spare: None,
+            homes: 0,
+            told_food: food.filter(|_| told),
+            told_day: day.filter(|_| told),
+            told_spare: None,
+            told_homes: 0,
         }
     }
 
@@ -572,15 +706,81 @@ mod tests {
     #[test]
     fn a_place_known_only_by_word_is_the_prior_and_impressions_fade_to_it() {
         let gp = GivingUpParams::core();
-        let word = food_belief(&place(None, None, FoodHow::Seen), 100, &gp);
+        let word = food_belief(&place(None, None, FoodHow::Seen), 100, &gp, None);
         assert_eq!((word.mean, word.weight), (gp.prior_fed, gp.prior_weight));
-        let fresh = food_belief(&place(Some(0.9), Some(100), FoodHow::Seen), 100, &gp);
-        let old = food_belief(&place(Some(0.9), Some(0), FoodHow::Seen), 400, &gp);
-        let told = food_belief(&place(Some(0.9), Some(100), FoodHow::Told), 100, &gp);
+        let fresh = food_belief(&place(Some(0.9), Some(100), FoodHow::Seen), 100, &gp, None);
+        let old = food_belief(&place(Some(0.9), Some(0), FoodHow::Seen), 400, &gp, None);
+        let told = food_belief(&place(Some(0.9), Some(100), FoodHow::Told), 100, &gp, None);
         assert!(fresh.mean > told.mean && told.mean > old.mean && old.mean > gp.prior_fed);
         assert!(fresh.weight > told.weight && told.weight > old.weight);
         // A fresh sighting of 0.9 with the prior of two observations of 0.5.
         assert!((fresh.mean - (2.0 * 0.5 + 0.9) / 3.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn both_slots_pool_with_the_prior_and_a_turned_crop_year_counts_for_nothing() {
+        // The destination-crowding calculation §2.3, §3.2: crop years beginning on day 190.
+        let gp = GivingUpParams::core();
+        let start = Some(190);
+        let mut k = place(Some(1.0), Some(140), FoodHow::Seen);
+        // A sighting 45 days old in the same crop year weighs 0.5^(45/90).
+        let b = food_belief(&k, 185, &gp, start);
+        let w = 0.5f64.powf(45.0 / 90.0);
+        assert!((b.weight - (2.0 + w)).abs() < 1e-12, "{b:?}");
+        assert!((b.mean - (2.0 * 0.5 + w) / (2.0 + w)).abs() < 1e-12);
+        // Once a harvest has begun since (day 190), it counts for nothing: the prior exactly.
+        let b = food_belief(&k, 191, &gp, start);
+        assert_eq!((b.mean, b.weight), (gp.prior_fed, gp.prior_weight));
+        assert_eq!(impression_weight(140, 191, false, &gp, start), 0.0);
+        // Without the crop calendar the rule is today's.
+        assert!(impression_weight(140, 191, false, &gp, None) > 0.0);
+        // A told impression from an arrival (fed 0, three days old) pools with a 60-day sighting
+        // of fed 1.0 and lowers the mean below the sighting's alone.
+        let mut seen = place(Some(1.0), Some(100), FoodHow::Seen);
+        let alone = food_belief(&seen, 160, &gp, start);
+        seen.told_food = Some(0.0);
+        seen.told_day = Some(157);
+        let both = food_belief(&seen, 160, &gp, start);
+        assert!(both.mean < alone.mean, "{both:?} {alone:?}");
+        let wt = gp.told_share * 0.5f64.powf(3.0 / 90.0);
+        assert!((both.weight - alone.weight - wt).abs() < 1e-12);
+        // The spare: with no figure held, the prior's homes times `s0`, a day's need a head each.
+        k.homes = 12;
+        let s = spare_belief(&k, 185, &gp, start, 2000.0, 30);
+        assert!((s.kcal - 2000.0 * 25.0 * 12.0).abs() < 1e-6, "{s:?}");
+        assert_eq!(s.newest, None);
+        // With no homes counted, those of its own settlement.
+        k.homes = 0;
+        let s = spare_belief(&k, 185, &gp, start, 2000.0, 30);
+        assert!((s.kcal - 2000.0 * 25.0 * 30.0).abs() < 1e-6);
+        // A sighting of 300 person-days spare among 20 homes, today.
+        k.spare = Some(300.0);
+        k.homes = 20;
+        k.food_day = Some(185);
+        let s = spare_belief(&k, 185, &gp, start, 2000.0, 30);
+        let want = 2000.0 * (2.0 * 25.0 * 20.0 + 300.0) / 3.0;
+        assert!((s.kcal - want).abs() < 1e-6, "{s:?}");
+        assert_eq!(s.newest, Some(185));
+        // From before the harvest it is the prior again.
+        let s = spare_belief(&k, 191, &gp, start, 2000.0, 30);
+        assert!((s.kcal - 2000.0 * 25.0 * 20.0).abs() < 1e-6);
+        assert_eq!(s.newest, None);
+    }
+
+    #[test]
+    fn room_divides_the_spare_among_the_claimants_and_the_unheard_are_spread_over_places() {
+        assert_eq!(room(100.0, 1.0, 0.0), 1.0);
+        assert_eq!(room(100.0, 1.0, 50.0), 1.0);
+        assert!((room(100.0, 4.0, 50.0) - 0.5).abs() < 1e-12);
+        assert_eq!(room(0.0, 1.0, 50.0), 0.0);
+        let gp = GivingUpParams::core();
+        // Ten short at home, itself among them, three heard going, two places weighed.
+        assert!((unknown_going(&gp, 10, true, 3, 2) - 0.5 * 6.0 / 2.0).abs() < 1e-12);
+        assert_eq!(unknown_going(&gp, 1, true, 0, 3), 0.0);
+        assert_eq!(unknown_going(&gp, 2, false, 5, 1), 0.0);
+        assert_eq!(crop_year(189, 190), -1);
+        assert_eq!(crop_year(190, 190), 0);
+        assert_eq!(crop_year(190 + 365, 190), 1);
     }
 
     #[test]

@@ -1948,17 +1948,23 @@ pub fn may_eat_reserve(p: &Person, now: SimTime, params: &PeopleParams) -> bool 
 }
 
 /// Food energy a household holds beyond what it keeps for itself, kcal: what it can spare a
-/// household in need (food, ready or not, above twice the days of food it tries to keep).
+/// household in need. It keeps its own need over the longer of twice the days of food it tries
+/// to keep and its wait to its next harvest, `wait_days`, with the harvest's margin (the
+/// destination-crowding calculation §2.1, principle (f): the reckoning its own outlook uses;
+/// research 08-01 §2.3: a seasonal reserve until the next reliable food, plus 0–90 days).
 pub fn spare_food_kcal(
     h: &Household,
     now: SimTime,
     params: &PeopleParams,
     goods: &[GoodDef],
+    wait_days: f64,
 ) -> f64 {
     let stores = stores_now(h, now, params, goods);
     let food = stock_kcal(&stores, goods);
     let need = h.members.len() as f64 * params.household.daily_kcal_per_person;
-    (food - 2.0 * params.household.food_target_days * need).max(0.0)
+    let hh = &params.household;
+    let keep_days = (2.0 * hh.food_target_days).max(wait_days.max(0.0) + hh.harvest_margin_days);
+    (food - keep_days * need).max(0.0)
 }
 
 /// Fuel a household can spare, in kilograms of the first fuel by heat: what it holds above twice
@@ -1971,6 +1977,49 @@ pub fn spare_fuel_kg(h: &Household, now: SimTime, params: &PeopleParams, goods: 
 }
 
 impl Population {
+    /// Days household `x` waits for its next harvest ([`farm::days_to_harvest`] over its fields;
+    /// 0 with no crop in the rules).
+    pub(crate) fn harvest_wait(&self, ctx: &Ctx, x: &Household) -> f64 {
+        ctx.catalog
+            .crops
+            .get(ctx.params.farm.crop)
+            .map_or(0.0, |c| {
+                farm::days_to_harvest(c, self.fields_of(ctx.land, x.id), ctx.now.day_index())
+            })
+    }
+
+    /// What household `household` can spare a household in need now, kcal: for tests.
+    #[doc(hidden)]
+    pub fn spare_food_for_tests(&self, ctx: &Ctx, household: PermanentId) -> f64 {
+        self.household(household)
+            .map_or(0.0, |x| self.spare_food_of(ctx, x))
+    }
+
+    /// Household `giver` gives household `to` food at `asker`'s asking, as an ask answered at its
+    /// door would: for tests.
+    #[doc(hidden)]
+    pub fn give_food_for_tests(
+        &mut self,
+        ctx: &Ctx,
+        giver: PermanentId,
+        to: PermanentId,
+        asker: PermanentId,
+    ) {
+        self.give_food(ctx, giver, to, asker);
+    }
+
+    /// What household `x` can spare a household in need now, kcal ([`spare_food_kcal`] over its
+    /// own wait to its harvest).
+    pub(crate) fn spare_food_of(&self, ctx: &Ctx, x: &Household) -> f64 {
+        spare_food_kcal(
+            x,
+            ctx.now,
+            ctx.params,
+            &ctx.catalog.goods,
+            self.harvest_wait(ctx, x),
+        )
+    }
+
     /// The fuel household `hh`, holding `stores`, wants before it can eat, in kilograms of the
     /// first fuel: its hearth's days of it, less what it holds, when it holds less than a day's
     /// burning (`LEAN_FUEL_DAYS`: its fire goes out before tomorrow's meals; §8 21, seventh) and
@@ -5144,7 +5193,7 @@ impl Population {
             if x.id == hh.id {
                 continue;
             }
-            let kcal = spare_food_kcal(x, now, params, goods).min(want);
+            let kcal = self.spare_food_of(ctx, x).min(want);
             // Fuel, only to a household whose food waits on a fire.
             let fuel_kg = if fire_kg > 0.0 {
                 spare_fuel_kg(x, now, params, goods).min(fire_kg)
@@ -9331,7 +9380,7 @@ impl Population {
         let (Some(g), Some(t)) = (self.households.get(gh), self.households.get(th)) else {
             return;
         };
-        let spare = spare_food_kcal(g, now, params, goods);
+        let spare = self.spare_food_of(ctx, g);
         let need = t.members.len() as f64 * params.household.daily_kcal_per_person;
         let theirs = stores_now(t, now, params, goods);
         let held = stock_kcal(&theirs, goods);

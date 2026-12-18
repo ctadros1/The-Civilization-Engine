@@ -2297,6 +2297,25 @@ its outlook is short, whatever its depletion, at most once in `outlook_review_da
 of its own phase (keyed on the world's seed and the household). The core's values: 0.5 and 7
 (design priors, NUDGE in plan §9).
 
+Content API 244 (where everyone goes at once; `docs/briefs/destination-crowding-calculation.md`,
+the owner's decisions of 2026-12-10 and 2026-12-17) adds three keys to `[giving_up]` and two to
+`[word]` (all required; design priors, NUDGE in plan §9):
+
+| Key | Meaning |
+|---|---|
+| `giving_up.prior_spare_days` | The food a home of a place is believed to spare beyond its own wait when the household holds no figure of it, person-days (0 to 3,650). Times the homes it believes there (else its own settlement's), it is the prior of what the hosts could spare. |
+| `giving_up.unknown_share` | The share of the households short at home that the household has not heard are going that it expects to go too, spread evenly over the settlements it weighs (0 to 1). |
+| `giving_up.w_left` | The weight of the goods other than food in hand a move would leave, at the household's own hours a kilogram converted at its own food per hour, in shares of the horizon's need (0 to 10). |
+| `word.share_going` | The chance someone tells a companion at the hearth that a household decided to move, while it is held (0 to 1). |
+| `word.going_days` | Days word of a move decided is held after the day it was decided (1 to 365). |
+
+The core's values: 25, 0.5, 1, 0.4 and 60. A plan to a settlement then covers its own food carried
+and, of the rest, the share fed believed there times the room believed there (what the hosts are
+believed able to spare beyond their own wait, divided among itself, those heard to be going and
+those expected to go unheard) times its access; impressions from before the last harvest no
+longer count. Every household now spares food only beyond the longer of twice its days of food and
+its wait to its next harvest with `household.harvest_margin_days`.
+
 Content API 241 (how far a settlement is seen; the owner's choice of 2026-11-30,
 `docs/briefs/unseen-neighbours.md` option (a); ADR-0018 §4 as amended) adds three keys to
 `[places]` (all required; design priors, NUDGE in plan §9):

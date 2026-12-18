@@ -15,10 +15,12 @@
 use super::*;
 use crate::giving_up::{
     FoodBelief, MoveTo, Mover, MoverState, PendingMove, Pulled, ScreenFail, ScreenedOut, access,
-    assign_pullers, carrying_kg, coverage, food_belief, outside_belief,
+    assign_pullers, carrying_kg, coverage, crop_year_start, food_belief, outside_belief,
+    spare_belief, unknown_going,
 };
 use crate::places::ExitHow;
 use crate::wants::WantKind;
+use crate::word::{Claim, ClaimKind};
 
 /// Purpose tag for the draw among a reconsidering household's eligible plans.
 pub const PURPOSE_PLAN: u64 = 0x706c_616e_7330_3031; // "plans001"
@@ -77,6 +79,11 @@ struct Plan {
     /// Food it would carry first, kcal (the walk's and the horizon's), and water, kg.
     food_kcal: f64,
     water_kg: f64,
+    /// The room it believes the place has for it (`R`, 1 for staying and an exit) and the worth
+    /// of what it would leave, in shares of the horizon's need (`L`, 0 for staying): the
+    /// destination-crowding calculation §2.2, §2.5.
+    room: f64,
+    left: f64,
 }
 
 /// A plan as a test sees it: where it goes (none for staying), whether it is within the day's
@@ -92,6 +99,9 @@ pub struct PlanView {
     pub value: f64,
     pub viable: bool,
     pub share: f64,
+    /// `R` and `L` (the destination-crowding calculation §2.2, §2.5).
+    pub room: f64,
+    pub left: f64,
 }
 
 /// What a reconsidering household drew.
@@ -135,11 +145,35 @@ type Taking = (PermanentId, f64, Fuel);
 
 /// What a household holds for a move, read once.
 struct Holding {
-    /// Food goods it holds by energy density, densest first: (kg, kcal a kg).
-    food: Vec<(f64, f64)>,
+    /// Its food in hand (`F`: goods of purpose food not kept back, the set `stock_kcal` counts)
+    /// by energy density, densest first: (good, kg, kcal a kg).
+    food: Vec<(usize, f64, f64)>,
+    /// Everything it holds, kilograms by good.
+    stores: Vec<f64>,
+    /// Whether each good is food in hand.
+    in_hand: Vec<bool>,
+    /// What each good costs it, hours of its own work a unit (`value.rs`: `own_costs_of`).
+    costs: Vec<Option<f64>>,
+    /// Its own food per hour of work, kcal (`r`: the best of its food goods' kcal a kilogram over
+    /// their hours), 0 with none it can get by its own work.
+    kcal_per_h: f64,
     /// Water it holds, litres.
     water_l: f64,
     members: usize,
+}
+
+/// What a household believes of a settlement it weighs, beyond the share fed: what its hosts
+/// could spare, kcal, and the claimants on it (`1 + Ĝ + Û`).
+type Crowding = Option<(f64, f64)>;
+
+/// The households going to settlements a household knows of (the destination-crowding
+/// calculation §2.4): each by where it goes, the day it decided (none for kin who chose tonight)
+/// and the one it is known by (its elder), and whether it lives in the household's settlement.
+struct Going {
+    to: PermanentId,
+    day: Option<i64>,
+    who: PermanentId,
+    from_here: bool,
 }
 
 impl Population {
@@ -210,9 +244,115 @@ impl Population {
                     MoveTo::Exit(_) => t.chose_exit += 1,
                 }
                 t.vehicles_pulled += m.pulled.len() as u64;
+                if let MoveTo::Settlement(s) = m.to {
+                    self.going_word(ctx, household, s, m.day);
+                }
                 self.moves.insert(household, m);
             }
         }
+    }
+
+    /// Word that household `household` decided on `day` to move to settlement `to` (the
+    /// destination-crowding calculation §3.3): a Going claim, its elder its subject, held at first
+    /// hand by every member.
+    pub(super) fn going_word(
+        &mut self,
+        ctx: &Ctx,
+        household: PermanentId,
+        to: PermanentId,
+        day: i64,
+    ) {
+        let Some(members) = self.household(household).map(|x| x.members.clone()) else {
+            return;
+        };
+        let Some(elder) = self.elder_of(household, ctx.now, ctx.params) else {
+            return;
+        };
+        let claim = self.word.make(Claim {
+            fire: None,
+            event: None,
+            id: 0,
+            kind: ClaimKind::Going,
+            settlement: to,
+            day,
+            subject: Some(elder),
+            grievance: None,
+            suspected: None,
+        });
+        for m in members {
+            self.word.hear(m, claim, day, None, Some(elder));
+        }
+    }
+
+    /// The households household `household` knows to be going to a settlement (the
+    /// destination-crowding calculation §2.4): the Going claims its members hold, not its own,
+    /// and the households of its members' kin and ties that chose a move tonight (as
+    /// `draws_toward(pending)` counts them), each once.
+    fn going_known(&self, ctx: &Ctx, household: PermanentId) -> Vec<Going> {
+        let Some(x) = self.household(household) else {
+            return Vec::new();
+        };
+        let (day, home) = (ctx.now.day_index(), x.settlement);
+        let lives_here = |who: PermanentId| {
+            self.person(who)
+                .and_then(|p| self.household(p.household))
+                .is_some_and(|h| h.settlement == home && home.is_some())
+        };
+        let mut out: Vec<Going> = Vec::new();
+        let mut seen: Vec<u32> = Vec::new();
+        for &m in &x.members {
+            for h in self.word.heard_by(m) {
+                let Some(c) = self.word.claim(h.claim) else {
+                    continue;
+                };
+                if c.kind != ClaimKind::Going || seen.contains(&c.id) {
+                    continue;
+                }
+                seen.push(c.id);
+                let Some(who) = c.subject.filter(|s| !x.members.contains(s)) else {
+                    continue;
+                };
+                out.push(Going {
+                    to: c.settlement,
+                    day: Some(c.day),
+                    who,
+                    from_here: lives_here(who),
+                });
+            }
+        }
+        // Kin and ties whose households chose a move tonight.
+        let mut tonight: Vec<PermanentId> = Vec::new();
+        for &m in &x.members {
+            let ties = self.ties.of(m).iter().map(|t| t.to);
+            for q in self.close_kin(m).into_iter().chain(ties) {
+                if let Some(p) = self.person(q).filter(|p| p.household != household)
+                    && !tonight.contains(&p.household)
+                {
+                    tonight.push(p.household);
+                }
+            }
+        }
+        tonight.sort_unstable();
+        for hh in tonight {
+            let Some(MoveTo::Settlement(to)) =
+                self.moves.get(&hh).filter(|m| m.day == day).map(|m| m.to)
+            else {
+                continue;
+            };
+            let Some(who) = self.elder_of(hh, ctx.now, ctx.params) else {
+                continue;
+            };
+            if out.iter().any(|g| g.who == who && g.to == to) {
+                continue;
+            }
+            out.push(Going {
+                to,
+                day: None,
+                who,
+                from_here: lives_here(who),
+            });
+        }
+        out
     }
 
     /// Tells of household `household` reconsidering and staying (`trapped`: staying was all it
@@ -275,7 +415,7 @@ impl Population {
     ) -> (Drawn, Weighed) {
         let gp = &ctx.params.giving_up;
         let day = ctx.now.day_index();
-        let (eligible, trapped, weighed, party) =
+        let (eligible, trapped, weighed, party, _) =
             self.weigh_plans(ctx, household, stay, stake, pass);
         let values: Vec<f64> = eligible.iter().map(|p| p.value).collect();
         let u = Rng64::from_key(&[ctx.seed, PURPOSE_PLAN, household.get(), day as u64, pass])
@@ -321,7 +461,9 @@ impl Population {
     /// The plans household `household` may draw among tonight (brief §3.2–§3.3, steps 1–3):
     /// staying and every plan that passed the physical screen, exits only if no internal plan is
     /// believed viable, less those the survival screen drops; whether staying was its only
-    /// feasible plan; what it weighed; and its members as a move would take them.
+    /// feasible plan; what it weighed; its members as a move would take them; and, of each plan
+    /// that passed the physical screen, the kilograms of each good it would carry.
+    #[allow(clippy::type_complexity)]
     fn weigh_plans(
         &mut self,
         ctx: &Ctx,
@@ -329,7 +471,13 @@ impl Population {
         stay: f64,
         stake: f64,
         pass: u64,
-    ) -> (Vec<Plan>, bool, Weighed, Option<Party>) {
+    ) -> (
+        Vec<Plan>,
+        bool,
+        Weighed,
+        Option<Party>,
+        Vec<(MoveTo, Vec<f64>)>,
+    ) {
         let gp = &ctx.params.giving_up;
         let (now, params) = (ctx.now, ctx.params);
         let day = now.day_index();
@@ -345,10 +493,13 @@ impl Population {
             viable: stay >= gp.viable_coverage,
             food_kcal: 0.0,
             water_kg: 0.0,
+            room: 1.0,
+            left: 0.0,
         };
+        let mut loads: Vec<(MoveTo, Vec<f64>)> = Vec::new();
         let Some(x) = self.household(household) else {
             weighed.trapped = true;
-            return (vec![staying], true, weighed, None);
+            return (vec![staying], true, weighed, None, loads);
         };
         let (home, settlement) = (x.home, x.settlement);
         let move_def = ctx
@@ -391,6 +542,40 @@ impl Population {
         } else {
             Vec::new()
         };
+        // Who it believes is going where, and who it expects to go unheard (the
+        // destination-crowding calculation §2.4): a share of the households short at home it has
+        // not heard of, over the settlements it weighs.
+        let lived_in = |s: PermanentId| {
+            ctx.land
+                .settlements
+                .iter()
+                .any(|x| x.id == s && x.abandoned.is_none())
+        };
+        let weighing = places.iter().filter(|k| lived_in(k.settlement)).count();
+        let going = if weighing > 0 {
+            self.going_known(ctx, household)
+        } else {
+            Vec::new()
+        };
+        let (short_home, own_homes) = settlement.map_or((0, 0), |s| {
+            (
+                self.village_food(ctx, s).1,
+                self.households_in(s)
+                    .filter(|x| !x.members.is_empty())
+                    .count(),
+            )
+        });
+        let own_short = stock_kcal(&holding.stores, &ctx.catalog.goods) < need_day;
+        let mut heard_here: Vec<PermanentId> = going
+            .iter()
+            .filter(|g| g.from_here)
+            .map(|g| g.who)
+            .collect();
+        heard_here.sort_unstable();
+        heard_here.dedup();
+        let unheard = unknown_going(gp, short_home, own_short, heard_here.len(), weighing);
+        let year_start = ctx.catalog.crops.get(params.farm.crop).map(crop_year_start);
+        let k_day = params.household.daily_kcal_per_person;
         for k in &places {
             let Some(hearth) = ctx
                 .land
@@ -403,7 +588,22 @@ impl Population {
             };
             weighed.plans += 1;
             let (kin, known) = draw_at(k.settlement);
-            let belief = food_belief(k, day, gp);
+            let belief = food_belief(k, day, gp, year_start);
+            let spare = spare_belief(k, day, gp, year_start, k_day, own_homes);
+            // Those known to be going there since the newest impression of its spare: an earlier
+            // party is in that impression already.
+            let mut there: Vec<PermanentId> = going
+                .iter()
+                .filter(|g| g.to == k.settlement)
+                .filter(|g| match (g.day, spare.newest) {
+                    (Some(d), Some(t)) => d >= t - 1,
+                    _ => true,
+                })
+                .map(|g| g.who)
+                .collect();
+            there.sort_unstable();
+            there.dedup();
+            let claimants = 1.0 + there.len() as f64 + unheard;
             let raids_there = sat(self.raids_believed(household, k.settlement) as f64);
             let worth = gp.w_support * (sat(kin as f64 + known) - support_home)
                 + gp.w_safety * (raids_home - raids_there)
@@ -415,12 +615,19 @@ impl Population {
                 (home_cell, target, home, hearth),
                 party.as_ref(),
                 &holding,
-                (belief, access(gp, kin, known)),
+                (
+                    belief,
+                    access(gp, kin, known),
+                    Some((spare.kcal, claimants)),
+                ),
                 (stay, worth, need, bound_min),
                 MoveTo::Settlement(k.settlement),
             );
             match plan {
-                Ok(p) => plans.push(p),
+                Ok((p, load)) => {
+                    loads.push((MoveTo::Settlement(k.settlement), load));
+                    plans.push(p)
+                }
                 Err(why) => {
                     // No route there today: wanted across the water, if a river cuts the way (the
                     // ferry brief, stage 1).
@@ -455,12 +662,15 @@ impl Population {
                     (home_cell, cell, home, at),
                     party.as_ref(),
                     &holding,
-                    (outside, gp.stranger_access),
+                    (outside, gp.stranger_access, None),
                     (stay, worth, need, bound_min),
                     MoveTo::Exit(cell),
                 );
                 match plan {
-                    Ok(p) => plans.push(p),
+                    Ok((p, load)) => {
+                        loads.push((MoveTo::Exit(cell), load));
+                        plans.push(p)
+                    }
                     Err(why) => {
                         if why == ScreenFail::Route {
                             self.want_across_now(ctx, household, at, WantKind::Move, 0.0);
@@ -488,14 +698,16 @@ impl Population {
             .map(|i| all[i])
             .collect();
         weighed.survival_dropped = (all.len() - eligible.len()) as u64;
-        (eligible, trapped, weighed, party)
+        (eligible, trapped, weighed, party, loads)
     }
 
     /// The physical screen of a plan to go from `home` (cell `from`) to `at` (cell `to`) and, if
     /// it passes, the plan, else the first test it failed (brief §3.2): a route today, then
     /// carrying, provisions and walkers fit for it; the household's `belief` of the share fed
-    /// there and its access to others' spare; staying's coverage `stay`, the plan's other `worth`,
-    /// the horizon's `need`, kcal, and the day's bound, minutes.
+    /// there, its access to others' spare and, at a settlement, the spare believed there and the
+    /// claimants on it (the destination-crowding calculation §2.2; none for an exit); staying's
+    /// coverage `stay`, the plan's other `worth`, the horizon's `need`, kcal, and the day's bound,
+    /// minutes. With the plan, the kilograms of each good it would carry.
     #[allow(clippy::too_many_arguments)]
     fn screen(
         &mut self,
@@ -504,10 +716,10 @@ impl Population {
         (from, to, home, at): (u32, u32, (f32, f32), (f32, f32)),
         party: Option<&Party>,
         holding: &Holding,
-        (belief, access): (FoodBelief, f64),
+        (belief, access, crowding): (FoodBelief, f64, Crowding),
         (stay, worth, need, bound_min): (f64, f64, f64, f64),
         dest: MoveTo,
-    ) -> Result<Plan, ScreenFail> {
+    ) -> Result<(Plan, Vec<f64>), ScreenFail> {
         let gp = &ctx.params.giving_up;
         let party = party.ok_or(ScreenFail::Walkers)?;
         if party.carriers.is_empty() {
@@ -596,15 +808,50 @@ impl Population {
         if room < 0.0 {
             return Err(ScreenFail::Carry);
         }
+        // The load, as arrival keeps it (the destination-crowding calculation §4.1): a driven
+        // motor cart's fuel; then food in hand, densest first, up to the walk's and the horizon's
+        // need; then everything else, seed among it, by worth a kilogram, dearest first.
+        let stores = &holding.stores;
+        let mut kept = vec![0.0; stores.len()];
+        for (g, kg) in pulling.iter().filter_map(|p| p.2) {
+            if let Some(&held) = stores.get(g) {
+                kept[g] += kg.min(held - kept[g]).max(0.0);
+            }
+        }
         let mut carried_kcal = 0.0;
-        for &(kg, kcal_kg) in &holding.food {
-            let take = kg.min(room).max(0.0);
+        let mut kcal_left = walk_kcal + need;
+        for &(g, kg, kcal_kg) in &holding.food {
+            if room <= 0.0 || kcal_left <= 0.0 {
+                break;
+            }
+            let take = (kg - kept[g]).min(room).min(kcal_left / kcal_kg).max(0.0);
+            kept[g] += take;
             carried_kcal += take * kcal_kg;
+            kcal_left -= take * kcal_kg;
             room -= take;
+        }
+        let worth_kg = |g: usize| holding.costs.get(g).copied().flatten().unwrap_or(0.0);
+        let mut rest: Vec<usize> = (0..stores.len())
+            .filter(|&g| stores[g] - kept[g] > 0.0)
+            .collect();
+        rest.sort_by(|&a, &b| worth_kg(b).total_cmp(&worth_kg(a)).then(a.cmp(&b)));
+        for g in rest {
             if room <= 0.0 {
                 break;
             }
+            let take = (stores[g] - kept[g]).min(room);
+            kept[g] += take;
+            room -= take;
         }
+        // What it would leave of goods other than food in hand, at its own hours a kilogram and
+        // its own food per hour, in shares of the horizon's need (§2.5); food in hand left counts
+        // once, in coverage.
+        let left: f64 = (0..stores.len())
+            .filter(|&g| !holding.in_hand[g])
+            .map(|g| (stores[g] - kept[g]).max(0.0) * worth_kg(g))
+            .sum::<f64>()
+            * holding.kcal_per_h
+            / need;
         if carried_kcal + 1e-9 < walk_kcal {
             return Err(ScreenFail::Provisions);
         }
@@ -615,21 +862,30 @@ impl Population {
         if collapses {
             return Err(ScreenFail::Collapse);
         }
-        // Coverage, at the belief's mean and at its pessimistic reading; the walk's food is
-        // charged once, here (brief §3.3).
+        // Coverage, at the belief's mean and at its pessimistic reading, each times the room
+        // believed there for its gap (the destination-crowding calculation §2.2); the walk's food
+        // is charged once, here (brief §3.3).
         let own = (carried_kcal - walk_kcal) / need;
-        let expected = coverage(own, belief.mean, access);
-        let pess = coverage(own, belief.quantile(gp.viable_quantile), access);
-        Ok(Plan {
-            to: Some(dest),
-            reach,
-            walk_min,
-            pess,
-            value: expected - stay + worth,
-            viable: pess >= gp.viable_coverage,
-            food_kcal: walk_kcal + need,
-            water_kg,
-        })
+        let r_d = crowding.map_or(1.0, |(spare, claimants)| {
+            crate::giving_up::room(spare, claimants, (1.0 - own).max(0.0) * need)
+        });
+        let expected = coverage(own, belief.mean * r_d, access);
+        let pess = coverage(own, belief.quantile(gp.viable_quantile) * r_d, access);
+        Ok((
+            Plan {
+                to: Some(dest),
+                reach,
+                walk_min,
+                pess,
+                value: expected - stay + worth - gp.w_left * left,
+                viable: pess >= gp.viable_coverage,
+                food_kcal: walk_kcal + need,
+                water_kg,
+                room: r_d,
+                left,
+            },
+            kept,
+        ))
     }
 
     /// Household `household`'s members as a move would take them, carriers at `move_par`:
@@ -681,25 +937,52 @@ impl Population {
         let Some(x) = self.household(household) else {
             return Holding {
                 food: Vec::new(),
+                stores: Vec::new(),
+                in_hand: Vec::new(),
+                costs: Vec::new(),
+                kcal_per_h: 0.0,
                 water_l: 0.0,
                 members: 0,
             };
         };
         let members = x.members.len();
-        let stores = stores_now(x, now, params, goods);
-        let mut food: Vec<(f64, f64, usize)> = stores
+        let stores: Vec<f64> = stores_now(x, now, params, goods)
+            .into_iter()
+            .map(|kg| kg.max(0.0))
+            .collect();
+        let in_hand: Vec<bool> = (0..stores.len())
+            .map(|g| goods.get(g).is_some_and(in_hand))
+            .collect();
+        let mut food: Vec<(usize, f64, f64)> = stores
             .iter()
             .enumerate()
             .filter_map(|(g, &kg)| {
                 let def = goods.get(g)?;
-                (def.purpose == crate::params::GoodUse::Food && def.kcal_per_kg > 0.0 && kg > 0.0)
-                    .then_some((kg, def.kcal_per_kg, g))
+                (in_hand[g] && def.kcal_per_kg > 0.0 && kg > 0.0).then_some((
+                    g,
+                    kg,
+                    def.kcal_per_kg,
+                ))
             })
             .collect();
-        food.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.2.cmp(&b.2)));
+        food.sort_by(|a, b| b.2.total_cmp(&a.2).then(a.0.cmp(&b.0)));
+        let costs = self.own_costs_of(ctx, x);
+        let kcal_per_h = goods
+            .iter()
+            .enumerate()
+            .filter(|(_, d)| d.purpose == crate::params::GoodUse::Food && d.kcal_per_kg > 0.0)
+            .filter_map(|(g, d)| {
+                let h = costs.get(g).copied().flatten().filter(|&h| h > 0.0)?;
+                Some(d.kcal_per_kg / h)
+            })
+            .fold(0.0, f64::max);
         let water_day = members as f64 * x.water_use(&params.household);
         Holding {
-            food: food.into_iter().map(|f| (f.0, f.1)).collect(),
+            food,
+            stores,
+            in_hand,
+            costs,
+            kcal_per_h,
             water_l: x.water_at_time(now, water_day),
             members,
         }
@@ -1007,12 +1290,13 @@ impl Population {
                 room = (room - take).max(0.0);
             }
         }
-        // Food first, densest first, up to what the walk and the horizon need.
+        // Food in hand first (seed is not), densest first, up to what the walk and the horizon
+        // need (the destination-crowding calculation §4.1: the load the plan was weighed by).
         let mut food: Vec<usize> = (0..stores.len())
             .filter(|&g| {
-                goods.get(g).is_some_and(|d| {
-                    d.purpose == crate::params::GoodUse::Food && d.kcal_per_kg > 0.0
-                })
+                goods
+                    .get(g)
+                    .is_some_and(|d| in_hand(d) && d.kcal_per_kg > 0.0)
             })
             .collect();
         food.sort_by(|&a, &b| {
@@ -1376,8 +1660,37 @@ impl Population {
                 value: p.value,
                 viable: p.viable,
                 share,
+                room: p.room,
+                left: p.left,
             })
             .collect()
+    }
+
+    /// What household `household` keeps of each good, kilograms, if every member of its pending
+    /// move arrived now, pulling nothing: what arrival leaves is booked as it would be. For tests.
+    #[doc(hidden)]
+    pub fn kept_on_arrival_for_tests(&mut self, ctx: &Ctx, household: PermanentId) -> Vec<f64> {
+        let Some(mut m) = self.moves.get(&household).cloned() else {
+            return Vec::new();
+        };
+        for v in &mut m.movers {
+            v.state = MoverState::Arrived;
+        }
+        self.leave_what_cannot_be_carried(ctx, household, &m, &[], &[]);
+        self.household(household)
+            .map_or_else(Vec::new, |x| x.stores.clone())
+    }
+
+    /// The kilograms of each good household `household` would carry on each plan that passed the
+    /// physical screen tonight (the load the plan is weighed by; the destination-crowding
+    /// calculation §4.1): for tests.
+    #[doc(hidden)]
+    pub fn give_up_loads_for_tests(
+        &mut self,
+        ctx: &Ctx,
+        household: PermanentId,
+    ) -> Vec<(MoveTo, Vec<f64>)> {
+        self.weigh_plans(ctx, household, 0.0, 0.0, 0).4
     }
 
     /// Household `household` reconsiders as the hazard would have it (staying covering `stay`, its
@@ -1400,7 +1713,12 @@ impl Population {
     }
 }
 
-/// The map's edge cell nearest `p`.
+/// Whether good `d` is food in hand (`F`, the destination-crowding calculation §4.1): of purpose
+/// food and not kept back, the set `stock_kcal` counts.
+fn in_hand(d: &crate::params::GoodDef) -> bool {
+    d.purpose == crate::params::GoodUse::Food && !d.kept_back()
+}
+
 /// The hearth of settlement `s`.
 fn hearth_of(ctx: &Ctx, s: PermanentId) -> Option<(f32, f32)> {
     ctx.land
@@ -1410,6 +1728,7 @@ fn hearth_of(ctx: &Ctx, s: PermanentId) -> Option<(f32, f32)> {
         .map(|x| x.hearth_m)
 }
 
+/// The map's edge cell nearest `p`.
 fn nearest_edge_cell(map: &WorldMap, p: (f32, f32)) -> u32 {
     let cell = cell_of(map, p) as u32;
     let (w, h) = (map.width, map.height);

@@ -338,3 +338,64 @@ export function comparison(src: CompareSources): Comparison {
 
   return { columns, groups, missing };
 }
+
+/** The host's error for each source the comparison reads, as its last read left it (null: read,
+ * or still being asked for). */
+export interface CompareErrors {
+  government: string | null;
+  wealth: string | null;
+  markets: string | null;
+  firms: string | null;
+  services: string | null;
+}
+
+/** The source each of `Comparison.missing`'s names is read from. */
+const MISSING_SOURCE: Record<string, keyof CompareErrors> = {
+  "the government": "government",
+  "the wealth measures": "wealth",
+  "the travel tally": "wealth",
+  "the markets": "markets",
+  "the workshops": "firms",
+  "the services": "services",
+};
+
+/** A source's name where it was read and its next read failed. */
+const STALE_NAME: Record<keyof CompareErrors, string> = {
+  government: "the government",
+  wealth: "the wealth measures",
+  markets: "the markets",
+  firms: "the workshops",
+  services: "the services",
+};
+
+/** What the comparison says under its table, each "" when there is nothing to say: what it is
+ * still asking the host for (`asking`), what was never read because its read failed (`failed`:
+ * those rows stay out until a read succeeds), and what was read but not read again
+ * (`stale`: its rows show the last read). A read that failed is never told as one on its way. */
+export function compareNotes(
+  c: Pick<Comparison, "missing">,
+  errors: CompareErrors,
+): { asking: string; failed: string; stale: string } {
+  const asking: string[] = [];
+  const failed = new Map<keyof CompareErrors, string[]>();
+  for (const name of c.missing) {
+    const source = MISSING_SOURCE[name];
+    const error = source ? errors[source] : null;
+    if (source && error) failed.set(source, [...(failed.get(source) ?? []), name]);
+    else asking.push(name);
+  }
+  const stale = (Object.keys(STALE_NAME) as (keyof CompareErrors)[])
+    .filter((s) => errors[s] && !c.missing.some((m) => MISSING_SOURCE[m] === s))
+    .map((s) => `${STALE_NAME[s]}: ${errors[s]}`);
+  const sentence = (names: string[]) => {
+    const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]!;
+    return `${list.charAt(0).toUpperCase()}${list.slice(1)}`;
+  };
+  return {
+    asking: asking.length > 0 ? `Asking the host for ${asking.join(", ")}; their rows follow.` : "",
+    failed: [...failed.entries()]
+      .map(([s, names]) => `${sentence(names)} could not be read: ${errors[s]}.`)
+      .join(" "),
+    stale: stale.length > 0 ? `Not up to date: ${stale.join("; ")}.` : "",
+  };
+}

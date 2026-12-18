@@ -114,7 +114,7 @@ async function syncChronicle(): Promise<void> {
   const key = world ? `${store.state.epoch}:${world.worldId}` : "";
   if (key !== historyWorld) {
     historyWorld = key;
-    store.update({ chronicle: [], selected: null });
+    store.update({ chronicle: [], chronicleError: null, selected: null });
     map.setSelected(null);
   }
   const head = store.state.snapshot?.chronicleHead ?? 0;
@@ -126,10 +126,15 @@ async function syncChronicle(): Promise<void> {
     const { entries } = await client.chronicle(have, 256);
     if (historyWorld !== key) return;
     const known = store.state.chronicle.at(-1)?.seq ?? 0;
-    store.update({ chronicle: store.state.chronicle.concat(entries.filter((e) => e.seq > known)) });
+    store.update({
+      chronicle: store.state.chronicle.concat(entries.filter((e) => e.seq > known)),
+      chronicleError: null,
+    });
     ok = true;
   } catch (e) {
     console.warn(`tce: the chronicle could not be read: ${String(e)}`);
+    // Told where the chronicle is shown: a read that failed is not an empty chronicle.
+    if (historyWorld === key) store.update({ chronicleError: errorText(e) });
   } finally {
     chronicleBusy = false;
   }
@@ -2244,7 +2249,12 @@ const hooks = {
       settlementPage: s.settlementPage,
       /** The building whose page is open (plan §2, core loop 3). */
       building: s.building
-        ? { id: s.building.id, listed: s.building.info !== null, fireId: s.building.info?.fireId ?? 0 }
+        ? {
+            id: s.building.id,
+            listed: s.building.info !== null,
+            fireId: s.building.info?.fireId ?? 0,
+            error: s.building.error,
+          }
         : null,
       selected: s.selected
         ? {
@@ -2279,6 +2289,8 @@ const hooks = {
     })) ?? [],
   select: (id: number | null) => select(id),
   openFirm: (id: number | null) => openFirm(id),
+  /** Opens building `id`'s page, as a click on it does (plan §2, core loop 3). */
+  openBuilding: (id: number) => openBuilding(id),
   openIncident: (kind: number, id: number) => openIncident(kind, id),
   openOutbreak: (id: number) => openOutbreak(id),
   /** Introduces a technique, by content id, to a person (god tool). */

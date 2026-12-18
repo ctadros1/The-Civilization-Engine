@@ -129,6 +129,8 @@ export interface AppState {
   waveMonths: number;
   /** The chronicle of the world on show, oldest first. */
   chronicle: ChronicleEntry[];
+  /** Why the chronicle's last read failed (null: it did not, or none was made). */
+  chronicleError: string | null;
   /** The markets of the world on show (null = not read yet). */
   markets: MarketInfo[] | null;
   /** Why the markets could not be read. */
@@ -224,6 +226,7 @@ export function initialState(): AppState {
     waveDays: 3,
     waveMonths: 6,
     chronicle: [],
+    chronicleError: null,
     markets: null,
     marketsError: null,
     firms: null,

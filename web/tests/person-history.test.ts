@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { PERSON_CHRONICLE_CAP, personChronicle } from "../src/incidents.js";
+import {
+  PERSON_CHRONICLE_CAP,
+  chronicleEmptyText,
+  chronicleNote,
+  chronicleRead,
+  personChronicle,
+} from "../src/incidents.js";
 import type { ChronicleEntry, Span } from "../src/net/messages.js";
 
 const DAY = 1440;
@@ -68,5 +74,39 @@ describe("a person's history in the chronicle", () => {
     expect(personChronicle(entries, 1, 0)).toEqual({ shown: [], more: PERSON_CHRONICLE_CAP + 5 });
     // A cap below none shows none, never all but the last few.
     expect(personChronicle(entries, 1, -2)).toEqual({ shown: [], more: PERSON_CHRONICLE_CAP + 5 });
+  });
+});
+
+describe("how far the chronicle is read, where it is shown", () => {
+  const NONE = "The chronicle loaded does not name them.";
+
+  it("is behind while the host holds newer entries than the last loaded", () => {
+    expect(chronicleRead([], 0, null)).toEqual({ loaded: 0, behind: false, error: null });
+    expect(chronicleRead([], 12, null)).toEqual({ loaded: 0, behind: true, error: null });
+    expect(chronicleRead([entry(3), entry(12)], 12, null)).toEqual({ loaded: 2, behind: false, error: null });
+    expect(chronicleRead([entry(3)], 12, "lost")).toEqual({ loaded: 1, behind: true, error: "lost" });
+  });
+
+  it("tells a read on its way, or one that failed, never as an empty chronicle", () => {
+    // Nothing recorded: the host's head is 0.
+    expect(chronicleEmptyText(chronicleRead([], 0, null), NONE)).toBe("Nothing has been recorded yet.");
+    // Entries the host holds that are not loaded yet.
+    expect(chronicleEmptyText(chronicleRead([], 40, null), NONE)).toBe("Asking the host…");
+    // Their read failed.
+    expect(chronicleEmptyText(chronicleRead([], 40, "the host did not answer in time"), NONE)).toBe(
+      "The chronicle could not be read: the host did not answer in time",
+    );
+    // Loaded, and none of it names them, whether or not a later read failed.
+    expect(chronicleEmptyText(chronicleRead([entry(1)], 1, null), NONE)).toBe(NONE);
+    expect(chronicleEmptyText(chronicleRead([entry(1)], 9, "lost"), NONE)).toBe(NONE);
+  });
+
+  it("notes entries shown that newer ones could not be read", () => {
+    expect(chronicleNote(chronicleRead([entry(1)], 9, "lost"))).toBe(
+      "Not up to date: newer entries could not be read: lost",
+    );
+    expect(chronicleNote(chronicleRead([entry(1)], 9, null))).toBe("");
+    // With nothing loaded the empty text tells the failure; it is not said twice.
+    expect(chronicleNote(chronicleRead([], 9, "lost"))).toBe("");
   });
 });

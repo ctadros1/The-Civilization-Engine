@@ -51,6 +51,46 @@ export function chronicleKeeps(
   return true;
 }
 
+/**
+ * How far the chronicle is read: entries loaded, whether the host holds newer ones than the last
+ * loaded (`behind`: a read is on its way, or failed), and why the last read failed (null: it did
+ * not).
+ */
+export interface ChronicleRead {
+  loaded: number;
+  behind: boolean;
+  error: string | null;
+}
+
+/** The chronicle as read, from the entries loaded, the host's head (the newest entry's sequence
+ * number, 0 with none) and the last read's error. */
+export function chronicleRead(
+  entries: readonly Pick<ChronicleEntry, "seq">[],
+  head: number,
+  error: string | null,
+): ChronicleRead {
+  return { loaded: entries.length, behind: head > (entries.at(-1)?.seq ?? 0), error };
+}
+
+/**
+ * What a list drawn from the chronicle says when it shows no entry (the chronicle panel, a
+ * person's history): with nothing loaded, that the read failed, or is on its way, or that nothing
+ * has been recorded; with entries loaded, `none` ("No entry loaded matches."). A chronicle not
+ * read yet is never told as empty.
+ */
+export function chronicleEmptyText(read: ChronicleRead, none: string): string {
+  if (read.loaded > 0) return none;
+  if (read.error) return `The chronicle could not be read: ${read.error}`;
+  if (read.behind) return "Asking the host…";
+  return "Nothing has been recorded yet.";
+}
+
+/** Under entries shown: that newer ones could not be read ("" when the chronicle is read, or
+ * nothing was loaded, which `chronicleEmptyText` tells). */
+export function chronicleNote(read: ChronicleRead): string {
+  return read.loaded > 0 && read.error ? `Not up to date: newer entries could not be read: ${read.error}` : "";
+}
+
 /** How many of a person's chronicle entries their inspector lists (the rest are counted). */
 export const PERSON_CHRONICLE_CAP = 20;
 

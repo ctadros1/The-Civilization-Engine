@@ -82,7 +82,11 @@ import { totalsText } from "./order.js";
 import {
   CHRONICLE_KINDS,
   INCIDENT_KINDS,
+  chronicleEmptyText,
   chronicleKeeps,
+  chronicleNote,
+  chronicleRead,
+  type ChronicleRead,
   curveBars,
   floodDepthLine,
   kindClass,
@@ -103,7 +107,7 @@ import {
   startById,
   startHint,
 } from "./founding.js";
-import { comparison, type Comparison } from "./compare.js";
+import { compareNotes, comparison, type Comparison } from "./compare.js";
 import {
   HOUSEHOLDS_SHOWN,
   giniLines,
@@ -331,6 +335,11 @@ function electionBlock(e: ElectionLine): HTMLElement {
 
 function setText(node: HTMLElement, text: string): void {
   if (node.textContent !== text) node.textContent = text;
+}
+
+/** How far the chronicle of the world on show is read (the panel and a person's history tell it). */
+function chronicleReadOf(state: AppState): ChronicleRead {
+  return chronicleRead(state.chronicle, state.snapshot?.chronicleHead ?? 0, state.chronicleError);
 }
 
 function errorText(e: unknown): string {
@@ -1107,7 +1116,8 @@ export function bindUi(store: Store, actions: Actions): void {
   let peopleKey = "";
   let renderedSelection: Selection | null | undefined;
   /** The chronicle's length when the inspector was drawn: its history list follows new entries. */
-  let renderedSelectionChronicle = -1;
+  /** How far the chronicle was read when the inspector was drawn: its history tells it. */
+  let renderedSelectionChronicle = "";
   const activityName = (welcome: Welcome | null, index: number) =>
     index === 0xffff
       ? "an activity no longer in the content"
@@ -1576,19 +1586,16 @@ export function bindUi(store: Store, actions: Actions): void {
   const historyBlock = (state: AppState, p: PersonInfo): Node => {
     const { shown, more } = personChronicle(state.chronicle, p.id);
     const block = el("div", { className: "history" }, el("h4", { text: "In the chronicle" }));
+    const read = chronicleReadOf(state);
+    const note = chronicleNote(read);
     if (shown.length === 0) {
-      block.append(
-        el("p", {
-          className: "empty",
-          text:
-            state.chronicle.length === 0
-              ? "Nothing has been recorded yet."
-              : "The chronicle loaded does not name them.",
-        }),
-      );
+      const text = chronicleEmptyText(read, "The chronicle loaded does not name them.");
+      block.append(el("p", { className: read.loaded === 0 && read.error ? "form-error" : "empty", text }));
+      if (note) block.append(el("p", { className: "note", text: note }));
       return block;
     }
     block.append(el("ol", { className: "chronicle" }, ...shown.map(chronicleItem)));
+    if (note) block.append(el("p", { className: "note", text: note }));
     if (more > 0) {
       block.append(
         el("p", {
@@ -2218,12 +2225,13 @@ export function bindUi(store: Store, actions: Actions): void {
     if (world && sel) {
       // Following changes without a new selection: the button tells it in place.
       peopleBody.querySelector(".person-head .follow")?.setAttribute("aria-pressed", String(state.following));
-      if (renderedSelection === sel && renderedSelectionChronicle === state.chronicle.length) return;
+      const chronicleKey = JSON.stringify(chronicleReadOf(state));
+      if (renderedSelection === sel && renderedSelectionChronicle === chronicleKey) return;
       // Not while a technique is being chosen: the list would be replaced under the pointer.
       if (introSelect?.isConnected && document.activeElement === introSelect) return;
       if (observerSelects.some((x) => x.isConnected && document.activeElement === x)) return;
       renderedSelection = sel;
-      renderedSelectionChronicle = state.chronicle.length;
+      renderedSelectionChronicle = chronicleKey;
       peopleKey = "";
       peopleBody.replaceChildren(...inspector(state, sel));
       return;
@@ -2444,25 +2452,21 @@ export function bindUi(store: Store, actions: Actions): void {
       services: state.services,
       thisYear: yearOf(state.snapshot?.clock?.minute ?? 0),
     });
-    const errors = [
-      state.governmentError ? `the government: ${state.governmentError}` : "",
-      state.wealthError ? `the wealth measures: ${state.wealthError}` : "",
-      state.marketsError ? `the markets: ${state.marketsError}` : "",
-      state.firmsError ? `the workshops: ${state.firmsError}` : "",
-      state.servicesError ? `the services: ${state.servicesError}` : "",
-    ].filter((e) => e);
-    const key = JSON.stringify([c, errors]);
+    // A source never read because its read failed is told as failed, not as on its way.
+    const notes = compareNotes(c, {
+      government: state.governmentError,
+      wealth: state.wealthError,
+      markets: state.marketsError,
+      firms: state.firmsError,
+      services: state.servicesError,
+    });
+    const key = JSON.stringify([c, notes]);
     if (key === compareKey) return;
     compareKey = key;
     const nodes: Node[] = [compareTable(c)];
-    if (c.missing.length > 0) {
-      nodes.push(
-        el("p", { className: "empty", text: `Asking the host for ${c.missing.join(", ")}; their rows follow.` }),
-      );
-    }
-    if (errors.length > 0) {
-      nodes.push(el("p", { className: "note", text: `Not up to date: ${errors.join("; ")}.` }));
-    }
+    if (notes.asking) nodes.push(el("p", { className: "empty", text: notes.asking }));
+    if (notes.failed) nodes.push(el("p", { className: "form-error", text: notes.failed }));
+    if (notes.stale) nodes.push(el("p", { className: "note", text: notes.stale }));
     nodes.push(
       el("p", {
         className: "aside",
@@ -2541,6 +2545,8 @@ export function bindUi(store: Store, actions: Actions): void {
   let chronicleTowns = "";
   let renderedChronicle: ChronicleEntry[] | null = null;
   let renderedFilter = "";
+  /** How far the chronicle was read when the panel was drawn. */
+  let renderedChronicleRead = "";
   let lastChronicleState: AppState | null = null;
   const refilter = () => {
     if (lastChronicleState) {
@@ -2573,15 +2579,24 @@ export function bindUi(store: Store, actions: Actions): void {
     const kind = Number(chronicleKind.value) || 0;
     const settlement = Number(chronicleSettlement.value) || 0;
     const filter = `${kind}/${settlement}`;
-    if (renderedChronicle === state.chronicle && renderedFilter === filter) return;
+    const read = chronicleReadOf(state);
+    const readKey = JSON.stringify(read);
+    if (renderedChronicle === state.chronicle && renderedFilter === filter && renderedChronicleRead === readKey) {
+      return;
+    }
     const refiltered = renderedFilter !== filter;
     renderedChronicle = state.chronicle;
     renderedFilter = filter;
+    renderedChronicleRead = readKey;
     const shown = state.chronicle.filter((e) => chronicleKeeps(e, kind, settlement));
     const empty = $("chronicle-empty");
     empty.hidden = shown.length > 0;
-    empty.textContent =
-      state.chronicle.length === 0 ? "Nothing has been recorded yet." : "No entry loaded matches.";
+    // A chronicle not read yet, or whose read failed, is not told as empty.
+    empty.textContent = chronicleEmptyText(read, "No entry loaded matches.");
+    empty.className = read.loaded === 0 && read.error ? "form-error" : "empty";
+    const note = $("chronicle-note");
+    note.textContent = chronicleNote(read);
+    note.hidden = note.textContent === "";
     const atEnd =
       refiltered ||
       chronicleList.scrollTop + chronicleList.clientHeight >= chronicleList.scrollHeight - 4;

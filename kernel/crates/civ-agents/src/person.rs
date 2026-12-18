@@ -115,6 +115,13 @@ pub enum Step {
         /// The line's end cell to alight at.
         to: u32,
     },
+    /// Cross the river in the household's boat they hold from the bank where one stands to its
+    /// far bank `to` (the ferry brief §7.1): boarding, paddling across, back up the drift the
+    /// current gave, and drawing it up there. Begun only in daylight while the crossing is open.
+    Cross {
+        /// The far bank cell to draw the boat up at.
+        to: u32,
+    },
     /// Load a boat at a bank or a cart at a door, or unload it (`unload`) and carry the load up
     /// (ADR-0029 §5: handling is people's work).
     Handle {

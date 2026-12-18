@@ -1540,6 +1540,7 @@ impl Sim {
                 approx,
             };
             self.people.reconcile_resolutions(&mut ctx);
+            self.people.keep_holds(&mut ctx);
         }
         for (at, event) in pending {
             let _ = self
@@ -1708,6 +1709,7 @@ impl Sim {
                 approx,
             };
             self.people.die_for_tests(&mut ctx, person);
+            self.people.keep_holds(&mut ctx);
         }
         for (at, event) in pending {
             let _ = self
@@ -1776,7 +1778,10 @@ impl Sim {
                 schedule: &mut pending,
                 approx,
             };
-            f(&mut self.people, &mut ctx)
+            let out = f(&mut self.people, &mut ctx);
+            // Holds whose plans the closure ended, as after an event (the ferry brief §7.5).
+            self.people.keep_holds(&mut ctx);
+            out
         };
         for (at, event) in pending {
             let _ = self
@@ -2168,6 +2173,8 @@ impl Sim {
                         }
                         people.resume_unresolved(&mut ctx);
                         people.live_household_days(&mut ctx);
+                        // Holds whose plans the day ended (the ferry brief §7.5).
+                        people.keep_holds(&mut ctx);
                         // Newborns decide what to do first.
                         for (t, e) in pending.drain(..) {
                             let _ = followups.schedule(t, PHASE_AGENT, SimEvent::Agent(e));

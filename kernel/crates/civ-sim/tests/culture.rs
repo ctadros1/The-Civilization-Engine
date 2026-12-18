@@ -516,8 +516,10 @@ fn a_save_from_before_cultures_loads_as_a_world_without_one() {
     }
     // Nothing past this build's schema is guessed at: 229 to 231 (231, the number culture priors
     // held before they were taken as 228, among them) are refused.
-    assert_eq!(SAVE_SCHEMA_VERSION, 228);
-    for version in SAVE_SCHEMA_VERSION + 1..=231 {
+    // Since the ferry's holds (2026-12-18) this build writes 231; 229 and 230 are claimed by work
+    // it does not have, and 232 is past it.
+    assert_eq!(SAVE_SCHEMA_VERSION, 231);
+    for version in [229, 230, SAVE_SCHEMA_VERSION + 1] {
         info.schema_version = version;
         let dir = tempfile::tempdir().expect("tempdir");
         let path = commons_persist::publish_file(

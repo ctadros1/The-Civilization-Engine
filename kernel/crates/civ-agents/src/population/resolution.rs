@@ -355,7 +355,7 @@ fn shares(ctx: &Ctx, plan: &Planned, waking: f64, home: (f32, f32)) -> Vec<Share
         c.steps.iter().any(|s| {
             matches!(
                 s,
-                Step::Paddle { .. } | Step::Haul { .. } | Step::Handle { .. }
+                Step::Paddle { .. } | Step::Cross { .. } | Step::Haul { .. } | Step::Handle { .. }
             )
         })
     };
@@ -1176,6 +1176,7 @@ impl Population {
                 }
                 Step::Wait { .. }
                 | Step::Paddle { .. }
+                | Step::Cross { .. }
                 | Step::Haul { .. }
                 | Step::Handle { .. } => {}
             }

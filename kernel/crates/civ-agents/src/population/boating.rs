@@ -31,10 +31,10 @@ impl Population {
         let Some(p) = self.people.get(h) else {
             return false;
         };
-        let (household, pos, who, target) = (p.household, p.pos, p.id, p.act.target);
+        let (pos, who) = (p.pos, p.id);
         let from = cell_of(ctx.map, pos) as u32;
         let Some(hull) = self
-            .paddled_boat(ctx, (who, target, household), from)
+            .paddled_boat(ctx, who, from)
             .and_then(|i| ctx.land.boats.list.get(i))
             .and_then(|b| ctx.catalog.vehicles.get(usize::from(b.vehicle)))
             .map(crate::params::VehicleDef::hull)
@@ -436,62 +436,30 @@ impl Population {
         }
     }
 
-    /// The boat (its index in the land's list) that `who` of `household`, at their activity's
-    /// `target`, paddles from bank `from`: of the household's made boats drawn up there, the one
-    /// their plan names (the boat they fetch home, the one their load in transit is aboard, or
-    /// the one their household's errand by boat sets off in), else the first (the ferry brief §7,
-    /// found item 2). Found alike as they push off and as they land.
-    ///
-    /// A boat another member of the household is afloat in is not theirs to take (the ferry
-    /// brief §7, found item 1, question 11): its `at` still reads the bank it left until it lands,
-    /// so without this a second member could push off in a boat already on the water.
-    pub(super) fn paddled_boat(
-        &self,
-        ctx: &Ctx,
-        (who, target, household): (PermanentId, Target, PermanentId),
-        from: u32,
-    ) -> Option<usize> {
-        let afloat = self.boats_afloat(ctx, household, who);
-        self.boat_at_bank(ctx, (who, target, household), from, &afloat)
+    /// The boat (its index in the land's list) that `who` paddles from bank `from`: the made boat
+    /// they hold drawn up there (the ferry brief §7.5). Found alike as they push off and as they
+    /// land. Nobody paddles a boat they do not hold, so two members never set off in one boat
+    /// (§7, found item 1) and the step names its boat (found item 2).
+    pub(super) fn paddled_boat(&self, ctx: &Ctx, who: PermanentId, from: u32) -> Option<usize> {
+        let boats = &ctx.land.boats;
+        boats
+            .held_by(who)
+            .filter(|&i| boats.list.get(i).is_some_and(|b| b.at == from && b.made()))
     }
 
-    /// The boats of `household` its members other than `who` are afloat in now, by index in
-    /// the land's list: each found as its paddler's own landing will find it, from the bank they
-    /// pushed off from (a trip afloat keeps where it began). Derived from what is saved (each
-    /// member's trip and plan), so a loaded world finds the same.
-    pub(super) fn boats_afloat(
+    /// The boat (its id) of `household` drawn up at bank `from` that `who`, at their activity's
+    /// `target`, would take for a plan that paddles from there: of its made boats there that
+    /// nobody else holds (`free`), the one their plan names (the boat they fetch home, the one
+    /// their load in transit is aboard, or the one their household's errand by boat sets off
+    /// in), else the first.
+    fn boat_for_plan(
         &self,
-        ctx: &Ctx,
-        household: PermanentId,
-        who: PermanentId,
-    ) -> Vec<usize> {
-        let Some(x) = self.household(household) else {
-            return Vec::new();
-        };
-        x.members
-            .iter()
-            .filter(|&&m| m != who)
-            .filter_map(|&m| self.person(m))
-            .filter_map(|p| {
-                let trip = p.trip.as_ref().filter(|t| t.afloat)?;
-                let from = cell_of(ctx.map, *trip.points.first()?) as u32;
-                self.boat_at_bank(ctx, (p.id, p.act.target, household), from, &[])
-            })
-            .collect()
-    }
-
-    /// As [`Population::paddled_boat`], leaving out the boats at `skip`.
-    fn boat_at_bank(
-        &self,
-        ctx: &Ctx,
+        boats: &civ_land::boats::Boats,
         (who, target, household): (PermanentId, Target, PermanentId),
         from: u32,
-        skip: &[usize],
-    ) -> Option<usize> {
-        let list = &ctx.land.boats.list;
-        let here = |i: usize, b: &Boat| {
-            b.owner == household && b.at == from && b.made() && !skip.contains(&i)
-        };
+        free: impl Fn(&Boat) -> bool,
+    ) -> Option<PermanentId> {
+        let here = |b: &Boat| b.owner == household && b.at == from && b.made() && free(b);
         let fetched = match target {
             Target::Boat(id) => Some(id),
             _ => None,
@@ -511,20 +479,174 @@ impl Population {
         [fetched, aboard, errand]
             .into_iter()
             .flatten()
-            .find_map(|id| {
-                list.iter()
-                    .enumerate()
-                    .position(|(i, b)| b.id == id && here(i, b))
-            })
-            .or_else(|| list.iter().enumerate().position(|(i, b)| here(i, b)))
+            .find(|&id| boats.list.iter().any(|b| b.id == id && here(b)))
+            .or_else(|| boats.list.iter().find(|b| here(b)).map(|b| b.id))
     }
 
-    /// Someone drew up at bank `to` in boat `boat` (its index in the land's list): it is drawn
-    /// up there now.
-    pub(super) fn paddled(ctx: &mut Ctx, boat: usize, to: u32) {
-        if let Some(b) = ctx.land.boats.list.get_mut(boat) {
-            b.at = to;
-            ctx.land.boats.changed();
+    /// Where the boat steps of `steps`, begun at `pos`, set off from and end: the bank the first
+    /// paddle pushes off from and the bank the last draws up at (`centre` gives a bank's place).
+    /// None for steps that use no boat.
+    pub(super) fn boat_ends(
+        map: &WorldMap,
+        centre: impl Fn(u32) -> (f32, f32),
+        pos: (f32, f32),
+        steps: &[Step],
+    ) -> Option<(u32, u32)> {
+        let mut at = pos;
+        let mut first = None;
+        let mut last = None;
+        for s in steps {
+            match *s {
+                Step::Walk { to } | Step::Haul { to } => at = to,
+                Step::Ride { to } => at = cell_centre(map, to as usize),
+                Step::Paddle { to } | Step::Cross { to } => {
+                    first.get_or_insert(cell_of(map, at) as u32);
+                    last = Some(to);
+                    at = centre(to);
+                }
+                Step::Work { .. } | Step::Deposit | Step::Wait { .. } | Step::Handle { .. } => {}
+            }
+        }
+        Some((first?, last?))
+    }
+
+    /// The steps of `p`'s activity still to come, the current one among them.
+    fn steps_left(p: &Person) -> &[Step] {
+        &p.act.steps[usize::from(p.act.step).min(p.act.steps.len())..]
+    }
+
+    /// `h` has just taken up an activity: where its plan uses the household's boat, they hold it
+    /// from now (the ferry brief §7.5: at choosing, not at arrival), `back` the bank its last
+    /// paddle draws it up at. A boat someone else holds is not theirs to take: the plan then
+    /// finds no boat on arrival, as one not where expected (§7.3). Any other hold of theirs ends.
+    pub(super) fn take_boat_hold(&mut self, ctx: &mut Ctx, h: Handle<Person>) {
+        let Some(p) = self.people.get(h) else {
+            return;
+        };
+        let (who, target, household) = (p.id, p.act.target, p.household);
+        let rivers = &ctx.land.rivers;
+        let boats = &ctx.land.boats;
+        let boat = Self::boat_ends(ctx.map, |c| rivers.centre(c), p.pos, Self::steps_left(p))
+            .and_then(|(from, back)| {
+                let free = |b: &Boat| !boats.held_by_another(b.id, Some(who));
+                let id = self.boat_for_plan(boats, (who, target, household), from, free)?;
+                Some((id, back))
+            });
+        let held = boats.held_by(who).map(|i| boats.list[i].id);
+        if let Some(old) = held
+            && boat.is_none_or(|(b, _)| b != old)
+        {
+            ctx.land.boats.release(old);
+        }
+        if let Some((boat, back)) = boat {
+            ctx.land.boats.take_hold(
+                boat,
+                civ_land::boats::Hold {
+                    holder: who,
+                    held_at: ctx.now.minutes(),
+                    back,
+                },
+            );
+        }
+        if held.is_some() || boat.is_some() {
+            self.changed(household);
+        }
+    }
+
+    /// Holds whose plan is over are released, the boat where it lies (the ferry brief §7.5):
+    /// one whose holder is no more, is no longer of the boat's household, or is neither afloat
+    /// nor has a paddle or crossing left in what they are doing (they gave the plan up, were parked, or went
+    /// home without it). Run after every event and midnight, so a hold is a function of what
+    /// people are doing as saved.
+    pub fn keep_holds(&mut self, ctx: &mut Ctx) {
+        let boats = &ctx.land.boats;
+        let ended: Vec<(PermanentId, PermanentId)> = boats
+            .holds()
+            .filter_map(|(boat, hold)| {
+                let owner = boats.list.iter().find(|b| b.id == boat)?.owner;
+                let keeps = self.person(hold.holder).is_some_and(|p| {
+                    p.household == owner
+                        && (p.trip.as_ref().is_some_and(|t| t.afloat)
+                            || Self::steps_left(p)
+                                .iter()
+                                .any(|s| matches!(s, Step::Paddle { .. } | Step::Cross { .. })))
+                });
+                (!keeps).then_some((boat, owner))
+            })
+            .collect();
+        for (boat, owner) in ended {
+            ctx.land.boats.release(boat);
+            self.changed(owner);
+        }
+    }
+
+    /// The holds older saves did not keep (the ferry brief §7.8, question 9): each person whose
+    /// activity has a paddle at or after its current step holds the boat it paddles, as the
+    /// build that saved it would have found it (the plan's own boat at the bank the paddle sets
+    /// off from, else the household's oldest there), `back` the bank of the activity's last
+    /// paddle, taken as the activity began. Those afloat first, then by id; a boat one already
+    /// holds is not another's. A function of saved state.
+    pub fn migrate_boat_holds(&self, map: &WorldMap, land: &mut civ_land::Land) {
+        let afloat = |p: &Person| p.trip.as_ref().is_some_and(|t| t.afloat);
+        let mut people: Vec<&Person> = self
+            .people
+            .iter()
+            .map(|(_, p)| p)
+            .filter(|p| {
+                Self::steps_left(p)
+                    .iter()
+                    .any(|s| matches!(s, Step::Paddle { .. }))
+            })
+            .collect();
+        people.sort_by_key(|p| (!afloat(p), p.id));
+        for p in people {
+            // Afloat, the paddle under way set off from where the trip began.
+            let start = match p.trip.as_ref() {
+                Some(t) if t.afloat => t.points.first().copied().unwrap_or(p.pos),
+                _ => p.pos,
+            };
+            let rivers = &land.rivers;
+            let Some((from, back)) =
+                Self::boat_ends(map, |c| rivers.centre(c), start, Self::steps_left(p))
+            else {
+                continue;
+            };
+            let boats = &land.boats;
+            let free = |b: &Boat| boats.hold(b.id).is_none();
+            let Some(boat) =
+                self.boat_for_plan(boats, (p.id, p.act.target, p.household), from, free)
+            else {
+                continue;
+            };
+            land.boats.restore_hold(
+                boat,
+                civ_land::boats::Hold {
+                    holder: p.id,
+                    held_at: p.act.started.minutes(),
+                    back,
+                },
+            );
+        }
+    }
+
+    /// Someone, `who`, drew up at bank `to` in boat `boat` (its index in the land's list): it is
+    /// drawn up there now. Drawn up at the bank their plan leaves it at, with no paddle left in
+    /// the plan (`more`), it is free (the ferry brief §7.5).
+    pub(super) fn paddled(ctx: &mut Ctx, boat: usize, to: u32, who: PermanentId, more: bool) {
+        let Some(b) = ctx.land.boats.list.get_mut(boat) else {
+            return;
+        };
+        b.at = to;
+        let id = b.id;
+        ctx.land.boats.changed();
+        if !more
+            && ctx
+                .land
+                .boats
+                .hold(id)
+                .is_some_and(|x| x.holder == who && x.back == to)
+        {
+            ctx.land.boats.release(id);
         }
     }
 
@@ -711,10 +833,11 @@ impl Population {
             });
         let apart = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).hypot(a.1 - b.1);
         let vehicle = |v: &Boat| catalog.vehicles.get(usize::from(v.vehicle));
-        let boat = land
-            .boats
-            .made_of(hh.id)
-            .find(|b| apart(hh.home, rivers.centre(b.at)) > within);
+        // Not one another of the household holds (the ferry brief §7.5).
+        let boat = land.boats.made_of(hh.id).find(|b| {
+            apart(hh.home, rivers.centre(b.at)) > within
+                && !land.boats.held_by_another(b.id, Some(me))
+        });
         let fuel_held =
             |(f, kg): (usize, f64)| hh.stores.get(f).copied().unwrap_or(0.0) + 1e-9 >= kg;
         let cart = land.carts.made_of(hh.id).find(|c| {
@@ -728,8 +851,8 @@ impl Population {
         if boat.is_none() && cart.is_none() {
             return None;
         }
-        // One of a household fetches at a time, and not a boat or cart someone has out.
-        let (mut paddling, mut hauling) = (false, false);
+        // One of a household fetches at a time, and not a cart someone has out.
+        let mut hauling = false;
         for q in hh
             .members
             .iter()
@@ -744,7 +867,6 @@ impl Population {
                 return None;
             }
             for s in q.act.steps.iter().skip(usize::from(q.act.step)) {
-                paddling |= matches!(s, Step::Paddle { .. });
                 hauling |= matches!(s, Step::Haul { .. });
             }
         }
@@ -775,9 +897,7 @@ impl Population {
                 fuel_h,
             })
         };
-        let by_water = boat
-            .filter(|_| !paddling)
-            .and_then(|b| fetch(b, rivers.centre(b.at)));
+        let by_water = boat.and_then(|b| fetch(b, rivers.centre(b.at)));
         let by_wheels = cart
             .filter(|_| !hauling)
             .and_then(|c| fetch(c, cell_centre(map, c.at as usize)));
@@ -1620,7 +1740,8 @@ impl Population {
         let door = cell_of(map, home) as u32;
         let mut going: Vec<Going> = Vec::new();
         for (i, b) in ctx.land.boats.list.iter().enumerate() {
-            if b.owner != from || !b.made() || !may(b.id) {
+            // A held boat stays where it lies (the ferry brief §7.5: it goes only when free).
+            if b.owner != from || !b.made() || !may(b.id) || ctx.land.boats.hold(b.id).is_some() {
                 continue;
             }
             if let Some((Some(bank), _)) = Self::way_home(ctx, home, b) {

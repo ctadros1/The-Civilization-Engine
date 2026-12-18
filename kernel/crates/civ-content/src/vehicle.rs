@@ -6,6 +6,8 @@
 //! a cart's only. A rail vehicle may have an `[engine]` (content API 170, M10b slice DW): then it
 //! pulls by its fuel, its `pull_n` and `power_w` the engine's. So may a cart (content API 205,
 //! M11b): a motor vehicle, no faster than its engine's top speed rather than its puller's walk.
+//! A boat's `board_min` (content API 246, the ferry brief §7.1) is the minutes a crossing takes
+//! to board, push off, land and draw up.
 
 use civ_agents::params::{RailEngine, VehicleDef, VehicleMode};
 use serde::Deserialize;
@@ -55,6 +57,10 @@ pub(crate) struct VehicleFile {
     /// 133; a boat's).
     #[serde(default)]
     pub slack_share: f64,
+    /// Minutes to board, push off, land and draw up on a crossing (content API 246, the ferry
+    /// brief §7.1; a boat's).
+    #[serde(default)]
+    pub board_min: f64,
     /// Its own mass, kilograms (content API 135; a cart's).
     #[serde(default)]
     pub tare_kg: f64,
@@ -129,6 +135,7 @@ impl VehicleFile {
             life_years: self.life_years,
             handling_kg_min: self.handling_kg_min,
             slack_share: self.slack_share,
+            board_min: self.board_min,
             tare_kg: self.tare_kg,
             way_resistance: self.way_resistance,
             trail_resistance: self.trail_resistance,
@@ -168,6 +175,7 @@ impl VehicleFile {
             ("draft_m", self.draft_m, 0.01, 20.0),
             ("paddle_m_s", self.paddle_m_s, 0.1, 10.0),
             ("slack_share", self.slack_share, 0.0, 1.0),
+            ("board_min", self.board_min, 0.1, 60.0),
         ];
         let cart = [
             ("tare_kg", self.tare_kg, 1.0, 10_000.0),
@@ -191,6 +199,7 @@ impl VehicleFile {
             ("draft_m", self.draft_m, "a boat"),
             ("paddle_m_s", self.paddle_m_s, "a boat"),
             ("slack_share", self.slack_share, "a boat"),
+            ("board_min", self.board_min, "a boat"),
         ];
         let roads = [
             ("way_resistance", self.way_resistance, "a cart"),

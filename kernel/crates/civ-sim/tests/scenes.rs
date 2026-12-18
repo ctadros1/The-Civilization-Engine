@@ -30,6 +30,7 @@ mod discovery;
 mod ditches;
 mod enclosures;
 mod faction;
+mod ferry;
 mod fetch;
 mod fire;
 mod firms;

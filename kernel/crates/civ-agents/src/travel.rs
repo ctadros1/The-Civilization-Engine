@@ -107,6 +107,25 @@ pub struct TravelYear {
     pub days: [[u32; BANDS]; 4],
     /// Residents' minutes of travel, by occupation.
     pub minutes: [f64; 4],
+    /// Ferrying one's own across (the ferry brief §7.12).
+    pub ferry: FerryYear,
+}
+
+/// A settlement's year of crossings in its households' own boats (the ferry brief §7.12): each
+/// counted where its person lives.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct FerryYear {
+    /// Crossings made, each way one.
+    pub crossings: u32,
+    /// Minutes residents spent across the water from home, stranded (§7.7).
+    pub across_minutes: f64,
+    /// Crossings found closed on a holder across: by water, flood or night (§7.6.3).
+    pub closed_on_holder: u32,
+    /// Options across left out because another of the household held its boat (§7.5).
+    pub held_dropped: u32,
+    /// Crossings not begun on arriving at the bank: the boat not there, or the crossing closed
+    /// (§7.3, §7.2's hard failure).
+    pub no_boat: u32,
 }
 
 impl TravelYear {

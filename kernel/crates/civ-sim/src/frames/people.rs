@@ -1263,6 +1263,10 @@ pub fn doing(sim: &Sim, p: &Person) -> String {
         }
         // By the household's boat (M8b slice CO) or cart (M8b slice CP).
         Some(Step::Paddle { .. }) => format!("paddling the household's boat ({what})"),
+        // Across the river in it (the ferry brief §7.1).
+        Some(Step::Cross { .. }) => {
+            format!("crossing the river in the household's boat ({what})")
+        }
         Some(Step::Haul { .. }) => format!("pulling the household's handcart ({what})"),
         // On a line's train, or waiting at its station for one (M10b slice DX, fourth part).
         Some(Step::Ride { .. }) => match p.trip.as_ref() {

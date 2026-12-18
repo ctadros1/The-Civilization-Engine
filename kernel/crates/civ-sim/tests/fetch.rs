@@ -4438,3 +4438,269 @@ fn an_errand_goes_in_the_boat_it_names_where_two_are_drawn_up_at_one_bank() {
     assert!(sim.people().problems(u64::MAX, usize::MAX).is_empty());
     saves_and_goes_on_alike(&mut sim, 60);
 }
+
+/// The boat errand's hold (the ferry brief §7.5; scene L1 as an errand lives it): the member who
+/// chooses the errand holds the household's boat from that choice, `back` the bank it set off
+/// from, while they walk to it, are afloat, and work across with it drawn up on the far bank;
+/// nobody else may fetch it meanwhile; and it is free once drawn up home. Every hold taken and
+/// released bumps the boats' revision. Saved and loaded with it held, the world goes on alike.
+#[test]
+fn an_errand_by_boat_holds_its_boat_from_the_choice_until_it_is_drawn_up_home() {
+    let (sc, stone, boat) = boat_scene();
+    let Scene {
+        mut sim,
+        seller,
+        buyer,
+        ..
+    } = sc;
+    let bank = sim.land().boats.list[0].at;
+    let grain = good(&sim, "core:good/grain");
+    past_review(&mut sim, buyer);
+    let members = members_of(&sim, buyer);
+    assert!(members.len() >= 2, "a household of several: {members:?}");
+    let boat_at = |sim: &Sim| sim.land().boats.list[0].at;
+    let afloat = |sim: &Sim, m: PermanentId| {
+        sim.people()
+            .person(m)
+            .and_then(|p| p.trip.as_ref())
+            .is_some_and(|t| t.afloat)
+    };
+    let (mut holder, mut walking, mut afloat_held, mut across_held, mut freed) =
+        (None, false, false, false, false);
+    let mut saved_held = false;
+    let mut revision = sim.land().boats.revision();
+    let mut was_held = false;
+    for _ in 0..7 * 24 * 6 {
+        offer_stone(&mut sim, seller, stone, grain);
+        only_stone(&mut sim, seller, stone);
+        sim.advance_minutes(10).expect("advances");
+        let hold = sim.land().boats.hold(boat).copied();
+        let planners: Vec<PermanentId> = members
+            .iter()
+            .copied()
+            .filter(|&m| paddles(&sim, m) || afloat(&sim, m))
+            .collect();
+        if hold.is_some() != was_held {
+            assert_ne!(
+                sim.land().boats.revision(),
+                revision,
+                "a hold taken or released bumps the revision"
+            );
+        }
+        was_held = hold.is_some();
+        revision = sim.land().boats.revision();
+        let Some(h) = hold else {
+            assert!(
+                planners.is_empty(),
+                "{planners:?} plan by a boat nobody holds"
+            );
+            if holder.is_some() {
+                freed = true;
+                break;
+            }
+            continue;
+        };
+        assert_eq!(
+            planners,
+            vec![h.holder],
+            "the one whose plan uses it holds it"
+        );
+        assert_eq!(h.back, bank, "to be drawn up where it set off from");
+        let p = sim.people().person(h.holder).expect("the holder");
+        assert_eq!(
+            h.held_at,
+            p.act.started.minutes(),
+            "held from the choice, not the arrival"
+        );
+        holder.get_or_insert(h.holder);
+        let out = afloat(&sim, h.holder);
+        // Walking to it, or afloat on a trip begun after the hold was taken.
+        let set_off = p.trip.as_ref().map(|t| t.depart.minutes());
+        walking |= !out && boat_at(&sim) == bank || out && set_off.is_some_and(|d| d > h.held_at);
+        afloat_held |= out;
+        across_held |= !out && boat_at(&sim) != bank;
+        for &m in members.iter().filter(|&&m| m != h.holder) {
+            let fetch = sim.with_ctx_for_tests(|pop, ctx| pop.vehicle_fetch_for_tests(ctx, m));
+            assert_eq!(fetch, None, "{m:?} may fetch the boat {:?} holds", h.holder);
+        }
+        if out && !saved_held {
+            saved_held = true;
+            saves_and_goes_on_alike(&mut sim, 10);
+        }
+    }
+    assert!(holder.is_some(), "the errand was chosen");
+    assert!(walking, "held while walking to it, before setting off");
+    assert!(afloat_held, "held afloat");
+    assert!(across_held, "held while drawn up across");
+    assert!(freed, "free once drawn up home");
+    assert_eq!(boat_at(&sim), bank, "the boat is home");
+    assert!(sim.land().boats.problems().is_empty());
+}
+
+/// Saves of schema 228 kept no holds (the ferry brief §7.8, question 9; scene S4): one made with
+/// an errand by boat under way, its member walking to the boat or afloat in it, loads with the
+/// hold the migration gives (the boat its plan paddles, `back` the bank of its last paddle,
+/// taken as its activity began), which is the hold the world saved at 231 kept, and the two live
+/// on alike.
+#[test]
+fn a_schema_228_save_with_an_errand_by_boat_under_way_gains_its_hold() {
+    use commons_persist::{DEFAULT_ZSTD_LEVEL, Limits, SaveKind, SnapshotReader};
+    let (sc, stone, boat) = boat_scene();
+    let Scene {
+        mut sim,
+        seller,
+        buyer,
+        ..
+    } = sc;
+    let grain = good(&sim, "core:good/grain");
+    past_review(&mut sim, buyer);
+    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("temp dir");
+    let saves =
+        commons_persist::SaveDir::create(dir.path(), civ_schema::SAVE_EXTENSION).expect("save dir");
+    let (mut walking, mut afloat) = (false, false);
+    // Minute by minute: the walk to the bank is short.
+    for minute in 0..7 * 24 * 60 {
+        if walking && afloat {
+            break;
+        }
+        if minute % 10 == 0 {
+            offer_stone(&mut sim, seller, stone, grain);
+            only_stone(&mut sim, seller, stone);
+        }
+        sim.advance_minutes(1).expect("advances");
+        let Some(h) = sim.land().boats.hold(boat).copied() else {
+            continue;
+        };
+        let out = sim
+            .people()
+            .person(h.holder)
+            .and_then(|p| p.trip.as_ref())
+            .is_some_and(|t| t.afloat);
+        if (out && afloat) || (!out && (walking || sim.land().boats.list[0].at != h.back)) {
+            continue;
+        }
+        walking |= !out;
+        afloat |= out;
+        let saved = persist::save(&mut sim, &saves, SaveKind::Manual, "held").expect("saves");
+        let mut info = SnapshotReader::open_file(&saved.path, Limits::default())
+            .expect("opens")
+            .info()
+            .clone();
+        info.schema_version = persist::SCHEMA_V228;
+        let old = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("temp dir");
+        let path = commons_persist::publish_file(
+            old.path(),
+            "g0000000001-manual.tcesave",
+            &info,
+            &persist::encode_sections(&sim),
+            DEFAULT_ZSTD_LEVEL,
+        )
+        .expect("publishes")
+        .path;
+        let mut new = persist::load(&saved.path, content()).expect("the 231 save loads");
+        let mut migrated = persist::load(&path, content()).expect("the 228 save loads");
+        let holds = |s: &Sim| {
+            s.land()
+                .boats
+                .holds()
+                .map(|(b, h)| (b, *h))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(holds(&new), vec![(boat, h)], "kept at 231");
+        assert_eq!(holds(&migrated), holds(&new), "given at 228 as kept at 231");
+        for s in [&mut new, &mut migrated] {
+            let rules = s.rules_mut_for_tests().expect("rules of its own");
+            rules.people = sim.rules().people.clone();
+            rules.catalog = sim.rules().catalog.clone();
+        }
+        for _ in 0..6 {
+            let (a, b) = (
+                persist::encode_sections(&new),
+                persist::encode_sections(&migrated),
+            );
+            for (x, y) in a
+                .iter()
+                .zip(&b)
+                .filter(|(x, _)| x.tag.to_string() != "meta")
+            {
+                assert!(x.bytes == y.bytes, "section `{}` differs", x.tag);
+            }
+            for s in [&mut new, &mut migrated] {
+                offer_stone(s, seller, stone, grain);
+                only_stone(s, seller, stone);
+                s.advance_minutes(30).expect("advances");
+            }
+        }
+    }
+    assert!(walking, "saved with its member walking to the boat");
+    assert!(afloat, "saved with its member afloat");
+}
+
+/// A hold a save cannot have is refused (the ferry brief §7.8, scene S5): held by someone who is
+/// not a living member of the boat's household, taken after the save was made, to be drawn up
+/// where there is no bank, or on a boat not yet made; and one person holding two boats.
+#[test]
+fn a_save_with_a_hold_it_cannot_have_is_refused() {
+    let (sc, _, boat) = boat_scene();
+    let Scene {
+        mut sim, buyer, a, ..
+    } = sc;
+    let bank = sim.land().boats.list[0].at;
+    let member = members_of(&sim, buyer)[0];
+    let stranger = households_of(&sim, a)
+        .into_iter()
+        .find(|&h| h != buyer)
+        .and_then(|h| members_of(&sim, h).first().copied())
+        .expect("someone of another household");
+    let now = sim.now().minutes();
+    let not_bank = (0..sim.map().width * sim.map().height)
+        .find(|&c| sim.land().rivers.banks().binary_search(&c).is_err())
+        .expect("a cell that is no bank");
+    let hold = |holder, held_at, back| civ_land::boats::Hold {
+        holder,
+        held_at,
+        back,
+    };
+    let spare = sim.allocate_id_for_tests();
+    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("temp dir");
+    let saves =
+        commons_persist::SaveDir::create(dir.path(), civ_schema::SAVE_EXTENSION).expect("save dir");
+    let base = persist::save(&mut sim, &saves, commons_persist::SaveKind::Manual, "base")
+        .expect("saves")
+        .path;
+    let try_load = |f: &dyn Fn(&mut civ_land::boats::Boats)| {
+        let mut copy = persist::load(&base, content()).expect("the base loads");
+        f(&mut copy.land_mut_for_tests().boats);
+        let saved = persist::save(&mut copy, &saves, commons_persist::SaveKind::Manual, "bad")
+            .expect("saves");
+        persist::load(&saved.path, content())
+    };
+    // A good one loads.
+    try_load(&|b| b.take_hold(boat, hold(member, now, bank))).expect("a good hold loads");
+    for (what, f) in [
+        (
+            "not a member",
+            &(|b: &mut civ_land::boats::Boats| b.take_hold(boat, hold(stranger, now, bank)))
+                as &dyn Fn(&mut civ_land::boats::Boats),
+        ),
+        ("after the save", &|b| {
+            b.take_hold(boat, hold(member, now + 1, bank))
+        }),
+        ("no bank", &|b| {
+            b.take_hold(boat, hold(member, now, not_bank))
+        }),
+        ("unmade", &|b| {
+            b.list[0].labour_h = 100.0;
+            b.take_hold(boat, hold(member, now, bank));
+        }),
+        ("two boats", &|b| {
+            let mut other = b.list[0].clone();
+            other.id = spare;
+            b.list.push(other.clone());
+            b.take_hold(boat, hold(member, now, bank));
+            b.take_hold(other.id, hold(member, now, bank));
+        }),
+    ] {
+        assert!(try_load(f).is_err(), "a hold {what} is refused");
+    }
+}

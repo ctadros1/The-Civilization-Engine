@@ -237,6 +237,9 @@ pub enum Reason {
     /// Rain on a hearth in the open, no hall of its polity standing: what it takes from company
     /// there, as from a gathering held there (§8 36, twenty-sixth; M8d slice DC's `wet_attend`).
     Rain = 168,
+    /// The household's boat is held by another of it, whose plan uses it (the ferry brief §7.5):
+    /// nobody else plans with it until it is drawn up free.
+    BoatOut = 169,
     /// The walking a crossing the household is building would save its people over the
     /// crossing's life, for the work this session puts into it (M5c slice AW, step two).
     Crossing = 32,
@@ -248,7 +251,7 @@ pub enum Reason {
 
 impl Reason {
     /// Every reason, for the observer's label table.
-    pub const ALL: [Reason; 102] = [
+    pub const ALL: [Reason; 103] = [
         Reason::Hunger,
         Reason::Sleep,
         Reason::Loneliness,
@@ -351,6 +354,7 @@ impl Reason {
         Reason::KeepApart,
         Reason::Stubble,
         Reason::Rain,
+        Reason::BoatOut,
     ];
 
     /// The reason with this code.
@@ -465,6 +469,7 @@ impl Reason {
             Reason::KeepApart => "a law keeps the sick and their households apart from others",
             Reason::Stubble => "a law keeps the stubble for those who cannot earn the harvest wage",
             Reason::Rain => "rain on the hearth, with no roof over it",
+            Reason::BoatOut => "the household's boat is out with another of it",
         }
     }
 }

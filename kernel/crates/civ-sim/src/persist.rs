@@ -593,6 +593,10 @@ pub const SCHEMA_V226: u32 = 226;
 /// save of 227 and earlier was made without one, and loads as a world whose groups drew as the
 /// content does.
 pub const SCHEMA_V227: u32 = 227;
+/// Founding groups' culture priors (brief `culture-priors.md`), before boats were held by the
+/// member whose plan uses them (schema 231, the ferry brief §7.5): a save of 228 or earlier gains
+/// the holds its people's plans imply (§7.8, question 9).
+pub const SCHEMA_V228: u32 = 228;
 
 /// Schema numbers this build does not read.
 #[derive(Clone, Copy, Debug)]
@@ -618,9 +622,9 @@ impl IntoIterator for Claimed {
 }
 
 /// Schema numbers claimed by work this build does not have (partial sowing and the crowding
-/// calculation, 2026-12-16): a save of one is refused, never guessed at. Every number past
-/// [`SAVE_SCHEMA_VERSION`] is refused too.
-pub const SCHEMA_CLAIMED_ELSEWHERE: Claimed = Claimed(&[223..=224]);
+/// calculation, 2026-12-16, and again as 229 and 230 on 2026-12-18): a save of one is refused,
+/// never guessed at. Every number past [`SAVE_SCHEMA_VERSION`] is refused too.
+pub const SCHEMA_CLAIMED_ELSEWHERE: Claimed = Claimed(&[223..=224, 229..=230]);
 
 /// Section: identity and provenance.
 pub const SECTION_META: SectionTag = SectionTag::new("meta");
@@ -963,9 +967,14 @@ pub fn load(path: &Path, content: &ContentRegistry) -> Result<Sim, LoadError> {
         .ok_or_else(|| LoadError::Malformed("the scheduler state is invalid".to_owned()))?;
     // A person whose activity the loaded content no longer has decides again in a minute. Their
     // pending event carries the old version and does nothing.
-    let mut people = people;
+    let (mut people, mut land) = (people, land);
     let mut changed = info.schema_version != SAVE_SCHEMA_VERSION;
     for who in redecide {
+        // Their plan is given up, and with it any boat they held (the ferry brief §7.5).
+        if let Some(i) = land.boats.held_by(who) {
+            let boat = land.boats.list[i].id;
+            land.boats.release(boat);
+        }
         if let Some(version) = people.restart(who) {
             let _ = scheduler.schedule(
                 now.plus_minutes(1),
@@ -1425,7 +1434,8 @@ fn check_compatible(info: &SnapshotInfo) -> Result<(), LoadError> {
     {
         return Err(LoadError::Incompatible(format!(
             "it uses world schema version {}; this build reads versions {SCHEMA_V1} to \
-             {SCHEMA_V222}, {SCHEMA_V225}, {SCHEMA_V226}, {SCHEMA_V227} and {SAVE_SCHEMA_VERSION}",
+             {SCHEMA_V222}, {SCHEMA_V225}, {SCHEMA_V226}, {SCHEMA_V227}, {SCHEMA_V228} and \
+             {SAVE_SCHEMA_VERSION}",
             info.schema_version
         )));
     }

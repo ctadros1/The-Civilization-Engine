@@ -5101,6 +5101,31 @@ fn crowding_records_save_and_load_exactly_and_an_older_save_migrates_its_word() 
     }
     let hearers = homes[2].1.clone();
     going(&mut sim, homes[3].1[0], n, day, &hearers);
+    // The records a load brings back are the ones saved: both slots, spare and homes.
+    {
+        let (_dir, saves) = temp_saves("crowding-");
+        let saved = persist::save(&mut sim, &saves, SaveKind::Manual, "crowding").expect("saves");
+        let loaded = persist::load(&saved.path, content()).expect("loads");
+        for x in [h, g] {
+            assert_eq!(
+                loaded.people().known_places.of(x),
+                sim.people().known_places.of(x)
+            );
+        }
+        let k = loaded
+            .people()
+            .known_places
+            .of(h)
+            .iter()
+            .find(|k| k.settlement == n)
+            .copied()
+            .expect("known");
+        assert_eq!((k.spare, k.homes), (Some(250.0), 12));
+        assert_eq!(
+            (k.told_food, k.told_spare, k.told_homes),
+            (Some(0.25), Some(0.0), 11)
+        );
+    }
     saves_and_goes_on_alike(&mut sim, 60 * 24 * 60);
     // A schema-226 save: word was held in the one slot, marked told.
     let mut old = crowding_world(10, 50, &[50], true);

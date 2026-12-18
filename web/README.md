@@ -33,7 +33,7 @@ another port. `?host=127.0.0.1:7421` in the page URL connects to a host directly
 | `src/weather.ts` | What the weather panel says about the months and years lived against what each usually brings, and calendar years summed from their months: pure functions, unit tested. The weather and its words are the kernel's. |
 | `src/ui.ts`, `src/state.ts`, `src/main.ts` | Panels, dialogs, the store, and wiring. |
 | `src/schema/generated/` | FlatBuffers TypeScript from `kernel/crates/civ-schema/schema/tce_wire.fbs`. Never edit; run `tools/gen-schema.sh`. |
-| `e2e/` | Playwright specs; they start their own `civ-host` against a temporary saves folder. The workshops spec builds its world with `cargo run --release -p civ-sim --example workshop_world`, so it needs cargo. |
+| `e2e/` | Playwright specs; they start their own `civ-host` against a temporary saves folder. The workshops spec builds its world with `cargo run --release -p civ-sim --example workshop_world`, so it needs cargo. `e2e/query-gate.ts` puts a gate on a page's socket that holds the host's answers to the queries named, or answers them with an error frame, for the panels' loading and error states (`e2e/page-states.spec.ts`). |
 
 ## The market panel
 
@@ -173,8 +173,8 @@ from this machine.
 
 `window.__TCE__` (mirroring Genesis's `window.__OBS__`) exposes plain-data state for tests and
 debugging: `state()` (with a summary of each market, workshop, settlement's wealth and knowledge, the workshop page open, what the inspected person knows, and today's weather with its snow line), `map()` (with the season the terrain is shaded for), `pointerAt(x, y)`, `panBy(dx, dy)`, `zoomBy(f)`, `fit()`,
-`peopleOnScreen()`, `briefs()` (each person's id, sex and age), `select(id)`, `openFirm(id)` and
-`introduceTechnique(person, techniqueId, awareOnly)`.
+`peopleOnScreen()`, `briefs()` (each person's id, sex and age), `select(id)`, `openFirm(id)`,
+`openBuilding(id)` and `introduceTechnique(person, techniqueId, awareOnly)`.
 
 ## Recording the demo
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  compareNotes,
   comparison,
   drewByRightText,
   fireHelpedText,
@@ -332,6 +333,35 @@ describe("settlements side by side", () => {
     const markets = comparison({ settlements: two, government, wealth, markets: null, firms: [], goods: GOODS, services, thisYear: 3 });
     expect(markets.missing).toEqual(["the markets"]);
     expect(markets.groups.find((g) => g.heading === "Economy")!.rows.map((r) => r.label)).toEqual(["Workshops"]);
+  });
+
+  it("tells a source whose read failed as failed, never as on its way", () => {
+    const none = { government: null, wealth: null, markets: null, firms: null, services: null };
+    const unread = comparison({ settlements: two, government: null, wealth: null, markets: null, firms: null, goods: GOODS, services: null, thisYear: 3 });
+    // Nothing read yet, nothing failed: all on its way.
+    expect(compareNotes(unread, none)).toEqual({
+      asking:
+        "Asking the host for the government, the wealth measures, the travel tally, the markets, the workshops, the services; their rows follow.",
+      failed: "",
+      stale: "",
+    });
+    // Reads that failed before anything came: said so, and no longer asked for.
+    expect(
+      compareNotes(unread, { ...none, wealth: "the host did not answer in time", services: "lost" }),
+    ).toEqual({
+      asking: "Asking the host for the government, the markets, the workshops; their rows follow.",
+      failed:
+        "The wealth measures and the travel tally could not be read: the host did not answer in time. The services could not be read: lost.",
+      stale: "",
+    });
+    // Read once, then not read again: its rows are the last read's.
+    const read = comparison({ settlements: two, government, wealth, markets: [], firms: [], goods: GOODS, services, thisYear: 3 });
+    expect(compareNotes(read, { ...none, markets: "lost", services: "gone" })).toEqual({
+      asking: "",
+      failed: "",
+      stale: "Not up to date: the markets: lost; the services: gone.",
+    });
+    expect(compareNotes(read, none)).toEqual({ asking: "", failed: "", stale: "" });
   });
 
   it("gives each settlement's latest day of travel, from the wealth reply", () => {

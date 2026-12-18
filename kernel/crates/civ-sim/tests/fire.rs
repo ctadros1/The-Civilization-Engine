@@ -2642,3 +2642,390 @@ fn char_is_read_apart_from_the_rot_before_a_fire_and_not_on_timber_renewed_since
     assert!(told[0].contains("the rafters broke"), "{}", told[0]);
     assert!(told[0].ends_with("; they had rotted"), "{}", told[0]);
 }
+
+fn workshop_def() -> &'static BuildingDef {
+    let catalog = &content().catalog;
+    &catalog.buildings[catalog
+        .building_index("core:building/workshop")
+        .expect("the workshop")]
+}
+
+/// The kinds of group a frame's timber members are put in place as: each chars while its building
+/// is fully involved (11-08 §2.5; ADR-0022 §5), whatever member it is.
+const TIMBER_KINDS: [GroupKind; 8] = [
+    GroupKind::Posts,
+    GroupKind::TieBeams,
+    GroupKind::LoftJoists,
+    GroupKind::FloorJoists,
+    GroupKind::RaisedFloor,
+    GroupKind::RoofFrame,
+    GroupKind::Trusses,
+    GroupKind::Purlins,
+];
+
+/// A finished workshop of `household` at `at`, two bays with a loft under a trussed roof (frame
+/// version 3, roof system 1; ADR-0031 §2), framed in timber, or (`steel`) as a steel skeleton
+/// (version 4), whose trusses, purlins and rafters stay timber (ADR-0037 §3).
+fn trussed_workshop(
+    sim: &mut Sim,
+    household: PermanentId,
+    at: (f32, f32),
+    steel: bool,
+) -> PermanentId {
+    use civ_grammar::frame_params as fp;
+    let shape = Shape::Bays {
+        bays: 2,
+        storeys: 1,
+        lofts: 1,
+    };
+    let mut spec = build::design_shape(workshop_def(), &content().catalog.goods, shape, at, None)
+        .expect("a workshop");
+    spec.version = spec.version.max(3);
+    spec.params[fp::ROOF_SYSTEM] = 1;
+    if steel {
+        spec.version = 4;
+        spec.params[fp::POST_SYSTEM] = 2;
+        spec.materials.push("core:good/steel_section".into());
+    }
+    sim.place_building_for_tests(household, spec, BuildStage::ALL.len() as u8)
+        .expect("placed")
+}
+
+/// Building `id` set alight on a still day of dry thatch and left until its fire is out.
+fn burnt_out(sim: &mut Sim, id: PermanentId) {
+    set_day(sim, 0.0, 0.12);
+    let before = sim
+        .people()
+        .fires
+        .list
+        .iter()
+        .filter(|f| f.building == id)
+        .count();
+    sim.set_fire(id).expect("set alight");
+    for _ in 0..180 {
+        sim.advance_minutes(1).expect("advances");
+        let out = sim
+            .people()
+            .fires
+            .list
+            .iter()
+            .filter(|f| f.building == id && f.ended.is_some())
+            .count();
+        if out > before {
+            return;
+        }
+    }
+    panic!("still burning");
+}
+
+fn building_of(sim: &Sim, id: PermanentId) -> civ_land::Building {
+    sim.land()
+        .buildings
+        .iter()
+        .find(|b| b.id == id)
+        .expect("the building")
+        .clone()
+}
+
+/// What the fires of workshop `id` have charred of it now, by group, with its expansion.
+fn workshop_charred(sim: &Sim, id: PermanentId) -> (Vec<(u32, f32)>, civ_grammar::Expansion) {
+    let b = building_of(sim, id);
+    let e = civ_grammar::expand(&b.spec, &workshop_def().rules).expect("expands");
+    let charred = civ_agents::fire::charred_groups(
+        &sim.people().fires.list,
+        &content().catalog.goods,
+        workshop_def(),
+        &b,
+        &e,
+        &sim.rules().people.fire,
+        sim.now(),
+    );
+    (charred, e)
+}
+
+/// Each group of workshop `id` whose kind is `kind`, changed by `f`, its state settled.
+fn set_groups(
+    sim: &mut Sim,
+    id: PermanentId,
+    kinds: &[GroupKind],
+    mut f: impl FnMut(&mut civ_land::GroupCondition),
+) {
+    let b = sim
+        .land_mut_for_tests()
+        .buildings
+        .iter_mut()
+        .find(|b| b.id == id)
+        .expect("the building");
+    for c in &mut b.condition {
+        if GroupKind::of_group(c.group).is_some_and(|k| kinds.contains(&k)) {
+            f(c);
+        }
+    }
+    civ_agents::condition::settle_state(b);
+}
+
+#[test]
+fn a_trussed_roof_s_trusses_and_purlins_char_as_its_rafters_and_beams_do() {
+    // A trussed workshop whose timber had rotted a tenth: burnt out, its trusses and purlins lose
+    // to char what its rafters, beams and posts of their size do, at one rate, and are read so.
+    let mut sim = world(3);
+    sim.advance_minutes(6 * 60).expect("advances");
+    let (household, home) = first(&sim);
+    let id = trussed_workshop(&mut sim, household, (home.0 + 40.0, home.1), false);
+    const ROT: f32 = 0.1;
+    set_groups(&mut sim, id, &TIMBER_KINDS, |c| c.loss = ROT);
+    burnt_out(&mut sim, id);
+    let b = building_of(&sim, id);
+    let (charred, e) = workshop_charred(&sim, id);
+    let p = &sim.rules().people.fire;
+    let fire = sim
+        .people()
+        .fires
+        .list
+        .iter()
+        .find(|f| f.building == id)
+        .expect("its fire");
+    let char_mm = p.char_mm(fire.involved_minutes_at(p, sim.now()));
+    assert!(char_mm > 0.0);
+    let mut kinds = Vec::new();
+    for c in &b.condition {
+        let g = e.groups.iter().find(|g| g.id == c.group).expect("a group");
+        let read = charred
+            .iter()
+            .find(|&&(x, _)| x == c.group)
+            .map(|&(_, s)| s);
+        if !TIMBER_KINDS.contains(&g.kind) {
+            assert_eq!(read, None, "{:?}", g.kind);
+            continue;
+        }
+        // Charred at the one rate on the rot it had, from both sides of its smaller dimension.
+        let size_mm = f64::from(g.section_cm[0].min(g.section_cm[1])) * 10.0;
+        let expected = civ_agents::fire::charred_loss(ROT, size_mm, char_mm);
+        assert!(
+            (c.loss - expected).abs() < 1e-5,
+            "{:?}: lost {} against {expected}",
+            g.kind,
+            c.loss
+        );
+        let share = read.unwrap_or_else(|| panic!("{:?} read as charred", g.kind));
+        assert!(
+            (share - (c.loss - ROT)).abs() < 1e-5,
+            "{:?}: {share} charred of {} lost",
+            g.kind,
+            c.loss
+        );
+        kinds.push(g.kind);
+    }
+    for kind in [
+        GroupKind::Trusses,
+        GroupKind::Purlins,
+        GroupKind::RoofFrame,
+        GroupKind::TieBeams,
+        GroupKind::Posts,
+    ] {
+        assert!(kinds.contains(&kind), "{kind:?} among {kinds:?}");
+    }
+    // A save holds no char: what a fire charred is read again from its record and the losses.
+    let copy = copied(&mut sim);
+    assert_eq!(workshop_charred(&copy, id).0, charred);
+    // Everything but its trusses and purlins renewed: what its page shows of its roof timber is
+    // theirs, and it is char.
+    let now = sim.now();
+    let renew = |c: &mut civ_land::GroupCondition| {
+        c.loss = 0.0;
+        c.repaired = now;
+        c.state = GroupState::Sound;
+    };
+    let others: Vec<GroupKind> = TIMBER_KINDS
+        .into_iter()
+        .filter(|k| !matches!(k, GroupKind::Trusses | GroupKind::Purlins))
+        .collect();
+    set_groups(&mut sim, id, &others, renew);
+    let words = shows(&sim, id);
+    assert!(words.contains("char in the roofed timber"), "{words}");
+    assert!(!words.contains("rot"), "{words}");
+    // Its trusses renewed since the fire and rotted as far: that is rot, not char. Its purlins,
+    // charred, are read no further than they have lost.
+    set_groups(&mut sim, id, &[GroupKind::Trusses], |c| c.repaired = now);
+    set_groups(&mut sim, id, &[GroupKind::Purlins], |c| c.loss = 0.05);
+    let (charred, _) = workshop_charred(&sim, id);
+    let b = building_of(&sim, id);
+    for c in &b.condition {
+        let read = charred
+            .iter()
+            .find(|&&(x, _)| x == c.group)
+            .map(|&(_, s)| s);
+        match GroupKind::of_group(c.group) {
+            Some(GroupKind::Purlins) => assert_eq!(read, Some(0.05)),
+            _ => assert_eq!(read, None),
+        }
+    }
+    let words = shows(&sim, id);
+    assert!(words.contains("rot in the roofed timber"), "{words}");
+}
+
+/// A copy of `sim` through a save and a load.
+fn copied(sim: &mut Sim) -> Sim {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let saves = SaveDir::create(dir.path().join("saves"), civ_schema::SAVE_EXTENSION).expect("dir");
+    let saved = persist::save(sim, &saves, SaveKind::Manual, "copy").expect("saves");
+    persist::load(&saved.path, content()).expect("loads")
+}
+
+#[test]
+fn a_trussed_skeleton_s_timber_roof_chars_and_its_steel_does_not() {
+    // A steel skeleton's trusses, purlins and rafters stay timber (ADR-0037 §3): burnt out, they
+    // char at timber's rate, and its steel softens and is never read as charred (§5).
+    let mut sim = world(3);
+    sim.advance_minutes(6 * 60).expect("advances");
+    let (household, home) = first(&sim);
+    let id = trussed_workshop(&mut sim, household, (home.0 + 40.0, home.1), true);
+    burnt_out(&mut sim, id);
+    let b = building_of(&sim, id);
+    let (charred, e) = workshop_charred(&sim, id);
+    let p = &sim.rules().people.fire;
+    let fire = sim
+        .people()
+        .fires
+        .list
+        .iter()
+        .find(|f| f.building == id)
+        .expect("its fire");
+    let char_mm = p.char_mm(fire.involved_minutes_at(p, sim.now()));
+    let goods = &content().catalog.goods;
+    let (mut steel, mut timber) = (Vec::new(), Vec::new());
+    for c in &b.condition {
+        let g = e.groups.iter().find(|g| g.id == c.group).expect("a group");
+        let read = charred
+            .iter()
+            .find(|&&(x, _)| x == c.group)
+            .map(|&(_, s)| s);
+        let softens = civ_agents::structure::group_timber(goods, workshop_def(), g)
+            .is_some_and(|t| t.burnt_keeps.is_some());
+        if softens {
+            assert_eq!(c.loss, 0.0, "{:?}", g.kind);
+            assert_eq!(read, None, "{:?}", g.kind);
+            steel.push(g.kind);
+        } else if TIMBER_KINDS.contains(&g.kind) {
+            let size_mm = f64::from(g.section_cm[0].min(g.section_cm[1])) * 10.0;
+            let expected = civ_agents::fire::charred_loss(0.0, size_mm, char_mm);
+            assert!(
+                (c.loss - expected).abs() < 1e-5,
+                "{:?}: lost {} against {expected}",
+                g.kind,
+                c.loss
+            );
+            let share = read.unwrap_or_else(|| panic!("{:?} read as charred", g.kind));
+            assert!(
+                (share - c.loss).abs() < 1e-5,
+                "{:?}: {share} of {}",
+                g.kind,
+                c.loss
+            );
+            timber.push(g.kind);
+        } else {
+            assert_eq!(read, None, "{:?}", g.kind);
+        }
+    }
+    assert!(steel.contains(&GroupKind::Posts), "{steel:?}");
+    for kind in [GroupKind::Trusses, GroupKind::Purlins, GroupKind::RoofFrame] {
+        assert!(timber.contains(&kind), "{kind:?} among {timber:?}");
+    }
+}
+
+#[test]
+fn a_charred_truss_that_gives_way_is_told_as_charred_not_rotted() {
+    // A trussed workshop burnt out, everything but its trusses and purlins renewed and roofed
+    // again: the least storm that brings it down breaks its trusses, told as the fire's; the same
+    // losses set by hand on a workshop that never burned are told as rot.
+    let roof = [GroupKind::Trusses, GroupKind::Purlins];
+    let others: Vec<GroupKind> = GroupKind::ALL
+        .into_iter()
+        .filter(|k| !roof.contains(k))
+        .collect();
+    let renewed = |sim: &mut Sim, id: PermanentId| {
+        let now = sim.now();
+        set_groups(sim, id, &others, |c| {
+            c.loss = 0.0;
+            c.quality = 1.0;
+            c.repaired = now;
+            c.state = GroupState::Sound;
+        });
+    };
+    let failed = |sim: &Sim, id: PermanentId| -> Vec<GroupKind> {
+        building_of(sim, id)
+            .condition
+            .iter()
+            .filter(|c| c.state == GroupState::Failed)
+            .filter_map(|c| GroupKind::of_group(c.group))
+            .collect()
+    };
+    let mut sim = world(3);
+    sim.advance_minutes(6 * 60).expect("advances");
+    let (household, home) = first(&sim);
+    let id = trussed_workshop(&mut sim, household, (home.0 + 40.0, home.1), false);
+    burnt_out(&mut sim, id);
+    let burnt = building_of(&sim, id);
+    renewed(&mut sim, id);
+    let (times, told) = [2.0, 3.0, 4.0, 6.0, 8.0, 12.0]
+        .into_iter()
+        .find_map(|times| {
+            let mut copy = copied(&mut sim);
+            let told = stormed(&mut copy, household, times);
+            (!told.is_empty()).then(|| {
+                let fell = failed(&copy, id);
+                assert!(
+                    !fell.is_empty() && fell.iter().all(|k| roof.contains(k)),
+                    "{fell:?}"
+                );
+                (times, told)
+            })
+        })
+        .expect("a storm up to twelve medians brings its charred trusses down");
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(
+        told[0].ends_with("; a fire had charred them"),
+        "{}",
+        told[0]
+    );
+
+    // The same losses with no fire behind them are rot, told so under the same storm.
+    let mut sim = world(3);
+    sim.advance_minutes(6 * 60).expect("advances");
+    let (household, home) = first(&sim);
+    let id = trussed_workshop(&mut sim, household, (home.0 + 40.0, home.1), false);
+    {
+        let fresh = sim
+            .land_mut_for_tests()
+            .buildings
+            .iter_mut()
+            .find(|x| x.id == id)
+            .expect("the workshop");
+        for c in &mut fresh.condition {
+            if GroupKind::of_group(c.group).is_some_and(|k| roof.contains(&k)) {
+                let was = burnt.group(c.group).expect("the same design");
+                c.loss = was.loss;
+                c.state = was.state;
+            }
+        }
+        civ_agents::condition::settle_state(fresh);
+    }
+    renewed(&mut sim, id);
+    let told = stormed(&mut sim, household, times);
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0].ends_with("; they had rotted"), "{}", told[0]);
+    assert!(failed(&sim, id).iter().all(|k| roof.contains(k)));
+}
+
+/// A storm of `times` the landscape's median on `household`'s buildings: the chronicle's words
+/// for what gave way.
+fn stormed(sim: &mut Sim, household: PermanentId, times: f64) -> Vec<String> {
+    let before = sim.people().chronicle.len();
+    let storm = times * sim.rules().land.weather.storm_median_pa;
+    sim.with_ctx_for_tests(|pop, ctx| pop.storm_for_tests(ctx, household, storm, 0));
+    sim.people().chronicle[before..]
+        .iter()
+        .filter(|e| e.kind == ChronicleKind::BuildingFailed)
+        .map(|e| e.name.clone())
+        .collect()
+}

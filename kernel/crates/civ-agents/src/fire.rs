@@ -306,8 +306,10 @@ pub fn charred_loss(loss: f32, size_mm: f64, char_mm: f64) -> f32 {
     (f64::from(loss) + 2.0 * char_mm.max(0.0) / size_mm).clamp(0.0, 1.0) as f32
 }
 
-/// The group kinds of timber members that char while a building is fully involved (members of a
-/// material that softens instead do not: ADR-0037 §5).
+/// The group kinds of timber members that char while a building is fully involved: every frame
+/// member, a trussed roof's trusses and purlins (frame version 3) as its rafters (11-08 §2.5).
+/// Members of a material that softens instead do not (ADR-0037 §5). Wall ties are not among them
+/// yet (plan §9, "Trusses and purlins char").
 pub fn chars(kind: GroupKind) -> bool {
     matches!(
         kind,
@@ -317,6 +319,8 @@ pub fn chars(kind: GroupKind) -> bool {
             | GroupKind::FloorJoists
             | GroupKind::RaisedFloor
             | GroupKind::RoofFrame
+            | GroupKind::Trusses
+            | GroupKind::Purlins
     )
 }
 
@@ -1187,6 +1191,27 @@ pub(crate) mod tests {
         assert!(p.char_mm(10.0) / 10.0 > 0.6 && p.char_mm(10.0) / 10.0 < 1.0);
         // A thin member is lost.
         assert_eq!(charred_loss(0.2, 40.0, 25.0), 1.0);
+    }
+
+    #[test]
+    fn every_kind_of_frame_member_chars_a_trussed_roof_s_with_the_rest() {
+        // Timber of any member chars (11-08 §2.5): a trussed roof's trusses and purlins as its
+        // rafters, beams, joists and posts; a covering burns away, infill and masonry do not char,
+        // and wall ties are left out.
+        let charring: Vec<GroupKind> = GroupKind::ALL.into_iter().filter(|&k| chars(k)).collect();
+        assert_eq!(
+            charring,
+            [
+                GroupKind::Posts,
+                GroupKind::TieBeams,
+                GroupKind::LoftJoists,
+                GroupKind::FloorJoists,
+                GroupKind::RaisedFloor,
+                GroupKind::RoofFrame,
+                GroupKind::Trusses,
+                GroupKind::Purlins,
+            ]
+        );
     }
 
     #[test]

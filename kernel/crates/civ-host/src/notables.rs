@@ -145,6 +145,11 @@ pub struct Comparison {
     /// The least difference, as a share of the scale, that [`CALIBRATION_SIGMAS`] of those
     /// standard errors would tell from none: what the runs can detect. Read, not graded.
     pub detectable: Option<f64>,
+    /// Whether the difference is beyond [`Comparison::detectable`], what the runs can tell from
+    /// none (|t| above [`CALIBRATION_SIGMAS`]): the difference graded by both sides' spreads, so
+    /// at any number of runs a side (§8 37, sixteenth). None when calibrating. Reported beside the
+    /// tolerance, never in its place: [`Report::passed`] reads the tolerance alone.
+    pub beyond_detectable: Option<bool>,
     /// Whether it is within its tolerance (always, when calibrating).
     pub pass: bool,
 }
@@ -171,6 +176,67 @@ impl Report {
     /// Whether every run passed its checks and every aggregate is within its tolerance.
     pub fn passed(&self) -> bool {
         self.runs.iter().all(|r| r.failures.is_empty()) && self.comparisons.iter().all(|c| c.pass)
+    }
+
+    /// The comparisons graded by both sides' spreads in words, beside the tolerances' verdict:
+    /// those beyond what the runs detect, and those out of tolerance yet within it (a difference
+    /// the runs cannot tell from noise). None when calibrating.
+    pub fn spreads_words(&self) -> Option<String> {
+        if self.calibration {
+            return None;
+        }
+        let name = |c: &Comparison| format!("fixture {}'s {}", c.fixture + 1, c.aggregate);
+        let pct = |v: Option<f64>| v.map_or("-".to_owned(), |v| format!("{:.1} %", 100.0 * v));
+        let beyond: Vec<String> = self
+            .comparisons
+            .iter()
+            .filter(|c| c.beyond_detectable == Some(true))
+            .map(|c| {
+                format!(
+                    "{} ({}, detects {})",
+                    name(c),
+                    c.difference
+                        .map_or("-".to_owned(), |d| format!("{:+.1} %", 100.0 * d)),
+                    pct(c.detectable)
+                )
+            })
+            .collect();
+        let noise: Vec<String> = self
+            .comparisons
+            .iter()
+            .filter(|c| !c.pass && c.beyond_detectable == Some(false))
+            .map(|c| format!("{} (detects {})", name(c), pct(c.detectable)))
+            .collect();
+        let mut words = if beyond.is_empty() {
+            "By both runs' spreads, no difference is beyond what the runs detect".to_owned()
+        } else {
+            format!(
+                "By both runs' spreads, {} beyond what the runs detect: {}",
+                if beyond.len() == 1 {
+                    "1 difference is".to_owned()
+                } else {
+                    format!("{} differences are", beyond.len())
+                },
+                list(&beyond)
+            )
+        };
+        if !noise.is_empty() {
+            words.push_str(&format!(
+                "; out of tolerance but within what the runs detect: {}",
+                list(&noise)
+            ));
+        }
+        words.push_str(". Read beside the tolerances, which alone decide.");
+        Some(words)
+    }
+}
+
+/// "a", "a and b", "a, b and c".
+fn list(items: &[String]) -> String {
+    match items {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
     }
 }
 
@@ -361,6 +427,7 @@ fn compare(
         .zip(se)
         .and_then(|(w, se)| (se > 0.0).then(|| (w.0 - with.0) / se));
     let detectable = se.map(|se| CALIBRATION_SIGMAS * se / scale);
+    let beyond_detectable = difference.zip(detectable).map(|(d, least)| d.abs() > least);
     Comparison {
         fixture,
         aggregate: agg.name,
@@ -371,6 +438,7 @@ fn compare(
         calibrated,
         t,
         detectable,
+        beyond_detectable,
         pass: difference.is_none_or(|d| d.abs() <= agg.tolerance),
     }
 }
@@ -511,7 +579,7 @@ pub fn print(report: &Report) {
         println!();
         println!("fixture {}: {preset} seed {seed}", f + 1);
         println!(
-            "  {:<10} {:>18} {:>18} {:>10} {:>10} {:>10} {:>7} {:>9}",
+            "  {:<10} {:>18} {:>18} {:>10} {:>10} {:>10} {:>7} {:>9} {:>8}",
             "aggregate",
             "with the tier",
             "every adult",
@@ -519,7 +587,8 @@ pub fn print(report: &Report) {
             "tolerance",
             "calibrated",
             "t",
-            "detects"
+            "detects",
+            "spreads"
         );
         for c in report.comparisons.iter().filter(|c| c.fixture == f) {
             let without = c
@@ -532,8 +601,13 @@ pub fn print(report: &Report) {
             let detects = c
                 .detectable
                 .map_or("-".to_owned(), |d| format!("{:.1}%", 100.0 * d));
+            let spreads = match c.beyond_detectable {
+                Some(true) => "beyond",
+                Some(false) => "within",
+                None => "-",
+            };
             println!(
-                "  {:<10} {:>18} {:>18} {:>10} {:>9.1}% {:>9.1}% {:>7} {:>9}{}",
+                "  {:<10} {:>18} {:>18} {:>10} {:>9.1}% {:>9.1}% {:>7} {:>9} {:>8}{}",
                 c.aggregate,
                 format!("{:.3} ± {:.3}", c.tier.0, c.tier.1),
                 without,
@@ -542,6 +616,7 @@ pub fn print(report: &Report) {
                 100.0 * c.calibrated,
                 t,
                 detects,
+                spreads,
                 if c.pass { "" } else { "  OUT OF TOLERANCE" }
             );
         }
@@ -553,6 +628,9 @@ pub fn print(report: &Report) {
              participation)",
             report.participation
         );
+    }
+    if let Some(words) = report.spreads_words() {
+        println!("{words}");
     }
     if report.calibration {
         println!("calibration only: no runs without the tier, nothing graded");
@@ -610,5 +688,103 @@ mod tests {
         assert!(c.t.is_none() && c.detectable == Some(0.0));
         let c = compare(0, proposals, &with, None);
         assert!(c.t.is_none() && c.detectable.is_none());
+    }
+
+    #[test]
+    fn a_difference_is_graded_by_what_the_runs_detect_beside_its_tolerance() {
+        let proposals = &AGGREGATES[0];
+        // t ≈ 3.16 above three: beyond what the runs detect, though within the tolerance.
+        let with = [8.0, 9.0, 10.0, 11.0, 12.0];
+        let c = compare(0, proposals, &with, Some(&[12.0, 13.0, 14.0, 15.0, 16.0]));
+        assert_eq!(c.beyond_detectable, Some(true));
+        assert!(c.pass);
+        // A difference of 2 over the same spreads, t ≈ 1.58: within.
+        let c = compare(0, proposals, &with, Some(&[10.0, 11.0, 12.0, 13.0, 14.0]));
+        assert_eq!(c.beyond_detectable, Some(false));
+        // Exactly three standard errors is not beyond: |t| must pass three.
+        let se = (2.0 * spread(&with).1.powi(2) / 5.0).sqrt();
+        let at = with.map(|x| x + 3.0 * se);
+        let c = compare(0, proposals, &with, Some(&at));
+        assert!((c.t.expect("a t") - 3.0).abs() < 1e-9);
+        assert_eq!(c.beyond_detectable, Some(false));
+        // No spread on either side: any difference is beyond, none is within.
+        let c = compare(0, proposals, &[4.0; 5], Some(&[8.0; 5]));
+        assert_eq!(c.beyond_detectable, Some(true));
+        let c = compare(0, proposals, &[4.0; 5], Some(&[4.0; 5]));
+        assert_eq!(c.beyond_detectable, Some(false));
+        // Calibrating grades nothing.
+        assert_eq!(compare(0, proposals, &with, None).beyond_detectable, None);
+    }
+
+    #[test]
+    fn the_report_tells_the_spreads_grade_beside_the_tolerances() {
+        // The nightly's coast at five runs a side: moved out of its tolerance, inside the noise.
+        let moved = Aggregate {
+            tolerance: 0.25,
+            ..AGGREGATES[3]
+        };
+        let noisy = compare(
+            1,
+            &moved,
+            &[0.1, 0.5, 0.2, 0.6, 0.1],
+            Some(&[0.1, 0.3, 0.1, 0.4, 0.1]),
+        );
+        assert!(!noisy.pass && noisy.beyond_detectable == Some(false));
+        let proposals = compare(
+            0,
+            &AGGREGATES[0],
+            &[8.0, 9.0, 10.0, 11.0, 12.0],
+            Some(&[12.0, 13.0, 14.0, 15.0, 16.0]),
+        );
+        let offices = compare(0, &AGGREGATES[2], &[1.0; 5], Some(&[1.0; 5]));
+        let report = |comparisons: Vec<Comparison>, calibration: bool| Report {
+            calibration,
+            participation: 4,
+            fixture_people: vec![45, 45],
+            runs: Vec::new(),
+            comparisons,
+            seconds: 0.0,
+        };
+        let r = report(vec![offices.clone()], false);
+        assert_eq!(
+            r.spreads_words().as_deref(),
+            Some(
+                "By both runs' spreads, no difference is beyond what the runs detect. Read beside \
+                 the tolerances, which alone decide."
+            )
+        );
+        let r = report(
+            vec![proposals.clone(), offices.clone(), noisy.clone()],
+            false,
+        );
+        let words = r.spreads_words().expect("graded");
+        assert_eq!(
+            words,
+            format!(
+                "By both runs' spreads, 1 difference is beyond what the runs detect: fixture 1's \
+                 proposals (+40.0 %, detects {:.1} %); out of tolerance but within what the runs \
+                 detect: fixture 2's moved (detects {:.1} %). Read beside the tolerances, which \
+                 alone decide.",
+                100.0 * proposals.detectable.expect("detects"),
+                100.0 * noisy.detectable.expect("detects"),
+            )
+        );
+        // The tolerances alone decide the gate.
+        assert!(!r.passed());
+        assert!(report(vec![proposals.clone(), offices], false).passed());
+        let both = compare(1, &AGGREGATES[0], &[4.0; 5], Some(&[8.0; 5]));
+        let r = report(vec![proposals, both], false);
+        assert!(
+            r.spreads_words()
+                .expect("graded")
+                .starts_with("By both runs' spreads, 2 differences are beyond what the runs detect: fixture 1's proposals (+40.0 %, detects ")
+        );
+        assert!(
+            r.spreads_words()
+                .expect("graded")
+                .contains(" and fixture 2's proposals (+100.0 %, detects 0.0 %).")
+        );
+        // Calibrating: nothing to grade.
+        assert_eq!(report(Vec::new(), true).spreads_words(), None);
     }
 }

@@ -368,7 +368,240 @@ pub fn report_giving_up(
         settlements.len(),
         pop.residence_problems().len(),
     )?;
+    for line in seed_probe_lines(sim) {
+        writeln!(out, "  {line}")?;
+    }
     Ok(())
+}
+
+/// The outlook's seed probe since the run began or the save was loaded (plan §8 37, eighth item;
+/// never saved, read by no decision), in words: what households that weighed giving up held of
+/// food in hand and of seed, and what they drew; what they would have drawn had their food set
+/// counted the seed held as food in hand, or the crop it would sow; plans refused at the
+/// provisions screen that seed counted as walk food would pass, and what came of the households
+/// refused so.
+pub fn seed_probe_lines(sim: &Sim) -> Vec<String> {
+    use civ_agents::population::{SeedDecision as D, SeedSample, SeedWhy};
+    let pop = sim.people();
+    let p = &pop.seed_probe;
+    let s = &p.samples;
+    let mut lines = Vec::new();
+    let whys = [(SeedWhy::Hazard, "hazard"), (SeedWhy::Outlook, "outlook")];
+    let decisions = [
+        (D::Stayed, "stayed"),
+        (D::Trapped, "trapped"),
+        (D::Place, "chose a place"),
+        (D::Exit, "an exit"),
+        (D::Held, "held by the bound"),
+    ];
+    let median = |mut v: Vec<f64>| -> String {
+        if v.is_empty() {
+            return "-".to_owned();
+        }
+        v.sort_by(f64::total_cmp);
+        let m = if v.len() % 2 == 1 {
+            v[v.len() / 2]
+        } else {
+            (v[v.len() / 2 - 1] + v[v.len() / 2]) / 2.0
+        };
+        format!("{m:.1}")
+    };
+    let held = |of: &[&SeedSample]| {
+        let seeded = of.iter().filter(|x| x.seed_days > 0.0).count();
+        format!(
+            "{} ({} with seed; medians, days a head: food {}, seed {}, protected {})",
+            of.len(),
+            seeded,
+            median(of.iter().map(|x| x.food_days).collect()),
+            median(of.iter().map(|x| x.seed_days).collect()),
+            median(of.iter().map(|x| x.protected_days).collect()),
+        )
+    };
+    lines.push(format!(
+        "the outlook's seed (run so far; a probe, read by no decision): {} reconsidered, {} \
+         holding seed; door reckonings that disagreed with the rule's {}",
+        s.len(),
+        s.iter().filter(|x| x.seed_days > 0.0).count(),
+        p.mismatched,
+    ));
+    for (why, name) in whys {
+        let of: Vec<&SeedSample> = s.iter().filter(|x| x.why == why).collect();
+        let parts: Vec<String> = decisions
+            .iter()
+            .filter_map(|&(d, dn)| {
+                let by: Vec<&SeedSample> = of.iter().copied().filter(|x| x.real == d).collect();
+                (!by.is_empty()).then(|| format!("{dn} {}", held(&by)))
+            })
+            .collect();
+        if of.is_empty() {
+            lines.push(format!("  by the {name}: none"));
+        } else {
+            lines.push(format!(
+                "  by the {name}: {}; drew: {}",
+                held(&of),
+                parts.join("; ")
+            ));
+        }
+    }
+    // Reconsidered and left, by seed held a head.
+    let bands = [0.0, 1e-9, 10.0, 30.0, 90.0, f64::INFINITY];
+    let band_parts: Vec<String> = bands
+        .windows(2)
+        .map(|w| {
+            let of: Vec<&SeedSample> = s
+                .iter()
+                .filter(|x| x.seed_days >= w[0] && x.seed_days < w[1].max(1e-9))
+                .collect();
+            let left = of.iter().filter(|x| x.real.leaves()).count();
+            format!("{} ({} left)", of.len(), left)
+        })
+        .collect();
+    lines.push(format!(
+        "  by seed held a head (none, under 10 days, 10 to 30, 30 to 90, 90 or more): {}",
+        band_parts.join(", ")
+    ));
+    for (v, name) in [
+        (0, "with seed counted as food in hand"),
+        (1, "with the crop its seed would sow counted"),
+        (2, "with the seed a move carries as walk food only"),
+    ] {
+        let leavers: Vec<&SeedSample> = s.iter().filter(|x| x.real.leaves()).collect();
+        let stayers: Vec<&SeedSample> = s.iter().filter(|x| !x.real.leaves()).collect();
+        let count = |of: &[&SeedSample], d: D| of.iter().filter(|x| x.cf[v] == d).count();
+        let still = leavers.iter().filter(|x| x.cf[v].leaves()).count();
+        let only = &p.variant_only_days[v];
+        let dry = |d: D| {
+            p.variant_weighed
+                .iter()
+                .filter(|w| w.0 == v && w.5 == d)
+                .count()
+        };
+        let mut dry_leaving: Vec<PermanentId> = p
+            .variant_weighed
+            .iter()
+            .filter(|w| w.0 == v && w.5.leaves())
+            .map(|w| w.1)
+            .collect();
+        dry_leaving.sort_unstable();
+        dry_leaving.dedup();
+        let mut line = format!(
+            "  {name}: of {} reconsidered under the rule, {} also under it, and {} more under it \
+             alone (hazard {}, outlook {}; medians, days a head: food {}, seed {}; weighed with \
+             routes read, not kept: stayed {}, trapped {}, a place {}, an exit {} ({} households \
+             drawing a move), held {}); the \
+             rule's {} leavers: {} still \
+             leave (a place {}, an exit {}), {} stay weighing (stayed {}, trapped {}, held {}), \
+             {} do not weigh; the rule's {} who stayed: {} leave (a place {}, an exit {})",
+            s.len(),
+            s.iter().filter(|x| x.cf[v] != D::NotWeighed).count(),
+            p.variant_only[v],
+            p.variant_only_why[v][0],
+            p.variant_only_why[v][1],
+            median(only.iter().map(|d| d.0).collect()),
+            median(only.iter().map(|d| d.1).collect()),
+            dry(D::Stayed),
+            dry(D::Trapped),
+            dry(D::Place),
+            dry(D::Exit),
+            dry_leaving.len(),
+            dry(D::Held),
+            leavers.len(),
+            still,
+            count(&leavers, D::Place),
+            count(&leavers, D::Exit),
+            count(&leavers, D::Stayed) + count(&leavers, D::Trapped) + count(&leavers, D::Held),
+            count(&leavers, D::Stayed),
+            count(&leavers, D::Trapped),
+            count(&leavers, D::Held),
+            count(&leavers, D::NotWeighed),
+            stayers.len(),
+            stayers.iter().filter(|x| x.cf[v].leaves()).count(),
+            count(&stayers, D::Place),
+            count(&stayers, D::Exit),
+        );
+        if v == 0 {
+            let refused: Vec<&SeedSample> = s
+                .iter()
+                .filter(|x| x.refused_for_seed.iter().any(|&n| n > 0))
+                .collect();
+            line.push_str(&format!(
+                "; doors: the hazard's shut by seed {}, the outlook's opened {}; at the provisions \
+                 screen {} plans refused (settlements {}, exits {}), {} of them passing with seed \
+                 (settlements {}, exits {}), in {} reckonings, {} of which would draw a move \
+                 with seed (a place {}, an exit {}) and {} with seed as walk food only; exits a \
+                 variant would weigh unscreened {}",
+                p.hazard_shut,
+                p.outlook_opened,
+                p.provisions_refused[0] + p.provisions_refused[1],
+                p.provisions_refused[0],
+                p.provisions_refused[1],
+                p.provisions_seed_pass[0] + p.provisions_seed_pass[1],
+                p.provisions_seed_pass[0],
+                p.provisions_seed_pass[1],
+                refused.len(),
+                refused.iter().filter(|x| x.cf[0].leaves()).count(),
+                count(&refused, D::Place),
+                count(&refused, D::Exit),
+                refused.iter().filter(|x| x.cf[2].leaves()).count(),
+                p.exits_unscreened,
+            ));
+        }
+        lines.push(line);
+    }
+    // What came of the households refused for want of seed counted, 180 days on.
+    let now = sim.now().day_index();
+    let (mut pending, mut moved, mut off, mut starved, mut starved_people, mut both, mut neither) =
+        (0, 0, 0, 0, 0, 0, 0);
+    for (_, day, members) in &p.refused {
+        let until = day + 180;
+        if now < until {
+            pending += 1;
+            continue;
+        }
+        let within = |t: civ_core::SimTime| t.day_index() > *day && t.day_index() <= until;
+        let records: Vec<&civ_agents::history::PersonRecord> =
+            members.iter().filter_map(|m| pop.records.get(m)).collect();
+        let went_off = records.iter().any(|r| r.left.is_some_and(within));
+        let went_on = records.iter().any(|r| {
+            let before = r.residence_at(civ_core::SimTime::from_minutes(
+                day * civ_core::time::MINUTES_PER_DAY + 1,
+            ));
+            r.residence
+                .iter()
+                .any(|st| within(st.since) && st.settlement.is_some() && st.settlement != before)
+        });
+        let hungry_dead = records
+            .iter()
+            .filter(|r| {
+                r.died
+                    .is_some_and(|(t, c)| within(t) && c == civ_agents::history::Cause::Starvation)
+            })
+            .count();
+        moved += u32::from(went_on && !went_off);
+        off += u32::from(went_off);
+        let left = went_on || went_off;
+        if hungry_dead > 0 {
+            starved += 1;
+            starved_people += hungry_dead;
+            both += u32::from(left);
+        }
+        neither += u32::from(!left && hungry_dead == 0);
+    }
+    lines.push(format!(
+        "  households first refused at the provisions screen for want of seed counted: {}; \
+         within 180 days {} left later (moved {}, off the map {}), {} lost members to hunger ({} \
+         people; {} of these households also left), {} neither; {} still within their 180 days",
+        p.refused.len(),
+        moved + off,
+        moved,
+        off,
+        starved,
+        starved_people,
+        both,
+        neither,
+        pending,
+    ));
+    lines
 }
 
 /// Food moved between households over the year, millions of kilocalories, by channel.

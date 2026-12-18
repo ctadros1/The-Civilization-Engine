@@ -89,6 +89,7 @@ mod payments;
 mod picking;
 mod rounds;
 mod search;
+mod seed_probe;
 mod sewers;
 mod telegraph;
 mod tips;
@@ -109,6 +110,7 @@ pub use polity::{SitPools, Sitters, periodic_turn};
 pub use resolution::{DayBlock, NOT_TAKEN, SwitchInvariants};
 pub use rounds::{MAX_ROUND_HOMES, ROUND_EVERY_DAYS};
 pub use search::{HireTally, Outcome as HireOutcome, PURPOSE_HIRE};
+pub use seed_probe::{SEED_VARIANTS, SeedDecision, SeedProbe, SeedSample, SeedWhy};
 pub use sickhouse::sickhouse_bed_m2;
 pub use telegraph::{TELEGRAM_FEE_FOOD_DAYS, TelegraphReckoning};
 pub use tips::{TIP_M2_PER_PERSON, TipFill, tip_fill};
@@ -1037,6 +1039,9 @@ pub struct Population {
     pub moves: BTreeMap<PermanentId, crate::giving_up::PendingMove>,
     /// What came of the plans households that gave up weighed: counters, never saved.
     pub giving_up_tally: crate::giving_up::GivingUpTally,
+    /// What households that weighed giving up held of food and seed, and what they would have
+    /// drawn had seed counted (a probe, never saved; plan §8 37, eighth item).
+    pub seed_probe: SeedProbe,
     /// Every coalition gathered to found a settlement, in the order gathered (M5a slice AO).
     pub coalitions: Vec<crate::places::Coalition>,
     /// What each household believes other settlements' sellers offer (M5b slice AP, ADR-0019
@@ -7606,6 +7611,71 @@ impl Population {
     /// they stand, found once and kept (at most `cache_max` routes), as [`Population::start_walk`]
     /// walks it; and whether a search made now ran out of its budget before finding one or
     /// knowing there is none (a route kept as none says nothing of why).
+    /// The route [`Self::route_between`] would give for `key` now, read only (the outlook's seed
+    /// probe's side reckoning): a kept route if the cache is of today's ground, else searched
+    /// afresh with the landmarks already built for its region, never kept. Seconds at a speed
+    /// factor of 1 and whether it passes water; none and whether the search ran out of budget.
+    pub(super) fn route_read_only(
+        &self,
+        ctx: &Ctx,
+        key: (u32, u32),
+    ) -> (Option<(f64, bool)>, bool) {
+        let wear = &ctx.land.wear;
+        let wet = |points: &[(f32, f32)]| {
+            points.iter().any(|&p| {
+                let w = ctx.map.water[cell_of(ctx.map, p)];
+                w == civ_world::WATER_RIVER || w == civ_world::WATER_LAKE
+            })
+        };
+        let fresh = ctx.land.route_revision(ctx.nav.travel_revision()) == self.routes_rev
+            && !self.route_tiles.is_empty();
+        if fresh && let Some(Some(route)) = self.routes.get(&key).or(self.routes_old.get(&key)) {
+            return (
+                Some((
+                    f64::from(route.1.last().copied().unwrap_or(0.0)),
+                    wet(&route.0),
+                )),
+                false,
+            );
+        }
+        let (from_cell, to_cell) = (key.0 as usize, key.1 as usize);
+        let width = ctx.map.width as usize;
+        let (tx, ty) = (to_cell % width, to_cell / width);
+        let landmarks = self
+            .landmarks
+            .as_ref()
+            .filter(|_| fresh)
+            .and_then(|by_region| {
+                let k = by_region.regions.iter().position(|&((x0, y0), (x1, y1))| {
+                    (x0..=x1).contains(&tx) && (y0..=y1).contains(&ty)
+                })?;
+                by_region.built.get(k)?.as_ref().map(|b| &*b.0)
+            });
+        match ctx.nav.route_with(
+            &ctx.map.elevation,
+            (from_cell, to_cell),
+            &|c| wear.factor(c),
+            wear.max_factor(),
+            ROUTE_BUDGET,
+            landmarks,
+        ) {
+            RouteResult::Found(route) => {
+                let (points, seconds) = ctx
+                    .nav
+                    .straighten(&ctx.map.elevation, &route, &|c| wear.factor(c));
+                (
+                    Some((
+                        f64::from(seconds.last().copied().unwrap_or(0.0)),
+                        wet(&points),
+                    )),
+                    false,
+                )
+            }
+            RouteResult::Unreachable => (None, false),
+            RouteResult::BudgetExhausted => (None, true),
+        }
+    }
+
     fn route_between(
         &mut self,
         ctx: &Ctx,

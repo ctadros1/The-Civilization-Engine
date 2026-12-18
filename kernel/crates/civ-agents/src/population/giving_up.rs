@@ -21,6 +21,7 @@ use crate::giving_up::{
 use crate::places::ExitHow;
 use crate::wants::WantKind;
 use crate::word::{Claim, ClaimKind};
+use seed_probe::{CfPlan, SEED_VARIANTS, SeedDecision};
 
 /// Purpose tag for the draw among a reconsidering household's eligible plans.
 pub const PURPOSE_PLAN: u64 = 0x706c_616e_7330_3031; // "plans001"
@@ -419,6 +420,10 @@ impl Population {
     ) -> (Drawn, Weighed) {
         let gp = &ctx.params.giving_up;
         let day = ctx.now.day_index();
+        // The outlook's seed probe weighs alongside for a household that reckoned tonight.
+        let probing = self.seed_probe.night_of(household);
+        self.seed_probe.current = probing;
+        self.seed_probe.refused_now = [0; 2];
         let (eligible, trapped, weighed, party, _) =
             self.weigh_plans(ctx, household, stay, stake, pass);
         let values: Vec<f64> = eligible.iter().map(|p| p.value).collect();
@@ -459,6 +464,36 @@ impl Population {
             }
             (Some(_), Reach::Within, None) => Drawn::Stay { trapped },
         };
+        if probing.is_some() {
+            let rule = match &drawn {
+                Drawn::Stay { trapped: true } => SeedDecision::Trapped,
+                Drawn::Stay { trapped: false } => SeedDecision::Stayed,
+                Drawn::Held => SeedDecision::Held,
+                Drawn::Go(m) => match m.to {
+                    MoveTo::Settlement(_) => SeedDecision::Place,
+                    MoveTo::Exit(_) => SeedDecision::Exit,
+                },
+            };
+            let cf = match self.seed_probe.eligible.take() {
+                Some(e) => e.map(|(plans, trapped)| {
+                    let values: Vec<f64> = plans.iter().map(|p| p.value).collect();
+                    let (k, _) = decide::choose_eligible(&values, gp.plan_temperature, u);
+                    match plans.get(k) {
+                        Some(p) if p.staying && trapped => SeedDecision::Trapped,
+                        Some(p) if p.staying => SeedDecision::Stayed,
+                        Some(p) if !p.within => SeedDecision::Held,
+                        Some(p) if p.exit => SeedDecision::Exit,
+                        Some(_) => SeedDecision::Place,
+                        None => SeedDecision::NotWeighed,
+                    }
+                }),
+                None => [SeedDecision::NotWeighed; SEED_VARIANTS],
+            };
+            let refused = self.seed_probe.refused_now;
+            self.seed_probe.decide(household, rule, cf, refused);
+        }
+        self.seed_probe.current = None;
+        self.seed_probe.last = None;
         (drawn, weighed)
     }
 
@@ -501,6 +536,8 @@ impl Population {
             left: 0.0,
         };
         let mut loads: Vec<(MoveTo, Vec<f64>)> = Vec::new();
+        // The outlook's seed probe's variants of each plan screened, in the plans' order.
+        let mut cf: Vec<[Result<CfPlan, ScreenFail>; SEED_VARIANTS]> = Vec::new();
         let Some(x) = self.household(household) else {
             weighed.trapped = true;
             return (vec![staying], true, weighed, None, loads);
@@ -627,6 +664,7 @@ impl Population {
                 (stay, worth, need, bound_min),
                 MoveTo::Settlement(k.settlement),
             );
+            self.seed_screened(&plan, false, pass, &mut cf);
             match plan {
                 Ok((p, load)) => {
                     loads.push((MoveTo::Settlement(k.settlement), load));
@@ -635,7 +673,7 @@ impl Population {
                 Err(why) => {
                     // No route there today: wanted across the water, if a river cuts the way (the
                     // ferry brief, stage 1).
-                    if why == ScreenFail::Route {
+                    if why == ScreenFail::Route && !self.seed_probe.dry {
                         self.want_across_now(ctx, household, hearth, WantKind::Move, 0.0);
                     }
                     weighed.screened.count(why)
@@ -670,13 +708,14 @@ impl Population {
                     (stay, worth, need, bound_min),
                     MoveTo::Exit(cell),
                 );
+                self.seed_screened(&plan, true, pass, &mut cf);
                 match plan {
                     Ok((p, load)) => {
                         loads.push((MoveTo::Exit(cell), load));
                         plans.push(p)
                     }
                     Err(why) => {
-                        if why == ScreenFail::Route {
+                        if why == ScreenFail::Route && !self.seed_probe.dry {
                             self.want_across_now(ctx, household, at, WantKind::Move, 0.0);
                         }
                         weighed.screened.count(why)
@@ -702,7 +741,165 @@ impl Population {
             .map(|i| all[i])
             .collect();
         weighed.survival_dropped = (all.len() - eligible.len()) as u64;
+        self.seed_weighed(ctx, household, pass, &cf, !internal_viable);
         (eligible, trapped, weighed, party, loads)
+    }
+
+    /// The outlook's seed probe weighs household `n.household`, which reconsiders tonight under a
+    /// variant and not under the rule, as it would under that variant (read only): its plans
+    /// screened with routes read without keeping them and no want recorded, the variant's plans
+    /// eligible, and the draw keyed as tonight's first look would key it.
+    pub(super) fn seed_dry_weigh(&mut self, ctx: &Ctx, n: seed_probe::SeedNight) {
+        let gp = &ctx.params.giving_up;
+        let day = ctx.now.day_index();
+        self.seed_probe.current = Some(n);
+        self.seed_probe.dry = true;
+        let _ = self.weigh_plans(ctx, n.household, n.stay[0], n.stake, 0);
+        let u =
+            Rng64::from_key(&[ctx.seed, PURPOSE_PLAN, n.household.get(), day as u64, 0]).next_f64();
+        if let Some(e) = self.seed_probe.eligible.take() {
+            for (v, (plans, trapped)) in e.into_iter().enumerate() {
+                let Some(why) = n.cf[v] else {
+                    continue;
+                };
+                let values: Vec<f64> = plans.iter().map(|p| p.value).collect();
+                let (k, _) = decide::choose_eligible(&values, gp.plan_temperature, u);
+                let d = match plans.get(k) {
+                    Some(p) if p.staying && trapped => SeedDecision::Trapped,
+                    Some(p) if p.staying => SeedDecision::Stayed,
+                    Some(p) if !p.within => SeedDecision::Held,
+                    Some(p) if p.exit => SeedDecision::Exit,
+                    Some(_) => SeedDecision::Place,
+                    None => SeedDecision::NotWeighed,
+                };
+                self.seed_probe.variant_weighed.push((
+                    v,
+                    n.household,
+                    why,
+                    n.food_days,
+                    n.seed_days,
+                    d,
+                ));
+            }
+        }
+        self.seed_probe.dry = false;
+        self.seed_probe.current = None;
+        self.seed_probe.last = None;
+    }
+
+    /// The outlook's seed probe's variants of the plan just screened, `exit` or not, on pass
+    /// `pass` (read only): what the screen found under each, the rule's failure where it failed
+    /// before the variants differ; a refusal at the provisions screen that seed would pass is
+    /// counted.
+    fn seed_screened<T>(
+        &mut self,
+        rule: &Result<T, ScreenFail>,
+        exit: bool,
+        pass: u64,
+        cf: &mut Vec<[Result<CfPlan, ScreenFail>; SEED_VARIANTS]>,
+    ) {
+        if self.seed_probe.current.is_none() {
+            return;
+        }
+        let found = self.seed_probe.last.take();
+        let v = match (rule, found) {
+            (_, Some(v)) => v,
+            (Err(why), None) => [Err(*why); SEED_VARIANTS],
+            (Ok(_), None) => {
+                self.seed_probe.mismatched += 1;
+                [Err(ScreenFail::Walkers); SEED_VARIANTS]
+            }
+        };
+        if let Err(ScreenFail::Provisions) = rule
+            && !self.seed_probe.dry
+        {
+            let k = usize::from(exit);
+            if pass == 0 {
+                self.seed_probe.provisions_refused[k] += 1;
+            }
+            if v[0].is_ok() {
+                if pass == 0 {
+                    self.seed_probe.provisions_seed_pass[k] += 1;
+                }
+                self.seed_probe.refused_now[k] += 1;
+            }
+        }
+        cf.push(v);
+    }
+
+    /// The outlook's seed probe's plans eligible under each variant (read only), as
+    /// `weigh_plans` makes the rule's: staying at the variant's coverage, the settlements, and
+    /// exits only if no internal plan is believed viable (`rule_exits`: the rule screened them),
+    /// then the survival screen. A household first refused at the
+    /// provisions screen for want of seed counted is kept to be followed.
+    fn seed_weighed(
+        &mut self,
+        ctx: &Ctx,
+        household: PermanentId,
+        pass: u64,
+        cf: &[[Result<CfPlan, ScreenFail>; SEED_VARIANTS]],
+        rule_exits: bool,
+    ) {
+        let Some(night) = self.seed_probe.current else {
+            return;
+        };
+        let exits_known = self.known_places.exits_of(household).len();
+        let gp = &ctx.params.giving_up;
+        let mut unscreened = 0;
+        let eligible: [(Vec<CfPlan>, bool); SEED_VARIANTS] = std::array::from_fn(|v| {
+            let stay = night.stay[v];
+            let staying = CfPlan {
+                staying: true,
+                exit: false,
+                within: true,
+                pess: stay,
+                value: 0.0,
+                viable: stay >= gp.viable_coverage,
+            };
+            let ok = |exit: bool| {
+                cf.iter()
+                    .filter_map(move |c| c[v].ok())
+                    .filter(move |p| p.exit == exit)
+            };
+            let mut plans: Vec<CfPlan> = ok(false).collect();
+            let internal_viable = staying.viable || plans.iter().any(|p| p.viable);
+            if !internal_viable {
+                if rule_exits {
+                    plans.extend(ok(true));
+                } else if exits_known > 0 {
+                    unscreened += 1;
+                }
+            }
+            let trapped = plans.is_empty();
+            let mut all = vec![staying];
+            all.extend(plans);
+            let facts: Vec<crate::giving_up::PlanFacts> = all
+                .iter()
+                .map(|p| crate::giving_up::PlanFacts {
+                    pessimistic: p.pess,
+                    viable: p.viable,
+                    exit: p.exit,
+                })
+                .collect();
+            let eligible = crate::giving_up::eligible(&facts, gp.survival_margin)
+                .into_iter()
+                .map(|i| all[i])
+                .collect();
+            (eligible, trapped)
+        });
+        self.seed_probe.exits_unscreened += unscreened;
+        self.seed_probe.eligible = Some(eligible);
+        if pass == 0
+            && !self.seed_probe.dry
+            && self.seed_probe.refused_now.iter().any(|&n| n > 0)
+            && !self.seed_probe.refused.iter().any(|r| r.0 == household)
+            && let Some(x) = self.household(household)
+        {
+            let members = x.members.clone();
+            self.seed_probe
+                .refused
+                .push((household, ctx.now.day_index(), members));
+        }
     }
 
     /// The physical screen of a plan to go from `home` (cell `from`) to `at` (cell `to`) and, if
@@ -732,6 +929,13 @@ impl Population {
         // The route: walking seconds at a speed factor of 1, and whether it passes water.
         let (seconds, reach, water_on_way) = if from == to {
             (0.0, Reach::Within, false)
+        } else if self.seed_probe.dry {
+            // The outlook's seed probe weighing a household the rule did not: read only.
+            match self.route_read_only(ctx, (from, to)) {
+                (Some((seconds, wet)), _) => (seconds, Reach::Within, wet),
+                (None, true) => (0.0, Reach::Unknown, false),
+                (None, false) => return Err(ScreenFail::Route),
+            }
         } else {
             self.sync_routes(ctx);
             let cache_max = ROUTE_CACHE_MAX.max(ROUTE_CACHE_PER_PERSON * self.people.len());
@@ -822,6 +1026,8 @@ impl Population {
                 kept[g] += kg.min(held - kept[g]).max(0.0);
             }
         }
+        // The outlook's seed probe reloads from here (read only).
+        let probe_from = self.seed_probe.current.map(|_| (room, kept.clone()));
         let mut carried_kcal = 0.0;
         let mut kcal_left = walk_kcal + need;
         for &(g, kg, kcal_kg) in &holding.food {
@@ -856,6 +1062,19 @@ impl Population {
             .sum::<f64>()
             * holding.kcal_per_h
             / need;
+        if let (Some(night), Some((room0, kept0))) = (self.seed_probe.current, probe_from) {
+            let cf = seed_variants(
+                ctx,
+                holding,
+                party,
+                (room0, kept0),
+                (&kept, carried_kcal, left),
+                (walk_kcal, walk_min, need, reach, dest),
+                (belief, access, crowding),
+                (night, worth),
+            );
+            self.seed_probe.last = Some(cf);
+        }
         if carried_kcal + 1e-9 < walk_kcal {
             return Err(ScreenFail::Provisions);
         }
@@ -1715,6 +1934,116 @@ impl Population {
             Drawn::Stay { .. } => (None, false),
         }
     }
+}
+
+/// The outlook's seed probe's side reckoning of one plan that passed the route, water and carrying
+/// tests (read only): the screen's load and coverage again, first with the seed held counted as
+/// food in hand (loaded with the food, densest first, and walk food), then with the seed the rule's
+/// load carries counted at the crop it would sow (not walk food), then with that seed eaten on the
+/// walk where food in hand falls short (walk food only). Each against staying's coverage under the
+/// same food set. `from`: the room and load before food is loaded; `rule`: the rule's
+/// load, food carried and `L`.
+#[allow(clippy::too_many_arguments)]
+fn seed_variants(
+    ctx: &Ctx,
+    holding: &Holding,
+    party: &Party,
+    (room0, mut kept_s): (f64, Vec<f64>),
+    (kept, carried_kcal, left): (&[f64], f64, f64),
+    (walk_kcal, walk_min, need, reach, dest): (f64, f64, f64, Reach, MoveTo),
+    (belief, access, crowding): (FoodBelief, f64, Crowding),
+    (night, worth): (super::seed_probe::SeedNight, f64),
+) -> [Result<super::seed_probe::CfPlan, ScreenFail>; super::seed_probe::SEED_VARIANTS] {
+    let gp = &ctx.params.giving_up;
+    let goods = &ctx.catalog.goods;
+    let stores = &holding.stores;
+    let seed = |g: usize| {
+        goods
+            .get(g)
+            .is_some_and(|d| d.purpose == crate::params::GoodUse::Food && d.kept_back())
+    };
+    let mut food = holding.food.clone();
+    food.extend(
+        (0..stores.len())
+            .filter(|&g| seed(g) && stores[g] > 0.0)
+            .filter_map(|g| {
+                let d = goods.get(g)?;
+                (d.kcal_per_kg > 0.0).then_some((g, stores[g], d.kcal_per_kg))
+            }),
+    );
+    food.sort_by(|a, b| b.2.total_cmp(&a.2).then(a.0.cmp(&b.0)));
+    let mut room = room0;
+    let mut carried_s = 0.0;
+    let mut kcal_left = walk_kcal + need;
+    for &(g, kg, kcal_kg) in &food {
+        if room <= 0.0 || kcal_left <= 0.0 {
+            break;
+        }
+        let take = (kg - kept_s[g]).min(room).min(kcal_left / kcal_kg).max(0.0);
+        kept_s[g] += take;
+        carried_s += take * kcal_kg;
+        kcal_left -= take * kcal_kg;
+        room -= take;
+    }
+    let worth_kg = |g: usize| holding.costs.get(g).copied().flatten().unwrap_or(0.0);
+    let mut rest: Vec<usize> = (0..stores.len())
+        .filter(|&g| stores[g] - kept_s[g] > 0.0)
+        .collect();
+    rest.sort_by(|&a, &b| worth_kg(b).total_cmp(&worth_kg(a)).then(a.cmp(&b)));
+    for g in rest {
+        if room <= 0.0 {
+            break;
+        }
+        let take = (stores[g] - kept_s[g]).min(room);
+        kept_s[g] += take;
+        room -= take;
+    }
+    let left_s: f64 = (0..stores.len())
+        .filter(|&g| !holding.in_hand[g] && !seed(g))
+        .map(|g| (stores[g] - kept_s[g]).max(0.0) * worth_kg(g))
+        .sum::<f64>()
+        * holding.kcal_per_h
+        / need;
+    let crop_kcal: f64 = (0..stores.len())
+        .filter(|&g| seed(g))
+        .map(|g| kept.get(g).copied().unwrap_or(0.0) * night.crop_kcal_per_kg)
+        .sum();
+    let collapses = party.carriers.iter().any(|&(_, burn, energy, reserve)| {
+        reserve > 0.0 && (burn * walk_min - energy) / reserve > gp.collapse_depletion
+    });
+    let plan = |carried: f64, crop: f64, left: f64, stay: f64| {
+        if carried + 1e-9 < walk_kcal {
+            return Err(ScreenFail::Provisions);
+        }
+        if collapses {
+            return Err(ScreenFail::Collapse);
+        }
+        let own = (carried - walk_kcal + crop) / need;
+        let r_d = crowding.map_or(1.0, |(spare, claimants)| {
+            crate::giving_up::room(spare, claimants, (1.0 - own).max(0.0) * need)
+        });
+        let expected = coverage(own, belief.mean * r_d, access);
+        let pess = coverage(own, belief.quantile(gp.viable_quantile) * r_d, access);
+        Ok(super::seed_probe::CfPlan {
+            staying: false,
+            exit: matches!(dest, MoveTo::Exit(_)),
+            within: reach == Reach::Within,
+            pess,
+            value: expected - stay + worth - gp.w_left * left,
+            viable: pess >= gp.viable_coverage,
+        })
+    };
+    // Walk food only: the seed the rule's load carries, eaten on the walk once food in hand is.
+    let seed_kcal: f64 = (0..stores.len())
+        .filter(|&g| seed(g))
+        .filter_map(|g| Some(kept.get(g)? * goods.get(g)?.kcal_per_kg))
+        .sum();
+    let walk_seed = seed_kcal.min((walk_kcal - carried_kcal).max(0.0));
+    [
+        plan(carried_s, 0.0, left_s, night.stay[0]),
+        plan(carried_kcal, crop_kcal, left, night.stay[1]),
+        plan(carried_kcal + walk_seed, 0.0, left, night.stay[2]),
+    ]
 }
 
 /// Whether good `d` is food in hand (`F`, the destination-crowding calculation §4.1): of purpose

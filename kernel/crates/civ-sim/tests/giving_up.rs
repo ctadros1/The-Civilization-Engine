@@ -801,6 +801,108 @@ fn a_plan_ruled_out_for_the_walk_s_food_is_counted_under_provisions() {
     assert_eq!(t.screened_out, t.screened.total(), "{t:?}");
 }
 
+/// The outlook's seed probe (plan §8 37, eighth item; read by no decision): a household out of
+/// food holding half a day's seed is refused the walk to its neighbour for want of walk food under
+/// the rule, and the probe counts that the walk would pass with its seed counted as food in hand,
+/// records what it held in days a head, and weighs it again under that food set; what it draws
+/// under the rule is its own.
+#[test]
+fn the_seed_probe_counts_a_walk_refused_only_because_seed_is_not_walk_food() {
+    let (mut sim, _, b, household) = scene();
+    hungry(&mut sim, &[household], 0.0, 0.35);
+    let seed = sim.rules().catalog.crops[0].seed_good;
+    let (daily, kcal_kg) = (
+        sim.rules().people.household.daily_kcal_per_person,
+        sim.rules().catalog.goods[seed].kcal_per_kg,
+    );
+    {
+        let pop = sim.people_mut_for_tests();
+        let x = pop
+            .households
+            .iter_mut()
+            .map(|(_, x)| x)
+            .find(|x| x.id == household)
+            .expect("the household");
+        x.stores[seed] = 0.5 * x.members.len() as f64 * daily / kcal_kg;
+        pop.forget_views();
+    }
+    // Under the rule the walk to the neighbour is refused at the provisions screen.
+    assert!(plan_to(&plans(&mut sim, household, 0.0), MoveTo::Settlement(b)).is_none());
+    let before = sim.people().giving_up_tally;
+    sim.advance_minutes(20).expect("lives");
+    let t = sim.people().giving_up_tally;
+    assert!(t.reconsidered > before.reconsidered, "{t:?}");
+    let p = &sim.people().seed_probe;
+    assert_eq!(p.mismatched, 0);
+    assert!(p.provisions_seed_pass[0] >= 1, "{p:?}");
+    assert!(p.provisions_refused[0] >= p.provisions_seed_pass[0]);
+    assert_eq!(
+        p.provisions_refused[0] + p.provisions_refused[1],
+        t.screened.provisions - before.screened.provisions,
+        "every refusal at the provisions screen is seen"
+    );
+    let s = p
+        .samples
+        .iter()
+        .find(|s| s.household == household)
+        .expect("its reckoning is sampled");
+    assert_eq!(s.why, civ_agents::population::SeedWhy::Hazard);
+    assert!(s.food_days.abs() < 1e-9, "{s:?}");
+    assert!((s.seed_days - 0.5).abs() < 1e-3, "{s:?}");
+    assert!(s.refused_for_seed[0] >= 1, "{s:?}");
+    assert!(!s.real.leaves() || sim.people().moves.contains_key(&household));
+    // Half a day of seed leaves it out of food under either food set: it weighs under both.
+    assert_ne!(s.cf[0], civ_agents::population::SeedDecision::NotWeighed);
+    assert!(p.refused.iter().any(|r| r.0 == household));
+}
+
+/// The outlook's seed probe reads only: a settlement out of food whose households hold three
+/// weeks' seed, so that the rule weighs some and the probe alone others (with their seed counted
+/// as food in hand, on their outlook's nights), lives twenty days the same with the probe as
+/// without it, every section of the world alike.
+#[test]
+fn the_seed_probe_changes_nothing_the_world_lives() {
+    let (mut sim, a, _, _) = scene();
+    let homes: Vec<PermanentId> = households_in(&sim, a).into_iter().map(|h| h.0).collect();
+    holding(&mut sim, &homes, 0.0, 0.1);
+    let seed = sim.rules().catalog.crops[0].seed_good;
+    let (daily, kcal_kg) = (
+        sim.rules().people.household.daily_kcal_per_person,
+        sim.rules().catalog.goods[seed].kcal_per_kg,
+    );
+    for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+        if homes.contains(&x.id) {
+            x.stores[seed] = 21.0 * x.members.len() as f64 * daily / kcal_kg;
+        }
+    }
+    sim.people_mut_for_tests().forget_views();
+    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("temp dir");
+    let saves = SaveDir::create(dir.path(), civ_schema::SAVE_EXTENSION).expect("dir");
+    let saved = persist::save(&mut sim, &saves, SaveKind::Manual, "seed")
+        .expect("saves")
+        .path;
+    let live = |off: bool| {
+        let mut sim = persist::load(&saved, content()).expect("loads");
+        sim.people_mut_for_tests().seed_probe.off = off;
+        sim.advance_minutes(20 * 24 * 60).expect("lives");
+        sim
+    };
+    let (on, off) = (live(false), live(true));
+    assert_same("with the seed probe and without", &on, &off);
+    let p = &on.people().seed_probe;
+    assert_eq!(p.mismatched, 0);
+    assert!(
+        !p.samples.is_empty(),
+        "the rule weighed households holding seed"
+    );
+    assert!(
+        !p.variant_weighed.is_empty(),
+        "the probe alone weighed households: {:?}",
+        p.variant_only
+    );
+    assert!(off.people().seed_probe.samples.is_empty());
+}
+
 #[test]
 fn a_household_knowing_no_place_and_no_exit_is_counted_trapped_unaware() {
     let (mut sim, _, _, household) = scene();

@@ -1303,3 +1303,52 @@ fn a_household_resolved_member_walks_home_from_the_hearth_for_the_night() {
         "the walks home are walking"
     );
 }
+
+#[test]
+fn a_household_resolved_water_fetcher_burns_at_their_day_s_level_not_at_rest_after_a_step() {
+    // ADR-0032 §2: the day's energy is each block at its activity's level, set for the day from
+    // waking once a member's day is lived. The household's water is fetched after, by one member's
+    // trips, lived through their steps; a step's end sets the idle level, as a Detailed step's end
+    // does, and so the fetcher's whole day was burned at it (the probe of Gate C's food row,
+    // plan §9: the household side ate 7 to 9 % less than Detailed). The trips leave the day's
+    // level as it was set.
+    use civ_agents::params::Behavior;
+    let mut sim = two_settlements();
+    let s = second(&sim);
+    let first = sim.land().settlements[0].id;
+    sim.set_household_resolved([first, s]);
+    sim.advance_to_midnight().expect("advances");
+    let fetch = Behavior::ALL
+        .iter()
+        .position(|&b| b == Behavior::FetchWater)
+        .expect("fetching water");
+    let fetched = |sim: &Sim| sim.people().time_use.work[fetch];
+    let before = fetched(&sim);
+    sim.advance_to_midnight().expect("advances");
+    assert!(
+        fetched(&sim) > before,
+        "the premise: the household day fetched water"
+    );
+    let now = sim.now();
+    let params = sim.rules().people.clone();
+    let idle = params.energy.idle_par;
+    let mut at_idle = Vec::new();
+    let mut seen = 0;
+    for settlement in [first, s] {
+        for id in residents(&sim, settlement) {
+            let p = sim.people().person(id).expect("lives");
+            let rate = f64::from(p.burn_kcal_min);
+            let idle_rate = f64::from(civ_agents::population::burn_rate(p, now, &params, idle));
+            seen += 1;
+            if (rate - idle_rate).abs() <= 1e-4 * idle_rate {
+                at_idle.push(id.get());
+            }
+        }
+    }
+    assert!(seen > 0, "the premise: household-resolved people");
+    assert!(
+        at_idle.is_empty(),
+        "{} of {seen} household-resolved people burn their day at the idle level: {at_idle:?}",
+        at_idle.len()
+    );
+}

@@ -1458,3 +1458,116 @@ fn a_household_lacking_only_the_tool_takes_up_a_made_cart_and_none_takes_an_unhe
     assert_eq!(owner(&sim, motor), gone, "the motor cart stays nobody's");
     assert!(sim.land().carts.problems().is_empty());
 }
+
+/// The ferry brief's scene K3 (§7, found item 1; question 11, its own slice): two members of a
+/// household standing at the bank where its one boat is drawn up never paddle it at once. The
+/// boat's `at` reads the bank it left until it lands, so before the fix the second pushed off in a
+/// boat already on the water. The second may take it once it is drawn up again; a world saved and
+/// loaded with the first afloat refuses the second alike.
+#[test]
+fn two_members_of_a_household_never_paddle_its_one_boat_at_once() {
+    let mut sim = village(1);
+    let (vehicle_v, hull) = dugout(&sim);
+    let map = sim.map().clone();
+    let land = sim.land();
+    let (rivers, hyd, q) = (
+        &land.rivers,
+        &land.floodplain.reaches,
+        &land.reach_discharges,
+    );
+    let floats = |c: u32| rivers.floats(&map, c, hyd, q, hull);
+    // A household of two or more near water that carries a dugout today, and a bank its boat
+    // could be paddled to from there.
+    let apart = |x: (f32, f32), y: (f32, f32)| (x.0 - y.0).hypot(x.1 - y.1);
+    let (owner, members, bank, to) = sim
+        .people()
+        .households
+        .iter()
+        .filter(|(_, x)| x.members.len() >= 2)
+        .find_map(|(_, x)| {
+            let bank = rivers.nearest_bank(x.home, 1_500.0, floats)?;
+            let from = rivers.centre(bank);
+            let to = (0..map.width * map.height)
+                .filter(|&c| c != bank && floats(c))
+                .filter(|&c| (300.0..2_000.0).contains(&apart(rivers.centre(c), from)))
+                .take(40)
+                .find(|&c| {
+                    rivers
+                        .route(
+                            hyd,
+                            q,
+                            hull,
+                            &rivers.boarding(&map, bank),
+                            &rivers.boarding(&map, c),
+                        )
+                        .is_some()
+                })?;
+            Some((x.id, x.members.clone(), bank, to))
+        })
+        .expect("a household of two by water a dugout can be paddled on");
+    let (first, second) = (members[0], members[1]);
+    let from = rivers.centre(bank);
+    let id = sim.allocate_id_for_tests();
+    let land = sim.land_mut_for_tests();
+    land.boats.list.push(vehicle(id, vehicle_v, owner, bank));
+    land.boats.changed();
+    // Both stand at the bank.
+    for (_, p) in sim.people_mut_for_tests().people.iter_mut() {
+        if p.id == first || p.id == second {
+            p.trip = None;
+            p.pos = from;
+        }
+    }
+    assert!(
+        sim.with_ctx_for_tests(|pop, ctx| pop.paddle_for_tests(ctx, first, to)),
+        "the first sets off in the boat"
+    );
+    let afloat = |sim: &Sim, who| {
+        sim.people()
+            .person(who)
+            .and_then(|p| p.trip.as_ref())
+            .is_some_and(|t| t.afloat)
+    };
+    assert!(afloat(&sim, first));
+    assert_eq!(
+        sim.land().boats.list[0].at,
+        bank,
+        "it reads the bank it left"
+    );
+    // Saved and loaded with the first afloat, the second is refused alike.
+    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("temp dir");
+    let saves =
+        commons_persist::SaveDir::create(dir.path(), civ_schema::SAVE_EXTENSION).expect("dir");
+    let saved = persist::save(
+        &mut sim,
+        &saves,
+        commons_persist::SaveKind::Manual,
+        "afloat",
+    )
+    .expect("saves");
+    let mut loaded = persist::load(&saved.path, content()).expect("loads");
+    for s in [&mut sim, &mut loaded] {
+        assert!(
+            !s.with_ctx_for_tests(|pop, ctx| pop.paddle_for_tests(ctx, second, to)),
+            "the second finds no boat drawn up for them while the first is afloat"
+        );
+        assert!(!afloat(s, second));
+    }
+    // Once the first has drawn it up across, it stands there, and nobody else paddled it.
+    for _ in 0..6 * 24 {
+        sim.advance_minutes(10).expect("advances");
+        assert!(
+            !(afloat(&sim, first) && afloat(&sim, second)),
+            "never two in one boat"
+        );
+        if sim.land().boats.list[0].at == to {
+            break;
+        }
+    }
+    assert_eq!(
+        sim.land().boats.list[0].at,
+        to,
+        "drawn up where the first landed"
+    );
+    assert!(sim.land().boats.problems().is_empty());
+}

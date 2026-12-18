@@ -441,14 +441,57 @@ impl Population {
     /// their plan names (the boat they fetch home, the one their load in transit is aboard, or
     /// the one their household's errand by boat sets off in), else the first (the ferry brief §7,
     /// found item 2). Found alike as they push off and as they land.
+    ///
+    /// A boat another member of the household is afloat in is not theirs to take (the ferry
+    /// brief §7, found item 1, question 11): its `at` still reads the bank it left until it lands,
+    /// so without this a second member could push off in a boat already on the water.
     pub(super) fn paddled_boat(
         &self,
         ctx: &Ctx,
         (who, target, household): (PermanentId, Target, PermanentId),
         from: u32,
     ) -> Option<usize> {
+        let afloat = self.boats_afloat(ctx, household, who);
+        self.boat_at_bank(ctx, (who, target, household), from, &afloat)
+    }
+
+    /// The boats of `household` its members other than `who` are afloat in now, by index in
+    /// the land's list: each found as its paddler's own landing will find it, from the bank they
+    /// pushed off from (a trip afloat keeps where it began). Derived from what is saved (each
+    /// member's trip and plan), so a loaded world finds the same.
+    pub(super) fn boats_afloat(
+        &self,
+        ctx: &Ctx,
+        household: PermanentId,
+        who: PermanentId,
+    ) -> Vec<usize> {
+        let Some(x) = self.household(household) else {
+            return Vec::new();
+        };
+        x.members
+            .iter()
+            .filter(|&&m| m != who)
+            .filter_map(|&m| self.person(m))
+            .filter_map(|p| {
+                let trip = p.trip.as_ref().filter(|t| t.afloat)?;
+                let from = cell_of(ctx.map, *trip.points.first()?) as u32;
+                self.boat_at_bank(ctx, (p.id, p.act.target, household), from, &[])
+            })
+            .collect()
+    }
+
+    /// As [`Population::paddled_boat`], leaving out the boats at `skip`.
+    fn boat_at_bank(
+        &self,
+        ctx: &Ctx,
+        (who, target, household): (PermanentId, Target, PermanentId),
+        from: u32,
+        skip: &[usize],
+    ) -> Option<usize> {
         let list = &ctx.land.boats.list;
-        let here = |b: &Boat| b.owner == household && b.at == from && b.made();
+        let here = |i: usize, b: &Boat| {
+            b.owner == household && b.at == from && b.made() && !skip.contains(&i)
+        };
         let fetched = match target {
             Target::Boat(id) => Some(id),
             _ => None,
@@ -468,8 +511,12 @@ impl Population {
         [fetched, aboard, errand]
             .into_iter()
             .flatten()
-            .find_map(|id| list.iter().position(|b| b.id == id && here(b)))
-            .or_else(|| list.iter().position(here))
+            .find_map(|id| {
+                list.iter()
+                    .enumerate()
+                    .position(|(i, b)| b.id == id && here(i, b))
+            })
+            .or_else(|| list.iter().enumerate().position(|(i, b)| here(i, b)))
     }
 
     /// Someone drew up at bank `to` in boat `boat` (its index in the land's list): it is drawn

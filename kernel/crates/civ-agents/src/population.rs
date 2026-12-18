@@ -2823,6 +2823,22 @@ impl Population {
         self.start_haul(ctx, h, to)
     }
 
+    /// Sends `id` paddling their household's boat from the bank where they stand to bank cell
+    /// `to` at once, as a step of their activity would (tests): `false` when no boat of the
+    /// household is drawn up there for them, or no way by water is open today.
+    #[doc(hidden)]
+    pub fn paddle_for_tests(&mut self, ctx: &mut Ctx, id: PermanentId, to: u32) -> bool {
+        let Some(&h) = self.index.get(&id) else {
+            return false;
+        };
+        if let Some(p) = self.people.get_mut(h) {
+            p.act.steps = vec![Step::Paddle { to }];
+            p.act.step = 0;
+            p.act.version += 1;
+        }
+        self.start_paddle(ctx, h, to)
+    }
+
     /// Sends `id` riding a line's train from the station where they stand to its end at cell `to`
     /// at once, as a step of their activity would (tests): `false` when no train would take them.
     #[doc(hidden)]

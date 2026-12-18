@@ -230,6 +230,7 @@ impl Population {
 
     /// Household `household` does what it drew.
     fn carry_out(&mut self, ctx: &Ctx, household: PermanentId, drawn: Drawn) {
+        let across = matches!(drawn, Drawn::Go(_)) && self.member_across(ctx, household);
         let t = &mut self.giving_up_tally;
         match drawn {
             Drawn::Stay { trapped } => {
@@ -238,6 +239,9 @@ impl Population {
                 self.tell_stayed(ctx, household, trapped);
             }
             Drawn::Held => t.held_by_bound += 1,
+            // A household does not set off with a member across the water (the ferry brief
+            // §7.6.4): it stays for now and weighs the move again when it next reconsiders.
+            Drawn::Go(_) if across => t.held_across += 1,
             Drawn::Go(m) => {
                 match m.to {
                     MoveTo::Settlement(_) => t.chose_move += 1,
@@ -1616,6 +1620,17 @@ impl Population {
             self.known_places
                 .learn_exit(lh, cell, day, ExitHow::Told, Some(teller), width, radius);
         }
+    }
+
+    /// Whether a member of `household` stands across the water from home: with the household's
+    /// boat, or stranded there (the ferry brief §7.6.4, §7.7).
+    fn member_across(&self, ctx: &Ctx, household: PermanentId) -> bool {
+        self.household(household).is_some_and(|x| {
+            x.members.iter().any(|&m| {
+                Self::holds_boat_across(ctx, m)
+                    || self.person(m).is_some_and(|p| p.across.is_some())
+            })
+        })
     }
 
     /// The settlements held Detailed for the moves under way (ADR-0032 §1 as amended): the home of

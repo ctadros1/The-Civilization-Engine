@@ -717,6 +717,12 @@ work's own labour (the land profile's `[way_works]`: `passing_width_m`, the widt
 optional, with defaults of 2.0, 0.34 and 10). The core adds
 `core:activity/work_with_wooden_spade_on_passing_place` (from 14, one to four hours a session).
 
+Content API 247 (the ferry brief `docs/briefs/ferry.md` §7.1, stage 2) brings a boat's
+`board_min`: the minutes a crossing in it takes to board, push off, land and draw up, besides
+the channel's width at paddling speed and the drift the current gave paddled back up along the
+bank. A boat's only, between 0.1 and 60. The core's dugout takes 2 (a design prior, marked in
+its file).
+
 Content API 136 (M8b slice CP, third part) brings the activity behaviour `cart`: work at home on a
 cart the household is making at its door, until its vehicle's `labour_h` is done, no more than its
 `crew` at once in a day; the cart's `material_kg` of its `good` comes out of the store as it is

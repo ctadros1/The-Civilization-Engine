@@ -109,8 +109,8 @@ pub use ledger::Channel;
 pub use needs::Sex;
 pub use params::{ActivityDef, Behavior, Catalog, PeopleParams, RecipeDef, SkillDef};
 pub use person::{
-    Activity, FloodLoss, FloodMemory, Household, KnownPatch, Load, Person, Repro, Step, Target,
-    Traits, Trip,
+    AcrossCause, Activity, FloodLoss, FloodMemory, Household, KnownPatch, Load, Person, Repro,
+    Step, Target, Traits, Trip,
 };
 pub use population::{
     AgentEvent, Approximations, Ctx, DEFAULT_PARTICIPATION_EVERY, DayBlock, FieldHire, HireOutcome,

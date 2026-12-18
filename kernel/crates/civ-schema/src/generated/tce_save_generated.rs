@@ -365,10 +365,10 @@ impl ::flatbuffers::SimpleToVerifyInSlice for TargetKind {}
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
 pub const ENUM_MIN_STEP_KIND: u8 = 0;
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
-pub const ENUM_MAX_STEP_KIND: u8 = 7;
+pub const ENUM_MAX_STEP_KIND: u8 = 8;
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
 #[allow(non_camel_case_types)]
-pub const ENUM_VALUES_STEP_KIND: [StepKind; 8] = [
+pub const ENUM_VALUES_STEP_KIND: [StepKind; 9] = [
   StepKind::Walk,
   StepKind::Work,
   StepKind::Deposit,
@@ -377,6 +377,7 @@ pub const ENUM_VALUES_STEP_KIND: [StepKind; 8] = [
   StepKind::Handle,
   StepKind::Haul,
   StepKind::Ride,
+  StepKind::Cross,
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
@@ -392,9 +393,10 @@ impl StepKind {
   pub const Handle: Self = Self(5);
   pub const Haul: Self = Self(6);
   pub const Ride: Self = Self(7);
+  pub const Cross: Self = Self(8);
 
   pub const ENUM_MIN: u8 = 0;
-  pub const ENUM_MAX: u8 = 7;
+  pub const ENUM_MAX: u8 = 8;
   pub const ENUM_VALUES: &'static [Self] = &[
     Self::Walk,
     Self::Work,
@@ -404,6 +406,7 @@ impl StepKind {
     Self::Handle,
     Self::Haul,
     Self::Ride,
+    Self::Cross,
   ];
   /// Returns the variant's name or "" if unknown.
   pub fn variant_name(self) -> Option<&'static str> {
@@ -416,6 +419,7 @@ impl StepKind {
       Self::Handle => Some("Handle"),
       Self::Haul => Some("Haul"),
       Self::Ride => Some("Ride"),
+      Self::Cross => Some("Cross"),
       _ => None,
     }
   }
@@ -34149,6 +34153,8 @@ impl<'a> Person<'a> {
   pub const VT_RISK_SEEN: ::flatbuffers::VOffsetT = 76;
   pub const VT_GUARDED: ::flatbuffers::VOffsetT = 78;
   pub const VT_GUARDED_AT: ::flatbuffers::VOffsetT = 80;
+  pub const VT_ACROSS_SINCE: ::flatbuffers::VOffsetT = 82;
+  pub const VT_ACROSS_CAUSE: ::flatbuffers::VOffsetT = 84;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -34160,6 +34166,7 @@ impl<'a> Person<'a> {
     args: &'args PersonArgs<'args>
   ) -> ::flatbuffers::WIPOffset<Person<'bldr>> {
     let mut builder = PersonBuilder::new(_fbb);
+    builder.add_across_since(args.across_since);
     builder.add_guarded_at(args.guarded_at);
     builder.add_guarded(args.guarded);
     builder.add_tried(args.tried);
@@ -34195,6 +34202,7 @@ impl<'a> Person<'a> {
     if let Some(x) = args.pos { builder.add_pos(x); }
     if let Some(x) = args.traits { builder.add_traits(x); }
     if let Some(x) = args.given { builder.add_given(x); }
+    builder.add_across_cause(args.across_cause);
     builder.add_loss(args.loss);
     builder.add_repro(args.repro);
     builder.add_asleep(args.asleep);
@@ -34476,6 +34484,20 @@ impl<'a> Person<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<i64>(Person::VT_GUARDED_AT, Some(0)).unwrap()}
   }
+  #[inline]
+  pub fn across_since(&self) -> i64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<i64>(Person::VT_ACROSS_SINCE, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn across_cause(&self) -> u8 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u8>(Person::VT_ACROSS_CAUSE, Some(0)).unwrap()}
+  }
 }
 
 impl ::flatbuffers::Verifiable for Person<'_> {
@@ -34523,6 +34545,8 @@ impl ::flatbuffers::Verifiable for Person<'_> {
      .visit_field::<f32>("risk_seen", Self::VT_RISK_SEEN, false)?
      .visit_field::<u64>("guarded", Self::VT_GUARDED, false)?
      .visit_field::<i64>("guarded_at", Self::VT_GUARDED_AT, false)?
+     .visit_field::<i64>("across_since", Self::VT_ACROSS_SINCE, false)?
+     .visit_field::<u8>("across_cause", Self::VT_ACROSS_CAUSE, false)?
      .finish();
     Ok(())
   }
@@ -34567,6 +34591,8 @@ pub struct PersonArgs<'a> {
     pub risk_seen: f32,
     pub guarded: u64,
     pub guarded_at: i64,
+    pub across_since: i64,
+    pub across_cause: u8,
 }
 impl<'a> Default for PersonArgs<'a> {
   #[inline]
@@ -34611,6 +34637,8 @@ impl<'a> Default for PersonArgs<'a> {
       risk_seen: -1.0,
       guarded: 0,
       guarded_at: 0,
+      across_since: 0,
+      across_cause: 0,
     }
   }
 }
@@ -34777,6 +34805,14 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> PersonBuilder<'a, 'b, A> {
     self.fbb_.push_slot::<i64>(Person::VT_GUARDED_AT, guarded_at, 0);
   }
   #[inline]
+  pub fn add_across_since(&mut self, across_since: i64) {
+    self.fbb_.push_slot::<i64>(Person::VT_ACROSS_SINCE, across_since, 0);
+  }
+  #[inline]
+  pub fn add_across_cause(&mut self, across_cause: u8) {
+    self.fbb_.push_slot::<u8>(Person::VT_ACROSS_CAUSE, across_cause, 0);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> PersonBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     PersonBuilder {
@@ -34833,6 +34869,8 @@ impl ::core::fmt::Debug for Person<'_> {
       ds.field("risk_seen", &self.risk_seen());
       ds.field("guarded", &self.guarded());
       ds.field("guarded_at", &self.guarded_at());
+      ds.field("across_since", &self.across_since());
+      ds.field("across_cause", &self.across_cause());
       ds.finish()
   }
 }
@@ -71770,6 +71808,9 @@ impl<'a> BoatSave<'a> {
   pub const VT_SAVES_H_YEAR: ::flatbuffers::VOffsetT = 20;
   pub const VT_CREW_DAY: ::flatbuffers::VOffsetT = 22;
   pub const VT_CREW: ::flatbuffers::VOffsetT = 24;
+  pub const VT_HOLDER: ::flatbuffers::VOffsetT = 26;
+  pub const VT_HELD_AT: ::flatbuffers::VOffsetT = 28;
+  pub const VT_BACK: ::flatbuffers::VOffsetT = 30;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -71781,10 +71822,13 @@ impl<'a> BoatSave<'a> {
     args: &'args BoatSaveArgs<'args>
   ) -> ::flatbuffers::WIPOffset<BoatSave<'bldr>> {
     let mut builder = BoatSaveBuilder::new(_fbb);
+    builder.add_held_at(args.held_at);
+    builder.add_holder(args.holder);
     builder.add_crew_day(args.crew_day);
     builder.add_made(args.made);
     builder.add_owner(args.owner);
     builder.add_id(args.id);
+    builder.add_back(args.back);
     builder.add_saves_h_year(args.saves_h_year);
     builder.add_work_h(args.work_h);
     builder.add_labour_h(args.labour_h);
@@ -71873,6 +71917,27 @@ impl<'a> BoatSave<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<u8>(BoatSave::VT_CREW, Some(0)).unwrap()}
   }
+  #[inline]
+  pub fn holder(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(BoatSave::VT_HOLDER, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn held_at(&self) -> i64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<i64>(BoatSave::VT_HELD_AT, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn back(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(BoatSave::VT_BACK, Some(0)).unwrap()}
+  }
 }
 
 impl ::flatbuffers::Verifiable for BoatSave<'_> {
@@ -71892,6 +71957,9 @@ impl ::flatbuffers::Verifiable for BoatSave<'_> {
      .visit_field::<f32>("saves_h_year", Self::VT_SAVES_H_YEAR, false)?
      .visit_field::<i64>("crew_day", Self::VT_CREW_DAY, false)?
      .visit_field::<u8>("crew", Self::VT_CREW, false)?
+     .visit_field::<u64>("holder", Self::VT_HOLDER, false)?
+     .visit_field::<i64>("held_at", Self::VT_HELD_AT, false)?
+     .visit_field::<u32>("back", Self::VT_BACK, false)?
      .finish();
     Ok(())
   }
@@ -71908,6 +71976,9 @@ pub struct BoatSaveArgs<'a> {
     pub saves_h_year: f32,
     pub crew_day: i64,
     pub crew: u8,
+    pub holder: u64,
+    pub held_at: i64,
+    pub back: u32,
 }
 impl<'a> Default for BoatSaveArgs<'a> {
   #[inline]
@@ -71924,6 +71995,9 @@ impl<'a> Default for BoatSaveArgs<'a> {
       saves_h_year: 0.0,
       crew_day: 0,
       crew: 0,
+      holder: 0,
+      held_at: 0,
+      back: 0,
     }
   }
 }
@@ -71978,6 +72052,18 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> BoatSaveBuilder<'a, 'b, A> {
     self.fbb_.push_slot::<u8>(BoatSave::VT_CREW, crew, 0);
   }
   #[inline]
+  pub fn add_holder(&mut self, holder: u64) {
+    self.fbb_.push_slot::<u64>(BoatSave::VT_HOLDER, holder, 0);
+  }
+  #[inline]
+  pub fn add_held_at(&mut self, held_at: i64) {
+    self.fbb_.push_slot::<i64>(BoatSave::VT_HELD_AT, held_at, 0);
+  }
+  #[inline]
+  pub fn add_back(&mut self, back: u32) {
+    self.fbb_.push_slot::<u32>(BoatSave::VT_BACK, back, 0);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> BoatSaveBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     BoatSaveBuilder {
@@ -72006,6 +72092,9 @@ impl ::core::fmt::Debug for BoatSave<'_> {
       ds.field("saves_h_year", &self.saves_h_year());
       ds.field("crew_day", &self.crew_day());
       ds.field("crew", &self.crew());
+      ds.field("holder", &self.holder());
+      ds.field("held_at", &self.held_at());
+      ds.field("back", &self.back());
       ds.finish()
   }
 }
@@ -77000,6 +77089,11 @@ impl<'a> TravelYearSave<'a> {
   pub const VT_WAITS_MINUTES: ::flatbuffers::VOffsetT = 14;
   pub const VT_DAYS: ::flatbuffers::VOffsetT = 16;
   pub const VT_MINUTES: ::flatbuffers::VOffsetT = 18;
+  pub const VT_CROSSINGS: ::flatbuffers::VOffsetT = 20;
+  pub const VT_ACROSS_MINUTES: ::flatbuffers::VOffsetT = 22;
+  pub const VT_CLOSED_ON_HOLDER: ::flatbuffers::VOffsetT = 24;
+  pub const VT_HELD_DROPPED: ::flatbuffers::VOffsetT = 26;
+  pub const VT_NO_BOAT: ::flatbuffers::VOffsetT = 28;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -77011,9 +77105,14 @@ impl<'a> TravelYearSave<'a> {
     args: &'args TravelYearSaveArgs<'args>
   ) -> ::flatbuffers::WIPOffset<TravelYearSave<'bldr>> {
     let mut builder = TravelYearSaveBuilder::new(_fbb);
+    builder.add_across_minutes(args.across_minutes);
     builder.add_waits_minutes(args.waits_minutes);
     builder.add_settlement(args.settlement);
     builder.add_year(args.year);
+    builder.add_no_boat(args.no_boat);
+    builder.add_held_dropped(args.held_dropped);
+    builder.add_closed_on_holder(args.closed_on_holder);
+    builder.add_crossings(args.crossings);
     if let Some(x) = args.minutes { builder.add_minutes(x); }
     if let Some(x) = args.days { builder.add_days(x); }
     builder.add_waits_trips(args.waits_trips);
@@ -77079,6 +77178,41 @@ impl<'a> TravelYearSave<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, f64>>>(TravelYearSave::VT_MINUTES, None)}
   }
+  #[inline]
+  pub fn crossings(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(TravelYearSave::VT_CROSSINGS, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn across_minutes(&self) -> f64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f64>(TravelYearSave::VT_ACROSS_MINUTES, Some(0.0)).unwrap()}
+  }
+  #[inline]
+  pub fn closed_on_holder(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(TravelYearSave::VT_CLOSED_ON_HOLDER, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn held_dropped(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(TravelYearSave::VT_HELD_DROPPED, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn no_boat(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(TravelYearSave::VT_NO_BOAT, Some(0)).unwrap()}
+  }
 }
 
 impl ::flatbuffers::Verifiable for TravelYearSave<'_> {
@@ -77095,6 +77229,11 @@ impl ::flatbuffers::Verifiable for TravelYearSave<'_> {
      .visit_field::<f64>("waits_minutes", Self::VT_WAITS_MINUTES, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, u32>>>("days", Self::VT_DAYS, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, f64>>>("minutes", Self::VT_MINUTES, false)?
+     .visit_field::<u32>("crossings", Self::VT_CROSSINGS, false)?
+     .visit_field::<f64>("across_minutes", Self::VT_ACROSS_MINUTES, false)?
+     .visit_field::<u32>("closed_on_holder", Self::VT_CLOSED_ON_HOLDER, false)?
+     .visit_field::<u32>("held_dropped", Self::VT_HELD_DROPPED, false)?
+     .visit_field::<u32>("no_boat", Self::VT_NO_BOAT, false)?
      .finish();
     Ok(())
   }
@@ -77108,6 +77247,11 @@ pub struct TravelYearSaveArgs<'a> {
     pub waits_minutes: f64,
     pub days: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, u32>>>,
     pub minutes: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, f64>>>,
+    pub crossings: u32,
+    pub across_minutes: f64,
+    pub closed_on_holder: u32,
+    pub held_dropped: u32,
+    pub no_boat: u32,
 }
 impl<'a> Default for TravelYearSaveArgs<'a> {
   #[inline]
@@ -77121,6 +77265,11 @@ impl<'a> Default for TravelYearSaveArgs<'a> {
       waits_minutes: 0.0,
       days: None,
       minutes: None,
+      crossings: 0,
+      across_minutes: 0.0,
+      closed_on_holder: 0,
+      held_dropped: 0,
+      no_boat: 0,
     }
   }
 }
@@ -77163,6 +77312,26 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> TravelYearSaveBuilder<'a, 'b,
     self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(TravelYearSave::VT_MINUTES, minutes);
   }
   #[inline]
+  pub fn add_crossings(&mut self, crossings: u32) {
+    self.fbb_.push_slot::<u32>(TravelYearSave::VT_CROSSINGS, crossings, 0);
+  }
+  #[inline]
+  pub fn add_across_minutes(&mut self, across_minutes: f64) {
+    self.fbb_.push_slot::<f64>(TravelYearSave::VT_ACROSS_MINUTES, across_minutes, 0.0);
+  }
+  #[inline]
+  pub fn add_closed_on_holder(&mut self, closed_on_holder: u32) {
+    self.fbb_.push_slot::<u32>(TravelYearSave::VT_CLOSED_ON_HOLDER, closed_on_holder, 0);
+  }
+  #[inline]
+  pub fn add_held_dropped(&mut self, held_dropped: u32) {
+    self.fbb_.push_slot::<u32>(TravelYearSave::VT_HELD_DROPPED, held_dropped, 0);
+  }
+  #[inline]
+  pub fn add_no_boat(&mut self, no_boat: u32) {
+    self.fbb_.push_slot::<u32>(TravelYearSave::VT_NO_BOAT, no_boat, 0);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> TravelYearSaveBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     TravelYearSaveBuilder {
@@ -77188,6 +77357,11 @@ impl ::core::fmt::Debug for TravelYearSave<'_> {
       ds.field("waits_minutes", &self.waits_minutes());
       ds.field("days", &self.days());
       ds.field("minutes", &self.minutes());
+      ds.field("crossings", &self.crossings());
+      ds.field("across_minutes", &self.across_minutes());
+      ds.field("closed_on_holder", &self.closed_on_holder());
+      ds.field("held_dropped", &self.held_dropped());
+      ds.field("no_boat", &self.no_boat());
       ds.finish()
   }
 }

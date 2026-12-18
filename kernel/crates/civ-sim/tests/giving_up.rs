@@ -1407,6 +1407,7 @@ fn tally_since(
         chose_move: t.chose_move - before.chose_move,
         chose_exit: t.chose_exit - before.chose_exit,
         held_by_bound: t.held_by_bound - before.held_by_bound,
+        held_across: t.held_across - before.held_across,
         plans: t.plans - before.plans,
         screened_out: t.screened_out - before.screened_out,
         screened: s,
@@ -5194,9 +5195,13 @@ fn crowding_records_save_and_load_exactly_and_an_older_save_migrates_its_word() 
             "{version}"
         );
     }
-    let (_d, path) = republished(&mut old, civ_schema::SAVE_SCHEMA_VERSION);
-    assert!(
-        persist::load(&path, content()).is_err(),
-        "word in the seen slot of a schema-230 save is refused"
-    );
+    // 230, which brought the two slots, and 231 (ferry stage 2's holds, the schema this build
+    // writes) keep word in the told slot only.
+    for version in [persist::SCHEMA_V230, civ_schema::SAVE_SCHEMA_VERSION] {
+        let (_d, path) = republished(&mut old, version);
+        assert!(
+            persist::load(&path, content()).is_err(),
+            "word in the seen slot of a schema-{version} save is refused"
+        );
+    }
 }

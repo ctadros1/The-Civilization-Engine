@@ -1540,6 +1540,7 @@ impl Sim {
                 approx,
             };
             self.people.reconcile_resolutions(&mut ctx);
+            self.people.keep_holds(&mut ctx);
         }
         for (at, event) in pending {
             let _ = self
@@ -1708,6 +1709,7 @@ impl Sim {
                 approx,
             };
             self.people.die_for_tests(&mut ctx, person);
+            self.people.keep_holds(&mut ctx);
         }
         for (at, event) in pending {
             let _ = self
@@ -1776,7 +1778,10 @@ impl Sim {
                 schedule: &mut pending,
                 approx,
             };
-            f(&mut self.people, &mut ctx)
+            let out = f(&mut self.people, &mut ctx);
+            // Holds whose plans the closure ended, as after an event (the ferry brief §7.5).
+            self.people.keep_holds(&mut ctx);
+            out
         };
         for (at, event) in pending {
             let _ = self
@@ -2118,7 +2123,26 @@ impl Sim {
                                 .map_or(1.0, civ_agents::params::VehicleDef::life_days)
                         };
                         let nobodys = |owner| people.household(owner).is_none();
+                        // Holders across the water with a boat that ages away are left there
+                        // (the ferry brief §7.6.5).
+                        let across: Vec<(civ_core::PermanentId, civ_core::PermanentId)> = land
+                            .boats
+                            .holds()
+                            .filter_map(|(boat, h)| {
+                                let at = land.boats.list.iter().find(|b| b.id == boat)?.at;
+                                let pair = |a: u32, b: u32| {
+                                    land.rivers.far_bank(map, a).is_some_and(|(f, _)| f == b)
+                                };
+                                (at != h.back && (pair(at, h.back) || pair(h.back, at)))
+                                    .then_some((boat, h.holder))
+                            })
+                            .collect();
                         land.boats.age(life, nobodys);
+                        let left: Vec<civ_core::PermanentId> = across
+                            .into_iter()
+                            .filter(|(boat, _)| land.boats.list.iter().all(|b| b.id != *boat))
+                            .map(|(_, holder)| holder)
+                            .collect();
                         land.carts.age(life, nobodys);
                         land.wagons.age(life, |_| false);
                         refresh_nav(nav, map, rules, land);
@@ -2136,6 +2160,7 @@ impl Sim {
                             schedule: &mut pending,
                             approx: in_mode(*approximations, *mode),
                         };
+                        people.left_across(&ctx, &left);
                         people.on_day(&mut ctx);
                         // Resolutions per settlement (ADR-0032 §1–§3): a change held for this
                         // midnight takes effect, people's execution is brought in line, and the
@@ -2168,6 +2193,8 @@ impl Sim {
                         }
                         people.resume_unresolved(&mut ctx);
                         people.live_household_days(&mut ctx);
+                        // Holds whose plans the day ended (the ferry brief §7.5).
+                        people.keep_holds(&mut ctx);
                         // Newborns decide what to do first.
                         for (t, e) in pending.drain(..) {
                             let _ = followups.schedule(t, PHASE_AGENT, SimEvent::Agent(e));

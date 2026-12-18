@@ -441,6 +441,9 @@ pub struct GivingUpTally {
     /// Those that drew a plan beyond the bound (a settlement, an exit or one whose reachability
     /// is unknown) and stayed (brief §3.3 step 5).
     pub held_by_bound: u64,
+    /// Those that drew a move while a member stood across the water from home, with the
+    /// household's boat or stranded there, and stayed for now (the ferry brief §7.6.4).
+    pub held_across: u64,
     /// Plans weighed, and dropped by the physical screen, by the off-map rule (exits held back
     /// because an internal plan was believed viable) and by the survival screen.
     pub plans: u64,

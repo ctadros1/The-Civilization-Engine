@@ -909,3 +909,93 @@ mod tests {
         assert_eq!(population.bank_reach(&map, confluence - 32), Some(1));
     }
 }
+
+/// The ground an hour of field work would bring to hand, square metres an hour, at which the
+/// sewage-farm probe sums would-be doses (the D6 probe): a log sweep, one value a decade, from a
+/// hand's breadth an hour to a tenth of a hectare.
+pub const HANDLED_SWEEP_M2_PER_H: [f64; 5] = [0.1, 1.0, 10.0, 100.0, 1000.0];
+
+/// What those who work a field holding a load would take of it if an hour's work brought
+/// `handled_m2_per_h` of its ground to hand (the sewage-farm brief's D3 formula, its D6 probe):
+/// summed at each work step's end for each value of [`HANDLED_SWEEP_M2_PER_H`], by whether a sewer
+/// is led onto the field and by the worker's footing. Nothing is dosed or taken from the load, so
+/// workers after the first on a field are reckoned on the whole load. A probe for reports, never
+/// saved; no decision reads it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct HandledProbe {
+    /// Nothing probed: a run setting for scenes, never saved.
+    pub off: bool,
+    /// Field work steps ended, on any field.
+    pub steps: u64,
+    /// Steps ended on a field holding a load of a disease that passes by water, indexed by
+    /// whether a sewer is led onto the field (1) and whether the worker was hired onto it (1)
+    /// rather than of the household working it; their clock hours; and the would-be doses at
+    /// each value of the sweep.
+    pub loaded_steps: [[u64; 2]; 2],
+    pub loaded_h: [[f64; 2]; 2],
+    pub dose: [[[f64; HANDLED_SWEEP_M2_PER_H.len()]; 2]; 2],
+    /// Everyone who ended such a step, by whether a sewer is led onto the field.
+    pub workers: [BTreeSet<PermanentId>; 2],
+    /// The largest would-be dose of one step, at each value of the sweep.
+    pub most: [f64; HANDLED_SWEEP_M2_PER_H.len()],
+}
+
+impl Population {
+    /// Someone, `who`, ended `hours` of work on field `field` (`hired` onto it): what they would
+    /// have taken of its load at each value of the sweep, summed in [`HandledProbe`]. Reads state
+    /// only; one map test where the field holds no load.
+    pub(super) fn probe_handled(
+        &mut self,
+        ctx: &Ctx,
+        who: PermanentId,
+        field: PermanentId,
+        hours: f64,
+        hired: bool,
+    ) {
+        if self.handled_probe.off || hours <= 0.0 {
+            return;
+        }
+        self.handled_probe.steps += 1;
+        let node = Node::Field(field);
+        let load: f64 = self
+            .contagion
+            .loads
+            .range((node, 0)..=(node, u16::MAX))
+            .filter(|&(&(_, d), _)| {
+                ctx.catalog
+                    .diseases
+                    .get(usize::from(d))
+                    .is_some_and(|x| x.passes_by(crate::params::DiseaseRoute::Water))
+            })
+            .map(|(_, &l)| l)
+            .sum();
+        if load <= 0.0 {
+            return;
+        }
+        let area_m2 = ctx
+            .land
+            .fields
+            .iter()
+            .find(|f| f.id == field)
+            .map_or(0.0, |f| f.area_ha() * 10_000.0);
+        let sewer = self
+            .polities
+            .iter()
+            .any(|p| p.sewers.iter().any(|s| s.farm == Some(field)));
+        let (s, h) = (usize::from(sewer), usize::from(hired));
+        let probe = &mut self.handled_probe;
+        probe.loaded_steps[s][h] += 1;
+        probe.loaded_h[s][h] += hours;
+        probe.workers[s].insert(who);
+        for (i, &m2) in HANDLED_SWEEP_M2_PER_H.iter().enumerate() {
+            let share = if area_m2 > 0.0 {
+                (hours * m2 / area_m2).min(1.0)
+            } else {
+                1.0
+            };
+            let dose = load * share;
+            probe.dose[s][h][i] += dose;
+            probe.most[i] = probe.most[i].max(dose);
+        }
+    }
+}

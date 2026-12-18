@@ -99,6 +99,8 @@ mod wanting;
 mod war;
 mod way_works;
 mod wires;
+pub use boating::{LeftKind, VehiclesLeft};
+pub use contagion::{HANDLED_SWEEP_M2_PER_H, HandledProbe};
 pub use crime::TakeProbe;
 pub use destructor::{REFUSE, engine_evening_kg};
 pub use fire::softening;
@@ -985,6 +987,12 @@ pub struct Population {
     /// Households' waits for an oven and the keep holding back its fuel (counters, not saved;
     /// `docs/briefs/cooking-fuel.md` §3.6 (a)'s count).
     pub ovens: OvenCount,
+    /// Boats and carts left behind by people who live on elsewhere (counters, not saved; the
+    /// vehicle-inheritance brief's A6 counter).
+    pub vehicles_left: VehiclesLeft,
+    /// Would-be doses of field work on loaded ground (a probe, not saved; nothing is dosed; the
+    /// sewage-farm brief's D6 probe).
+    pub handled_probe: HandledProbe,
     /// Each settlement's market (slice I).
     pub markets: Vec<crate::market::Market>,
     /// Every firm there has been, open and closed, in the order they were founded (slice J).
@@ -8377,6 +8385,7 @@ impl Population {
                         self.field_work(ctx, who, household, field, task, hours);
                         // Where they shed while they work (ADR-0021 §4).
                         self.note_worked(ctx, who, field, f64::from(minutes) / 60.0);
+                        self.probe_handled(ctx, who, field, f64::from(minutes) / 60.0, false);
                     }
                 }
                 // A session taught or studied, tallied for midnight (M10c slice EB, second part).
@@ -8585,6 +8594,7 @@ impl Population {
                         self.hired_reaping(ctx, h, field, minutes, agreed);
                         // Where they shed while they work (ADR-0021 §4).
                         self.note_worked(ctx, who, field, f64::from(minutes) / 60.0);
+                        self.probe_handled(ctx, who, field, f64::from(minutes) / 60.0, true);
                     }
                     _ => {}
                 },
@@ -11093,6 +11103,7 @@ impl Population {
         if now.date().day == 1 {
             self.sewers_month(ctx);
             self.gone_households_month(ctx);
+            self.vehicles_left_month(ctx);
         }
         // And the ditches (M6b slice BG): the households whose day it is weigh one, and every
         // ditch's intake is opened or shut for the day.

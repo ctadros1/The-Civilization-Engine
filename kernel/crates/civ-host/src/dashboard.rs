@@ -210,6 +210,12 @@ pub struct WorldRun {
     /// Its ovens and the hearth's keep over the run (`docs/briefs/cooking-fuel.md` §3.6 (a)):
     /// reported, never graded.
     pub ovens: OvensSeen,
+    /// Boats and carts left behind over the run (the vehicle-inheritance brief's A6 counter):
+    /// reported, never graded.
+    pub vehicles_left: VehiclesLeftSeen,
+    /// The sewage-farm probe over the run (the sewage-farm brief's D6 probe): reported, never
+    /// graded.
+    pub handled: HandledSeen,
     /// What households that gave up did over the run (plan §8 29, fifth item): reported, never
     /// graded.
     pub giving_up: GivingUpSeen,
@@ -1718,6 +1724,194 @@ impl OvensSeen {
     }
 }
 
+/// Boats and carts left behind by people who live on elsewhere over a run (the vehicle-inheritance
+/// brief's A6 counter, "measure first"): those that went whole and those left, by why, at a passing
+/// to an heir far off and at a move; and of those nobody held that were taken up, how many a right
+/// under the revised rule would have stood against. Reported, never graded, read by no decision;
+/// counted afresh after a load.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct VehiclesLeftSeen {
+    pub passed_far: u32,
+    /// Left at a passing far off and at a move, in [`civ_agents::population::LeftKind::ALL`]'s
+    /// order.
+    pub at_passing: Vec<u32>,
+    pub moved_along: u32,
+    pub at_move: Vec<u32>,
+    pub taken_up: u32,
+    pub taken_up_left: u32,
+    pub against_right: u32,
+    pub against_right_tied: u32,
+    pub by_right: u32,
+    pub line_ended: u32,
+    /// Would-be rights standing at the end: the vehicle stands and its household lives.
+    pub standing: u32,
+}
+
+impl VehiclesLeftSeen {
+    /// The count of `sim` since its counters began.
+    pub fn of(sim: &Sim) -> VehiclesLeftSeen {
+        let c = &sim.people().vehicles_left;
+        let land = sim.land();
+        let stands = |v: &civ_core::PermanentId| {
+            land.boats.list.iter().any(|b| b.id == *v) || land.carts.list.iter().any(|b| b.id == *v)
+        };
+        VehiclesLeftSeen {
+            passed_far: c.passed_far,
+            at_passing: c.at_passing.to_vec(),
+            moved_along: c.moved_along,
+            at_move: c.at_move.to_vec(),
+            taken_up: c.taken_up,
+            taken_up_left: c.taken_up_left,
+            against_right: c.against_right,
+            against_right_tied: c.against_right_tied,
+            by_right: c.by_right,
+            line_ended: c.line_ended,
+            standing: c
+                .owed
+                .iter()
+                .filter(|(v, h)| stands(v) && sim.people().household(**h).is_some())
+                .count() as u32,
+        }
+    }
+
+    /// In words: "at passings far off 1 went whole, 2 were left (being made 1, beyond a fetch's
+    /// walk 1); at moves 3 went along, 1 was left (no way 1); 2 nobody held were taken up, 1 of
+    /// them left so: 1 while the household it would be owed to lived (1 by a household tied to
+    /// it), 0 by that household itself; 0 would-be rights ended with their household, 1
+    /// standing".
+    pub fn words(&self) -> String {
+        let kinds = |row: &[u32]| {
+            let named: Vec<String> = civ_agents::population::LeftKind::ALL
+                .iter()
+                .zip(row)
+                .filter(|&(_, &n)| n > 0)
+                .map(|(k, n)| format!("{} {n}", left_kind_words(*k)))
+                .collect();
+            if named.is_empty() {
+                String::new()
+            } else {
+                format!(" ({})", named.join(", "))
+            }
+        };
+        let left = |row: &[u32]| row.iter().sum::<u32>();
+        format!(
+            "at passings far off {} went whole, {} left{}; at moves {} went along, {} left{}; {} \
+             nobody held taken up, {} of them left so: {} while the household it would be owed \
+             to lived ({} by a household tied to it), {} by that household itself; {} would-be \
+             rights ended with their household, {} standing",
+            self.passed_far,
+            left(&self.at_passing),
+            kinds(&self.at_passing),
+            self.moved_along,
+            left(&self.at_move),
+            kinds(&self.at_move),
+            self.taken_up,
+            self.taken_up_left,
+            self.against_right,
+            self.against_right_tied,
+            self.by_right,
+            self.line_ended,
+            self.standing,
+        )
+    }
+}
+
+/// Words for why a vehicle was left.
+fn left_kind_words(kind: civ_agents::population::LeftKind) -> &'static str {
+    use civ_agents::population::LeftKind;
+    match kind {
+        LeftKind::BeingMade => "being made",
+        LeftKind::NotPulled => "not pulled on a giving-up move",
+        LeftKind::Beyond => "beyond a fetch's walk",
+        LeftKind::NoFuel => "within it but no fuel",
+        LeftKind::NoWay => "within it but no way that day",
+    }
+}
+
+/// The sewage-farm probe over a run (the sewage-farm brief's D6 probe, report only): field work
+/// steps, those ended on a field holding a load, by whether a sewer is led onto it and whether the
+/// worker was hired, and the would-be doses at each value of
+/// [`civ_agents::population::HANDLED_SWEEP_M2_PER_H`]. Nothing is dosed. Reported, never graded;
+/// counted afresh after a load.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct HandledSeen {
+    pub steps: u64,
+    /// Indexed `[sewer led onto it][hired]`.
+    pub loaded_steps: [[u64; 2]; 2],
+    pub loaded_h: [[f64; 2]; 2],
+    /// Indexed `[sewer][hired]`, then by the sweep.
+    pub dose: [[Vec<f64>; 2]; 2],
+    /// Workers who ended such a step, by whether a sewer is led onto the field.
+    pub workers: [usize; 2],
+    pub most: Vec<f64>,
+}
+
+impl HandledSeen {
+    /// The probe of `sim` since its counters began.
+    pub fn of(sim: &Sim) -> HandledSeen {
+        let p = &sim.people().handled_probe;
+        HandledSeen {
+            steps: p.steps,
+            loaded_steps: p.loaded_steps,
+            loaded_h: p.loaded_h,
+            dose: p.dose.map(|s| s.map(|h| h.to_vec())),
+            workers: [p.workers[0].len(), p.workers[1].len()],
+            most: p.most.to_vec(),
+        }
+    }
+
+    /// In words: "1200 field work steps; on a farm (a sewer led onto it) 30 steps by its
+    /// household's own (12.0 h) and 10 hired (4.0 h), 3 workers, would-be doses at 0.1, 1, 10,
+    /// 100, 1000 m²/h: own 0.012, 0.12, 1.2, 12, 50, hired …; on other loaded fields none; most
+    /// in one step 0.004, …; nothing dosed".
+    pub fn words(&self) -> String {
+        let sweep: Vec<String> = civ_agents::population::HANDLED_SWEEP_M2_PER_H
+            .iter()
+            .map(|v| format!("{v}"))
+            .collect();
+        let doses = |d: &[f64]| d.iter().map(|x| sig(*x)).collect::<Vec<_>>().join(", ");
+        let side = |s: usize, name: &str| {
+            let n = self.loaded_steps[s];
+            if n[0] + n[1] == 0 {
+                return format!("{name}: none");
+            }
+            format!(
+                "{name}: {} steps by its household's own ({:.1} h) and {} hired ({:.1} h), {} \
+                 workers; own {}; hired {}",
+                n[0],
+                self.loaded_h[s][0],
+                n[1],
+                self.loaded_h[s][1],
+                self.workers[s],
+                doses(&self.dose[s][0]),
+                doses(&self.dose[s][1]),
+            )
+        };
+        format!(
+            "{} field work steps; would-be doses at {} m²/h; {}; {}; most in one step {}; nothing \
+             dosed",
+            self.steps,
+            sweep.join(", "),
+            side(1, "on a farm (a sewer led onto it)"),
+            side(0, "on other fields holding a load"),
+            doses(&self.most),
+        )
+    }
+}
+
+/// `x` to three significant figures, plainly: "0", "0.0123", "1.23", "123", "12300".
+fn sig(x: f64) -> String {
+    if x == 0.0 || !x.is_finite() {
+        return format!("{x}");
+    }
+    let digits = 2 - x.abs().log10().floor() as i32;
+    if digits <= 0 {
+        format!("{x:.0}")
+    } else {
+        format!("{x:.*}", digits as usize)
+    }
+}
+
 /// A world's land at the end of a run (M8c slice CX, ADR-0030 §7), by research 10-08 §1.1's
 /// quantities with their denominators: each settlement's residents against its footprint (the
 /// least rectangle about every plot of its households, streets and open ground within) and
@@ -2375,6 +2569,8 @@ fn live(sim: &mut Sim, options: DashboardOptions, saves: Option<&Path>, world: &
     world.margins = MarginsSeen::of(sim);
     world.hearths = HearthsSeen::of(sim);
     world.ovens = OvensSeen::of(sim);
+    world.vehicles_left = VehiclesLeftSeen::of(sim);
+    world.handled = HandledSeen::of(sim);
     let name = |id| {
         sim.land()
             .settlements
@@ -2444,6 +2640,8 @@ pub fn grade(worlds: &[WorldRun], years: u32) -> Vec<Row> {
         cut_off(worlds),
         hearths(worlds),
         ovens(worlds),
+        vehicles_left(worlds),
+        handled(worlds),
     ]
 }
 
@@ -2552,6 +2750,53 @@ fn ovens(worlds: &[WorldRun]) -> Row {
     let parts: Vec<String> = worlds
         .iter()
         .map(|w| format!("world {}: {}", w.seed, w.ovens.words()))
+        .collect();
+    let text = if parts.is_empty() {
+        "no world was lived".to_owned()
+    } else {
+        format!("reported, not graded: {}", parts.join("; "))
+    };
+    row.graded(Grade::Gray, text)
+}
+
+/// Boats and carts left behind, each world (the vehicle-inheritance brief's A6 counter, "measure
+/// first"). Reported, never graded.
+fn vehicles_left(worlds: &[WorldRun]) -> Row {
+    let row = Row::new(
+        "Vehicles left behind",
+        "boats and carts that did not go whole with people who live on elsewhere, at a passing \
+         to an heir far off and at a move, by why; and those nobody held taken up while the \
+         household a right would be owed to lived",
+        "reported",
+    )
+    .source("docs/briefs/deferred-mechanisms.md A6; research 04-13 §5.2, 05-06 §1.1");
+    let parts: Vec<String> = worlds
+        .iter()
+        .map(|w| format!("world {}: {}", w.seed, w.vehicles_left.words()))
+        .collect();
+    let text = if parts.is_empty() {
+        "no world was lived".to_owned()
+    } else {
+        format!("reported, not graded: {}", parts.join("; "))
+    };
+    row.graded(Grade::Gray, text)
+}
+
+/// The sewage-farm probe, each world (the sewage-farm brief's D6 probe): how often a load and a
+/// worker meet on a field, and the doses a sweep of the ground an hour's work brings to hand would
+/// give. Nothing is dosed. Reported, never graded.
+fn handled(worlds: &[WorldRun]) -> Row {
+    let row = Row::new(
+        "Field work on loaded ground",
+        "field work steps ended on a field holding a load, on a sewage farm and elsewhere, by \
+         the field's own household and hired hands, and the would-be doses at a sweep of the \
+         ground an hour's work handles",
+        "reported",
+    )
+    .source("docs/briefs/deferred-mechanisms.md D3, D6; research 12-12 §3, §6");
+    let parts: Vec<String> = worlds
+        .iter()
+        .map(|w| format!("world {}: {}", w.seed, w.handled.words()))
         .collect();
     let text = if parts.is_empty() {
         "no world was lived".to_owned()
@@ -4243,6 +4488,66 @@ mod tests {
     }
 
     #[test]
+    fn the_vehicles_left_row_reports_each_kind_and_the_would_be_rights() {
+        // The A6 counter: reported, never graded; only the kinds that came are named.
+        let mut worlds = vec![world(1, &[40]), world(2, &[40])];
+        worlds[0].vehicles_left = VehiclesLeftSeen {
+            passed_far: 1,
+            at_passing: vec![1, 0, 1, 0, 0],
+            moved_along: 3,
+            at_move: vec![0, 0, 0, 0, 1],
+            taken_up: 2,
+            taken_up_left: 1,
+            against_right: 1,
+            against_right_tied: 1,
+            by_right: 0,
+            line_ended: 0,
+            standing: 1,
+        };
+        let row = vehicles_left(&worlds);
+        assert_eq!(row.grade, Grade::Gray);
+        assert_eq!(
+            row.text,
+            "reported, not graded: world 1: at passings far off 1 went whole, 2 left (being made \
+             1, beyond a fetch's walk 1); at moves 3 went along, 1 left (within it but no way \
+             that day 1); 2 nobody held taken up, 1 of them left so: 1 while the household it \
+             would be owed to lived (1 by a household tied to it), 0 by that household itself; 0 \
+             would-be rights ended with their household, 1 standing; world 2: at passings far \
+             off 0 went whole, 0 left; at moves 0 went along, 0 left; 0 nobody held taken up, 0 \
+             of them left so: 0 while the household it would be owed to lived (0 by a household \
+             tied to it), 0 by that household itself; 0 would-be rights ended with their \
+             household, 0 standing"
+        );
+        assert_eq!(vehicles_left(&[]).text, "no world was lived");
+    }
+
+    #[test]
+    fn the_loaded_ground_row_reports_the_sweep_by_farm_and_footing() {
+        // The D6 probe: reported, never graded; three significant figures.
+        let mut worlds = vec![world(1, &[40])];
+        let five = |x: f64| (0..5).map(|i| x * 10f64.powi(i)).collect::<Vec<_>>();
+        worlds[0].handled = HandledSeen {
+            steps: 1200,
+            loaded_steps: [[0, 0], [30, 10]],
+            loaded_h: [[0.0, 0.0], [12.0, 4.0]],
+            dose: [[vec![0.0; 5], vec![0.0; 5]], [five(0.0123), five(0.00456)]],
+            workers: [0, 3],
+            most: five(0.001),
+        };
+        let row = handled(&worlds);
+        assert_eq!(row.grade, Grade::Gray);
+        assert_eq!(
+            row.text,
+            "reported, not graded: world 1: 1200 field work steps; would-be doses at 0.1, 1, 10, \
+             100, 1000 m²/h; on a farm (a sewer led onto it): 30 steps by its household's own \
+             (12.0 h) and 10 hired (4.0 h), 3 workers; own 0.0123, 0.123, 1.23, 12.3, 123; hired \
+             0.00456, 0.0456, 0.456, 4.56, 45.6; on other fields holding a load: none; most in \
+             one step 0.00100, 0.0100, 0.100, 1.00, 10.0; nothing dosed"
+        );
+        assert_eq!(handled(&[]).text, "no world was lived");
+    }
+
+    #[test]
     fn the_land_row_reports_densities_ground_paid_for_plans_and_reckoned_worth() {
         // M8c slice CX (ADR-0030 §7): reported, never graded; grey with nothing to say.
         assert_eq!(land(&[world(1, &[30])]).grade, Grade::Gray);
@@ -4611,6 +4916,8 @@ mod tests {
             "Cut off by water",
             "Hearths lit for meals",
             "Ovens and the keep",
+            "Vehicles left behind",
+            "Field work on loaded ground",
         ] {
             assert!(grey.contains(&name), "{name} grey: {grey:?}");
         }
@@ -4632,10 +4939,11 @@ mod tests {
         };
         // Only population and the accounts are graded, both worlds keep their bands and no
         // settlement's accounts failed: a pass, but no grey row counts as one (the Cut off by
-        // water, Hearths lit for meals and Ovens and the keep rows, reported and never graded,
-        // the twenty-second to the twenty-fourth).
+        // water, Hearths lit for meals, Ovens and the keep, Vehicles left behind and Field work
+        // on loaded ground rows, reported and never graded, the twenty-second to the
+        // twenty-sixth).
         assert!(dashboard.passed());
-        assert_eq!(dashboard.summary(), "2 passed, 24 not yet applicable");
+        assert_eq!(dashboard.summary(), "2 passed, 26 not yet applicable");
     }
 
     #[test]

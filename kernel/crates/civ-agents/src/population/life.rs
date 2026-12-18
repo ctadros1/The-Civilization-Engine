@@ -944,6 +944,7 @@ impl Population {
             self.flows_gone.absorb(&gone.flows);
         }
         self.hand_over_land(ctx, household, None, false);
+        self.vehicles_left_follow(household, None);
         // Ground it leaves may be taken up, or given out again (ADR-0007 §2).
         if let Some(s) = settlement {
             self.review_land(ctx, s);
@@ -1244,6 +1245,7 @@ impl Population {
         self.sort_members(to);
         self.hand_over_land(ctx, from, Some(to), fields);
         self.vehicles_pass(ctx, (from, to), near, door);
+        self.vehicles_left_follow(from, Some(to));
         self.lines_pass(ctx, (from, to), near);
         if near {
             self.works_pass(ctx, (from, to));
@@ -1438,6 +1440,7 @@ impl Population {
                 self.hand_over_land(ctx, household, None, false);
                 // Whose what it leaves in its name had been: the last of it.
                 self.note_gone(ctx, household, Some(last));
+                self.vehicles_left_follow(household, None);
             }
         }
         if let Some(s) = settlement {

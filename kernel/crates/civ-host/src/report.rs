@@ -137,6 +137,19 @@ pub fn run(
             "  ovens and the keep ({tally}): {}",
             crate::dashboard::OvensSeen::of(&sim).words()
         )?;
+        // Boats and carts left behind, and the sewage-farm probe, since the run began or the
+        // save was loaded (the deferred-mechanisms brief's A6 counter and D6 probe): reported,
+        // read by no decision.
+        writeln!(
+            out,
+            "  vehicles left ({tally}): {}",
+            crate::dashboard::VehiclesLeftSeen::of(&sim).words()
+        )?;
+        writeln!(
+            out,
+            "  field work on loaded ground ({tally}): {}",
+            crate::dashboard::HandledSeen::of(&sim).words()
+        )?;
         flows_before = flows;
         let moved = sim.people().transfers.clone();
         report_moved(&sim, &moved_before, &moved, out)?;
@@ -1272,11 +1285,17 @@ mod tests {
         assert!(was.len() > 5, "year 2 is reported: {unbroken}");
         assert_eq!(was.len(), now.len(), "{was:#?}\n{now:#?}");
         for (w, n) in was.iter().zip(&now) {
-            // The giving-up and oven counters are never saved: the continued run's count from
-            // the load, and say so. Every other line is the unbroken run's.
-            let never_saved = ["giving up", "ovens and the keep"]
-                .into_iter()
-                .find(|k| w.starts_with(&format!("  {k} (run so far): ")));
+            // The giving-up, oven, vehicles-left and loaded-ground counters are never saved: the
+            // continued run's count from the load, and say so. Every other line is the unbroken
+            // run's.
+            let never_saved = [
+                "giving up",
+                "ovens and the keep",
+                "vehicles left",
+                "field work on loaded ground",
+            ]
+            .into_iter()
+            .find(|k| w.starts_with(&format!("  {k} (run so far): ")));
             match never_saved {
                 Some(k) => assert!(
                     n.starts_with(&format!("  {k} (since the save was loaded): ")),

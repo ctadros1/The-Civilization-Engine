@@ -975,6 +975,12 @@ impl Population {
                 // Water the household uses in a day, by the trip a member would make for it.
                 if let Some((h, mut cand)) = water_cand {
                     let who = self.people.get(h).map(|p| p.id);
+                    // The fetcher's day was priced when it was lived (each block at its
+                    // activity's level, ADR-0032 §2); the trips' steps, lived through as a
+                    // Detailed step is, leave the idle level a step's end sets, which would burn
+                    // the whole day at it. The day's level is put back after them (plan §9, the
+                    // probe of Gate C's food row).
+                    let day_rate = self.people.get(h).map(|p| p.burn_kcal_min);
                     for _ in 0..MAX_WATER_TRIPS {
                         let short = self.household(id).map_or(0.0, |x| {
                             let day =
@@ -1003,6 +1009,9 @@ impl Population {
                             }
                         }
                         self.enact(ctx, h, &cand, None, &hh, None, false);
+                    }
+                    if let (Some(rate), Some(p)) = (day_rate, self.people.get_mut(h)) {
+                        p.burn_kcal_min = rate;
                     }
                 }
             }

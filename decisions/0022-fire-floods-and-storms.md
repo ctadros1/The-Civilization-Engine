@@ -406,3 +406,30 @@ This is expensive to reverse because it adds:
 - Fields can waterlog or slopes are farmed (drains, terraces).
 - Earthquakes arrive (M8): masonry's vulnerability is their cost (03-07 §2.2 A).
 - Firebrands need a route of their own, or vegetation burns (wildfire).
+
+## Amendment (2026-12-18): a household builds above the water it remembers
+
+Decided by Claude under the owner's standing authority (plan §9, "A household builds above the
+water it remembers"; plan §8 37, fourteenth item). §8's memory was saved and read by nothing; a
+home's site weighed no water. Now the water a household remembers steers where it builds:
+
+- **What it remembers.** The water its losses show (§8's memory as `levees.memory_years` keeps
+  it, the record the bank in §11 is laid out from): each loss's ground's height above drainage
+  and the water's depth over it give a stage on the reach that ground drains to; the household
+  keeps the highest on each reach. `FloodMemory` (one deepest water at home, one day shared with
+  the fields, never forgotten) is not read: it does not follow a household whose home has moved,
+  and a loss keeps its own place and day.
+- **Where it builds.** A building stands under that water when its middle's ground drains to a
+  remembered reach and lies lower than the stage (a building is wetted at its middle). Of the
+  plots a household's search finds (ADR-0010 §2's level ground first, ADR-0030 §1's anchors and
+  shapes weighed in hours), one above the water is taken before one under it, whatever either
+  costs; a first home seeks farther (ADR-0030's first-home reach) when all it finds near is under.
+  Ground under the water is still built on when no clear ground the search reaches is above it:
+  exposure enters the choice beside the rest and is not forbidden (research 10-01 §3, §4: "agents
+  should sometimes choose sites that later prove costly"; 03-07 §5.4: a decaying risk memory,
+  10 to 30 years, here the losses' 10).
+- **No new coefficient, no save change.** Losses are saved already; the stage is read from the
+  world's floodplain heights. A household that remembers no loss sites as before.
+- **Not built:** food kept off a wet floor (raising stores within a home); a polity's public
+  building weighing its people's remembered water; ground raised by banks or fill counted in the
+  stage; whether `FloodMemory` should be dropped or made to follow the home.

@@ -2511,6 +2511,15 @@ and M6a gives rivers a daily flow.
     - Goods spoiled on wet floors, walls and posts wetted, standing crops lost after days
       under water, crossings checked for scour.
     - Households leave wet homes. Flood memory per household.
+      *A household builds above the water it remembers (2026-12-18, §9; ADR-0022's amendment of
+      2026-12-18; §8 37's fourteenth):* the stage each remembered loss shows (its ground's height
+      above drainage and the water's depth, per reach, kept for `levees.memory_years`) steers a
+      home's, store's or workshop's site: a plot above it is taken before one under it, a first
+      home seeks farther when all near is under, and ground under it is still built on when none
+      above is reached. No new coefficient, no save change. **Not yet:** food kept off a wet
+      floor; a polity's public building weighing its people's water; ground raised by banks or
+      fill counted in the stage; `FloodMemory` read, dropped or made to follow a moved home; a
+      dashboard pair on the flood worlds.
     - The storm gains a direction, and its uplift tears coverings.
     - High-water and storm-damage incidents with flood and storm episodes.
     - The flood and storm tools, flood water on the map as a raster of depth by day, and the
@@ -16272,6 +16281,9 @@ and M6a gives rivers a daily flow.
         first (a remembered depth weighed at a new home's or a rebuild's site, as fire caution
         weighs coverings; food off a wet floor considered), then a scene. Within the standing
         authority as an amendment of an accepted ADR. Source: 36's twenty-fourth.
+        **Built (2026-12-18; `claude/flood-siting`; §9 "A household builds above the water it
+        remembers"):** from the remembered losses, not `FloodMemory`; the dashboard pair and food
+        off a wet floor are left (§7 BF's "Not yet").
     15. *ADR-0029's bottleneck condition for crossings and carts* (probe; small to medium; local):
         held at under 1.1 % of an Accelerated day in every measured world, but none had a crossing
         in use or a cart haul; a world that has both, measured with the seventh's split. Source:
@@ -18693,3 +18705,11 @@ One line each. Don't re-litigate without a reason written next to the entry.
   9. **Both also as grey dashboard rows.** *Reason:* A6 and D6 are to be read on the dashboard's five worlds over fifty years; a row carries them there with nothing graded.
   10. **A run setting, `handled_probe.off`, never saved,** switches the probe off. *Reason:* the scene shows the probe changes nothing by living the same world with it on and off.
   **Read:** seeds 1 to 3, ten years each, locally: every count 0, as one settlement with no sewer and no disease passing by water can show nothing (§7). **To read:** the five dashboard worlds over fifty years and the kept saves of 47607406345.
+- **A household builds above the water it remembers (2026-12-18; backlog D; §8 37's fourteenth, from 36's twenty-fourth; ADR-0022 §8, amended 2026-12-18; research 03-07 §5.4, 10-01 §3 and §4):** Decided by Claude under standing owner authority (2026-12-18). **Before:** ADR-0022 §8's flood memory was saved and read by nothing, and a building's site weighed no water (Sedgefield's household 803 lived forty years 0.06 m above its river). **Built, with a one-line reason per choice:**
+  1. **The water remembered is the losses' stage, not `FloodMemory`:** each remembered loss's ground's height above drainage plus the water's depth over it, the highest per reach its ground drains to. *Reason:* a loss keeps its own place and day and is forgotten after `levees.memory_years`, as the bank is laid out from; `FloodMemory` keeps one home depth that does not follow a moved home and one day shared with the fields.
+  2. **A building is under it when its middle's ground drains to a remembered reach and lies below the stage.** *Reason:* a building is wetted at its middle's cell, and the day's depth is the reach's stage less that cell's height above drainage.
+  3. **Above before under, whatever either costs,** in the search about a point (before levelling), across a home's anchors (before the hours a year) and across its shapes (before their hours). *Reason:* no source gives what a remembered flood is worth in hours, so it is ordered first rather than priced, and no coefficient is added.
+  4. **Under it is still built on when nothing above is reached,** and a first home seeks to its farther reach when all it finds near is under. *Reason:* 10-01 §4 asks that agents sometimes take sites that prove costly and that hazard not forbid growth; the farther first-home reach is ADR-0030's own.
+  5. **Homes, stores and workshops alike; a polity's public building not.** *Reason:* all three are sited by the household's one search, and a public building's site belongs to its law, which reads no household's memory.
+  6. **No save change, no new coefficient:** losses are saved, the heights are the world's, the memory span is `levees.memory_years` (10 years, inside 03-07 §5.4's provisional 10 to 30). *Reason:* the brief's constraint; the schema is claimed elsewhere.
+  **Tests (each fails before, passes after):** `scenes::levees::a_household_builds_its_home_above_the_water_it_remembers` (on `be97d83d` it sited at the same point, 4.04 m above drainage, under the 4.54 m remembered; now off it, and still sited with water over all the ground, and where it was once nothing is remembered); `scenes::homes::a_household_seeks_ground_above_the_water_it_remembers_before_level_ground` (the search's order; `home_site_above` is new, so before it does not build). **Checks:** fmt; clippy (all targets, `-D warnings`); civ-agents 353 and civ-sim 36 lib tests; scenes `homes::` 22, `levees::` 8, `tips::` 19, `roundtrip::` 115, `giving_up::` 94, `public_buildings::` 6, `rules::` 4, each alone under simcheck. **Digests** against `be97d83d` (release `bench_village`, `--people 500 --days 90` and `--seed 1 --people 60 --groups 10 --size 2048 --known --max --days 40`): every section the same but `meta`, which holds the world's creation time: no site chosen in either window changed. **Not yet:** food kept off a wet floor; a public building weighing its people's water; banks' and fill's raised ground in the stage; `FloodMemory` read, dropped or made to follow the home; a dashboard pair on the flood worlds (how often households remember losses and move up).

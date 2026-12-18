@@ -4156,6 +4156,11 @@ impl Population {
         };
         let goods = &catalog.goods;
         let reach = self.homes.get(&field_key).map(|f| &f.reach);
+        // The water its people remember where floods cost them, which it builds above where it
+        // can (ADR-0022 §8, amended 2026-12-18).
+        let stages = siting::remembered_stages(ctx.land, hh);
+        let under =
+            |spec: &BuildingSpec| siting::under_remembered(ctx.land, ctx.map, &stages, spec);
         // All a search for ground reads of the rules, plans and buildings below, and its key,
         // worked out when a search is first made, and then once (an exact cut, ADR-0028 §1; plan
         // §8 36, eighteenth): most calls, from a household with a home that would build nothing
@@ -4240,6 +4245,12 @@ impl Population {
                     m.word(u64::from(ctx.nav.barrier_revision()));
                     m.word(ctx.nav.travel_revision());
                     m.point(hearth);
+                    // The water it remembers, which it builds above where it can.
+                    m.word(stages.len() as u64);
+                    for &(r, s) in &stages {
+                        m.word(u64::from(r));
+                        m.word(u64::from(s.to_bits()));
+                    }
                     let rules::Kept {
                         roof_within,
                         walls,
@@ -4520,9 +4531,9 @@ impl Population {
                         .then_some(drop)
                     }
                 };
-                let spec = build::home_site(
+                let spec = build::home_site_above(
                     ctx.land, ctx.map, ctx.nav, program, &design_at, from, hearth, max_m,
-                    &levelling,
+                    &levelling, &under,
                 )?;
                 let stages = build::stage_needs(&spec, program)?;
                 // The levelling it needs, hours: a slope's cut, half the plot to a quarter of its
@@ -4581,15 +4592,22 @@ impl Population {
             let anchors = siting::site_anchors(hh.home, places());
             let mut found: Vec<(f64, NewHome)> = Vec::new();
             for (i, &from) in anchors.iter().enumerate() {
-                let Some((home, level_h)) =
-                    site_kept(choice, hearth, None, from, HOME_SHIFT_M, obey).or_else(|| {
-                        (first && i == 0)
-                            .then(|| {
-                                site_kept(choice, hearth, None, from, FIRST_HOME_SHIFT_M, obey)
-                            })
-                            .flatten()
-                    })
-                else {
+                // Farther afield for a first home when nothing near is clear, or nothing near is
+                // above the water its people remember (ADR-0022 §8, amended 2026-12-18): what is
+                // found farther is taken if it is above it.
+                let near = site_kept(choice, hearth, None, from, HOME_SHIFT_M, obey);
+                let wet_near = near.as_ref().is_some_and(|(h, _)| under(&h.spec));
+                let far = || {
+                    (first && i == 0)
+                        .then(|| site_kept(choice, hearth, None, from, FIRST_HOME_SHIFT_M, obey))
+                        .flatten()
+                };
+                let found_here = match near {
+                    None => far(),
+                    Some(n) if wet_near => far().filter(|(h, _)| !under(&h.spec)).or(Some(n)),
+                    n => n,
+                };
+                let Some((home, level_h)) = found_here else {
                     continue;
                 };
                 let at = build::centre_m(&home.spec);
@@ -4668,11 +4686,17 @@ impl Population {
                     }
                 }
             }
-            // The cheapest, the first found among equals.
+            // The cheapest, the first found among equals; above the water its people remember
+            // before under it, whatever it costs (ADR-0022 §8, amended 2026-12-18).
             let best = found
                 .iter()
                 .enumerate()
-                .min_by(|a, b| a.1.0.total_cmp(&b.1.0).then(a.0.cmp(&b.0)))
+                .min_by(|a, b| {
+                    under(&a.1.1.spec)
+                        .cmp(&under(&b.1.1.spec))
+                        .then(a.1.0.total_cmp(&b.1.0))
+                        .then(a.0.cmp(&b.0))
+                })
                 .map(|(i, _)| i)?;
             let hours = found[best].0;
             let next = found
@@ -4733,7 +4757,9 @@ impl Population {
             // A plot keeping the rules and plans its builders keep, if any it seeks keeps them,
             // whatever its shape; only if none does, one as it would lay it without them (a plot
             // breaking them is never weighed against one keeping them).
-            let mut best: Option<(f64, NewHome)> = None;
+            // Above the water its people remember before under it, whatever the shape
+            // (ADR-0022 §8, amended 2026-12-18).
+            let mut best: Option<((bool, f64), NewHome)> = None;
             for obey in [true, false] {
                 if !obey
                     && (best.is_some() || !(site_inputs().0.any() || !site_inputs().3.is_empty()))
@@ -4746,8 +4772,12 @@ impl Population {
                     };
                     let ground_h = home.receipt.map_or(0.0, |r| f64::from(r.hours));
                     let total = shape_h(shape) + ground_h - rent_h(shape) + climb_h(shape);
-                    if best.as_ref().is_none_or(|(b, _)| total < *b) {
-                        best = Some((total, home));
+                    let wet = under(&home.spec);
+                    if best
+                        .as_ref()
+                        .is_none_or(|&((w, b), _)| (w && !wet) || (w == wet && total < b))
+                    {
+                        best = Some(((wet, total), home));
                     }
                 }
             }

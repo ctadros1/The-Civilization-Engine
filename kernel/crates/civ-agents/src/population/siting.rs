@@ -63,6 +63,53 @@ impl Population {
     }
 }
 
+/// The water household `hh` remembers standing where a flood cost it (ADR-0022 §8, amended
+/// 2026-12-18): for each reach's floodplain it drains to, the highest stage a remembered loss
+/// shows, metres above that reach's drainage (the loss's ground's height above drainage and the
+/// water's depth over it, as a bank is laid out to: [`Population::flood_places`]), in the order
+/// first remembered. Losses are kept for `levees.memory_years` and then forgotten, so this is
+/// what the household's people still remember. Empty for a household that remembers none.
+pub(super) fn remembered_stages(land: &civ_land::Land, hh: &Household) -> Vec<(u32, f32)> {
+    let fp = &land.floodplain;
+    let mut out: Vec<(u32, f32)> = Vec::new();
+    for l in &hh.flood_losses {
+        let c = l.cell as usize;
+        let (Some(&hand), Some(&reach)) = (fp.cell_hand.get(c), fp.cell_reach.get(c)) else {
+            continue;
+        };
+        if reach == u32::MAX {
+            continue;
+        }
+        let stage = hand + f32::from(l.depth_cm) / 100.0;
+        match out.iter_mut().find(|s| s.0 == reach) {
+            Some(s) => s.1 = s.1.max(stage),
+            None => out.push((reach, stage)),
+        }
+    }
+    out
+}
+
+/// Whether a building `spec` would stand where water as high as `stages` remember
+/// ([`remembered_stages`]) would stand over its floor: its middle's ground, drained to a reach
+/// whose remembered stage is above that ground's height above drainage (a building is wetted
+/// at its middle: `civ_land::Land`'s flood exposure).
+pub(super) fn under_remembered(
+    land: &civ_land::Land,
+    map: &civ_world::WorldMap,
+    stages: &[(u32, f32)],
+    spec: &BuildingSpec,
+) -> bool {
+    if stages.is_empty() {
+        return false;
+    }
+    let c = cell_of(map, build::centre_m(spec));
+    let fp = &land.floodplain;
+    let (Some(&hand), Some(&reach)) = (fp.cell_hand.get(c), fp.cell_reach.get(c)) else {
+        return false;
+    };
+    stages.iter().any(|&(r, s)| r == reach && hand < s)
+}
+
 /// The points a home's plot is sought about, `home` first: then the point whose walks to
 /// `places` (centre, trips a year) sum least, and halfway from there to each of the
 /// [`SITE_TOWARD`] places gone to most (the first among equals); none within [`ANCHOR_APART_M`]

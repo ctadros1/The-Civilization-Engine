@@ -293,8 +293,14 @@ impl Population {
             return out;
         };
         let least = super::market::MIN_OFFER_KG;
+        // Which goods are salvage, from one pass over the catalogue rather than one a good (an
+        // exact cut, ADR-0028 §1: the same answers, and the same goods in the same order).
+        let salvage = make::salvage_goods(goods);
         let asked: Vec<(usize, f64, f64)> = (0..goods.len())
-            .filter(|&g| make::is_salvage(goods, g))
+            .filter(|&g| {
+                debug_assert_eq!(salvage[g], make::is_salvage(goods, g));
+                salvage[g]
+            })
             .filter_map(|g| {
                 let units = market.unmet.get(g).copied().unwrap_or(0.0);
                 let worth = market.unmet_worth(g)?;

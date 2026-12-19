@@ -173,31 +173,32 @@ fn run_words(run: &Run) -> String {
     }
 }
 
-/// Who of `owner` has a vehicle standing at cell `at` out now: someone of the household whose step
-/// in progress is a paddle (a boat) or a haul (a cart) begun from that cell. A wagon is pushed
-/// within a session's digging, never out on a step of its own.
-fn out_with(sim: &Sim, owner: PermanentId, at: u32, mode: Mode) -> Option<PermanentId> {
-    if mode == Mode::Wagon {
-        return None;
-    }
-    let boat = mode == Mode::Boat;
-    let map = &sim.map;
-    let household = sim.people.household(owner)?;
-    household.members.iter().copied().find(|&m| {
-        sim.people.person(m).is_some_and(|p| {
-            let going = match p.act.steps.get(usize::from(p.act.step)) {
-                Some(Step::Paddle { .. }) => boat,
-                Some(Step::Haul { .. }) => !boat,
-                _ => false,
-            };
-            going
-                && p.trip.as_ref().is_some_and(|t| {
-                    t.points
-                        .first()
-                        .is_some_and(|&q| civ_agents::population::cell_of(map, q) as u32 == at)
+/// Who of `owner` has a vehicle standing at cell `at` out now: for a boat, the member who holds
+/// it (the ferry brief §7.3: from the choice of a plan that uses it until it is drawn up where
+/// the plan leaves it); for a cart, someone of the household whose step in progress is a haul
+/// begun from that cell. A wagon is pushed within a session's digging, never out on a step of its
+/// own.
+fn out_with(sim: &Sim, v: &Boat, mode: Mode) -> Option<PermanentId> {
+    match mode {
+        Mode::Wagon => None,
+        Mode::Boat => sim.land.boats.hold(v.id).map(|h| h.holder),
+        _ => {
+            let map = &sim.map;
+            let household = sim.people.household(v.owner)?;
+            household.members.iter().copied().find(|&m| {
+                sim.people.person(m).is_some_and(|p| {
+                    matches!(
+                        p.act.steps.get(usize::from(p.act.step)),
+                        Some(Step::Haul { .. })
+                    ) && p.trip.as_ref().is_some_and(|t| {
+                        t.points.first().is_some_and(|&q| {
+                            civ_agents::population::cell_of(map, q) as u32 == v.at
+                        })
+                    })
                 })
-        })
-    })
+            })
+        }
+    }
 }
 
 /// The goods aboard vehicle `id`, kg: what its consignments in transit hold.
@@ -234,7 +235,7 @@ pub fn vehicles_rev(sim: &Sim) -> u64 {
             mix(v.id.get());
             mix(u64::from(v.at));
             mix(u64::from(v.work_h.to_bits()));
-            mix(out_with(sim, v.owner, v.at, mode).map_or(0, PermanentId::get));
+            mix(out_with(sim, v, mode).map_or(0, PermanentId::get));
         }
     }
     // A run moves its train along the line as the clock goes (wire 1.101).
@@ -295,7 +296,20 @@ fn words(
         return text;
     }
     if let Some(p) = out.and_then(|p| sim.people.person(p)) {
-        text.push_str(&format!("; out with {}", p.given));
+        // Drawn up across the river while its holder is over there (the ferry brief §7.7.5).
+        let across = sim
+            .land
+            .boats
+            .hold(v.id)
+            .is_some_and(|h| h.back != v.at && !p.trip.as_ref().is_some_and(|t| t.afloat));
+        if across {
+            text.push_str(&format!(
+                "; drawn up across the river, out with {}",
+                p.given
+            ));
+        } else {
+            text.push_str(&format!("; out with {}", p.given));
+        }
         if load >= 0.5 {
             text.push_str(&format!(", {load:.0} kg aboard"));
         }
@@ -340,7 +354,7 @@ pub fn vehicles_response(sim: &Sim) -> Vec<u8> {
                 .map_or_else(|| "Vehicle".to_owned(), |d| d.name.clone());
             let owner = eldest_name(sim, v.owner)
                 .map_or_else(|| "a household".to_owned(), |n| format!("{n}'s household"));
-            let out = out_with(sim, v.owner, v.at, mode);
+            let out = out_with(sim, v, mode);
             let load = load_kg(sim, v.id);
             let run = on_run(sim, v.id);
             let placed = run.and_then(|(r, k)| run_place(sim, r, k));

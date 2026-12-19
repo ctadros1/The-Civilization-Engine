@@ -3395,6 +3395,7 @@ impl Population {
         ctx: &Ctx,
         hh: &Household,
         reach: Option<&TravelField>,
+        me: Option<PermanentId>,
     ) -> Option<TradeOption> {
         let e = self.reports.errands.get(&hh.id)?;
         let reach = reach?;
@@ -3408,13 +3409,18 @@ impl Population {
         }
         let at = self.seller_home(e.seller, e.firm, e.market)?;
         // By boat (M8b slice CO): only while the boat is still drawn up where it was planned
-        // from; its travel as planned, half of it each way.
+        // from, and no other member holds it (the ferry brief §7.5); its travel as planned, half
+        // of it each way.
         let (walk_min, by_boat) = match e.by_boat {
             Some(b) => {
-                ctx.land
-                    .boats
-                    .made_of(hh.id)
-                    .find(|x| x.id == b.boat && x.at == b.from)?;
+                let boats = &ctx.land.boats;
+                boats.list.iter().find(|x| {
+                    x.owner == hh.id
+                        && x.made()
+                        && x.id == b.boat
+                        && x.at == b.from
+                        && !boats.held_by_another(x.id, me)
+                })?;
                 let rivers = &ctx.land.rivers;
                 let legs = crate::decide::BoatLegs {
                     from: b.from,

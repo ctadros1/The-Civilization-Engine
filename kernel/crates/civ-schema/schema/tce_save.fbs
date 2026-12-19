@@ -304,7 +304,9 @@ table Settlements {
 enum TargetKind : ubyte { None = 0, Home = 1, Hearth = 2, Patch = 3, Water = 4, Field = 5, NewField = 6, Household = 7, Building = 8, NewBuilding = 9, Firm = 10, NewFirm = 11, Technique = 12, Deposit = 13, Crossing = 14, Well = 15, Douse = 16, Bank = 17, Ditch = 18, Enclosure = 19, Boat = 20, Way = 21, Mill = 22 }
 
 // Schema 185 (M10b slice DX, fourth part): Ride, a ride on a line's train to its end at `cell`.
-enum StepKind : ubyte { Walk = 0, Work = 1, Deposit = 2, Wait = 3, Paddle = 4, Handle = 5, Haul = 6, Ride = 7 }
+// Schema 231 (the ferry brief §7.8): Cross, a crossing in the household's boat to the far bank
+// in `cell`.
+enum StepKind : ubyte { Walk = 0, Work = 1, Deposit = 2, Wait = 3, Paddle = 4, Handle = 5, Haul = 6, Ride = 7, Cross = 8 }
 
 table Step {
   kind: StepKind (id: 0);
@@ -428,6 +430,11 @@ table Person {
   // wait before weighing taking again (minutes).
   guarded: ulong (id: 37);
   guarded_at: long (id: 38);
+  // Since when they have stood across the water from home with no way home (minutes; 0 none),
+  // and why, as found first: 0 the water, 1 a bank flooded, 2 night, 3 the boat gone (schema 231;
+  // the ferry brief §7.7).
+  across_since: long (id: 39);
+  across_cause: ubyte (id: 40);
 }
 
 // Schema 13: what a person knows of one technique, by index into People.techniques. `known`:
@@ -4312,6 +4319,11 @@ table BoatSave {
   saves_h_year: float (id: 8);
   crew_day: long (id: 9);
   crew: ubyte (id: 10);
+  // Schema 231 (the ferry brief §7.5, §7.8): who holds it (0 free), the minute they took it, and
+  // the bank cell their plan draws it up at last. Only boats are held; carts and wagons keep 0.
+  holder: ulong (id: 11);
+  held_at: long (id: 12);
+  back: uint (id: 13);
 }
 
 table BoatsSave {
@@ -4709,6 +4721,15 @@ table TravelYearSave {
   waits_minutes: double (id: 5);
   days: [uint] (id: 6);
   minutes: [double] (id: 7);
+  // Schema 231 (the ferry brief §7.8, §7.12): crossings made in households' own boats, minutes
+  // residents spent stranded across, crossings found closed on a holder across, options across
+  // left out for a boat another held, and crossings not begun for want of the boat or an open
+  // way. A year saved before has none.
+  crossings: uint (id: 8);
+  across_minutes: double (id: 9);
+  closed_on_holder: uint (id: 10);
+  held_dropped: uint (id: 11);
+  no_boat: uint (id: 12);
 }
 
 // Someone's minutes of travel so far today.

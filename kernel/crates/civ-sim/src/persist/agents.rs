@@ -134,8 +134,8 @@ use super::{
     SCHEMA_V202, SCHEMA_V203, SCHEMA_V204, SCHEMA_V205, SCHEMA_V206, SCHEMA_V207, SCHEMA_V208,
     SCHEMA_V209, SCHEMA_V210, SCHEMA_V211, SCHEMA_V212, SCHEMA_V213, SCHEMA_V214, SCHEMA_V215,
     SCHEMA_V216, SCHEMA_V217, SCHEMA_V218, SCHEMA_V219, SCHEMA_V220, SCHEMA_V221, SCHEMA_V222,
-    SCHEMA_V225, SCHEMA_V226, SCHEMA_V227, SCHEMA_V228, SCHEMA_V229, finish, section, section_root,
-    single_chunk, unreadable,
+    SCHEMA_V225, SCHEMA_V226, SCHEMA_V227, SCHEMA_V228, SCHEMA_V229, SCHEMA_V230, finish, section,
+    section_root, single_chunk, unreadable,
 };
 use crate::{Rules, Sim, SimEvent};
 
@@ -742,6 +742,8 @@ enum Schema {
     /// An impression of a place held in two slots, seen and told, each with the hosts' spare and
     /// homes (the destination-crowding calculation §3.2, §5: the `places` section).
     V230,
+    /// Holds on boats (the ferry brief §7.5, §7.8: `BoatSave.holder`, `held_at`, `back`).
+    V231,
 }
 
 /// Decodes and checks the people-and-land sections of a save of schema version `version` (2 or
@@ -956,7 +958,8 @@ pub(super) fn decode<R: Read + Seek>(
         // (228) are kept in `meta`; their people and land are as a 226 save's.
         SCHEMA_V226 | SCHEMA_V227 | SCHEMA_V228 => Schema::V226,
         SCHEMA_V229 => Schema::V229,
-        SAVE_SCHEMA_VERSION => Schema::V230,
+        SCHEMA_V230 => Schema::V230,
+        SAVE_SCHEMA_VERSION => Schema::V231,
         other => {
             return Err(LoadError::Incompatible(format!(
                 "world schema version {other} has no people-and-land decoder"
@@ -1491,7 +1494,54 @@ pub(super) fn decode<R: Read + Seek>(
         None => people.derive_standing(now, &rules.people),
     }
 
+    // Holds on boats (schema 231, the ferry brief §7.8): an older save gains those its people's
+    // plans imply (question 9); a newer one's must be its holder's, living, of the boat's
+    // household, at a minute not yet come, to be drawn up at a bank.
+    if schema < Schema::V231 {
+        people.migrate_boat_holds(map, &mut land);
+    }
+    if let Some(p) = people.crossing_problems(map, &land).into_iter().next() {
+        return Err(LoadError::Malformed(p));
+    }
+    for (boat, hold) in land.boats.holds() {
+        let owner = land
+            .boats
+            .list
+            .iter()
+            .find(|b| b.id == boat)
+            .map(|b| b.owner);
+        let member = people
+            .person(hold.holder)
+            .is_some_and(|p| Some(p.household) == owner);
+        if !member {
+            return Err(LoadError::Malformed(format!(
+                "boat {boat} is held by {}, who is not a living member of its household",
+                hold.holder
+            )));
+        }
+        if hold.held_at > now.minutes() {
+            return Err(LoadError::Malformed(format!(
+                "boat {boat} was held after the save was made"
+            )));
+        }
+        if land.rivers.banks().binary_search(&hold.back).is_err() {
+            return Err(LoadError::Malformed(format!(
+                "boat {boat} is to be drawn up at cell {}, which is no bank",
+                hold.back
+            )));
+        }
+    }
+    // A stay across the water begun after the save was made is refused (the ferry brief §7.8).
+    for (_, p) in people.people.iter() {
+        if p.across.is_some_and(|(since, _)| since > now) {
+            return Err(LoadError::Malformed(format!(
+                "{} has been across the water since after the save was made",
+                p.id
+            )));
+        }
+    }
     let mut problems = land.problems(map, rules.land.habitats.len(), next_id);
+    problems.extend(land.boats.problems());
     problems.extend(land.wear.problems());
     problems.extend(people.problems(next_id, rules.catalog.activities.len()));
     for (h, list) in &people.known_places.known {
@@ -5575,6 +5625,7 @@ fn encode_person<'a>(fbb: &mut FlatBufferBuilder<'a>, p: &Person) -> WIPOffset<s
                 Step::Deposit => (save::StepKind::Deposit, none, 0, 0, false),
                 Step::Wait { minutes } => (save::StepKind::Wait, none, minutes, 0, false),
                 Step::Paddle { to } => (save::StepKind::Paddle, none, 0, to, false),
+                Step::Cross { to } => (save::StepKind::Cross, none, 0, to, false),
                 Step::Haul { to } => (save::StepKind::Haul, to, 0, 0, false),
                 Step::Ride { to } => (save::StepKind::Ride, none, 0, to, false),
                 Step::Handle { minutes, unload } => {
@@ -5728,6 +5779,8 @@ fn encode_person<'a>(fbb: &mut FlatBufferBuilder<'a>, p: &Person) -> WIPOffset<s
             risk_seen: p.risk_seen,
             guarded: raw(p.guarded.map(|(h, _)| h)),
             guarded_at: p.guarded.map_or(0, |(_, at)| at.minutes()),
+            across_since: p.across.map_or(0, |(since, _)| since.minutes()),
+            across_cause: p.across.map_or(0, |(_, cause)| cause.code()),
         },
     )
 }
@@ -5794,6 +5847,7 @@ fn decode_people(
                     minutes: s.minutes(),
                 },
                 save::StepKind::Paddle => Step::Paddle { to: s.cell() },
+                save::StepKind::Cross => Step::Cross { to: s.cell() },
                 save::StepKind::Haul => Step::Haul { to: xy(s.to()) },
                 save::StepKind::Ride => Step::Ride { to: s.cell() },
                 save::StepKind::Handle => Step::Handle {
@@ -6026,6 +6080,19 @@ fn decode_people(
                 -1.0
             },
             guarded: id(p.guarded()).map(|h| (h, time(p.guarded_at()))),
+            across: match p.across_since() {
+                0 => None,
+                since => Some((
+                    time(since),
+                    civ_agents::AcrossCause::from_code(p.across_cause()).ok_or_else(|| {
+                        LoadError::Malformed(format!(
+                            "person {} is across for a cause of code {}",
+                            p.id(),
+                            p.across_cause()
+                        ))
+                    })?,
+                )),
+            },
         });
     }
     Ok((
@@ -6277,7 +6344,8 @@ fn carried(
         | Schema::V225
         | Schema::V226
         | Schema::V229
-        | Schema::V230 => {
+        | Schema::V230
+        | Schema::V231 => {
             match p.carry_good() {
                 -1 => (None, 0.0),
                 i => match usize::try_from(i).ok().and_then(|i| goods.get(i)) {
@@ -6688,7 +6756,8 @@ fn decode_households(
             | Schema::V225
             | Schema::V226
             | Schema::V229
-            | Schema::V230 => {
+            | Schema::V230
+            | Schema::V231 => {
                 let saved: Vec<f64> = h.stores().map(|v| v.iter().collect()).unwrap_or_default();
                 if saved.len() != goods.len() {
                     return Err(LoadError::Malformed(format!(
@@ -13674,6 +13743,11 @@ fn encode_traffic(
                     waits_minutes: y.waits.minutes,
                     days: Some(days),
                     minutes: Some(minutes),
+                    crossings: y.ferry.crossings,
+                    across_minutes: y.ferry.across_minutes,
+                    closed_on_holder: y.ferry.closed_on_holder,
+                    held_dropped: y.ferry.held_dropped,
+                    no_boat: y.ferry.no_boat,
                 },
             )
         })
@@ -13846,6 +13920,20 @@ fn decode_traffic(
             trips: y.waits_trips(),
             minutes: y.waits_minutes(),
         };
+        year.ferry = civ_agents::travel::FerryYear {
+            crossings: y.crossings(),
+            across_minutes: y.across_minutes(),
+            closed_on_holder: y.closed_on_holder(),
+            held_dropped: y.held_dropped(),
+            no_boat: y.no_boat(),
+        };
+        if !(year.ferry.across_minutes.is_finite() && year.ferry.across_minutes >= 0.0) {
+            return Err(LoadError::Malformed(format!(
+                "settlement {settlement}'s year {} of travel spent {} minutes across",
+                y.year(),
+                year.ferry.across_minutes
+            )));
+        }
         travel.years.insert((y.year(), settlement), year);
     }
     for d in root.travel_today().iter().flatten() {
@@ -14412,6 +14500,7 @@ fn encode_boats(boats: &civ_land::boats::Boats, rules: &Rules) -> Vec<u8> {
                 .get(usize::from(b.vehicle))
                 .map_or("", |v| v.id.as_str());
             let vehicle = fbb.create_string(vehicle);
+            let hold = boats.hold(b.id);
             save::BoatSave::create(
                 &mut fbb,
                 &save::BoatSaveArgs {
@@ -14426,6 +14515,9 @@ fn encode_boats(boats: &civ_land::boats::Boats, rules: &Rules) -> Vec<u8> {
                     saves_h_year: b.saves_h_year,
                     crew_day: b.crew.0,
                     crew: b.crew.1,
+                    holder: hold.map_or(0, |h| h.holder.get()),
+                    held_at: hold.map_or(0, |h| h.held_at),
+                    back: hold.map_or(0, |h| h.back),
                 },
             )
         })
@@ -14868,10 +14960,11 @@ fn decode_boats(
     map: &WorldMap,
     schema: Schema,
 ) -> Result<civ_land::boats::Boats, LoadError> {
-    use civ_land::boats::{Boat, Boats};
+    use civ_land::boats::{Boat, Boats, Hold};
     let root = section_root::<save::BoatsSave>(bytes).map_err(|e| unreadable(tag, &e))?;
     let cells_on_map = u64::from(map.width) * u64::from(map.height);
     let mut list = Vec::new();
+    let mut holds = std::collections::BTreeMap::new();
     for b in root.list().iter().flatten() {
         let id = required(b.id(), "a boat")?;
         let Some(vehicle) = rules.catalog.vehicle_index(b.vehicle().unwrap_or("")) else {
@@ -14881,6 +14974,30 @@ fn decode_boats(
             return Err(LoadError::Malformed(format!(
                 "boat {id} stands off the map"
             )));
+        }
+        // Held by a member whose plan uses it (schema 231, the ferry brief §7.5); a save before
+        // gains the holds its people's plans imply once they are read.
+        if schema >= Schema::V231
+            && let Some(holder) = PermanentId::from_raw(b.holder())
+        {
+            if tag != SECTION_BOATS {
+                return Err(LoadError::Malformed(format!(
+                    "vehicle {id} of section `{tag}` is held"
+                )));
+            }
+            if u64::from(b.back()) >= cells_on_map {
+                return Err(LoadError::Malformed(format!(
+                    "boat {id} is to be drawn up off the map"
+                )));
+            }
+            holds.insert(
+                id,
+                Hold {
+                    holder,
+                    held_at: b.held_at(),
+                    back: b.back(),
+                },
+            );
         }
         // Before schema 144 every boat was given whole: none was being made.
         let making = schema >= Schema::V144;
@@ -14901,7 +15018,9 @@ fn decode_boats(
             },
         });
     }
-    let boats = Boats::from_saved(list, root.revision());
+    // A hold on a boat of a vehicle the content no longer has goes with it.
+    holds.retain(|b, _| list.iter().any(|x: &Boat| x.id == *b));
+    let boats = Boats::from_saved(list, root.revision(), holds);
     if let Some(p) = boats.problems().into_iter().next() {
         return Err(LoadError::Malformed(p));
     }

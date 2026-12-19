@@ -309,6 +309,53 @@ impl TravelField {
         ))
     }
 
+    /// This field and `far`, reached `offset_s` seconds later (a field walked out from the far
+    /// bank of a crossing, offset by the walk to the near bank and the crossing; the ferry brief
+    /// §7.2): each cell at the lower of its two times, over the box holding both. Nothing is
+    /// walked: a crossing is never in the walking search.
+    pub fn composed(&self, far: &TravelField, offset_s: f32) -> TravelField {
+        if far.map_width == 0 || far.w == 0 || far.h == 0 {
+            return self.clone();
+        }
+        if self.map_width == 0 || self.w == 0 || self.h == 0 {
+            let mut out = far.clone();
+            for s in &mut out.seconds {
+                *s += offset_s;
+            }
+            return out;
+        }
+        let x0 = self.x0.min(far.x0);
+        let y0 = self.y0.min(far.y0);
+        let x1 = (self.x0 + self.w).max(far.x0 + far.w);
+        let y1 = (self.y0 + self.h).max(far.y0 + far.h);
+        let (w, h) = (x1 - x0, y1 - y0);
+        let mut out = TravelField {
+            map_width: self.map_width,
+            x0,
+            y0,
+            w,
+            h,
+            seconds: vec![f32::INFINITY; w * h],
+            reached: Vec::new(),
+        };
+        let mut reached: Vec<(f32, u32)> = Vec::new();
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let cell = y * self.map_width + x;
+                let near = self.seconds_to(cell).unwrap_or(f32::INFINITY);
+                let across = far.seconds_to(cell).map_or(f32::INFINITY, |s| s + offset_s);
+                let s = near.min(across);
+                if s.is_finite() {
+                    out.seconds[(y - y0) * w + (x - x0)] = s;
+                    reached.push((s, cell as u32));
+                }
+            }
+        }
+        reached.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        out.reached = reached.into_iter().map(|(_, c)| c).collect();
+        out
+    }
+
     /// Seconds to reach `cell`, if it is within the field's limit.
     pub fn seconds_to(&self, cell: usize) -> Option<f32> {
         let s = self.seconds[self.slot(cell)?];

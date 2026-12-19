@@ -55,6 +55,7 @@ mod elections;
 mod enclosures;
 mod engines;
 mod faction;
+mod ferry;
 mod fire;
 mod firm;
 mod floods;
@@ -799,6 +800,11 @@ pub struct Population {
     /// Derived, never saved.
     offer_index: std::sync::Mutex<market::OfferIndex>,
     homes: FastMap<PermanentId, HomeField>,
+    /// Households' fields with their boats, by boat (the ferry brief §7.2). Derived, never saved.
+    boat_fields: FastMap<PermanentId, ferry::BoatField>,
+    /// The fields of people across the water from home with their household's boat, by person
+    /// (the ferry brief §7.2, "a person across"). Derived, never saved.
+    across_fields: FastMap<PermanentId, ferry::AcrossField>,
     /// The kinds of place gathering trips go to.
     places: Vec<Places>,
     /// Routes by (from cell, to cell); `None` when there is none. Derived: kept until the paths
@@ -2854,6 +2860,7 @@ impl Population {
             }
         }
         self.pay_for_work_given(ctx);
+        self.keep_holds(ctx);
     }
 
     /// Sends `id` walking to `to` at once, as a step of their activity would (tests): `false`
@@ -2878,6 +2885,24 @@ impl Population {
             p.act.step = 0;
         }
         self.start_haul(ctx, h, to)
+    }
+
+    /// Sends `id` paddling their household's boat from the bank where they stand to bank cell
+    /// `to` at once, as a step of their activity would (tests): `false` when no boat of the
+    /// household is drawn up there for them, or no way by water is open today.
+    #[doc(hidden)]
+    pub fn paddle_for_tests(&mut self, ctx: &mut Ctx, id: PermanentId, to: u32) -> bool {
+        let Some(&h) = self.index.get(&id) else {
+            return false;
+        };
+        if let Some(p) = self.people.get_mut(h) {
+            p.act.steps = vec![Step::Paddle { to }];
+            p.act.step = 0;
+            p.act.version += 1;
+        }
+        // Held as a plan chosen holds it (the ferry brief §7.5).
+        self.take_boat_hold(ctx, h);
+        self.start_paddle(ctx, h, to)
     }
 
     /// Sends `id` riding a line's train from the station where they stand to its end at cell `to`
@@ -3020,6 +3045,8 @@ impl Population {
         self.children_indexed = usize::MAX;
         self.settled_stale = true;
         self.forget_offers();
+        self.boat_fields.clear();
+        self.across_fields.clear();
     }
 
     /// Starts a person's life in the simulation: they decide what to do first.
@@ -3212,6 +3239,27 @@ impl Population {
         (field_key, hearth)
     }
 
+    /// Per kind of place, the blocks `field` reaches by walking time to their cell, seconds,
+    /// nearest first.
+    fn places_in(places: &[Places], field: &TravelField) -> Vec<Vec<(u32, f32)>> {
+        places
+            .iter()
+            .map(|kind| {
+                let mut out: Vec<(u32, f32)> = kind
+                    .blocks
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(b, place)| {
+                        let (_, cell) = (*place)?;
+                        field.seconds_to(cell as usize).map(|s| (b as u32, s))
+                    })
+                    .collect();
+                out.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
+                out
+            })
+            .collect()
+    }
+
     fn home_field(&mut self, ctx: &Ctx, key: PermanentId, origin: (f32, f32)) {
         self.sync_routes(ctx);
         let cell = cell_of(ctx.map, origin);
@@ -3225,24 +3273,6 @@ impl Population {
             return;
         }
         self.ensure_places(ctx);
-        let places_in = |field: &TravelField| -> Vec<Vec<(u32, f32)>> {
-            self.places
-                .iter()
-                .map(|kind| {
-                    let mut out: Vec<(u32, f32)> = kind
-                        .blocks
-                        .iter()
-                        .enumerate()
-                        .filter_map(|(b, place)| {
-                            let (_, cell) = (*place)?;
-                            field.seconds_to(cell as usize).map(|s| (b as u32, s))
-                        })
-                        .collect();
-                    out.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
-                    out
-                })
-                .collect()
-        };
         // Reuse walking times while refreshing the day's land and source facts; the cells where a
         // field could be broken are kept with the walking times ([`HomeField::candidates`]).
         if let Some(f) = self.homes.get_mut(&key)
@@ -3251,7 +3281,7 @@ impl Population {
         {
             f.springs =
                 springs_in_reach(ctx.land, &f.reach, f.water.map_or(f32::INFINITY, |w| w.1));
-            f.places = places_in(&f.reach);
+            f.places = Self::places_in(&self.places, &f.reach);
             f.day = day;
             return;
         }
@@ -3264,7 +3294,7 @@ impl Population {
         let water = edges.next();
         let banks: Vec<(u32, f32)> = edges.collect();
         let springs = springs_in_reach(ctx.land, &field, water.map_or(f32::INFINITY, |w| w.1));
-        let places = places_in(&field);
+        let places = Self::places_in(&self.places, &field);
         self.homes.insert(
             key,
             HomeField {
@@ -5451,18 +5481,42 @@ impl Population {
             return;
         };
         let supply_at = Self::supply_at(ctx, &hh);
+        // Across the water with the household's boat (the ferry brief §7.2, §7.6), or stranded
+        // there (§7.7): found before the household's view is taken up, as what they may do
+        // there is not what home's side may.
+        let with_boat = if self.planning {
+            None
+        } else {
+            self.with_boat_across(ctx, who)
+        };
+        let across_now = !self.planning
+            && (self.people.get(h).is_some_and(|p| p.across.is_some())
+                || with_boat.is_some_and(|a| a.closed.is_some()));
         // An interrupted delivery keeps its load. Complete it before starting another task;
         // waiting for a safe route neither deposits remotely nor overwrites carried water.
-        if laden {
+        // Across with the boat and its crossing open, the load goes home through it (§7.6.2);
+        // across with it closed, or stranded, it stays with them while they decide as anyone
+        // does where they stand (§7.7.2), until a decision finds them on home's side.
+        if laden && !across_now {
             if self.knows_home_afire(who, hh_id, now, params) {
                 self.wait(ctx, h, WAIT_AFTER_FAILURE_MIN);
                 return;
             }
+            let mut steps = Vec::with_capacity(4);
+            if let Some(a) = with_boat {
+                steps.extend([
+                    Step::Walk {
+                        to: ctx.land.rivers.centre(a.at),
+                    },
+                    Step::Cross { to: a.back },
+                ]);
+            }
+            steps.extend([Step::Walk { to: supply_at }, Step::Deposit]);
             if let Some(p) = self.people.get_mut(h) {
                 p.act = Activity {
                     def: p.act.def,
                     target: Target::Home,
-                    steps: vec![Step::Walk { to: supply_at }, Step::Deposit],
+                    steps,
                     step: 0,
                     started: now,
                     step_started: now,
@@ -5476,8 +5530,9 @@ impl Population {
             return;
         }
         // The household's view of its options: kept in Accelerated mode, worked out afresh at
-        // each decision otherwise (ADR-0011 §4).
-        let hh_view = if ctx.approx.household_view {
+        // each decision otherwise (ADR-0011 §4); never across the water with no way home, where
+        // what they may do is sought from where they stand (the ferry brief §7.7.2).
+        let hh_view = if ctx.approx.household_view && !across_now {
             let kept = self.views.remove(&hh_id);
             if kept.is_some() {
                 self.view_counts.0 += 1;
@@ -5490,6 +5545,14 @@ impl Population {
         }
         .cells(ctx.catalog.activities.len());
         let (field_key, hearth) = self.walking_field_of(ctx, (hh.id, hh.settlement, hh.home));
+        // The household's field with its boat, where it has one it may take across now (the
+        // ferry brief §7.2); not in a household-resolved day's planning, which leaves journeys
+        // by boat out.
+        let boat_key = if self.planning {
+            None
+        } else {
+            self.boat_field(ctx, &hh, field_key, who)
+        };
         self.refresh_kin();
         let goods = &ctx.catalog.goods;
         let member_count = hh.members.len().max(1);
@@ -5565,7 +5628,39 @@ impl Population {
             field_key,
         );
         let at_home = (pos.0 - hh.home.0).abs() < 1.0 && (pos.1 - hh.home.1).abs() < 1.0;
-        let home_cut_off = !at_home && self.cut_off_from(ctx, pos, supply_at, field_key);
+        // Across the water with the household's boat (the ferry brief §7.2, §7.6): while its
+        // crossing is open their way home is through it, so no walk is looked for; closed, they
+        // walk round where a walk does, leaving the boat free where it lies (§7.6.3), or stay
+        // across where none does (§7.7).
+        let home_cut_off = !at_home
+            && match with_boat {
+                Some(a) if a.closed.is_none() => false,
+                _ => self.cut_off_from(ctx, pos, supply_at, field_key),
+            };
+        if let Some(a) = with_boat
+            && a.closed.is_some()
+            && !home_cut_off
+        {
+            ctx.land.boats.release(a.boat);
+            self.changed(hh.id);
+            self.count_ferry(ctx, h, |y| y.closed_on_holder += 1);
+        }
+        if !self.planning {
+            self.note_across(ctx, h, home_cut_off, with_boat);
+        }
+        // Stranded across the water (the ferry brief §7.7.2): what they carry is their food, and
+        // with nothing carried they may gather in their field where they stand.
+        let stranded = home_cut_off && self.people.get(h).is_some_and(|p| p.across.is_some());
+        let carried = self
+            .people
+            .get(h)
+            .filter(|_| stranded)
+            .map(|p| carried_food_kcal(&p.carrying, goods));
+        let gather_across = if stranded && !laden {
+            self.stranded_field(ctx, who, pos, field_key)
+        } else {
+            None
+        };
         let Some(p) = self.people.get(h) else {
             return;
         };
@@ -5635,15 +5730,18 @@ impl Population {
             water_days: water_l / water_day.max(1e-6),
             water_target_days: params.household.water_target_days,
             household_kcal_day: kcal_day,
-            has_food: edible > 1.0,
+            has_food: carried.map_or(edible > 1.0, |(_, raw)| raw > 1.0),
             // Food eaten cooked, and food a fire would make a meal of (grain, flour), with
-            // nothing to burn and nothing to eat as it is.
-            food_needs_fire: fire_wanted_kg > 0.0,
+            // nothing to burn and nothing to eat as it is; stranded, what they carry needs a
+            // fire they have not and nothing of it is eaten as it is.
+            food_needs_fire: carried
+                .map_or(fire_wanted_kg > 0.0, |(all, raw)| raw <= 1.0 && all > 1.0),
             fuel_days: fuel / household_fuel_day.max(1e-6),
             fuel_target_days: params.household.fuel_target_days,
             household_fuel_day,
             at_home,
             home_cut_off,
+            stranded,
             home: supply_at,
             hearth: hh.settlement.zip(hearth),
             // A gathering, or a forum's sitting, at the hearth tonight: one evening there serves
@@ -6087,6 +6185,17 @@ impl Population {
             }
         }
         let home = self.homes.get(&field_key);
+        // Where to gather, dig and pick is sought from the field with the boat, if any.
+        // Stranded, from their field where they stand, and only food that needs no fire (the
+        // ferry brief §7.7.2).
+        let plan_home = if stranded {
+            gather_across.as_ref()
+        } else {
+            boat_key
+                .and_then(|(b, _)| self.boat_fields.get(&b))
+                .map(|f| &f.home)
+                .or(home)
+        };
         let short = Self::short_of_water(water_l, water_day);
         let water = self.water_source(ctx, home, Some((&hh, short)), me);
         let land_params = ctx.land_params;
@@ -6164,7 +6273,7 @@ impl Population {
                 let a = catalog.activities.get(def)?;
                 let g = a.digs?;
                 let settlement = hh.settlement?;
-                let reach = &home?.reach;
+                let reach = &plan_home?.reach;
                 let good = catalog.goods.get(g)?;
                 let need_kg = build_need.get(g).copied().unwrap_or(0.0);
                 let tool_need_kg = tool_material.get(g).copied().unwrap_or(0.0);
@@ -6369,7 +6478,7 @@ impl Population {
             if need_kg <= 0.0 && tool_need_kg <= 0.0 && sale_kg <= 0.0 {
                 return None;
             }
-            let reach = &home?.reach;
+            let reach = &plan_home?.reach;
             let hours = f64::from(a.max_minutes) / 60.0;
             let (place, walk_min, kg_per_hour) =
                 self.pick_place(ctx, &hh, g, reach, f64::from(a.max_walk_minutes), hours)?;
@@ -6397,6 +6506,9 @@ impl Population {
         };
         let find_patch = |def: usize| -> Option<PatchOption> {
             let a = &catalog.activities[def];
+            if stranded && (a.digs.is_some() || a.picks.is_some()) {
+                return None;
+            }
             if a.digs.is_some() {
                 return dig(def);
             }
@@ -6406,7 +6518,10 @@ impl Population {
             let r = a.resource?;
             let res = land_params.resources.get(r)?;
             let good = catalog.goods.get(res.good)?;
-            let home = home?;
+            if stranded && (a.behavior != Behavior::Gather || !good.edible() || good.cooked()) {
+                return None;
+            }
+            let home = plan_home?;
             let hours = f64::from(a.max_minutes) / 60.0;
             let prior = priors.get(def)?;
             let prior_yield = &prior.per_patch;
@@ -6580,9 +6695,18 @@ impl Population {
                     // ferry brief, stage 1); it chooses among the doors a walk reaches.
                     self.want_fetch(ctx, &hh, &stores, field_key);
                     self.best_fetch(ctx, &hh, &stores, reach)
-                        .or_else(|| self.errand_trip(ctx, &hh, reach))
+                        .or_else(|| self.errand_trip(ctx, &hh, reach, me))
                 })
-                .ok_or(Reason::NoReport)?;
+                .ok_or_else(|| {
+                    // An errand by the household's boat, which another of it holds (the ferry
+                    // brief §7.5): out with them.
+                    let boat = self.reports.errands.get(&hh.id).and_then(|e| e.by_boat);
+                    if boat.is_some_and(|b| ctx.land.boats.held_by_another(b.boat, me)) {
+                        Reason::BoatOut
+                    } else {
+                        Reason::NoReport
+                    }
+                })?;
             // Not to doors an embargo they keep forbids (M7c slice BV).
             if me.is_some_and(|m| self.keeps_embargo(ctx, m, hh.id, trip.seller)) {
                 return Err(Reason::Embargo);
@@ -7103,7 +7227,8 @@ impl Population {
         if let Some((kept, free)) = oven_weighed.get() {
             self.ovens.weighed(hh_id, ctx.now.day_index(), kept, free);
         }
-        if ctx.approx.household_view {
+        // Not kept with the boat's field: what it offers turns on the light and the hold.
+        if ctx.approx.household_view && boat_key.is_none() && with_boat.is_none() && !across_now {
             self.views.insert(hh_id, hh_view.kept());
         }
         // Work that needs a technique the person does not know is left out, unless a member of
@@ -7237,6 +7362,15 @@ impl Population {
                     decide::add_term(c, Reason::KeepApart, -points);
                 }
             }
+        }
+        // Options whose plans cross by the household's boat are laid as crossings (the ferry
+        // brief §7.2, §7.6.1).
+        if let Some((boat, held)) = boat_key {
+            self.lay_crossings(ctx, h, (field_key, boat, held), &mut cands, &mut excluded);
+        }
+        // Across with the boat and its crossing open, the way home first (§7.2, §7.6.2).
+        if let Some(a) = with_boat.filter(|a| a.closed.is_none()) {
+            self.lay_way_home(ctx, h, field_key, a, &mut cands, &mut excluded);
         }
         // A household-resolved day's planning takes the options as scored and stops here
         // (ADR-0032 §2): nothing is chosen, drawn or begun.
@@ -7556,6 +7690,11 @@ impl Population {
         if let Some(r) = receipt {
             p.push_receipt(r);
         }
+        // A plan that uses the household's boat holds it from now (the ferry brief §7.5).
+        self.take_boat_hold(ctx, h);
+        let Some(p) = self.people.get_mut(h) else {
+            return;
+        };
         if let Some((_, true)) = block {
             let (id, version, def) = (p.id, p.act.version, p.act.def);
             self.switched.insert(id, (version, def));
@@ -7730,6 +7869,14 @@ impl Population {
                     }
                     // No boat here, or no way by water today: home on foot instead.
                     self.cannot_paddle(h);
+                }
+                Step::Cross { to } => {
+                    if self.start_cross(ctx, h, to) {
+                        return;
+                    }
+                    // No boat here, or the crossing closed: they decide again where they stand
+                    // (the ferry brief §7.2's hard failure).
+                    self.cannot_cross(h);
                 }
                 Step::Ride { to } => {
                     if self.start_ride(ctx, h, to) {
@@ -8224,16 +8371,19 @@ impl Population {
             _ => None,
         };
         // The boat a paddle ends in: found as it was as they pushed off, from the bank they
-        // pushed off from.
+        // pushed off from; and whether their plan paddles again after it.
         let paddled = match step {
-            Some(Step::Paddle { .. }) => self
-                .people
-                .get(h)
-                .and_then(|p| p.trip.as_ref()?.points.first().copied())
-                .and_then(|at| {
-                    let from = cell_of(ctx.map, at) as u32;
-                    self.paddled_boat(ctx, (who, act_target, household), from)
-                }),
+            Some(Step::Paddle { .. } | Step::Cross { .. }) => self.people.get(h).and_then(|p| {
+                let at = p.trip.as_ref()?.points.first().copied()?;
+                let from = cell_of(ctx.map, at) as u32;
+                let more = p
+                    .act
+                    .steps
+                    .iter()
+                    .skip(usize::from(p.act.step) + 1)
+                    .any(|s| matches!(s, Step::Paddle { .. } | Step::Cross { .. }));
+                Some((self.paddled_boat(ctx, who, from)?, more))
+            }),
             _ => None,
         };
         let Some(p) = self.people.get_mut(h) else {
@@ -8262,6 +8412,8 @@ impl Population {
             }
             Some(Step::Work { minutes }) => match def.as_ref().map(|d| d.behavior) {
                 Some(Behavior::Sleep) => p.asleep = false,
+                // Stranded across the water, from what they carry (the ferry brief §7.7.2).
+                Some(Behavior::Eat) if p.across.is_some() => self.eat_carried(ctx, h),
                 Some(Behavior::Eat) => {
                     let hh = p.household;
                     self.eat(ctx, h, hh);
@@ -8694,12 +8846,12 @@ impl Population {
                 }
                 _ => {}
             },
-            Some(Step::Paddle { to }) => {
+            Some(Step::Paddle { to } | Step::Cross { to }) => {
                 p.pos = civ_land::boating::RiverGraph::centre(&ctx.land.rivers, to);
                 if p.trip.take().is_some()
-                    && let Some(boat) = paddled
+                    && let Some((boat, more)) = paddled
                 {
-                    Self::paddled(ctx, boat, to);
+                    Self::paddled(ctx, boat, to, who, more);
                 }
             }
             Some(Step::Haul { to }) => {
@@ -8736,7 +8888,11 @@ impl Population {
         let took = (now.minutes() - started.minutes()).max(0) as f64;
         match step {
             Some(
-                Step::Walk { .. } | Step::Paddle { .. } | Step::Haul { .. } | Step::Ride { .. },
+                Step::Walk { .. }
+                | Step::Paddle { .. }
+                | Step::Cross { .. }
+                | Step::Haul { .. }
+                | Step::Ride { .. },
             ) => {
                 self.time_use.walking += took;
                 let b = def.as_ref().map(|d| d.behavior);
@@ -10699,6 +10855,36 @@ impl Population {
         p.satiety_until = now.plus_minutes((params.energy.satiety_hours * 60.0 * full) as i64);
     }
 
+    /// A meal of what `h` carries, of what needs no fire, where they stand (the ferry brief
+    /// §7.7.2, §7.7.4): as much as a meal at home would take ([`Self::eat`]), never seed. Nothing
+    /// of it was in their household's stores, so their books are not touched.
+    fn eat_carried(&mut self, ctx: &Ctx, h: Handle<Person>) {
+        let (now, params, goods) = (ctx.now, ctx.params, &ctx.catalog.goods);
+        let Some(p) = self.people.get_mut(h) else {
+            return;
+        };
+        let day_kcal = bmr(p, now, params) * 1.6;
+        let want =
+            (-f64::from(p.energy_kcal)).max(0.0) + day_kcal / 24.0 * params.energy.satiety_hours;
+        let mut held = carried_stores(&p.carrying, goods);
+        let take = eat_from(&mut held, goods, want, false);
+        if let Some(g) = p.carrying.good.map(usize::from) {
+            let left = held.get(g).copied().unwrap_or(0.0).max(0.0);
+            p.carrying.kg = left as f32;
+            if left <= 0.0 {
+                p.carrying.good = None;
+            }
+        }
+        p.energy_kcal =
+            (f64::from(p.energy_kcal) + take).min(params.energy.max_surplus_kcal) as f32;
+        let full = if want > 0.0 {
+            (take / want).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        p.satiety_until = now.plus_minutes((params.energy.satiety_hours * 60.0 * full) as i64);
+    }
+
     fn deposit(&mut self, ctx: &mut Ctx, h: Handle<Person>) {
         let (now, params, goods) = (ctx.now, ctx.params, &ctx.catalog.goods);
         let Some(p) = self.people.get_mut(h) else {
@@ -11258,6 +11444,20 @@ pub fn shortage_change(short: bool, days: f64, h: &HouseholdParams) -> Option<Ch
     } else {
         None
     }
+}
+
+/// What a person carries, as a store of each good (kilograms), for [`eat_from`] and [`food_kcal`].
+fn carried_stores(load: &Load, goods: &[GoodDef]) -> Vec<f64> {
+    let mut out = vec![0.0; goods.len()];
+    if let Some(s) = load.good.and_then(|g| out.get_mut(usize::from(g))) {
+        *s = f64::from(load.kg).max(0.0);
+    }
+    out
+}
+
+/// The food a person carries, kcal: all of it, and what needs no fire ([`food_kcal`]).
+fn carried_food_kcal(load: &Load, goods: &[GoodDef]) -> (f64, f64) {
+    food_kcal(&carried_stores(load, goods), goods)
 }
 
 /// Takes up to `want` kcal from the food in store that can be eaten as it is, the most perishable

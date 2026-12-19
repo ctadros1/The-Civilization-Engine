@@ -376,6 +376,7 @@ impl Population {
             ),
             risk_seen: params.crime.risk_prior as f32,
             guarded: None,
+            across: None,
         });
         if let Some(x) = self.household_mut(household) {
             x.members.push(id);

@@ -8,6 +8,13 @@
 //! home. One nobody is left to take is taken up by a household that would otherwise make one of
 //! its own. Every boat begun, made, moved, passed on, taken up or gone bumps
 //! [`Boats::revision`].
+//!
+//! A made boat may be **held** (the ferry brief §7.5): spoken for by the member of its household
+//! who chose a plan that uses it, from that choice until they draw it up at the bank the plan
+//! leaves it at (`back`), or give the plan up. Nobody else plans with a held boat. Every hold
+//! taken or released bumps the revision too.
+
+use std::collections::BTreeMap;
 
 use civ_core::PermanentId;
 
@@ -42,17 +49,76 @@ impl Boat {
     }
 }
 
+/// Who has spoken for a boat, and where their plan leaves it (the ferry brief §7.5).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Hold {
+    /// The member of the boat's household who holds it.
+    pub holder: PermanentId,
+    /// The minute they took it.
+    pub held_at: i64,
+    /// The bank cell their plan draws it up at last.
+    pub back: u32,
+}
+
 /// Every boat in the world, oldest first.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Boats {
     pub list: Vec<Boat>,
     revision: u32,
+    /// The holds on boats, by the boat's id.
+    holds: BTreeMap<PermanentId, Hold>,
 }
 
 impl Boats {
-    /// Boats as saved.
-    pub fn from_saved(list: Vec<Boat>, revision: u32) -> Boats {
-        Boats { list, revision }
+    /// Boats as saved, with their holds by boat id.
+    pub fn from_saved(list: Vec<Boat>, revision: u32, holds: BTreeMap<PermanentId, Hold>) -> Boats {
+        Boats {
+            list,
+            revision,
+            holds,
+        }
+    }
+
+    /// The hold on boat `boat`, if it is held.
+    pub fn hold(&self, boat: PermanentId) -> Option<&Hold> {
+        self.holds.get(&boat)
+    }
+
+    /// Every hold, by boat id.
+    pub fn holds(&self) -> impl Iterator<Item = (PermanentId, &Hold)> {
+        self.holds.iter().map(|(&b, h)| (b, h))
+    }
+
+    /// The boat `who` holds, by its index in the list.
+    pub fn held_by(&self, who: PermanentId) -> Option<usize> {
+        let (&boat, _) = self.holds.iter().find(|(_, h)| h.holder == who)?;
+        self.list.iter().position(|b| b.id == boat)
+    }
+
+    /// Whether boat `boat` is held by someone other than `who`.
+    pub fn held_by_another(&self, boat: PermanentId, who: Option<PermanentId>) -> bool {
+        self.holds.get(&boat).is_some_and(|h| Some(h.holder) != who)
+    }
+
+    /// Boat `boat` is held by `hold` now, in place of any hold it had.
+    pub fn take_hold(&mut self, boat: PermanentId, hold: Hold) {
+        if self.holds.get(&boat) != Some(&hold) {
+            self.holds.insert(boat, hold);
+            self.changed();
+        }
+    }
+
+    /// Boat `boat` was held by `hold` all along, as a save from before holds were kept implies
+    /// (the ferry brief §7.8): nothing changed, so the revision stands.
+    pub fn restore_hold(&mut self, boat: PermanentId, hold: Hold) {
+        self.holds.insert(boat, hold);
+    }
+
+    /// Boat `boat` is free now.
+    pub fn release(&mut self, boat: PermanentId) {
+        if self.holds.remove(&boat).is_some() {
+            self.changed();
+        }
     }
 
     /// Changes whenever a boat is made, moved, passed on or gone; 0 while there has never been one.
@@ -97,6 +163,10 @@ impl Boats {
             .partition(|b| b.wear >= 1.0);
         self.list = kept;
         if !gone.is_empty() {
+            // A hold ends with its boat (the ferry brief §7.6.5).
+            for b in &gone {
+                self.holds.remove(&b.id);
+            }
             self.changed();
         }
         gone
@@ -108,6 +178,20 @@ impl Boats {
         for w in self.list.windows(2) {
             if w[0].id >= w[1].id {
                 p.push(format!("boats {} and {} out of order", w[0].id, w[1].id));
+            }
+        }
+        for (boat, h) in &self.holds {
+            match self.list.iter().find(|b| b.id == *boat) {
+                None => p.push(format!("a hold on boat {boat}, which is not in the list")),
+                Some(b) if !b.made() => p.push(format!("boat {boat} is held before it is made")),
+                Some(_) => {}
+            }
+            if self
+                .holds
+                .iter()
+                .any(|(other, x)| other != boat && x.holder == h.holder)
+            {
+                p.push(format!("{} holds two boats", h.holder));
             }
         }
         for b in &self.list {

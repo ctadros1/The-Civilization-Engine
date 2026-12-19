@@ -1193,6 +1193,9 @@ pub struct VehicleDef {
     /// The share of a reach's mean velocity it meets going upstream, keeping to the slack water
     /// along the banks (ADR-0029 §5 as amended).
     pub slack_share: f64,
+    /// Minutes to board, push off, land and draw up on a crossing (the ferry brief §7.1; 0 for
+    /// a cart or a wagon).
+    pub board_min: f64,
     /// A cart's own mass, kilograms (M8b slice CP; 0 for a boat).
     pub tare_kg: f64,
     /// A cart's rolling resistance on a way that serves carts, and on a worn trail.

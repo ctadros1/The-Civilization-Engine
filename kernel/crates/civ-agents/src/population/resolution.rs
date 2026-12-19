@@ -355,7 +355,7 @@ fn shares(ctx: &Ctx, plan: &Planned, waking: f64, home: (f32, f32)) -> Vec<Share
         c.steps.iter().any(|s| {
             matches!(
                 s,
-                Step::Paddle { .. } | Step::Haul { .. } | Step::Handle { .. }
+                Step::Paddle { .. } | Step::Cross { .. } | Step::Haul { .. } | Step::Handle { .. }
             )
         })
     };
@@ -523,9 +523,11 @@ impl Population {
     }
 
     /// The household-resolved settlements not yet held with a member, not parked, who stands
-    /// away from home where no walk takes them home today.
+    /// away from home where no walk takes them home today, or who is across the water with the
+    /// household's boat.
     fn across_hold(&mut self, ctx: &Ctx) -> Vec<PermanentId> {
         let mut away = Vec::new();
+        let mut with_boat = Vec::new();
         for (_, x) in self.households.iter() {
             let Some(s) = x.settlement.filter(|s| self.resolved_settlement(*s)) else {
                 continue;
@@ -538,12 +540,16 @@ impl Population {
                     continue;
                 };
                 let home = (p.pos.0 - x.home.0).abs() < 1.0 && (p.pos.1 - x.home.1).abs() < 1.0;
-                if !home && !self.parked(h) {
+                // Across the water with the household's boat, or afloat in it, they are away
+                // whatever walk there is (the ferry brief §7.7.6).
+                if Self::holds_boat_across(ctx, p.id) {
+                    with_boat.push(s);
+                } else if !home && !self.parked(h) {
                     away.push((s, (x.id, x.settlement, x.home), p.pos));
                 }
             }
         }
-        let mut out: Vec<PermanentId> = Vec::new();
+        let mut out: Vec<PermanentId> = with_boat;
         for (s, (id, settlement, home), pos) in away {
             if out.contains(&s) {
                 continue;
@@ -1185,6 +1191,7 @@ impl Population {
                 }
                 Step::Wait { .. }
                 | Step::Paddle { .. }
+                | Step::Cross { .. }
                 | Step::Haul { .. }
                 | Step::Handle { .. } => {}
             }

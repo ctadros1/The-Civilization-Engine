@@ -64,6 +64,30 @@ pub fn going(rh: &ReachHydraulics, q_m3s: f64, hull: Hull) -> Going {
     }
 }
 
+/// The longest straight run of river cells a boat crosses from bank to bank (the ferry brief
+/// §7.1): 64 cells, half a kilometre on an 8 m grid, wider than any reach a dugout is paddled
+/// across.
+pub const CROSSING_CELLS: usize = 64;
+
+/// The seconds a boat of `hull` takes across a channel `width_m` wide on reach hydraulics `rh`
+/// at today's discharge `q_m3s` (the ferry brief §7.1): `board_s`, the width at paddling speed,
+/// and back up along the bank the drift the current gave while crossing. None where the hull
+/// would not float or could not be brought back up (closed).
+pub fn crossing_seconds(
+    rh: &ReachHydraulics,
+    q_m3s: f64,
+    hull: Hull,
+    width_m: f64,
+    board_s: f64,
+) -> Option<f64> {
+    let g = going(rh, q_m3s, hull);
+    let up = g.up_m_s?;
+    g.down_m_s?;
+    let across = width_m / hull.paddle_m_s;
+    let drift = g.velocity_m_s * across;
+    Some(board_s + across + drift / up)
+}
+
 /// One step along a reach from one river cell to the next downstream, by node index.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Edge {
@@ -281,6 +305,66 @@ impl RiverGraph {
             .copied()
             .filter(|&c| d(c) <= within_m && keep(c))
             .min_by(|&a, &b| d(a).total_cmp(&d(b)).then(a.cmp(&b)))
+    }
+
+    /// The place a boat drawn up at bank cell `bank` crosses to (the ferry brief §7.1): the land
+    /// cell reached by the shortest straight run of river cells in one of the eight directions
+    /// (diagonal steps the longer), ties to the lower cell, where the river cells it boards into
+    /// at either end are of one reach; with that reach. None where no such run of at most
+    /// [`CROSSING_CELLS`] cells reaches land. A function of the map.
+    pub fn far_bank(&self, map: &WorldMap, bank: u32) -> Option<(u32, u32)> {
+        if map.water.get(bank as usize) != Some(&WATER_LAND) {
+            return None;
+        }
+        let (w, h) = (self.width as usize, self.height as usize);
+        let mut best: Option<(f64, u32, u32)> = None;
+        for &o in grid::D8.iter() {
+            let mut at = bank as usize;
+            let mut run = Vec::new();
+            let end = loop {
+                let Some(next) = grid::neighbor(w, h, at, o) else {
+                    break None;
+                };
+                at = next;
+                if self.is_river(at as u32) {
+                    run.push(at as u32);
+                    if run.len() > CROSSING_CELLS {
+                        break None;
+                    }
+                    continue;
+                }
+                break (map.water.get(at) == Some(&WATER_LAND)).then_some(at as u32);
+            };
+            let (Some(end), Some(&first), Some(&last)) = (end, run.first(), run.last()) else {
+                continue;
+            };
+            let Some(reach) = self.shared_reach(first, last) else {
+                continue;
+            };
+            let (a, b) = (self.centre(bank), self.centre(end));
+            let metres = f64::from((a.0 - b.0).hypot(a.1 - b.1));
+            if best.is_none_or(|(m, c, _)| metres < m || (metres == m && end < c)) {
+                best = Some((metres, end, reach));
+            }
+        }
+        best.map(|(_, end, reach)| (end, reach))
+    }
+
+    /// A reach both river cells `a` and `b` lie on (by the steps touching them), the lowest.
+    fn shared_reach(&self, a: u32, b: u32) -> Option<u32> {
+        let reaches = |c: u32| -> Vec<u32> {
+            self.nodes.binary_search(&c).map_or(Vec::new(), |i| {
+                let mut r: Vec<u32> = self.touching[i]
+                    .iter()
+                    .map(|&e| self.edges[e as usize].reach)
+                    .collect();
+                r.sort_unstable();
+                r.dedup();
+                r
+            })
+        };
+        let (ra, rb) = (reaches(a), reaches(b));
+        ra.into_iter().find(|r| rb.contains(r))
     }
 
     /// The river cells a boat can be boarded into from land cell `bank`: its D8 neighbours that

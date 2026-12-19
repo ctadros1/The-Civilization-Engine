@@ -34,3 +34,6 @@ handling_kg_min = 10.0
 # reach's mean (ADR-0029 §5 as amended): near-bank velocities are commonly well under half the
 # mean in a channel's cross-section; a design prior.
 slack_share = 0.4
+# Boarding, pushing off, landing and drawing up on a crossing (content API 247, the ferry brief
+# §7.1): "a few minutes with boarding" (`ore-across-water.md` §3 (b)); a design prior of 2.
+board_min = 2.0

@@ -115,6 +115,13 @@ pub enum Step {
         /// The line's end cell to alight at.
         to: u32,
     },
+    /// Cross the river in the household's boat they hold from the bank where one stands to its
+    /// far bank `to` (the ferry brief §7.1): boarding, paddling across, back up the drift the
+    /// current gave, and drawing it up there. Begun only in daylight while the crossing is open.
+    Cross {
+        /// The far bank cell to draw the boat up at.
+        to: u32,
+    },
     /// Load a boat at a bank or a cart at a door, or unload it (`unload`) and carry the load up
     /// (ADR-0029 §5: handling is people's work).
     Handle {
@@ -341,6 +348,54 @@ pub struct Person {
     /// The household whose store they last turned back or fled from, and until when they wait
     /// before weighing taking again (M4b slice AA).
     pub guarded: Option<(PermanentId, SimTime)>,
+    /// Since when they have stood across the water from home with no way home, and why (the
+    /// ferry brief §7.7): set when a decision first finds them so, cleared when one finds a way
+    /// home open.
+    pub across: Option<(SimTime, AcrossCause)>,
+}
+
+/// Why someone stands across the water from home with no way home (the ferry brief §7.7.1), as
+/// found first. Codes are part of saves: append only.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum AcrossCause {
+    /// The household's boat would not float at a bank or could not be brought back up.
+    Water,
+    /// A bank of the crossing is flooded.
+    Flood,
+    /// It is dark: no crossing is begun between dusk and dawn.
+    Night,
+    /// The boat that took them over is gone.
+    BoatGone,
+}
+
+impl AcrossCause {
+    /// Every cause, in code order.
+    pub const ALL: [AcrossCause; 4] = [
+        AcrossCause::Water,
+        AcrossCause::Flood,
+        AcrossCause::Night,
+        AcrossCause::BoatGone,
+    ];
+
+    /// Its code in saves.
+    pub fn code(self) -> u8 {
+        self as u8
+    }
+
+    /// The cause with code `code`.
+    pub fn from_code(code: u8) -> Option<AcrossCause> {
+        Self::ALL.get(usize::from(code)).copied()
+    }
+
+    /// In words.
+    pub fn words(self) -> &'static str {
+        match self {
+            AcrossCause::Water => "the water too low or too fast for the boat",
+            AcrossCause::Flood => "a bank flooded",
+            AcrossCause::Night => "night",
+            AcrossCause::BoatGone => "the boat gone",
+        }
+    }
 }
 
 /// How a person came to know of a technique (ADR-0008 §2). Numeric in saves: append only.

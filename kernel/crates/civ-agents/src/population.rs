@@ -799,6 +799,8 @@ pub struct Population {
     /// Derived, never saved.
     offer_index: std::sync::Mutex<market::OfferIndex>,
     homes: FastMap<PermanentId, HomeField>,
+    /// Which cells of the map are by water, for the walking fields' edges of it ([`Shore`]).
+    shore: Shore,
     /// The kinds of place gathering trips go to.
     places: Vec<Places>,
     /// Routes by (from cell, to cell); `None` when there is none. Derived: kept until the paths
@@ -3260,7 +3262,7 @@ impl Population {
         let field = ctx
             .nav
             .travel_field(&ctx.map.elevation, cell, reach, &|c| wear.factor(c));
-        let mut edges = water_edges(ctx.map, &field).into_iter();
+        let mut edges = water_edges(ctx.map, &field, self.shore.of(ctx.map)).into_iter();
         let water = edges.next();
         let banks: Vec<(u32, f32)> = edges.collect();
         let springs = springs_in_reach(ctx.land, &field, water.map_or(f32::INFINITY, |w| w.1));
@@ -11492,27 +11494,66 @@ fn springs_in_reach(land: &Land, field: &TravelField, bank_s: f32) -> Vec<(f32, 
     out
 }
 
+/// Whether people may draw water at cell `i`: a river's, or one beside a river or lake (not the
+/// sea), by its eight neighbours on the map.
+fn by_water(map: &WorldMap, i: usize) -> bool {
+    let (w, h) = (map.width as i64, map.height as i64);
+    let (x, y) = ((i as i64) % w, (i as i64) / w);
+    map.water[i] == WATER_RIVER
+        || civ_world::grid::D8.iter().any(|&(dx, dy)| {
+            let (nx, ny) = (x + i64::from(dx), y + i64::from(dy));
+            nx >= 0
+                && ny >= 0
+                && nx < w
+                && ny < h
+                && matches!(map.water[(ny * w + nx) as usize], WATER_RIVER | WATER_LAKE)
+        })
+}
+
+/// [`by_water`] of every cell of a map, worked out once and kept with the map's water it was read
+/// from (a map's water does not change while a world lives). Derived, never saved.
+#[derive(Default)]
+struct Shore {
+    /// The water it was read from: its address, its cells and the map's width.
+    key: (usize, usize, u32),
+    by: Vec<bool>,
+}
+
+impl std::fmt::Debug for Shore {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Shore({} cells)", self.by.len())
+    }
+}
+
+impl Shore {
+    /// [`by_water`] of each cell of `map`, by index: worked out again for another map's water.
+    fn of(&mut self, map: &WorldMap) -> &[bool] {
+        let key = (map.water.as_ptr() as usize, map.water.len(), map.width);
+        if self.key != key || self.by.len() != map.water.len() {
+            self.key = key;
+            self.by = (0..map.water.len()).map(|i| by_water(map, i)).collect();
+        }
+        &self.by
+    }
+}
+
 /// The cells in `field` beside a river or lake (not the sea) that people may draw at, nearest
 /// in walking time first (then by cell): the nearest, and up to [`BANKS_KNOWN`] further ones,
 /// each at least [`BANK_APART_M`] from every one before it, so that each is its own stretch of
 /// the water's edge (M6a slice BA, step four).
-fn water_edges(map: &WorldMap, field: &TravelField) -> Vec<(u32, f32)> {
-    let (w, h) = (map.width as i64, map.height as i64);
+/// Read from `shore` ([`Shore::of`] the map), which holds [`by_water`] of every cell: the same
+/// cells as asking each in turn (an exact cut, ADR-0028 §1), without reading eight neighbours of
+/// every cell in reach whenever a walking field is laid out again.
+fn water_edges(map: &WorldMap, field: &TravelField, shore: &[bool]) -> Vec<(u32, f32)> {
+    let w = map.width as i64;
     let mut edges: Vec<(u32, f32)> = field
+        .cells()
         .iter()
-        .filter(|&(i, _)| {
-            let (x, y) = ((i as i64) % w, (i as i64) / w);
-            map.water[i] == WATER_RIVER
-                || civ_world::grid::D8.iter().any(|&(dx, dy)| {
-                    let (nx, ny) = (x + i64::from(dx), y + i64::from(dy));
-                    nx >= 0
-                        && ny >= 0
-                        && nx < w
-                        && ny < h
-                        && matches!(map.water[(ny * w + nx) as usize], WATER_RIVER | WATER_LAKE)
-                })
+        .filter(|&&c| {
+            debug_assert_eq!(shore[c as usize], by_water(map, c as usize));
+            shore[c as usize]
         })
-        .map(|(i, s)| (i as u32, s))
+        .map(|&c| (c, field.seconds_to(c as usize).unwrap_or(f32::INFINITY)))
         .collect();
     edges.sort_unstable_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
     let apart = BANK_APART_M / map.cell_size_m.max(1e-3);

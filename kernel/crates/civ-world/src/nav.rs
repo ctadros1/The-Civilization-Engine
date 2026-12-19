@@ -325,6 +325,12 @@ impl TravelField {
         self.reached.is_empty()
     }
 
+    /// Every reached cell (map index), nearest first: the cells [`TravelField::iter`] gives, in
+    /// its order, without their times.
+    pub fn cells(&self) -> &[u32] {
+        &self.reached
+    }
+
     /// Every reached cell with its travel time, nearest first.
     pub fn iter(&self) -> impl Iterator<Item = (usize, f32)> + '_ {
         self.reached.iter().map(|&c| {

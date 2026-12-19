@@ -2933,15 +2933,14 @@ fn a_trussed_skeleton_s_timber_roof_chars_and_its_steel_does_not() {
     }
 }
 
-#[test]
-fn a_charred_truss_that_gives_way_is_told_as_charred_not_rotted() {
-    // A trussed workshop burnt out, everything but its trusses and purlins renewed and roofed
-    // again: the least storm that brings it down breaks its trusses, told as the fire's; the same
-    // losses set by hand on a workshop that never burned are told as rot.
-    let roof = [GroupKind::Trusses, GroupKind::Purlins];
+/// A trussed workshop whose groups of the kinds in `left` had rotted `rot`, burnt out, everything
+/// but those groups renewed and roofed again, and the least storm of two to twelve medians that brings it down, on copies: what
+/// gave way (only kinds in `left`) and the chronicle's words for it; then the same losses set by
+/// hand on a workshop that never burned, under the same storm, and its words.
+fn charred_left_and_stormed(left: &[GroupKind], rot: f32) -> (Vec<GroupKind>, String, String) {
     let others: Vec<GroupKind> = GroupKind::ALL
         .into_iter()
-        .filter(|k| !roof.contains(k))
+        .filter(|k| !left.contains(k))
         .collect();
     let renewed = |sim: &mut Sim, id: PermanentId| {
         let now = sim.now();
@@ -2964,10 +2963,11 @@ fn a_charred_truss_that_gives_way_is_told_as_charred_not_rotted() {
     sim.advance_minutes(6 * 60).expect("advances");
     let (household, home) = first(&sim);
     let id = trussed_workshop(&mut sim, household, (home.0 + 40.0, home.1), false);
+    set_groups(&mut sim, id, left, |c| c.loss = rot);
     burnt_out(&mut sim, id);
     let burnt = building_of(&sim, id);
     renewed(&mut sim, id);
-    let (times, told) = [2.0, 3.0, 4.0, 6.0, 8.0, 12.0]
+    let (times, fell, told) = [2.0, 3.0, 4.0, 6.0, 8.0, 12.0]
         .into_iter()
         .find_map(|times| {
             let mut copy = copied(&mut sim);
@@ -2975,21 +2975,16 @@ fn a_charred_truss_that_gives_way_is_told_as_charred_not_rotted() {
             (!told.is_empty()).then(|| {
                 let fell = failed(&copy, id);
                 assert!(
-                    !fell.is_empty() && fell.iter().all(|k| roof.contains(k)),
+                    !fell.is_empty() && fell.iter().all(|k| left.contains(k)),
                     "{fell:?}"
                 );
-                (times, told)
+                (times, fell, told)
             })
         })
-        .expect("a storm up to twelve medians brings its charred trusses down");
+        .expect("a storm up to twelve medians brings its charred timber down");
     assert_eq!(told.len(), 1, "{told:?}");
-    assert!(
-        told[0].ends_with("; a fire had charred them"),
-        "{}",
-        told[0]
-    );
 
-    // The same losses with no fire behind them are rot, told so under the same storm.
+    // The same losses with no fire behind them, under the same storm.
     let mut sim = world(3);
     sim.advance_minutes(6 * 60).expect("advances");
     let (household, home) = first(&sim);
@@ -3002,7 +2997,7 @@ fn a_charred_truss_that_gives_way_is_told_as_charred_not_rotted() {
             .find(|x| x.id == id)
             .expect("the workshop");
         for c in &mut fresh.condition {
-            if GroupKind::of_group(c.group).is_some_and(|k| roof.contains(&k)) {
+            if GroupKind::of_group(c.group).is_some_and(|k| left.contains(&k)) {
                 let was = burnt.group(c.group).expect("the same design");
                 c.loss = was.loss;
                 c.state = was.state;
@@ -3011,10 +3006,51 @@ fn a_charred_truss_that_gives_way_is_told_as_charred_not_rotted() {
         civ_agents::condition::settle_state(fresh);
     }
     renewed(&mut sim, id);
-    let told = stormed(&mut sim, household, times);
-    assert_eq!(told.len(), 1, "{told:?}");
-    assert!(told[0].ends_with("; they had rotted"), "{}", told[0]);
-    assert!(failed(&sim, id).iter().all(|k| roof.contains(k)));
+    let rotted = stormed(&mut sim, household, times);
+    assert_eq!(rotted.len(), 1, "{rotted:?}");
+    assert!(failed(&sim, id).iter().all(|k| left.contains(k)));
+    (fell, told[0].clone(), rotted[0].clone())
+}
+
+#[test]
+fn a_charred_truss_that_gives_way_is_told_as_charred_not_rotted() {
+    // A trussed workshop burnt out, everything but its trusses and purlins renewed and roofed
+    // again: the least storm that brings it down breaks its trusses, told as the fire's and named
+    // as the page names them ("a truss broke"); the same losses set by hand on a workshop that
+    // never burned are told as rot.
+    let (fell, charred, rotted) =
+        charred_left_and_stormed(&[GroupKind::Trusses, GroupKind::Purlins], 0.0);
+    assert!(fell.contains(&GroupKind::Trusses), "{fell:?}");
+    assert!(
+        charred.starts_with("workshop lost its roof: a truss broke"),
+        "{charred}"
+    );
+    assert!(charred.ends_with("; a fire had charred them"), "{charred}");
+    assert!(
+        rotted.starts_with("workshop lost its roof: a truss broke"),
+        "{rotted}"
+    );
+    assert!(rotted.ends_with("; they had rotted"), "{rotted}");
+}
+
+#[test]
+fn a_charred_purlin_that_gives_way_is_told_as_a_purlin() {
+    // The same with only its purlins left charred, its trusses renewed: the purlins break, and the
+    // chronicle names them as the page does ("a purlin broke"), charred, or rotted with no fire.
+    // They had rotted a fifth before the fire, less than its char and less than a quarter, so
+    // they give way before sound trusses do and are still told as the fire's.
+    let (fell, charred, rotted) = charred_left_and_stormed(&[GroupKind::Purlins], 0.2);
+    assert!(fell.iter().all(|&k| k == GroupKind::Purlins), "{fell:?}");
+    assert!(
+        charred.starts_with("workshop lost its roof: a purlin broke"),
+        "{charred}"
+    );
+    assert!(charred.ends_with("; a fire had charred them"), "{charred}");
+    assert!(
+        rotted.starts_with("workshop lost its roof: a purlin broke"),
+        "{rotted}"
+    );
+    assert!(rotted.ends_with("; they had rotted"), "{rotted}");
 }
 
 /// A storm of `times` the landscape's median on `household`'s buildings: the chronicle's words

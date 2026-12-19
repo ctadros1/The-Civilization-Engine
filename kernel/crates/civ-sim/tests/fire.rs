@@ -3017,6 +3017,156 @@ fn a_charred_truss_that_gives_way_is_told_as_charred_not_rotted() {
     assert!(failed(&sim, id).iter().all(|k| roof.contains(k)));
 }
 
+/// A finished longhouse of `household` at `at`: two storeys of rubble tied at each storey's head
+/// (frame version 3, `tied_masonry`; ADR-0031 §2), as the designer lays it for one who knows
+/// rubble and wall ties.
+fn tied_longhouse(sim: &mut Sim, household: PermanentId, at: (f32, f32)) -> PermanentId {
+    let catalog = &content().catalog;
+    let def = &catalog.buildings[catalog
+        .building_index("core:building/longhouse")
+        .expect("the longhouse")];
+    let spec = build::design_cautious(
+        def,
+        &catalog.goods,
+        Shape::Bays {
+            bays: 2,
+            storeys: 2,
+            lofts: 0,
+        },
+        at,
+        None,
+        1.0,
+        None,
+        Some(build::FireDesign {
+            caution_thatch: 1.0,
+            caution_wattle: 2.0,
+            knows_rubble: true,
+            knows_mud_brick: false,
+            knows_firing: false,
+            knows_lime: false,
+            knows_systems: [false, false, true, false, false],
+        }),
+    )
+    .expect("a longhouse");
+    assert_eq!(spec.params[civ_grammar::frame_params::TIES], 1, "tied");
+    sim.place_building_for_tests(household, spec, BuildStage::ALL.len() as u8)
+        .expect("placed")
+}
+
+/// What the fires of building `id` have charred of it now, by group, with its expansion.
+fn charred_now(sim: &Sim, id: PermanentId) -> (Vec<(u32, f32)>, civ_grammar::Expansion) {
+    let catalog = &content().catalog;
+    let b = building_of(sim, id);
+    let def = &catalog.buildings[catalog
+        .building_index(&b.spec.program)
+        .expect("its program")];
+    let e = civ_grammar::expand(&b.spec, &def.rules).expect("expands");
+    let charred = civ_agents::fire::charred_groups(
+        &sim.people().fires.list,
+        &catalog.goods,
+        def,
+        &b,
+        &e,
+        &sim.rules().people.fire,
+        sim.now(),
+    );
+    (charred, e)
+}
+
+#[test]
+fn a_tied_wall_s_ties_char_at_its_head_under_the_roof_and_not_below() {
+    // A longhouse of two storeys of rubble tied at each storey's head, its ties rotted a tenth,
+    // burnt out. Char comes off the faces a fire reaches (11-08 §2.5; ADR-0022 §5): the top
+    // storey's ties, laid in the wall with their top at its head under the burning roof, char on
+    // that face; the first storey's, under the second storey's wall, do not. Its joists and
+    // rafters char all round, as before.
+    let mut sim = world(3);
+    sim.advance_minutes(6 * 60).expect("advances");
+    let (household, home) = first(&sim);
+    let id = tied_longhouse(&mut sim, household, (home.0 + 40.0, home.1));
+    const ROT: f32 = 0.1;
+    set_groups(&mut sim, id, &[GroupKind::Ties], |c| c.loss = ROT);
+    burnt_out(&mut sim, id);
+    let b = building_of(&sim, id);
+    let (charred, e) = charred_now(&sim, id);
+    let p = &sim.rules().people.fire;
+    let fire = sim
+        .people()
+        .fires
+        .list
+        .iter()
+        .find(|f| f.building == id)
+        .expect("its fire");
+    let char_mm = p.char_mm(fire.involved_minutes_at(p, sim.now()));
+    assert!(char_mm > 0.0);
+    let read = |group: u32| charred.iter().find(|&&(g, _)| g == group).map(|&(_, s)| s);
+    let mut seen = Vec::new();
+    for c in &b.condition {
+        let g = e.groups.iter().find(|g| g.id == c.group).expect("a group");
+        let size_mm = f64::from(g.section_cm[0].min(g.section_cm[1])) * 10.0;
+        let storey =
+            civ_grammar::Level::from_code((g.id >> 24) as u8).and_then(|l| l.storey_index());
+        match (g.kind, storey) {
+            (GroupKind::Ties, Some(1)) => {
+                // One face's char off its smaller dimension, on the rot it had.
+                let expected = (f64::from(ROT) + char_mm / size_mm) as f32;
+                assert!(
+                    (c.loss - expected).abs() < 1e-5,
+                    "the top storey's ties lost {} against {expected}",
+                    c.loss
+                );
+                let share = read(c.group).expect("the top storey's ties read as charred");
+                assert!(
+                    (share - (c.loss - ROT)).abs() < 1e-5,
+                    "{share} of {}",
+                    c.loss
+                );
+                seen.push("top");
+            }
+            (GroupKind::Ties, _) => {
+                assert_eq!(c.loss, ROT, "the first storey's ties are not charred");
+                assert_eq!(read(c.group), None);
+                seen.push("below");
+            }
+            (GroupKind::FloorJoists | GroupKind::RoofFrame, _) => {
+                let expected = civ_agents::fire::charred_loss(0.0, size_mm, char_mm);
+                assert!((c.loss - expected).abs() < 1e-5, "{:?}", g.kind);
+                assert_eq!(read(c.group), Some(c.loss));
+                seen.push("all round");
+            }
+            _ => {}
+        }
+    }
+    for what in ["top", "below", "all round"] {
+        assert!(seen.contains(&what), "{what} among {seen:?}");
+    }
+    // A save holds no char: it is read again from the fire's record and the losses.
+    let copy = copied(&mut sim);
+    assert_eq!(charred_now(&copy, id).0, charred);
+
+    // Roofed again and burnt out a second time, then everything but its ties renewed: the top
+    // storey's ties have lost more than shows, most of it to char, and its page says so.
+    set_groups(&mut sim, id, &[GroupKind::Covering], |c| {
+        c.loss = 0.0;
+        c.state = GroupState::Sound;
+    });
+    burnt_out(&mut sim, id);
+    let now = sim.now();
+    let others: Vec<GroupKind> = GroupKind::ALL
+        .into_iter()
+        .filter(|&k| k != GroupKind::Ties)
+        .collect();
+    set_groups(&mut sim, id, &others, |c| {
+        c.loss = 0.0;
+        c.quality = 1.0;
+        c.repaired = now;
+        c.state = GroupState::Sound;
+    });
+    let words = shows(&sim, id);
+    assert!(words.contains("char in the wall ties"), "{words}");
+    assert!(!words.contains("rot"), "{words}");
+}
+
 /// A storm of `times` the landscape's median on `household`'s buildings: the chronicle's words
 /// for what gave way.
 fn stormed(sim: &mut Sim, household: PermanentId, times: f64) -> Vec<String> {

@@ -20,7 +20,7 @@ use super::*;
 use crate::decide::{FireFacts, FireTarget, FireWater};
 use crate::fire::{
     Conflagration, Fire, FireParams, Hearth, Ignition, Kindled, Knew, Noticed, Outline, Salvaged,
-    Stage, Stripped, Thrown, Weighed, charred_loss, chars,
+    Stage, Stripped, Thrown, Weighed, charred_faces, charred_loss_on, chars,
 };
 use crate::history::{Cause, FireStep};
 use crate::influence::InfluenceKind;
@@ -1773,14 +1773,18 @@ impl Population {
                             c.state = GroupState::Failed;
                         }
                     }
-                    Some(kind) if chars(kind) && char > 0.0 => {
-                        let size_mm = e
+                    Some(kind) if (chars(kind) || kind == GroupKind::Ties) && char > 0.0 => {
+                        // Char on the faces the fire reaches: all round, or a top storey's wall
+                        // ties on their top face only (`charred_faces`).
+                        let (size_mm, faces) = e
                             .as_ref()
-                            .and_then(|e| e.groups.iter().find(|g| g.id == c.group))
-                            .map_or(0.0, |g| {
-                                f64::from(g.section_cm[0].min(g.section_cm[1])) * 10.0
-                            });
-                        c.loss = charred_loss(c.loss, size_mm, char);
+                            .and_then(|e| {
+                                let g = e.groups.iter().find(|g| g.id == c.group)?;
+                                let size = f64::from(g.section_cm[0].min(g.section_cm[1])) * 10.0;
+                                Some((size, charred_faces(g, e)))
+                            })
+                            .unwrap_or((0.0, 0));
+                        c.loss = charred_loss_on(c.loss, size_mm, char, faces);
                     }
                     Some(GroupKind::Infill) if out => {
                         c.loss = (c.loss + p.infill_loss as f32).min(1.0);

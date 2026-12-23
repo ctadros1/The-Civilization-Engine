@@ -67,6 +67,17 @@ Paths are under `kernel/crates/civ-agents/src/` unless given.
     skills, seven buildings, five vehicles, and fighting with two weapons named in code
     (`population/war.rs:1313-1331`).
 
+13. **The first steps are shut before the late ones** (read on 2026-12-23 by `claude/inventable-electric`
+    and checked in the code). A route from founding to the dynamo now exists, but a default world stops
+    soon after `firing`, for two reasons. *Some finds need a good that nobody wants until the find is
+    made:* copper smelting needs copper ore at home, the bloomery iron ore and charcoal, forging a
+    bloom; coking, gas making, Portland cement, coke smelting, rolling, reinforced concrete, the
+    skeleton frame and the destructor are shut the same way. *And no home wants a brick:* a design may
+    choose tile or fired brick (`build.rs`, the fire block that sets the covering and `WALL_KIND`), but
+    what is held, needed and used is read from the building program's own materials (`build.rs`,
+    `held_by_slot`, `need_by_good`; `population.rs`, `use_materials`), which are timber and thatch. The
+    firings that lead to lime, charcoal and copper are then never made for homes. B27 and B06 open both.
+
 ## 3. How long finding takes: the arithmetic
 
 From today's rules, not measured. The chance of a find is `1 - exp(-ln 2 x hours / e50_h)`
@@ -207,6 +218,7 @@ walk that checks it), `claude/ferry-ask`, `claude/hday-retarget-1223`, `claude/b
 | A | **B03** The best way it can work | L | - | Cheaper ways win; what a store is made of gets made |
 | A | **B04** See it advance | M | - | A Progress page, places described, one row format for later facts |
 | A | **B18** Iron in the ground | S | - | An iron body, and new ores for worlds already saved |
+| A | **B27** Homes made of what they are designed in | M | - | Brick and tile are wanted, so kilns are lit |
 | B | **B05** Wants, and goods that meet them | L | B02, B03 | Clothes, blankets, soap: made, sold, worn out |
 | B | **B06** Trying at any trouble; the pace | L | B02, B03 | Finds at a workable rate, shown and adjustable |
 | B | **B17** Any drive, by the day | L | B03 | Engines and motors do the wheel's work |
@@ -229,7 +241,7 @@ walk that checks it), `claude/ferry-ask`, `claude/hday-retarget-1223`, `claude/b
 | G | **B15** Electronics and beyond | L | B12, B13, B14, B23 | Computers, robots, nuclear, fusion, orbit |
 | H | **B26** Machines nobody wrote | L | B15, B16 | New machines joined from drive and motion |
 
-**The path to the motor age is B02, B03, B18, B05, B06, B17, B08, B19, B07, B25.** The go or no-go
+**The path to the motor age is B02, B03, B18, B27, B05, B06, B17, B08, B19, B07, B25.** The go or no-go
 is between B08 and B25: `m11_world` is run again, and at least one taught settlement must build a
 dynamo or an engine. If none does, its record says what was short, and B08 is mended before B25
 lands.
@@ -300,7 +312,6 @@ in a yard, a station in orbit that is a good and not a place, an aircraft that i
 To deepen later, roughly in order:
 
 - The household week, if B01 shows that deciding is what costs most.
-- Walls and tiles charged in real materials.
 - Banks that lend to works; markets in shares.
 - Herds, pasture and rotations on the map; more crops.
 - Allied help, open trade by treaty; sieges with later arms.

@@ -175,6 +175,8 @@ TIME. The gap between sessions falls from 7 days to 2 as the trouble's share of 
 
 TOGETHER. Members of one household pool the prerequisites they know in a session (today one person must know them all: population.rs about :7165, knowledge.rs about :782). B19 widens this to tied households.
 
+A FIRST BATCH (added 2026-12-23, after `claude/inventable-electric` found the early steps shut). A household that knows how to make a thing which nobody it knows of has, and which one of its wants, tools or designs could use or which it has not yet seen used, may make one small batch to see what it is good for: charcoal, lime, a bloom, coke. It is a try session like any other, scored by curiosity's small share of time and not by what might follow, and each such thing is tried once in a while, not every season. Without it a find that needs charcoal or a bloom at home waits for a good nobody wants. B02's reach report must also list, for every technique, the needed goods that nobody would want before it is known, and this slice must leave that list empty from firing to forging.
+
 TRYING AT NOTHING. Some sessions aim at a technique that cannot be found yet; could_find refuses it as today, and the receipt says nothing came of it (reason 170). No new kind of target. `needs` may be met by a known deposit or a sample as well as a store.
 
 VERB `know` LIVE: a good raises the hours a session counts for, with a ceiling.
@@ -343,7 +345,7 @@ CHOICE, by existing needs, never by date: a works hall when a workshop has more 
 
 PAGES AND MAP. Footprint and mark by what stands inside. Use B04's description table and facts.
 
-This slice does not change what walls are charged in: real wall and tile materials are on the deepen list. Leave population.rs otherwise to B08; put the choice in a small module and one call.
+What walls and roofs are charged in is B27's. Leave population.rs otherwise to B08; put the choice in a small module and one call.
 
 COMMON RULES. Default worlds that need none of these must not change: show it by exact comparison by content id. Older saves load.
 
@@ -689,6 +691,23 @@ COST. Cap by settlement and year as B16 does; asleep definitions are skipped.
 COMMON RULES. Determinism with its own RNG key. Older saves load. No person is replaced in the records.
 
 **Proof.** Every machine that all drives, motions and materials can make passes mass, energy and speed checks. In a scene a machine appears for an activity that has none in content, is made, used and learned next door. The same seed gives the same machine. Save and load on the day it is found. Paired dashboard from a late start with counts.
+
+## B27. Homes made of what they are designed in
+
+- **Branch:** `claude/homes-of-what-they-are`. **Size:** M. **Waits for:** nothing.
+- **Saves and wire:** none expected: a building already saves its design.
+- **What changes in lived worlds:** Homes designed with tile roofs or mud brick, rubble or fired brick walls need, take and show those goods. Fewer or later such homes are likely, and more brick, tile, stone and clay is dug, fired and sold.
+- **Files:** `kernel/crates/civ-agents/src/build.rs`, `kernel/crates/civ-agents/src/population.rs` (`use_materials` and its callers only), `kernel/crates/civ-grammar/src/frame.rs`, `kernel/crates/civ-land/src/lib.rs`
+
+GOAL. What a building is charged is what its design says it is made of. Today the design may set the covering to tile and the walls to mud brick, rubble or fired brick, but `held_by_slot`, `need_by_good` and `use_materials` read the building program's own list, so such a home is built of timber and thatch. This is a fault, and it also shuts the arc: nobody wants a brick, so nobody fires a kiln, and lime, charcoal and copper are found at kilns.
+
+BUILD. One function gives a building's materials by slot, from its saved design where it has one and from the program where it has not, and every reader uses it: what is held, what is needed, what is used, what upkeep and mending take, what salvage and collapse give back, what fire burns, and what the pages say. Weights by slot must be those of the material really used: a tiled roof weighs what tiles weigh, and the frame that carries it is already checked for it. Find every reader of the program's materials and say what each now reads.
+
+THE CHOICE MUST KNOW ITS PRICE. A household may design in brick or tile only if it can come by them: it or someone it knows can make them, or they are on offer, and the hours they cost are weighed with the rest. Otherwise it builds as before. Nobody goes without a roof for want of bricks: under the deadline for a roof, the design falls back to what is at hand, and a test holds it.
+
+OLD WORLDS. Buildings that stand keep what they were charged; a building under way when an older save loads finishes in what it began with. Say how the two are told apart, and test both.
+
+**Proof.** A scene in which a household that knows firing and fears fire builds a tiled house: tiles are fired, carried and used up, mass closes, and no thatch is taken for the roof. The same for fired brick, mud brick and rubble walls. Each fails before the change. A household without the means still has a roof by winter. Older saves load, with a house half built. A paired fifty-year dashboard: people without a roof, building hours, brick and tile made, and techniques found.
 
 ## Nudges to log
 

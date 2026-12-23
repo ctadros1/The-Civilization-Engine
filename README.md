@@ -105,13 +105,16 @@ On Windows, run `tools\run.ps1` in PowerShell. The observer opens at <http://127
 cd kernel && cargo run --release -p civ-host -- arc --groups 8 --size 2048 --years 50 --every 10
 ```
 
-`--start <id>` gives the founders a start's techniques, `--detailed` lives by the minute instead of by household as a skip does (far slower), `--load <save>` lives on from a save, and `--json` prints one JSON object a line, the header first. The header gives the seed, the content's fingerprint and the identity to live the world again with `--identity`.
+`--start <id>` gives the founders a start's techniques, `--detailed` lives by the minute instead of by household as a skip does (far slower), `--load <save>` lives on from a save, and `--json` prints one JSON object a line, the header first. The header gives the seed, the founding groups, the content's fingerprint and the identity: with the same options, `--identity` lives the same world again.
 
 A figure the kernel keeps no count of is printed `-` (`null` in JSON), never estimated:
 
 - the households fed mostly by pay or purchase: food is counted by how it changed hands over the whole world, not by household;
 - the work done by falling water and by current: only the fuel burned is counted, as heat;
+- what an hour at a workshop paid, where no workshop paid in food alone: the books keep what a month's wages were by good, but not which hours each good paid. The hours hired are always told, and beside them those the pay is told for. Pay in a money or in firewood is common in later worlds, so the pay told there can be that of few of the hours;
 - in the first row, everything that is counted over time. Those counters are not saved, so after `--load` too they cover only the years lived since.
+
+Four figures need care. Farming's share of work hours holds hired field work as well as a household's own, the hired hours being those paid for (a capable adult's, so a little under the time spent). The heat of the fuels is not to be summed: wood charred and coal coked or gasified is counted, and so is the charcoal, coke or gas when it is burned; the tallow of fat lamps is left out, as the content gives it no heat. Food bought is food sold for something else; food a maker takes as the payment for wares is not in it. And the ground workable in reach is an upper bound, as it holds what is already under homes and between fields.
 
 ## Documentation
 

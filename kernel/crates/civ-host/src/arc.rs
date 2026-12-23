@@ -25,6 +25,7 @@ use civ_agents::person::{Flow, Flows};
 use civ_agents::population::cell_of;
 use civ_content::ContentRegistry;
 use civ_core::time::{MINUTES_PER_DAY, MINUTES_PER_YEAR};
+use civ_land::ways::Way;
 use civ_sim::{Mode, Sim};
 use serde::Serialize;
 
@@ -89,6 +90,10 @@ pub struct Header {
     pub start: String,
     /// Founding groups; `None` for a loaded world, whose save does not say.
     pub groups: Option<u32>,
+    /// The size asked for each of them (0: the content's default), and whether they knew where the
+    /// others camped; `None` for a loaded world likewise.
+    pub band: Option<u32>,
+    pub known: Option<bool>,
     /// The save lived on from, if one was.
     pub loaded: Option<PathBuf>,
     /// The pace of finding.
@@ -117,8 +122,9 @@ pub struct Domain {
 pub struct Energy {
     /// Burned for warmth and cooking, gigajoules by fuel.
     pub hearths_gj: BTreeMap<String, f64>,
-    /// Put into making, engines and lamps, gigajoules by fuel. Wood charred for charcoal counts,
-    /// and so does the charcoal when it is used.
+    /// Put into making, engines and gas lamps, gigajoules by fuel. Fuel turned into another fuel
+    /// counts, and so does the fuel it became when that is used, so these are not to be summed.
+    /// Tallow has no heat in the content, so fat lamps are not here.
     pub making_gj: BTreeMap<String, f64>,
     /// Work from falling water and current from dynamos: no count is kept.
     pub water_gj: Option<f64>,
@@ -130,8 +136,9 @@ pub struct Energy {
 pub struct Since {
     /// Years since the row before.
     pub years: u32,
-    /// The share of work time spent on the household's own fields: work is every activity but
-    /// sleep, meals, company, rest and play, without the walk to it (as Gate B counts it).
+    /// The share of work time spent on fields, the household's own or another's for hire: work is
+    /// every activity but sleep, meals, company, rest and play, without the walk to it (as Gate B
+    /// counts it). Hired field work is the hours paid for, a capable adult's.
     pub farming_share: Option<f64>,
     /// The share of households fed mostly by pay or purchase: no count is kept.
     pub fed_by_pay_or_purchase: Option<f64>,
@@ -152,9 +159,12 @@ pub struct Since {
     /// Field work for hire: the hours paid for, and the grain an hour of it earned, kg.
     pub field_hire_h: f64,
     pub field_pay_kg_h: Option<f64>,
-    /// Work for hire at workshops that pay in food: the hours, and the food an hour of it earned,
-    /// kg of grain of the same energy.
+    /// Work for hire at workshops: all its hours; of those, the hours of workshops' months paid in
+    /// food alone; and the food an hour of these earned, kg of grain of the same energy. `None`
+    /// where hours were hired but none can be told in grain: what a month paid is kept by good,
+    /// its hours are not.
     pub workshop_hire_h: f64,
+    pub workshop_food_paid_h: f64,
     pub workshop_pay_kg_h: Option<f64>,
     /// Food sold at the settlements' markets, millions of kilocalories, and what was eaten.
     pub food_bought_mcal: f64,
@@ -232,6 +242,7 @@ pub fn run(
             report::make(content, &made, &mut std::io::sink())?
         }
     };
+    let made = options.load.is_none();
     let header = Header {
         version: env!("CARGO_PKG_VERSION"),
         content: content.fingerprint_hex(),
@@ -241,7 +252,9 @@ pub fn run(
         size: sim.map().width,
         regime: sim.regime().id.clone(),
         start: sim.meta().start_id.clone(),
-        groups: options.load.is_none().then_some(options.groups),
+        groups: made.then_some(options.groups),
+        band: made.then_some(options.band),
+        known: made.then_some(options.known),
         loaded: options.load.clone(),
         pace: PACE,
         mode: if options.detailed { "detailed" } else { "skip" },
@@ -308,7 +321,7 @@ fn live(
             let since = since(sim, &before, &now, &traded, years, sown_ha, wall_s);
             each(&row(sim, year, &now, Some(since)))?;
             (before, last_row, wall_s) = (now, year, 0.0);
-            (traded.food_kcal, traded.wages_kcal, traded.wages_h) = (0.0, 0.0, 0.0);
+            traded.sums = Sums::default();
         }
         if over {
             break;
@@ -370,16 +383,25 @@ impl Counts {
     }
 }
 
-/// Food sold and wages paid in food since the row before, read from the months the markets and
-/// the workshops' books keep.
-#[derive(Default)]
-struct Traded {
+/// What the markets' and the workshops' books say of some months.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Sums {
+    /// Energy of the food sold at every market.
     food_kcal: f64,
+    /// Hours hired at workshops.
+    hired_h: f64,
+    /// Of those, the hours of workshops' months whose wages were all food, and its energy.
+    food_paid_h: f64,
     wages_kcal: f64,
-    wages_h: f64,
+}
+
+/// Food sold and work hired at workshops since the row before, read from the months the markets
+/// and the workshops' books keep.
+struct Traded {
+    sums: Sums,
     /// The month under way at the last reading, and what it held then.
     month: u32,
-    held: [f64; 3],
+    held: Sums,
 }
 
 impl Traded {
@@ -387,42 +409,47 @@ impl Traded {
     fn from(sim: &Sim) -> Traded {
         let month = month_of(sim.now());
         Traded {
+            sums: Sums::default(),
             month,
             held: Self::since_month(sim, month),
-            ..Traded::default()
         }
     }
 
     /// Adds what was sold and paid since the last reading.
     fn read_on(&mut self, sim: &Sim) {
-        let [food, wages, hours] = Self::since_month(sim, self.month);
-        self.food_kcal += (food - self.held[0]).max(0.0);
-        self.wages_kcal += (wages - self.held[1]).max(0.0);
-        self.wages_h += (hours - self.held[2]).max(0.0);
+        let (now, held) = (Self::since_month(sim, self.month), self.held);
+        // A month under way that was paid in food alone and then in something else besides takes
+        // its hours back: less than nothing is nothing.
+        let more = |now: f64, held: f64| (now - held).max(0.0);
+        self.sums.food_kcal += more(now.food_kcal, held.food_kcal);
+        self.sums.hired_h += more(now.hired_h, held.hired_h);
+        self.sums.food_paid_h += more(now.food_paid_h, held.food_paid_h);
+        self.sums.wages_kcal += more(now.wages_kcal, held.wages_kcal);
         self.month = month_of(sim.now());
         self.held = Self::since_month(sim, self.month);
     }
 
-    /// From the start of month `month`: the energy of the food sold at every market, that of the
-    /// food workshops paid as wages, and the hours hired for it. A workshop's month with wages in
-    /// something else besides is left out whole, as its hours are not kept apart by what paid
-    /// them.
-    fn since_month(sim: &Sim, month: u32) -> [f64; 3] {
+    /// From the start of month `month` on. A workshop's month with wages in something besides food
+    /// (its settlement's money, firewood) gives its hours but no pay, as the hours are not kept
+    /// apart by what paid them.
+    fn since_month(sim: &Sim, month: u32) -> Sums {
         let people = sim.people();
         let goods = &sim.rules().catalog.goods;
         let kcal = |g: u16| food_kcal(goods, usize::from(g));
-        let food = people
-            .markets
-            .iter()
-            .flat_map(|m| &m.history)
-            .filter(|h| h.month >= month)
-            .filter_map(|h| Some(f64::from(h.units) * kcal(h.good)?))
-            .sum();
-        let (mut wages, mut hours) = (0.0, 0.0);
+        let sold = people.markets.iter().flat_map(|m| &m.history);
+        let mut sums = Sums {
+            food_kcal: sold
+                .filter(|h| h.month >= month)
+                .filter_map(|h| Some(f64::from(h.units) * kcal(h.good)?))
+                .sum(),
+            ..Sums::default()
+        };
         for s in people.firms.iter().flat_map(|f| &f.books.months) {
             if s.month < month || s.hired_h <= 0.0 {
                 continue;
             }
+            let hours = f64::from(s.hired_h);
+            sums.hired_h += hours;
             let paid: Option<f64> = s
                 .lines
                 .iter()
@@ -430,11 +457,11 @@ impl Traded {
                 .map(|&(_, g, amount)| Some(f64::from(amount) * kcal(g)?))
                 .sum();
             if let Some(paid) = paid.filter(|&p| p > 0.0) {
-                wages += paid;
-                hours += f64::from(s.hired_h);
+                sums.food_paid_h += hours;
+                sums.wages_kcal += paid;
             }
         }
-        [food, wages, hours]
+        sums
     }
 }
 
@@ -476,11 +503,11 @@ fn workable(sim: &Sim) -> f64 {
 }
 
 /// Machines and lines standing, by kind: installations by falling water whose headrace is dug,
-/// engines set at pits, every engine, dynamo, lift and telegraph instrument held, and lines,
-/// mains, wires and hookups that are whole.
+/// engines set at pits, every engine, dynamo, lift and telegraph instrument held, vehicles that go
+/// by an engine, and lines, mains, wires and hookups that are whole.
 fn installations(sim: &Sim) -> BTreeMap<String, u64> {
     let land = sim.land();
-    let goods = &sim.rules().catalog.goods;
+    let (goods, vehicles) = (&sim.rules().catalog.goods, &sim.rules().catalog.vehicles);
     let mut out = BTreeMap::new();
     let mut add = |name: &str, n: usize| {
         if n > 0 {
@@ -498,7 +525,18 @@ fn installations(sim: &Sim) -> BTreeMap<String, u64> {
             add(&format!("{} held", d.name), held.max(0.0).floor() as usize);
         }
     }
-    let tracks = land.ways.list.iter().filter(|w| w.track.is_some());
+    for (v, d) in vehicles.iter().enumerate() {
+        if d.engine.is_some() {
+            let all = [&land.boats, &land.carts, &land.wagons];
+            let made = all.into_iter().flat_map(|b| &b.list);
+            let of_it = made.filter(|b| usize::from(b.vehicle) == v && b.made());
+            add(&format!("{} made", d.name), of_it.count());
+        }
+    }
+    // Track whole, laid to its full width on every stretch, as the wagons' rule has it.
+    let whole = |w: &Way| w.segments.iter().all(|s| s.built_m + 1e-3 >= s.corridor_m);
+    let tracks = land.ways.list.iter();
+    let tracks = tracks.filter(|w| w.track.is_some() && whole(w));
     add("rail lines", tracks.count());
     let mains = land.gas.mains.iter().filter(|m| m.whole() && !m.broken);
     add("gas mains", mains.count());
@@ -592,6 +630,10 @@ fn since(
     }
     let (mut found, mut lost) = (BTreeMap::new(), BTreeMap::new());
     let mut first_found = BTreeSet::new();
+    // Time is kept in minutes. Hired field work is counted with all work for hire, so its hours are
+    // read from what was paid for.
+    let field_hire_h = now.field_hire_h - before.field_hire_h;
+    farmed += field_hire_h * 60.0;
     let entries = sim.people().chronicle.iter().rev();
     for e in entries.take_while(|e| e.seq > before.chronicle) {
         match e.kind {
@@ -629,7 +671,7 @@ fn since(
         .get(rules.people.farm.crop)
         .and_then(|c| food_kcal(goods, c.good));
     let per_hour = |amount: f64, hours: f64| (hours > 1e-9).then(|| amount / hours);
-    let field_hire_h = now.field_hire_h - before.field_hire_h;
+    let traded = &traded.sums;
     Since {
         years,
         farming_share: (work > 0.0).then(|| farmed / work),
@@ -666,13 +708,32 @@ fn since(
             .collect(),
         field_hire_h,
         field_pay_kg_h: per_hour(now.field_paid_kg - before.field_paid_kg, field_hire_h),
-        workshop_hire_h: traded.wages_h,
-        workshop_pay_kg_h: grain_kcal.and_then(|k| per_hour(traded.wages_kcal / k, traded.wages_h)),
+        workshop_hire_h: traded.hired_h,
+        workshop_food_paid_h: traded.food_paid_h,
+        workshop_pay_kg_h: grain_kcal
+            .and_then(|k| per_hour(traded.wages_kcal / k, traded.food_paid_h)),
         food_bought_mcal: traded.food_kcal / 1e6,
         food_eaten_mcal: mcal(Flow::Eaten),
         sown_ha,
         wall_s_per_year: wall_s / f64::from(years.max(1)),
     }
+}
+
+/// Who founded the world, as asked for; a loaded one does not say.
+fn founders(h: &Header) -> String {
+    let Some(groups) = h.groups else {
+        return "a loaded world".to_owned();
+    };
+    let of = match h.band {
+        Some(n) if n > 0 => format!(" of {n}"),
+        _ => " of the content's size".to_owned(),
+    };
+    let known = if h.known == Some(true) {
+        ", known to each other (--known)"
+    } else {
+        ""
+    };
+    format!("{}{of}{known}", counted(u64::from(groups), "group"))
 }
 
 /// The header in words.
@@ -683,8 +744,7 @@ pub fn header_words(h: &Header) -> String {
         h.preset,
         h.seed,
         h.size,
-        h.groups
-            .map_or_else(|| "a loaded world".to_owned(), |n| format!("{n} groups")),
+        founders(h),
         if h.start.is_empty() { "none" } else { &h.start },
         h.regime,
         h.content,
@@ -707,8 +767,11 @@ pub fn header_words(h: &Header) -> String {
 /// A row in words: its year on a line, then what it says of each thing on its own.
 pub fn row_words(r: &Row) -> String {
     let mut s = format!(
-        "\nyear {} ({}): {} people in {} settlements",
-        r.year, r.date, r.people, r.settlements
+        "\nyear {} ({}): {} people in {}",
+        r.year,
+        r.date,
+        r.people,
+        counted(u64::from(r.settlements), "settlement")
     );
     if let Some((name, n)) = &r.largest {
         let _ = write!(s, ", the largest {name} with {n}");
@@ -760,7 +823,7 @@ pub fn row_words(r: &Row) -> String {
         "heat in fuel, GJ",
         or_dash(&|x| {
             format!(
-                "warmth and cooking {}; making, engines and lamps {}",
+                "warmth and cooking {}; making, engines and gas lamps {}",
                 amounts(&x.energy.hearths_gj),
                 amounts(&x.energy.making_gj)
             )
@@ -782,14 +845,23 @@ pub fn row_words(r: &Row) -> String {
     line(
         "pay, kg of grain an hour",
         or_dash(&|x| {
-            let pay = |kg: Option<f64>, h: f64| match kg {
-                Some(kg) => format!("{kg:.2} over {h:.0} h"),
-                None => "none hired".to_owned(),
+            // The hours hired, and of those the hours the pay is told for.
+            let pay = |kg: Option<f64>, told_h: f64, h: f64| match kg {
+                _ if h <= 0.0 => "none hired".to_owned(),
+                None => format!("- (of {h:.0} h hired, none paid in food alone)"),
+                Some(kg) if h - told_h < 0.5 => format!("{kg:.2} over {h:.0} h"),
+                Some(kg) => {
+                    format!("{kg:.2} over the {told_h:.0} h paid in food alone, of {h:.0} h hired")
+                }
             };
             format!(
                 "field work {}; workshops {}",
-                pay(x.field_pay_kg_h, x.field_hire_h),
-                pay(x.workshop_pay_kg_h, x.workshop_hire_h)
+                pay(x.field_pay_kg_h, x.field_hire_h, x.field_hire_h),
+                pay(
+                    x.workshop_pay_kg_h,
+                    x.workshop_food_paid_h,
+                    x.workshop_hire_h
+                )
             )
         }),
     );
@@ -820,6 +892,11 @@ pub fn row_words(r: &Row) -> String {
     s
 }
 
+/// `n` of a thing, in words.
+fn counted(n: u64, thing: &str) -> String {
+    format!("{n} {thing}{}", if n == 1 { "" } else { "s" })
+}
+
 fn listed(parts: impl Iterator<Item = String>) -> String {
     let all: Vec<String> = parts.collect();
     if all.is_empty() {
@@ -842,4 +919,433 @@ fn amounts(by: &BTreeMap<String, f64>) -> String {
 
 fn percent(share: Option<f64>) -> String {
     share.map_or_else(|| "-".to_owned(), |x| format!("{:.1} %", x * 100.0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use civ_agents::firm::{Entry, Firm};
+    use civ_agents::history::ChronicleEvent;
+    use civ_agents::market::{Market, MonthOfTrade};
+    use civ_core::PermanentId;
+    use civ_core::time::SimTime;
+    use civ_land::boats::Boat;
+    use civ_land::ways::{CART, Keeper, RAIL, Rank, Segment, Surface};
+    use civ_land::{gas, power, rail, wire};
+    use civ_sim::NewWorld;
+    use std::path::Path;
+
+    /// One band's world as it is made, to set figures in: nothing is lived in it.
+    fn world() -> Sim {
+        let root = civ_content::find_content_root(Path::new(env!("CARGO_MANIFEST_DIR")))
+            .expect("content/ is above the crate");
+        let content = civ_content::load(&root).registry.expect("content loads");
+        let request = NewWorld {
+            name: "Arc".to_owned(),
+            seed: 3,
+            preset_id: content.default_preset().id.clone(),
+            size_cells: 256,
+            band_size: 30,
+            neighbours: Vec::new(),
+            neighbours_known: true,
+            start_id: String::new(),
+            cultures: Vec::new(),
+            regime_id: String::new(),
+        };
+        Sim::create_for_tests(&request, &content, [0x5a; 16]).expect("creates")
+    }
+
+    fn pid(n: u64) -> PermanentId {
+        PermanentId::from_raw(1_000_000 + n).expect("not zero")
+    }
+
+    fn good(sim: &Sim, id: &str) -> usize {
+        let goods = &sim.rules().catalog.goods;
+        let id = format!("core:good/{id}");
+        goods.iter().position(|g| g.id == id).expect("the good")
+    }
+
+    /// `books` of a workshop at `at`: hours hired, and what they were paid.
+    fn hire(sim: &mut Sim, firm: usize, at: SimTime, hours: f64, paid: &[(usize, f32)]) {
+        let goods = sim.rules().catalog.goods.len();
+        let firms = &mut sim.people_mut_for_tests().firms;
+        while firms.len() <= firm {
+            let n = firms.len() as u64;
+            firms.push(Firm::new(pid(n), pid(50), pid(51), None, 0, goods, at));
+        }
+        let books = &mut firms[firm].books;
+        books.worked(at, hours, true);
+        books.worked(at, 100.0, false);
+        for &(good, amount) in paid {
+            let entry = Entry {
+                at,
+                kind: BookKind::Wages,
+                good: good as u16,
+                amount,
+                other: None,
+            };
+            books.record(entry, 0.0, 10);
+        }
+    }
+
+    fn close(a: f64, b: f64) -> bool {
+        (a - b).abs() <= 1e-6 * b.abs().max(1.0)
+    }
+
+    /// A row a year after `before`, and its words.
+    fn after(sim: &Sim, before: &Counts, traded: &Traded) -> (Since, String) {
+        let now = Counts::of(sim);
+        let since = since(sim, before, &now, traded, 2, 3.5, 9.0);
+        let words = row_words(&row(sim, 2, &now, Some(since.clone())));
+        (since, words)
+    }
+
+    #[test]
+    fn a_row_tells_each_count_the_world_keeps_and_only_what_came_since_the_row_before() {
+        let mut sim = world();
+        let [grain, wood, charcoal, tallow, hoe] =
+            ["grain", "firewood", "charcoal", "tallow", "hoe"].map(|id| good(&sim, id));
+        let count = |sim: &mut Sim, times: f64| {
+            let pop = sim.people_mut_for_tests();
+            let (_, x) = pop.households.iter_mut().next().expect("a household");
+            for (flow, g, amount) in [
+                (Flow::Made, hoe, 2.0),
+                (Flow::Made, grain, 7.0),
+                (Flow::Lost, hoe, 90.0),
+                (Flow::Burned, wood, 1_000.0),
+                (Flow::Used, wood, 300.0),
+                (Flow::Used, charcoal, 50.0),
+                (Flow::Used, tallow, 5.0),
+                (Flow::Eaten, grain, 400.0),
+                (Flow::Eaten, wood, 11.0),
+                (Flow::Sown, grain, 13.0),
+            ] {
+                x.flows.add(flow, g, amount * times);
+            }
+            for (b, minutes) in [
+                (Behavior::Farm, 6_000.0),
+                (Behavior::Make, 3_000.0),
+                (Behavior::Hire, 3_000.0),
+                (Behavior::Sleep, 70_000.0),
+                (Behavior::Eat, 7_000.0),
+            ] {
+                let i = Behavior::ALL.iter().position(|&x| x == b).expect("there");
+                pop.time_use.work[i] += minutes * times;
+            }
+            for (kind, hours, paid) in [
+                (WageKind::Reap, 6.0, 12.0),
+                (WageKind::Sow, 4.0, 3.0),
+                (WageKind::Workshop, 1_000.0, 9_999.0),
+            ] {
+                let a = &mut pop.margins.agreed[kind as usize];
+                a.paid_h += hours * times;
+                a.paid += paid * times;
+            }
+        };
+        let tell = |sim: &mut Sim, kind: ChronicleKind, name: &str, number: i64| {
+            let (seq, at) = (sim.chronicle_head() + 1, sim.now());
+            sim.people_mut_for_tests().chronicle.push(ChronicleEvent {
+                seq,
+                at,
+                kind,
+                people: Vec::new(),
+                settlement: None,
+                place: None,
+                number: number as f64,
+                name: name.to_owned(),
+                firm: None,
+            });
+        };
+        // What came before the row before is not this row's.
+        count(&mut sim, 5.0);
+        tell(
+            &mut sim,
+            ChronicleKind::TechniqueFound,
+            "Before",
+            FOUND_FIRST_ANYWHERE,
+        );
+        let before = Counts::of(&sim);
+        let traded = Traded::from(&sim);
+        count(&mut sim, 1.0);
+        tell(
+            &mut sim,
+            ChronicleKind::TechniqueFound,
+            "Kilns",
+            FOUND_FIRST_ANYWHERE,
+        );
+        tell(&mut sim, ChronicleKind::TechniqueFound, "Kilns", 1);
+        tell(&mut sim, ChronicleKind::TechniqueFound, "Looms", 0);
+        tell(&mut sim, ChronicleKind::TechniqueLost, "Boats", 0);
+        let (s, words) = after(&sim, &before, &traded);
+
+        let goods = &sim.rules().catalog.goods;
+        let gj = |g: usize, kg: f64| kg * goods[g].fuel.expect("a fuel").mj_per_kg / 1000.0;
+        let name = |g: usize| goods[g].name.to_lowercase();
+        let is = |by: &BTreeMap<String, f64>, want: &[(usize, f64)]| {
+            assert_eq!(by.len(), want.len(), "{by:?}");
+            for &(g, x) in want {
+                assert!(close(by[&name(g)], x), "{by:?}, not {x} of {}", name(g));
+            }
+        };
+        is(&s.made, &[(hoe, 2.0)]);
+        is(&s.energy.hearths_gj, &[(wood, gj(wood, 1_000.0))]);
+        is(
+            &s.energy.making_gj,
+            &[(wood, gj(wood, 300.0)), (charcoal, gj(charcoal, 50.0))],
+        );
+        assert!(close(
+            s.food_eaten_mcal,
+            400.0 * goods[grain].kcal_per_kg / 1e6
+        ));
+        // A hundred hours of its own fields and ten for hire, of two hundred worked.
+        assert!(close(s.farming_share.expect("worked"), 0.55), "{s:?}");
+        assert!(close(s.field_hire_h, 10.0));
+        assert!(close(s.field_pay_kg_h.expect("paid"), 1.5));
+        assert_eq!(
+            s.found,
+            BTreeMap::from([("Kilns".to_owned(), 2), ("Looms".to_owned(), 1)])
+        );
+        assert_eq!(s.first_found, BTreeSet::from(["Kilns".to_owned()]));
+        assert_eq!(s.lost, BTreeMap::from([("Boats".to_owned(), 1)]));
+        assert_eq!((s.years, s.sown_ha, s.wall_s_per_year), (2, 3.5, 4.5));
+        assert!(words.contains("farming, share of work hours: 55.0 %"));
+        assert!(words.contains("found: Kilns (2, the first anywhere), Looms (1)"));
+        assert!(words.contains("field work 1.50 over 10 h; workshops none hired"));
+    }
+
+    #[test]
+    fn hours_hired_at_workshops_are_told_whatever_paid_them() {
+        let mut sim = world();
+        let [grain, bread, wood] = ["grain", "bread", "firewood"].map(|id| good(&sim, id));
+        let goods = &sim.rules().catalog.goods;
+        let as_grain = goods[bread].kcal_per_kg / goods[grain].kcal_per_kg;
+        // The month under way when the row before was read had some of both already.
+        let now = sim.now();
+        let later = now.plus_minutes(40 * MINUTES_PER_DAY);
+        hire(&mut sim, 0, now, 8.0, &[(grain, 80.0)]);
+        hire(&mut sim, 1, now, 9.0, &[(wood, 90.0)]);
+        let before = Counts::of(&sim);
+        let mut traded = Traded::from(&sim);
+
+        // Paid in something else alone: its hours are told, and its pay is not known.
+        hire(&mut sim, 1, later, 30.0, &[(wood, 60.0)]);
+        traded.read_on(&sim);
+        let (s, words) = after(&sim, &before, &traded);
+        assert!(close(s.workshop_hire_h, 30.0), "{s:?}");
+        assert_eq!((s.workshop_food_paid_h, s.workshop_pay_kg_h), (0.0, None));
+        assert!(
+            words.contains("workshops - (of 30 h hired, none paid in food alone)"),
+            "{words}"
+        );
+
+        // The next row: work paid in food, in the month under way and after, and a month of
+        // another workshop paid in both.
+        traded.sums = Sums::default();
+        hire(&mut sim, 0, now, 2.0, &[(grain, 3.0)]);
+        hire(&mut sim, 0, later, 8.0, &[(bread, 10.0)]);
+        hire(&mut sim, 2, later, 60.0, &[(grain, 1.0), (wood, 1.0)]);
+        traded.read_on(&sim);
+        let (s, words) = after(&sim, &before, &traded);
+        assert!(close(s.workshop_hire_h, 70.0), "{s:?}");
+        assert!(close(s.workshop_food_paid_h, 10.0), "{s:?}");
+        let pay = (3.0 + 10.0 * as_grain) / 10.0;
+        assert!(close(s.workshop_pay_kg_h.expect("paid"), pay), "{s:?}");
+        assert!(
+            words.contains(&format!(
+                "workshops {pay:.2} over the 10 h paid in food alone, of 70 h hired"
+            )),
+            "{words}"
+        );
+    }
+
+    #[test]
+    fn food_sold_is_told_from_the_markets_months_and_nothing_else_is_food() {
+        let mut sim = world();
+        let [grain, wood] = ["grain", "firewood"].map(|id| good(&sim, id));
+        let goods = sim.rules().catalog.goods.len();
+        let month = month_of(sim.now());
+        let sold = |sim: &mut Sim, month: u32, good: usize, units: f32| {
+            let markets = &mut sim.people_mut_for_tests().markets;
+            markets.push(Market::new(pid(1), goods, 0));
+            markets
+                .last_mut()
+                .expect("pushed")
+                .history
+                .push(MonthOfTrade {
+                    month,
+                    good: good as u16,
+                    trades: 1,
+                    units,
+                    paid_h: 77.0,
+                });
+        };
+        sold(&mut sim, month, grain, 40.0);
+        let before = Counts::of(&sim);
+        let mut traded = Traded::from(&sim);
+        sold(&mut sim, month.saturating_sub(1), grain, 1_000.0);
+        sold(&mut sim, month, grain, 5.0);
+        sold(&mut sim, month + 1, grain, 20.0);
+        sold(&mut sim, month + 1, wood, 300.0);
+        traded.read_on(&sim);
+        let (s, _) = after(&sim, &before, &traded);
+        let kcal = sim.rules().catalog.goods[grain].kcal_per_kg;
+        assert!(close(s.food_bought_mcal, 25.0 * kcal / 1e6), "{s:?}");
+    }
+
+    #[test]
+    fn machines_and_lines_are_told_once_whole_and_vehicles_by_their_engine() {
+        let mut sim = world();
+        assert!(installations(&sim).is_empty(), "{:?}", installations(&sim));
+        let engine = good(&sim, "atmospheric_engine");
+        let catalog = &sim.rules().catalog;
+        let engine_name = catalog.goods[engine].name.to_lowercase();
+        let vehicle = |id: &str| {
+            let id = format!("core:vehicle/{id}");
+            let v = catalog.vehicles.iter().position(|v| v.id == id);
+            v.expect("the vehicle") as u16
+        };
+        let [locomotive, road_engine] = ["locomotive", "road_engine"].map(vehicle);
+        let pushed = catalog.vehicles.iter().position(|v| v.engine.is_none());
+        let pushed = pushed.expect("one without an engine") as u16;
+        let named = |v: u16| {
+            let name = catalog.vehicles[usize::from(v)].name.to_lowercase();
+            format!("{name} made")
+        };
+        let mut want = BTreeMap::from([
+            (format!("{engine_name} held"), 2),
+            ("engines set at pits".to_owned(), 1),
+            ("water wheels at work".to_owned(), 1),
+            (named(locomotive), 1),
+            (named(road_engine), 2),
+        ]);
+        let pop = sim.people_mut_for_tests();
+        let goods = pop.markets.first().map_or(0, |m| m.paid_h.len());
+        let (_, x) = pop.households.iter_mut().next().expect("a household");
+        x.stores
+            .resize(x.stores.len().max(goods).max(engine + 1), 0.0);
+        x.stores[engine] = 2.0;
+        let made = |vehicle: u16, work_h: f32| Boat {
+            id: pid(u64::from(vehicle)),
+            vehicle,
+            owner: pid(50),
+            at: 0,
+            made: 0,
+            wear: 0.0,
+            labour_h: 10.0,
+            work_h,
+            saves_h_year: 0.0,
+            crew: (0, 0),
+        };
+        let land = sim.land_mut_for_tests();
+        land.wagons.list = vec![made(locomotive, 10.0), made(locomotive, 4.0)];
+        land.carts.list = vec![
+            made(road_engine, 10.0),
+            made(road_engine, 10.0),
+            made(pushed, 10.0),
+        ];
+        land.engines.push(power::Engine {
+            id: pid(1),
+            pit: pid(2),
+            owner: pid(50),
+            rated_kw: 4.0,
+            efficiency: 0.01,
+        });
+        land.installations.push(power::Installation {
+            id: pid(3),
+            reach: 0,
+            at: [0.0, 0.0],
+            head_m: 2.0,
+            race_m3s: 0.1,
+            efficiency: 0.3,
+            rated_kw: 2.0,
+            owner: pid(50),
+            building: None,
+        });
+        // Of each line three: one whole, one part laid, one whole but broken (rail breaks not).
+        let laid = [(10.0, false), (4.0, false), (10.0, true)];
+        for (n, (m, broken)) in laid.into_iter().enumerate() {
+            let id = pid(100 + n as u64);
+            land.gas.mains.push(gas::Main {
+                id,
+                works: pid(4),
+                cells: vec![0, 1],
+                capacity_kg_h: 1.0,
+                broken,
+                length_m: 10.0,
+                laid_m: m as f32,
+                worth_h: 0.0,
+            });
+            let mut connection = gas::Connection::new(pid(5), pid(50), id, 1);
+            connection.cut_off = broken;
+            land.gas.connections.push(connection);
+            land.wires.lines.push(wire::Line {
+                id,
+                station: pid(6),
+                parent: None,
+                cells: vec![0, 1],
+                rating_kw: 1.0,
+                length_m: 10.0,
+                laid_m: m,
+                broken,
+                worth_h: 0.0,
+            });
+            land.wires.hookups.push(wire::Hookup {
+                building: pid(5),
+                household: pid(50),
+                line: id,
+                ask_kw: 0.1,
+                cut_off: broken,
+                lit_until: -1,
+                cause: wire::Cause::Served,
+                asked: 0,
+                served: 0,
+            });
+            land.wires.telegraphs.push(wire::Telegraph {
+                id,
+                a: pid(50),
+                b: pid(52),
+                cells: vec![0, 1],
+                length_m: 10.0,
+                laid_m: m,
+                broken,
+                worth_h: 0.0,
+            });
+            land.ways.list.push(Way {
+                id,
+                begun: 0,
+                segments: vec![Segment {
+                    cells: vec![0, 1],
+                    corridor_m: 10.0,
+                    built_m: m as f32,
+                    usable_m: m as f32,
+                    surface: Surface::Track,
+                    keeper: Keeper::Household(pid(50)),
+                    kept: 0,
+                }],
+                modes: if broken { CART } else { RAIL },
+                trips: 0.0,
+                trips_day: 0,
+                rank: Rank::Lane,
+                track: (!broken).then(|| rail::Track {
+                    gauge_m: 1.0,
+                    bed: vec![0.0, 0.0],
+                    cut_m3: 0.0,
+                    fill_m3: 0.0,
+                    good_kg: 1.0,
+                    labour_h: 1.0,
+                }),
+            });
+        }
+        for (name, n) in [
+            ("rail lines", 1),
+            ("gas mains", 1),
+            ("homes on gas", 2),
+            ("lines of current", 1),
+            ("homes on current", 2),
+            ("telegraph wires", 1),
+        ] {
+            want.insert(name.to_owned(), n);
+        }
+        assert_eq!(installations(&sim), want);
+    }
 }

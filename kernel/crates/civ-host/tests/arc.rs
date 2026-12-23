@@ -1,15 +1,22 @@
 //! `civ-host arc` only reads (breadth-first slice B01): the world it lives is the world lived
 //! without it, and what its rows say is what the world itself says.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
+use civ_agents::ChronicleKind;
+use civ_agents::farm;
 use civ_agents::history::PersonRecord;
+use civ_agents::ledger::WageKind;
+use civ_agents::params::{Behavior, GoodUse};
+use civ_agents::person::{Flow, Flows};
+use civ_agents::population::cell_of;
 use civ_content::ContentRegistry;
 use civ_core::time::{MINUTES_PER_DAY, MINUTES_PER_YEAR, SimTime};
 use civ_host::arc::{self, ArcOptions};
 use civ_schema::SAVE_EXTENSION;
-use civ_sim::{NewWorld, Sim, persist};
+use civ_sim::{NewWorld, Rules, Sim, persist};
 use commons_persist::{SaveDir, SaveKind, SectionTag, SnapshotReader};
 use serde_json::Value;
 
@@ -102,15 +109,196 @@ fn parsed(text: &str) -> (Value, Vec<Value>) {
     (header, rows)
 }
 
+fn near(a: f64, b: f64) -> bool {
+    (a - b).abs() <= 1e-3 * b.abs().max(1e-3)
+}
+
+fn number(v: &Value) -> f64 {
+    v.as_f64().unwrap_or_else(|| panic!("{v} is no number"))
+}
+
+/// Ground under each crop, summed over the fields as they stand.
+fn sown_ha(sim: &Sim) -> f64 {
+    let crops = sim.rules().catalog.crops.iter().enumerate();
+    let fields = &sim.land().fields;
+    crops
+        .map(|(i, crop)| farm::sown_ha(fields.iter(), crop, i))
+        .sum()
+}
+
+/// The cells the kernel would look for a field among, from every hearth lived at, each once.
+fn workable_ha(sim: &Sim) -> f64 {
+    let (map, rules) = (sim.map(), sim.rules());
+    let mut in_reach = vec![false; map.elevation.len()];
+    for s in &sim.land().settlements {
+        if sim.people().residents(s.id) > 0 {
+            let reach = sim.nav().travel_field(
+                &map.elevation,
+                cell_of(map, s.hearth_m),
+                (rules.people.farm.max_walk_minutes * 60.0) as f32,
+                &|c| sim.land().wear.factor(c),
+            );
+            let (land, params) = (sim.land(), &rules.people);
+            for (c, _) in
+                farm::breakable_in_reach(map, sim.nav(), land, &rules.land, &reach, params)
+            {
+                in_reach[c as usize] = true;
+            }
+        }
+    }
+    let side_m = f64::from(map.cell_size_m);
+    in_reach.iter().filter(|&&x| x).count() as f64 * side_m * side_m / 10_000.0
+}
+
+/// What a world lived without the command has counted by a moment, by its own readers.
+struct Counted {
+    flows: Flows,
+    work_min: [f64; Behavior::ALL.len()],
+    /// Hours and pay agreed for field work, by kind of work.
+    field: Vec<(f64, f64)>,
+    /// Hours hired at every workshop, by its books.
+    workshop_h: f64,
+    /// Units sold at every market, by good.
+    sold: Vec<f64>,
+    /// Finds and losses, by technique.
+    found: BTreeMap<String, u64>,
+    lost: BTreeMap<String, u64>,
+}
+
+impl Counted {
+    fn of(sim: &Sim) -> Counted {
+        let people = sim.people();
+        let named = |kind: ChronicleKind| {
+            let mut by = BTreeMap::new();
+            for e in people.chronicle.iter().filter(|e| e.kind == kind) {
+                *by.entry(e.name.clone()).or_default() += 1;
+            }
+            by
+        };
+        let mut sold = vec![0.0; sim.rules().catalog.goods.len()];
+        // Two years: no month has gone from a history that keeps twenty.
+        for h in people.markets.iter().flat_map(|m| &m.history) {
+            sold[usize::from(h.good)] += f64::from(h.units);
+        }
+        let months = people.firms.iter().flat_map(|f| &f.books.months);
+        Counted {
+            flows: people.flows(),
+            work_min: people.time_use.work,
+            field: [
+                WageKind::Reap,
+                WageKind::Carry,
+                WageKind::Thresh,
+                WageKind::Sow,
+            ]
+            .iter()
+            .map(|&k| people.margins.agreed[k as usize])
+            .map(|a| (a.paid_h, a.paid))
+            .collect(),
+            workshop_h: months.map(|s| f64::from(s.hired_h)).sum(),
+            sold,
+            found: named(ChronicleKind::TechniqueFound),
+            lost: named(ChronicleKind::TechniqueLost),
+        }
+    }
+
+    /// What a row tells of the time since the one before it is what was counted since `begun`.
+    fn is_told_since(&self, begun: &Counted, since: &Value, rules: &Rules) {
+        let goods = &rules.catalog.goods;
+        // A name left out is nothing.
+        let told = |at: &str| since.pointer(&format!("/{at}")).map_or(0.0, number);
+        let moved = |f: Flow, g: usize| self.flows.get(f, g) - begun.flows.get(f, g);
+        let (mut made, mut burned, mut eaten, mut sold) = (0, 0, 0.0, 0.0);
+        for (g, d) in goods.iter().enumerate() {
+            let name = d.name.to_lowercase();
+            let food = d.purpose == GoodUse::Food;
+            let want = if food { 0.0 } else { moved(Flow::Made, g) };
+            let says = told(&format!("made/{name}"));
+            assert!(near(says, want), "{name}: {says}, not {want} made");
+            made += u32::from(want > 0.0);
+            let gj = d.fuel.map_or(0.0, |f| f.mj_per_kg / 1000.0);
+            for (at, flow) in [("hearths_gj", Flow::Burned), ("making_gj", Flow::Used)] {
+                let (says, want) = (told(&format!("energy/{at}/{name}")), moved(flow, g) * gj);
+                assert!(near(says, want), "{name}: {says}, not {want} in {at}");
+                burned += u32::from(want > 0.0);
+            }
+            if food {
+                eaten += moved(Flow::Eaten, g) * d.kcal_per_kg / 1e6;
+                sold += (self.sold[g] - begun.sold[g]) * d.kcal_per_kg / 1e6;
+            }
+        }
+        assert!(made > 0 && burned > 1 && eaten > 0.0, "nothing to compare");
+        assert!(near(told("food_eaten_mcal"), eaten));
+        assert!(near(told("food_bought_mcal"), sold), "not {sold} sold");
+
+        let field = |f: &dyn Fn(&(f64, f64)) -> f64| {
+            self.field.iter().map(f).sum::<f64>() - begun.field.iter().map(f).sum::<f64>()
+        };
+        let (field_h, field_kg) = (field(&|a| a.0), field(&|a| a.1));
+        assert!(near(told("field_hire_h"), field_h));
+        if field_h > 0.0 {
+            let pay = told("field_pay_kg_h");
+            assert!(near(pay, field_kg / field_h), "{pay} for {field_h} h");
+        } else {
+            assert!(since["field_pay_kg_h"].is_null());
+        }
+        assert!(near(
+            told("workshop_hire_h"),
+            self.workshop_h - begun.workshop_h
+        ));
+
+        // Of the minutes worked, those on fields: their own, or another's for hire.
+        let minutes = |b: Behavior| {
+            let i = Behavior::ALL.iter().position(|&x| x == b).expect("there");
+            self.work_min[i] - begun.work_min[i]
+        };
+        let idle = |b: &Behavior| {
+            matches!(
+                b,
+                Behavior::Sleep
+                    | Behavior::Eat
+                    | Behavior::Socialize
+                    | Behavior::Rest
+                    | Behavior::Play
+            )
+        };
+        let worked: f64 = Behavior::ALL
+            .into_iter()
+            .filter(|b| !idle(b))
+            .map(minutes)
+            .sum();
+        let share = (minutes(Behavior::Farm) + field_h * 60.0) / worked;
+        assert!(near(told("farming_share"), share), "not {share} farming");
+
+        for (at, now, then) in [
+            ("found", &self.found, &begun.found),
+            ("lost", &self.lost, &begun.lost),
+        ] {
+            let mut want = now.clone();
+            for (name, n) in then {
+                *want.get_mut(name).expect("counted before") -= n;
+            }
+            want.retain(|_, n| *n > 0);
+            assert_eq!(since[at], serde_json::json!(want), "{at}");
+        }
+    }
+}
+
 #[test]
 fn a_skip_lived_under_the_command_is_the_skip_lived_without_it_and_its_rows_are_the_worlds_own() {
     let (mut seen, text) = lived(&options());
     let mut plain = bare(vec![30]);
     let restore = plain.begin_skip();
     plain.advance_to_midnight().expect("advances");
-    plain
-        .advance_minutes(2 * MINUTES_PER_YEAR)
-        .expect("advances");
+    // What the world had counted when the first row was read: the rows tell what came after.
+    let mut counted = vec![Counted::of(&plain)];
+    let mut most_sown = [0.0f64; 2];
+    for most in &mut most_sown {
+        for _ in 0..MINUTES_PER_YEAR / MINUTES_PER_DAY {
+            plain.advance_minutes(MINUTES_PER_DAY).expect("advances");
+            *most = most.max(sown_ha(&plain));
+        }
+        counted.push(Counted::of(&plain));
+    }
     plain.end_skip(restore);
     assert_eq!(seen.now(), plain.now());
     let (a, b) = (digests(&mut seen), digests(&mut plain));
@@ -121,6 +309,9 @@ fn a_skip_lived_under_the_command_is_the_skip_lived_without_it_and_its_rows_are_
     let (header, rows) = parsed(&text);
     assert_eq!(header["seed"], 3);
     assert_eq!(header["groups"], 2);
+    // All it takes to live it again: these change the world lived, as much as the seed does.
+    assert_eq!(header["band"], 30);
+    assert_eq!(header["known"], true);
     assert_eq!(header["start"], START);
     assert_eq!(header["pace"], 1);
     assert_eq!(header["mode"], "skip");
@@ -172,12 +363,23 @@ fn a_skip_lived_under_the_command_is_the_skip_lived_without_it_and_its_rows_are_
     let (born, died) = (dated(&|r| Some(r.born)), dated(&|r| r.died.map(|(t, _)| t)));
     assert!(born.contains(&births), "{births} of {born:?}");
     assert!(died.contains(&deaths), "{deaths} of {died:?}");
+    for (r, years) in rows[1..].iter().zip(counted.windows(2)) {
+        years[1].is_told_since(&years[0], &r["since"], plain.rules());
+    }
+    for (r, most) in rows[1..].iter().zip(most_sown) {
+        assert!(near(r["since"]["sown_ha"].as_f64().expect("sown"), most));
+    }
+    assert!(near(
+        last["workable_ha"].as_f64().expect("ha"),
+        workable_ha(&plain)
+    ));
     for r in &rows[1..] {
         let s = &r["since"];
         let share = s["farming_share"].as_f64().expect("they worked");
         assert!((0.0..=1.0).contains(&share), "{share}");
         assert!(s["food_eaten_mcal"].as_f64().expect("they ate") > 0.0);
         assert!(s["sown_ha"].as_f64().expect("sown") <= r["workable_ha"].as_f64().expect("ha"));
+        assert!(s["workshop_food_paid_h"].as_f64() <= s["workshop_hire_h"].as_f64());
         // What the kernel keeps no count of is said to be unknown, never guessed.
         assert!(s["fed_by_pay_or_purchase"].is_null());
         assert!(s["energy"]["water_gj"].is_null() && s["energy"]["current_gj"].is_null());
@@ -208,6 +410,7 @@ fn days_by_the_minute_and_a_loaded_save_are_read_without_a_change_too() {
         .expect("advances");
     assert!(digests(&mut seen) == digests(&mut plain), "changed");
     assert!(text.contains("a loaded world"), "{text}");
+    assert!(!text.contains("known to each other"), "{text}");
     assert!(text.contains("lived by the minute"), "{text}");
     // A row every ten years, but one at the end whatever the years; the first with dashes, the
     // last with the counts of the year lived here.

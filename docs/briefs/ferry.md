@@ -694,8 +694,8 @@ of behaviour: each is an existing option, done where they stand instead of at ho
   cooked dish). Hunger and its harm follow the needs as they do anywhere.
 - **Ask:** short of food, ask a household whose home is in their field and whom their household
   knows (kin, or one of a settlement it knows), on the terms *Ask* has now within a settlement
-  (question 6). The giver decides by its own rule. As designed for building: "Asking across the
-  water", below.
+  (question 6). The giver decides by its own rule. Built 2026-12-23: "Asking across the
+  water", below, and plan §9, "Ferry stage 2: asking across the water".
 - **Work across:** options in their field that need nothing from home (the dig, a gathering) stay
   open; what they win is held with them as a consignment until they cross.
 - **Never into the river**: no option leads into unwadeable water; nobody swims (§10).
@@ -725,7 +725,9 @@ activity (`core:activity/ask_for_food`):
   cooks nothing for them.
 - **Where it goes:** eaten at the giver's door, within the ask (its minutes and a meal's). The
   giver's books say given; the asker's household's say received and eaten in the same moment, so
-  the two close, and its stores at home are never touched. No walk home is planned.
+  the two close, and its stores at home are never touched. No walk home is planned. Food the
+  giver's household made carries what its maker shed to this guest, as it would given away
+  (ADR-0045).
 - **After:** the tie of a gift received and one given, and its hours of help, as an ask at home
   writes; a refusal for a taking is counted as one is. *Ask* writes no chronicle entry, so
   neither does this.

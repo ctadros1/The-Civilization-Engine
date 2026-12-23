@@ -934,6 +934,9 @@ impl Population {
         let wanted = market.unmet.get(line).copied().unwrap_or(0.0)
             + market.sold.get(line).copied().unwrap_or(0.0) * share
             - f.stores.get(line).copied().unwrap_or(0.0);
+        if wanted <= 0.0 {
+            return None;
+        }
         // Of the ways its owners know that can be worked now, with its stations, their tools and
         // its power, the one that costs the fewest of their hours for what is wanted (slice B03);
         // a machine's first where they cost the same.
@@ -969,7 +972,7 @@ impl Population {
                     .find(|&(_, r)| super::crew_of(goods, r) <= 1)
             })
             .or_else(|| ways().map(|(i, _, r)| (i, r)).next())?;
-        if wanted <= 0.0 || recipe.unit_h <= 0.0 {
+        if recipe.unit_h <= 0.0 {
             return None;
         }
         let ask = costs.get(line).copied().flatten()? * (1.0 + params.market.margin);

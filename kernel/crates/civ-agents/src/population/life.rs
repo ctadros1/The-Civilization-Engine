@@ -765,7 +765,14 @@ impl Population {
         // brief §3.1; the hungry-outlook brief, option (a)).
         let mut firing: Vec<(PermanentId, f64, f64)> = Vec::new();
         let gp = &params.giving_up;
+        // The outlook's seed probe's reckonings tonight (plan §8 37, eighth item): read only.
+        let mut nights: Vec<seed_probe::SeedNight> = Vec::new();
         for household in ids {
+            if !self.seed_probe.off
+                && let Some(n) = self.seed_night(ctx, household, day, &mut villages)
+            {
+                nights.push(n);
+            }
             let Some(x) = self.household(household) else {
                 continue;
             };
@@ -873,9 +880,22 @@ impl Population {
             // staying covers of its need over the wait is the hazard's own `1 - gap`.
             firing.push((household, covers.min(1.0), stake));
         }
+        self.seed_probe.tonight = nights;
         if !firing.is_empty() {
             self.reconsider_all(ctx, &firing);
         }
+        let actual: Vec<PermanentId> = firing.iter().map(|f| f.0).collect();
+        let only: Vec<seed_probe::SeedNight> = self
+            .seed_probe
+            .tonight
+            .iter()
+            .filter(|n| n.why.is_none() && n.cf.iter().any(Option::is_some))
+            .copied()
+            .collect();
+        for n in only {
+            self.seed_dry_weigh(ctx, n);
+        }
+        self.seed_probe.end_night(day, &actual);
     }
 
     /// What settlement `settlement`'s households could spare a household in need, kcal, and how

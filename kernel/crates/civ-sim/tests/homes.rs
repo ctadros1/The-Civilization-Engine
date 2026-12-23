@@ -917,6 +917,59 @@ fn a_household_seeks_level_ground_before_it_levels_and_never_builds_on_ground_to
     assert_eq!(site(&|_| None), None);
 }
 
+/// Ground above the water a household remembers is taken before ground under it, level or not
+/// (ADR-0022 §8, amended 2026-12-18); under it all, the search is as it was.
+#[test]
+fn a_household_seeks_ground_above_the_water_it_remembers_before_level_ground() {
+    let sim = world(3);
+    let catalog = &content().catalog;
+    let hut = &catalog.buildings[program("core:building/hut")];
+    let home = sim
+        .people()
+        .households
+        .iter()
+        .min_by_key(|(_, h)| h.id)
+        .map(|(_, h)| h.home)
+        .expect("a household");
+    let shape = Shape::Round { radius: 250 };
+    let design_at = |at: (f32, f32)| build::design_shape(hut, &catalog.goods, shape, at, None);
+    let site = |levelling: &dyn Fn(&civ_land::RectCm) -> Option<f64>,
+                under: &dyn Fn(&civ_land::RectCm) -> bool| {
+        build::home_site_above(
+            sim.land(),
+            sim.map(),
+            sim.nav(),
+            hut,
+            &design_at,
+            home,
+            None,
+            30.0,
+            levelling,
+            &|spec| under(&build::plot_rect(spec, hut)),
+        )
+        .map(|spec| build::plot_rect(&spec, hut))
+    };
+    let level = |_: &civ_land::RectCm| Some(0.0);
+    let never = |_: &civ_land::RectCm| false;
+    let everywhere = |_: &civ_land::RectCm| true;
+    let at_home = site(&level, &never).expect("a site");
+    // Home's ground would have to be levelled.
+    let home_levelled = |r: &civ_land::RectCm| Some(if *r == at_home { 0.8 } else { 0.0 });
+    let only_home_buildable = |r: &civ_land::RectCm| (*r == at_home).then_some(0.0);
+    let over_home = |r: &civ_land::RectCm| *r == at_home;
+    let but_home = |r: &civ_land::RectCm| *r != at_home;
+    let beside = site(&home_levelled, &never).expect("a site");
+    // Remembered water over home's level ground: beside it.
+    assert_eq!(site(&level, &over_home), Some(beside));
+    // Over all but home, where the ground must be levelled: home, levelled.
+    assert_eq!(site(&home_levelled, &but_home), Some(at_home));
+    // Over all of it: as though none were remembered.
+    assert_eq!(site(&level, &everywhere), Some(at_home));
+    assert_eq!(site(&home_levelled, &everywhere), Some(beside));
+    // Above it only where the ground is too steep to build on: under it, at home.
+    assert_eq!(site(&only_home_buildable, &over_home), Some(at_home));
+}
+
 #[test]
 fn a_hut_on_sloping_ground_has_its_plot_levelled_first_and_the_ground_keeps_it() {
     use civ_land::earth;

@@ -1052,3 +1052,74 @@ fn a_drowned_crop_is_counted_by_the_open_flood_else_the_latest() {
     expected.push(second);
     assert_eq!(lost(&sim), expected, "the open flood counts them");
 }
+
+/// A household builds above the water it remembers (ADR-0022 §8, amended 2026-12-18): one that
+/// remembers a flood half a metre deep where it would otherwise build sites its home where that
+/// water would not stand over its floor, and one that remembers water over all the ground about
+/// still builds (it is weighed, not forbidden). What it no longer remembers steers nothing.
+#[test]
+fn a_household_builds_its_home_above_the_water_it_remembers() {
+    let mut sim = village(11);
+    sim.advance_minutes(2 * DAY).expect("advances");
+    let h = households(&sim)[0];
+    let site = |sim: &mut Sim| {
+        sim.with_ctx_for_tests(|pop, ctx| pop.home_site_for_tests(ctx, h))
+            .expect("clear ground")
+            .0
+    };
+    let remember = |sim: &mut Sim, cell: u32, depth_cm: u16| {
+        let day = sim.now().day_index();
+        let x = sim
+            .people_mut_for_tests()
+            .households
+            .iter_mut()
+            .find(|(_, x)| x.id == h)
+            .map(|(_, x)| x)
+            .expect("the household");
+        x.flood_losses = vec![civ_agents::FloodLoss {
+            day: day - 30,
+            cell,
+            depth_cm,
+            kcal: 50_000.0,
+            hours: 0.0,
+        }];
+    };
+    let first = site(&mut sim);
+    let cell = civ_agents::population::cell_of(sim.map(), first);
+    let (hand, reach) = {
+        let fp = &sim.land().floodplain;
+        (fp.cell_hand[cell], fp.cell_reach[cell])
+    };
+    assert_ne!(reach, u32::MAX, "its ground drains to a reach");
+    // Half a metre of water remembered where it would have built.
+    remember(&mut sim, cell as u32, 50);
+    let stage = hand + 0.5;
+    let then = site(&mut sim);
+    let c = civ_agents::population::cell_of(sim.map(), then);
+    let fp = &sim.land().floodplain;
+    assert!(
+        fp.cell_reach[c] != reach || fp.cell_hand[c] >= stage,
+        "sited at {then:?} ({} m above drainage) under the water remembered at {first:?} \
+         ({stage} m)",
+        fp.cell_hand[c]
+    );
+    assert_ne!(then, first);
+    // Water remembered over all the ground about: it still builds.
+    remember(&mut sim, cell as u32, 60_000);
+    assert!(
+        sim.with_ctx_for_tests(|pop, ctx| pop.home_site_for_tests(ctx, h))
+            .is_some(),
+        "remembered water is weighed, not a bar"
+    );
+    // Remembered no more: it builds where it would have.
+    remember(&mut sim, cell as u32, 50);
+    let x = sim
+        .people_mut_for_tests()
+        .households
+        .iter_mut()
+        .find(|(_, x)| x.id == h)
+        .map(|(_, x)| x)
+        .expect("the household");
+    x.flood_losses.clear();
+    assert_eq!(site(&mut sim), first);
+}

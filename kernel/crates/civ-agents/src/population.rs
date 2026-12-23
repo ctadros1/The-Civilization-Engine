@@ -5389,29 +5389,32 @@ impl Population {
             .filter(|_| most <= 0.0)
             .map(|g| g.fuel_kg)
             .fold(0.0, f64::max);
-        let tp = &params.ties;
-        let day = now.day_index();
-        let cost = |g: &GiverOption| {
-            // A faction's store is asked of its organizer.
-            let elder = self
-                .factions
-                .get(g.household)
-                .map(|f| f.organizer)
-                .or_else(|| self.elder_of(g.household, now, params));
-            let regard = elder.map_or(0.0, |e| {
-                hh.members
-                    .iter()
-                    .map(|&m| self.ties.regard(m, e, day, tp))
-                    .fold(0.0, f64::max)
-            });
-            g.walk_min - tp.ask_known_min * regard.clamp(0.0, 1.0)
-        };
         found
             .into_iter()
             .filter(|g| g.kcal >= most - 1e-6 && g.fuel_kg >= most_fuel - 1e-6)
-            .map(|g| (cost(&g), g))
+            .map(|g| (self.asking_cost(ctx, hh, &g), g))
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .map(|(_, g)| g)
+    }
+
+    /// What the walk to ask `g` costs household `hh`'s people, minutes: weighed against how well
+    /// they regard the one who stands for it (ADR-0014 §3).
+    pub(super) fn asking_cost(&self, ctx: &Ctx, hh: &Household, g: &GiverOption) -> f64 {
+        let (now, params) = (ctx.now, ctx.params);
+        let (tp, day) = (&params.ties, now.day_index());
+        // A faction's store is asked of its organizer.
+        let elder = self
+            .factions
+            .get(g.household)
+            .map(|f| f.organizer)
+            .or_else(|| self.elder_of(g.household, now, params));
+        let regard = elder.map_or(0.0, |e| {
+            hh.members
+                .iter()
+                .map(|&m| self.ties.regard(m, e, day, tp))
+                .fold(0.0, f64::max)
+        });
+        g.walk_min - tp.ask_known_min * regard.clamp(0.0, 1.0)
     }
 
     /// Where this household receives supplies while sheltering from its wet home.
@@ -5663,6 +5666,9 @@ impl Population {
             .get(h)
             .filter(|_| stranded)
             .map(|p| carried_food_kcal(&p.carrying, goods));
+        if stranded {
+            self.across_field(ctx, who, pos);
+        }
         let gather_across = if stranded && !laden {
             self.stranded_field(ctx, who, pos, field_key)
         } else {
@@ -5737,6 +5743,7 @@ impl Population {
             water_days: water_l / water_day.max(1e-6),
             water_target_days: params.household.water_target_days,
             household_kcal_day: kcal_day,
+            person_kcal_day: params.household.daily_kcal_per_person,
             has_food: carried.map_or(edible > 1.0, |(_, raw)| raw > 1.0),
             // Food eaten cooked, and food a fire would make a meal of (grain, flour), with
             // nothing to burn and nothing to eat as it is; stranded, what they carry needs a
@@ -6664,7 +6671,13 @@ impl Population {
         // needs them (they cost a search of the settlement), and then once.
         let giver = || {
             *hh_view.giver.get_or_init(|| {
-                self.best_giver(ctx, &hh, field_key, kcal_day, stock, fire_wanted_kg)
+                // Stranded, a household they know in their field where they stand (the ferry
+                // brief §7.7.2).
+                if stranded {
+                    self.giver_across(ctx, who, &hh)
+                } else {
+                    self.best_giver(ctx, &hh, field_key, kcal_day, stock, fire_wanted_kg)
+                }
             })
         };
         // A purchase that costs the household fewer hours than getting the good itself.
@@ -8723,6 +8736,13 @@ impl Population {
                     if let Target::Household(carer) = p.act.target {
                         let household = p.household;
                         self.call_carer(ctx, household, carer);
+                    }
+                }
+                // Asked while stranded across the water, a plan with no walk home after it: a meal
+                // at the giver's door (the ferry brief §7.7.2).
+                Some(Behavior::Ask) if usize::from(p.act.step) + 1 == p.act.steps.len() => {
+                    if let Target::Household(giver) = p.act.target {
+                        self.fed_at_door(ctx, giver, h);
                     }
                 }
                 Some(Behavior::Ask) => {
@@ -10817,9 +10837,7 @@ impl Population {
         let Some(p) = self.people.get(h) else {
             return;
         };
-        let day_kcal = bmr(p, now, params) * 1.6;
-        let want =
-            (-f64::from(p.energy_kcal)).max(0.0) + day_kcal / 24.0 * params.energy.satiety_hours;
+        let want = meal_kcal(p, now, params);
         let reserve_ok = may_eat_reserve(p, now, params);
         let protected = if reserve_ok {
             self.protected_seed_of(ctx, household)
@@ -10917,14 +10935,7 @@ impl Population {
         let Some(p) = self.people.get_mut(h) else {
             return;
         };
-        p.energy_kcal =
-            (f64::from(p.energy_kcal) + take).min(params.energy.max_surplus_kcal) as f32;
-        let full = if want > 0.0 {
-            (take / want).clamp(0.0, 1.0)
-        } else {
-            1.0
-        };
-        p.satiety_until = now.plus_minutes((params.energy.satiety_hours * 60.0 * full) as i64);
+        fed(p, take, want, now, params);
     }
 
     /// A meal of what `h` carries, of what needs no fire, where they stand (the ferry brief
@@ -10935,9 +10946,7 @@ impl Population {
         let Some(p) = self.people.get_mut(h) else {
             return;
         };
-        let day_kcal = bmr(p, now, params) * 1.6;
-        let want =
-            (-f64::from(p.energy_kcal)).max(0.0) + day_kcal / 24.0 * params.energy.satiety_hours;
+        let want = meal_kcal(p, now, params);
         let mut held = carried_stores(&p.carrying, goods);
         let take = eat_from(&mut held, goods, want, false);
         if let Some(g) = p.carrying.good.map(usize::from) {
@@ -10947,14 +10956,7 @@ impl Population {
                 p.carrying.good = None;
             }
         }
-        p.energy_kcal =
-            (f64::from(p.energy_kcal) + take).min(params.energy.max_surplus_kcal) as f32;
-        let full = if want > 0.0 {
-            (take / want).clamp(0.0, 1.0)
-        } else {
-            1.0
-        };
-        p.satiety_until = now.plus_minutes((params.energy.satiety_hours * 60.0 * full) as i64);
+        fed(p, take, want, now, params);
     }
 
     fn deposit(&mut self, ctx: &mut Ctx, h: Handle<Person>) {
@@ -11516,6 +11518,25 @@ pub fn shortage_change(short: bool, days: f64, h: &HouseholdParams) -> Option<Ch
     } else {
         None
     }
+}
+
+/// What a meal takes, kcal: what `p` is short of, and the hours it keeps them full. Their energy
+/// is as last settled.
+fn meal_kcal(p: &Person, now: SimTime, params: &PeopleParams) -> f64 {
+    let day_kcal = bmr(p, now, params) * 1.6;
+    (-f64::from(p.energy_kcal)).max(0.0) + day_kcal / 24.0 * params.energy.satiety_hours
+}
+
+/// `p` ate `take` kcal of the `want` a meal takes ([`meal_kcal`]): their energy, and how long it
+/// keeps them full.
+fn fed(p: &mut Person, take: f64, want: f64, now: SimTime, params: &PeopleParams) {
+    p.energy_kcal = (f64::from(p.energy_kcal) + take).min(params.energy.max_surplus_kcal) as f32;
+    let full = if want > 0.0 {
+        (take / want).clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+    p.satiety_until = now.plus_minutes((params.energy.satiety_hours * 60.0 * full) as i64);
 }
 
 /// What a person carries, as a store of each good (kilograms), for [`eat_from`] and [`food_kcal`].

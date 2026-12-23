@@ -15,7 +15,9 @@
 //!   then; nobody else plans with it meanwhile.
 
 use super::*;
+use crate::ledger::Channel;
 use crate::person::AcrossCause;
+use crate::ties::Act;
 use crate::traffic;
 use civ_land::boats::Boat;
 
@@ -613,7 +615,12 @@ impl Population {
     /// The field of `who`, across the water from home, walked out from the cell they stand on
     /// (the ferry brief §7.2, "a person across"): kept while the cell, the day and the route
     /// revision stand; derived, never saved.
-    fn across_field(&mut self, ctx: &Ctx, who: PermanentId, pos: (f32, f32)) -> &TravelField {
+    pub(super) fn across_field(
+        &mut self,
+        ctx: &Ctx,
+        who: PermanentId,
+        pos: (f32, f32),
+    ) -> &TravelField {
         let cell = cell_of(ctx.map, pos);
         let key = (
             cell,
@@ -654,6 +661,163 @@ impl Population {
             reach,
             candidates: std::sync::OnceLock::new(),
         })
+    }
+
+    /// Whom `who`, stranded across the water, would ask for a meal (the ferry brief §7.7.2): of
+    /// the households their household `hh` knows (close kin's, those of the settlements it
+    /// knows, its own settlement's) whose homes their field across reaches, the one whose walk
+    /// costs least against how well it is regarded, leaving out any they chose to ask within the
+    /// last day, by their own receipts. What it could spare is its own to know, so the food is
+    /// what they would ask. Their field across is brought up to date by the caller.
+    pub(super) fn giver_across(
+        &self,
+        ctx: &Ctx,
+        who: PermanentId,
+        hh: &Household,
+    ) -> Option<GiverOption> {
+        let p = self.person(who)?;
+        let field = &self.across_fields.get(&who)?.field;
+        let day_ago = ctx.now.plus_minutes(-MINUTES_PER_DAY);
+        let asked: Vec<PermanentId> = p
+            .receipts
+            .iter()
+            .filter(|r| {
+                r.at > day_ago
+                    && ctx
+                        .catalog
+                        .activities
+                        .get(usize::from(r.chosen.def))
+                        .is_some_and(|a| a.behavior == Behavior::Ask)
+            })
+            .filter_map(|r| match r.chosen.target {
+                Target::Household(h) => Some(h),
+                _ => None,
+            })
+            .collect();
+        let kin = self.kin_households(hh);
+        let known = |x: &Household| {
+            kin.binary_search(&x.id).is_ok()
+                || x.settlement
+                    .is_some_and(|s| hh.settlement == Some(s) || self.known_places.knows(hh.id, s))
+        };
+        let kcal = meal_kcal(p, ctx.now, ctx.params);
+        self.households
+            .iter()
+            .map(|(_, x)| x)
+            .filter(|x| x.id != hh.id && !x.members.is_empty() && !asked.contains(&x.id))
+            .filter(|x| known(x))
+            .filter_map(|x| {
+                let secs = field.seconds_to(cell_of(ctx.map, x.home))?;
+                let g = GiverOption {
+                    household: x.id,
+                    walk_min: f64::from(secs) / 60.0,
+                    at: x.home,
+                    kcal,
+                    fuel_kg: 0.0,
+                };
+                Some((self.asking_cost(ctx, hh, &g), g))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.household.cmp(&b.1.household)))
+            .map(|(_, g)| g)
+    }
+
+    /// Household `giver` answers `h`, stranded across the water, who asked a meal at its door
+    /// (the ferry brief §7.7.2): it refuses one its members believe took from it or from those
+    /// they regard, and otherwise gives up to a meal of what it can spare beyond its own reserve
+    /// ([`Self::spare_food_of`]), never seed, of what needs no fire, eaten there. Its books say
+    /// given and those of the asker's household received and eaten; that household's stores are
+    /// not touched. The tie is written as for any gift asked for.
+    pub(super) fn fed_at_door(&mut self, ctx: &Ctx, giver: PermanentId, h: Handle<Person>) {
+        let (now, params, goods) = (ctx.now, ctx.params, &ctx.catalog.goods);
+        let Some((asker, to, pos, want)) = self
+            .people
+            .get(h)
+            .map(|p| (p.id, p.household, p.pos, meal_kcal(p, now, params)))
+        else {
+            return;
+        };
+        // It may have moved house since they set off: nobody is at the door.
+        let Some(g) = self.household(giver).filter(|x| {
+            x.id != to && (x.home.0 - pos.0).abs() < 1.0 && (x.home.1 - pos.1).abs() < 1.0
+        }) else {
+            return;
+        };
+        if self.refuses(ctx, giver, asker) {
+            self.order.refusals += 1;
+            return;
+        }
+        let spare = self.spare_food_of(ctx, g).min(want);
+        if spare <= 0.0 {
+            return;
+        }
+        let Some(g) = self.household_mut(giver) else {
+            return;
+        };
+        let members = g.members.len().max(1);
+        g.settle_stores(now, goods, &home_hearth(params, members));
+        g.stores.resize(goods.len(), 0.0);
+        // No fuel among it, so nothing is cooked.
+        let offered: Vec<f64> = g
+            .stores
+            .iter()
+            .zip(goods)
+            .map(|(&kg, good)| {
+                if good.edible() && !good.cooked() && !good.kept_back() {
+                    kg.max(0.0)
+                } else {
+                    0.0
+                }
+            })
+            .collect();
+        let mut left = offered.clone();
+        let take = eat_from(&mut left, goods, spare, false);
+        // What of each good was eaten, and the giver's stock before.
+        let eaten: Vec<(usize, f64, f64)> = offered
+            .iter()
+            .zip(&left)
+            .enumerate()
+            .filter(|(_, (b, a))| *b > *a)
+            .map(|(i, (b, a))| (i, b - a, *b))
+            .collect();
+        if eaten.is_empty() {
+            return;
+        }
+        for &(i, kg, _) in &eaten {
+            g.stores[i] -= kg;
+            g.flows.add(Flow::Given, i, kg);
+        }
+        if let Some(x) = self.household_mut(to) {
+            for &(i, kg, _) in &eaten {
+                x.flows.add(Flow::Received, i, kg);
+                x.flows.add(Flow::Eaten, i, kg);
+            }
+        }
+        for &(i, kg, _) in &eaten {
+            self.transfers.add(Channel::Gift, i, kg);
+        }
+        if self.contagion.food_loaded() {
+            self.food_eaten(asker, giver, &eaten);
+        }
+        if let Some(p) = self.people.get_mut(h) {
+            fed(p, take, want, now, params);
+        }
+        // The help, in hours of the asker's household's own work, as for a gift brought home.
+        let help_h = self.household(to).map_or(0.0, |t| {
+            let costs = self.own_costs_of(ctx, t);
+            eaten
+                .iter()
+                .map(|&(i, kg, _)| costs.get(i).copied().flatten().unwrap_or(0.0) * kg)
+                .sum::<f64>()
+        });
+        self.note_between(
+            ctx,
+            Some(asker),
+            to,
+            giver,
+            Act::GiftReceived,
+            Act::GiftGiven,
+            help_h,
+        );
     }
 
     /// The way home first (the ferry brief §7.2, §7.6.2): the options `h`, across the water with

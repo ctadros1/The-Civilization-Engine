@@ -54,6 +54,8 @@ pub struct Facts {
     pub water_target_days: f64,
     /// Household's daily food need, kcal.
     pub household_kcal_day: f64,
+    /// One person's daily energy needs, kcal, by the same measure.
+    pub person_kcal_day: f64,
     /// Whether there is food at home that can be eaten now.
     pub has_food: bool,
     /// Whether there is food at home that needs a fire, and no firewood.
@@ -1764,6 +1766,36 @@ pub fn candidates(
                 out.push(finish(id, target, terms, steps));
             }
             Behavior::Ask => {
+                // Stranded across the water with nothing to eat in hand: a meal asked at a known
+                // household's door in their field there and eaten at it (the ferry brief §7.7.2).
+                // It feeds them alone, so it is weighed by their hunger against a day of one
+                // person's food. The walk back is weighed as at home but not planned.
+                if f.stranded {
+                    if f.has_food || f.hunger <= 0.0 {
+                        excluded.push((id, Reason::NotShort));
+                        continue;
+                    }
+                    let Some(giver) = giver() else {
+                        excluded.push((id, Reason::NoOneToAsk));
+                        continue;
+                    };
+                    let half = w.trip_half_worth_days * f.person_kcal_day.max(1.0);
+                    let worth = giver.kcal / (giver.kcal + half.max(1.0));
+                    term(&mut terms, Reason::Hunger, w.w_hunger * f.hunger * worth);
+                    term(
+                        &mut terms,
+                        Reason::Walking,
+                        -w.w_walk_hour * 2.0 * giver.walk_min / 60.0,
+                    );
+                    let steps = vec![
+                        Step::Walk { to: giver.at },
+                        Step::Work {
+                            minutes: def.min_minutes.max(1) + limits.meal_min,
+                        },
+                    ];
+                    out.push(finish(id, Target::Household(giver.household), terms, steps));
+                    continue;
+                }
                 // Ask when in need, from a household able to help (research 08-11 §1.1, §5.4:
                 // need-based help between households, no debt kept).
                 let target = f.food_target_days.max(1e-6);
@@ -3002,10 +3034,15 @@ pub fn candidates(
             })
         };
         // Stranded across the water (the ferry brief §7.7.2), they also eat what they carry
-        // where they stand, and gather food that needs no fire in their field there (the only
-        // gathering offered them), keeping it with them: no walk home, nothing set down.
-        let gathers = |c: &Candidate| {
-            f.stranded && defs[usize::from(c.scored.def)].behavior == Behavior::Gather
+        // where they stand, gather food that needs no fire in their field there (the only
+        // gathering offered them), keeping it with them, and ask for a meal at a door there: no
+        // walk home, nothing set down.
+        let there = |c: &Candidate| {
+            f.stranded
+                && matches!(
+                    defs[usize::from(c.scored.def)].behavior,
+                    Behavior::Gather | Behavior::Ask
+                )
         };
         for c in &mut out {
             let behavior = defs[usize::from(c.scored.def)].behavior;
@@ -3015,7 +3052,7 @@ pub fn candidates(
                 c.steps.remove(0);
                 c.scored.target = Target::None;
             }
-            if gathers(c)
+            if there(c)
                 && let Some(work) = c.steps.iter().position(|s| matches!(s, Step::Work { .. }))
             {
                 c.steps.truncate(work + 1);
@@ -3023,10 +3060,10 @@ pub fn candidates(
         }
         excluded.extend(
             out.iter()
-                .filter(|c| goes(c) && !gathers(c))
+                .filter(|c| goes(c) && !there(c))
                 .map(|c| (c.scored.def, Reason::Unreachable)),
         );
-        out.retain(|c| !goes(c) || gathers(c));
+        out.retain(|c| !goes(c) || there(c));
     }
     (out, excluded)
 }
@@ -3232,6 +3269,7 @@ mod tests {
             water_days: 2.0,
             water_target_days: 1.5,
             household_kcal_day: 10_000.0,
+            person_kcal_day: 2_500.0,
             has_food: false,
             food_needs_fire: false,
             fuel_days: 5.0,

@@ -405,7 +405,8 @@ impl Population {
 
     /// Someone, `who`, of household `household` ate `eaten` (good, kilograms, its stock before),
     /// (ADR-0045): from each loaded stock they take its load by the share of it they ate, a dose
-    /// drawn at midnight with the day's other exposures.
+    /// drawn at midnight with the day's other exposures. `household` holds the stock: their own,
+    /// or one they ate at the door of (the ferry brief §7.7.2).
     #[cold]
     #[inline(never)]
     pub(super) fn food_eaten(
@@ -414,16 +415,18 @@ impl Population {
         household: PermanentId,
         eaten: &[(usize, f64, f64)],
     ) {
+        let guest = self.person(who).is_some_and(|p| p.household != household);
         for &(g, kg, stock) in eaten {
             if kg <= 0.0 || stock <= 0.0 {
                 continue;
             }
             let (holder, good) = (household, g as u16);
             // Food got from elsewhere doses them; what their own household made leaves with what
-            // they ate, undosed (slice 2: the household hazard stands for it).
+            // they ate, undosed (slice 2: the household hazard stands for it); what
+            // another household made is food got from elsewhere to its guest.
             for (node, doses) in [
                 (Node::Food { holder, good }, true),
-                (Node::MadeFood { holder, good }, false),
+                (Node::MadeFood { holder, good }, guest),
             ] {
                 if !self.contagion.food_kg.contains_key(&node) {
                     continue;

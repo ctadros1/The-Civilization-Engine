@@ -694,10 +694,48 @@ of behaviour: each is an existing option, done where they stand instead of at ho
   cooked dish). Hunger and its harm follow the needs as they do anywhere.
 - **Ask:** short of food, ask a household whose home is in their field and whom their household
   knows (kin, or one of a settlement it knows), on the terms *Ask* has now within a settlement
-  (question 6). The giver decides by its own rule.
+  (question 6). The giver decides by its own rule. Built 2026-12-23: "Asking across the
+  water", below, and plan §9, "Ferry stage 2: asking across the water".
 - **Work across:** options in their field that need nothing from home (the dig, a gathering) stay
   open; what they win is held with them as a consignment until they cross.
 - **Never into the river**: no option leads into unwadeable water; nobody swims (§10).
+
+**Asking across the water** (2026-12-23; the owner chose to build it now, told that no boat
+appears in any of the five 50-year dashboard worlds). *Ask* as it stands seeks a giver in the
+household's own settlement from its home field, sizes the request by the household's days of food
+and brings the gift home, so a stranded person asks in a way of their own, under the same
+activity (`core:activity/ask_for_food`):
+
+- **Who:** only someone the stranded rules serve (`Facts::stranded`), hungry, with nothing in hand
+  they can eat as it is. Anything else in hand (ore, say) does not stop them: the meal is eaten,
+  not carried.
+- **Whom:** a household whose home their own field across reaches (that field's reach is the
+  limit, not the 20 minutes *Ask* walks within a settlement) and that their household knows: close
+  kin's, one of a settlement among its known places, or one of their own settlement. What a
+  household could spare is not known from outside, so it is not read: they go to the least far, a
+  walk weighed against regard as at home (`ask_known_min`). Common stores and factions' stores
+  are not households and are not asked.
+- **How much:** one meal of their own: their deficit and the hours a meal keeps them full, the
+  amount a meal at home or from the hand takes. It is weighed by hunger alone, against a day of
+  one person's food, and against the walk there and back.
+- **What is given:** the giver decides at its door by the rule it has: nothing to someone one of
+  its members believes took from it or from those it regards; otherwise up to what it can spare
+  beyond its own reserve (`spare_food_of`, its wait to its harvest included), never seed. Only
+  food that needs no fire: no rule has anyone eat at another household's hearth, so its fire
+  cooks nothing for them.
+- **Where it goes:** eaten at the giver's door, within the ask (its minutes and a meal's). The
+  giver's books say given; the asker's household's say received and eaten in the same moment, so
+  the two close, and its stores at home are never touched. No walk home is planned. Food the
+  giver's household made carries what its maker shed to this guest, as it would given away
+  (ADR-0045).
+- **After:** the tie of a gift received and one given, and its hours of help, as an ask at home
+  writes; a refusal for a taking is counted as one is. *Ask* writes no chronicle entry, so
+  neither does this.
+- **Refused or not, a household asked is not asked again for a day**, read from the person's own
+  decision receipts, which are saved already: no new state. *Ask* itself keeps no memory of a
+  refusal. The day is a design prior: the span food is reckoned by; a meal asked for makes up
+  the whole deficit, so one a day from one household can keep a person alive.
+- **Not here:** joining the household, being fed for longer, carrying food back.
 
 #### 7.7.3 How long
 
@@ -1064,6 +1102,8 @@ for stage 2.
    while no way home is open (§7.7); and whether asking reaches any known household in their
    field (kin, or one of a settlement their household knows) or kin only. **Recommended:** as
    written, asking any known household; joining a household across stays undesigned.
+   **Settled:** as recommended (the owner, 2026-12-17); asking to be built now, though no long-run
+   world has a boat yet (the owner, 2026-12-23), to the note in §7.7.2.
 7. **Who the stranded rules serve:** in stage 2, only people across with, or left across by,
    their household's boat, so worlds with no boat live as before, and walkers a ford's closing
    leaves across (today's ten-minute loop, §7 found item 3) served by the same rules as a slice

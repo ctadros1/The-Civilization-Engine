@@ -244,9 +244,10 @@ impl Population {
     /// Hired threshing (§8 21, twelfth; research 08-10 §1.3: a household allocates its hands
     /// across its own land and wage work by season; 08-02 §3.2: threshing's hours): a field whose
     /// sheaves wait cannot be prepared or sown until they are threshed, so once the window for
-    /// preparing ground is open, a household whose fields need more threshing, preparing and
-    /// sowing than its members give at a peak's hours over the workable days left of the window
-    /// offers the threshing short, less what hired threshers already set out to give. The wage is
+    /// preparing ground is open, a household whose sheaves and the ground it means to sow need
+    /// more threshing, preparing and sowing than its members give at a peak's hours over the
+    /// workable days left of the window offers the threshing short, less what hired threshers
+    /// already set out to give. The wage is
     /// the custom's share (`firm.wage_share`) of the grain an hour threshes, in that grain, paid
     /// from the grain once it is threshed.
     fn thresh_offer(
@@ -263,9 +264,11 @@ impl Population {
         if !crop.can_prepare(day) {
             return None;
         }
-        let (mut thresh, mut sow) = (0.0, 0.0);
+        let (mut thresh, mut sow, mut begun_ha) = (0.0, 0.0, 0.0);
         let mut first: Option<(PermanentId, usize)> = None;
         let mut ids: Vec<PermanentId> = Vec::new();
+        // Ground not begun, to be prepared and sown: (hours a hectare, hectares, hours, id).
+        let mut rest: Vec<(f64, f64, f64, PermanentId)> = Vec::new();
         for &fi in fields {
             let fi = fi as usize;
             let f = &ctx.land.fields[fi];
@@ -278,7 +281,8 @@ impl Population {
                 let mut fallow = f.clone();
                 fallow.stage = FieldStage::Fallow;
                 fallow.work_h = 0.0;
-                sow += crate::farm::to_sow_h(&fallow, crop);
+                let h = crate::farm::to_sow_h(&fallow, crop);
+                rest.push((h / f.area_ha().max(1e-9), f.area_ha(), h, f.id));
                 ids.push(f.id);
                 // Only sheaves carried home are threshed; carrying is hired as reaping is.
                 if f.task(crop, day) == Some(FieldTask::Thresh)
@@ -287,11 +291,50 @@ impl Population {
                 {
                     first = Some((f.id, fi));
                 }
-            } else {
+            } else if matches!(f.stage, FieldStage::Prepared | FieldStage::Sown)
+                || (f.stage == FieldStage::Fallow && f.work_h > 0.0)
+            {
+                begun_ha += f.area_ha();
                 sow += crate::farm::to_sow_h(f, crop);
+            } else {
+                let h = crate::farm::to_sow_h(f, crop);
+                rest.push((h / f.area_ha().max(1e-9), f.area_ha(), h, f.id));
             }
         }
         let (field, _) = first?;
+        // The sowing its sheaves stand before is the ground it means to sow (research 08-02 §6:
+        // the land held is not the land sown): the ground begun, then of the rest, the fewest
+        // hours a hectare first, only as far as the seed it will hold sows it, as its own
+        // preparing (`farm`) and the sowing offer go: its plan's (`plan_sow_ha`, the seed its
+        // threshing sets aside first, `seed_from_grain`) or the seed it holds, if more. Ground it
+        // holds and rests is never sown, so it makes no household short of hands (§8 36,
+        // thirtieth (d): threshers were hired while the household's own hands could thresh its
+        // sheaves many times over).
+        let plan = self
+            .hh_index
+            .get(&employer)
+            .and_then(|&hh| self.plan_sow_ha(ctx, hh, params.farm.crop))?;
+        let seed = stores_now(x, now, params, &ctx.catalog.goods)
+            .get(crop.seed_good)
+            .copied()
+            .unwrap_or(0.0)
+            .max(0.0);
+        let sown_ha = crate::farm::sown_ha(
+            fields.iter().map(|&fi| &ctx.land.fields[fi as usize]),
+            crop,
+            params.farm.crop,
+        );
+        let sows = plan.max(sown_ha + seed / crop.seed_kg_per_ha.max(1e-9));
+        let mut room = (sows - begun_ha).max(0.0);
+        rest.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.3.cmp(&b.3)));
+        for (_, ha, h, _) in rest {
+            if room <= 1e-9 {
+                break;
+            }
+            let take = ha.min(room);
+            sow += h * take / ha.max(1e-9);
+            room -= take;
+        }
         let days = (crate::farm::sowing_days_left(crop, day)
             * super::workable_share(ctx.land, params.farm.crop))
         .max(1.0);

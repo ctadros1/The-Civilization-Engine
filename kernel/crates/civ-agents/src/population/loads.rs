@@ -642,6 +642,9 @@ impl Population {
             Some(GroupKind::Posts) => "fell: its posts gave way",
             Some(GroupKind::MassWall) => "fell: its walls gave way",
             Some(GroupKind::RoofFrame) => "lost its roof: the rafters broke",
+            // A trussed roof's members (frame version 3), named as its page names them.
+            Some(GroupKind::Trusses) => "lost its roof: a truss broke",
+            Some(GroupKind::Purlins) => "lost its roof: a purlin broke",
             Some(GroupKind::TieBeams) => "lost its lofts: a tie beam broke",
             Some(GroupKind::LoftJoists) => "lost its loft: the joists broke",
             Some(GroupKind::RaisedFloor) => "lost its raised floor: the joists broke",

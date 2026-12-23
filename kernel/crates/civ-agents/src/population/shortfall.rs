@@ -2,6 +2,7 @@
 //! would sell, and what that, its lamps, its gas mains and its stores are made of (ADR-0006 §2;
 //! M7d slice CE; M11d).
 
+use super::ways::Ways;
 use super::{Ctx, LAMP_FUEL_HOURS, Population, market};
 use crate::person::Household;
 use crate::{decide, make};
@@ -61,11 +62,11 @@ impl Population {
         let mut tool_material = vec![0.0; goods.len()];
         let mut tool_material_blocked = vec![false; goods.len()];
         let mut tool_material_raw = vec![false; goods.len()];
-        // How each tool it needs is made: its own recipe, or a tool that serves for it that costs
-        // fewer of its hours for each hour of use (M7d slice CE). And the materials those ways
+        // How each tool it needs is made: by the recipe of it, or of a tool that serves for it,
+        // that costs the fewest of its hours for each hour of use (M7d slice CE). And the materials those ways
         // need that it makes itself (copper for a copper axe): the tool each is for, and how
         // much of it.
-        let can_work = |r: &crate::params::RecipeDef| self.can_work_way(ctx, hh, stores, r);
+        let weigh = Ways::new(self, ctx, hh, stores, costs);
         // Only for a tool it needs or would make to sell: no other way is ever asked for.
         let ways: Vec<Option<usize>> = (0..goods.len())
             .map(|t| {
@@ -76,11 +77,10 @@ impl Population {
                 } else if goods[t].tool.as_ref().is_some_and(|x| x.serves.is_some()) {
                     known.lookup.first_maker(t)
                 } else {
-                    known.way_to_tool(catalog, t, &can_work, costs)
+                    known.way_to_tool(catalog, t, &weigh)
                 }
             })
             .collect();
-        let dug = |g: usize| self.unpriced_h(ctx, hh, g);
         let mut made_for: Vec<Option<(usize, f64)>> = vec![None; goods.len()];
         // A fuel goes toward what a tool's materials are made of beyond what its hearth keeps
         // (M11d, sixth part); the tool's own fuel and a pot's firing wood are weighed as before.
@@ -103,14 +103,13 @@ impl Population {
                 raw: &mut tool_material_raw,
                 fuel: &mut tool_fuel,
                 beyond_hearth: &beyond_hearth,
-                costs,
-                dug: &dug,
+                lookup: known.lookup,
+                weigh: &weigh,
             };
             for &(g, amount) in &r.inputs {
                 wanting.toward(
                     catalog,
                     &held_of,
-                    &can_work,
                     (t, *need, blocked),
                     (g, amount),
                     market::MATERIAL_DEPTH,

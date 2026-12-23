@@ -516,11 +516,15 @@ impl Population {
     ) -> Option<String> {
         let hh = self.household(household)?;
         let stores = stores_now(hh, ctx.now, ctx.params, &ctx.catalog.goods);
-        let can_work = |r: &crate::params::RecipeDef| self.can_work_way(ctx, hh, &stores, r);
         let costs = || self.own_costs_of(ctx, hh);
-        let dug = |x: usize| self.unpriced_h(ctx, hh, x);
-        super::market::way_to_material(ctx.catalog, g, &can_work, &costs, &dug)
-            .map(|(r, _)| r.id.clone())
+        let weigh = super::ways::Ways::new(self, ctx, hh, &stores, &costs);
+        super::market::way_to_material(
+            ctx.catalog,
+            &make::Lookup::of(ctx.catalog),
+            (g, 1.0),
+            &weigh,
+        )
+        .map(|(r, _)| ctx.catalog.recipes[r].id.clone())
     }
 
     /// Hours per kilogram of digging good `g` for household `household`: for tests.

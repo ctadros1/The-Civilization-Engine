@@ -104,6 +104,7 @@ mod wagons;
 mod wanting;
 mod war;
 mod way_works;
+mod ways;
 mod wires;
 pub use boating::{LeftKind, VehiclesLeft};
 pub use contagion::{HANDLED_SWEEP_M2_PER_H, HandledProbe};

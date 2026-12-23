@@ -1,0 +1,217 @@
+//! What each way of making costs a household, by one rule: the hours of its own work a unit takes
+//! by it, counting the hands, fuel, tools and makings it asks ([`value::way_h`]). The ways of
+//! making a tool, a tool's materials and a workshop's line, what is made at home when another way
+//! is at hand, and whether a tool is worth having are all weighed by it (slice B03,
+//! `docs/briefs/breadth-first.md` §5).
+
+use std::cell::{OnceCell, RefCell};
+use std::collections::BTreeMap;
+
+use super::drive::{crew_of, power_kw_of};
+use super::market::MATERIAL_DEPTH;
+use super::{Ctx, Person, Population};
+use crate::make::{self, Weigh};
+use crate::params::{RecipeDef, interpolate};
+use crate::person::Household;
+use crate::{decide, value};
+
+/// Hours of work a batch is taken as where its recipe sets no most and nothing says how much is
+/// wanted: a day's, over which a session's own work and fuel are spread (a tuning value).
+const DAYS_WORK_H: f64 = 8.0;
+
+/// The ways of making of one household, holding `stores`, weighed for one question: each answer is
+/// worked out once and dropped with it.
+pub(crate) struct Ways<'a, 'c> {
+    pop: &'a Population,
+    ctx: &'a Ctx<'c>,
+    hh: &'a Household,
+    stores: &'a [f64],
+    /// Its own costs of each good (`Population::own_costs_of`), asked for only where there is a
+    /// choice.
+    costs: &'a dyn Fn() -> Vec<Option<f64>>,
+    own: OnceCell<Vec<Option<f64>>>,
+    workable: RefCell<BTreeMap<usize, bool>>,
+    /// By good and how many steps back it was priced.
+    prices: RefCell<BTreeMap<(usize, u32), Option<f64>>>,
+}
+
+impl<'a, 'c> Ways<'a, 'c> {
+    /// The ways of household `hh`, holding `stores`, its own costs of goods given by `costs`.
+    pub(crate) fn new(
+        pop: &'a Population,
+        ctx: &'a Ctx<'c>,
+        hh: &'a Household,
+        stores: &'a [f64],
+        costs: &'a dyn Fn() -> Vec<Option<f64>>,
+    ) -> Self {
+        Ways {
+            pop,
+            ctx,
+            hh,
+            stores,
+            costs,
+            own: OnceCell::new(),
+            workable: RefCell::default(),
+            prices: RefCell::default(),
+        }
+    }
+
+    /// The work done an hour against recipe `r`'s rates, and the standard tools a tool made by it
+    /// is worth, at the skill of the best of the household who know its technique: `None` where
+    /// nobody does.
+    fn pace(&self, r: &RecipeDef) -> Option<(f64, f64)> {
+        let skill = |p: &Person| r.skill.map_or(0.0, |k| p.skill(k));
+        let level = self
+            .hh
+            .members
+            .iter()
+            .filter_map(|m| self.pop.person(*m))
+            .filter(|p| r.technique.is_none_or(|t| p.knows(t)))
+            .map(skill)
+            .reduce(f64::max)?;
+        let catalog = self.ctx.catalog;
+        let Some(s) = r.skill.and_then(|k| catalog.skills.get(k)) else {
+            return Some((1.0, 1.0));
+        };
+        let tool = r
+            .outputs
+            .first()
+            .and_then(|&(o, _)| catalog.goods.get(o))
+            .is_some_and(|d| d.tool.is_some());
+        let quality = if tool {
+            interpolate(&s.quality, level)
+        } else {
+            1.0
+        };
+        Some((interpolate(&s.speed, level).max(1e-6), quality.max(1e-6)))
+    }
+
+    /// Hours of the household's work a unit of good `g` costs it, however it gets it: its own
+    /// cost; salvage at the fewer of picking it and of buying it; a dug good, which its own costs
+    /// leave out, at its hours of digging; or, for what is made of such a good (an oven of clay),
+    /// the least of the ways it knows of making it, `depth` steps back.
+    fn price(&self, g: usize, depth: u32) -> Option<f64> {
+        if let Some(&p) = self.prices.borrow().get(&(g, depth)) {
+            return p;
+        }
+        let own = self
+            .own
+            .get_or_init(|| (self.costs)())
+            .get(g)
+            .copied()
+            .flatten();
+        let price = match own {
+            Some(own) if make::is_salvage(&self.ctx.catalog.goods, g) => Some(
+                self.pop
+                    .unpriced_h(self.ctx, self.hh, g)
+                    .map_or(own, |bought| own.min(bought)),
+            ),
+            Some(own) => Some(own),
+            None => self.pop.unpriced_h(self.ctx, self.hh, g),
+        };
+        let price = price.or_else(|| {
+            let back = depth.checked_sub(1)?;
+            self.ctx
+                .catalog
+                .recipes
+                .iter()
+                .filter(|r| r.outputs.first().is_some_and(|&(o, _)| o == g))
+                .filter_map(|r| self.hours_at(r, g, full_batch(r), back, None))
+                .reduce(f64::min)
+        });
+        self.prices.borrow_mut().insert((g, depth), price);
+        price
+    }
+
+    /// [`Weigh::hours`], its makings priced `depth` steps back, and good `free` at nothing.
+    fn hours_at(
+        &self,
+        r: &RecipeDef,
+        g: usize,
+        amount: f64,
+        depth: u32,
+        free: Option<usize>,
+    ) -> Option<f64> {
+        let goods = &self.ctx.catalog.goods;
+        let per = r.outputs.iter().find(|&&(o, a)| o == g && a > 0.0)?.1;
+        let (speed, quality) = self.pace(r)?;
+        value::way_h(
+            goods,
+            r,
+            value::WayAt {
+                units: amount / (per * quality),
+                per: per * quality,
+                speed,
+                crew: f64::from(crew_of(goods, r)),
+            },
+            &|x| {
+                if free == Some(x) {
+                    Some(0.0)
+                } else {
+                    self.price(x, depth)
+                }
+            },
+        )
+    }
+
+    /// [`Weigh::hours`] with good `free` had for nothing: what the way costs beside it.
+    pub(crate) fn hours_beside(
+        &self,
+        r: &RecipeDef,
+        g: usize,
+        amount: f64,
+        free: usize,
+    ) -> Option<f64> {
+        self.hours_at(r, g, amount, MATERIAL_DEPTH, Some(free))
+    }
+}
+
+/// The most of its first output a session of recipe `r` gives, or a day's work of it where it
+/// sets no most.
+fn full_batch(r: &RecipeDef) -> f64 {
+    let per = r.outputs.first().map_or(1.0, |&(_, a)| a);
+    let units = if r.max_units > 0.0 {
+        r.max_units
+    } else if r.unit_h > 0.0 {
+        DAYS_WORK_H / r.unit_h
+    } else {
+        1.0
+    };
+    units * per
+}
+
+impl Weigh for Ways<'_, '_> {
+    fn can_work(&self, r: usize) -> bool {
+        let known = self.workable.borrow().get(&r).copied();
+        known.unwrap_or_else(|| {
+            let can = self
+                .ctx
+                .catalog
+                .recipes
+                .get(r)
+                .is_some_and(|def| self.pop.can_work_way(self.ctx, self.hh, self.stores, def));
+            self.workable.borrow_mut().insert(r, can);
+            can
+        })
+    }
+
+    /// Whether what recipe `r` is worked with is at hand at home: a tool in use of each it needs,
+    /// the power it asks, and no machine that wants a crew, which only a works brings together
+    /// (M10a slice DT; ADR-0033 §8).
+    fn at_hand(&self, r: usize) -> bool {
+        let goods = &self.ctx.catalog.goods;
+        let held = |g: usize| self.stores.get(g).copied().unwrap_or(0.0);
+        self.ctx.catalog.recipes.get(r).is_some_and(|r| {
+            crew_of(goods, r) <= 1
+                && r.tools
+                    .iter()
+                    .all(|&t| make::tools_for(goods, t, &held) >= decide::MIN_TOOL)
+                && (r.kwh_per_unit <= 0.0 || power_kw_of(self.ctx, self.hh.id) > 0.0)
+        })
+    }
+
+    fn hours(&self, r: usize, g: usize, amount: f64) -> Option<f64> {
+        let r = self.ctx.catalog.recipes.get(r)?;
+        self.hours_at(r, g, amount, MATERIAL_DEPTH, None)
+    }
+}

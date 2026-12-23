@@ -54,7 +54,8 @@ pub struct Timber {
     pub compression_pa: f64,
     /// Stiffness (modulus of elasticity), pascals.
     pub stiffness_pa: f64,
-    /// How much further a member bends under load it carries for years than at first (φ).
+    /// How much further a member bends under load it carries for years than at first (φ); a
+    /// cast member's, loaded from [`CAST_FULL_DAYS`] on ([`Timber::at_age`]).
     pub creep: f64,
     /// The share of its strength it keeps under load carried for years.
     pub sustained: f64,
@@ -103,11 +104,24 @@ impl Cast {
 /// `β_E = β_cc^0.5` agrees (Eurocode 2's 0.3 is the stiffer reading; research 11-15 §2).
 pub const CAST_STIFFNESS_POWER: f64 = 0.5;
 
+/// The age, days, whose strength, stiffness and creep a cast good's content gives: 28 days, the
+/// codes' standard age (the kernel's curve reaches its full strength at about 27).
+pub const CAST_FULL_DAYS: f64 = 28.0;
+
+/// How a cast member's creep falls with its age at loading: ACI 209R-92's age-of-loading factor
+/// for moist-cured concrete, `1.25 t^-0.118` (ACI 209.2R-08 Eq. A-22), taken relative to
+/// [`CAST_FULL_DAYS`], so a member loaded at a week creeps 1.18 times as far as one loaded at 28
+/// days (research 11-15 §5; CEB-FIP MC90's steeper `β(t0)` gives 1.30).
+pub const CAST_CREEP_POWER: f64 = 0.118;
+
 impl Timber {
     /// What a member of this material put in place at `installed` carries at `now`: a cast one
-    /// weaker in bending and crushing while it is young ([`Cast::share`]) and less stiff, by
-    /// that share to [`CAST_STIFFNESS_POWER`], so it buckles, sags and sways more; any other as
-    /// ever.
+    /// weaker in bending and crushing while it is young ([`Cast::share`]), less stiff, by that
+    /// share to [`CAST_STIFFNESS_POWER`], so it buckles, sags and sways more, and creeping
+    /// further under its load, as one loaded at that age does ([`CAST_CREEP_POWER`]), so it sags
+    /// more again; any other as ever. The kernel keeps no history of when a load came on, so a
+    /// day's load is read as put on at the member's age that day. In its forms it is carried,
+    /// and from [`CAST_FULL_DAYS`] it creeps as authored.
     pub fn at_age(self, installed: civ_core::SimTime, now: civ_core::SimTime) -> Timber {
         let Some(cast) = self.cast else {
             return self;
@@ -115,10 +129,20 @@ impl Timber {
         let days = (now.minutes() - installed.minutes()).max(0) as f64
             / civ_core::time::MINUTES_PER_DAY as f64;
         let share = cast.share(days);
+        let creep = if days < cast.strip_days {
+            self.creep
+        } else {
+            // A day at least: the codes read creep from loading at a day old (MC90).
+            self.creep
+                * (CAST_FULL_DAYS / days.max(1.0))
+                    .powf(CAST_CREEP_POWER)
+                    .max(1.0)
+        };
         Timber {
             bending_pa: self.bending_pa * share,
             compression_pa: self.compression_pa * share,
             stiffness_pa: self.stiffness_pa * share.powf(CAST_STIFFNESS_POWER),
+            creep,
             ..self
         }
     }
@@ -975,6 +999,22 @@ mod tests {
         assert!((young.bending_pa - 82e6 * cast.share(7.0)).abs() < 1e-3);
         assert!((young.compression_pa - 51e6 * cast.share(7.0)).abs() < 1e-3);
         assert!((young.stiffness_pa - 98e9 * cast.share(7.0).sqrt()).abs() < 1e-3);
+        // Loaded at a week it creeps as ACI 209R-92's age of loading has it against 28 days:
+        // (28 / 7)^0.118 = 1.178 times as far, at a fortnight 1.085, and from 28 days as authored.
+        assert!((young.creep - 2.0 * 4.0_f64.powf(0.118)).abs() < 1e-12);
+        assert!(
+            (1.17..1.19).contains(&(young.creep / 2.0)),
+            "{}",
+            young.creep
+        );
+        let fortnight = t.at_age(day(10), day(24));
+        assert!((fortnight.creep - 2.0 * 2.0_f64.powf(0.118)).abs() < 1e-12);
+        assert_eq!(t.at_age(day(10), day(38)).creep, 2.0);
+        assert_eq!(
+            t.at_age(day(10), day(10 + 400)).creep,
+            2.0,
+            "no less past 28 days"
+        );
         assert_eq!(t.at_age(day(10), day(12)), t, "in its forms");
         assert_eq!(t.at_age(day(10), day(100)), t, "fully cured");
         // A timber, as ever.
@@ -1878,8 +1918,11 @@ mod tests {
             at(GroupKind::FloorJoists, 365),
         );
         assert!(year.sag > 0.0);
+        // Everything on these joists is carried for years (their own weight and the goods on the
+        // floor above), so all of it creeps as a load put on at a week does (research 11-15 §5).
+        let creep = (1.0 + 2.0 * 4.0_f64.powf(CAST_CREEP_POWER)) / 3.0;
         assert!(
-            (week.sag / year.sag - 1.0 / stiff).abs() < 1e-9,
+            (week.sag / year.sag - creep / stiff).abs() < 1e-9,
             "{} against {}",
             week.sag,
             year.sag
@@ -1887,6 +1930,82 @@ mod tests {
         // In its forms, and fully cured, as ever.
         assert_eq!(at(GroupKind::FloorJoists, 3), year);
         assert_eq!(at(GroupKind::Posts, 3), at(GroupKind::Posts, 365));
+    }
+
+    #[test]
+    fn a_concrete_floor_loaded_young_creeps_further_under_what_it_carries_for_years_only() {
+        // A load put on young concrete creeps further than one put on at 28 days (ACI 209R-92's
+        // age of loading; research 11-15 §5); a passing load does not creep at any age.
+        let cast = Cast {
+            strip_days: 7.0,
+            a_days: 4.0,
+            b: 0.85,
+        };
+        let concrete = Timber {
+            bending_pa: 3.5e6,
+            compression_pa: 25e6,
+            stiffness_pa: 15e9,
+            creep: 2.0,
+            sustained: 0.85,
+            density_kg_m3: 2400.0,
+            burnt_keeps: Some(0.75),
+            cast: Some(cast),
+            protection_min: 60.0,
+        };
+        let day = |d: i64| SimTime::from_minutes(d * civ_core::time::MINUTES_PER_DAY);
+        let e = framed(civ_grammar::frame_materials::CONCRETE, false);
+        let joists = e
+            .groups
+            .iter()
+            .find(|g| g.kind == GroupKind::FloorJoists)
+            .expect("floor joists");
+        let sag = |loads: &Loads, age: i64| {
+            margin(
+                joists,
+                &sound(1.0),
+                &e,
+                loads,
+                &concrete.at_age(day(0), day(age)),
+            )
+            .sag
+        };
+        let bare = Loads::default();
+        let goods = Loads {
+            upper_pa: 100.0 * G,
+            ..bare
+        };
+        let people = Loads {
+            live_pa: 100.0 * G,
+            ..bare
+        };
+        // What the goods and the people add to the sag, at an age against at a year.
+        let added = |loads: &Loads, age: i64| {
+            (sag(loads, age) - sag(&bare, age)) / (sag(loads, 365) - sag(&bare, 365))
+        };
+        let stiff = cast.share(7.0).sqrt();
+        let creep = |days: f64| 2.0 * (CAST_FULL_DAYS / days).powf(CAST_CREEP_POWER);
+        // The goods, carried for years, creep 2.36 against 2.0 at a week, 2.17 at a fortnight.
+        assert!((added(&goods, 7) - (1.0 + creep(7.0)) / 3.0 / stiff).abs() < 1e-9);
+        let fortnight = cast.share(14.0).sqrt();
+        assert!((added(&goods, 14) - (1.0 + creep(14.0)) / 3.0 / fortnight).abs() < 1e-9);
+        assert!(added(&goods, 7) > added(&goods, 14));
+        // The people, passing, only as its stiffness lets it.
+        assert!((added(&people, 7) - 1.0 / stiff).abs() < 1e-9);
+        // From 28 days on, as a year's; in its forms, carried.
+        assert_eq!(sag(&goods, 28), sag(&goods, 365));
+        assert_eq!(sag(&goods, 3), sag(&goods, 365));
+        // A timber floor creeps alike at a week and a year.
+        let timber_sag = |age: i64| {
+            margin(
+                joists,
+                &sound(1.0),
+                &e,
+                &goods,
+                &oak().at_age(day(0), day(age)),
+            )
+            .sag
+        };
+        assert_eq!(timber_sag(7), timber_sag(365));
     }
 
     #[test]

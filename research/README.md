@@ -248,7 +248,7 @@ When a report changes a decision, update `PROJECT_PLAN.md` and its decisions log
 | 07-13 | [Modern technology: electricity, combustion and telecommunications](07-technology/13-modern-tech.md) | Technology and knowledge | Low |
 | 12-09 | [Electric power, gas and modern utilities](12-services-infrastructure/09-modern-utilities.md) | City services and infrastructure | Low |
 | 11-14 | [Modern construction: iron and steel frames, reinforced concrete, glass, elevators and the tall building](11-architecture-construction/14-modern-construction.md) | Architecture and construction | Medium |
-| 11-15 | [How stiff young concrete is: the modulus of elasticity by age](11-architecture-construction/15-young-concrete-stiffness.md) | Architecture and construction | Low |
+| 11-15 | [How stiff young concrete is: the modulus of elasticity by age, and creep at early loading](11-architecture-construction/15-young-concrete-stiffness.md) | Architecture and construction | Low |
 | 12-10 | [Modern waste: refuse, collection, disposal, sewage treatment and industrial residues](12-services-infrastructure/10-modern-waste.md) | City services and infrastructure | Medium |
 | 03-08 | [Judging a failing source and searching for ore: depletion, giving up and prospecting](03-world/08-depletion-and-prospecting.md) | World and environment | Medium |
 | 12-11 | [What leaks out of a worn sewer: exfiltration, how far it reaches and what it depends on](12-services-infrastructure/11-sewer-exfiltration.md) | City services and infrastructure | Medium |
@@ -452,7 +452,7 @@ When a report changes a decision, update `PROJECT_PLAN.md` and its decisions log
 | 11-12 | [Earthworks: terraces, canals, levees and leveling](11-architecture-construction/12-earthworks.md) | M3 | Medium | Simulation |
 | 11-13 | [Interior layouts and room use](11-architecture-construction/13-interior-programs.md) | M6 | Low | Simulation |
 | 11-14 | [Modern construction: iron and steel frames, reinforced concrete, glass, elevators and the tall building](11-architecture-construction/14-modern-construction.md) | M11 | Medium | Simulation |
-| 11-15 | [How stiff young concrete is: the modulus of elasticity by age](11-architecture-construction/15-young-concrete-stiffness.md) | M11 | Low | Simulation |
+| 11-15 | [How stiff young concrete is: the modulus of elasticity by age, and creep at early loading](11-architecture-construction/15-young-concrete-stiffness.md) | M11 | Low | Simulation |
 
 ### 12. City services and infrastructure (12)
 

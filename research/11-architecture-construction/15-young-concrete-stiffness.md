@@ -1,4 +1,4 @@
-# How stiff young concrete is: the modulus of elasticity by age, for The Civilization Engine
+# How stiff young concrete is: the modulus of elasticity by age, and creep at early loading, for The Civilization Engine
 
 ## Executive conclusion
 
@@ -50,4 +50,32 @@ Research 11-14 §2.1 gives 0.74 of the 28-day strength at 7 days; the moist Type
 1. **A cast member's stiffness at an age is its full stiffness times its strength share to the power 0.5** (ACI 209R-92 Eq. 2-5, with the strength curve already taken from the same report; MC90 agrees). In its forms it is carried, as for strength: share 1.
 2. **The power is a constant of the kernel, not content.** Both codes that share the kernel's curve's form give 0.5; EC2's 0.3 is recorded as the stiffer reading. Content gives the curve per good already; a power per good would add a key no content needs yet.
 3. **It applies wherever the checks read a member at its age:** the daily check's buckling and sag, and the sway of a frame of more than four storeys (ADR-0042 §4). The shaking's check reads strength only, so it is unchanged.
-4. **Not modelled:** creep at early loading (a young member creeps more; the kernel's φ is one figure per material), shrinkage, temperature and cement type beyond what a content curve gives.
+4. **Not modelled:** shrinkage, temperature and cement type beyond what a content curve gives. Creep at early loading was listed here at first; §5 (2026-12-23) adds it.
+
+---
+
+## 5. Creep at early loading (added 2026-12-23)
+
+**Why.** The kernel keeps one creep coefficient φ per material: a member under load carried for years bends `1 + φ` times as far as at first. A young concrete creeps more: the same load put on at a week goes further in time than one put on at a month. This section was added for the "Not yet" of the young-stiffness slice (plan §7, ADR-0037's last unblocked deferral: "a young member's greater creep under early load").
+
+**Code (empirical fit).**
+- **ACI 209R-92**, as restated in ACI 209.2R-08 Appendix A (Eq. A-18 to A-23): `φ(t, t_o) = (t − t_o)^ψ / (d + (t − t_o)^ψ) · φ_u`, with `φ_u = 2.35 γ_c` and, "for ages at application of load greater than 7 days for moist-cured concrete or greater than 1 to 3 days for steam-cured concrete", the age-of-loading factor `γ_c,to = 1.25 t_o^−0.118` for moist curing (Eq. A-22) and `1.13 t_o^−0.094` for steam curing (Eq. A-23), `t_o` the age at loading in days. 2.35 is its average ultimate coefficient at the standard conditions, among them loading at 7 days (`1.25 · 7^−0.118 = 0.994`). (Read from ACI 209.2R-08's own text in this session; the 1992 report's equation numbers, 2-11 and 2-12, are as WSDOT's PGSuper documentation names them, *secondary*.)
+- **CEB-FIP Model Code 1990**, as ACI 209.2R-08 restates it (Eq. A-75, A-78): the notional coefficient carries `β(t_o) = 1 / (0.1 + (t_o/t_1)^0.2)`, `t_1` = 1 day, a steeper fall with age at loading. Eurocode 2 (Annex B) has the same `β(t_0)`.
+
+| Age at loading (days) | ACI 209R-92 moist, `(28/t_o)^0.118` | MC90 and EC2, `β(t_o)/β(28)` | φ for the core's 2.0, by ACI |
+|---|---|---|---|
+| 7 | 1.178 | 1.299 | 2.36 |
+| 14 | 1.085 | 1.140 | 2.17 |
+| 21 | 1.035 | 1.056 | 2.07 |
+| 28 | 1.000 | 1.000 | 2.00 |
+
+**What it means for the core's φ (estimate).** ACI's average ultimate coefficient at a 28-day loading is `2.35 × 1.25 × 28^−0.118 = 1.98`, so the core concrete's φ of 2.0, a design prior, reads as the coefficient of a member loaded at 28 days, and at the kernel's 7-day stripping age it is ACI's own 2.35. Loaded later than 28 days, ACI's factor goes on falling (0.62 of the 7-day figure at a year).
+
+**Proposed TCE rules.**
+1. **A cast member read at an age of `t` days from its stripping until 28 days creeps `φ · (28 / t)^0.118`**, ACI 209R-92's moist-curing factor taken relative to 28 days, the age whose strength and stiffness the content gives; from 28 days on, `φ` as authored. In its forms it is carried, so as at full (as for strength and stiffness, §4).
+2. **The kernel keeps no history of when a load came on,** so the daily check reads the day's load as put on at the member's age that day, as it reads the member's strength and stiffness at that age. A load put on young and still carried later is then read with the later, smaller coefficient: the check reads how near the member is to failing under what it carries now, not the deflection it has gathered.
+3. **Past 28 days, no less creep.** The fall of creep with later loading is left out, as the strength curve is held at its 28-day figure: the content's φ stands for any member loaded from 28 days on.
+4. **ACI's form, not MC90's,** to keep one report for the strength, the stiffness and the creep; MC90's steeper `β(t_o)` (1.30 at a week against 1.18) is recorded as the stronger reading. The power and the 28 days are constants of the kernel, as the stiffness power is (§4 rule 2).
+5. **Not modelled:** creep's growth in time after loading (the check takes the ultimate figure at once, as before), steam curing's factor (no content cures by steam), humidity and member size.
+
+Sources for this section: [ACI 209.2R-08, Guide for Modeling and Calculating Shrinkage and Creep in Hardened Concrete, Appendix A](https://alientechnologies.ru/wp-content/uploads/ACI-209.2R-08.pdf) (a copy; its Appendix A restates ACI 209R-92 and CEB MC90); [WSDOT PGSuper, time-dependent material models](https://wsdot.wa.gov/eesc/bridge/software/Documentation/PGSuper/8.0/tg_time_dependent_material_models.html) (*secondary*, for the 1992 equation numbers).

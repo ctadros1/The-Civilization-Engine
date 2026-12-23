@@ -372,6 +372,12 @@ impl TravelField {
         self.reached.is_empty()
     }
 
+    /// Every reached cell (map index), nearest first: the cells [`TravelField::iter`] gives, in
+    /// its order, without their times.
+    pub fn cells(&self) -> &[u32] {
+        &self.reached
+    }
+
     /// Every reached cell with its travel time, nearest first.
     pub fn iter(&self) -> impl Iterator<Item = (usize, f32)> + '_ {
         self.reached.iter().map(|&c| {
@@ -1442,9 +1448,44 @@ impl NavGrid {
 
     /// Where the landmarks stand: for each corner of the area and the middle of each side, the
     /// walkable cell of the area nearest it (the least index among equals), each once.
+    /// The area's cells are read once, each walkable one weighed against every corner and middle
+    /// in that pass (an exact cut, ADR-0028 §1): each nearest is the least of distinct keys, the
+    /// same whichever order the cells come in, as [`NavGrid::landmark_cells_by_scans`] finds it
+    /// with a scan of the area for each.
     fn landmark_cells(&self, (x0, y0): (usize, usize), (x1, y1): (usize, usize)) -> Vec<usize> {
+        let anchors = Self::landmark_anchors((x0, y0), (x1, y1));
+        let mut nearest: [Option<(i64, usize)>; 8] = [None; 8];
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                let c = y * self.width + x;
+                if !self.walkable(c) {
+                    continue;
+                }
+                for (best, &(ax, ay)) in nearest.iter_mut().zip(&anchors) {
+                    let key = (
+                        (x as i64 - ax as i64).pow(2) + (y as i64 - ay as i64).pow(2),
+                        c,
+                    );
+                    if best.is_none_or(|b| key < b) {
+                        *best = Some(key);
+                    }
+                }
+            }
+        }
+        let mut out: Vec<usize> = Vec::new();
+        for (_, c) in nearest.into_iter().flatten() {
+            if !out.contains(&c) {
+                out.push(c);
+            }
+        }
+        debug_assert_eq!(out, self.landmark_cells_by_scans((x0, y0), (x1, y1)));
+        out
+    }
+
+    /// The corners of an area and the middles of its sides, in the order landmarks stand at them.
+    fn landmark_anchors((x0, y0): (usize, usize), (x1, y1): (usize, usize)) -> [(usize, usize); 8] {
         let (mx, my) = ((x0 + x1) / 2, (y0 + y1) / 2);
-        let anchors = [
+        [
             (x0, y0),
             (mx, y0),
             (x1, y0),
@@ -1453,7 +1494,17 @@ impl NavGrid {
             (mx, y1),
             (x0, y1),
             (x0, my),
-        ];
+        ]
+    }
+
+    /// [`NavGrid::landmark_cells`] by a scan of the whole area for each corner and middle: what
+    /// the one pass is checked against.
+    fn landmark_cells_by_scans(
+        &self,
+        (x0, y0): (usize, usize),
+        (x1, y1): (usize, usize),
+    ) -> Vec<usize> {
+        let anchors = Self::landmark_anchors((x0, y0), (x1, y1));
         let mut out: Vec<usize> = Vec::new();
         for (ax, ay) in anchors {
             let nearest = (y0..=y1)
@@ -2353,6 +2404,40 @@ mod tests {
             }
         }
         assert!(checked > 20);
+    }
+
+    #[test]
+    fn landmark_cells_in_one_pass_are_those_of_a_scan_for_each() {
+        // Water scattered over the map, so some corners stand in it and their nearest walkable
+        // cells lie at equal distances in several directions; areas whole, in part, a row, a
+        // column, one cell, and one wholly under water.
+        let mut map = flat(40, 30);
+        let mut rng = Rng64::seed_from_u64(5);
+        for _ in 0..500 {
+            let c = (rng.next_u64() % 1200) as usize;
+            map.water[c] = WATER_LAKE;
+        }
+        for y in 20..25usize {
+            for x in 30..36usize {
+                map.water[y * 40 + x] = WATER_LAKE;
+            }
+        }
+        let nav = NavGrid::new(&map, params());
+        let areas = [
+            ((0, 0), (39, 29)),
+            ((3, 4), (27, 19)),
+            ((0, 7), (39, 7)),
+            ((11, 0), (11, 29)),
+            ((5, 5), (5, 5)),
+            ((31, 21), (34, 23)),
+        ];
+        for (a, b) in areas {
+            let one = nav.landmark_cells(a, b);
+            assert_eq!(one, nav.landmark_cells_by_scans(a, b), "{a:?} to {b:?}");
+            assert!(one.iter().all(|&c| nav.walkable(c)));
+        }
+        assert!(nav.landmark_cells((31, 21), (34, 23)).is_empty());
+        assert_eq!(nav.landmark_cells((0, 0), (39, 29)).len(), 8);
     }
 
     #[test]

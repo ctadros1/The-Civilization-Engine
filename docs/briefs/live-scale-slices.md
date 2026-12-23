@@ -1,0 +1,241 @@
+# Live scale: the slices and the rules, in full
+
+Status: **design; nothing here is built** (2026-12-23). The specs an agent builds from, for
+[live-scale.md](live-scale.md), which gives the measurements, the reasons and the order beside the
+breadth-first waves. Save and wire numbers are taken at landing.
+
+## Rules every new slice follows, breadth slices included
+
+- Write daily, monthly and yearly work as a function of one settlement. World-wide work gives its reason.
+- Never scan every household, field, building, firm, person or chronicle entry for each household, place or lookup. Links between places go by nearness, trade or reports, never all pairs.
+- An effect on another settlement is a message, taken up at a boundary in id order. This binds B12 most.
+- New state belongs to a person, household or settlement, and is classed in L04's ledger.
+- Never number a record by a list's length. Use a permanent id or a saved counter.
+- Every new record states its bound or how it folds, and a test holds it. A fact that a rule needs is a field, not a search of the chronicle.
+- A household-resolved day uses the day it is given, never the hour of the clock.
+- Nothing in the world depends on speed, wall time, threads or what is looked at, except the focus setting. Draws are keyed by person, place and day.
+- No new query returns a whole world, no snapshot gains a list of everyone, and nothing new is hashed over the world at each snapshot.
+- No new table over every map cell. Goods and techniques a person does not own, know or want cost nothing.
+- New save sections use L03's many-chunk helper once it lands. One save- or wire-changing slice lands at a time.
+- No piece of work longer than 50 ms at 10,000 people unless it can stop and go on. Each slice reports its cost a person-day at 1x, not at Max.
+- The arc has a budget: at its end, an aged person lived by household in a place of 3,000 costs at most 2 ms a day on the bench. Over it, something is made cheaper before more is added.
+
+## Targets
+
+- Response, after L06, saves apart: a request is answered within 50 ms at the 99th percentile and 250 ms at worst, at 50,000 people in places of about 2,000. For a town of 10,000, 250 ms at worst once its reviews are spread. Today one midnight step holds the thread 9 to 25 CPU seconds at 10,000 to 20,000 people lived by household (measured).
+- Pause from a save, after L07, at 50,000 people and four free cores: 0.5 s in a young world and 1.5 s in a lived-in one. Under 100 ms a tick after L14.
+- Clock at 1x: never more than 2 s behind on an ordinary day in places of 2,000, 10 s with a town of 10,000 in view, 30 s at a month's end. Owed time is repaid at no more than 1.25 times the chosen speed, and the achieved speed is always shown.
+- Midnight work outside household days has its own row in every bench: at most 1 CPU second at 50,000 people in places of 2,000.
+- Engine thread at 1x with 50,000 people: busy at most a quarter of the time in places of 2,000 and a third with towns of 10,000. Expected 49 to 69 s and 170 to 255 s of a 900 s day (extrapolated, young worlds).
+- Snapshots: 20 ms or less at 20,000 people after L01 (24 to 37 ms measured today). After L08, at most 4 ms of engine time with 10,000 people in view, whatever the world's size up to 320 places, and under 1 MB for that view.
+- Saves: no chunk over 64 MiB decoded, no failed file left behind, and a loaded world lives a year exactly as one never saved.
+- Memory, a save included, by map: 4 GB for 50,000 on today's 2,048-cell map; 8 GB for 50,000 in 250 bands on 8,192 cells; 12 GB for 200,000; 16 GB aimed at for a million, with 32 GB the limit proposed to the owner.
+- Ground: at most 24 bytes a cell for whole-map data after L12, against 63 just after loading and about 80 to 200 after a day today (derived from logs). Travel fields: at most 10 MB a place, or the shortfall recorded.
+- Cost budget for the breadth arc: at its end, an aged person lived by household in a place of 3,000 costs at most 2 ms a day on the bench. Today's young figure is 0.65 to 1.05 ms (interpolated).
+- Forever: in a 150-person world lived 30 years, total memory after year 5 grows no faster than the stated bounds, and a midnight in year 30 takes at most 1.3 times year 5's for the same number of people.
+- Determinism: equal digests however time is cut, for any split of save chunks, and at 1, 2, 4 and 8 workers after L13.
+- First real 50,000 (L12): 250 bands of 200 on 8,192 cells live two years, past their carried food. First 200,000 (L15): 100 places of 2,000 live two years at 1x, past their stores. Hunger and deaths are recorded in both.
+
+## L01. A live bench, and snapshots without repeated work
+
+- **When:** now. **Size:** M. **Waits for:** nothing.
+- **Saves and wire:** None
+- **Exact or not:** Exact for the world. Page revision numbers may be up to a simulated hour late while the clock runs, which is stated.
+- **Files:** `kernel/crates/civ-sim/examples/bench_live.rs`, `kernel/crates/civ-sim/src/frames/people.rs`, `kernel/crates/civ-sim/src/frames/knowledge.rs`, `kernel/crates/civ-sim/src/frames/markets.rs`, `kernel/crates/civ-sim/src/frames/wealth.rs`, `kernel/crates/civ-host/src/engine.rs`, `tools/ci/bench-compare.sh`
+
+Add bench_live from the scratch probe: it drives the kernel as the host does, with virtual waiting. It reports longest holds and their cause, time lost, midnight by system with polity_day and band_day split into parts, publish CPU and bytes, save split into four parts, and memory by structure with bytes a cell at 768, 2,048 and 4,096. Workloads: 10 x 2,000, 5 x 10,000, 80 x 200, and a lived-in save of year 3 or later, at 1x, 3x and 10x with one place Detailed and a month's end inside. The lived-in world runs at least ten days after loading, once Detailed and once by household, with load-time cost kept apart. One run uses a made-up pack that doubles goods and recipes. Snapshots keep the same bytes: use the settlement index instead of two household scans per settlement, make once-a-day words once a day, and hash the knowledge, market and wealth numbers at most once a simulated hour, but at once after any observer command, a load or a pause. Leave frames/buildings.rs to B04.
+
+**Proof.** Digests equal with timers on and off. Settlement briefs byte-equal to the old scan's. A technique taught while paused shows on the knowledge page. Publish at 20,000 people 20 ms CPU or less. The bench runs alone on the machine, with its spread stated.
+
+## L02. A clock that can stop between events, and says its pace
+
+- **When:** now. **Size:** M. **Waits for:** L01.
+- **Saves and wire:** Wire: next free minor, additive, after B04. No save change.
+- **Exact or not:** Exact: only the pace against the wall clock changes.
+- **Files:** `kernel/crates/civ-core/src/scheduler.rs`, `kernel/crates/civ-sim/src/lib.rs`, `kernel/crates/civ-host/src/engine.rs`, `kernel/crates/civ-host/src/server.rs`, `kernel/crates/civ-schema/schema/tce_wire.fbs`, `web/src/people.ts`, `web/src/ui.ts`
+
+The scheduler gains an advance with a stop check after each event; the endless-loop count within one instant must carry over between calls. Sim reports the minutes really lived, and month and year work become steps of a kept list. The host works 40 ms a tick, then answers every waiting message. It keeps up to 30 s of owed time and repays it at no more than 1.25x. A connection tells the engine it has come or gone: nothing is published while nobody is connected, and a newcomer's first snapshot is made after they come. After B04's wire change, add achieved speed, seconds owed and a plain word to the clock, shown by the web. This does not cure the household midnight or a town's reviews (L05b, L06), nor one long landmark search (L05a).
+
+**Proof.** Thirty days cut at random stops equal thirty uncut in every mode. A pause sent while 10,000 people wake is answered within 250 ms. Owed time is repaid and never over 30 s. A made-up slow world shows its true speed within 5 %. A page opened after an hour unwatched shows the present minute.
+
+## L03. Saves in many chunks, checked first, and a loaded world that goes on alike
+
+- **When:** now. **Size:** M. **Waits for:** nothing.
+- **Saves and wire:** Save: one number at landing. Older saves are the one-chunk case and load as today.
+- **Exact or not:** Exact for running worlds. A loaded world changes only where it now goes on as if never saved. Section digests change once with the layout.
+- **Files:** `commons/crates/commons-persist/src/writer.rs`, `commons/crates/commons-persist/src/format.rs`, `kernel/crates/civ-core/src/ids.rs`, `kernel/crates/civ-sim/src/persist.rs`, `kernel/crates/civ-sim/src/persist/agents.rs`, `kernel/crates/civ-schema/schema/tce_save.fbs`, `kernel/crates/civ-schema/src/lib.rs`, `kernel/crates/civ-host/src/engine.rs`
+
+First a test for a fault read in the code: saves write people and households in id order, but a running world reuses freed rows and lives households in row order, so after a removal and a new household a loaded world probably lives in another order. Mend it by saving each row's place and the list of free places, and loading them back; running worlds do not change. Then one shared helper writes sections as chunks of 1 to 16 MiB and reads one or more; any split is safe because rows carry their place. Check sizes before publishing, delete a file that fails its check, and prune after failures too, never below the newest good save. Start with people, households, ties, receipts, opinion, places and history. Takes its turn with B18, which also changes saves.
+
+**Proof.** With one household gone and one founded before the save, a year of life is equal with and without the save. One world saved as 1, 7 and many chunks loads to equal digests and lives on equally for thirty days. With a small test limit, an over-size section is refused before anything is on disk, and ten failed autosaves leave no files. Every kept old save loads.
+
+## L04. Who owns what: a ledger of every field
+
+- **When:** now. **Size:** M. **Waits for:** nothing.
+- **Saves and wire:** None
+- **Exact or not:** Exact
+- **Files:** `kernel/crates/civ-agents/src/population/ward.rs`, `kernel/crates/civ-land/src/ward.rs`, `kernel/crates/civ-sim/src/ward.rs`, `kernel/crates/civ-agents/src/population.rs (module line)`, `kernel/crates/civ-land/src/lib.rs (module line)`, `kernel/crates/civ-sim/src/lib.rs (module line)`
+
+Functions that destructure with no `..` and class every field: owned by a place, household or person; read by all; a message between places; a count; or derived. They cover Population and Land, and the types that hold most state and will grow most: Sim, Person, Household, Settlement, Building, Field, Firm, Polity, Law and Market. A new field in any of these does not compile until it is classed. A test prints the ledger and lists the nested types not covered. Code goes in new files, with one line in each module.
+
+**Proof.** Digests equal and clippy clean. A dummy field in Population and one in Firm each break the build, shown once and removed.
+
+## L05a. Less ground kept
+
+- **When:** between breadth waves. **Size:** M. **Waits for:** L01, B18.
+- **Saves and wire:** None
+- **Exact or not:** Exact. Two-byte travel times would be a separate declared approximation.
+- **Files:** `kernel/crates/civ-world/src/nav.rs`, `kernel/crates/civ-land/src/lib.rs`
+
+During wave B, when no breadth slice owns these files. Build landmarks on the loading thread, and after a survey on a helper that the first search waits for. Cut travel fields to the box reached and hold the reached list as row spans; do not rebuild them daily. Copy only the block a hunt touches. Two-byte times are a declared step, taken only if the bench asks.
+
+**Proof.** Every digest equal over 60 days on a village, ten settlements and a lived-in save. Travel fields 10 MB a place or less, or the shortfall recorded. No single event over 250 ms of CPU on the first day after loading.
+
+## L05b. Midnight in steps, a settlement at a time
+
+- **When:** between breadth waves. **Size:** L. **Waits for:** L01, L04, B03.
+- **Saves and wire:** None
+- **Exact or not:** Exact
+- **Files:** `kernel/crates/civ-agents/src/population/day_steps.rs`, `kernel/crates/civ-agents/src/population/polity.rs`, `kernel/crates/civ-agents/src/population/war.rs`, `kernel/crates/civ-agents/src/population/firm.rs`, `kernel/crates/civ-agents/src/population/knowledge.rs`, `kernel/crates/civ-agents/src/population/resolution.rs`, `kernel/crates/civ-agents/src/population.rs`, `kernel/crates/civ-agents/src/population/opinion.rs`, `kernel/crates/civ-agents/src/population/land.rs`, `kernel/crates/civ-agents/src/population/places.rs`, `kernel/crates/civ-agents/src/population/market.rs`
+
+Four exact commits, each landed alone and agreed with the wave's file owner; one that misses its gap goes to the next. (1) In the gap after wave A, before B06 and B17: the world-wide `resolving` flag becomes a value handed in, and crew_held and alongside are keyed by settlement. (2) polity_day becomes a list of its own parts for each polity and band_day one person at a time, so both can stop; then mend what is exact, starting with prospect, which walks every household of the places known for each person due. (3) on_day becomes a list of steps for the world or one settlement, in today's order. (4) World scans become kept indexes with debug checks: harvest, food days, opinion, land review, field and building by id, firms by place, children. The market's part is agreed with B05.
+
+**Proof.** Every digest equal over 60 days on a village, ten settlements, a town of 10,000 and a lived-in save. On 80 hamlets the midnight outside household days grows no faster than people. In a town of 10,000 no part of polity_day holds the thread over 250 ms; parts over 50 ms are listed for L06.
+
+## L06. The household day, spread over the day
+
+- **When:** between breadth waves. **Size:** L. **Waits for:** L02, L03, L05b, B05, B06.
+- **Saves and wire:** Save: one number, additive. Older saves read as wholly lived. No wire change.
+- **Exact or not:** Declared, switchable change of order. Expected exact on days when nothing else happens and all places are lived by household.
+- **Files:** `kernel/crates/civ-agents/src/population/resolution.rs`, `kernel/crates/civ-agents/src/population/day_queue.rs`, `kernel/crates/civ-agents/src/population.rs`, `kernel/crates/civ-agents/src/population/mint.rs`, `kernel/crates/civ-agents/src/population/firm.rs`, `kernel/crates/civ-agents/src/population/knowledge.rs`, `kernel/crates/civ-agents/src/population/market.rs`, `kernel/crates/civ-sim/src/lib.rs`, `kernel/crates/civ-sim/src/persist/agents.rs`, `kernel/crates/civ-sim/src/frames/people.rs`, `kernel/crates/civ-schema/schema/tce_save.fbs`, `kernel/crates/civ-sim/tests/resolution.rs`, `decisions/`
+
+Built during wave C, after B05 and B06, landed before B12. If B12 comes first, L06 is rebuilt on it and only L11 slips. First commit: household days run last at their midnight, after month and year work, with today's holds, queued events and mode change moved behind them; parked walkers schedule nothing. Then split live_household_days into begin a place, live one household, close a place. The day's households are listed at midnight; one with c members before it, of N, is due at minute 1 + floor(c x 1320 / N), so all is done by 22:00. The reviews L05b lists join the same queue. Pay for common work given in a household day waits until that queue is empty; light lit since midnight does not count; later households walk the present ground and meet the world as it then stands. Dealings with someone not yet lived do not settle their needs. Chronicle entries carry the minute they are added. Save the day, the list still to live, pay owed and each half-lived place's company, crews and learning. People away from the view are shown yesterday's day, and their page says so. The whole-midnight way stays as a switch. A new ADR amends ADR-0032 sections 2 to 4 and carries the table of causes.
+
+**Proof.** All places by household in a world with no works, bands or floods: digests at each midnight equal with the switch on and off for forty days including a month's end. In a world with gas, current, trains, a gate and a crossing, each day that differs is put down to a listed cause, and goods, money and people are conserved. One place Detailed: a paired five-year run by row. Gate C no worse on any row. A save at a random minute lives on as if never made, also after a crossing opened and a flood rose that day. A mode changed on the first of a month. At 50,000 in places of 2,000 no hold over 250 ms on an ordinary day; five towns of 10,000 reported beside it.
+
+## L07. Saves written off the engine thread
+
+- **When:** between breadth waves. **Size:** M. **Waits for:** L03.
+- **Saves and wire:** None
+- **Exact or not:** Exact for lives. Fewer receipts reduce what can be inspected for people lived by household, and their page says so.
+- **Files:** `kernel/crates/civ-sim/src/persist.rs`, `kernel/crates/civ-sim/src/persist/agents.rs`, `kernel/crates/civ-agents/src/person.rs`, `kernel/crates/civ-host/src/engine.rs`, `kernel/crates/civ-host/src/session.rs`, `commons/crates/commons-persist/src/writer.rs`
+
+During wave C. Split persist::save into a capture on the engine thread and one worker that compresses, writes, syncs, verifies and prunes. The dirty flag becomes a revision number, and the last good save moves on only after verification. Encoding alone would still stop the clock about 3.5 to 4 s at 50,000 people (extrapolated), so three cuts belong to this slice: keep decision receipts only for people in Detailed places and those followed (68 % of the bytes; household days write none and no rule reads them); encode terrain once and keep it; encode chunks side by side, which a compile check shows is allowed. Space autosaves by at least 5 minutes and 20 times the capture. The monthly one waits until no time is owed, at most three days. Show the time since the last good save.
+
+**Proof.** Files byte-equal to the old way but for ids, times and the receipts named. Exit, a kill and a change during a write each lose nothing already saved. At 20,000 people the clock waits 0.5 s or less on an idle 4-core machine; the one-core pause is given as well.
+
+## L08. The viewer gets what it looks at
+
+- **When:** between breadth waves. **Size:** L. **Waits for:** L01, L02, B04, B06.
+- **Saves and wire:** Wire: next free minor, additive, after B06.
+- **Exact or not:** Exact for the world. Samples and counts are labelled.
+- **Files:** `kernel/crates/civ-schema/schema/tce_wire.fbs`, `kernel/crates/civ-sim/src/frames/view.rs`, `kernel/crates/civ-host/src/engine.rs`, `kernel/crates/civ-host/src/server.rs`, `kernel/crates/civ-host/src/protocol.rs`, `kernel/crates/civ-agents/src/population/resolution.rs (day block only)`, `web/src/map/view.ts`, `web/src/people.ts`, `web/src/main.ts`, `web/src/ui.ts`, `web/e2e/`
+
+Kernel and host parts begin in new files in wave B; the day block change, wire number and web part land after B06 and before B21. Each connection sends its rectangle, detail and followed people. The snapshot keeps the clock, totals and settlements with counts. No frame of the whole world is made: the engine keeps each settlement's box and count and a list of people between places, visits only settlements whose box meets an open view, and copies small plain rows; each connection's task cuts and encodes its part onto the unused Delta frame. A click asks the engine, which answers after its 40 ms of work. Knowledge, market and wealth numbers are worked out only for an open page. A day's block gains set-off, arrival and end cells, never saved or read by the simulation. The web draws only what is in view, batches sprites, groups by grid and pages the chronicle. Above 10,000 in view it shows a sample of real people with the true count. A client that sends no view gets everyone up to 5,000 and a labelled sample beyond.
+
+**Proof.** People sent equal the full list inside the view, and counts elsewhere add up to the living. A publish costs the engine 4 ms or less with 10,000 in view, measured with 20,000 real people and with a made-up world of a million rows in 320 places, differing by no more than 1 ms. A view of 10,000 is under 1 MB. World digests equal. Frame times at 1,000, 5,000 and 10,000 in view recorded. All present web tests pass.
+
+## L09. Buildings and fields by tile
+
+- **When:** between breadth waves. **Size:** M. **Waits for:** L08, B21.
+- **Saves and wire:** Wire: next free minor, additive.
+- **Exact or not:** Exact
+- **Files:** `kernel/crates/civ-sim/src/frames/buildings.rs`, `kernel/crates/civ-sim/src/frames/fields.rs`, `kernel/crates/civ-sim/src/frames/paths.rs`, `kernel/crates/civ-schema/schema/tce_wire.fbs`, `web/src/main.ts`, `web/src/map/view.ts`
+
+During wave D, after B21, which owns frames/buildings.rs in wave C. First find plots by id, with the same bytes out. Then take tile and detail as arguments: outline, height and state when far, parts when near, words on the building's own page. A revision a tile is raised where something changes. Fields and worn paths follow the same way. The old whole-world answer stays for small worlds and older clients.
+
+**Proof.** All tiles together equal the whole answer. One wall raised changes one tile's number. A tile costs the same in a world of 1,000 and of 10,000. World digests equal.
+
+## L10. History that need not stay in memory
+
+- **When:** between breadth waves. **Size:** L. **Waits for:** L03, L07.
+- **Saves and wire:** Save: one number.
+- **Exact or not:** Exact for lives. Price gaps are bounded, which is declared.
+- **Files:** `kernel/crates/civ-agents/src/population.rs`, `kernel/crates/civ-agents/src/history.rs`, `kernel/crates/civ-agents/src/population/polity.rs`, `kernel/crates/civ-agents/src/population/giving_up.rs`, `kernel/crates/civ-agents/src/population/residence.rs`, `kernel/crates/civ-agents/src/population/market.rs`, `kernel/crates/civ-agents/src/polity.rs`, `kernel/crates/civ-sim/src/persist.rs`, `kernel/crates/civ-sim/src/persist/agents.rs`, `kernel/crates/civ-sim/src/skip.rs`, `kernel/crates/civ-sim/src/frames/people.rs`, `kernel/crates/civ-sim/src/frames/order.rs`, `kernel/crates/civ-sim/src/frames/incidents/quake.rs`, `kernel/crates/civ-host/src/report.rs`, `kernel/crates/civ-host/src/dashboard.rs`, `kernel/crates/civ-host/src/economy.rs`, `kernel/crates/civ-host/src/neighbours.rs`, `kernel/crates/civ-host/src/smoke.rs`, `kernel/crates/civ-host/src/commands.rs`, `kernel/crates/civ-host/src/engine.rs`, `commons/crates/commons-persist/src/`, `kernel/crates/civ-schema/schema/tce_save.fbs`
+
+In the gap after wave C, before B09 takes population.rs and before waves E and F add records. A saved counter numbers chronicle entries instead of the list's length. What rules search the chronicle for (first sowing, roof and trail, lean years, a stay told lately) becomes fields, filled from older saves. One iterator over old and recent entries replaces every whole-list read in the host and frames, and the list becomes private so a missed reader does not compile. The last two years stay open in memory. Older entries go into sealed, compressed blocks: up to 64 MB in memory, the rest in a working file. Every save holds every block; the working file is thrown away and rebuilt at each load. The polity section, the fastest-growing one measured, is bounded: a decided law keeps its text and result, and who stood where moves to a sealed block once no rule reads it. Price gaps are kept only for pairs that traded or hold reports, for 240 months.
+
+**Proof.** Twenty years live the same with and without it, compared decoded. Every old page and report reads the same. Facts filled from an old save equal what the scans found. Growth from year 10 to 20 is given for total memory and every save section, for the same number of people; none grows but sealed blocks and those listed with reason and rate. A kill, a branch from an older save and a save copied alone each keep their history.
+
+## L11. Large worlds start right, and many bands
+
+- **When:** between breadth waves. **Size:** L. **Waits for:** L05a, L05b, L06, B20.
+- **Saves and wire:** Save: additive setting, one number unless landed with L06.
+- **Exact or not:** Exact for present starts. The first part-day of places begun household-resolved is a declared change.
+- **Files:** `kernel/crates/civ-agents/src/found.rs`, `kernel/crates/civ-agents/src/population/influence.rs`, `kernel/crates/civ-agents/src/population/resolution.rs`, `kernel/crates/civ-sim/src/lib.rs`, `kernel/crates/civ-sim/src/focus.rs`, `kernel/crates/civ-host/src/engine.rs`, `web/src/`
+
+During wave D or E, after B20. Save the observer's focus setting as the observer's setting, not world state, and apply it before anyone decides; the ADR-0032 amendment must say so. Let a place be household-resolved from its first minute, living the parts of the day that are left. Add a start given by a count and a size: hearths fill the map by the 3 km rule, the page says how many fit, and bands arrive over some weeks through the present wave schedule, bringing what bands bring now. Offer the 4,096-cell map only if the bench shows memory, route searches and a day within target; its searches take a slower path in the code. Do not raise the size of a band.
+
+**Proof.** Present starts keep digests. On 2,048 cells: 20 bands of 200, some arriving later, live two years, past their carried food, with hunger and deaths recorded, and a start of 20 places reaches its first midnight in a tenth of today's CPU. On 4,096 cells: searches, memory and a day are benched first; if they pass, 80 bands live the same two years, and if not the slice still lands and says so. Loading a focused world in mid-day equals never having saved.
+
+## L12. Larger maps, and quiet month ends
+
+- **When:** after the arc. **Size:** L. **Waits for:** L05a, L11, B12.
+- **Saves and wire:** Save: size limit only.
+- **Exact or not:** Exact in route times. Where another equally fast route is chosen, it is stated and compared by a paired run.
+- **Files:** `kernel/crates/civ-world/src/lib.rs`, `kernel/crates/civ-world/src/nav.rs`, `kernel/crates/civ-land/src/lib.rs`, `kernel/crates/civ-agents/src/population.rs`, `kernel/crates/civ-sim/src/lib.rs`, `unreal/Source/TCE/ObserverMode.cpp`
+
+Route search tables by tile, made when touched. Landmarks for each place's own ground with a coarse graph from place to place; regions alone were tried and were slower between places. Floods, plants and the walking grid worked only where something moved. At most 24 bytes a cell for whole-map data, against 63 after loading and about 80 to 200 after a day today. A route is dropped only when ground it read has changed. Then raise the limit to 8,192 cells a side at the same 8 m, which gives about 320 hearths.
+
+**Proof.** Equal route times on present maps in a debug check. A 4,096 map within 1.2 times a 2,048 one for the same people. Bytes a cell by structure. No hold over 1 s across a month's end at 50,000. Then 250 bands of 200 on 8,192 cells live two years within 8 GB: the first real world of 50,000.
+
+## L15. A world already peopled
+
+- **When:** after the arc. **Size:** L. **Waits for:** L11, L12, B09, B10.
+- **Saves and wire:** B10's mark, additive.
+- **Exact or not:** Existing starts are unchanged. The new start is a labelled scenario.
+- **Files:** `kernel/crates/civ-sim/src/equip.rs`, `kernel/crates/civ-sim/src/peopled.rs`, `kernel/crates/civ-agents/src/found.rs`, `kernel/crates/civ-content/src/start.rs`, `kernel/crates/civ-sim/src/lib.rs`, `content/later/start/`, `web/src/`
+
+Needs the owner's yes. Comes before L13. Uses B10's scenario mark, group and pages; never the default, and every page says the world was begun with its people in place. A start gives places, people a place and what they know. Each place's people are held to what its own ground feeds with those techniques, by the kernel's own reckoning, and the page says what was cut and why. Every person is an individual with age, family, home, land, skills, stores to the next harvest and ties near home, drawn by keys of world, place and person. Houses and fields pass the ordinary checks. No past is made up and nothing is topped up afterwards. The place in view is set down first and the clock starts; the others follow over the first simulated day, lived by household from the start.
+
+**Proof.** 200,000 people in 100 places of 2,000 live two years, past their stores, on 8,192 cells at 1x, with hunger and deaths recorded. A million in 320 places of about 3,100 lives thirty days at whatever speed it can, giving L13 its bench. Goods conserved from the first tick. The mark survives save, load and export. No such world is used as evidence that worlds grow so large.
+
+## L13. Places lived side by side
+
+- **When:** after the arc. **Size:** L. **Waits for:** L04, L06, L10, B12, L15.
+- **Saves and wire:** Save: half-lived places in L06's section, additive.
+- **Exact or not:** One declared, switchable change of order between places. Threads are exact.
+- **Files:** `kernel/crates/civ-agents/src/population/ward.rs`, `kernel/crates/civ-land/src/ward.rs`, `kernel/crates/civ-core/src/ids.rs`, `kernel/crates/civ-agents/src/population/resolution.rs`, `kernel/crates/civ-sim/src/lib.rs`, `decisions/`
+
+Step 1, a census of everything one place's day reads or writes in another's. Step 2, on one thread, lend a place out as a small Population and Land, live L06's day with the same code, and return it in id order, each to its own row; effects on others are messages on B12's boundary, ids come from leased blocks, shared ground is taken against an allowance. Step 3, a private thread pool, dearest first, joined at a fixed minute; the clock waits if a day is late. Step 4, a town's own reviews run in its lent day. Go or no-go after step 2: under 2 times on 8 free cores, stop. Fallback: weigh one person from each of several places at once and apply on one thread, at most about 3 times (estimated). Amend ADR-0032's rejection with the reason. If the owner says no to L15, bench on a made world never offered to players, or wait.
+
+**Proof.** Equal digests at 1, 2, 4 and 8 workers over thirty days on three worlds. The one change of order compared by paired runs and Gate C, no row worse. Goods, money and people conserved. L15's million at 1x for a simulated month on the target PC, with the speed kept; the shared 4-core container cannot show it.
+
+## L14. Piecewise saves, slimmer and folded records
+
+- **When:** after the arc. **Size:** L. **Waits for:** L07, L10, L13.
+- **Saves and wire:** Save: one number, additive; older saves convert on loading.
+- **Exact or not:** Exact for lives. Any rounding of ties is declared.
+- **Files:** `kernel/crates/civ-core/src/ids.rs`, `kernel/crates/civ-sim/src/persist.rs`, `kernel/crates/civ-sim/src/persist/agents.rs`, `kernel/crates/civ-agents/src/person.rs`, `kernel/crates/civ-agents/src/ties.rs`, `kernel/crates/civ-agents/src/word.rs`, `kernel/crates/civ-agents/src/history.rs`, `kernel/crates/civ-agents/src/population/opinion.rs`, `kernel/crates/civ-agents/src/population/places.rs`, `kernel/crates/civ-agents/src/population/firm.rs`, `kernel/crates/civ-host/src/engine.rs`, `decisions/`
+
+Capture a few milliseconds a tick, taking first any chunk about to change; pass chunks through a small queue so memory rises by tens of megabytes. Loading decodes on several threads and adds in order. Make a budget by section from a lived-in world of at least 1,000 people before any cut, then cut in its order: word, opinion, places and ties, and goods tables that hold only what is owned. Closed firms, cases, debts, fires and ended laws leave memory after the longest time any rule reads them; the long dead keep one short record each. Folding routine chronicle entries waits for the owner and an ADR-0003 amendment.
+
+**Proof.** A capture spread over random ticks equals one made with the world stopped, in fifty trials. Fifty years live the same with folding on and off. 11 KB a person or less in memory in an aged world of places of 1,000 and more, or the figure reached with the memory a million then needs. No hold over 100 ms during a save at 100,000.
+
+## Decisions taken
+
+Decided by Claude under standing owner authority (2026-12-23):
+
+- Spread the household day from 00:01 to 22:00. A resumable midnight alone frees commands but leaves the clock standing for minutes at 100,000 people, and the night alone is too short at 3x.
+- Later households meet the world as it then stands, its ground included. Keeping midnight's walking grid would need a second grid in memory and more in every save. The spread day is therefore exact only on days when nothing else happens, and the causes of difference are listed in the ADR.
+- The household day keeps its midnight date. Living its parts at their own hours is truer but changes the model, so it waits.
+- Towns' own midnight reviews are made stoppable in L05b and spread in L06, not left until after the arc.
+- Saves keep each row's place and the free places, so a loaded world goes on alike. Walking everyone in id order everywhere is simpler but would change every world.
+- Decision receipts are kept only for people lived in detail or followed, brought forward from L14 to L07. They are two thirds of a save, and no rule reads them.
+- Lend whole settlements to workers rather than weigh many people at once. It leaves the decision code alone, which every breadth wave edits. Its cost is unknown, so L13 has a go or no-go and a fallback.
+- Travel fields are trimmed, not dropped and rebuilt daily: rebuilding would cost more than the hamlets' own days (inferred).
+- Hamlets before towns, and no larger founding bands. Peopled starts are labelled scenarios held to what their ground feeds.
+- No map larger than 8,192 cells, and hearths stay 3 km apart. A million fits at about 3,100 people a place.
+- Old history leaves memory in sealed blocks that every save also holds. Quiet settlements are not packed, because every settlement lives every day.
+- No running ahead of the viewer, no cohorts, and each save file stays complete in itself.
+- The dear-to-change parts come early: many-chunk saves (L03), the ownership ledger (L04), views on the wire (L08) and saved chronicle numbers (L10).
+- Breadth still leads: no breadth slice waits for a scale slice. The old L05 is split into L05a and four small commits in L05b, because it fitted no gap. With only two builders free, the order is L04, L01, L03, L02.
+- Kept against the reviews: the one-minute waking peaks are thousands of short events, so L02 answers between them; and piecewise saving stays in L14 unless L07 misses its target.
+
+## Questions for the owner
+
+- May places you are not looking at be lived by household from the start, in worlds of more than three settlements and about 10,000 people? It is off today, and its comparison with full detail (Gate C) does not pass. Recommended: yes, said on the Create page, with smaller worlds unchanged. Without it 50,000 cannot run steadily. L11 needs the answer.
+- May a large world begin with its people already there, as a labelled scenario? You approved starts with machines in place on that footing. Without it about 64,000 people is the most that can be founded, and 200,000 would take some 81 simulated years more. Recommended: yes, never the default, with every page saying so. L15 needs the answer.
+- Is it all right that people away from your view are shown living yesterday's day, with a line saying so? The place you watch is always live. Recommended: yes, because otherwise people jump when their turn comes. L06 needs the answer.
+- How much memory may a million people use on your 64 GB PC, beside Unreal? Recommended: aim for 16 GB and never exceed 32. Only L14 needs the answer.
+- How far back must ordinary events be readable in full? Recommended: everything important for ever, and routine moves and births as yearly counts after fifty years. Nothing is folded until you answer, so saves go on growing.

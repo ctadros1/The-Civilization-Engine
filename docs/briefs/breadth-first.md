@@ -245,7 +245,8 @@ tests. Receipt reasons are set aside once, by B03: 34-39 and 170-174.
 is worked for every person times every good, technique or other person; what a person does not own,
 know or want costs them nothing; nothing kept about the past grows without a bound or a fold; no
 new work falls all at one midnight that could be spread; and a slice says what it adds to a
-person-day. `docs/briefs/live-scale.md` is to give the design.
+person-day. The design is [live-scale.md](live-scale.md), and its full
+rules, which every slice follows, open [live-scale-slices.md](live-scale-slices.md).
 
 ## 8. How each is proved
 

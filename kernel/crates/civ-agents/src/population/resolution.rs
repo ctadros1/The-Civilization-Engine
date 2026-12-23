@@ -850,30 +850,56 @@ impl Population {
                                 }
                             };
                             let (mut reps, mut worked) = (0, 0);
-                            // Work done at home is walked home to first from wherever the last
-                            // repetition left them, as a Detailed day's next activity is.
-                            let at_home = work_place(cand, hh.home) == hh.home;
+                            let at = |n: u32| (start + offset(n).round() as i64).min(to);
+                            // A field's task done before the block's repetitions are all lived
+                            // (by an earlier one, or a member lived before) leaves the member to
+                            // weigh again, as a Detailed member who finishes a field decides
+                            // again: the rest go to the same task on the household's next field
+                            // that needs it, in the block's time, and only with none to the
+                            // part's next block (held candidate, plan §9, "The household day's
+                            // field block goes on to the next field"). Each run of repetitions on
+                            // one field, from which repetition and where it is worked.
+                            let mut doing = cand.clone();
+                            let mut runs: Vec<(u32, (f32, f32))> =
+                                vec![(0, work_place(cand, hh.home))];
                             for k in 0..reps_of {
-                                if task_done(ctx, cand) {
-                                    spare += if k < planned {
-                                        each * f64::from(planned - k) + cut_lasts
-                                    } else {
-                                        cut_lasts
+                                if task_done(ctx, &doing) {
+                                    let when = midnight.plus_minutes(at(k));
+                                    let Some(next) = self.next_field(ctx, h, &doing, when) else {
+                                        spare += if k < planned {
+                                            each * f64::from(planned - k) + cut_lasts
+                                        } else {
+                                            cut_lasts
+                                        };
+                                        break;
                                     };
-                                    break;
+                                    let place = work_place(&next, hh.home);
+                                    match runs.last_mut() {
+                                        Some(run) if run.0 == k => run.1 = place,
+                                        _ => runs.push((k, place)),
+                                    }
+                                    doing = next;
                                 }
-                                if at_home {
-                                    away += self.walk_home(ctx, h, cand.scored.def);
+                                // Work done at home is walked home to first from wherever the
+                                // last repetition left them, as a Detailed day's next activity
+                                // is.
+                                if work_place(&doing, hh.home) == hh.home {
+                                    away += self.walk_home(ctx, h, doing.scored.def);
                                 }
-                                let at = |n: u32| (start + offset(n).round() as i64).min(to);
                                 self.enact_span = Some((
                                     midnight.plus_minutes(at(k)),
                                     midnight.plus_minutes(at(k + 1)),
                                 ));
-                                let work = if k < planned { None } else { cut };
-                                self.enact(ctx, h, cand, part.site, &hh, work, true);
+                                // A shortened last repetition on another field works no longer
+                                // than that field's session.
+                                let work = if k < planned {
+                                    None
+                                } else {
+                                    cut.map(|m| m.min(work_minutes(&doing)))
+                                };
+                                self.enact(ctx, h, &doing, part.site, &hh, work, true);
                                 reps += 1;
-                                worked += work.unwrap_or_else(|| work_minutes(cand));
+                                worked += work.unwrap_or_else(|| work_minutes(&doing));
                             }
                             self.enact_span = None;
                             if reps == 0 {
@@ -888,13 +914,20 @@ impl Population {
                             };
                             let end = (t + lasts.round() as i64).min(to);
                             if end > t {
-                                blocks.push(DayBlock {
-                                    from: minute(t),
-                                    until: minute(end),
-                                    def: cand.scored.def,
-                                    at: work_place(cand, hh.home),
-                                    asleep: false,
-                                });
+                                // A block for each field its repetitions were lived on.
+                                for (j, &(k, place)) in runs.iter().enumerate() {
+                                    let from = if j == 0 { t } else { at(k).min(end) };
+                                    let until = runs.get(j + 1).map_or(end, |r| at(r.0).min(end));
+                                    if until > from {
+                                        blocks.push(DayBlock {
+                                            from: minute(from),
+                                            until: minute(until),
+                                            def: cand.scored.def,
+                                            at: place,
+                                            asleep: false,
+                                        });
+                                    }
+                                }
                                 t = end;
                             }
                             let minutes = f64::from(worked);
@@ -1050,6 +1083,23 @@ impl Population {
             ) = kept;
         }
         plan
+    }
+
+    /// The same field work as `done`, whose field's task is done, on the household's next field
+    /// that needs it, as person `h` would weigh it again at `at` (a Detailed member who finishes
+    /// a field decides again); `None` if no field needs it.
+    fn next_field(
+        &mut self,
+        ctx: &mut Ctx,
+        h: Handle<Person>,
+        done: &decide::Candidate,
+        at: SimTime,
+    ) -> Option<decide::Candidate> {
+        self.plan_evening(ctx, h, at)?.cands.into_iter().find(|c| {
+            c.scored.def == done.scored.def
+                && matches!(c.scored.target, Target::Field(_))
+                && !task_done(ctx, c)
+        })
     }
 
     /// Minutes of `b` counted in time use, as an event-driven day counts them at a step's end.

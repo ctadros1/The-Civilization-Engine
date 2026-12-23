@@ -1,8 +1,8 @@
 //! The heap's ash and the works' residues (M11f, first part; ADR-0038 §2): what a hearth burns
 //! leaves its fuel's ash on the household's heap, which never decays, dungs no field and carries
 //! nothing to the water; what a recipe burns leaves `ash` in its maker's store; making gas leaves
-//! tar and liquor and the iron recipes slag (forging a bloom or scrap into bar too), so mass closes
-//! within each recipe's stated loss; and a heap's ash saves and loads exactly.
+//! tar and liquor and the iron and copper recipes slag (forging a bloom or scrap into bar too), so
+//! mass closes within each recipe's stated loss; and a heap's ash saves and loads exactly.
 
 use std::path::Path;
 use std::sync::OnceLock;
@@ -359,6 +359,53 @@ fn forging_bar_from_a_bloom_or_from_scrap_leaves_what_the_bar_does_not_keep_as_s
         );
         assert!(stores[from].abs() < 1e-9, "{id}: nothing of its input left");
     }
+}
+
+#[test]
+fn smelting_copper_leaves_the_ore_s_earth_and_the_copper_not_drawn_as_slag() {
+    // ADR-0038 §2 (recipes keep their residues; mass closes) and research 07-05 §1.1 (what is not
+    // recovered goes to slag). The recipe's own figures: 20 kg of ore at 8 % copper, 60 %
+    // recovered, hold 1.6 kg; the kilogram drawn and 0.6 kg in the slag with the ore's 17.2 kg of
+    // earth; the carbonates' 1.2 kg (malachite's formula: 0.74 kg a kilogram of its copper) go
+    // to the air, as the bloomery's oxygen does.
+    let sim = world(3, 0);
+    let goods = sim.rules().catalog.goods.clone();
+    let [ore, copper, firewood, slag, ash] =
+        ["copper_ore", "copper", "firewood", "slag", "ash"].map(|g| good(&sim, g));
+    let r = recipe(&sim, "smelt_copper");
+    assert_eq!(r.outputs[0], (copper, 1.0), "copper first");
+    assert_eq!(gives(&r, slag), 17.8);
+    let in_ore = 20.0 * 0.08;
+    assert_eq!(takes(&r, ore), 20.0);
+    let air = in_ore * (221.1 - 127.1) / 127.1;
+    let earth = takes(&r, ore) - in_ore - air;
+    assert!(
+        (gives(&r, slag) - (earth + in_ore - gives(&r, copper))).abs() < 0.05,
+        "slag {} against earth {earth:.2} and copper not drawn {:.2}",
+        gives(&r, slag),
+        in_ore - gives(&r, copper)
+    );
+    assert!(gives(&r, copper) + gives(&r, slag) <= takes(&r, ore));
+    // Made, two units (a session's most), the slag lies in the smelter's store beside the copper
+    // and the firewood's ash, and nothing of the ore is left.
+    let mut stores = vec![0.0; goods.len()];
+    for &(g, kg) in &r.inputs {
+        stores[g] = 2.0 * kg;
+    }
+    let units = make::apply(&r, &mut stores, &goods, 2.0, 1.0, false, None);
+    assert!((units - 2.0).abs() < 1e-9, "{units} units");
+    assert!((stores[copper] - 2.0).abs() < 1e-9, "copper");
+    assert!(
+        (stores[slag] - 35.6).abs() < 1e-9,
+        "{} kg of slag",
+        stores[slag]
+    );
+    assert!(stores[ore].abs() < 1e-9 && stores[firewood].abs() < 1e-9);
+    assert!(
+        (stores[ash] - 80.0 * ash_share(&sim, firewood)).abs() < 1e-9,
+        "{} kg of ash",
+        stores[ash]
+    );
 }
 
 #[test]

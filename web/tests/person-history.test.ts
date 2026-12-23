@@ -13,7 +13,7 @@ const DAY = 1440;
 
 /** An entry at sequence `seq` whose spans are those given. */
 function entry(seq: number, ...spans: Span[]): ChronicleEntry {
-  return { seq, minute: seq * DAY, spans, link: null, at: null };
+  return { seq, minute: seq * DAY, spans, link: null, at: null, topic: "" };
 }
 
 const person = (id: number, text = `P${id}`): Span => ({ kind: "person", text, id });

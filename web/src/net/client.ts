@@ -445,6 +445,20 @@ export class HostClient {
     return body.order;
   }
 
+  /** The rows of facts of one person, household, workshop or settlement (wire 1.124). */
+  async facts(subject: "person" | "household" | "firm" | "settlement", id: number): Promise<M.Fact[]> {
+    const body = await this.query(M.getFacts(subject, id));
+    if (body.kind !== "facts") throw new HostError("internal", "expected facts");
+    return body.facts;
+  }
+
+  /** What the world has found, uses and lost (wire 1.124). */
+  async progress(): Promise<M.ProgressInfo> {
+    const body = await this.query(M.getProgress());
+    if (body.kind !== "progress") throw new HostError("internal", "expected progress");
+    return body.progress;
+  }
+
   /** What each settlement knows, is learning and has lost (M3b slice M). */
   async knowledge(): Promise<M.KnowledgeInfo> {
     const body = await this.query(M.getKnowledge());

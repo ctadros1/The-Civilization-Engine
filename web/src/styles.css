@@ -1601,6 +1601,74 @@ button.link:hover {
   font-size: 12px;
 }
 
+/* Rows of facts on any page, and the Progress page (wire 1.124) */
+.fact-rows {
+  margin-top: 8px;
+}
+
+.fact-rows .fact-why {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+#progress-body {
+  max-height: 460px;
+  overflow-y: auto;
+  font-size: 13px;
+}
+
+#progress-body h3 {
+  font-size: 14px;
+  margin: 10px 0 2px;
+}
+
+#progress-body h4 {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  margin: 8px 0 0;
+}
+
+#progress-body .since {
+  color: var(--muted);
+  font-size: 12px;
+  margin: 0 0 4px;
+}
+
+.progress-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.progress-rows > li {
+  border-bottom: 1px solid var(--line);
+  padding: 4px 0;
+}
+
+.progress-rows .head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 8px;
+}
+
+.progress-rows .status {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.progress-rows .lost .technique-name {
+  text-decoration: line-through;
+}
+
+.progress-rows p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
 /* Knowledge panel (M3b slice M) */
 #knowledge-body {
   max-height: 460px;

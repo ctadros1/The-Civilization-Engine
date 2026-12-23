@@ -672,6 +672,12 @@ export interface BuildingInfo {
    * to Elmhollow: 1 a day, leaving at 06:00, back at 07:12; fare 210 kcal; 4 rides since day
    * 120"), on its first building; empty for none. */
   road: string;
+  /** Wire 1.124: what its walls are of by its design ("fired brick"), the machines that stand in
+   * it ("1 water wheel, 2 kilns"; empty for none), and whether one of them is a works machine (it
+   * gives or takes power, holds gas, sends messages or wants a crew), which the map marks. */
+  walls: string;
+  machines: string;
+  works: boolean;
 }
 
 /** How a building stands to its latest fire (wire 1.68). */
@@ -801,6 +807,8 @@ export interface ChronicleEntry {
    * case of illness, 3 an outbreak), and where it happened, metres. */
   link: { kind: number; id: number } | null;
   at: [number, number] | null;
+  /** Wire 1.124: what it is about, for a filter: "knowledge", or empty. */
+  topic: string;
 }
 
 export interface Term {
@@ -2085,6 +2093,72 @@ export interface CurrentLineInfo {
   telegraph: boolean;
 }
 
+/** One fact on a page, in the kernel's words (wire 1.124): a page shows any it is given. */
+export interface Fact {
+  /** Names the fact for tests and styling: "trying.hours". */
+  key: string;
+  label: string;
+  value: string;
+  /** "h"; empty for a value in words. */
+  unit: string;
+  /** How it was reckoned, or why it is so; empty for nothing to add. */
+  why: string;
+}
+
+/** One technique the world knows or has known (wire 1.124). */
+export interface TechniqueProgress {
+  /** An index into Welcome.techniques. */
+  technique: number;
+  origin: "unrecorded" | "brought" | "found" | "observer" | "learnt";
+  /** When it first came to be known, minutes (-1 unrecorded), by whom and where (0 and empty). */
+  minute: number;
+  person: number;
+  personName: string;
+  settlement: number;
+  settlementName: string;
+  /** How many know it now, and in how many settlements. */
+  knownBy: number;
+  knownIn: number;
+  /** When it was lost, minutes; -1 while anyone knows it. */
+  lostMinute: number;
+  /** In the kernel's words. */
+  words: string;
+}
+
+/** A find or a loss in one settlement (wire 1.124). */
+export interface ProgressEvent {
+  technique: number;
+  minute: number;
+  lost: boolean;
+  settlement: number;
+  words: string;
+}
+
+/** A kind of machine, line or engine-driven vehicle (wire 1.124). */
+export interface InstallationRow {
+  key: string;
+  name: string;
+  standing: number;
+  /** How many are in use now; -1 where the kernel keeps no count of use. */
+  inUse: number;
+  why: string;
+}
+
+/** What the world has found, uses and lost (wire 1.124). */
+export interface ProgressInfo {
+  techniques: TechniqueProgress[];
+  /** The latest finds and losses, newest first. */
+  latest: ProgressEvent[];
+  installations: InstallationRow[];
+  /** Each settlement described by what stands there. */
+  places: { settlement: number; name: string; words: string }[];
+  facts: Fact[];
+  /** The pace of finding, once a world has one to set. */
+  pace: Fact | null;
+  /** The labelled scenario it was begun as; empty for none. */
+  scenario: string;
+}
+
 /** A boat or a cart (wire 1.86, M8b slices CO and CP; ADR-0029 §3), a wagon on its line (wire
  * 1.100, M10b slice DV) or an engine on rails (wire 1.101, M10b slice DW). */
 export interface VehicleInfo {
@@ -2110,6 +2184,8 @@ export interface VehicleInfo {
   /** Wire 1.101: an engine's or wagon's run along its line: 0 on none, 1 waiting at a loop or end,
    * 2 running, 3 arrived; on a run, where it stands is where the run has it now. */
   run: number;
+  /** Wire 1.124: an engine drives it: a road engine, a locomotive. */
+  powered: boolean;
 }
 
 export interface VehiclesInfo {
@@ -2370,6 +2446,8 @@ export type ResponseBody =
   | { kind: "firm"; firm: FirmInfo }
   | { kind: "wealth"; wealth: WealthInfo }
   | { kind: "knowledge"; knowledge: KnowledgeInfo }
+  | { kind: "facts"; facts: Fact[] }
+  | { kind: "progress"; progress: ProgressInfo }
   | { kind: "deposits"; deposits: DepositsInfo }
   | { kind: "earthworks"; earthworks: EarthworksInfo }
   | { kind: "crossings"; crossings: CrossingsInfo }
@@ -3193,6 +3271,25 @@ export function removeDeposit(id: number): Uint8Array {
   return command(b, W.CommandBody.RemoveDeposit, body);
 }
 
+/** The rows of facts of one person, household, workshop or settlement (wire 1.124). */
+export function getFacts(subject: "person" | "household" | "firm" | "settlement", id: number): Uint8Array {
+  const b = new flatbuffers.Builder(32);
+  const code = {
+    person: W.FactSubject.Person,
+    household: W.FactSubject.Household,
+    firm: W.FactSubject.Firm,
+    settlement: W.FactSubject.Settlement,
+  }[subject];
+  return query(b, W.QueryBody.GetFacts, W.GetFacts.createGetFacts(b, code, BigInt(id)));
+}
+
+/** What the world has found, uses and lost (wire 1.124). */
+export function getProgress(): Uint8Array {
+  const b = new flatbuffers.Builder(16);
+  W.GetProgress.startGetProgress(b);
+  return query(b, W.QueryBody.GetProgress, W.GetProgress.endGetProgress(b));
+}
+
 export function getKnowledge(): Uint8Array {
   const b = new flatbuffers.Builder(16);
   W.GetKnowledge.startGetKnowledge(b);
@@ -3666,6 +3763,7 @@ function vehicles(w: W.Vehicles): VehiclesInfo {
       loadKg: v.loadKg(),
       words: v.words() ?? "",
       run: v.run(),
+      powered: v.powered(),
     });
   }
   return { rev: Number(w.rev()), vehicles: list };
@@ -4184,6 +4282,7 @@ function chronicle(c: W.Chronicle): { entries: ChronicleEntry[]; head: number } 
       spans,
       link: e.incidentKind() !== 0 ? { kind: e.incidentKind(), id: e.incident() } : null,
       at: at ? [at.x(), at.y()] : null,
+      topic: e.topic() ?? "",
     });
   }
   return { entries, head: Number(c.head()) };
@@ -4748,6 +4847,9 @@ function buildings(f: W.Buildings): { rev: number; buildings: BuildingInfo[] } {
       records: x.records() ?? "",
       wire: x.wire() ?? "",
       road: x.road() ?? "",
+      walls: x.walls() ?? "",
+      machines: x.machines() ?? "",
+      works: x.works(),
     });
   }
   return { rev: Number(f.rev()), buildings: out };
@@ -5138,6 +5240,69 @@ function personRefs(n: number, at: (k: number) => W.PersonRef | null): PersonRef
     if (r) out.push({ id: Number(r.id()), name: r.name() ?? "", ageYears: r.ageYears() });
   }
   return out;
+}
+
+function fact(f: W.Fact): Fact {
+  return {
+    key: f.key() ?? "",
+    label: f.label() ?? "",
+    value: f.value() ?? "",
+    unit: f.unit() ?? "",
+    why: f.why() ?? "",
+  };
+}
+
+/** The rows `at` gives, without any the wire left out. */
+function present<T>(length: number, at: (i: number) => T | null): T[] {
+  return Array.from({ length }, (_, i) => at(i)).filter((x): x is T => x !== null);
+}
+
+const ORIGINS: Record<number, TechniqueProgress["origin"]> = {
+  [W.Origin.Brought]: "brought",
+  [W.Origin.Found]: "found",
+  [W.Origin.Observer]: "observer",
+  [W.Origin.Learnt]: "learnt",
+};
+
+function progress(w: W.Progress): ProgressInfo {
+  const pace = w.pace();
+  return {
+    techniques: present(w.techniquesLength(), (i) => w.techniques(i)).map((t) => ({
+      technique: t.technique(),
+      origin: ORIGINS[t.origin()] ?? "unrecorded",
+      minute: Number(t.minute()),
+      person: Number(t.person()),
+      personName: t.personName() ?? "",
+      settlement: Number(t.settlement()),
+      settlementName: t.settlementName() ?? "",
+      knownBy: t.knownBy(),
+      knownIn: t.knownIn(),
+      lostMinute: Number(t.lostMinute()),
+      words: t.words() ?? "",
+    })),
+    latest: present(w.latestLength(), (i) => w.latest(i)).map((e) => ({
+      technique: e.technique(),
+      minute: Number(e.minute()),
+      lost: e.lost(),
+      settlement: Number(e.settlement()),
+      words: e.words() ?? "",
+    })),
+    installations: present(w.installationsLength(), (i) => w.installations(i)).map((r) => ({
+      key: r.key() ?? "",
+      name: r.name() ?? "",
+      standing: r.standing(),
+      inUse: r.inUse(),
+      why: r.why() ?? "",
+    })),
+    places: present(w.placesLength(), (i) => w.places(i)).map((p) => ({
+      settlement: Number(p.settlement()),
+      name: p.name() ?? "",
+      words: p.words() ?? "",
+    })),
+    facts: present(w.factsLength(), (i) => w.facts(i)).map(fact),
+    pace: pace ? fact(pace) : null,
+    scenario: w.scenario() ?? "",
+  };
 }
 
 function knowledge(w: W.Knowledge): KnowledgeInfo {
@@ -5802,6 +5967,16 @@ export function decodeResponse(payload: Uint8Array): ResponseBody {
       const f = r.body(new W.Wealth()) as W.Wealth | null;
       if (!f) break;
       return { kind: "wealth", wealth: wealth(f) };
+    }
+    case W.ResponseBody.Facts: {
+      const f = r.body(new W.Facts()) as W.Facts | null;
+      if (!f) break;
+      return { kind: "facts", facts: present(f.factsLength(), (i) => f.facts(i)).map(fact) };
+    }
+    case W.ResponseBody.Progress: {
+      const f = r.body(new W.Progress()) as W.Progress | null;
+      if (!f) break;
+      return { kind: "progress", progress: progress(f) };
     }
     case W.ResponseBody.Knowledge: {
       const f = r.body(new W.Knowledge()) as W.Knowledge | null;

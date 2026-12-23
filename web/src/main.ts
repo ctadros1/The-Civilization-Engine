@@ -12,7 +12,7 @@ import { hireText, sheavesText, tenureText } from "./fields.js";
 import { pathWords } from "./paths.js";
 import { HostClient, HostError } from "./net/client.js";
 import * as M from "./net/messages.js";
-import { Store, initialState, mergeEvents, type BuildingPage } from "./state.js";
+import { Store, initialState, mergeEvents, type AppState, type BuildingPage } from "./state.js";
 import { bindUi } from "./ui.js";
 import { bankWords, flowWords, springWords, tipFillText } from "./water.js";
 import { planWords } from "./plans.js";
@@ -21,6 +21,7 @@ import { wayWords } from "./ways.js";
 import { legend, lensId, type LensLayer } from "./coverage.js";
 import { seasonOf } from "./weather.js";
 import { mayCommand } from "./viewers.js";
+import { factKey, type FactAsk } from "./progress.js";
 
 /**
  * The observer socket: this page's host, or `?host=` in its address. A `?token=` in the address
@@ -84,6 +85,8 @@ const client = new HostClient(socketUrl(), {
     void syncWealth();
     void syncWeather();
     void syncKnowledge();
+    void syncProgress();
+    void syncFacts();
     void syncStanding();
     void syncGovernment();
     void syncOrder();
@@ -1140,6 +1143,138 @@ async function syncKnowledge(): Promise<void> {
   if (ok) void syncKnowledge();
 }
 
+/** What the progress shown was read at, and when it was asked for, as the knowledge's. */
+let progressKey = "";
+let progressWorld = "";
+let progressBusy = false;
+let progressAskedAt = -Infinity;
+let progressTimer = 0;
+/** Least real time between fetches of the progress, milliseconds. */
+const PROGRESS_REFRESH_MS = 3000;
+
+/**
+ * Fetches what the world has found, uses and lost (wire 1.124) whenever what people know changes
+ * and once a simulated day besides, as machines are built and wear out.
+ */
+async function syncProgress(): Promise<void> {
+  const s = store.state.snapshot;
+  const world = s?.world;
+  const worldKey = world ? `${store.state.epoch}:${world.worldId}` : "";
+  if (worldKey !== progressWorld) {
+    progressWorld = worldKey;
+    progressKey = "";
+    progressAskedAt = -Infinity;
+    store.update({ progress: null, progressError: null });
+  }
+  if (!world) return;
+  const key = `${worldKey}:${s.knowledgeRev}:${Math.floor((s.clock?.minute ?? 0) / 1440)}`;
+  if (key === progressKey || progressBusy) return;
+  const waited = performance.now() - progressAskedAt;
+  if (waited < PROGRESS_REFRESH_MS) {
+    if (!progressTimer) {
+      progressTimer = window.setTimeout(() => {
+        progressTimer = 0;
+        void syncProgress();
+      }, PROGRESS_REFRESH_MS - waited);
+    }
+    return;
+  }
+  progressBusy = true;
+  progressAskedAt = performance.now();
+  let ok = false;
+  try {
+    const progress = await client.progress();
+    if (progressWorld === worldKey) {
+      progressKey = key;
+      store.update({ progress, progressError: null });
+      ok = true;
+    }
+  } catch (e) {
+    if (progressWorld === worldKey) store.update({ progressError: errorText(e) });
+  } finally {
+    progressBusy = false;
+  }
+  if (ok) void syncProgress();
+}
+
+/** Whose facts the pages open now show: the person inspected and their household, the building's
+ * household, the workshop's and the settlement's. */
+function factsWanted(): FactAsk[] {
+  const { selected, building, settlementPage, firm } = store.state;
+  const out: FactAsk[] = [];
+  if (selected) {
+    out.push({ subject: "person", id: selected.id });
+    if (selected.info?.alive) out.push({ subject: "household", id: selected.info.household });
+  }
+  if (building?.info) out.push({ subject: "household", id: building.info.household });
+  if (settlementPage !== null) out.push({ subject: "settlement", id: settlementPage });
+  if (firm) out.push({ subject: "firm", id: firm.id });
+  return out.filter((a, i) => out.findIndex((b) => factKey(a) === factKey(b)) === i);
+}
+
+let factsKey = "";
+let factsPages = "";
+let factsBusy = false;
+let factsAskedAt = -Infinity;
+let factsTimer = 0;
+/** Least real time between fetches of the same pages' facts, milliseconds. */
+const FACTS_REFRESH_MS = 2000;
+
+/**
+ * Fetches the rows of facts of the pages open (wire 1.124): at once when a page opens, and again
+ * as the world's clock moves.
+ */
+async function syncFacts(): Promise<void> {
+  const s = store.state.snapshot;
+  const worldKey = s?.world ? `${store.state.epoch}:${s.world.worldId}` : "";
+  const wanted = worldKey ? factsWanted() : [];
+  const pages = `${worldKey}|${wanted.map(factKey).join(" ")}`;
+  if (wanted.length === 0) {
+    factsPages = pages;
+    factsKey = "";
+    if (Object.keys(store.state.facts).length > 0) store.update({ facts: {} });
+    return;
+  }
+  const key = `${pages}@${s?.clock?.minute ?? 0}`;
+  if (key === factsKey || factsBusy) return;
+  const waited = performance.now() - factsAskedAt;
+  if (pages === factsPages && waited < FACTS_REFRESH_MS) {
+    if (!factsTimer) {
+      factsTimer = window.setTimeout(() => {
+        factsTimer = 0;
+        void syncFacts();
+      }, FACTS_REFRESH_MS - waited);
+    }
+    return;
+  }
+  factsBusy = true;
+  factsAskedAt = performance.now();
+  factsPages = pages;
+  factsKey = key;
+  try {
+    const facts: AppState["facts"] = {};
+    for (const ask of wanted) {
+      const k = factKey(ask);
+      const old = store.state.facts[k];
+      try {
+        const rows = await client.facts(ask.subject, ask.id);
+        // Unchanged rows stay the same object, so a page showing them is not drawn again.
+        facts[k] = old && JSON.stringify(old) === JSON.stringify(rows) ? old : rows;
+      } catch (e) {
+        // A household that died out or a workshop gone has none; its page says so itself.
+        console.debug(`tce: no facts of ${k}: ${errorText(e)}`);
+      }
+    }
+    const now = store.state.snapshot?.world;
+    if (now && `${store.state.epoch}:${now.worldId}` === worldKey) store.update({ facts });
+  } finally {
+    factsBusy = false;
+  }
+  void syncFacts();
+}
+// A page opened or closed asks at once; the clock's moves come with each snapshot.
+store.subscribe(() => void syncFacts());
+
 /**
  * The observer introduces a technique to someone (god tool, ADR-0008 §6): they come to know it,
  * or with `awareOnly` only hear of it. The inspector and the knowledge panel are asked again.
@@ -2181,6 +2316,17 @@ const hooks = {
             })),
           }
         : null,
+      /** What the world has found, uses and lost, and the open pages' rows (wire 1.124). */
+      progress: s.progress
+        ? {
+            ...s.progress,
+            techniques: s.progress.techniques.map((t) => ({
+              ...t,
+              id: s.welcome?.techniques[t.technique]?.id ?? "",
+            })),
+          }
+        : null,
+      facts: s.facts,
       knowledge: s.knowledge
         ? s.knowledge.settlements.map((x) => ({
             name: x.name,

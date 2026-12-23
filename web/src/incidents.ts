@@ -20,9 +20,10 @@ export const INCIDENT_KINDS: { code: number; label: string }[] = [
 /**
  * What the chronicle can be kept to, by the incident an entry tells of (wire 1.65's link; plan
  * §2: "filterable", over what is loaded, with no wire change). Each choice keeps the link codes
- * listed; `null` keeps every entry, and code 0 is an entry that tells of no incident.
+ * listed; `null` keeps every entry, and code 0 is an entry that tells of no incident. A choice
+ * with a topic keeps the entries the kernel says are about it (wire 1.124).
  */
-export const CHRONICLE_KINDS: { label: string; codes: number[] | null }[] = [
+export const CHRONICLE_KINDS: { label: string; codes: number[] | null; topic?: string }[] = [
   { label: "Every entry", codes: null },
   { label: "Takings", codes: [1] },
   { label: "Illness and outbreaks", codes: [2, 3] },
@@ -32,6 +33,7 @@ export const CHRONICLE_KINDS: { label: string; codes: number[] | null }[] = [
   { label: "Waits at crossings and gates", codes: [10] },
   { label: "Earthquakes", codes: [11, 12] },
   { label: "Not an incident", codes: [0] },
+  { label: "Finds, lessons and losses", codes: null, topic: "knowledge" },
 ];
 
 /**
@@ -39,12 +41,14 @@ export const CHRONICLE_KINDS: { label: string; codes: number[] | null }[] = [
  * and settlement `settlement` (0: any; else only an entry that names it).
  */
 export function chronicleKeeps(
-  e: Pick<ChronicleEntry, "link" | "spans">,
+  e: Pick<ChronicleEntry, "link" | "spans"> & Partial<Pick<ChronicleEntry, "topic">>,
   kind: number,
   settlement: number,
 ): boolean {
   const codes = CHRONICLE_KINDS[kind]?.codes ?? null;
   if (codes !== null && !codes.includes(e.link?.kind ?? 0)) return false;
+  const topic = CHRONICLE_KINDS[kind]?.topic;
+  if (topic !== undefined && e.topic !== topic) return false;
   if (settlement !== 0 && !e.spans.some((s) => s.kind === "settlement" && s.id === settlement)) {
     return false;
   }

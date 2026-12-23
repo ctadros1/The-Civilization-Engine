@@ -20,7 +20,9 @@ import type {
   IncidentInfo,
   OutbreakInfo,
   QuakeInfo,
+  Fact,
   KnowledgeInfo,
+  ProgressInfo,
   MarketInfo,
   PersonInfo,
   Snapshot,
@@ -149,6 +151,12 @@ export interface AppState {
   knowledge: KnowledgeInfo | null;
   /** Why the knowledge could not be read. */
   knowledgeError: string | null;
+  /** What the world on show has found, uses and lost (null = not read yet; wire 1.124). */
+  progress: ProgressInfo | null;
+  /** Why that could not be read. */
+  progressError: string | null;
+  /** The rows of facts of the pages open, by `factKey` ("firm:12"; wire 1.124). */
+  facts: Record<string, Fact[]>;
   /** Every month's weather in the world on show (null = not read yet; wire 1.24). */
   weather: WeatherReport | null;
   /** Why the weather could not be read. */
@@ -236,6 +244,9 @@ export function initialState(): AppState {
     wealthError: null,
     knowledge: null,
     knowledgeError: null,
+    progress: null,
+    progressError: null,
+    facts: {},
     weather: null,
     weatherError: null,
     standing: null,

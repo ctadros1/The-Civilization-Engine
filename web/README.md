@@ -30,6 +30,7 @@ another port. `?host=127.0.0.1:7421` in the page URL connects to a host directly
 | `src/wealth.ts` | What the wealth panel says about a settlement's measures, its households and its yearly history, and the Gini chart's lines: pure functions, unit tested. The measures are the kernel's. |
 | `src/settlement-page.ts` | What a settlement's page says about its people a year (wire 1.118) and its travel (wire 1.121): the tables' rows, the chart's line and their words, pure and unit tested. A settlement's name, wherever it is a link, opens its page in the People panel and centres the map on it, as the name always did; the page gives the kernel's words for it, its people a year as a chart and a table, and its Ginis at each year's end; Locate centres the map again, and Escape or × gives back what the panel showed. |
 | `src/knowledge.ts` | What the knowledge panel and the inspector say about who knows, is learning and has heard of each technique, and which techniques can be introduced to someone: pure functions, unit tested. States, sources and histories come in words from the kernel. |
+| `src/progress.ts` | How the Progress page orders and words what the world has found, uses and lost, and how any page shows a row of facts (wire 1.124): pure functions, unit tested. Every fact and its words are the kernel's. |
 | `src/weather.ts` | What the weather panel says about the months and years lived against what each usually brings, and calendar years summed from their months: pure functions, unit tested. The weather and its words are the kernel's. |
 | `src/ui.ts`, `src/state.ts`, `src/main.ts` | Panels, dialogs, the store, and wiring. |
 | `src/schema/generated/` | FlatBuffers TypeScript from `kernel/crates/civ-schema/schema/tce_wire.fbs`. Never edit; run `tools/gen-schema.sh`. |
@@ -100,6 +101,26 @@ and its history there. The inspector's **Knows** lists what someone knows, is le
 hours) and has heard of, and how each came. For the living it holds the god tool: choose a
 technique they do not know, then **Teach** (they know it at once) or **Tell of it** (they only
 hear of it). The inspector holds its redraw while that list has the focus.
+
+## The Progress page and rows of facts
+
+The Progress panel (wire 1.124; breadth first, slice B04), fetched with `GetProgress` when what
+people know changes and once a simulated day (at most every three seconds), says how many
+techniques the world knows and has lost, its latest finds and losses, the machines and lines that
+stand with how many are in use where the kernel counts it, each settlement described by its walls
+and machines, and each technique once with who brought, found or was taught it, where and when.
+**Order techniques by** the time each was first known or the kind of work it is. No age or era is
+named. The frame keeps places for a pace of finding and a labelled beginning, empty until a world
+has them. The chronicle's **Finds, lessons and losses** keeps the entries about knowledge.
+
+A person, a household (in the inspector and on its building's page), a workshop and a settlement
+show the rows of facts `GetFacts` gives, whatever they are: a key, a label, a value, a unit and
+why. A new fact is a row added in `civ-sim/src/frames/facts.rs`, with no wire or web change. The
+hours put into trying are counted from when the world was opened; they are not saved.
+
+On the map a sound roof is coloured by the walls under it, darker the taller the building; a
+diamond marks a works machine (a wheel, an engine, a furnace); a road engine is drawn as an
+engine, with steam while it is out.
 
 ## The weather panel
 

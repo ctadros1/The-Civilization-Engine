@@ -2,8 +2,10 @@
 //! reciprocal help makes an obligation, not free labour; 11-01: communal work parties). A
 //! household with a building to mend and nobody who may do the work, by a build activity's ages
 //! or the building's technique, asks for help: its nearest kin household first, then a
-//! neighbour its people hold a tie with, the best regarded first. The one asked must have
-//! someone who may do the work, and gives it as it gives food: unless it believes the asker took
+//! neighbour its people hold a tie with, the best regarded first; failing all of its
+//! settlement, its kin of another settlement whose walk reaches the work, the nearest first
+//! (06-01: kinship is a claim over care, wherever the kin live). The one asked must have someone
+//! who may do the work, and gives it as it gives food: unless it believes the asker took
 //! from it or from those it regards ([`Population::refuses`]). Its people mend the building
 //! through the same work as their own, with their household's materials, and once it is
 //! mended the asker's household owes them the hours (`helped_mend`, `gave_mend`). A household
@@ -91,7 +93,9 @@ impl Population {
     /// Works out, once a day, who asks whom to mend: each household with a finished building
     /// standing whose wear shows, or with a repair begun, and nobody who may do the work, asks
     /// the first of its candidates ([`Population::mend_candidates`]) that has someone who may
-    /// and does not refuse it. So does a household with no home standing or begun, or with one
+    /// and does not refuse it. Failing all of them, it asks its kin of other settlements
+    /// ([`Population::kin_afar`]) whose walking field reaches the work ([`Population::walks_to`]),
+    /// in the same way. So does a household with no home standing or begun, or with one
     /// begun that nobody of it may work on, and nobody of an age to build: the one it asks must
     /// have someone of that age, and someone who may work on the home begun. Ages are read as at
     /// the day's start, so that whenever in the day the asks are worked out, in this world or in
@@ -165,26 +169,21 @@ impl Population {
                 continue;
             };
             let candidates = self.mend_candidates(ctx, x, at);
-            let mut helper = candidates
-                .iter()
-                .copied()
-                .find(|&h| self.may_be_asked(ctx, h, &wanting, unhoused, elder, at));
-            // With no home begun, the one asked must also be able to build the home it would
-            // begin (§8 25, second; as [`Population::first_home_plan`] requires of it), or the
-            // same one is asked every day and builds nothing. Found only once someone may be
-            // asked, where that one's own plan would look for it.
-            if unhoused
-                && nothing_begun
-                && helper.is_some()
-                && let Some(site) = self.first_home_site(ctx, id)
-            {
-                let program = site.spec.program;
-                helper = candidates.iter().copied().find(|&h| {
-                    self.may_be_asked(ctx, h, &wanting, unhoused, elder, at)
-                        && self.household(h).is_some_and(|hx| {
-                            self.someone_may_build_at(ctx, &hx.members, &program, at)
-                        })
-                });
+            let afar = self.kin_afar(x);
+            let wanted = Wanted {
+                asker: id,
+                buildings: &wanting,
+                unhoused,
+                nothing_begun,
+                elder,
+                at,
+            };
+            let mut helper = self.helper_among(ctx, &candidates, &wanted, false);
+            // Failing everyone of its settlement it would ask, its kin of other settlements whose
+            // walk reaches the work, the nearest first (research 11-04 §1.6: households recruit
+            // relatives; 06-01: kinship is a claim over care, wherever the kin live).
+            if helper.is_none() && !afar.is_empty() {
+                helper = self.helper_among(ctx, &afar, &wanted, true);
             }
             if let Some(h) = helper {
                 asks.entry(h).or_default().push(id);
@@ -244,6 +243,82 @@ impl Population {
                         .filter_map(|m| self.person(*m))
                         .any(|p| Self::of_building_age(ctx, p, at)))
         }) && !self.refuses_at(ctx, h, elder, at)
+    }
+
+    /// The first of `candidates` that may be asked for the work `w` wants
+    /// ([`Population::may_be_asked`]). With no home begun, the one asked must also be able to
+    /// build the home it would begin (§8 25, second; as [`Population::first_home_plan`] requires
+    /// of it), or the same one is asked every day and builds nothing; the site is found only once
+    /// someone may be asked, where that one's own plan would look for it. Candidates `afar`, of
+    /// another settlement, must also reach the work by their walk: each building wanted, and the
+    /// site of a home to begin ([`Population::walks_to`]).
+    fn helper_among(
+        &mut self,
+        ctx: &Ctx,
+        candidates: &[PermanentId],
+        w: &Wanted<'_>,
+        afar: bool,
+    ) -> Option<PermanentId> {
+        let first = candidates.iter().copied().find(|&h| {
+            self.may_be_asked(ctx, h, w.buildings, w.unhoused, w.elder, w.at)
+                && (!afar
+                    || w.buildings
+                        .iter()
+                        .all(|b| self.walks_to(ctx, h, build::centre_m(&b.spec))))
+        })?;
+        if !(w.unhoused && w.nothing_begun) {
+            return Some(first);
+        }
+        let Some(site) = self.first_home_site(ctx, w.asker) else {
+            return Some(first);
+        };
+        let at_site = build::centre_m(&site.spec);
+        let program = site.spec.program;
+        candidates.iter().copied().find(|&h| {
+            self.may_be_asked(ctx, h, w.buildings, w.unhoused, w.elder, w.at)
+                && self
+                    .household(h)
+                    .is_some_and(|hx| self.someone_may_build_at(ctx, &hx.members, &program, w.at))
+                && (!afar
+                    || (w
+                        .buildings
+                        .iter()
+                        .all(|b| self.walks_to(ctx, h, build::centre_m(&b.spec)))
+                        && self.walks_to(ctx, h, at_site)))
+        })
+    }
+
+    /// Household `x`'s people's close kin's households of other settlements, the nearest home
+    /// first (ties: the lower id): whom it asks once nobody of its own settlement may be asked.
+    fn kin_afar(&self, x: &Household) -> Vec<PermanentId> {
+        let dist = |h: PermanentId| {
+            self.household(h).map_or(f64::INFINITY, |o| {
+                f64::from(o.home.0 - x.home.0).hypot(f64::from(o.home.1 - x.home.1))
+            })
+        };
+        let mut afar: Vec<PermanentId> = self
+            .kin_households(x)
+            .into_iter()
+            .filter(|&h| {
+                self.household(h).is_some_and(|o| {
+                    !o.members.is_empty() && o.settlement.is_some() && o.settlement != x.settlement
+                })
+            })
+            .collect();
+        afar.sort_by(|&a, &b| dist(a).total_cmp(&dist(b)).then(a.cmp(&b)));
+        afar
+    }
+
+    /// Whether the walking field household `h` plans from, as its decisions do, reaches `at`:
+    /// work there is open to its people, as a building's own work is to its builders.
+    fn walks_to(&mut self, ctx: &Ctx, h: PermanentId, at: (f32, f32)) -> bool {
+        let Some((settlement, home)) = self.household(h).map(|x| (x.settlement, x.home)) else {
+            return false;
+        };
+        let (key, _) = self.walking_field_of(ctx, (h, settlement, home));
+        self.homes
+            .get(&key)
+            .is_some_and(|f| f.reach.seconds_to(cell_of(ctx.map, at)).is_some())
     }
 
     /// Whom household `x` would ask to mend, in order: its people's close kin's households of
@@ -331,4 +406,16 @@ impl Population {
             hours,
         );
     }
+}
+
+/// The building work a household asks for help with ([`Population::helper_among`]): the asker,
+/// the buildings wanting work, whether it has no home and none begun, its elder, and the day's
+/// start at which ages are read.
+struct Wanted<'a> {
+    asker: PermanentId,
+    buildings: &'a [&'a Building],
+    unhoused: bool,
+    nothing_begun: bool,
+    elder: PermanentId,
+    at: SimTime,
 }

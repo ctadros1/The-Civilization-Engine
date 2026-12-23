@@ -533,10 +533,14 @@ fn a_save_from_before_cultures_loads_as_a_world_without_one() {
         assert_eq!(header.schema_version, SAVE_SCHEMA_VERSION);
     }
     // 231, the number culture priors held before they were taken as 228, is now the ferry's holds
-    // (2026-12-18) and is the schema this build writes; it loads, as does 230 (the crowding
-    // calculation's two slots of an impression), and a world made without cultures has none at
-    // either.
-    for version in [persist::SCHEMA_V230, SAVE_SCHEMA_VERSION] {
+    // (2026-12-18); it loads, as do 230 (the crowding calculation's two slots of an impression)
+    // and 233 (a sewer's leaked mass, the schema this build writes), and a world made without
+    // cultures has none at any.
+    for version in [
+        persist::SCHEMA_V230,
+        persist::SCHEMA_V231,
+        SAVE_SCHEMA_VERSION,
+    ] {
         info.schema_version = version;
         let dir = tempfile::tempdir().expect("tempdir");
         let path = commons_persist::publish_file(
@@ -552,9 +556,10 @@ fn a_save_from_before_cultures_loads_as_a_world_without_one() {
             .unwrap_or_else(|e| panic!("a {version} save loads: {e}"));
         assert!(loaded.meta().cultures.is_empty(), "schema {version}");
     }
-    // Nothing past this build's schema is guessed at: 232 and 233 are refused.
-    assert_eq!(SAVE_SCHEMA_VERSION, 231);
-    for version in SAVE_SCHEMA_VERSION + 1..=233 {
+    // Nothing past this build's schema, nor 232 (claimed by work not in it), is guessed at: 232,
+    // 234 and 235 are refused.
+    assert_eq!(SAVE_SCHEMA_VERSION, 233);
+    for version in [232, SAVE_SCHEMA_VERSION + 1, SAVE_SCHEMA_VERSION + 2] {
         info.schema_version = version;
         let dir = tempfile::tempdir().expect("tempdir");
         let path = commons_persist::publish_file(

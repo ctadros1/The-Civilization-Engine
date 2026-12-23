@@ -2206,6 +2206,149 @@ fn a_sewer_below_the_water_table_leaks_nothing_there() {
     saves_and_goes_on_alike(&mut sim, DAY);
 }
 
+/// What of a unit entering the first polity's first sewer at household `h`'s drain passes its
+/// walls, each route cell's wall loss `loss`, every cell above the water table: at each cell from
+/// the drain down, what is left loses `leak_per_km` × the loss × its metres ÷ 1,000.
+fn passes(sim: &Sim, h: PermanentId, loss: f64) -> f64 {
+    let def = sewer_def(sim);
+    let per_m = f64::from(def.leak_per_km) / 1000.0;
+    let at = entry(sim, h).expect("its drain enters");
+    let cells = sim.people().polities[0].sewers[0].cells.len();
+    let mut left = 1.0;
+    for i in at..cells {
+        left -= left * (per_m * loss * cell_metres(sim, i)).min(1.0);
+    }
+    left
+}
+
+/// A leak's mass (research 12-11 §1: exfiltration is measured as a share of a sewer's flow; plan
+/// §7's "Not yet": "a leak's mass"): what its worn walls let out of the doses from each drain they
+/// let out of that drain's kilograms too, once the deposit's share has stayed, into the ground,
+/// where nothing takes it up. The tank settles its share of what is left, the farm takes what
+/// leaves the tank up to its area's limit and the river the rest, so the day's mass closes; the
+/// farm's share of the doses is its share of the kilograms leaving the tank. A sewer as new, or
+/// one below the water table all along, lets nothing out. The observer tells what was let out,
+/// and the river is not told it. It saves and loads exactly.
+#[test]
+fn worn_walls_let_out_their_share_of_the_mass_too_and_the_days_mass_closes() {
+    // A field of 5 m by 5 m takes an eighth of a kilogram a day, less than leaves the tank.
+    let (mut sim, _, homes, sewer, f, _) = a_sewer_with_a_field(true, 5.0, Limit::Soil);
+    let def = sewer_def(&sim);
+    let d = cholera(&sim);
+    let midden = sim.rules().people.midden.clone();
+    let (stays, settles) = (f64::from(def.deposit_share), f64::from(def.settle_share));
+    assert!(stays > 0.0 && settles > 0.0, "a deposit and a tank");
+    let words = |sim: &Sim| {
+        civ_sim::frames::government::services_words(sim, &sim.people().polities[0]).join(" | ")
+    };
+    // As new: nothing is let out.
+    sim.with_ctx_for_tests(|pop, ctx| pop.sewer_day_for_tests(ctx, &[]));
+    let s = sim.people().polities[0].sewers[0].clone();
+    assert!(s.entered_kg > 0.0, "its homes' heaps go in");
+    assert_eq!(s.leaked_kg, 0.0, "a sewer as new lets nothing out");
+    assert!(!words(&sim).contains("worn walls"), "{}", words(&sim));
+    // Worn to half along its length.
+    let n = s.cells.len();
+    sim.people_mut_for_tests().polities[0].sewers[0].loss = vec![0.5; n];
+    sim.advance_minutes(DAY).expect("lives");
+    sim.people_mut_for_tests()
+        .contagion
+        .take(Node::Reach(s.reach), d, 1.0);
+    let shed = 1_000.0;
+    let h = homes[1];
+    sim.with_ctx_for_tests(|pop, ctx| pop.sewer_day_for_tests(ctx, &[(h, d, shed)]));
+    let s = sim.people().polities[0].sewers[0].clone();
+    assert_eq!(s.farm, Some(f), "the farm takes the flow");
+    // Each served drain's kilograms, less the deposit's share, lose what its doses lose.
+    let expected: f64 = s
+        .connections
+        .iter()
+        .filter(|c| c.cause == SewerCause::Served && c.kg > 0.0)
+        .map(|c| c.kg * (1.0 - stays) * (1.0 - passes(&sim, c.household, 0.5)))
+        .sum();
+    eprintln!(
+        "{:.3} kg in, {:.3} stayed, {:.4} let out ({:.2} % of the flow), {:.3} settled, {:.3} farmed",
+        s.entered_kg,
+        s.deposited_kg,
+        s.leaked_kg,
+        100.0 * s.leaked_kg / (s.entered_kg - s.deposited_kg),
+        s.settled_kg,
+        s.farm_kg
+    );
+    assert!(expected > 0.0, "or this test shows nothing");
+    assert!(
+        (s.leaked_kg - expected).abs() < 1e-12,
+        "{} let out, {expected} expected",
+        s.leaked_kg
+    );
+    assert!((s.deposited_kg - stays * s.entered_kg).abs() < 1e-12);
+    // The tank settles its share of what is left once the walls let theirs out.
+    let flow = s.entered_kg - s.deposited_kg - s.leaked_kg;
+    assert!(
+        (s.settled_kg - settles * flow).abs() < 1e-12,
+        "settled after"
+    );
+    // The farm takes its limit of what leaves the tank; the river the rest; the mass closes.
+    let rest = flow - s.settled_kg;
+    let limit = f64::from(def.farm_people_ha) * field(&sim, f).area_ha() * midden.kg_per_person_day;
+    assert!(
+        rest > limit,
+        "more than the farm takes, or this test shows nothing"
+    );
+    assert!((s.farm_kg - limit).abs() < 1e-12);
+    let river = rest - s.farm_kg;
+    assert!(
+        (s.deposited_kg + s.leaked_kg + s.settled_kg + s.farm_kg + river - s.entered_kg).abs()
+            < 1e-12,
+        "the day's mass closes"
+    );
+    // The doses: the walls let out the drain's share, and the farm takes its share of the
+    // kilograms leaving the tank.
+    let through = shed * passes(&sim, h, 0.5);
+    let c = &sim.people().contagion;
+    let (tank, farm, reach) = (
+        c.load(Node::Sewer(sewer), d),
+        c.load(Node::Field(f), d),
+        c.load(Node::Reach(s.reach), d),
+    );
+    assert!((tank - settles * through).abs() < 1e-9, "{tank}");
+    let farmed = (through - tank) * s.farm_kg / rest;
+    assert!((farm - farmed).abs() < 1e-9, "{farm} against {farmed}");
+    assert!((tank + farm + reach - through).abs() < 1e-9, "conserved");
+    // The observer tells what was let out, and the river only what reached it.
+    let told = words(&sim);
+    assert!(
+        told.contains("let out into the ground through its worn walls"),
+        "{told}"
+    );
+    let leaked = if s.leaked_kg < 0.5 {
+        "less than 1 kg".to_owned()
+    } else {
+        format!("{:.0} kg", s.leaked_kg)
+    };
+    assert!(
+        s.entered_kg < 1000.0
+            && told.contains(&format!(
+                "{river:.0} kg a day to the river, {leaked} let out"
+            )),
+        "{told}"
+    );
+    saves_and_goes_on_alike(&mut sim, DAY);
+    // Below the water table along its whole length, nothing is let out.
+    let width = sim.map().width;
+    for i in 0..n {
+        let c = s.cells[i];
+        let p = sim.land().patches.of_cell(c as usize, width);
+        let z = f64::from(sim.map().elevation[c as usize]);
+        let heads = &mut sim.land_mut_for_tests().water.heads;
+        heads[p] = heads[p].max(z);
+    }
+    sim.with_ctx_for_tests(|pop, ctx| pop.sewer_day_for_tests(ctx, &[]));
+    let s = sim.people().polities[0].sewers[0].clone();
+    assert!(s.entered_kg > 0.0);
+    assert_eq!(s.leaked_kg, 0.0, "below the water table it takes water in");
+}
+
 /// Sludge spread as dung (§8 19, twelfth; ADR-0044 §7's deferral; research 12-10 §1.7: sludge is
 /// "carried, dried, spread, dumped or burned"): a household keeping a settling tank, its heap
 /// empty, manures its field with the sludge the tank gave it, as it would with its heap's dung, at

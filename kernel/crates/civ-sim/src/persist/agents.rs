@@ -134,8 +134,8 @@ use super::{
     SCHEMA_V202, SCHEMA_V203, SCHEMA_V204, SCHEMA_V205, SCHEMA_V206, SCHEMA_V207, SCHEMA_V208,
     SCHEMA_V209, SCHEMA_V210, SCHEMA_V211, SCHEMA_V212, SCHEMA_V213, SCHEMA_V214, SCHEMA_V215,
     SCHEMA_V216, SCHEMA_V217, SCHEMA_V218, SCHEMA_V219, SCHEMA_V220, SCHEMA_V221, SCHEMA_V222,
-    SCHEMA_V225, SCHEMA_V226, SCHEMA_V227, SCHEMA_V228, SCHEMA_V229, SCHEMA_V230, finish, section,
-    section_root, single_chunk, unreadable,
+    SCHEMA_V225, SCHEMA_V226, SCHEMA_V227, SCHEMA_V228, SCHEMA_V229, SCHEMA_V230, SCHEMA_V231,
+    finish, section, section_root, single_chunk, unreadable,
 };
 use crate::{Rules, Sim, SimEvent};
 
@@ -742,7 +742,9 @@ enum Schema {
     /// An impression of a place held in two slots, seen and told, each with the hosts' spare and
     /// homes (the destination-crowding calculation §3.2, §5: the `places` section).
     V230,
-    /// Holds on boats (the ferry brief §7.5, §7.8: `BoatSave.holder`, `held_at`, `back`).
+    /// Holds on boats (the ferry brief §7.5, §7.8: `BoatSave.holder`, `held_at`, `back`). Saves
+    /// of 233 (a sewer's day's leaked kilograms, `SewerSave.leaked_kg`, read wherever saved and
+    /// none where absent) read their people and land as this.
     V231,
 }
 
@@ -959,7 +961,8 @@ pub(super) fn decode<R: Read + Seek>(
         SCHEMA_V226 | SCHEMA_V227 | SCHEMA_V228 => Schema::V226,
         SCHEMA_V229 => Schema::V229,
         SCHEMA_V230 => Schema::V230,
-        SAVE_SCHEMA_VERSION => Schema::V231,
+        // A sewer's day's leaked kilograms (schema 233) are read wherever saved.
+        SCHEMA_V231 | SAVE_SCHEMA_VERSION => Schema::V231,
         other => {
             return Err(LoadError::Incompatible(format!(
                 "world schema version {other} has no people-and-land decoder"
@@ -2457,6 +2460,7 @@ fn encode_polities(pop: &Population, rules: &Rules, goods: &[&str]) -> Vec<u8> {
                             farm: w.farm.map_or(0, PermanentId::get),
                             farm_kg: w.farm_kg,
                             deposited_kg: w.deposited_kg,
+                            leaked_kg: w.leaked_kg,
                             deposit_kg: w.deposit_kg,
                             loss,
                             broken_cell: w.broken.map_or(0, |b| b + 1),
@@ -3893,11 +3897,14 @@ fn decode_polities(
             let (entered_kg, settled_kg, farm_kg) = (w.entered_kg(), w.settled_kg(), w.farm_kg());
             let (deposited_kg, deposit_kg, clear_kg) =
                 (w.deposited_kg(), w.deposit_kg(), w.clear_kg());
+            // What its worn walls let out on its last day (schema 233): none, in older saves.
+            let leaked_kg = w.leaked_kg();
             if !([
                 entered_kg,
                 settled_kg,
                 farm_kg,
                 deposited_kg,
+                leaked_kg,
                 deposit_kg,
                 clear_kg,
             ]
@@ -3978,6 +3985,7 @@ fn decode_polities(
                 farm: PermanentId::from_raw(w.farm()),
                 farm_kg,
                 deposited_kg,
+                leaked_kg,
                 deposit_kg,
                 loss,
                 clear_kg,

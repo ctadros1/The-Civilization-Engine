@@ -608,6 +608,10 @@ pub const SCHEMA_V229: u32 = 229;
 /// them (schema 231, the ferry brief §7.5): a save of 230 or earlier gains the holds its people's
 /// plans imply (§7.8, question 9).
 pub const SCHEMA_V230: u32 = 230;
+/// Boats held by the member whose plan uses them (the ferry brief §7.5), before a sewer's day kept
+/// the kilograms its worn walls let out (schema 233, research 12-11 §1): every sewer of a save of
+/// 231 and earlier let none out, and loads so.
+pub const SCHEMA_V231: u32 = 231;
 
 /// Schema numbers this build does not read.
 #[derive(Clone, Copy, Debug)]
@@ -634,9 +638,10 @@ impl IntoIterator for Claimed {
 
 /// Schema numbers claimed on 2026-12-16 by partial sowing and the crowding calculation before they
 /// were renumbered (partial sowing is 229 here, the crowding calculation 230 and the ferry's hold
-/// 231): a save of one is refused, never guessed at. Every number past [`SAVE_SCHEMA_VERSION`] is
+/// 231), and 232, claimed on 2026-12-23 by work not in this build (a sewer's leaked mass is 233
+/// here): a save of one is refused, never guessed at. Every number past [`SAVE_SCHEMA_VERSION`] is
 /// refused too.
-pub const SCHEMA_CLAIMED_ELSEWHERE: Claimed = Claimed(&[223..=224]);
+pub const SCHEMA_CLAIMED_ELSEWHERE: Claimed = Claimed(&[223..=224, 232..=232]);
 
 /// Section: identity and provenance.
 pub const SECTION_META: SectionTag = SectionTag::new("meta");
@@ -1447,7 +1452,7 @@ fn check_compatible(info: &SnapshotInfo) -> Result<(), LoadError> {
         return Err(LoadError::Incompatible(format!(
             "it uses world schema version {}; this build reads versions {SCHEMA_V1} to \
              {SCHEMA_V222}, {SCHEMA_V225}, {SCHEMA_V226}, {SCHEMA_V227}, {SCHEMA_V228}, \
-             {SCHEMA_V229}, {SCHEMA_V230} and {SAVE_SCHEMA_VERSION}",
+             {SCHEMA_V229}, {SCHEMA_V230}, {SCHEMA_V231} and {SAVE_SCHEMA_VERSION}",
             info.schema_version
         )));
     }

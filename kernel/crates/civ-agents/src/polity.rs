@@ -1046,9 +1046,10 @@ impl SewerConnection {
 /// `cells` of the collapsed cell nearest the outfall; `None`: whole), the household that keeps
 /// its settling tank (`None`: the polity's store), its connections in the order made, and its last
 /// day: the day (-1 never), the kilograms that went in, the kilograms of them that stayed as
-/// deposit (ADR-0044 §5) and that settled as sludge; the field its flow is led onto as a sewage
-/// farm (ADR-0044 §4; `None`: none) and the kilograms of the day's that farm took; the rest went
-/// to the river. What settled holds its share of each disease at
+/// deposit (ADR-0044 §5), that its worn walls let out into the ground on the way down (research
+/// 12-11 §1) and that settled as sludge; the field its flow is led onto as a sewage farm
+/// (ADR-0044 §4; `None`: none) and the kilograms of the day's that farm took; the rest went to the
+/// river. What settled holds its share of each disease at
 /// [`crate::contagion::Node::Sewer`], and what the farm took at [`crate::contagion::Node::Field`].
 ///
 /// Its wear and mending (ADR-0044 §5): the deposit it holds, kilograms (mass only); each route
@@ -1071,6 +1072,7 @@ pub struct Sewer {
     pub day: i64,
     pub entered_kg: f64,
     pub deposited_kg: f64,
+    pub leaked_kg: f64,
     pub settled_kg: f64,
     pub farm: Option<PermanentId>,
     pub farm_kg: f64,

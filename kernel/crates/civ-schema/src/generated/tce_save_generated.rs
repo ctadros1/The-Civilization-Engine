@@ -47713,6 +47713,7 @@ impl<'a> SewerSave<'a> {
   pub const VT_RELINE: ::flatbuffers::VOffsetT = 46;
   pub const VT_RELINED_M: ::flatbuffers::VOffsetT = 48;
   pub const VT_UNSERVED: ::flatbuffers::VOffsetT = 50;
+  pub const VT_LEAKED_KG: ::flatbuffers::VOffsetT = 52;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -47724,6 +47725,7 @@ impl<'a> SewerSave<'a> {
     args: &'args SewerSaveArgs<'args>
   ) -> ::flatbuffers::WIPOffset<SewerSave<'bldr>> {
     let mut builder = SewerSaveBuilder::new(_fbb);
+    builder.add_leaked_kg(args.leaked_kg);
     builder.add_clear_kg(args.clear_kg);
     builder.add_deposit_kg(args.deposit_kg);
     builder.add_deposited_kg(args.deposited_kg);
@@ -47912,6 +47914,13 @@ impl<'a> SewerSave<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, SewerUnservedSave>>>(SewerSave::VT_UNSERVED, None)}
   }
+  #[inline]
+  pub fn leaked_kg(&self) -> f64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f64>(SewerSave::VT_LEAKED_KG, Some(0.0)).unwrap()}
+  }
 }
 
 impl ::flatbuffers::Verifiable for SewerSave<'_> {
@@ -47943,6 +47952,7 @@ impl ::flatbuffers::Verifiable for SewerSave<'_> {
      .visit_field::<bool>("reline", Self::VT_RELINE, false)?
      .visit_field::<f32>("relined_m", Self::VT_RELINED_M, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, SewerUnservedSave>>>("unserved", Self::VT_UNSERVED, false)?
+     .visit_field::<f64>("leaked_kg", Self::VT_LEAKED_KG, false)?
      .finish();
     Ok(())
   }
@@ -47971,6 +47981,7 @@ pub struct SewerSaveArgs<'a> {
     pub reline: bool,
     pub relined_m: f32,
     pub unserved: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, SewerUnservedSave>>>,
+    pub leaked_kg: f64,
 }
 impl<'a> Default for SewerSaveArgs<'a> {
   #[inline]
@@ -47999,6 +48010,7 @@ impl<'a> Default for SewerSaveArgs<'a> {
       reline: false,
       relined_m: 0.0,
       unserved: None,
+      leaked_kg: 0.0,
     }
   }
 }
@@ -48101,6 +48113,10 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> SewerSaveBuilder<'a, 'b, A> {
     self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(SewerSave::VT_UNSERVED, unserved);
   }
   #[inline]
+  pub fn add_leaked_kg(&mut self, leaked_kg: f64) {
+    self.fbb_.push_slot::<f64>(SewerSave::VT_LEAKED_KG, leaked_kg, 0.0);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> SewerSaveBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     SewerSaveBuilder {
@@ -48141,6 +48157,7 @@ impl ::core::fmt::Debug for SewerSave<'_> {
       ds.field("reline", &self.reline());
       ds.field("relined_m", &self.relined_m());
       ds.field("unserved", &self.unserved());
+      ds.field("leaked_kg", &self.leaked_kg());
       ds.finish()
   }
 }

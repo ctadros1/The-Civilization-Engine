@@ -8,11 +8,13 @@
 //! What counts as a machine is the content's own mark: a good that stays where it is built
 //! (`tool.fixed`), so a machine added to the content is described without a change here.
 
-use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
+use std::collections::{BTreeMap, BTreeSet};
 
+use civ_agents::firm::{BookKind, Firm};
 use civ_agents::params::{GoodDef, PowerSource};
-use civ_agents::person::Batch;
-use civ_agents::{firm::BookKind, make, rules::wall_kind};
+use civ_agents::person::{Batch, Household};
+use civ_agents::{make, rules::wall_kind};
 use civ_core::PermanentId;
 use civ_grammar::{ProgramRules, frame_params};
 use civ_land::Building;
@@ -78,14 +80,6 @@ pub fn walls_words(sim: &Sim, b: &Building) -> String {
     format!("{walls}{}", if steel { STEEL_FRAME } else { "" })
 }
 
-/// The settlement household or workshop `owner` is of.
-fn settlement_of(sim: &Sim, owner: PermanentId) -> Option<PermanentId> {
-    sim.people
-        .household(owner)
-        .and_then(|h| h.settlement)
-        .or_else(|| sim.people.firm(owner).and_then(|f| f.settlement))
-}
-
 /// Whether fixed good `g` does a tool's work in one of `recipes` or in a batch under way.
 fn worked_with(sim: &Sim, g: usize, recipes: &[usize], batches: &[Batch]) -> bool {
     let catalog = &sim.rules.catalog;
@@ -131,9 +125,80 @@ fn why(d: &GoodDef) -> &'static str {
     }
 }
 
+/// What the use of machines is told by, gathered once over the world's works so that no owner's
+/// machines are looked up through all of them.
+struct Uses {
+    /// The goods the content marks as fixed.
+    fixed: Vec<usize>,
+    /// By owner: the wheels a river turns now, and the engines that pump a pit.
+    turning: BTreeMap<PermanentId, u32>,
+    pits: BTreeMap<PermanentId, u32>,
+    /// The stations a home had its current from when last asked for.
+    served: BTreeSet<PermanentId>,
+    /// The owners a whole telegraph line runs from.
+    telegraphs: BTreeSet<PermanentId>,
+}
+
+impl Uses {
+    fn of(sim: &Sim) -> Uses {
+        let land = &sim.land;
+        let mut turning: BTreeMap<PermanentId, u32> = BTreeMap::new();
+        for (i, x) in land.installations.iter().enumerate() {
+            if land.installation_kw(&sim.rules.land, i) > 0.0 {
+                *turning.entry(x.owner).or_default() += 1;
+            }
+        }
+        let mut pits: BTreeMap<PermanentId, u32> = BTreeMap::new();
+        for e in &land.engines {
+            *pits.entry(e.owner).or_default() += 1;
+        }
+        let lit: BTreeSet<_> = land
+            .wires
+            .hookups
+            .iter()
+            .filter(|h| had_current(h))
+            .map(|h| h.line)
+            .collect();
+        Uses {
+            fixed: sim
+                .rules
+                .catalog
+                .goods
+                .iter()
+                .enumerate()
+                .filter(|(_, d)| d.tool.as_ref().is_some_and(|t| t.fixed))
+                .map(|(g, _)| g)
+                .collect(),
+            turning,
+            pits,
+            served: land
+                .wires
+                .lines
+                .iter()
+                .filter(|l| lit.contains(&l.id))
+                .map(|l| l.station)
+                .collect(),
+            telegraphs: land
+                .wires
+                .telegraphs
+                .iter()
+                .filter(|t| t.whole() && !t.broken)
+                .flat_map(|t| [t.a, t.b])
+                .collect(),
+        }
+    }
+}
+
+/// Whether a home on a line of current had it when last asked for.
+fn had_current(h: &civ_land::wire::Hookup) -> bool {
+    h.cause == civ_land::wire::Cause::Served && h.served & 1 == 1
+}
+
 /// How many of the `whole` machines `g` owner `owner` holds are in use now.
+#[allow(clippy::too_many_arguments)]
 fn in_use(
     sim: &Sim,
+    uses: &Uses,
     owner: PermanentId,
     g: usize,
     whole: u32,
@@ -141,43 +206,24 @@ fn in_use(
     recipes: Option<&[usize]>,
     batches: &[Batch],
 ) -> Option<u32> {
-    let land = &sim.land;
     let d = &sim.rules.catalog.goods[g];
     let all = |on: bool| Some(if on { whole } else { 0 });
+    let count = |of: &BTreeMap<PermanentId, u32>| of.get(&owner).copied().unwrap_or(0).min(whole);
     let made = recipes.unwrap_or(&[]);
     if let Some(p) = &d.power {
         return match p.source {
-            PowerSource::Water => {
-                let turning = land
-                    .installations
-                    .iter()
-                    .enumerate()
-                    .filter(|(i, x)| {
-                        x.owner == owner && land.installation_kw(&sim.rules.land, *i) > 0.0
-                    })
-                    .count() as u32;
-                Some(turning.min(whole))
-            }
+            PowerSource::Water => Some(count(&uses.turning)),
             PowerSource::Fuel => {
-                let pits = land.engines.iter().filter(|e| e.owner == owner).count() as u32;
                 let fuelled = p
                     .fuel
                     .is_some_and(|f| stores.get(f).copied().unwrap_or(0.0) > 0.01);
                 if fuelled || worked_by_power(sim, made, batches) {
                     Some(whole)
                 } else {
-                    Some(pits.min(whole))
+                    Some(count(&uses.pits))
                 }
             }
-            PowerSource::Shaft => all(land.wires.hookups.iter().any(|h| {
-                h.cause == civ_land::wire::Cause::Served
-                    && h.served & 1 == 1
-                    && land
-                        .wires
-                        .lines
-                        .iter()
-                        .any(|l| l.id == h.line && l.station == owner)
-            })),
+            PowerSource::Shaft => all(uses.served.contains(&owner)),
         };
     }
     if let Some(h) = &d.holder {
@@ -186,11 +232,7 @@ fn in_use(
             .is_some_and(|x| stores.get(x).copied().unwrap_or(0.0) > 0.01));
     }
     if d.telegraph.is_some() {
-        return all(land
-            .wires
-            .telegraphs
-            .iter()
-            .any(|t| (t.a == owner || t.b == owner) && t.whole() && !t.broken));
+        return all(uses.telegraphs.contains(&owner));
     }
     if worked_with(sim, g, made, batches) {
         Some(whole)
@@ -203,61 +245,26 @@ fn in_use(
 
 /// The whole machines in `stores`: good and how many. A machine part built, or worn below whole,
 /// does no work until it is finished or mended ([`make::in_use`]) and is not counted.
-fn machines(sim: &Sim, stores: &[f64]) -> Vec<(usize, u32)> {
-    sim.rules
-        .catalog
-        .goods
+fn machines(uses: &Uses, stores: &[f64]) -> Vec<(usize, u32)> {
+    uses.fixed
         .iter()
-        .zip(stores)
-        .enumerate()
-        .filter(|(_, (d, held))| d.tool.as_ref().is_some_and(|t| t.fixed) && **held >= 1.0 - 1e-9)
-        .map(|(g, (_, held))| (g, (held + 1e-9).floor() as u32))
+        .filter_map(|&g| {
+            let held = stores.get(g).copied().unwrap_or(0.0);
+            (held >= 1.0 - 1e-9).then(|| (g, (held + 1e-9).floor() as u32))
+        })
         .collect()
 }
 
-/// `rev` over the whole machines each household and workshop holds: it changes when one is
-/// finished, wears out, is mended or changes hands.
-pub(crate) fn machines_rev(sim: &Sim, rev: u64) -> u64 {
-    let fixed: Vec<usize> = sim
-        .rules
-        .catalog
-        .goods
-        .iter()
-        .enumerate()
-        .filter(|(_, d)| d.tool.as_ref().is_some_and(|t| t.fixed))
-        .map(|(g, _)| g)
-        .collect();
-    let homes = sim.people.households.iter().map(|(_, h)| (h.id, &h.stores));
-    let works = sim
-        .people
-        .firms
-        .iter()
-        .filter(|f| f.closed.is_none())
-        .map(|f| (f.id, &f.stores));
-    homes.chain(works).fold(rev, |rev, (id, stores)| {
-        fixed
-            .iter()
-            .filter_map(|&g| {
-                let whole = (stores.get(g).copied().unwrap_or(0.0) + 1e-9).floor() as u64;
-                (whole > 0).then_some((g as u64) << 32 | whole)
-            })
-            .fold(rev, |rev, m| {
-                rev.wrapping_mul(31)
-                    .wrapping_add(id.get())
-                    .wrapping_mul(31)
-                    .wrapping_add(m)
-            })
-    })
-}
-
 /// The recipes workshop `f` has made something by in the last [`LATELY_DAYS`], by its books.
-fn made_lately(sim: &Sim, f: &civ_agents::firm::Firm) -> Vec<usize> {
+fn made_lately(sim: &Sim, f: &Firm) -> Vec<usize> {
     let since = sim.now().minutes() - LATELY_DAYS * 1440;
     let goods: Vec<usize> = f
         .books
         .entries
         .iter()
-        .filter(|e| e.kind == BookKind::Made && e.at.minutes() >= since)
+        .rev()
+        .take_while(|e| e.at.minutes() >= since)
+        .filter(|e| e.kind == BookKind::Made)
         .map(|e| usize::from(e.good))
         .collect();
     sim.rules
@@ -280,48 +287,78 @@ fn many(one: &str) -> String {
     }
 }
 
-/// Adds to `rows` the machines among one owner's stores.
-fn add_machines(
+/// Adds `row` to what `rows` holds under `key`.
+fn add<K: Ord>(rows: &mut BTreeMap<K, Installed>, key: K, row: Installed) {
+    match rows.entry(key) {
+        Entry::Vacant(e) => {
+            e.insert(row);
+        }
+        Entry::Occupied(mut e) => {
+            let same = e.get_mut();
+            same.standing += row.standing;
+            // One whose use is not known leaves the kind's use unknown, never understated.
+            same.in_use = same.in_use.zip(row.in_use).map(|(a, b)| a + b);
+        }
+    }
+}
+
+/// The machines among one owner's stores, by their good, in the content's order.
+fn held(
     sim: &Sim,
-    rows: &mut BTreeMap<usize, Installed>,
+    uses: &Uses,
     owner: PermanentId,
     stores: &[f64],
     recipes: Option<&[usize]>,
     batches: &[Batch],
-) {
-    for (g, whole) in machines(sim, stores) {
-        let d = &sim.rules.catalog.goods[g];
-        let used = in_use(sim, owner, g, whole, stores, recipes, batches);
-        let one = d.name.to_lowercase();
-        let row = rows.entry(g).or_insert_with(|| Installed {
-            key: d.id.clone(),
-            many: many(&one),
-            one,
-            standing: 0,
-            in_use: Some(0),
-            why: why(d),
-            works: d.power.is_some()
-                || d.holder.is_some()
-                || d.telegraph.is_some()
-                || d.lift.is_some()
-                || d.tool.as_ref().is_some_and(|t| t.crew > 1),
-        });
-        row.standing += whole;
-        // One whose use is not known leaves the kind's use unknown, never understated.
-        row.in_use = row.in_use.zip(used).map(|(a, b)| a + b);
+) -> Vec<(usize, Installed)> {
+    machines(uses, stores)
+        .into_iter()
+        .map(|(g, whole)| {
+            let d = &sim.rules.catalog.goods[g];
+            let one = d.name.to_lowercase();
+            let row = Installed {
+                key: d.id.clone(),
+                many: many(&one),
+                one,
+                standing: whole,
+                in_use: in_use(sim, uses, owner, g, whole, stores, recipes, batches),
+                why: why(d),
+                works: d.power.is_some()
+                    || d.holder.is_some()
+                    || d.telegraph.is_some()
+                    || d.lift.is_some()
+                    || d.tool.as_ref().is_some_and(|t| t.crew > 1),
+            };
+            (g, row)
+        })
+        .collect()
+}
+
+/// The machines household `h` holds.
+fn held_at_home(sim: &Sim, uses: &Uses, h: &Household) -> Vec<(usize, Installed)> {
+    held(sim, uses, h.id, &h.stores, None, &h.batches)
+}
+
+/// The machines workshop `f` holds; none once it has closed.
+fn held_at_work(sim: &Sim, uses: &Uses, f: &Firm) -> Vec<(usize, Installed)> {
+    if f.closed.is_some() || machines(uses, &f.stores).is_empty() {
+        return Vec::new();
     }
+    let made = made_lately(sim, f);
+    held(sim, uses, f.id, &f.stores, Some(&made), &f.batches)
 }
 
 /// The machines one household or workshop holds.
 pub fn machines_of(sim: &Sim, owner: PermanentId) -> Vec<Installed> {
-    let mut rows = BTreeMap::new();
-    if let Some(h) = sim.people.household(owner) {
-        add_machines(sim, &mut rows, owner, &h.stores, None, &h.batches);
-    } else if let Some(f) = sim.people.firm(owner).filter(|f| f.closed.is_none()) {
-        let made = made_lately(sim, f);
-        add_machines(sim, &mut rows, owner, &f.stores, Some(&made), &f.batches);
-    }
-    rows.into_values().collect()
+    let uses = Uses::of(sim);
+    let rows = if let Some(h) = sim.people.household(owner) {
+        held_at_home(sim, &uses, h)
+    } else if let Some(f) = sim.people.firm(owner) {
+        held_at_work(sim, &uses, f)
+    } else {
+        Vec::new()
+    };
+    rows.into_iter().map(|(_, row)| row).collect()
 }
 
 /// Machines in words, for a page: "1 water wheel, 2 kilns".
@@ -344,168 +381,178 @@ pub fn machines_by_building(sim: &Sim) -> BTreeMap<PermanentId, Vec<Installed>> 
             works.entry(f).or_insert(b.id);
         }
     }
-    let mut out: BTreeMap<PermanentId, Vec<Installed>> = BTreeMap::new();
-    let households = homes.iter().map(|(h, b)| (*h, *b));
-    let firms = sim.people.firms.iter().filter_map(|f| {
-        let at = works.get(&f.id).or_else(|| homes.get(&f.owner))?;
-        Some((f.id, *at))
-    });
-    for (owner, at) in households.chain(firms) {
-        for row in machines_of(sim, owner) {
-            let here = out.entry(at).or_default();
-            if let Some(same) = here.iter_mut().find(|m| m.key == row.key) {
-                same.standing += row.standing;
-                same.in_use = same.in_use.zip(row.in_use).map(|(a, b)| a + b);
-            } else {
-                here.push(row);
+    let uses = Uses::of(sim);
+    let mut out: BTreeMap<PermanentId, BTreeMap<usize, Installed>> = BTreeMap::new();
+    for (_, h) in sim.people.households.iter() {
+        if let Some(at) = homes.get(&h.id) {
+            for (g, row) in held_at_home(sim, &uses, h) {
+                add(out.entry(*at).or_default(), g, row);
             }
         }
     }
-    out
+    for f in &sim.people.firms {
+        if let Some(at) = works.get(&f.id).or_else(|| homes.get(&f.owner)) {
+            for (g, row) in held_at_work(sim, &uses, f) {
+                add(out.entry(*at).or_default(), g, row);
+            }
+        }
+    }
+    out.into_iter()
+        .map(|(b, rows)| (b, rows.into_values().collect()))
+        .collect()
 }
 
 /// Every kind of machine, line and engine-driven vehicle that stands in settlement `place`, or
 /// anywhere for `None`: the machines in the content's order, then the lines, then the vehicles.
 /// A line is where its works, station or keeper is.
 pub fn installed(sim: &Sim, place: Option<PermanentId>) -> Vec<Installed> {
-    let here = |s: Option<PermanentId>| place.is_none() || s == place;
-    let mut rows = BTreeMap::new();
+    installed_by(sim, place.is_none())
+        .remove(&place)
+        .unwrap_or_default()
+}
+
+/// What stands in each settlement, or for `whole` in the whole world under `None`, in one pass
+/// over the world however many settlements it has.
+fn installed_by(sim: &Sim, whole: bool) -> BTreeMap<Option<PermanentId>, Vec<Installed>> {
+    let uses = Uses::of(sim);
+    let at = |s: Option<PermanentId>| if whole { None } else { s };
+    // Under each place: machines, lines and vehicles, each in its own order.
+    let mut rows: BTreeMap<(Option<PermanentId>, u8, usize), Installed> = BTreeMap::new();
     for (_, h) in sim.people.households.iter() {
-        if here(h.settlement) {
-            add_machines(sim, &mut rows, h.id, &h.stores, None, &h.batches);
+        for (g, row) in held_at_home(sim, &uses, h) {
+            add(&mut rows, (at(h.settlement), 0, g), row);
         }
     }
-    for f in sim.people.firms.iter() {
-        if f.closed.is_none() && here(f.settlement) {
-            let made = made_lately(sim, f);
-            add_machines(sim, &mut rows, f.id, &f.stores, Some(&made), &f.batches);
+    let mut firms: BTreeMap<PermanentId, Option<PermanentId>> = BTreeMap::new();
+    for f in &sim.people.firms {
+        firms.insert(f.id, f.settlement);
+        for (g, row) in held_at_work(sim, &uses, f) {
+            add(&mut rows, (at(f.settlement), 0, g), row);
         }
     }
-    let mut out: Vec<Installed> = rows.into_values().collect();
-    let land = &sim.land;
-    let mut line =
-        |key: &str, one: &str, why: &'static str, each: &mut dyn Iterator<Item = bool>| {
-            let (mut standing, mut used) = (0, 0);
-            for on in each {
-                standing += 1;
-                used += u32::from(on);
-            }
-            if standing > 0 {
-                out.push(Installed {
-                    key: key.to_owned(),
-                    one: one.to_owned(),
-                    many: many(one),
-                    standing,
-                    in_use: Some(used),
-                    why,
-                    works: true,
-                });
-            }
+    // The place a line or a vehicle is told in: its keeper's, a household's or a workshop's.
+    let of = |owner: PermanentId| {
+        at(sim
+            .people
+            .household(owner)
+            .and_then(|h| h.settlement)
+            .or_else(|| firms.get(&owner).copied().flatten()))
+    };
+    let mut line = |place: Option<PermanentId>, n: usize, on: bool| {
+        let (key, one, why) = LINES[n];
+        let row = Installed {
+            key: key.to_owned(),
+            one: one.to_owned(),
+            many: many(one),
+            standing: 1,
+            in_use: Some(u32::from(on)),
+            why,
+            works: true,
         };
-    line(
-        "gas_main",
-        "gas main",
-        "in use once laid whole, and not broken",
-        &mut land
-            .gas
-            .mains
-            .iter()
-            .filter(|m| here(settlement_of(sim, m.works)))
-            .map(|m| m.whole() && !m.broken),
-    );
-    line(
-        "gas_home",
-        "home on gas",
-        "in use where its burners were lit when last asked for",
-        &mut land
-            .gas
-            .connections
-            .iter()
-            .filter(|c| here(settlement_of(sim, c.household)))
-            .map(|c| c.cause == civ_land::gas::Cause::Served && c.lit_until > 0 && !c.cut_off),
-    );
-    line(
-        "current_line",
-        "line of current",
-        "in use once laid whole, and not broken",
-        &mut land
-            .wires
-            .lines
-            .iter()
-            .filter(|l| l.length_m > 0.0 && here(settlement_of(sim, l.station)))
-            .map(|l| l.whole() && !l.broken),
-    );
-    line(
-        "current_home",
-        "home on current",
-        "in use where it had its current when last asked for",
-        &mut land
-            .wires
-            .hookups
-            .iter()
-            .filter(|h| here(settlement_of(sim, h.household)))
-            .map(|h| h.cause == civ_land::wire::Cause::Served && h.served & 1 == 1),
-    );
-    line(
-        "telegraph_line",
-        "telegraph line",
-        "in use once strung whole, and not broken",
-        &mut land
-            .wires
-            .telegraphs
-            .iter()
-            .filter(|t| here(settlement_of(sim, t.a)) || here(settlement_of(sim, t.b)))
-            .map(|t| t.whole() && !t.broken),
-    );
-    line(
-        "road_line",
-        "road line",
-        "in use while its cart runs to a timetable",
-        &mut land
-            .runs
-            .roads
-            .iter()
-            .filter(|r| here(settlement_of(sim, r.operator)))
-            .map(|r| r.runs_a_day > 0),
-    );
-    for (v, def) in sim.rules.catalog.vehicles.iter().enumerate() {
-        if def.engine.is_none() {
+        add(&mut rows, (place, 1, n), row);
+    };
+    let land = &sim.land;
+    for m in &land.gas.mains {
+        line(of(m.works), 0, m.whole() && !m.broken);
+    }
+    for c in &land.gas.connections {
+        let lit = c.cause == civ_land::gas::Cause::Served && c.lit_until > 0 && !c.cut_off;
+        line(of(c.household), 1, lit);
+    }
+    for l in land.wires.lines.iter().filter(|l| l.length_m > 0.0) {
+        line(of(l.station), 2, l.whole() && !l.broken);
+    }
+    for h in &land.wires.hookups {
+        line(of(h.household), 3, had_current(h));
+    }
+    for t in &land.wires.telegraphs {
+        // In both the places it joins, once in each.
+        for place in BTreeSet::from([of(t.a), of(t.b)]) {
+            line(place, 4, t.whole() && !t.broken);
+        }
+    }
+    for r in &land.runs.roads {
+        line(of(r.operator), 5, r.runs_a_day > 0);
+    }
+    for x in land.carts.list.iter().chain(&land.wagons.list) {
+        let v = usize::from(x.vehicle);
+        let Some(def) = sim.rules.catalog.vehicles.get(v) else {
+            continue;
+        };
+        if def.engine.is_none() || !x.made() {
             continue;
         }
         let one = def.name.to_lowercase();
-        line(
-            &def.id,
-            &one,
-            "in use while it is out or on a run",
-            &mut land
-                .carts
-                .list
-                .iter()
-                .chain(&land.wagons.list)
-                .filter(|x| {
-                    usize::from(x.vehicle) == v && x.made() && here(settlement_of(sim, x.owner))
-                })
-                .map(|x| crate::frames::vehicles::out_or_running(sim, x)),
-        );
+        let row = Installed {
+            key: def.id.clone(),
+            many: many(&one),
+            one,
+            standing: 1,
+            in_use: Some(u32::from(crate::frames::vehicles::out_or_running(sim, x))),
+            why: "in use while it is out or on a run",
+            works: true,
+        };
+        add(&mut rows, (of(x.owner), 2, v), row);
+    }
+    let mut out: BTreeMap<Option<PermanentId>, Vec<Installed>> = BTreeMap::new();
+    for ((place, _, _), row) in rows {
+        out.entry(place).or_default().push(row);
     }
     out
 }
 
-/// What settlement `s`'s standing buildings are of: the walls in words with how many, the most
-/// first, and the most storeys any has.
-pub fn walls_of(sim: &Sim, s: PermanentId) -> (Vec<(String, u32)>, u8) {
-    let mut walls: BTreeMap<String, u32> = BTreeMap::new();
-    let mut storeys = 0;
+/// The kinds of line, in the order told: name for tests, one of it, and how its use is told.
+const LINES: [(&str, &str, &str); 6] = [
+    (
+        "gas_main",
+        "gas main",
+        "in use once laid whole, and not broken",
+    ),
+    (
+        "gas_home",
+        "home on gas",
+        "in use where its burners were lit when last asked for",
+    ),
+    (
+        "current_line",
+        "line of current",
+        "in use once laid whole, and not broken",
+    ),
+    (
+        "current_home",
+        "home on current",
+        "in use where it had its current when last asked for",
+    ),
+    (
+        "telegraph_line",
+        "telegraph line",
+        "in use once strung whole, and not broken",
+    ),
+    (
+        "road_line",
+        "road line",
+        "in use while its cart runs to a timetable",
+    ),
+];
+
+/// A settlement's standing walls in words with how many buildings have them, and the most storeys
+/// any of those has.
+type Walls = (BTreeMap<String, u32>, u8);
+
+/// What each settlement's standing buildings are of, in one pass over them.
+fn walls_by(sim: &Sim) -> BTreeMap<PermanentId, Walls> {
+    let mut out: BTreeMap<PermanentId, Walls> = BTreeMap::new();
     for b in &sim.land.buildings {
-        let at = b.settlement.or_else(|| settlement_of(sim, b.household));
-        if at == Some(s) && b.finished() && b.standing() {
+        let at = b
+            .settlement
+            .or_else(|| sim.people.household(b.household).and_then(|h| h.settlement));
+        if let Some(s) = at.filter(|_| b.finished() && b.standing()) {
+            let (walls, storeys) = out.entry(s).or_default();
             *walls.entry(walls_words(sim, b)).or_default() += 1;
-            storeys = storeys.max(b.spec.storeys);
+            *storeys = (*storeys).max(b.spec.storeys);
         }
     }
-    let mut walls: Vec<_> = walls.into_iter().collect();
-    walls.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-    (walls, storeys)
+    out
 }
 
 /// A list in words: "a", "a and b", "a, b and c".
@@ -520,7 +567,31 @@ fn and_list(items: &[String]) -> String {
 /// Settlement `s` described by what stands there: "Walls of wattle and daub (8) and fired brick
 /// (2), up to 2 storeys; 1 water wheel, 4 ovens and 1 line of current."
 pub fn describe(sim: &Sim, s: PermanentId) -> String {
-    let (walls, storeys) = walls_of(sim, s);
+    description(
+        walls_by(sim).remove(&s).unwrap_or_default(),
+        &installed(sim, Some(s)),
+    )
+}
+
+/// Every settlement so described, in the world's order, in one pass over the world.
+pub fn describe_all(sim: &Sim) -> Vec<String> {
+    let (mut walls, mut stands) = (walls_by(sim), installed_by(sim, false));
+    sim.land
+        .settlements
+        .iter()
+        .map(|s| {
+            description(
+                walls.remove(&s.id).unwrap_or_default(),
+                &stands.remove(&Some(s.id)).unwrap_or_default(),
+            )
+        })
+        .collect()
+}
+
+fn description((walls, storeys): Walls, stands: &[Installed]) -> String {
+    // The most first.
+    let mut walls: Vec<_> = walls.into_iter().collect();
+    walls.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     let built = if walls.is_empty() {
         "No finished building stands".to_owned()
     } else {
@@ -531,10 +602,7 @@ pub fn describe(sim: &Sim, s: PermanentId) -> String {
         };
         format!("Walls of {}, {high}", and_list(&walls))
     };
-    let things: Vec<String> = installed(sim, Some(s))
-        .iter()
-        .map(Installed::words)
-        .collect();
+    let things: Vec<String> = stands.iter().map(Installed::words).collect();
     if things.is_empty() {
         format!("{built}; no machine stands.")
     } else {

@@ -246,6 +246,19 @@ fn every_known_technique_is_told_once_with_its_true_finder_and_a_lost_one_as_los
         (usize::from(e.technique()), e.lost())
     });
     assert_eq!(newest, (rotary, true), "the loss is the latest news");
+
+    // Hours are kept by person only of the living: the finder's join one sum for the world.
+    let world = |sim: &Sim| -> f64 { sim.people().trying.all().map(|(_, h)| h).sum() };
+    let before = world(&sim);
+    assert!(sim.people().trying.of(finder).next().is_some());
+    sim.die_for_tests(finder);
+    assert!(sim.people().trying.of(finder).next().is_none());
+    assert!((world(&sim) - before).abs() < 1e-9, "no hour is lost");
+    let techniques = sim.rules().catalog.techniques.len();
+    let living = sim.people().people.iter().count();
+    assert!(sim.people().trying.all().count() <= (living + 1) * techniques);
+    let gone = rows(&sim, wire::FactSubject::Person, finder.get()).expect("rows");
+    assert!(fact(&gone, "trying.hours").is_none(), "{gone:?}");
 }
 
 #[test]
@@ -344,6 +357,14 @@ fn a_settlement_is_described_by_the_walls_and_machines_that_stand_there() {
         look::installed(&sim, Some(home)).is_empty(),
         "a place with nobody has nothing"
     );
+
+    // The page's row for the place says what its own description does.
+    let sent = read(&sim, |p| {
+        let row = p.places().expect("places").get(0);
+        assert_eq!(row.settlement(), place.get());
+        row.words().map(str::to_owned)
+    });
+    assert_eq!(sent, Some(words));
 
     // The map's building and vehicle rows say the same.
     let bytes = civ_sim::frames::buildings::buildings_response(&sim);

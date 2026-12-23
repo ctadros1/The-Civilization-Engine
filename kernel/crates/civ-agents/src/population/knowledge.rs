@@ -3,6 +3,8 @@
 //! their household's work, each settlement's record, loss with the last who knew, and the god
 //! tool that introduces a technique.
 
+use std::collections::BTreeMap;
+
 use civ_core::{PermanentId, Rng64, SimTime};
 
 use super::{Ctx, Population, cell_of};
@@ -33,6 +35,46 @@ pub const LOST_MADE_REMAIN: f64 = 2.0;
 /// ...and it is still known in another settlement where someone left there has kin or a tie (M5b
 /// slice AR; 07-02 §5.4: no local practitioner, but an accessible one).
 pub const LOST_KNOWN_NEAR: f64 = 4.0;
+
+/// Hours put into trying toward each technique somebody could find: a session of trying's whole,
+/// and the share of routine work that counts as experiment. Kept by person for the living, and as
+/// one sum a technique for those who died or left, so it holds at most as many numbers as there
+/// are living people and one, times the techniques there are to find.
+#[derive(Clone, Debug, Default)]
+pub struct Trying {
+    living: BTreeMap<(PermanentId, u16), f64>,
+    gone: BTreeMap<u16, f64>,
+}
+
+impl Trying {
+    /// `h` more hours of `who`'s toward technique `t`.
+    fn note(&mut self, who: PermanentId, t: u16, h: f64) {
+        *self.living.entry((who, t)).or_default() += h;
+    }
+
+    /// `who` is no longer among the living here: their hours join the sum of those gone.
+    pub(super) fn gone(&mut self, who: PermanentId) {
+        let theirs: Vec<(u16, f64)> = self.of(who).collect();
+        for (t, h) in theirs {
+            self.living.remove(&(who, t));
+            *self.gone.entry(t).or_default() += h;
+        }
+    }
+
+    /// The hours of `who`, while they live here, by technique.
+    pub fn of(&self, who: PermanentId) -> impl Iterator<Item = (u16, f64)> + '_ {
+        self.living
+            .range((who, 0)..=(who, u16::MAX))
+            .map(|((_, t), h)| (*t, *h))
+    }
+
+    /// Everyone's hours by technique, a technique once for each of the living and once for those
+    /// gone.
+    pub fn all(&self) -> impl Iterator<Item = (u16, f64)> + '_ {
+        let living = self.living.iter().map(|((_, t), h)| (*t, *h));
+        living.chain(self.gone.iter().map(|(t, h)| (*t, *h)))
+    }
+}
 
 impl Population {
     /// The technique the work of activity `def` aimed at `target` by a member of `household`
@@ -811,7 +853,7 @@ impl Population {
         }
         let settlement = self.household(p.household).and_then(|x| x.settlement);
         for (t, h) in tried {
-            *self.trying.entry((who, t)).or_default() += h;
+            self.trying.note(who, t, h);
         }
         if let Some(luck) = luck {
             for &t in &turned {

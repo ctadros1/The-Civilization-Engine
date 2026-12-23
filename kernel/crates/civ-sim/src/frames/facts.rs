@@ -65,13 +65,22 @@ fn hours(h: f64) -> String {
     }
 }
 
-/// The hours those of `who` have put into trying, toward what, the most first.
-fn trying_row(sim: &Sim, who: &dyn Fn(PermanentId) -> bool) -> Row {
+/// The hours put into trying, toward what, the most first: those `of` people living, or for `None`
+/// everyone's, the dead and those who left among them.
+fn trying_row(sim: &Sim, of: Option<&[PermanentId]>) -> Row {
     let mut by: Vec<f64> = vec![0.0; sim.rules.catalog.techniques.len()];
-    for ((p, t), h) in &sim.people.trying {
-        if let Some(x) = by.get_mut(usize::from(*t)).filter(|_| who(*p)) {
+    let mut add = |t: u16, h: f64| {
+        if let Some(x) = by.get_mut(usize::from(t)) {
             *x += h;
         }
+    };
+    let trying = &sim.people.trying;
+    match of {
+        Some(people) => people
+            .iter()
+            .flat_map(|p| trying.of(*p))
+            .for_each(|(t, h)| add(t, h)),
+        None => trying.all().for_each(|(t, h)| add(t, h)),
     }
     let total: f64 = by.iter().sum();
     let mut toward: Vec<(usize, f64)> = by
@@ -264,12 +273,17 @@ fn machines_row(list: &[look::Installed]) -> Option<Row> {
 
 /// The rows of person `p`.
 fn person_rows(sim: &Sim, p: PermanentId) -> Vec<Row> {
-    vec![trying_row(sim, &|q| q == p)]
+    // Hours are kept of the living; those of the dead and gone only as the world's.
+    if sim.people.person(p).is_some() {
+        vec![trying_row(sim, Some(&[p]))]
+    } else {
+        Vec::new()
+    }
 }
 
 /// The rows of household `h`.
 fn household_rows(sim: &Sim, h: &Household) -> Vec<Row> {
-    let mut rows = vec![trying_row(sim, &|q| h.members.contains(&q))];
+    let mut rows = vec![trying_row(sim, Some(&h.members))];
     rows.extend(could_find_rows(sim, h));
     rows.extend(machines_row(&look::machines_of(sim, h.id)));
     rows
@@ -277,12 +291,13 @@ fn household_rows(sim: &Sim, h: &Household) -> Vec<Row> {
 
 /// The rows of settlement `s`.
 fn settlement_rows(sim: &Sim, s: PermanentId) -> Vec<Row> {
-    let lives = |q: PermanentId| {
-        sim.people
-            .person(q)
-            .and_then(|p| sim.people.household(p.household))
-            .is_some_and(|h| h.settlement == Some(s))
-    };
+    let lives: Vec<PermanentId> = sim
+        .people
+        .households
+        .iter()
+        .filter(|(_, h)| h.settlement == Some(s))
+        .flat_map(|(_, h)| h.members.iter().copied())
+        .collect();
     vec![
         Row {
             key: "stands".to_owned(),
@@ -290,13 +305,13 @@ fn settlement_rows(sim: &Sim, s: PermanentId) -> Vec<Row> {
             value: look::describe(sim, s),
             ..Row::default()
         },
-        trying_row(sim, &lives),
+        trying_row(sim, Some(&lives)),
     ]
 }
 
 /// The rows of the whole world, for the Progress page.
 pub(super) fn world_rows(sim: &Sim) -> Vec<Row> {
-    vec![trying_row(sim, &|_| true)]
+    vec![trying_row(sim, None)]
 }
 
 /// The rows of `subject` `id`, in the order to show them.

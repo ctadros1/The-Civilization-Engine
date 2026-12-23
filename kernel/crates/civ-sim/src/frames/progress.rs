@@ -53,20 +53,30 @@ pub fn techniques(sim: &Sim) -> Vec<Technique> {
             }
         }
     }
+    // One pass over the record: the first that tells of each technique, the first that does not say
+    // it was brought from another settlement (which is not how the world came by it), and the
+    // latest loss.
+    let mut any: Vec<Option<&KnowledgeEvent>> = vec![None; count];
+    let mut here = any.clone();
+    let mut gone = any.clone();
+    for e in &sim.people.knowledge {
+        let t = usize::from(e.technique);
+        if t >= count {
+            continue;
+        }
+        match e.kind {
+            KnowledgeEventKind::Known(_) => {
+                any[t] = any[t].or(Some(e));
+                if e.elsewhere.is_none() {
+                    here[t] = here[t].or(Some(e));
+                }
+            }
+            KnowledgeEventKind::Lost => gone[t] = Some(e),
+        }
+    }
     let mut out: Vec<Technique> = (0..count)
         .filter_map(|t| {
-            let of = || {
-                sim.people
-                    .knowledge
-                    .iter()
-                    .filter(move |e| usize::from(e.technique) == t)
-            };
-            // One brought from another settlement is not how the world came by it, while the
-            // record there tells of it.
-            let first = of()
-                .find(|e| matches!(e.kind, KnowledgeEventKind::Known(_)) && e.elsewhere.is_none())
-                .or_else(|| of().find(|e| matches!(e.kind, KnowledgeEventKind::Known(_))))
-                .cloned();
+            let first = here[t].or(any[t]).cloned();
             if known_by[t] == 0 && first.is_none() {
                 return None;
             }
@@ -82,11 +92,7 @@ pub fn techniques(sim: &Sim) -> Vec<Technique> {
                 },
                 _ => wire::Origin::Unrecorded,
             };
-            let lost = (known_by[t] == 0).then(|| {
-                of().filter(|e| e.kind == KnowledgeEventKind::Lost)
-                    .last()
-                    .map_or(-1, |e| e.at.minutes())
-            });
+            let lost = (known_by[t] == 0).then(|| gone[t].map_or(-1, |e| e.at.minutes()));
             Some(Technique {
                 technique: t,
                 origin,
@@ -244,9 +250,10 @@ pub fn progress_response(sim: &Sim) -> Vec<u8> {
         .land
         .settlements
         .iter()
-        .map(|s| {
+        .zip(look::describe_all(sim))
+        .map(|(s, text)| {
             let name = fbb.create_string(&s.name);
-            let text = fbb.create_string(&look::describe(sim, s.id));
+            let text = fbb.create_string(&text);
             wire::PlaceRow::create(
                 &mut fbb,
                 &wire::PlaceRowArgs {

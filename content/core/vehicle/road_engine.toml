@@ -5,8 +5,8 @@
 # power over the pull its load needs on the way's roughness and grade, no faster than its top
 # speed; and a trip burns coal by the hours its engine runs. The figures are design priors of the
 # order of a mid-nineteenth-century traction engine (some 8 horsepower, 6 t, a walking pace's
-# limit on public roads), not measurements. Making one needs a technique no work tries toward:
-# only the observer brings it.
+# limit on public roads), not measurements. Making one needs its technique, found by those
+# who know engines and wheels.
 kind = "vehicle"
 id = "core:vehicle/road_engine"
 name = "Road engine"

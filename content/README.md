@@ -523,9 +523,10 @@ an open fire, research 07-05 §3.1) and baking in an oven (slice Q: a domed clay
 the home, 11-13 §1.2). Three are not known at first. **Drying and smoking** (slice N) answers meat
 and fish spoiling and is found from hunting, fishing and trying. **Grinding at a rotary quern**
 (slice N) needs shaping stone and wood, and its E50 of 100,000 hours makes it, in practice, the
-observer's introduction. **Jointed timber framing** (slice O) builds the frame programs; no work
-tries toward it yet, so only the observer can introduce it. Content API 9 added the kind and API
-10 its `[answers]`.
+observer's introduction. **Jointed timber framing** (slice O) builds the frame programs, and is
+found by those building huts. Content API 9 added the kind and API 10 its `[answers]`. Every
+technique founders do not bring must be findable from what they know by work open to them; a content
+test walks the whole graph and names any that is not.
 
 A `try` activity (`behavior = "try"`, slice N) spends spare hours at home trying toward the
 technique whose problem would cost the household the most food, among those the person could
@@ -1844,8 +1845,8 @@ a raising together answering it.
 Content API 201 (M11a, first part; ADR-0036 §2) adds the `[power]` source `shaft`: a fixed tool
 turned by the shaft of a wheel or an engine set beside it, delivering `efficiency` of that shaft's
 work up to `rated_kw`. The first is `good/dynamo` (10 kW at 80 %, design priors), made by
-`recipe/build_dynamo` under `technique/dynamo`, which no work tries toward, so only the observer can
-bring it. Nothing reads a dynamo yet.
+`recipe/build_dynamo` under `technique/dynamo`, found by smiths of iron and copper who know a wheel
+or a gas engine to turn it. A household's dynamo feeds its wires (`[wire]`, below).
 
 Content API 202 (M11a, third part; ADR-0036 §3) adds the land profile's optional `[wire]`: what
 laying a line of current takes and how it carries. `good` (must exist) and `good_kg_m` are the
@@ -1972,7 +1973,7 @@ at the tank. The core's `policy/zealously_zone_a_sewer_to_the_river` answers `so
 `heaps_near` with brick or stone at a tonne a metre, quicklime or cement at 50 kg, 10 hours a metre,
 1 in 500, 1,000 kg a day, 50 years, a free connection, a fifth and a half (design priors). The core
 adds `good/settling_tank` (a fixed tool), `good/sludge` (a material), `technique/settling` (burning
-lime or firing; tried in no work, so only the observer brings it) and `recipe/build_settling_tank`
+lime or firing; found at common work on ways, sewers among them) and `recipe/build_settling_tank`
 (6,000 kg of brick and 300 of quicklime, 1,500 hours) with its activity.
 
 Content API 214 (ADR-0042 §1) adds the people profile's required `[climbing]` table:

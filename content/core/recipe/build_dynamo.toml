@@ -1,7 +1,7 @@
 # Building a dynamo: an iron frame and cores, copper wound about them, a commutator, set on a
 # timber bed beside the shaft that will turn it (M11a, first part; ADR-0036 §2). 600 hours of a
 # smith's work (a design prior, under the engine's 2,000: a smaller machine, more exacting
-# winding). Nobody knows how yet.
+# winding).
 kind = "recipe"
 id = "core:recipe/build_dynamo"
 name = "Build a dynamo"

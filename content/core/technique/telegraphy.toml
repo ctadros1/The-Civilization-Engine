@@ -1,16 +1,20 @@
-# Telegraphy (M11c; ADR-0036 §8; research 07-13 §1.7, §5.6 T01): sending words over a wire as a
-# code of long and short marks, and reading them at the other end. An operator must also write.
-# A far technique of its age: no work tries toward it, so only the observer brings it; what
-# follows from it (offices, wires between them, messages handed in) is people's choice.
+# Telegraphy (M11c; ADR-0036 §8; research 07-13 §1.7, §5.6 T01; 07-09's I23): sending words over a
+# wire as a code of long and short marks, and reading them at the other end. An operator must also
+# write. It wants conductors, an instrument of iron and copper, cells of its own (it waits for no
+# dynamo: 07-13 §1.7) and people who write, so it is found by smiths of both metals who write, with
+# copper and iron at home, at the forge or casting copper. Half of them would need 300,000 qualified
+# hours (an authoring prior: as reading and writing, the least of the industrial finds, for its
+# instrument is small and cheap to try). Learnt in 300 hours beside a knower. Founders do not bring
+# it; what follows from it (offices, wires between them, messages handed in) is people's choice.
 kind = "technique"
 id = "core:technique/telegraphy"
 name = "Telegraphy"
 can = "send words over a wire by a code of marks, and read them at the other end"
 domain = "core:skill/smithing"
-requires = [["core:technique/writing"]]
-tried_in = []
-needs = []
-e50_h = 400000.0                 # unused while no work tries toward it
+requires = [["core:technique/writing", "core:technique/forging", "core:technique/copper_smelting"]]
+tried_in = ["core:activity/forge_bar", "core:activity/cast_copper_axe"]
+needs = ["core:good/copper", "core:good/iron"]
+e50_h = 300000.0                 # an authoring prior
 learn_h = 300.0
 upbringing = true
 

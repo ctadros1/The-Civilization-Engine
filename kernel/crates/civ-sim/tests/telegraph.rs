@@ -985,6 +985,23 @@ fn an_office_to_be_short_of_copper_looks_for_it_and_finds_an_outcrop_nobody_pass
     assert!(!found(false), "nobody passed near it without looking");
 }
 
+/// Gives `household` its first home, where and as it would lay it out now, built whole: begun, then
+/// put up finished in its place.
+fn settle_in_first_home(sim: &mut Sim, household: PermanentId) -> PermanentId {
+    let spec = sim
+        .with_ctx_for_tests(|pop, ctx| {
+            let id = pop.begin_home_for_tests(ctx, household)?;
+            let begun = ctx.land.buildings.iter().find(|b| b.id == id)?.clone();
+            ctx.land.buildings.retain(|b| b.id != id);
+            ctx.land.plots.retain(|p| p.id != begun.plot);
+            ctx.land.earthworks.retain(|w| w.plot != Some(begun.plot));
+            Some(begun.spec)
+        })
+        .expect("a first home");
+    sim.place_building_for_tests(household, spec, civ_grammar::Stage::ALL.len() as u8)
+        .expect("placed")
+}
+
 /// A household that wants an instrument and holds what it is made of builds it (M11d, fourth
 /// part): until the recipe had a work that made it, an instrument wanted was never built. It lives
 /// in a finished home, the first it would have built, so the making does not wait on that home's
@@ -1014,21 +1031,7 @@ fn an_office_to_be_builds_its_instrument(mut sim: Sim) {
     for (g, kg) in [(copper, 20.0), (timber, 10.0), (iron, 16.0)] {
         set(&mut sim, a, g, kg);
     }
-    // Its first home, where and as it would lay it out now, built whole: begun, then put up
-    // finished in its place.
-    let spec = sim
-        .with_ctx_for_tests(|pop, ctx| {
-            let id = pop.begin_home_for_tests(ctx, a)?;
-            let begun = ctx.land.buildings.iter().find(|b| b.id == id)?.clone();
-            ctx.land.buildings.retain(|b| b.id != id);
-            ctx.land.plots.retain(|p| p.id != begun.plot);
-            ctx.land.earthworks.retain(|w| w.plot != Some(begun.plot));
-            Some(begun.spec)
-        })
-        .expect("a first home");
-    let home = sim
-        .place_building_for_tests(a, spec, civ_grammar::Stage::ALL.len() as u8)
-        .expect("placed");
+    let home = settle_in_first_home(&mut sim, a);
     // What the scene stands on: a finished home of its own and nothing of its under way, an
     // instrument wanted, and what the recipe asks of each good held.
     let catalog = sim.rules().catalog.clone();
@@ -1150,6 +1153,93 @@ fn a_household_with_bloom_and_charcoal_enough_for_a_long_day_forges_its_bar() {
         left <= 5.0,
         "it forged bar from its bloom: {left:.1} kg of 10 left"
     );
+}
+
+/// Telegraphy's way on from a find: a smith of iron and copper who writes finds it over a day at
+/// the forge. Nobody elsewhere knows it, so their household wants no instrument: there is nobody
+/// to send to. Once someone of another settlement knows it too, the household, living on, builds
+/// one of what it holds and is an office. Only the odds and the build's hours are shortened, and
+/// its people are practised smiths.
+#[test]
+fn a_smith_who_finds_the_telegraph_opens_an_office_once_another_settlement_knows_it() {
+    let mut sim = world();
+    let [(a, _, _), (b, _, _)] = pair(&sim);
+    let t = sim
+        .rules()
+        .catalog
+        .technique_index("core:technique/telegraphy")
+        .expect("telegraphy");
+    let catalog = &mut sim.rules_mut_for_tests().expect("rules").catalog;
+    catalog.techniques[t].e50_h = 0.01;
+    let build = catalog
+        .recipes
+        .iter()
+        .position(|r| r.id == "core:recipe/build_telegraph_instrument")
+        .expect("the recipe");
+    catalog.recipes[build].unit_h = 10.0;
+    let smithing = catalog
+        .skills
+        .iter()
+        .position(|k| k.id == "core:skill/smithing")
+        .expect("smithing");
+    for id in ["writing", "forging", "copper_smelting"] {
+        teach(&mut sim, a, &format!("core:technique/{id}"));
+    }
+    let [instrument, copper, iron, timber] = ["telegraph_instrument", "copper", "iron", "timber"]
+        .map(|id| good(&sim, &format!("core:good/{id}")));
+    for g in [copper, iron, timber] {
+        set(&mut sim, a, g, 60.0);
+    }
+    settle_in_first_home(&mut sim, a);
+    let found = |sim: &Sim| {
+        let pop = sim.people();
+        let members = &pop.household(a).expect("household").members;
+        members.iter().any(|&m| {
+            pop.person(m)
+                .and_then(|p| p.know(t))
+                .is_some_and(|k| k.known && k.source == civ_agents::person::KnowSource::Found)
+        })
+    };
+    let forge = sim
+        .rules()
+        .catalog
+        .activities
+        .iter()
+        .position(|x| x.id == "core:activity/forge_bar")
+        .expect("forging bar");
+    let now = sim.now();
+    let members = sim
+        .people()
+        .household(a)
+        .expect("household")
+        .members
+        .clone();
+    for (_, p) in sim.people_mut_for_tests().people.iter_mut() {
+        if members.contains(&p.id) {
+            p.set_skill(smithing, 1.0);
+        }
+    }
+    for who in members {
+        sim.with_ctx_for_tests(|pop, ctx| pop.discover_for_tests(ctx, who, forge, 8.0, now));
+    }
+    assert!(found(&sim), "forging bar finds the telegraph");
+    let keep =
+        |sim: &mut Sim| sim.with_ctx_for_tests(|pop, ctx| pop.keep_for_tests(ctx, a)[instrument]);
+    assert!(keep(&mut sim) < 1.0, "nobody elsewhere to send to yet");
+    teach(&mut sim, b, "core:technique/telegraphy");
+    assert!(keep(&mut sim) >= 1.0, "now it wants an instrument");
+    let kept = |sim: &mut Sim| {
+        sim.with_ctx_for_tests(|pop, ctx| pop.telegraph_office(ctx, a))
+            .is_some()
+    };
+    for _ in 0..60 {
+        sim.advance_minutes(24 * 60).expect("advances");
+        if kept(&mut sim) {
+            break;
+        }
+    }
+    let made = sim.people().household(a).expect("household").stores[instrument];
+    assert!(kept(&mut sim), "an office: {made} of an instrument");
 }
 
 /// Wood toward a tool's charcoal (M11d, sixth part): a household that wants an instrument, holds

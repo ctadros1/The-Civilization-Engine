@@ -1,15 +1,27 @@
 # The road engine (M11b, second part; ADR-0036 §7): an engine on wheels that pulls its own load
-# along the ways. A far technique of its age: no work tries toward it, so only the observer brings
-# it into a world; what follows from it is people's choice.
+# along the ways (research 07-13 §5.3 C06: a wheeled chassis and a compact engine or a suitable
+# steam drive). It is found by those who know an engine and the wheel on its axle, or the engine on
+# rails and the wheel, with coal and iron at home: digging coal, where engines are set and loads
+# hauled, as the locomotive is; building an engine; or making a cart. Half of them would need
+# 600,000 qualified hours (an authoring prior: as the locomotive, the same engine set on wheels).
+# Learnt in 400 hours beside a knower. Founders do not bring it; what follows from it is people's
+# choice.
 kind = "technique"
 id = "core:technique/road_engine"
 name = "The road engine"
 can = "build an engine on wheels that hauls a load along the ways by burning coal"
 domain = "core:skill/smithing"
-requires = [["core:technique/forging"]]
-tried_in = []
-needs = []
-e50_h = 400000.0                 # unused while no work tries toward it
+requires = [
+  ["core:technique/forging", "core:technique/atmospheric_engine", "core:technique/wheel_and_axle"],
+  ["core:technique/locomotive", "core:technique/wheel_and_axle"],
+]
+tried_in = [
+  "core:activity/dig_coal",
+  "core:activity/build_atmospheric_engine",
+  "core:activity/work_with_wood_on_handcart",
+]
+needs = ["core:good/coal", "core:good/iron"]
+e50_h = 600000.0                 # an authoring prior
 learn_h = 400.0
 upbringing = true
 

@@ -518,7 +518,7 @@ fn a_wheel_says_the_power_it_delivers_and_a_recipe_the_power_it_takes() {
 #[test]
 fn a_dynamo_is_driven_by_a_shaft() {
     // M11a, first part (content API 201; ADR-0036 §2): `shaft` is a power source, and the core's
-    // dynamo is a fixed tool turned by one, under a technique nobody finds.
+    // dynamo is a fixed tool turned by one, under a technique people at work in iron can find.
     let dynamo = format!(
         "{}\n[power]\nsource = \"shaft\"\nrated_kw = 10.0\nefficiency = 0.8\n",
         real("good/kiln.toml")
@@ -542,7 +542,15 @@ fn a_dynamo_is_driven_by_a_shaft() {
     let t = catalog
         .technique_index("core:technique/dynamo")
         .expect("the technique");
-    assert!(catalog.techniques[t].tried_in.is_empty(), "nobody finds it");
+    let forging = catalog
+        .activities
+        .iter()
+        .position(|a| a.id == "core:activity/forge_bar")
+        .expect("forging bar");
+    assert!(
+        catalog.techniques[t].tried_in.contains(&forging),
+        "a smith at the forge can find it"
+    );
 }
 
 #[test]
@@ -4922,4 +4930,180 @@ fn a_culture_shifts_founders_priors_and_the_validator_keeps_groups_overlapping()
         "{:?}",
         report.diagnostics
     );
+}
+
+/// Techniques of `catalog` that are neither one of the founders' crafts (`founders`) nor findable
+/// by people who begin with those crafts alone, by id. A technique is findable where, of what can
+/// already be known: one of its routes (`requires`) is wholly known; some work it is tried in is
+/// done (one that asks no technique, or a known one; and a recipe's with its inputs and tools to
+/// be had, at no fixed tool that nobody wants, `per_worker` 0); and each good it needs at home is
+/// to be had, gathered, dug or grown (made by no recipe) or made by such a recipe. It says a route
+/// is open, not that anyone would want the goods it is tried at before they know it.
+fn beyond_finding(catalog: &civ_agents::params::Catalog, founders: &[usize]) -> Vec<String> {
+    let mut known = vec![false; catalog.techniques.len()];
+    for &t in founders {
+        known[t] = true;
+    }
+    let mut had: Vec<bool> = (0..catalog.goods.len())
+        .map(|g| {
+            !catalog
+                .recipes
+                .iter()
+                .any(|r| r.outputs.iter().any(|&(o, _)| o == g))
+        })
+        .collect();
+    let unwanted_tool = |g: usize| {
+        catalog.goods[g]
+            .tool
+            .as_ref()
+            .is_some_and(|t| t.fixed && t.per_worker <= 0.0)
+    };
+    loop {
+        let before = (known.clone(), had.clone());
+        let worked: Vec<bool> = catalog
+            .recipes
+            .iter()
+            .map(|r| {
+                r.technique.is_none_or(|t| known[t])
+                    && r.inputs
+                        .iter()
+                        .chain(&r.session_inputs)
+                        .all(|&(g, _)| had[g])
+                    && r.tools.iter().all(|&g| had[g] && !unwanted_tool(g))
+            })
+            .collect();
+        for (r, _) in catalog.recipes.iter().zip(&worked).filter(|(_, w)| **w) {
+            for &(g, _) in &r.outputs {
+                had[g] = true;
+            }
+        }
+        let done = |a: usize, known: &[bool]| {
+            let a = &catalog.activities[a];
+            a.technique.is_none_or(|t| known[t]) && a.recipe.is_none_or(|r| worked[r])
+        };
+        for (t, d) in catalog.techniques.iter().enumerate() {
+            let route =
+                d.requires.is_empty() || d.requires.iter().any(|r| r.iter().all(|&u| known[u]));
+            if route
+                && d.tried_in.iter().any(|&a| done(a, &known))
+                && d.needs.iter().chain(&d.needs_known).all(|&g| had[g])
+            {
+                known[t] = true;
+            }
+        }
+        if before == (known.clone(), had.clone()) {
+            break;
+        }
+    }
+    catalog
+        .techniques
+        .iter()
+        .zip(&known)
+        .filter(|(_, k)| !**k)
+        .map(|(d, _)| d.id.clone())
+        .collect()
+}
+
+/// Techniques people cannot find, on purpose, each with why. None now: anything added here must
+/// say why only the observer should bring it, for it and all that stands on it is then closed to
+/// a world left to itself.
+const ONLY_THE_OBSERVER_BRINGS: [(&str, &str); 0] = [];
+
+#[test]
+fn every_technique_is_a_founders_craft_or_can_be_found_from_them() {
+    let c = load(&repo_content()).registry.expect("the core loads");
+    let founders: Vec<usize> = c
+        .people
+        .params
+        .knowledge
+        .founders
+        .iter()
+        .filter(|(_, share)| *share > 0.0)
+        .map(|&(t, _)| t)
+        .collect();
+    let exempt: Vec<&str> = ONLY_THE_OBSERVER_BRINGS.iter().map(|e| e.0).collect();
+    let cut: Vec<String> = beyond_finding(&c.catalog, &founders)
+        .into_iter()
+        .filter(|id| !exempt.contains(&id.as_str()))
+        .collect();
+    assert!(
+        cut.is_empty(),
+        "neither a founders' craft nor findable from them by work people do: {}",
+        cut.join(", ")
+    );
+
+    // The walk names what a cut closes, and all that stands on it alone.
+    let at = |id: &str| c.catalog.technique_index(id).expect(id);
+    let mut broken = c.catalog.clone();
+    broken.techniques[at("core:technique/telegraphy")]
+        .tried_in
+        .clear();
+    assert_eq!(
+        beyond_finding(&broken, &founders),
+        ["core:technique/telegraphy"]
+    );
+    let mut broken = c.catalog.clone();
+    broken.techniques[at("core:technique/atmospheric_engine")]
+        .tried_in
+        .clear();
+    let closed = beyond_finding(&broken, &founders);
+    for id in [
+        "atmospheric_engine",
+        "gas_engine",
+        "road_engine",
+        "locomotive",
+    ] {
+        assert!(
+            closed.contains(&format!("core:technique/{id}")),
+            "{id} stands on the engine: {closed:?}"
+        );
+    }
+    assert!(
+        !closed.contains(&"core:technique/dynamo".to_owned()),
+        "a wheel turns a dynamo without an engine: {closed:?}"
+    );
+}
+
+/// The electric and motor age is found by work, from what practice led to each (research 07-13
+/// §5.2, §5.3, §5.6; the M11 briefs): every route of each technique asks what it is built on, and
+/// its median find lies among the industrial ones'.
+#[test]
+fn the_dynamo_the_engines_and_the_telegraph_stand_on_the_crafts_that_led_to_them() {
+    let c = load(&repo_content())
+        .registry
+        .expect("the core loads")
+        .catalog;
+    let id = |t: usize| {
+        c.techniques[t]
+            .id
+            .strip_prefix("core:technique/")
+            .expect("core")
+            .to_owned()
+    };
+    for (name, asks) in [
+        ("dynamo", vec!["forging", "copper_smelting"]),
+        (
+            "gas_engine",
+            vec!["forging", "gas_making", "atmospheric_engine"],
+        ),
+        ("road_engine", vec!["wheel_and_axle"]),
+        ("telegraphy", vec!["writing", "forging", "copper_smelting"]),
+    ] {
+        let t = &c.techniques[c
+            .technique_index(&format!("core:technique/{name}"))
+            .expect(name)];
+        assert!(!t.requires.is_empty(), "{name}");
+        for route in &t.requires {
+            let route: Vec<String> = route.iter().map(|&u| id(u)).collect();
+            for a in &asks {
+                assert!(route.iter().any(|r| r == a), "{name} by {route:?}");
+            }
+        }
+        assert!(
+            (300_000.0..=600_000.0).contains(&t.e50_h),
+            "{name}: {} h",
+            t.e50_h
+        );
+        assert!(!t.needs.is_empty(), "{name} takes goods to try at");
+    }
 }

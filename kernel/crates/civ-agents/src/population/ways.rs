@@ -7,11 +7,13 @@
 use std::cell::{OnceCell, RefCell};
 use std::collections::BTreeMap;
 
+use civ_core::PermanentId;
+
 use super::drive::{crew_of, power_kw_of};
 use super::market::MATERIAL_DEPTH;
 use super::{Ctx, Person, Population};
 use crate::make::{self, Weigh};
-use crate::params::{RecipeDef, interpolate};
+use crate::params::{Behavior, RecipeDef, interpolate};
 use crate::person::Household;
 use crate::{decide, value};
 
@@ -163,6 +165,98 @@ impl<'a, 'c> Ways<'a, 'c> {
         free: usize,
     ) -> Option<f64> {
         self.hours_at(r, g, amount, MATERIAL_DEPTH, Some(free))
+    }
+}
+
+/// Someone at home who would make something now, and what they have to make it with.
+pub(super) struct Hands<'a> {
+    pub person: &'a Person,
+    pub age: f64,
+    /// Their work done an hour, against a grown adult's.
+    pub capacity: f64,
+    pub dark: bool,
+    /// The tools nobody else of the household is at work with.
+    pub free_tools: &'a [f64],
+    /// The workshop they would make it at.
+    pub shop: Option<PermanentId>,
+    /// What they could put into a recipe of each good.
+    pub have: &'a dyn Fn(usize) -> f64,
+}
+
+impl Ways<'_, '_> {
+    /// Whether making `made` of good `g` by recipe `ri` costs the household more hours a unit than
+    /// another recipe of it that `hands` could work here and now, toward the `wanted` of it.
+    pub(super) fn beaten(
+        &self,
+        lookup: &make::Lookup<'_>,
+        ri: usize,
+        g: usize,
+        (made, wanted): (f64, f64),
+        hands: &Hands<'_>,
+    ) -> bool {
+        let makers = lookup.makers(g);
+        if makers.len() < 2 {
+            return false;
+        }
+        let mine = OnceCell::new();
+        makers.iter().filter(|&&o| o != ri).any(|&o| {
+            let could = self.could_make(o, g, wanted, hands);
+            could > 1e-6
+                && self.hours(o, g, could).is_some_and(|h| {
+                    mine.get_or_init(|| self.hours(ri, g, made))
+                        .is_some_and(|m: f64| h < m * (1.0 - 1e-9))
+                })
+        })
+    }
+
+    /// How much of good `g`, up to `wanted`, `hands` could make by recipe `ri` in a session begun
+    /// now at home (or at their workshop): 0 where anything it takes is not at hand.
+    fn could_make(&self, ri: usize, g: usize, wanted: f64, hands: &Hands<'_>) -> f64 {
+        let (catalog, p) = (self.ctx.catalog, hands.person);
+        let goods = &catalog.goods;
+        let r = &catalog.recipes[ri];
+        let Some(a) = catalog
+            .activities
+            .iter()
+            .find(|a| a.recipe == Some(ri) && a.behavior == Behavior::Make)
+        else {
+            return 0.0;
+        };
+        let holder = hands.shop.unwrap_or(self.hh.id);
+        let at_shop = |t: usize| {
+            hands
+                .shop
+                .is_some_and(|f| self.pop.station_for(goods, f, t) >= decide::MIN_TOOL)
+        };
+        let free = |t: usize| hands.free_tools.get(t).copied().unwrap_or(0.0) >= decide::MIN_TOOL;
+        if hands.age < a.min_age_years
+            || hands.age > a.max_age_years
+            || (a.daylight_only && hands.dark)
+            || r.technique.is_some_and(|t| !p.knows(t))
+            || (hands.shop.is_none() && crew_of(goods, r) > 1)
+            || (r.kwh_per_unit > 0.0 && power_kw_of(self.ctx, holder) <= 0.0)
+            || self.hh.batches.iter().any(|b| b.recipe == ri)
+            || r.tools.iter().any(|&t| !free(t) && !at_shop(t))
+        {
+            return 0.0;
+        }
+        let per = r
+            .outputs
+            .iter()
+            .find(|&&(o, _)| o == g)
+            .map_or(0.0, |&(_, a)| a);
+        let speed = r
+            .skill
+            .and_then(|k| Some(interpolate(&catalog.skills.get(k)?.speed, p.skill(k))))
+            .unwrap_or(1.0)
+            * hands.capacity
+            * a.rate;
+        let made = make::units_from_inputs(r, hands.have).min(make::units_in(
+            r,
+            f64::from(a.max_minutes),
+            speed,
+        )) * per;
+        if made.is_nan() { 0.0 } else { made.min(wanted) }
     }
 }
 

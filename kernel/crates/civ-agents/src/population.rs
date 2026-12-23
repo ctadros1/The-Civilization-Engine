@@ -6675,6 +6675,7 @@ impl Population {
         // A hearth tool weighed toward the household's need, as units with the hearth's keep and
         // with all it holds (the cooking-fuel brief's §3.6 (a) count): for the record only.
         let oven_weighed: std::cell::Cell<Option<(f64, f64)>> = std::cell::Cell::new(None);
+        let weigh = ways::Ways::new(self, ctx, &hh, &stores, &costs);
         let best_make = |def: usize,
                          _blocked: &[usize]|
          -> Result<MakeOption, (Reason, Option<usize>)> {
@@ -7006,6 +7007,29 @@ impl Population {
                 },
                 tool => tool,
             };
+            // Another way of making the same that they could work here and now, and that costs the
+            // household fewer hours a unit, is the one offered. A tool the household needs has its
+            // way already.
+            let settled = out_good.tool.is_some() && matches!(worth, MakeWorth::Tool { .. });
+            if let (false, Some(p), Some(ri)) = (settled, person, a.recipe) {
+                let per = r
+                    .outputs
+                    .iter()
+                    .find(|&&(g, _)| g == out)
+                    .map_or(0.0, |&(_, amount)| amount);
+                let hands = ways::Hands {
+                    person: p,
+                    age: facts.age,
+                    capacity,
+                    dark,
+                    free_tools: &free_tools,
+                    shop,
+                    have: &have,
+                };
+                if weigh.beaten(&lookup, ri, out, (units * per, wanted * per), &hands) {
+                    return Err((Reason::BetterWay, None));
+                }
+            }
             let firm = match worth {
                 MakeWorth::Sale { .. } => self.workshop_of(hh_id, out),
                 _ => None,

@@ -6,6 +6,7 @@
 use std::path::Path;
 use std::sync::OnceLock;
 
+use civ_agents::person::Flow;
 use civ_content::ContentRegistry;
 use civ_core::PermanentId;
 use civ_sim::{NewWorld, Sim};
@@ -198,6 +199,27 @@ fn one_who_knows_smelting_smelts_ore_and_casts_a_copper_axe() {
     );
     assert!(x.stores[ore] < 25.0, "ore was smelted");
     assert!(x.stores[axe] < 1e-9, "no stone axe was made instead");
+    // What the smelt did not draw lies beside it as slag (ADR-0038 §2; research 07-05 §1.1): 17.8
+    // kg a kilogram of copper made, the ore's earth and the copper not recovered, in the
+    // smelter's store; nothing else it did made slag.
+    let slag = good(&sim, "core:good/slag");
+    let made = x.flows.get(Flow::Made, copper);
+    assert!(made > 0.0, "copper was made");
+    assert!(
+        (x.flows.get(Flow::Used, ore) - 20.0 * made).abs() < 1e-9,
+        "{} kg of ore for {made} kg of copper",
+        x.flows.get(Flow::Used, ore)
+    );
+    assert!(
+        (x.flows.get(Flow::Made, slag) - 17.8 * made).abs() < 1e-9,
+        "{} kg of slag for {made} kg of copper",
+        x.flows.get(Flow::Made, slag)
+    );
+    assert!(
+        x.stores[slag] >= 17.8 * made - 1e-9,
+        "{} kg of slag held",
+        x.stores[slag]
+    );
 }
 
 #[test]

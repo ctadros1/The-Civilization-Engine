@@ -163,19 +163,25 @@ rules hold until the owner, in their own words, says stop:
 1. **Only the owner stops the loop.** An agent never writes a stop condition of its own into a
    check-in, loop or schedule, and never disables, deletes or lets lapse the scheduled check-in.
    "Everything I can build is done" is not a stop condition.
-2. **The backlog never runs dry.** When the named work is done, take the next item, in order, from:
+2. **Breadth first (the owner, 2026-12-23).** Build the whole simulation in less detail, from
+   farming through industrial and modern life and beyond it by people's own inventions, before
+   adding detail to any part of it. A slice is coarse but works and is tested. Detail found on the
+   way goes on the deepen-later list of `docs/briefs/breadth-first.md`, not into the slice. Faults
+   (crashes, lost data, broken saves, red chains) still come first. Rule 3's sources are taken up
+   again when the coarse arc works end to end.
+3. **The backlog never runs dry.** When the named work is done, take the next item, in order, from:
    the "Not yet" lines of plan §7's entries; the "Deferred", "Alternatives" and "Revisit when"
    sections of the ADRs; plan §8's open questions; the open questions a demo's record leaves. When
    those are exhausted, run improvement passes: speed against the plan's budgets, test coverage,
    gaps in the research index, the observer's empty and error states. Design each item briefly
    against its research, build it in slices, keep it green on the homelab chain, record it.
-3. **Blocked is skipped, not stopped.** Work that needs the owner's hardware, or a decision the
+4. **Blocked is skipped, not stopped.** Work that needs the owner's hardware, or a decision the
    standing authority does not cover (Unreal on the owner's PC, credentials, spending money,
    anything outward-facing or destructive), is logged once in plan §9 as the owner's and passed
    over; the next item is taken.
-4. **"I think I'm done" is a report, not an ending.** Send the owner a short status and keep the
+5. **"I think I'm done" is a report, not an ending.** Send the owner a short status and keep the
    loop running.
-5. **Narrowing is not finishing.** Scope narrowed or deferred under the standing authority goes
+6. **Narrowing is not finishing.** Scope narrowed or deferred under the standing authority goes
    on the backlog; a milestone is not called complete while its own deferrals are unbuilt without
    saying so.
 

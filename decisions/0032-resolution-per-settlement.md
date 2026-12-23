@@ -376,3 +376,21 @@ side lives three runs a fixture"). Amends §5's runs:
   Detailed runs, within the aggregate's tolerance, as Gate B's mean of its Accelerated runs is. The
   tolerances are unchanged and are not widened; the calibrated column is still the Detailed runs'
   alone.
+
+## Amendment (2026-12-23, the owner's decision of 2026-12-23): a finished field block goes on to the next field
+
+Adopted by the owner (2026-12-23) on the condition that Gate C, run again on that day's code, came
+out no worse, and it did: the base fails on the coast's leisure alone (−3.1 % against 3 %), and
+with the rule every row is within its tolerance on both fixtures (plan §9, "The household day's
+field block goes on to the next field: adopted"). §2's sentence "A block whose precondition no
+longer holds when applied (…) yields nothing and its minutes go to the household's next block,
+else to rest" gains:
+
+> A field block whose field's task is done (by an earlier repetition or member) first weighs again,
+> as a Detailed member who finishes a field decides again, and lives its other repetitions at the
+> same task on the household's next field that needs it; only with none do its minutes go to the
+> next block, else to rest.
+
+- **Unchanged:** Detailed worlds, saves, Gate C's tolerances, and what a household reckons its next
+  harvest by (`farm::days_to_harvest`) and borrows on, which the owner chose to leave alone.
+- §5 still governs the default: this amendment turns household resolution on nowhere.

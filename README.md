@@ -97,6 +97,22 @@ Install the pinned Rust toolchain and Node.js 22, then launch from the repositor
 
 On Windows, run `tools\run.ps1` in PowerShell. The observer opens at <http://127.0.0.1:7420/>. See [AGENTS.md](AGENTS.md) for development commands and change requirements.
 
+### How far a world gets
+
+`civ-host arc` makes a world, lives it, and prints one row every few years: how many people and settlements there are, what they know, found and lost, what they make, burn, earn and buy, and what a simulated year costs to run. It only reads, judges nothing and names no era.
+
+```sh
+cd kernel && cargo run --release -p civ-host -- arc --groups 8 --size 2048 --years 50 --every 10
+```
+
+`--start <id>` gives the founders a start's techniques, `--detailed` lives by the minute instead of by household as a skip does (far slower), `--load <save>` lives on from a save, and `--json` prints one JSON object a line, the header first. The header gives the seed, the content's fingerprint and the identity to live the world again with `--identity`.
+
+A figure the kernel keeps no count of is printed `-` (`null` in JSON), never estimated:
+
+- the households fed mostly by pay or purchase: food is counted by how it changed hands over the whole world, not by household;
+- the work done by falling water and by current: only the fuel burned is counted, as heat;
+- in the first row, everything that is counted over time. Those counters are not saved, so after `--load` too they cover only the years lived since.
+
 ## Documentation
 
 - [Project plan and milestone status](PROJECT_PLAN.md)

@@ -26,6 +26,10 @@ pub struct RunOptions {
     pub size: u32,
     /// Founding band size (0: the content's default).
     pub band: u32,
+    /// Neighbouring founding groups' sizes (0: the content's default), and whether the groups know
+    /// where the others camped. `run` founds one band and leaves these empty; `arc` fills them.
+    pub neighbours: Vec<u32>,
+    pub neighbours_known: bool,
     /// Years to live.
     pub years: u32,
     /// The property regime, or the content's default.
@@ -184,7 +188,7 @@ fn check_save_at(options: &RunOptions, lived: u32) -> anyhow::Result<()> {
 
 /// Makes the world `options` asks for, prints its identity, and sends the families and
 /// introduces the techniques asked.
-fn make(
+pub(crate) fn make(
     content: &ContentRegistry,
     options: &RunOptions,
     out: &mut dyn Write,
@@ -199,8 +203,8 @@ fn make(
         preset_id: preset.clone(),
         size_cells: options.size,
         band_size: options.band,
-        neighbours: Vec::new(),
-        neighbours_known: false,
+        neighbours: options.neighbours.clone(),
+        neighbours_known: options.neighbours_known,
         start_id: options.start.clone().unwrap_or_default(),
         cultures: options.cultures.clone(),
         regime_id: options.regime.clone().unwrap_or_default(),

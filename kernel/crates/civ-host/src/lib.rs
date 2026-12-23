@@ -6,11 +6,12 @@
 //! - [`protocol`]: requests and the host's payloads.
 //! - [`session`]: the saves directory, the session marker and crash recovery.
 //! - [`deliberator`]: rules, recorded answers or a model's, for notables' moves (ADR-0039 §3).
-//! - [`commands`], [`smoke`], [`economy`], [`report`], [`weather`] and [`paths`]: the command
-//!   line.
+//! - [`commands`], [`smoke`], [`economy`], [`report`], [`arc`], [`weather`] and [`paths`]: the
+//!   command line.
 
 #![forbid(unsafe_code)]
 
+pub mod arc;
 pub mod commands;
 pub mod consistency;
 pub mod crossings;

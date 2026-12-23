@@ -116,7 +116,8 @@ has them. The chronicle's **Finds, lessons and losses** keeps the entries about 
 A person, a household (in the inspector and on its building's page), a workshop and a settlement
 show the rows of facts `GetFacts` gives, whatever they are: a key, a label, a value, a unit and
 why. A new fact is a row added in `civ-sim/src/frames/facts.rs`, with no wire or web change. The
-hours put into trying are counted from when the world was opened; they are not saved.
+hours put into trying are counted from when the world was opened; they are not saved. The
+machines on a building's page are read again at least once a simulated day.
 
 On the map a sound roof is coloured by the walls under it, darker the taller the building; a
 diamond marks a works machine (a wheel, an engine, a furnace); a road engine is drawn as an

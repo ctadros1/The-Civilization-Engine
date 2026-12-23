@@ -830,7 +830,7 @@ core adds copper: `core:good/copper_ore` (picked from upland surface patches, re
 (serving for `core:good/axe`, 600 hours), the technique `core:technique/copper_smelting`
 (practised as pottery) (found by those who fire kilns with ore and fuel at home;
 founders do not bring it), the recipes `smelt_copper` (20 kg of ore and 40 kg of firewood a
-kilogram) and `cast_copper_axe`, and the activities `gather_ore`, `dig_ore`, `smelt_copper` and
+kilogram; 17.8 kg of slag a kilogram since 2026-12-23) and `cast_copper_axe`, and the activities `gather_ore`, `dig_ore`, `smelt_copper` and
 `cast_copper_axe`.
 
 Content API 123 (M7d slice CC, ADR-0027 §4) brings lending from the store. A policy may `does =
@@ -1885,7 +1885,10 @@ coke 0.10 (design priors), and adds the residues `good/ash`, `good/slag`, `good/
 0.13 kg of liquor a kilogram of coal besides its gas and coke (12-10 §5.7); the bloomery leaves
 6 kg of slag a kilogram of bloom, the blast furnace 0.6 a kilogram of pig on charcoal or coke, the
 finery 0.35 a kilogram of bar and the converter 0.15 a kilogram of steel (design priors; 12-10 §5.7
-for the furnace). Nobody wants a residue unless a recipe takes one.
+for the furnace). Forging bar leaves 0.25 kg of slag a kilogram from a bloom and 0.1 from scrap
+(2026-12-06), and `recipe/smelt_copper` 17.8 kg a kilogram of copper (2026-12-23): its ore's earth
+and the 0.6 kg of copper it does not draw, the carbonates' 1.2 kg gone to the air (a design prior
+from the recipe's 8 % ore and 60 % recovery). Nobody wants a residue unless a recipe takes one.
 
 Content API 210 (M11f, second part; ADR-0038 §3) adds the policy kind `refuse_to_tip` and the issue
 `heaps_near`. A `refuse_to_tip` template needs a `[tip]` table, which no other kind may have:

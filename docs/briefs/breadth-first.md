@@ -223,7 +223,7 @@ walk that checks it), `claude/ferry-ask`, `claude/hday-retarget-1223`, `claude/b
 | E | **B22** Arms and protection by content | S | B25 | No spears in a motor age |
 | E | **B23** Vehicles chosen by worth; ships and flight | M | B12, B25 | Lorries and aircraft get made and used |
 | E | **B16** Designs found in this world | L | B06, B08, B20 | A world's own engines, tools and strains |
-| E | **B10** Equipped starts | M | B21, B25 | A labelled scenario; merge held for the owner |
+| E | **B10** Equipped starts | M | B21, B25 | Labelled scenarios, approved by the owner on 2026-12-23 |
 | F | **B14** Paid research; ways that get better | L | B11, B19 | Researchers, and known ways improving |
 | F | **B24** Shares, public works and services | L | B11, B13 | Companies, clinic, police, fire crew, post |
 | G | **B15** Electronics and beyond | L | B12, B13, B14, B23 | Computers, robots, nuclear, fusion, orbit |

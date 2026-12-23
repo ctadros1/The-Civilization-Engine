@@ -1410,6 +1410,75 @@ fn a_concrete_frame_shaken_or_in_a_gale_at_a_week_old_is_weaker_than_at_a_year()
     }
 }
 
+/// Research 11-15 §5 (ACI 209R-92's age of loading): the six-storey concrete hall's floors,
+/// loaded at a week, creep further under the goods they carry for years than at a year, beyond
+/// what their younger stiffness alone gives; the people passing over them only as that stiffness
+/// lets them; and from 28 days on as at a year.
+#[test]
+fn a_concrete_halls_floors_loaded_a_week_old_creep_further_under_goods_carried_for_years() {
+    use civ_agents::structure::{CAST_CREEP_POWER, CAST_FULL_DAYS, Loads, group_timber, margin};
+    use civ_grammar::GroupKind;
+    let sim = world(2);
+    let catalog = &sim.rules().catalog;
+    let concrete = catalog.goods[good(&sim, "concrete")]
+        .timber
+        .expect("concrete's");
+    let curve = concrete.cast.expect("concrete cures");
+    let day = |d: i64| civ_core::SimTime::from_minutes(d * civ_core::time::MINUTES_PER_DAY);
+    let (hall, spec) = six_storey_hall(&sim);
+    let e = civ_grammar::expand(&spec, &hall.rules).expect("it expands");
+    let floors: Vec<civ_grammar::Group> = e
+        .groups
+        .iter()
+        .filter(|g| g.kind == GroupKind::FloorJoists)
+        .copied()
+        .collect();
+    assert!(!floors.is_empty(), "six storeys have floors");
+    // Each floor's sag under `loads`, its members cast on day 0 and read on day `age`.
+    let sag = |g: &civ_grammar::Group, loads: &Loads, age: i64| {
+        let t = group_timber(&catalog.goods, &hall, g)
+            .expect("concrete")
+            .at_age(day(0), day(age));
+        margin(g, &sound(g.id, day(0)), &e, loads, &t).sag
+    };
+    let bare = Loads::default();
+    let goods = Loads {
+        upper_pa: 1000.0,
+        ..bare
+    };
+    let people = Loads {
+        live_pa: 2000.0,
+        ..bare
+    };
+    // What a load adds to a floor's sag at `age`, against what it adds at a year.
+    let added = |g: &civ_grammar::Group, loads: &Loads, age: i64| {
+        (sag(g, loads, age) - sag(g, &bare, age)) / (sag(g, loads, 365) - sag(g, &bare, 365))
+    };
+    let stiff = curve.share(7.0).sqrt();
+    let phi = concrete.creep;
+    assert!(phi > 0.0, "concrete creeps");
+    let young = phi * (CAST_FULL_DAYS / 7.0).powf(CAST_CREEP_POWER);
+    let creeps = (1.0 + young) / (1.0 + phi);
+    // The core's 2.0 at 28 days is ACI's 2.35 loaded at a week.
+    assert!((2.34..2.37).contains(&young), "{young}");
+    for g in &floors {
+        assert!(sag(g, &goods, 365) > sag(g, &bare, 365));
+        let by_goods = added(g, &goods, 7);
+        assert!(
+            (by_goods - creeps / stiff).abs() < 1e-9,
+            "{by_goods}: stiffness {stiff}, creep {creeps}"
+        );
+        assert!(
+            by_goods > 1.0 / stiff + 0.1,
+            "{by_goods} beyond stiffness alone"
+        );
+        assert!((added(g, &people, 7) - 1.0 / stiff).abs() < 1e-9);
+        // Fully cured from 28 days, and carried while in its forms.
+        assert_eq!(sag(g, &goods, 28), sag(g, &goods, 365));
+        assert_eq!(sag(g, &goods, 3), sag(g, &goods, 365));
+    }
+}
+
 #[test]
 fn a_concrete_workshops_rubble_infill_shakes_with_its_posts() {
     use civ_agents::structure::{Loads, group_timber, infill_weight_n, lateral_margin};

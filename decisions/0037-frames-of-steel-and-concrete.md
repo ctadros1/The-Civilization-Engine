@@ -216,6 +216,16 @@ Decided by Claude under the owner's standing authority (plan §9):
   post group at its age. In its forms it is stiff as cured. The shaking reads strength only and
   is unchanged. This closes the 2026-11-02 amendment's "stiffness stays at full in both".
 
+- **Amended (2026-12-23): young concrete's creep.** Decided by Claude under the owner's standing
+  authority (plan §9, "Young concrete's creep"), with no content, save or wire change. A cast
+  member read at an age of `t` days from its stripping creeps `φ × (28 / t)^0.118`, at least `φ`
+  (research 11-15 §5: ACI 209R-92's age-of-loading factor for moist curing, `1.25 t^-0.118`,
+  relative to 28 days, the age the content's figures are for), so a joist loaded at a week sags
+  further under what it carries for years (φ 2.36 for the core's 2.0, ACI's own 2.35 at a week);
+  a passing load does not creep, and from 28 days, or in its forms, it creeps as authored. The
+  kernel keeps no history of when a load came on, so a day's load is read as put on at the
+  member's age that day, as its strength and stiffness are.
+
 ## Revisit when
 
 - Letting storeys is designed: lifts and wind follow.

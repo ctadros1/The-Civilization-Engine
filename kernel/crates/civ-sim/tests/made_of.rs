@@ -135,8 +135,9 @@ fn one_stage(fire: FireDesign, stage: Stage, material: usize, instead: usize) ->
         .expect("placed");
     for (_, h) in sim.people_mut_for_tests().households.iter_mut() {
         if h.id == household {
-            h.stores[material] += asked + 200.0;
-            h.stores[instead] += asked + 200.0;
+            // Mud brick weathers in the open before it is laid.
+            h.stores[material] += asked * 1.5;
+            h.stores[instead] += asked * 1.5;
         }
     }
     let before = (
@@ -151,7 +152,8 @@ fn one_stage(fire: FireDesign, stage: Stage, material: usize, instead: usize) ->
     }
     assert!(
         usize::from(building(&sim, id).stage) > stage.index(),
-        "the stage is done"
+        "the stage is done: {}",
+        civ_sim::frames::buildings::status(&sim, building(&sim, id))
     );
     (
         built(&sim, household, material) - before.0,
@@ -454,10 +456,11 @@ fn a_household_that_fires_tile_and_fears_fire_builds_a_tiled_house() {
         0.0,
         "no thatch on it"
     );
-    // Nothing is made of nothing: the tile, and the tenth that breaks, is the clay it took.
+    // Nothing is made of nothing: the tile, and the tenth that breaks, took its clay (its pots
+    // took some too).
     let clay = flow(&sim, household, Flow::Used, "core:good/clay");
     assert!(
-        (fired / 0.9 - clay).abs() < 1.0,
+        clay > fired / 0.9 - 1.0,
         "{fired} kg of tile of {clay} kg of clay"
     );
     assert!(
@@ -745,4 +748,59 @@ fn a_house_half_built_when_saved_is_finished_in_what_it_began_with() {
         assert!((used - half).abs() < 1.0, "{used} kg of {takes} of {half}");
         assert_eq!(flow(&sim, household, Flow::Built, leaves), before[1]);
     }
+}
+
+#[test]
+fn tile_a_neighbour_offers_is_to_be_had_and_is_kept_toward_the_roof() {
+    // It fires tile and fears fire, with no clay anywhere: it designs in thatch, until a
+    // neighbour offers tile enough at a price it thinks worth it.
+    let (mut sim, household, home) = afraid(&["core:technique/firing"], 1);
+    let designs_in_tile = |sim: &mut Sim| {
+        let spec = sim
+            .with_ctx_for_tests(|pop, ctx| pop.first_home_for_tests(ctx, household))
+            .expect("a home");
+        build::tiled(&spec, longhouse())
+    };
+    assert!(!designs_in_tile(&mut sim), "none to be had");
+    let settlement = sim
+        .people()
+        .household(household)
+        .and_then(|h| h.settlement)
+        .expect("settled");
+    let mut offer = |price: f32| {
+        let (tile, grain) = (good("core:good/roof_tile"), good("core:good/grain"));
+        let seller = sim
+            .people_mut_for_tests()
+            .households
+            .iter_mut()
+            .map(|(_, h)| h)
+            .find(|h| h.settlement == Some(settlement) && h.id != household)
+            .expect("a neighbour");
+        seller.offers = vec![civ_agents::market::Offer {
+            good: tile as u16,
+            payment: grain as u16,
+            price,
+            units: 20_000.0,
+            ask_h: 0.05,
+        }];
+        designs_in_tile(&mut sim)
+    };
+    assert!(offer(0.01), "a kilogram of tile for ten grams of grain");
+    assert!(!offer(100.0), "for a hundred kilograms");
+    // With a tiled house under way it keeps the tile it holds, and what it is short of besides.
+    let spec = designed(
+        (home.0 + 30.0, home.1),
+        FireDesign {
+            caution_thatch: AFRAID,
+            knows_firing: true,
+            ..Default::default()
+        },
+    );
+    let e = expand(&spec, &longhouse().rules).expect("expands");
+    let asked = e.stages[Stage::Roof.index()].materials_kg[usize::from(frame_materials::COVERING)];
+    sim.place_building_for_tests(household, spec, Stage::Frame.index() as u8)
+        .expect("placed");
+    let keep = sim.with_ctx_for_tests(|pop, ctx| pop.keep_for_tests(ctx, household));
+    let kept = keep[good("core:good/roof_tile")];
+    assert!((kept - asked).abs() < 1.0, "{kept} kg kept toward {asked}");
 }

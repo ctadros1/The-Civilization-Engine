@@ -1373,6 +1373,14 @@ impl Population {
         if !covered {
             return Err("its covering is gone".to_owned());
         }
+        // A roof charged in tile is laid of nothing that burns (slice B27).
+        let burns = self
+            .covering_good(ctx, &b)
+            .and_then(|g| ctx.catalog.goods.get(g))
+            .is_none_or(|g| g.fire.is_some());
+        if !burns {
+            return Err("its roof does not burn".to_owned());
+        }
         let id = self.fires.list.len() as u32 + 1;
         let influence = self
             .influences

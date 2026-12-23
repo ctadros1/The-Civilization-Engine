@@ -537,10 +537,9 @@ impl Population {
     }
 
     /// The work its newest home, a frame building, built again as `change` makes it would take
-    /// more than it took, hours: building it, and coming by what it is built of (M6b slice BH; slice
-    /// B27). Nothing for a hut, or when `change` cannot
-    /// make it so: such a household keeps a rule some other way or breaks it, which it reckons
-    /// costs it nothing.
+    /// more than it took, hours until its roof is on: building it, and coming by what it is built
+    /// of (M6b slice BH; slice B27). Nothing for a hut, or when `change` cannot make it so: such a
+    /// household keeps a rule some other way or breaks it, which it reckons costs it nothing.
     fn redesign_hours(
         &self,
         ctx: &Ctx,

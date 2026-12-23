@@ -122,7 +122,8 @@ fn upkeep(b: &Building, e: Option<&Expansion>) -> String {
 /// How building `b` of program `def` was built, in words, and the building its household's taste
 /// followed (M3b slice R): "roof pitched 49°, walls 1.9 m to the eaves, after Bo's hut"; for a
 /// frame building its storeys and how far its eaves reach: "roof pitched 50°, storeys 2.1 m to
-/// the eaves, eaves 0.6 m out", and from version 3 its front; and where the building followed stands if in another settlement
+/// the eaves, eaves 0.6 m out", and from version 3 its front; where its design names what it is
+/// made of, that too: "roofed in tile, roof pitched 50°, walls of brick, walls 2.0 m to the eaves"; and where the building followed stands if in another settlement
 /// (M5b slice AR): "after Bo's hut at Westford". Empty when the content lacks its program.
 pub fn style_words(sim: &Sim, b: &Building, def: Option<&BuildingDef>) -> String {
     let Some(def) = def else {
@@ -130,6 +131,20 @@ pub fn style_words(sim: &Sim, b: &Building, def: Option<&BuildingDef>) -> String
     };
     let t = civ_agents::style::traits_of(&b.spec, def);
     let mut words = vec![format!("roof pitched {:.0}°", t.pitch_centideg / 100.0)];
+    // What it is made of where its design names it (slice B27): "roofed in tile", "walls of brick".
+    if build::tiled(&b.spec, def) {
+        words[0] = format!("roofed in tile, {}", words[0]);
+    }
+    let kind = usize::from(civ_agents::rules::wall_kind(&b.spec, &def.rules));
+    if build::names_its_materials(&b.spec, def)
+        && let Some(id) = kind.checked_sub(1).and_then(|k| build::WALL_GOODS.get(k))
+        && let Some(g) = sim.rules.catalog.good_index(id)
+    {
+        words.push(format!(
+            "walls of {}",
+            sim.rules.catalog.goods[g].name.to_lowercase()
+        ));
+    }
     let walls = if b.spec.storeys > 1 {
         "storeys"
     } else {

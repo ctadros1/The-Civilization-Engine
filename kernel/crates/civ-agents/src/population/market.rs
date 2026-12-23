@@ -871,21 +871,22 @@ impl Population {
             .map(|p| p.age_years(ctx.now))
             .collect();
         let knows = |t: usize| self.household_knows(&hh.members, t);
-        let wants = match known {
-            Some(k) => k.wants.to_vec(),
-            None => {
-                let mut wants =
-                    make::tool_wants_for(catalog, &ages, params.family.independent_age, &knows);
-                self.cap_power_wants(ctx, hh, &knows, &mut wants);
-                wants
-            }
-        };
         let costs_here = std::cell::OnceCell::new();
         let costs_once = known.map_or(&costs_here, |k| k.costs);
         let costs = || {
             costs_once
                 .get_or_init(|| self.own_costs_of(ctx, hh))
                 .clone()
+        };
+        let wants = match known {
+            Some(k) => k.wants.to_vec(),
+            None => {
+                let mut wants =
+                    make::tool_wants_for(catalog, &ages, params.family.independent_age, &knows);
+                self.cap_power_wants(ctx, hh, &knows, &mut wants);
+                self.cap_unpaid_wants(ctx, hh, stores, &knows, &costs, &mut wants);
+                wants
+            }
         };
         let weigh = super::ways::Ways::new(self, ctx, hh, stores, &costs);
         let lookup_here = make::Lookup::of(catalog);

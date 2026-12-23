@@ -260,6 +260,88 @@ impl Ways<'_, '_> {
     }
 }
 
+impl Population {
+    /// Leaves household `hh`, holding `stores`, wanting no tool it lacks that only serves to make
+    /// what it can make now without it, unless the hours the tool would save it over its life are
+    /// more than the tool costs it: unless the way with the tool, its wear counted, costs fewer
+    /// hours a unit. A tool some other work needs, one that makes what nothing else at hand does,
+    /// one it holds or has begun, and one it can put no figure on are wanted as before; so are
+    /// machines that turn others, which are wanted by the place they would stand
+    /// (`Population::cap_power_wants`).
+    pub(crate) fn cap_unpaid_wants(
+        &self,
+        ctx: &Ctx,
+        hh: &Household,
+        stores: &[f64],
+        knows: &dyn Fn(usize) -> bool,
+        costs: &dyn Fn() -> Vec<Option<f64>>,
+        wants: &mut [f64],
+    ) {
+        let catalog = ctx.catalog;
+        let goods = &catalog.goods;
+        let known = |t: Option<usize>| t.is_none_or(knows);
+        let weigh = Ways::new(self, ctx, hh, stores, costs);
+        for (t, want) in wants.iter_mut().enumerate().filter(|(_, w)| **w > 0.0) {
+            if goods.get(t).is_none_or(|d| {
+                d.tool.is_none() || d.power.is_some() || d.telegraph.is_some() || d.light.is_some()
+            }) {
+                continue;
+            }
+            let held: f64 = make::serving(goods, t)
+                .map(|g| stores.get(g).copied().unwrap_or(0.0).max(0.0))
+                .sum();
+            let used = |r: &RecipeDef| r.tools.contains(&t);
+            if held >= decide::MIN_TOOL
+                || !catalog.recipes.iter().any(used)
+                || catalog
+                    .activities
+                    .iter()
+                    .any(|a| a.tools.contains(&t) && known(a.technique))
+            {
+                continue;
+            }
+            let mut uses = catalog
+                .recipes
+                .iter()
+                .enumerate()
+                .filter(|(_, r)| used(r) && known(r.technique))
+                .peekable();
+            if uses.peek().is_none() {
+                continue;
+            }
+            let unpaid = |(ri, r): (usize, &RecipeDef)| -> bool {
+                let Some(&(out, _)) = r.outputs.first() else {
+                    return false;
+                };
+                let others: Vec<usize> = (0..catalog.recipes.len())
+                    .filter(|&o| {
+                        let x = &catalog.recipes[o];
+                        o != ri
+                            && x.outputs.iter().any(|&(g, a)| g == out && a > 0.0)
+                            && !used(x)
+                            && known(x.technique)
+                            && weigh.at_hand(o)
+                    })
+                    .collect();
+                if others.is_empty() {
+                    return false;
+                }
+                let batch = full_batch(r);
+                let Some(with) = weigh.hours(ri, out, batch) else {
+                    return false;
+                };
+                others
+                    .iter()
+                    .filter_map(|&o| weigh.hours(o, out, batch))
+                    .any(|h| h <= with)
+            };
+            if uses.all(unpaid) {
+                *want = 0.0;
+            }
+        }
+    }
+}
+
 /// The most of its first output a session of recipe `r` gives, or a day's work of it where it
 /// sets no most.
 fn full_batch(r: &RecipeDef) -> f64 {

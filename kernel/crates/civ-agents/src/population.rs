@@ -5921,11 +5921,17 @@ impl Population {
             debug_assert_eq!(k, self.household_knows(&hh.members, t));
             k
         };
+        let costs_once = OnceCell::new();
+        let costs = || {
+            costs_once
+                .get_or_init(|| self.own_costs_of(ctx, &hh))
+                .clone()
+        };
         let mut wants = make::tool_wants_for(catalog, &ages, params.family.independent_age, &knows);
         self.cap_power_wants(ctx, &hh, &knows, &mut wants);
+        self.cap_unpaid_wants(ctx, &hh, &stores, &knows, &costs, &mut wants);
         // As the market would ask them again for the purchase weighed below.
         let tool_wants = wants.clone();
-        let costs_once = OnceCell::new();
         // What it keeps and wants of each good, from these stores, as its sale, purchase and paid
         // work weigh it below: worked out at the first of them to ask.
         let holding_once = OnceCell::new();
@@ -5941,11 +5947,6 @@ impl Population {
             holding: &holding_once,
             ways: &ways_once,
             lookup: &lookup,
-        };
-        let costs = || {
-            costs_once
-                .get_or_init(|| self.own_costs_of(ctx, &hh))
-                .clone()
         };
         // A light it knows how to make is wanted where an hour lit costs it less of its own
         // hours, in fuel and in the lamp's wear, than the hour of making at home it gives after

@@ -561,6 +561,8 @@ impl Population {
             &knows,
         );
         self.cap_power_wants(ctx, hh, &knows, &mut wants);
+        let own = || costs.get_or_init(|| self.own_costs_of(ctx, hh)).clone();
+        self.cap_unpaid_wants(ctx, hh, &stores, &knows, &own, &mut wants);
         let ways: Vec<std::cell::OnceCell<Option<usize>>> = (0..ctx.catalog.goods.len())
             .map(|_| Default::default())
             .collect();

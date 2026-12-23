@@ -241,6 +241,12 @@ number are touched by many: **save- and wire-changing slices land one at a time*
 its number at landing (233 is the next free after batch 1223b), regenerates, and reruns the old-save
 tests. Receipt reasons are set aside once, by B03: 34-39 and 170-174.
 
+**Cost, for every slice** (the owner's aim of 2026-12-23: 50,000 to 1,000,000 people, live). Nothing
+is worked for every person times every good, technique or other person; what a person does not own,
+know or want costs them nothing; nothing kept about the past grows without a bound or a fold; no
+new work falls all at one midnight that could be spread; and a slice says what it adds to a
+person-day. `docs/briefs/live-scale.md` is to give the design.
+
 ## 8. How each is proved
 
 - **Every slice:** new unit and content tests; workspace tests, clippy, web tests if touched; a save

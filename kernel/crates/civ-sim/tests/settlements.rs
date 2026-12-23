@@ -1056,6 +1056,74 @@ fn a_household_drawn_by_kin_elsewhere_moves_there_after_two_reviews() {
     assert!(words.contains("moved here from"), "{words}");
 }
 
+/// The thirty-fourth coverage pass (the destination-crowding calculation §3.2, §3.3): a household
+/// that moves on its review holds word that it decided to go, every member at first hand, and saw
+/// as it left how it was where it lived, as anyone living there sees: its share fed, what its
+/// households could spare and its homes, its own among them.
+#[test]
+fn a_household_moving_on_its_review_holds_word_of_it_and_saw_how_it_was_where_it_lived() {
+    use civ_agents::word::ClaimKind;
+    let mut sim = world_knowing(1, 50, &[50], true).expect("generates");
+    let (a, b) = (sim.land().settlements[0].id, sim.land().settlements[1].id);
+    let (household, parent) = household_of(&sim, a);
+    kin_in(&mut sim, parent, b, 5);
+    let members = sim
+        .people()
+        .household(household)
+        .expect("lives")
+        .members
+        .clone();
+    sim.people_mut_for_tests().review_due.insert(household);
+    sim.advance_minutes(24 * 60).expect("lives");
+    assert!(
+        sim.people().household(household).is_some(),
+        "one review is not enough"
+    );
+    let homes = |sim: &Sim| {
+        sim.people()
+            .households
+            .iter()
+            .filter(|(_, x)| x.settlement == Some(a) && !x.members.is_empty())
+            .count()
+    };
+    let (before, first) = (homes(&sim), sim.now().day_index());
+    sim.people_mut_for_tests().review_due.insert(household);
+    sim.advance_minutes(24 * 60).expect("lives");
+    let pop = sim.people();
+    assert!(pop.household(household).is_none(), "it moved");
+    let new = pop.person(members[0]).expect("lives").household;
+    let claim = pop
+        .word
+        .claims
+        .iter()
+        .find(|c| c.kind == ClaimKind::Going && c.settlement == b)
+        .copied()
+        .expect("word of its move");
+    assert!(
+        claim.subject.is_some_and(|s| members.contains(&s)),
+        "{claim:?}"
+    );
+    assert!(
+        (first..=sim.now().day_index()).contains(&claim.day),
+        "{claim:?}"
+    );
+    assert!(
+        members
+            .iter()
+            .filter(|&&m| pop.person(m).is_some())
+            .all(|&m| pop.word.has_heard(m, claim.id))
+    );
+    let lived = pop
+        .known_places
+        .of(new)
+        .iter()
+        .find(|k| k.settlement == a)
+        .and_then(|k| k.seen_slot())
+        .expect("what it saw as it left");
+    assert_eq!(lived.homes as usize, before, "{lived:?}");
+    assert!(lived.spare.is_some_and(|s| s >= 0.0), "{lived:?}");
+}
+
 #[test]
 fn a_household_drawn_by_kin_to_a_village_no_walk_reaches_does_not_move_there() {
     // World 3: the valley's river, too big to wade, lies between the two villages and no walk

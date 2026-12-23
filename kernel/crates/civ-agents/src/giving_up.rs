@@ -787,6 +787,31 @@ mod tests {
     }
 
     #[test]
+    fn the_spare_pools_both_slots_each_at_its_weight_with_the_homes_of_the_newer() {
+        // The thirty-fourth coverage pass (the calculation §2.3): a sighting of 300 person-days
+        // among 12 homes 60 days old, and word of 60 among 30 homes 10 days old.
+        let gp = GivingUpParams::core();
+        let mut k = place(Some(1.0), Some(100), FoodHow::Seen);
+        (k.spare, k.homes) = (Some(300.0), 12);
+        (k.told_food, k.told_day, k.told_spare, k.told_homes) =
+            (Some(0.5), Some(150), Some(60.0), 30);
+        let (w0, s0, half) = (gp.prior_weight, gp.prior_spare_days, gp.fed_half_life_days);
+        let weighed = |homes: f64, seen_age: f64, told_age: f64| {
+            let ws = 0.5f64.powf(seen_age / half);
+            let wt = gp.told_share * 0.5f64.powf(told_age / half);
+            2000.0 * (w0 * s0 * homes + ws * 300.0 + wt * 60.0) / (w0 + ws + wt)
+        };
+        let s = spare_belief(&k, 160, &gp, None, 2000.0, 7);
+        assert!((s.kcal - weighed(30.0, 60.0, 10.0)).abs() < 1e-6, "{s:?}");
+        assert_eq!(s.newest, Some(150));
+        // Seen since the word: its homes, and its day the newest.
+        k.food_day = Some(155);
+        let s = spare_belief(&k, 160, &gp, None, 2000.0, 7);
+        assert!((s.kcal - weighed(12.0, 5.0, 10.0)).abs() < 1e-6, "{s:?}");
+        assert_eq!(s.newest, Some(155));
+    }
+
+    #[test]
     fn exits_wait_on_every_internal_plan_and_the_dominated_are_never_drawn() {
         let plan = |pessimistic: f64, viable: bool, exit: bool| PlanFacts {
             pessimistic,

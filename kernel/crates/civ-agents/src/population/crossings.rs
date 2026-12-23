@@ -23,9 +23,9 @@ const LEAST_WADES: f32 = 0.5;
 
 /// Where a crossing could be laid over a river cell: the land on either side, east and west or
 /// north and south, and the channel's width there.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Site {
-    cell: u32,
+    cells: Vec<u32>,
     banks: [u32; 2],
     width_m: f64,
 }
@@ -92,31 +92,14 @@ pub(super) fn better_corner(nav: &civ_world::nav::NavGrid, a: u32, b: u32) -> u3
 
 /// The site at river cell `cell`, if a crossing could stand there.
 fn site_at(ctx: &Ctx, cell: u32) -> Option<Site> {
-    let map = ctx.map;
-    if map.water.get(cell as usize) != Some(&civ_world::WATER_RIVER) {
-        return None;
-    }
-    let w = map.width;
-    let (x, y) = (cell % w, cell / w);
-    if x == 0 || y == 0 || x + 1 >= w || y + 1 >= map.height {
-        return None;
-    }
-    let land = |c: u32| {
-        map.water.get(c as usize) == Some(&civ_world::WATER_LAND) && ctx.nav.walkable(c as usize)
-    };
-    let banks = [[cell - 1, cell + 1], [cell - w, cell + w]]
+    civ_world::channels::crossings_at(ctx.map, cell)
         .into_iter()
-        .find(|b| b.iter().all(|&c| land(c)))?;
-    let width_m = map
-        .reaches
-        .iter()
-        .find(|r| r.cells.contains(&cell))?
-        .width_m;
-    Some(Site {
-        cell,
-        banks,
-        width_m: f64::from(width_m),
-    })
+        .find(|s| s.banks.iter().all(|&c| ctx.nav.walkable(c as usize)))
+        .map(|s| Site {
+            cells: s.cells,
+            banks: s.banks,
+            width_m: f64::from(s.span_m),
+        })
 }
 
 /// Whether a crossing stands, or is being built, at river cell `cell` or beside it (within a
@@ -134,17 +117,25 @@ fn served(ctx: &Ctx, cell: u32) -> bool {
     })
 }
 
-/// Seconds a wade of `cell`, stepping in from `bank`, takes over walking it on a deck walked at
-/// `deck_factor` of dry ground's speed: the walking grid's own step, of which only the ground
-/// underfoot changes.
-fn wade_saving_s(ctx: &Ctx, bank: u32, cell: u32, deck_factor: f64) -> f64 {
+/// Seconds saved across the wet cells at the deck's walking factor. The final step
+/// onto dry bank changes no ground speed, so contributes no saving.
+fn wade_saving_s(ctx: &Ctx, banks: [u32; 2], cells: &[u32], deck_factor: f64) -> f64 {
     let wading = ctx.nav.params().wading_factor;
-    let trail = ctx.land.wear.factor(cell as usize);
-    ctx.nav
-        .step_seconds(&ctx.map.elevation, bank as usize, cell as usize, 1.0, trail)
-        .map_or(0.0, |s| {
-            f64::from(s) * (1.0 - wading / deck_factor.max(wading))
+    let mut from = banks[0];
+    cells
+        .iter()
+        .map(|&to| {
+            let trail = ctx.land.wear.factor(to as usize);
+            let saved = ctx
+                .nav
+                .step_seconds(&ctx.map.elevation, from as usize, to as usize, 1.0, trail)
+                .map_or(0.0, |s| {
+                    f64::from(s) * (1.0 - wading / deck_factor.max(wading))
+                });
+            from = to;
+            saved
         })
+        .sum()
 }
 
 impl Population {
@@ -416,13 +407,13 @@ impl Population {
                 let quality =
                     crate::condition::expected_quality(self.crossing_skill(ctx, x, def), spread);
                 let life = life_years(def, &timber, span, diameter_cm, quality);
-                let saved_h = wades * wade_saving_s(ctx, site.banks[0], site.cell, def.deck_factor)
+                let saved_h = wades * wade_saving_s(ctx, site.banks, &site.cells, def.deck_factor)
                     / 3600.0
                     * life;
                 let net_h = saved_h - labour;
                 if net_h > 0.0 && best.as_ref().is_none_or(|b| net_h > b.net_h) {
                     best = Some(Proposal {
-                        site,
+                        site: site.clone(),
                         system,
                         diameter_cm,
                         labour_h: labour,
@@ -444,7 +435,7 @@ impl Population {
                     id,
                     system: p.system as u16,
                     banks: p.site.banks,
-                    cells: vec![p.site.cell],
+                    cells: p.site.cells,
                     span_m: p.site.width_m as f32,
                     members: def.members.min(u32::from(u8::MAX)) as u8,
                     diameter_cm: p.diameter_cm as f32,
@@ -566,7 +557,8 @@ impl Population {
                         span_m: site.width_m as f32,
                         labour_h: labour_h(def, site.width_m) as f32,
                     },
-                    hours_a_wade: wade_saving_s(ctx, site.banks[0], cell, def.deck_factor) / 3600.0,
+                    hours_a_wade: wade_saving_s(ctx, site.banks, &site.cells, def.deck_factor)
+                        / 3600.0,
                     life,
                     wades: wades.clone(),
                     households: homes.len(),
@@ -703,7 +695,7 @@ impl Population {
             id,
             system: site.system,
             banks: at.banks,
-            cells: vec![cell],
+            cells: at.cells,
             span_m: at.width_m as f32,
             members: def.members.min(u32::from(u8::MAX)) as u8,
             diameter_cm: diameter_cm as f32,
@@ -826,7 +818,8 @@ impl Population {
             f64::from(c.diameter_cm),
             quality,
         );
-        let saved_h = wades * wade_saving_s(ctx, c.banks[0], cell, def.deck_factor) / 3600.0 * life;
+        let saved_h =
+            wades * wade_saving_s(ctx, c.banks, &c.cells, def.deck_factor) / 3600.0 * life;
         Some(CrossingFacts {
             crossing: c.id,
             at: cell_centre(ctx.map, bank as usize),

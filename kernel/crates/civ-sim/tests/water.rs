@@ -123,6 +123,25 @@ fn a_stranded_load_is_delivered_before_another_task_and_survives_a_save() {
     }
 }
 
+/// Start the water scenario beside an existing dry seep, before anyone has built or travelled.
+/// A seeded riverside camp need not have a spring nearer than its newly widened bank.
+fn spring_village() -> Sim {
+    let mut sim = village(6);
+    let (_, cell) = spring_site(&sim);
+    assert!(sim.nav().walkable(cell as usize));
+    let at = civ_agents::population::cell_centre(sim.map(), cell as usize);
+    assert!(sim.land().buildings.is_empty());
+    sim.land_mut_for_tests().settlements[0].hearth_m = at;
+    let pop = sim.people_mut_for_tests();
+    for (_, h) in pop.households.iter_mut() {
+        h.home = at;
+    }
+    for (_, p) in pop.people.iter_mut() {
+        p.pos = at;
+    }
+    sim
+}
+
 /// Lives on to a minute past the next midnight: the heads are lived at midnight, so what a test
 /// sets them to holds until the one after.
 fn to_morning(sim: &mut Sim) {
@@ -202,7 +221,7 @@ fn draws(sim: &Sim, cell: u32) -> (usize, usize) {
 
 #[test]
 fn a_spring_nearer_than_the_river_gives_its_days_water_and_then_people_go_to_the_river() {
-    let mut sim = village(6);
+    let mut sim = spring_village();
     to_morning(&mut sim);
     let (p, cell) = spring_site(&sim);
     // The least a spring flows to be a source: 500 L, a little over 33 loads of 15 L.
@@ -246,7 +265,7 @@ fn a_spring_nearer_than_the_river_gives_its_days_water_and_then_people_go_to_the
 
 #[test]
 fn a_spring_that_does_not_flow_is_left_for_the_river() {
-    let mut sim = village(6);
+    let mut sim = spring_village();
     to_morning(&mut sim);
     let (p, cell) = spring_site(&sim);
     set_spring(&mut sim, p, None);
@@ -264,7 +283,7 @@ fn a_spring_that_does_not_flow_is_left_for_the_river() {
 
 #[test]
 fn draws_at_a_spring_save_load_and_go_on_alike() {
-    let mut sim = village(6);
+    let mut sim = spring_village();
     to_morning(&mut sim);
     let (p, _) = spring_site(&sim);
     let flow = sim.rules().land.water.spring_min_m3_day;

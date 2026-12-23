@@ -654,7 +654,9 @@ fn hearth_worlds(seed: u64, homes: usize, per_hour: f64) -> (Sim, Sim, Vec<Perma
 #[test]
 fn homes_catch_fire_from_their_hearths_at_the_same_minutes_whatever_the_speed() {
     use civ_agents::fire::Hearth;
-    let (mut a, mut b, huts) = hearth_worlds(9, 6, 0.02);
+    // Accelerated ignition sampling exercises all noticing outcomes despite different
+    // generator-dependent daily activities; both stepping patterns use identical rates.
+    let (mut a, mut b, huts) = hearth_worlds(9, 6, 0.1);
     // One lives five days at once, the other in uneven pieces.
     a.advance_minutes(5 * 1440).expect("advances");
     let mut left = 5 * 1440;

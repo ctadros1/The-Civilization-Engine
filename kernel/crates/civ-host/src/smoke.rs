@@ -646,8 +646,8 @@ fn check_years(sim: &mut Sim, years: u32, result: &mut SmokeResult) {
 /// What a polity's history must hold to (ADR-0013): one polity still deciding holds each
 /// settlement (a polity taken in keeps its record, closed; M6c slice BM); every law decided by
 /// the rule of the custom's version in force when it was decided (M4c slice AF), over the stances
-/// recorded, no more present than eligible; a law in force passed (an amendment later replaced
-/// stands superseded); at most one law before the gathering, and a gathering only for it.
+/// recorded, no more present than eligible; a law in force passed (later repeal or review does not rewrite
+/// its decision); entrenched limits use their own change rule (ADR-0025 section 3); at most one law before the gathering, and a gathering only for it.
 fn polity_problems(sim: &Sim) -> Vec<String> {
     use civ_agents::polity::{LawStatus, Outcome};
     let mut out = Vec::new();
@@ -663,24 +663,41 @@ fn polity_problems(sim: &Sim) -> Vec<String> {
             let (present, support, oppose) = l.counts();
             // The custom as it stood when the law was decided: the last version begun before then
             // (an amendment is decided by the custom it replaces).
-            let body_then = l.decided.map_or(p.body, |t| {
+            let mut body_then = l.decided.map_or(p.body, |t| {
                 p.versions
                     .iter()
                     .rfind(|v| v.since < t || (v.since == t && v.law != Some(l.id)))
                     .map_or(p.body, |v| v.body)
             });
+            // Changing an entrenched limit uses that limit's rule, just as the live
+            // gathering does (ADR-0025 section 3); ordinary amendments use the body's rule.
+            if let Some(limit) = l
+                .ends
+                .and_then(|id| p.laws.iter().find(|old| old.id == id))
+                .and_then(|old| sim.rules().catalog.policies.get(usize::from(old.policy)))
+                .and_then(|policy| policy.limit)
+            {
+                body_then.pass = limit.change;
+            }
             match l.outcome {
                 Some(o) => {
                     if o != body_then.decide(l.eligible, present, support, oppose)
                         || present > l.eligible
                     {
-                        out.push(format!("law {} was not decided by its body's rule", l.id));
+                        out.push(format!(
+                            "law {} was not decided by its body's rule: recorded {o:?}, expected {:?} (eligible {}, present {present}, support {support}, oppose {oppose})",
+                            l.id, body_then.decide(l.eligible, present, support, oppose), l.eligible
+                        ));
                     }
                     let passed = o == Outcome::Passed;
                     let held = matches!(
                         l.status,
-                        LawStatus::InForce | LawStatus::Lapsed | LawStatus::Superseded
-                    );
+                        LawStatus::InForce
+                            | LawStatus::Lapsed
+                            | LawStatus::Superseded
+                            | LawStatus::StruckDown
+                    ) || (l.status == LawStatus::Carried
+                        && l.kind == civ_agents::polity::PolicyKind::Repeal);
                     if passed != held {
                         out.push(format!("law {} stands {:?} after {o:?}", l.id, l.status));
                     }
@@ -1854,4 +1871,142 @@ pub fn header() -> String {
         "{:<28} {:>4} {:>8} {:>8} {:>6} {:>7} {:>7} {:>9} {:>5}  result",
         "preset", "seed", "time", "relief", "land", "gentle", "reaches", "river km", "lakes"
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use civ_agents::polity::{
+        IssueKind, Law, LawStatus, Outcome, PolicyKind, Stance, StanceRecord,
+    };
+
+    fn law_history() -> Sim {
+        let root = civ_content::find_content_root(std::path::Path::new(env!("CARGO_MANIFEST_DIR")))
+            .expect("content root");
+        let content = civ_content::load(&root).registry.expect("content");
+        let mut sim = Sim::create_for_tests(
+            &NewWorld {
+                name: "Law history".into(),
+                seed: 1,
+                preset_id: "core:worldgen/river_valley".into(),
+                size_cells: 512,
+                band_size: 32,
+                neighbours: Vec::new(),
+                neighbours_known: false,
+                regime_id: String::new(),
+            },
+            &content,
+            [71; 16],
+        )
+        .expect("world");
+        sim.advance_minutes(2 * MINUTES_PER_DAY).expect("settles");
+        let policy = sim
+            .rules()
+            .catalog
+            .policies
+            .iter()
+            .position(|p| p.id == "core:policy/limit_levy")
+            .expect("limit") as u16;
+        let voters: Vec<_> = sim
+            .people()
+            .people
+            .iter()
+            .take(5)
+            .map(|(_, p)| (p.id, p.household))
+            .collect();
+        assert_eq!(voters.len(), 5);
+        let id = sim.allocate_id_for_tests();
+        let now = sim.now();
+        let law = Law {
+            id,
+            policy,
+            kind: PolicyKind::Limit,
+            levy_share: 0.0,
+            holder: None,
+            relief_days: 0.0,
+            sanction: Default::default(),
+            hours: (0, 0),
+            status: LawStatus::InForce,
+            sponsor: voters[0].0,
+            proposed: now,
+            issue: IssueKind::Overruled,
+            meets_day: now.day_index(),
+            decided: Some(now),
+            outcome: Some(Outcome::Passed),
+            eligible: 5,
+            stances: voters
+                .into_iter()
+                .map(|(person, household)| StanceRecord {
+                    person,
+                    household,
+                    stance: Stance::Support,
+                    gain: 0.0,
+                    regard: 0.0,
+                    opinion: 0.0,
+                    values: 0.0,
+                    view: 0.0,
+                    owed: 0.0,
+                })
+                .collect(),
+            known: Vec::new(),
+            compliance: Default::default(),
+            watch: Default::default(),
+            body: None,
+            ends: None,
+            agreement: None,
+            target: None,
+        };
+        sim.people_mut_for_tests().polities[0].laws = vec![law];
+        sim
+    }
+
+    #[test]
+    fn smoke_checks_a_limits_entrenched_rule_and_rejects_a_false_pass() {
+        let mut sim = law_history();
+        assert!(polity_problems(&sim).is_empty());
+        let id = sim.allocate_id_for_tests();
+        let mut change = sim.people().polities[0].laws[0].clone();
+        change.id = id;
+        change.ends = Some(sim.people().polities[0].laws[0].id);
+        for stance in &mut change.stances[3..] {
+            stance.stance = Stance::Oppose;
+        }
+        change.status = LawStatus::Rejected;
+        change.outcome = Some(Outcome::Failed);
+        sim.people_mut_for_tests().polities[0].laws.push(change);
+        assert!(
+            polity_problems(&sim).is_empty(),
+            "{:?}",
+            polity_problems(&sim)
+        );
+        let law = &mut sim.people_mut_for_tests().polities[0].laws[1];
+        law.outcome = Some(Outcome::Passed);
+        law.status = LawStatus::InForce;
+        assert!(
+            polity_problems(&sim)
+                .iter()
+                .any(|p| p.contains("body's rule"))
+        );
+    }
+
+    #[test]
+    fn smoke_keeps_passed_repeals_and_reviewed_laws_in_the_history() {
+        let mut sim = law_history();
+        sim.people_mut_for_tests().polities[0].laws[0].status = LawStatus::StruckDown;
+        assert!(
+            polity_problems(&sim).is_empty(),
+            "{:?}",
+            polity_problems(&sim)
+        );
+        let law = &mut sim.people_mut_for_tests().polities[0].laws[0];
+        law.kind = PolicyKind::Repeal;
+        law.status = LawStatus::Carried;
+        assert!(
+            polity_problems(&sim).is_empty(),
+            "{:?}",
+            polity_problems(&sim)
+        );
+        sim.people_mut_for_tests().polities[0].laws[0].outcome = Some(Outcome::Failed);
+        assert!(!polity_problems(&sim).is_empty());
+    }
 }

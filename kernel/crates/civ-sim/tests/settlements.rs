@@ -10,6 +10,9 @@ use civ_core::SimTime;
 use civ_land::Founding;
 use civ_sim::{NewWorld, Sim, SimError};
 
+#[path = "support/camp.rs"]
+mod camp_fixture;
+
 const PRESET: &str = "core:worldgen/river_valley";
 
 fn content() -> &'static ContentRegistry {
@@ -246,9 +249,10 @@ fn nothing_passes_between_settlements_that_have_no_contact() {
     use civ_agents::person::KnowSource;
     use civ_core::PermanentId;
     let mut sim = world(3, 50, &[30]).expect("generates");
+    camp_fixture::place_second(&mut sim, false);
     sim.advance_minutes(2 * 365 * 24 * 60).expect("lives");
     let pop = sim.people();
-    // Where each person lived: nobody moves between settlements yet, so their first stay.
+    // The geographic barrier separates the founding groups throughout this scenario.
     let home = |p: PermanentId| {
         pop.records
             .get(&p)
@@ -374,19 +378,39 @@ fn founding_groups_that_know_each_other_know_where_each_camped_and_no_more() {
 #[test]
 fn a_walk_in_sight_of_another_settlement_makes_it_known_and_word_of_it_goes_round() {
     use civ_agents::places::PlaceHow;
-    // World 9: its two camps are on one bank of the trunk river, which nobody can wade.
     let mut sim = world(9, 50, &[30]).expect("generates");
-    // Bring the second camp's hearth to 900 m east of the first's, so that the first's walks
-    // pass within sight of it. Once someone has seen it, it is taken out of anyone's sight (test
-    // scaffolding: where every household's walks pass it, as with hunting trips since slice BJ,
-    // all would see it and nobody would need telling), so that word of it can only go round.
     let first = sim.land().settlements[0].clone();
-    let near = (first.hearth_m.0 + 900.0, first.hearth_m.1);
-    sim.land_mut_for_tests().settlements[1].hearth_m = near;
     let other = sim.land().settlements[1].id;
+    let (w, h) = sim.map().extent_m();
+    let hidden = (w as f32 * 2.0, h as f32 * 2.0);
+    sim.land_mut_for_tests().settlements[1].hearth_m = hidden;
+    // Put the other hearth beside an actual gathering walk beyond sight of the first
+    // camp. A fixed compass offset may lie where nobody walks after terrain changes.
+    let sight = sim.rules().people.places.sight_m;
+    let mut near = None;
+    for _ in 0..3 * 1440 {
+        sim.advance_minutes(1).expect("lives");
+        near = sim
+            .people()
+            .people
+            .iter()
+            .filter(|(_, p)| {
+                sim.people()
+                    .household(p.household)
+                    .and_then(|h| h.settlement)
+                    == Some(first.id)
+            })
+            .filter_map(|(_, p)| p.trip.as_ref())
+            .flat_map(|t| t.points.iter().copied())
+            .find(|at| (at.0 - first.hearth_m.0).hypot(at.1 - first.hearth_m.1) > 1.5 * sight);
+        if near.is_some() {
+            break;
+        }
+    }
+    sim.land_mut_for_tests().settlements[1].hearth_m = near.expect("a walk outside sight of home");
     let mut moved = false;
-    for _ in 0..(40 * 24) {
-        sim.advance_minutes(60).expect("lives");
+    for _ in 0..40 * 1440 {
+        sim.advance_minutes(1).expect("lives");
         let seen_yet = sim
             .people()
             .known_places
@@ -394,12 +418,15 @@ fn a_walk_in_sight_of_another_settlement_makes_it_known_and_word_of_it_goes_roun
             .values()
             .flatten()
             .any(|k| k.settlement == other && k.how == PlaceHow::Seen);
-        if seen_yet && !moved {
-            let (w, h) = sim.map().extent_m();
-            sim.land_mut_for_tests().settlements[1].hearth_m = (w as f32 * 2.0, h as f32 * 2.0);
+        if seen_yet {
+            // Hide it as soon as a witness sees it, so others must hear the news.
+            sim.land_mut_for_tests().settlements[1].hearth_m = hidden;
             moved = true;
+            break;
         }
     }
+    assert!(moved, "a walk saw the nearby hearth");
+    sim.advance_minutes(30 * 1440).expect("word goes round");
     let pop = sim.people();
     let ours: Vec<_> = pop
         .households

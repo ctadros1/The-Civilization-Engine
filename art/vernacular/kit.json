@@ -19,8 +19,8 @@
     {
       "name": "WattlePanel",
       "file": "export/WattlePanel.fbx",
-      "vertices": 648,
-      "polygons": 684
+      "vertices": 5296,
+      "polygons": 5104
     },
     {
       "name": "DaubPanel",
@@ -29,16 +29,34 @@
       "polygons": 26
     },
     {
+      "name": "FlushInfill",
+      "file": "export/FlushInfill.fbx",
+      "vertices": 8,
+      "polygons": 6
+    },
+    {
+      "name": "EarthReturn",
+      "file": "export/EarthReturn.fbx",
+      "vertices": 28,
+      "polygons": 16
+    },
+    {
       "name": "ThatchCone",
       "file": "export/ThatchCone.fbx",
-      "vertices": 2328,
-      "polygons": 1152
+      "vertices": 5250,
+      "polygons": 5888
     },
     {
       "name": "ThatchWedge",
       "file": "export/ThatchWedge.fbx",
-      "vertices": 216,
-      "polygons": 96
+      "vertices": 365,
+      "polygons": 370
+    },
+    {
+      "name": "ThatchCrown",
+      "file": "export/ThatchCrown.fbx",
+      "vertices": 706,
+      "polygons": 768
     },
     {
       "name": "EarthFloor",
@@ -57,6 +75,66 @@
       "file": "export/Plank.fbx",
       "vertices": 24,
       "polygons": 26
+    },
+    {
+      "name": "ThatchPanel",
+      "file": "export/ThatchPanel.fbx",
+      "vertices": 180,
+      "polygons": 178
+    },
+    {
+      "name": "ThatchCourse",
+      "file": "export/ThatchCourse.fbx",
+      "vertices": 8,
+      "polygons": 6
+    },
+    {
+      "name": "ThatchFold",
+      "file": "export/ThatchFold.fbx",
+      "vertices": 1386,
+      "polygons": 1384
+    },
+    {
+      "name": "GablePanel",
+      "file": "export/GablePanel.fbx",
+      "vertices": 18,
+      "polygons": 20
+    },
+    {
+      "name": "FlushGable",
+      "file": "export/FlushGable.fbx",
+      "vertices": 6,
+      "polygons": 5
+    },
+    {
+      "name": "Ladder",
+      "file": "export/Ladder.fbx",
+      "vertices": 288,
+      "polygons": 312
+    },
+    {
+      "name": "CropSeedlings",
+      "file": "export/CropSeedlings.fbx",
+      "vertices": 2688,
+      "polygons": 3072
+    },
+    {
+      "name": "CropLeafy",
+      "file": "export/CropLeafy.fbx",
+      "vertices": 11904,
+      "polygons": 12480
+    },
+    {
+      "name": "CropClump",
+      "file": "export/CropClump.fbx",
+      "vertices": 28416,
+      "polygons": 26688
+    },
+    {
+      "name": "CropStubble",
+      "file": "export/CropStubble.fbx",
+      "vertices": 3840,
+      "polygons": 3264
     }
   ]
 }

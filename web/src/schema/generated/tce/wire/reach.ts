@@ -60,8 +60,28 @@ pointsLength():number {
   return offset ? this.bb!.__vector_len(this.bb_pos + offset) : 0;
 }
 
+stageM():number {
+  const offset = this.bb!.__offset(this.bb_pos, 16);
+  return offset ? this.bb!.readFloat32(this.bb_pos + offset) : -1.0;
+}
+
+bankOffsets(index: number, obj?:Vec2):Vec2|null {
+  const offset = this.bb!.__offset(this.bb_pos, 18);
+  return offset ? (obj || new Vec2()).__init(this.bb!.__vector(this.bb_pos + offset) + index * 8, this.bb!) : null;
+}
+
+bankOffsetsLength():number {
+  const offset = this.bb!.__offset(this.bb_pos, 18);
+  return offset ? this.bb!.__vector_len(this.bb_pos + offset) : 0;
+}
+
+velocityMS():number {
+  const offset = this.bb!.__offset(this.bb_pos, 20);
+  return offset ? this.bb!.readFloat32(this.bb_pos + offset) : -1.0;
+}
+
 static startReach(builder:flatbuffers.Builder) {
-  builder.startObject(6);
+  builder.startObject(9);
 }
 
 static addId(builder:flatbuffers.Builder, id:number) {
@@ -92,12 +112,28 @@ static startPointsVector(builder:flatbuffers.Builder, numElems:number) {
   builder.startVector(8, numElems, 4);
 }
 
+static addStageM(builder:flatbuffers.Builder, stageM:number) {
+  builder.addFieldFloat32(6, stageM, -1.0);
+}
+
+static addBankOffsets(builder:flatbuffers.Builder, bankOffsetsOffset:flatbuffers.Offset) {
+  builder.addFieldOffset(7, bankOffsetsOffset, 0);
+}
+
+static startBankOffsetsVector(builder:flatbuffers.Builder, numElems:number) {
+  builder.startVector(8, numElems, 4);
+}
+
+static addVelocityMS(builder:flatbuffers.Builder, velocityMS:number) {
+  builder.addFieldFloat32(8, velocityMS, -1.0);
+}
+
 static endReach(builder:flatbuffers.Builder):flatbuffers.Offset {
   const offset = builder.endObject();
   return offset;
 }
 
-static createReach(builder:flatbuffers.Builder, id:number, order:number, dischargeM3s:number, widthM:number, downstream:number, pointsOffset:flatbuffers.Offset):flatbuffers.Offset {
+static createReach(builder:flatbuffers.Builder, id:number, order:number, dischargeM3s:number, widthM:number, downstream:number, pointsOffset:flatbuffers.Offset, stageM:number, bankOffsetsOffset:flatbuffers.Offset, velocityMS:number):flatbuffers.Offset {
   Reach.startReach(builder);
   Reach.addId(builder, id);
   Reach.addOrder(builder, order);
@@ -105,6 +141,9 @@ static createReach(builder:flatbuffers.Builder, id:number, order:number, dischar
   Reach.addWidthM(builder, widthM);
   Reach.addDownstream(builder, downstream);
   Reach.addPoints(builder, pointsOffset);
+  Reach.addStageM(builder, stageM);
+  Reach.addBankOffsets(builder, bankOffsetsOffset);
+  Reach.addVelocityMS(builder, velocityMS);
   return Reach.endReach(builder);
 }
 }

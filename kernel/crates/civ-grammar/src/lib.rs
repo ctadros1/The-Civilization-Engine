@@ -21,7 +21,9 @@
 
 use std::f64::consts::TAU;
 
+pub mod alteration;
 pub mod frame;
+pub mod presentation;
 
 pub use frame::{
     FRAME_DESIGN_VERSION, FRAME_VERSION, FrameRules, MAX_BAYS, MAX_GROUPS, MAX_GROUPS_V3,

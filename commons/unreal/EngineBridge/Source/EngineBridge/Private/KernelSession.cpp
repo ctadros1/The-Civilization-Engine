@@ -28,8 +28,8 @@ bool FKernelSession::Start() {
     }
     Versions.struct_size = sizeof(Versions);
     if (!Check(Api.versions(&Versions))) return false;
-    if (Versions.wire_major != 1 || Versions.wire_minor < 107) {
-        Error = TEXT("This client needs kernel wire 1.107 or later."); return false;
+    if (Versions.wire_major != 1 || Versions.wire_minor < 109) {
+        Error = TEXT("This client needs kernel wire 1.109 or later."); return false;
     }
     FString Data = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), TEXT("Data")));
     if (!FPaths::DirectoryExists(FPaths::Combine(Data, TEXT("content"))))
@@ -47,7 +47,25 @@ bool FKernelSession::Start() {
     FTCHARToUTF8 Web(*WebPath);
     TcePanelConfig Panels{}; Panels.struct_size = sizeof(Panels);
     Panels.web_dir = {reinterpret_cast<const uint8*>(Web.Get()), static_cast<size_t>(Web.Length())};
-    if (!Check(Api.serve_panels(Kernel, &Panels))) return false;
+    // On some hosts the ephemeral range includes browser-restricted
+    // service ports (e.g. 5060). Let the kernel bind each candidate
+    // directly so a probe socket cannot race the real listener.
+    constexpr uint32 FirstPort = 49152, PortCount = 16384;
+    uint32 StartPort = FirstPort + FGuid::NewGuid().A % PortCount;
+#if !UE_BUILD_SHIPPING
+    if (FParse::Param(FCommandLine::Get(), TEXT("TCEProbePanelRetry"))) StartPort = 54080;
+#endif
+    int32 Status = TCE_FAILED;
+    for (uint32 Attempt = 0; Attempt < 8; ++Attempt) {
+        Panels.port = static_cast<uint16>(FirstPort + (StartPort - FirstPort + Attempt * 1031) % PortCount);
+        Status = Api.serve_panels(Kernel, &Panels);
+        if (Status == TCE_OK) {
+            UE_LOG(LogTemp, Display, TEXT("TCE_PANEL_LISTEN port=%u attempts=%u"), uint32(Panels.port), Attempt + 1);
+            break;
+        }
+        if (Status != TCE_FAILED) break;
+    }
+    if (!Check(Status)) return false;
     uint8 Url[2048]{}; size_t Len = 0;
     if (!Check(Api.panel_url(Kernel, Url, sizeof(Url)-1, &Len))) return false;
     PanelUrl = UTF8_TO_TCHAR(reinterpret_cast<const char*>(Url));

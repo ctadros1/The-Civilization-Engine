@@ -140,6 +140,56 @@ fn keeping(sim: &Sim, household: PermanentId) -> civ_agents::person::Keeping {
 }
 
 #[test]
+fn repair_progress_crosses_the_boundary_without_changing_component_state() {
+    use civ_schema::{flatbuffers, wire};
+    let (mut sim, _, hut) = housed(3);
+    let group = group_of(building(&sim, hut), GroupKind::Covering);
+    let e = expansion(building(&sim, hut));
+    let needs = condition::mend_needs(&e, group, 0.6).expect("needs");
+    let mut previous_rev = 0;
+    for progress in [None, Some(0.25), Some(0.75), None] {
+        building_mut(&mut sim, hut).repair = progress.map(|p| civ_land::Repair {
+            group,
+            share: 0.6,
+            work_h: (needs.labour_h * p) as f32,
+        });
+        let before = building(&sim, hut).clone();
+        let bytes = civ_sim::frames::buildings::buildings_response(&sim);
+        let response = flatbuffers::root::<wire::Response>(&bytes).expect("decodes");
+        let buildings = response.body_as_buildings().expect("buildings");
+        let info = buildings
+            .buildings()
+            .expect("list")
+            .iter()
+            .find(|b| b.id() == hut.get())
+            .expect("hut");
+        assert_ne!(
+            buildings.rev(),
+            previous_rev,
+            "work changes the presentation revision"
+        );
+        previous_rev = buildings.rev();
+        assert_eq!(
+            info.repair_group(),
+            if progress.is_some() { group } else { 0 }
+        );
+        assert!((f64::from(info.repair_progress()) - progress.unwrap_or(0.0)).abs() < 1e-6);
+        assert_eq!(
+            info.repair_share(),
+            if progress.is_some() { 0.6 } else { 0.0 }
+        );
+        assert_eq!(info.upkeep().unwrap_or("").is_empty(), progress.is_none());
+        assert_eq!(building(&sim, hut), &before, "presentation is read-only");
+        assert!(
+            info.groups()
+                .expect("groups")
+                .iter()
+                .all(|g| g.state() == wire::GroupState::Sound)
+        );
+    }
+}
+
+#[test]
 fn a_stage_finished_puts_its_groups_in_place_and_builders_learn_by_building() {
     let mut sim = world(3);
     let skill = content()
@@ -286,10 +336,30 @@ fn a_leaking_roof_keeps_less_and_its_household_mends_it() {
     let begun = sim.now();
     let deadline = build::roof_deadline(begun.day_index(), hut_def().roof_by_day);
     let mut started = None;
+    let mut observed_mender = false;
     while loss(&sim, hut, covering) >= 0.5 {
-        sim.advance_minutes(24 * 60).expect("advances");
+        sim.advance_minutes(60).expect("advances");
         if started.is_none() && building(&sim, hut).repair.is_some() {
             started = Some(sim.now());
+        }
+        if !observed_mender && building(&sim, hut).repair.is_some() {
+            for (_, p) in sim.people().people.iter() {
+                if p.act.target == civ_agents::Target::Building(hut)
+                    && sim.rules().catalog.activities[usize::from(p.act.def)].behavior
+                        == civ_agents::Behavior::Build
+                    && matches!(
+                        p.act.steps.get(usize::from(p.act.step)),
+                        Some(civ_agents::Step::Work { .. })
+                    )
+                {
+                    let text = civ_sim::frames::people::doing(&sim, p);
+                    assert!(
+                        text.contains("mending the covering") && text.contains('%'),
+                        "{text}"
+                    );
+                    observed_mender = true;
+                }
+            }
         }
         assert!(
             sim.now().day_index() <= deadline,
@@ -298,6 +368,7 @@ fn a_leaking_roof_keeps_less_and_its_household_mends_it() {
         );
     }
     let started = started.expect("a repair was under way");
+    assert!(observed_mender, "someone works on the leaking roof");
     assert!(
         started.day_index() - begun.day_index() <= 7,
         "begun within the week, on {}",
@@ -378,6 +449,108 @@ fn a_ruin_shelters_nothing_and_its_household_builds_anew() {
     assert_eq!(h.home, build::centre_m(&building(&sim, id).spec));
 }
 
+#[test]
+fn an_unfinished_ruin_is_replaced_without_finishing_its_abandoned_stages() {
+    use civ_sim::persist;
+    use commons_persist::{SaveDir, SaveKind};
+
+    let mut sim = world(3);
+    // Let a household choose and raise its own frame before its supports fail.
+    let mut target = None;
+    for _ in 0..60 {
+        sim.advance_minutes(24 * 60).expect("advances");
+        target = sim
+            .land()
+            .buildings
+            .iter()
+            .find(|b| {
+                b.spec.program == "core:building/hut"
+                    && matches!(b.stage(), Some(Stage::Walls | Stage::Roof))
+                    && b.standing()
+            })
+            .map(|b| (b.household, b.id));
+        if target.is_some() {
+            break;
+        }
+    }
+    let (household, hut) = target.expect("an agent-designed frame is under construction");
+    let posts = group_of(building(&sim, hut), GroupKind::Posts);
+    {
+        let b = building_mut(&mut sim, hut);
+        b.condition
+            .iter_mut()
+            .find(|c| c.group == posts)
+            .expect("posts installed")
+            .loss = 0.999;
+        condition::wear_month(b, &hut_def().upkeep, 10.0, 1.0);
+        assert_eq!(b.state, BuildingState::Ruin);
+    }
+    shelter_again(&mut sim, household);
+    let abandoned = building(&sim, hut).clone();
+
+    // Resume the failed, incomplete project through the real snapshot reader.
+    let dir = tempfile::tempdir().expect("temporary saves");
+    let saves = SaveDir::create(dir.path(), civ_schema::SAVE_EXTENSION).expect("save directory");
+    let first =
+        persist::save(&mut sim, &saves, SaveKind::Manual, "unfinished ruin").expect("saves");
+    sim = persist::load(&first.path, content()).expect("unfinished ruin loads");
+    let second =
+        persist::save(&mut sim, &saves, SaveKind::Manual, "loaded ruin").expect("saves again");
+    let digests = |chunks: &[commons_persist::ChunkInfo]| {
+        chunks
+            .iter()
+            .map(|c| {
+                (
+                    c.tag.to_string(),
+                    c.index,
+                    c.version,
+                    c.raw_len,
+                    c.raw_digest,
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(digests(&first.chunks), digests(&second.chunks));
+    assert_eq!(building(&sim, hut), &abandoned);
+
+    let mut replacement = None;
+    for _ in 0..240 {
+        sim.advance_minutes(24 * 60)
+            .expect("advances after the collapse");
+        if let Some(ruin) = sim.land().buildings.iter().find(|b| b.id == hut) {
+            assert_eq!(
+                ruin.stage, abandoned.stage,
+                "a ruin must not complete another stage"
+            );
+            assert_eq!(
+                ruin.work_h, abandoned.work_h,
+                "labour must not be spent on the ruin"
+            );
+            assert_eq!(ruin.state, BuildingState::Ruin);
+        }
+        replacement = sim
+            .land()
+            .buildings
+            .iter()
+            .find(|b| b.household == household && b.id != hut && b.roofed())
+            .map(|b| b.id);
+        if replacement.is_some() {
+            break;
+        }
+    }
+    let home = replacement.expect("the household designs and roofs a replacement");
+    assert!(
+        sim.land().buildings.iter().all(|b| b.id != hut),
+        "the old ruin is cleared when the new roof goes on"
+    );
+    let h = sim
+        .people()
+        .household(household)
+        .expect("household survives");
+    assert!(h.sheltered);
+    assert_eq!(h.home, build::centre_m(&building(&sim, home).spec));
+}
+
 fn longhouse_def() -> &'static BuildingDef {
     let catalog = &content().catalog;
     &catalog.buildings[catalog
@@ -389,6 +562,10 @@ fn longhouse_def() -> &'static BuildingDef {
 /// its home, holding `grain` kilograms of grain besides what it brought: the household and the
 /// longhouse.
 fn lofted(seed: u64, grain: f64) -> (Sim, PermanentId, PermanentId) {
+    longhouse_with_lofts(seed, grain, 2)
+}
+
+fn longhouse_with_lofts(seed: u64, grain: f64, lofts: i32) -> (Sim, PermanentId, PermanentId) {
     let mut sim = world(seed);
     let (household, home) = {
         let (_, h) = sim
@@ -402,7 +579,7 @@ fn lofted(seed: u64, grain: f64) -> (Sim, PermanentId, PermanentId) {
     let shape = Shape::Bays {
         bays: 2,
         storeys: 1,
-        lofts: 2,
+        lofts,
     };
     let spec = build::design_shape(longhouse_def(), &content().catalog.goods, shape, home, None)
         .expect("a longhouse");
@@ -417,6 +594,93 @@ fn lofted(seed: u64, grain: f64) -> (Sim, PermanentId, PermanentId) {
     }
     shelter_again(&mut sim, household);
     (sim, household, house)
+}
+
+#[test]
+fn loft_assessment_uses_real_stores_knowledge_and_worn_supports_without_granting_space() {
+    let (mut sim, household, house) = longhouse_with_lofts(3, 8_000.0, 0);
+    let assess = |s: &Sim| {
+        s.people().assess_loft(
+            s.now(),
+            &s.rules().people,
+            &s.rules().catalog,
+            &s.rules().land,
+            s.land(),
+            building(s, house),
+        )
+    };
+    assert!(assess(&sim).is_none(), "jointed framing is unknown");
+    let who = sim
+        .people()
+        .household(household)
+        .expect("owner")
+        .members
+        .iter()
+        .filter_map(|&id| sim.people().person(id))
+        .find(|p| (18.0..=55.0).contains(&p.age_years(sim.now())))
+        .expect("adult")
+        .id;
+    sim.introduce_technique(who, "core:technique/jointed_frame", false)
+        .expect("framing");
+    let timber = good("core:good/timber");
+    let supply = |s: &mut Sim, kg| {
+        for (_, h) in s.people_mut_for_tests().households.iter_mut() {
+            if h.id == household {
+                h.stores[timber] = kg;
+            }
+        }
+    };
+    supply(&mut sim, 100.0);
+    let before = building(&sim, house).clone();
+    let room = keeping(&sim, household);
+    let plan = assess(&sim).expect("an option for the framer");
+    let cost: f64 = plan.quote.stages.iter().flat_map(|s| &s.materials_kg).sum();
+    assert!(cost > 100.0);
+    assert_eq!(plan.short_kg, vec![(timber, cost - 100.0)]);
+    assert!(!plan.worth_considering());
+    assert!(plan.cost_h > plan.quote.stages.iter().map(|s| s.labour_h).sum::<f64>());
+    assert!(plan.saved_h > 0.0, "grain has value to this household");
+    assert_eq!(plan.newly_sheltered_kg, plan.quote.storage_kg);
+    assert!(plan.margin > 1.0, "{}", plan.margin);
+    assert_eq!(building(&sim, house), &before);
+    assert_eq!(keeping(&sim, household), room);
+    supply(&mut sim, cost);
+    let funded = assess(&sim).expect("materials in hand");
+    assert!(funded.short_kg.is_empty());
+    assert_eq!(
+        sim.people().household(household).expect("owner").stores[timber],
+        cost
+    );
+    let dir = tempfile::tempdir().expect("saves");
+    let saves = commons_persist::SaveDir::create(dir.path(), civ_schema::SAVE_EXTENSION)
+        .expect("directory");
+    let saved = civ_sim::persist::save(
+        &mut sim,
+        &saves,
+        commons_persist::SaveKind::Manual,
+        "frame before alteration",
+    )
+    .expect("save");
+    let loaded = civ_sim::persist::load(&saved.path, content()).expect("reload");
+    assert_eq!(assess(&loaded), Some(funded));
+    let e = civ_grammar::expand(&before.spec, &longhouse_def().rules).expect("house");
+    let support = e
+        .groups
+        .iter()
+        .find(|g| g.kind == GroupKind::Posts)
+        .expect("posts")
+        .id;
+    let b = building_mut(&mut sim, house);
+    b.condition
+        .iter_mut()
+        .find(|c| c.group == support)
+        .expect("installed")
+        .loss = 0.90;
+    let weak = assess(&sim).expect("weighed");
+    assert!(weak.margin < 1.0);
+    assert!(!weak.worth_considering());
+    building_mut(&mut sim, house).state = BuildingState::Damaged;
+    assert!(assess(&sim).is_none());
 }
 
 /// Kilograms of every good household `household` has had spoil.

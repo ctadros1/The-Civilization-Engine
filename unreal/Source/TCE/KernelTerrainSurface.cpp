@@ -1,4 +1,5 @@
 #include "KernelTerrainSurface.h"
+#include "TerrainSampling.h"
 #include "Data/PCGPointData.h"
 #include "PCGPoint.h"
 
@@ -7,13 +8,10 @@ void UKernelTerrainSurface::Initialize(const TArray<float>& InHeights,int32 InWi
     Transform=FTransform::Identity;
     float Low=TNumericLimits<float>::Max(), High=TNumericLimits<float>::Lowest();
     for(float Value:Heights) { Low=FMath::Min(Low,Value); High=FMath::Max(High,Value); }
-    LocalBounds=FBox(FVector(0,0,Low*100),FVector((Width-1)*Cell*100,(Height-1)*Cell*100,High*100));
+    LocalBounds=FBox(FVector(0,0,Low*100),FVector(Width*Cell*100,Height*Cell*100,High*100));
 }
 float UKernelTerrainSurface::Elevation(float XMetres,float YMetres) const {
-    if(Width<2 || Height<2 || Heights.Num()!=Width*Height) return 0;
-    float X=FMath::Clamp(XMetres/Cell,0.f,float(Width-1)),Y=FMath::Clamp(YMetres/Cell,0.f,float(Height-1));
-    int32 IX=FMath::Min(int32(X),Width-2),IY=FMath::Min(int32(Y),Height-2);
-    return FMath::Lerp(FMath::Lerp(Heights[IY*Width+IX],Heights[IY*Width+IX+1],X-IX),FMath::Lerp(Heights[(IY+1)*Width+IX],Heights[(IY+1)*Width+IX+1],X-IX),Y-IY);
+    return SampleTerrainHeight(Heights,Width,Height,Cell,XMetres,YMetres);
 }
 bool UKernelTerrainSurface::ProjectPoint(const FTransform& InTransform,const FBox&,const FPCGProjectionParams&,FPCGPoint& OutPoint,UPCGMetadata*) const {
     FVector Position=InTransform.GetLocation();

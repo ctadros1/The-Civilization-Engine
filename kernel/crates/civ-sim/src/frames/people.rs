@@ -8,7 +8,7 @@ use civ_agents::params::Taste;
 use std::collections::HashSet;
 
 use civ_agents::history::{self, Span};
-use civ_agents::params::GoodUse;
+use civ_agents::params::{Behavior, GoodUse};
 use civ_agents::person::{food_kcal, fuel_kg, stock_kcal};
 use civ_agents::{Origin, Person, Receipt, Repro, Scored, Sex, Step, Target, population};
 use civ_core::{PermanentId, SimTime};
@@ -39,6 +39,116 @@ fn sex(s: Sex) -> wire::Sex {
     }
 }
 
+/// Physical work vocabulary for observers; the activity still owns its effects.
+fn action_at_work(behavior: Behavior) -> wire::PersonAction {
+    use wire::PersonAction as A;
+    match behavior {
+        Behavior::Rest | Behavior::Socialize => A::Resting,
+        Behavior::Eat => A::Eating,
+        Behavior::Gather => A::Gathering,
+        Behavior::Dig | Behavior::Well | Behavior::Levee | Behavior::Ditch | Behavior::Way => {
+            A::Digging
+        }
+        Behavior::Build
+        | Behavior::Bridge
+        | Behavior::Palisade
+        | Behavior::Boat
+        | Behavior::Cart
+        | Behavior::Raise
+        | Behavior::Pull
+        | Behavior::Strip => A::Building,
+        Behavior::Farm => A::Farming,
+        Behavior::Make | Behavior::Hire | Behavior::Try | Behavior::Mill => A::Making,
+        _ => A::Idle,
+    }
+}
+
+fn action_at_step(
+    behavior: Behavior,
+    step: Option<&Step>,
+    asleep: bool,
+    travelling: bool,
+) -> wire::PersonAction {
+    use wire::PersonAction as A;
+    if asleep {
+        return A::Sleeping;
+    }
+    match step {
+        Some(Step::Walk { .. } | Step::Haul { .. }) if travelling => A::Walking,
+        Some(Step::Work { .. }) => action_at_work(behavior),
+        Some(Step::Handle { .. } | Step::Deposit) => A::Handling,
+        // Waiting, an unrouted journey, riding and paddling must not look like site work.
+        _ => A::Idle,
+    }
+}
+
+fn field_work(
+    individual: bool,
+    action: wire::PersonAction,
+    target: Target,
+    task: Option<civ_land::FieldTask>,
+) -> (u64, wire::FarmOperation) {
+    use civ_land::FieldTask as T;
+    use wire::FarmOperation as Op;
+    let (true, wire::PersonAction::Farming, Target::Field(id), Some(task)) =
+        (individual, action, target, task)
+    else {
+        return (0, Op::Unknown);
+    };
+    let op = match task {
+        T::Prepare => Op::Prepare,
+        T::Sow => Op::Sow,
+        T::Tend => Op::Tend,
+        T::Reap => Op::Reap,
+        T::Thresh => Op::Thresh,
+        T::Manure => Op::Manure,
+    };
+    (id.get(), op)
+}
+
+/// A possible workpiece during an individual hand-tool making step.
+/// Production settles at the end of work. Read the same source of materials
+/// as make_work or firm_make without debiting it or predicting the yield.
+fn work_material(sim: &Sim, p: &Person) -> Option<(i32, f32)> {
+    if p.trip.is_some() || p.carrying.kg > 0.0 || p.carrying.water_l > 0.0 {
+        return None;
+    }
+    let catalog = &sim.rules.catalog;
+    let activity = catalog.activities.get(usize::from(p.act.def))?;
+    let firm = match p.act.target {
+        Target::Firm(id) => Some(sim.people.firm(id).filter(|f| f.is_open())?),
+        _ => None,
+    };
+    // A hired hand uses the current wage activity, even at a firm with
+    // several lines. A proprietor can choose a different recipe.
+    let job = match activity.behavior {
+        Behavior::Make => activity,
+        Behavior::Hire => catalog.activities.get(usize::from(firm?.wage?.activity))?,
+        _ => return None,
+    };
+    let recipe = catalog.recipes.get(job.recipe?)?;
+    let &(output, _) = recipe.outputs.first()?;
+    if catalog.goods.get(output)?.purpose != GoodUse::Tool
+        || recipe.elapsed_days > 0.0
+        || recipe.kwh_per_unit > 0.0
+        || !recipe.tools.is_empty()
+    {
+        return None;
+    }
+    let &(input, kg) = recipe
+        .inputs
+        .iter()
+        .find(|&&(g, amount)| amount > 0.0 && catalog.goods[g].purpose == GoodUse::Material)?;
+    let owner = firm.map_or(p.household, |f| f.owner);
+    let household = sim.people.household(owner)?;
+    let stores = population::stores_now(household, sim.now(), &sim.rules.people, &catalog.goods);
+    let units = civ_agents::make::units_from_inputs(recipe, &|g| {
+        stores.get(g).copied().unwrap_or_default() + firm.map_or(0.0, |f| f.in_progress(g, output))
+    });
+    let mass = (units.min(1.0) * kg) as f32;
+    (mass.is_finite() && mass > 0.0).then_some((i32::try_from(input).ok()?, mass))
+}
+
 /// The snapshot's entry for every living person, in permanent-id order, placed where they are at
 /// the current minute. In Accelerated mode nobody is shown on a trip: the next frame is a day on,
 /// so a walker is not to be carried along (ADR-0011 §6).
@@ -63,19 +173,76 @@ pub fn person_briefs<'a>(
             // clock puts them (ADR-0032 §6).
             let block = sim.people.day_block(p.id, now);
             let midnight = now.day_index() * civ_core::time::MINUTES_PER_DAY;
+            let activity = block.map_or(p.act.def, |b| b.def);
+            let asleep = block.map_or(p.asleep, |b| b.asleep);
+            let definition = sim.rules.catalog.activities.get(usize::from(activity));
+            let action = definition.map_or(
+                if asleep {
+                    wire::PersonAction::Sleeping
+                } else {
+                    wire::PersonAction::Idle
+                },
+                |def| {
+                    if block.is_some() {
+                        if asleep {
+                            wire::PersonAction::Sleeping
+                        } else {
+                            action_at_work(def.behavior)
+                        }
+                    } else {
+                        action_at_step(
+                            def.behavior,
+                            p.act.steps.get(usize::from(p.act.step)),
+                            asleep,
+                            p.trip.is_some(),
+                        )
+                    }
+                },
+            );
+            // A household block has no individual target. Never borrow the
+            // resident's suspended detailed activity for it.
+            let work_building = match p.act.target {
+                Target::Building(id)
+                    if block.is_none()
+                        && action == wire::PersonAction::Building
+                        && sim.rules.catalog.activities[usize::from(activity)].behavior
+                            == Behavior::Build =>
+                {
+                    id.get()
+                }
+                _ => 0,
+            };
+            let (work_field, farm_operation) = field_work(
+                block.is_none(),
+                action,
+                p.act.target,
+                definition.and_then(|def| def.task),
+            );
+            let (work_material, work_material_kg) =
+                if block.is_none() && action == wire::PersonAction::Making {
+                    work_material(sim, p).unwrap_or((-1, 0.0))
+                } else {
+                    (-1, 0.0)
+                };
             wire::PersonBrief::create(
                 fbb,
                 &wire::PersonBriefArgs {
                     id: p.id.get(),
                     pos: Some(&vec2(block.map_or_else(|| p.position_at(t), |b| b.at))),
-                    activity: block.map_or(p.act.def, |b| b.def),
+                    activity,
                     trip,
                     trip_rev,
                     sex: sex(p.sex),
                     age_years: p.age_years(now) as f32,
                     household: p.household.get(),
-                    asleep: block.map_or(p.asleep, |b| b.asleep),
+                    asleep,
                     block_until_minute: block.map_or(0, |b| midnight + i64::from(b.until)),
+                    action,
+                    work_building,
+                    work_field,
+                    farm_operation,
+                    work_material,
+                    work_material_kg,
                 },
             )
         })
@@ -1151,6 +1318,7 @@ pub fn doing(sim: &Sim, p: &Person) -> String {
     let place = home.map_or_else(String::new, |h| {
         describe_target(sim, h, p.household, p.act.target)
     });
+    let building = def.is_some_and(|d| d.behavior == Behavior::Build);
     match p.act.steps.get(usize::from(p.act.step)) {
         Some(Step::Walk { to }) => {
             if home.is_some_and(|h| (h.0 - to.0).abs() < 1.0 && (h.1 - to.1).abs() < 1.0) {
@@ -1159,6 +1327,8 @@ pub fn doing(sim: &Sim, p: &Person) -> String {
                 } else {
                     "walking home".to_owned()
                 }
+            } else if building && !place.is_empty() {
+                format!("walking to {place} for building work")
             } else if place.is_empty() {
                 format!("walking ({what})")
             } else {
@@ -1191,6 +1361,13 @@ pub fn doing(sim: &Sim, p: &Person) -> String {
             let at_home =
                 home.is_some_and(|h| (h.0 - p.pos.0).abs() < 1.0 && (h.1 - p.pos.1).abs() < 1.0);
             match p.act.target {
+                Target::Building(id) if building => {
+                    sim.land.buildings.iter().find(|b| b.id == id).map_or_else(
+                        || "at a former building site".to_owned(),
+                        |b| super::buildings::builder_work(sim, b),
+                    )
+                }
+                Target::NewBuilding if building => "starting construction".to_owned(),
                 _ if place.is_empty() => what.to_owned(),
                 // Threshing is done at home, with sheaves carried from the field.
                 Target::Field(_) if at_home => format!("{what} from {place}"),
@@ -1917,6 +2094,193 @@ pub fn light_words(sim: &Sim, id: PermanentId) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn field_work_requires_an_individual_operation_and_target() {
+        use civ_land::FieldTask as T;
+        use wire::{FarmOperation as Op, PersonAction as A};
+        let field = Target::Field(PermanentId::from_raw(84).expect("nonzero id"));
+        for (task, operation) in [
+            (T::Prepare, Op::Prepare),
+            (T::Sow, Op::Sow),
+            (T::Tend, Op::Tend),
+            (T::Reap, Op::Reap),
+            (T::Thresh, Op::Thresh),
+            (T::Manure, Op::Manure),
+        ] {
+            let task = Some(task);
+            assert_eq!(field_work(true, A::Farming, field, task), (84, operation));
+            for (individual, action, target) in [
+                (false, A::Farming, field),
+                (true, A::Farming, Target::NewField),
+                (true, A::Walking, field),
+                (true, A::Handling, field),
+                (true, A::Sleeping, field),
+                (true, A::Idle, field),
+            ] {
+                assert_eq!(
+                    field_work(individual, action, target, task),
+                    (0, Op::Unknown)
+                );
+            }
+        }
+        assert_eq!(field_work(true, A::Farming, field, None), (0, Op::Unknown));
+    }
+
+    #[test]
+    fn physical_actions_follow_the_step_instead_of_the_journeys_goal() {
+        use wire::PersonAction as A;
+        let walk = Step::Walk { to: (10.0, 20.0) };
+        let work = Step::Work { minutes: 60 };
+        let wait = Step::Wait { minutes: 30 };
+        for (behavior, action) in [
+            (Behavior::Build, A::Building),
+            (Behavior::Farm, A::Farming),
+            (Behavior::Gather, A::Gathering),
+            (Behavior::Dig, A::Digging),
+            (Behavior::Make, A::Making),
+            (Behavior::Rest, A::Resting),
+            (Behavior::Eat, A::Eating),
+        ] {
+            assert_eq!(action_at_step(behavior, Some(&work), false, false), action);
+            assert_eq!(
+                action_at_step(behavior, Some(&walk), false, true),
+                A::Walking
+            );
+            assert_eq!(action_at_step(behavior, Some(&walk), false, false), A::Idle);
+            assert_eq!(action_at_step(behavior, Some(&wait), false, false), A::Idle);
+            assert_eq!(action_at_step(behavior, None, false, false), A::Idle);
+            assert_eq!(
+                action_at_step(behavior, Some(&work), true, false),
+                A::Sleeping
+            );
+        }
+        for step in [Step::Paddle { to: 2 }, Step::Ride { to: 3 }] {
+            assert_eq!(
+                action_at_step(Behavior::Fetch, Some(&step), false, true),
+                A::Idle
+            );
+        }
+        assert_eq!(
+            action_at_step(Behavior::Carry, Some(&Step::Deposit), false, false),
+            A::Handling
+        );
+    }
+
+    #[test]
+    fn lived_briefs_distinguish_sleep_travel_and_work() {
+        use crate::NewWorld;
+        use std::path::Path;
+        use wire::PersonAction as A;
+        let root = civ_content::find_content_root(Path::new(env!("CARGO_MANIFEST_DIR")))
+            .expect("content root");
+        let content = civ_content::load(&root).registry.expect("valid content");
+        let mut sim = Sim::create_for_tests(
+            &NewWorld {
+                name: "Physical actions".into(),
+                seed: 3,
+                preset_id: "core:worldgen/river_valley".into(),
+                size_cells: 512,
+                band_size: 32,
+                neighbours: vec![],
+                neighbours_known: false,
+                regime_id: String::new(),
+            },
+            &content,
+            [16; 16],
+        )
+        .expect("world");
+        let mut seen = [false; 4];
+        for _ in 0..24 * 20 {
+            sim.advance_minutes(60).expect("advance");
+            let mut fbb = FlatBufferBuilder::new();
+            let people = person_briefs(&mut fbb, &sim);
+            let frame = wire::Snapshot::create(
+                &mut fbb,
+                &wire::SnapshotArgs {
+                    people: Some(people),
+                    ..Default::default()
+                },
+            );
+            fbb.finish(frame, None);
+            let frame = civ_schema::flatbuffers::root::<wire::Snapshot>(fbb.finished_data())
+                .expect("snapshot");
+            for brief in frame.people().expect("people") {
+                if brief.action() != A::Making || brief.block_until_minute() != 0 {
+                    assert_eq!(brief.work_material(), -1);
+                    assert_eq!(brief.work_material_kg(), 0.0);
+                }
+                if brief.action() != A::Farming || brief.block_until_minute() != 0 {
+                    assert_eq!(brief.work_field(), 0);
+                    assert_eq!(brief.farm_operation(), wire::FarmOperation::Unknown);
+                } else {
+                    assert_ne!(brief.work_field(), 0);
+                    assert_ne!(brief.farm_operation(), wire::FarmOperation::Unknown);
+                }
+                if brief.action() != A::Building || brief.block_until_minute() != 0 {
+                    assert_eq!(brief.work_building(), 0);
+                }
+                match brief.action() {
+                    A::Sleeping => {
+                        assert!(brief.asleep());
+                        seen[0] = true;
+                    }
+                    A::Walking => {
+                        assert!(!brief.asleep());
+                        assert_ne!(brief.trip(), 0);
+                        seen[1] = true;
+                    }
+                    A::Building => {
+                        assert!(!brief.asleep());
+                        assert_eq!(brief.trip(), 0);
+                        seen[2] = true;
+                    }
+                    A::Farming => {
+                        assert!(!brief.asleep());
+                        assert_eq!(brief.trip(), 0);
+                        seen[3] = true;
+                    }
+                    _ => {}
+                }
+            }
+            // The accelerated renderer omits paths, but must retain the physical step.
+            // Switch only the projection mode here so both frames describe the same instant.
+            sim.mode = crate::Mode::Accelerated;
+            let mut fast = FlatBufferBuilder::new();
+            let people = person_briefs(&mut fast, &sim);
+            let snapshot = wire::Snapshot::create(
+                &mut fast,
+                &wire::SnapshotArgs {
+                    people: Some(people),
+                    ..Default::default()
+                },
+            );
+            fast.finish(snapshot, None);
+            let accelerated = civ_schema::flatbuffers::root::<wire::Snapshot>(fast.finished_data())
+                .expect("accelerated snapshot");
+            for (detailed, accelerated) in frame
+                .people()
+                .expect("people")
+                .iter()
+                .zip(accelerated.people().expect("people").iter())
+            {
+                assert_eq!(detailed.id(), accelerated.id());
+                assert_eq!(detailed.action(), accelerated.action());
+                assert_eq!(detailed.work_building(), accelerated.work_building());
+                assert_eq!(detailed.work_field(), accelerated.work_field());
+                assert_eq!(detailed.farm_operation(), accelerated.farm_operation());
+                assert_eq!(accelerated.trip(), 0);
+            }
+            sim.mode = crate::Mode::Detailed;
+            if seen.iter().all(|x| *x) {
+                break;
+            }
+        }
+        assert_eq!(
+            seen, [true; 4],
+            "sleep, travel, building and farming must come from actual decisions"
+        );
+    }
 
     #[test]
     fn spans_of_time_read_plainly() {

@@ -102,6 +102,7 @@ coasts actually go. Exactly one preset is the default. Every parameter must be p
 | | `min_lake_depth_m` | m | Shallower depressions are filled as terrain artifacts. |
 | | `min_lake_area_m2` | m² | Smaller depressions are filled as terrain artifacts. |
 | | `channel_width_coefficient` | m/(m³/s)^0.5 | `a` in channel width `w = a·Q^0.5`. |
+| | `channel_depth_ratio` | depth / width | Initial channel incision, 0–0.5. Explicitly optional: omitted or 0 disables the pass. Core presets use 0.1 as an initial geometry prior, not a sediment model. |
 
 **Shipped presets:** `river_valley` (default) and `ria_coast`. Their values are tuning starting
 points, checked against figures `civ-host` prints (relief, share of gentle land, discharge). They

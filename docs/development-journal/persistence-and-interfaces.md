@@ -35,7 +35,7 @@ Snapshots preserve state, not a deterministic event replay. World generation is 
 
 `civ-ffi` exports one symbol, `tce_get_api`, which returns a versioned table of function pointers. A host creates a kernel, submits `commons-wire` frames, polls ordered output, copies the latest snapshot into caller-owned memory, optionally serves observer panels, and destroys the kernel. The interface avoids Rust-owned buffers and catches panics so they cannot unwind through C/C++.
 
-The generated header and C harness check ABI layout and runtime framing. This boundary is implemented for future Unreal integration, but the Unreal plugin and packaged client are not. See [ADR-0005](../../decisions/0005-kernel-c-interface.md).
+The generated header and C harness check ABI layout and runtime framing. The Windows Unreal plugin and packaged M2 client use this boundary; the simulation remains independent of Unreal. See [ADR-0005](../../decisions/0005-kernel-c-interface.md).
 
 ## Cross-boundary feature path
 

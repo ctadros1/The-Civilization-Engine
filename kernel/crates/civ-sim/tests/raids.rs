@@ -15,6 +15,9 @@ use civ_content::ContentRegistry;
 use civ_core::PermanentId;
 use civ_sim::{NewWorld, Sim, persist};
 
+#[path = "support/camp.rs"]
+mod camp_fixture;
+
 const PRESET: &str = "core:worldgen/river_valley";
 const DAY: i64 = 24 * 60;
 
@@ -31,7 +34,11 @@ fn content() -> &'static ContentRegistry {
 
 /// Two villages of `band`, founded apart and unknown to each other, with a fixed identity.
 fn two_villages(seed: u64, band: u32) -> Sim {
-    Sim::create_for_tests(
+    two_villages_at(seed, band, false)
+}
+
+fn two_villages_at(seed: u64, band: u32, connected: bool) -> Sim {
+    let mut sim = Sim::create_for_tests(
         &NewWorld {
             name: "Neighbours".to_owned(),
             seed,
@@ -45,7 +52,11 @@ fn two_villages(seed: u64, band: u32) -> Sim {
         content(),
         [7; 16],
     )
-    .expect("generates")
+    .expect("generates");
+    if connected {
+        camp_fixture::place_second(&mut sim, true);
+    }
+    sim
 }
 
 /// The households of settlement `s` with people, in id order.
@@ -684,7 +695,7 @@ fn a_band_a_law_sends_asks_each_household_and_the_law_lapses_when_it_is_home() {
     // keeps its share back; once the band is home the law has run its course.
     use civ_agents::polity::{LawStatus, PolicyKind};
     use civ_agents::war::BandStage;
-    let mut sim = two_villages(12, 30);
+    let mut sim = two_villages_at(12, 30, true);
     sim.advance_minutes(DAY).expect("advances");
     let (a, b) = (sim.land().settlements[0].id, sim.land().settlements[1].id);
     let now = sim.now();
@@ -982,6 +993,33 @@ fn under_a_word_against_raiding_a_raid_comes_before_the_raiders_own_gathering() 
     assert_eq!(case.law, law, "under the law that gave the word");
     assert_eq!(case.accused, band.organizer);
     assert_eq!(case.accuser, band.target);
+    // A raid can go unopposed: hearing it happened does not identify a raider. Give a surviving
+    // member of the target household an identified report before testing their view of the word.
+    // The raid, loss and case above still occur through the simulation.
+    let holder = sim
+        .people()
+        .household(band.target)
+        .expect("target household")
+        .members
+        .iter()
+        .copied()
+        .find(|&p| sim.people().person(p).is_some())
+        .expect("survivor");
+    let day = sim.now().day_index();
+    sim.with_ctx_for_tests(|pop, ctx| {
+        pop.come_to_believe_for_tests(
+            ctx,
+            Belief {
+                holder,
+                incident,
+                taker: Some(band.organizer),
+                source: Source::Told,
+                from: None,
+                origin: None,
+                day,
+            },
+        )
+    });
     // Those raided who named a raider hold that the raiders' polity does not keep its word.
     let polity_a = sim
         .people()

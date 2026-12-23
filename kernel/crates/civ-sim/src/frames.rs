@@ -12,10 +12,12 @@
 //! | Elevation | U16; `value = raw · scale + offset` over the map's elevation range | mean |
 //!
 //! Elevation is the ground in use: the generated bed plus what earthworks have done to it (wire
-//! 1.20; ADR-0010 §3). The other layers stay as generated.
+//! 1.20; ADR-0010 §3). Water, drainage area and lake ids stay as generated.
 //! | Water | U8 water class | most common class (ties go to the wetter class) |
 //! | DrainageArea | F32, m² | maximum |
 //! | LakeId | U32 | most common id (ties go to the higher id) |
+//! | FloodDepth | F32, m | maximum current flood depth |
+//! | Woodland | U8 scaled by 1/255 | share of cells that are dry woodland habitat |
 
 use std::fmt;
 
@@ -148,6 +150,18 @@ pub fn clock<'a>(fbb: &mut FlatBufferBuilder<'a>, sim: &Sim) -> WIPOffset<wire::
     let date = sim.date();
     let season = fbb.create_string(date.season().name());
     let weather = weather::day_weather(fbb, sim);
+    let latitude = sim.rules().people.latitude_deg;
+    let day = civ_land::day_of_year(sim.now().day_index());
+    let (declination, sunrise, sunset) = civ_agents::needs::solar_day(latitude, day);
+    let sun = wire::SolarDay::create(
+        fbb,
+        &wire::SolarDayArgs {
+            latitude_deg: latitude as f32,
+            declination_deg: declination.to_degrees() as f32,
+            sunrise_minute: sunrise as u16,
+            sunset_minute: sunset as u16,
+        },
+    );
     wire::Clock::create(
         fbb,
         &wire::ClockArgs {
@@ -165,6 +179,7 @@ pub fn clock<'a>(fbb: &mut FlatBufferBuilder<'a>, sim: &Sim) -> WIPOffset<wire::
                 crate::Mode::Accelerated => wire::ClockMode::Accelerated,
             },
             weather: Some(weather),
+            sun: Some(sun),
             resolution_by_focus: sim.focus_policy().is_some(),
             lit_homes: sim.people().lit_homes(
                 &sim.rules().catalog,
@@ -196,6 +211,103 @@ pub fn raster_response(
     stats: &MapStats,
     flood_depths: &[f32],
     query: &RasterQuery,
+) -> Result<Vec<u8>, QueryError> {
+    raster_with_habitat(map, ground, stats, flood_depths, query, None)
+}
+
+/// Current mass per hectare in the patches intersecting a square around the observer.
+pub fn wild_stocks_response(
+    sim: &Sim,
+    centre: (f32, f32),
+    radius_m: f32,
+    ids: &[String],
+) -> Result<Vec<u8>, QueryError> {
+    let land = sim.land();
+    let grid = &land.patches;
+    let (x, y) = centre;
+    if !x.is_finite()
+        || !y.is_finite()
+        || !(0.0..=256.0).contains(&radius_m)
+        || x < 0.0
+        || y < 0.0
+        || x > sim.map().width as f32 * grid.cell_size_m
+        || y > sim.map().height as f32 * grid.cell_size_m
+        || ids.is_empty()
+        || ids.len() > 8
+    {
+        return Err(QueryError(
+            "invalid local stock region or resource count".into(),
+        ));
+    }
+    let first = grid.of_point(x - radius_m, y - radius_m) as u32;
+    let last = grid.of_point(x + radius_m, y + radius_m) as u32;
+    let (x0, y0) = (first % grid.cols, first / grid.cols);
+    let (width, height) = (last % grid.cols + 1 - x0, last / grid.cols + 1 - y0);
+    if u64::from(width) * u64::from(height) * ids.len() as u64 > MAX_QUERY_CELLS {
+        return Err(QueryError("too many wild stock samples".into()));
+    }
+    let mut fbb = FlatBufferBuilder::new();
+    let mut layers = Vec::new();
+    for (r, resource) in sim.rules().land.resources.iter().enumerate() {
+        if !ids.contains(&resource.id) {
+            continue;
+        }
+        let kg_per_unit_ha = resource.unit_kg / grid.area_ha();
+        let mut samples = Vec::with_capacity((width * height) as usize);
+        for row in y0..y0 + height {
+            let start = (row * grid.cols + x0) as usize;
+            samples.extend(
+                land.stocks[r][start..start + width as usize]
+                    .iter()
+                    .map(|&units| (f64::from(units) * kg_per_unit_ha) as f32),
+            );
+        }
+        let resource_id = fbb.create_string(&resource.id);
+        let kg_per_ha = fbb.create_vector(&samples);
+        layers.push(wire::PatchStock::create(
+            &mut fbb,
+            &wire::PatchStockArgs {
+                resource_id: Some(resource_id),
+                kg_per_ha: Some(kg_per_ha),
+            },
+        ));
+    }
+    let layers = fbb.create_vector(&layers);
+    let body = wire::WildStocks::create(
+        &mut fbb,
+        &wire::WildStocksArgs {
+            x0,
+            y0,
+            width,
+            height,
+            patch_side_m: grid.side_m(),
+            minute: sim.now().minutes(),
+            layers: Some(layers),
+        },
+    );
+    Ok(response(fbb, wire::ResponseBody::WildStocks, body))
+}
+
+/// Raster queries including baseline woodland from saved habitat classes.
+/// Field clearance and buildings are separate land-use overlays, not changes to habitat.
+pub fn environment_raster_response(sim: &Sim, query: &RasterQuery) -> Result<Vec<u8>, QueryError> {
+    raster_with_habitat(
+        sim.map(),
+        &sim.land().ground,
+        sim.stats(),
+        &sim.land().flood_depths,
+        query,
+        Some((&sim.land().patches, &sim.rules().land)),
+    )
+}
+
+fn raster_with_habitat(
+    map: &WorldMap,
+    ground: &GroundDelta,
+    stats: &MapStats,
+    flood_depths: &[f32],
+    query: &RasterQuery,
+    habitat: Option<(&civ_land::Patches, &civ_land::LandParams)>,
 ) -> Result<Vec<u8>, QueryError> {
     if query.level > MAX_LEVEL {
         return Err(QueryError(format!(
@@ -351,6 +463,30 @@ pub fn raster_response(
             }
             (wire::RasterFormat::F32, 1.0, 0.0)
         }
+        wire::RasterLayer::Woodland => {
+            let (patches, params) =
+                habitat.ok_or_else(|| QueryError("woodland requires saved habitat data".into()))?;
+            data.reserve(w as usize * h as usize);
+            for y in 0..h {
+                for x in 0..w {
+                    let (xs, ys) = cells(x, y);
+                    let total = xs.len() * ys.len();
+                    let mut wooded = 0usize;
+                    for yy in ys {
+                        for xx in xs.clone() {
+                            let cell = yy * mw + xx;
+                            let patch = patches.of_cell(cell, map.width);
+                            let rule = &params.habitats[usize::from(patches.class[patch])];
+                            if map.water[cell] == 0 && rule.clear_h_per_ha > 0.0 {
+                                wooded += 1;
+                            }
+                        }
+                    }
+                    data.push(((wooded * 255 + total / 2) / total) as u8);
+                }
+            }
+            (wire::RasterFormat::U8, 1.0 / 255.0, 0.0)
+        }
         other => {
             return Err(QueryError(format!(
                 "raster layer {} does not exist",
@@ -383,7 +519,29 @@ pub fn raster_response(
 
 /// A `Response` holding the rivers and lakes. Reach polylines run downstream through cell
 /// centres, in metres from the map's north-west corner, simplified to within `tolerance_m`.
-pub fn hydrography_response(map: &WorldMap, tolerance_m: f32) -> Vec<u8> {
+/// Channel stage and current use today's flow and existing boating hydraulics.
+pub fn hydrography_response(sim: &Sim, tolerance_m: f32) -> Vec<u8> {
+    let map = sim.map();
+    let land = sim.land();
+    let currents: std::collections::BTreeMap<_, _> = land
+        .floodplain
+        .reaches
+        .iter()
+        .map(|hyd| {
+            let q = land
+                .reach_discharges
+                .get(hyd.reach_id as usize)
+                .copied()
+                .map_or(hyd.mean_discharge_m3s, f64::from);
+            (
+                hyd.reach_id,
+                (
+                    hyd.stage(q) as f32,
+                    civ_land::boating::velocity(hyd, q) as f32,
+                ),
+            )
+        })
+        .collect();
     let tolerance = if tolerance_m.is_finite() {
         tolerance_m.clamp(0.0, MAX_TOLERANCE_M)
     } else {
@@ -394,10 +552,19 @@ pub fn hydrography_response(map: &WorldMap, tolerance_m: f32) -> Vec<u8> {
         .reaches
         .iter()
         .map(|reach| {
-            let points: Vec<wire::Vec2> = map
-                .reach_polyline(reach, tolerance)
-                .into_iter()
-                .map(|(x, y)| wire::Vec2::new(x, y))
+            let centres = map.reach_polyline(reach, tolerance);
+            let bank_offsets = if tolerance == 0.0 {
+                let banks: Vec<_> = civ_world::channels::sections(&centres, reach.width_m)
+                    .iter()
+                    .map(|s| wire::Vec2::new(s.half_span_m.0, s.half_span_m.1))
+                    .collect();
+                Some(fbb.create_vector(&banks))
+            } else {
+                None
+            };
+            let points: Vec<wire::Vec2> = centres
+                .iter()
+                .map(|&(x, y)| wire::Vec2::new(x, y))
                 .collect();
             let points = fbb.create_vector(&points);
             wire::Reach::create(
@@ -412,6 +579,9 @@ pub fn hydrography_response(map: &WorldMap, tolerance_m: f32) -> Vec<u8> {
                         .and_then(|d| i32::try_from(d).ok())
                         .unwrap_or(-1),
                     points: Some(points),
+                    stage_m: currents.get(&reach.id).map_or(-1.0, |state| state.0),
+                    bank_offsets,
+                    velocity_m_s: currents.get(&reach.id).map_or(-1.0, |state| state.1),
                 },
             )
         })

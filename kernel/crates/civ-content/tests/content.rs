@@ -341,6 +341,34 @@ fn out_of_range_values_are_rejected() {
 }
 
 #[test]
+fn channel_incision_is_bounded_and_omission_explicitly_disables_it() {
+    for value in ["-0.1", "0.6", "nan"] {
+        let body = real_preset().replace(
+            "channel_depth_ratio = 0.1",
+            &format!("channel_depth_ratio = {value}"),
+        );
+        let report = load_fixture(&[("worldgen/river_valley.toml", &body)]);
+        assert_eq!(
+            codes(&report),
+            if value == "nan" {
+                vec!["E3001", "E3001"]
+            } else {
+                vec!["E3001"]
+            }
+        );
+        assert!(report.registry.is_none());
+    }
+    let body = real_preset()
+        .lines()
+        .filter(|line| !line.starts_with("channel_depth_ratio"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let report = load_fixture(&[("worldgen/river_valley.toml", &body)]);
+    let registry = report.registry.expect("legacy preset without incision");
+    assert_eq!(registry.default_preset().params.channel_depth_ratio, 0.0);
+}
+
+#[test]
 fn wells_check_their_numbers_and_need_their_lining_inside_their_shaft() {
     let real_well = real("well/timber_lined.toml");
     for (body, needle) in [

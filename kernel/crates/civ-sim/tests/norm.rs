@@ -68,7 +68,7 @@ fn saves_and_goes_on_alike(sim: &mut Sim, content: &ContentRegistry, minutes: i6
 
 /// A common store at a fifth put in force by hand, known to everyone: what it asks is what is
 /// tested, not how it passed.
-fn a_store_in_force(sim: &mut Sim) {
+fn a_store_in_force(sim: &mut Sim) -> PermanentId {
     let now = sim.now();
     let policy = sim
         .rules()
@@ -108,6 +108,7 @@ fn a_store_in_force(sim: &mut Sim) {
         target: None,
         body: None,
     });
+    id
 }
 
 #[test]
@@ -150,12 +151,17 @@ fn everyone_holds_the_norm_and_learns_what_households_did_from_companions() {
         assert!(held.iter().all(|s| (0.2..=0.9).contains(&s.threshold)));
         assert!(n.acts.is_empty() && n.told == 0);
     }
-    a_store_in_force(&mut sim);
+    let law = a_store_in_force(&mut sim);
     // Through the harvest, its threshing and the talk after it.
     sim.advance_minutes(150 * DAY).expect("advances");
     let pop = sim.people();
     let n = &pop.norms;
-    let c = pop.polities[0].laws[0].compliance;
+    let c = pop.polities[0]
+        .laws
+        .iter()
+        .find(|l| l.id == law)
+        .expect("the staged store law")
+        .compliance;
     assert!(c.complied > 0, "{c:?}");
     assert!(!n.acts.is_empty(), "households' levies are theirs to tell");
     for a in &n.acts {
@@ -184,12 +190,17 @@ fn those_who_believe_others_keep_back_pay_less_often() {
     let share_paid = |endorse: f32, expect: f32| {
         let mut sim = world_with(content(), 3);
         sim.advance_minutes(120 * DAY).expect("advances");
-        a_store_in_force(&mut sim);
+        let law = a_store_in_force(&mut sim);
         for s in &mut sim.people_mut_for_tests().norms.states {
             (s.endorse, s.expect) = (endorse, expect);
         }
         sim.advance_minutes(100 * DAY).expect("advances");
-        let c = sim.people().polities[0].laws[0].compliance;
+        let c = sim.people().polities[0]
+            .laws
+            .iter()
+            .find(|l| l.id == law)
+            .expect("the staged store law")
+            .compliance;
         assert!(c.complied + c.evaded >= 10, "enough threshed: {c:?}");
         f64::from(c.complied) / f64::from(c.complied + c.evaded)
     };

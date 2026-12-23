@@ -775,6 +775,13 @@ impl Population {
                     x.taker.is_some_and(|t| {
                         t != hearer && self.person(t).is_none_or(|p| p.household != own)
                     }) && !self.order.quiet(teller, x.incident)
+                        // Hearth talk can happen before the daily watch decision.
+                        // Give an eyewitness on duty the chance to decide first.
+                        && !(x.source == Source::Saw
+                            && self.order.sighting(teller, x.incident).is_none()
+                            && self.order.incident(x.incident).is_some_and(|i| {
+                                i.target != own && self.keeps_watch_over(teller, i.target)
+                            }))
                 })
                 .copied()
                 .collect();
@@ -912,16 +919,13 @@ impl Population {
             }
             // One who keeps the watch chooses, once, what to do with what they saw (M4b slice
             // AC): one who looked away or was paid to tells nobody; one who reported or told
-            // tells those taken from, whatever their regard. One named to the watch after they
-            // had already told those taken from saw it as anyone would, and chooses nothing.
+            // tells those taken from, whatever their regard. A witness who already told
+            // anyone before appointment can no longer choose to conceal that incident.
             let told = || {
-                self.household(target).is_some_and(|x| {
-                    x.members.iter().any(|&m| {
-                        self.order
-                            .belief(m, w.incident)
-                            .is_some_and(|b| b.from == Some(w.holder))
-                    })
-                })
+                self.order
+                    .beliefs
+                    .iter()
+                    .any(|b| b.incident == w.incident && b.from == Some(w.holder))
             };
             let watcher = self.order.sighting(w.holder, w.incident).is_some()
                 || (self.keeps_watch_over(w.holder, target) && !told());

@@ -57,19 +57,6 @@ pub struct DayBlock {
     pub asleep: bool,
 }
 
-/// Where option `c`'s work is done: the end of the last walk before its first work, or `home`.
-fn work_place(c: &decide::Candidate, home: (f32, f32)) -> (f32, f32) {
-    let mut at = home;
-    for s in &c.steps {
-        match *s {
-            Step::Walk { to } => at = to,
-            Step::Work { .. } | Step::Wait { .. } => return at,
-            _ => {}
-        }
-    }
-    at
-}
-
 /// Behaviours a household-resolved day shares hours among (slice DG): the rest wait for slice DH
 /// or are not taken while household-resolved (ADR-0032 §2).
 const SHARED: [Behavior; 35] = [
@@ -229,8 +216,23 @@ fn shares(ctx: &Ctx, plan: &Planned, waking: f64, home: (f32, f32)) -> Vec<(usiz
         .zip(&probs)
         .map(|(&i, p)| (waking * p / per).min(cap(i)))
         .collect();
+    let lengths: Vec<_> = idx.iter().map(|&i| length(i)).collect();
+    let caps: Vec<_> = idx.iter().map(|&i| cap(i)).collect();
+    idx.into_iter()
+        .zip(rounded_shares(&want, &lengths, &caps, waking))
+        .filter(|&(_, n)| n > 0)
+        .collect()
+}
+
+/// Round repetitions by largest remainder without allocating work past the time block.
+fn rounded_shares(want: &[f64], lengths: &[f64], caps: &[f64], minutes: f64) -> Vec<u32> {
     let mut counts: Vec<u32> = want.iter().map(|w| w.floor() as u32).collect();
     let total = want.iter().sum::<f64>().round() as u32;
+    let mut used: f64 = counts
+        .iter()
+        .zip(lengths)
+        .map(|(&n, &length)| f64::from(n) * length)
+        .sum();
     let mut order: Vec<usize> = (0..want.len()).collect();
     order.sort_by(|&a, &b| {
         let (ra, rb) = (want[a] - want[a].floor(), want[b] - want[b].floor());
@@ -241,15 +243,13 @@ fn shares(ctx: &Ctx, plan: &Planned, waking: f64, home: (f32, f32)) -> Vec<(usiz
         if left == 0 {
             break;
         }
-        if f64::from(counts[k]) + 1.0 <= cap(idx[k]) {
+        if f64::from(counts[k]) + 1.0 <= caps[k] && used + lengths[k] <= minutes + 1e-9 {
             counts[k] += 1;
+            used += lengths[k];
             left -= 1;
         }
     }
-    idx.into_iter()
-        .zip(counts)
-        .filter(|&(_, n)| n > 0)
-        .collect()
+    counts
 }
 
 /// What a switch of resolution must leave as it found it (ADR-0032 §3): who lives, in which
@@ -488,7 +488,11 @@ impl Population {
                 .position(|a| a.behavior == b)
                 .map_or(0, |i| i as u16)
         };
-        let (sleep_def, eat_def) = (def_of(Behavior::Sleep), def_of(Behavior::Eat));
+        let (sleep_def, eat_def, rest_def) = (
+            def_of(Behavior::Sleep),
+            def_of(Behavior::Eat),
+            def_of(Behavior::Rest),
+        );
         let minute = |m: i64| m.clamp(0, MINUTES_PER_DAY) as u16;
         let settlements: Vec<PermanentId> = self
             .resolved
@@ -576,9 +580,11 @@ impl Population {
                     let mut blocks = vec![night(0, sunrise)];
                     for (part, minutes_to_share, from, to) in parts.into_iter().flatten() {
                         let mut t = from;
+                        let mut allocated = 0.0;
                         for (i, reps) in shares(ctx, part, minutes_to_share, hh.home) {
                             let cand = &part.cands[i];
                             let lasts = option_minutes(ctx, cand, hh.home) * f64::from(reps);
+                            allocated += lasts;
                             let start = t;
                             let end = (t + lasts.round() as i64).min(to);
                             if end > t {
@@ -586,7 +592,7 @@ impl Population {
                                     from: minute(t),
                                     until: minute(end),
                                     def: cand.scored.def,
-                                    at: work_place(cand, hh.home),
+                                    at: cand.work_place(hh.home),
                                     asleep: false,
                                 });
                                 t = end;
@@ -618,11 +624,26 @@ impl Population {
                             }
                             self.enact_end = None;
                         }
+                        // Whole activities may leave time unused. It is rest, not extra
+                        // meals or unreported time that distorts the day's activity shares.
+                        self.count_time(Behavior::Rest, (minutes_to_share - allocated).max(0.0));
+                        let meal_minutes = ((to - from) as f64 - minutes_to_share).max(0.0);
+                        let meal_end = (t + meal_minutes.round() as i64).min(to);
+                        if t < meal_end {
+                            blocks.push(DayBlock {
+                                from: minute(t),
+                                until: minute(meal_end),
+                                def: eat_def,
+                                at: hh.home,
+                                asleep: false,
+                            });
+                            t = meal_end;
+                        }
                         if t < to {
                             blocks.push(DayBlock {
                                 from: minute(t),
                                 until: minute(to),
-                                def: eat_def,
+                                def: rest_def,
                                 at: hh.home,
                                 asleep: false,
                             });
@@ -851,6 +872,21 @@ const APART: [Behavior; 3] = [Behavior::Sleep, Behavior::Eat, Behavior::FetchWat
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rounded_repetitions_fit_the_daylight_or_evening_block() {
+        // Two long jobs win the remainder by count but would take 480 of 360 minutes.
+        let counts = rounded_shares(&[0.75, 0.75], &[240.0, 240.0], &[f64::INFINITY; 2], 360.0);
+        assert_eq!(counts, vec![1, 0]);
+        // Skip a long remainder that will not fit; a shorter job still may.
+        let counts = rounded_shares(&[0.6, 1.4], &[100.0, 20.0], &[f64::INFINITY; 2], 88.0);
+        assert_eq!(counts, vec![0, 2]);
+        assert_eq!(rounded_shares(&[0.6], &[100.0], &[1.0], 60.0), vec![0]);
+        assert_eq!(
+            rounded_shares(&[1.0, 2.0], &[60.0, 30.0], &[1.0, f64::INFINITY], 120.0),
+            vec![1, 2]
+        );
+    }
 
     #[test]
     fn every_behaviour_is_shared_not_taken_or_lived_apart_and_only_one_of_them() {

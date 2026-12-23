@@ -69,13 +69,45 @@ fn cell_of(sim: &Sim, p: (f32, f32)) -> u32 {
     civ_agents::population::cell_of(sim.map(), p) as u32
 }
 
-/// A ring of `radius_m` round the first settlement's hearth with one gate, facing away from a
-/// walkable cell outside it that the hearth reaches: the enclosure (not yet worked), the hearth's
-/// cell and the cell outside.
+/// A ring on dry ground near the settlement with an offset gate: the unbuilt enclosure,
+/// its centre cell and a reachable cell outside. The offset makes using the gate a detour.
 fn site(sim: &mut Sim, radius_m: f32) -> (Enclosure, u32, u32) {
     let s = &sim.land().settlements[0];
     let (settlement, hearth) = (s.id, s.hearth_m);
     let cell_m = sim.map().cell_size_m;
+    // The gate test needs usable ground on both sides of the whole ring. A hearth may
+    // sit beside a river, where the far-side gate cannot be reached without climbing.
+    let clearance = (radius_m / cell_m).ceil() as i32 + 6;
+    let origin = cell_of(sim, hearth);
+    let width = sim.map().width as i32;
+    let height = sim.map().height as i32;
+    let ox = origin as i32 % width;
+    let oy = origin as i32 / width;
+    let mut candidates: Vec<_> = (-64i32..=64)
+        .flat_map(|dy| (-64i32..=64).map(move |dx| (dx * dx + dy * dy, dx, dy)))
+        .collect();
+    candidates.sort_unstable();
+    let (cx, cy) = candidates
+        .into_iter()
+        .find_map(|(_, dx, dy)| {
+            let (cx, cy) = (ox + dx, oy + dy);
+            if cx < clearance
+                || cy < clearance
+                || cx + clearance >= width
+                || cy + clearance >= height
+            {
+                return None;
+            }
+            let dry = (-clearance..=clearance).all(|y| {
+                (-clearance..=clearance).all(|x| {
+                    let c = ((cy + y) * width + cx + x) as usize;
+                    sim.map().water[c] == civ_world::WATER_LAND && sim.nav().walkable(c)
+                })
+            });
+            dry.then_some((cx, cy))
+        })
+        .expect("dry ground for the gate and both approaches");
+    let hearth = ((cx as f32 + 0.5) * cell_m, (cy as f32 + 0.5) * cell_m);
     let home = cell_of(sim, hearth);
     let far = radius_m + 5.0 * cell_m;
     let (bearing, outside) = (0..16)
@@ -90,7 +122,7 @@ fn site(sim: &mut Sim, radius_m: f32) -> (Enclosure, u32, u32) {
         radius_m,
         20.0,
         1,
-        bearing + std::f32::consts::PI,
+        bearing + std::f32::consts::FRAC_PI_2,
         2.0,
         cell_m,
         sim.map().width,
@@ -150,12 +182,17 @@ fn a_standing_line_is_climbed_slowly_an_open_gate_is_walked_through_and_a_shut_o
         "{unbuilt} s against {free} s"
     );
 
-    // Whole, its gate open on the far side: the way out goes round through the gate.
+    // Whole, its gate open a quarter-turn away: the way out goes round through the gate.
     enclosure.work_h = enclosure.labour_h();
     assert!(enclosure.whole());
     lay(&mut sim, &enclosure);
     assert!(!barred(&sim).is_empty());
-    let (_, open) = route(&sim, home, outside).expect("out through the gate");
+    let (open_cells, open) = route(&sim, home, outside).expect("out through the gate");
+    let bars = barred(&sim);
+    assert!(
+        open_cells.iter().all(|c| !bars.contains(c)),
+        "the open route uses the gate, not a climb"
+    );
     assert!(open > free, "round by the gate {open} s, straight {free} s");
 
     // Its gate shut: every way out is a climb, slower than the gate was.
@@ -801,6 +838,22 @@ fn band(sim: &Sim, id: u32) -> civ_agents::war::Band {
         .clone()
 }
 
+/// Controlled camp fatigue, so the enclosure tests do not depend on how tiring a new
+/// generator's march happened to be. The band still walks, waits and decides normally.
+fn camp_fatigue(sim: &mut Sim, id: u32, varied: bool) {
+    let members = band(sim, id).arrived;
+    for (i, m) in members.iter().enumerate() {
+        let p = sim
+            .people_mut_for_tests()
+            .people
+            .iter_mut()
+            .map(|(_, p)| p)
+            .find(|p| p.id == *m)
+            .expect("camper");
+        p.sleep_pressure = if varied && i % 2 == 1 { 1.0 } else { 0.0 };
+    }
+}
+
 #[test]
 fn a_band_that_comes_up_to_a_shut_line_camps_outside_it_and_goes_in_by_a_gap() {
     use civ_agents::war::BandStage;
@@ -814,6 +867,7 @@ fn a_band_that_comes_up_to_a_shut_line_camps_outside_it_and_goes_in_by_a_gap() {
     // Seen coming, the gates are shut by those who fear it; it comes up to the line and camps
     // outside it, nobody struck.
     assert!(until_stage(&mut sim, id, BandStage::Camped, 2 * DAY));
+    camp_fatigue(&mut sim, id, false);
     assert!(
         sim.land().enclosures.list[0]
             .sectors
@@ -846,7 +900,22 @@ fn a_band_that_comes_up_to_a_shut_line_camps_outside_it_and_goes_in_by_a_gap() {
         land.enclosures.changed();
     }
     sim.lay_decks_for_tests();
-    let camp_minutes = i64::from(sim.rules().people.bands.camp_minutes);
+    // The first stay uses stay_minutes, subsequent stays use camp_minutes. Check at the
+    // actual next work-step deadline rather than assuming the band already renewed a stay.
+    let next_check = band(&sim, id)
+        .arrived
+        .iter()
+        .filter_map(|&m| {
+            let p = sim.people().person(m)?;
+            matches!(
+                p.act.steps.get(p.act.step as usize),
+                Some(civ_agents::person::Step::Work { .. })
+            )
+            .then_some(p.act.step_ends.minutes())
+        })
+        .min()
+        .expect("someone is still waiting at the camp");
+    let camp_minutes = (next_check - sim.now().minutes()).max(0);
     let mut met = false;
     for _ in 0..(camp_minutes / 10 + 2) {
         sim.advance_minutes(10).expect("lives");
@@ -869,6 +938,7 @@ fn a_band_camped_by_a_line_that_stays_shut_goes_home_one_by_one() {
     let target = inside(&sim, b, line);
     let id = a_band_against_the_line(&mut sim, a, b, target, line, 4);
     assert!(until_stage(&mut sim, id, BandStage::Camped, 2 * DAY));
+    camp_fatigue(&mut sim, id, true);
     let came = band(&sim, id).arrived.len();
     assert!(came >= 2);
     // The Government panel's siege page (wire 1.76) shows each side's food at current use and
@@ -909,8 +979,8 @@ fn a_band_camped_by_a_line_that_stays_shut_goes_home_one_by_one() {
     // Each chooses when to go; the line never opens: they go home over the following hours and
     // days, not all at once, and nobody is struck.
     let mut seen = Vec::new();
-    for _ in 0..(4 * DAY / 30) {
-        sim.advance_minutes(30).expect("lives");
+    for _ in 0..4 * DAY {
+        sim.advance_minutes(1).expect("lives");
         let x = band(&sim, id);
         let left = x.arrived.iter().filter(|m| x.home.contains(m)).count();
         if seen.last() != Some(&left) {

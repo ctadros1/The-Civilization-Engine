@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::f64::consts::TAU;
 
-use civ_agents::build::{self, HomeWork};
+use civ_agents::build::HomeWork;
 use civ_agents::condition;
 use civ_agents::params::BuildingDef;
 use civ_agents::person::Keeping;
@@ -25,7 +25,7 @@ use crate::Sim;
 /// A number that changes whenever ground is claimed for a building, work on one moves on, a
 /// workshop changes firm or a building's condition changes (0 = no buildings): per building, when
 /// its stage began plus one, its stage, the minutes of work done on that stage, its firm, its
-/// state, its groups' loss in ten-thousandths and states, and the minutes of upkeep done, summed,
+/// state, its groups' loss in ten-thousandths and states, and the minutes of upkeep done, mixed
 /// over each gas connection's last evening and whether its burners are lit (wire 1.103).
 pub fn buildings_rev(sim: &Sim) -> u64 {
     // A building's fire changes how it stands by the minute while anything burns (wire 1.68).
@@ -53,7 +53,10 @@ pub fn buildings_rev(sim: &Sim) -> u64 {
             sum.wrapping_add((f64::from(c.loss) * 1e4).round().max(0.0) as u64)
                 .wrapping_add(group_state(c.state) as u64)
         });
-        rev.wrapping_add(b.stage_since.minutes().max(0) as u64 + 1)
+        // Preserve which building holds each firm. A sum alone misses relocations and swaps.
+        rev.wrapping_mul(31)
+            .wrapping_add(b.id.get())
+            .wrapping_add(b.stage_since.minutes().max(0) as u64 + 1)
             .wrapping_add(u64::from(b.stage))
             .wrapping_add((f64::from(b.work_h) * 60.0).round().max(0.0) as u64)
             .wrapping_add(b.firm.map_or(0, |f| f.get()))
@@ -84,18 +87,27 @@ fn building_state(s: BuildingState) -> u8 {
 /// The upkeep under way on building `b` (of expansion `e`) in words: "mending the covering, 40%
 /// done"; empty for none.
 fn upkeep(b: &Building, e: Option<&Expansion>) -> String {
-    let (Some(r), Some(e)) = (b.repair, e) else {
+    let (group, progress, _) = repair_presentation(b, e);
+    if group == 0 {
         return String::new();
+    }
+    let kind = GroupKind::of_group(group).map_or("building", GroupKind::name);
+    format!("mending the {kind}, {} done", percent(f64::from(progress)))
+}
+
+fn repair_presentation(b: &Building, e: Option<&Expansion>) -> (u32, f32, f32) {
+    let Some((r, needs)) = b
+        .repair
+        .and_then(|r| condition::mend_needs(e?, r.group, f64::from(r.share)).map(|n| (r, n)))
+    else {
+        return (0, 0.0, 0.0);
     };
-    let kind = GroupKind::of_group(r.group).map_or("building", GroupKind::name);
-    let done = condition::mend_needs(e, r.group, f64::from(r.share)).map_or(0.0, |n| {
-        if n.labour_h > 0.0 {
-            f64::from(r.work_h) / n.labour_h
-        } else {
-            1.0
-        }
-    });
-    format!("mending the {kind}, {} done", percent(done))
+    let progress = if needs.labour_h > 0.0 {
+        (f64::from(r.work_h) / needs.labour_h).clamp(0.0, 1.0) as f32
+    } else {
+        1.0
+    };
+    (r.group, progress, r.share)
 }
 
 /// How building `b` of program `def` was built, in words, and the building its household's taste
@@ -278,22 +290,66 @@ pub fn status(sim: &Sim, b: &Building) -> String {
     let def = catalog
         .building_index(&b.spec.program)
         .map(|i| &catalog.buildings[i]);
-    let work = def
-        .and_then(|d| build::stage_needs(&b.spec, d))
-        .map(|stages| HomeWork::of(b, stages));
+    let expansion = def
+        .filter(|_| !b.finished())
+        .and_then(|d| expand(&b.spec, &d.rules).ok());
+    let work = expansion
+        .as_ref()
+        .map(|e| HomeWork::of(b, e.stages.clone()));
+    status_for(sim, b, def, expansion.as_ref(), work.as_ref())
+}
+
+/// The build activity covers both construction and maintenance.
+pub(super) fn builder_work(sim: &Sim, b: &Building) -> String {
+    let name = super::people::program_name(sim, &b.spec.program);
+    if !b.standing() {
+        return format!("at the ruined {name}");
+    }
+    if !b.finished() {
+        return format!("building the {name} — {}", status(sim, b));
+    }
+    if b.repair.is_some()
+        && let Some(i) = sim.rules.catalog.building_index(&b.spec.program)
+        && let Ok(e) = expand(&b.spec, &sim.rules.catalog.buildings[i].rules)
+    {
+        let repair = upkeep(b, Some(&e));
+        if !repair.is_empty() {
+            return format!("at the {name} — {repair}");
+        }
+    }
+    // Another worker can finish the job before this person's work step ends.
+    format!("working at the {name}")
+}
+
+fn status_for(
+    sim: &Sim,
+    b: &Building,
+    def: Option<&BuildingDef>,
+    expansion: Option<&Expansion>,
+    work: Option<&HomeWork>,
+) -> String {
+    let catalog = &sim.rules.catalog;
+    if !b.standing() {
+        return "a ruin".to_owned();
+    }
     let Some(stage) = b.stage() else {
-        return if b.standing() { "finished" } else { "a ruin" }.to_owned();
+        return "finished".to_owned();
     };
     let (Some(def), Some(work)) = (def, work) else {
         return format!("unfinished: the {}", stage.name());
     };
-    let done = progress(b, Some(&work));
+    let done = progress(b, Some(work));
+    let has = |kind| expansion.is_some_and(|e| e.parts.iter().any(|p| p.kind == kind));
     let mut text = match stage {
         Stage::Foundation if b.work_h <= 0.0 => "ground marked out".to_owned(),
+        Stage::Foundation if has(PartKind::StoneFooting) => {
+            format!("stone footings being laid, {} done", percent(done))
+        }
         Stage::Foundation => format!("postholes being dug, {} done", percent(done)),
         Stage::Frame => format!("frame going up, {} done", percent(done)),
         Stage::Walls => format!("walls going up, {} done", percent(done)),
-        Stage::Roof => format!("being thatched, {} done", percent(done)),
+        Stage::Roof if has(PartKind::Tile) => format!("roof being tiled, {} done", percent(done)),
+        Stage::Roof => format!("roof being thatched, {} done", percent(done)),
         Stage::Finish => format!("roofed; floor being laid, {} done", percent(done)),
     };
     // A building raised together has its materials made and carried among its hours (M8d slice
@@ -458,7 +514,8 @@ pub fn buildings_response(sim: &Sim) -> Vec<u8> {
             };
             let program = fbb.create_string(def.map_or("Building", |d| d.name.as_str()));
             let stage_name = fbb.create_string(b.stage().map_or("finished", Stage::name));
-            let text = fbb.create_string(&status(sim, b));
+            let text =
+                fbb.create_string(&status_for(sim, b, def, expansion.as_ref(), work.as_ref()));
             let outline: Vec<wire::Vec2> = expansion
                 .as_ref()
                 .map(|e| e.outline.iter().map(|&p| vec2(p)).collect())
@@ -580,6 +637,11 @@ pub fn buildings_response(sim: &Sim) -> Vec<u8> {
                     e.parts
                         .iter()
                         .map(|part| {
+                            let material_id = fbb.create_string(
+                                part.material
+                                    .and_then(|slot| b.spec.materials.get(usize::from(slot)))
+                                    .map_or("", String::as_str),
+                            );
                             wire::BuildingPart::create(
                                 &mut fbb,
                                 &wire::BuildingPartArgs {
@@ -595,6 +657,9 @@ pub fn buildings_response(sim: &Sim) -> Vec<u8> {
                                     angle: part.angle,
                                     tilt: part.tilt,
                                     material: part.material.map_or(-1, i32::from),
+                                    condition_group: civ_grammar::presentation::part_group(e, part)
+                                        .unwrap_or(0),
+                                    material_id: Some(material_id),
                                 },
                             )
                         })
@@ -602,6 +667,8 @@ pub fn buildings_response(sim: &Sim) -> Vec<u8> {
                 })
                 .unwrap_or_default();
             let parts = fbb.create_vector(&parts);
+            let (repair_group, repair_progress, repair_share) =
+                repair_presentation(b, expansion.as_ref());
             wire::BuildingInfo::create(
                 &mut fbb,
                 &wire::BuildingInfoArgs {
@@ -658,6 +725,9 @@ pub fn buildings_response(sim: &Sim) -> Vec<u8> {
                     gas: Some(gas),
                     records: Some(records),
                     parts: Some(parts),
+                    repair_group,
+                    repair_progress,
+                    repair_share,
                 },
             )
         })

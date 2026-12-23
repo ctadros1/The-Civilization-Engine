@@ -1,6 +1,6 @@
 //! World-generation presets: authoring types and their compilation into [`TerrainParams`].
 //!
-//! A preset lists every parameter. Omission is an error, so changing an engine default never
+//! A preset lists every parameter except explicitly optional passes. Omission otherwise errors, so an engine default never
 //! silently changes an authored preset (research 01-10 §4.3: "explicit defaults only when omission
 //! has a clear meaning").
 
@@ -85,6 +85,9 @@ pub(crate) struct Water {
     pub min_lake_depth_m: f64,
     pub min_lake_area_m2: f64,
     pub channel_width_coefficient: f64,
+    /// Older packs omit the optional incision pass; omission explicitly disables it.
+    #[serde(default)]
+    pub channel_depth_ratio: f64,
 }
 
 impl PresetFile {
@@ -133,6 +136,7 @@ impl PresetFile {
             min_lake_depth_m: w.min_lake_depth_m,
             min_lake_area_m2: w.min_lake_area_m2,
             channel_width_coefficient: w.channel_width_coefficient,
+            channel_depth_ratio: w.channel_depth_ratio,
         }
     }
 }

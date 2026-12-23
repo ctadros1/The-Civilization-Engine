@@ -1,0 +1,301 @@
+{
+  "version": 1,
+  "source": "https://polyhaven.com/a/fir_tree_01",
+  "license": "CC0-1.0",
+  "source_provenance": {
+    "source": "https://polyhaven.com/a/fir_tree_01",
+    "license": "CC0-1.0",
+    "license_url": "https://polyhaven.com/license",
+    "api_credit": "Powered by Poly Haven",
+    "files": [
+      {
+        "path": "fir_tree_01_1k.blend",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/blend/1k/fir_tree_01/fir_tree_01_1k.blend",
+        "sha256": "153d20aae6d7c63a4c52689d91e8bead78f6d17a70e11ef4d03d19953383de00",
+        "bytes": 218986261
+      },
+      {
+        "path": "textures/fir_tree_01_bark_diff_1k.png",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/fir_tree_01/fir_tree_01_bark_diff_1k.png",
+        "sha256": "508ca0a40d118beec98e8375b4611e8a16123eec94b5d2b4870617cf4d24e6fa",
+        "bytes": 5652976
+      },
+      {
+        "path": "textures/fir_tree_01_bark_disp_1k.png",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/fir_tree_01/fir_tree_01_bark_disp_1k.png",
+        "sha256": "ab08f400d208487b7bfd5d9cd4386456ed8e5fbcfdd045eca1705e3ed4b3dab8",
+        "bytes": 1561378
+      },
+      {
+        "path": "textures/fir_tree_01_bark_nor_gl_1k.png",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/fir_tree_01/fir_tree_01_bark_nor_gl_1k.png",
+        "sha256": "b889e7080d6efb0592f83e64cc5a5afa5fb7787b4b7d1ae13a65602689e793e8",
+        "bytes": 5778805
+      },
+      {
+        "path": "textures/fir_tree_01_bark_rough_1k.png",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/fir_tree_01/fir_tree_01_bark_rough_1k.png",
+        "sha256": "b198105d3022db6c459ae9c307ecdb7b644832ee20bcbfd89c3741cecc77881f",
+        "bytes": 1778413
+      },
+      {
+        "path": "textures/fir_tree_01_trunk_a_diff_1k.png",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/fir_tree_01/fir_tree_01_trunk_a_diff_1k.png",
+        "sha256": "50e8911ac39d8eeb720d7412495d00f8639f2a0ad01dec1c22aa79efc16e9f08",
+        "bytes": 5013819
+      },
+      {
+        "path": "textures/fir_tree_01_trunk_a_nor_gl_1k.png",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/fir_tree_01/fir_tree_01_trunk_a_nor_gl_1k.png",
+        "sha256": "e1dfe1dcfd4d92eb7dd732cff98ac32c8a3aa5a36b9eea220e22030ea604ec09",
+        "bytes": 4338077
+      },
+      {
+        "path": "textures/fir_tree_01_trunk_a_rough_1k.png",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/fir_tree_01/fir_tree_01_trunk_a_rough_1k.png",
+        "sha256": "ebda61e833608c3df8d65018330c9e0bb80ec39b30d9416de0cc088c520ca8b6",
+        "bytes": 1656557
+      },
+      {
+        "path": "textures/fir_tree_01_trunk_b_diff_1k.png",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/fir_tree_01/fir_tree_01_trunk_b_diff_1k.png",
+        "sha256": "41bd8a65e0a827646b3a33dc1607eba2082ddc25fe714752259447c49d0600cc",
+        "bytes": 4847111
+      },
+      {
+        "path": "textures/fir_tree_01_trunk_b_nor_gl_1k.png",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/fir_tree_01/fir_tree_01_trunk_b_nor_gl_1k.png",
+        "sha256": "fe5f1dafe611a7f04142abf7878622a6212ed7c1737711d548ec3301b3210cf7",
+        "bytes": 4129931
+      },
+      {
+        "path": "textures/fir_tree_01_trunk_b_rough_1k.png",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/fir_tree_01/fir_tree_01_trunk_b_rough_1k.png",
+        "sha256": "ff399f6d054f903deee0e4d455c09f12ac3441f5c9547a0e9d06c163e6958dee",
+        "bytes": 1626272
+      },
+      {
+        "path": "textures/fir_tree_01_trunk_c_diff_1k.png",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/fir_tree_01/fir_tree_01_trunk_c_diff_1k.png",
+        "sha256": "edbceb8657a036e98831a3550433ab2d78928fcf9060e400ca84748cedcaf962",
+        "bytes": 5140137
+      },
+      {
+        "path": "textures/fir_tree_01_trunk_c_nor_gl_1k.png",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/fir_tree_01/fir_tree_01_trunk_c_nor_gl_1k.png",
+        "sha256": "08a40a7486ad3a8d97cf3da0afe5951f1a038cb51395020e2c4a2113f46d1610",
+        "bytes": 4450875
+      },
+      {
+        "path": "textures/fir_tree_01_trunk_c_rough_1k.png",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/fir_tree_01/fir_tree_01_trunk_c_rough_1k.png",
+        "sha256": "48fcced840b4beed4e03e09a352a67dd36185c9cd4247090069391bfb9746de9",
+        "bytes": 1722380
+      },
+      {
+        "path": "textures/fir_tree_01_twig_alpha_1k.png",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/fir_tree_01/fir_tree_01_twig_alpha_1k.png",
+        "sha256": "3f399629337e7ac3af27a01b08ffb9c0d60224a9dd374a1427761a5c2eea9d6e",
+        "bytes": 371026
+      },
+      {
+        "path": "textures/fir_tree_01_twig_diff_1k.png",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/fir_tree_01/fir_tree_01_twig_diff_1k.png",
+        "sha256": "76f6d0c0044d76bac08fbbd3d2ac1c9b66bb046de7d0b1a22aa9b319308f3833",
+        "bytes": 3411459
+      },
+      {
+        "path": "textures/fir_tree_01_twig_mask_1k.png",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/fir_tree_01/fir_tree_01_twig_mask_1k.png",
+        "sha256": "67ac3d141278c0e21dbca3e821683fc618240c51ace7cf34d37aeb42a5aeba52",
+        "bytes": 1388205
+      },
+      {
+        "path": "textures/fir_tree_01_twig_nor_gl_1k.png",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/fir_tree_01/fir_tree_01_twig_nor_gl_1k.png",
+        "sha256": "cbb6b8179a9f7f6e84fd15d1f422bc342841d20845b2bad437612f03fb0067de",
+        "bytes": 1825146
+      },
+      {
+        "path": "textures/fir_tree_01_twig_rough_1k.png",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/fir_tree_01/fir_tree_01_twig_rough_1k.png",
+        "sha256": "a4f0a4c8bc93946dea229def779ffe5d32c555c717e4bf7b0e4b4d86bc21987a",
+        "bytes": 1155354
+      }
+    ]
+  },
+  "meshes": [
+    {
+      "name": "FirA",
+      "file": "FirA.fbx",
+      "source_object": "fir_tree_01_a_LOD2",
+      "triangles": 70661,
+      "dimensions_m": [
+        6.583094120025635,
+        6.467402458190918,
+        19.637069702148438
+      ],
+      "materials": [
+        "fir_tree_01_bark",
+        "fir_tree_01_trunk_a",
+        "fir_tree_01_twig",
+        "fir_tree_01_dead_branches"
+      ],
+      "needle_tint_range": [
+        0.0,
+        1.0
+      ],
+      "root_fit": {
+        "edge_vertices": 266,
+        "source_max_edge_z_m": 0.226603701710701,
+        "prepared_max_edge_z_m": -0.5134933590888977
+      },
+      "sha256": "1bbbd167fe420605e6a7a787a1879377a74c93b5870a71b0cccc544e3148f1b0"
+    },
+    {
+      "name": "FallenLimb",
+      "file": "FallenLimb.fbx",
+      "source_object": "fir_tree_01_a_LOD2",
+      "triangles": 60,
+      "dimensions_m": [
+        2.3094239234924316,
+        0.19107550382614136,
+        0.0334295816719532
+      ],
+      "materials": [
+        "fir_tree_01_bark"
+      ],
+      "sha256": "30b3eccebad93debb9dd85dae871209925b2f4ba8e2d012f767404b933bc5f63"
+    },
+    {
+      "name": "FirB",
+      "file": "FirB.fbx",
+      "source_object": "fir_tree_01_b_LOD2",
+      "triangles": 54927,
+      "dimensions_m": [
+        5.631947040557861,
+        6.084495544433594,
+        14.79140853881836
+      ],
+      "materials": [
+        "fir_tree_01_bark",
+        "fir_tree_01_trunk_b",
+        "fir_tree_01_twig",
+        "fir_tree_01_dead_branches"
+      ],
+      "needle_tint_range": [
+        0.0,
+        0.9887442588806152
+      ],
+      "root_fit": {
+        "edge_vertices": 281,
+        "source_max_edge_z_m": 0.17712178826332092,
+        "prepared_max_edge_z_m": -0.5617727041244507
+      },
+      "sha256": "2447555c58bd1a18b5eaa391ed4ac518b4690105a78b5d1170d389205673d9a5"
+    },
+    {
+      "name": "StandingStem",
+      "file": "StandingStem.fbx",
+      "source_object": "fir_tree_01_b_LOD2",
+      "triangles": 3941,
+      "dimensions_m": [
+        2.4474449157714844,
+        2.5190634727478027,
+        2.9599997997283936
+      ],
+      "materials": [
+        "fir_tree_01_bark",
+        "fir_tree_01_trunk_b",
+        "fir_tree_01_twig"
+      ],
+      "sha256": "f9842ef8bb7735744df4ca020a3b1e3dd2a1e804d363983483f1e46d9847fc45"
+    }
+  ],
+  "textures": [
+    {
+      "file": "textures/fir_tree_01_bark_diff_1k.png",
+      "family": "bark",
+      "kind": "diff",
+      "sha256": "508ca0a40d118beec98e8375b4611e8a16123eec94b5d2b4870617cf4d24e6fa"
+    },
+    {
+      "file": "textures/fir_tree_01_bark_nor_gl_1k.png",
+      "family": "bark",
+      "kind": "nor_gl",
+      "sha256": "b889e7080d6efb0592f83e64cc5a5afa5fb7787b4b7d1ae13a65602689e793e8"
+    },
+    {
+      "file": "textures/fir_tree_01_bark_rough_1k.png",
+      "family": "bark",
+      "kind": "rough",
+      "sha256": "b198105d3022db6c459ae9c307ecdb7b644832ee20bcbfd89c3741cecc77881f"
+    },
+    {
+      "file": "textures/fir_tree_01_trunk_a_diff_1k.png",
+      "family": "trunk_a",
+      "kind": "diff",
+      "sha256": "50e8911ac39d8eeb720d7412495d00f8639f2a0ad01dec1c22aa79efc16e9f08"
+    },
+    {
+      "file": "textures/fir_tree_01_trunk_a_nor_gl_1k.png",
+      "family": "trunk_a",
+      "kind": "nor_gl",
+      "sha256": "e1dfe1dcfd4d92eb7dd732cff98ac32c8a3aa5a36b9eea220e22030ea604ec09"
+    },
+    {
+      "file": "textures/fir_tree_01_trunk_a_rough_1k.png",
+      "family": "trunk_a",
+      "kind": "rough",
+      "sha256": "ebda61e833608c3df8d65018330c9e0bb80ec39b30d9416de0cc088c520ca8b6"
+    },
+    {
+      "file": "textures/fir_tree_01_trunk_b_diff_1k.png",
+      "family": "trunk_b",
+      "kind": "diff",
+      "sha256": "41bd8a65e0a827646b3a33dc1607eba2082ddc25fe714752259447c49d0600cc"
+    },
+    {
+      "file": "textures/fir_tree_01_trunk_b_nor_gl_1k.png",
+      "family": "trunk_b",
+      "kind": "nor_gl",
+      "sha256": "fe5f1dafe611a7f04142abf7878622a6212ed7c1737711d548ec3301b3210cf7"
+    },
+    {
+      "file": "textures/fir_tree_01_trunk_b_rough_1k.png",
+      "family": "trunk_b",
+      "kind": "rough",
+      "sha256": "ff399f6d054f903deee0e4d455c09f12ac3441f5c9547a0e9d06c163e6958dee"
+    },
+    {
+      "file": "textures/fir_tree_01_twig_diff_1k.png",
+      "family": "twig",
+      "kind": "diff",
+      "sha256": "76f6d0c0044d76bac08fbbd3d2ac1c9b66bb046de7d0b1a22aa9b319308f3833"
+    },
+    {
+      "file": "textures/fir_tree_01_twig_nor_gl_1k.png",
+      "family": "twig",
+      "kind": "nor_gl",
+      "sha256": "cbb6b8179a9f7f6e84fd15d1f422bc342841d20845b2bad437612f03fb0067de"
+    },
+    {
+      "file": "textures/fir_tree_01_twig_rough_1k.png",
+      "family": "twig",
+      "kind": "rough",
+      "sha256": "a4f0a4c8bc93946dea229def779ffe5d32c555c717e4bf7b0e4b4d86bc21987a"
+    },
+    {
+      "file": "textures/fir_tree_01_twig_alpha_1k.png",
+      "family": "twig",
+      "kind": "alpha",
+      "sha256": "3f399629337e7ac3af27a01b08ffb9c0d60224a9dd374a1427761a5c2eea9d6e"
+    },
+    {
+      "file": "textures/fir_tree_01_twig_mask_1k.png",
+      "family": "twig",
+      "kind": "mask",
+      "sha256": "67ac3d141278c0e21dbca3e821683fc618240c51ace7cf34d37aeb42a5aeba52"
+    }
+  ]
+}

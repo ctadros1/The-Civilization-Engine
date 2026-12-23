@@ -41,19 +41,18 @@ use crate::{
     PartKind, RECT_QUANTUM_CM, Space, SpaceUse, Stage, StageNeeds, TURN, cm, group_id, within,
 };
 
-/// The newest version of the frame grammar (ADR-0031 §1). Versions 1 and 2 are frozen: what they
+/// The newest version of the frame grammar (ADR-0009, ADR-0031 §1). Versions 1–3 are frozen: what they
 /// expand to is pinned by their goldens.
-pub const FRAME_VERSION: u16 = 3;
+pub const FRAME_VERSION: u16 = 4;
 /// Most bays a frame may have (version 3; versions 1 and 2 have at most eight).
 pub const MAX_BAYS: i32 = 12;
 /// Most storeys a frame may have (version 3, ADR-0031 §1; versions 1 and 2 have at most two:
 /// research 11-05 §2.2, one to three in timber).
 pub const MAX_STOREYS: u8 = 4;
 
-/// The frame version builders design under: version 3 since M8d slice CZ (ADR-0031 §2), whose
-/// specs with nothing of their own build what version 2 builds. Content's programs are held to
-/// what it allows.
-pub const FRAME_DESIGN_VERSION: u16 = 3;
+/// The frame version builders design under. Version 4 divides roof coverings and ground floors
+/// by bay; the design parameters, costs, capacities and condition groups remain as in version 3.
+pub const FRAME_DESIGN_VERSION: u16 = 4;
 
 /// The most bays and storeys a frame of `version` may have.
 pub fn frame_limits(version: u16) -> (i32, u8) {
@@ -1532,7 +1531,7 @@ fn ties(p: &mut Parts) {
     }
 }
 
-/// Roof: the covering, a slope at a time.
+/// Roof: the covering, a slope at a time before version 4, then a bay on each slope.
 fn roof(p: &mut Parts) {
     let l = p.layout;
     let (kind, thick) = if l.tile {
@@ -1541,21 +1540,30 @@ fn roof(p: &mut Parts) {
         (PartKind::Thatch, f64::from(l.rules.thatch_thickness_cm))
     };
     for (sl, sign) in SLOPES {
-        p.push(
-            (Level::Roof, None, kind, sl),
-            Stage::Roof,
-            (0.0, sign * (l.w / 2.0 + l.o) / 2.0, (l.z_e + l.z_a) / 2.0),
-            [l.slope, l.l + 2.0 * l.o, thick],
-            (
-                if sign > 0.0 {
-                    l.back_across()
-                } else {
-                    l.across()
-                },
-                l.pitch_cd,
-            ),
-            Some(COVERING),
-        );
+        for bay in 0..if l.version >= 4 { l.n } else { 1 } {
+            let (slot, u, length) = if l.version >= 4 {
+                let start = l.u_line(bay) - if bay == 0 { l.o } else { 0.0 };
+                let end = l.u_line(bay + 1) + if bay + 1 == l.n { l.o } else { 0.0 };
+                (Some(bay), (start + end) / 2.0, end - start)
+            } else {
+                (None, 0.0, l.l + 2.0 * l.o)
+            };
+            p.push(
+                (Level::Roof, slot, kind, sl),
+                Stage::Roof,
+                (u, sign * (l.w / 2.0 + l.o) / 2.0, (l.z_e + l.z_a) / 2.0),
+                [l.slope, length, thick],
+                (
+                    if sign > 0.0 {
+                        l.back_across()
+                    } else {
+                        l.across()
+                    },
+                    l.pitch_cd,
+                ),
+                Some(COVERING),
+            );
+        }
     }
 }
 
@@ -1566,14 +1574,21 @@ fn roof(p: &mut Parts) {
 fn finish(p: &mut Parts) -> f64 {
     let l = p.layout;
     if !l.raised {
-        p.push(
-            (Level::Ground, None, PartKind::Floor, 0),
-            Stage::Finish,
-            (0.0, 0.0, 0.0),
-            [l.l, l.w, 0.0],
-            (l.along(), 0),
-            None,
-        );
+        for bay in 0..if l.version >= 4 { l.n } else { 1 } {
+            let (slot, u, length) = if l.version >= 4 {
+                (Some(bay), l.u_line(bay) + l.b / 2.0, l.b)
+            } else {
+                (None, 0.0, l.l)
+            };
+            p.push(
+                (Level::Ground, slot, PartKind::Floor, 0),
+                Stage::Finish,
+                (u, 0.0, 0.0),
+                [length, l.w, 0.0],
+                (l.along(), 0),
+                None,
+            );
+        }
     }
     for (level, j, z_floor) in l.decks() {
         p.push(
@@ -1804,6 +1819,7 @@ fn needs(l: &Layout, wall_area_cm2: f64, wall_volume_cm3: f64, ladders: f64) -> 
         round_section_m2(d) * count as f64 * len_cm * 0.01 * rules.timber_kg_per_m3
     };
     let floor_posts_kg = timber(l.pd, floor_posts, l.floor_post_h + l.depth);
+    let floor = floor_bill(rules, joists, l.w, l.jst, deck_m2, ladders);
     let frame_kg = if l.storeyed {
         timber(l.pd, wall_posts, l.z_g + l.h + l.depth) + timber(l.pd, posts_above, l.h)
     } else {
@@ -1813,8 +1829,7 @@ fn needs(l: &Layout, wall_area_cm2: f64, wall_volume_cm3: f64, ladders: f64) -> 
         1,
         beams_m * 100.0 + ridge_m * 100.0 + truss_m * 100.0,
     ) + timber(l.raf, rafters, l.slope)
-        + timber(l.jst, joists, l.w);
-    let boards_kg = deck_m2 * l.dk * 0.01 * rules.timber_kg_per_m3 + rules.ladder_kg * ladders;
+        + floor.joist_kg;
     let slots = |timber: f64, wattle: f64, covering: f64, boards: f64| {
         let mut kg = vec![0.0; frame_materials::COUNT];
         kg[usize::from(TIMBER)] = timber;
@@ -1878,7 +1893,7 @@ fn needs(l: &Layout, wall_area_cm2: f64, wall_volume_cm3: f64, ladders: f64) -> 
             labour_h: rules.post_h * (wall_posts + posts_above) as f64
                 + rules.beam_h_per_m * (beams_m + ridge_m + truss_m)
                 + rules.rafter_h * rafters as f64
-                + rules.joist_h_per_m * joists as f64 * l.w * 0.01,
+                + floor.joist_h,
             materials_kg: slots(frame_kg, 0.0, 0.0, 0.0),
         },
         StageNeeds {
@@ -1893,13 +1908,41 @@ fn needs(l: &Layout, wall_area_cm2: f64, wall_volume_cm3: f64, ladders: f64) -> 
         },
         StageNeeds {
             stage: Stage::Finish,
-            labour_h: rules.finish_h_per_m2 * beaten_m2
-                + rules.decking_h_per_m2 * deck_m2
-                + rules.ladder_h * ladders
-                + style_h,
-            materials_kg: slots(0.0, 0.0, 0.0, boards_kg),
+            labour_h: rules.finish_h_per_m2 * beaten_m2 + floor.deck_h + floor.access_h + style_h,
+            materials_kg: slots(0.0, 0.0, 0.0, floor.boards_kg),
         },
     ]
+}
+
+pub(super) struct FloorBill {
+    pub joist_h: f64,
+    pub joist_kg: f64,
+    pub deck_h: f64,
+    pub access_h: f64,
+    pub boards_kg: f64,
+}
+
+/// Shared rates for an entire floor or just its newly added members.
+pub(super) fn floor_bill(
+    rules: &FrameRules,
+    joists: usize,
+    span_cm: f64,
+    diameter_cm: f64,
+    deck_m2: f64,
+    ladders: f64,
+) -> FloorBill {
+    FloorBill {
+        joist_h: rules.joist_h_per_m * joists as f64 * span_cm * 0.01,
+        joist_kg: round_section_m2(diameter_cm)
+            * joists as f64
+            * span_cm
+            * 0.01
+            * rules.timber_kg_per_m3,
+        deck_h: rules.decking_h_per_m2 * deck_m2,
+        access_h: rules.ladder_h * ladders,
+        boards_kg: deck_m2 * f64::from(rules.decking_cm) * 0.01 * rules.timber_kg_per_m3
+            + rules.ladder_kg * ladders,
+    }
 }
 
 /// A group of members, before its id is made: level, bay, kind and index; stage and material;
@@ -2814,6 +2857,79 @@ mod tests {
     }
 
     #[test]
+    fn loft_quotes_charge_only_for_added_members_and_one_access() {
+        use crate::{ProgramRules, alteration::quote_loft, expand, storage};
+        let rates = house();
+        let rules = ProgramRules::Frame(Box::new(rates.clone()));
+        for version in 1..=FRAME_VERSION {
+            let mut bare = spec(3, 250, 500);
+            bare.version = version;
+            let initial = expand(&bare, &rules).expect("bare frame");
+            let first = quote_loft(&bare, &rules, 0, 15).expect("first bay");
+            let second = quote_loft(&first.proposed, &rules, 1, 21).expect("adjacent bay");
+            assert_eq!(bare.params[fp::LOFT_BAYS], 0);
+            assert_eq!(second.proposed.params[fp::JOIST_CM], 15);
+            assert_eq!(second.proposed.params[fp::LOFT_BAYS], 3);
+            assert_eq!(first.delta.unchanged.len(), initial.parts.len());
+            assert_eq!(first.stages[0], second.stages[0]);
+            let finish =
+                |q: &crate::alteration::LoftAddition| q.stages[1].materials_kg[usize::from(BOARDS)];
+            assert!((finish(&first) - finish(&second) - rates.ladder_kg).abs() < 1e-8);
+            assert!(
+                (first.stages[1].labour_h - second.stages[1].labour_h - rates.ladder_h).abs()
+                    < 1e-8
+            );
+            let mut prior = initial;
+            for quote in [first, second] {
+                assert!(quote.delta.removed.is_empty());
+                assert_eq!(quote.proposed.version, version);
+                assert_eq!(quote.storage_kg, 12.5 * rates.loft_kg_per_m2);
+                let after = expand(&quote.proposed, &rules).expect("proposed frame");
+                assert_eq!(
+                    after.storage_kg[storage::LOFT],
+                    prior.storage_kg[storage::LOFT] + quote.storage_kg
+                );
+                for (a, b) in prior.stages.iter().zip(&after.stages) {
+                    if let Some(added) = quote.stages.iter().find(|s| s.stage == a.stage) {
+                        assert!((a.labour_h + added.labour_h - b.labour_h).abs() < 1e-8);
+                        for slot in 0..frame_materials::COUNT {
+                            assert!(
+                                (a.materials_kg[slot] + added.materials_kg[slot]
+                                    - b.materials_kg[slot])
+                                    .abs()
+                                    < 1e-8
+                            );
+                        }
+                    } else {
+                        assert_eq!(a, b);
+                    }
+                }
+                prior = after;
+            }
+        }
+    }
+
+    #[test]
+    fn loft_quotes_refuse_gaps_moved_ladders_and_forbidden_floors() {
+        use crate::{ProgramRules, alteration::quote_loft};
+        let rules = ProgramRules::Frame(Box::new(house()));
+        let bare = spec(3, 250, 500);
+        let middle = quote_loft(&bare, &rules, 1, 15)
+            .expect("middle bay")
+            .proposed;
+        for bay in [0, 1, 3, 255] {
+            assert!(quote_loft(&middle, &rules, bay, 15).is_err());
+        }
+        assert!(quote_loft(&middle, &rules, 2, 15).is_ok());
+        assert!(quote_loft(&three_bays_one_loft(), &rules, 2, 15).is_err());
+        assert!(quote_loft(&bare, &rules, 0, 1).is_err());
+        let upper = quote_loft(&two_storeys(), &rules, 0, 15).expect("loft above upper floor");
+        assert_eq!(upper.proposed.params[fp::JOIST_CM], 18);
+        let store = ProgramRules::Frame(Box::new(granary()));
+        assert!(quote_loft(&raised_store(), &store, 0, 15).is_err());
+    }
+
+    #[test]
     fn needs_cover_every_stage_and_slot() {
         let e = expand_frame(&three_bays_one_loft(), &house()).expect("expands");
         assert_eq!(e.stages.len(), Stage::ALL.len());
@@ -3168,6 +3284,179 @@ mod tests {
             expand_frame(&old, &r).is_err(),
             "version 2 has no style traits"
         );
+    }
+
+    #[test]
+    fn rendered_members_keep_their_bay_floor_and_wall_condition_groups() {
+        use crate::presentation::part_group;
+        for (s, r) in [
+            (spec(3, 250, 500), house()),
+            (raised_store(), granary()),
+            (two_storeys(), workshop()),
+            (windowed(), tall_house()),
+        ] {
+            let e = expand_frame(&s, &r).expect("valid design");
+            for p in &e.parts {
+                if matches!(
+                    p.kind,
+                    PartKind::Posthole
+                        | PartKind::Hearth
+                        | PartKind::Ladder
+                        | PartKind::Stair
+                        | PartKind::Window
+                ) {
+                    continue;
+                }
+                let id =
+                    part_group(&e, p).unwrap_or_else(|| panic!("ungrouped {:?} {}", p.kind, p.id));
+                let g = e
+                    .groups
+                    .iter()
+                    .find(|g| g.id == id)
+                    .expect("existing group");
+                match p.kind {
+                    PartKind::Thatch => {
+                        assert_eq!((g.kind, g.id & 255), (GroupKind::Covering, p.id & 255))
+                    }
+                    PartKind::Decking | PartKind::Joist => {
+                        assert_eq!(g.id >> 16, p.id >> 16, "floor and bay")
+                    }
+                    PartKind::Wattle | PartKind::Daub => {
+                        assert_eq!(g.id & 255, (p.id & 255) / 2, "wall side")
+                    }
+                    PartKind::Rafter => assert_eq!(g.kind, GroupKind::RoofFrame),
+                    _ => (),
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn alteration_retains_exact_parts_and_reconstructs_the_proposed_design() {
+        for (source, rules) in [
+            (spec(3, 250, 500), house()),
+            (raised_store(), granary()),
+            (two_storeys(), workshop()),
+            (windowed(), tall_house()),
+        ] {
+            let rules = crate::ProgramRules::Frame(Box::new(rules));
+            let old = crate::expand(&source, &rules).expect("source");
+            let same = crate::alteration::compare(&source, &rules, &source, &rules).expect("same");
+            assert_eq!(same.unchanged.len(), old.parts.len());
+            assert_eq!(same.unchanged_groups.len(), old.groups.len());
+            assert!(same.added.is_empty() && same.removed.is_empty());
+
+            let mut target = source.clone();
+            target.params[fp::PITCH_CENTIDEG] += 100;
+            let delta =
+                crate::alteration::compare(&source, &rules, &target, &rules).expect("pitch");
+            assert!(!delta.unchanged.is_empty());
+            assert!(!delta.removed.is_empty() && !delta.added.is_empty());
+            let mut reconstructed = old.parts.clone();
+            reconstructed.retain(|p| !delta.removed.iter().any(|removed| removed.id == p.id));
+            reconstructed.extend(delta.added);
+            reconstructed.sort_by_key(|p| p.id);
+            let mut expected = crate::expand(&target, &rules).expect("target").parts;
+            expected.sort_by_key(|p| p.id);
+            assert_eq!(reconstructed, expected, "no lost or invented geometry");
+            assert_eq!(
+                crate::expand(&source, &rules).expect("source unchanged"),
+                old
+            );
+        }
+    }
+
+    #[test]
+    fn added_bay_preserves_old_posts_but_not_enlarged_group_condition() {
+        let rules = crate::ProgramRules::Frame(Box::new(house()));
+        let mut source = spec(2, 300, 500);
+        if let Footprint::Rect { angle, .. } = &mut source.footprint {
+            *angle = 0;
+        }
+        let mut target = source.clone();
+        target.params[fp::BAYS] = 3;
+        if let Footprint::Rect { x, length, .. } = &mut target.footprint {
+            // Extend one end, keeping the existing frame lines in place.
+            *x += 150;
+            *length += 300;
+        }
+        let delta =
+            crate::alteration::compare(&source, &rules, &target, &rules).expect("extra bay");
+        assert_eq!(
+            delta
+                .unchanged
+                .iter()
+                .filter(|p| p.kind == PartKind::Post)
+                .count(),
+            6
+        );
+        assert_eq!(
+            delta
+                .added
+                .iter()
+                .filter(|p| p.kind == PartKind::Post)
+                .count(),
+            2
+        );
+        assert!(!delta.removed.iter().any(|p| p.kind == PartKind::Post));
+        assert!(
+            delta
+                .removed
+                .iter()
+                .any(|p| p.kind == PartKind::GableInfill)
+        );
+        assert!(delta.added.iter().any(|p| p.kind == PartKind::GableInfill));
+        // Stable group ids do not mean the enlarged group has the old quantity/capacity.
+        assert!(!delta.unchanged_groups.contains(&group_id(
+            Level::Ground,
+            None,
+            GroupKind::Posts,
+            0
+        )));
+        assert!(delta.unchanged_groups.contains(&group_id(
+            Level::Roof,
+            Some(0),
+            GroupKind::RoofFrame,
+            0
+        )));
+    }
+
+    #[test]
+    fn alteration_checks_material_goods_and_member_positions_not_only_ids() {
+        let rules = crate::ProgramRules::Frame(Box::new(house()));
+        let source = spec(3, 250, 500);
+        let mut target = source.clone();
+        target.materials[COVERING as usize] = "test:good/another-covering".into();
+        let delta = crate::alteration::compare(&source, &rules, &target, &rules).expect("material");
+        assert!(delta.unchanged.iter().all(|p| p.material != Some(COVERING)));
+        assert!(delta.added.iter().all(|p| p.material == Some(COVERING)));
+        assert_eq!(
+            delta.removed, delta.added,
+            "geometry matches but the goods differ"
+        );
+        assert!(!delta.unchanged_groups.contains(&group_id(
+            Level::Roof,
+            None,
+            GroupKind::Covering,
+            0
+        )));
+
+        target = source.clone();
+        if let Footprint::Rect { x, .. } = &mut target.footprint {
+            *x += 25;
+        }
+        let moved = crate::alteration::compare(&source, &rules, &target, &rules).expect("moved");
+        assert!(moved.unchanged.is_empty());
+        assert!(
+            moved.unchanged_groups.is_empty(),
+            "identical group measures do not retain moved members"
+        );
+
+        target.version = 2;
+        assert!(crate::alteration::compare(&source, &rules, &target, &rules).is_err());
+        target = source.clone();
+        target.program = "test:building/another-program".into();
+        assert!(crate::alteration::compare(&source, &rules, &target, &rules).is_err());
     }
 
     #[test]
@@ -3607,6 +3896,167 @@ mod tests {
         assert_eq!(s.params_in_use().len(), crate::PARAMS_BEFORE_V3);
         s.version = 3;
         assert_eq!(s.params_in_use().len(), PARAMS);
+        s.version = 4;
+        assert_eq!(s.params_in_use().len(), PARAMS);
+    }
+
+    #[test]
+    fn version_four_partitions_surfaces_without_changing_costs_or_capacity() {
+        let mut masonry = spec(3, 250, 500);
+        masonry.params[fp::WALL_KIND] = 1;
+        masonry.params[fp::WALL_CM] = 50;
+        masonry.params[fp::FOOTING] = 1;
+        masonry.materials[usize::from(COVERING)] = "core:good/roof_tile".into();
+        for (mut source, rules) in [
+            (spec(3, 250, 500), house()),
+            (raised_store(), granary()),
+            (two_storeys(), workshop()),
+            (windowed(), tall_house()),
+            (masonry, house()),
+        ] {
+            source.version = 3;
+            let old = expand_frame(&source, &rules).expect("version 3");
+            source.version = 4;
+            let new = expand_frame(&source, &rules).expect("version 4");
+            assert_eq!(old.stages, new.stages, "no free material or extra labour");
+            assert_eq!(old.groups, new.groups, "existing structural model");
+            assert_eq!(old.spaces, new.spaces);
+            assert_eq!(old.floor_by_use, new.floor_by_use);
+            assert_eq!(old.storage_kg, new.storage_kg);
+            assert_eq!(old.work_places, new.work_places);
+            assert_eq!(old.sleeping_places, new.sleeping_places);
+            assert_eq!(old.outline, new.outline);
+            assert_eq!(old.roof_outline, new.roof_outline);
+            let surfaces =
+                |p: &&Part| matches!(p.kind, PartKind::Thatch | PartKind::Tile | PartKind::Floor);
+            assert_eq!(
+                old.parts
+                    .iter()
+                    .filter(|p| !surfaces(p))
+                    .collect::<Vec<_>>(),
+                new.parts
+                    .iter()
+                    .filter(|p| !surfaces(p))
+                    .collect::<Vec<_>>()
+            );
+            for kind in [PartKind::Thatch, PartKind::Tile, PartKind::Floor] {
+                let area = |e: &Expansion| {
+                    e.parts
+                        .iter()
+                        .filter(|p| p.kind == kind)
+                        .map(|p| i64::from(p.size[0]) * i64::from(p.size[1]))
+                        .sum::<i64>()
+                };
+                assert_eq!(area(&old), area(&new), "surface area {kind:?}");
+            }
+            let bays = source.params[fp::BAYS] as usize;
+            assert_eq!(
+                new.parts
+                    .iter()
+                    .filter(|p| matches!(p.kind, PartKind::Thatch | PartKind::Tile))
+                    .count(),
+                2 * bays
+            );
+            for part in new.parts.iter().filter(surfaces) {
+                assert!(crate::presentation::part_group(&new, part).is_some());
+            }
+        }
+    }
+
+    #[test]
+    fn version_four_roof_bays_join_without_internal_overhangs() {
+        let mut source = spec(3, 250, 500);
+        source.version = 4;
+        if let Footprint::Rect { angle, .. } = &mut source.footprint {
+            *angle = 0;
+        }
+        let e = expand_frame(&source, &house()).expect("roof");
+        for slope in 0..2 {
+            let mut pieces: Vec<_> = e
+                .parts
+                .iter()
+                .filter(|p| p.kind == PartKind::Thatch && p.id & 255 == slope)
+                .collect();
+            pieces.sort_by_key(|p| p.at[0]);
+            assert_eq!(pieces.len(), 3);
+            assert_eq!(
+                pieces[0].at[0] * 2 - pieces[0].size[1],
+                2 * (100_000 - 375 - 50)
+            );
+            assert_eq!(
+                pieces[2].at[0] * 2 + pieces[2].size[1],
+                2 * (100_000 + 375 + 50)
+            );
+            for pair in pieces.windows(2) {
+                assert_eq!(
+                    pair[0].at[0] * 2 + pair[0].size[1],
+                    pair[1].at[0] * 2 - pair[1].size[1]
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn version_four_addition_keeps_interior_roof_and_ground_bays() {
+        let rules = crate::ProgramRules::Frame(Box::new(house()));
+        let mut source = spec(2, 300, 500);
+        source.version = 4;
+        if let Footprint::Rect { angle, .. } = &mut source.footprint {
+            *angle = 0;
+        }
+        let mut target = source.clone();
+        target.params[fp::BAYS] = 3;
+        if let Footprint::Rect { x, length, .. } = &mut target.footprint {
+            *x += 150;
+            *length += 300;
+        }
+        let delta = crate::alteration::compare(&source, &rules, &target, &rules).expect("addition");
+        assert_eq!(
+            delta
+                .unchanged
+                .iter()
+                .filter(|p| p.kind == PartKind::Floor)
+                .count(),
+            2
+        );
+        assert_eq!(
+            delta
+                .unchanged
+                .iter()
+                .filter(|p| p.kind == PartKind::Thatch)
+                .count(),
+            2
+        );
+        assert_eq!(
+            delta
+                .added
+                .iter()
+                .filter(|p| p.kind == PartKind::Floor)
+                .count(),
+            1
+        );
+        // The former end bay loses its overhang; changing that surface is explicit work.
+        assert_eq!(
+            delta
+                .removed
+                .iter()
+                .filter(|p| p.kind == PartKind::Thatch)
+                .count(),
+            2
+        );
+    }
+
+    #[test]
+    fn version_four_golden_is_pinned() {
+        let mut source = tall(3);
+        source.version = 4;
+        let e = expand_frame(&source, &tall_house()).expect("version 4");
+        assert_eq!(
+            expansion_hash(&e),
+            GOLDEN_V4_THREE_STOREYS,
+            "new version 4 hash {:#x}",
+            expansion_hash(&e)
+        );
     }
 
     #[test]
@@ -3749,4 +4199,5 @@ mod tests {
     const GOLDEN_RAISED_STORE: u64 = 0xebfd_8b32_1aba_8021;
     const GOLDEN_WORKSHOP: u64 = 0xeadd_ad42_080a_e6ba;
     const GOLDEN_V3_THREE_STOREYS: u64 = 0xc325_5d0f_4a84_a224;
+    const GOLDEN_V4_THREE_STOREYS: u64 = 0x0200_fa34_d29d_aab6;
 }

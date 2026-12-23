@@ -48,6 +48,8 @@ const SEARCH_STEP_M: f64 = 2.0;
 /// Most shapes on less ground a household weighs beside the one it would build, each with the
 /// ground it would take (M8d slice CZ; a bound on the search, not a behaviour).
 pub const COMPACT_SHAPES: usize = 2;
+/// Most smaller footprints tried only after the preferred home cannot be sited.
+pub const SMALLER_SHAPES: usize = 4;
 /// Points tried on each ring.
 const SEARCH_DIRECTIONS: usize = 16;
 
@@ -580,6 +582,16 @@ pub struct FireDesign {
     pub knows_systems: [bool; 3],
 }
 
+pub(crate) fn cautious_section(cm: i32, root: f64, most: i32, caution: f64) -> i32 {
+    let caution = if caution.is_finite() {
+        caution.max(1.0)
+    } else {
+        1.0
+    };
+    let sized = (f64::from(cm) * caution.powf(1.0 / root)).round() as i32;
+    sized.min(most).max(cm)
+}
+
 /// [`design_shape`], by builders who make the members that carry a frame building's load
 /// `caution` times as strong as usual after failures they have seen (ADR-0009 §6): a joist's
 /// diameter by the cube root of it (bending strength goes as d³), a post's by its fourth root
@@ -630,15 +642,7 @@ pub fn design_cautious(
             if storeys > 2 {
                 params[fp::STAIR] = 1;
             }
-            let caution = if caution.is_finite() {
-                caution.max(1.0)
-            } else {
-                1.0
-            };
-            let stronger = |cm: i32, root: f64, most: i32| {
-                let sized = (f64::from(cm) * caution.powf(1.0 / root)).round() as i32;
-                sized.min(most).max(cm)
-            };
+            let stronger = |cm, root, most| cautious_section(cm, root, most, caution);
             if lofts > 0 || storeys > 1 || d.floor_raise_cm > 0 {
                 params[fp::JOIST_CM] = stronger(d.joist_cm, 3.0, rules.joist_cm.1);
             }
@@ -982,6 +986,57 @@ pub fn compact_alternatives(
         .collect()
 }
 
+/// Smaller homes to try only when the preferred design and its taller alternatives find no
+/// ground. Keep the living room and storage the chosen design provides toward actual needs,
+/// the replacement's minimum floor, and its labour budget. Sample distinct footprints from
+/// largest to smallest, always including the smallest sufficient one; at most [`SMALLER_SHAPES`].
+pub fn smaller_alternatives(
+    def: &BuildingDef,
+    chosen: Shape,
+    need: &HomeNeed,
+    minimum_floor_m2: f64,
+    carry_kg: f64,
+    affordable: &dyn Fn(f64) -> bool,
+) -> Vec<Shape> {
+    let Some(base) = def.shapes.iter().find(|c| c.shape == chosen) else {
+        return Vec::new();
+    };
+    // Within a program the round radius or number of bays orders the footprint. Width and
+    // overhang are held by the same rules and household style during the actual site search.
+    let footprint = |shape| match shape {
+        Shape::Round { radius } => radius,
+        Shape::Bays { bays, .. } => bays,
+    };
+    let living = living_need_m2(def, need.residents).min(base.living_m2);
+    let storage = need.storage_kg.min(base.storage_kg);
+    let mut candidates: Vec<_> = def
+        .shapes
+        .iter()
+        .filter(|c| {
+            footprint(c.shape) < footprint(chosen)
+                && c.floor_m2 < base.floor_m2 - 1e-9
+                && c.floor_m2 + 1e-9 >= minimum_floor_m2
+                && c.living_m2 + 1e-9 >= living
+                && c.storage_kg + 1e-9 >= storage
+                && affordable(c.hours(carry_kg))
+        })
+        .collect();
+    candidates.sort_by(|a, b| {
+        footprint(b.shape)
+            .cmp(&footprint(a.shape))
+            .then(b.floor_m2.total_cmp(&a.floor_m2))
+            .then(a.hours(carry_kg).total_cmp(&b.hours(carry_kg)))
+    });
+    candidates.dedup_by_key(|c| footprint(c.shape));
+    let count = candidates.len().min(SMALLER_SHAPES);
+    (0..count)
+        .map(|i| {
+            let index = i * candidates.len().saturating_sub(1) / count.saturating_sub(1).max(1);
+            candidates[index].shape
+        })
+        .collect()
+}
+
 /// What goods kept in a store instead of in the open would save over `horizon_days`, in hours of
 /// its household's own work: `goods_kg` kilograms of each good, worth `cost_h` hours a kilogram,
 /// in `room` kilograms of room by kind ([`civ_grammar::storage`]). The goods that gain most from a
@@ -1238,6 +1293,16 @@ impl HomeWork {
         }
     }
 
+    /// Count working floors and storage decks in the plan. Keep the existing
+    /// shelter deadline tied to a usable roof.
+    pub(crate) fn planning_goal(purpose: civ_land::PlotUse) -> Stage {
+        if matches!(purpose, civ_land::PlotUse::Work | civ_land::PlotUse::Store) {
+            Stage::Finish
+        } else {
+            Stage::Roof
+        }
+    }
+
     /// Hours of a capable adult's work left through stage `last`.
     pub fn hours_left(&self, last: Stage) -> f64 {
         self.stages
@@ -1304,6 +1369,28 @@ impl HomeWork {
         })
     }
 
+    /// Work allowed by one good, sharing its stock across every slot that needs it.
+    /// `None` means the current stage does not need that good.
+    pub fn workable_h_for_good(
+        &self,
+        def: &BuildingDef,
+        stores: &[f64],
+        good: usize,
+    ) -> Option<f64> {
+        let stage = self.needs()?;
+        let held = self.held_by_slot(def, stores);
+        stage
+            .materials_kg
+            .iter()
+            .zip(&held)
+            .enumerate()
+            .filter(|(slot, (kg, _))| def.materials.get(*slot) == Some(&good) && **kg > 0.0)
+            .map(|(_, (&kg, &have))| {
+                civ_land::workable_h(stage.labour_h, self.done_h, &[kg], &[have])
+            })
+            .reduce(f64::min)
+    }
+
     /// Kilograms of each good (by index; `goods` of them) the household still has to bring for
     /// the work through stage `last`, beyond what `stores` holds.
     pub fn need_by_good(
@@ -1343,7 +1430,7 @@ pub fn roof_deadline(since: i64, roof_by_day: u16) -> i64 {
     }
 }
 
-/// How pressing building is on day `day`: the hours of work left until the roof is on (building,
+/// How pressing building is on day `day`: the hours of work left to the next goal (building,
 /// and bringing what it is built of) over the hours a household giving `labour_per_day` can spare
 /// for it ([`BUILD_LABOUR_SHARE`]) before `deadline`. Once the deadline has passed, what is left
 /// over one day's work.
@@ -1629,6 +1716,16 @@ pub(crate) mod tests {
             .map(|s| s.labour_h)
             .sum();
         assert!((work.hours_left(Stage::Roof) - roof).abs() < 1e-9);
+        assert_eq!(HomeWork::planning_goal(PlotUse::Dwelling), Stage::Roof);
+        assert_eq!(HomeWork::planning_goal(PlotUse::Work), Stage::Finish);
+        assert_eq!(HomeWork::planning_goal(PlotUse::Store), Stage::Finish);
+        let mut roofed = work.clone();
+        roofed.stage = Stage::Finish.index();
+        assert_eq!(roofed.hours_left(Stage::Roof), 0.0);
+        assert_eq!(
+            roofed.hours_left(HomeWork::planning_goal(PlotUse::Work)),
+            e.stages[Stage::Finish.index()].labour_h
+        );
         assert!((work.hours_left(Stage::Finish) - e.total_labour_h()).abs() < 1e-9);
         assert_eq!(work.materials_left(Stage::Finish), e.total_materials_kg());
         // The foundation needs no material, so all of it can be done with nothing at hand.
@@ -1672,6 +1769,34 @@ pub(crate) mod tests {
         work.stage = Stage::ALL.len();
         assert_eq!(work.hours_left(Stage::Finish), 0.0);
         assert_eq!(work.workable_h(&[1e9; 3]), 0.0);
+    }
+
+    #[test]
+    fn one_goods_work_limit_shares_slots_and_keeps_end_stage_slack() {
+        let mut def = def();
+        def.materials = vec![0, 0, 1];
+        let mut work = HomeWork::begin(vec![StageNeeds {
+            stage: Stage::Foundation,
+            labour_h: 10.0,
+            materials_kg: vec![100.0, 50.0, 200.0],
+        }]);
+        // Fifteen kilograms supply one hour across both timber slots, not one per slot.
+        assert_eq!(work.workable_h_for_good(&def, &[15.0, 0.0], 0), Some(1.0));
+        assert_eq!(work.workable_h_for_good(&def, &[15.0, 0.0], 1), Some(0.0));
+        assert_eq!(work.workable_h_for_good(&def, &[15.0, 0.0], 2), None);
+        assert_eq!(work.workable_h(&work.held_by_slot(&def, &[15.0, 0.0])), 0.0);
+        // The existing half-kilogram allowance is per slot and only finishes the remainder.
+        work.done_h = 9.9;
+        assert!(
+            (work
+                .workable_h_for_good(&def, &[0.9, 0.0], 0)
+                .expect("timber")
+                - 0.1)
+                .abs()
+                < 1e-9
+        );
+        work.stage = 1;
+        assert_eq!(work.workable_h_for_good(&def, &[15.0, 0.0], 0), None);
     }
 
     #[test]

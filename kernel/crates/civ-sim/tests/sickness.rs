@@ -1434,7 +1434,29 @@ fn smallpox_fatality() {
     eprintln!("{died} died of {cases} ended cases");
 }
 
-/// Smallpox brought to one person passes to people of other homes they keep company with at the
+/// A fixture's practitioner must be old enough for the actual authored activity.
+fn can_practise(sim: &Sim, person: &civ_agents::person::Person, activity: &str) -> bool {
+    let def = sim
+        .rules()
+        .catalog
+        .activities
+        .iter()
+        .find(|a| a.id == activity)
+        .expect("activity");
+    (def.min_age_years..=def.max_age_years).contains(&person.age_years(sim.now()))
+}
+
+/// An introduced household outbreak, giving contact/care tests several concurrent cases.
+/// An isolated introduction may end without spreading or leave no sick person to respond to.
+fn household_smallpox(sim: &mut Sim) -> (PermanentId, Vec<PermanentId>) {
+    let (index, others) = someone_with_family(sim);
+    for who in std::iter::once(index).chain(others.iter().copied()) {
+        sim.plague(who, SMALLPOX).expect("household exposed");
+    }
+    (index, others)
+}
+
+/// Smallpox brought to one household passes to people of other homes they keep company with at the
 /// hearth, in both resolutions; the day's company, kept while it runs, saves mid-day and loads
 /// alike (M10c slice ED, first part).
 #[test]
@@ -1450,9 +1472,8 @@ fn smallpox_passes_in_company_at_the_hearth_to_those_of_other_homes() {
             assert!(!sim.household_resolved().is_empty(), "household-resolved");
         }
         to_morning(&mut sim, 8 * 60);
-        let (index, _) = someone_with_family(&sim);
+        let (index, _) = household_smallpox(&mut sim);
         let home = sim.people().person(index).expect("alive").household;
-        sim.plague(index, SMALLPOX).expect("brought");
         let disease = sim
             .rules()
             .catalog
@@ -1504,8 +1525,7 @@ fn smallpox_passes_in_company_at_the_hearth_to_those_of_other_homes() {
 fn a_household_that_believes_smallpox_near_calls_a_variolator_and_its_people_are_inoculated() {
     let mut sim = village(1);
     to_morning(&mut sim, 8 * 60);
-    let (index, _) = someone_with_family(&sim);
-    sim.plague(index, SMALLPOX).expect("brought");
+    household_smallpox(&mut sim);
     let disease = sim
         .rules()
         .catalog
@@ -1556,6 +1576,7 @@ fn a_household_that_believes_smallpox_near_calls_a_variolator_and_its_people_are
                 let v = people.ties.of(m).iter().map(|t| t.to).find(|&v| {
                     people.person(v).is_some_and(|p| {
                         p.household != x.id
+                            && can_practise(&sim, p, "core:activity/work_tending_the_sick")
                             && !people.sickness.ill(v, day)
                             && people
                                 .household(p.household)
@@ -1583,8 +1604,19 @@ fn a_household_that_believes_smallpox_near_calls_a_variolator_and_its_people_are
     // They call, and the variolator comes: its people not protected take it, inoculated by them.
     let mut saved = false;
     let mut inoculated = Vec::new();
-    for _ in 0..14 {
-        sim.advance_minutes(DAY / 4).expect("lives");
+    let mut callers = std::collections::BTreeSet::new();
+    for _ in 0..14 * DAY {
+        // Other households can call the same provider. Observe requests before work finishes,
+        // rather than assuming the selected household is the only one treated in six hours.
+        callers.extend(
+            sim.people()
+                .sickness
+                .inoculation_calls
+                .iter()
+                .filter(|c| c.carer == theirs)
+                .map(|c| c.caller),
+        );
+        sim.advance_minutes(1).expect("lives");
         if !saved && !sim.people().sickness.inoculation_calls.is_empty() {
             let loaded = reloaded(&mut sim);
             assert_eq!(
@@ -1601,14 +1633,19 @@ fn a_household_that_believes_smallpox_near_calls_a_variolator_and_its_people_are
             .filter(|e| e.acquired == civ_agents::sickness::Acquired::Inoculated { by: variolator })
             .map(|e| (e.person, e.household))
             .collect();
-        if !inoculated.is_empty() {
+        if inoculated.iter().any(|&(_, h)| h == Some(home)) {
             break;
         }
     }
-    assert!(saved, "the call stood at a quarter-day");
-    assert!(!inoculated.is_empty(), "someone was inoculated");
+    assert!(saved, "the outstanding call saved and loaded");
     assert!(
-        inoculated.iter().all(|&(_, h)| h == Some(home)),
+        inoculated.iter().any(|&(_, h)| h == Some(home)),
+        "the selected household was treated"
+    );
+    assert!(
+        inoculated
+            .iter()
+            .all(|&(_, h)| h.is_some_and(|h| callers.contains(&h))),
         "{inoculated:?}"
     );
     // The variolator's page says whom they inoculated (fourth part).
@@ -1634,8 +1671,7 @@ fn a_household_that_believes_smallpox_near_calls_a_variolator_and_its_people_are
 fn a_household_calls_a_vaccinator_before_a_variolator_and_its_people_are_vaccinated() {
     let mut sim = village(1);
     to_morning(&mut sim, 8 * 60);
-    let (index, _) = someone_with_family(&sim);
-    sim.plague(index, SMALLPOX).expect("brought");
+    household_smallpox(&mut sim);
     let catalog = &sim.rules().catalog;
     let disease = catalog.disease_index(SMALLPOX).expect("smallpox") as u16;
     let variolation = catalog
@@ -1690,6 +1726,8 @@ fn a_household_calls_a_vaccinator_before_a_variolator_and_its_people_are_vaccina
                         continue;
                     };
                     if p.household != x.id
+                        && can_practise(&sim, p, "core:activity/work_tending_the_sick")
+                        && can_practise(&sim, p, "core:activity/make_vaccine_matter")
                         && !people.sickness.ill(v, day)
                         && people
                             .household(p.household)
@@ -1725,8 +1763,17 @@ fn a_household_calls_a_vaccinator_before_a_variolator_and_its_people_are_vaccina
     let mut made = false;
     let mut called_words = false;
     let mut vaccinated = Vec::new();
-    for _ in 0..40 {
-        sim.advance_minutes(DAY / 8).expect("lives");
+    let mut callers = std::collections::BTreeSet::new();
+    for _ in 0..40 * DAY {
+        callers.extend(
+            sim.people()
+                .sickness
+                .inoculation_calls
+                .iter()
+                .filter(|c| c.carer == theirs)
+                .map(|c| c.caller),
+        );
+        sim.advance_minutes(1).expect("lives");
         if !sim.people().sickness.inoculation_calls.is_empty() {
             let words = civ_sim::frames::sickness::care_words(&sim, vaccinator);
             called_words |= words.contains("Their household is called to inoculate the people of");
@@ -1742,16 +1789,25 @@ fn a_household_calls_a_vaccinator_before_a_variolator_and_its_people_are_vaccina
             .filter(|v| v.disease == disease)
             .map(|v| v.person)
             .collect();
-        if !vaccinated.is_empty() {
+        if vaccinated.iter().any(|m| {
+            people
+                .household(home)
+                .is_some_and(|h| h.members.contains(m))
+        }) {
             break;
         }
     }
     assert!(made, "matter was made for the call");
-    assert!(!vaccinated.is_empty(), "someone was vaccinated");
     let people = sim.people();
     let x = people.household(home).expect("home");
     assert!(
-        vaccinated.iter().all(|m| x.members.contains(m)),
+        vaccinated.iter().any(|m| x.members.contains(m)),
+        "the selected household was vaccinated"
+    );
+    assert!(
+        vaccinated.iter().all(|&m| people
+            .person(m)
+            .is_some_and(|p| callers.contains(&p.household))),
         "{vaccinated:?}"
     );
     assert!(
@@ -1887,8 +1943,7 @@ fn a_register_of_the_sick_is_kept_by_one_who_can_write() {
     use civ_agents::polity::{IssueKind, LawStatus, PolicyKind};
     let mut sim = village(1);
     to_morning(&mut sim, 8 * 60);
-    let (index, _) = someone_with_family(&sim);
-    sim.plague(index, SMALLPOX).expect("brought");
+    let (index, _) = household_smallpox(&mut sim);
     let home = sim.people().person(index).expect("alive").household;
     let settlement = sim
         .people()
@@ -1911,7 +1966,11 @@ fn a_register_of_the_sick_is_kept_by_one_who_can_write() {
     let proposes = |sim: &mut Sim| {
         sim.people_mut_for_tests().every_adult_deliberates = true;
         let mut proposed = None;
-        for _ in 0..24 {
+        let can_write = sim.people().people.iter().any(|(_, p)| p.knows(writing));
+        for _ in 0..if can_write { 24 } else { 1 } {
+            if can_write {
+                sim.advance_minutes(DAY).expect("another review day");
+            }
             {
                 let pop = sim.people_mut_for_tests();
                 pop.polities[pi].gathering = None;
@@ -2123,8 +2182,7 @@ fn severe_days_untended_put_a_sickhouse_before_the_gathering() {
     use civ_agents::polity::{IssueKind, LawStatus};
     let mut sim = village(1);
     to_morning(&mut sim, 8 * 60);
-    let (index, _) = someone_with_family(&sim);
-    sim.plague(index, SMALLPOX).expect("brought");
+    let (index, _) = household_smallpox(&mut sim);
     let home = sim.people().person(index).expect("alive").household;
     let settlement = sim
         .people()

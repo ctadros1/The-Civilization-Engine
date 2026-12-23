@@ -199,7 +199,18 @@ impl Population {
             return;
         };
         let home = [f64::from(x.home.0), f64::from(x.home.1)];
-        let Some(p) = mill_site(ctx, household, home, &way, kg_year, saved, wheel_h) else {
+        let Some(walks) = self.homes.get(&x.settlement.unwrap_or(x.id)) else {
+            return;
+        };
+        let Some(p) = mill_site(
+            ctx,
+            household,
+            (home, &walks.reach),
+            &way,
+            kg_year,
+            saved,
+            wheel_h,
+        ) else {
             return;
         };
         let dp = &ctx.params.ditches;
@@ -487,7 +498,7 @@ impl Population {
 fn mill_site(
     ctx: &Ctx,
     holder: PermanentId,
-    home: [f64; 2],
+    (home, walks): ([f64; 2], &civ_world::nav::TravelField),
     way: &PoweredWay,
     kg_year: f64,
     saved: f64,
@@ -519,6 +530,8 @@ fn mill_site(
     let mut best: Option<MillPlan> = None;
     for (ri, reach) in map.reaches.iter().enumerate() {
         let flow = f64::from(reach.discharge_m3s);
+        let mut banks = std::collections::BTreeMap::new();
+        let max_steps = (reach.width_m / map.cell_size_m).ceil() as usize + 2;
         for (i, &a) in reach.cells.iter().enumerate() {
             let intake = centre(a);
             if !near(intake) {
@@ -530,7 +543,12 @@ fn mill_site(
                     break;
                 }
                 // The wheel stands on the bank beside the river where its water falls back.
-                let Some(wheel) = bank(map, b, home).map(centre) else {
+                let Some(wheel) = *banks.entry(b).or_insert_with(|| {
+                    bank(map, b, home, max_steps, &|c| {
+                        walks.seconds_to(c as usize).is_some()
+                    })
+                    .map(centre)
+                }) else {
                     continue;
                 };
                 let length = (intake[0] - wheel[0]).hypot(intake[1] - wheel[1]);
@@ -583,37 +601,60 @@ fn mill_site(
     best
 }
 
-/// The land cell beside river cell `c` nearest `home`, if any: where a wheel taking its fall
-/// there stands.
-fn bank(map: &civ_world::WorldMap, c: u32, home: [f64; 2]) -> Option<u32> {
-    let (w, h) = (i64::from(map.width), i64::from(map.height));
-    let (x, y) = (i64::from(c) % w, i64::from(c) / w);
-    let cell = f64::from(map.cell_size_m);
-    let mut best: Option<(f64, u32)> = None;
-    for (dx, dy) in [
-        (-1, -1),
-        (0, -1),
-        (1, -1),
-        (-1, 0),
-        (1, 0),
-        (-1, 1),
-        (0, 1),
-        (1, 1),
-    ] {
-        let (nx, ny) = (x + dx, y + dy);
-        if nx < 0 || ny < 0 || nx >= w || ny >= h {
-            continue;
-        }
-        let n = (ny * w + nx) as u32;
-        if map.water.get(n as usize) != Some(&civ_world::WATER_LAND) {
-            continue;
-        }
-        let far = ((nx as f64 + 0.5) * cell - home[0]).hypot((ny as f64 + 0.5) * cell - home[1]);
-        if best.is_none_or(|(d, _)| far < d) {
-            best = Some((far, n));
-        }
+/// The nearest layer of dry shore around a river cell, choosing the bank nearest home.
+/// Search through wet cells so a wide channel does not hide both banks from its centreline.
+fn bank(
+    map: &civ_world::WorldMap,
+    c: u32,
+    home: [f64; 2],
+    max_steps: usize,
+    reachable: &impl Fn(u32) -> bool,
+) -> Option<u32> {
+    if map.water.get(c as usize) != Some(&civ_world::WATER_RIVER) {
+        return None;
     }
-    best.map(|(_, n)| n)
+    let cell = f64::from(map.cell_size_m);
+    let mut seen = std::collections::BTreeSet::from([c]);
+    let mut frontier = vec![c];
+    for _ in 0..max_steps {
+        if frontier.is_empty() {
+            break;
+        }
+        let mut next = Vec::new();
+        let mut best: Option<(f64, u32)> = None;
+        for from in frontier {
+            for &offset in &civ_world::grid::D8 {
+                let Some(n) = civ_world::grid::neighbor(
+                    map.width as usize,
+                    map.height as usize,
+                    from as usize,
+                    offset,
+                ) else {
+                    continue;
+                };
+                let n = n as u32;
+                if !seen.insert(n) {
+                    continue;
+                }
+                match map.water[n as usize] {
+                    civ_world::WATER_RIVER => next.push(n),
+                    civ_world::WATER_LAND if reachable(n) => {
+                        let far = ((f64::from(n % map.width) + 0.5) * cell - home[0])
+                            .hypot((f64::from(n / map.width) + 0.5) * cell - home[1]);
+                        if best.is_none_or(|(d, previous)| far < d || (far == d && n < previous)) {
+                            best = Some((far, n));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if let Some((_, n)) = best {
+            return Some(n);
+        }
+        frontier = next;
+    }
+    None
 }
 
 /// The ways of making by falling water in the catalog that a household works at its own mill:
@@ -665,5 +706,52 @@ fn race(
         kept_m3: 0.0,
         seeped_m3: 0.0,
         returned_m3: 0.0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_wide_channel_uses_a_reachable_bank_within_its_search_bound() {
+        let map = civ_world::WorldMap {
+            width: 9,
+            height: 9,
+            cell_size_m: 8.0,
+            sea_level_m: 0.0,
+            elevation: vec![100.0; 81],
+            receivers: vec![8; 81],
+            water: (0..81)
+                .map(|c| {
+                    if (3..=5).contains(&(c % 9)) {
+                        civ_world::WATER_RIVER
+                    } else {
+                        civ_world::WATER_LAND
+                    }
+                })
+                .collect(),
+            lake_id: vec![0; 81],
+            lakes: Vec::new(),
+            reaches: Vec::new(),
+            inflows: Vec::new(),
+            climate: civ_world::Climate {
+                precipitation_mm_per_yr: 800.0,
+                evapotranspiration_mm_per_yr: 500.0,
+                lake_evaporation_mm_per_yr: 900.0,
+            },
+            drainage_area_m2: vec![64.0; 81],
+        };
+        let source = 4 * 9 + 4;
+        let home = [4.0, 36.0];
+        assert_eq!(bank(&map, source, home, 1, &|_| true), None);
+        assert_eq!(bank(&map, source, home, 2, &|_| true), Some(4 * 9 + 2));
+        // The closer bank may be cut off from the household. Search the far side too.
+        assert_eq!(
+            bank(&map, source, home, 2, &|c| c % 9 >= 6),
+            Some(4 * 9 + 6)
+        );
+        assert_eq!(bank(&map, source, home, 8, &|_| false), None);
+        assert_eq!(bank(&map, 4 * 9 + 1, home, 8, &|_| true), None);
     }
 }

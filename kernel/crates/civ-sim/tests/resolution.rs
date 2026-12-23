@@ -473,7 +473,8 @@ fn five_settlements() -> Sim {
             name: "Focus".to_owned(),
             seed: 3,
             preset_id: "core:worldgen/river_valley".to_owned(),
-            size_cells: 768,
+            // Five groups need enough distinct farmland; generator 2 fits only four at 768.
+            size_cells: 1024,
             band_size: 30,
             neighbours: vec![30; 4],
             neighbours_known: true,
@@ -525,6 +526,55 @@ fn under_the_focus_settlements_away_from_it_are_household_resolved_and_the_focus
     sim.set_resolution_by_focus(false);
     sim.advance_minutes(MINUTES_PER_DAY).expect("advances");
     assert!(sim.household_resolved().is_empty());
+}
+
+#[test]
+fn whole_activity_rounding_leaves_rest_instead_of_hours_of_meals() {
+    use civ_agents::Behavior;
+    let mut sim = two_settlements();
+    let all: Vec<_> = sim.land().settlements.iter().map(|s| s.id).collect();
+    sim.set_household_resolved(all);
+    sim.advance_to_midnight().expect("household day");
+    let rest_index = Behavior::ALL
+        .iter()
+        .position(|&b| b == Behavior::Rest)
+        .expect("rest");
+    let before_rest = sim.people().time_use.work[rest_index];
+    sim.advance_minutes(MINUTES_PER_DAY)
+        .expect("next household day");
+    let recorded_rest = sim.people().time_use.work[rest_index] - before_rest;
+    let mut checked = 0;
+    let mut rest = 0;
+    let meal_budget = i64::from(sim.rules().people.energy.meal_minutes) * 3;
+    for (_, person) in sim.people().people.iter() {
+        let mut meals = 0;
+        for minute in 0..MINUTES_PER_DAY {
+            let Some(block) = sim
+                .people()
+                .day_block(person.id, sim.now().plus_minutes(minute))
+            else {
+                continue;
+            };
+            match sim.rules().catalog.activities[usize::from(block.def)].behavior {
+                Behavior::Eat => meals += 1,
+                Behavior::Rest => rest += 1,
+                _ => {}
+            }
+        }
+        assert!(
+            meals <= meal_budget + 2,
+            "{meals} displayed meal minutes for a {meal_budget}-minute allowance"
+        );
+        checked += 1;
+    }
+    assert!(
+        checked > 0 && rest > 0,
+        "a resolved day includes resting people"
+    );
+    assert!(
+        (recorded_rest - f64::from(rest)).abs() <= f64::from(checked * 3),
+        "{recorded_rest} recorded rest minutes vs {rest} shown; only each block's minute rounding may differ"
+    );
 }
 
 #[test]

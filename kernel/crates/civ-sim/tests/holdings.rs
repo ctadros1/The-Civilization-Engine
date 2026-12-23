@@ -13,6 +13,9 @@ use civ_content::ContentRegistry;
 use civ_core::PermanentId;
 use civ_sim::{NewWorld, Sim, persist};
 
+#[path = "support/camp.rs"]
+mod camp_fixture;
+
 const PRESET: &str = "core:worldgen/river_valley";
 const DAY: i64 = 24 * 60;
 
@@ -30,6 +33,14 @@ fn content() -> &'static ContentRegistry {
 /// Two villages of `band`, founded apart and unknown to each other, with a fixed identity, a day
 /// old.
 fn two_villages(seed: u64, band: u32) -> Sim {
+    two_villages_at(seed, band, false)
+}
+
+fn two_villages_at(seed: u64, band: u32, connected: bool) -> Sim {
+    two_villages_with_bands(seed, band, band, connected)
+}
+
+fn two_villages_with_bands(seed: u64, band: u32, neighbour: u32, connected: bool) -> Sim {
     let mut sim = Sim::create_for_tests(
         &NewWorld {
             name: "Holdings".to_owned(),
@@ -37,7 +48,7 @@ fn two_villages(seed: u64, band: u32) -> Sim {
             preset_id: PRESET.to_owned(),
             size_cells: 768,
             band_size: band,
-            neighbours: vec![band],
+            neighbours: vec![neighbour],
             neighbours_known: false,
             regime_id: String::new(),
         },
@@ -45,6 +56,9 @@ fn two_villages(seed: u64, band: u32) -> Sim {
         [9; 16],
     )
     .expect("generates");
+    if connected {
+        camp_fixture::place_second(&mut sim, true);
+    }
     sim.advance_minutes(DAY).expect("advances");
     sim
 }
@@ -265,7 +279,9 @@ fn a_band_a_law_sent_holds_the_village_it_took_the_field_at() {
     use civ_agents::places::PlaceHow;
     use civ_agents::polity::PolicyKind;
     use civ_agents::war::BandStage;
-    let mut sim = two_villages(12, 30);
+    // A larger founding band can take the smaller camp. Equal founding bands
+    // may defeat each other; this scenario tests what follows a victory.
+    let mut sim = two_villages_with_bands(12, 60, 30, true);
     let (a, b) = (sim.land().settlements[0].id, sim.land().settlements[1].id);
     let pi = seated(&sim, a);
     let now = sim.now();

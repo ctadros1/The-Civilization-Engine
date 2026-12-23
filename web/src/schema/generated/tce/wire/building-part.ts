@@ -65,8 +65,20 @@ material():number {
   return offset ? this.bb!.readInt32(this.bb_pos + offset) : -1;
 }
 
+conditionGroup():number {
+  const offset = this.bb!.__offset(this.bb_pos, 20);
+  return offset ? this.bb!.readUint32(this.bb_pos + offset) : 0;
+}
+
+materialId():string|null
+materialId(optionalEncoding:flatbuffers.Encoding):string|Uint8Array|null
+materialId(optionalEncoding?:any):string|Uint8Array|null {
+  const offset = this.bb!.__offset(this.bb_pos, 22);
+  return offset ? this.bb!.__string(this.bb_pos + offset, optionalEncoding) : null;
+}
+
 static startBuildingPart(builder:flatbuffers.Builder) {
-  builder.startObject(8);
+  builder.startObject(10);
 }
 
 static addId(builder:flatbuffers.Builder, id:number) {
@@ -99,6 +111,14 @@ static addTilt(builder:flatbuffers.Builder, tilt:number) {
 
 static addMaterial(builder:flatbuffers.Builder, material:number) {
   builder.addFieldInt32(7, material, -1);
+}
+
+static addConditionGroup(builder:flatbuffers.Builder, conditionGroup:number) {
+  builder.addFieldInt32(8, conditionGroup, 0);
+}
+
+static addMaterialId(builder:flatbuffers.Builder, materialIdOffset:flatbuffers.Offset) {
+  builder.addFieldOffset(9, materialIdOffset, 0);
 }
 
 static endBuildingPart(builder:flatbuffers.Builder):flatbuffers.Offset {

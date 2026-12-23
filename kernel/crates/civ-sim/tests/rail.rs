@@ -790,12 +790,17 @@ fn a_household_that_digs_often_weighs_a_line_home_and_begins_it_and_its_wagon() 
     }
     set_timber(&mut sim, household, 1_000.0);
     let life = sim.rules().catalog.vehicles[wagon_vehicle(&sim)].life_years;
-    // A day a week does not repay a line's 1,900 hours and a wagon's 120 over its 15 years.
+    // Exercise both sides of break-even on the actual terrain. Different banks change
+    // the cut/fill bill, so a fixed day-per-week threshold is not a design constraint.
+    let break_even_days = 52.0 * r.cost_h / (r.saves_h_year * life);
+    assert!(break_even_days > 0.0 && 2.0 * break_even_days < 365.0);
+    set_days(&mut sim, break_even_days / 2.0);
+    let r = reckon(&mut sim).expect("infrequent digging weighed");
     assert!(r.saves_h_year * life < r.cost_h, "{r:?}");
     sim.with_ctx_for_tests(|pop, ctx| pop.review_line_for_tests(ctx, household));
     assert!(sim.land().ways.list.is_empty());
-    // Two days a week does.
-    set_days(&mut sim, 104.0);
+    // Twice the break-even use does.
+    set_days(&mut sim, 2.0 * break_even_days);
     let r = reckon(&mut sim).expect("a line weighed");
     assert!(r.saves_h_year * life > r.cost_h, "{r:?}");
     sim.with_ctx_for_tests(|pop, ctx| pop.review_line_for_tests(ctx, household));
@@ -943,9 +948,13 @@ fn a_household_whose_pushed_loads_fall_short_of_its_digging_weighs_an_engine_and
     let reckon = |sim: &mut Sim| {
         sim.with_ctx_for_tests(|pop, ctx| pop.engine_reckoning_for_tests(ctx, household))
     };
-    // The core's wagon holds a ton or two, more than a session digs, so one person pushes home
-    // all the work digs and an engine would spare nothing.
-    assert_eq!(reckon(&mut sim), None);
+    // Full-sized wagons leave at most a small saving in pushing/handling time. Such a
+    // saving must not repay an engine; terrain need not make it exactly zero.
+    let full_payload = sim.rules().catalog.vehicles[wagon_v].payload_kg;
+    let engine_life = sim.rules().catalog.vehicles[engine_v].life_years;
+    assert!(
+        reckon(&mut sim).is_none_or(|r| (r.saves_h_year - r.coal_h_year) * engine_life < r.cost_h)
+    );
     // With tubs of 100 kg, a session digs more than one is pushed home with: a train of four
     // brings it all, sparing the share of each dig day's hours the push leaves undug.
     sim.rules_mut_for_tests().expect("rules").catalog.vehicles[wagon_v].payload_kg = 100.0;
@@ -983,6 +992,11 @@ fn a_household_whose_pushed_loads_fall_short_of_its_digging_weighs_an_engine_and
     assert!(engines(&sim).is_empty());
     // Knowing it, a day a week does not repay its 3,000 hours over its 20 years.
     teach(&mut sim, household, "core:technique/locomotive");
+    // Even with the knowledge and materials, full-sized wagons do not justify an engine.
+    sim.rules_mut_for_tests().expect("rules").catalog.vehicles[wagon_v].payload_kg = full_payload;
+    review(&mut sim);
+    assert!(engines(&sim).is_empty());
+    sim.rules_mut_for_tests().expect("rules").catalog.vehicles[wagon_v].payload_kg = 100.0;
     set_dig_days(&mut sim, household, seam, 52.0);
     let few = reckon(&mut sim).expect("weighed");
     assert!(

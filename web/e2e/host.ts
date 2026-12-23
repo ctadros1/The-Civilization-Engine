@@ -88,6 +88,18 @@ export function makeWorld(saves: string, args: string[], timeoutMs = 120_000): v
   }
 }
 
+/** A shortage fixture whose residents proposed and decided a common store, for panel checks. */
+export function makeGovernmentWorld(saves: string): void {
+  const done = spawnSync(
+    "cargo",
+    ["run", "--release", "--quiet", "-p", "civ-sim", "--example", "government_world", "--", saves],
+    { cwd: path.join(repo, "kernel"), encoding: "utf8", timeout: 600_000 },
+  );
+  if (done.status !== 0) {
+    throw new Error(`government_world failed (${done.status}):\n${done.stdout}\n${done.stderr}`);
+  }
+}
+
 /**
  * Makes a world with a workshop at work in `saves`, with the `workshop_world` example of civ-sim
  * (a short natural run may have no workshop, and runs differ), and waits. Needs cargo.
@@ -217,8 +229,30 @@ export interface Host {
   kill(): Promise<void>;
 }
 
-/** Starts civ-host on a free port serving web/dist, and waits for its URL. */
-export function startHost(saves: string): Promise<Host> {
+/** Starts civ-host on a free, browser-accessible port serving web/dist. */
+export async function startHost(saves: string): Promise<Host> {
+  for (let attempt = 0; attempt < 8; ++attempt) {
+    const host = await launchHost(saves);
+    try {
+      // OS-assigned ports can include Fetch's blocked ports (observed: 6665 on Windows).
+      // Use the runtime's port policy instead of disabling Chromium's protection.
+      const response = await fetch(host.url, { signal: AbortSignal.timeout(5_000) });
+      await response.body?.cancel();
+      return host;
+    } catch (error) {
+      await host.closeForRetry();
+      const badPort = error instanceof TypeError && error.cause instanceof Error && error.cause.message === "bad port";
+      if (!badPort) {
+        removeOwned(saves);
+        throw error;
+      }
+    }
+  }
+  removeOwned(saves);
+  throw new Error("civ-host repeatedly received browser-blocked ports");
+}
+
+function launchHost(saves: string): Promise<Host & { closeForRetry(): Promise<void> }> {
   const child = spawn(
     hostBinary(),
     ["serve", "--port", "0", "--saves", saves, "--web", path.join(repo, "web", "dist")],
@@ -226,6 +260,10 @@ export function startHost(saves: string): Promise<Host> {
   );
   let output = "";
   const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
+  const closeForRetry = async () => {
+    child.kill("SIGTERM");
+    await exited;
+  };
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`civ-host did not start:\n${output}`)), 30_000);
     const onData = (chunk: Buffer) => {
@@ -237,9 +275,9 @@ export function startHost(saves: string): Promise<Host> {
           url: match[1],
           process: child,
           output: () => output,
+          closeForRetry,
           stop: async () => {
-            child.kill("SIGTERM");
-            await exited;
+            await closeForRetry();
             removeOwned(saves);
           },
           kill: async () => {

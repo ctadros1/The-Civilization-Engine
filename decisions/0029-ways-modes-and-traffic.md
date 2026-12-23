@@ -112,6 +112,15 @@ no boat and no domestic animal. M8a measured routing as about an eighth of a day
   nearest bank is the same), the slower way from about as long to nine times the faster, and
   the steepest reaches stay closed.
 
+- *Amended (2026-11-04, channel-footprint consistency):* river land use covers the channel's
+  bank geometry in newly generated worlds. Boat landings attach to the reach graph through
+  adjoining wet cells, never by jumping from shore to a distant centreline. These local access
+  legs form trees rooted in the old longitudinal graph, so they cannot bypass its current
+  restrictions. Access costs distance divided by still-water paddling speed, with the same
+  draft gate; this is a coarse boarding-manoeuvre approximation, not a resolved lateral flow
+  model. Longitudinal speeds retain the existing mean/slack-current arithmetic. The graph is
+  derived; saved maps and boat ownership/location records are not repainted or migrated.
+
 ### 6. Works on ways
 
 - A household records, by segment or site, the hours its trips lost to grade, width, a missing

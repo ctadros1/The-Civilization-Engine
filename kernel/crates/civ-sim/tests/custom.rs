@@ -356,3 +356,208 @@ fn an_amendment_passed_changes_who_decides_and_is_kept_as_a_version() {
     assert!(line.custom().is_some_and(|c| c.starts_with("The elders")));
     saves_and_goes_on_alike(&mut sim, content(), 2 * DAY);
 }
+
+#[test]
+fn attending_a_case_hearing_reaches_an_ordinary_resident_for_the_next_review() {
+    for (age, forum, attended, expected) in [
+        (0, false, true, true),
+        (5, false, true, true),
+        (6, false, true, false), // The next review's exclusive lower day boundary.
+        (0, true, true, false),  // A separate forum is not the gathering.
+        (0, false, false, false),
+    ] {
+        assert_eq!(
+            hearing_review(age, forum, attended),
+            expected,
+            "age={age}, forum={forum}, attended={attended}"
+        );
+    }
+}
+
+fn hearing_review(age: i64, forum: bool, attended: bool) -> bool {
+    use civ_agents::crime::{Case, CaseStage, CaseStance};
+
+    let sure = sure();
+    let mut sim = world_with(&sure, 3);
+    sim.advance_minutes(40 * DAY).expect("advances");
+    let elders = elders(&sim);
+    let backers: Vec<_> = elders.iter().copied().take(3).collect();
+    assert_eq!(backers.len(), 3);
+    let now = sim.now();
+    let heard = civ_core::SimTime::from_minutes(now.minutes() - age * DAY);
+    let enacted = civ_core::SimTime::from_minutes(heard.minutes() - DAY);
+    let mut earlier = law(
+        &sim,
+        0,
+        policy_of(&sim, PolicyKind::AgainstTaking),
+        elders[3].0,
+    );
+    earlier.status = LawStatus::InForce;
+    earlier.proposed = enacted;
+    earlier.meets_day = enacted.day_index();
+    earlier.decided = Some(enacted);
+    earlier.outcome = Some(Outcome::Passed);
+    // The hearing is the new event. Nobody just learnt the older law or attended its vote.
+    earlier.known.clear();
+    let law_id = earlier.id;
+    let food = sim.rules().catalog.crops[sim.rules().people.farm.crop].good;
+    let pop = sim.people_mut_for_tests();
+    for (_, home) in pop.households.iter_mut() {
+        home.stores[food] = 100_000.0;
+    }
+    for row in &mut pop.standing.rows {
+        row.notable = false;
+    }
+    pop.ideologies.held.clear();
+    assert!(
+        pop.order.cases.is_empty(),
+        "no earlier hearing in this fixture"
+    );
+    let p = &mut pop.polities[0];
+    p.laws.clear();
+    p.plans.clear();
+    p.gathering = None;
+    p.laws.push(earlier);
+    p.reviewed = now.day_index() - 30;
+    // The same thin gathering as the law-vote test above, now hearing a case. Its supporters
+    // lost because too few came; deciding whether to amend the custom is still their choice.
+    pop.order.cases.push(Case {
+        id: 1,
+        incident: 0,
+        settlement: p.settlement,
+        law: law_id,
+        accuser: backers[0].1,
+        by: backers[0].0,
+        accused: elders[3].0,
+        accused_household: elders[3].1,
+        kcal: 8_000.0,
+        leads: vec![backers[0].0],
+        opened: heard.day_index(),
+        stage: CaseStage::Unheard,
+        heard: Some(heard),
+        eligible: 40,
+        stances: backers
+            .iter()
+            .filter(|_| attended)
+            .map(|&(person, household)| CaseStance {
+                person,
+                household,
+                stance: Stance::Support,
+                stake: 5.0,
+                belief: 0.0,
+                regard: 0.0,
+                precedent: 0.0,
+            })
+            .collect(),
+        exiled: false,
+        forum: forum.then_some(law_id),
+        challenge: None,
+        tags: 0,
+        departed: None,
+        loan: None,
+        building: None,
+    });
+    sim.advance_minutes(DAY).expect("next review");
+    let amendment = sim.people().polities[0]
+        .laws
+        .iter()
+        .find(|l| l.kind == PolicyKind::AmendBody);
+    if let Some(amendment) = amendment {
+        assert!(backers.iter().any(|b| b.0 == amendment.sponsor));
+        assert_eq!(amendment.issue, IssueKind::Overruled);
+    }
+    amendment.is_some()
+}
+
+#[test]
+fn changing_the_seat_definition_ends_the_previous_council_before_another_vote() {
+    use civ_agents::polity::{CustomVersion, PassRule};
+    use civ_agents::seats::{Seat, SeatMethod, Seats};
+    let mut sim = world_with(content(), 4);
+    sim.advance_minutes(2 * DAY).expect("settles");
+    let now = sim.now();
+    let adults = sim
+        .people()
+        .body_members(&sim.land().fields, 0, now, &sim.rules().people);
+    assert!(adults.len() >= 9);
+    let seats = Seats {
+        n: 9,
+        electorate: Membership::Adults,
+        method: SeatMethod::Election,
+        term_days: 360,
+        by_settlement: false,
+    };
+    let old = Body {
+        members: Membership::Seats,
+        quorum_share: 0.5,
+        pass: PassRule::MoreForThanAgainst,
+        seats: Some(seats),
+    };
+    let new = Body {
+        seats: Some(Seats { n: 5, ..seats }),
+        ..old
+    };
+    let mut amend = law(&sim, 1, policy_of(&sim, PolicyKind::AmendBody), adults[0].0);
+    amend.body = Some(new);
+    let id = amend.id;
+    let mut stakes: Vec<_> = adults.iter().map(|p| (p.1, 5.0)).collect();
+    stakes.sort_by_key(|s| s.0);
+    stakes.dedup_by_key(|s| s.0);
+    {
+        let polity = &mut sim.people_mut_for_tests().polities[0];
+        polity.body = old;
+        polity.versions.push(CustomVersion {
+            body: old,
+            since: now,
+            law: None,
+            seized_by: Some(adults[0].0),
+        });
+        polity.seated = adults
+            .iter()
+            .take(9)
+            .enumerate()
+            .map(|(i, p)| Seat {
+                seat: i as u8,
+                holder: p.0,
+                since: now.day_index(),
+                until: now.day_index() + 360,
+                election: 1,
+            })
+            .collect();
+        polity.laws.push(amend);
+        polity.gathering = Some(Gathering {
+            law: Some(id),
+            day: now.day_index(),
+            stakes,
+            present: adults.iter().take(9).map(|p| p.0).collect(),
+            cases: Vec::new(),
+        });
+    }
+    sim.with_ctx_for_tests(|pop, ctx| pop.decide_gathering_for_tests(ctx, 0));
+    let polity = &sim.people().polities[0];
+    let amendment = polity.laws.iter().find(|l| l.id == id).expect("history");
+    assert_eq!(amendment.outcome, Some(Outcome::Passed));
+    assert_eq!(
+        amendment.eligible, 9,
+        "the old council decides its replacement"
+    );
+    assert_eq!(amendment.counts().0, 9, "its votes stay in history");
+    assert_eq!(polity.body, new);
+    assert!(
+        polity.seated.is_empty(),
+        "old holders cannot fill the replacement's seats"
+    );
+    assert!(
+        sim.people()
+            .body_members(&sim.land().fields, 0, now, &sim.rules().people)
+            .is_empty()
+    );
+    saves_and_goes_on_alike(&mut sim, content(), 1);
+    sim.advance_minutes(DAY).expect("calls election");
+    let election = sim.people().polities[0]
+        .elections
+        .last()
+        .expect("new election");
+    assert_eq!(election.seats.n, 5);
+    assert!(election.stage.open());
+}

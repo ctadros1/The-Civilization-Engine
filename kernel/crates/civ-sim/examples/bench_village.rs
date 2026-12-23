@@ -26,8 +26,16 @@
 //! household-resolved and lives to the next midnight before the measured days, so each measured
 //! day is a whole household day (M9b slice DJ); `--save-to` also prints each save section's bytes
 //! a person. Measure speed with `--release`: the simcheck profile's debug checks scan whole tables.
+//! `--architecture` reports learned building programs and actual designs at the start and each
+//! reporting window, including household stage deficits and economy-wide flows of construction goods.
+//! Gathering decisions count construction demand. Completed steps and deposits include all uses
+//! of the resource, each in the window where it finished. Trips can straddle two windows.
+//! Session counts screen materials against each household's builders before competing tasks,
+//! travel or daylight. A stage with zero hours left may still await its completion event.
+//! It observes construction without introducing knowledge, goods or buildings.
+//! `--earthworks` reports actual earthmoving footprints and camera focuses without changing them.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::time::Instant;
 
@@ -55,6 +63,8 @@ struct Args {
     known: bool,
     stop_trade: bool,
     no_sights: bool,
+    architecture: bool,
+    earthworks: bool,
 }
 
 fn args() -> Args {
@@ -78,9 +88,19 @@ fn args() -> Args {
         known: false,
         stop_trade: false,
         no_sights: false,
+        architecture: false,
+        earthworks: false,
     };
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
+        if flag == "--earthworks" {
+            a.earthworks = true;
+            continue;
+        }
+        if flag == "--architecture" {
+            a.architecture = true;
+            continue;
+        }
         if flag == "--digest" {
             a.digest = true;
             continue;
@@ -236,6 +256,16 @@ fn main() {
         }
     }
     let lived = Instant::now();
+    let mut material_accounts = a
+        .architecture
+        .then(|| (sim.now().minutes(), sim.people().flows()));
+    if a.architecture {
+        report_architecture(&sim);
+        sim.measure_gathering();
+    }
+    if a.earthworks {
+        report_earthworks(&sim);
+    }
     let mut window = Instant::now();
     let (mut slowest, mut slowest_day) = (0.0f64, 0);
     // Errands to fetch goods to sell at home (M5b slice AQ, step two), as planned: those still
@@ -289,6 +319,19 @@ fn main() {
                 sim.land().buildings.len(),
             );
             window = Instant::now();
+            if a.earthworks {
+                report_earthworks(&sim);
+            }
+            if a.architecture {
+                report_architecture(&sim);
+                if let Some((minute, before)) = &mut material_accounts {
+                    let after = sim.people().flows();
+                    report_material_flows(&sim, *minute, before, &after);
+                    sim.measure_gathering();
+                    *minute = sim.now().minutes();
+                    *before = after;
+                }
+            }
         }
     }
     let total = lived.elapsed().as_secs_f64();
@@ -706,6 +749,364 @@ fn main() {
         (views.1 - views_before.1) as f64 / days,
         (views.2 - views_before.2) as f64 / days,
     );
+}
+
+#[derive(Default)]
+struct HouseholdStage {
+    sites: usize,
+    no_workable_hours: usize,
+    no_builder: usize,
+    zero_hours: usize,
+    below_session: usize,
+    session_ready: usize,
+    remaining_h: f64,
+    workable_h: f64,
+    short_kg: BTreeMap<String, f64>,
+}
+
+/// Existing earthmoving records, including unworked plans, for native view comparisons.
+fn report_earthworks(sim: &Sim) {
+    for work in &sim.land().earthworks {
+        println!(
+            "earthwork minute={} id={} kind={:?} x={:.2} y={:.2} w={:.2} h={:.2} focus_x={:.2} focus_y={:.2} done={:.6} cut_m3={:.6}",
+            sim.now().minutes(),
+            work.id.get(),
+            work.kind,
+            f64::from(work.rect.x) / 100.0,
+            f64::from(work.rect.y) / 100.0,
+            f64::from(work.rect.w) / 100.0,
+            f64::from(work.rect.h) / 100.0,
+            (f64::from(work.rect.x) + f64::from(work.rect.w) * 0.5) / 100.0,
+            (f64::from(work.rect.y) + f64::from(work.rect.h) * 0.5) / 100.0,
+            work.done,
+            work.cut_m3,
+        );
+    }
+}
+
+/// Current designs and household capabilities, independent of what the observer draws.
+fn report_architecture(sim: &Sim) {
+    let catalog = &sim.rules().catalog;
+    // Cumulative history explains changes in the households that occupy these structures.
+    // Comparing snapshots uses recorded causes, without inferring deaths from missing residents.
+    let mut deaths = BTreeMap::<&str, usize>::new();
+    for record in sim.people().records.values() {
+        if let Some((_, cause)) = record.died {
+            *deaths.entry(cause.key()).or_default() += 1;
+        }
+    }
+    for (cause, count) in deaths {
+        println!(
+            "architecture_population minute={} recorded_death_cause={cause} cumulative_deaths={count}",
+            sim.now().minutes()
+        );
+    }
+    println!(
+        "architecture_population minute={} cumulative_departures={}",
+        sim.now().minutes(),
+        sim.people()
+            .records
+            .values()
+            .filter(|r| r.left.is_some())
+            .count()
+    );
+    let mut food = Vec::new();
+    for (_, household) in sim.people().households.iter() {
+        if household.members.is_empty() {
+            continue;
+        }
+        let stores = civ_agents::population::stores_now(
+            household,
+            sim.now(),
+            &sim.rules().people,
+            &catalog.goods,
+        );
+        let daily =
+            household.members.len() as f64 * sim.rules().people.household.daily_kcal_per_person;
+        food.push((
+            household.id,
+            civ_agents::person::stock_kcal(&stores, &catalog.goods) / daily.max(1.0),
+            civ_agents::person::food_kcal(&stores, &catalog.goods).0 / daily.max(1.0),
+        ));
+    }
+    food.sort_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+    println!(
+        "architecture_food minute={} households={} under_week={} ready_under_day={} median_stock_days={:.2}",
+        sim.now().minutes(),
+        food.len(),
+        food.iter().filter(|x| x.1 < 7.0).count(),
+        food.iter().filter(|x| x.2 < 1.0).count(),
+        food.get(food.len() / 2).map_or(0.0, |x| x.1),
+    );
+    for (household, stock, ready) in food.iter().take(5) {
+        println!(
+            "architecture_food_household minute={} household={household} stock_days={stock:.2} ready_before_fuel_days={ready:.2}",
+            sim.now().minutes()
+        );
+    }
+    for def in &catalog.buildings {
+        let know = sim
+            .people()
+            .households
+            .iter()
+            .filter(|(_, h)| {
+                def.technique.is_none_or(|technique| {
+                    h.members
+                        .iter()
+                        .filter_map(|id| sim.people().person(*id))
+                        .any(|person| person.knows(technique))
+                })
+            })
+            .count();
+        let (mut count, mut finished, mut ruined, mut floor) = (0, 0, 0, 0.0);
+        let mut unfinished_without_household = 0;
+        let mut stages = BTreeMap::<civ_grammar::Stage, HouseholdStage>::new();
+        for building in sim
+            .land()
+            .buildings
+            .iter()
+            .filter(|b| b.spec.program == def.id)
+        {
+            count += 1;
+            finished += usize::from(building.finished());
+            ruined += usize::from(!building.standing());
+            let Ok(expanded) = civ_grammar::expand(&building.spec, &def.rules) else {
+                continue;
+            };
+            floor += expanded.floor_area_m2;
+            if def.use_ == civ_land::PlotUse::Work {
+                let firm = building.firm.and_then(|id| sim.people().firm(id));
+                let (x, y) = civ_agents::build::centre_m(&building.spec);
+                println!(
+                    "architecture_workshop minute={} building={} owner={} firm={} roofed={} places={} recent_workers={} idle={} focus_m={x:.2},{y:.2}",
+                    sim.now().minutes(),
+                    building.id,
+                    building.household,
+                    building.firm.map_or(0, |id| id.get()),
+                    building.roofed(),
+                    expanded.work_places,
+                    firm.map_or(0, |f| f.at_once(sim.now().day_index())),
+                    sim.people().free_workshop(catalog, building),
+                );
+            }
+            if building.polity.is_some() {
+                continue;
+            }
+            if let Some(plan) = sim.people().assess_loft(
+                sim.now(),
+                &sim.rules().people,
+                catalog,
+                &sim.rules().land,
+                sim.land(),
+                building,
+            ) {
+                let hours: f64 = plan.quote.stages.iter().map(|s| s.labour_h).sum();
+                let short = plan.short_kg.iter().fold(0.0, |total, (_, kg)| total + kg);
+                println!(
+                    "architecture_loft_quote minute={} building={} bay={} storage_kg={:.1} newly_sheltered_kg={:.1} labour_h={hours:.2} short_kg={short:.2} full_margin={:.3} cost_h={:.2} saved_h={:.2} consider={}",
+                    sim.now().minutes(),
+                    building.id,
+                    plan.bay,
+                    plan.quote.storage_kg,
+                    plan.newly_sheltered_kg,
+                    plan.margin,
+                    plan.cost_h,
+                    plan.saved_h,
+                    plan.worth_considering(),
+                );
+            }
+            let Some(stage) = building.stage() else {
+                continue;
+            };
+            let Some(household) = sim.people().household(building.household) else {
+                unfinished_without_household += 1;
+                continue;
+            };
+            let work = civ_agents::build::HomeWork::of(building, expanded.stages);
+            let stores = civ_agents::population::stores_now(
+                household,
+                sim.now(),
+                &sim.rules().people,
+                &catalog.goods,
+            );
+            let workable = work.workable_h(&work.held_by_slot(def, &stores));
+            let summary = stages.entry(stage).or_default();
+            summary.sites += 1;
+            match sim.people().build_session_available(
+                sim.now(),
+                &sim.rules().people,
+                catalog,
+                building,
+                &work,
+            ) {
+                None => summary.no_builder += 1,
+                Some(false) if workable <= 0.0 => summary.zero_hours += 1,
+                Some(false) => summary.below_session += 1,
+                Some(true) => summary.session_ready += 1,
+            }
+            summary.no_workable_hours += usize::from(workable <= 1e-6);
+            summary.remaining_h += work.hours_left(stage);
+            summary.workable_h += workable;
+            let shortages = work.need_by_good(def, stage, &stores, catalog.goods.len());
+            for (good, kg) in catalog.goods.iter().zip(shortages) {
+                if kg > 0.0 {
+                    *summary.short_kg.entry(good.id.clone()).or_default() += kg;
+                }
+            }
+        }
+        println!(
+            "architecture minute={} program={} households_knowing={know} buildings={count} finished={finished} ruins={ruined} designed_floor_m2={floor:.1} unfinished_without_household={unfinished_without_household}",
+            sim.now().minutes(),
+            def.id
+        );
+        for (stage, summary) in stages {
+            let stage = stage.name();
+            println!(
+                "architecture_work program={} stage={stage} household_sites={} no_workable_hours={} remaining_h={:.2} workable_h={:.2}",
+                def.id,
+                summary.sites,
+                summary.no_workable_hours,
+                summary.remaining_h,
+                summary.workable_h,
+            );
+            println!(
+                "architecture_sessions program={} stage={stage} no_builder={} zero_hours={} below_session={} session_ready={}",
+                def.id,
+                summary.no_builder,
+                summary.zero_hours,
+                summary.below_session,
+                summary.session_ready,
+            );
+            for (good, kg) in summary.short_kg {
+                println!(
+                    "architecture_shortage program={} stage={stage} good={good} kg={kg:.2}",
+                    def.id
+                );
+            }
+        }
+        // One reproducible focus per program lets a native observer inspect the reported
+        // structure without injecting a demonstration building or dumping a whole city.
+        if let Some(building) = sim
+            .land()
+            .buildings
+            .iter()
+            .filter(|b| b.spec.program == def.id)
+            .min_by_key(|b| b.id)
+        {
+            let (x, y) = building.spec.footprint.centre();
+            println!(
+                "architecture_site program={} building={} stage={} focus_x_m={:.2} focus_y_m={:.2}",
+                def.id,
+                building.id,
+                building.stage,
+                f64::from(x) / 100.0,
+                f64::from(y) / 100.0
+            );
+        }
+    }
+}
+
+/// Flows during this reporting window for materials named by actual building designs.
+fn report_material_flows(
+    sim: &Sim,
+    from: i64,
+    before: &civ_agents::person::Flows,
+    after: &civ_agents::person::Flows,
+) {
+    use civ_agents::person::Flow;
+    let materials: BTreeSet<_> = sim
+        .land()
+        .buildings
+        .iter()
+        .flat_map(|b| &b.spec.materials)
+        .collect();
+    let catalog = &sim.rules().catalog;
+    for material in materials {
+        let Some(good) = catalog.good_index(material) else {
+            continue;
+        };
+        let change = |flow| after.get(flow, good) - before.get(flow, good);
+        println!(
+            "construction_material_flow from_minute={from} to_minute={} good={material} gathered_or_harvested_kg={:.2} made_kg={:.2} built_kg={:.2} recipe_input_kg={:.2} spoiled_kg={:.2} hazard_loss_kg={:.2}",
+            sim.now().minutes(),
+            change(Flow::Got),
+            change(Flow::Made),
+            change(Flow::Built),
+            change(Flow::Used),
+            change(Flow::Spoiled),
+            change(Flow::Lost),
+        );
+        for (&method, window) in sim.people().gathering_windows() {
+            let activity = &catalog.activities[usize::from(method)];
+            let Some(r) = activity.resource else {
+                continue;
+            };
+            let Some(resource) = sim.rules().land.resources.get(r) else {
+                continue;
+            };
+            if resource.good != good {
+                continue;
+            }
+            let excluded = window
+                .excluded
+                .values()
+                .map(|(reason, n)| format!("{reason:?}={n}"))
+                .collect::<Vec<_>>()
+                .join(" ");
+            let alternatives = window
+                .alternatives
+                .iter()
+                .map(|(&i, n)| format!("{}={n}", catalog.activities[usize::from(i)].id))
+                .collect::<Vec<_>>()
+                .join(" ");
+            println!(
+                "construction_choices from_minute={from} to_minute={} good={material} method={} offered={} chosen={} excluded=[{excluded}] alternatives=[{alternatives}]",
+                sim.now().minutes(),
+                activity.id,
+                window.offered,
+                window.chosen
+            );
+            println!(
+                "gathering_steps from_minute={from} to_minute={} good={material} method={} work_h={:.2} walk_h={:.2} harvests={} empty={} full={} carried_kg={:.2} deliveries={} delivered_kg={:.2} households={}",
+                sim.now().minutes(),
+                activity.id,
+                window.work_min / 60.,
+                window.walking_min / 60.,
+                window.harvests,
+                window.empty,
+                window.full,
+                window.carried_kg,
+                window.deliveries,
+                window.delivered_kg,
+                window.recipients.len()
+            );
+            for (patch, visits) in &window.destinations {
+                // Targets are search centres. Their blocks can overlap, so stock
+                // here is a snapshot for comparison, never a settlement total.
+                let land = sim.land();
+                let (stock, best) = land.block(*patch as usize, resource.range_patches).fold(
+                    (0.0, 0.0_f64),
+                    |(stock, best), p| {
+                        (
+                            stock + f64::from(land.stocks[r][p]),
+                            best.max(land.gather_rate(&sim.rules().land, r, p)),
+                        )
+                    },
+                );
+                println!(
+                    "gathering_destination from_minute={from} to_minute={} good={material} method={} patch={patch} households={} harvests={} work_h={:.2} carried_kg={:.2} end_block_kg={:.2} end_best_base_kg_h={:.2}",
+                    sim.now().minutes(),
+                    activity.id,
+                    visits.households.len(),
+                    visits.harvests,
+                    visits.work_min as f64 / 60.0,
+                    visits.carried_kg,
+                    stock * resource.unit_kg,
+                    best * resource.unit_kg,
+                );
+            }
+        }
+    }
 }
 
 /// The process's peak resident memory, from `/proc` where there is one.

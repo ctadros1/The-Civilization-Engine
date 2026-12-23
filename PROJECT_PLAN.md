@@ -1066,7 +1066,185 @@ M1.**
   styles, skeletal close-ups, weather visuals or fake interiors.
 
 **M3: Village economy**, split (2026-10-04, §9) into three milestones, each meeting the usable
-bar with its own demo. M3's original contents were:
+bar with its own demo. The Unreal track is still in progress: the November 3 continuation
+adds exact frame-part assembly for houses/workshops/stores, condition-group wear and failure,
+window openings, raised decks/ladders, crop growth and kernel snow-line presentation. The
+placed-design diagnostic verifies assembly and restoration, not agent adoption of every
+program. The November 4 work adds wire 1.109 baseline woodland queries and CC0 fir instancing,
+with field/building exclusion and denser crop geometry; kernel, web and packaged checks pass
+(see the M3 evidence record). Lived 273- and 471-person snapshots now run in packaged Unreal
+with 61 and 104 agent-built structures, CPU/GPU timings and memory measurements. These are
+short controlled-immigration scenarios, not city-scale or long-duration acceptance.
+Scanned CC0 terrain layers now follow baseline woodland and heightfield slope, with
+distance-aware detail and daylight exposure; packaged winter, night and terrain-edit checks pass.
+Open-ground fresh/dry material blending now follows regional soil water, temperature and
+dormancy; matched summer, cold, winter and larger saved-village checks pass. This is seasonal
+presentation, not new ecology. M3's complete visual and behavioral acceptance remains open.
+Crop presentation now separates seedlings, leafy plants, grain heads and cut stubble using
+existing age/reaping state, with a shared instance budget. Lived seasonal checks cover all four.
+The four stages share a terrain fit. Staggering follows the cut front
+without moving its boundary. Near plants follow smaller changes in the soil.
+Distant standing crops now light the canopy separately from exposed soil.
+Imported CC0 grass now replaces cone ground cover with stable, budgeted PCG instances,
+kernel-driven wind direction/strength and seasonal material state.
+The terrain retains the lighting of accepted tufts as individual blades fade.
+Packaged checks cover
+camera stability, edited-ground rooting, reduced/disabled budgets and a 471-person close view.
+Structured repair progress now exposes the saved target group, paid labour fraction and
+renewal share. Unreal shows surface renewal and a temporary work platform; failed parts
+stay failed until the kernel finishes their repair. Natural roof-maintenance checks cover
+two seeds, with resources consumed and mid-repair saves reloaded exactly. Closed roof skins
+now fit actual rafters and use shared CC0 scanned thatch at dimension-based texture scale.
+Generator 2 retreats newly cut floodplain banks against the existing talus constraint;
+saved worlds retain their terrain. A new 489-person/100-building village is packaged and
+running; an additional year reaches 522 residents and 115 buildings. The full kernel suite
+passes 1,405 tests (three existing ignores); all ten fresh ten-year smoke worlds pass after
+repairing connected-trail recognition and council seat transitions. Recorded failures also
+pass targeted replays. Unreal now aligns terrain vertices with the kernel's cell centres and
+joins river strips at bends. These slices are validated; M3 as a whole remains incomplete.
+Woodland residency now spans a budgeted 600–1000 m region, with stable candidates and
+camera-aware culling. Unchanged building/field clearing footprints no longer trigger
+vegetation rebuilds. Packaged camera/habitat/budget, terrain and lifecycle checks pass;
+the same 496-person wide view shows 2108 trees. The existing fir palette and coarse habitat
+edges still limit realism; this does not add individual tree ecology. Fir surfaces now share
+the kernel snow line through four pooled materials, with summer/winter binding, native
+terrain and save/load checks passing. Source specular is restored, with only a small visual
+effect; snow thickness/loading and realistic canopy illumination remain open.
+The November 5 observer also bends nearby firs with kernel wind, preserving roots and
+using a distance budget. Recorded motion and live/winter/save-load checks pass; the
+1,709-person village remains under 13 ms p99 in the short 1440p observation. This is
+not individual tree biomechanics or city-scale acceptance.
+Generator 4 adds initial channel-bed relief and corrects tributary discharge at junctions,
+without changing existing saved terrain. A new 471-person/103-building village lives another
+year to 496/114, with visibly completed roofs. The full kernel suite passes 1,423 tests and
+all ten ten-year smoke worlds pass. Final packaged lifecycle, terrain/collision, night and
+saved-village checks pass; the M3 record distinguishes these from city-scale acceptance.
+Angular water, repetitive drainage patterns, sparse vegetation and simple architecture
+remain visible limitations.
+Wire 1.116 now exposes today's existing boating current without changing mean discharge.
+Unreal uses it for downstream surface detail and explicitly enables bounded riverbed
+refraction. Matched live recordings, a new world, native current/dry/legacy probes and
+save/load pass. Quiet 1440p frame mean/p99 is 5.884/6.204 ms for 32 people and six buildings;
+this is not a city-scale result. Banks, drainage, ecology and full M3 acceptance remain open.
+Unfinished collapsed buildings now stop accepting construction work and no longer block
+their household's replacement design. Same-use ruins are cleared when the replacement
+roof goes on, including ruins that never reached their final stage. Controlled-collapse
+recovery checks in three seeds preserve exact snapshot digests and observe real material
+use, replacement construction and restored shelter; this is not a new damage model.
+Wire 1.117 adds the individual builder's target to the 1.115 person action.
+Unreal can show two residents bracing separate installed posts at a shared site.
+The nearest 128 articulated residents can wear belted tunics and have modeled heads.
+They now have separate hands and tapered limbs. A builder can brace the
+eave and press along the installed portion of a thatch strip with the
+other hand. The observer estimates the gesture from the paid geometry.
+Hands on tools, movement within a site and realistic human animation remain open.
+During the frame roof stage Unreal now presents the paid share of the
+sloping area, including the partially covered bay. The stage is still
+aggregate. One individually assigned builder can now stand on a board and
+brace the installed edge. The exact stance is a visual estimate. Choosing
+individual placements, climbing and working together on a roof remain open.
+Round roofs now finish with a fold of the installed thatch over the
+rafter junction. Unreal checks fitted pitch, wall height and covering
+condition against kernel parts in the packaged building tests.
+After the first sector goes on, the temporary platform follows the
+last installed edge around the eave and shifts clear of the entrance.
+A stationary builder can work from an aligned plank. The hands follow
+the uneven thatch edge and the knees flex for a lower working height.
+The observer still lacks a climb and a transition between sectors.
+Earthen walls and gables now share a scanned grain. Wear follows the
+component group and damp shading follows regional weather and the plot
+height. The assembler retains the openings in the household's design.
+On worked ground, Unreal now varies the exposed soil with the amount of
+earth moved per square metre. Surveyed trails smooth the surface even
+across excavations. Pit faces and spoil relief remain open.
+Unreal now shows seasonal grassy margins beyond the cleared plots.
+The renderer uses the existing vegetation budget and clearance tests.
+Grass and ferns shorten beside surveyed paths according to wear. The
+observer keeps sample saplings, deadwood and thatching grass off the tread.
+The Unreal observer fetches all outstanding walking routes in bounded
+queries. The 10,024-person early settlement loaded all 2,693 active
+paths. Dense finished settlements still need validation.
+The default Unreal sky now follows low solar elevations through twilight.
+The terrain carries the pattern of accepted grass and fern instances as
+blades fade from view. Grass and ferns taper near building plots, cleared
+fields and earthworks. Scanned soil shows through the short cover.
+This adds no plant stocks or construction resources.
+Round thatch now shades across overlapping bundles at the saved pitch.
+Snow on thatch follows the reported snow line and local surface slope.
+Near a map edge, the Unreal overhead camera now frames the settlement
+against the mapped land and preserves explicit observer bearings.
+Wind and channel currents break up reflections on the water surface.
+Near the camera, the surveyed banks now guide gravel, soil and damp
+surfaces. The bends still reveal the grid.
+Daily precipitation affects haze. A packaged check samples the actual dawn sky.
+Residents sharing the centre of a single-storey dwelling can appear separately
+while idle, resting or eating. Interior movement remains open.
+Packaged frame profiles isolate observer, crowd and distance-field work.
+The 10,024-person live replay now meets the 16.67 ms p99 target on the
+development PC in the measured early settlement view. Dense built cities
+and sustained performance still need validation.
+The Unreal entrance camera uses the saved doorway and the displayed terrain.
+At an entrance, press **I** to look inside. The observer separates eligible sleepers
+and awake residents across the available floor. Residents can rise in place
+when the kernel reports that they woke at home. At 1x and slower
+the observer can show short direct household trips crossing the doorway,
+including two people passing outside. Each leaves room for the other's
+arms and tucks the nearer elbow during the pass. Nearby walkers can bend to pass
+under installed thatch at round homes. Detailed walkers can plant their
+feet on the displayed surface and refresh their load at the start of
+a short household trip. Their shoulders follow the step and the head
+can turn into a bend before the body. Each side of the tunic hem moves
+with the thigh on these fitted walks. Choosing rooms, bedding, indoor
+routes and crowd right of way remains open.
+Nearby completed earthwork platforms now fit their recorded levels. Frame
+coverings sit above the rafters. A measured low approach at workshop 74
+remains an open design and movement issue.
+Crowded firms may now commission a strictly larger workshop if no useful idle room is
+available, using existing knowledge, means, site selection and material/labor stages.
+The old workplace remains usable during construction. A controlled-start 90-day world
+completes the replacement, moves its firm and reuses the old shell for another firm;
+material-ledger, exact-save and packaged checks pass. The full kernel suite passes
+1,442 tests and all ten ten-year smoke worlds pass. This does not implement in-place
+extensions, equipment relocation or establish replacement frequency in untouched worlds.
+The partial-frame renderer now orders supports and roof members by their structural roles
+and base elevation, instead of treating semantic ids as a construction sequence. Matched
+captures and native probes/assembly/restoration/lifecycle checks pass. This retains the
+kernel's coarse work fraction and piece count; per-member construction remains unmodeled.
+Organic ground scans now use stable translated patches across color, roughness and normals
+to reduce regular tiling while retaining physical scale, habitat, wetness and snow. Matched
+captures, live summer/winter, terrain restoration and lifecycle pass. This is a modest
+surface improvement; the dry palette, sparse cover and ecological detail remain open.
+Worked platform, pit and spoil-heap records now clear decorative plants and expose the
+shared scanned soil through a bounded terrain-material mask. Native lived-village,
+camera-cache, advancing-revision, 10,024-person and lifecycle checks pass. The kernel's
+coarse heightfield remains the physical surface; detailed pit/spoil geometry and linear
+earthwork presentation remain open. No simulation or schema version changes.
+The shared woodland palette now includes a CC0 broadleaf tree in the existing total
+instance budget. Saved habitat and clearing constrain placement; calendar dormancy
+removes leaves in winter, with snow and wind inherited from the kernel weather. Native
+summer/winter, contact, terrain restoration and budget checks pass. This is a presentation
+palette, not species succession, tree age or a new harvestable resource.
+The original cereal kit now has curved main shoots and two shorter tillers per planting
+site, with attached leaves/ears and matching lower stems after harvest. Native four-stage,
+water/wind, exact saved-harvest and 9,475-leafy-patch checks pass. Counts are presentation
+geometry only; farming and yield are unchanged. A subsequent canopy fix lets leaves
+and stems cross rendering-patch edges while retaining roots and harvested curves;
+matched saved-field, harvest and advancing-world checks pass. Uniform color remains open.
+The opt-in atmospheric renderer now adapts exposure with playback speed, reducing
+recorded dusk blackout and dawn whiteout. Ordinary-speed night, paused-world and
+lifecycle checks pass. Default lighting is unchanged; this does not complete M3 fidelity.
+Crowded firms can reuse larger idle roofed workshops owned by the same household;
+the prior shell becomes available to other firms. Fixed tools and active batches
+prevent implicit relocation. Capacities and recent work come from authoritative state;
+no structural extension or material production is introduced. Controlled daily decisions,
+exact persistence and native checks pass; the sampled large village has no dedicated
+workshops and instead exposes a pre-harvest food shortage. Natural reuse frequency
+and large-settlement survival remain unverified.
+Building expansion,
+repurposing, full environmental coverage and individual tree resources/ecology remain open. See
+`demos/m3/README.md` for verified captures and limitations.
+
+M3's original contents were:
 - 200–500 agents.
 - Goods and recipes for the §5.3 loop; households.
 - Barter, then commodity money.
@@ -7800,6 +7978,2022 @@ and M6a gives rivers a daily flow.
 ---
 
 ## 9. Decisions log
+
+**2026-12-21 · Owner direction for ongoing development.** Prioritize Unreal
+Engine. The simulation is ahead of what viewers can see. Make its detail
+legible at human and settlement scales, including how people choose sites,
+move resources, build, use, repair and change structures. Use existing
+kernel systems and change Rust where necessary. Coordinate with concurrent
+simulation work. Build reusable rendering capabilities for new designs.
+People's needs, skills, resources, environment and shared discoveries shape
+their designs. Finished building models, prescribed architectural styles,
+city layouts and fixed historical sequences must never dictate the outcome.
+
+**2026-12-23 · Lower cheeks and settlement refreshes.** Keep the
+hand contact on the original head while softening the lower cheek and
+varying the lip contours. [Four residents in motion](demos/m3/README.md#cheeks-and-moving-lips)
+passed the packaged walk, turn, meal and harvest. The head still costs
+5,988 triangles. Unreal verifies one large building refresh at a time
+on a worker. The game thread owns the kernel, epoch check, message
+order and world updates. [Paired tests](demos/m3/README.md#large-building-replies-in-motion)
+found shorter individual building spikes and more missed frame budgets.
+The 10,024-person sweep and small repair fixture do not establish
+city-scale performance. M3 remains open.
+
+**2026-12-23 · Individual faces on the same live trips.** Preserve the
+existing identities, hand targets and gaze. Use the deformed cheek
+tangents for lighting, share moving boundaries between the lids and
+cornea and sweep the cap and attached strands together. These are
+observer choices. Keep them out of snapshots. Check closure, reopening
+and the open reflection across several frames. In Unreal frame profiles
+match the work in row i to the interval reported in row i+1. Retain
+the original counters and sample checks. See the [four comparisons](demos/m3/README.md#individual-cheeks-and-eyelids).
+M3 remains open.
+
+**2026-12-23 · Looking at an approaching walker.** On a live trip,
+detailed walkers glance towards an oncoming face and then back to
+their path. This is observer body language. It implies no acquaintance,
+perception event or change to the kernel's trip. Bound the search to
+the detailed rigs, exclude work and doorway poses and conservatively
+skip intervening building plots. The noon walk now checks both the
+eye movement and its release. [View the encounter](demos/m3/README.md#recognising-an-oncoming-walker).
+M3 remains open.
+
+**2026-12-23 · Crop contact and blink recovery.** M3 remains open.
+Reuse the rendered terrain quad inside one crop rebuild only. All
+205,950 reused heights agreed with fresh lookups in three packaged
+checks. Four field updates cost 4.15–4.97 ms with similar total frame
+time. Shade closed lids under the brow and mark changing eye coverage
+for temporal response. This reserves one bit of velocity depth.
+A matched noon pass reduced reopening error in both eyes. The far
+eye still shows ghosting. Keep evaluating original residents against
+the owner's character detail target. See [captures and measurements](demos/m3/README.md#fitting-crops-to-rendered-terrain).
+
+**2026-12-23 · Short hair over the forehead.** Fit the swept front,
+locks and free strands together using the existing appearance channels.
+Check forehead clearance separately from the pole and roots.
+[Close views, blink and 1440p timings](demos/m3/README.md#short-hair-at-the-forehead).
+The silhouette remains heavy. M3 stays open.
+
+**2026-12-23 · Finger contact on a sheaf.** Fit the four fingers to
+the rendered span during a two-handed thatch grasp. Use the same
+kernel quantity, contact pivot and two-joint bend. Validate the
+submitted channels and the exported vertices separately. Tight
+loads can exceed the curl limit. [Results and capture](demos/m3/README.md#fingers-on-the-tied-sheaf).
+M3 remains open.
+
+**2026-12-23 · Reaching in work clothes.** Drive the outer shirt from
+each upper arm. Match previous cloth offsets by resident. The live
+[harvest and crowd checks](demos/m3/README.md#cloth-follows-the-reach)
+retain grip and hem checks. No gameplay or save change. M3 is open.
+
+**2026-12-23 · Character shading.** Use a continuous normal across
+the closing face of the crown. Switch to local fibre spacing where
+angles converge. [Matched harvest frames](demos/m3/README.md#hair-in-the-morning-light)
+show the result on resident 10. Hair silhouettes and expressions
+remain too similar. M3 remains open.
+
+**2026-12-23 · Field refresh.** Batch the observer's transforms and
+material data by growth stage. Retain the existing plot order for partial
+cuts. [Two live harvests and field measurements](demos/m3/README.md#rebuilding-crop-rows-during-a-harvest)
+matched crop counts and ownership before and after the change. Camera
+travel still incurs simultaneous field and foliage updates. M3 stays open.
+
+**2026-12-23 · Load-bearing arms.** On detailed routes at viewing
+speed, adjust elbow position with the carried mass and supporting
+foot. Keep the kernel trip and load authoritative. Both arms
+passed joint and travel checks during a [58 m walk](demos/m3/M3CarryStride.mp4).
+The [M3 record](demos/m3/README.md#carrying-weight-through-a-step)
+covers the close view, accelerated gait and remaining hitches.
+
+**2026-12-23 · Residents and carried thatch.** Keep the head and
+the load within their existing mesh budgets. Check how the outer ear
+joins the cheek, and keep the ties and cut ends attached to the
+centre of the sheaf. Both use the existing instance pools. The
+[live comparison](demos/m3/README.md#a-close-turn-and-a-load-of-thatch)
+records the 58 m walk, contact checks and remaining visual gaps.
+M3 remains open.
+
+**2026-12-23 · Close follow at a doorway.** Recheck the previous
+lens before moving closer. Compensate for reduced distance with
+field of view. The [recorded exit](demos/m3/M3BlinkSteady.jpg)
+kept the face in view. Framing span changed 0.02% across the hold.
+The 10,024-person 1440p sweep still peaked at 42.08 ms. M3 remains open.
+
+**2026-12-23 · Resident motion and camera continuity.** Keep
+previous expression channels with the same resident correspondence
+as detailed head transforms. Discard them on cuts and new occupants.
+Keep these values out of saves. Use the original mesh and a single
+portrait material. Test visible lid closure as well as channel history.
+For recorded close views check every requested frame against the
+followed resident. A valid final frame can hide a one-frame jump to
+the overhead view. [M3 captures and checks](demos/m3/README.md#blinking-on-the-river-walk).
+
+**2026-12-23 · Nearby hair and gaze.** Keep appearance in the
+observer. The nearest residents share an instanced layer of fine
+hair with pinned ends. Wind comes from the active weather record.
+The iris, moving eyelid rims and upper folds use the same gaze
+and inward shift, with physical contact and route choice unchanged.
+Use original inhabitants and GTA VI stills as a quality reference.
+Compare the [live walk, meal and large sweep](demos/m3/README.md#nearby-hair-and-gaze).
+M3 stays open.
+
+**2026-12-23 · River mesh updates.** Retain the kernel's full
+reaches, flow and supplied banks. Keep still water separate and
+group complete ribbons for local elevation updates. A batch that
+leaves the survey must restore the source level. Measure draw
+calls as well as upload cost in the [live sweep](demos/m3/README.md#river-mesh-updates).
+
+**2026-12-23 · Balancing a load.** At viewing speed the observer
+derives counterlean from reported kg and side motion from the
+supporting foot. The shared load frame anchors both grips. This
+adds no fatigue, body mass or new constraints to the kernel.
+[Watch the loaded walk](demos/m3/M3CarryPosture.mp4).
+
+**2026-12-23 · Thatch in transit.** Use the good identifier from
+Welcome and the existing mass and water fields from PersonInfo.
+Represent thatch with a shared sheaf mesh fitted to both palms.
+The material may come from different plants. The kernel owns
+the inventory and destination. [See the live return](demos/m3/README.md#carrying-thatch-home).
+
+**2026-12-23 · Footfalls and faces.** Keep each supporting foot
+on the terrain triangle under the sole. Derive the ankle from the
+rotated mesh and measure the heel and toe separately. Use the same
+timed trip for the camera and body. Preserve gaze and hand contact
+when shaping the sockets. See [the live M3 checks](demos/m3/README.md#footfalls-and-faces).
+The real-time stride applies to detailed travellers on ordinary routes.
+
+**2026-12-23 · Passing on shared routes.** Keep trip choice, timing
+and endpoints with the kernel. Use a bounded lateral display offset
+on open ground. Sample the same curve when planting feet. Measure
+opposing residents at the hips and keep doorway and harvesting
+checks in place. [The measured pass](demos/m3/README.md#passing-on-a-shared-track)
+covers one encounter. General crowd avoidance remains open.
+
+**2026-12-23 · Resident clothing and hair.** Keep sleeve dye on
+lightweight arms and project waist and neck bindings onto the
+existing torso. On detailed heads, shape the crown above the temples
+and space fibres across the part. The [live walk and meal](demos/m3/README.md#hair-in-direct-sun-and-side-light)
+exercise these original resident meshes. Appearance remains a visual
+approximation. M3 stays open.
+
+**2026-12-23 · Camera travel through a live settlement.** Resize
+the lightweight heads and limbs at the end of each array. Retain
+the exact nearest 128 and their resident-specific motion history.
+Check both near and distant models while crossing a populated area.
+[Measured results](demos/m3/README.md#moving-through-the-crowd)
+show faster average frames here and a higher p99. M3 remains open.
+
+**2026-12-23 · Near work.** Let the detailed eyes converge on
+the hands as a function of reach and attention. Weight this with
+the existing work pose and ease off at lip contact. No new kernel
+state. [Meal and route checks](demos/m3/README.md#focusing-on-the-hands).
+M3 remains open.
+
+**2026-12-23 · Open shade.** Redistribute direct and diffuse light
+as the sun rises in clear weather, keeping the existing rain, twilight
+and night response at low elevation. Filter the relief of hair in
+rest space. Smooth the torso turn at accelerated playback while
+preserving the ground route. [Live checks](demos/m3/README.md#open-shade).
+M3 remains open.
+
+**2026-12-23 · Real-time travel and portrait detail.** Add a real-time
+clock choice in Unreal. Place alternating steps by distance on the
+displayed timed route for the nearest walkers at low speed. Preserve
+the start, end, timing and authority of the kernel. Retain the shared
+gait at higher rates. Shape the cheek and jaw around the existing
+meal contact. [Live checks and limitations](demos/m3/README.md#walking-in-real-time).
+M3 remains open.
+
+**2026-12-23 · Turning on longer trips.** Orient a detailed walker along
+a short section of the existing timed route. Turn the head toward the
+next section without moving the root or changing the destination. Check
+[head lead and path error](demos/m3/README.md#turning-through-the-bend).
+Long-trip foot contact remains open.
+
+**2026-12-23 · A walker looks ahead.** Reuse the observed trip,
+revision, plot offsets and displayed ground for [eye direction](demos/m3/README.md#looking-into-a-bend)
+outside fitted short walks. Read back both channels against the rendered
+head transform. No change to the actual route. Body turns still snap.
+
+**2026-12-23 · Hair, eyes and hands in M3.** Use the rear loft budget
+for eighteen thin sweeps. Filter individual fibres independently of
+the broader locks and shade the wet edge of the eye. Constrain wrist
+swing while eating. Verify the ten rear rim points against the posed
+forearm and keep testing the leading fingertip at the lip. The
+[daylight and meal comparisons](demos/m3/README.md#hair-and-eyes-in-side-light)
+show the remaining stiff expression, sharp strand shadows and hand
+crease. This changes the observer and meshes only.
+
+**2026-12-23 · Choosing detailed residents.** Select up to 128 by
+distance and ID with a reserved place for the nearby followed person.
+Retain frame order for motion history. The [selection check](demos/m3/README.md#choosing-the-nearest-128)
+compares every slot to a full sort at action and camera checkpoints.
+Validate transitions at walking speed before drawing conclusions
+about the visibility of changes in detail.
+
+**2026-12-23 · Close portraits in M3.** Fit the detailed meal reach to
+the shaped upper lip. Verify the hand and face on export and read back
+the animated instances. Shape the cheekbone, jaw and nasal wings in
+the shared head loft. Taper the lid crease before the nose and blend
+hair into the temples. The [carrier and diner](demos/m3/README.md#daylight-on-the-face)
+retain the same simulation actions and the existing triangle budget.
+The hand carries no specific food until the kernel supplies that state.
+
+**2026-12-23 · Trampled turf.** Use the existing survey to expose
+dry fines among patches of remaining turf. Keep narrow paths tied
+to kernel polylines. [Both survey settings](demos/m3/README.md#turf-between-the-houses)
+passed the M3 yard checks. Ground still needs more natural transitions.
+
+**2026-12-23 · Shoulder motion, portraits and roof detail.** Let the
+existing meal gesture move the shoulder and skull before solving the
+arm. Check contact and release in garment space. Preserve the existing
+head budget when sculpting the ear and hair. For round thatch, use
+the measured slant and circumference for both partial and finished
+coverings. [Live checks](demos/m3/README.md#meeting-the-hand) leave
+M3 open. The eating action still names no food in the moving hand.
+
+**2026-12-23 · Crowd appearance at distance.** Preserve the resident's
+dye, pigment, greying and head proportions when changing rendering
+detail. Keep the 128 detailed rigs and batch lightweight profiles in
+the existing pools. Check the submitted colours by resident after
+compaction. The [two views](demos/m3/README.md#the-crowd-beyond-the-first-row)
+are short M3 measurements. Dense street motion remains open.
+
+**2026-12-23 · Eyes and hairline.** Keep the corneal mask and lid
+geometry on one equation as the eyes follow a hand. Redistribute the
+same crown vertices towards the forehead. Compare the [meal and walk](demos/m3/README.md#watching-a-meal)
+before spending more geometry on the distant crowd.
+
+**2026-12-23 · Water and clothing in motion.** Fit the skin to the
+observed litres within hand and body clearance. The water quantity
+belongs to the kernel. The hide and its binding are visual estimates
+and grant no inventory or technique. Join the tunic trim to the body
+and carry the same shading across both ends of a flexed limb. Compare
+the [doorway crossing](demos/m3/README.md#carrying-fifteen-litres).
+
+**2026-12-23 · Tunic motion.** Let the raised hem slide along the
+thigh using the rendered bend. Preserve the waist, sleeve and seated
+pose. Check the exported trim at the measured stride limits and
+compare the [water trip](demos/m3/README.md#a-walk-with-water).
+
+**2026-12-23 · Portrait lighting and finger flexion.** Keep the
+working grip and the head pivot. Redistribute existing vertices
+across the finger joints and the crown. Check the hair against
+the deformed scalp in the imported coordinate frame. Orient the
+corneas forward and let light follow the moving tear film. Share
+the same skin appearance and scattering model across each detailed
+rig. Keep skin variation local to presentation.
+[Packaged checks](demos/m3/README.md#looking-across-the-village).
+
+**2026-12-23 · Grip and forearm.** Keep the grip pivot at the end
+of the forearm. Shear only the heel behind both palm contacts.
+Use the measured forearm axis in hand space for each side. Check
+the submitted offsets against both rendered arm chains and the
+mesh across a full turn of the pull direction.
+[Replay and checks](demos/m3/README.md#reaching-for-a-bite).
+
+**2026-12-23 · Shoulder fit.** Use the same mesh region to identify
+a sleeve in both cloth shaders. Fit the tunic over the drawn
+shoulder centre without moving the arms, changing clearance checks,
+or adding another instance. Clothing remains a visual stand-in.
+[Watch the loaded walk](demos/m3/README.md#across-the-shoulders).
+
+**2026-12-23 · Attention at a threshold.** Take the direction and
+distance of the sill from the current crossing. Let the eyes return
+to the path as the resident steps through. Give work contacts and
+turns priority. Measure the submitted iris offsets on both halves
+of a delivery. Use the existing face key for nasal shape and check
+the exported lower lid normals as well as the seal. These are
+observer choices. The trip and load still come from the kernel.
+[Capture and measurements](demos/m3/README.md#the-last-strides).
+
+**2026-12-23 · Carrying posture and arrivals.** Fit the hands to the load
+from a common pair of shoulder joints. Use the dwelling claim only before
+the first dig, while no components are in place. Preserve active work
+stations first. Room to stand, including a path to the edge of the group,
+belongs to the observer. Keep the load, trip clock and job in the kernel.
+[Close replay and clearance checks](demos/m3/README.md#a-second-trip).
+
+**2026-12-23 · Shared gathering patches.** Resolve distinct standing
+positions on suitable ground inside a patch cell. Reuse them when
+neighbours leave and carry them along matching unrevised walking
+paths. The kernel supplies the work location, route, clock and load.
+Check the rendered tunics in the [shared trip replay](demos/m3/README.md#gathering-together).
+
+**2026-12-23 · Visible deliveries.** Retain the kernel's good index,
+mass and water volume together in the observer. Match a door trip to
+its endpoint before showing the load. A skin, wrap or bundle is an
+estimate of the outline. It confers no inventory or knowledge. Check
+the contact coordinates on the imported hands because FBX changes
+the sign of local Y. [Delivery replay](demos/m3/README.md#bringing-water-home).
+
+**2026-12-23 · Resident hands.** Keep the contact pad in the existing
+pose solver. Give the outer fingers more curl in the meal reach only.
+Move the surface normals with the digits. Check both meshes for
+inversions through full grip and compare contact in packaged work
+and [meal runs](demos/m3/README.md#hands-in-motion).
+
+**2026-12-22 · Resident skin.** Keep a single shared material on the
+detailed head and neck. Limit subsurface diffusion by anatomy and
+screen coverage. Test the cooked material and compare matched live
+frames for excessive smoothing or grain. Judge the result in motion
+as well as in stills. [M3 captures](demos/m3/README.md#faces-in-light-and-shade).
+
+**2026-12-22 · Watching work and meals.** Keep Unreal the primary focus.
+Use existing gaze and jaw motion to deform brows, cheeks and mouth edges
+on the shared head. Use the owner's GTA VI character reference as a
+visual quality target for original work. For close follows of round
+roof work, start on the worker's side when a view would cross the
+roof. Preserve manual orbit and kernel placement.
+[Meal](demos/m3/README.md#a-closer-look-at-a-meal) ·
+[Roof](demos/m3/README.md#watching-roof-work-from-the-yard).
+
+**2026-12-22 · Walking between eaves.** Constrain local yard arcs with
+the projected bounds of nearby buildings as well as stems. Keep standing
+positions in small round rooms clear of the inner wall. Check open
+approaches beneath partial thatch separately from completed eaves.
+The kernel still decides when a resident stops work and eats.
+[M3 crossing](demos/m3/README.md#from-thatching-to-breakfast).
+
+**2026-12-22 · Resident faces.** Use a second stable appearance key for
+lower facial proportions and the observed age for changes to the cheeks
+and skin. Preserve the central lip contact and use imported normals
+for the hair. Keep the ten instance channels in the detailed tier and
+only interpolate the eight needed by the surface shader.
+[M3 comparison](demos/m3/README.md#faces-in-the-morning-crowd).
+
+**2026-12-22 · Lids and neck.** Drive both eyelid geometry and visible
+eye coverage with one curve. Measure the turn between chest and jaw
+in the plane perpendicular to the fitted neck before sharing it with
+the throat. Keep both effects in the detailed observer tier.
+[M3 comparison](demos/m3/README.md#a-blink-at-the-doorway).
+
+**2026-12-22 · Hair and head clearance.** Shape the part, length and
+strand flow on the shared head using the resident's stable appearance
+key. Check the upper shell against the skull for every key and inspect
+different residents in the client. [M3 captures](demos/m3/README.md#four-residents-in-morning-light).
+
+**2026-12-22 · Turning gaze.** Use the fitted turn angle and phase
+for both irises. Check signed material offsets against each trip and
+require release before the pivot ends. [M3 evidence](demos/m3/README.md#looking-into-a-turn).
+
+**2026-12-22 · Facial relief.** Build each nostril into the shared
+face. Reuse the same skin coordinates for shading and check the
+exported relief from both sides. [M3 close views](demos/m3/README.md#a-face-in-profile).
+
+**2026-12-22 · Occupied staging.** On a new round roof revision, match
+the two installed panels beneath a continuing crew by building and geometry.
+Keep the platform there while valid. Let the kernel advance the covering
+independently. [M3 live check](demos/m3/README.md#the-occupied-roof-seam).
+
+**2026-12-22 · Meal gaze and side light.** Ease visual tracking as
+the hand approaches the mouth, then reacquire the lowering hand on
+the existing pose clock. Keep the close head within the same triangle
+and material budgets. [M3 comparison](demos/m3/README.md#a-glance-over-the-hand).
+
+**2026-12-22 · Eye sockets.** Keep the brows on the deforming skin
+and share the bridge displacement between the inner lid and the face.
+Check lid depth against the imported face and look at the turn in sunlight.
+This changes only the close Unreal tier. [M3 capture](demos/m3/README.md#the-orbital-ridge).
+
+**2026-12-22 · Moving sleeves.** Keep the cuff on the arm and pull
+only the upper cloth toward the tunic. Sample clearance in the FBX as
+well as checking rendered joints. The first pass showed why a correct
+pivot alone can miss exposed skin. [M3 comparison](demos/m3/README.md#the-shoulder-in-motion).
+
+**2026-12-22 · Grip separation.** Give the thumb a separate instance
+value for the meal reach. Keep the work contact planes unchanged and
+check that the extra turn is zero during thatching and stone work.
+Select the traced maker in the workshop inspector and verify the ID.
+[Live comparison](demos/m3/README.md#the-working-hand).
+
+**2026-12-22 · Gaze and hand detail.** Orient nearby eyes from the
+working pose in head space. Let the upper lids follow a downward glance.
+Use the eating gesture to drive the lower face. Keep gaze and jaw
+motion in the observer and retain the existing grip contact vertices.
+[Live comparison and limitations](demos/m3/README.md#where-people-look).
+
+**2026-12-22 · Meal contact.** Drive the gesture from Eating and
+the existing work pose. Fit the fingers to the face without inferring
+a particular food, utensil or consumption event. Keep the contact
+measurement in Unreal. [Comparison and limits](demos/m3/README.md#a-meal-in-willowstead).
+
+**2026-12-22 · Close characters.** The owner wants the detail of
+GTA VI character photography as a visual target. Use original people.
+Render age, sex, sleeping and the current activity from the kernel.
+Keep the visual variation and blink phase local to the observer. Extend
+the existing bounded crowd pools. A follow lens may move around an
+installed roof but must never move people or change an assignment to
+improve the picture. [Live close views and limits](demos/m3/README.md#residents-at-arms-length).
+
+**2026-12-22 · Cloth in motion.** Keep the fibre pattern in local
+mesh coordinates so the existing hem and sleeves carry it with them.
+Reuse the portrait instances. Do not infer textile production, status
+or a cultural dress code from their appearance. [Live comparison and
+limits](demos/m3/README.md#cloth-in-motion). M3 remains open.
+
+**2026-12-22 · Ground at walls and entrances.** Use the installed
+ground-level panels and reported door axis to shade the soil in the
+existing cover cache. Gate threshold wear by the walking survey.
+The local shading infers neither exact trips nor a new trail. Keep
+collision, travel costs, plant exclusions and path tracing unchanged.
+[Controls and live checks](demos/m3/README.md#ground-at-walls-and-entrances).
+
+**2026-12-22 · Share an installed roof seam during construction.**
+A resident at the centre of an unfinished house can be working on the
+roof. Use the reported job, site and location before assigning a place.
+Where two installed sectors meet clear of the entrance, the existing
+board can support two adults. Each worker reaches a separate sector.
+A single sector supports one stance. Ground positions remain limited
+to repairs on complete coverings. The kernel accounts for work once,
+independently of the positions Unreal can show.
+[Live construction at two households](demos/m3/README.md#two-builders-at-one-roof-seam).
+
+**2026-12-22 · Fit the hand to the visible edge of the roof.**
+Use the same rim profile for partial sectors and the full covering.
+Interpolate along the actual chords for the palm. The roof slope and
+distance from contact drive finger curl through existing hand instance
+data. This changes how a resident performs visible work in Unreal.
+The kernel still owns the design, workers, materials and progress.
+[Live construction and repair checks](demos/m3/README.md#fitting-reeds-along-a-curved-eave).
+
+**2026-12-22 · Let roof condition show through the thatch.**
+Shade exposed ends using the covering's remaining loss after work
+already performed. Anchor the colour and roughness variation to
+the existing reed courses. The kernel tracks the covering as a unit.
+Individual worn fibres are a visual approximation. A fully renewed
+covering loses the weathering effect.
+[Recorded household repair and comparison](demos/m3/README.md#how-a-roof-changes-as-people-mend-it).
+
+**2026-12-22 · Show the worked edge and distinguish cut stalks.**
+Unreal tapers the standing canopy near the boundary of the actual
+worked rectangle at both plant and landscape scale. Keep roots and
+the advancing harvest tied to the kernel. Cut stems stay still and
+transmit less sunlight than leaves. These visual choices leave
+production, plot ownership and saves unchanged.
+[Matched fields and live harvest](demos/m3/README.md#grain-at-the-field-edge-and-after-harvest).
+
+**2026-12-22 · Show wear between traced paths.**
+Use the monthly routing survey's wear bytes to shade trampled ground
+and shorten nearby grass and ferns. Keep the stronger pressure where
+a trail and broad wear coincide. Only traced paths define tread,
+clearance and snow wear from traffic. Leave routing and saves alone.
+[Matched views and dry trail regression](demos/m3/README.md#where-people-walk-between-homes).
+
+**2026-12-22 · Uncover the doorway on the way home.**
+Reuse the outbound thatch sections in reverse for the last 44 cm
+before the head clearance threshold on a close return. Keep the
+installed covering, component contact and interior boundary intact.
+[Ground and platform checks](demos/m3/README.md#coming-home-through-the-eaves).
+
+**2026-12-22 · Check where builders are before animating work.**
+Compare the kernel position and individual work site on the same
+revision, before room offsets. Keep the inspector's work order,
+show the distance and use a neutral pose when the resident is away.
+Share the existing room occupancy checks. Leave legacy saves intact.
+[Two workshop histories](demos/m3/README.md#when-the-work-site-is-elsewhere).
+
+**2026-12-22 · Restore the cutaway around the departing worker.**
+For the close follow view, reuse thatch wedges with the installed
+cone's dimensions and surface as the worker clears the eave.
+Keep temporary sections separate from paid components and work
+progress. [Replay and checks](demos/m3/README.md#following-a-repair-crew-out).
+
+**2026-12-22 · Diffuse daylight on wet days.**
+Drive the default Unreal sun, haze and sky fill from the kernel's
+daily precipitation and solar elevation. This estimates diffuse
+light without scheduling rain events or changing the weather model.
+[Matched shadow measurements](demos/m3/README.md#light-on-wet-ground).
+
+**2026-12-22 · Show different surfaces within surveyed trails.**
+Read the existing wear mask to vary the colour, slope and wet
+response of compacted soil and loose margins. The observer adds no
+paths and leaves travel costs alone.
+[Matched views](demos/m3/README.md#worn-ground-underfoot).
+
+**2026-12-22 · Keep a repairer in view through a real opening.**
+Use the positions and radii of installed posts to test the line of
+sight at the door. While following a repairer out, anticipate the turn,
+lower the eye in tight spaces and carry the final framing into work.
+Camera interpolation is confined to the observer.
+[Paired replay and checks](demos/m3/README.md#through-the-doorway).
+
+**2026-12-22 · Check the homes actually occupied in the camera area.**
+A population count can hide an entire settlement of unfinished frames.
+For the occupied village test, match installed roofs with residents
+inside those dwellings within 40 m of the focus. Require advancing
+time and allow a configurable p99 frame budget.
+[Two passing villages and a rejected case](demos/m3/README.md#occupied-homes-at-dawn).
+
+**2026-12-22 · Connect a household work party to the first visible roof repair.**
+When several builders share a dwelling with no component identified yet,
+give them separate places in the room. Wait for the actual repair group
+and fitted work positions before showing a walk outside. Share the doorway,
+eave and ground checks with the trip back. Only swinging feet change
+support between ground and boards. These movements stay in Unreal and
+never alter work credited by the kernel.
+[Live replays and limits](demos/m3/README.md#out-to-mend-the-roof).
+
+**2026-12-22 · Show relief on fallow ground.**
+Use the field stage, soil water and worked bounds for mottling, shallow
+surface shading and weathered edges. Keep the planting and harvest
+masks independent of the fallow finish. [Matched views and crop
+regression](demos/m3/README.md#resting-ground).
+
+**2026-12-22 · Follow a repairer from the yard to a meal.**
+Use the observed contact at the same dwelling to distinguish a
+helper on the ground from a worker on the plank. Fit the release
+and turn to that stance. Clear the view under the projecting thatch
+on approach while keeping the wall polygon as the test for entering
+a room. This local motion adds no travel, work or time to the kernel.
+[Replays and measured limits](demos/m3/README.md#from-the-yard-to-the-hearth).
+
+**2026-12-22 · Keep the default close view readable under low sun.**
+Use the solar direction already supplied to the renderer to taper
+local shadow compression near the horizon. A matched pair of live
+captures and noon and night controls support retaining the existing
+sky and leaving the brighter daytime alternative optional.
+[Lighting comparison](demos/m3/README.md#low-sun-in-the-repair-yard).
+
+**2026-12-22 · Check foot placement against the rendered shape.**
+The detailed crowd has mirrored bare feet with the same ankle and
+flat sole anchors as before. A kneeling pose uses the tucked toe
+of the exported mesh. Keep this geometry local to the close view.
+[Live comparison and checks](demos/m3/README.md#a-foothold-in-the-yard).
+
+**2026-12-22 · Fit helpers to the installed roof.**
+The kernel assigns residents to a building. Unreal may fit people
+who have arrived to a reachable section of a complete thatch rim
+under repair, leaving room for the platform and door. These positions
+do not allocate labour, supply new material or identify individual
+leaks. They expire with the observed job.
+[Two live households](demos/m3/README.md#at-the-edge-of-the-thatch).
+
+**2026-12-22 · Keep a repairer visible in a planted yard.**
+A short walk between two observed places at the same home can curve
+around visible stems. Unreal fits the follow camera to nearby roofs
+and vegetation. The kernel continues to own all trips and decisions.
+The display path is disposable and may differ with foliage residency.
+[Two household replays and limits](demos/m3/README.md#past-the-sapling).
+
+**2026-12-22 · Connect two observed positions within one home.**
+An adult can finish mending thatch and start eating at the same
+address without a kernel trip. Unreal can interpolate from a known
+plank through the dwelling's actual opening to an assigned place.
+This changes no labour, meal, travel time, save or simulation decision.
+[Replay and limits](demos/m3/README.md#home-from-the-roof).
+
+**2026-12-22 · Keep individual places through a change of repair crew.**
+On standing thatch two adults can share a fitted bay. The observer
+tracks their positions by permanent person and building IDs while
+each is actively repairing that site. A partial wedge still admits
+one stance. The component, activity, inputs and paid work remain
+kernel decisions. [Replay](demos/m3/README.md#sharing-a-repair-platform).
+
+**2026-12-22 · Fit roof upkeep to the installed covering.**
+The kernel supplies a group under repair and each worker's site. When
+the group is a standing round thatch surface, M3 reuses the fitted work
+bay and the curved hand stroke. The observer chooses a reachable work
+position clear of the door. The position carries no claim about local
+damage, labour allocation or navigation. Keep failed skins as debris
+until restored. [Replay](demos/m3/README.md#repairing-an-occupied-home).
+
+**2026-12-22 · Show supplied material in a maker's hands.**
+M3 wire 1.119 reports an available input during an individual hand-tool
+work step. Read the owner's current stock plus eligible intermediate
+goods and check all recipe inputs. Hired work follows the open firm's
+wage activity. A material reading is an upper bound for one unit.
+It reserves nothing and implies no completed output. Unreal fits the
+first supported material, flint, to the hands on the detailed rig.
+[Replay and checks](demos/m3/README.md#flint-in-hand).
+
+**2026-12-22 · Distinguish activity, capacity and location in Unreal.**
+M3 inspection reads GetFirm only for the selected business. Report labour
+and fixed equipment across that firm, even while viewing a replacement
+under construction. Use the resident's own action, position and load
+for a two-handed making stroke. The firm page cannot place a worker,
+identify a tool in a hand or justify furnishing an empty room. The
+[workshop replay](demos/m3/README.md#a-maker-at-work) checks the
+worker and the firm independently.
+
+**2026-12-22 · Inspect the changing use of a site in Unreal.**
+M3 site inspection uses the permanent building and firm ids in each
+Buildings reply. Keep the framing and covering visible while work continues.
+A firm assignment can precede an operating workshop. Show planned capacity
+separately and never infer staffing, equipment or production from it.
+The seed 3 replacement run shows a second firm reusing the old shell.
+
+**2026-12-22 · Keep each visible resident recognisable.**
+Use the stable person id to vary head proportions within the existing
+envelope and to shade hair. Age drives greying, sleep changes the eyes
+and the current pose determines the neck span. These are observer
+estimates. They imply no hereditary traits, social categories or
+additional kernel state. Retain one instanced head mesh and the limit
+of 128 detailed residents. Test the actual transforms and input channels.
+
+**2026-12-22 · Show loose and damp soil in worked areas.**
+Use the existing soil scan and disturbance, cut sward, trail and
+weather inputs. Vary light response on clods and between them.
+Apply the gradient before masking so the edge of a plot casts no
+invented ridge. Keep collision and the water balance unchanged.
+
+**2026-12-22 · Size the verge before testing clearance.**
+An uncut grass patch may be too wide even when its shortened blades
+fit. Keep the 1.2 m root setback, full rotated bounds of the rendered
+plant and 12 cm wind allowance. Test against plots, worked earth,
+cleared field area and the measured tread. Preserve the candidate
+budget. Verify the count from actual instance scales in the packaged
+observer. This changes no stocks, trips, claims or save data.
+
+**2026-12-22 · Preserve doorway motion during a short frame stall.**
+Bound a short walk's presentation clock to 3% of its duration per
+frame and the waiting step to 0.035 work minutes. The existing trip
+and the next snapshot still take precedence. Test with a development
+build delayed 80 ms just before the eave. Sustained low frame rates
+can still interrupt the pose before it catches up.
+
+**2026-12-22 · Leave room at a shared outdoor destination.**
+For a witnessed short walk out of a home, an idle member of the
+same household already at the stop may turn and step aside on
+clear ground. Preserve the traveller's verified endpoints. Blend out
+the waiting person's local offset on the way back through the door.
+Keep this presentation transient and separate from the kernel's route.
+
+**2026-12-22 · Keep the observer on browser-compatible local ports.**
+An inspector startup on port 5060 failed twice during a workshop
+replay. The Unreal bridge requests a high loopback port and retries
+up to seven alternatives on panel startup failure. The kernel still
+owns the listener, origin check and per-session token (ADR-0005).
+
+**2026-12-22 · Fit cloth to the working arm.**
+Use one folded sleeve per detailed upper arm. Scale to the actual
+shoulder and elbow, share the tunic dye and test the cap and cuff
+separately at doors. This garment conveys no ownership or production.
+
+**2026-12-22 · Bend standing grain around the people in it.**
+Use the rendered torsos and hands inside the kernel's standing strip
+to displace nearby crop vertices. Keep roots planted and stubble
+independent. Eight shared points bound the cost regardless of population.
+Only reported harvest progress can convert a patch into stubble. Local
+bending leaves no persistent track and changes neither yield nor saves.
+
+**2026-12-22 · Show the last steps to a shared working position.**
+When a nearby trip ends at a plot and individual work starts, Unreal
+can show the person walking from the observed endpoint into a free
+space. Reuse the existing planted feet and turn solver. Check the
+approach against positions already reserved on the plot. Keep the
+motion local to the observer. The kernel's trip, field, work clock,
+labour and yield do not change. The position inside a field is a
+presentation estimate. It cannot determine which stems were cut.
+
+**2026-12-21 · Distinguish the work people do on a field.** Wire 1.118
+appends the existing field target and operation to individual farming
+steps. Keep both unknown on journeys, household blocks and other actions.
+The field identifies the source of grain even when threshing at home.
+Use the actual reported location to choose between household floor space
+and separate working positions inside a shared plot. These offsets, poses
+and ground contact are visual only. They confer no tools, move no kernel
+positions and change neither yields nor saves. Keep a generic reach when
+the observer lacks an individual task. M3 remains open.
+
+**2026-12-21 · Show farming on the existing resident rig.** The wire
+identifies farming without assigning a tool or individual planting site.
+Use that action to drive an alternating two-hand reach, bent knees, cloth
+and gaze on the bounded work clock. Check both articulated arms on the
+selected resident in advancing worlds. Operation-specific poses and reach
+to a physical target still need authoritative detail. No change to work,
+inventories, field decisions or save data.
+
+**2026-12-21 · Follow harvest within the existing planting grid.** The kernel
+continues to own ripeness, work, yield and stores. Unreal retains the local
+plot and per-instance association while the cut advances. Move only crossed
+grain to stubble, keeping its terrain fit. Rebuild on incompatible state,
+terrain edits or a new planting window. The harvest check counts installed
+sites on the same plot before capture and can require this incremental path.
+A saved field is repeatable input, with no promise of the same work in a new
+world. This advances M3 agriculture. It does not establish who cut each stem.
+
+**2026-12-21 · Shape the canopy within reported woodland.** Base
+the visible forest margin on surrounding woodland coverage. Vary
+size and the mix of existing forms at already accepted roots. Keep
+the same water, plot, trail and clearing exclusions and instance cap.
+The observer infers no age, species or timber stock from this pattern.
+
+**2026-12-21 · Match the gravel margin to the river survey.** Keep
+the half-metre sampling lattice, separate wet and dry channels, and
+the four-metre gradient. Expand the two-channel mask at aerial scales
+to include camera travel and the existing 52 m material blend. Keep
+the close mask unchanged. Validate the installed texture, material
+region and wet section centres. Track upload and rebuild costs.
+
+**2026-12-21 · Fit river levels across the visible farms.** Widen
+the distance at which the observer fits positive-stage cross-sections
+to the rendered terrain for the two aerial viewing scales. Read back
+the installed strip at the same distances. Preserve the kernel's bank
+positions, currents and stage, and keep the close camera unchanged.
+This neither simulates flooding nor alters navigation.
+
+**2026-12-21 · Recover a blank inspector startup once.** One packaged
+run followed the right worker while the embedded inspector reported
+neither state nor selection. The original cause remains uncertain.
+Wait for the web observer's existing state API, retry the local URL
+once on a startup timeout and restore the current selection through
+the regular load callback. Leave a mounted page alone. The simulation
+continues independently and no simulation command is retried.
+
+**2026-12-21 · Bound spoil detail by distance.** Keep the nearest
+worked site and sites within 13.5 m detailed. Retain the mouth, bank
+and buried rim farther out using alternate rays of the same geometry.
+Keep all visible post and contact checks across both levels. The
+observer never changes installed posts or foundation progress.
+
+**2026-12-21 · Separate crop and field viewing distances.** Keep the
+existing individual plant window and 20,000 instance budget. At wider
+views extend the existing terrain-fitted surfaces with their kernel
+growth, moisture, cleared bounds and harvest fronts. Retain the
+40,000 triangle budget. Check the actual coverage and contact again
+when zooming between scales. No inferred fields or additional harvests.
+
+**2026-12-21 · Model loose soil at worked sockets.** Spread the lip
+and fragments around the current dug area. Reduce relief with wetness
+and packing. Position-keyed variation persists between mesh updates.
+Keep the 320-socket limit and the single non-colliding section. These
+are visual estimates from recorded work, without a new soil inventory.
+
+**2026-12-21 · Bound repeated observer work.** During catch-up the
+kernel can return several full building views and unchanged elevation
+surfaces in one Unreal tick. Assemble the last verified building reply
+per poll batch. Compare packed elevation bytes and decode parameters
+before expanding another U16 raster. Keep terrain placement checks and
+the 100 ms contact deadline. Check fixed-socket camera continuity while
+the simulated builder works. No kernel, protocol or persistence change.
+
+**2026-12-21 · Fit both hands to worked soil.** Use sampled palm and
+finger vertices on the articulated tier. Evaluate the local excavation
+triangles and displayed ground before solving the elbow. Read back both
+hands and arm segments throughout a stroke. This changes no work or tools.
+
+**2026-12-21 · Place an assigned builder by the unfinished hole.**
+Only articulate an individual adult already building at this site
+in a matching revision. Exclude trips and household blocks. Keep
+one place for the worker beside the inferred partial hole, within
+reach of the ground. The hand stroke uses the existing construction
+clock. The renderer assigns no tasks and assumes no tool inventory.
+
+**2026-12-21 · Show excavation before the frame stands.** Early sites
+can already represent several hours of work with no installed timber.
+Use the kernel's posthole positions, dimensions and aggregate stage
+progress. Allocate the fraction in design order for display only. Close
+a hole at the corresponding installed post. Keep soil in one nearby mesh
+on the displayed terrain, with no collision or change to labour, saves
+or navigation. Check the result against actual post transforms on both
+assembly paths. See [the site across two saves](demos/m3/README.md#digging-and-setting-posts).
+M3 remains open.
+
+**2026-12-21 · Limit framing work to the installed supports.**
+An incomplete frame containing only rafters and level posts in ascending
+post id order can use the paid posts directly until the first rafter is due.
+Each reply must satisfy these conditions again. Other designs, ruins and
+repairs retain the full ordering. The readback compares each selected post
+with the full support sort before checking the resulting mesh batches.
+
+**2026-12-21 · Carry bundles across the joins of round coverings.**
+Unreal derives the sweep of the straw from the installed circumference,
+downslope coordinates and azimuth. The same material serves a working
+sector and the finished covering. Large variations fade with distance,
+and wear, moisture and snow still apply. These marks do not create
+additional construction stages or alter the resources charged by the kernel.
+
+**2026-12-21 · Separate nearby plants from distant plot changes.**
+The Unreal observer can retain its ground cover and density mask on a plot
+update if the camera, sampler settings and every plot inside the padded
+window still match. It refreshes the wider woodland and wild stocks.
+Terrain, water, habitat and trail changes still invalidate local plants.
+The retained bounds are transient and reset on world replacement.
+
+**2026-12-21 · Use local relief to vary the woodland floor.**
+Unreal samples the four neighbouring kernel heights around a cell. Shallow hollows
+in woodland favour larger ferns and denser clumps on gentle slopes. These plants
+share the existing PCG candidates, instance limit and clearance checks. Relief is
+a visual cue only. The kernel still owns water, tree stocks and harvests.
+
+**2026-12-21 · Show the woodland palette on gatherable poles.**
+Replace an accepted fir sample only where the alternative crown also
+fits. Keep the sample location, mass threshold and thinning order.
+A silhouette implies neither a species stock nor an individual tree
+age. The existing patch query still governs how much can be gathered.
+
+**2026-12-21 · Vary how residents lie down within an assigned space.**
+Sleep and waking remain simulation actions. Use the observer's shared
+motion phases for cheek direction, arm reach and knee bend. Keep the
+same root, row, footprint and wake timing. The current rig still lies
+prone and uses the same open-eyed portrait. A pose implies no new
+preferences, relationships, possessions or sleep mechanics.
+
+**2026-12-21 · Fit the hearth to the exposed earthen floor.**
+Only draw the close stone rim over an existing, intact ground hearth
+when the clipped interior floor is available. Use the part's dimensions,
+condition and position. The stones and bed describe the surface of that
+one part. They carry no new material, inventory or construction state.
+The existing night and household fuel rule controls the glow. It does
+not establish a fire event or an actual cooking activity.
+Use the perimeter and post height to frame the person and hearth over
+the near wall without hiding that wall or moving occupants.
+
+**2026-12-21 · Follow a resident across a change of activity.**
+A short trip can first appear at its end. Keep the resident's position and
+trip checks authoritative while easing the close camera between poses.
+Keep at most one departing roof out of view until the camera settles.
+Restore its instances before a building update can reuse their slots.
+The workshop-to-home replay exposes a straight trip between centres that
+misses the home door. A plausible walk here needs evidence of a usable
+approach. Leave this M3 gap open.
+
+**2026-12-21 · Present people and their building revision together.**
+A snapshot may beat its building reply by a frame. Hold the previous
+presentation for up to 100 ms while awaiting the matching geometry,
+then fall back to the existing revision checks. This runs in the
+observer only. A load clears the wait. Verify in a live replay with
+`-RequireContinuousWall`.
+
+**2026-12-21 · Keep repeated construction work readable at speed.**
+The kernel still decides when a person builds, which site they use and
+how far it has progressed. At fast playback Unreal shows representative
+strokes, capped at the ordinary pace of 1.6 simulated minutes per
+real second. A stroke spends no materials and advances no stage. Follow
+the height of the working face. Fade local shadow correction with
+daylight and camera distance. Check the uploaded hand transforms and
+compare [workshop views](demos/m3/README.md#watching-a-builder-at-speed).
+
+**2026-12-21 · Fit wall work to the ground under the worker.** An
+adult already working at the site can kneel on supported ground to
+smooth a low installed strip. Assess reach from the displayed ground
+under the worker. Keep one worker per flat, the existing post fallback
+and the kernel's site and labour decisions. Check the loaded hands,
+legs, shoes and torso during the stroke. See [workshop 74](demos/m3/README.md#kneeling-at-a-low-wall).
+
+**2026-12-21 · Show work from eave to ridge.** The M3 observer
+subdivides only the pitched thatch panel currently being laid. The
+kernel supplies the design, order and stage labour. Unreal fits up to
+six courses to the remaining paid area, follows the eave with the
+platform and joins only the overlapping upper edges. This is an
+estimate of placement within a panel. It adds no saved construction
+steps, materials or knowledge. Workshop 76 advanced from 23.71 to
+28.95 m² during a live replay. See the [M3 checks](demos/m3/README.md#laying-thatch-up-the-slope).
+
+**2026-12-21 · Fit river depth to the visible bed.** The Unreal
+heightfield sampler and rendered triangles disagree inside a cell.
+At a section centre the error reached 35.3 cm in a channel carrying
+13.55 cm of water. Preserve the reported depth over the rendered
+centre near the camera. Keep both banks level with each other, their
+positions in plan and the current from the kernel. Check the installed
+mesh in packaged replays. The wet gravel and underwater light changes
+are surface treatments. No edits to the hydraulic model, simulation
+bed, navigability or saved banks. M3 remains open.
+
+**2026-12-21 · Share ground snow between fields and terrain.** The
+kernel snow line and surface slope still gate coverage. Valley snow
+water equivalent controls how much relief and underlying material are
+visible, including on worked ground, surveyed paths and river margins.
+It is a regional cue. It cannot tell us local depth. Leave terrain,
+movement, field work, hydrology and saves unchanged. The packaged
+seed 3 river replay shows stronger local contrast in March and a
+mean absolute summer change below one grey level. M3 remains open.
+
+**2026-12-21 · Exercise mixed construction in Unreal.** The opt-in
+`m3_actions_world --mixed-homes` replay gives alternating eligible
+households a framing lesson and a grain surplus. Leave designs,
+placement, materials, labor and completion to the simulation. Use the
+saved stages and shortages to judge the picture. This tests visual
+coverage under controlled starting conditions. It cannot establish
+unaided adoption or dense city performance.
+
+**2026-12-21 · Work on the installed earth coat.** The kernel specifies
+who is working, on which site and how much wall labor is paid. For
+one adult already at the site, Unreal may choose a stance inside the
+frame and a reachable flat strip of the unfinished coat. Keep hands
+clear of openings. The exact strip, stance and stroke are presentation
+details. Never infer an arrival or grant any work from the animation.
+
+**2026-12-21 · Keep pitched straw continuous inside each bay.**
+Use a single mat with a slightly uneven eave. Leave the covering
+area, slope, pitch and wear group in the kernel. Keep the boundary
+profiles aligned for construction, additions and repair. Texture
+and shade the lifts without internal vertical cut faces. Project
+nonrepeating fiber detail along the ridge in world space.
+
+**2026-12-21 · Finish the cut face of an earthen wall.** A window is
+a void in a paid panel. Use its dimensions to turn the earth coat into
+the opening on both faces. Subtract each edge strip from the flat area
+and stop at the height earned by labor. Keep the wattle until the skin
+closes. Join coplanar, intact daub and gable at their rounded common
+edge within 1.5 cm, preserving the apex. Keep wear, foundation height
+and weather common to the pieces. This grants no timber, glazing or
+new skill and changes no saved design.
+
+**2026-12-21 · Fit the thatch to installed bays.** Treat the ridge fold
+as the ends of the installed straw. A shared mesh spans the overlap of
+two opposing strips in the same grammar bay. It follows their condition
+and disappears if either fails. Keep costing and progress in the kernel.
+The fold has no separate inventory, work order or saved state.
+
+**2026-12-21 · Show work at the building the person chose.** Append
+`PersonBrief.work_building` under ADR-0001. Report the target only during
+individual building work. Zero includes household blocks, travel and older
+senders. Keep the site centre authoritative. When the worker is there
+and Unreal has matching building data, use reachable standing frame members
+to pose the crew inside that site. A post assignment is a visual estimate.
+Never infer a job from the nearest structure, spend materials, advance a
+stage or persist an observer stance. The save format stays at 219.
+
+**2026-12-21 · Fit the working stance to the installed eave.**
+The kernel identifies a builder and site, and tracks aggregate roof work.
+Unreal may position one full-size resident on the inner plank when the
+reported individual is building at that site and the current panel is
+within reach. Fit the platform to the pitched covering after rafter
+clearance and avoid the entrance. Leave travellers, household blocks,
+helpers without a free place and residents between revisions alone.
+The scaffold and pose carry no claim of path access, labour, material
+consumption or individual panel ownership. No change to wire or saves.
+
+**2026-12-21 · Show partial frame roofing by area.**
+The frame grammar prices covering by sloping area. Use its emitted
+dimensions, including gable overhangs, and the kernel's reported work
+fraction for that stage. Follow grammar order and advance each strip
+from the first end of the surveyed ridge. This is a visual convention
+within a stage. It adds no saved per-bay work, design, resource or
+structural state. See ADR-0009 and the workshop replay in demos/m3.
+
+**2026-12-21 · Separate channel appearance from land use.**
+Keep the conservative river raster for land use, clearance and distant
+shading. Near the camera, draw gravel from the actual bank triangles.
+Use positive channel stage for the water-contact finish. This adds no
+water coverage, flooding, vegetation stocks or sediment simulation.
+
+**2026-12-21 · Frame the surveyed world.**
+When the initial overhead view would cross the edge, face inland.
+Respect explicit bearings and subsequent turns. Steepen the camera and
+reduce its distance as needed while keeping the subject centred. Leave
+the entrance view alone. Use the terrain extent and viewport to fit
+the view without extending the world or moving residents.
+
+**2026-12-21 · Fit the final bundles to the saved roof.**
+Use the dimensions of each round covering to scale its last fold and
+the fibre spacing around each course. The fold belongs to the covering
+group. It appears on completing that stage and follows the same wear,
+repair, failure and cutaway. No new technique, choice, resource or load
+is implied. Retain the household's pitch and wall height even when
+nearby households commission very similar designs.
+
+**2026-12-21 · Ground earthen infill in the same plot as its frame.**
+Use a single foundation elevation for all wall strips and gables on a
+building. Derive the visual wet edge from height above that plane and
+kernel weather. Reuse the CC0 soil maps as fine grain. This adds no
+assumption about clay sources, infiltration, individual strokes or
+structural damage. The kernel retains the design, labour and condition.
+
+**2026-12-21 · Keep grass relief tied to accepted plants.**
+Reuse the existing local footprint texture to shade the ground as grass
+meshes fade. Suppress the effect on worn paths and worked soil. Apply
+season and wetness to the highlights. Keep the existing density, terrain
+collision, clearance and instance budgets.
+
+**2026-12-21 · Light the cover that the field represents.**
+When standing growth covers the soil at a distance, blend the surface
+normal and roughness as well as the colour. Use the same age, water
+and harvest masks. The near plants and exposed soil retain their own
+materials. The visual relief changes neither yield nor surface height.
+
+**2026-12-21 · Fit the planting patch to the worked ground.**
+The original crop kit distributes roots using wrapped distances. Use
+the displayed terrain for the pivot, slope and eight local height
+corrections. Keep the same planted shape for all stages. Offset the
+shared patch edges along the harvest front, with no change to the
+simulation's cut area, water, yield or stage. Use the same broad
+shading on standing plants and on the distant canopy. Keep the
+20,000-instance cap shared across all crops.
+
+**2026-12-21 · Match detailed crowd motion by resident.**
+For the nearest 128 rigs, submit the previous transforms for each
+person's face, sleeves, arms, legs, hands, neck, feet and tunic to
+Unreal's existing instance pools. Remap by resident ID when membership
+changes. Use the current pose on first sight, world changes, large
+corrections, pause and fast-forward. A slot alone loses history when
+a different resident enters or leaves the detailed group. This cache
+belongs to the observer and is never saved. Keep the inexpensive update
+for distant people, carried goods and body proxies.
+
+**2026-12-21 · Turn into a verified short household trip.**
+Use the previous displayed heading and the first tangent of the
+confirmed route. Reserve up to 28 percent of the existing display
+interval for alternating steps at the origin. Paired walkers share
+the longer turn so their passing curve and arrival time stay intact.
+Hold the full bearing for the first frame at or after the nominal turn
+end. Use the remaining display interval to travel. If a stall already
+consumed more than half that interval, resume along the path instead.
+Measure the turn at the tunic, the supporting soles at the ground
+and shoulder opposition against the rotating stance until travel
+begins. Keep the kernel path, clock, load and endpoint unchanged.
+
+**2026-12-21 · Dress the fitted walk from the rendered leg joints.**
+Use each thigh's angle relative to the trunk to bend the lower tunic
+below its belt. Keep the two angles on the existing garment instance.
+Leave the sleeves rigid and reuse their dye. This local approximation
+does not simulate cloth contact or establish clothing ownership.
+
+**2026-12-21 · Allow for arms and carried loads outside the doorway.**
+Hip separation alone missed overlapping swept arm bounds in a
+two-way pass. Use the existing rightward offsets, scaled to each
+body, and reduce the inside arm swing while the pair is close.
+Keep the hand target on a carried load. Check both sets of bounds
+in the door frame. This is presentation of an observed pair only.
+
+**2026-12-21 · Tie upper body movement to the short walk.**
+Use the difference between planted ankle positions along the walk
+to rotate the shoulders around the fitted spine. Limit this movement
+when carrying a load or ducking. Turn the head toward the next two
+steps and keep the path, foot contacts and route clock unchanged.
+Restrict the extra solve to nearby detailed walkers.
+
+**2026-12-21 · Ground trail edges in the path survey.**
+The observer already has a spatial index of trail segments and wear.
+Use the strongest nearby segment to shorten grass and ferns beside the
+tread. Do not sum overlapping pieces of one path. Keep wild stock display
+samples clear of the same tread without changing patch mass. Vary the
+recovery of grass around worked plots at the same scale as the tufts.
+Blend the seasonal scan using actual accepted plants. These effects
+create no resources or routes and hold no persistent state.
+
+**2026-12-21 · Place the feet along the displayed household walk.**
+Sample alternating supports on the same curve used by the hips, scaled
+to the resident. Hold each supporting shoe in world space while the
+other advances. Limit the solve to detailed walkers. A resident can
+unload between two successive household trips faster than the rotating
+person queries reach them. Request the load again for nearby departures
+and arrivals and check the returned position against the current endpoint.
+Keep the original clock and kernel route. The 0.1x observer control
+gives a closer view of this short movement within its active minute.
+
+**2026-12-21 · Fit the walking posture to installed thatch.**
+The assembler records the cone or sector over the doorway as it emits
+roof pieces. The observer estimates the lowest return from that piece
+and the rendered terrain. A nearby resident on a short household trip
+can lower their hips, flex both knees and lean. A missing or failed
+cover should never trigger a crouch. The pose changes no part of the
+design, trip or save. Verify the rendered head, supporting ankle and
+leg lengths at covered and uncovered entrances. This does not settle
+whether a design is accessible or safe for the kernel to route through.
+
+**2026-12-21 · Show short household walks during their active minute.**
+The first snapshot of a sub-minute trip may already locate the resident
+at the destination. At 1x and slower Unreal can spread the last step
+over part of that same active minute, after matching the two endpoints,
+departure, revision and doorway. This is a short visual delay relative
+to the timed path in ADR-0003. Centre the body through the opening.
+Two residents on opposite legs of the same segment can pass outside
+when the approach is long enough. Pausing restores snapshot positions.
+No new movement decisions, collision guarantees, reservations or save
+fields. Test the rendered bodies against the entrance and trip endpoints
+and check their closest approach between frames.
+
+**2026-12-21 · Preserve a clear sleeping place while the resident wakes.**
+
+When a sleeper is still at the same home after waking, retain the old
+place if its footprint still fits. Animate the change in posture on the
+observer's gesture clock. Clear the reservation as soon as the resident
+leaves or a new assignment takes priority. Never hold back a kernel trip
+for animation. The transient pose stays out of saves.
+
+**2026-12-21 · Separate residents sharing one home coordinate in Unreal.**
+
+Five sleeping residents of dwelling 2368 appeared as one body. Fit sleeping
+and upright poses to the current dwelling outline, doorway, posts and hearth.
+Retain clear places across observations and report overflow. Keep the
+positions transient. Only the kernel determines who is home and what
+they do. The threshold camera keeps the actual roof and construction
+stage visible. This advances M3 observation. It leaves interior decisions,
+furniture and movement through doors open.
+
+**2026-12-21 · Page the Unreal observer's walking routes.**
+The kernel rejects an entire request above 256 trip IDs. An early crowd
+replay passed frame and contact checks while displaying this error.
+Send all pages even on a frozen snapshot, invalidate pose reuse on
+arrival and require matching trip revisions in the frozen replay.
+Keep the existing wire limit, snapshot fallback and kernel timing.
+
+**2026-12-21 · Keep cover in the gaps between worked plots.**
+Reuse otherwise skipped PCG candidates near real clearance boundaries.
+Apply the same wind and root exclusions before tapering and retain
+the existing grass and fern budget. Blend seasonal grass into forest
+litter on the unworked side of the boundary. This is a presentation
+estimate with no authority over succession, forage or tree stocks.
+
+**2026-12-21 · Show digging progress and foot traffic on the same ground.**
+Keep footprint coverage separate from optical disturbance. Platforms
+report the total cut and progress separately. Pits and heaps already
+report the amount moved. Derive a bounded second mask channel from
+these existing fields and retain the kernel's trail survey for the tread.
+The extra channel costs 1 MiB each on CPU and GPU. No change to saves,
+stocks, navigation, elevation or the monthly trail survey. M3 remains open.
+
+**2026-12-21 · Follow a resident working around a curved eave.**
+Use the existing individual target and stage progress. One full-size
+resident at the site can use the inner board when the sector and board
+align and the edge is within reach. Reconstruct the imported lip from
+its nine corners for the hand pose. On lower eaves solve bent knees
+with fixed limb lengths. Keep trips, accelerated household blocks,
+smaller figures and other workers off the board. The observer infers
+the motion. No new labour, materials, route or save field follows from it.
+
+**2026-12-21 · Fit temporary boards to the work edge of a round roof.**
+The cone's saved position is its centre. Derive the presentation of
+access from the last installed sector's outer cut and fitted overhang.
+Leave a 1.3 m passage along the household's door direction. Terrain can
+limit vertical reach. Keep the boards as a work cue without assigning
+a worker, changing routes or charging for a new construction stage.
+
+**2026-12-21 · Keep work gestures inside the installed covering.**
+Use the retained panel transform, board, pitch and available width to
+choose a working side and limit travel. Continue to require a stationary
+individual with a current kernel work target and a free board. A building
+action alone implies no tools or equipment. Smooth the visual gesture
+phase between integer clock reports without changing path interpolation,
+assignment, stored progress or the number of people who can work.
+
+**2026-12-21 · Separate straw folds from the supporting roof slope.**
+Keep the covering geometry shared by construction wedges and the completed
+roof. Blend the local shading normals toward the design slope so that a
+fold cannot cast a band of apparent snow across an entire course. Vary
+reed ends and snow retention in world space across seams. These surface
+estimates add no structural load, skill, paid work or weather state.
+
+**2026-12-21 · Blend worked ground into nearby vegetation.**
+Use the observer's existing clearance boxes, including only the worked
+fraction of fields. Preserve the full-size root, blade and wind exclusions
+before tapering accepted instances. A second channel in the local terrain
+mask carries proximity to those boxes. These are disposable visual estimates
+of shorter vegetation and visible soil. They imply no simulated grazing,
+additional clearing, soil removal or changes to the growth model.
+
+**2026-12-21 · Retain ground cover across viewing distances.**
+Sample the roots with PCG and use transformed plant bounds for clearance.
+Derive a bounded terrain mask after testing the actual land uses. Surface
+colour carries local variation as blades fade. The kernel owns fields,
+trails, cleared plots and ecological stocks. The mask is disposable and
+contains no simulation state.
+
+**2026-12-21 · Keep moving crowd parts out of mesh distance fields.**
+The measured cost of preparing distance fields dominated the render thread
+in an advancing 10,024-person settlement. Keep direct near shadows. Omit
+moving crowd instances and carried loads from distance-field lighting,
+accepting less indirect occlusion. Retain a switch for comparison. Verify
+the same person's pose and the live simulation alongside frame timings.
+There is no change to the number of simulated people or the activity model.
+
+**2026-12-21 · Show residents sharing a home coordinate.**
+Use the current revision of the household's own dwelling. At a matching
+centre, derive spaced poses inside the wall polygon with room for the door,
+posts and hearth. Limit this to ground-level idle, eating and resting poses
+without a trip, work site or household activity block. A full or unsuitable
+space keeps the kernel location. These offsets have no effect on decisions,
+location queries, save state or pathfinding.
+
+**2026-12-21 · Light the low sun in the default observer.**
+Keep the kernel's solar direction and Unreal's native horizon attenuation.
+Raise sky luminance separately from direct illumination so a dawn view
+does not go black at fixed exposure. Use daily precipitation as a bounded
+haze proxy. Do not infer a rain event. Retain the real-time sky comparison
+behind its existing switch. This supersedes the earlier hold on default
+rig changes. No change to time, weather, visibility rules or saves.
+
+**2026-12-21 · Inspect entrances against the ground people shaped.**
+Use wire door coordinates and direction for an eye-level observer. Fit
+frame cladding outside rafter centrelines without changing the design.
+Respect ADR-0010 by refining nearby terrain from actual platform records.
+The raster already includes cell-mean earth movement, so fit the remaining
+height difference to recorded level, side slope and progress. This is an
+approximation where slopes overlap. Never infer flat ground from a building
+or a pit. Preserve low eaves in old designs. Their consequences belong
+in agent design and access work, independent of the camera.
+Compare live worlds with the README concepts and preserve the milestone order.
+
+**2026-12-21 · M3 construction trips and finishing work.** Use the household's
+existing home tolerance to distinguish work at home from a short walk. A
+navigation cell can contain several sites. Estimate travel within that cell
+and budget whole minutes as the walk scheduler does. Detailed residents walk
+to the chosen centre and back. Household blocks use the same outward destination.
+Keep the first claim's existing short move rule when the claim moves the
+household itself. Count floors and decks in workshop and storage plans
+from the start. Shelter still plans through the roof. Keep actual stage
+payments, roof use and deadlines unchanged. A site centre describes a
+shared workplace. It gives no individual hand contact point.
+
+**2026-12-21 · Watching residents.** Distinguish a household work block
+from an individual activity. Follow the position the kernel reports. Bind
+the inspector to the same person once the new world's snapshot arrives.
+Unreal may share local joint calculations for matching actions and phases
+within a frame. Evaluate loads individually and keep the position, scale
+and facing of each person. Only retain complete transforms across still,
+paused frames while the view centre, follow target, time, people, ground
+and loads stay unchanged.
+
+**2026-12-21 · Temporary work platforms.** During wall and roof work
+the observer fits a braced platform to the outline near the next member
+in the assembly order. Leave the doorway clear and sample each foot for
+terrain changes. This is an interpretation of an active stage. Temporary
+equipment has no independent inventory, labor or occupancy in this build.
+
+**2026-12-21 · Watch testimony.** A witness on duty decides whether to
+report an incident before telling it at the hearth. Someone who already
+told another person before appointment cannot later count it as concealed.
+
+**2026-12-21 · M3 watching work.** Follow a person already reporting the
+kernel's Building action. This includes work on things such as carts and
+boats. An action alone cannot identify a particular structure. For close
+follow views, open the overhead covering and roof frame only inside the
+building's wall outline. Use the original instance transforms to restore it
+on exit and before processing another building reply. Clip installed earth
+floors to the visible terrain faces for this view. Leave occupants, walls,
+upper floors, failed parts, simulation visibility and saves alone.
+
+**2026-12-21 · M3 thatching stands.** Reuse the licensed tall tuft in groups
+of three to eight candidates per stock sample. Reject each root that leaves
+its source patch and each wind-expanded footprint that crosses water or
+worked land. World-space variation affects appearance only. Reeds and tall
+grass still share a single stock. The observer cannot infer a species.
+
+**2026-12-21 · M3 exposed wall construction.** The kernel supplies wall parts,
+openings, condition and stage work. Unreal displays backing before coating on
+each storey and clips rising earth surfaces by area around openings. This is
+an estimate within the stage. A window consumes no visual work slot. Suppress
+the backing only behind a completed matching skin in the same condition
+group. Keep failed parts as debris. Conventional instances retain the thin
+horizontal rods that Nanite removed at workshop distances in the 1440p check.
+The household still chooses the design. No change to labour, saves or wire.
+
+**2026-12-21 · M3 field margins.** The observer stores normalized coordinates
+over the cleared plot in UV3. A bounded mask reveals the underlying terrain
+inside the edge. Camera clipping never defines the margin. Distant stubble
+colour follows the same ripe cut front as the crop instances. This changes
+neither worked area nor yield. [Packaged field checks](demos/m3/README.md#worked-ground-and-cut-straw).
+
+**2026-12-21 · M3 reed supply and covering.** Keep gathering measurements
+opt-in and outside saved state. Count construction choices separately
+from all trips and deposits. A concentration of reed cutting at one
+search centre warrants checking alternatives known to the households.
+No change to gathering incentives or roof quantities. The folded cone
+and progress wedges use one continuous profile. Repeated Unreal imports
+now compare material slots and Nanite settings before writing assets.
+See [the repair captures](demos/m3/README.md#reed-courses-through-repair).
+
+**2026-12-21 · M3 observer refreshes.** Keep post slots by building and part ID
+only in the observer. Reuse matching decoded terrain when construction advances
+the earthworks revision, while checking plot exclusions and visible field changes
+separately. [Live growth and repair checks](demos/m3/README.md#house-70-and-the-growing-settlement)
+cover a 10,022-person early settlement and a smaller household repair. No wire,
+save, material cost or construction schedule changes. M3 remains open.
+
+**2026-12-21 · Live Village measurements.** Ask for detailed speed on the
+test copy before advancing to the following afternoon. This respects
+ADR-0011's midnight boundaries. Require the exact start minute and further
+movement. [Daylight checks](demos/m3/README.md#the-ten-thousand-person-daylight-check)
+show that a frozen overview understates the cost of advancing a large settlement.
+
+**2026-12-21 · Building session diagnostics.** Household stage reports reuse
+the minimum work session, age, technique prerequisites and tool checks from
+material gathering. They separate a small positive stock from enough for
+a session. This is a diagnostic change only. [Five-day evidence](demos/m3/README.md#what-holds-up-the-roofs)
+leaves both the supply problem and M3 open.
+
+**2026-12-21 · M3 cereal cover.** The observer carries field stage, growth,
+water supply and distance from the cut front on the existing clipped field mesh.
+The surface preserves standing crop colour as individual leaves shrink in the
+distance. Near and far views use the same whole planting cells for the harvest
+boundary. Soil and terrain share a texture sampling function. These choices
+change neither field area nor yield, labour, saved state or world generation.
+See [the native checks](demos/m3/README.md#cereal-fields-at-two-scales).
+
+- **Pricing an extra loft bay (2026-12-21).** Under ADR-0009 a proposed
+  alteration is a separate spec. Quote added joists, decking and first access
+  at the frame grammar's rates. Refuse replacements or unreachable decks.
+  The household assessment retains installed strength and loss, forecasts new
+  joist quality and checks its stores, technique, tools, hauling and spoilage.
+  This is a read-only option in `bench_village --architecture`. No extra
+  storage is available until a future paid construction episode finishes.
+
+- **Construction activity in the observer (2026-12-21).** People and buildings
+  share the kernel's target program, stage and progress descriptions. Build work
+  on completed homes uses the existing repair record. The inspector reuses each
+  building's expansion. No new observer decisions, wire fields or saved state.
+  Packaged Unreal shows a resident thatching the correct workshop at 49%.
+
+- **Frame surfaces by bay (2026-11-05).** Frame grammar/design version 4 divides
+  coverings and beaten ground floors by bay. Versions 1–3 remain frozen; saved
+  designs are never silently upgraded. Stage labour/materials, capacity and condition
+  groups are unchanged. Unreal shares a physical texture phase across adjacent panels,
+  using the existing instance pools. Packaged checks verify sixteen panels, ten joins
+  and exact restoration after failure/repair. A controlled workshop world reaches a
+  partial and then finished roof through ordinary paid work. This advances M3;
+  physical extensions, per-bay wear and durable alteration episodes remain unfinished.
+
+- **Alteration comparison groundwork (2026-11-05).** Keep existing specs immutable
+  under ADR-0009. A pure grammar comparison now separates unchanged, removed and added
+  parts by semantic id, exact geometry/stage and resolved material good. A stable group
+  id alone cannot carry old condition into an enlargement: group measures, membership
+  and member geometry must also agree. Cross-program/version comparisons are refused
+  until an explicit correspondence exists. This is not an extension implementation:
+  resource/labour quotations, saved construction episodes, partial occupancy, structural
+  checks and agent decisions remain necessary. Do not subtract total building costs
+  or reset enlarged groups' wear as a shortcut. Frozen expansions and saves are unchanged.
+
+- **Fresh/dry ground presentation (2026-11-05).** Add ambientCG Grass004 (CC0,
+  procedural, 1.4 m tile) through the existing verified terrain importer. Blend using
+  kernel regional soil water, temperature and dormancy, with cosmetic cover patches;
+  retain dry grass, woodland litter, mineral and worked-soil rules. Record the locally
+  pinned archive and prepared hashes. No plant growth, biomass, resources, geometry,
+  save or schema changes; daily weather response is immediate and not biological lag.
+  Same-package control/enabled GPU means are 6.429/6.521 ms in a small paused view.
+  Cold, winter, live summer, terrain, lifecycle and 528-person saved-view checks pass.
+  This advances M3 presentation, not its full acceptance; evidence is in the M3 record.
+
+- **Organic ground texture repetition (2026-11-05).** Reuse existing CC0 grass and
+  forest scans through three translated samples on a world-anchored triangular lattice.
+  Keep map offsets/weights aligned and explicit unshifted UV derivatives; do not rotate
+  normals, stretch source scale, infer ecology or change authoritative terrain. A startup
+  control retains regular sampling for comparison. Native matched GPU means are 5.462 ms
+  control and 5.548 ms enabled in a small scene; these are short observations, not a
+  general performance claim. No new assets, schema or save state. M3 record has evidence.
+
+- **Partial-frame assembly order (2026-11-05).** Semantic ids remain unchanged under
+  ADR-0009, including the roof level's older code before appended third/fourth levels.
+  Sort only the active frame's presentation using structural roles and member bases;
+  keep its existing progress and piece budget. Continuous posts must precede the floors
+  they support. Roof ties/plates precede trusses, purlins and rafters, with the ridge last
+  so it cannot float beyond an unfinished simple roof. Reject a top-height-only sort
+  and the initial early-ridge presentation. No new physical solver, save state, actors,
+  schema, assets or simulation rules; matched native evidence is in the M3 record.
+
+- **Outgrown workshop replacement (2026-11-05).** Extend
+  ADR-0009's existing household construction choice to firms whose recorded concurrent
+  work exceeds their workshop capacity. Prefer useful idle room, otherwise choose a
+  strictly larger feasible design under existing knowledge, means, time and site rules.
+  Build alongside the old workplace and retain it until the new roof is usable. Daily
+  reassignment frees the old shell for another firm. No installed equipment or processing
+  batch moves implicitly. This uses existing designs, resource work and saved firm links;
+  it does not implement in-place extensions. Full regression and native checks, all ten
+  ten-year worlds and a 90-day controlled-start construction/material/reuse check pass.
+
+- **Kernel-driven river surfaces (2026-11-05).** Append current velocity to `Reach`
+  under ADR-0001 (wire 1.116), reusing the existing boat hydraulics and today's flow.
+  Keep the earlier discharge field's long-term mean meaning. Unreal derives downstream
+  direction from the authoritative polyline and carries signed metres/second in UV1.
+  Staggered, bounded surface-normal advection is an optical cue, not another flow solver
+  or parcel transport. Lakes, sea and older hosts have no invented current. Explicitly
+  enable pixel-normal-offset refraction: the existing material was `RM_NONE`. Reject
+  the overly distorted 1.33 experiment; retain inspected strength 1.06. No save, generator,
+  content or C ABI change; no new asset/license dependency. Native and full boundary
+  regressions pass; the M3 record retains paired recordings, timings and visual limits.
+
+- **Playback-aware experimental exposure (2026-11-05).** Unreal's exposure adaptation
+  runs in real seconds while the kernel sun follows simulated time. Scale the opt-in
+  atmospheric rig's adaptation with reported playback speed, bounded to 20 stops/second;
+  paused views keep ordinary camera response. Do not alter sunlight, seasonal astronomy,
+  exposure limits or the default rig. Matched saved-world recordings diagnose and reduce
+  dusk blackout and dawn whiteout. The capture tool verifies and copies source snapshots
+  and checks that the recorded kernel clock advances. Hard contrast, the fixed moon and
+  missing cloud attenuation still prevent accepting this experiment as default fidelity.
+
+- **Crop canopy continuity (2026-11-05).** Rendering cells are not botanical boundaries.
+  Remove inward reflection of edge leaves and stems; permit bounded natural overhang
+  while preserving planting roots, mesh counts, growth/water inputs and harvest curves.
+  Import checks now validate measured canopy extents independently of root spacing.
+  Matched screenshots and native validation are in the M3 evidence record. No yield,
+  resource, simulation or schema change; no new asset license dependency.
+
+- **Roomier workshop reuse (2026-11-05).** Extend the existing
+  household workshop reassignment under ADR-0009 §7. Use recorded recent concurrent
+  workers and capacities expanded from authoritative designs; reuse a larger idle
+  roofed shell of the same household before giving remaining shells to firms without
+  one. Prefer the least sufficient room, otherwise the greatest increase. Firms with
+  fixed tools or active processing batches cannot move implicitly. No generated
+  building, construction resource, equipment, saved field or schema change. This is
+  workspace reuse, not bay extensions or a generalized invention system. Controlled
+  daily-review, exact persistence and packaged lifecycle/live-world checks pass. Fix
+  the existing summed building revision: moving an unchanged firm between shells
+  must invalidate observers. No schema or persisted revision changes. The sampled
+  180-day settlement has no dedicated workshops, so it does not demonstrate natural
+  reuse; it also records 224 starvation deaths. Broader acceptance and that unresolved
+  survival concern are tracked in the M3 checkpoint.
+
+- **Cereal shoot geometry (2026-11-05).** Improve the existing original kit rather than
+  import game crop files with unresolved reuse permissions. Three shoots per planting
+  site are a bounded presentation approximation, not authoritative tiller counts or
+  added yield. Preserve root sites, lower cut curves, stage heights and runtime budgets.
+  Native paired measurements and visible patch-seam limitations are in `demos/m3/README.md`.
+
+- **Broadleaf presentation (2026-11-05).** Reuse authoritative woody habitat and the
+  existing stable woodland candidates rather than add a second ecology system. One
+  CC0 small-tree scan replaces a bounded fraction of fir instances, with a lower share
+  in dense woodland and the same total cap. Connected leaf islands carry seasonal
+  variation; kernel calendar dormancy removes them while branches remain. Shared
+  snow/wind inputs and land-use exclusions apply to every pool. No new species stock,
+  saved state, resource or generation change. See `art/vegetation/README.md` for
+  provenance and `demos/m3/README.md` for native evidence and remaining visual gaps.
+
+- **Worked-ground presentation (2026-11-05).** Consume existing `GetEarthworks` records
+  for M3 rectangular works only: positive progress and moved volume clear plants and
+  expose the existing CC0 soil surface. Keep M6 line works separate. A 512 m, half-metre
+  R8 cache costs 1 MiB each on CPU/GPU; full-footprint plant exclusions are independent
+  of that camera window. Further volume changes within the same footprint avoid texture
+  uploads. No second terrain, resources or save state; coarse pit/spoil geometry remains
+  a limitation. Kernel/commons/web gates and native evidence are in `demos/m3/README.md`.
+
+- **Physical-action presentation (2026-11-05).** Append
+  `PersonAction` to the wire 1.115 person brief under ADR-0001. An activity also
+  includes travel and waiting, so the action is derived from the authoritative
+  current step; accelerated frames retain it even when they omit paths. Household
+  resolution projects its existing day blocks. No saved state, activity decision,
+  resource effect or construction method changes. Unreal uses a shared primitive
+  rig, with articulated joints limited to the nearest 128 people within 80 metres;
+  farther people retain cheaper limbs/body representations. This advances visible
+  work/rest behavior, not realistic character assets, tool contact or M3 acceptance.
+  Native saved-action, motion, village/10,024-person contact and save/load checks
+  pass, as do kernel/commons/web/schema/browser gates. Quiet frozen 10,024-person
+  frame mean/p99: 13.774/15.105 ms at 1440p; not general city acceptance.
+  [Evidence and limitations](demos/m3/README.md#people-show-their-current-physical-activity).
+
+- **Unfinished-ruin recovery (2026-11-05).** Apply ADR-0009's existing replacement
+  rule to structures that collapse during construction. Exclude ruins from work in
+  progress, reject stale work at the domain boundary without consuming materials,
+  and clear same-use ruins when the replacement roof is completed even if the old
+  building was unfinished. Keep damaged standing projects eligible. Two regressions
+  fail before the fix; the full upkeep suite passes afterward. A reproducible example
+  injects post failure only after agents design and raise a frame, saves/reloads it
+  exactly, and observes replacement without supplying designs, goods or labor.
+  No schema, save, generator, content or technique change. Recovery is distinct from
+  the larger settlement's material-throughput problem and from future remodeling.
+  Full validation: 1,433 kernel tests, 31 commons tests, 213 web tests, strict lints,
+  content and ten fresh ten-year worlds; fresh packaged recovery, lifecycle and
+  older 528-person building/foliage checks pass. M3 remains incomplete.
+  [Evidence](demos/m3/README.md#replacing-an-unfinished-ruin).
+
+- **M3 woodland understory (2026-11-05).** Add four CC0 fern variants within the
+  existing ground-cover instance cap, selected by saved woody habitat and stable
+  world-space hashes. Reuse water, slope, building, cleared-field and surveyed-trail
+  exclusions with each variant's actual bounds. One shared material follows kernel
+  wind, calendar, snow line and regional soil saturation; dry tint is a presentation
+  approximation. This creates no species/resource simulation, individual plant
+  persistence or new harvesting behavior. Source provenance, imported geometry,
+  native seasonal/contact/camera/budget tests and captures are recorded. No kernel,
+  schema, save, generation or content versions change. M3 remains incomplete.
+  [Evidence](demos/m3/README.md#woodland-understory).
+
+- **Gathering-hearing attendance in the decision schedule (2026-11-05).** The
+  notables investigation found that a recent case-only gathering did not enable
+  its ordinary attendees' next institutional review, unlike a law vote
+  (ADR-0014 §4). Include those recorded attendees under the polity's laws, still
+  filtered by current body membership. No scores, ranks, voting rules or versions
+  changed. The regression fails before and passes after, including expired,
+  absent and separate-forum controls. All 1,431 kernel tests and ten ten-year
+  worlds pass. The twenty-run approximation gate still fails the same three
+  aggregate comparisons, with exactly unchanged results; this is not gate closure
+  or a completed visual milestone.
+  [Evidence](demos/m3/README.md#hearing-attendance-reaches-the-next-review).
+
+- **M3 surveyed trail presentation (2026-11-05).** Read existing `GetPaths` at the
+  kernel's survey revision; display its lines with a world-aligned local coverage
+  texture and shared CC0 soil maps. Width/opacity reuse the web's visual priors.
+  A source-segment spatial index excludes decorative trunks independently of the
+  texture window; grass patches also clear it. Camera overlap, source coverage and
+  winter checks pass. The large-world run advances from zero surveyed segments to
+  385 on its next monthly revision; 10,023 people render at 15.409 ms p99 in that
+  unfinished night scene. Live village and save/load checks pass. This changes no
+  routes, resources, saves or simulation rules.
+  Cooking now rejects material fallback warnings after a real SM5 sampler failure;
+  shared samplers resolve it. M3 and engineered-road visuals remain incomplete.
+  [Evidence](demos/m3/README.md#walking-leaves-a-visible-route).
+
+- **M3 thirty-day scale validation (2026-11-05).** The oversized 10,000-person
+  founding-band stress case reaches 10,024 people and 1,899 unfinished designs.
+  Frozen and advancing packaged checks pass at 1440p, with p99 15.123/15.582 ms.
+  No homes finish; material supply and simulation throughput remain unresolved.
+  This is not natural city growth or mature-city acceptance. No simulation rule changes.
+  [Evidence](demos/m3/README.md#thirty-days-with-ten-thousand-inhabitants).
+
+- **M3 fair inventory observations (2026-11-05).** Rotate the existing bounded
+  nearby-person query budget so residents after the first 64 receive carried-load
+  and household-fuel observations. No schema or simulation change. The native frozen
+  coverage test fails at 64/1,454 before and passes at 1,454/1,454 afterward; the noon
+  scene gains five actual load instances. Night, live and save/load checks pass.
+  Refresh latency still scales with local population.
+  [Evidence](demos/m3/README.md#more-residents-carried-loads-reach-the-observer).
+
+- **M3 crowd instance updates (2026-11-05).** Use the existing UE instance-update
+  path for body/head/limb/load transforms, preserving scene proxies rather than
+  recreating them each frame. Matched 9,997-person frozen and advancing views improve
+  with unchanged populations, geometry and kernel state; contact, camera transitions
+  and save/load pass. The benchmark's oversized founding band and unfinished frames
+  do not establish natural city growth or mature-city acceptance.
+  [Measurements and reproduction](demos/m3/README.md#a-larger-crowd-without-rebuilding-every-frame).
+
+- **M3 bounded woodland wind (2026-11-05).** Reuse the existing CC0 trees and kernel
+  wind vector. Shared surface deformation uses each mature instance's root and scaled
+  height, fixes the basal metre and fades by distance. Loose wood stays rigid. Native
+  recorded motion, live village, winter, vegetation contact/exclusions and save/load pass.
+  No tree biomechanics or ecology is implied. [Evidence](demos/m3/README.md#woodland-follows-the-wind).
+
+- **M3 crowd contact during detail changes (2026-11-05).** Resolve the followed
+  resident before terrain detail and draw the crowd once afterward. A native
+  same-frame camera probe fails on the old order (up to 159.595 cm) and passes all
+  three transitions on the correction, followed by 24 collision checks. Live village,
+  resident-following at night and save/load pass. Kernel paths and state are unchanged.
+  [Evidence](demos/m3/README.md#crowd-contact-while-the-camera-moves).
+
+- **M3 materials for a useful session (2026-11-05).** Extend the remembered short-trip
+  search to current-stage stocks too small for any age-, knowledge- and tool-eligible
+  household builder's minimum session. Reuse the scorer's threshold and the existing
+  shared-slot material accounting/end-stage slack. No grant, score nudge or new method.
+  Paired thirty-day runs installed 786 kg more thatch and 169 kg more timber, with net
+  eleven additional covering sectors; no home finished. Exact 64-section save/resume,
+  ten ten-year worlds and packaged live/save-load checks pass. The full suite passes 1,430 tests
+  (three existing ignores) after replacing a flood-bank test's incidental empty-crew
+  assumption with explicit occupancy-boundary checks; its duty, soil, repair and save
+  assertions remain. The notables approximation remains failed on
+  three river aggregates, including enacted laws newly outside tolerance versus the
+  preceding rule. No threshold was changed. [Evidence](demos/m3/README.md#materials-for-a-useful-building-session).
+
+
+- **M3 remembered material trips before dusk (2026-11-04).** When the current
+  stage of an existing building lacks a material, a worker may consider a nearer
+  productive patch known by the household if the preferred trip cannot fit the
+  daylight budget. Reuse the existing yield ranking, resource debit, knowledge,
+  access and work scoring; preserve the full-day household cache. Five lived days
+  added 148 kg of roofing and three visible sectors, with exact save/resume.
+  The broader gathering variant remains isolated. The known notables approximation
+  failure also occurs without this change; its thresholds remain unchanged and its
+  acceptance stays open. The integrated build passed 1,428 kernel tests, ten ten-year worlds and native
+  save/load and construction readbacks. [Evidence](demos/m3/README.md#a-nearer-remembered-source-for-builders).
+
+- **M3 crowd terrain contact (2026-11-04).** Use the observer's displayed terrain
+  triangles for body-root height, as already done for vegetation and fields. Movement
+  still follows kernel paths. A packaged regression reads actual instance transforms
+  and traces nearby terrain collision; it fails before the correction and passes on
+  frozen and advancing saves afterward. This does not add foot IK or building-floor
+  navigation. [Evidence](demos/m3/README.md#people-on-the-displayed-terrain).
+
+- **M3 wild thatching grass (2026-11-04).** Reuse the local wild-stock query for the
+  kernel's combined reeds and tall grass. Each six-kilogram visual sample uses a
+  rooted, instanced CC0 clump on exposed land, outside worked plots. The kernel keeps
+  the actual mass, growth and harvest accounts. M3 visual acceptance remains open.
+  [Native readbacks and comparison](demos/m3/README.md#thatching-grass-on-the-river-margin).
+
+- **M3 structures on revised ground (2026-11-04).** The native assembler records terrain
+  samples for the building base and fallen members. When an elevation reply moves a sampled
+  point, request the existing kernel building presentation again. A local fill and restoration
+  now move a standing roof in the packaged observer. [Regression and reproduction](demos/m3/README.md#buildings-after-an-earthwork).
+
+- **M3 native building update cost (2026-11-04).** Retain the common range of each
+  instance pool and update only changed transforms and surface values. Identity and
+  condition still come from the saved design and its groups. A 352-building run
+  checked every stored instance on all 21 replies, including unchanged and growing
+  batches. [Native timing and repair evidence](demos/m3/README.md#updating-a-growing-village-in-unreal).
+
+- **M3 seasonal sun (2026-11-04).** The observer derives the direction of sunlight from the
+  same solar day the agents use for work and sleep. Wire 1.114 appends a solar-day table
+  to the clock. Existing worlds supply latitude and date on load. The package shows a
+  May field in daylight and a December settlement before sunrise at the same local hour.
+  See [seasonal native checks](demos/m3/README.md#seasonal-daylight-in-willowstead).
+
+- **M3 terrain coordinate agreement (2026-11-04):** Unreal sampled the cell-centred kernel
+  raster at cell corners, shifting geometry by half a cell. The shared sampler now follows
+  kernel coordinates and clamps the outer half cells; tiled geometry includes full-map border
+  vertices. PCG, collision and water edge coverage agree with this convention. A known-height
+  native regression failed before the fix and passes after it, along with actual vertex/bounds,
+  terrain-edit, lifecycle, construction/failure/repair and old/new saved-village checks.
+  A 522-person village with 115 structures measures 9.07 ms p99 from above and 9.92 ms close
+  at 1440p on the RTX 4070 Ti under concurrent validation. Triangle surfaces between samples
+  still approximate kernel bilinear interpolation. No new simulation state or schema.
+
+- **Smoke governance history (2026-11-04, rechecked):** a ten-year terrain
+  validation found two law-rule mismatches in river-valley seed 1. Inspection found that the
+  checker omitted ADR-0025's entrenched amendment rule and treated passed repeals/reviewed laws
+  as invalid histories. Focused regressions fail on the prior checker and pass after respecting
+  the existing rules; deliberately false passes still fail. This corrects validation only, not
+  governance behavior or any threshold. Full kernel tests previously passed 1,397 cases; all
+  74 host library tests and workspace strict Clippy pass with the checker corrections. The
+  subsequent recorded-identity replays reproduce the original laws 386/414 and seed-2 law
+  856: nine-seat councils retained their holders after amendments to five seats. The
+  checker correction is independent of that production defect. No failure is waived.
+
+- **Council transitions and connected trails (2026-11-04):** exact
+  smoke-world replays isolated two production defects. Changed seat definitions now end
+  prior appointments at amendment or seizure, before another gathering can count them under
+  the replacement. Only an election fills the new seats; historical decisions are retained
+  (ADR-0024). A nine-to-five regression fails before the correction and passes after it.
+  First-trail recognition now follows joined surveyed polylines, with two shortest-path
+  sweeps measuring a conservative connected extent rather than adding separate branches.
+  The original 150 m route / 80 m hearth proximity criteria remain. The coastal replay had
+  111 segments and a 1.4 km connected network, but no single nearby 150 m segment. All 17
+  path and seven custom/council tests pass, including exact amendment save/load. Both
+  recorded council failures pass ten-year replays and the recorded coastal failure passes
+  year one. A fresh ten-world/ten-year suite also passes, as do all 1,405 kernel tests
+  (three existing ignores), strict Clippy/fmt, 31 commons tests, web build/213 tests,
+  30 browser checks (15 existing skips), content validation and packaged Unreal checks.
+  These repairs add no saved state, schema changes, technologies or scripted outcomes.
+
+- **M3 floodplain bank retreat (2026-11-04, validated):** inspection of the saved
+  471-person village separates a maximum 0.094 m earthwork delta from up to 51.95 m of
+  floodplain-carving displacement. Adjacent drainage references produced artificial cliffs.
+  After carving, a deterministic minimum-height queue propagates only new incision uphill,
+  limiting each internal neighbor rise by the greater of its original steepness and the
+  existing authored talus slope. Fixed outlets stay fixed; nothing is raised. This is erosional
+  removal, not conserved sediment transport. Generator version 2 changes newly created worlds;
+  saved bed, save schema 219, content API 200 and wire 1.110 stay unchanged. No renderer-only
+  smoothing. The resulting routes exposed a pre-existing navigation failure: an exhausted
+  partial-landmark search was cached as failure although plain A* could finish within the
+  same limit. Retry once without landmarks only on budget exhaustion, at most two 600,000-cell
+  attempts, with identical travel costs and walkability. The original crowded-home test
+  remains unchanged and passes in the complete 1,405-test kernel run and fresh ten-year smoke. `terrain_inspect` exports saved terrain and
+  earthworks and optionally regenerates the current preset for comparison. Geographic camera
+  overrides permit matched views despite agents choosing a different founding location.
+  Terrain-dependent fixtures require explicit routes, resources, timing and knowledge
+  preconditions; those changes are recorded with the validation in `demos/m3/README.md`.
+
+- **M3 river bend geometry (2026-11-04):** river reaches share cross-sections at bends
+  instead of overlapping independent quads. Bounded miters fill the formerly uncovered
+  outer bank; degenerate inputs are rejected. The packaged regression fails on the old
+  ribbon and passes after the change. Width and centreline remain kernel-owned; no channel
+  carving, flood state or simulation depth is invented. True confluences still overlap and
+  water shading remains primitive. The final 522-person/115-building 1440p overview measures
+  frame mean/p99 6.614/9.285 ms and GPU 5.406/7.137 ms under concurrent validation, not a
+  controlled city-scale benchmark. Evidence and the closer view are in `demos/m3/README.md`.
+
+- **M3 water shading and channel stage (2026-11-04, partial visual implementation):**
+  Single Layer Water replaces opaque blue shading, with absorption/scattering, reflection
+  and filtered normals driven by kernel wind. Wire 1.111 appends `Reach.stage_m`, computed
+  from existing Manning hydraulics and today's flow; mean discharge keeps its old meaning.
+  Unreal refreshes at observed day changes and world reloads, draws reported depth, omits
+  zero-flow reaches and retains the 8 cm fallback only for legacy messages. Save 219,
+  content 200 and generator 2 are unchanged. Full kernel validation passes 1,407 tests
+  (three existing ignores), strict fmt/clippy, 31 commons, web build/213 tests, 30 browser
+  checks (15 existing skips), schema freshness, content validation and ten smoke seeds.
+  Packaged stage checks cover wet/dry/legacy geometry, wind, terrain/collision and restore.
+  Close inspection exposes an existing discrepancy between hydraulic channel width and
+  the narrower river-cell land-use mask. Strict raster clipping was tried and rejected:
+  diagonal cells became disconnected patches. The accepted renderer retains continuous
+  ribbons; connected authoritative channel footprints, riverbed shading, confluences and
+  realistic shores remain unfinished. No cosmetic flood state or new solver was added.
+  Evidence, the rejected experiment and timings are recorded in `demos/m3/README.md`.
+
+- **M3 fir bases (2026-11-04).** The two licensed fir meshes contained strips of the
+  photographed ground which stood above many terrain placements. Prepare their lower
+  scan edges below the root plane, with a 45-degree slope allowance, while retaining
+  the existing terrain-sampled pivots and woodland placement. Matched August screenshots,
+  FBX round trips, terrain edits and winter rendering are in `demos/m3/README.md`.
+
+- **M3 woodland and settlement scale (2026-11-04).** Index the current plot bounds in
+  eight-row strips for woodland clearing. The packaged reference compared 3,840 tree and
+  7,334 grass decisions with the original full scans. The same 528-resident woodland view
+  took 5.715 ms to rebuild vegetation, down from 10.979 ms. A second seed founded with
+  1,600 people reached 332 unfinished homes at day 30. The live 1440p observer subsequently
+  reported 1,601 residents and 333 building sites. M3 settlement density, mature building
+  variety and crowd fidelity still need separate evidence. Day 90 reached 1,616 people
+  with 322 frames, six wall stages and fourteen roofs under construction. The benchmark
+  now reports remaining stage work and household material shortages using the agent planner.
+  At day 180 the same world reached 1,630 people and 38 roof-stage homes. No home had
+  finished. By the first winter 313 of 366 homes were being thatched. The live observer
+  then held 1,671 residents and 367 sites at 10.658 ms mean, 15.491 ms p99 at 1440p.
+  Saved pole and deadwood stocks show distinct depletion within wooded patches.
+  Wire 1.113 exposes bounded patch stocks. The observer samples standing stems for poles
+  and fallen limbs for deadwood over dry woody ground outside clears. A matched 72 m view
+  dropped from 267 stems and 489 limbs on day 1 to three each on day 300. Both packaged
+  samples match the independently loaded patch masses. Individual trees, succession,
+  mature settlement variety and city scale remain open. See the harvested woodland record
+  in `demos/m3/README.md`.
+
+- **M3 cultivated ground (2026-11-04):** shade cleared ground from each field's existing
+  root-zone water share using the shared Dry Mud Field 001 maps. The packaged observer's
+  7,900 soil tiles agree with the December save's water range in the matched woodland view.
+  Spring and summer crop runs passed. A subsequent clipped mesh now follows the drawn terrain
+  and covers the complete cleared footprint at the test focus. The field contact check and
+  31,699 m² match are in
+  `demos/m3/README.md`. Near-camera plant roots now agree with the displayed faces
+  and sampled terrain collision. At the first anniversary Willowstead had 1,691 residents
+  and 368 roofs underway out of 372 homes. Its advancing 1440p view measured 9.687 ms
+  mean, 12.180 ms p99. By day 545 five homes were finished and the frozen Unreal view
+  agreed. Over the final 90 days 322 people left and 44 died. The village benchmark records
+  construction-material flows between reports and distinguishes sites missing their
+  household. See the second-summer save and captures in `demos/m3/README.md`. M3 acceptance
+  remains open.
+
+- **M3 standing grain (2026-11-04):** the observer displays original folded blades and
+  awned emmer ears on the existing kernel growth stages. Crop cameras now select from
+  the paused snapshot’s field revision. Replaying a lived harvest matched the minute,
+  field, work fraction and revision. Advancing leafy, headed and harvest runs passed.
+  Geometry and 1440p measurements are in `demos/m3/README.md`. Nearby standing plants now
+  bend with kernel wind while reaped stems remain still. A matched old/new recording and
+  runtime root checks verify the effect on the saved harvest. The same growing crops now
+  use their observed seasonal water supply for bounded visual stature and green foliage
+  colour. Saved dry and well-watered fields agree with native instance data. Seasonal
+  daylight timing in the Unreal renderer remains open.
+
+- **M3 fir needle presentation (2026-11-04):** sample the existing CC0 fir material's noise
+  and colour ramp on both source meshes during preparation. Interpolate that weight across
+  each crown and use the licensed twig mask for transmitted light beneath snow. Fix the
+  saved FBX reimport settings and verify colours in the imported mesh description, including
+  the grass wind weights. The first candidate imported without colour layers and made crowns
+  nearly black. FBX round-trips and matched packaged views distinguish this failure from the
+  corrected result. Existing habitat and clearance govern all tree instances. Experimental
+  sunrise lighting remains too bright. See the M3 demo record for timings and limitations.
+
+- **M3 roof direction and moisture (2026-11-04):** rectangular panel courses now cross the
+  grammar's local X slope; scanned fibres follow that slope, retaining 0.54 m texture repeats
+  across differently sized designs. Export checks inspect reimported triangle UV derivatives
+  and coverage; native checks inspect instance texture scales through repair. Existing
+  `DayWeather.fuel_moisture` drives a shared porous-thatch darkening/roughness response before
+  snow shading. The 0.08–0.35 response range, maximum 28% darkening and 25% roughness reduction
+  (floor 0.5) are visual priors, not new roof hydrology. The regional kernel state remains
+  authoritative; no simulation, save, schema, generation or content-version changes. Reuse
+  the existing CC0 scan; no game-derived assets added. Acceptance and limits are recorded
+  in `demos/m3/README.md`; M3 remains incomplete.
+
+- **M3 nearby clearing queries (2026-11-04):** select a conservative subset of plots once
+  per ground-cover rebuild. The query includes maximum rotated mesh reach, wind and the
+  minimum root clearance; acceptance predicates and candidate order remain unchanged.
+  The packaged `-ValidateFoliage` option compares every eligible candidate against the
+  original full scan. In the 528-person village, all 9,745 decisions match and only 62
+  of 844 plots enter the candidate checks. With diagnostics disabled, total foliage rebuild
+  falls from 23.0 to 10.0 ms in the matched view. This reduces view-change work, not simulation
+  cost, and is not city-scale acceptance. Evidence is in `demos/m3/README.md`.
+
+- **M3 ground-cover patches (2026-11-04):** retain PCG's world-space candidates and hard
+  rendering budgets; two smooth presentation fields vary decorative grass density and size.
+  Kernel water, baseline woody habitat, building plots and field clearing still constrain
+  placement. Exclusion now includes transformed mesh bounds and the maximum wind bend,
+  preventing larger patches from spilling into cleared plots. A temporal material fade
+  preserves blade silhouettes. These fields are cosmetic variation, not new biomass,
+  fertility, species succession or resource stocks. No generation, schema or save change.
+  Existing CC0 grass is reused; no game assets added. Packaged comparison, bounds and
+  terrain-edit evidence and remaining visual limitations are in `demos/m3/README.md`.
+
+- **M3 site-constrained household designs (2026-11-04):** after the preferred home and
+  existing same-floor compact alternatives fail their real site searches, try up to four
+  smaller footprints in the same known building program, including the smallest sufficient
+  footprint. Preserve living space/storage toward actual needs, affordability, the roof
+  deadline and the 25% minimum floor gain for replacement homes. This is a bounded search,
+  not a guarantee that every feasible site/design pair is found. Existing successful preferred
+  designs retain their previous selection. Construction, material delivery, structural checks,
+  style and saved authoritative specs still use the existing pipeline; no template buildings,
+  new knowledge, historical sequence, save field or boundary field is introduced. Tests cover
+  round and frame constraints and an actual household choosing/beginning a smaller design
+  between occupied plots, with exact save/load and continued-state comparisons. This is a
+  constrained test, not evidence that natural extensions or broad architectural adoption are
+  complete. `bench_village --architecture` reports actual designs and household knowledge
+  without changing them. Acceptance results and lived observations are in `demos/m3/README.md`.
+
+- **M3 regional ground-weather presentation (2026-11-04):** pass existing `DayWeather`
+  soil saturation, daily precipitation and mean temperature to one shared terrain material.
+  Porous ground responds to soil water; mineral surfaces to warm precipitation. Bounded
+  material-family darkening/roughness curves are presentation priors, with snow applied last.
+  No new water balance, per-cell soil map, puddles, actors, terrain updates, kernel decisions
+  or save state. Field water is not inferred from the regional value. An exact lived snapshot
+  comparison at minute 229764 shows a modest visible response, with frame mean/p99
+  6.317/8.621 ms versus 6.266/8.143 before at 1440p. This does not close M3 or establish
+  realism/city-scale performance. Existing CC0 surfaces only; provenance, limits and checks
+  are recorded in `art/terrain/README.md` and `demos/m3/README.md`.
+
+- **Opt-in atmospheric lighting comparison (2026-11-04):** retain the fixed-cubemap rig
+  as default. The `TCEAtmosphericLighting` path uses 120,000-lux sunlight, 128-pixel real-time
+  sky capture and bounded EV100 exposure (-4..15.5). Cache pre-exposure EV 8 addresses the
+  observed UE warning at physical daylight levels; native atmosphere registration is checked.
+  Day/night/winter and default village/lifecycle checks run. The first night floor was too
+  dark; the revised capture is readable. A subsequent 110-second 10× recording advances
+  1,760 simulated minutes, crossing dusk/night/dawn; low-sun canopies remain much too bright.
+  The 600× mode reports whole-day jumps, so it is not a continuous solar-cycle test.
+  No fidelity or milestone acceptance is claimed. Fixed moon,
+  twelve-hour solar path and absent cloud attenuation remain approximations. Evidence in
+  `demos/m3/README.md`; no kernel or asset-state changes.
+
+- **M3 woodland weather (2026-11-04):** reuse the kernel snow line for imported fir
+  surfaces, with four shared dynamic materials across eight mesh slots, no per-tree actors
+  or new simulation state. Altitude (±25 cm transition) and face slope select snow shading;
+  needle-card transmission is suppressed under snow, while vertical trunks remain exposed.
+  Evergreen needles do not receive grass dormancy. Restore the source fir shader's zero
+  specular setting and hash all material versions. This only slightly reduces brightness;
+  pale canopies and hard shadows remain. Packaged summer/winter bindings, terrain edits and
+  save/load pass. At 1440p, 6777 winter trees measure frame mean/p99 10.371/12.326 ms;
+  the same 496-person village measures 5.795/7.521 ms. No new assets were sourced. This is
+  surface shading, not snow thickness, branch loading or complete forest ecology. M3 is
+  incomplete; captures and receipts are in `demos/m3/README.md`.
+
+- **M3 woodland residency (2026-11-04):** expand the camera-local habitat representation
+  from 300 m to a default 600 m, up to 1000 m with zoom, with 8000 trees by default and
+  a bounded candidate grid. Keep nearest eligible instances when capped, preserve their
+  world-space transforms, and batch them into the existing two Nanite ISMs. Cull distance
+  includes camera-to-focus offset. Only changed clearing footprints invalidate vegetation;
+  roof/crop/condition revisions with identical footprints do not. No live tree resources,
+  species simulation, extra actors or save/schema changes. Default/256-tree/disabled native
+  probes, terrain/collision and lifecycle pass. Same 496-person wide view: 2108 trees versus
+  104; frame mean/p99 5.762/7.675 ms versus 5.608/7.369 ms at 1440p, no concurrent validation.
+  Existing CC0 assets only. Pale foliage, regular spacing and abrupt habitat boundaries
+  remain; M3 and city-scale acceptance are unfinished. Evidence in `demos/m3/README.md`.
+
+- **M3 channel relief (2026-11-04):** saved generator-3 cross-sections
+  expose a geometric mismatch beneath the new river material. On seed 7, 1,484 resolved
+  sections with two dry-bank samples have median lower-bank relief 0.013 m against 0.494 m
+  mean-flow depth; mean stage exceeds that bank at 95.7% of sections. This is a terrain
+  diagnosis, not a flood prediction. Generator 4 now has an initial channel-incision pass
+  after floodplain formation and before final hydrology. Width derives from catchment flow;
+  explicit content `channel_depth_ratio` supplies a bounded depth/width prior (core 0.1;
+  omitted/zero disables it for older presets). Lowered bowls reuse the existing bank slope
+  limit and preserve fixed outlets, below-sea ground and deep basin floors. Final hydrology
+  rebuilds drainage and lake state; existing saved terrain is never recarved. No new save or
+  wire fields. Initial tests caught endpoint cuts extending past a fixed outlet and forming
+  an uphill step; cross-section bounds now prevent that. World/content tests pass, including
+  depth, unchanged distant ground/outlets, disabled/subsea cases and content diagnostics.
+  The first 100-day prototype ran but left 45.4% of sampled banks below mean stage.
+  Resolving artifact basins before incision did not change those measurements. The cut
+  now consumes final hydrology receivers, catchment areas and water protection directly,
+  avoiding erosion-stage routing with different jitter/basin rules; world tests pass.
+  The decisive defect was reach discharge at junctions: an upstream tributary used
+  the combined downstream catchment, exaggerating its width and stage. A regression
+  first failed, then reach accounting was changed to its own last cell. The fourth world
+  has 1.553 m median bank relief and 1/724 resolved samples below mean stage (corrected
+  narrow tributaries leave the diagnostic sample). Old saved geometry/reaches are byte-identical.
+  All ten ten-year smoke worlds and native lifecycle/terrain/close/village checks pass.
+  The initial regression sweep found 27 failures (1,396 pass, three existing ignores).
+  A cart resume failure exposed a real derived-index bug: scheduling
+  the next crossing now refreshes facilities after load; the failing exact-resume test passes.
+  Agreement fixture stakes were balanced explicitly (all seven pass). Targeted checks now pass
+  credit (15), fetch (20), homes (20), firms (6), norms (2), polity (6), word (3), wells (11),
+  relations (4), organization (5), and faction (9): all 108 in a consolidated run. Fixtures now establish
+  seasonal cashflow, reachable worksites, demand beyond existing stock, usable knowledge and
+  the intended law/listener identities explicitly. Holdings (5), levees (1), and building
+  rules (4) now pass too: unequal founding populations establish the occupation scenario,
+  actual roofed storage precedes a moderate flood pulse, and the construction-rule test
+  limits its agenda to construction policy topics. Production combat/policy rules and the
+  original assertions are unchanged. Final full suite: 1,423 pass, zero fail, three existing
+  ignores; strict fmt/Clippy, commons 31, web 213, DLL/header, content and smoke checks pass.
+  The rebuilt native package includes the cache repair and passes lifecycle, night,
+  terrain/collision/restore and day-100/day-465 village checks. The latter has 496 residents
+  and 114 structures after 365 more days of normal work, with mostly completed roofs.
+  A government browser fixture previously assumed a law after 300 days. It now uses an
+  explicit test-only shortage and fixed identity, retaining all panel/history assertions;
+  residents still propose, gather and vote. Final browser sweep: 29 pass, one paths assertion
+  failure, 15 opt-in skips. The latter confused plan revision with count when a plan ended;
+  direct comparison with kernel plan identities now passes three independent repeats.
+  Government/history passes in the full sweep; post-fix web build/type check passes.
+  No production nudge or authored outcome was added.
+  The depth ratio
+  is a documented geometry prior, not a calibrated sediment-transport model.
+
+- **M3 riverbed surface (2026-11-04):** kernel river cells select a shared CC0 gravel
+  material through a one-byte-per-cell data texture. Its one-mip, clamped bilinear sampling
+  preserves cell-centre alignment independently of terrain mesh LOD, with a one-cell
+  transition. World changes disable the old map; incoming water rasters rebuild it. This
+  covers temporarily dry channel beds too; lakes/ocean are not inferred to be gravel.
+  Poly Haven River Small Rocks supplies 2K color/normal/roughness at 2.9 m scale, with original
+  and prepared hashes in `art/terrain/manifest.json`. This is a presentation prior, not
+  sediment/resource simulation. No terrain, navigation, construction, schema or save changes.
+  Editor/build/cook/package, live data/material binding, terrain edits/collision and lifecycle
+  checks pass. The same lived 479-person/102-building overview measures 6.391/8.632 ms frame
+  mean/p99 at 1440p; these short checks do not establish city performance. Close inspection
+  confirms gravel replacing grass but leaves angular channels and flat banks unresolved.
+  See `demos/m3/README.md` for evidence and the continuing M3 limitations.
+
+- **M3 shared channel footprint (2026-11-04):** pure kernel bank sections
+  now define a connected raster footprint for new generator-3 worlds. Only dry cells touched
+  by the channel become river; lakes/ocean stay intact. Fords cover the full width, with the
+  strongest mean-flow reach controlling overlaps. Boats gain paid wet-cell access legs from
+  widened shores into their existing directed reach graph (ADR-0029 §5 amendment). Wire
+  1.112 exposes bank offsets for zero-tolerance hydrography queries; Unreal subdivides those
+  supplied sections rather than independently choosing banks. Existing saved water cells
+  remain authoritative; save 219/content 200 are unchanged. Geometry, full-width ford,
+  wide-shore boat access, strict Clippy, 113 boundary/save tests and web tests pass. Fresh full regression passes 1,420 kernel tests
+  (three existing ignores); commons, web and schema checks pass. The final build passed
+  packaged lifecycle checks and a 479-person, 102-building village at 1440p (frame
+  mean/p99 7.660/10.998 ms under concurrent validation). An isolated 30-day continuation
+  averaged 807 ms/day and grew to 483 people and 107 buildings.
+  Regression work also exposed household-resolution repetition rounding beyond a time block:
+  remainders now fit within the block, preventing hidden after-dark work/fuel consumption.
+  Six lamp and nineteen resolution tests pass. A second defect omitted unused time from
+  activity totals and displayed it as hours of meals: unused whole-activity time is now rest,
+  counted and shown consistently. The regression first showed 191 meal minutes for a 75-minute
+  allowance. Gate C now puts work, leisure and sleep within unchanged tolerances on both
+  fixtures. Walking, food, valley harvest and coastal Gini still fail; an isolated comparison
+  without these fixes also fails Gate C. All 20 runs in each comparison pass invariants.
+  Household resolution remains opt-in under the existing DI limitation; no tolerance changed.
+  All ten ten-year smoke worlds and 30 browser checks (15 existing skips) pass. Final packaged
+  lifecycle, night, channel/terrain and old/current village checks pass. The rest-accounting
+  follow-up passes the fresh full kernel suite and focused browser check. See the M3 record
+  for evidence, fixture repair rationale and the unchanged Gate C limitations.
+  These are not completion of realistic banks, floodplain rendering or M3.
+
+- **M3 thatch fit and surface (2026-11-04):** continuous closed cone/wedge meshes replace
+  disconnected strips. The kernel's saved cone follows rafter centrelines; the renderer
+  fits visible cladding beyond their radius plus a 6 cm presentation allowance, retaining
+  pitch. This does not add simulated thickness, mass, cost or strength, or change grammar
+  hashes. Poly Haven's CC0 Thatch Roof Angled supplies reusable 2K color/normal/roughness
+  maps with source/prepared hashes. Instance UV scales follow circumference/slope or panel
+  dimensions; whole repeats align the sixteen construction wedges. Wear keeps scanned
+  detail and snow remains kernel-driven. Exported skin closure/coverage and live rafter
+  containment are checked independently. Roof silhouettes and apex UV compression still
+  limit realism. No game-derived assets or changes to saves/content/generation.
+- **M3 natural maintenance presentation (2026-11-04):** append repair group, work progress
+  and renewal share to BuildingInfo (wire 1.110). They derive from existing saved repair work;
+  save schema, content, decisions, weathering and material costs do not change. Unreal may
+  show progressively renewed surfaces and a small temporary work platform, but never restores
+  failed structural members before the kernel does. The platform is a presentation cue, not
+  an additional functional building or free resource stock. `m3_upkeep_world` follows ordinary
+  founding, building and weathering, captures a naturally chosen repair, reloads it with exact
+  raw digests, and verifies consumption against its grammar-derived needs. Seed 2 repairs
+  during days 301–308; seed 7 during days 974–976. Seed 12 empties before a cycle, primarily
+  through departure, and is retained as a negative outcome. This validates maintenance, not
+  autonomous expansion/repurposing or M3 completion. See `demos/m3/README.md`.
+- **M3 ground cover (2026-11-04):** shared CC0 Grass Medium 01 LOD2 tufts replace cone grass.
+  One 6,156-triangle reusable patch, five 1K maps and provenance hashes feed the existing
+  PCG/instance pipeline. Candidate density, view radius and instance budget are configurable;
+  world-space transforms remain stable when the view moves. Terrain slope, water, baseline
+  woodland and clearing constrain placement. Kernel wind controls direction/strength of a
+  bounded cosmetic tip oscillation; calendar dormancy and snow line control color. No live
+  biomass, ecological growth or new simulation rules are implied. Packaged camera/terrain,
+  budget, seasonal, night and save/load checks pass; the final 471-person close view measured
+  11.354 ms p99 at 1440p. Tuft repetition and bare gaps remain. See the M3 evidence record;
+  M3 remains incomplete. No game-derived assets were added.
+- **M3 crop morphology (2026-11-04):** four original reusable patches share root positions.
+  Kernel growth selects seedlings before 25%, leafy plants before 70%, then headed plants;
+  these are visual priors, not a new phenology system. Continuous height follows age, and
+  golden color begins at 70%. Only ripe reaping work or the Reaped stage selects cut stems;
+  tending cannot harvest. The same 20,000-patch limit covers all pools. No saves, generation,
+  crop timing, yield or knowledge rules change. Post-thresh residue cannot yet be distinguished
+  from other fallow ground on the boundary, so it remains bare. Captures/tests select real
+  fields by stage and reject a missing target rather than populating a demonstration field.
+
+- **M3 terrain surfaces (2026-11-04):** shared CC0 Grass Ground, Forest Ground 04 and Rock 01
+  supply 2K color, normals and roughness, with source/prepared hashes. Saved baseline woodland
+  weights and heightfield slope select appearance; this does not infer geology or simulate
+  soil/plant state. Fields remain separate clearance overlays. No displacement, generation,
+  collision or save changes. At distance, scanned detail blends toward measured linear-color
+  averages with broad cosmetic variation. Exposure follows the existing daily sun factor,
+  reducing noon exposure one stop while preserving night. This remains an artistic lighting
+  rig, not a physically calibrated sun/weather system. Terrain creases and understory remain open.
+
+- **M3 larger-settlement validation (2026-11-04):** use existing kernel household immigration
+  and full-detail simulation to produce lived saves; the renderer places no extra buildings
+  or people. The packaged Village harness verifies and copies a source snapshot into an
+  isolated save directory, advances one day and measures the running world at 1440p.
+  Frame, game-thread, render-thread and GPU timings are separate observations, not additive.
+  Missing compatible saves exit cleanly with an explicit failure marker; the harness checks
+  the marker because Unreal's normal Windows loop can return zero on requested failure.
+  Two 100-day worlds cover 273/471 people; long-term viability and city-scale loads remain open.
+
+- **M3 habitat presentation (2026-11-04):** wire 1.109 exposes the share of dry woody-clearance
+  habitat in bounded raster cells. This derives from saved patches, not fallen-wood stocks;
+  current fields/buildings remain separate clearance overlays. CC0 fir instances are
+  camera-local presentation, not authoritative individual trees. Two source LOD variants
+  use Nanite area preservation; source UV attributes are converted explicitly for FBX.
+  Crop patch density is visual only; no yield, labor, save or generation rules changed.
+  Vegetation ecology and distinct crop-stage geometry remain unfinished.
+
+- **Ongoing autonomous development (2026-11-04, owner direction):** continue implementation,
+  validation and critical comparison with README concept images across execution boundaries;
+  a completed slice does not conclude the goal. Goal Mode is active and the thread heartbeat
+  `continue-tce-development` is configured hourly. Preserve work, follow milestone dependencies,
+  and require appropriate asset permissions; do not publish or push. The resumable checkpoint
+  is maintained in `demos/m3/README.md`.
+
+- **Resume with returned assets (2026-11-03, owner direction):** the owner confirmed
+  extraction finished and instructed development to continue. The original and two
+  additional handoffs are present under ignored `dist/local-assets/incoming` and have
+  been reviewed. Reuse the existing household design, grammar, knowledge, cost and
+  structural-condition systems. Wire 1.108 exposes condition/material associations and
+  crop growth for Unreal; save schema 219 and content API 200 are unchanged. Private
+  material imports verify incoming hashes and stay outside the shared kit. New packaging
+  uses a fresh staging directory instead of deleting the locked previous staging tree.
+  This supersedes the pause below, not the remaining milestone acceptance requirements.
+  The full kernel suite (1,393 passed, three ignored), commons (31), web (213 unit;
+  30 browser passed, 15 existing skips), schema check, strict lint/format, content and
+  ten smoke seeds passed. The packaged six-design failure/repair check restores six
+  roof transforms exactly (6.261 ms p99); the running 32-person night village measures
+  6.893 ms p99 at 1440p and verifies embedded panels. `demos/m3/README.md` records limits.
+  Material pin validation and packaged checks now reject missing/invalid shaders. Fresh
+  archives prevent stale IoStore shadowing; explicit web-data copying prevents mismatched
+  HTML/bundle hashes. The diagnostic uses the host's per-world save-folder layout.
+
+- **Asset discovery before further Unreal work (2026-11-03, owner direction):**
+  pause the in-progress M3 visual implementation, finish installed-game discovery
+  across all drives, and return an extraction handoff. The owner will supply the
+  extracted files before development resumes. See `art/local-assets/README.md` for
+  priorities, locations, format evidence and the return contract. No milestone is
+  completed by this inventory. Work on `codex/unreal-m3-living-structures` remains
+  uncommitted and partly validated: the grammar suite, editor build, DLL build,
+  commons checks and web build/unit tests passed; the full kernel suite stopped at
+  the schema identity assertion still expecting wire 1.107 after the draft 1.108
+  change. Packaging stopped on access denied while clearing an old staging
+  directory. The latest probe/local-import changes and visual acceptance remain
+  unverified. Resume by inspecting the supplied assets and resolving these checks;
+  preserve the prior completed M2 package and do not claim M3 acceptance yet.
 
 - **2026-11-20 — Background validation schedule (owner request):** keep ten-year smoke, mode consistency and notables checks nightly; move the five-world, fifty-year dashboard to Sundays. Both workflows use standard GitHub-hosted Ubuntu runners, including manual dispatches, so background checks cannot occupy the homelab development pool. Nightly remains at 06:17 UTC; weekly runs Sunday at 06:47 UTC with a six-hour budget. Preserve pull-request checks, separate workflow concurrency and the explicitly dispatched homelab long suite. This supersedes earlier nightly-dashboard and scheduled-homelab routing entries; no simulation thresholds change.
 

@@ -102,12 +102,15 @@ fn a_claim_decided() -> (Sim, PermanentId, Law, Place) {
             .map(|h| (h, home))
             .chain(theirs.iter().map(|h| (h, away)))
         {
+            // The shared fishery supplies a day's food for each household, not just
+            // one member; the claim's stake follows the people relying on that place.
+            let kcal = 2_500.0 * pop.household(h).expect("household").members.len() as f32;
             pop.uses.worked(Worked {
                 place,
                 day,
                 household: h,
                 settlement: s,
-                kcal: 2_500.0,
+                kcal,
                 person: None,
             });
         }
@@ -277,7 +280,7 @@ fn people_who_see_outsiders_work_a_claimed_place_hold_it_against_them_and_think_
     }
     assert!(pop.problems(u64::MAX, usize::MAX).is_empty());
     // A day's fishing is a small harm, not worth telling; days of it on end are, and word of it
-    // goes round the hearth: within a month someone who was not there has heard.
+    // goes round the hearth: within a month another adult of this polity has heard.
     let mut heard = false;
     for day in 0..30 {
         if day < 15 {
@@ -286,6 +289,13 @@ fn people_who_see_outsiders_work_a_claimed_place_hold_it_against_them_and_think_
         sim.advance_minutes(DAY).expect("lives");
         heard = sim.people().polity_views.held.iter().any(|(&p, list)| {
             p != witness
+                && sim.people().person(p).is_some_and(|person| {
+                    person.age_years(sim.now()) >= sim.rules().people.family.independent_age
+                        && sim
+                            .people()
+                            .household(person.household)
+                            .is_some_and(|h| h.settlement == Some(ours))
+                })
                 && list.iter().any(|v| {
                     v.polity == their_polity
                         && v.reason.is_some_and(|r| r.act == ViewAct::HeardTrespass)

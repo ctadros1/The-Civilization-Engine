@@ -13,12 +13,17 @@
 //!
 //! Because each cell is lowered toward the channel it actually drains into, valley floors respect
 //! watersheds and a tributary is never left standing above its trunk's floor.
+//! Adjacent drainage references can nevertheless disagree sharply. Retreat banks after carving
+//! so no new internal slope exceeds the authored talus slope or its original steepness. This is
+//! erosional removal, like the valley cut itself, not a conserved sediment-transport model.
 
 use crate::SECONDS_PER_YEAR;
-use crate::flood::priority_flood;
-use crate::grid::step_length;
+use crate::flood::{ord_key, priority_flood};
+use crate::grid::{D8, D8_DIST, neighbor, step_length};
 use crate::lem::Landscape;
 use crate::params::TerrainParams;
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
 
 /// Cross-valley slope of a floodplain (m/m): enough to drain toward the river.
 const CROSS_SLOPE: f64 = 0.002;
@@ -64,7 +69,7 @@ pub(crate) fn carve_floodplains(ls: &mut Landscape, params: &TerrainParams) -> u
         }
     }
 
-    let mut lowered = 0;
+    let before = ls.z.clone();
     for i in 0..n {
         let s = source[i];
         if s == u32::MAX || ls.base[i] || s as usize == i {
@@ -76,10 +81,42 @@ pub(crate) fn carve_floodplains(ls: &mut Landscape, params: &TerrainParams) -> u
             let t = ((dist[i] / half_width(area[s]) - 0.55) / 0.45).clamp(0.0, 1.0);
             let blend = 1.0 - t * t * (3.0 - 2.0 * t);
             ls.z[i] -= (ls.z[i] - target) * blend;
-            lowered += 1;
         }
     }
-    lowered
+    retreat_banks(ls, &before, params.talus_slope);
+    ls.z.iter().zip(&before).filter(|(a, b)| a < b).count()
+}
+
+/// Propagates only new incision uphill; existing cliffs and fixed outlets are retained.
+/// The minimum-height queue resolves each lowered cell before any higher bank it can cut.
+pub(crate) fn retreat_banks(ls: &mut Landscape, before: &[f64], slope: f64) {
+    let mut open = BinaryHeap::new();
+    for (i, (&z, &old)) in ls.z.iter().zip(before).enumerate() {
+        if z < old {
+            open.push(Reverse((ord_key(z), i)));
+        }
+    }
+    while let Some(Reverse((key, i))) = open.pop() {
+        if key != ord_key(ls.z[i]) {
+            continue;
+        }
+        for (d, off) in D8.iter().enumerate() {
+            let Some(j) = neighbor(ls.w, ls.h, i, *off) else {
+                continue;
+            };
+            if ls.base[j] {
+                continue;
+            }
+            let rise = (before[j] - before[i])
+                .abs()
+                .max(slope * ls.cell * D8_DIST[d]);
+            let limit = ls.z[i] + rise;
+            if ls.z[j] > limit {
+                ls.z[j] = limit;
+                open.push(Reverse((ord_key(limit), j)));
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -141,6 +178,54 @@ mod tests {
             ..TerrainParams::default()
         };
         assert_eq!(carve_floodplains(&mut ls, &params), 0);
+        assert_eq!(ls.z, before);
+    }
+
+    #[test]
+    fn diagonal_valley_does_not_gain_cliffs_at_drainage_boundaries() {
+        let mut ls = valley();
+        let w = ls.w;
+        for (i, z) in ls.z.iter_mut().enumerate() {
+            let (x, y) = ((i % w) as f64, (i / w) as f64);
+            *z = 100.0 - y * 0.5 + (x - (10.0 + y * 0.3)).abs() * 4.0;
+        }
+        ls.inflow.fill(0.0);
+        ls.inflow[w + 10] = 50.0e6;
+        let before = ls.z.clone();
+        let params = TerrainParams::default();
+        assert!(carve_floodplains(&mut ls, &params) > 0);
+        let mut excess = 0.0_f64;
+        for i in 0..ls.z.len() {
+            for off in crate::grid::D8 {
+                if let Some(j) = crate::grid::neighbor(ls.w, ls.h, i, off)
+                    && !ls.base[i]
+                    && !ls.base[j]
+                {
+                    let allowed = (before[i] - before[j])
+                        .abs()
+                        .max(params.talus_slope * step_length(w, i, j, ls.cell));
+                    excess = excess.max((ls.z[i] - ls.z[j]).abs() - allowed);
+                }
+            }
+        }
+        assert!(
+            excess < 1e-8,
+            "new bank exceeds the slope limit by {excess} m"
+        );
+        for (i, &old) in before.iter().enumerate() {
+            assert!(ls.z[i] <= old);
+            if ls.base[i] {
+                assert_eq!(ls.z[i], old);
+            }
+        }
+    }
+
+    #[test]
+    fn bank_retreat_leaves_uncut_terrain_and_existing_cliffs_alone() {
+        let mut ls = valley();
+        ls.z[30 * ls.w + 1] += 500.0;
+        let before = ls.z.clone();
+        retreat_banks(&mut ls, &before, 0.1);
         assert_eq!(ls.z, before);
     }
 }

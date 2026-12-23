@@ -72,6 +72,8 @@ mod levees;
 mod licences;
 mod life;
 mod loads;
+mod loft;
+pub use loft::LoftAssessment;
 mod market;
 mod middens;
 mod mills;
@@ -158,7 +160,8 @@ fn keep_route(
 
 /// Purpose tag for decision draws (ADR-0003 keyed randomness).
 pub const PURPOSE_DECIDE: u64 = 0x6465_6369_6465_3031; // "decide01"
-/// Most cells one route search may expand.
+/// Most cells one route-search attempt may expand. An exhausted landmark search gets one
+/// plain A* retry: partial landmark coverage can otherwise strand people on a reachable trip.
 const ROUTE_BUDGET: usize = 600_000;
 /// Further stretches of the water's edge a home knows beside the nearest (M6a slice BA, step
 /// four): where its people go along the water when a nearer one is passed over. A few, as a
@@ -492,6 +495,38 @@ struct Prior {
     most: f32,
 }
 
+/// Completed gathering events at a destination, before the walk back.
+#[derive(Debug, Default)]
+pub struct PatchVisits {
+    pub harvests: u64,
+    pub work_min: u64,
+    pub carried_kg: f64,
+    pub households: BTreeSet<PermanentId>,
+}
+
+/// Counts for one gathering method in a measurement window. Never saved.
+#[derive(Debug, Default)]
+pub struct GatheringWindow {
+    /// Detailed decisions with a construction need for this good, by exclusion.
+    pub excluded: BTreeMap<u16, (Reason, u64)>,
+    /// Eligible alternatives and actual choices while construction needs the good.
+    pub offered: u64,
+    pub chosen: u64,
+    /// Competing activities that won when gathering was possible.
+    pub alternatives: BTreeMap<u16, u64>,
+    /// All completed gathering steps for this method, including work for other needs.
+    pub walking_min: f64,
+    pub work_min: f64,
+    pub harvests: u64,
+    pub empty: u64,
+    pub full: u64,
+    pub carried_kg: f64,
+    pub deliveries: u64,
+    pub delivered_kg: f64,
+    pub recipients: BTreeSet<PermanentId>,
+    pub destinations: BTreeMap<u32, PatchVisits>,
+}
+
 /// Every person and household of a world.
 #[derive(Debug, Default)]
 pub struct Population {
@@ -619,6 +654,8 @@ pub struct Population {
     pub transfers: crate::ledger::Transfers,
     /// How people spent their time (counters, not saved).
     pub time_use: TimeUse,
+    /// Optional counters keyed by gathering activity. Not part of a decision or save.
+    gathering_windows: BTreeMap<u16, GatheringWindow>,
     /// Every infection there has been (M6a slice AZ; ADR-0021 §5). Saved.
     pub sickness: crate::sickness::Sickness,
     /// What people shed, where it lies and where it went (M6a slice AZ, step two; ADR-0021
@@ -804,6 +841,8 @@ enum Unbuilt {
 /// it, the program it follows and the day it wants its roof by.
 #[derive(Clone, Debug)]
 struct HomePlan {
+    /// A first dwelling moves the household to its claim immediately.
+    moves_home: bool,
     building: Option<PermanentId>,
     spec: BuildingSpec,
     work: HomeWork,
@@ -996,18 +1035,6 @@ pub fn room_of(b: &Building, catalog: &Catalog) -> [f64; 3] {
     }
 }
 
-/// Distance from `p` to the segment `a`–`b`, metres.
-fn segment_distance(p: (f32, f32), a: (f32, f32), b: (f32, f32)) -> f32 {
-    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-    let len2 = dx * dx + dy * dy;
-    let t = if len2 > 0.0 {
-        (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / len2).clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
-    ((p.0 - a.0 - t * dx).powi(2) + (p.1 - a.1 - t * dy).powi(2)).sqrt()
-}
-
 /// The terrain cell under a point.
 pub fn cell_of(map: &WorldMap, (x, y): (f32, f32)) -> usize {
     let c = map.cell_size_m;
@@ -1045,6 +1072,52 @@ pub fn fuel_per_day(params: &PeopleParams, members: usize, day: i64) -> f64 {
 /// Least food, in days of one person's need, that must be about to spoil for a household to keep
 /// it by a recipe that preserves (a tuning value).
 pub const MIN_PRESERVE_DAYS: f64 = 0.5;
+
+/// Goods that would keep better under cover but have no room under existing roofs.
+fn storage_overflow(hh: &Household, stores: &[f64], goods: &[GoodDef]) -> Vec<f64> {
+    let keeping = hh.keeping.with_stores(stores, goods);
+    let room = [keeping.raised_kg, keeping.roofed_kg, 0.0];
+    let placed = crate::person::Keeping::fill(stores, goods, room);
+    stores
+        .iter()
+        .zip(goods)
+        .enumerate()
+        .map(|(g, (kg, d))| {
+            if d.sheltered_half_life_days > 0.0 {
+                (kg - placed.iter().map(|k| k[g]).sum::<f64>()).max(0.0)
+            } else {
+                0.0
+            }
+        })
+        .collect()
+}
+
+/// Tools available before assigning workers, counting tools which can serve for another.
+fn household_tools(stores: &[f64], goods: &[GoodDef]) -> Vec<f64> {
+    let mut tools: Vec<f64> = stores
+        .iter()
+        .zip(goods)
+        .enumerate()
+        .map(|(i, (s, g))| {
+            if g.tool.is_some() {
+                make::in_use(goods, i, *s)
+            } else {
+                0.0
+            }
+        })
+        .collect();
+    for (g, d) in goods.iter().enumerate() {
+        if let Some(t) = d.tool.as_ref().and_then(|x| x.serves)
+            && t != g
+        {
+            let more = tools.get(g).copied().unwrap_or(0.0);
+            if let Some(f) = tools.get_mut(t) {
+                *f += more;
+            }
+        }
+    }
+    tools
+}
 
 /// A household's stores at `now`: spoiled by each good's half-life, less the firewood burned.
 pub fn stores_now(
@@ -1190,6 +1263,22 @@ pub fn spare_food_kcal(
 }
 
 impl Population {
+    /// Start a new measurement interval without changing the household view cache.
+    pub fn measure_gathering(&mut self, catalog: &Catalog) {
+        self.gathering_windows = catalog
+            .activities
+            .iter()
+            .enumerate()
+            .filter(|(_, a)| a.behavior == Behavior::Gather)
+            .map(|(i, _)| (i as u16, GatheringWindow::default()))
+            .collect();
+    }
+
+    /// Completed events since measurement started, by catalog activity.
+    pub fn gathering_windows(&self) -> &BTreeMap<u16, GatheringWindow> {
+        &self.gathering_windows
+    }
+
     /// An empty population.
     pub fn new() -> Population {
         Population::default()
@@ -2422,6 +2511,7 @@ impl Population {
         let e = self.expansion_of(b, def)?;
         let needs = condition::mend_needs(&e, r.group, f64::from(r.share))?;
         Some(HomePlan {
+            moves_home: false,
             building: Some(b.id),
             spec: b.spec.clone(),
             work: HomeWork::mend(needs, f64::from(r.work_h)),
@@ -2467,14 +2557,17 @@ impl Population {
             let floor = build::floor_m2(&b.spec);
             home = Some(home.map_or(floor, |f| f.max(floor)));
         }
-        // Its building under way that it can work on, a home first; one nobody in it can work on
-        // waits, and holds nothing else up.
+        // Its standing building under way that it can work on, a home first. A ruin needs
+        // a replacement, not the remaining stages of its abandoned design (ADR-0009 §4).
         let under_way = ctx
             .land
             .buildings
             .iter()
             .filter(|b| {
-                b.household == hh.id && !b.finished() && self.can_build(catalog, &hh.members, b)
+                b.household == hh.id
+                    && b.standing()
+                    && !b.finished()
+                    && self.can_build(catalog, &hh.members, b)
             })
             .min_by_key(|b| !dwelling(b));
         if let Some(b) = under_way {
@@ -2486,6 +2579,7 @@ impl Population {
                 .needs_of(b, &catalog.buildings[def], levelling)
                 .ok_or(Reason::NoPlace)?;
             return Ok(HomePlan {
+                moves_home: false,
                 building: Some(b.id),
                 spec: b.spec.clone(),
                 work: HomeWork::of(b, needs),
@@ -2531,6 +2625,7 @@ impl Population {
             .building_index(&site.spec.program)
             .ok_or(Reason::NoPlace)?;
         Ok(HomePlan {
+            moves_home: home.is_none() && catalog.is_dwelling(&site.spec.program),
             building: None,
             spec: site.spec,
             work: HomeWork::begin(site.stages),
@@ -2594,7 +2689,7 @@ impl Population {
                     }
             };
             let compact = build::compact_alternatives(program, chosen.1, &need, carry, &affordable);
-            Some((chosen, compact))
+            Some((chosen, compact, need, budget_h, time_h))
         };
         let goods = &catalog.goods;
         let reach = self.homes.get(&field_key).map(|f| &f.reach);
@@ -2973,9 +3068,10 @@ impl Population {
         // The shape it would build and those on less ground are each weighed with the plot it
         // would take, in hours: building it and its ground's walks, levelling and fees, the least
         // in all taken, the one first chosen among equals (M8d slice CZ, ADR-0031 §2).
-        let home_on_ground = |c: Option<((usize, build::Shape), Vec<build::Shape>)>,
-                              first: bool| {
-            let ((p, chosen), compact) = c.ok_or(Unbuilt::Nothing)?;
+        let home_on_ground = |current: Option<f64>| {
+            let ((p, chosen), compact, need, budget_h, time_h) =
+                home_choice(current).ok_or(Unbuilt::Nothing)?;
+            let first = current.is_none();
             let program = &catalog.buildings[p];
             let shape_h = |shape: build::Shape| {
                 program
@@ -2995,10 +3091,28 @@ impl Population {
                     best = Some((total, home));
                 }
             }
-            best.map(|(_, home)| home).ok_or(Unbuilt::NoGround)
+            if let Some((_, home)) = best {
+                return Ok(home);
+            }
+            // Only give up surplus floor when every preferred design lacks a site. Otherwise
+            // cheaper small homes would displace households' ordinary investment decisions.
+            let affordable = |h: f64| {
+                h <= time_h && h <= current.map_or(shape_h(chosen) + budget_h, |_| budget_h)
+            };
+            build::smaller_alternatives(
+                program,
+                chosen,
+                &need,
+                current.map_or(0.0, |floor| floor.max(0.0) * (1.0 + build::REBUILD_GAIN)),
+                carry,
+                &affordable,
+            )
+            .into_iter()
+            .find_map(|shape| choose_home((p, shape), first))
+            .ok_or(Unbuilt::NoGround)
         };
         match home {
-            None => home_on_ground(home_choice(None), true),
+            None => home_on_ground(None),
             Some(current) => self
                 .storehouse_plan(ctx, hh, labour_per_day, day)
                 .and_then(|c| site(c, Some(hh.home), None, HOME_SHIFT_M))
@@ -3008,18 +3122,17 @@ impl Population {
                         .find_map(|(c, firm)| site(c, Some(hh.home), Some(firm), HOME_SHIFT_M))
                 })
                 .ok_or(Unbuilt::Nothing)
-                .or_else(|_| home_on_ground(home_choice(Some(current)), false)),
+                .or_else(|_| home_on_ground(Some(current))),
         }
     }
 
     /// The workshops household `hh` would build beside its home on day `day`, each with the firm
     /// it is for, the busiest firm first: for each of its open firms that have lately had more
-    /// people working for them at once than a home has places for
-    /// ([`crate::params::BuildParams::home_work_places`]) and have no workshop, the cheapest
-    /// building with places for them all that its means and time pay for in full
-    /// ([`build::workshop`]). None while the household has a workshop no firm works in: that
-    /// goes to its firm without one ([`Population::hand_on_workshops`]). Never because a firm
-    /// exists: only for the work it has.
+    /// people working for them at once than their home allowance or current workshop fits.
+    /// Choose the cheapest feasible larger design paid for in full by its means and time
+    /// ([`build::workshop`]), reusing adequate idle room first. Existing construction,
+    /// installed stations and unfinished batches defer replacement. Never merely because
+    /// a firm exists: only for the work it has.
     fn workshop_plans(
         &self,
         ctx: &Ctx,
@@ -3032,19 +3145,21 @@ impl Population {
         let Some(first) = programs.first().and_then(|&p| catalog.buildings.get(p)) else {
             return Vec::new();
         };
-        let mine = || ctx.land.buildings.iter().filter(|b| b.household == hh.id);
-        if mine().any(|b| self.free_workshop(catalog, b)) {
-            return Vec::new();
-        }
-        let places = ctx.params.build.home_work_places;
         let mut firms: Vec<&crate::firm::Firm> = self
             .firms
             .iter()
             .filter(|f| {
                 f.is_open()
                     && f.owner == hh.id
-                    && u32::from(f.at_once(day)) > places
-                    && !mine().any(|b| b.firm == Some(f.id) && b.standing())
+                    && self.workshop_growth_room(ctx, f).is_some_and(|room| {
+                        // Reuse adequate idle room before paying for a new structure.
+                        // An undersized vacant shell must not prevent useful growth.
+                        !ctx.land.buildings.iter().any(|b| {
+                            b.household == hh.id
+                                && self.free_workshop(catalog, b)
+                                && Self::workshop_places(catalog, b).is_some_and(|p| p > room)
+                        })
+                    })
             })
             .collect();
         if firms.is_empty() {
@@ -3063,6 +3178,13 @@ impl Population {
                     budget_h,
                     time_h,
                 )
+                .filter(|(program, shape)| {
+                    let room = self.workshop_growth_room(ctx, f).unwrap_or(u32::MAX);
+                    catalog.buildings[*program]
+                        .shapes
+                        .iter()
+                        .any(|c| c.shape == *shape && c.work_places > room)
+                })
                 .map(|shop| (shop, f.id))
             })
             .collect()
@@ -3083,21 +3205,7 @@ impl Population {
         let first = programs.first().and_then(|&p| catalog.buildings.get(p))?;
         let goods = &catalog.goods;
         let stores = stores_now(hh, ctx.now, ctx.params, goods);
-        let keeping = hh.keeping.with_stores(&stores, goods);
-        let room = [keeping.raised_kg, keeping.roofed_kg, 0.0];
-        let placed = crate::person::Keeping::fill(&stores, goods, room);
-        let overflow: Vec<f64> = stores
-            .iter()
-            .zip(goods)
-            .enumerate()
-            .map(|(g, (kg, d))| {
-                if d.sheltered_half_life_days > 0.0 {
-                    (kg - placed.iter().map(|k| k[g]).sum::<f64>()).max(0.0)
-                } else {
-                    0.0
-                }
-            })
-            .collect();
+        let overflow = storage_overflow(hh, &stores, goods);
         if overflow.iter().all(|&kg| kg <= 0.0) {
             return None;
         }
@@ -3135,6 +3243,62 @@ impl Population {
             .building_index(&b.spec.program)
             .and_then(|i| catalog.buildings.get(i))
             .is_some_and(|d| d.technique.is_none_or(|t| self.household_knows(members, t)))
+    }
+
+    /// Can anyone use the materials on site for a minimum session or finish the stage?
+    /// None means no eligible builder with the household's tools. Ignores competing tasks,
+    /// walks, daylight and tools temporarily carried by other workers.
+    pub fn build_session_available(
+        &self,
+        now: SimTime,
+        params: &PeopleParams,
+        catalog: &Catalog,
+        b: &Building,
+        work: &build::HomeWork,
+    ) -> Option<bool> {
+        let household = self.household(b.household)?;
+        if !self.can_build(catalog, &household.members, b) {
+            return None;
+        }
+        let def = catalog
+            .buildings
+            .get(catalog.building_index(&b.spec.program)?)?;
+        let stores = stores_now(household, now, params, &catalog.goods);
+        let tools = household_tools(&stores, &catalog.goods);
+        let workable = work.workable_h(&work.held_by_slot(def, &stores));
+        let left = (work.needs()?.labour_h - work.done_h).max(0.0);
+        self.session_with_materials(now, params, catalog, household, &tools, (workable, left))
+    }
+
+    fn session_with_materials(
+        &self,
+        now: SimTime,
+        params: &PeopleParams,
+        catalog: &Catalog,
+        hh: &Household,
+        held_tools: &[f64],
+        (workable, left): (f64, f64),
+    ) -> Option<bool> {
+        let mut available = None;
+        for member in hh.members.iter().filter_map(|id| self.person(*id)) {
+            let age = member.age_years(now);
+            let capacity = interpolate(&params.capacity_by_age, age);
+            for method in catalog.activities.iter().filter(|a| {
+                a.behavior == Behavior::Build
+                    && age >= a.min_age_years
+                    && age <= a.max_age_years
+                    && a.technique.is_none_or(|t| member.knows(t))
+                    && a.tools
+                        .iter()
+                        .all(|&t| held_tools.get(t).copied().unwrap_or(0.0) >= decide::MIN_TOOL)
+            }) {
+                if decide::build_session_minutes(method, capacity, workable, left).is_some() {
+                    return Some(true);
+                }
+                available = Some(false);
+            }
+        }
+        available
     }
 
     /// The home programs a household of `members` may build: the people profile's dwellings, in
@@ -3269,16 +3433,21 @@ impl Population {
     fn begin_home(&mut self, ctx: &mut Ctx, household: PermanentId) -> Option<PermanentId> {
         let (_, site) = self.home_sites.remove(&household)?;
         let site = site?;
-        // A workshop is begun only for a firm still open, of this household, with none standing.
+        // Recheck a cached workshop intention: a first shell or a genuine capacity gain,
+        // never a duplicate while construction or equipment relocation is still pending.
         if let Some(f) = site.firm {
             let wanted = self
                 .firm(f)
-                .is_some_and(|f| f.is_open() && f.owner == household)
-                && !ctx
-                    .land
-                    .buildings
-                    .iter()
-                    .any(|b| b.firm == Some(f) && b.standing());
+                .filter(|f| f.is_open() && f.owner == household)
+                .and_then(|f| self.workshop_growth_room(ctx, f))
+                .is_some_and(|room| {
+                    ctx.catalog
+                        .building_index(&site.spec.program)
+                        .and_then(|p| {
+                            civ_grammar::expand(&site.spec, &ctx.catalog.buildings[p].rules).ok()
+                        })
+                        .is_some_and(|e| e.work_places > room)
+                });
             if !wanted {
                 return None;
             }
@@ -3825,10 +3994,11 @@ impl Population {
         let (build_need, build_urgency) = match &plan {
             Ok(p) => {
                 let def = &ctx.catalog.buildings[p.def];
-                let need = p.work.need_by_good(def, Stage::Roof, &stores, goods.len());
+                let goal = HomeWork::planning_goal(def.use_);
+                let need = p.work.need_by_good(def, goal, &stores, goods.len());
                 // The work left counts the loads still to be cut and carried home.
                 let loads = need.iter().sum::<f64>() / params.household.carry_kg.max(1e-6);
-                let hours = p.work.hours_left(Stage::Roof) + loads * build::HAUL_H_PER_LOAD;
+                let hours = p.work.hours_left(goal) + loads * build::HAUL_H_PER_LOAD;
                 (
                     need,
                     build::urgency(hours, p.deadline, labour_per_day, today),
@@ -3896,29 +4066,7 @@ impl Population {
             }
         }
         let me = self.people.get(h).map(|p| p.id);
-        let mut free_tools: Vec<f64> = stores
-            .iter()
-            .zip(goods)
-            .enumerate()
-            .map(|(i, (s, g))| {
-                if g.tool.is_some() {
-                    make::in_use(goods, i, *s)
-                } else {
-                    0.0
-                }
-            })
-            .collect();
-        // A tool that serves for another counts toward the work that needs that one.
-        for (g, d) in goods.iter().enumerate() {
-            if let Some(t) = d.tool.as_ref().and_then(|x| x.serves)
-                && t != g
-            {
-                let more = free_tools.get(g).copied().unwrap_or(0.0);
-                if let Some(f) = free_tools.get_mut(t) {
-                    *f += more;
-                }
-            }
-        }
+        let mut free_tools = household_tools(&stores, goods);
         let held_tools = free_tools.clone();
         for m in &hh.members {
             let Some(q) = self.person(*m).filter(|q| Some(q.id) != me) else {
@@ -4260,7 +4408,7 @@ impl Population {
                 Some(o)
             }
         };
-        let find_patch = |def: usize| -> Option<PatchOption> {
+        let find_patch = |def: usize, max_walk: f64, familiar_only: bool| -> Option<PatchOption> {
             let a = &catalog.activities[def];
             if a.digs.is_some() {
                 return dig(def);
@@ -4309,7 +4457,7 @@ impl Population {
             let mut best: Option<(f64, PatchOption)> = None;
             for &(block, secs) in home.places.get(kind)? {
                 let walk = f64::from(secs) / 60.0;
-                if walk > f64::from(a.max_walk_minutes) {
+                if walk > max_walk {
                     break;
                 }
                 if best.as_ref().is_some_and(|(bv, _)| {
@@ -4327,8 +4475,11 @@ impl Population {
                     .map_or(0.0, |&y| f64::from(y) / hours.max(1e-6));
                 // What they have seen there, weighed against what they would expect.
                 let rate = match memory.get(&(r as u16, patch)) {
-                    Some(k) => k.belief(prior, today, res.renewal_days()),
-                    None => prior,
+                    Some(k) if !familiar_only || k.rate > 0.0 => {
+                        k.belief(prior, today, res.renewal_days())
+                    }
+                    _ if familiar_only => continue,
+                    _ => prior,
                 };
                 if rate <= 0.0 {
                     continue;
@@ -4360,11 +4511,54 @@ impl Population {
             }
             best.map(|(_, o)| o)
         };
+        let work_light = OnceCell::new();
         let best_patch = |def: usize| -> Option<PatchOption> {
-            match hh_view.patches.get(def) {
-                Some(cell) => *cell.get_or_init(|| find_patch(def)),
-                None => find_patch(def),
+            let activity = &catalog.activities[def];
+            let all = || find_patch(def, f64::from(activity.max_walk_minutes), false);
+            let preferred = match hh_view.patches.get(def) {
+                Some(cell) => *cell.get_or_init(all),
+                None => all(),
+            }?;
+            if !activity.daylight_only || activity.digs.is_some() || preferred.need_kg <= 0.0 {
+                return Some(preferred);
             }
+            let light = *work_light.get_or_init(|| {
+                decide::work_light(&catalog.activities, &facts, &limits, water.as_ref())
+            });
+            let Some(radius) = decide::shorter_gather_walk(activity, light, preferred.walk_min)
+            else {
+                return Some(preferred);
+            };
+            // A crew missing material for the work in front of it may fit in a short run to a
+            // place where the household has previously brought that material home.
+            let current_shortage = || {
+                let p = plan.as_ref().ok()?;
+                p.building?;
+                let g = land_params.resources.get(activity.resource?)?.good;
+                let workable = p
+                    .work
+                    .workable_h_for_good(&catalog.buildings[p.def], &stores, g)?;
+                if stores.get(g).copied().unwrap_or(0.0) <= civ_land::MATERIAL_SLACK_KG {
+                    return Some(true);
+                }
+                let left = (p.work.needs()?.labour_h - p.work.done_h).max(0.0);
+                Some(
+                    self.session_with_materials(
+                        now,
+                        params,
+                        catalog,
+                        &hh,
+                        &held_tools,
+                        (workable, left),
+                    ) == Some(false),
+                )
+            };
+            if current_shortage() != Some(true) {
+                return Some(preferred);
+            }
+            // A short-day search belongs to this person at this minute. Keep the household's
+            // full-day choice cached, and let the scorer explain when no place fits the light.
+            find_patch(def, radius, true).or(Some(preferred))
         };
         let reach = home.map(|f| &f.reach);
         let find_field = |def: usize| -> Result<FieldOption, Reason> {
@@ -4468,12 +4662,29 @@ impl Population {
             let walk_min = if at_home {
                 0.0
             } else {
-                let secs = reach.and_then(|r| r.seconds_to(cell_of(map, at)));
-                f64::from(secs.ok_or(Reason::Unreachable)?) / 60.0
+                let secs = reach
+                    .and_then(|r| r.seconds_to(cell_of(map, at)))
+                    .ok_or(Reason::Unreachable)?;
+                if p.moves_home {
+                    // A new camp has no continuing commute to the old one.
+                    f64::from(secs) / 60.0
+                } else {
+                    let minutes = if secs == 0.0 {
+                        // Reach counts cell crossings. Price the walk within the home cell too.
+                        let metres = (at.0 - hh.home.0).hypot(at.1 - hh.home.1);
+                        let nav = &ctx.params.nav;
+                        f64::from(metres) / (nav.tobler_ms(0.0) * nav.offtrail_factor * 60.0)
+                    } else {
+                        f64::from(secs) / 60.0
+                    };
+                    // start_walk schedules each leg in whole minutes, even across the lane.
+                    minutes.ceil().max(1.0)
+                }
             };
             Ok(BuildOption {
                 building: p.building,
                 at,
+                at_home: at_home || (p.moves_home && walk_min <= 0.5),
                 walk_min,
                 workable_h: p.work.workable_h(&held),
                 left_h: p
@@ -5045,6 +5256,35 @@ impl Population {
         let totals: Vec<f32> = cands.iter().map(|c| c.scored.total).collect();
         let u = draw(ctx.seed, p);
         let (choice, probability, temperature) = decide::choose(&totals, &params.decision, u);
+        for (&method, counts) in &mut self.gathering_windows {
+            let Some(resource) = catalog
+                .activities
+                .get(usize::from(method))
+                .and_then(|a| a.resource)
+                .and_then(|r| ctx.land_params.resources.get(r))
+            else {
+                continue;
+            };
+            let good = resource.good;
+            if build_need.get(good).copied().unwrap_or_default() <= 0.0 {
+                continue;
+            }
+            if cands.iter().any(|c| c.scored.def == method) {
+                counts.offered += 1;
+                let selected = cands[choice].scored.def;
+                if selected == method {
+                    counts.chosen += 1;
+                } else {
+                    *counts.alternatives.entry(selected).or_default() += 1;
+                }
+            } else if let Some(&(_, reason)) = excluded.iter().find(|&&(id, _)| id == method) {
+                counts
+                    .excluded
+                    .entry(reason as u16)
+                    .or_insert((reason, 0))
+                    .1 += 1;
+            }
+        }
         // Leisure chosen in Accelerated mode lasts the run of sessions Detailed mode would live
         // before choosing something else, up to the next turn of the day (ADR-0011 §4).
         let block = match (
@@ -5554,7 +5794,7 @@ impl Population {
                             })
                             .0
                     });
-                    let routed = ctx.nav.route_with(
+                    let mut routed = ctx.nav.route_with(
                         &ctx.map.elevation,
                         (from_cell, to_cell),
                         &|c| wear.factor(c),
@@ -5562,6 +5802,20 @@ impl Population {
                         ROUTE_BUDGET,
                         landmarks,
                     );
+                    // A partial landmark table's bound drops outside its area. Reopening
+                    // cells can exhaust the accelerated search even when plain A* fits the
+                    // same budget. Retry once before caching failure; keep costs, walkability
+                    // and the per-attempt limit unchanged. Proven unreachable trips need no retry.
+                    if landmarks.is_some() && matches!(routed, RouteResult::BudgetExhausted) {
+                        routed = ctx.nav.route_bounded(
+                            &ctx.map.elevation,
+                            from_cell,
+                            to_cell,
+                            &|c| wear.factor(c),
+                            wear.max_factor(),
+                            ROUTE_BUDGET,
+                        );
+                    }
                     let found = match routed {
                         RouteResult::Found(route) => Some(std::sync::Arc::new(ctx.nav.straighten(
                             &ctx.map.elevation,
@@ -5880,6 +6134,17 @@ impl Population {
                         }
                         p.carrying.good = Some(res.good as u16);
                         p.carrying.kg = (kept * res.unit_kg) as f32;
+                        if let Some(counts) = self.gathering_windows.get_mut(&act_def) {
+                            counts.harvests += 1;
+                            counts.empty += u64::from(kept == 0.0);
+                            counts.full += u64::from(kept >= can);
+                            counts.carried_kg += f64::from(p.carrying.kg);
+                            let visits = counts.destinations.entry(patch).or_default();
+                            visits.harvests += 1;
+                            visits.work_min += u64::from(minutes);
+                            visits.carried_kg += f64::from(p.carrying.kg);
+                            visits.households.insert(household);
+                        }
                         let (hh_id, kcal) = (p.household, kept * res.unit_kg);
                         let seen = (r as u16, patch, got, hours, now.day_index());
                         self.remember_patch(hh_id, seen, res.renewal_days());
@@ -6238,6 +6503,15 @@ impl Population {
         }
         // The time the step took.
         let took = (now.minutes() - started.minutes()).max(0) as f64;
+        if let Some(counts) = self.gathering_windows.get_mut(&act_def)
+            && matches!(act_target, Target::Patch(_))
+        {
+            match step {
+                Some(Step::Walk { .. }) => counts.walking_min += took,
+                Some(Step::Work { .. }) => counts.work_min += took,
+                _ => {}
+            }
+        }
         match step {
             Some(
                 Step::Walk { .. } | Step::Paddle { .. } | Step::Haul { .. } | Step::Ride { .. },
@@ -7296,8 +7570,7 @@ impl Population {
             .filter(|b| {
                 b.household == household
                     && b.id != building
-                    && b.finished()
-                    && ((is_home && dwelling(b))
+                    && ((b.finished() && is_home && dwelling(b))
                         || (!b.standing() && catalog.use_of(&b.spec.program) == Some(def.use_)))
             })
             .map(|b| (b.id, b.plot, is_home && dwelling(b)))
@@ -7351,8 +7624,8 @@ impl Population {
     }
 
     /// After the paths were surveyed: notes in the chronicle each settlement whose first trail out
-    /// has been worn in, a trail at least [`FIRST_TRAIL_M`] long that passes within
-    /// [`FIRST_TRAIL_NEAR_M`] of its hearth.
+    /// has been worn in, a connected route at least [`FIRST_TRAIL_M`] long in a trail network
+    /// that passes within [`FIRST_TRAIL_NEAR_M`] of its hearth.
     pub fn note_trails(&mut self, land: &Land, now: SimTime) {
         for s in &land.settlements {
             let noted = self
@@ -7362,26 +7635,19 @@ impl Population {
             if noted {
                 continue;
             }
-            let best = land
-                .wear
-                .trails()
-                .iter()
-                .filter(|t| {
-                    t.length_m() >= FIRST_TRAIL_M
-                        && t.points
-                            .windows(2)
-                            .any(|w| segment_distance(s.hearth_m, w[0], w[1]) <= FIRST_TRAIL_NEAR_M)
-                })
-                .max_by(|a, b| a.length_m().total_cmp(&b.length_m()));
-            if let Some(t) = best {
-                let middle = t.points[t.points.len() / 2];
+            if let Some((place, length)) = civ_land::paths::route_near(
+                land.wear.trails(),
+                s.hearth_m,
+                FIRST_TRAIL_NEAR_M,
+                FIRST_TRAIL_M,
+            ) {
                 self.chronicle_push(
                     now,
                     ChronicleKind::FirstTrail,
                     Vec::new(),
                     Some(s.id),
-                    Some(middle),
-                    f64::from(t.length_m()),
+                    Some(place),
+                    f64::from(length),
                     s.name.clone(),
                 );
             }
@@ -7443,6 +7709,7 @@ impl Population {
         };
         let load: Load = std::mem::take(&mut p.carrying);
         let target = p.act.target;
+        let gathering = matches!(target, Target::Patch(_)).then_some(p.act.def);
         let hh_id = p.household;
         self.changed(hh_id);
         let Some(&own) = self.hh_index.get(&hh_id) else {
@@ -7502,6 +7769,13 @@ impl Population {
         let short = (target - stock_kcal(&x.stores, goods)).max(0.0);
         x.stores[g] += kg;
         x.flows.add(Flow::Got, g, kg);
+        if let Some(method) = gathering
+            && let Some(counts) = self.gathering_windows.get_mut(&method)
+        {
+            counts.deliveries += 1;
+            counts.delivered_kg += kg;
+            counts.recipients.insert(hh_id);
+        }
         // A shared good is shared out of what the household can spare: it first keeps what
         // brings its food to the days it tries to keep, and the rest goes to every household of
         // the settlement, by members (research 06-01 §2.3 and §3.2: help comes from disposable
@@ -7820,7 +8094,7 @@ impl Population {
         self.bring_to_mints(ctx);
         self.reconcile_coin(ctx);
         // A workshop whose firm closed goes to another firm of its household that has none.
-        self.hand_on_workshops(ctx.land, ctx.catalog);
+        self.hand_on_workshops(ctx.land, ctx.catalog, ctx.now.day_index());
         // Births, deaths, couples and the households they make.
         self.live_day(ctx);
         // Children who have reached the age of their household's work learn it (ADR-0008 §4).

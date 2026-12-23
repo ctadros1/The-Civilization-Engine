@@ -50,7 +50,7 @@ Older findings and the exact changes that produced them are in the chronological
 
 ## Scope boundaries
 
-- Modern civilization beyond the current industrial-era systems, contemporary cities, Unreal rendering and modern public services remain future scope.
+- Modern civilization beyond the current industrial-era systems, contemporary cities and modern public services remain future scope. M2 Unreal rendering is implemented; later visual milestones remain unfinished.
 - Recorded demos do not establish that trade, diffusion, agreements, organizations, elections, credit, coin or public works emerge in every world. M7 credit and coin systems are implemented; the M7d seed shown in the gallery did not mint coin.
 - The current economic and political vocabularies are intentionally narrow. They do not model modern firms, modern state bureaucracies or a general-purpose legal system.
 - Terrain, ecology and farming are stylized. Emmer is the main crop, livestock and broader crop cycles are absent, and many stock rates are tuning values.

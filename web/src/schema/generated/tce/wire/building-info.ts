@@ -376,8 +376,23 @@ partsLength():number {
   return offset ? this.bb!.__vector_len(this.bb_pos + offset) : 0;
 }
 
+repairGroup():number {
+  const offset = this.bb!.__offset(this.bb_pos, 108);
+  return offset ? this.bb!.readUint32(this.bb_pos + offset) : 0;
+}
+
+repairProgress():number {
+  const offset = this.bb!.__offset(this.bb_pos, 110);
+  return offset ? this.bb!.readFloat32(this.bb_pos + offset) : 0.0;
+}
+
+repairShare():number {
+  const offset = this.bb!.__offset(this.bb_pos, 112);
+  return offset ? this.bb!.readFloat32(this.bb_pos + offset) : 0.0;
+}
+
 static startBuildingInfo(builder:flatbuffers.Builder) {
-  builder.startObject(52);
+  builder.startObject(55);
 }
 
 static addId(builder:flatbuffers.Builder, id:bigint) {
@@ -677,6 +692,18 @@ static createPartsVector(builder:flatbuffers.Builder, data:flatbuffers.Offset[])
 
 static startPartsVector(builder:flatbuffers.Builder, numElems:number) {
   builder.startVector(4, numElems, 4);
+}
+
+static addRepairGroup(builder:flatbuffers.Builder, repairGroup:number) {
+  builder.addFieldInt32(52, repairGroup, 0);
+}
+
+static addRepairProgress(builder:flatbuffers.Builder, repairProgress:number) {
+  builder.addFieldFloat32(53, repairProgress, 0.0);
+}
+
+static addRepairShare(builder:flatbuffers.Builder, repairShare:number) {
+  builder.addFieldFloat32(54, repairShare, 0.0);
 }
 
 static endBuildingInfo(builder:flatbuffers.Builder):flatbuffers.Offset {

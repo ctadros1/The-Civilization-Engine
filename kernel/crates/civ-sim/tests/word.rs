@@ -87,18 +87,12 @@ fn a_store(sim: &mut Sim, known: &[PermanentId]) -> PermanentId {
     let id = PermanentId::from_raw(sim.ids().peek_next() + 1_000_000).expect("non-zero");
     let pop = sim.people_mut_for_tests();
     let p = &mut pop.polities[0];
-    // A plan the village put forward meanwhile (M8c slice CT) is set aside: this stages a law
-    // of its own before an empty gathering.
-    p.laws.retain(|l| l.kind != PolicyKind::Plan);
-    let kept: Vec<PermanentId> = p.laws.iter().map(|l| l.id).collect();
-    p.plans.retain(|(law, _)| kept.contains(law));
-    if p.gathering
-        .as_ref()
-        .is_some_and(|g| g.law.is_some_and(|l| !kept.contains(&l)))
-    {
-        p.gathering = None;
-    }
-    assert!(p.laws.is_empty(), "the village has no law of its own yet");
+    // Other policies may already exist. Identify this staged store by its id, not
+    // its position in the village's history.
+    assert!(
+        p.laws.iter().all(|l| l.kind != PolicyKind::CommonStore),
+        "the village has no common store of its own yet"
+    );
     p.laws.push(Law {
         id,
         policy,
@@ -277,7 +271,14 @@ fn an_empty_store_is_held_against_the_gathering_and_relief_redresses_it() {
     sim.advance_minutes(2 * DAY).expect("advances");
     inspector_says_it(&sim);
     let pop = sim.people();
-    let (polity, store) = (pop.polities[0].id, &pop.polities[0].laws[0]);
+    let (polity, store) = (
+        pop.polities[0].id,
+        &pop.polities[0]
+            .laws
+            .iter()
+            .find(|l| l.id == law)
+            .expect("the staged store law"),
+    );
     let held = &pop.word.grievances;
     assert!(
         !held.is_empty(),
@@ -310,7 +311,12 @@ fn an_empty_store_is_held_against_the_gathering_and_relief_redresses_it() {
     p.stores[grain] = 5000.0;
     p.stores_at = now;
     sim.advance_minutes(10 * DAY).expect("advances");
-    let c = sim.people().polities[0].laws[0].compliance;
+    let c = sim.people().polities[0]
+        .laws
+        .iter()
+        .find(|l| l.id == law)
+        .expect("the staged store law")
+        .compliance;
     assert!(
         c.relieved > 0 && c.relief_kg > 0.0,
         "the store answered asks: {c:?}"
@@ -351,7 +357,12 @@ fn a_levy_is_held_against_the_gathering_in_a_lean_year_and_not_in_an_ordinary_on
         let law = a_store(&mut sim, &known);
         // A heavy levy, so that some who can pay it are left short of a year's food; and, for the
         // lean year, a hungry spell before the harvest (its food runs short).
-        sim.people_mut_for_tests().polities[0].laws[0].levy_share = 0.4;
+        sim.people_mut_for_tests().polities[0]
+            .laws
+            .iter_mut()
+            .find(|l| l.id == law)
+            .expect("the staged store law")
+            .levy_share = 0.4;
         if lean {
             empty_food(&mut sim);
             sim.advance_minutes(2 * DAY).expect("the shortage is seen");
@@ -382,7 +393,12 @@ fn a_levy_is_held_against_the_gathering_in_a_lean_year_and_not_in_an_ordinary_on
             sim.advance_minutes(DAY).expect("advances");
         }
         let pop = sim.people();
-        let c = pop.polities[0].laws[0].compliance;
+        let c = pop.polities[0]
+            .laws
+            .iter()
+            .find(|l| l.id == law)
+            .expect("the staged store law")
+            .compliance;
         assert!(c.complied > 0, "the threshers paid: {c:?}");
         let settlement = pop.polities[0].settlement;
         let ran_short = pop.chronicle.iter().any(|e| {
@@ -416,7 +432,14 @@ fn a_levy_is_held_against_the_gathering_in_a_lean_year_and_not_in_an_ordinary_on
             assert_eq!(g.issue, Grieved::Extraction, "{g:?}");
             assert_eq!((g.blamed, g.law), (Blamed::Body(polity), law), "{g:?}");
             assert!(g.harm_days > 0.0 && g.harm_days <= 0.4 * 365.0, "{g:?}");
-            assert!(pop.polities[0].laws[0].knows(g.holder));
+            assert!(
+                pop.polities[0]
+                    .laws
+                    .iter()
+                    .find(|l| l.id == law)
+                    .expect("the staged store law")
+                    .knows(g.holder)
+            );
         }
         if lean {
             saves_and_goes_on_alike(&mut sim, content(), DAY);

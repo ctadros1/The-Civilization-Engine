@@ -6,6 +6,7 @@ import * as flatbuffers from 'flatbuffers';
 
 import { ClockMode } from '../../tce/wire/clock-mode.js';
 import { DayWeather } from '../../tce/wire/day-weather.js';
+import { SolarDay } from '../../tce/wire/solar-day.js';
 
 
 export class Clock {
@@ -98,8 +99,13 @@ firstLampMinute():bigint {
   return offset ? this.bb!.readInt64(this.bb_pos + offset) : BigInt('-1');
 }
 
+sun(obj?:SolarDay):SolarDay|null {
+  const offset = this.bb!.__offset(this.bb_pos, 32);
+  return offset ? (obj || new SolarDay()).__init(this.bb!.__indirect(this.bb_pos + offset), this.bb!) : null;
+}
+
 static startClock(builder:flatbuffers.Builder) {
-  builder.startObject(14);
+  builder.startObject(15);
 }
 
 static addMinute(builder:flatbuffers.Builder, minute:bigint) {
@@ -156,6 +162,10 @@ static addLitHomes(builder:flatbuffers.Builder, litHomes:number) {
 
 static addFirstLampMinute(builder:flatbuffers.Builder, firstLampMinute:bigint) {
   builder.addFieldInt64(13, firstLampMinute, BigInt('-1'));
+}
+
+static addSun(builder:flatbuffers.Builder, sunOffset:flatbuffers.Offset) {
+  builder.addFieldOffset(14, sunOffset, 0);
 }
 
 static endClock(builder:flatbuffers.Builder):flatbuffers.Offset {

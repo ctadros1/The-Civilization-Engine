@@ -32,6 +32,8 @@ unreal/Plugins/*/Intermediate/
 commons/unreal/*/Binaries/
 commons/unreal/*/Intermediate/
 unreal/Data/
+# Private extracted game assets are local experiments, never repository content.
+unreal/Content/LocalAssets/
 unreal/Build/Windows/FileOpenOrder/
 *.sln
 *.VC.db
@@ -50,3 +52,10 @@ playwright-report/
 
 # Tools binaries
 tools/*.exe
+
+# Python tool bytecode
+tools/__pycache__/
+
+# Machine-local inventories and extraction handoffs
+/art/local-assets/*
+!/art/local-assets/README.md

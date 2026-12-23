@@ -4,6 +4,8 @@
 
 import * as flatbuffers from 'flatbuffers';
 
+import { FarmOperation } from '../../tce/wire/farm-operation.js';
+import { PersonAction } from '../../tce/wire/person-action.js';
 import { Sex } from '../../tce/wire/sex.js';
 import { Vec2 } from '../../tce/wire/vec2.js';
 
@@ -76,8 +78,38 @@ blockUntilMinute():bigint {
   return offset ? this.bb!.readInt64(this.bb_pos + offset) : BigInt('0');
 }
 
+action():PersonAction {
+  const offset = this.bb!.__offset(this.bb_pos, 24);
+  return offset ? this.bb!.readUint8(this.bb_pos + offset) : PersonAction.Idle;
+}
+
+workBuilding():bigint {
+  const offset = this.bb!.__offset(this.bb_pos, 26);
+  return offset ? this.bb!.readUint64(this.bb_pos + offset) : BigInt('0');
+}
+
+workField():bigint {
+  const offset = this.bb!.__offset(this.bb_pos, 28);
+  return offset ? this.bb!.readUint64(this.bb_pos + offset) : BigInt('0');
+}
+
+farmOperation():FarmOperation {
+  const offset = this.bb!.__offset(this.bb_pos, 30);
+  return offset ? this.bb!.readUint8(this.bb_pos + offset) : FarmOperation.Unknown;
+}
+
+workMaterial():number {
+  const offset = this.bb!.__offset(this.bb_pos, 32);
+  return offset ? this.bb!.readInt32(this.bb_pos + offset) : -1;
+}
+
+workMaterialKg():number {
+  const offset = this.bb!.__offset(this.bb_pos, 34);
+  return offset ? this.bb!.readFloat32(this.bb_pos + offset) : 0.0;
+}
+
 static startPersonBrief(builder:flatbuffers.Builder) {
-  builder.startObject(10);
+  builder.startObject(16);
 }
 
 static addId(builder:flatbuffers.Builder, id:bigint) {
@@ -118,6 +150,30 @@ static addAsleep(builder:flatbuffers.Builder, asleep:boolean) {
 
 static addBlockUntilMinute(builder:flatbuffers.Builder, blockUntilMinute:bigint) {
   builder.addFieldInt64(9, blockUntilMinute, BigInt('0'));
+}
+
+static addAction(builder:flatbuffers.Builder, action:PersonAction) {
+  builder.addFieldInt8(10, action, PersonAction.Idle);
+}
+
+static addWorkBuilding(builder:flatbuffers.Builder, workBuilding:bigint) {
+  builder.addFieldInt64(11, workBuilding, BigInt('0'));
+}
+
+static addWorkField(builder:flatbuffers.Builder, workField:bigint) {
+  builder.addFieldInt64(12, workField, BigInt('0'));
+}
+
+static addFarmOperation(builder:flatbuffers.Builder, farmOperation:FarmOperation) {
+  builder.addFieldInt8(13, farmOperation, FarmOperation.Unknown);
+}
+
+static addWorkMaterial(builder:flatbuffers.Builder, workMaterial:number) {
+  builder.addFieldInt32(14, workMaterial, -1);
+}
+
+static addWorkMaterialKg(builder:flatbuffers.Builder, workMaterialKg:number) {
+  builder.addFieldFloat32(15, workMaterialKg, 0.0);
 }
 
 static endPersonBrief(builder:flatbuffers.Builder):flatbuffers.Offset {

@@ -51,14 +51,31 @@ fn village(seed: u64) -> Sim {
     .expect("generates")
 }
 
-/// A place a log could cross: a cell of a river too big to wade, with dry land on either side
-/// of it east and west or north and south, nearest the hearth. Returns the two banks, the water
-/// cell and the river's width.
+// The collapse fixtures need an unfordable stream that a real log can span. The old
+// fixture clamped a large river's physical span down to the log's limit; instead give
+// these walkers no wading capability and retain the actual channel span.
+fn cannot_wade(sim: &mut Sim) {
+    sim.rules_mut_for_tests()
+        .expect("own rules")
+        .people
+        .nav
+        .ford_max_discharge_m3s = 0.0;
+    sim.land_mut_for_tests().crossings.changed();
+    sim.lay_decks_for_tests();
+}
+
+/// The nearest physically span-able channel too deep to wade, with dry reachable banks.
+/// Its wet raster may cover several cells even when the actual water is narrower than a cell.
 fn site(sim: &Sim) -> ([u32; 2], u32, f32) {
     let map = sim.map();
     let ford = sim.nav().params().ford_max_discharge_m3s;
     let hearth = sim.land().settlements[0].hearth_m;
-    let w = map.width;
+    let def = &sim.rules().catalog.bridges[sim
+        .rules()
+        .catalog
+        .bridge_index("core:bridge/log_beam")
+        .expect("log")];
+    let timber = sim.rules().catalog.goods[def.good].timber.expect("timber");
     let mut best: Option<(f32, [u32; 2], u32, f32)> = None;
     for reach in map
         .reaches
@@ -66,22 +83,24 @@ fn site(sim: &Sim) -> ([u32; 2], u32, f32) {
         .filter(|r| f64::from(r.discharge_m3s) > ford)
     {
         for &c in &reach.cells {
-            if map.water[c as usize] != WATER_RIVER || c % w == 0 || c % w == w - 1 || c < w {
-                continue;
-            }
-            let land = |x: u32| map.water.get(x as usize) == Some(&WATER_LAND);
-            for banks in [[c - 1, c + 1], [c - w, c + w]] {
-                if banks.iter().all(|&b| land(b)) {
-                    let (x, y) = cell_centre(sim, c);
-                    let d = (x - hearth.0).hypot(y - hearth.1);
-                    if best.is_none_or(|b| d < b.0) {
-                        best = Some((d, banks, c, reach.width_m));
-                    }
+            for crossing in civ_world::channels::crossings_at(map, c) {
+                if !crossing
+                    .banks
+                    .iter()
+                    .all(|&b| sim.nav().walkable(b as usize))
+                    || size_members(def, &timber, f64::from(crossing.span_m)).is_none()
+                {
+                    continue;
+                }
+                let (x, y) = cell_centre(sim, c);
+                let d = (x - hearth.0).hypot(y - hearth.1);
+                if best.is_none_or(|b| d < b.0) {
+                    best = Some((d, crossing.banks, c, crossing.span_m));
                 }
             }
         }
     }
-    let (_, banks, cell, width) = best.expect("a river too big to wade, with banks");
+    let (_, banks, cell, width) = best.expect("a river too big to wade with banks a log can span");
     (banks, cell, width)
 }
 
@@ -98,7 +117,7 @@ fn lay(sim: &mut Sim, loss: f32) -> (PermanentId, [u32; 2], u32) {
     let timber = sim.rules().catalog.goods[def.good]
         .timber
         .expect("timber strengths");
-    let span = width.clamp(def.span_m.0 as f32, def.span_m.1 as f32);
+    let span = width;
     let d = size_members(&def, &timber, f64::from(span)).expect("a log spans it");
     let id = sim.allocate_id_for_tests();
     let household = sim
@@ -109,11 +128,16 @@ fn lay(sim: &mut Sim, loss: f32) -> (PermanentId, [u32; 2], u32) {
         .min()
         .expect("a household");
     let now = sim.now();
+    let map = sim.map().clone();
     sim.land_mut_for_tests().crossings.list.push(Crossing {
         id,
         system: system as u16,
         banks,
-        cells: vec![cell],
+        cells: civ_world::channels::crossings_at(&map, cell)
+            .into_iter()
+            .find(|s| s.banks == banks)
+            .expect("site")
+            .cells,
         span_m: span,
         members: def.members as u8,
         diameter_cm: d as f32,
@@ -186,6 +210,7 @@ fn walker_at(sim: &mut Sim, from: (f32, f32)) -> PermanentId {
 fn an_open_crossing_is_walked_over_and_once_it_gives_way_no_route_crosses_it() {
     let mut sim = village(3);
     sim.advance_minutes(DAY).expect("lives");
+    cannot_wade(&mut sim);
     let (banks, cell, _) = site(&sim);
     // A river too big to wade: nobody stands in it, and the way round is long or none.
     assert!(!sim.nav().walkable(cell as usize));
@@ -252,6 +277,7 @@ fn an_open_crossing_is_walked_over_and_once_it_gives_way_no_route_crosses_it() {
 fn a_rotten_crossing_gives_way_under_the_one_who_steps_onto_it() {
     let mut sim = village(3);
     sim.advance_minutes(DAY).expect("lives");
+    cannot_wade(&mut sim);
     // Rot that leaves the logs able to carry themselves but not a walker as well.
     let (_, cell, width) = site(&sim);
     let system = sim
@@ -261,7 +287,7 @@ fn a_rotten_crossing_gives_way_under_the_one_who_steps_onto_it() {
         .expect("a log footbridge");
     let def = sim.rules().catalog.bridges[system].clone();
     let timber = sim.rules().catalog.goods[def.good].timber.expect("timber");
-    let span = f64::from(width.clamp(def.span_m.0 as f32, def.span_m.1 as f32));
+    let span = f64::from(width);
     let d = size_members(&def, &timber, span).expect("a log spans it");
     let (mut lo, mut hi) = (0.0f64, 1.0f64);
     for _ in 0..60 {
@@ -636,7 +662,9 @@ fn saves_and_goes_on_alike(sim: &mut Sim, minutes: i64) {
         commons_persist::SaveDir::create(dir.path(), civ_schema::SAVE_EXTENSION).expect("dir");
     let saved =
         persist::save(sim, &saves, commons_persist::SaveKind::Manual, "cross").expect("saves");
-    let mut loaded = persist::load(&saved.path, content()).expect("loads");
+    let mut fixture_content = content().clone();
+    fixture_content.people.params.nav = sim.rules().people.nav;
+    let mut loaded = persist::load(&saved.path, &fixture_content).expect("loads");
     let same = |a: &Sim, b: &Sim| {
         let (a, b) = (persist::encode_sections(a), persist::encode_sections(b));
         assert_eq!(a.len(), b.len());

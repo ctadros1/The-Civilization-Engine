@@ -5,17 +5,16 @@
 
 import { expect, test } from "@playwright/test";
 
-import { makeWorld, startHost, tempSaves } from "./host.js";
+import { makeGovernmentWorld, startHost, tempSaves } from "./host.js";
 
 const shots = process.env.TCE_SHOTS_DIR;
 const NAME = "Gathering Valley";
 
 test("a polity, its custom and a law's history in the government panel", async ({ page }) => {
   const saves = tempSaves();
-  // River valley seed 2, lived from 1 March to the end of the year, through the lean weeks
-  // before the first harvest. A world's tie-breaks come from its identity, drawn afresh each time,
-  // so each run is its own world; every run so far had a gathering decide by early September.
-  makeWorld(saves, ["--seed", "2", "--size", "768", "--days", "300", "--name", NAME]);
+  // A short natural run need not propose any laws. Establish a shortage explicitly;
+  // the kernel supplies the proposal, vote and history the observer must display.
+  makeGovernmentWorld(saves);
   const host = await startHost(saves);
   try {
     page.on("pageerror", (e) => console.log(`page error: ${e.message}`));

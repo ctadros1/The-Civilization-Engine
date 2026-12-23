@@ -1,0 +1,173 @@
+{
+  "version": 1,
+  "source": "https://polyhaven.com/a/fern_02",
+  "license": "CC0-1.0",
+  "source_provenance": {
+    "source": "https://polyhaven.com/a/fern_02",
+    "license": "CC0-1.0",
+    "license_url": "https://polyhaven.com/license",
+    "api_credit": "Powered by Poly Haven",
+    "files": [
+      {
+        "path": "fern_02_1k.blend",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/blend/1k/fern_02/fern_02_1k.blend",
+        "sha256": "1bfb6e12d805cc97035c8cbd051187ca6db650e3157fd8884afcf66a6c4e78eb",
+        "bytes": 261459
+      },
+      {
+        "path": "textures/fern_02_rough_1k.exr",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/exr/1k/fern_02/fern_02_rough_1k.exr",
+        "sha256": "6bde0113a818f78ebcce524fe417b9617a8aadf2873a1948fdbb200cc27eaf3c",
+        "bytes": 267009
+      },
+      {
+        "path": "textures/fern_02_alpha_1k.png",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/fern_02/fern_02_alpha_1k.png",
+        "sha256": "ea3c64284c7ebdeedf484d2d816eae92825ec526140c3bb83859ddc7a64001f9",
+        "bytes": 114589
+      },
+      {
+        "path": "textures/fern_02_nor_gl_1k.exr",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/exr/1k/fern_02/fern_02_nor_gl_1k.exr",
+        "sha256": "318209d70836a9b078c395a2df26bcc732dae3df248ecd5d827005da7c8ff174",
+        "bytes": 801563
+      },
+      {
+        "path": "textures/fern_02_diff_1k.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/fern_02/fern_02_diff_1k.jpg",
+        "sha256": "a828a6e7b4c01c826911e2eac4b3afc7457dab7b3b392a31c681ed88b7d50029",
+        "bytes": 315705
+      },
+      {
+        "path": "textures/fern_02_nor_gl_1k.png",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/fern_02/fern_02_nor_gl_1k.png",
+        "sha256": "438c065c60754ad410c5b4690df6547d06d9907b8d2c9c3a908cb135ffd52b97",
+        "bytes": 3192675
+      },
+      {
+        "path": "textures/fern_02_rough_1k.png",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/fern_02/fern_02_rough_1k.png",
+        "sha256": "1485a265bcd40e5d9362c0ed56f9024df3ab5241dc9f83c8011165d2223c5d20",
+        "bytes": 374345
+      }
+    ]
+  },
+  "materials": [
+    {
+      "name": "UnderstoryMaterial",
+      "family": "fern",
+      "foliage": true,
+      "seasonal": true,
+      "upward_normal": 0.15,
+      "soil_response": true
+    }
+  ],
+  "meshes": [
+    {
+      "name": "FernA",
+      "file": "FernA.fbx",
+      "source_objects": [
+        "fern_02_a"
+      ],
+      "triangles": 784,
+      "dimensions_m": [
+        0.5519406199455261,
+        0.6134210824966431,
+        0.28680354356765747
+      ],
+      "materials": [
+        "UnderstoryMaterial"
+      ],
+      "root_fixed_m": 0.02,
+      "sha256": "19371c6c1e664f30d59d47f26b79283a5caa5ae1c12365ff2f73b49e6bdd402f"
+    },
+    {
+      "name": "FernB",
+      "file": "FernB.fbx",
+      "source_objects": [
+        "fern_02_b"
+      ],
+      "triangles": 2384,
+      "dimensions_m": [
+        0.9897474050521851,
+        0.893689751625061,
+        0.427694708108902
+      ],
+      "materials": [
+        "UnderstoryMaterial"
+      ],
+      "root_fixed_m": 0.02,
+      "sha256": "0b5e5e3f763c3ce425565d2e3b0a2bcb970192dfa742d2829d5a17a2ed312ebe"
+    },
+    {
+      "name": "FernC",
+      "file": "FernC.fbx",
+      "source_objects": [
+        "fern_02_c"
+      ],
+      "triangles": 2248,
+      "dimensions_m": [
+        0.8743258118629456,
+        0.7652256488800049,
+        0.3490203619003296
+      ],
+      "materials": [
+        "UnderstoryMaterial"
+      ],
+      "root_fixed_m": 0.02,
+      "sha256": "e46b402492fdbc1387f87dfd4e89760ccda23ca044e5ff7141cd92694a271fdd"
+    },
+    {
+      "name": "FernD",
+      "file": "FernD.fbx",
+      "source_objects": [
+        "fern_02_d"
+      ],
+      "triangles": 816,
+      "dimensions_m": [
+        0.5727821588516235,
+        0.5932782888412476,
+        0.2130875587463379
+      ],
+      "materials": [
+        "UnderstoryMaterial"
+      ],
+      "root_fixed_m": 0.02,
+      "sha256": "71580148bcb9e7ef2617e74c0d950ab82da10d249cacc61278c5d033c7af1d3a"
+    }
+  ],
+  "textures": [
+    {
+      "file": "textures/fern_02_diff_1k.png",
+      "family": "fern",
+      "kind": "diff",
+      "source_file": "fern_02_diff_1k.jpg",
+      "source_sha256": "a828a6e7b4c01c826911e2eac4b3afc7457dab7b3b392a31c681ed88b7d50029",
+      "sha256": "22eab46a20d8a7d22906af14271d5e9d148195511e9bb5565079acaed23a6fda"
+    },
+    {
+      "file": "textures/fern_02_nor_gl_1k.png",
+      "family": "fern",
+      "kind": "nor_gl",
+      "source_file": "fern_02_nor_gl_1k.png",
+      "source_sha256": "438c065c60754ad410c5b4690df6547d06d9907b8d2c9c3a908cb135ffd52b97",
+      "sha256": "d0c48cb6da074e05086572d9b4d842f59781f881601731593b2728bf63d45920"
+    },
+    {
+      "file": "textures/fern_02_rough_1k.png",
+      "family": "fern",
+      "kind": "rough",
+      "source_file": "fern_02_rough_1k.png",
+      "source_sha256": "1485a265bcd40e5d9362c0ed56f9024df3ab5241dc9f83c8011165d2223c5d20",
+      "sha256": "0e084b9165a91c82c4611f67ad958a518166b70a1b6562ef5049977d5035fe70"
+    },
+    {
+      "file": "textures/fern_02_alpha_1k.png",
+      "family": "fern",
+      "kind": "alpha",
+      "source_file": "fern_02_alpha_1k.png",
+      "source_sha256": "ea3c64284c7ebdeedf484d2d816eae92825ec526140c3bb83859ddc7a64001f9",
+      "sha256": "7996cbba0115d8622a4df31244fc38ae6fc04052d7576cde3b6a438afb47567a"
+    }
+  ]
+}

@@ -463,26 +463,8 @@ fn a_workshop_posts_a_wage_and_pays_those_who_take_the_work() {
         .household(maker)
         .and_then(|h| h.settlement)
         .expect("settled");
-    let ask = |sim: &mut Sim| {
-        let day = sim.now().day_index();
-        let goods = sim.rules().catalog.goods.len();
-        let pop = sim.people_mut_for_tests();
-        if !pop.markets.iter().any(|m| m.settlement == settlement) {
-            pop.markets.push(Market::new(settlement, goods, day));
-        }
-        let m = pop
-            .markets
-            .iter_mut()
-            .find(|m| m.settlement == settlement)
-            .expect("a market");
-        if m.unmet[sickle] < 4.0 {
-            m.record_unmet(
-                sickle,
-                4.0 - m.unmet[sickle],
-                40.0 * (4.0 - m.unmet[sickle]),
-            );
-        }
-    };
+    // Demand must exceed the workshop's existing stock to require more labour.
+    let ask = |sim: &mut Sim| ask_for_sickles(sim, settlement, 4.0);
     // Until it posts a wage of its own.
     let posted = |sim: &Sim| {
         sim.people()
@@ -680,7 +662,7 @@ fn knappers(sim: &mut Sim) -> PermanentId {
     maker
 }
 
-/// Its settlement asks for `n` sickles nobody offers (ADR-0006 §4).
+/// Its settlement asks for `n` sickles beyond workshop stock (ADR-0006 §4).
 fn ask_for_sickles(sim: &mut Sim, settlement: PermanentId, n: f64) {
     let day = sim.now().day_index();
     let goods = sim.rules().catalog.goods.clone();
@@ -688,6 +670,14 @@ fn ask_for_sickles(sim: &mut Sim, settlement: PermanentId, n: f64) {
         .iter()
         .position(|d| d.id == "core:good/sickle")
         .expect("sickle");
+    let stock: f64 = sim
+        .people()
+        .firms
+        .iter()
+        .filter(|f| f.is_open() && f.settlement == Some(settlement))
+        .map(|f| f.stores.get(sickle).copied().unwrap_or(0.0))
+        .sum();
+    let n = n + stock;
     let pop = sim.people_mut_for_tests();
     if !pop.markets.iter().any(|m| m.settlement == settlement) {
         pop.markets.push(Market::new(settlement, goods.len(), day));

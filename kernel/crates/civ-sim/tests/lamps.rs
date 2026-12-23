@@ -130,58 +130,78 @@ fn a_household_resolved_day_burns_tallow_only_for_making_after_dark() {
         index(&sim, "core:good/fat_lamp"),
         index(&sim, "core:good/tallow"),
     );
+    // Make a feasible household craft shortage, independently of the seed's gathering trips.
+    let clay = index(&sim, "core:good/clay");
+    let wood = index(&sim, "core:good/firewood");
+    let pot = index(&sim, "core:good/pot");
     for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+        x.stores[clay] += 100.0;
+        x.stores[wood] += 100.0;
+        x.stores[pot] = 0.0;
         x.stores[lamp] = 1.0;
         x.stores[tallow] = 10.0;
     }
-    let before: Vec<(PermanentId, f64)> = sim
-        .people()
-        .households
-        .iter()
-        .map(|(_, x)| (x.id, x.stores[tallow]))
-        .collect();
-    sim.advance_minutes(1440).expect("advances");
-    let day = sim.now();
-    let catalog = &sim.rules().catalog;
-    let latitude = sim.rules().people.latitude_deg;
-    let sun = civ_agents::needs::daylight(latitude, civ_land::day_of_year(day.day_index()));
-    let by_lamp = |def: u16| {
-        catalog.activities.get(usize::from(def)).is_some_and(|a| {
-            a.daylight_only
-                && a.behavior == civ_agents::params::Behavior::Make
-                && a.max_walk_minutes == 0
-        })
-    };
-    let (mut lit_day, mut checked) = (0i64, 0usize);
-    for (id, had) in before {
-        let Some(x) = sim.people().household(id) else {
-            continue;
+    // Choices vary with the lived village. Check every day's fuel while waiting for
+    // a real craft day, rather than assuming its first resolved day contains making.
+    let mut lit_day = 0i64;
+    for _ in 0..14 {
+        let before: Vec<(PermanentId, f64)> = sim
+            .people()
+            .households
+            .iter()
+            .map(|(_, x)| (x.id, x.stores[tallow]))
+            .collect();
+        sim.advance_minutes(1440).expect("advances");
+        let day = sim.now();
+        assert!(
+            sim.people().held_detailed().is_empty(),
+            "held {:?}",
+            sim.people().held_detailed()
+        );
+        let catalog = &sim.rules().catalog;
+        let latitude = sim.rules().people.latitude_deg;
+        let sun = civ_agents::needs::daylight(latitude, civ_land::day_of_year(day.day_index()));
+        let by_lamp = |def: u16| {
+            catalog.activities.get(usize::from(def)).is_some_and(|a| {
+                a.daylight_only
+                    && a.behavior == civ_agents::params::Behavior::Make
+                    && a.max_walk_minutes == 0
+            })
         };
-        // The minutes its members' blocks put them making by lamp after sunset.
-        let mut dark = 0i64;
-        for &m in &x.members {
-            for minute in 0..1440i64 {
-                let Some(b) = sim.people().day_block(m, day.plus_minutes(minute)) else {
-                    continue;
-                };
-                if by_lamp(b.def) {
-                    if minute >= sun.1 {
-                        dark += 1;
-                    } else {
-                        lit_day += 1;
+        let mut checked = 0usize;
+        for (id, had) in before {
+            let Some(x) = sim.people().household(id) else {
+                continue;
+            };
+            // The minutes its members' blocks put them making by lamp after sunset.
+            let mut dark = 0i64;
+            for &m in &x.members {
+                for minute in 0..1440i64 {
+                    let Some(b) = sim.people().day_block(m, day.plus_minutes(minute)) else {
+                        continue;
+                    };
+                    if by_lamp(b.def) {
+                        if minute >= sun.1 {
+                            dark += 1;
+                        } else {
+                            lit_day += 1;
+                        }
                     }
                 }
             }
+            let burned = had - x.stores[tallow];
+            let expected = dark as f64 / 60.0 * 0.008;
+            assert!(
+                (burned - expected).abs() <= 0.002 + 0.1 * expected,
+                "household {id:?} burned {burned} kg for {dark} minutes after dark"
+            );
+            checked += 1;
         }
-        let burned = had - x.stores[tallow];
-        let expected = dark as f64 / 60.0 * 0.008;
-        assert!(
-            (burned - expected).abs() <= 0.002 + 0.1 * expected,
-            "household {id:?} burned {burned} kg for {dark} minutes after dark"
-        );
-        checked += 1;
+        assert!(checked > 0, "no household lived the day");
+        if lit_day > 0 {
+            break;
+        }
     }
-    assert!(checked > 0, "no household lived the day");
     assert!(
         lit_day > 0,
         "nobody made anything by daylight to tell the two apart"

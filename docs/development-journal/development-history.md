@@ -37,7 +37,7 @@ Several practical modeling boundaries were made explicit: agents are represented
 
 The kernel was packaged behind a small, versioned C interface (`civ-ffi`) so a future Unreal plugin can load it without pulling simulation code into the engine. The same kernel builds as `civ-host` for headless use. C ABI frames follow the same envelope and schema as WebSocket frames; buffers are caller-owned, ordered events are polled, and replaceable snapshots can be copied independently.
 
-This is **kernel groundwork**, not an Unreal integration. The Unreal plugin, runtime terrain, renderer, HUD, packaging and Windows-PC development remain outstanding in this source baseline.
+This was initially **kernel groundwork**. The subsequent M2 Windows implementation added the EngineBridge plugin, runtime terrain, renderer, HUD and packaged client; see the [M2 acceptance record](../../demos/m2/README.md).
 
 ## 2026-10-04 — M3a: build an economy around household production
 
@@ -3335,3 +3335,111 @@ settlements. The others receive no direct introduction. It records what people a
 lived run. The homelab workflow can run the example and retain its text record as an artifact. This
 is simulation evidence, not a new observer recording; M9 remains the newest committed video. See the
 [M10 guide](money-and-notes.md#multi-settlement-m10-example) and [demo gallery](../../demos/README.md).
+
+## 2026-11-04 - Unreal M3 continuation: living structures and terrain grounding
+
+On `codex/unreal-m3-living-structures`, the M2 standalone Unreal client is implemented and
+M3 remains in progress. The [M3 evidence record](../../demos/m3/README.md) follows the
+successive woodland, crop, ground-cover, natural-maintenance and fitted-thatch changes.
+Those are functioning renderer/kernel integrations, not completion of all visual milestones.
+M6 and later Unreal visuals remain unfinished.
+
+The terrain continuation traced artificial cut-bank cliffs to floodplain carving, separated
+from the much smaller saved earthworks. Generator 2 retreats newly incised banks using the
+existing talus constraint; old saves keep their terrain. Changed routes exposed a real search
+budget failure that stranded residents away from food. A bounded plain-A* retry repairs that
+case; the original crowded-home test passes without injected food or construction.
+
+Unreal's former cell-corner sampling displaced the kernel's cell-centred raster by half a
+cell. Shared sampling, centred mesh vertices and full-map borders now agree, verified in
+the native edit/collision/vegetation probe. A controlled larger-village scenario lived another
+year, growing from 489 residents/100 buildings to 522/115. Screenshots show actual completed
+and unfinished roofs; no manually placed city is presented as emergent construction.
+
+The final full kernel suite passes 1,405 tests (three existing ignores), commons 31 tests,
+web 213 tests and 30 browser checks (15 existing skips), with fmt, strict Clippy and content
+validation clean. All ten fresh ten-year smoke worlds pass. During validation, `4e771385`
+corrected two independent checker omissions; exact recorded-identity replays then isolated
+real council-transition and connected-trail defects. Commit `17ad52c2` fixes them without
+waiving gates. Both council replays pass ten years, and the coastal trail replay passes year
+one; historical votes still round-trip exactly.
+
+Shared river sections now close outer-bend gaps. The updated package passes lifecycle,
+terrain edit/collision/restoration and the 522-person village at two viewing distances.
+The overview measures 6.614/9.285 ms mean/p99 frame time at 1440p with concurrent tests;
+the closer view measures 8.853/11.457 ms. These are limited observations, not proof of city
+scalability. No new game-derived assets were imported. The M3 evidence record preserves
+captures, commands, known limitations and the next tasks. Photorealistic water and shores,
+natural building expansion and richer ecology remain unfinished.
+
+### November 4: channel relief and continued village life
+
+Generator 4 cuts initial channel bowls from the final hydrology's catchment flows, using
+a bounded content depth/width prior. It protects fixed outlets, subsea ground and retained
+basins, then recomputes drainage. A separate confluence correction keeps a tributary's own
+flow instead of assigning it the downstream combined catchment. The seed-7 resolved-bank
+diagnostic improves from 95.7% below mean stage to one of 724 samples; changed sample counts
+reflect corrected narrow tributaries. This is a geometric diagnostic, not hydraulic calibration.
+Old saved terrain, water, earthworks and reaches remain byte-identical.
+
+The first full sweep exposed one real cart save/resume bug and several brittle scenario
+prerequisites. Crossing scheduling now rebuilds its derived facility index when needed after
+load. Fixtures explicitly establish usable knowledge, near-harvest credit, roofed storage,
+reachable worksites and the law identities they exercise. Their assertions and production
+economic/combat/policy parameters remain unchanged. The final full kernel sweep passes 1,423
+tests with three existing ignores; ten worlds pass ten years. Strict checks, commons 31,
+web 213, content, DLL/header and final package checks pass. A separate browser-history
+fixture now supplies a test-only shortage and lets the kernel produce the proposal/vote;
+government/history passes in the final browser sweep. That sweep passed 29 checks and
+exposed one invalid paths assertion: a nonzero plan revision was mistaken for a visible
+plan count. The test now compares actual kernel plan identities and passes three independent
+repeats. The 15 existing opt-in skips remain; no failure is left unresolved.
+
+The new settlement lives another 365 days, growing from 471 residents/103 buildings to
+496/114. The later native capture visibly completes most roofs through ordinary household
+work. Final lifecycle, night, terrain edit/collision/restoration and three saved-world views
+pass. At 1440p the later overview measures 6.694/8.985 ms frame mean/p99 and 2051.5 MiB;
+concurrent validation makes this an observation rather than an isolated benchmark.
+The nearly uniform ground, sparse vegetation, repeated architecture and angular banks remain
+large visual gaps. No new game assets were imported; M3 remains incomplete.
+
+The next renderer slice expands budgeted woodland residency and includes the camera offset
+in culling. At the same elevated view, 2108 trees replace the old 104 resident instances;
+frame mean/p99 is 5.762/7.675 ms versus 5.608/7.369 ms before, without concurrent validation.
+Stable placement, habitat/clearing/terrain agreement, reduced and disabled budgets, and
+native lifecycle pass. Unchanged building/field footprints avoid vegetation rebuilds.
+The existing CC0 fir kit is reused; pale foliage, regular spacing and abrupt habitat edges
+remain. Captures and exact native receipts are in the M3 evidence record.
+
+The woodland material follow-up restores the source fir shader's zero specular setting
+and shares the kernel snow line across four materials/eight tree slots. Winter branches
+now agree with snowy ground and roofs; summer remains evergreen. No geometry, ecology,
+resource or save state was added. Final native summer/winter bindings, terrain edit/restore,
+wide village and lifecycle checks pass. Winter (6777 trees) measures frame mean/p99
+10.371/12.326 ms; the same 496-person village (2108 trees) measures 5.795/7.521 ms at 1440p.
+The source correction only slightly reduces pale foliage. Lighting contrast, dry uniform
+ground and sparse understory remain major gaps. Existing CC0 assets only; M3 is incomplete.
+
+An opt-in atmospheric-lighting comparison now builds and runs alongside the default rig.
+Physical daylight exposed a cached-lighting range warning, resolved by setting the cache
+range to cover the camera; it was not suppressed. Revised night exposure improves readability.
+Final candidate day/night/winter and default village/lifecycle checks pass functionally,
+but accelerated-time adaptation and daytime canopy quality remain unaccepted. The default
+is retained. Native captures, limitations and the next validation task are in the M3 checkpoint.
+
+The next slice connects the existing regional soil water, daily precipitation and temperature
+to shared terrain shading, with separate bounded responses for porous and mineral surfaces
+and snow applied last. An identical paused lived world shows modest darkening; native values
+match all terrain tiles. Frame mean/p99 is 6.317/8.621 ms versus 6.266/8.143 before at 1440p.
+Winter, terrain/collision/restore, the frozen 496-person village and lifecycle pass. The
+six-design construction fixture initially failed because its grid extended past the new map
+edge; fitting its actual roof bounds inside the map restores strict save/load and exact
+damage/repair checks. No production placement or save checks changed. Rust formatting and
+all-target workspace Clippy pass; unchanged simulation/web sources retain their prior gates.
+
+A 110-second 10× recording advances 1760 simulated minutes, crossing dusk, night and sunrise
+with real agent activities. It exposes overly bright low-sun fir canopies, so atmospheric
+lighting stays opt-in. Capture rate/duration are configurable, missing FFmpeg is reported
+before launch, and logs survive encoder failure. No new assets or simulation state were added.
+The README/gallery now show the ground comparison; the M3 record keeps the raw receipts,
+the rejected lighting behavior and the next work. M3 and later visual milestones remain open.

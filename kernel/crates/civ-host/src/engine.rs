@@ -495,20 +495,27 @@ impl Engine {
             } => self.set_resolution(by_focus, focus, &pins, follow),
             Request::GetRaster(query) => match &self.world {
                 None => no_world(),
-                Some(w) => match frames::raster_response(
-                    w.sim.map(),
-                    &w.sim.land().ground,
-                    w.sim.stats(),
-                    &w.sim.land().flood_depths,
-                    &query,
-                ) {
+                Some(w) => match frames::environment_raster_response(&w.sim, &query) {
                     Ok(payload) => Reply::Response(payload),
                     Err(e) => Reply::Error(wire::ErrorCode::BadRequest, e.to_string()),
                 },
             },
+            Request::GetWildStocks {
+                centre,
+                radius_m,
+                resource_ids,
+            } => match &self.world {
+                None => no_world(),
+                Some(w) => {
+                    match frames::wild_stocks_response(&w.sim, centre, radius_m, &resource_ids) {
+                        Ok(payload) => Reply::Response(payload),
+                        Err(e) => Reply::Error(wire::ErrorCode::BadRequest, e.to_string()),
+                    }
+                }
+            },
             Request::GetHydrography { tolerance_m } => match &self.world {
                 None => no_world(),
-                Some(w) => Reply::Response(frames::hydrography_response(w.sim.map(), tolerance_m)),
+                Some(w) => Reply::Response(frames::hydrography_response(&w.sim, tolerance_m)),
             },
             Request::GetTrips { ids } => match &self.world {
                 None => no_world(),

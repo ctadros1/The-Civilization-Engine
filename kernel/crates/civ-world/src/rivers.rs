@@ -86,14 +86,9 @@ pub(crate) fn extract(input: &RiverInput, water: &mut [u8]) -> Vec<RiverReach> {
             cells.push(r as u32);
             cur = r;
         };
-        // Discharge where the reach leaves land (the last channel cell).
-        let last_land = cells
-            .iter()
-            .rev()
-            .map(|&c| c as usize)
-            .find(|&c| channel[c])
-            .unwrap_or(start);
-        let area = input.area[last_land];
+        // `cur` is the last cell owned by this reach. The appended junction/lake
+        // endpoint connects geometry but may already include other tributaries' flow.
+        let area = input.area[cur];
         let discharge = area * input.runoff / SECONDS_PER_YEAR;
         reaches.push(RiverReach {
             id: id as u32,
@@ -220,7 +215,7 @@ mod tests {
         //   2 -> 3 -> 4
         let receivers_index: Vec<u32> = vec![1, 4, 3, 4, 5, 5];
         let receivers: Vec<u8> = vec![0, 0, 0, 0, 0, RECEIVER_OUTLET];
-        let area = vec![1.0, 2.0, 1.0, 2.0, 5.0, 6.0];
+        let area = vec![1.0, 2.0, 100.0, 101.0, 104.0, 105.0];
         let mut water = vec![0u8; 6];
         let input = RiverInput {
             w: 6,
@@ -244,6 +239,22 @@ mod tests {
                 .iter()
                 .all(|r| r.order == 1 && r.downstream == Some(main.id))
         );
+        // The junction endpoint joins geometry, but its combined catchment must not
+        // inflate either tributary's flow and width to those of the trunk.
+        let small = reaches
+            .iter()
+            .find(|r| r.cells[0] == 0)
+            .expect("small tributary");
+        let large = reaches
+            .iter()
+            .find(|r| r.cells[0] == 2)
+            .expect("large tributary");
+        for (reach, expected_area) in [(small, 2.0), (large, 101.0), (main, 105.0)] {
+            let expected_q = expected_area / SECONDS_PER_YEAR;
+            assert!((reach.discharge_m3s as f64 - expected_q).abs() < expected_q * 1e-6);
+            assert!((reach.width_m as f64 - 4.0 * expected_q.sqrt()).abs() < 1e-8);
+        }
+        assert!(small.width_m < large.width_m * 0.2);
         assert!(water.iter().all(|&w| w == WATER_RIVER));
     }
 }

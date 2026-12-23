@@ -3,6 +3,7 @@
 // names a trail under the pointer.
 
 import { expect, test } from "@playwright/test";
+import { HostClient } from "../src/net/client.js";
 
 import { makeWorld, startHost, tempSaves } from "./host.js";
 
@@ -12,6 +13,12 @@ test("a village shows the trails its people wore", async ({ page }) => {
   const saves = tempSaves();
   makeWorld(saves, ["--seed", "3", "--size", "512", "--days", "40", "--name", "Trodden Valley"]);
   const host = await startHost(saves);
+  const inspector = new HostClient(new URL("ws", host.url).href.replace("http:", "ws:"), {
+    status: () => {},
+    welcome: () => {},
+    snapshot: () => {},
+    events: () => {},
+  });
   try {
     page.on("pageerror", (e) => console.log(`page error: ${e.message}`));
     await page.goto(host.url);
@@ -59,15 +66,18 @@ test("a village shows the trails its people wore", async ({ page }) => {
     // Nobody has made a boat or a cart yet, so there is none to draw (M8b slice CP).
     expect(await page.evaluate(() => window.__TCE__.state().vehiclesRev)).toBe(0);
     expect((await page.evaluate(() => window.__TCE__.map())).vehicles).toEqual([]);
-    // The map draws a plan exactly when one is put forward or in force (M8c slice CT): none until
-    // a polity lays one, and each one laid once it does.
+    // A rejected/ended plan leaves a nonzero revision with nothing visible. Compare
+    // actual kernel plan identities, not a revision hash interpreted as a count.
+    if (!(await page.evaluate(() => window.__TCE__.state().clock?.paused))) {
+      await page.getByRole("button", { name: "Pause", exact: true }).click();
+      await expect.poll(() => page.evaluate(() => window.__TCE__.state().clock?.paused)).toBe(true);
+    }
+    inspector.start();
+    await expect.poll(() => inspector.connected).toBe(true);
+    const plans = await inspector.plans();
     await expect
-      .poll(async () => {
-        const rev = await page.evaluate(() => window.__TCE__.state().plansRev);
-        const drawn = (await page.evaluate(() => window.__TCE__.map())).plans.length;
-        return rev === 0 ? drawn === 0 : drawn > 0;
-      })
-      .toBe(true);
+      .poll(() => page.evaluate(() => window.__TCE__.map().plans.map((p) => p.law)))
+      .toEqual(plans.plans.map((p) => p.law));
     // The land map (M8c slice CX) is drawn only while asked for, and then shows every plot laid.
     expect((await page.evaluate(() => window.__TCE__.map())).land.plots).toBe(0);
     await page.locator("#show-land").check();
@@ -82,6 +92,7 @@ test("a village shows the trails its people wore", async ({ page }) => {
     await expect.poll(async () => (await page.evaluate(() => window.__TCE__.map())).land.plots).toBe(0);
     if (shots) await page.screenshot({ path: `${shots}/trails.png` });
   } finally {
+    inspector.stop();
     await host.stop();
   }
 });

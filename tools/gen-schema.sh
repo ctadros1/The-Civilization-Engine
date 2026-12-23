@@ -36,11 +36,25 @@ generate() {
   python3 - "$rust_dir" "$ts_dir" "$cpp_dir" <<'PY'
 from pathlib import Path
 import sys
+import time
 for root in sys.argv[1:]:
     for path in Path(root).rglob('*'):
         if path.is_file():
-            raw = path.read_bytes().replace(b'\r\n', b'\n')
-            path.write_bytes(b'\n'.join(line.rstrip(b' \t') for line in raw.split(b'\n')))
+            original = path.read_bytes()
+            raw = original.replace(b'\r\n', b'\n')
+            normalized = b'\n'.join(line.rstrip(b' \t') for line in raw.split(b'\n'))
+            if normalized != original:
+                # Replace instead of truncating a file just produced by flatc (Windows sync folders).
+                temporary = path.with_name(path.name + '.normalized')
+                temporary.write_bytes(normalized)
+                for attempt in range(20):
+                    try:
+                        temporary.replace(path)
+                        break
+                    except PermissionError:
+                        if attempt == 19:
+                            raise
+                        time.sleep(0.1)
 PY
 }
 

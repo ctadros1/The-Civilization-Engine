@@ -99,11 +99,35 @@ fn reloaded(sim: &mut Sim) -> Sim {
     loaded
 }
 
-/// A lived village of seed 3, a high water raised on the reach beside it once its homes stand,
+/// A lived village of seed 3, a high water raised beside it once its homes have storage,
 /// lived through until it has gone down.
 fn flooded_village() -> (Sim, PermanentId, usize) {
     let mut sim = village(3);
-    sim.advance_minutes(40 * DAY).expect("advances");
+    // Flood losses here concern goods kept under completed roofs. A standing
+    // construction site has no storage room yet, regardless of its age.
+    let roofed = |sim: &Sim| {
+        households(sim).iter().all(|&h| {
+            sim.land()
+                .buildings
+                .iter()
+                .filter(|b| b.household == h)
+                .any(|b| {
+                    civ_agents::population::room_of(b, &sim.rules().catalog)
+                        [civ_grammar::storage::FLOOR]
+                        > 0.0
+                })
+        })
+    };
+    for _ in 0..180 {
+        if roofed(&sim) {
+            break;
+        }
+        sim.advance_minutes(DAY).expect("advances");
+    }
+    assert!(
+        roofed(&sim),
+        "the village has roofed storage before the flood"
+    );
     let all = households(&sim);
     let settlement = sim
         .people()
@@ -118,12 +142,15 @@ fn flooded_village() -> (Sim, PermanentId, usize) {
         .expect("the settlement")
         .hearth_m;
     let reach = reach_near(&sim, hearth);
-    // A hundred and fifty cubic metres a second over what the reach holds within its banks:
+    // Fifty cubic metres a second over what the reach holds within its banks:
     // water deep enough at some homes that a bank is worth its work only if it comes often.
+    // A three-day pulse causes a modest loss; six days at the later, roofed stage
+    // can already repay a bank in a single event. Repeated modest losses below
+    // exercise the memory/payback threshold as well as actual construction.
     let bankfull = sim.land().floodplain.reaches[reach].bankfull_discharge_m3s as f32;
     let natural = sim.land().reach_discharges[reach].max(bankfull);
-    sim.raise_river(reach, natural + 150.0, 6).expect("raise");
-    sim.advance_minutes(7 * DAY).expect("advances");
+    sim.raise_river(reach, natural + 50.0, 3).expect("raise");
+    sim.advance_minutes(4 * DAY).expect("advances");
     (sim, settlement, reach)
 }
 
@@ -316,7 +343,69 @@ fn a_flood_bank_the_gathering_asks_for_is_laid_out_from_what_floods_cost_and_bui
         .with_ctx_for_tests(|pop, ctx| pop.levee_facts_for_tests(ctx, owing))
         .expect("a bank to work on");
     assert_eq!(facts.bank, bank);
-    assert!(facts.duty > 0.0 && !facts.full, "{facts:?}");
+    assert!(facts.duty > 0.0, "{facts:?}");
+    // Ordinary choices may already have filled the front, including with `owing`.
+    // Check capacity against actual reservations, then exercise its boundaries without
+    // advancing time or changing the village's work, resources or subsequent activities.
+    let room = (site.length_m() / sim.rules().people.levees.front_m)
+        .floor()
+        .max(1.0) as usize;
+    let assignments: Vec<_> = sim
+        .people()
+        .people
+        .iter()
+        .map(|(h, p)| (h, p.act.target))
+        .collect();
+    let reserved = assignments
+        .iter()
+        .filter(|(_, target)| *target == civ_agents::person::Target::Bank(bank))
+        .count();
+    assert!(reserved <= room, "{reserved} workers for {room} places");
+    assert_eq!(facts.full, reserved == room);
+    let crew: Vec<_> = sim
+        .people()
+        .people
+        .iter()
+        .filter(|(_, p)| p.age_years(sim.now()) >= 18.0)
+        .take(room)
+        .map(|(h, _)| h)
+        .collect();
+    assert_eq!(crew.len(), room, "enough adults to test a full front");
+    for (_, p) in sim.people_mut_for_tests().people.iter_mut() {
+        if p.act.target == civ_agents::person::Target::Bank(bank) {
+            p.act.target = civ_agents::person::Target::None;
+        }
+    }
+    let full = |sim: &mut Sim| {
+        sim.with_ctx_for_tests(|pop, ctx| pop.levee_facts_for_tests(ctx, owing))
+            .expect("the same bank")
+            .full
+    };
+    assert!(!full(&mut sim), "an empty front has room");
+    for (i, &h) in crew.iter().enumerate() {
+        sim.people_mut_for_tests()
+            .people
+            .get_mut(h)
+            .expect("adult")
+            .act
+            .target = civ_agents::person::Target::Bank(bank);
+        assert_eq!(full(&mut sim), i + 1 == room, "{} reservations", i + 1);
+    }
+    sim.people_mut_for_tests()
+        .people
+        .get_mut(crew[0])
+        .expect("adult")
+        .act
+        .target = civ_agents::person::Target::None;
+    assert!(!full(&mut sim), "a released place can be used again");
+    for (h, target) in assignments {
+        sim.people_mut_for_tests()
+            .people
+            .get_mut(h)
+            .expect("person")
+            .act
+            .target = target;
+    }
     let given = sim
         .with_ctx_for_tests(|pop, ctx| pop.levee_facts_for_tests(ctx, worker))
         .expect("a bank to work on");

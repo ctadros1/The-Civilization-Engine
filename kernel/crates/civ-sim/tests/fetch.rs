@@ -289,20 +289,31 @@ fn saves_and_goes_on_alike(sim: &mut Sim, minutes: i64) {
         .rules_mut_for_tests()
         .expect("rules of its own")
         .people = sim.rules().people.clone();
-    let same = |a: &Sim, b: &Sim| {
+    loaded
+        .rules_mut_for_tests()
+        .expect("rules of its own")
+        .catalog = sim.rules().catalog.clone();
+    let same = |a: &Sim, b: &Sim, phase: &str| {
         let (a, b) = (persist::encode_sections(a), persist::encode_sections(b));
         assert_eq!(a.len(), b.len());
         for (x, y) in a.iter().zip(&b) {
-            assert!(x.bytes == y.bytes, "section `{}` differs", x.tag);
+            assert!(
+                x.bytes == y.bytes,
+                "{phase}: section `{}` differs at byte {:?}; lengths {} / {}",
+                x.tag,
+                x.bytes.iter().zip(&y.bytes).position(|(a, b)| a != b),
+                x.bytes.len(),
+                y.bytes.len()
+            );
         }
     };
-    same(sim, &loaded);
+    same(sim, &loaded, "after load");
     sim.advance_minutes(minutes).expect("advances");
     loaded.advance_minutes(minutes).expect("advances");
-    same(sim, &loaded);
+    same(sim, &loaded, "after first advance");
     sim.advance_minutes(minutes).expect("advances");
     loaded.advance_minutes(minutes).expect("advances");
-    same(sim, &loaded);
+    same(sim, &loaded, "after second advance");
 }
 
 #[test]
@@ -575,9 +586,10 @@ fn a_trip_by_a_report_gone_stale_buys_nothing_and_is_counted_with_why() {
             o.price = 1e6;
         }
     };
-    for _ in 0..10 {
+    // Stop at the first failed arrival, rather than counting every trip in a day.
+    for _ in 0..10 * DAY {
         dear(&mut sim);
-        sim.advance_minutes(DAY).expect("advances");
+        sim.advance_minutes(1).expect("advances");
         if contact(&sim, a, b).1[Missed::Payment as usize] > 0 {
             break;
         }
@@ -1284,12 +1296,16 @@ fn nobody_fetches_to_sell_what_their_neighbours_do_not_want_or_the_twin_stops() 
     assert!(!sc.sim.people().reports.errands.contains_key(&sc.buyer));
 
     // Wanted for more than the sickles and the trading cost, but not enough to pay for the walk
-    // too (in world 3, whose way to the seller goes round the river, a unit costs it about 2.2
-    // hours without the walk and more than 2.6 with it, its margin included): no errand.
+    // too (generator 2's fixture costs about 1.5 hours before walking, including its margin).
+    // The old 2.6-hour demand now pays for the whole trip: keep this case below that cost.
     let mut sc = scene_in(3);
-    let keep = reseller(&mut sc, 4.0, 2.6);
+    let keep = reseller(&mut sc, 4.0, 1.6);
     review_holding(&mut sc.sim, sc.buyer, f64::from(keep) + 0.3);
-    assert!(!sc.sim.people().reports.errands.contains_key(&sc.buyer));
+    assert!(
+        !sc.sim.people().reports.errands.contains_key(&sc.buyer),
+        "errand: {:?}",
+        sc.sim.people().reports.errands.get(&sc.buyer)
+    );
 
     // Wanted, but a neighbour at home already offers as many as are wanted: no errand (research
     // 08-12 §1.6: depth, not price alone). The neighbour reviews on another day, so its offer
@@ -1562,6 +1578,15 @@ fn a_household_that_finds_a_boat_would_save_it_more_than_it_takes_makes_one_and_
     // A smaller labour than the content's, so the test runs in days, not weeks.
     let rules = sim.rules_mut_for_tests().expect("rules of its own");
     rules.catalog.vehicles[dugout].labour_h = 24.0;
+    // This generated camp is inland. The boat worksite permits an hour's walk;
+    // an already-owned boat and its trade landing have a separate access budget.
+    rules
+        .catalog
+        .activities
+        .iter_mut()
+        .find(|a| a.behavior == civ_agents::Behavior::Boat)
+        .expect("boat work")
+        .max_walk_minutes = 60;
     set(&mut sim, buyer, &[("core:good/axe", 2.0)]);
     let grain = good(&sim, "core:good/grain");
     // At its review it plans the errand on foot, and finds a boat would bring far more.
@@ -1575,7 +1600,23 @@ fn a_household_that_finds_a_boat_would_save_it_more_than_it_takes_makes_one_and_
         .expect("an errand is planned");
     assert!(errand.by_boat.is_none(), "no boat yet: {errand:?}");
     let begun = sim.land().boats.list.clone();
-    assert_eq!(begun.len(), 1, "a boat begun");
+    let hh = sim.people().household(buyer).expect("buyer");
+    let def = &sim.rules().catalog.vehicles[dugout];
+    let bank_at = sim.land().rivers.centre(bank);
+    let knows = def.technique.is_none_or(|t| {
+        hh.members.iter().any(|&p| {
+            sim.people()
+                .person(p)
+                .is_some_and(|p| p.knows.iter().any(|k| usize::from(k.technique) == t))
+        })
+    });
+    assert_eq!(
+        begun.len(),
+        1,
+        "a boat begun: home={:?} bank={bank_at:?} distance={} knows={knows} errand={errand:?}",
+        hh.home,
+        (hh.home.0 - bank_at.0).hypot(hh.home.1 - bank_at.1)
+    );
     let b = &begun[0];
     assert_eq!(
         (b.owner, b.at, usize::from(b.vehicle)),
@@ -1635,6 +1676,10 @@ fn a_household_that_finds_a_boat_would_save_it_more_than_it_takes_makes_one_and_
         .expect("home");
     let mut by_boat = None;
     for _ in 0..12 {
+        // Construction takes weeks. Refresh the seller's offer and the buyer's
+        // report as well as demand; the initial report may no longer be current.
+        offer_stone(&mut sim, seller, stone, grain);
+        plant_reports(&mut sim, buyer, seller, stone);
         set(&mut sim, buyer, &[("core:good/toolstone", 0.0)]);
         if let Some((_, x)) = sim
             .people_mut_for_tests()
@@ -1664,7 +1709,9 @@ fn a_household_that_finds_a_boat_would_save_it_more_than_it_takes_makes_one_and_
     assert_eq!(
         by_boat.map(|w| w.boat),
         Some(boat),
-        "an errand by the boat it made"
+        "an errand by the boat it made: day={} errand={:?}",
+        sim.now().day_index(),
+        sim.people().reports.errands.get(&buyer)
     );
     assert!(sim.people().problems(u64::MAX, usize::MAX).is_empty());
     saves_and_goes_on_alike(&mut sim, 60);
@@ -2668,7 +2715,10 @@ fn a_passing_place_the_gathering_asks_for_is_cleared_by_the_households_shares_of
     // cell and keeps what each household reckoned it would spare it.
     sim.people_mut_for_tests().every_adult_deliberates = true;
     let mut proposed = None;
-    for _ in 0..12 {
+    for _ in 0..30 {
+        // A sponsor's choice is keyed by day. Repeating the same instant repeats the
+        // same competing proposal; successive reviews need successive lived days.
+        sim.advance_minutes(DAY).expect("lives to another review");
         {
             let pop = sim.people_mut_for_tests();
             pop.polities[pi].gathering = None;

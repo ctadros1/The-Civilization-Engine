@@ -1,0 +1,37 @@
+{
+  "source": "https://polyhaven.com/a/thatch_roof_angled",
+  "license": "CC0-1.0",
+  "license_url": "https://polyhaven.com/license",
+  "authors": {
+    "Dimitrios Savva": "Photography",
+    "Rob Tuytel": "Processing"
+  },
+  "api_credit": "Powered by Poly Haven",
+  "tile_metres": 0.54,
+  "maps": [
+    {
+      "kind": "Color",
+      "file": "thatch_roof_angled_diff_2k.png",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/thatch_roof_angled/thatch_roof_angled_diff_2k.png",
+      "source_sha256": "32a320cdbdcf530f40f371b81183beda489dbfdfc8ec7daec196e86426970812",
+      "sha256": "3dab31a599f6e0893c958c3463061ad83228bb38287e85b7a1a874ebd7fc8cdd",
+      "conversion": "Pillow 8-bit RGB or grayscale; 16-bit grayscale divided by 257"
+    },
+    {
+      "kind": "Normal",
+      "file": "thatch_roof_angled_nor_gl_2k.png",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/thatch_roof_angled/thatch_roof_angled_nor_gl_2k.png",
+      "source_sha256": "62128242ad200e3aa5aa30d1249d107bee3548e028bee037718dc0aa2e949cc7",
+      "sha256": "b16d8f255d963b2a5e90c65ac9c5980aa4aa6b0a100ad9e31918b61859de251a",
+      "conversion": "Pillow 8-bit RGB or grayscale; 16-bit grayscale divided by 257"
+    },
+    {
+      "kind": "Roughness",
+      "file": "thatch_roof_angled_rough_2k.png",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/thatch_roof_angled/thatch_roof_angled_rough_2k.png",
+      "source_sha256": "81c9ace60bdeaeb88c1edd08823831958c035763f3ce46eda6b71dc6c8383e65",
+      "sha256": "2f371900d724204733e125fe0740f9c12f97cf342cad332f591d5df86a9c14c5",
+      "conversion": "Pillow 8-bit RGB or grayscale; 16-bit grayscale divided by 257"
+    }
+  ]
+}

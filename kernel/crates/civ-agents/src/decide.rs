@@ -513,6 +513,8 @@ pub struct BuildOption {
     pub building: Option<PermanentId>,
     /// Where to work, metres.
     pub at: (f32, f32),
+    /// Whether the site coincides with the household's home, independent of travel time.
+    pub at_home: bool,
     /// One-way walk, minutes.
     pub walk_min: f64,
     /// Hours of a capable adult's work the materials at home allow on the stage under way.
@@ -761,6 +763,21 @@ pub struct Candidate {
     pub steps: Vec<Step>,
 }
 
+impl Candidate {
+    /// Household work blocks use the last destination before work starts.
+    pub(crate) fn work_place(&self, home: (f32, f32)) -> (f32, f32) {
+        let mut at = home;
+        for step in &self.steps {
+            match *step {
+                Step::Walk { to } => at = to,
+                Step::Work { .. } | Step::Wait { .. } => break,
+                _ => {}
+            }
+        }
+        at
+    }
+}
+
 /// Inputs that are not facts about the person: sleep length, meal length, carry limits.
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {
@@ -810,7 +827,7 @@ fn lit_at_home(def: &ActivityDef, f: &Facts) -> bool {
         && f.lamp_min >= f64::from(def.min_minutes).max(1.0)
 }
 
-fn work_light(
+pub(crate) fn work_light(
     defs: &[ActivityDef],
     f: &Facts,
     limits: &Limits,
@@ -828,6 +845,41 @@ fn work_light(
         }
         _ => f.daylight_left_min,
     }
+}
+
+/// Minutes available at a gathering place after the round trip and the return margin.
+fn gathering_minutes(def: &ActivityDef, light: f64, walk: f64) -> f64 {
+    if def.daylight_only {
+        light - 2.0 * walk - 20.0
+    } else {
+        f64::from(def.max_minutes)
+    }
+}
+
+/// Material-limited work time, if it permits a minimum session or finishes the stage.
+pub(crate) fn build_session_minutes(
+    def: &ActivityDef,
+    capacity: f64,
+    workable_h: f64,
+    left_h: f64,
+) -> Option<f64> {
+    let pace = (capacity * def.rate).max(0.05);
+    let workable = workable_h * 60.0 / pace;
+    let left = left_h * 60.0 / pace;
+    (workable > 0.0 && workable >= f64::from(def.min_minutes).min(left)).then_some(workable)
+}
+
+/// A shorter search radius when the preferred wild gathering trip cannot fit before dusk.
+pub(crate) fn shorter_gather_walk(
+    def: &ActivityDef,
+    light: f64,
+    preferred_walk: f64,
+) -> Option<f64> {
+    if !def.daylight_only || def.digs.is_some() {
+        return None;
+    }
+    let limit = (gathering_minutes(def, light, 0.0) - f64::from(def.min_minutes)) / 2.0;
+    (limit >= 0.0 && preferred_walk > limit).then_some(limit)
 }
 
 /// Work at a site the household is making something at, a crossing or a well, as weighed.
@@ -1298,11 +1350,7 @@ pub fn candidates(
                 };
                 let walk = patch.walk_min;
                 // How long daylight allows, after the walk there and back.
-                let room = if def.daylight_only {
-                    light - 2.0 * walk - 20.0
-                } else {
-                    f64::from(def.max_minutes)
-                };
+                let room = gathering_minutes(def, light, walk);
                 if room < f64::from(def.min_minutes) {
                     excluded.push((id, Reason::NotInDark));
                     continue;
@@ -1517,13 +1565,12 @@ pub fn candidates(
                 }
                 // As long as daylight and the materials at hand allow, within the authored range;
                 // a shorter session only to finish the stage.
-                let pace = (f.capacity * def.rate).max(0.05);
-                let workable = option.workable_h * 60.0 / pace;
-                let left = option.left_h * 60.0 / pace;
-                if workable <= 0.0 || workable < f64::from(def.min_minutes).min(left) {
+                let Some(workable) =
+                    build_session_minutes(def, f.capacity, option.workable_h, option.left_h)
+                else {
                     excluded.push((id, Reason::NoMaterials));
                     continue;
-                }
+                };
                 let minutes = room
                     .min(f64::from(def.max_minutes))
                     .min(workable)
@@ -1536,7 +1583,7 @@ pub fn candidates(
                     Reason::Deadline,
                     w.w_deadline * option.urgency.clamp(0.0, 2.0),
                 );
-                if option.walk_min > 0.5 {
+                if !option.at_home {
                     term(
                         &mut terms,
                         Reason::Walking,
@@ -1551,7 +1598,7 @@ pub fn candidates(
                 let work = Step::Work {
                     minutes: minutes.round().max(1.0) as u32,
                 };
-                let steps = if option.walk_min > 0.5 {
+                let steps = if !option.at_home {
                     vec![
                         Step::Walk { to: option.at },
                         work,
@@ -2949,6 +2996,32 @@ mod tests {
         }
     }
 
+    #[test]
+    fn wild_gathering_can_use_a_shorter_round_trip_before_dusk() {
+        let mut def = activity("gather", Behavior::Gather, Vec::new(), 1.0);
+        // 90 minutes after reserving household water, less 30 at work and 20 to get home safely.
+        assert_eq!(shorter_gather_walk(&def, 90.0, 30.0), Some(20.0));
+        assert_eq!(gathering_minutes(&def, 90.0, 20.0), 30.0);
+        assert_eq!(shorter_gather_walk(&def, 90.0, 20.0), None);
+        assert_eq!(shorter_gather_walk(&def, 49.0, 5.0), None);
+        def.daylight_only = false;
+        assert_eq!(shorter_gather_walk(&def, 0.0, 30.0), None);
+    }
+
+    #[test]
+    fn building_materials_must_support_the_workers_minimum_session() {
+        let mut def = activity("build", Behavior::Build, Vec::new(), 1.0);
+        def.min_minutes = 60;
+        assert_eq!(build_session_minutes(&def, 1.0, 0.6, 10.0), None);
+        // A lower-capacity worker can use the same stock for a full hour.
+        assert_eq!(build_session_minutes(&def, 0.5, 0.6, 10.0), Some(72.0));
+        assert_eq!(build_session_minutes(&def, 1.0, 1.0, 10.0), Some(60.0));
+        assert_eq!(build_session_minutes(&def, 1.0, 0.1, 0.1), Some(6.0));
+        assert_eq!(build_session_minutes(&def, 1.0, 0.0, 0.0), None);
+        def.rate = 2.0;
+        assert_eq!(build_session_minutes(&def, 0.5, 0.6, 10.0), None);
+    }
+
     fn field() -> FieldOption {
         FieldOption {
             field: Some(PermanentId::from_raw(7).expect("id")),
@@ -2970,6 +3043,16 @@ mod tests {
         make: BestMake,
         makes_tool: &dyn Fn(usize) -> bool,
     ) -> (Vec<Candidate>, Vec<(u16, Reason)>) {
+        score_with_site(defs, free, make, makes_tool, Err(Reason::Built))
+    }
+
+    fn score_with_site(
+        defs: &[ActivityDef],
+        free: &[f64],
+        make: BestMake,
+        makes_tool: &dyn Fn(usize) -> bool,
+        site: Result<BuildOption, Reason>,
+    ) -> (Vec<Candidate>, Vec<(u16, Reason)>) {
         let shop = Workshop {
             free_tools: free,
             held_tools: free,
@@ -2989,12 +3072,45 @@ mod tests {
             &|| None,
             &|| Err(Reason::NoReport),
             &|| None,
-            Err(Reason::Built),
+            site,
             &shop,
             &|| Err(Reason::NoProblem),
             &|| Err(Reason::WouldNotTake),
             &Vec::new,
         )
+    }
+
+    #[test]
+    fn even_a_short_walk_takes_the_builder_to_the_site_and_back() {
+        let defs = [activity("build", Behavior::Build, Vec::new(), 1.0)];
+        let home = facts().home;
+        let site = (home.0 + 10.0, home.1);
+        let plan = |at, walk_min| {
+            let option = BuildOption {
+                building: None,
+                at,
+                at_home: at == home,
+                walk_min,
+                workable_h: 10.0,
+                left_h: 10.0,
+                urgency: 1.0,
+            };
+            score_with_site(&defs, &[], &|_, _| unreachable!(), &|_| false, Ok(option))
+                .0
+                .remove(0)
+        };
+        for minutes in [0.0, 0.25, 0.5, 1.0] {
+            let trip = plan(site, minutes);
+            assert_eq!(trip.work_place(home), site);
+            assert!(matches!(
+                trip.steps.as_slice(),
+                [Step::Walk { to }, Step::Work { .. }, Step::Walk { to: back }]
+                    if *to == site && *back == home
+            ));
+        }
+        let local = plan(home, 0.0);
+        assert_eq!(local.work_place(home), home);
+        assert!(matches!(local.steps.as_slice(), [Step::Work { .. }]));
     }
 
     #[test]

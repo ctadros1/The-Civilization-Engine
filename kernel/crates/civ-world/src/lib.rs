@@ -29,6 +29,8 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
+mod channel_beds;
+pub mod channels;
 mod flood;
 mod floodplain;
 pub mod grid;
@@ -50,7 +52,7 @@ pub use validate::validate;
 
 /// Version of the generation algorithm. A world records it; bump it whenever a seed would produce
 /// a different world.
-pub const GENERATOR_VERSION: u32 = 1;
+pub const GENERATOR_VERSION: u32 = 4;
 /// Number of times the coarse context is refined; the coarse cell is `2^REFINEMENT_LEVELS` times
 /// the simulation cell.
 pub const REFINEMENT_LEVELS: u32 = 3;
@@ -274,7 +276,7 @@ impl WorldMap {
         self.drainage_area_m2 = area.iter().map(|&a| a as f32).collect();
     }
 
-    /// Cell centres along a reach, in metres, simplified to within `tolerance_m`.
+    /// Cell centres along a reach, in metres. Zero tolerance retains every cross-section.
     pub fn reach_polyline(&self, reach: &RiverReach, tolerance_m: f32) -> Vec<(f32, f32)> {
         let w = self.width as usize;
         let c = self.cell_size_m;
@@ -286,7 +288,11 @@ impl WorldMap {
                 (((i % w) as f32 + 0.5) * c, ((i / w) as f32 + 0.5) * c)
             })
             .collect();
-        rivers::simplify(&points, tolerance_m)
+        if tolerance_m <= 0.0 {
+            points
+        } else {
+            rivers::simplify(&points, tolerance_m)
+        }
     }
 
     /// Summary figures.
@@ -552,26 +558,42 @@ pub fn generate(
         })
         .collect();
     let bed = std::mem::take(&mut land.z);
-    let hydro = hydro::finalize(
-        bed,
-        &hydro::HydroInput {
-            w: land.w,
-            h: land.h,
-            cell: land.cell,
-            sea_level: p.sea_level_m,
-            runoff: p.runoff_m_per_yr(),
-            precipitation: p.precipitation_mm_per_yr / 1000.0,
-            lake_evaporation: p.lake_evaporation_mm_per_yr / 1000.0,
-            min_lake_depth: p.min_lake_depth_m,
-            min_lake_area: p.min_lake_area_m2,
-            inflow: &land.inflow,
-            jitter: routing::Jitter {
-                seed: civ_core::rng::key(&[land.routing_seed, u64::MAX]),
-                amount: land.jitter,
+    let finalize = |bed, land: &lem::Landscape| {
+        hydro::finalize(
+            bed,
+            &hydro::HydroInput {
+                w: land.w,
+                h: land.h,
+                cell: land.cell,
+                sea_level: p.sea_level_m,
+                runoff: p.runoff_m_per_yr(),
+                precipitation: p.precipitation_mm_per_yr / 1000.0,
+                lake_evaporation: p.lake_evaporation_mm_per_yr / 1000.0,
+                min_lake_depth: p.min_lake_depth_m,
+                min_lake_area: p.min_lake_area_m2,
+                inflow: &land.inflow,
+                jitter: routing::Jitter {
+                    seed: civ_core::rng::key(&[land.routing_seed, u64::MAX]),
+                    amount: land.jitter,
+                },
+                edge_outlets: &land.base,
             },
-            edge_outlets: &land.base,
-        },
-    );
+        )
+    };
+    let mut hydro = finalize(bed, &land);
+    if p.channel_depth_ratio > 0.0 {
+        // Use the final hydrology route and its retained water bodies, rather than
+        // an erosion-step route with different jitter and basin outlet rules.
+        land.z = hydro.bed.clone();
+        channel_beds::incise(
+            &mut land,
+            p,
+            &hydro.receiver_index,
+            &hydro.area,
+            &hydro.water,
+        );
+        hydro = finalize(std::mem::take(&mut land.z), &land);
+    }
 
     check()?;
     progress(Progress {
@@ -593,6 +615,19 @@ pub fn generate(
         },
         &mut water,
     );
+    // Hydraulic widths and the land-use raster describe the same channel surface.
+    // This affects new worlds only; loaded maps retain their authoritative water cells.
+    let channel_owners = channels::owner_grid(
+        request.width_cells,
+        request.height_cells,
+        request.cell_size_m as f32,
+        &reaches,
+    );
+    for (class, owner) in water.iter_mut().zip(channel_owners) {
+        if owner != u32::MAX && *class == WATER_LAND {
+            *class = WATER_RIVER;
+        }
+    }
 
     let map = WorldMap {
         width: request.width_cells,

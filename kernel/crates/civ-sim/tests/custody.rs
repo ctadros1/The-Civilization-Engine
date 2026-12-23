@@ -55,7 +55,8 @@ fn good(sim: &Sim, id: &str) -> usize {
 }
 
 /// A world where household `d` has no roof of its own and 5 t of provisions, and `k`, of its
-/// settlement and not its close kin, alone has a roof with room, on `d`'s review day.
+/// settlement and not its close kin, alone has a roof with spare room. Other households
+/// shelter their own goods; this is on `d`'s review day.
 fn scene() -> (Sim, PermanentId, PermanentId) {
     let mut sim = world(3);
     sim.advance_minutes(DAY).expect("lives");
@@ -91,7 +92,9 @@ fn scene() -> (Sim, PermanentId, PermanentId) {
         if x.settlement != Some(settlement) {
             continue;
         }
-        x.sheltered = x.id == k;
+        // Only the selected depositor lacks a roof. Other households may have
+        // a surplus after founding, but have no space to accept anyone else's goods.
+        x.sheltered = x.id != d;
         x.keeping = civ_agents::person::Keeping {
             raised_kg: 0.0,
             roofed_kg: if x.id == k { 100_000.0 } else { 0.0 },

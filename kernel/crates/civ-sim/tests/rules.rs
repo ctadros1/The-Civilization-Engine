@@ -167,10 +167,15 @@ fn a_fire_remembered_opens_a_rule_that_only_one_who_fires_tile_proposes_and_new_
         None
     };
     if !sim.people().people.iter().any(|(_, p)| p.knows(firing)) {
+        // Compare knowledge from the same remembered fire. The negative month's
+        // decay must not consume the positive case's reason to consider a rule.
+        let before = reloaded(&mut sim);
         assert!(
             review(&mut sim).is_none(),
             "nobody fires tile: no roofs rule"
         );
+        sim = before;
+        sim.people_mut_for_tests().every_adult_deliberates = true;
     }
     // Once the people of the settlement know how, one of them proposes it.
     let people: Vec<PermanentId> = sim
@@ -363,6 +368,18 @@ fn in_force(sim: &mut Sim, pi: usize, law: PermanentId) {
 #[test]
 fn a_building_heard_to_give_way_opens_a_walls_rule_and_a_fire_a_gap_rule_both_kept_or_broken() {
     let mut sim = village(5);
+    // This scenario exercises construction remedies. Other policy topics have
+    // their own integration tests; they do not compete for this test's agenda.
+    for policy in &mut sim
+        .rules_mut_for_tests()
+        .expect("own rules")
+        .catalog
+        .policies
+    {
+        if policy.kind != PolicyKind::BuildingRule {
+            policy.answers.clear();
+        }
+    }
     sim.advance_minutes(DAY).expect("advances");
     let homes = huts_in_a_row(&mut sim, 3, 6.0);
     let (weak, owner) = homes[0];

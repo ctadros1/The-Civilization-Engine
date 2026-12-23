@@ -77,6 +77,82 @@ fn the_core_dugout_is_a_boat_made_with_an_axe_by_wood_shaping() {
 }
 
 #[test]
+fn a_wide_channel_can_be_boarded_from_its_actual_shore() {
+    let sim = village(1);
+    let mut map = sim.map().as_ref().clone();
+    // Deliberately wide fixture: this seed's natural trunk is narrower than two cells.
+    let trunk_id = map
+        .reaches
+        .iter()
+        .max_by(|a, b| a.discharge_m3s.total_cmp(&b.discharge_m3s))
+        .expect("trunk")
+        .id as usize;
+    map.reaches[trunk_id].width_m = 4.0 * map.cell_size_m;
+    map.reaches[trunk_id].discharge_m3s = 100.0;
+    let (_, hull) = dugout(&sim);
+    let owners =
+        civ_world::channels::owner_grid(map.width, map.height, map.cell_size_m, &map.reaches);
+    for (class, &owner) in map.water.iter_mut().zip(&owners) {
+        if owner != u32::MAX && *class == civ_world::WATER_LAND {
+            *class = civ_world::WATER_RIVER;
+        }
+    }
+    let graph = RiverGraph::new(&map);
+    let hyd = civ_world::WorldFloodplain::new(&map, &civ_world::ManningParams::default());
+    let q: Vec<_> = map.reaches.iter().map(|r| r.discharge_m3s).collect();
+    let trunk = map
+        .reaches
+        .iter()
+        .max_by(|a, b| a.discharge_m3s.total_cmp(&b.discharge_m3s))
+        .expect("trunk");
+    assert!(
+        trunk.width_m > 2.0 * map.cell_size_m,
+        "exercise multiple wet cells across the channel"
+    );
+    let centres: std::collections::BTreeSet<_> = map
+        .reaches
+        .iter()
+        .flat_map(|r| r.cells.iter().copied())
+        .collect();
+    let shore = graph
+        .banks()
+        .iter()
+        .copied()
+        .find_map(|bank| {
+            let boarding: Vec<_> = graph
+                .boarding(&map, bank)
+                .into_iter()
+                .filter(|c| owners[*c as usize] == trunk.id && !centres.contains(c))
+                .collect();
+            (!boarding.is_empty() && graph.floats(&map, bank, &hyd.reaches, &q, hull))
+                .then_some((bank, boarding))
+        })
+        .expect("a usable landing on the wide trunk, away from the centreline");
+    assert_eq!(map.water[shore.0 as usize], civ_world::WATER_LAND);
+    let route = graph
+        .route(&hyd.reaches, &q, hull, &shore.1, &trunk.cells)
+        .expect("shore connects to longitudinal travel");
+    assert!(
+        route.metres > 0.0 && route.seconds > 0.0,
+        "cross-channel access costs actual travel"
+    );
+    assert!(
+        route
+            .cells
+            .iter()
+            .all(|&c| map.water[c as usize] == civ_world::WATER_RIVER)
+    );
+    for pair in route.cells.windows(2) {
+        let a = graph.centre(pair[0]);
+        let b = graph.centre(pair[1]);
+        assert!(
+            (a.0 - b.0).hypot(a.1 - b.1) <= map.cell_size_m * std::f32::consts::SQRT_2 + 1e-3,
+            "no teleport across the channel"
+        );
+    }
+}
+
+#[test]
 fn a_dugout_goes_down_the_trunk_faster_than_up_it_and_only_where_it_is_deep_enough() {
     let sim = village(1);
     let (_, hull) = dugout(&sim);

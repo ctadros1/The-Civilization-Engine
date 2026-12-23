@@ -23,6 +23,9 @@ use civ_core::{FastMap, FastSet};
 
 use civ_world::nav::simplify_indices;
 
+mod network;
+pub use network::route_near;
+
 /// Cells per tile side.
 pub const TILE: u32 = 64;
 /// Cells per tile.

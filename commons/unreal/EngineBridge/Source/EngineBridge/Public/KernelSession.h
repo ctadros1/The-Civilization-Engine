@@ -13,6 +13,8 @@ public:
     bool Poll(TArray<uint8>& Bytes);
     bool Snapshot(TArray<uint8>& Bytes);
     bool Send(flatbuffers::FlatBufferBuilder& Builder, bool Query = false);
+    // Read immediately after a successful Send on the owning host thread.
+    uint64 LastCorrelation() const { return Correlation; }
     FString PanelUrl;
     FString Error;
     uint32 Epoch = 0;

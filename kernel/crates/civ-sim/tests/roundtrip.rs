@@ -240,6 +240,24 @@ fn save_load_save_keeps_every_section_digest() {
     assert_eq!(loaded.meta().seed, 5);
     assert_eq!(loaded.meta().world_id, fx.first_info.world_id);
 
+    // Presentation queries must not dirty the world or change any saved section.
+    let woodland_query = RasterQuery {
+        layer: wire::RasterLayer::Woodland,
+        level: 3,
+        x0: 0,
+        y0: 0,
+        width: SIDE,
+        height: SIDE,
+    };
+    let woodland = frames::environment_raster_response(&loaded, &woodland_query)
+        .expect("saved habitat can be rendered");
+    assert_eq!(
+        woodland,
+        frames::environment_raster_response(&load_first(), &woodland_query)
+            .expect("loading preserves habitat presentation")
+    );
+    assert!(!loaded.is_dirty());
+
     let again = persist::save(
         &mut loaded,
         &scratch_dir("again"),
@@ -915,6 +933,14 @@ fn a_buildings_condition_and_its_upkeep_survive_a_save_exactly() {
         assert_eq!(actual.angle(), expected.angle);
         assert_eq!(actual.tilt(), expected.tilt);
         assert_eq!(actual.material(), expected.material.map_or(-1, i32::from));
+        assert_eq!(
+            actual.condition_group(),
+            civ_grammar::presentation::part_group(&e, expected).unwrap_or(0)
+        );
+        if expected.kind == civ_grammar::PartKind::Thatch {
+            assert_eq!(actual.condition_group(), covering);
+            assert_eq!(actual.material_id(), Some("core:good/thatch"));
+        }
     }
     let symptoms = info.symptoms().unwrap_or_default();
     assert_eq!(symptoms, "the thatch leaks");
@@ -941,6 +967,11 @@ fn a_buildings_condition_and_its_upkeep_survive_a_save_exactly() {
     assert!((c.loss() - 0.4).abs() < 1e-6);
     let upkeep = info.upkeep().unwrap_or_default();
     assert!(upkeep.starts_with("mending the covering, "), "{upkeep}");
+    assert_eq!(
+        frames::buildings::buildings_response(&again),
+        payload,
+        "reloaded presentation is exact"
+    );
 }
 
 #[test]
@@ -1450,6 +1481,99 @@ fn decode_tile(bytes: &[u8]) -> wire::RasterTile<'_> {
 }
 
 #[test]
+fn woodland_raster_uses_saved_habitats_and_excludes_water() {
+    let mut sim = load_first();
+    let wooded = sim
+        .rules()
+        .land
+        .habitats
+        .iter()
+        .position(|r| r.clear_h_per_ha > 0.0)
+        .expect("core content has woody clearance");
+    let open = sim
+        .rules()
+        .land
+        .habitats
+        .iter()
+        .position(|r| r.clear_h_per_ha == 0.0)
+        .expect("core content has open ground");
+    for (index, class) in sim
+        .land_mut_for_tests()
+        .patches
+        .class
+        .iter_mut()
+        .enumerate()
+    {
+        *class = if index % 2 == 0 { wooded } else { open } as u8;
+    }
+    let mut saw_woodland = false;
+    let mut saw_water = false;
+    for level in [0, 3, 7, 12] {
+        let query = RasterQuery {
+            layer: wire::RasterLayer::Woodland,
+            level,
+            x0: 0,
+            y0: 0,
+            width: SIDE,
+            height: SIDE,
+        };
+        let bytes = frames::environment_raster_response(&sim, &query).expect("habitat raster");
+        let tile = decode_tile(&bytes);
+        assert_eq!(tile.format(), wire::RasterFormat::U8);
+        assert_eq!(tile.scale(), 1.0 / 255.0);
+        let block = 1usize << level;
+        for y in 0..tile.height() as usize {
+            for x in 0..tile.width() as usize {
+                let mut total = 0;
+                let mut wooded_cells = 0;
+                for yy in y * block..((y + 1) * block).min(SIDE as usize) {
+                    for xx in x * block..((x + 1) * block).min(SIDE as usize) {
+                        let cell = yy * SIDE as usize + xx;
+                        let patch = sim.land().patches.of_cell(cell, SIDE);
+                        let water = sim.map().water[cell] != 0;
+                        saw_water |= water;
+                        if !water && sim.land().patches.class[patch] == wooded as u8 {
+                            wooded_cells += 1;
+                            saw_woodland = true;
+                        }
+                        total += 1;
+                    }
+                }
+                assert_eq!(
+                    tile.data()
+                        .expect("samples")
+                        .get(y * tile.width() as usize + x),
+                    ((wooded_cells * 255 + total / 2) / total) as u8
+                );
+            }
+        }
+    }
+    assert!(saw_woodland && saw_water, "exercise both land and water");
+    let query = RasterQuery {
+        layer: wire::RasterLayer::Woodland,
+        level: 0,
+        x0: SIDE - 3,
+        y0: SIDE - 2,
+        width: 20,
+        height: 20,
+    };
+    let bytes = frames::environment_raster_response(&sim, &query).expect("clipped edge");
+    let tile = decode_tile(&bytes);
+    assert_eq!((tile.width(), tile.height()), (3, 2));
+    assert!(
+        frames::raster_response(
+            sim.map(),
+            &sim.land().ground,
+            sim.stats(),
+            &sim.land().flood_depths,
+            &query
+        )
+        .is_err(),
+        "missing habitat must not invent woodland"
+    );
+}
+
+#[test]
 fn raster_tiles_match_the_map() {
     let sim = load_first();
     let (map, stats, ground) = (sim.map(), sim.stats(), &sim.land().ground);
@@ -1575,7 +1699,7 @@ fn raster_tiles_match_the_map() {
 fn hydrography_has_every_reach_and_lake() {
     let sim = load_first();
     let map = sim.map();
-    let bytes = frames::hydrography_response(map, 4.0);
+    let bytes = frames::hydrography_response(&sim, 4.0);
     let hydro = flatbuffers::root::<wire::Response>(&bytes)
         .expect("a response")
         .body_as_hydrography()
@@ -1592,8 +1716,97 @@ fn hydrography_has_every_reach_and_lake() {
             assert!(p.y() >= 0.0 && f64::from(p.y()) <= extent_y);
         }
         assert!(reach.downstream() < reaches.len() as i32);
+        let hyd = sim
+            .land()
+            .floodplain
+            .reaches
+            .iter()
+            .find(|h| h.reach_id == reach.id())
+            .expect("reach hydraulics");
+        let q = sim.land().reach_discharges[reach.id() as usize];
+        assert_eq!(reach.stage_m(), hyd.stage(f64::from(q)) as f32);
+        assert_eq!(
+            reach.velocity_m_s(),
+            civ_land::boating::velocity(hyd, f64::from(q)) as f32
+        );
     }
     assert_eq!(hydro.lakes().map_or(0, |l| l.len()), map.lakes.len());
+}
+
+#[test]
+fn hydrography_stage_tracks_current_flow_without_changing_mean_discharge() {
+    let mut sim = load_first();
+    let mean = sim.map().reaches[0].discharge_m3s;
+    assert!(mean > 0.0);
+    let mut previous = -1.0;
+    for factor in [0.0, 0.5, 2.0] {
+        sim.land_mut_for_tests().reach_discharges[0] = mean * factor;
+        let bytes = frames::hydrography_response(&sim, 0.0);
+        let hydro = flatbuffers::root::<wire::Response>(&bytes)
+            .expect("response")
+            .body_as_hydrography()
+            .expect("hydrography");
+        let reach = hydro.reaches().expect("reaches").get(0);
+        assert_eq!(reach.discharge_m3s(), mean);
+        assert_eq!(
+            reach.velocity_m_s(),
+            civ_land::boating::velocity(&sim.land().floodplain.reaches[0], f64::from(mean * factor))
+                as f32
+        );
+        assert_eq!(
+            reach.stage_m(),
+            sim.land().floodplain.reaches[0].stage(f64::from(mean * factor)) as f32
+        );
+        if factor == 0.0 {
+            assert_eq!(reach.stage_m(), 0.0);
+            assert_eq!(reach.velocity_m_s(), 0.0);
+        }
+        assert!(reach.stage_m() > previous);
+        previous = reach.stage_m();
+    }
+}
+
+#[test]
+fn hydrography_legacy_reach_has_unknown_stage_not_dry() {
+    let mut fbb = FlatBufferBuilder::new();
+    let reach = wire::Reach::create(
+        &mut fbb,
+        &wire::ReachArgs {
+            width_m: 4.0,
+            ..Default::default()
+        },
+    );
+    fbb.finish(reach, None);
+    let reach = flatbuffers::root::<wire::Reach>(fbb.finished_data()).expect("legacy reach");
+    assert_eq!(reach.stage_m(), -1.0);
+    assert_eq!(reach.velocity_m_s(), -1.0);
+    assert!(reach.bank_offsets().is_none());
+}
+
+#[test]
+fn full_hydrography_retains_the_channel_sections_used_by_land_use() {
+    let sim = load_first();
+    let bytes = frames::hydrography_response(&sim, 0.0);
+    let hydro = flatbuffers::root::<wire::Response>(&bytes)
+        .expect("response")
+        .body_as_hydrography()
+        .expect("rivers");
+    for reach in hydro.reaches().expect("reaches") {
+        let saved = &sim.map().reaches[reach.id() as usize];
+        let points = reach.points().expect("centres");
+        assert_eq!(
+            points.len(),
+            saved.cells.len(),
+            "collinear points still own bank sections"
+        );
+        let banks = reach.bank_offsets().expect("channel geometry");
+        let centres: Vec<_> = points.iter().map(|p| (p.x(), p.y())).collect();
+        let sections = civ_world::channels::sections(&centres, saved.width_m);
+        assert_eq!(banks.len(), sections.len());
+        for (offset, section) in banks.iter().zip(sections) {
+            assert_eq!((offset.x(), offset.y()), section.half_span_m);
+        }
+    }
 }
 
 #[test]
@@ -1618,6 +1831,18 @@ fn snapshot_tables_decode() {
     assert_eq!(world.generation(), 1);
     assert_eq!(world.world_id().map(str::len), Some(32));
     let clock = decoded.clock().expect("clock");
+    let sun = clock.sun().expect("solar day");
+    let latitude = sim.rules().people.latitude_deg;
+    let day = civ_land::day_of_year(sim.now().day_index());
+    let (rise, set) = civ_agents::needs::daylight(latitude, day);
+    assert_eq!(sun.latitude_deg(), latitude as f32);
+    assert_eq!(i64::from(sun.sunrise_minute()), rise);
+    assert_eq!(i64::from(sun.sunset_minute()), set);
+    // At the advertised sunrise the sun crosses the horizon, within half a minute of rounding.
+    let lat = latitude.to_radians();
+    let decl = f64::from(sun.declination_deg()).to_radians();
+    let angle = ((rise as f64 - 720.0) * 0.25).to_radians();
+    assert!((lat.sin() * decl.sin() + lat.cos() * decl.cos() * angle.cos()).abs() < 0.0022);
     // Created at year 1, March 1, 06:00 and run for 3 days and 7 minutes.
     assert_eq!(
         (clock.year(), clock.month(), clock.day(), clock.hour()),
@@ -3214,4 +3439,82 @@ fn every_schema_since_171_loads_with_the_current_sections() {
         persist::load(&path, content())
             .unwrap_or_else(|e| panic!("schema {version} does not load: {e:?}"));
     }
+}
+
+#[test]
+fn local_wild_stocks_follow_harvest_and_use_each_resources_own_mass() {
+    use civ_schema::{flatbuffers, wire};
+    let mut sim = load_first();
+    let ids = [
+        "deadwood".to_owned(),
+        "poles".to_owned(),
+        "absent".to_owned(),
+    ];
+    let poles = sim
+        .rules()
+        .land
+        .resources
+        .iter()
+        .position(|r| r.id == "poles")
+        .expect("core poles");
+    let wood = sim
+        .rules()
+        .land
+        .resources
+        .iter()
+        .position(|r| r.id == "deadwood")
+        .expect("core deadwood");
+    let scale = sim.rules().land.resources[poles].unit_kg / sim.land().patches.area_ha();
+    let side = sim.land().patches.side_m();
+    let supply = |sim: &Sim| {
+        let bytes =
+            frames::wild_stocks_response(sim, (0.0, 0.0), side, &ids).expect("local stock window");
+        let response = flatbuffers::root::<wire::Response>(&bytes)
+            .expect("valid response")
+            .body_as_wild_stocks()
+            .expect("wild stock response");
+        assert_eq!(
+            (
+                response.x0(),
+                response.y0(),
+                response.width(),
+                response.height()
+            ),
+            (0, 0, 2, 2)
+        );
+        assert_eq!(response.patch_side_m(), side);
+        assert_eq!(response.minute(), sim.now().minutes());
+        let layers = response.layers().expect("stock layers");
+        assert_eq!(layers.len(), 2);
+        let values = |id: &str| {
+            layers
+                .iter()
+                .find(|l| l.resource_id() == Some(id))
+                .expect("requested resource")
+                .kg_per_ha()
+                .expect("patch densities")
+                .iter()
+                .collect::<Vec<_>>()
+        };
+        (values("poles"), values("deadwood"))
+    };
+    let cols = sim.land().patches.cols as usize;
+    sim.land_mut_for_tests().stocks[poles][cols] = 500.0;
+    let before = supply(&sim);
+    let land_rules = sim.rules().land.clone();
+    let taken = sim
+        .land_mut_for_tests()
+        .gather(&land_rules, poles, cols, 2.0, 1.0);
+    assert!(taken > 0.0);
+    assert_ne!(poles, wood);
+    let after = supply(&sim);
+    assert_eq!(before.0[2], (500.0 * scale) as f32);
+    assert!(after.0[2] < before.0[2]);
+    assert!((f64::from(before.0[2] - after.0[2]) - taken * scale).abs() < 0.001);
+    assert_eq!(after.1, before.1);
+    for i in [0, 1, 3] {
+        assert_eq!(before.0[i], after.0[i]);
+    }
+    assert!(frames::wild_stocks_response(&sim, (f32::NAN, 0.), 10., &ids).is_err());
+    assert!(frames::wild_stocks_response(&sim, (0., 0.), 257., &ids).is_err());
 }

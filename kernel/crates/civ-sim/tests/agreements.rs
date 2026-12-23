@@ -486,7 +486,8 @@ fn people_who_believe_the_other_village_harms_them_weigh_it_against_an_agreement
 #[test]
 fn a_gathering_turns_down_terms_its_negotiator_expected_to_pass_by_what_those_who_came_believe() {
     // As the first test, but most of B's people believe A's people harm theirs: each saw them
-    // trespass these past weeks. Only the few of B whom A's people know think nothing of A. Whoever
+    // trespass these past weeks and know its missed obligations. Only the few of B whom A's
+    // people know think nothing of A. Whoever
     // of B meets A's seeker is one of those few, and expects B's gathering to back terms by what
     // its members' households stand to gain and whom they regard (nobody sees another's view):
     // the two agree, and B's gathering turns it down by what those who came believe (M5's fourth
@@ -503,6 +504,10 @@ fn a_gathering_turns_down_terms_its_negotiator_expected_to_pass_by_what_those_wh
     for &p in adults[1].iter().skip(3) {
         pop.polity_views
             .record(p, polities[0], ViewAct::SawTrespass, 30.0, today, &rp);
+        // These witnesses also know missed obligations: their rejection must withstand
+        // unrelated value preferences and whichever witnesses can attend this terrain.
+        pop.polity_views
+            .record(p, polities[0], ViewAct::PaymentMissed, 30.0, today, &rp);
     }
     let mut decided = None;
     for _ in 0..60 {
@@ -541,6 +546,14 @@ fn a_gathering_turns_down_terms_its_negotiator_expected_to_pass_by_what_those_wh
             .filter(|r| r.stance == Stance::Oppose)
             .all(|r| r.view < 0.0),
         "those against hold A harms them"
+    );
+    assert!(
+        law_b.stances.iter().any(|r| {
+            r.stance == Stance::Oppose
+                && f64::from(r.gain + r.regard + r.opinion + r.values + r.owed)
+                    >= -sim.rules().people.polity.stance_margin
+        }),
+        "at least one opponent would not oppose without their view of the other polity"
     );
     let law_a = law_of(&sim, polities[0], a.id).expect("A's law");
     assert_eq!(law_a.outcome, Some(Outcome::Passed));
@@ -798,6 +811,54 @@ fn a_store_sets_aside_what_an_agreement_owes_and_its_keeper_carries_it_to_the_ot
         ..
     } = neighbours(&[], [&[], &[]]);
     let keeper = adults[0][1];
+    // Delivery requires a walk within the authored day-trip limit. Give this controlled
+    // payment fixture a worn footpath, rather than relying on a seed's founding sites
+    // happening to fall just below the limit on untouched ground (generator 2: 120.7 min).
+    let map = sim.map().clone();
+    let cell = |p: (f32, f32)| {
+        (p.1 / map.cell_size_m) as usize * map.width as usize + (p.0 / map.cell_size_m) as usize
+    };
+    let target = sim.land().settlements[1].hearth_m;
+    let home = sim
+        .people()
+        .household(sim.people().person(keeper).expect("keeper").household)
+        .expect("home")
+        .home;
+    let civ_world::nav::RouteResult::Found(route) = sim.nav().route(
+        &map.elevation,
+        cell(home),
+        cell(target),
+        &|_| 0.0,
+        map.elevation.len(),
+    ) else {
+        panic!("the fixture needs a walkable route")
+    };
+    let cells: Vec<_> = route.cells.iter().map(|&c| (c, 1.0)).collect();
+    let paths = sim.rules().land.paths;
+    let day = sim.now().day_index();
+    sim.land_mut_for_tests().wear.hold(&cells, day, &paths);
+    sim.land_mut_for_tests().wear.survey(day, &paths);
+    let civ_world::nav::RouteResult::Found(route) = sim.nav().route(
+        &map.elevation,
+        cell(home),
+        cell(target),
+        &|c| sim.land().wear.factor(c),
+        map.elevation.len(),
+    ) else {
+        panic!("the path stays walkable")
+    };
+    let limit = sim
+        .rules()
+        .catalog
+        .activities
+        .iter()
+        .find(|a| a.behavior == civ_agents::Behavior::Carry)
+        .expect("carry activity")
+        .max_walk_minutes;
+    assert!(
+        route.total_seconds() / 60.0 < limit as f32,
+        "the fixture's payment must be within its carrier's walking limit"
+    );
     let grain = keep_store(&mut sim, polities[0], Some(keeper), 600.0);
     keep_store(&mut sim, polities[1], None, 0.0);
     let today = sim.now().day_index();
@@ -1174,7 +1235,7 @@ fn a_taking_told(
 
 #[test]
 fn villages_that_raided_each_other_seek_peace_and_the_word_is_weighed_at_both_gatherings() {
-    // M6c slice BL, step two (ADR-0023 §8): nobody claims anything, but someone of each village
+    // M6c slice BL, step two (ADR-0023 §8): nobody claims anything, but each household
     // took a great deal from every household of the other, and each was told who. An elder of
     // village 0 seeks peace with someone they know of village 1, by the template that answers
     // being raided: packages of words against raiding, the raiders' alone or both sides' (a
@@ -1190,24 +1251,43 @@ fn villages_that_raided_each_other_seek_peace_and_the_word_is_weighed_at_both_ga
     } = neighbours(&[], [&[], &[]]);
     keep_store(&mut sim, polities[0], None, 2_000.0);
     keep_store(&mut sim, polities[1], None, 2_000.0);
-    // Each taker's household is not among those the other village's people know.
+    // Balance each household's known losses and takings. Concentrating all gains in
+    // one randomly composed household made refusal depend on world generation's
+    // household sizes and who happened to know its members.
     let need = sim.rules().people.household.daily_kcal_per_person as f32;
     for s in [1, 0] {
-        let taker_hh = *homes[s].last().expect("households");
-        let taker = sim.people().household(taker_hh).expect("household").members[0];
         let across = sim.land().settlements[s].id;
-        for &held in &homes[1 - s] {
-            let holder = sim.people().household(held).expect("household").members[0];
-            a_taking_told(
-                &mut sim,
-                taker,
-                taker_hh,
-                held,
-                holder,
-                across,
-                300.0 * need,
-            );
+        for &taker_hh in &homes[s] {
+            let taker = sim.people().household(taker_hh).expect("household").members[0];
+            for &held in &homes[1 - s] {
+                let holder = sim.people().household(held).expect("household").members[0];
+                a_taking_told(
+                    &mut sim,
+                    taker,
+                    taker_hh,
+                    held,
+                    holder,
+                    across,
+                    300.0 * need,
+                );
+            }
         }
+    }
+    for &h in homes.iter().flatten() {
+        let amounts = &sim.people().order.amounts;
+        let sum = |lost| {
+            amounts
+                .iter()
+                .filter(|a| a.household == h && a.lost == lost)
+                .map(|a| f64::from(a.kcal))
+                .sum::<f64>()
+        };
+        assert!(sum(true) > 0.0);
+        assert_eq!(
+            sum(true),
+            sum(false),
+            "the refusal fixture has balanced stakes for {h:?}"
+        );
     }
     let peace =
         sim.rules().catalog.policies.iter().position(|d| {
@@ -1232,7 +1312,7 @@ fn villages_that_raided_each_other_seek_peace_and_the_word_is_weighed_at_both_ga
     assert!(adults[1].contains(&a.negotiators[1]));
     // Takings are all either side counts of a raid (not the danger or the days away), so what one
     // side's word keeps from the other's homes its own raiders give up: there is nothing over to
-    // share. The raiders' households, who would give up most, and distrust of a village that
+    // share. Each household would give up as much as it recovered, and distrust of a village that
     // raided them, hold each side back from the other's best package, and the two part with none.
     assert_eq!(
         a.state,

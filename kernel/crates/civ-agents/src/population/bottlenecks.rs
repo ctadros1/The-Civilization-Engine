@@ -105,6 +105,9 @@ impl Population {
         from_min: f32,
         skip: Option<Facility>,
     ) {
+        // A restored walk may reach its saved bottleneck before anybody starts a
+        // new trip. Rebuild the derived facility index before finding its next pass.
+        self.facilities_now(ctx);
         let Some(pending) = self
             .people
             .get(h)

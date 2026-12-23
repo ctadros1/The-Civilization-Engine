@@ -93,7 +93,8 @@ test("the observer tells someone of an ideology, and a repeat adds nothing", asy
     await page.getByRole("button", { name: "Send a wave" }).click();
     await expect(page.getByRole("button", { name: "Send a wave" })).toHaveAttribute("aria-pressed", "true");
     const before = await page.evaluate(() => window.__TCE__.state().people);
-    await page.mouse.click(box.x + box.width / 2 - 25, box.y + box.height / 2 - 15);
+    // Reuse the dry destination accepted above; the opposite offset can be in the river.
+    await page.mouse.click(box.x + box.width / 2 + 25, box.y + box.height / 2 + 15);
     await page.waitForFunction((n) => window.__TCE__.state().people > n, before, { timeout: 30_000 });
     await expect(page.getByRole("button", { name: "Send a wave" })).toHaveAttribute("aria-pressed", "false");
     await expect(page.locator("#chronicle")).toContainText(

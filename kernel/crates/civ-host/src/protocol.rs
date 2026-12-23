@@ -298,6 +298,12 @@ pub enum Request {
     GetStorm { id: u32 },
     /// A shaking's page (wire 1.91).
     GetQuake { id: u32 },
+    /// Local standing stocks by resource id, expressed in kilograms per hectare.
+    GetWildStocks {
+        centre: (f32, f32),
+        radius_m: f32,
+        resource_ids: Vec<String>,
+    },
 }
 
 /// A long-running operation, as the snapshot shows it.
@@ -808,6 +814,24 @@ pub fn decode_request(kind: FrameKind, payload: &[u8]) -> Result<Request, String
                 wire::QueryBody::GetStorm => {
                     let b = query.body_as_get_storm().ok_or_else(|| missing("query"))?;
                     Ok(Request::GetStorm { id: b.id() })
+                }
+                wire::QueryBody::GetWildStocks => {
+                    let b = query
+                        .body_as_get_wild_stocks()
+                        .ok_or_else(|| missing("query"))?;
+                    let centre = b.centre().ok_or_else(|| missing("wild stock centre"))?;
+                    let ids = b.resource_ids().ok_or_else(|| missing("resource ids"))?;
+                    if ids.is_empty()
+                        || ids.len() > 8
+                        || ids.iter().any(|id| id.is_empty() || id.len() > 256)
+                    {
+                        return Err("wild stocks require one to eight short resource ids".into());
+                    }
+                    Ok(Request::GetWildStocks {
+                        centre: (centre.x(), centre.y()),
+                        radius_m: b.radius_m(),
+                        resource_ids: ids.iter().map(str::to_owned).collect(),
+                    })
                 }
                 wire::QueryBody::GetQuake => {
                     let b = query.body_as_get_quake().ok_or_else(|| missing("query"))?;

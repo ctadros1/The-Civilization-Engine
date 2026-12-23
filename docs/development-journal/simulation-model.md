@@ -29,6 +29,13 @@ World generation is a pure function of a terrain preset and seed on a given buil
 
 The terrain, elevation, water and river network are treated as generated base state. The world code also supplies terrain measures and navigation inputs. Mutable ecological and human state lives elsewhere.
 
+The November 4 M3 continuation adds generator-v2 floodplain bank retreat after valley-floor
+carving. Newly lowered cells constrain adjoining banks using the existing talus slope, while
+preserving pre-existing steepness and fixed outlets. This removes discontinuities between
+neighboring drainage references; it is not a sediment-conserving erosion simulation. Existing
+snapshots keep their stored terrain. The [M3 record](../../demos/m3/README.md) tracks validation
+and remaining visual limitations of this development branch.
+
 `civ-land` groups wild resources into habitat patches, currently 128 m across. Plant-like resources grow and waste; animals recover toward habitat capacity; gathering slows as stocks are depleted. Fields track crop phase and work, seasonal deadlines and expected yields. Walking adds wear to 8 m cells, which fades and is periodically traced into paths; routes can use the most recently surveyed paths.
 
 Weather is one daily series per world, drawn from its seed and landscape (its preset) and the same at every speed; temperature is adjusted for each place's height ([ADR-0012](../../decisions/0012-weather-and-soil.md), [`civ-land/src/weather.rs`](../../kernel/crates/civ-land/src/weather.rs)). Rain comes from a wet/dry chain with persistence and gamma-distributed amounts, each month taking its share of the preset's annual total; temperature is an autocorrelated anomaly around monthly normals; a slow monthly anomaly carries wet and dry spells across seasons; and snow lies and melts by 100 m band. A root-zone water balance under the wild cover is the reference soil water, and wild plant food follows it, smoothed over a month. The parameters are in the land profile's `[weather]`, each marked there as a research value (often a pick within a reported range) or a tuning value. The series replaced a yearly climate factor whose key had no landscape in it, so both landscapes of a seed had shared the same lean years. On the first of each month the chronicle notes, in the kernel's words, a month, a winter or a year whose weather stood out against what it usually brings.
@@ -83,7 +90,7 @@ Construction consumes materials and labor over time. Components receive an initi
 
 Households also build clay ovens and make storage pots, which keep grain and flour under a roof as a raised floor does. Each household builds to its own taste in roof pitch, wall height to the eaves and overhang, drawn from its band's way of building and held to what each program allows. Once a year its taste moves toward the new buildings its village admires, for their owner's standing in goods and their builders' craft, and its next building records the one it followed. Cob walls wait for a mass-wall grammar.
 
-M0–M9 are implemented. M10a and M10b are implemented. M10c is underway; see the focused guides and project plan for the boundary between complete, partial and planned work. M2's kernel library and C interface are implemented, but the Unreal client is not. Modern civilization is a long-term scope, not a feature of the current build. See the [README](../../README.md) and [project plan](../../PROJECT_PLAN.md) for status and limits.
+M0–M9 are implemented. M10a and M10b are implemented. M10c is implemented; M10d is underway; see the focused guides and project plan for the boundary between complete, partial and planned work. M2's kernel library, C interface and packaged Windows Unreal client are implemented. Modern civilization is a long-term scope, not a feature of the current build. See the [README](../../README.md) and [project plan](../../PROJECT_PLAN.md) for status and limits.
 
 ## Institutions, law and social change
 

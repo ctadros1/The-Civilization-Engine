@@ -97,6 +97,13 @@ and 08-11 on storage. Their main points:
   - The door's side is one of the two long walls or the two ends, and an end's door has bay 0.
   - Lengths and widths lie on the 25 cm quantum, and the length divides into whole bays.
 - A spec stays what its builder decided. It never changes; an alteration would make a new spec.
+- **Frame version 4 (2026-11-05):** new designs divide each roof covering slope and the
+  beaten ground floor into bay-sized parts. Only the two outer bay ends receive the
+  existing gable overhang. Parameters, stage needs, space/capacity calculations and
+  condition groups retain version 3's meanings; parts gain their bay in the existing
+  semantic id. Versions 1–3 remain frozen and saved designs are not upgraded. This
+  allows finer construction presentation and component comparison; it does not itself
+  add physical extensions, construction episodes or per-bay condition state.
 - Condition is building state (§4), not design. This supersedes ADR-0004 §2's "condition" in
   the spec.
 
@@ -271,7 +278,23 @@ their meanings), an expansion yields:
     firm alone; one busier than any workshop has places for gets the largest. The firm works
     and hires there once its roof is on; its stock is still kept and sold at its owners' home.
     When a firm closes, its building goes to the household's oldest open firm without one, by
-    the next day; a firm that outgrows its workshop stays in it (no extensions yet).
+    the next day. As amended on 2026-11-05, a firm whose recorded concurrent work over
+    the existing 60-day window exceeds its room can reuse a larger idle roofed workshop
+    owned by the same household. The oldest firms choose first: the least sufficient
+    available shell, or the largest improvement if none fits. It does not interrupt a
+    workshop still under construction. Firms holding fixed tools or active processing
+    batches stay put: their relocation needs physical work that this review does not model.
+    The old shell passes through the same assignment
+    to firms without one. Only firm assignments change; there is no structural refit,
+    new equipment or productivity bonus. As amended later on 2026-11-05, a crowded
+    firm without adequate idle room may instead commission a strictly larger workshop
+    through the existing knowledge, means, siting and staged-work rules. The old and
+    intended new shell both name the firm during construction; work continues at the
+    first roofed shell. Daily review moves it once the larger roof is usable, retaining
+    the old building for reuse. Equipment or active batches defer both planning and
+    handover; acquiring a station during construction can therefore delay occupation.
+    No new saved field or reinterpretation of the building's firm ownership is needed.
+    This is replacement construction, not a physical extension or equipment relocation.
 - Heirs take all of a household's buildings (ADR-0007 §1, widened from the home).
 - Style traits are realised decisions kept in the spec's parameters. A household's taste and the
   provenance of each trait are behaviour state, saved but cheap to change.

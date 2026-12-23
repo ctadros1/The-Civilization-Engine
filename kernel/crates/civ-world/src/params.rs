@@ -93,6 +93,8 @@ pub struct TerrainParams {
     pub min_lake_area_m2: f64,
     /// Coefficient `a` of channel width `w = a·Q^0.5` (w in m, Q in m³/s).
     pub channel_width_coefficient: f64,
+    /// Initial channel incision depth divided by hydraulic width (0 = no bed incision).
+    pub channel_depth_ratio: f64,
 }
 
 impl Default for TerrainParams {
@@ -134,6 +136,7 @@ impl Default for TerrainParams {
             min_lake_depth_m: 2.0,
             min_lake_area_m2: 5_000.0,
             channel_width_coefficient: 4.0,
+            channel_depth_ratio: 0.1,
         }
     }
 }
@@ -178,6 +181,7 @@ impl TerrainParams {
             min_lake_depth_m,
             min_lake_area_m2,
             channel_width_coefficient,
+            channel_depth_ratio,
         } = *self;
         vec![
             ("context_factor", context_factor),
@@ -216,6 +220,7 @@ impl TerrainParams {
             ("min_lake_depth_m", min_lake_depth_m),
             ("min_lake_area_m2", min_lake_area_m2),
             ("channel_width_coefficient", channel_width_coefficient),
+            ("channel_depth_ratio", channel_depth_ratio),
         ]
     }
 
@@ -264,6 +269,7 @@ impl TerrainParams {
             self.min_lake_depth_m,
             self.min_lake_area_m2,
             self.channel_width_coefficient,
+            self.channel_depth_ratio,
         ]
         .iter()
         .all(|v| v.is_finite());
@@ -399,6 +405,10 @@ impl TerrainParams {
         check(
             (0.0..=1.0e8).contains(&self.min_lake_area_m2),
             "min_lake_area_m2 must be within 0–1e8",
+        );
+        check(
+            (0.0..=0.5).contains(&self.channel_depth_ratio),
+            "channel_depth_ratio must be within 0–0.5",
         );
         check(
             self.channel_width_coefficient > 0.0 && self.channel_width_coefficient <= 50.0,

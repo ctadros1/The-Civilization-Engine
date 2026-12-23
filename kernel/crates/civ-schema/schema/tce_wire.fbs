@@ -13,7 +13,9 @@ namespace tce.wire;
 
 // Elevation is the ground in use: since wire 1.20 (M3b slice Q, ADR-0010 §3), the generated bed
 // plus what earthworks have done to it. Water, drainage and lakes stay as generated.
-enum RasterLayer : ubyte { Elevation = 0, Water = 1, DrainageArea = 2, LakeId = 3, FloodDepth = 4 }
+// Woodland: U8, fraction of cells that are dry and whose saved habitat requires woody clearance.
+// Scale 1/255. Baseline habitat, not standing timber; current land use is in Fields/Buildings.
+enum RasterLayer : ubyte { Elevation = 0, Water = 1, DrainageArea = 2, LakeId = 3, FloodDepth = 4, Woodland = 5 }
 
 enum RasterFormat : ubyte { U8 = 0, U16 = 1, U32 = 2, F32 = 3 }
 
@@ -218,6 +220,16 @@ table Clock {
   // world's first lamp was lit for work, -1 before (until then the dark shortens nobody's sight).
   lit_homes: uint (id: 12);
   first_lamp_minute: long = -1 (id: 13);
+  // Wire 1.114: today's solar path at the latitude the people use for outdoor work.
+  sun: SolarDay (id: 14);
+}
+
+table SolarDay {
+  latitude_deg: float (id: 0);
+  declination_deg: float (id: 1);
+  // Local solar minutes after midnight, rounded exactly as in the agents' daylight gate.
+  sunrise_minute: ushort (id: 2);
+  sunset_minute: ushort (id: 3);
 }
 
 // Wire 1.24 (M3c slice U, ADR-0012 §1): today's weather on the valley floor, at the height the
@@ -296,6 +308,18 @@ table Recovery {
 
 // One living person, compactly (ADR-0003 §2.3). Trip geometry is fetched with GetTrips when an
 // observer sees a trip id or revision it does not have.
+// Wire 1.118. The operation on an individual farm work step.
+enum FarmOperation : ubyte {
+  Unknown = 0, Prepare = 1, Sow = 2, Tend = 3, Reap = 4, Thresh = 5, Manure = 6
+}
+
+// Wire 1.115: physical action at the current step, not the activity's overall goal.
+// Presentation only; no animation frame, tool, resource transfer or new decision is implied.
+enum PersonAction : ubyte {
+  Idle = 0, Walking = 1, Sleeping = 2, Resting = 3, Gathering = 4,
+  Digging = 5, Building = 6, Farming = 7, Making = 8, Eating = 9, Handling = 10
+}
+
 table PersonBrief {
   id: ulong (id: 0);
   // Where they are at the snapshot's minute, metres from the map's north-west corner.
@@ -313,6 +337,21 @@ table PersonBrief {
   // the minute the block of their day they are in by the clock ends; they are drawn where it is
   // done, not walking, and `activity` is its activity. 0: not in such a block.
   block_until_minute: long (id: 9);
+  // Derived from the actual step, or the household-resolved work/sleep block. Unknown actions
+  // are idle. Walking remains explicit at accelerated speeds even when no trip is sent.
+  action: PersonAction = Idle (id: 10);
+  // Wire 1.117. The explicit target during an individual construction work step.
+  // Zero for travel, household blocks, other jobs and older senders.
+  work_building: ulong (id: 11);
+  // Wire 1.118. Field of origin for home threshing. No implication of
+  // presence at the field. Zero and Unknown outside individual field work.
+  work_field: ulong (id: 12);
+  farm_operation: FarmOperation = Unknown (id: 13);
+  // Wire 1.119. First material of a supplied individual hand recipe.
+  // Welcome.goods index, or -1. The mass is an upper bound from available
+  // inputs for one recipe unit, not a reservation, carry load or output.
+  work_material: int = -1 (id: 14);
+  work_material_kg: float (id: 15);
 }
 
 table SettlementBrief {
@@ -813,7 +852,31 @@ table GetVehicles {}
 // Wire 1.89: the land map, every plot.
 table GetLand {}
 
-union QueryBody { GetRaster, GetHydrography, ListSaves, GetTrips, GetPerson, GetChronicle, GetFields, GetBuildings, GetPaths, GetMarkets, GetFirms, GetFirm, GetWealth, GetKnowledge, GetDeposits, GetEarthworks, GetWeather, GetStanding, GetGovernment, GetOrder, GetCrossings, GetWater, GetIncidents, GetIncident, GetOutbreak, GetCoverage, GetConflagration, GetFlood, GetStorm, GetWays, GetVehicles, GetPlans, GetLand, GetQuake }
+// Wire 1.113: local, read-only wild resource stocks. The square is in world metres.
+table GetWildStocks {
+  centre: Vec2 (id: 0);
+  radius_m: float (id: 1);
+  resource_ids: [string] (id: 2);
+}
+
+table PatchStock {
+  resource_id: string (id: 0);
+  // Kilograms per hectare of total patch footprint, row-major from the returned origin.
+  kg_per_ha: [float] (id: 1);
+}
+
+table WildStocks {
+  x0: uint (id: 0);
+  y0: uint (id: 1);
+  width: uint (id: 2);
+  height: uint (id: 3);
+  patch_side_m: float (id: 4);
+  minute: long (id: 5);
+  // Resource ids absent from the active profile have no layer.
+  layers: [PatchStock] (id: 6);
+}
+
+union QueryBody { GetRaster, GetHydrography, ListSaves, GetTrips, GetPerson, GetChronicle, GetFields, GetBuildings, GetPaths, GetMarkets, GetFirms, GetFirm, GetWealth, GetKnowledge, GetDeposits, GetEarthworks, GetWeather, GetStanding, GetGovernment, GetOrder, GetCrossings, GetWater, GetIncidents, GetIncident, GetOutbreak, GetCoverage, GetConflagration, GetFlood, GetStorm, GetWays, GetVehicles, GetPlans, GetLand, GetQuake, GetWildStocks }
 
 table Query {
   body: QueryBody (id: 1);
@@ -852,6 +915,15 @@ table Reach {
   downstream: int (id: 4);
   // Metres from the map's north-west corner.
   points: [Vec2] (id: 5);
+  // Today's channel depth from the kernel's Manning hydraulics, metres above the bed.
+  // Zero is dry; -1 means unavailable (including hosts before wire 1.111).
+  stage_m: float = -1 (id: 6);
+  // Half-span from each centre point to its banks, in metres; present for zero-tolerance
+  // queries (wire 1.112). These share the kernel's channel footprint. Empty on older hosts.
+  bank_offsets: [Vec2] (id: 7);
+  // Today's mean channel current speed, using the same hydraulics as boats (wire 1.116).
+  // Direction follows points downstream. Zero is still; -1 means unavailable on older hosts.
+  velocity_m_s: float = -1 (id: 8);
 }
 
 table LakeInfo {
@@ -1346,6 +1418,8 @@ table FieldInfo {
   // holds.
   water_had: float = -1 (id: 20);
   soil_water: float (id: 21);
+  // Wire 1.108: elapsed share of this crop's authored growing period, 0-1 while sown.
+  growth: float (id: 22);
 }
 
 table Fields {
@@ -1396,6 +1470,10 @@ table BuildingPart {
   // Rise along local x, hundredths of a degree; for conical thatch this describes its pitch.
   tilt: int (id: 6);
   material: int = -1 (id: 7);
+  // Wire 1.108: existing component group owning this part's condition; 0 for none.
+  condition_group: uint (id: 8);
+  // The saved design's material content id, not its slot number; empty for earth/work.
+  material_id: string (id: 9);
 }
 
 table BuildingInfo {
@@ -1501,6 +1579,12 @@ table BuildingInfo {
   records: string (id: 50);
   // Wire 1.107 (M2): derived from the saved design, never saved again by a renderer.
   parts: [BuildingPart] (id: 51);
+  // Wire 1.110 (M3): the saved repair under way, without parsing upkeep's prose.
+  // Group 0 means none. Progress is paid labour / required labour, 0-1; share is the
+  // fraction of the group being renewed. Capacity/state change only when work finishes.
+  repair_group: uint (id: 52);
+  repair_progress: float (id: 53);
+  repair_share: float (id: 54);
 }
 
 table Buildings {
@@ -3068,7 +3152,7 @@ table Land {
   plots: [LandPlot] (id: 1);
 }
 
-union ResponseBody { Ack, RasterTile, Hydrography, SaveList, Trips, PersonInfo, Chronicle, Fields, Buildings, Paths, Markets, Firms, FirmInfo, Wealth, Knowledge, Deposits, Earthworks, WeatherReport, Standing, Government, Order, Crossings, Water, Incidents, IncidentInfo, OutbreakInfo, Coverage, ConflagrationInfo, FloodInfo, StormInfo, Ways, Vehicles, Plans, Land, QuakeInfo }
+union ResponseBody { Ack, RasterTile, Hydrography, SaveList, Trips, PersonInfo, Chronicle, Fields, Buildings, Paths, Markets, Firms, FirmInfo, Wealth, Knowledge, Deposits, Earthworks, WeatherReport, Standing, Government, Order, Crossings, Water, Incidents, IncidentInfo, OutbreakInfo, Coverage, ConflagrationInfo, FloodInfo, StormInfo, Ways, Vehicles, Plans, Land, QuakeInfo, WildStocks }
 
 table Response {
   body: ResponseBody (id: 1);

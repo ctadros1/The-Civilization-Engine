@@ -3120,6 +3120,19 @@ impl Population {
                     let learnt = l.known.iter().filter(move |k| k.1 > since).map(|k| k.0);
                     came.chain(learnt)
                 });
+                // A gathering may hear cases without voting on a law. Its attendees saw those
+                // decisions too (ADR-0014 §4); the absence of a law vote must not silence their
+                // next review. A separate forum is not attendance at the gathering.
+                let heard = self
+                    .order
+                    .cases
+                    .iter()
+                    .filter(|c| {
+                        c.forum.is_none()
+                            && c.heard.is_some_and(|t| t.day_index() > since)
+                            && self.polities[pi].laws.iter().any(|l| l.id == c.law)
+                    })
+                    .flat_map(|c| c.stances.iter().map(|r| r.person));
                 self.standing
                     .in_settlement(settlement)
                     .filter(|r| r.notable)
@@ -3146,6 +3159,7 @@ impl Population {
                     // And whoever holds that a source sickens (M6a slice BA).
                     .chain(suspecting.iter().copied())
                     .chain(reached)
+                    .chain(heard)
                     // And whoever holds an ideology whose program answers a problem before the
                     // village (M4c slice AG).
                     .chain(
@@ -4948,6 +4962,11 @@ impl Population {
                 {
                     l.status = LawStatus::Superseded;
                 }
+            }
+            // A different definition of the seats needs its own election. The old holders
+            // cannot decide under the replacement while that election is pending.
+            if polity.body.seats != new.seats {
+                polity.seated.clear();
             }
             polity.body = new;
             polity.versions.push(CustomVersion {

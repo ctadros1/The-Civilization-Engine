@@ -63,7 +63,8 @@ fn feed(sim: &mut Sim, h: PermanentId, kg: f64) {
     x.stores[grain] = kg;
 }
 
-/// A village of world 4, lived until a household holds fields: that household, its food gone, is
+/// A village of world 4, lived until several households approach their first harvest: one,
+/// its food gone, is
 /// to borrow; the largest other household, holding 3000 kg of grain, can lend; every other
 /// household holds no more than it keeps.
 fn village() -> Scene {
@@ -84,9 +85,26 @@ fn village() -> Scene {
     .expect("generates");
     let grain = sim.rules().catalog.crops[0].good;
     let mut borrower = None;
-    for _ in 0..60 {
+    for _ in 0..180 {
         sim.advance_minutes(DAY).expect("lives");
-        let fields = &sim.land().fields;
+        let growers: std::collections::BTreeSet<_> = sim
+            .land()
+            .fields
+            .iter()
+            .filter(|f| f.stage == civ_land::fields::FieldStage::Sown)
+            .map(|f| f.household)
+            .filter(|&h| {
+                let crop = &sim.rules().catalog.crops[0];
+                let fields = sim.land().fields.iter().filter(|f| f.household == h);
+                civ_agents::farm::days_to_harvest(crop, fields, sim.now().day_index()) <= 45.0
+            })
+            .collect();
+        // A newly claimed plot may still need clearing and cannot yet back these
+        // pre-harvest loans. Wait for a short seasonal gap, not an entire year of
+        // food financed against the first plot. Full review needs multiple borrowers.
+        if growers.len() < 3 {
+            continue;
+        }
         borrower = sim
             .people()
             .households
@@ -94,12 +112,13 @@ fn village() -> Scene {
             .map(|(_, h)| h)
             .filter(|h| !h.members.is_empty())
             .map(|h| h.id)
-            .find(|&h| fields.iter().any(|f| f.holder.household() == Some(h)));
+            .find(|h| growers.contains(h));
         if borrower.is_some() {
             break;
         }
     }
-    let borrower = borrower.expect("a household holds fields");
+    let borrower =
+        borrower.expect("at least three households are within 45 days of their first harvest");
     let mut others: Vec<(usize, PermanentId)> = sim
         .people()
         .households
@@ -123,8 +142,10 @@ fn village() -> Scene {
     }
 }
 
-fn weigh(sim: &mut Sim) {
-    sim.with_ctx_for_tests(|pop, ctx| pop.weigh_borrowing_for_tests(ctx));
+// Exercise the selected debtor's review. Neighbours remain eligible lenders/guarantors;
+// their own borrowing reviews are separate events, not part of this single-loan fixture.
+fn weigh(sim: &mut Sim, borrower: PermanentId) {
+    sim.with_ctx_for_tests(|pop, ctx| pop.weigh_household_borrowing_for_tests(ctx, borrower));
 }
 
 fn loans(sim: &Sim) -> Vec<Claim> {
@@ -142,15 +163,58 @@ fn loan_of(sim: &Sim, debtor: PermanentId) -> (usize, Claim) {
 }
 
 #[test]
+fn the_full_review_can_lend_to_several_short_households() {
+    let mut sc = village();
+    let borrowers: std::collections::BTreeSet<_> = sc
+        .sim
+        .land()
+        .fields
+        .iter()
+        .filter_map(|f| f.holder.household())
+        .filter(|&h| h != sc.lender)
+        .collect();
+    assert!(
+        borrowers.len() > 1,
+        "this full-review fixture needs several field holders"
+    );
+    sc.sim
+        .with_ctx_for_tests(|pop, ctx| pop.weigh_borrowing_for_tests(ctx));
+    let claims = loans(&sc.sim);
+    assert!(
+        claims.len() > 1,
+        "neighbours' ordinary reviews remain active: {claims:?}"
+    );
+    assert!(claims.iter().any(|c| c.debtor == sc.borrower));
+    assert!(
+        claims
+            .iter()
+            .all(|c| c.creditor == sc.lender && c.standing == Standing::Open)
+    );
+    let debtors: std::collections::BTreeSet<_> = claims.iter().map(|c| c.debtor).collect();
+    assert_eq!(debtors.len(), claims.len(), "one open loan per borrower");
+}
+
+#[test]
 fn a_household_short_before_its_harvest_borrows_from_one_with_food_to_spare() {
     let mut sc = village();
     let before = (
         grain_of(&sc.sim, sc.borrower, sc.grain),
         grain_of(&sc.sim, sc.lender, sc.grain),
     );
-    weigh(&mut sc.sim);
+    weigh(&mut sc.sim, sc.borrower);
     let l = loans(&sc.sim);
-    assert_eq!(l.len(), 1, "{l:?}");
+    assert_eq!(
+        l.len(),
+        1,
+        "{l:?}; book={:?}; fields={:?}",
+        sc.sim.people().order.credit,
+        sc.sim
+            .land()
+            .fields
+            .iter()
+            .filter(|f| f.household == sc.borrower)
+            .collect::<Vec<_>>()
+    );
     let c = &l[0];
     assert_eq!((c.debtor, c.creditor), (sc.borrower, sc.lender));
     assert_eq!(usize::from(c.good), sc.grain);
@@ -177,7 +241,7 @@ fn a_household_short_before_its_harvest_borrows_from_one_with_food_to_spare() {
         c.lent
     );
     // One owing on an open loan asks for no other.
-    weigh(&mut sc.sim);
+    weigh(&mut sc.sim, sc.borrower);
     assert_eq!(loans(&sc.sim).len(), 1);
     assert!(sc.sim.people().order.credit.asked >= 1);
     // The wealth panel says so.
@@ -204,7 +268,7 @@ fn a_lender_that_believes_the_loan_too_likely_lost_refuses() {
         .people
         .credit
         .p_max = 0.0;
-    weigh(&mut sc.sim);
+    weigh(&mut sc.sim, sc.borrower);
     assert!(loans(&sc.sim).is_empty());
     let credit = &sc.sim.people().order.credit;
     assert!(
@@ -214,7 +278,7 @@ fn a_lender_that_believes_the_loan_too_likely_lost_refuses() {
     // Nor does one with food lend to a household short of nothing.
     let mut sc = village();
     feed(&mut sc.sim, sc.borrower, 5000.0);
-    weigh(&mut sc.sim);
+    weigh(&mut sc.sim, sc.borrower);
     assert!(loans(&sc.sim).is_empty());
 }
 
@@ -237,7 +301,7 @@ fn a_debtor_repays_at_the_due_day_or_defaults_when_grace_runs_out() {
     let mut sc = village();
     // A debtor that means to pay (M7d slice CB: it answers first).
     credit(&mut sc.sim).pay_base = 50.0;
-    weigh(&mut sc.sim);
+    weigh(&mut sc.sim, sc.borrower);
     let c = loans(&sc.sim)[0].clone();
     // With the grain to pay and its days of food kept besides, it pays in full.
     feed(&mut sc.sim, sc.borrower, f64::from(c.owed) + 200.0);
@@ -255,7 +319,7 @@ fn a_debtor_repays_at_the_due_day_or_defaults_when_grace_runs_out() {
     let cp = credit(&mut sc.sim);
     cp.pay_base = 50.0;
     cp.max_extensions = 0;
-    weigh(&mut sc.sim);
+    weigh(&mut sc.sim, sc.borrower);
     let c = loans(&sc.sim)[0].clone();
     feed(&mut sc.sim, sc.borrower, 0.0);
     repay(&mut sc.sim, c.due);
@@ -272,7 +336,7 @@ fn a_debtor_short_at_the_due_day_asks_for_time_and_one_unwilling_refuses() {
     let cp = credit(&mut sc.sim);
     cp.pay_base = 50.0;
     cp.extend_regard = -1.0;
-    weigh(&mut sc.sim);
+    weigh(&mut sc.sim, sc.borrower);
     let c = loans(&sc.sim)[0].clone();
     feed(&mut sc.sim, sc.borrower, 0.0);
     repay(&mut sc.sim, c.due);
@@ -286,7 +350,7 @@ fn a_debtor_short_at_the_due_day_asks_for_time_and_one_unwilling_refuses() {
     let cp = credit(&mut sc.sim);
     cp.pay_base = 50.0;
     cp.extend_regard = 2.0;
-    weigh(&mut sc.sim);
+    weigh(&mut sc.sim, sc.borrower);
     let c = loans(&sc.sim)[0].clone();
     feed(&mut sc.sim, sc.borrower, 0.0);
     repay(&mut sc.sim, c.due);
@@ -296,7 +360,7 @@ fn a_debtor_short_at_the_due_day_asks_for_time_and_one_unwilling_refuses() {
     // that the borrower's word was not kept.
     let mut sc = village();
     credit(&mut sc.sim).pay_base = -50.0;
-    weigh(&mut sc.sim);
+    weigh(&mut sc.sim, sc.borrower);
     let c = loans(&sc.sim)[0].clone();
     feed(&mut sc.sim, sc.borrower, f64::from(c.owed) + 200.0);
     repay(&mut sc.sim, c.due);
@@ -338,7 +402,7 @@ fn a_lender_that_would_refuse_lends_with_a_guarantor_who_pays_when_the_debtor_do
         .min()
         .expect("a third household");
     feed(&mut sc.sim, guarantor, 3000.0);
-    weigh(&mut sc.sim);
+    weigh(&mut sc.sim, sc.borrower);
     let (i, c) = loan_of(&sc.sim, sc.borrower);
     let Some(Pledge::Guarantor(g)) = c.pledge else {
         panic!("lent with a guarantor: {c:?}");
@@ -390,7 +454,7 @@ fn a_field_pledged_on_a_failed_loan_is_worked_by_the_creditor_until_the_debt_is_
     cp.field_recovery = 0.99;
     cp.pay_base = 50.0;
     cp.max_extensions = 0;
-    weigh(&mut sc.sim);
+    weigh(&mut sc.sim, sc.borrower);
     let (i, c) = loan_of(&sc.sim, sc.borrower);
     let Some(Pledge::Field(field)) = c.pledge else {
         panic!("lent against a field: {c:?}");
@@ -440,7 +504,7 @@ fn a_field_pledged_on_a_failed_loan_is_worked_by_the_creditor_until_the_debt_is_
 #[test]
 fn a_world_with_loans_saves_and_loads_exactly() {
     let mut sc = village();
-    weigh(&mut sc.sim);
+    weigh(&mut sc.sim, sc.borrower);
     assert_eq!(loans(&sc.sim).len(), 1);
     // With a pledge, an answer and remedies (M7d slice CB).
     {
@@ -645,7 +709,7 @@ fn defaulted() -> (Scene, u32) {
     let cp = credit(&mut sc.sim);
     cp.pay_base = 50.0;
     cp.max_extensions = 0;
-    weigh(&mut sc.sim);
+    weigh(&mut sc.sim, sc.borrower);
     let (i, c) = loan_of(&sc.sim, sc.borrower);
     feed(&mut sc.sim, sc.borrower, 0.0);
     let grace = i64::from(sc.sim.rules().people.credit.grace_days);
@@ -867,7 +931,7 @@ fn under_lending_from_the_store_a_short_household_borrows_from_it_and_repays_int
         .find(|d| d.id == "core:policy/lend_from_store")
         .and_then(|d| d.lending)
         .expect("terms");
-    weigh(&mut sc.sim);
+    weigh(&mut sc.sim, sc.borrower);
     let (_, c) = loan_of(&sc.sim, sc.borrower);
     assert_eq!(c.creditor, store, "the store lent: {c:?}");
     assert_eq!(usize::from(c.good), sc.grain);
@@ -940,7 +1004,7 @@ fn keeper_of_notes(sc: &mut Scene) -> u32 {
 fn a_keeper_whose_notes_are_out_lends_in_them_and_keeps_its_grain() {
     let mut sc = village();
     let issue = keeper_of_notes(&mut sc);
-    weigh(&mut sc.sim);
+    weigh(&mut sc.sim, sc.borrower);
     let (_, c) = loan_of(&sc.sim, sc.borrower);
     assert_eq!(c.creditor, sc.lender);
     // Owed in the grain its notes pay; lent in its notes, written for the borrower.
@@ -967,7 +1031,7 @@ fn a_debtor_of_a_loan_in_notes_defaulting_is_heard_of_on_the_issue() {
     let cp = credit(&mut sc.sim);
     cp.pay_base = 50.0;
     cp.max_extensions = 0;
-    weigh(&mut sc.sim);
+    weigh(&mut sc.sim, sc.borrower);
     let (_, c) = loan_of(&sc.sim, sc.borrower);
     assert_eq!(c.creditor, sc.lender);
     let issue_of = |sim: &Sim| sim.people().notes.issue(issue).expect("issue").clone();

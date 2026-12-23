@@ -376,7 +376,8 @@ impl Building {
 
     /// Does up to `hours` of a capable adult's work on the stage under way, which needs
     /// `labour_h` and `materials_kg` per slot, with `held_kg` of each at hand. Work beyond what
-    /// the stage needs or the materials allow is not counted.
+    /// the stage needs or the materials allow is not counted. A ruin accepts no work,
+    /// including work scheduled before it fell.
     pub fn work(
         &mut self,
         hours: f64,
@@ -389,6 +390,9 @@ impl Building {
             used_kg: vec![0.0; materials_kg.len()],
             ..BuildWork::default()
         };
+        if !self.standing() {
+            return done;
+        }
         let Some(stage) = self.stage() else {
             return done;
         };
@@ -506,6 +510,20 @@ mod tests {
         assert!(b.finished() && b.stage().is_none());
         // Finished, it takes no more work.
         assert_eq!(b.work(10.0, 10.0, &[], &[], SimTime::ZERO).hours, 0.0);
+    }
+
+    #[test]
+    fn queued_work_cannot_spend_materials_on_an_unfinished_ruin() {
+        let mut b = building();
+        b.stage = Stage::Roof.index() as u8;
+        b.work_h = 2.0;
+        b.state = BuildingState::Ruin;
+        let before = b.clone();
+        let done = b.work(10.0, 10.0, &[300.0], &[300.0], SimTime::ZERO);
+        assert_eq!(done.hours, 0.0);
+        assert_eq!(done.used_kg, vec![0.0]);
+        assert_eq!(done.finished, None);
+        assert_eq!(b, before);
     }
 
     #[test]

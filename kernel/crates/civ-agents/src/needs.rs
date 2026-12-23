@@ -17,9 +17,8 @@ pub enum Sex {
     Male,
 }
 
-/// Sunrise and sunset, minutes after midnight (local solar time), for a day of the year (0–364)
-/// at a latitude. Polar day and night clamp to 0 and 1440.
-pub fn daylight(latitude_deg: f64, day_of_year: i64) -> (i64, i64) {
+/// The daily solar declination in radians and the local solar minutes of sunrise and sunset.
+pub fn solar_day(latitude_deg: f64, day_of_year: i64) -> (f64, i64, i64) {
     let doy = day_of_year.rem_euclid(DAYS_PER_YEAR) as f64;
     // Solar declination (Cooper's approximation), radians.
     let decl = (23.44f64).to_radians() * (2.0 * PI * (284.0 + doy + 1.0) / 365.0).sin();
@@ -29,9 +28,16 @@ pub fn daylight(latitude_deg: f64, day_of_year: i64) -> (i64, i64) {
     let rise = ((12.0 - half_day_h) * 60.0).round() as i64;
     let set = ((12.0 + half_day_h) * 60.0).round() as i64;
     (
+        decl,
         rise.clamp(0, MINUTES_PER_DAY),
         set.clamp(0, MINUTES_PER_DAY),
     )
+}
+
+/// Sunrise and sunset in local solar minutes for this latitude and day of the year.
+pub fn daylight(latitude_deg: f64, day_of_year: i64) -> (i64, i64) {
+    let (_, rise, set) = solar_day(latitude_deg, day_of_year);
+    (rise, set)
 }
 
 /// Circadian weight of sleep pressure at a minute of the day: the authored day factor in daylight

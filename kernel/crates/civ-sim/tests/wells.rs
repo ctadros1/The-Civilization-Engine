@@ -485,6 +485,16 @@ fn a_well_serves_its_household_its_kin_and_anyone_short_of_water() {
         .centre_m();
     let others: Vec<PermanentId> = households(&sim).into_iter().filter(|&o| o != h).collect();
     assert!(others.len() >= 2, "{others:?}");
+    // Stage a neighbour beside the well. A generated village may have every
+    // other home closer to river water; this test exercises access rights.
+    let neighbour = others[0];
+    sim.people_mut_for_tests()
+        .households
+        .iter_mut()
+        .find(|(_, x)| x.id == neighbour)
+        .expect("the neighbour")
+        .1
+        .home = (at.0 + 3.0, at.1);
     // Nobody else's people draw there unless short of water; short, they draw at the nearer of
     // it and their own water.
     for &o in &others {
@@ -843,7 +853,11 @@ fn a_well_dug_together_by_law_is_worked_in_shares_and_its_people_draw_at_it() {
         .household(all[0])
         .and_then(|x| x.settlement)
         .expect("settled");
-    // Its people walk under a minute to the water: no walk is far, whatever a well would save.
+    // First give the review a recent short walk: no walk is far, whatever a well would save.
+    // The later case supplies a longer observed walk for each household.
+    for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+        x.water_walk_min = 0.5;
+    }
     assert!(all.iter().all(|&h| {
         sim.people()
             .household(h)
@@ -855,10 +869,32 @@ fn a_well_dug_together_by_law_is_worked_in_shares_and_its_people_draw_at_it() {
         sim.with_ctx_for_tests(|pop, ctx| pop.public_well_for_tests(ctx, settlement))
             .is_none()
     );
-    // Its people walked far for water: a quarter of an hour each way, as far as the people
-    // profile's use of water begins to fall with the walk.
+    // A recently used source is fifteen minutes farther than each household's walk to
+    // the hearth. A household can now build far from the hearth, so an absolute fifteen
+    // minutes does not imply that the common well would be nearer for everyone.
+    let hearth = sim
+        .land()
+        .settlements
+        .iter()
+        .find(|s| s.id == settlement)
+        .expect("settlement")
+        .hearth_m;
+    let walks: Vec<_> = sim
+        .people()
+        .households
+        .iter()
+        .map(|(_, x)| {
+            let seconds = sim
+                .nav()
+                .segment_seconds(&sim.map().elevation, x.home, hearth, &|c| {
+                    sim.land().wear.factor(c)
+                })
+                .expect("the households reach the hearth directly");
+            (x.id, seconds / 60.0 + 15.0)
+        })
+        .collect();
     for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
-        x.water_walk_min = 15.0;
+        x.water_walk_min = walks.iter().find(|w| w.0 == x.id).expect("walk").1;
     }
     let (site, saves, life) = sim
         .with_ctx_for_tests(|pop, ctx| pop.public_well_for_tests(ctx, settlement))

@@ -1002,7 +1002,8 @@ fn a_body_that_took_the_deciding_weighs_ending_the_laws_the_old_custom_made() {
         x.stores[grain] += 4000.0;
     }
     // Within the founding, the new body's members weigh ending each; some propose an end, and it
-    // decides each as any law.
+    // decides each as any law. Track these staged laws by identity; the new body
+    // may also reconsider other policies the village adopted meanwhile.
     let founding = i64::from(sim.rules().people.polity.founding_days);
     let mut put = Vec::new();
     for _ in 0..founding {
@@ -1010,7 +1011,11 @@ fn a_body_that_took_the_deciding_weighs_ending_the_laws_the_old_custom_made() {
         put = sim.people().polities[0]
             .laws
             .iter()
-            .filter(|l| l.issue == IssueKind::Founding && l.decided.is_some())
+            .filter(|l| {
+                l.issue == IssueKind::Founding
+                    && l.decided.is_some()
+                    && (l.ends == Some(levy) || l.ends == Some(home))
+            })
             .cloned()
             .collect();
         if put.len() >= 2 {

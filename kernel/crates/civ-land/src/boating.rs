@@ -9,7 +9,7 @@
 //! Lakes and the sea are not yet water a boat uses.
 
 use std::cmp::Ordering;
-use std::collections::BinaryHeap;
+use std::collections::{BinaryHeap, VecDeque};
 
 use civ_world::hydraulics::ReachHydraulics;
 use civ_world::{WATER_LAND, WATER_RIVER, WorldMap, grid};
@@ -71,6 +71,8 @@ struct Edge {
     to: u32,
     reach: u32,
     metres: f64,
+    /// Shore access within the reach's wet footprint, without a longitudinal shortcut.
+    access: bool,
 }
 
 /// The rivers as a graph of cells, derived from the map: every step along a reach downstream,
@@ -134,14 +136,23 @@ impl RiverGraph {
     pub fn new(map: &WorldMap) -> Self {
         let cell_m = f64::from(map.cell_size_m);
         let w = map.width as usize;
-        let mut nodes: Vec<u32> = map
+        let h = map.height as usize;
+        let owners =
+            civ_world::channels::owner_grid(map.width, map.height, map.cell_size_m, &map.reaches);
+        let mut centres: Vec<u32> = map
             .reaches
             .iter()
             .flat_map(|r| r.cells.iter().copied())
             .filter(|&c| map.water.get(c as usize) == Some(&WATER_RIVER))
             .collect();
-        nodes.sort_unstable();
-        nodes.dedup();
+        centres.sort_unstable();
+        centres.dedup();
+        let nodes: Vec<u32> = owners
+            .iter()
+            .enumerate()
+            .filter(|&(c, &r)| r != u32::MAX && map.water[c] == WATER_RIVER)
+            .map(|(c, _)| c as u32)
+            .collect();
         let index = |c: u32| nodes.binary_search(&c).ok().map(|i| i as u32);
         let metres = |a: u32, b: u32| {
             let (a, b) = (nodes[a as usize] as usize, nodes[b as usize] as usize);
@@ -159,6 +170,7 @@ impl RiverGraph {
                         to: pair[1],
                         reach: r.id,
                         metres: metres(pair[0], pair[1]),
+                        access: false,
                     });
                 }
             }
@@ -179,6 +191,51 @@ impl RiverGraph {
                     to: next,
                     reach: dr.id,
                     metres: metres(last, next),
+                    access: false,
+                });
+            }
+        }
+        // Attach the broadened shore to the existing reach graph through wet cells only.
+        // A forest rooted at centreline cells adds no route around longitudinal currents.
+        let mut attached = vec![false; nodes.len()];
+        let mut queue = VecDeque::new();
+        for centre in centres {
+            if let Some(i) = index(centre) {
+                attached[i as usize] = true;
+                queue.push_back(i);
+            }
+        }
+        while let Some(from) = queue.pop_front() {
+            let cell = nodes[from as usize] as usize;
+            for &(dx, dy) in &grid::D8 {
+                let Some(next) = grid::neighbor(w, h, cell, (dx, dy)) else {
+                    continue;
+                };
+                if owners[next] != owners[cell] {
+                    continue;
+                }
+                if dx != 0
+                    && dy != 0
+                    && [(dx, 0), (0, dy)].iter().any(|&o| {
+                        grid::neighbor(w, h, cell, o).is_none_or(|c| map.water[c] != WATER_RIVER)
+                    })
+                {
+                    continue;
+                }
+                let Some(to) = index(next as u32) else {
+                    continue;
+                };
+                if attached[to as usize] {
+                    continue;
+                }
+                attached[to as usize] = true;
+                queue.push_back(to);
+                edges.push(Edge {
+                    from,
+                    to,
+                    reach: owners[cell],
+                    metres: metres(from, to),
+                    access: true,
                 });
             }
         }
@@ -187,7 +244,6 @@ impl RiverGraph {
             touching[e.from as usize].push(i as u32);
             touching[e.to as usize].push(i as u32);
         }
-        let h = map.height as usize;
         let mut banks: Vec<u32> = nodes
             .iter()
             .flat_map(|&c| {
@@ -314,6 +370,13 @@ impl RiverGraph {
                     .copied()
                     .flatten()
                     .map_or((None, None), |g| {
+                        if e.access {
+                            // Local boarding manoeuvre; the reach model resolves current on
+                            // longitudinal legs, not a two-dimensional landing flow field.
+                            let seconds = (g.stage_m > hull.draft_m && hull.paddle_m_s > 0.0)
+                                .then_some(e.metres / hull.paddle_m_s);
+                            return (seconds, seconds);
+                        }
                         (
                             g.down_m_s.map(|v| e.metres / v),
                             g.up_m_s.map(|v| e.metres / v),

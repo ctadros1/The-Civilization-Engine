@@ -520,19 +520,23 @@ impl NavGrid {
                 _ => {}
             }
         }
-        for (reach_idx, reach) in map.reaches.iter().enumerate() {
-            if f64::from(reach.discharge_m3s) <= params.ford_max_discharge_m3s {
+        let fordable: Vec<_> = map
+            .reaches
+            .iter()
+            .enumerate()
+            .map(|(i, reach)| {
                 let discharge = reach_discharges
-                    .and_then(|d| d.get(reach_idx).copied())
+                    .and_then(|d| d.get(i).copied())
                     .unwrap_or(reach.discharge_m3s);
-                if f64::from(discharge) <= params.ford_max_discharge_m3s {
-                    for &c in &reach.cells {
-                        let c = c as usize;
-                        if map.water[c] == WATER_RIVER {
-                            ground[c] = params.wading_factor as f32;
-                        }
-                    }
-                }
+                f64::from(reach.discharge_m3s) <= params.ford_max_discharge_m3s
+                    && f64::from(discharge) <= params.ford_max_discharge_m3s
+            })
+            .collect();
+        let owners =
+            crate::channels::owner_grid(map.width, map.height, map.cell_size_m, &map.reaches);
+        for (cell, owner) in owners.into_iter().enumerate() {
+            if map.water[cell] == WATER_RIVER && fordable.get(owner as usize) == Some(&true) {
+                ground[cell] = params.wading_factor as f32;
             }
         }
         if let Some(depths) = flood_depths {
@@ -1685,6 +1689,43 @@ mod tests {
             nav.route(&map.elevation, 5 * 32 + 8, 5 * 32 + 24, &|_| 0.0, 100_000),
             RouteResult::Unreachable
         );
+    }
+
+    #[test]
+    fn ford_rules_cover_the_whole_channel_width() {
+        let mut map = flat(32, 32);
+        map.reaches.push(RiverReach {
+            id: 0,
+            cells: (0..32).map(|y| y * 32 + 16).collect(),
+            downstream: None,
+            terminus: Terminus::Outlet,
+            order: 1,
+            discharge_m3s: 1.0,
+            width_m: 24.0,
+            drainage_area_km2: 50.0,
+        });
+        let owners =
+            crate::channels::owner_grid(map.width, map.height, map.cell_size_m, &map.reaches);
+        for (i, owner) in owners.iter().enumerate() {
+            if *owner != u32::MAX {
+                map.water[i] = WATER_RIVER;
+            }
+        }
+        let ford = NavGrid::new(&map, params());
+        for x in 15..=17 {
+            assert!(ford.walkable(5 * 32 + x), "every part of a ford must open");
+        }
+        assert!(matches!(
+            ford.route(&map.elevation, 5 * 32 + 8, 5 * 32 + 24, &|_| 0.0, 100_000),
+            RouteResult::Found(_)
+        ));
+        let flood = NavGrid::with_decks_and_flood(&map, params(), &[], 0, Some(&[40.0]), None, 1);
+        for x in 15..=17 {
+            assert!(
+                !flood.walkable(5 * 32 + x),
+                "swollen flow closes the entire ford"
+            );
+        }
     }
 
     /// A 32-cell map crossed by a river running corner to corner, from the north-west to the

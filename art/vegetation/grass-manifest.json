@@ -1,0 +1,187 @@
+{
+  "version": 1,
+  "source": "https://polyhaven.com/a/grass_medium_01",
+  "license": "CC0-1.0",
+  "source_provenance": {
+    "source": "https://polyhaven.com/a/grass_medium_01",
+    "license": "CC0-1.0",
+    "license_url": "https://polyhaven.com/license",
+    "api_credit": "Powered by Poly Haven",
+    "files": [
+      {
+        "path": "grass_medium_01_1k.blend",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/blend/1k/grass_medium_01/grass_medium_01_1k.blend",
+        "sha256": "5bbeaf7161508c1de66f137e7fcaec6fdea9c4ac0faa134c384c89c97271bec2",
+        "bytes": 1832028
+      },
+      {
+        "path": "textures/grass_medium_01_alpha_1k.png",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/grass_medium_01/grass_medium_01_alpha_1k.png",
+        "sha256": "711a8e49af758d6a6ce1f610db858899a27be19da6d1866bd35c13bc7b8ffeff",
+        "bytes": 648718
+      },
+      {
+        "path": "textures/grass_medium_01_diff_1k.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/grass_medium_01/grass_medium_01_diff_1k.jpg",
+        "sha256": "71495bd6a11fddcab0aaff38246fea1a7b802a705483f1c7cbca53955daa8050",
+        "bytes": 395673
+      },
+      {
+        "path": "textures/grass_medium_01_dry_diff_1k.png",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/grass_medium_01/grass_medium_01_dry_diff_1k.png",
+        "sha256": "da85639d6eb8f029b50e7920aaf7e649940541bb24fe6ad239dbae7400af2eb2",
+        "bytes": 2167830
+      },
+      {
+        "path": "textures/grass_medium_01_nor_gl_1k.exr",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/exr/1k/grass_medium_01/grass_medium_01_nor_gl_1k.exr",
+        "sha256": "7e9c4ca6dfca96b67e799a268493a6871ffaa215624dd1ade8b09044095f2a1d",
+        "bytes": 2021011
+      },
+      {
+        "path": "textures/grass_medium_01_rough_1k.exr",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/exr/1k/grass_medium_01/grass_medium_01_rough_1k.exr",
+        "sha256": "79a4d6ac2b567c4b7a394a11e1a57c7823730c02878f792153ce5a41dfacedee",
+        "bytes": 900132
+      },
+      {
+        "path": "textures/grass_medium_01_nor_gl_1k.png",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/grass_medium_01/grass_medium_01_nor_gl_1k.png",
+        "sha256": "33caffef5ef221202d9d3b79198093c9f53a5389ecb48e6bac98ce0faa1a2b65",
+        "bytes": 4088939
+      },
+      {
+        "path": "textures/grass_medium_01_rough_1k.png",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/grass_medium_01/grass_medium_01_rough_1k.png",
+        "sha256": "f3daf51e960f8a5d253d4dd01904922ee73ae9a26f3a80f87646ea6c278942ec",
+        "bytes": 1157215
+      }
+    ]
+  },
+  "materials": [
+    {
+      "name": "GrassMaterial",
+      "family": "grass",
+      "foliage": true,
+      "seasonal": true
+    }
+  ],
+  "meshes": [
+    {
+      "name": "GrassPatch",
+      "file": "GrassPatch.fbx",
+      "source_objects": [
+        "grass_medium_01_tall_a_LOD2",
+        "grass_medium_01_tiny_f_LOD2",
+        "grass_medium_01_small_b_LOD2",
+        "grass_medium_01_tall_c_LOD2",
+        "grass_medium_01_tiny_b_LOD2",
+        "grass_medium_01_tall_b_LOD2",
+        "grass_medium_01_tiny_a_LOD2",
+        "grass_medium_01_small_a_LOD2",
+        "grass_medium_01_tiny_e_LOD2",
+        "grass_medium_01_tall_c_LOD2",
+        "grass_medium_01_tiny_f_LOD2",
+        "grass_medium_01_tall_b_LOD2",
+        "grass_medium_01_tiny_c_LOD2",
+        "grass_medium_01_tall_a_LOD2",
+        "grass_medium_01_tiny_f_LOD2",
+        "grass_medium_01_small_b_LOD2",
+        "grass_medium_01_tall_c_LOD2",
+        "grass_medium_01_tiny_b_LOD2",
+        "grass_medium_01_tall_b_LOD2",
+        "grass_medium_01_tiny_a_LOD2",
+        "grass_medium_01_small_a_LOD2",
+        "grass_medium_01_tiny_e_LOD2",
+        "grass_medium_01_tall_c_LOD2",
+        "grass_medium_01_tiny_f_LOD2",
+        "grass_medium_01_tall_b_LOD2",
+        "grass_medium_01_tiny_c_LOD2",
+        "grass_medium_01_tall_a_LOD2",
+        "grass_medium_01_tiny_f_LOD2",
+        "grass_medium_01_small_b_LOD2",
+        "grass_medium_01_tall_c_LOD2",
+        "grass_medium_01_tiny_b_LOD2",
+        "grass_medium_01_tall_b_LOD2",
+        "grass_medium_01_tiny_a_LOD2",
+        "grass_medium_01_small_a_LOD2",
+        "grass_medium_01_tiny_e_LOD2",
+        "grass_medium_01_tall_c_LOD2",
+        "grass_medium_01_tiny_f_LOD2",
+        "grass_medium_01_tall_b_LOD2",
+        "grass_medium_01_tiny_c_LOD2"
+      ],
+      "triangles": 5169,
+      "dimensions_m": [
+        0.8901466131210327,
+        0.7951099872589111,
+        0.32571926712989807
+      ],
+      "materials": [
+        "GrassMaterial"
+      ],
+      "sha256": "129bacf5d780f61e1ad33e05dad60c7008a4ac6c28b3ba6b0cd856a335b63913"
+    },
+    {
+      "name": "ThatchingTuft",
+      "file": "ThatchingTuft.fbx",
+      "source_objects": [
+        "grass_medium_01_tall_a_LOD2",
+        "grass_medium_01_tall_b_LOD2",
+        "grass_medium_01_tall_c_LOD2"
+      ],
+      "triangles": 447,
+      "dimensions_m": [
+        0.5212063193321228,
+        0.5169106125831604,
+        1.0423016548156738
+      ],
+      "materials": [
+        "GrassMaterial"
+      ],
+      "sha256": "84bdf6a0ffc476eafee03feca21deec2b3236de60bfdc2deefda1399c99e4f46"
+    }
+  ],
+  "textures": [
+    {
+      "file": "textures/grass_medium_01_diff_1k.png",
+      "family": "grass",
+      "kind": "diff",
+      "source_file": "grass_medium_01_diff_1k.jpg",
+      "source_sha256": "71495bd6a11fddcab0aaff38246fea1a7b802a705483f1c7cbca53955daa8050",
+      "sha256": "c783566e96ff443b339dd952a9f1939da666c691a90b0e76cef791eb105bb2e7"
+    },
+    {
+      "file": "textures/grass_medium_01_dry_diff_1k.png",
+      "family": "grass",
+      "kind": "dry_diff",
+      "source_file": "grass_medium_01_dry_diff_1k.png",
+      "source_sha256": "da85639d6eb8f029b50e7920aaf7e649940541bb24fe6ad239dbae7400af2eb2",
+      "sha256": "5788c687fef172b4be7c01dadec76249dd7ddb4c1b8ab7d94cae4eafa787e91f"
+    },
+    {
+      "file": "textures/grass_medium_01_nor_gl_1k.png",
+      "family": "grass",
+      "kind": "nor_gl",
+      "source_file": "grass_medium_01_nor_gl_1k.png",
+      "source_sha256": "33caffef5ef221202d9d3b79198093c9f53a5389ecb48e6bac98ce0faa1a2b65",
+      "sha256": "e3d628e614a31423c1f075906e52bee91bd92ddc85d5358d78a3759fb410ae82"
+    },
+    {
+      "file": "textures/grass_medium_01_rough_1k.png",
+      "family": "grass",
+      "kind": "rough",
+      "source_file": "grass_medium_01_rough_1k.png",
+      "source_sha256": "f3daf51e960f8a5d253d4dd01904922ee73ae9a26f3a80f87646ea6c278942ec",
+      "sha256": "fa69792e901449636b76aeca043b1e0899517422f476a5cce47a86b9f93f3f50"
+    },
+    {
+      "file": "textures/grass_medium_01_alpha_1k.png",
+      "family": "grass",
+      "kind": "alpha",
+      "source_file": "grass_medium_01_alpha_1k.png",
+      "source_sha256": "711a8e49af758d6a6ce1f610db858899a27be19da6d1866bd35c13bc7b8ffeff",
+      "sha256": "6f72b381ddeada5eef794b1247ab015fce328940b72d98cdce1a2b0835b20f5f"
+    }
+  ]
+}

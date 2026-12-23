@@ -1,0 +1,212 @@
+{
+  "version": 1,
+  "source": "https://polyhaven.com/a/tree_small_02",
+  "license": "CC0-1.0",
+  "source_provenance": {
+    "source": "https://polyhaven.com/a/tree_small_02",
+    "license": "CC0-1.0",
+    "license_url": "https://polyhaven.com/license",
+    "api_credit": "Powered by Poly Haven",
+    "files": [
+      {
+        "path": "tree_small_02_1k.blend",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/blend/1k/tree_small_02/tree_small_02_1k.blend",
+        "sha256": "af3fef6da3eb97057d9d4d3c4281c5944696b8d518715deddd8500482d30b1bd",
+        "bytes": 63805841
+      },
+      {
+        "path": "textures/tree_small_02_branch_diff_1k.png",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/tree_small_02/tree_small_02_branch_diff_1k.png",
+        "sha256": "a93ce54213c4a98cd01cb5c5f7ab46b77defcd66e1dd082e6912f6e60632e630",
+        "bytes": 1277270
+      },
+      {
+        "path": "textures/tree_small_02_branch_nor_gl_1k.png",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/tree_small_02/tree_small_02_branch_nor_gl_1k.png",
+        "sha256": "0338a1400391893fdf6c6cbd1c22a573d6ab2300ad771d4916184bf206e1a671",
+        "bytes": 5754879
+      },
+      {
+        "path": "textures/tree_small_02_branch_rough_1k.png",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/tree_small_02/tree_small_02_branch_rough_1k.png",
+        "sha256": "f285a54d141f30e39c7741e84a813c5cbccd9e9ee397af687176213f77d3e9a5",
+        "bytes": 421614
+      },
+      {
+        "path": "textures/tree_small_02_diff_1k.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/tree_small_02/tree_small_02_diff_1k.jpg",
+        "sha256": "4e0093f407b3a1120a36de49a48ebe5a465a9a9b77e361c7a3e66866e115e404",
+        "bytes": 863246
+      },
+      {
+        "path": "textures/tree_small_02_leaves_alpha_1k.png",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/tree_small_02/tree_small_02_leaves_alpha_1k.png",
+        "sha256": "4f143e2dda8a6a572f427ac378b92255d21761e4611de0d26e21816c01aa533b",
+        "bytes": 264711
+      },
+      {
+        "path": "textures/tree_small_02_leaves_diff_1k.png",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/tree_small_02/tree_small_02_leaves_diff_1k.png",
+        "sha256": "d3fc48522c76aa1f91076c6b86f302669822ebe4e2acabd67d42c4d57eaa5ba0",
+        "bytes": 2338424
+      },
+      {
+        "path": "textures/tree_small_02_leaves_nor_gl_1k.png",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/tree_small_02/tree_small_02_leaves_nor_gl_1k.png",
+        "sha256": "fa4ad390f2e68b745db8f568cad64c3272696c5e01312ae564795e37724d79b8",
+        "bytes": 4903387
+      },
+      {
+        "path": "textures/tree_small_02_leaves_rough_1k.png",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/tree_small_02/tree_small_02_leaves_rough_1k.png",
+        "sha256": "f005213467e38bcb355b00c9a6eb9896b8d810ee885d5c7fa308d9f3326ef602",
+        "bytes": 1043665
+      },
+      {
+        "path": "textures/tree_small_02_nor_gl_1k.exr",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/exr/1k/tree_small_02/tree_small_02_nor_gl_1k.exr",
+        "sha256": "cf999e30663267b55b6fab43ca97c1e96176bdc67268e6c25854d53f15267d64",
+        "bytes": 2462999
+      },
+      {
+        "path": "textures/tree_small_02_rough_1k.exr",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/exr/1k/tree_small_02/tree_small_02_rough_1k.exr",
+        "sha256": "1ed5ad24397c065beb2b2d3521470730f24e957cbd5fb323ad3f9b6d267b4585",
+        "bytes": 978557
+      },
+      {
+        "path": "textures/tree_small_02_nor_gl_1k.png",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/tree_small_02/tree_small_02_nor_gl_1k.png",
+        "sha256": "d1978a02903cc356e3bb7bf84788817e018a2fbab2ed95b8389be367fd3c4656",
+        "bytes": 5542578
+      },
+      {
+        "path": "textures/tree_small_02_rough_1k.png",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/tree_small_02/tree_small_02_rough_1k.png",
+        "sha256": "2b5b1c0fe58543cd5d2e375668550042fd6a7f00e71cad45d156a9e77db6b0eb",
+        "bytes": 1689056
+      }
+    ]
+  },
+  "materials": [
+    {
+      "name": "BroadleafBranches",
+      "family": "broadleaf_branch"
+    },
+    {
+      "name": "BroadleafLeaves",
+      "family": "broadleaf_leaves",
+      "foliage": true,
+      "deciduous": true
+    },
+    {
+      "name": "BroadleafTrunk",
+      "family": "broadleaf_trunk"
+    }
+  ],
+  "meshes": [
+    {
+      "name": "BroadleafA",
+      "file": "BroadleafA.fbx",
+      "source_objects": [
+        "tree_small_02_LOD1"
+      ],
+      "triangles": 69308,
+      "source_lod_triangles": 495533,
+      "dimensions_m": [
+        2.9276723861694336,
+        4.301935195922852,
+        4.671899795532227
+      ],
+      "basal_rim_vertices": 7,
+      "materials": [
+        "BroadleafBranches",
+        "BroadleafLeaves",
+        "BroadleafTrunk"
+      ],
+      "sha256": "d0ee320aa79555462808a9b78bc0cfdb12bc0a4b8d0efdaf68c5f335d98cafca"
+    }
+  ],
+  "textures": [
+    {
+      "file": "textures/tree_small_02_branch_diff_1k.png",
+      "family": "broadleaf_branch",
+      "kind": "diff",
+      "source_file": "tree_small_02_branch_diff_1k.png",
+      "source_sha256": "a93ce54213c4a98cd01cb5c5f7ab46b77defcd66e1dd082e6912f6e60632e630",
+      "sha256": "45a8cbada491e219a31ba27b53dd12434909e5db4de9a846c71b753a4ee345c8"
+    },
+    {
+      "file": "textures/tree_small_02_branch_nor_gl_1k.png",
+      "family": "broadleaf_branch",
+      "kind": "nor_gl",
+      "source_file": "tree_small_02_branch_nor_gl_1k.png",
+      "source_sha256": "0338a1400391893fdf6c6cbd1c22a573d6ab2300ad771d4916184bf206e1a671",
+      "sha256": "951c2b50267cfce469607de699e95e0f946dc1e8fbf624d004d81b914eb6ab00"
+    },
+    {
+      "file": "textures/tree_small_02_branch_rough_1k.png",
+      "family": "broadleaf_branch",
+      "kind": "rough",
+      "source_file": "tree_small_02_branch_rough_1k.png",
+      "source_sha256": "f285a54d141f30e39c7741e84a813c5cbccd9e9ee397af687176213f77d3e9a5",
+      "sha256": "7bd743ab4fa157f9275f3af4faf342d730e86495c85220ac2cd582d75dcfb399"
+    },
+    {
+      "file": "textures/tree_small_02_leaves_diff_1k.png",
+      "family": "broadleaf_leaves",
+      "kind": "diff",
+      "source_file": "tree_small_02_leaves_diff_1k.png",
+      "source_sha256": "d3fc48522c76aa1f91076c6b86f302669822ebe4e2acabd67d42c4d57eaa5ba0",
+      "sha256": "a5fb13b985db17b5ee9d37ac11c5436ec8bf28550c5e66e12ec4f85ac2be4dd3"
+    },
+    {
+      "file": "textures/tree_small_02_leaves_nor_gl_1k.png",
+      "family": "broadleaf_leaves",
+      "kind": "nor_gl",
+      "source_file": "tree_small_02_leaves_nor_gl_1k.png",
+      "source_sha256": "fa4ad390f2e68b745db8f568cad64c3272696c5e01312ae564795e37724d79b8",
+      "sha256": "c2fc82f5dc67b62f4516bc4be93184ac73d98bebd832cf08f8cad3ec022d719b"
+    },
+    {
+      "file": "textures/tree_small_02_leaves_rough_1k.png",
+      "family": "broadleaf_leaves",
+      "kind": "rough",
+      "source_file": "tree_small_02_leaves_rough_1k.png",
+      "source_sha256": "f005213467e38bcb355b00c9a6eb9896b8d810ee885d5c7fa308d9f3326ef602",
+      "sha256": "7dc7ace00edc4ea2a8adc1cb9287d446d05cfa6ad51bc97f7c8f0507eb2dd59d"
+    },
+    {
+      "file": "textures/tree_small_02_leaves_alpha_1k.png",
+      "family": "broadleaf_leaves",
+      "kind": "alpha",
+      "source_file": "tree_small_02_leaves_alpha_1k.png",
+      "source_sha256": "4f143e2dda8a6a572f427ac378b92255d21761e4611de0d26e21816c01aa533b",
+      "sha256": "a0f3c17b9917a7ff1db9db68f56f0a8b706b949cc5b2bdca1e31f03b5a324c08"
+    },
+    {
+      "file": "textures/tree_small_02_diff_1k.png",
+      "family": "broadleaf_trunk",
+      "kind": "diff",
+      "source_file": "tree_small_02_diff_1k.jpg",
+      "source_sha256": "4e0093f407b3a1120a36de49a48ebe5a465a9a9b77e361c7a3e66866e115e404",
+      "sha256": "8099fc8ba0ca97d9c58b896c548b2bb99e5d9766d3dcf9487091af4e47e793b9"
+    },
+    {
+      "file": "textures/tree_small_02_nor_gl_1k.png",
+      "family": "broadleaf_trunk",
+      "kind": "nor_gl",
+      "source_file": "tree_small_02_nor_gl_1k.png",
+      "source_sha256": "d1978a02903cc356e3bb7bf84788817e018a2fbab2ed95b8389be367fd3c4656",
+      "sha256": "e0369f27148ba262acf8704ff1bdf74dc5dd91ca668c4eee0c29fe34ca7244ce"
+    },
+    {
+      "file": "textures/tree_small_02_rough_1k.png",
+      "family": "broadleaf_trunk",
+      "kind": "rough",
+      "source_file": "tree_small_02_rough_1k.png",
+      "source_sha256": "2b5b1c0fe58543cd5d2e375668550042fd6a7f00e71cad45d156a9e77db6b0eb",
+      "sha256": "3769a6e95589599eb86c45d6bdf3ffe1e39219ee025bd1c12afdbdf2b619df72"
+    }
+  ]
+}

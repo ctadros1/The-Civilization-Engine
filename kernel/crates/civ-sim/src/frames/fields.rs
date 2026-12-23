@@ -13,13 +13,14 @@ use super::response;
 use crate::Sim;
 
 /// A number that changes whenever a field is marked out, changes stage or changes hands (0 = no
-/// fields): a hash of each field's stage start, user, holder and lease.
+/// fields): a hash of each field's stage start, work, user, holder, lease and the day.
 pub fn fields_rev(sim: &Sim) -> u64 {
     let fields = &sim.land.fields;
     if fields.is_empty() {
         return 0;
     }
     let mut hasher = DefaultHasher::new();
+    sim.now().day_index().hash(&mut hasher);
     for f in fields {
         (
             f.id.get(),
@@ -27,6 +28,9 @@ pub fn fields_rev(sim: &Sim) -> u64 {
             f.household.get(),
             f.holder,
             f.lease.map(|l| l.until.minutes()),
+            f.work_h.to_bits(),
+            f.tended_h.to_bits(),
+            f.sheaves_kg.to_bits(),
         )
             .hash(&mut hasher);
     }
@@ -59,6 +63,13 @@ fn progress(f: &Field, crop: &CropParams, day: i64) -> f64 {
         FieldStage::Reaped => 0.0,
         _ => share(f64::from(f.work_h), f.stage_work_h(crop)),
     }
+}
+
+fn growth(f: &Field, crop: &CropParams, day: i64) -> f32 {
+    if f.stage != FieldStage::Sown {
+        return 0.0;
+    }
+    ((day - f.sown_day) as f32 / f32::from(crop.grow_days.max(1))).clamp(0.0, 1.0)
 }
 
 fn percent(x: f64) -> String {
@@ -207,6 +218,7 @@ pub fn fields_response(sim: &Sim) -> Vec<u8> {
                         -1.0
                     },
                     soil_water: (f64::from(f.water_mm) / soil_mm) as f32,
+                    growth: crop.map_or(0.0, |c| growth(f, c, day)),
                 },
             )
         })
@@ -227,6 +239,20 @@ mod tests {
     use super::*;
     use civ_core::{PermanentId, SimTime};
     use civ_land::RectCm;
+
+    #[test]
+    fn crop_growth_is_not_the_share_of_weeding_or_reaping_work() {
+        let c = crop();
+        let mut f = field(FieldStage::Sown);
+        f.tended_h = 1000.0;
+        f.work_h = 1000.0;
+        assert_eq!(growth(&f, &c, 90), 0.0);
+        assert_eq!(growth(&f, &c, 150), 0.5);
+        assert_eq!(growth(&f, &c, 210), 1.0);
+        assert_eq!(growth(&f, &c, 400), 1.0);
+        f.stage = FieldStage::Reaped;
+        assert_eq!(growth(&f, &c, 210), 0.0);
+    }
 
     fn crop() -> CropParams {
         CropParams {

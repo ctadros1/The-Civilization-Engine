@@ -46,11 +46,19 @@ test("settlements away from the chosen one are lived by household while the obse
     const names = (await page.evaluate(() => window.__TCE__.state().settlements)).map((s) => s.name);
     const body = page.locator("#people-body");
     await body.getByText(names[0]!, { exact: true }).first().click();
-    await page.locator("#speeds").getByRole("radio", { name: "Max" }).click();
-    const run = page.getByRole("button", { name: "Run", exact: true });
-    if (await run.count()) {
-      await run.click();
-    }
+    // Selecting Max starts the clock. A second click can toggle it back to paused.
+    const max = page.locator("#speeds").getByRole("radio", { name: "Max" });
+    const before = (await page.evaluate(() => window.__TCE__.state().clock))!;
+    await max.click();
+    await page.waitForFunction(
+      (minute) => {
+        const c = window.__TCE__.state().clock;
+        return !!c && !c.paused && c.mode === "accelerated" && c.minute > minute;
+      },
+      before.minute,
+      { timeout: 120_000 },
+    );
+    await expect(max).toHaveAttribute("aria-checked", "true");
     await page.waitForFunction(
       () => {
         const s = window.__TCE__.state().settlements;

@@ -37,6 +37,7 @@ import { Water } from '../../tce/wire/water.js';
 import { Ways } from '../../tce/wire/ways.js';
 import { Wealth } from '../../tce/wire/wealth.js';
 import { WeatherReport } from '../../tce/wire/weather-report.js';
+import { WildStocks } from '../../tce/wire/wild-stocks.js';
 
 
 export enum ResponseBody {
@@ -75,13 +76,14 @@ export enum ResponseBody {
   Vehicles = 32,
   Plans = 33,
   Land = 34,
-  QuakeInfo = 35
+  QuakeInfo = 35,
+  WildStocks = 36
 }
 
 export function unionToResponseBody(
   type: ResponseBody,
-  accessor: (obj:Ack|Buildings|Chronicle|ConflagrationInfo|Coverage|Crossings|Deposits|Earthworks|Fields|FirmInfo|Firms|FloodInfo|Government|Hydrography|IncidentInfo|Incidents|Knowledge|Land|Markets|Order|OutbreakInfo|Paths|PersonInfo|Plans|QuakeInfo|RasterTile|SaveList|Standing|StormInfo|Trips|Vehicles|Water|Ways|Wealth|WeatherReport) => Ack|Buildings|Chronicle|ConflagrationInfo|Coverage|Crossings|Deposits|Earthworks|Fields|FirmInfo|Firms|FloodInfo|Government|Hydrography|IncidentInfo|Incidents|Knowledge|Land|Markets|Order|OutbreakInfo|Paths|PersonInfo|Plans|QuakeInfo|RasterTile|SaveList|Standing|StormInfo|Trips|Vehicles|Water|Ways|Wealth|WeatherReport|null
-): Ack|Buildings|Chronicle|ConflagrationInfo|Coverage|Crossings|Deposits|Earthworks|Fields|FirmInfo|Firms|FloodInfo|Government|Hydrography|IncidentInfo|Incidents|Knowledge|Land|Markets|Order|OutbreakInfo|Paths|PersonInfo|Plans|QuakeInfo|RasterTile|SaveList|Standing|StormInfo|Trips|Vehicles|Water|Ways|Wealth|WeatherReport|null {
+  accessor: (obj:Ack|Buildings|Chronicle|ConflagrationInfo|Coverage|Crossings|Deposits|Earthworks|Fields|FirmInfo|Firms|FloodInfo|Government|Hydrography|IncidentInfo|Incidents|Knowledge|Land|Markets|Order|OutbreakInfo|Paths|PersonInfo|Plans|QuakeInfo|RasterTile|SaveList|Standing|StormInfo|Trips|Vehicles|Water|Ways|Wealth|WeatherReport|WildStocks) => Ack|Buildings|Chronicle|ConflagrationInfo|Coverage|Crossings|Deposits|Earthworks|Fields|FirmInfo|Firms|FloodInfo|Government|Hydrography|IncidentInfo|Incidents|Knowledge|Land|Markets|Order|OutbreakInfo|Paths|PersonInfo|Plans|QuakeInfo|RasterTile|SaveList|Standing|StormInfo|Trips|Vehicles|Water|Ways|Wealth|WeatherReport|WildStocks|null
+): Ack|Buildings|Chronicle|ConflagrationInfo|Coverage|Crossings|Deposits|Earthworks|Fields|FirmInfo|Firms|FloodInfo|Government|Hydrography|IncidentInfo|Incidents|Knowledge|Land|Markets|Order|OutbreakInfo|Paths|PersonInfo|Plans|QuakeInfo|RasterTile|SaveList|Standing|StormInfo|Trips|Vehicles|Water|Ways|Wealth|WeatherReport|WildStocks|null {
   switch(ResponseBody[type]) {
     case 'NONE': return null;
     case 'Ack': return accessor(new Ack())! as Ack;
@@ -119,15 +121,16 @@ export function unionToResponseBody(
     case 'Plans': return accessor(new Plans())! as Plans;
     case 'Land': return accessor(new Land())! as Land;
     case 'QuakeInfo': return accessor(new QuakeInfo())! as QuakeInfo;
+    case 'WildStocks': return accessor(new WildStocks())! as WildStocks;
     default: return null;
   }
 }
 
 export function unionListToResponseBody(
   type: ResponseBody,
-  accessor: (index: number, obj:Ack|Buildings|Chronicle|ConflagrationInfo|Coverage|Crossings|Deposits|Earthworks|Fields|FirmInfo|Firms|FloodInfo|Government|Hydrography|IncidentInfo|Incidents|Knowledge|Land|Markets|Order|OutbreakInfo|Paths|PersonInfo|Plans|QuakeInfo|RasterTile|SaveList|Standing|StormInfo|Trips|Vehicles|Water|Ways|Wealth|WeatherReport) => Ack|Buildings|Chronicle|ConflagrationInfo|Coverage|Crossings|Deposits|Earthworks|Fields|FirmInfo|Firms|FloodInfo|Government|Hydrography|IncidentInfo|Incidents|Knowledge|Land|Markets|Order|OutbreakInfo|Paths|PersonInfo|Plans|QuakeInfo|RasterTile|SaveList|Standing|StormInfo|Trips|Vehicles|Water|Ways|Wealth|WeatherReport|null,
+  accessor: (index: number, obj:Ack|Buildings|Chronicle|ConflagrationInfo|Coverage|Crossings|Deposits|Earthworks|Fields|FirmInfo|Firms|FloodInfo|Government|Hydrography|IncidentInfo|Incidents|Knowledge|Land|Markets|Order|OutbreakInfo|Paths|PersonInfo|Plans|QuakeInfo|RasterTile|SaveList|Standing|StormInfo|Trips|Vehicles|Water|Ways|Wealth|WeatherReport|WildStocks) => Ack|Buildings|Chronicle|ConflagrationInfo|Coverage|Crossings|Deposits|Earthworks|Fields|FirmInfo|Firms|FloodInfo|Government|Hydrography|IncidentInfo|Incidents|Knowledge|Land|Markets|Order|OutbreakInfo|Paths|PersonInfo|Plans|QuakeInfo|RasterTile|SaveList|Standing|StormInfo|Trips|Vehicles|Water|Ways|Wealth|WeatherReport|WildStocks|null,
   index: number
-): Ack|Buildings|Chronicle|ConflagrationInfo|Coverage|Crossings|Deposits|Earthworks|Fields|FirmInfo|Firms|FloodInfo|Government|Hydrography|IncidentInfo|Incidents|Knowledge|Land|Markets|Order|OutbreakInfo|Paths|PersonInfo|Plans|QuakeInfo|RasterTile|SaveList|Standing|StormInfo|Trips|Vehicles|Water|Ways|Wealth|WeatherReport|null {
+): Ack|Buildings|Chronicle|ConflagrationInfo|Coverage|Crossings|Deposits|Earthworks|Fields|FirmInfo|Firms|FloodInfo|Government|Hydrography|IncidentInfo|Incidents|Knowledge|Land|Markets|Order|OutbreakInfo|Paths|PersonInfo|Plans|QuakeInfo|RasterTile|SaveList|Standing|StormInfo|Trips|Vehicles|Water|Ways|Wealth|WeatherReport|WildStocks|null {
   switch(ResponseBody[type]) {
     case 'NONE': return null;
     case 'Ack': return accessor(index, new Ack())! as Ack;
@@ -165,6 +168,7 @@ export function unionListToResponseBody(
     case 'Plans': return accessor(index, new Plans())! as Plans;
     case 'Land': return accessor(index, new Land())! as Land;
     case 'QuakeInfo': return accessor(index, new QuakeInfo())! as QuakeInfo;
+    case 'WildStocks': return accessor(index, new WildStocks())! as WildStocks;
     default: return null;
   }
 }

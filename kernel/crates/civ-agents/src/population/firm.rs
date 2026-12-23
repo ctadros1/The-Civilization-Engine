@@ -286,15 +286,23 @@ impl Population {
         );
         // A workshop building of its household whose firm closed, or that has none, goes to the
         // new one if no older firm of the household lacks one (ADR-0009 §7).
-        self.hand_on_workshops(ctx.land, ctx.catalog);
+        self.hand_on_workshops(ctx.land, ctx.catalog, ctx.now.day_index());
         Some(id)
     }
 
-    /// Every workshop building no open firm works in ([`Population::free_workshop`]) goes to an
+    /// A crowded firm first reuses a roomier idle shell of its household. Any remaining workshop
+    /// no open firm works in ([`Population::free_workshop`]) goes to an
     /// open firm of its household that has no building of its own, the oldest first (ADR-0009 §7:
     /// a closed firm's building stays, and the household's next firm works in it). Done when a
     /// firm is founded and each day, so a firm that closes passes its building on by the next.
-    pub fn hand_on_workshops(&self, land: &mut civ_land::Land, catalog: &crate::params::Catalog) {
+    pub fn hand_on_workshops(
+        &self,
+        land: &mut civ_land::Land,
+        catalog: &crate::params::Catalog,
+        day: i64,
+    ) {
+        self.finish_workshop_moves(land, catalog);
+        self.reuse_roomier_workshops(land, catalog, day);
         for i in 0..land.buildings.len() {
             if !self.free_workshop(catalog, &land.buildings[i]) {
                 continue;
@@ -315,6 +323,184 @@ impl Population {
                 .min();
             if taker.is_some() {
                 land.buildings[i].firm = taker;
+            }
+        }
+    }
+
+    /// Installed stations and live batches cannot move with a change of room alone.
+    pub(super) fn workshop_can_move(firm: &Firm, catalog: &crate::params::Catalog) -> bool {
+        firm.batches.is_empty()
+            && !firm
+                .stores
+                .iter()
+                .enumerate()
+                .any(|(g, amount)| *amount > 0.0 && is_fixed(&catalog.goods, g))
+    }
+
+    pub(super) fn workshop_places(
+        catalog: &crate::params::Catalog,
+        building: &civ_land::Building,
+    ) -> Option<u32> {
+        let def = catalog
+            .buildings
+            .get(catalog.building_index(&building.spec.program)?)?;
+        (def.use_ == PlotUse::Work)
+            .then(|| civ_grammar::expand(&building.spec, &def.rules).ok())
+            .flatten()
+            .map(|e| e.work_places)
+    }
+
+    /// Room already assigned, or the home allowance before the firm's first workshop.
+    /// An unfinished replacement and equipment needing relocation defer another design.
+    pub(super) fn workshop_growth_room(&self, ctx: &Ctx, firm: &Firm) -> Option<u32> {
+        let mut places = ctx.params.build.home_work_places;
+        let mut has_workshop = false;
+        for b in ctx
+            .land
+            .buildings
+            .iter()
+            .filter(|b| b.firm == Some(firm.id) && b.standing())
+        {
+            if !b.roofed() {
+                return None;
+            }
+            let room = Self::workshop_places(ctx.catalog, b)?;
+            places = if has_workshop { places.max(room) } else { room };
+            has_workshop = true;
+        }
+        if has_workshop && !Self::workshop_can_move(firm, ctx.catalog) {
+            return None;
+        }
+        (u32::from(firm.at_once(ctx.now.day_index())) > places).then_some(places)
+    }
+
+    /// Keep using the old shell until its intended larger replacement has a roof.
+    /// Both designs persist; the vacated shell can be assigned to another household firm.
+    fn finish_workshop_moves(&self, land: &mut civ_land::Land, catalog: &crate::params::Catalog) {
+        // Most firms have at most one roof. Do not expand every design or scan all
+        // buildings for every firm merely to discover that no move is ready.
+        let mut seen = std::collections::BTreeSet::new();
+        let mut ready = std::collections::BTreeSet::new();
+        for b in land.buildings.iter().filter(|b| b.roofed()) {
+            if let Some(firm) = b.firm
+                && !seen.insert(firm)
+            {
+                ready.insert(firm);
+            }
+        }
+        for firm in self
+            .firms
+            .iter()
+            .filter(|f| f.is_open() && ready.contains(&f.id))
+        {
+            if !Self::workshop_can_move(firm, catalog) {
+                continue;
+            }
+            let mut rooms = land.buildings.iter().enumerate().filter_map(|(i, b)| {
+                (b.firm == Some(firm.id) && b.household == firm.owner && b.roofed())
+                    .then(|| Self::workshop_places(catalog, b))
+                    .flatten()
+                    .map(|places| (i, places))
+            });
+            let Some((_, current)) = rooms.next() else {
+                continue;
+            };
+            let next = rooms
+                .filter(|(_, places)| *places > current)
+                .max_by_key(|(i, places)| (*places, std::cmp::Reverse(land.buildings[*i].id)))
+                .map(|(i, _)| i);
+            if let Some(next) = next {
+                for (i, b) in land.buildings.iter_mut().enumerate() {
+                    if i != next && b.firm == Some(firm.id) && b.roofed() {
+                        b.firm = None;
+                    }
+                }
+            }
+        }
+    }
+
+    /// An overcrowded firm can reuse a larger idle workshop of its own household.
+    /// Move only into an already roofed shell; new construction and refits are separate.
+    fn reuse_roomier_workshops(
+        &self,
+        land: &mut civ_land::Land,
+        catalog: &crate::params::Catalog,
+        day: i64,
+    ) {
+        if !land
+            .buildings
+            .iter()
+            .any(|b| b.roofed() && self.free_workshop(catalog, b))
+        {
+            return;
+        }
+        // Expand each eligible saved design once for this review, not for each worker.
+        let rooms: Vec<(usize, u32)> = land
+            .buildings
+            .iter()
+            .enumerate()
+            .filter(|(_, b)| b.roofed())
+            .filter_map(|(i, b)| {
+                let def = catalog
+                    .buildings
+                    .get(catalog.building_index(&b.spec.program)?)?;
+                (def.use_ == PlotUse::Work)
+                    .then(|| civ_grammar::expand(&b.spec, &def.rules).ok())
+                    .flatten()
+                    .map(|e| (i, e.work_places))
+            })
+            .collect();
+        let mut firms: Vec<_> = self.firms.iter().filter(|f| f.is_open()).collect();
+        firms.sort_by_key(|f| f.id);
+        for firm in firms {
+            // Relocating installed equipment or processing batches needs physical work.
+            // This review only reallocates existing room; it must not teleport those assets.
+            if !Self::workshop_can_move(firm, catalog) {
+                continue;
+            }
+            let demand = u32::from(firm.at_once(day));
+            let Some(current) = rooms
+                .iter()
+                .filter(|(i, _)| land.buildings[*i].firm == Some(firm.id))
+                .map(|(_, places)| *places)
+                .max()
+            else {
+                continue;
+            };
+            if demand <= current
+                || land
+                    .buildings
+                    .iter()
+                    .any(|b| b.firm == Some(firm.id) && b.standing() && !b.roofed())
+            {
+                continue;
+            }
+            // Least sufficient room first; if none fits, take the greatest improvement.
+            let candidate = rooms
+                .iter()
+                .filter(|(i, places)| {
+                    let b = &land.buildings[*i];
+                    *places > current && b.household == firm.owner && self.free_workshop(catalog, b)
+                })
+                .min_by_key(|(i, places)| {
+                    (
+                        *places < demand,
+                        if *places >= demand {
+                            *places
+                        } else {
+                            u32::MAX - *places
+                        },
+                        land.buildings[*i].id,
+                    )
+                })
+                .map(|(i, _)| *i);
+            if let Some(next) = candidate {
+                for (i, _) in &rooms {
+                    if land.buildings[*i].firm == Some(firm.id) {
+                        land.buildings[*i].firm = None;
+                    }
+                }
+                land.buildings[next].firm = Some(firm.id);
             }
         }
     }

@@ -277,14 +277,14 @@ fn a_common_store_in_force_takes_its_levy_at_threshing_and_answers_asks() {
         .iter()
         .position(|p| p.kind == PolicyKind::CommonStore)
         .expect("the core content has a common store") as u16;
-    let id = sim.ids().peek_next();
+    let id = civ_core::PermanentId::from_raw(sim.ids().peek_next() + 1_000_000).expect("non-zero");
     // A law put in force by hand, known to everyone: what it asks and gives is what is tested.
     let pop = sim.people_mut_for_tests();
     let mut known: Vec<_> = pop.people.iter().map(|(_, p)| (p.id, 0)).collect();
     known.sort_unstable();
     let sponsor = known[0].0;
     pop.polities[0].laws.push(Law {
-        id: civ_core::PermanentId::from_raw(id + 1_000_000).expect("non-zero"),
+        id,
         policy,
         kind: PolicyKind::CommonStore,
         levy_share: 0.2,
@@ -315,7 +315,12 @@ fn a_common_store_in_force_takes_its_levy_at_threshing_and_answers_asks() {
     sim.advance_minutes(100 * DAY).expect("advances");
     let pop = sim.people();
     let goods = &sim.rules().catalog.goods;
-    let c = pop.polities[0].laws[0].compliance;
+    let c = pop.polities[0]
+        .laws
+        .iter()
+        .find(|l| l.id == id)
+        .expect("the staged store law")
+        .compliance;
     assert!(
         c.complied + c.could_not + c.evaded > 0,
         "the threshers met the levy: {c:?}"
@@ -334,7 +339,12 @@ fn a_common_store_in_force_takes_its_levy_at_threshing_and_answers_asks() {
     // A lean spell after the harvest: with nobody able to spare food, the store answers asks.
     empty_food(&mut sim);
     sim.advance_minutes(5 * DAY).expect("advances");
-    let c = sim.people().polities[0].laws[0].compliance;
+    let c = sim.people().polities[0]
+        .laws
+        .iter()
+        .find(|l| l.id == id)
+        .expect("the staged store law")
+        .compliance;
     assert!(c.relieved > 0, "the store answered asks: {c:?}");
     assert!(c.relief_kg > 0.0);
     saves_and_goes_on_alike(&mut sim, content(), 2 * DAY);

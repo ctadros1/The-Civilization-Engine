@@ -59,6 +59,9 @@ struct WelcomeBuilder;
 struct Clock;
 struct ClockBuilder;
 
+struct SolarDay;
+struct SolarDayBuilder;
+
 struct DayWeather;
 struct DayWeatherBuilder;
 
@@ -264,6 +267,15 @@ struct GetVehiclesBuilder;
 
 struct GetLand;
 struct GetLandBuilder;
+
+struct GetWildStocks;
+struct GetWildStocksBuilder;
+
+struct PatchStock;
+struct PatchStockBuilder;
+
+struct WildStocks;
+struct WildStocksBuilder;
 
 struct Query;
 struct QueryBuilder;
@@ -646,35 +658,38 @@ enum class RasterLayer : uint8_t {
   DrainageArea = 2,
   LakeId = 3,
   FloodDepth = 4,
+  Woodland = 5,
   MIN = Elevation,
-  MAX = FloodDepth
+  MAX = Woodland
 };
 
-inline const RasterLayer (&EnumValuesRasterLayer())[5] {
+inline const RasterLayer (&EnumValuesRasterLayer())[6] {
   static const RasterLayer values[] = {
     RasterLayer::Elevation,
     RasterLayer::Water,
     RasterLayer::DrainageArea,
     RasterLayer::LakeId,
-    RasterLayer::FloodDepth
+    RasterLayer::FloodDepth,
+    RasterLayer::Woodland
   };
   return values;
 }
 
 inline const char * const *EnumNamesRasterLayer() {
-  static const char * const names[6] = {
+  static const char * const names[7] = {
     "Elevation",
     "Water",
     "DrainageArea",
     "LakeId",
     "FloodDepth",
+    "Woodland",
     nullptr
   };
   return names;
 }
 
 inline const char *EnumNameRasterLayer(RasterLayer e) {
-  if (::flatbuffers::IsOutRange(e, RasterLayer::Elevation, RasterLayer::FloodDepth)) return "";
+  if (::flatbuffers::IsOutRange(e, RasterLayer::Elevation, RasterLayer::Woodland)) return "";
   const size_t index = static_cast<size_t>(e);
   return EnumNamesRasterLayer()[index];
 }
@@ -899,6 +914,108 @@ inline const char *EnumNameFieldStage(FieldStage e) {
   if (::flatbuffers::IsOutRange(e, FieldStage::Fallow, FieldStage::Reaped)) return "";
   const size_t index = static_cast<size_t>(e);
   return EnumNamesFieldStage()[index];
+}
+
+enum class FarmOperation : uint8_t {
+  Unknown = 0,
+  Prepare = 1,
+  Sow = 2,
+  Tend = 3,
+  Reap = 4,
+  Thresh = 5,
+  Manure = 6,
+  MIN = Unknown,
+  MAX = Manure
+};
+
+inline const FarmOperation (&EnumValuesFarmOperation())[7] {
+  static const FarmOperation values[] = {
+    FarmOperation::Unknown,
+    FarmOperation::Prepare,
+    FarmOperation::Sow,
+    FarmOperation::Tend,
+    FarmOperation::Reap,
+    FarmOperation::Thresh,
+    FarmOperation::Manure
+  };
+  return values;
+}
+
+inline const char * const *EnumNamesFarmOperation() {
+  static const char * const names[8] = {
+    "Unknown",
+    "Prepare",
+    "Sow",
+    "Tend",
+    "Reap",
+    "Thresh",
+    "Manure",
+    nullptr
+  };
+  return names;
+}
+
+inline const char *EnumNameFarmOperation(FarmOperation e) {
+  if (::flatbuffers::IsOutRange(e, FarmOperation::Unknown, FarmOperation::Manure)) return "";
+  const size_t index = static_cast<size_t>(e);
+  return EnumNamesFarmOperation()[index];
+}
+
+enum class PersonAction : uint8_t {
+  Idle = 0,
+  Walking = 1,
+  Sleeping = 2,
+  Resting = 3,
+  Gathering = 4,
+  Digging = 5,
+  Building = 6,
+  Farming = 7,
+  Making = 8,
+  Eating = 9,
+  Handling = 10,
+  MIN = Idle,
+  MAX = Handling
+};
+
+inline const PersonAction (&EnumValuesPersonAction())[11] {
+  static const PersonAction values[] = {
+    PersonAction::Idle,
+    PersonAction::Walking,
+    PersonAction::Sleeping,
+    PersonAction::Resting,
+    PersonAction::Gathering,
+    PersonAction::Digging,
+    PersonAction::Building,
+    PersonAction::Farming,
+    PersonAction::Making,
+    PersonAction::Eating,
+    PersonAction::Handling
+  };
+  return values;
+}
+
+inline const char * const *EnumNamesPersonAction() {
+  static const char * const names[12] = {
+    "Idle",
+    "Walking",
+    "Sleeping",
+    "Resting",
+    "Gathering",
+    "Digging",
+    "Building",
+    "Farming",
+    "Making",
+    "Eating",
+    "Handling",
+    nullptr
+  };
+  return names;
+}
+
+inline const char *EnumNamePersonAction(PersonAction e) {
+  if (::flatbuffers::IsOutRange(e, PersonAction::Idle, PersonAction::Handling)) return "";
+  const size_t index = static_cast<size_t>(e);
+  return EnumNamesPersonAction()[index];
 }
 
 enum class CommandBody : uint8_t {
@@ -1134,11 +1251,12 @@ enum class QueryBody : uint8_t {
   GetPlans = 32,
   GetLand = 33,
   GetQuake = 34,
+  GetWildStocks = 35,
   MIN = NONE,
-  MAX = GetQuake
+  MAX = GetWildStocks
 };
 
-inline const QueryBody (&EnumValuesQueryBody())[35] {
+inline const QueryBody (&EnumValuesQueryBody())[36] {
   static const QueryBody values[] = {
     QueryBody::NONE,
     QueryBody::GetRaster,
@@ -1174,13 +1292,14 @@ inline const QueryBody (&EnumValuesQueryBody())[35] {
     QueryBody::GetVehicles,
     QueryBody::GetPlans,
     QueryBody::GetLand,
-    QueryBody::GetQuake
+    QueryBody::GetQuake,
+    QueryBody::GetWildStocks
   };
   return values;
 }
 
 inline const char * const *EnumNamesQueryBody() {
-  static const char * const names[36] = {
+  static const char * const names[37] = {
     "NONE",
     "GetRaster",
     "GetHydrography",
@@ -1216,13 +1335,14 @@ inline const char * const *EnumNamesQueryBody() {
     "GetPlans",
     "GetLand",
     "GetQuake",
+    "GetWildStocks",
     nullptr
   };
   return names;
 }
 
 inline const char *EnumNameQueryBody(QueryBody e) {
-  if (::flatbuffers::IsOutRange(e, QueryBody::NONE, QueryBody::GetQuake)) return "";
+  if (::flatbuffers::IsOutRange(e, QueryBody::NONE, QueryBody::GetWildStocks)) return "";
   const size_t index = static_cast<size_t>(e);
   return EnumNamesQueryBody()[index];
 }
@@ -1365,6 +1485,10 @@ template<> struct QueryBodyTraits<tce::wire::GetLand> {
 
 template<> struct QueryBodyTraits<tce::wire::GetQuake> {
   static const QueryBody enum_value = QueryBody::GetQuake;
+};
+
+template<> struct QueryBodyTraits<tce::wire::GetWildStocks> {
+  static const QueryBody enum_value = QueryBody::GetWildStocks;
 };
 
 template <bool B = false>
@@ -1562,11 +1686,12 @@ enum class ResponseBody : uint8_t {
   Plans = 33,
   Land = 34,
   QuakeInfo = 35,
+  WildStocks = 36,
   MIN = NONE,
-  MAX = QuakeInfo
+  MAX = WildStocks
 };
 
-inline const ResponseBody (&EnumValuesResponseBody())[36] {
+inline const ResponseBody (&EnumValuesResponseBody())[37] {
   static const ResponseBody values[] = {
     ResponseBody::NONE,
     ResponseBody::Ack,
@@ -1603,13 +1728,14 @@ inline const ResponseBody (&EnumValuesResponseBody())[36] {
     ResponseBody::Vehicles,
     ResponseBody::Plans,
     ResponseBody::Land,
-    ResponseBody::QuakeInfo
+    ResponseBody::QuakeInfo,
+    ResponseBody::WildStocks
   };
   return values;
 }
 
 inline const char * const *EnumNamesResponseBody() {
-  static const char * const names[37] = {
+  static const char * const names[38] = {
     "NONE",
     "Ack",
     "RasterTile",
@@ -1646,13 +1772,14 @@ inline const char * const *EnumNamesResponseBody() {
     "Plans",
     "Land",
     "QuakeInfo",
+    "WildStocks",
     nullptr
   };
   return names;
 }
 
 inline const char *EnumNameResponseBody(ResponseBody e) {
-  if (::flatbuffers::IsOutRange(e, ResponseBody::NONE, ResponseBody::QuakeInfo)) return "";
+  if (::flatbuffers::IsOutRange(e, ResponseBody::NONE, ResponseBody::WildStocks)) return "";
   const size_t index = static_cast<size_t>(e);
   return EnumNamesResponseBody()[index];
 }
@@ -1799,6 +1926,10 @@ template<> struct ResponseBodyTraits<tce::wire::Land> {
 
 template<> struct ResponseBodyTraits<tce::wire::QuakeInfo> {
   static const ResponseBody enum_value = ResponseBody::QuakeInfo;
+};
+
+template<> struct ResponseBodyTraits<tce::wire::WildStocks> {
+  static const ResponseBody enum_value = ResponseBody::WildStocks;
 };
 
 template <bool B = false>
@@ -3729,7 +3860,8 @@ struct Clock FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_WEATHER = 24,
     VT_RESOLUTION_BY_FOCUS = 26,
     VT_LIT_HOMES = 28,
-    VT_FIRST_LAMP_MINUTE = 30
+    VT_FIRST_LAMP_MINUTE = 30,
+    VT_SUN = 32
   };
   int64_t minute() const {
     return GetField<int64_t>(VT_MINUTE, 0);
@@ -3773,6 +3905,9 @@ struct Clock FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   int64_t first_lamp_minute() const {
     return GetField<int64_t>(VT_FIRST_LAMP_MINUTE, -1LL);
   }
+  const tce::wire::SolarDay *sun() const {
+    return GetPointer<const tce::wire::SolarDay *>(VT_SUN);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -3792,6 +3927,8 @@ struct Clock FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyField<uint8_t>(verifier, VT_RESOLUTION_BY_FOCUS, 1) &&
            VerifyField<uint32_t>(verifier, VT_LIT_HOMES, 4) &&
            VerifyField<int64_t>(verifier, VT_FIRST_LAMP_MINUTE, 8) &&
+           VerifyOffset(verifier, VT_SUN) &&
+           verifier.VerifyTable(sun()) &&
            verifier.EndTable();
   }
 };
@@ -3842,6 +3979,9 @@ struct ClockBuilder {
   void add_first_lamp_minute(int64_t first_lamp_minute) {
     fbb_.AddElement<int64_t>(Clock::VT_FIRST_LAMP_MINUTE, first_lamp_minute, -1LL);
   }
+  void add_sun(::flatbuffers::Offset<tce::wire::SolarDay> sun) {
+    fbb_.AddOffset(Clock::VT_SUN, sun);
+  }
   explicit ClockBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -3868,11 +4008,13 @@ inline ::flatbuffers::Offset<Clock> CreateClock(
     ::flatbuffers::Offset<tce::wire::DayWeather> weather = 0,
     bool resolution_by_focus = false,
     uint32_t lit_homes = 0,
-    int64_t first_lamp_minute = -1LL) {
+    int64_t first_lamp_minute = -1LL,
+    ::flatbuffers::Offset<tce::wire::SolarDay> sun = 0) {
   ClockBuilder builder_(_fbb);
   builder_.add_first_lamp_minute(first_lamp_minute);
   builder_.add_year(year);
   builder_.add_minute(minute);
+  builder_.add_sun(sun);
   builder_.add_lit_homes(lit_homes);
   builder_.add_weather(weather);
   builder_.add_speed(speed);
@@ -3907,7 +4049,8 @@ inline ::flatbuffers::Offset<Clock> CreateClockDirect(
     ::flatbuffers::Offset<tce::wire::DayWeather> weather = 0,
     bool resolution_by_focus = false,
     uint32_t lit_homes = 0,
-    int64_t first_lamp_minute = -1LL) {
+    int64_t first_lamp_minute = -1LL,
+    ::flatbuffers::Offset<tce::wire::SolarDay> sun = 0) {
   auto season__ = season ? _fbb.CreateString(season) : 0;
   return tce::wire::CreateClock(
       _fbb,
@@ -3924,8 +4067,87 @@ inline ::flatbuffers::Offset<Clock> CreateClockDirect(
       weather,
       resolution_by_focus,
       lit_homes,
-      first_lamp_minute);
+      first_lamp_minute,
+      sun);
 }
+
+struct SolarDay FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef SolarDayBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_LATITUDE_DEG = 4,
+    VT_DECLINATION_DEG = 6,
+    VT_SUNRISE_MINUTE = 8,
+    VT_SUNSET_MINUTE = 10
+  };
+  float latitude_deg() const {
+    return GetField<float>(VT_LATITUDE_DEG, 0.0f);
+  }
+  float declination_deg() const {
+    return GetField<float>(VT_DECLINATION_DEG, 0.0f);
+  }
+  uint16_t sunrise_minute() const {
+    return GetField<uint16_t>(VT_SUNRISE_MINUTE, 0);
+  }
+  uint16_t sunset_minute() const {
+    return GetField<uint16_t>(VT_SUNSET_MINUTE, 0);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<float>(verifier, VT_LATITUDE_DEG, 4) &&
+           VerifyField<float>(verifier, VT_DECLINATION_DEG, 4) &&
+           VerifyField<uint16_t>(verifier, VT_SUNRISE_MINUTE, 2) &&
+           VerifyField<uint16_t>(verifier, VT_SUNSET_MINUTE, 2) &&
+           verifier.EndTable();
+  }
+};
+
+struct SolarDayBuilder {
+  typedef SolarDay Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_latitude_deg(float latitude_deg) {
+    fbb_.AddElement<float>(SolarDay::VT_LATITUDE_DEG, latitude_deg, 0.0f);
+  }
+  void add_declination_deg(float declination_deg) {
+    fbb_.AddElement<float>(SolarDay::VT_DECLINATION_DEG, declination_deg, 0.0f);
+  }
+  void add_sunrise_minute(uint16_t sunrise_minute) {
+    fbb_.AddElement<uint16_t>(SolarDay::VT_SUNRISE_MINUTE, sunrise_minute, 0);
+  }
+  void add_sunset_minute(uint16_t sunset_minute) {
+    fbb_.AddElement<uint16_t>(SolarDay::VT_SUNSET_MINUTE, sunset_minute, 0);
+  }
+  explicit SolarDayBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<SolarDay> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<SolarDay>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<SolarDay> CreateSolarDay(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    float latitude_deg = 0.0f,
+    float declination_deg = 0.0f,
+    uint16_t sunrise_minute = 0,
+    uint16_t sunset_minute = 0) {
+  SolarDayBuilder builder_(_fbb);
+  builder_.add_declination_deg(declination_deg);
+  builder_.add_latitude_deg(latitude_deg);
+  builder_.add_sunset_minute(sunset_minute);
+  builder_.add_sunrise_minute(sunrise_minute);
+  return builder_.Finish();
+}
+
+struct SolarDay::Traits {
+  using type = SolarDay;
+  static auto constexpr Create = CreateSolarDay;
+};
 
 struct DayWeather FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef DayWeatherBuilder Builder;
@@ -4694,7 +4916,13 @@ struct PersonBrief FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_AGE_YEARS = 16,
     VT_HOUSEHOLD = 18,
     VT_ASLEEP = 20,
-    VT_BLOCK_UNTIL_MINUTE = 22
+    VT_BLOCK_UNTIL_MINUTE = 22,
+    VT_ACTION = 24,
+    VT_WORK_BUILDING = 26,
+    VT_WORK_FIELD = 28,
+    VT_FARM_OPERATION = 30,
+    VT_WORK_MATERIAL = 32,
+    VT_WORK_MATERIAL_KG = 34
   };
   uint64_t id() const {
     return GetField<uint64_t>(VT_ID, 0);
@@ -4726,6 +4954,24 @@ struct PersonBrief FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   int64_t block_until_minute() const {
     return GetField<int64_t>(VT_BLOCK_UNTIL_MINUTE, 0);
   }
+  tce::wire::PersonAction action() const {
+    return static_cast<tce::wire::PersonAction>(GetField<uint8_t>(VT_ACTION, 0));
+  }
+  uint64_t work_building() const {
+    return GetField<uint64_t>(VT_WORK_BUILDING, 0);
+  }
+  uint64_t work_field() const {
+    return GetField<uint64_t>(VT_WORK_FIELD, 0);
+  }
+  tce::wire::FarmOperation farm_operation() const {
+    return static_cast<tce::wire::FarmOperation>(GetField<uint8_t>(VT_FARM_OPERATION, 0));
+  }
+  int32_t work_material() const {
+    return GetField<int32_t>(VT_WORK_MATERIAL, -1);
+  }
+  float work_material_kg() const {
+    return GetField<float>(VT_WORK_MATERIAL_KG, 0.0f);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -4739,6 +4985,12 @@ struct PersonBrief FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyField<uint64_t>(verifier, VT_HOUSEHOLD, 8) &&
            VerifyField<uint8_t>(verifier, VT_ASLEEP, 1) &&
            VerifyField<int64_t>(verifier, VT_BLOCK_UNTIL_MINUTE, 8) &&
+           VerifyField<uint8_t>(verifier, VT_ACTION, 1) &&
+           VerifyField<uint64_t>(verifier, VT_WORK_BUILDING, 8) &&
+           VerifyField<uint64_t>(verifier, VT_WORK_FIELD, 8) &&
+           VerifyField<uint8_t>(verifier, VT_FARM_OPERATION, 1) &&
+           VerifyField<int32_t>(verifier, VT_WORK_MATERIAL, 4) &&
+           VerifyField<float>(verifier, VT_WORK_MATERIAL_KG, 4) &&
            verifier.EndTable();
   }
 };
@@ -4777,6 +5029,24 @@ struct PersonBriefBuilder {
   void add_block_until_minute(int64_t block_until_minute) {
     fbb_.AddElement<int64_t>(PersonBrief::VT_BLOCK_UNTIL_MINUTE, block_until_minute, 0);
   }
+  void add_action(tce::wire::PersonAction action) {
+    fbb_.AddElement<uint8_t>(PersonBrief::VT_ACTION, static_cast<uint8_t>(action), 0);
+  }
+  void add_work_building(uint64_t work_building) {
+    fbb_.AddElement<uint64_t>(PersonBrief::VT_WORK_BUILDING, work_building, 0);
+  }
+  void add_work_field(uint64_t work_field) {
+    fbb_.AddElement<uint64_t>(PersonBrief::VT_WORK_FIELD, work_field, 0);
+  }
+  void add_farm_operation(tce::wire::FarmOperation farm_operation) {
+    fbb_.AddElement<uint8_t>(PersonBrief::VT_FARM_OPERATION, static_cast<uint8_t>(farm_operation), 0);
+  }
+  void add_work_material(int32_t work_material) {
+    fbb_.AddElement<int32_t>(PersonBrief::VT_WORK_MATERIAL, work_material, -1);
+  }
+  void add_work_material_kg(float work_material_kg) {
+    fbb_.AddElement<float>(PersonBrief::VT_WORK_MATERIAL_KG, work_material_kg, 0.0f);
+  }
   explicit PersonBriefBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -4799,16 +5069,28 @@ inline ::flatbuffers::Offset<PersonBrief> CreatePersonBrief(
     float age_years = 0.0f,
     uint64_t household = 0,
     bool asleep = false,
-    int64_t block_until_minute = 0) {
+    int64_t block_until_minute = 0,
+    tce::wire::PersonAction action = tce::wire::PersonAction::Idle,
+    uint64_t work_building = 0,
+    uint64_t work_field = 0,
+    tce::wire::FarmOperation farm_operation = tce::wire::FarmOperation::Unknown,
+    int32_t work_material = -1,
+    float work_material_kg = 0.0f) {
   PersonBriefBuilder builder_(_fbb);
+  builder_.add_work_field(work_field);
+  builder_.add_work_building(work_building);
   builder_.add_block_until_minute(block_until_minute);
   builder_.add_household(household);
   builder_.add_trip(trip);
   builder_.add_id(id);
+  builder_.add_work_material_kg(work_material_kg);
+  builder_.add_work_material(work_material);
   builder_.add_age_years(age_years);
   builder_.add_trip_rev(trip_rev);
   builder_.add_pos(pos);
   builder_.add_activity(activity);
+  builder_.add_farm_operation(farm_operation);
+  builder_.add_action(action);
   builder_.add_asleep(asleep);
   builder_.add_sex(sex);
   return builder_.Finish();
@@ -9011,6 +9293,292 @@ struct GetLand::Traits {
   static auto constexpr Create = CreateGetLand;
 };
 
+struct GetWildStocks FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef GetWildStocksBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_CENTRE = 4,
+    VT_RADIUS_M = 6,
+    VT_RESOURCE_IDS = 8
+  };
+  const tce::wire::Vec2 *centre() const {
+    return GetStruct<const tce::wire::Vec2 *>(VT_CENTRE);
+  }
+  float radius_m() const {
+    return GetField<float>(VT_RADIUS_M, 0.0f);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>> *resource_ids() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>> *>(VT_RESOURCE_IDS);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<tce::wire::Vec2>(verifier, VT_CENTRE, 4) &&
+           VerifyField<float>(verifier, VT_RADIUS_M, 4) &&
+           VerifyOffset(verifier, VT_RESOURCE_IDS) &&
+           verifier.VerifyVector(resource_ids()) &&
+           verifier.VerifyVectorOfStrings(resource_ids()) &&
+           verifier.EndTable();
+  }
+};
+
+struct GetWildStocksBuilder {
+  typedef GetWildStocks Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_centre(const tce::wire::Vec2 *centre) {
+    fbb_.AddStruct(GetWildStocks::VT_CENTRE, centre);
+  }
+  void add_radius_m(float radius_m) {
+    fbb_.AddElement<float>(GetWildStocks::VT_RADIUS_M, radius_m, 0.0f);
+  }
+  void add_resource_ids(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> resource_ids) {
+    fbb_.AddOffset(GetWildStocks::VT_RESOURCE_IDS, resource_ids);
+  }
+  explicit GetWildStocksBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<GetWildStocks> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<GetWildStocks>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<GetWildStocks> CreateGetWildStocks(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    const tce::wire::Vec2 *centre = nullptr,
+    float radius_m = 0.0f,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> resource_ids = 0) {
+  GetWildStocksBuilder builder_(_fbb);
+  builder_.add_resource_ids(resource_ids);
+  builder_.add_radius_m(radius_m);
+  builder_.add_centre(centre);
+  return builder_.Finish();
+}
+
+struct GetWildStocks::Traits {
+  using type = GetWildStocks;
+  static auto constexpr Create = CreateGetWildStocks;
+};
+
+inline ::flatbuffers::Offset<GetWildStocks> CreateGetWildStocksDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    const tce::wire::Vec2 *centre = nullptr,
+    float radius_m = 0.0f,
+    const std::vector<::flatbuffers::Offset<::flatbuffers::String>> *resource_ids = nullptr) {
+  auto resource_ids__ = resource_ids ? _fbb.CreateVector<::flatbuffers::Offset<::flatbuffers::String>>(*resource_ids) : 0;
+  return tce::wire::CreateGetWildStocks(
+      _fbb,
+      centre,
+      radius_m,
+      resource_ids__);
+}
+
+struct PatchStock FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef PatchStockBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_RESOURCE_ID = 4,
+    VT_KG_PER_HA = 6
+  };
+  const ::flatbuffers::String *resource_id() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_RESOURCE_ID);
+  }
+  const ::flatbuffers::Vector<float> *kg_per_ha() const {
+    return GetPointer<const ::flatbuffers::Vector<float> *>(VT_KG_PER_HA);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyOffset(verifier, VT_RESOURCE_ID) &&
+           verifier.VerifyString(resource_id()) &&
+           VerifyOffset(verifier, VT_KG_PER_HA) &&
+           verifier.VerifyVector(kg_per_ha()) &&
+           verifier.EndTable();
+  }
+};
+
+struct PatchStockBuilder {
+  typedef PatchStock Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_resource_id(::flatbuffers::Offset<::flatbuffers::String> resource_id) {
+    fbb_.AddOffset(PatchStock::VT_RESOURCE_ID, resource_id);
+  }
+  void add_kg_per_ha(::flatbuffers::Offset<::flatbuffers::Vector<float>> kg_per_ha) {
+    fbb_.AddOffset(PatchStock::VT_KG_PER_HA, kg_per_ha);
+  }
+  explicit PatchStockBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<PatchStock> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<PatchStock>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<PatchStock> CreatePatchStock(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    ::flatbuffers::Offset<::flatbuffers::String> resource_id = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<float>> kg_per_ha = 0) {
+  PatchStockBuilder builder_(_fbb);
+  builder_.add_kg_per_ha(kg_per_ha);
+  builder_.add_resource_id(resource_id);
+  return builder_.Finish();
+}
+
+struct PatchStock::Traits {
+  using type = PatchStock;
+  static auto constexpr Create = CreatePatchStock;
+};
+
+inline ::flatbuffers::Offset<PatchStock> CreatePatchStockDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    const char *resource_id = nullptr,
+    const std::vector<float> *kg_per_ha = nullptr) {
+  auto resource_id__ = resource_id ? _fbb.CreateString(resource_id) : 0;
+  auto kg_per_ha__ = kg_per_ha ? _fbb.CreateVector<float>(*kg_per_ha) : 0;
+  return tce::wire::CreatePatchStock(
+      _fbb,
+      resource_id__,
+      kg_per_ha__);
+}
+
+struct WildStocks FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef WildStocksBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_X0 = 4,
+    VT_Y0 = 6,
+    VT_WIDTH = 8,
+    VT_HEIGHT = 10,
+    VT_PATCH_SIDE_M = 12,
+    VT_MINUTE = 14,
+    VT_LAYERS = 16
+  };
+  uint32_t x0() const {
+    return GetField<uint32_t>(VT_X0, 0);
+  }
+  uint32_t y0() const {
+    return GetField<uint32_t>(VT_Y0, 0);
+  }
+  uint32_t width() const {
+    return GetField<uint32_t>(VT_WIDTH, 0);
+  }
+  uint32_t height() const {
+    return GetField<uint32_t>(VT_HEIGHT, 0);
+  }
+  float patch_side_m() const {
+    return GetField<float>(VT_PATCH_SIDE_M, 0.0f);
+  }
+  int64_t minute() const {
+    return GetField<int64_t>(VT_MINUTE, 0);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::PatchStock>> *layers() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::PatchStock>> *>(VT_LAYERS);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<uint32_t>(verifier, VT_X0, 4) &&
+           VerifyField<uint32_t>(verifier, VT_Y0, 4) &&
+           VerifyField<uint32_t>(verifier, VT_WIDTH, 4) &&
+           VerifyField<uint32_t>(verifier, VT_HEIGHT, 4) &&
+           VerifyField<float>(verifier, VT_PATCH_SIDE_M, 4) &&
+           VerifyField<int64_t>(verifier, VT_MINUTE, 8) &&
+           VerifyOffset(verifier, VT_LAYERS) &&
+           verifier.VerifyVector(layers()) &&
+           verifier.VerifyVectorOfTables(layers()) &&
+           verifier.EndTable();
+  }
+};
+
+struct WildStocksBuilder {
+  typedef WildStocks Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_x0(uint32_t x0) {
+    fbb_.AddElement<uint32_t>(WildStocks::VT_X0, x0, 0);
+  }
+  void add_y0(uint32_t y0) {
+    fbb_.AddElement<uint32_t>(WildStocks::VT_Y0, y0, 0);
+  }
+  void add_width(uint32_t width) {
+    fbb_.AddElement<uint32_t>(WildStocks::VT_WIDTH, width, 0);
+  }
+  void add_height(uint32_t height) {
+    fbb_.AddElement<uint32_t>(WildStocks::VT_HEIGHT, height, 0);
+  }
+  void add_patch_side_m(float patch_side_m) {
+    fbb_.AddElement<float>(WildStocks::VT_PATCH_SIDE_M, patch_side_m, 0.0f);
+  }
+  void add_minute(int64_t minute) {
+    fbb_.AddElement<int64_t>(WildStocks::VT_MINUTE, minute, 0);
+  }
+  void add_layers(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::PatchStock>>> layers) {
+    fbb_.AddOffset(WildStocks::VT_LAYERS, layers);
+  }
+  explicit WildStocksBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<WildStocks> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<WildStocks>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<WildStocks> CreateWildStocks(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint32_t x0 = 0,
+    uint32_t y0 = 0,
+    uint32_t width = 0,
+    uint32_t height = 0,
+    float patch_side_m = 0.0f,
+    int64_t minute = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::PatchStock>>> layers = 0) {
+  WildStocksBuilder builder_(_fbb);
+  builder_.add_minute(minute);
+  builder_.add_layers(layers);
+  builder_.add_patch_side_m(patch_side_m);
+  builder_.add_height(height);
+  builder_.add_width(width);
+  builder_.add_y0(y0);
+  builder_.add_x0(x0);
+  return builder_.Finish();
+}
+
+struct WildStocks::Traits {
+  using type = WildStocks;
+  static auto constexpr Create = CreateWildStocks;
+};
+
+inline ::flatbuffers::Offset<WildStocks> CreateWildStocksDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint32_t x0 = 0,
+    uint32_t y0 = 0,
+    uint32_t width = 0,
+    uint32_t height = 0,
+    float patch_side_m = 0.0f,
+    int64_t minute = 0,
+    const std::vector<::flatbuffers::Offset<tce::wire::PatchStock>> *layers = nullptr) {
+  auto layers__ = layers ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::PatchStock>>(*layers) : 0;
+  return tce::wire::CreateWildStocks(
+      _fbb,
+      x0,
+      y0,
+      width,
+      height,
+      patch_side_m,
+      minute,
+      layers__);
+}
+
 struct Query FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef QueryBuilder Builder;
   struct Traits;
@@ -9126,6 +9694,9 @@ struct Query FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   }
   const tce::wire::GetQuake *body_as_GetQuake() const {
     return body_type() == tce::wire::QueryBody::GetQuake ? static_cast<const tce::wire::GetQuake *>(body()) : nullptr;
+  }
+  const tce::wire::GetWildStocks *body_as_GetWildStocks() const {
+    return body_type() == tce::wire::QueryBody::GetWildStocks ? static_cast<const tce::wire::GetWildStocks *>(body()) : nullptr;
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
@@ -9271,6 +9842,10 @@ template<> inline const tce::wire::GetLand *Query::body_as<tce::wire::GetLand>()
 
 template<> inline const tce::wire::GetQuake *Query::body_as<tce::wire::GetQuake>() const {
   return body_as_GetQuake();
+}
+
+template<> inline const tce::wire::GetWildStocks *Query::body_as<tce::wire::GetWildStocks>() const {
+  return body_as_GetWildStocks();
 }
 
 struct QueryBuilder {
@@ -9566,7 +10141,10 @@ struct Reach FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_DISCHARGE_M3S = 8,
     VT_WIDTH_M = 10,
     VT_DOWNSTREAM = 12,
-    VT_POINTS = 14
+    VT_POINTS = 14,
+    VT_STAGE_M = 16,
+    VT_BANK_OFFSETS = 18,
+    VT_VELOCITY_M_S = 20
   };
   uint32_t id() const {
     return GetField<uint32_t>(VT_ID, 0);
@@ -9586,6 +10164,15 @@ struct Reach FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::Vector<const tce::wire::Vec2 *> *points() const {
     return GetPointer<const ::flatbuffers::Vector<const tce::wire::Vec2 *> *>(VT_POINTS);
   }
+  float stage_m() const {
+    return GetField<float>(VT_STAGE_M, -1.0f);
+  }
+  const ::flatbuffers::Vector<const tce::wire::Vec2 *> *bank_offsets() const {
+    return GetPointer<const ::flatbuffers::Vector<const tce::wire::Vec2 *> *>(VT_BANK_OFFSETS);
+  }
+  float velocity_m_s() const {
+    return GetField<float>(VT_VELOCITY_M_S, -1.0f);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -9596,6 +10183,10 @@ struct Reach FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyField<int32_t>(verifier, VT_DOWNSTREAM, 4) &&
            VerifyOffset(verifier, VT_POINTS) &&
            verifier.VerifyVector(points()) &&
+           VerifyField<float>(verifier, VT_STAGE_M, 4) &&
+           VerifyOffset(verifier, VT_BANK_OFFSETS) &&
+           verifier.VerifyVector(bank_offsets()) &&
+           VerifyField<float>(verifier, VT_VELOCITY_M_S, 4) &&
            verifier.EndTable();
   }
 };
@@ -9622,6 +10213,15 @@ struct ReachBuilder {
   void add_points(::flatbuffers::Offset<::flatbuffers::Vector<const tce::wire::Vec2 *>> points) {
     fbb_.AddOffset(Reach::VT_POINTS, points);
   }
+  void add_stage_m(float stage_m) {
+    fbb_.AddElement<float>(Reach::VT_STAGE_M, stage_m, -1.0f);
+  }
+  void add_bank_offsets(::flatbuffers::Offset<::flatbuffers::Vector<const tce::wire::Vec2 *>> bank_offsets) {
+    fbb_.AddOffset(Reach::VT_BANK_OFFSETS, bank_offsets);
+  }
+  void add_velocity_m_s(float velocity_m_s) {
+    fbb_.AddElement<float>(Reach::VT_VELOCITY_M_S, velocity_m_s, -1.0f);
+  }
   explicit ReachBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -9640,8 +10240,14 @@ inline ::flatbuffers::Offset<Reach> CreateReach(
     float discharge_m3s = 0.0f,
     float width_m = 0.0f,
     int32_t downstream = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<const tce::wire::Vec2 *>> points = 0) {
+    ::flatbuffers::Offset<::flatbuffers::Vector<const tce::wire::Vec2 *>> points = 0,
+    float stage_m = -1.0f,
+    ::flatbuffers::Offset<::flatbuffers::Vector<const tce::wire::Vec2 *>> bank_offsets = 0,
+    float velocity_m_s = -1.0f) {
   ReachBuilder builder_(_fbb);
+  builder_.add_velocity_m_s(velocity_m_s);
+  builder_.add_bank_offsets(bank_offsets);
+  builder_.add_stage_m(stage_m);
   builder_.add_points(points);
   builder_.add_downstream(downstream);
   builder_.add_width_m(width_m);
@@ -9663,8 +10269,12 @@ inline ::flatbuffers::Offset<Reach> CreateReachDirect(
     float discharge_m3s = 0.0f,
     float width_m = 0.0f,
     int32_t downstream = 0,
-    const std::vector<tce::wire::Vec2> *points = nullptr) {
+    const std::vector<tce::wire::Vec2> *points = nullptr,
+    float stage_m = -1.0f,
+    const std::vector<tce::wire::Vec2> *bank_offsets = nullptr,
+    float velocity_m_s = -1.0f) {
   auto points__ = points ? _fbb.CreateVectorOfStructs<tce::wire::Vec2>(*points) : 0;
+  auto bank_offsets__ = bank_offsets ? _fbb.CreateVectorOfStructs<tce::wire::Vec2>(*bank_offsets) : 0;
   return tce::wire::CreateReach(
       _fbb,
       id,
@@ -9672,7 +10282,10 @@ inline ::flatbuffers::Offset<Reach> CreateReachDirect(
       discharge_m3s,
       width_m,
       downstream,
-      points__);
+      points__,
+      stage_m,
+      bank_offsets__,
+      velocity_m_s);
 }
 
 struct LakeInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -13307,7 +13920,8 @@ struct FieldInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_LEASE_UNTIL_MINUTE = 40,
     VT_LEASE_SHARE = 42,
     VT_WATER_HAD = 44,
-    VT_SOIL_WATER = 46
+    VT_SOIL_WATER = 46,
+    VT_GROWTH = 48
   };
   uint64_t id() const {
     return GetField<uint64_t>(VT_ID, 0);
@@ -13375,6 +13989,9 @@ struct FieldInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   float soil_water() const {
     return GetField<float>(VT_SOIL_WATER, 0.0f);
   }
+  float growth() const {
+    return GetField<float>(VT_GROWTH, 0.0f);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -13401,6 +14018,7 @@ struct FieldInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyField<float>(verifier, VT_LEASE_SHARE, 4) &&
            VerifyField<float>(verifier, VT_WATER_HAD, 4) &&
            VerifyField<float>(verifier, VT_SOIL_WATER, 4) &&
+           VerifyField<float>(verifier, VT_GROWTH, 4) &&
            verifier.EndTable();
   }
 };
@@ -13475,6 +14093,9 @@ struct FieldInfoBuilder {
   void add_soil_water(float soil_water) {
     fbb_.AddElement<float>(FieldInfo::VT_SOIL_WATER, soil_water, 0.0f);
   }
+  void add_growth(float growth) {
+    fbb_.AddElement<float>(FieldInfo::VT_GROWTH, growth, 0.0f);
+  }
   explicit FieldInfoBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -13509,7 +14130,8 @@ inline ::flatbuffers::Offset<FieldInfo> CreateFieldInfo(
     int64_t lease_until_minute = -1LL,
     float lease_share = 0.0f,
     float water_had = -1.0f,
-    float soil_water = 0.0f) {
+    float soil_water = 0.0f,
+    float growth = 0.0f) {
   FieldInfoBuilder builder_(_fbb);
   builder_.add_lease_until_minute(lease_until_minute);
   builder_.add_holder_settlement(holder_settlement);
@@ -13518,6 +14140,7 @@ inline ::flatbuffers::Offset<FieldInfo> CreateFieldInfo(
   builder_.add_settlement(settlement);
   builder_.add_household(household);
   builder_.add_id(id);
+  builder_.add_growth(growth);
   builder_.add_soil_water(soil_water);
   builder_.add_water_had(water_had);
   builder_.add_lease_share(lease_share);
@@ -13564,7 +14187,8 @@ inline ::flatbuffers::Offset<FieldInfo> CreateFieldInfoDirect(
     int64_t lease_until_minute = -1LL,
     float lease_share = 0.0f,
     float water_had = -1.0f,
-    float soil_water = 0.0f) {
+    float soil_water = 0.0f,
+    float growth = 0.0f) {
   auto status__ = status ? _fbb.CreateString(status) : 0;
   return tce::wire::CreateFieldInfo(
       _fbb,
@@ -13589,7 +14213,8 @@ inline ::flatbuffers::Offset<FieldInfo> CreateFieldInfoDirect(
       lease_until_minute,
       lease_share,
       water_had,
-      soil_water);
+      soil_water,
+      growth);
 }
 
 struct Fields FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -13804,7 +14429,9 @@ struct BuildingPart FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_SIZE = 12,
     VT_ANGLE = 14,
     VT_TILT = 16,
-    VT_MATERIAL = 18
+    VT_MATERIAL = 18,
+    VT_CONDITION_GROUP = 20,
+    VT_MATERIAL_ID = 22
   };
   uint32_t id() const {
     return GetField<uint32_t>(VT_ID, 0);
@@ -13830,6 +14457,12 @@ struct BuildingPart FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   int32_t material() const {
     return GetField<int32_t>(VT_MATERIAL, -1);
   }
+  uint32_t condition_group() const {
+    return GetField<uint32_t>(VT_CONDITION_GROUP, 0);
+  }
+  const ::flatbuffers::String *material_id() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_MATERIAL_ID);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -13841,6 +14474,9 @@ struct BuildingPart FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyField<uint16_t>(verifier, VT_ANGLE, 2) &&
            VerifyField<int32_t>(verifier, VT_TILT, 4) &&
            VerifyField<int32_t>(verifier, VT_MATERIAL, 4) &&
+           VerifyField<uint32_t>(verifier, VT_CONDITION_GROUP, 4) &&
+           VerifyOffset(verifier, VT_MATERIAL_ID) &&
+           verifier.VerifyString(material_id()) &&
            verifier.EndTable();
   }
 };
@@ -13873,6 +14509,12 @@ struct BuildingPartBuilder {
   void add_material(int32_t material) {
     fbb_.AddElement<int32_t>(BuildingPart::VT_MATERIAL, material, -1);
   }
+  void add_condition_group(uint32_t condition_group) {
+    fbb_.AddElement<uint32_t>(BuildingPart::VT_CONDITION_GROUP, condition_group, 0);
+  }
+  void add_material_id(::flatbuffers::Offset<::flatbuffers::String> material_id) {
+    fbb_.AddOffset(BuildingPart::VT_MATERIAL_ID, material_id);
+  }
   explicit BuildingPartBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -13893,8 +14535,12 @@ inline ::flatbuffers::Offset<BuildingPart> CreateBuildingPart(
     const tce::wire::Cm3 *size = nullptr,
     uint16_t angle = 0,
     int32_t tilt = 0,
-    int32_t material = -1) {
+    int32_t material = -1,
+    uint32_t condition_group = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> material_id = 0) {
   BuildingPartBuilder builder_(_fbb);
+  builder_.add_material_id(material_id);
+  builder_.add_condition_group(condition_group);
   builder_.add_material(material);
   builder_.add_tilt(tilt);
   builder_.add_size(size);
@@ -13910,6 +14556,33 @@ struct BuildingPart::Traits {
   using type = BuildingPart;
   static auto constexpr Create = CreateBuildingPart;
 };
+
+inline ::flatbuffers::Offset<BuildingPart> CreateBuildingPartDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint32_t id = 0,
+    uint8_t kind = 0,
+    uint8_t stage = 0,
+    const tce::wire::Cm3 *at = nullptr,
+    const tce::wire::Cm3 *size = nullptr,
+    uint16_t angle = 0,
+    int32_t tilt = 0,
+    int32_t material = -1,
+    uint32_t condition_group = 0,
+    const char *material_id = nullptr) {
+  auto material_id__ = material_id ? _fbb.CreateString(material_id) : 0;
+  return tce::wire::CreateBuildingPart(
+      _fbb,
+      id,
+      kind,
+      stage,
+      at,
+      size,
+      angle,
+      tilt,
+      material,
+      condition_group,
+      material_id__);
+}
 
 struct BuildingInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef BuildingInfoBuilder Builder;
@@ -13966,7 +14639,10 @@ struct BuildingInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_SITE = 100,
     VT_GAS = 102,
     VT_RECORDS = 104,
-    VT_PARTS = 106
+    VT_PARTS = 106,
+    VT_REPAIR_GROUP = 108,
+    VT_REPAIR_PROGRESS = 110,
+    VT_REPAIR_SHARE = 112
   };
   uint64_t id() const {
     return GetField<uint64_t>(VT_ID, 0);
@@ -14124,6 +14800,15 @@ struct BuildingInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::BuildingPart>> *parts() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::BuildingPart>> *>(VT_PARTS);
   }
+  uint32_t repair_group() const {
+    return GetField<uint32_t>(VT_REPAIR_GROUP, 0);
+  }
+  float repair_progress() const {
+    return GetField<float>(VT_REPAIR_PROGRESS, 0.0f);
+  }
+  float repair_share() const {
+    return GetField<float>(VT_REPAIR_SHARE, 0.0f);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -14204,6 +14889,9 @@ struct BuildingInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyOffset(verifier, VT_PARTS) &&
            verifier.VerifyVector(parts()) &&
            verifier.VerifyVectorOfTables(parts()) &&
+           VerifyField<uint32_t>(verifier, VT_REPAIR_GROUP, 4) &&
+           VerifyField<float>(verifier, VT_REPAIR_PROGRESS, 4) &&
+           VerifyField<float>(verifier, VT_REPAIR_SHARE, 4) &&
            verifier.EndTable();
   }
 };
@@ -14368,6 +15056,15 @@ struct BuildingInfoBuilder {
   void add_parts(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::BuildingPart>>> parts) {
     fbb_.AddOffset(BuildingInfo::VT_PARTS, parts);
   }
+  void add_repair_group(uint32_t repair_group) {
+    fbb_.AddElement<uint32_t>(BuildingInfo::VT_REPAIR_GROUP, repair_group, 0);
+  }
+  void add_repair_progress(float repair_progress) {
+    fbb_.AddElement<float>(BuildingInfo::VT_REPAIR_PROGRESS, repair_progress, 0.0f);
+  }
+  void add_repair_share(float repair_share) {
+    fbb_.AddElement<float>(BuildingInfo::VT_REPAIR_SHARE, repair_share, 0.0f);
+  }
   explicit BuildingInfoBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -14432,7 +15129,10 @@ inline ::flatbuffers::Offset<BuildingInfo> CreateBuildingInfo(
     ::flatbuffers::Offset<::flatbuffers::String> site = 0,
     ::flatbuffers::Offset<::flatbuffers::String> gas = 0,
     ::flatbuffers::Offset<::flatbuffers::String> records = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::BuildingPart>>> parts = 0) {
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::BuildingPart>>> parts = 0,
+    uint32_t repair_group = 0,
+    float repair_progress = 0.0f,
+    float repair_share = 0.0f) {
   BuildingInfoBuilder builder_(_fbb);
   builder_.add_style_from(style_from);
   builder_.add_firm(firm);
@@ -14440,6 +15140,9 @@ inline ::flatbuffers::Offset<BuildingInfo> CreateBuildingInfo(
   builder_.add_settlement(settlement);
   builder_.add_household(household);
   builder_.add_id(id);
+  builder_.add_repair_share(repair_share);
+  builder_.add_repair_progress(repair_progress);
+  builder_.add_repair_group(repair_group);
   builder_.add_parts(parts);
   builder_.add_records(records);
   builder_.add_gas(gas);
@@ -14547,7 +15250,10 @@ inline ::flatbuffers::Offset<BuildingInfo> CreateBuildingInfoDirect(
     const char *site = nullptr,
     const char *gas = nullptr,
     const char *records = nullptr,
-    const std::vector<::flatbuffers::Offset<tce::wire::BuildingPart>> *parts = nullptr) {
+    const std::vector<::flatbuffers::Offset<tce::wire::BuildingPart>> *parts = nullptr,
+    uint32_t repair_group = 0,
+    float repair_progress = 0.0f,
+    float repair_share = 0.0f) {
   auto program__ = program ? _fbb.CreateString(program) : 0;
   auto stage_name__ = stage_name ? _fbb.CreateString(stage_name) : 0;
   auto outline__ = outline ? _fbb.CreateVectorOfStructs<tce::wire::Vec2>(*outline) : 0;
@@ -14624,7 +15330,10 @@ inline ::flatbuffers::Offset<BuildingInfo> CreateBuildingInfoDirect(
       site__,
       gas__,
       records__,
-      parts__);
+      parts__,
+      repair_group,
+      repair_progress,
+      repair_share);
 }
 
 struct Buildings FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -27037,6 +27746,9 @@ struct Response FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const tce::wire::QuakeInfo *body_as_QuakeInfo() const {
     return body_type() == tce::wire::ResponseBody::QuakeInfo ? static_cast<const tce::wire::QuakeInfo *>(body()) : nullptr;
   }
+  const tce::wire::WildStocks *body_as_WildStocks() const {
+    return body_type() == tce::wire::ResponseBody::WildStocks ? static_cast<const tce::wire::WildStocks *>(body()) : nullptr;
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -27185,6 +27897,10 @@ template<> inline const tce::wire::Land *Response::body_as<tce::wire::Land>() co
 
 template<> inline const tce::wire::QuakeInfo *Response::body_as<tce::wire::QuakeInfo>() const {
   return body_as_QuakeInfo();
+}
+
+template<> inline const tce::wire::WildStocks *Response::body_as<tce::wire::WildStocks>() const {
+  return body_as_WildStocks();
 }
 
 struct ResponseBuilder {
@@ -27550,6 +28266,10 @@ inline bool VerifyQueryBody(::flatbuffers::VerifierTemplate<B> &verifier, const 
       auto ptr = reinterpret_cast<const tce::wire::GetQuake *>(obj);
       return verifier.VerifyTable(ptr);
     }
+    case QueryBody::GetWildStocks: {
+      auto ptr = reinterpret_cast<const tce::wire::GetWildStocks *>(obj);
+      return verifier.VerifyTable(ptr);
+    }
     default: return true;
   }
 }
@@ -27711,6 +28431,10 @@ inline bool VerifyResponseBody(::flatbuffers::VerifierTemplate<B> &verifier, con
     }
     case ResponseBody::QuakeInfo: {
       auto ptr = reinterpret_cast<const tce::wire::QuakeInfo *>(obj);
+      return verifier.VerifyTable(ptr);
+    }
+    case ResponseBody::WildStocks: {
+      auto ptr = reinterpret_cast<const tce::wire::WildStocks *>(obj);
       return verifier.VerifyTable(ptr);
     }
     default: return true;

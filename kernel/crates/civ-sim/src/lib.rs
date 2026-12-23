@@ -1367,6 +1367,11 @@ impl Sim {
         &self.people
     }
 
+    /// Begin a fresh window of gathering observations for the village benchmark.
+    pub fn measure_gathering(&mut self) {
+        self.people.measure_gathering(&self.rules.catalog);
+    }
+
     /// People, to set up a situation in a test. The observer never edits people: it sends
     /// commands.
     #[doc(hidden)]

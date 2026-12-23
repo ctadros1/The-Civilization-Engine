@@ -265,6 +265,7 @@ fn home_seller(sc: &mut Scene) -> PermanentId {
         .people()
         .people
         .iter()
+        .filter(|(_, p)| p.knows(knapping))
         .find_map(|(_, p)| {
             p.knows
                 .iter()
@@ -280,13 +281,49 @@ fn home_seller(sc: &mut Scene) -> PermanentId {
         .members
         .clone();
     for (_, p) in sc.sim.people_mut_for_tests().people.iter_mut() {
-        if members.contains(&p.id) && !p.knows.iter().any(|k| usize::from(k.technique) == knapping)
-        {
+        if members.contains(&p.id) && !p.knows(knapping) {
+            p.knows.retain(|k| usize::from(k.technique) != knapping);
             p.knows.push(known);
             p.knows.sort_by_key(|k| k.technique);
         }
     }
+    // The maker has learned the productive raw-material sources observed by
+    // suppliers. A technique alone gives no replacement cost without these.
+    for id in ["core:good/toolstone", "core:good/timber"] {
+        let g = good(&sc.sim, id);
+        let source = sc
+            .sim
+            .people()
+            .households
+            .iter()
+            .flat_map(|(_, x)| &x.known)
+            .filter(|k| {
+                sc.sim.rules().land.resources[usize::from(k.resource)].good == g && k.rate > 0.0
+            })
+            .max_by(|a, b| a.seen_day.cmp(&b.seen_day).then(a.patch.cmp(&b.patch)))
+            .copied()
+            .expect("a supplier knows a productive source");
+        let maker = sc
+            .sim
+            .people_mut_for_tests()
+            .households
+            .iter_mut()
+            .find(|(_, x)| x.id == h)
+            .expect("maker")
+            .1;
+        maker
+            .known
+            .retain(|k| k.resource != source.resource || k.patch != source.patch);
+        maker.known.push(source);
+    }
     let sickle = sc.sickle;
+    let cost = sc
+        .sim
+        .with_ctx_for_tests(|pop, ctx| pop.own_costs_for_tests(ctx, h));
+    assert!(
+        cost[sickle].is_some(),
+        "the maker knows its inputs: {cost:?}"
+    );
     for _ in 0..8 {
         if sc
             .sim
@@ -298,6 +335,20 @@ fn home_seller(sc: &mut Scene) -> PermanentId {
         }
         sc.sim.advance_minutes(DAY).expect("advances");
     }
+    let cost = sc
+        .sim
+        .with_ctx_for_tests(|pop, ctx| pop.own_costs_for_tests(ctx, h));
+    assert!(
+        sc.sim
+            .people()
+            .household(h)
+            .expect("seller")
+            .offers
+            .iter()
+            .any(|o| usize::from(o.good) == sickle),
+        "seller offers no sickles; cost={:?}",
+        cost[sickle]
+    );
     h
 }
 

@@ -17,7 +17,7 @@ CLI / WebSocket / C ABI ─► civ-host ─► civ-sim ─► domain crates
                                        web observer
 ```
 
-The shell starts `civ-host`, which loads and validates content, creates or restores a simulation, and exposes commands, queries, saves and observer frames. The same simulation composition can be driven headlessly by CLI commands or through the C interface. The current visual client is the local web observer; Unreal integration has not been built.
+The shell starts `civ-host`, which loads and validates content, creates or restores a simulation, and exposes commands, queries, saves and observer frames. The same simulation composition can be driven headlessly by CLI commands or through the C interface. The web observer and the packaged Windows Unreal client both use this kernel. Unreal owns runtime terrain, instanced construction parts, crowds and lighting; it forwards commands through the shared EngineBridge plugin and C interface.
 
 ## Kernel ownership
 

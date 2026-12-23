@@ -7,5 +7,6 @@ export enum RasterLayer {
   Water = 1,
   DrainageArea = 2,
   LakeId = 3,
-  FloodDepth = 4
+  FloodDepth = 4,
+  Woodland = 5
 }

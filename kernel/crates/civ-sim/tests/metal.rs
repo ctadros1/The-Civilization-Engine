@@ -94,14 +94,19 @@ fn copper_axes_do_the_work_of_axes_and_wear_in_its_place() {
         after < before - 1e-6,
         "copper axes were worn: {before} to {after}"
     );
-    // Stone axes were made only as the spare kept in hand, never worn while a copper axe was:
-    // none holds more than one.
+    // Stock can include several unfinished or traded spares. The wear ledger records
+    // which material actually served the work, independently of those acquisitions.
     for (_, x) in sim.people().households.iter() {
         assert!(
-            x.stores[axe] <= 1.0 + 1e-9,
-            "{} holds {} axes",
-            x.id,
-            x.stores[axe]
+            x.stores[copper_axe] > 0.0,
+            "{} still has copper available",
+            x.id
+        );
+        assert_eq!(
+            x.flows.get(civ_agents::person::Flow::Worn, axe),
+            0.0,
+            "{} used stone despite having copper",
+            x.id
         );
     }
 }

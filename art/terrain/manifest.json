@@ -1,0 +1,251 @@
+{
+  "license": "CC0-1.0",
+  "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "source_license_urls": [
+    "https://polyhaven.com/license",
+    "https://docs.ambientcg.com/license/"
+  ],
+  "api_credit": "Powered by Poly Haven",
+  "surfaces": [
+    {
+      "name": "Grass",
+      "source": "https://polyhaven.com/a/grass_ground",
+      "tile_metres": 2.51,
+      "average_linear_rgb": [
+        0.15965147238043917,
+        0.11948726843389171,
+        0.04922437047442387
+      ],
+      "maps": [
+        {
+          "kind": "Color",
+          "file": "grass_ground_diff_2k.png",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/grass_ground/grass_ground_diff_2k.png",
+          "source_sha256": "711341bcef8c1e7317a70e6bb39e1e63878e3946e26c93b78e3835f26bd26620",
+          "conversion": "Pillow 8-bit RGB or grayscale; 16-bit grayscale divided by 257",
+          "sha256": "91270e2de07233d7098adbc9b516de130b0253b85270f9b1a96963a6586ca470",
+          "bytes": 8621929
+        },
+        {
+          "kind": "Normal",
+          "file": "grass_ground_nor_gl_2k.png",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/grass_ground/grass_ground_nor_gl_2k.png",
+          "source_sha256": "d215b1ef91e7fddaef060064b3a9219551bdec51c64a14deed8aa7ce0e68d012",
+          "conversion": "Pillow 8-bit RGB or grayscale; 16-bit grayscale divided by 257",
+          "sha256": "c31baeecff525b2637112d64d2ac7ed16c136614047c783a3b3e2f645b764427",
+          "bytes": 11233211
+        },
+        {
+          "kind": "Roughness",
+          "file": "grass_ground_rough_2k.png",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/grass_ground/grass_ground_rough_2k.png",
+          "source_sha256": "4bb2ecca7bca7aa8a84a8b4fc604abad633e7d1b73c0bf62c3279a2f28554da2",
+          "conversion": "Pillow 8-bit RGB or grayscale; 16-bit grayscale divided by 257",
+          "sha256": "ca3eef51ebc770f9b2383ffc34e2faed8f95077d4ba72170c71433f1503bfdf0",
+          "bytes": 1812575
+        }
+      ]
+    },
+    {
+      "name": "Forest",
+      "source": "https://polyhaven.com/a/forest_ground_04",
+      "tile_metres": 3.2,
+      "average_linear_rgb": [
+        0.15588590604469904,
+        0.11072619032019161,
+        0.06606793445598287
+      ],
+      "maps": [
+        {
+          "kind": "Color",
+          "file": "forest_ground_04_diff_2k.png",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/forest_ground_04/forest_ground_04_diff_2k.png",
+          "source_sha256": "e8c273851a153e751a3664891ba5cbb28713f0cf98aca442291ab7b27b79900e",
+          "conversion": "Pillow 8-bit RGB or grayscale; 16-bit grayscale divided by 257",
+          "sha256": "9a72102fa43ad4fedc0e1f9a847bd74d06b5124927b915795d7c70bc50c207a1",
+          "bytes": 9687657
+        },
+        {
+          "kind": "Normal",
+          "file": "forest_ground_04_nor_gl_2k.png",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/forest_ground_04/forest_ground_04_nor_gl_2k.png",
+          "source_sha256": "c0a6d53d29a88a1afb31964d08a32e228db615ebef0f90ff7af0d69d1f46a06c",
+          "conversion": "Pillow 8-bit RGB or grayscale; 16-bit grayscale divided by 257",
+          "sha256": "107f714e1c5a3cb0f380e805ac0123bc3c93aeaf2697c79efc32bdbae65f5286",
+          "bytes": 9894976
+        },
+        {
+          "kind": "Roughness",
+          "file": "forest_ground_04_rough_2k.png",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/forest_ground_04/forest_ground_04_rough_2k.png",
+          "source_sha256": "1ea792fe7232bffbb002f863bf1048af15125730dba1d1a8564b10733abf9f71",
+          "conversion": "Pillow 8-bit RGB or grayscale; 16-bit grayscale divided by 257",
+          "sha256": "966d8bfe25dd1cddc01665478c48919186cd785b1789c4a1ebaca6e18a0a1868",
+          "bytes": 2564963
+        }
+      ]
+    },
+    {
+      "name": "Rock",
+      "source": "https://polyhaven.com/a/rock_01",
+      "tile_metres": 1.5,
+      "average_linear_rgb": [
+        0.18732984194072805,
+        0.15325482916913286,
+        0.11531807440825052
+      ],
+      "maps": [
+        {
+          "kind": "Color",
+          "file": "rock_01_diff_2k.png",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/rock_01/rock_01_diff_2k.png",
+          "source_sha256": "834706fb42c87ea5f8eabe9d710b98f0d58f081dd4dbe05d91fe15b9333287ae",
+          "conversion": "Pillow 8-bit RGB or grayscale; 16-bit grayscale divided by 257",
+          "sha256": "4134f5ecc84c0807a0ced6520bd4f1c26fb4a1d839691fad1aefeb768d350b09",
+          "bytes": 9823995
+        },
+        {
+          "kind": "Normal",
+          "file": "rock_01_nor_gl_2k.png",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/rock_01/rock_01_nor_gl_2k.png",
+          "source_sha256": "62334aa81d4779fe5a28ebffc36143063d708aa99cc3530896a6e5414c443686",
+          "conversion": "Pillow 8-bit RGB or grayscale; 16-bit grayscale divided by 257",
+          "sha256": "97998beff70dd58d6dfcc8206fa99dda0850d7b8a0b8955c33dc604ea50d51cc",
+          "bytes": 7860345
+        },
+        {
+          "kind": "Roughness",
+          "file": "rock_01_rough_2k.png",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/rock_01/rock_01_rough_2k.png",
+          "source_sha256": "dfefe640d2e20036100907dcba766531c75759870bee5a3da956d5ed9a1746e3",
+          "conversion": "Pillow 8-bit RGB or grayscale; 16-bit grayscale divided by 257",
+          "sha256": "8adbe43b4a8583d1939d18224d8a9e2d0b56ea176e67e145f46e466c6e748539",
+          "bytes": 2723293
+        }
+      ]
+    },
+    {
+      "name": "Riverbed",
+      "source": "https://polyhaven.com/a/river_small_rocks",
+      "tile_metres": 2.9,
+      "average_linear_rgb": [
+        0.1986768279760363,
+        0.15725318443463893,
+        0.11144934133592631
+      ],
+      "maps": [
+        {
+          "kind": "Color",
+          "file": "river_small_rocks_diff_2k.png",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/river_small_rocks/river_small_rocks_diff_2k.png",
+          "source_sha256": "b634294c3ead442fa9e06ddd6f0a17aa7a2b41493bda7432552aaa30315094ed",
+          "conversion": "Pillow 8-bit RGB or grayscale; 16-bit grayscale divided by 257",
+          "sha256": "19664d18acf6694ba0af4fa09bf3eb5018fb3f0aae760e1f13c8652a39c1caa5",
+          "bytes": 8515766
+        },
+        {
+          "kind": "Normal",
+          "file": "river_small_rocks_nor_gl_2k.png",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/river_small_rocks/river_small_rocks_nor_gl_2k.png",
+          "source_sha256": "d26daa3b79a4b71649d082da975648b88dfc72d426130adeae199a5de5149f39",
+          "conversion": "Pillow 8-bit RGB or grayscale; 16-bit grayscale divided by 257",
+          "sha256": "f5db7baa0f74201b4521916c8436e34d84e843a25bdd3a0fae244384f83f176d",
+          "bytes": 9484699
+        },
+        {
+          "kind": "Roughness",
+          "file": "river_small_rocks_rough_2k.png",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/river_small_rocks/river_small_rocks_rough_2k.png",
+          "source_sha256": "6e068529c49f6529b189490b0793cfed7496588f227516a4fd97c77f9ff5b7ad",
+          "conversion": "Pillow 8-bit RGB or grayscale; 16-bit grayscale divided by 257",
+          "sha256": "b3a4947e36bb4ed9c6aa56db327dfbf486d5db2aef6c7a699c6dd6946534ff15",
+          "bytes": 2534052
+        }
+      ]
+    },
+    {
+      "name": "FieldSoil",
+      "source": "https://polyhaven.com/a/dry_mud_field_001",
+      "tile_metres": 3.0,
+      "average_linear_rgb": [
+        0.1378906520371008,
+        0.10389588321379212,
+        0.06253610704632588
+      ],
+      "maps": [
+        {
+          "kind": "Color",
+          "file": "dry_mud_field_001_diff_2k.png",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/dry_mud_field_001/dry_mud_field_001_diff_2k.png",
+          "source_sha256": "c567bbce1c60d8bb55fea80fe7e747e7941c99ba9375b85901939f31d82f76ed",
+          "conversion": "Pillow 8-bit RGB or grayscale; 16-bit grayscale divided by 257",
+          "sha256": "4a3b40c827b39773ef1e97cf8b4be424a1980db23b3eae6afc2abcf5baab529b",
+          "bytes": 8527769
+        },
+        {
+          "kind": "Normal",
+          "file": "dry_mud_field_001_nor_gl_2k.png",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/dry_mud_field_001/dry_mud_field_001_nor_gl_2k.png",
+          "source_sha256": "dcc1759dfc39abe33d5c0e47d2db1912eb8952f6965770097af255e999da2114",
+          "conversion": "Pillow 8-bit RGB or grayscale; 16-bit grayscale divided by 257",
+          "sha256": "ce15989d994d59a77be062053296b521dff844caf2944c8ff4e8df0e462e5873",
+          "bytes": 10748323
+        },
+        {
+          "kind": "Roughness",
+          "file": "dry_mud_field_001_rough_2k.png",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/dry_mud_field_001/dry_mud_field_001_rough_2k.png",
+          "source_sha256": "74d90efac32ddb32f0fca08081caceff2ec7f6388f7d47fdf6880248bdc702b2",
+          "conversion": "Pillow 8-bit RGB or grayscale; 16-bit grayscale divided by 257",
+          "sha256": "1f9a630306710dab3d08445f642f515e46e44d9b7f5ed1a8e5d26eef92cd2695",
+          "bytes": 2827420
+        }
+      ]
+    },
+    {
+      "name": "FreshGrass",
+      "source": "https://ambientcg.com/a/Grass004",
+      "license_url": "https://docs.ambientcg.com/license/",
+      "creation_method": "PBRProcedural",
+      "source_archive_sha256": "08dc98c95a936794b01b4c406bac578137688e603c678f98bb0512bf1222b274",
+      "tile_metres": 1.4,
+      "average_linear_rgb": [
+        0.1293941517534793,
+        0.16354022601410725,
+        0.03528616875033034
+      ],
+      "maps": [
+        {
+          "kind": "Color",
+          "file": "Grass004_2K-PNG_Color.png",
+          "url": "https://ambientcg.com/get?file=Grass004_2K-PNG.zip",
+          "archive_member": "Grass004_2K-PNG_Color.png",
+          "source_sha256": "7f0d9b3f8049410f072c689aabd0e8552d1b229fecd7e761794d80cb99570494",
+          "conversion": "Pillow 8-bit RGB or grayscale; 16-bit grayscale divided by 257",
+          "sha256": "4c0a7b37915595ad71d06d621bd36f7cbec6c6e59b59cb429ff16ecfd0283ede",
+          "bytes": 8615302
+        },
+        {
+          "kind": "Normal",
+          "file": "Grass004_2K-PNG_NormalGL.png",
+          "url": "https://ambientcg.com/get?file=Grass004_2K-PNG.zip",
+          "archive_member": "Grass004_2K-PNG_NormalGL.png",
+          "source_sha256": "eced620e7a8ff851951d7972169c19fd2a4cedfc6ed094691236cbbeb27e9e4b",
+          "conversion": "Pillow 8-bit RGB or grayscale; 16-bit grayscale divided by 257",
+          "sha256": "85c50c160f2742bce796b3a8b5ce08b3083d3c98efe25df2f93186d50616fef2",
+          "bytes": 10609597
+        },
+        {
+          "kind": "Roughness",
+          "file": "Grass004_2K-PNG_Roughness.png",
+          "url": "https://ambientcg.com/get?file=Grass004_2K-PNG.zip",
+          "archive_member": "Grass004_2K-PNG_Roughness.png",
+          "source_sha256": "d91960613326bd4c36eee6347c7e778405a76ee4a645c00bea6658aaf9ff95dc",
+          "conversion": "Pillow 8-bit RGB or grayscale; 16-bit grayscale divided by 257",
+          "sha256": "0d16e9266546536f06b1f034d6febd6680cd0982329def7097236e5f983b541b",
+          "bytes": 3356941
+        }
+      ]
+    }
+  ]
+}

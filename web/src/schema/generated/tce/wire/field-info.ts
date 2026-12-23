@@ -138,8 +138,13 @@ soilWater():number {
   return offset ? this.bb!.readFloat32(this.bb_pos + offset) : 0.0;
 }
 
+growth():number {
+  const offset = this.bb!.__offset(this.bb_pos, 48);
+  return offset ? this.bb!.readFloat32(this.bb_pos + offset) : 0.0;
+}
+
 static startFieldInfo(builder:flatbuffers.Builder) {
-  builder.startObject(22);
+  builder.startObject(23);
 }
 
 static addId(builder:flatbuffers.Builder, id:bigint) {
@@ -228,6 +233,10 @@ static addWaterHad(builder:flatbuffers.Builder, waterHad:number) {
 
 static addSoilWater(builder:flatbuffers.Builder, soilWater:number) {
   builder.addFieldFloat32(21, soilWater, 0.0);
+}
+
+static addGrowth(builder:flatbuffers.Builder, growth:number) {
+  builder.addFieldFloat32(22, growth, 0.0);
 }
 
 static endFieldInfo(builder:flatbuffers.Builder):flatbuffers.Offset {

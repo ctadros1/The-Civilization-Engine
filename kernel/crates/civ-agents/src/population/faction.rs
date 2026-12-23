@@ -1544,6 +1544,10 @@ impl Population {
                 l.status = LawStatus::Superseded;
             }
         }
+        // As with an amendment, changed seats are filled by their own procedure.
+        if polity.body.seats != body.seats {
+            polity.seated.clear();
+        }
         polity.body = body;
         polity.versions.push(CustomVersion {
             body,

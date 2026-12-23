@@ -114,11 +114,7 @@ impl Population {
     /// Households whose review day it is, holding no loan still open, weigh borrowing (see the
     /// module's words).
     fn weigh_borrowing(&mut self, ctx: &Ctx, day: i64) {
-        let (now, params, goods) = (ctx.now, ctx.params, &ctx.catalog.goods);
-        let cp = &params.credit;
-        let Some(crop) = ctx.catalog.crops.get(params.farm.crop) else {
-            return;
-        };
+        let cp = &ctx.params.credit;
         let review = i64::from(cp.review_days.max(1));
         let mut ids: Vec<PermanentId> = self
             .households
@@ -132,6 +128,15 @@ impl Population {
             .map(|x| x.id)
             .collect();
         ids.sort_unstable();
+        self.weigh_borrowing_households(ctx, day, ids);
+    }
+
+    fn weigh_borrowing_households(&mut self, ctx: &Ctx, day: i64, ids: Vec<PermanentId>) {
+        let (now, params, goods) = (ctx.now, ctx.params, &ctx.catalog.goods);
+        let cp = &params.credit;
+        let Some(crop) = ctx.catalog.crops.get(params.farm.crop) else {
+            return;
+        };
         for id in ids {
             if self.order.credit.owes(id) {
                 continue;
@@ -1052,6 +1057,12 @@ impl Population {
         for k in 0..review {
             self.weigh_borrowing(ctx, day + k);
         }
+    }
+
+    /// One household's borrowing review, retaining its ordinary choice of lenders and terms.
+    #[doc(hidden)]
+    pub fn weigh_household_borrowing_for_tests(&mut self, ctx: &Ctx, household: PermanentId) {
+        self.weigh_borrowing_households(ctx, ctx.now.day_index(), vec![household]);
     }
 
     /// Whether a creditor of polity `pi` brings a failed loan, whatever day it is: for tests.

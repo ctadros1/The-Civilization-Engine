@@ -288,7 +288,10 @@ impl Population {
     /// destination-crowding calculation §2.4): the Going claims its members hold, not its own,
     /// and, on the second look (`pending`), the households of its members' kin and ties that
     /// chose a move tonight, as `draws_toward(pending)` counts them for support, each once. On
-    /// the first look it knows nothing of tonight's choices, for crowding as for support.
+    /// the first look it knows nothing of tonight's choices, for crowding as for support. A
+    /// household both heard going and choosing tonight is listed twice, once undated: its readers
+    /// count each subject once of those newer than their impression, so word too old to count
+    /// does not hide tonight's choice (§8 37, twenty-seventh).
     fn going_known(&self, ctx: &Ctx, household: PermanentId, pending: bool) -> Vec<Going> {
         let Some(x) = self.household(household) else {
             return Vec::new();
@@ -346,9 +349,6 @@ impl Population {
             let Some(who) = self.elder_of(hh, ctx.now, ctx.params) else {
                 continue;
             };
-            if out.iter().any(|g| g.who == who && g.to == to) {
-                continue;
-            }
             out.push(Going {
                 to,
                 day: None,

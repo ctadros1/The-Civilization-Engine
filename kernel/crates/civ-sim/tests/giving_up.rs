@@ -3072,6 +3072,93 @@ mod outlook {
         assert!(worn(&sim, household) < sim.rules().people.household.leave_at_depletion);
         saves_and_goes_on_alike(&mut sim, 48 * 60);
     }
+
+    /// The thirty-fourth coverage pass (principle (f), read by the outlook): neighbours holding
+    /// forty days each, beyond twice the days they keep but short of their wait to their crop
+    /// and the harvest's margin, have nothing to spare it, so its outlook is as short as with
+    /// nothing at all.
+    #[test]
+    fn neighbours_food_short_of_their_own_wait_is_nothing_to_spare_on_the_outlook() {
+        let (mut sim, a, household) = outlook_scene(30.0);
+        let others: Vec<PermanentId> = households_in(&sim, a)
+            .iter()
+            .map(|h| h.0)
+            .filter(|&h| h != household)
+            .collect();
+        holding(&mut sim, &others, 40.0, 0.0);
+        let hh = sim.rules().people.household.clone();
+        assert!(40.0 > 2.0 * hh.food_target_days + 7.0);
+        assert!(wait(&sim, others[0]) + hh.harvest_margin_days > 40.0);
+        let n = nights(&mut sim, household, 7);
+        assert_eq!(n.open.len(), 1, "{n:?}");
+        assert_eq!(n.reconsidered, n.open, "{n:?}");
+    }
+
+    /// The thirty-fourth coverage pass (principle (f), read by the outlook): what others could
+    /// spare a household counts its own spare once, and it has none while its food is short of
+    /// its wait to its harvest and the margin, however much more than twice its days of food it
+    /// holds. Its neighbours' spare is set, on the evening before its phase's night, so that what
+    /// it holds and is spared covers its need over the wait a little over `outlook_short`: it does
+    /// not reconsider on its outlook.
+    #[test]
+    fn a_household_with_food_short_of_its_wait_counts_none_of_it_spare_against_its_outlook() {
+        let (mut sim, a, household) = outlook_scene(50.0);
+        let (seed, period) = (
+            seed(&mut sim),
+            sim.rules().people.giving_up.outlook_review_days,
+        );
+        let mut evenings = 0;
+        while !outlook_night(seed, household, sim.now().day_index() + 1, period) {
+            sim.advance_minutes(20).expect("lives");
+            to_before_midnight(&mut sim, 10);
+            evenings += 1;
+            assert!(evenings < 8, "its phase's night within a week");
+        }
+        let others: Vec<(PermanentId, usize)> = households_in(&sim, a)
+            .iter()
+            .filter(|h| h.0 != household)
+            .map(|h| (h.0, h.1.len()))
+            .collect();
+        let hh = sim.rules().people.household.clone();
+        let short = sim.rules().people.giving_up.outlook_short;
+        // The waits as midnight reckons them, a day on.
+        let w = wait(&sim, household) - 1.0;
+        let held = 50.0;
+        assert!(
+            held < w + hh.harvest_margin_days,
+            "none of its own to spare"
+        );
+        // Half of what it would spare beyond twice its days of food, were that its keep.
+        let over = (held - 2.0 * hh.food_target_days) / 2.0;
+        assert!(short * w > held + over, "{short} of {w} days");
+        let members = sim
+            .people()
+            .household(household)
+            .expect("lives")
+            .members
+            .len() as f64;
+        // Others' spare, in days of its need, putting its cover `over` days above the outlook's.
+        let spare_days = short * w + over - held;
+        let heads: usize = others.iter().map(|o| o.1).sum();
+        let each = spare_days * members / heads as f64;
+        for &(h, _) in &others {
+            let keep =
+                (2.0 * hh.food_target_days).max(wait(&sim, h) - 1.0 + hh.harvest_margin_days);
+            holding(&mut sim, &[h], keep + each, 0.0);
+        }
+        let meat = goods_at(&sim, "core:good/dried_meat");
+        holding_of(&mut sim, &[household], meat, held, 0.1);
+        let before = sim.people().giving_up_tally;
+        sim.advance_minutes(20).expect("lives");
+        assert!(outlook_night(
+            seed,
+            household,
+            sim.now().day_index(),
+            period
+        ));
+        let t = tally_since(&sim, before);
+        assert_eq!(t.reconsidered, 0, "{t:?}");
+    }
 }
 
 /// Sows a field of half a hectare for `household`, the `slot`th east of its settlement's hearth,
@@ -5199,4 +5286,743 @@ fn crowding_records_save_and_load_exactly_and_an_older_save_migrates_its_word() 
         persist::load(&path, content()).is_err(),
         "word in the seen slot of a schema-230 save is refused"
     );
+}
+
+// ---- the thirty-fourth coverage pass: the crowding calculation's lines, each pinned ----
+
+/// The room `household` believes `n` has on pass `pass` (0 the first look, 1 the second).
+fn room_on(sim: &mut Sim, household: PermanentId, n: PermanentId, pass: u64) -> f64 {
+    let views = sim
+        .with_ctx_for_tests(|pop, ctx| pop.give_up_plans_for_tests(ctx, household, 0.0, 0.0, pass));
+    plan_to(&views, MoveTo::Settlement(n)).expect("a plan").room
+}
+
+/// The thirty-fourth coverage pass: a crop year begins on the day of the first harvest from the
+/// start of sowing, read here from the crop itself (`sow_from_day + grow_days`): a sighting the
+/// day before the last such day counts for nothing, one made on it counts.
+#[test]
+fn a_crop_year_turns_on_the_first_harvest_from_the_start_of_sowing() {
+    let (mut sim, a, n, household) = crowd_scene(&[50]);
+    let day = sim.now().day_index();
+    let crop = sim.rules().catalog.crops[0].clone();
+    let start = i64::from(crop.sow_from_day) + i64::from(crop.grow_days);
+    let turned = day - (day - start).rem_euclid(365);
+    // Its homes those of the household's own settlement, the prior's.
+    let own = households_in(&sim, a).len() as u32;
+    let prior = plan_to(&plans(&mut sim, household, 0.0), MoveTo::Settlement(n)).expect("plan");
+    saw(
+        &mut sim,
+        household,
+        n,
+        (1.0, Some(2_000.0), own),
+        turned - 1,
+    );
+    let before = plan_to(&plans(&mut sim, household, 0.0), MoveTo::Settlement(n)).expect("plan");
+    assert_eq!(before, prior, "seen the day before the crop year began");
+    saw(&mut sim, household, n, (1.0, Some(2_000.0), own), turned);
+    let after = plan_to(&plans(&mut sim, household, 0.0), MoveTo::Settlement(n)).expect("plan");
+    assert_ne!(after, prior, "seen on its first day");
+}
+
+/// The thirty-fourth coverage pass: the households a household knows are going (the
+/// calculation §2.4). Its own word of a move it decided before is no competitor; a household
+/// tied to one of its members that chose a move there tonight is unknown on the first look and
+/// counted on the second; one that chose it on an earlier night is not counted there (its word
+/// is how it is known); and its own move tonight is never its own competitor.
+#[test]
+fn kin_who_chose_a_move_tonight_crowd_it_on_the_second_look_and_its_own_word_never_does() {
+    let (mut sim, a, n, household) = crowd_scene(&[50]);
+    people_rules(&mut sim).giving_up.unknown_share = 0.0;
+    let day = sim.now().day_index();
+    saw(&mut sim, household, n, (1.0, Some(300.0), 20), day - 10);
+    let alone = room_on(&mut sim, household, n, 0);
+    assert!(alone > 0.0 && alone < 1.0, "{alone}");
+    assert_eq!(
+        room_on(&mut sim, household, n, 1),
+        alone,
+        "nobody chose tonight"
+    );
+    // Word of its own move decided yesterday, held by its members.
+    let mine = members_of(&sim, household);
+    going(&mut sim, mine[0], n, day - 1, &mine);
+    assert_eq!(room_on(&mut sim, household, n, 0), alone, "its own word");
+    // A household of the settlement tied to one of its members.
+    let tied = {
+        let pop = sim.people();
+        let mut found: Vec<PermanentId> = mine
+            .iter()
+            .flat_map(|&m| pop.ties.of(m).iter().map(|t| t.to))
+            .filter_map(|q| pop.person(q).map(|p| p.household))
+            .filter(|&h| {
+                h != household && pop.household(h).is_some_and(|x| x.settlement == Some(a))
+            })
+            .collect();
+        found.sort_unstable();
+        found
+            .first()
+            .copied()
+            .expect("a household tied to one of its members")
+    };
+    let move_to = |on: i64| PendingMove {
+        to: MoveTo::Settlement(n),
+        day: on,
+        pace: 1.0,
+        food_kcal: 0.0,
+        water_kg: 0.0,
+        movers: Vec::new(),
+        pulled: Vec::new(),
+    };
+    sim.people_mut_for_tests().moves.insert(tied, move_to(day));
+    assert_eq!(room_on(&mut sim, household, n, 0), alone, "the first look");
+    let second = room_on(&mut sim, household, n, 1);
+    assert!(
+        (second * 2.0 - alone).abs() < 1e-9,
+        "two claimants: {second} {alone}"
+    );
+    sim.people_mut_for_tests()
+        .moves
+        .insert(tied, move_to(day - 1));
+    assert_eq!(
+        room_on(&mut sim, household, n, 1),
+        alone,
+        "chosen on an earlier night"
+    );
+    sim.people_mut_for_tests().moves.remove(&tied);
+    // Its own move, chosen tonight.
+    sim.people_mut_for_tests()
+        .moves
+        .insert(household, move_to(day));
+    assert_eq!(room_on(&mut sim, household, n, 1), alone, "its own move");
+}
+
+/// The thirty-fourth coverage pass (the calculation §2.4): a move decided the day before the
+/// newest impression of the spare is counted (it was walked after it), one decided earlier is
+/// in that impression already; with no impression of the spare, every move heard counts.
+#[test]
+fn a_move_decided_the_day_before_the_newest_impression_counts_and_without_one_every_move_does() {
+    let (mut sim, _, n, household) = crowd_scene(&[50]);
+    people_rules(&mut sim).giving_up.unknown_share = 0.0;
+    let day = sim.now().day_index();
+    let hearers = members_of(&sim, household);
+    let theirs: Vec<PermanentId> = households_in(&sim, n).iter().map(|h| h.1[0]).collect();
+    // Seen ten days ago, its share fed alone among two homes: the prior's spare.
+    saw(&mut sim, household, n, (1.0, None, 2), day - 10);
+    let unseen = room_on(&mut sim, household, n, 0);
+    assert!(unseen > 0.0 && unseen < 1.0, "{unseen}");
+    // Seen ten days ago with 300 person-days to spare among 20 homes.
+    saw(&mut sim, household, n, (1.0, Some(300.0), 20), day - 10);
+    let alone = room_on(&mut sim, household, n, 0);
+    assert!(alone > 0.0 && alone < 1.0, "{alone}");
+    going(&mut sim, theirs[0], n, day - 12, &hearers);
+    assert_eq!(
+        room_on(&mut sim, household, n, 0),
+        alone,
+        "in the impression already"
+    );
+    going(&mut sim, theirs[1], n, day - 11, &hearers);
+    let r = room_on(&mut sim, household, n, 0);
+    assert!(
+        (r * 2.0 - alone).abs() < 1e-9,
+        "decided the day before: {r} {alone}"
+    );
+    saw(&mut sim, household, n, (1.0, None, 2), day - 10);
+    let r = room_on(&mut sim, household, n, 0);
+    assert!(
+        (r * 3.0 - unseen).abs() < 1e-9,
+        "both counted: {r} {unseen}"
+    );
+}
+
+/// The thirty-fourth coverage pass (the calculation §2.4): those expected to go unheard are
+/// spread over the settlements a household weighs, which a place abandoned is not.
+#[test]
+fn the_unheard_are_spread_over_the_places_lived_in_and_not_over_one_abandoned() {
+    let (mut sim, a, n, household) = crowd_scene(&[50, 50]);
+    let v = sim.land().settlements[2].id;
+    let day = sim.now().day_index();
+    let homes = others_in(&sim, a, household);
+    let (g1, g2) = (homes[homes.len() - 1].0, homes[homes.len() - 2].0);
+    holding(&mut sim, &[g1, g2], 0.2, 0.0);
+    saw(&mut sim, household, n, (1.0, Some(300.0), 20), day - 10);
+    let both = room_on(&mut sim, household, n, 0);
+    let now = sim.now();
+    sim.land_mut_for_tests().settlements[2].abandoned = Some(now);
+    let abandoned = room_on(&mut sim, household, n, 0);
+    sim.people_mut_for_tests()
+        .known_places
+        .known
+        .get_mut(&household)
+        .expect("knows")
+        .retain(|k| k.settlement != v);
+    let one = room_on(&mut sim, household, n, 0);
+    assert_eq!(abandoned, one, "a place abandoned is not weighed");
+    assert!(one < both, "spread over one place, not two: {one} {both}");
+}
+
+/// The thirty-fourth coverage pass (the calculation §2.5): what a move would leave is its goods'
+/// hours of the household's own work at its own food per hour, over the horizon's need, which
+/// lies between a day's need and a year's.
+#[test]
+fn what_a_move_leaves_is_worth_its_hours_of_food_over_the_horizon_s_need() {
+    use civ_agents::params::GoodUse;
+    let (mut sim, _, n, household) = crowd_scene(&[50]);
+    let day = sim.now().day_index();
+    saw(&mut sim, household, n, (1.0, Some(1.0e6), 20), day);
+    let (made, _) = dearest_made(&mut sim, household);
+    hold(&mut sim, household, made, 300.0);
+    let goods = sim.rules().catalog.goods.clone();
+    let costs = sim.with_ctx_for_tests(|pop, ctx| pop.tool_way_for_tests(ctx, household, 0).1);
+    let r = goods
+        .iter()
+        .enumerate()
+        .filter(|(_, d)| d.purpose == GoodUse::Food && d.kcal_per_kg > 0.0)
+        .filter_map(|(g, d)| costs[g].filter(|&h| h > 0.0).map(|h| d.kcal_per_kg / h))
+        .fold(0.0, f64::max);
+    assert!(r > 1.0, "its own food per hour: {r}");
+    let load = sim
+        .with_ctx_for_tests(|pop, ctx| pop.give_up_loads_for_tests(ctx, household))
+        .into_iter()
+        .find(|l| l.0 == MoveTo::Settlement(n))
+        .expect("a load")
+        .1;
+    let x = sim.people().household(household).expect("lives").clone();
+    let worth: f64 = (0..goods.len())
+        .filter(|&g| !(goods[g].purpose == GoodUse::Food && !goods[g].kept_back()))
+        .map(|g| (x.stores[g].max(0.0) - load[g]).max(0.0) * costs[g].unwrap_or(0.0))
+        .sum::<f64>()
+        * r;
+    assert!(worth > 0.0);
+    let day_need = x.members.len() as f64 * sim.rules().people.household.daily_kcal_per_person;
+    let left = plan_to(&plans(&mut sim, household, 0.0), MoveTo::Settlement(n))
+        .expect("a plan")
+        .left;
+    assert!(
+        left <= worth / day_need * (1.0 + 1e-9)
+            && left >= worth / (365.0 * day_need) * (1.0 - 1e-9),
+        "{left} against {worth} kcal over {day_need} kcal a day"
+    );
+}
+
+/// The thirty-fourth coverage pass (the calculation §4.1): where the room binds, food in hand
+/// beyond the walk's and the horizon's need gives way to goods by worth a kilogram, dearest
+/// first, and seed is loaded among those goods, not as food: the load a plan is weighed by is
+/// what arrival keeps.
+#[test]
+fn where_the_room_binds_the_load_weighed_is_still_the_load_kept() {
+    let (mut sim, _, n, household) = crowd_scene(&[50]);
+    let day = sim.now().day_index();
+    {
+        let rules = people_rules(&mut sim);
+        rules.giving_up.stranger_access = 1.0;
+        rules.household.carry_kg = 400.0;
+    }
+    saw(&mut sim, household, n, (1.0, Some(1.0e6), 20), day);
+    let (grain, seed) = (
+        sim.rules().catalog.crops[0].good,
+        good(&sim, "core:good/seed_grain"),
+    );
+    let (made, _) = dearest_made(&mut sim, household);
+    let check = |sim: &mut Sim, g: f64, s: f64, m: f64| {
+        hold(sim, household, grain, g);
+        hold(sim, household, seed, s);
+        hold(sim, household, made, m);
+        let weighed = sim
+            .with_ctx_for_tests(|pop, ctx| pop.give_up_loads_for_tests(ctx, household))
+            .into_iter()
+            .find(|l| l.0 == MoveTo::Settlement(n))
+            .expect("a load")
+            .1;
+        let held: f64 = sim
+            .people()
+            .household(household)
+            .expect("lives")
+            .stores
+            .iter()
+            .map(|kg| kg.max(0.0))
+            .sum();
+        let carried: f64 = weighed.iter().sum();
+        assert!(
+            carried + 1.0 < held,
+            "the room binds: {carried} of {held} kg"
+        );
+        let m = sim
+            .with_ctx_for_tests(|pop, ctx| pop.give_up_plan_for_tests(ctx, household, 0.0, 0.0, 0))
+            .0
+            .expect("it goes");
+        assert_eq!(m.to, MoveTo::Settlement(n));
+        let stores = sim
+            .people()
+            .household(household)
+            .expect("lives")
+            .stores
+            .clone();
+        sim.people_mut_for_tests().moves.insert(household, m);
+        let mut kept =
+            sim.with_ctx_for_tests(|pop, ctx| pop.kept_on_arrival_for_tests(ctx, household));
+        kept.iter_mut().for_each(|kg| *kg = kg.max(0.0));
+        sim.people_mut_for_tests().moves.remove(&household);
+        for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+            if x.id == household {
+                x.stores = stores.clone();
+            }
+        }
+        for (g, (&w, &k)) in weighed.iter().zip(&kept).enumerate() {
+            assert!(
+                (w - k).abs() < 1e-9 * (1.0 + w),
+                "good {g}: weighed {w}, kept {k}"
+            );
+        }
+        weighed
+    };
+    // Grain beyond any horizon's need, and more seed and goods than the room holds.
+    let loaded = check(&mut sim, 3_000.0, 400.0, 3_000.0);
+    assert!(
+        loaded[grain] < 3_000.0 && loaded[made] > 0.0,
+        "{} {}",
+        loaded[grain],
+        loaded[made]
+    );
+    // Grain for a few days, and seed: the seed is a possession, loaded by its worth.
+    let loaded = check(&mut sim, 50.0, 400.0, 3_000.0);
+    assert!((loaded[grain] - 50.0).abs() < 1e-9, "{}", loaded[grain]);
+}
+
+/// The thirty-fourth coverage pass (the calculation §4.1): a driven motor cart's fuel for the trip
+/// is in the load a plan is weighed by, set apart before any goods, however much dearer goods
+/// would fill the room.
+#[test]
+fn a_motor_cart_s_trip_fuel_is_in_the_load_a_plan_is_weighed_by() {
+    let (mut sim, b, household, _, cart) = moving_with_a_motor_cart(true, 500.0);
+    assert!(cart.is_some());
+    let coal = good(&sim, "core:good/coal");
+    let goods = sim.rules().catalog.goods.clone();
+    let costs = sim.with_ctx_for_tests(|pop, ctx| pop.tool_way_for_tests(ctx, household, 0).1);
+    let worth = |g: usize| costs[g].unwrap_or(0.0);
+    let dearer = (0..goods.len())
+        .filter(|&g| g != coal && goods[g].purpose != civ_agents::params::GoodUse::Food)
+        .filter(|&g| worth(g) > worth(coal))
+        .max_by(|&x, &y| worth(x).total_cmp(&worth(y)).then(y.cmp(&x)))
+        .expect("a good dearer than coal");
+    hold(&mut sim, household, dearer, 20_000.0);
+    let load = sim
+        .with_ctx_for_tests(|pop, ctx| pop.give_up_loads_for_tests(ctx, household))
+        .into_iter()
+        .find(|l| l.0 == MoveTo::Settlement(b))
+        .expect("a load")
+        .1;
+    assert!(load[dearer] < 20_000.0, "the room binds");
+    assert!(load[coal] > 0.0, "the trip's coal: {}", load[coal]);
+}
+
+/// The thirty-fourth coverage pass (principle (f), read by asking): a hungry household asks no
+/// neighbour whose food, beyond twice the days it keeps, is short of its own wait to its harvest
+/// and the margin.
+#[test]
+fn a_hungry_household_asks_no_neighbour_whose_food_is_short_of_its_own_wait() {
+    use civ_agents::history::Reason;
+    let mut sim = crowding_world(10, 50, &[50], true);
+    let a = sim.land().settlements[0].id;
+    let (household, members) = households_in(&sim, a)
+        .into_iter()
+        .find(|h| h.1.len() >= 2)
+        .expect("a household of two");
+    let others: Vec<PermanentId> = others_in(&sim, a, household).iter().map(|h| h.0).collect();
+    // Into the morning.
+    let doy = sim.now().day_index().rem_euclid(365);
+    let (rise, _) = civ_agents::needs::daylight(sim.rules().people.latitude_deg, doy);
+    let minute = sim.now().minute_of_day();
+    let to = (rise + 120 - minute).rem_euclid(24 * 60);
+    sim.advance_minutes(to).expect("lives");
+    // Twenty days of grain each and a crop ripe in twenty: over twice the days they keep (ten),
+    // under their wait and the margin (fifty).
+    nothing_to_spare(&mut sim, &others, 20.0);
+    holding(&mut sim, &[household], 0.5, 0.35);
+    let hh = sim.rules().people.household.clone();
+    assert!(20.0 > 2.0 * hh.food_target_days && 20.0 < 20.0 + hh.harvest_margin_days);
+    let spare: f64 = others
+        .iter()
+        .map(|&h| sim.with_ctx_for_tests(|pop, ctx| pop.spare_food_for_tests(ctx, h)))
+        .sum();
+    assert_eq!(spare, 0.0);
+    let ask = sim
+        .rules()
+        .catalog
+        .activities
+        .iter()
+        .position(|d| d.behavior == civ_agents::params::Behavior::Ask)
+        .expect("asking") as u16;
+    let mut asked = 0;
+    for m in members {
+        sim.with_ctx_for_tests(|pop, ctx| pop.decide_now_for_tests(ctx, m));
+        let r = sim
+            .people()
+            .person(m)
+            .and_then(|p| p.receipts.back().cloned())
+            .expect("a receipt");
+        // A child does not ask.
+        if r.excluded.contains(&(ask, Reason::TooYoung)) {
+            continue;
+        }
+        asked += 1;
+        assert!(
+            r.excluded.contains(&(ask, Reason::NoOneToAsk)),
+            "{:?} {:?}",
+            r.chosen,
+            r.excluded
+        );
+    }
+    assert!(asked > 0, "an adult weighed asking");
+}
+
+/// The thirty-fourth coverage pass (the calculation §3.2): an arrival's account. It counts the
+/// homes it left, its own not among them; it tells what it saw as it left, at the urgent chance,
+/// to the last of `news_days`, whatever word of the place it has had since; and telling a place
+/// the listener holds as fresh news of changes nothing it holds, not even the day it last knew it.
+#[test]
+fn an_arrival_tells_what_it_saw_as_it_left_and_word_no_newer_changes_nothing() {
+    let (mut sim, a, n, household) = crowd_scene(&[50, 50]);
+    let v = sim.land().settlements[2].id;
+    let day = sim.now().day_index();
+    let (leaver, leavers) = households_in(&sim, n)[0].clone();
+    sim.with_ctx_for_tests(|pop, ctx| pop.relocate_for_tests(ctx, leaver, a));
+    let newcomer = sim.people().person(leavers[0]).expect("lives").household;
+    let record = |sim: &Sim, h: PermanentId, s: PermanentId| {
+        sim.people()
+            .known_places
+            .of(h)
+            .iter()
+            .find(|k| k.settlement == s)
+            .copied()
+            .expect("known")
+    };
+    let lived = record(&sim, newcomer, n);
+    assert_eq!(lived.how, PlaceHow::Lived);
+    assert_eq!(
+        lived.homes as usize,
+        households_in(&sim, n).len(),
+        "the homes it left"
+    );
+    // Its sighting as it left a day old, word of the place had since, and the place known as
+    // lived in for exactly `news_days`; the urgent chance always tells, the routine never.
+    let news = i64::from(sim.rules().people.word.news_days);
+    {
+        let rules = people_rules(&mut sim);
+        rules.word.share_urgent = 1.0;
+        rules.places.share_told = 0.0;
+    }
+    let left_seen = civ_agents::places::Impression {
+        day: day - 1,
+        ..lived.seen_slot().expect("seen")
+    };
+    {
+        let pop = sim.people_mut_for_tests();
+        let k = pop
+            .known_places
+            .known
+            .get_mut(&newcomer)
+            .and_then(|l| l.iter_mut().find(|k| k.settlement == n))
+            .expect("known");
+        k.food_day = Some(day - 1);
+        k.first = day - news;
+        let since = civ_agents::places::Impression {
+            fed: 0.9,
+            spare: Some(50.0),
+            homes: 7,
+            day,
+        };
+        assert!(pop.known_places.hear(newcomer, n, since));
+    }
+    // And a sighting of the third place two days ago, a place it did not live in.
+    saw(&mut sim, newcomer, v, (0.7, Some(10.0), 5), day - 2);
+    sim.people_mut_for_tests()
+        .known_places
+        .known
+        .get_mut(&newcomer)
+        .and_then(|l| l.iter_mut().find(|k| k.settlement == v))
+        .expect("known")
+        .first = day - 1;
+    let teller = members_of(&sim, newcomer)[0];
+    let listener = members_of(&sim, household)[0];
+    sim.with_ctx_for_tests(|pop, ctx| pop.share_places_for_tests(ctx, teller, listener));
+    assert_eq!(
+        record(&sim, household, n).told_slot(),
+        Some(left_seen),
+        "the arrival's account"
+    );
+    assert_eq!(
+        record(&sim, household, v).told_slot(),
+        None,
+        "routine word, never told here"
+    );
+    // Told again, every chance certain, with nothing newer than either holds of the places they
+    // both know: neither record changes.
+    for (h, s) in [(household, n), (newcomer, v), (household, v)] {
+        let pop = sim.people_mut_for_tests();
+        let k = pop
+            .known_places
+            .known
+            .get_mut(&h)
+            .and_then(|l| l.iter_mut().find(|k| k.settlement == s))
+            .expect("known");
+        k.last = day - 5;
+    }
+    // The listener's record of the third place takes the sighting first, by routine word.
+    people_rules(&mut sim).places.share_told = 1.0;
+    let (mine, theirs) = (record(&sim, household, n), record(&sim, newcomer, v));
+    sim.with_ctx_for_tests(|pop, ctx| pop.share_places_for_tests(ctx, teller, listener));
+    assert_eq!(
+        record(&sim, household, n),
+        mine,
+        "as fresh as the account it holds"
+    );
+    assert_eq!(
+        record(&sim, newcomer, v),
+        theirs,
+        "the listener's household holds nothing of it"
+    );
+}
+
+/// The thirty-fourth coverage pass (the calculation §3.2): a resident's account is its own
+/// settlement's share of people not going hungry, and what its households could spare beyond
+/// their own wait, in person-days.
+#[test]
+fn a_resident_s_account_is_its_settlement_s_share_fed_and_spare_in_person_days() {
+    let (mut sim, _, n, household) = crowd_scene(&[50]);
+    people_rules(&mut sim).word.share_urgent = 1.0;
+    let hosts = households_in(&sim, n);
+    holding(&mut sim, &[hosts[0].0], 0.5, 0.35);
+    holding(&mut sim, &[hosts[2].0], 1_000.0, 0.0);
+    let (now, params) = (sim.now(), sim.rules().people.clone());
+    let (mut all, mut fed) = (0, 0);
+    for (_, members) in &hosts {
+        for &m in members {
+            all += 1;
+            fed += usize::from(!civ_agents::population::may_eat_reserve(
+                sim.people().person(m).expect("lives"),
+                now,
+                &params,
+            ));
+        }
+    }
+    assert!(fed < all, "some go hungry");
+    let spare: f64 = hosts
+        .iter()
+        .map(|h| sim.with_ctx_for_tests(|pop, ctx| pop.spare_food_for_tests(ctx, h.0)))
+        .sum::<f64>()
+        / params.household.daily_kcal_per_person;
+    assert!(spare > 0.0);
+    let resident = hosts[1].1[0];
+    let listener = members_of(&sim, household)[0];
+    sim.with_ctx_for_tests(|pop, ctx| pop.share_places_for_tests(ctx, resident, listener));
+    let account = sim
+        .people()
+        .known_places
+        .of(household)
+        .iter()
+        .find(|k| k.settlement == n)
+        .and_then(|k| k.told_slot())
+        .expect("a resident's account");
+    assert!(
+        (f64::from(account.fed) - fed as f64 / all as f64).abs() < 1e-6,
+        "{account:?}"
+    );
+    let told = f64::from(account.spare.expect("a spare"));
+    assert!(
+        (told - spare).abs() < 1e-3 * spare,
+        "{told} against {spare} person-days"
+    );
+}
+
+/// The thirty-fourth coverage pass (the calculation §3.2): a visit that meets one household of a
+/// place counts every home seen from the hearth, and reckons the spare as those met could spare,
+/// a home on average, times those homes.
+#[test]
+fn a_visit_meeting_one_household_counts_every_home_there() {
+    let (mut sim, _, n, household) = crowd_scene(&[50]);
+    let hosts = households_in(&sim, n);
+    holding(&mut sim, &[hosts[0].0], 400.0, 0.0);
+    let k_day = sim.rules().people.household.daily_kcal_per_person;
+    let one = sim.with_ctx_for_tests(|pop, ctx| pop.spare_food_for_tests(ctx, hosts[0].0)) / k_day;
+    assert!(one > 0.0);
+    let me = members_of(&sim, household)[0];
+    let present = hosts[0].1.clone();
+    sim.with_ctx_for_tests(|pop, ctx| pop.visited_for_tests(ctx, me, n, &present, 60));
+    let k = sim
+        .people()
+        .known_places
+        .of(household)
+        .iter()
+        .find(|k| k.settlement == n)
+        .copied()
+        .expect("known");
+    assert_eq!(k.homes as usize, hosts.len());
+    let seen = f64::from(k.spare.expect("a spare seen"));
+    assert!(
+        (seen - one * hosts.len() as f64).abs() < 1e-3 * seen,
+        "{seen} {one}"
+    );
+}
+
+/// The thirty-fourth coverage pass (the calculation §3.3): word of a move is told at the hearth
+/// at `share_going`, each household's on its own keyed draw, and is told in words naming where
+/// the move goes.
+#[test]
+fn word_of_a_move_is_told_at_its_own_chance_each_on_its_own_draw_and_named_by_its_place() {
+    use civ_agents::word::{Claim, ClaimKind};
+    let (mut sim, a, n, household) = crowd_scene(&[50]);
+    let day = sim.now().day_index();
+    let hearers = members_of(&sim, household);
+    let other = others_in(&sim, a, household)[0].1[0];
+    let claims: Vec<u32> = (0..40u64)
+        .map(|i| {
+            let pop = sim.people_mut_for_tests();
+            let c = pop.word.make(Claim {
+                id: 0,
+                kind: ClaimKind::Going,
+                settlement: n,
+                day,
+                subject: PermanentId::from_raw(9_000_000 + i),
+                grievance: None,
+                suspected: None,
+                fire: None,
+                event: None,
+            });
+            for &h in &hearers {
+                pop.word.hear(h, c, day, None, None);
+            }
+            c
+        })
+        .collect();
+    let told = |sim: &mut Sim| {
+        sim.with_ctx_for_tests(|pop, ctx| pop.share_word_for_tests(ctx, hearers[0], other));
+        claims
+            .iter()
+            .filter(|&&c| sim.people().word.has_heard(other, c))
+            .count()
+    };
+    {
+        let w = &mut people_rules(&mut sim).word;
+        w.share_going = 0.0;
+        w.share_sickness = 1.0;
+        w.share_routine = 1.0;
+    }
+    assert_eq!(told(&mut sim), 0, "at its own chance");
+    people_rules(&mut sim).word.share_going = 0.5;
+    let some = told(&mut sim);
+    assert!(
+        some > 0 && some < claims.len(),
+        "{some} of {}",
+        claims.len()
+    );
+    // In words: whose household, and where it goes.
+    let elder = hearers[0];
+    let c = going(&mut sim, elder, n, day, &hearers);
+    let claim = *sim.people().word.claim(c).expect("held");
+    let words = civ_sim::frames::word::claim_words(&sim, &claim);
+    let place = sim
+        .land()
+        .settlements
+        .iter()
+        .find(|s| s.id == n)
+        .map(|s| s.name.clone())
+        .expect("named");
+    assert!(words.contains(&format!("to move to {place}")), "{words}");
+}
+
+/// The thirty-fourth coverage pass (the calculation §5; ADR-0002): a save of this schema whose
+/// told slot holds a share fed with no day, or a day with no share fed, is refused.
+#[test]
+fn a_told_impression_saved_without_its_day_or_a_day_without_one_is_refused() {
+    let mut sim = crowding_world(10, 50, &[50], true);
+    let (a, n) = (sim.land().settlements[0].id, sim.land().settlements[1].id);
+    let h = households_in(&sim, a)[0].0;
+    let day = sim.now().day_index();
+    for (food, on) in [(Some(0.5), None), (None, Some(day))] {
+        {
+            let pop = sim.people_mut_for_tests();
+            let k = pop
+                .known_places
+                .known
+                .get_mut(&h)
+                .and_then(|l| l.iter_mut().find(|k| k.settlement == n))
+                .expect("known");
+            (k.told_food, k.told_day) = (food, on);
+        }
+        let (_dir, saves) = temp_saves("crowding-told-");
+        let saved = persist::save(&mut sim, &saves, SaveKind::Manual, "told").expect("saves");
+        assert!(
+            persist::load(&saved.path, content()).is_err(),
+            "{food:?} told on {on:?} is refused"
+        );
+    }
+}
+
+/// A tied household that chose a move tonight is one claimant on the second look, whatever word of
+/// an earlier choice of the same move the household holds: word older than its sighting of the
+/// place is in that sighting already and does not hide tonight's choice, and newer word and
+/// tonight's choice are one claimant, not two (the crowding calculation's §2.4, "kin and ties'
+/// households that chose d tonight"; §9 choice 5, distinct subjects).
+#[test]
+fn kin_who_choose_a_move_tonight_crowd_it_once_whatever_word_of_it_is_held() {
+    let (mut sim, a, n, household) = crowd_scene(&[50]);
+    people_rules(&mut sim).giving_up.unknown_share = 0.0;
+    let day = sim.now().day_index();
+    saw(&mut sim, household, n, (1.0, Some(300.0), 20), day - 10);
+    let alone = room_on(&mut sim, household, n, 0);
+    assert!(alone > 0.0 && alone < 1.0, "{alone}");
+    let mine = members_of(&sim, household);
+    let tied = {
+        let pop = sim.people();
+        let mut found: Vec<PermanentId> = mine
+            .iter()
+            .flat_map(|&m| pop.ties.of(m).iter().map(|t| t.to))
+            .filter_map(|q| pop.person(q).map(|p| p.household))
+            .filter(|&h| {
+                h != household && pop.household(h).is_some_and(|x| x.settlement == Some(a))
+            })
+            .collect();
+        found.sort_unstable();
+        found
+            .first()
+            .copied()
+            .expect("a household tied to one of its members")
+    };
+    let elder = {
+        let (now, age) = (sim.now(), sim.rules().people.family.independent_age);
+        let pop = sim.people();
+        pop.household(tied)
+            .expect("lives")
+            .members
+            .iter()
+            .copied()
+            .find(|&m| pop.person(m).is_some_and(|p| p.age_years(now) >= age))
+            .expect("a grown member")
+    };
+    // Word of its move decided before the sighting: in the sighting already.
+    going(&mut sim, elder, n, day - 20, &mine);
+    assert_eq!(
+        room_on(&mut sim, household, n, 1),
+        alone,
+        "older than the sighting"
+    );
+    sim.people_mut_for_tests().moves.insert(
+        tied,
+        PendingMove {
+            to: MoveTo::Settlement(n),
+            day,
+            pace: 1.0,
+            food_kcal: 0.0,
+            water_kg: 0.0,
+            movers: Vec::new(),
+            pulled: Vec::new(),
+        },
+    );
+    let tonight = room_on(&mut sim, household, n, 1);
+    assert!(
+        (tonight * 2.0 - alone).abs() < 1e-9,
+        "chosen tonight, two claimants: {tonight} {alone}"
+    );
+    // Word of it newer than the sighting as well: still two claimants.
+    going(&mut sim, elder, n, day - 5, &mine);
+    assert_eq!(room_on(&mut sim, household, n, 1), tonight, "counted once");
 }

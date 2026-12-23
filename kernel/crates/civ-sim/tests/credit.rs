@@ -2747,3 +2747,89 @@ fn a_household_with_no_seed_borrows_grain_to_sow_at_the_window() {
     );
     assert!(grain_of(&sim, borrower, grain) < f64::from(loan.lent));
 }
+
+/// Grain for `days` of household `h`'s need, kilograms.
+fn days_of_grain(sim: &Sim, h: PermanentId, days: f64) -> f64 {
+    let rules = sim.rules();
+    let n = sim.people().household(h).expect("household").members.len() as f64;
+    let grain = rules.catalog.crops[0].good;
+    days * n * rules.people.household.daily_kcal_per_person / rules.catalog.goods[grain].kcal_per_kg
+}
+
+/// Twenty days of a household's need lie beyond twice its food target (ten days) and short of
+/// the margin it keeps beyond its own wait to its harvest (thirty days, whatever the wait): it
+/// has none of it to spare (the crowding brief's (f)).
+fn short_of_its_wait(sim: &mut Sim, h: PermanentId) {
+    let hp = sim.rules().people.household.clone();
+    assert!(2.0 * hp.food_target_days < 20.0 && hp.harvest_margin_days > 20.0);
+    let kg = days_of_grain(sim, h, 20.0);
+    feed(sim, h, kg);
+    let spare = sim.with_ctx_for_tests(|pop, ctx| pop.spare_food_for_tests(ctx, h));
+    assert_eq!(spare, 0.0, "nothing to spare short of its wait");
+}
+
+#[test]
+fn a_household_whose_food_is_short_of_its_own_wait_lends_none_of_it() {
+    let mut sc = village();
+    short_of_its_wait(&mut sc.sim, sc.lender);
+    weigh(&mut sc.sim);
+    assert!(loans(&sc.sim).is_empty(), "{:?}", loans(&sc.sim));
+}
+
+#[test]
+fn a_household_whose_food_is_short_of_its_own_wait_stands_guarantor_for_no_loan() {
+    let mut sc = village();
+    let cp = credit(&mut sc.sim);
+    // As in the guarantor's scene: the lender would refuse alone, and the third household's
+    // elder would stand guarantor, but its food is short of its own wait.
+    cp.p_max = 0.05;
+    cp.field_recovery = 0.0;
+    cp.guarantor_regard = -1.0;
+    let guarantor = sc
+        .sim
+        .people()
+        .households
+        .iter()
+        .map(|(_, h)| h)
+        .filter(|h| !h.members.is_empty() && h.id != sc.borrower && h.id != sc.lender)
+        .map(|h| h.id)
+        .min()
+        .expect("a third household");
+    // It holds no field, so it waits to its next harvest from a sowing not yet begun: given ten
+    // days of its need short of that wait and its margin, it has nothing to spare, where by twice
+    // its food target alone it would spare the most of a season.
+    let keep = {
+        let held = days_of_grain(&sc.sim, guarantor, 10_000.0);
+        feed(&mut sc.sim, guarantor, held);
+        let spare = sc
+            .sim
+            .with_ctx_for_tests(|pop, ctx| pop.spare_food_for_tests(ctx, guarantor));
+        let rules = sc.sim.rules();
+        held - spare / rules.catalog.goods[rules.catalog.crops[0].good].kcal_per_kg
+    };
+    let ten_days = days_of_grain(&sc.sim, guarantor, 10.0);
+    assert!(keep > 10.0 * ten_days, "a wait of months: {keep} kg kept");
+    feed(&mut sc.sim, guarantor, keep - ten_days);
+    let spare = sc
+        .sim
+        .with_ctx_for_tests(|pop, ctx| pop.spare_food_for_tests(ctx, guarantor));
+    assert_eq!(spare, 0.0, "nothing to spare short of its wait");
+    let (tp, today) = (sc.sim.rules().people.ties.clone(), sc.sim.now().day_index());
+    let members = |sim: &Sim, h: PermanentId| {
+        sim.people()
+            .household(h)
+            .map(|x| x.members.clone())
+            .unwrap_or_default()
+    };
+    let (from, to) = (members(&sc.sim, sc.lender), members(&sc.sim, guarantor));
+    let pop = sc.sim.people_mut_for_tests();
+    for &x in &from {
+        for &y in &to {
+            pop.ties
+                .record(x, y, civ_agents::ties::Act::Hearth, 400.0, 0.0, today, &tp);
+        }
+    }
+    weigh(&mut sc.sim);
+    assert!(loans(&sc.sim).is_empty(), "{:?}", loans(&sc.sim));
+    assert!(!sc.sim.people().order.credit.guarantees(guarantor));
+}

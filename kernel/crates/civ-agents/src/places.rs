@@ -1086,6 +1086,26 @@ mod tests {
     }
 
     #[test]
+    fn of_a_sighting_and_word_of_the_same_day_the_newest_is_the_sighting() {
+        // The thirty-fourth coverage pass: word told first, then a sighting on its day; the
+        // sighting is what the household holds newest, and so what its members tell.
+        let mut p = Places::default();
+        p.learn(pid(1), pid(20), 0, PlaceHow::Seen, None);
+        let at = |fed, day| Impression {
+            fed,
+            spare: Some(5.0),
+            homes: 3,
+            day,
+        };
+        assert!(p.hear(pid(1), pid(20), at(0.2, 30)));
+        p.went_seeing(pid(1), pid(20), 30, Some(at(0.9, 30)));
+        let k = p.of(pid(1))[0];
+        assert_eq!(k.told_slot(), Some(at(0.2, 30)));
+        assert_eq!(k.newest(), Some(at(0.9, 30)));
+        assert_eq!(k.newest_day(), Some(30));
+    }
+
+    #[test]
     fn people_who_move_bring_what_they_knew_but_where_they_now_live() {
         let mut p = Places::default();
         p.learn(pid(1), pid(20), 5, PlaceHow::Seen, None);

@@ -3,7 +3,7 @@
 //! M7d slice CE; M11d).
 
 use super::ways::Ways;
-use super::{Ctx, LAMP_FUEL_HOURS, Population, market};
+use super::{Ctx, LAMP_FUEL_HOURS, MIN_PRESERVE_DAYS, Population, market};
 use crate::person::Household;
 use crate::{decide, make};
 
@@ -27,7 +27,8 @@ pub(super) struct Shortfall {
     pub blocked: Vec<bool>,
     /// Whether it is wanted as what a material is made of ([`market::MaterialWants::raw`]).
     pub raw: Vec<bool>,
-    /// The tool each material it makes itself is for, and how much that tool is needed.
+    /// The tool or store each material it makes itself is for, and how much that is needed: a
+    /// tool's need, or the share of a trip's worth of food the store's making would keep.
     pub made_for: Vec<Option<(usize, f64)>>,
     /// Kilograms of each fuel beyond its hearth's keep that a material it makes is made of.
     pub fuel: Vec<f64>,
@@ -153,28 +154,52 @@ impl Population {
                 *t += short;
             }
         }
-        // And what the pots it would gain from are made of, a session's worth at most.
-        for (t, &(want, _)) in pots.iter().enumerate() {
-            // Recipes are searched only for a pot it wants: most goods are not pots.
+        // And what the stores it would gain from are made of, a session's worth at most: what of
+        // that it makes itself (yarn for a woven sack), and what that is made of in turn, walked
+        // back as a tool's materials are. It is made for a store only as far as the store would
+        // be: where somebody knows how, and the next one would keep food worth making it for.
+        let kcal_day = hh.members.len().max(1) as f64 * params.household.daily_kcal_per_person;
+        let half = (params.decision.trip_half_worth_days * kcal_day).max(1.0);
+        for (t, &(want, kcal)) in pots.iter().enumerate() {
+            // Recipes are searched only for a store it wants: most goods are not stores.
             if want <= 0.0 {
                 continue;
             }
-            let Some((r, per_unit)) = catalog.recipes.iter().find_map(|r| {
-                r.outputs
-                    .iter()
-                    .find(|&&(g, _)| g == t)
-                    .map(|&(_, amount)| (r, amount))
-            }) else {
+            let made_by = |r: usize| {
+                let r = catalog.recipes.get(r)?;
+                let &(_, per) = r.outputs.iter().find(|&&(g, _)| g == t)?;
+                (per > 0.0).then_some((r, per))
+            };
+            let makers = known.lookup.makers(t);
+            let way = (makers.len() > 1)
+                .then(|| market::way_to_material(catalog, known.lookup, (t, want), &weigh))
+                .flatten()
+                .map(|(r, _)| r);
+            let Some((r, per_unit)) = way.or(known.lookup.first_maker(t)).and_then(made_by) else {
                 continue;
             };
-            if per_unit <= 0.0 {
-                continue;
-            }
             let units = (want / per_unit).min(r.max_units.max(1.0));
+            let kept = kcal * per_unit;
+            let worth_it = r.technique.is_none_or(knows)
+                && kcal >= MIN_PRESERVE_DAYS * params.household.daily_kcal_per_person;
+            let mut wanting = market::MaterialWants {
+                need: &mut tool_material,
+                blocked: &mut tool_material_blocked,
+                made_for: &mut made_for,
+                raw: &mut tool_material_raw,
+                fuel: &mut tool_fuel,
+                beyond_hearth: &beyond_hearth,
+                lookup: known.lookup,
+                weigh: &weigh,
+            };
             for &(g, amount) in &r.inputs {
-                if let Some(m) = tool_material.get_mut(g) {
-                    *m += (amount * units - held_of(g)).max(0.0);
-                }
+                wanting.toward(
+                    catalog,
+                    &held_of,
+                    (t, kept / (kept + half), false),
+                    (g, amount * units),
+                    if worth_it { market::MATERIAL_DEPTH } else { 0 },
+                );
             }
         }
         Shortfall {

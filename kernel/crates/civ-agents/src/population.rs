@@ -6987,6 +6987,17 @@ impl Population {
                 worth => worth,
             };
             let worth = match worth {
+                // Made for a store (yarn for a sack): worth the food its store's making would
+                // keep, as making the store is.
+                MakeWorth::Tool { tool, need } if goods[tool].store.is_some() => {
+                    let half = (params.decision.trip_half_worth_days * kcal_day).max(1.0);
+                    MakeWorth::Preserve {
+                        kcal: half * need / (1.0 - need).max(1e-9) / units,
+                    }
+                }
+                worth => worth,
+            };
+            let worth = match worth {
                 MakeWorth::Food {
                     short,
                     room,

@@ -3694,9 +3694,9 @@ fn makes(
     })
 }
 
-/// What a household short of a tool must bring or make toward it, by good (M7d slice CE): how
-/// much it is short of each material, whether the tool is one its work waits on, and the tool
-/// each material it makes itself is for.
+/// What a household short of a tool or a store must bring or make toward it, by good (M7d slice
+/// CE): how much it is short of each material, whether the tool is one its work waits on, and
+/// what each material it makes itself is for.
 pub(super) struct MaterialWants<'a> {
     pub need: &'a mut Vec<f64>,
     pub blocked: &'a mut Vec<bool>,
@@ -3715,7 +3715,7 @@ pub(super) struct MaterialWants<'a> {
 }
 
 impl MaterialWants<'_> {
-    /// `amount` of good `g` toward tool `t`, needed `need` (its work waiting on it if `blocked`):
+    /// `amount` of good `g` toward tool or store `t`, needed `need` (its work waiting on it if `blocked`):
     /// what it is short of beyond what it holds (`held`), and, where it makes that itself by the
     /// way it would ([`way_to_material`]), what that is made of in turn, `depth` steps on.
     pub(super) fn toward(
@@ -3746,7 +3746,10 @@ impl MaterialWants<'_> {
         if per_unit <= 0.0 {
             return;
         }
-        if let Some(f) = self.made_for.get_mut(g) {
+        // Of two things it would go into, the one needed more (the later where as much).
+        if let Some(f) = self.made_for.get_mut(g)
+            && f.is_none_or(|(_, n)| need >= n)
+        {
             *f = Some((t, need));
         }
         let units = short / per_unit;

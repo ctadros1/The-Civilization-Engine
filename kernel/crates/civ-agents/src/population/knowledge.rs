@@ -1373,6 +1373,20 @@ impl Population {
         self.watch_work(ctx, me, settlement, at);
     }
 
+    /// [`Population::discover`], for tests that ask what `hours` of person `who`'s work at activity
+    /// `def`, begun at `started`, would find them.
+    #[doc(hidden)]
+    pub fn discover_for_tests(
+        &mut self,
+        ctx: &mut Ctx,
+        who: PermanentId,
+        def: usize,
+        hours: f64,
+        started: SimTime,
+    ) {
+        self.discover(ctx, who, (def as u16, Target::Home), hours, started);
+    }
+
     /// [`Population::see_made_with`], for tests of a purchase between settlements.
     #[doc(hidden)]
     pub fn bought_for_tests(

@@ -1,17 +1,31 @@
 # Turning a shaft's work into current: a machine of iron and insulated copper wound about magnets,
 # driven by a wheel or an engine already set (research 07-13 §5.2 E03, practical dynamo
-# manufacture, 1866-67; the M11 power brief §2; ADR-0036 §2). Nobody finds it yet: no work tries
-# toward it, so only the observer can bring it (M11a, first part). Learnt in 400 hours beside a
-# knower (a tuning value, as the atmospheric engine). Founders do not bring it.
+# manufacture, 1866-67: precision rotating machinery, insulation and a mechanical drive; 07-06's
+# "practical dynamo"; the M11 power brief §2; ADR-0036 §2). It is found by smiths who work both
+# iron and copper and know a shaft that could turn it, a water wheel's or a gas engine's, with both
+# metals at home: at the forge, by hand or under the hammer, or building the machines nearest to
+# it, a telegraph's instrument or a gas engine (the first dynamos came out of telegraph works).
+# Half of them would need 400,000 qualified hours (an authoring prior: as the atmospheric engine, a
+# new kind of machine). What a dynamo's coil does is folded into it: there is no technique of
+# induction or of the battery yet. Learnt in 400 hours beside a knower (a tuning value, as the
+# atmospheric engine). Founders do not bring it.
 kind = "technique"
 id = "core:technique/dynamo"
 name = "The dynamo"
 can = "build a machine that turns a wheel's or an engine's work into current"
 domain = "core:skill/smithing"
-requires = [["core:technique/forging"]]
-tried_in = []
-needs = []
-e50_h = 400000.0                 # unused while no work tries toward it
+requires = [
+  ["core:technique/forging", "core:technique/copper_smelting", "core:technique/water_wheel"],
+  ["core:technique/forging", "core:technique/copper_smelting", "core:technique/gas_engine"],
+]
+tried_in = [
+  "core:activity/forge_bar",
+  "core:activity/forge_bar_by_hammer",
+  "core:activity/build_telegraph_instrument",
+  "core:activity/build_gas_engine",
+]
+needs = ["core:good/copper", "core:good/iron"]
+e50_h = 400000.0                 # an authoring prior
 learn_h = 400.0
 upbringing = true
 

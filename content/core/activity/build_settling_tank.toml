@@ -1,5 +1,5 @@
 # Building a settling tank at home (ADR-0041 §4): open only to a household that knows settling, in
-# daylight sessions. Nobody finds settling by work yet, so only those the observer teaches build one.
+# daylight sessions. Nobody wants one of their own accord yet (the tank's `per_worker` is 0).
 kind = "activity"
 id = "core:activity/build_settling_tank"
 name = "Build a settling tank"

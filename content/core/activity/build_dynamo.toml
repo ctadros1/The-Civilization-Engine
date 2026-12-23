@@ -1,5 +1,5 @@
-# Building a dynamo at home (M11a, first part): open only to a household that knows the dynamo,
-# which nobody does yet.
+# Building a dynamo at home (M11a, first part): open only to a household that knows the
+# dynamo.
 kind = "activity"
 id = "core:activity/build_dynamo"
 name = "Build a dynamo"

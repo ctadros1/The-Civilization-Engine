@@ -1,18 +1,20 @@
 # Settling sewage (ADR-0041 §4; research 12-10 §1.7, §5.8): letting a sewer's flow stand in tanks
 # at its outfall so that the solids sink as sludge before the effluent goes on to the river
 # (primary settling removes at least half the suspended solids, Directive 91/271/EEC). It needs a
-# builder of brick tanks laid in lime: burning lime or firing brick. A far technique of its age: no
-# work tries toward it yet, so only the observer brings it; whether a sewer's keeper holds a tank is
-# its own affair.
+# builder of brick tanks laid in lime: burning lime or firing brick. It is found by such builders at
+# common work on ways, among them the laying and clearing of sewers, where what has settled is dug
+# out, with brick at home to lay a tank of. Half of them would need 600,000 qualified hours (an
+# authoring prior: sewers outran treatment by generations, 12-10 §1.7). Whether a sewer's keeper
+# holds a tank is its own affair.
 kind = "technique"
 id = "core:technique/settling"
 name = "Settling sewage"
 can = "settle a sewer's solids as sludge in tanks before its water goes to the river"
 domain = "core:skill/pottery"
 requires = [["core:technique/lime_burning"], ["core:technique/firing"]]
-tried_in = []
-needs = []
-e50_h = 600000.0                 # unused while no work tries toward it
+tried_in = ["core:activity/work_with_wooden_spade_on_passing_place"]
+needs = ["core:good/brick"]
+e50_h = 600000.0                 # an authoring prior
 learn_h = 300.0
 upbringing = true
 

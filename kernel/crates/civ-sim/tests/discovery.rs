@@ -230,3 +230,349 @@ fn the_observer_brings_in_the_rotary_quern_and_its_household_makes_one() {
         .sum();
     assert_eq!(others, 0.0);
 }
+
+/// What one who works at a modern craft knows beside a founder's work: the works, engines and
+/// letters its techniques stand on (each scene names its own).
+fn core(kind: &str, names: &[&str]) -> Vec<String> {
+    names.iter().map(|n| format!("core:{kind}/{n}")).collect()
+}
+
+/// The eldest of the first household by id, and the household.
+fn eldest(sim: &Sim) -> (PermanentId, PermanentId) {
+    let (pop, now) = (sim.people(), sim.now());
+    let (_, h) = pop
+        .households
+        .iter()
+        .min_by_key(|(_, h)| h.id)
+        .expect("a household");
+    let who = h
+        .members
+        .iter()
+        .filter_map(|m| pop.person(*m))
+        .max_by(|a, b| a.age_years(now).total_cmp(&b.age_years(now)))
+        .expect("a member");
+    (h.id, who.id)
+}
+
+/// Whether the eldest of the first household finds `name` in `sessions` of eight hours at `work`,
+/// knowing a founder's crafts and `knowing`, with ten kilograms of each of `goods` at home and
+/// nothing else, a median find taking `e50_h` (as authored where `None`). They, their goods and
+/// the odds are left as they were.
+fn finds(
+    sim: &mut Sim,
+    name: &str,
+    knowing: &[&str],
+    goods: &[&str],
+    work: &str,
+    (e50_h, sessions): (Option<f64>, i64),
+) -> bool {
+    let t = technique(sim, &format!("core:technique/{name}"));
+    let act = sim
+        .rules()
+        .catalog
+        .activities
+        .iter()
+        .position(|a| a.id == format!("core:activity/{work}"))
+        .expect(work);
+    let known: Vec<usize> = core("technique", knowing)
+        .iter()
+        .map(|id| technique(sim, id))
+        .collect();
+    let held: Vec<usize> = core("good", goods).iter().map(|id| good(sim, id)).collect();
+    let (household, who) = eldest(sim);
+    let now = sim.now();
+    let authored = sim.rules().catalog.techniques[t].e50_h;
+    if let Some(h) = e50_h {
+        sim.rules_mut_for_tests().expect("rules").catalog.techniques[t].e50_h = h;
+    }
+    let knew = sim.people().person(who).expect("alive").knows.clone();
+    let stores = sim
+        .people()
+        .household(household)
+        .expect("a household")
+        .stores
+        .clone();
+    let pop = sim.people_mut_for_tests();
+    for (_, p) in pop.people.iter_mut().filter(|(_, p)| p.id == who) {
+        for &u in &known {
+            p.come_to_know(u, KnowSource::Observer, now);
+        }
+        assert!(!p.knows(t), "{name} is not known yet");
+    }
+    for (_, h) in pop.households.iter_mut().filter(|(_, h)| h.id == household) {
+        h.stores.iter_mut().for_each(|s| *s = 0.0);
+        for &g in &held {
+            h.stores[g] = 10.0;
+        }
+    }
+    for s in 0..sessions {
+        sim.with_ctx_for_tests(|pop, ctx| {
+            pop.discover_for_tests(ctx, who, act, 8.0, now.plus_minutes(s * 24 * 60));
+        });
+    }
+    let found = sim.people().person(who).expect("alive").know(t).cloned();
+    if let Some(k) = &found {
+        assert_eq!(k.source, KnowSource::Found);
+        assert!(k.known);
+        let e = sim.people().chronicle.iter().rev();
+        assert!(
+            e.clone()
+                .any(|e| e.kind == ChronicleKind::TechniqueFound && e.people == [who]),
+            "the chronicle tells of it"
+        );
+    }
+    let pop = sim.people_mut_for_tests();
+    for (_, p) in pop.people.iter_mut().filter(|(_, p)| p.id == who) {
+        p.knows.clone_from(&knew);
+    }
+    for (_, h) in pop.households.iter_mut().filter(|(_, h)| h.id == household) {
+        h.stores.clone_from(&stores);
+    }
+    sim.rules_mut_for_tests().expect("rules").catalog.techniques[t].e50_h = authored;
+    found.is_some()
+}
+
+/// Technique `name` is found, where the odds are made near certain, by one who knows any whole
+/// one of `routes`, with `goods` at home, at each work of `works`; not without any one craft of a
+/// route, nor any one good, nor at other work; and at its authored odds a year at the work is no
+/// sure find.
+fn found_only_by_those_who_could(name: &str, routes: &[&[&str]], goods: &[&str], works: &[&str]) {
+    let mut sim = world(content(), 3);
+    let sure = (Some(1e-3), 1);
+    for route in routes {
+        for work in works {
+            assert!(
+                finds(&mut sim, name, route, goods, work, sure),
+                "{name} at {work}, knowing {route:?}"
+            );
+        }
+        for lacking in *route {
+            let rest: Vec<&str> = route.iter().copied().filter(|r| r != lacking).collect();
+            for work in works {
+                assert!(
+                    !finds(&mut sim, name, &rest, goods, work, sure),
+                    "{name} at {work} without {lacking}"
+                );
+            }
+        }
+        for lacking in goods {
+            let rest: Vec<&str> = goods.iter().copied().filter(|g| g != lacking).collect();
+            assert!(
+                !finds(&mut sim, name, route, &rest, works[0], sure),
+                "{name} with no {lacking} at home"
+            );
+        }
+        assert!(
+            !finds(&mut sim, name, route, goods, "grind_grain", sure),
+            "{name} at other work"
+        );
+        // One percent of a year's 2,000 hours against some hundreds of thousands: a chance only.
+        assert!(
+            !finds(&mut sim, name, route, goods, works[0], (None, 250)),
+            "{name} is no sure find"
+        );
+    }
+}
+
+#[test]
+fn a_smith_of_iron_and_copper_with_a_shaft_to_turn_it_can_find_the_dynamo() {
+    found_only_by_those_who_could(
+        "dynamo",
+        &[
+            &["forging", "copper_smelting", "water_wheel"],
+            &["forging", "copper_smelting", "gas_engine"],
+        ],
+        &["copper", "iron"],
+        &[
+            "forge_bar",
+            "forge_bar_by_hammer",
+            "build_telegraph_instrument",
+            "build_gas_engine",
+        ],
+    );
+}
+
+#[test]
+fn a_smith_who_knows_gas_and_engines_can_find_the_gas_engine() {
+    found_only_by_those_who_could(
+        "gas_engine",
+        &[&["forging", "gas_making", "atmospheric_engine"]],
+        &["coal", "iron"],
+        &["forge_bar", "build_atmospheric_engine", "make_gas"],
+    );
+}
+
+#[test]
+fn one_who_knows_engines_and_wheels_can_find_the_road_engine() {
+    found_only_by_those_who_could(
+        "road_engine",
+        &[
+            &["forging", "atmospheric_engine", "wheel_and_axle"],
+            &["locomotive", "wheel_and_axle"],
+        ],
+        &["coal", "iron"],
+        &[
+            "dig_coal",
+            "build_atmospheric_engine",
+            "work_with_wood_on_handcart",
+        ],
+    );
+}
+
+#[test]
+fn a_smith_who_writes_can_find_the_telegraph() {
+    found_only_by_those_who_could(
+        "telegraphy",
+        &[&["writing", "forging", "copper_smelting"]],
+        &["copper", "iron"],
+        &["forge_bar", "cast_copper_axe"],
+    );
+}
+
+#[test]
+fn one_who_burns_lime_or_brick_can_find_settling_at_common_work_on_a_sewer() {
+    found_only_by_those_who_could(
+        "settling",
+        &[&["lime_burning"], &["firing"]],
+        &["brick"],
+        &["work_with_wooden_spade_on_passing_place"],
+    );
+}
+
+/// The dynamo's way on from a find: a practised smith whose household keeps a water wheel finds,
+/// over a day at the forge, how one is made; the household, living on, builds one of the metals it
+/// holds, and its home is lit by its own current. Only the odds and the build's hours are
+/// shortened, and its first home is up.
+#[test]
+fn a_smith_who_finds_the_dynamo_builds_one_and_lights_the_home_by_it() {
+    let mut variant = content().clone();
+    let c = &mut variant.catalog;
+    let t = c.technique_index("core:technique/dynamo").expect("dynamo");
+    c.techniques[t].e50_h = 0.01;
+    let build = c
+        .recipes
+        .iter()
+        .position(|r| r.id == "core:recipe/build_dynamo")
+        .expect("its recipe");
+    c.recipes[build].unit_h = 10.0;
+    let mut sim = world(&variant, 3);
+    let household = eldest(&sim).0;
+    // Its first home, where and as it would lay it out now, put up finished; and a wheel turning
+    // by it.
+    let spec = sim
+        .with_ctx_for_tests(|pop, ctx| {
+            let id = pop.begin_home_for_tests(ctx, household)?;
+            let begun = ctx.land.buildings.iter().find(|b| b.id == id)?.clone();
+            ctx.land.buildings.retain(|b| b.id != id);
+            ctx.land.plots.retain(|p| p.id != begun.plot);
+            ctx.land.earthworks.retain(|w| w.plot != Some(begun.plot));
+            Some(begun.spec)
+        })
+        .expect("a first home");
+    sim.place_building_for_tests(household, spec, civ_grammar::Stage::ALL.len() as u8)
+        .expect("placed");
+    let reach = (0..sim.land().reach_discharges.len())
+        .max_by(|&a, &b| sim.land().reach_discharges[a].total_cmp(&sim.land().reach_discharges[b]))
+        .expect("a reach") as u32;
+    let at = sim.people().household(household).expect("household").home;
+    let mill = sim.allocate_id_for_tests();
+    sim.land_mut_for_tests()
+        .installations
+        .push(civ_land::power::Installation {
+            id: mill,
+            reach,
+            at: [f64::from(at.0), f64::from(at.1)],
+            head_m: 2.0,
+            race_m3s: 0.5,
+            efficiency: 0.3,
+            rated_kw: 3.0,
+            owner: household,
+            building: None,
+        });
+    let held = [
+        ("water_wheel", 1.0),
+        ("copper", 300.0),
+        ("iron", 600.0),
+        ("timber", 1500.0),
+    ]
+    .map(|(id, kg)| (good(&sim, &format!("core:good/{id}")), kg));
+    for (_, h) in sim.people_mut_for_tests().households.iter_mut() {
+        if h.id == household {
+            for (g, kg) in held {
+                h.stores[g] += kg;
+            }
+        }
+    }
+    let now = sim.now();
+    let grown: Vec<PermanentId> = sim
+        .people()
+        .household(household)
+        .expect("household")
+        .members
+        .iter()
+        .copied()
+        .filter(|&m| {
+            sim.people()
+                .person(m)
+                .is_some_and(|p| p.age_years(now) >= 18.0)
+        })
+        .collect();
+    for &who in &grown {
+        for id in core("technique", &["forging", "copper_smelting", "water_wheel"]) {
+            sim.introduce_technique(who, &id, false)
+                .expect("introduced");
+        }
+    }
+    let smithing = sim
+        .rules()
+        .catalog
+        .skills
+        .iter()
+        .position(|k| k.id == "core:skill/smithing")
+        .expect("smithing");
+    for (_, p) in sim.people_mut_for_tests().people.iter_mut() {
+        if grown.contains(&p.id) {
+            p.set_skill(smithing, 1.0);
+        }
+    }
+    let dynamo_known = technique(&sim, "core:technique/dynamo");
+    let forge = sim
+        .rules()
+        .catalog
+        .activities
+        .iter()
+        .position(|a| a.id == "core:activity/forge_bar")
+        .expect("forging bar");
+    let finder = grown[0];
+    sim.with_ctx_for_tests(|pop, ctx| pop.discover_for_tests(ctx, finder, forge, 8.0, now));
+    assert_eq!(
+        sim.people()
+            .person(finder)
+            .and_then(|p| p.know(dynamo_known))
+            .map(|k| k.source),
+        Some(KnowSource::Found)
+    );
+    assert!(
+        sim.people()
+            .chronicle
+            .iter()
+            .any(|e| e.kind == ChronicleKind::TechniqueFound && e.people == [finder])
+    );
+    let dynamo = good(&sim, "core:good/dynamo");
+    let mut lit = false;
+    for _ in 0..60 {
+        sim.advance_minutes(24 * 60).expect("advances");
+        lit = sim
+            .land()
+            .wires
+            .hookups
+            .iter()
+            .any(|k| k.household == household && k.cause == civ_land::wire::Cause::Served);
+        if lit {
+            break;
+        }
+    }
+    let made = stores_of(&sim, household, dynamo);
+    assert!(made >= 1.0 - 1e-9, "a whole dynamo built: {made}");
+    assert!(lit, "its home is lit by its own current");
+}

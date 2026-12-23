@@ -76,6 +76,7 @@ mod levees;
 mod licences;
 mod life;
 mod loads;
+mod made_of;
 mod market;
 mod mending;
 mod middens;
@@ -1644,11 +1645,11 @@ fn levelling_h(land: &civ_land::Land, plot: PermanentId, params: &PeopleParams) 
         .sum()
 }
 
-/// Takes what building work used, `used_kg` of each of `def`'s material slots, from household
-/// `x`'s stores.
-fn use_materials(x: &mut Household, def: &crate::params::BuildingDef, used_kg: &[f64]) {
+/// Takes what building work used, `used_kg` of each material slot of a building made of
+/// `materials` ([`build::materials_of`]), from household `x`'s stores.
+fn use_materials(x: &mut Household, materials: &[usize], used_kg: &[f64]) {
     for (slot, kg) in used_kg.iter().enumerate() {
-        if let Some(&g) = def.materials.get(slot)
+        if let Some(&g) = materials.get(slot)
             && let Some(s) = x.stores.get_mut(g)
         {
             let used = s.max(0.0).min(*kg);
@@ -4384,6 +4385,15 @@ impl Population {
                 )
             })
         };
+        let held_once = std::cell::OnceCell::new();
+        let held_now = || {
+            held_once
+                .get_or_init(|| stores_now(hh, ctx.now, ctx.params, goods))
+                .as_slice()
+        };
+        type Designed = (usize, build::Shape, bool);
+        let beyond_once: std::cell::RefCell<Vec<(Designed, build::Beyond)>> =
+            std::cell::RefCell::default();
         // Where `choice` would stand, its door toward `toward`, if there is clear ground for it
         // within `max_m` of `from`: keeping the rules and plans its builders keep, if there is
         // ground for that, else as they would without them.
@@ -4461,6 +4471,28 @@ impl Population {
                     })
                 }),
             };
+            // And what of it is beyond its means (slice B27): reckoned once a call for each shape,
+            // and only for builders who fear fire and know a way to answer it.
+            let beyond = {
+                let mut found = beyond_once.borrow_mut();
+                let key = (p, shape, obey_rules);
+                match found.iter().find(|(k, _)| *k == key) {
+                    Some((_, b)) => *b,
+                    None => {
+                        let time_h = Self::home_time_h(program, labour_per_day, day);
+                        let b = self.beyond_means(
+                            ctx,
+                            hh,
+                            held_now(),
+                            (program, shape),
+                            fire_design,
+                            time_h,
+                        );
+                        found.push((key, b));
+                        b
+                    }
+                }
+            };
             // What the search below reads beside the land's obstacles, word by word: its
             // arguments and what the household brings to it (`searched`). What it finds is kept
             // for the day under this, while the land holds all it held then and nothing added
@@ -4484,6 +4516,7 @@ impl Population {
                     fire_design.knows_lime,
                     fire_design.knows_systems,
                 ));
+                m.hash(&beyond);
                 m
             };
             // A home keeps its midden from open wells (M8c slice CW), as the search below asks.
@@ -4498,7 +4531,7 @@ impl Population {
                     let reachable =
                         reach.is_none_or(|r| r.seconds_to(cell_of(ctx.map, at)).is_some());
                     let design = |shape: build::Shape| {
-                        build::design_cautious(
+                        build::design_within(
                             program,
                             goods,
                             shape,
@@ -4507,6 +4540,7 @@ impl Population {
                             caution,
                             Some(style),
                             Some(fire_design),
+                            beyond,
                         )
                     };
                     reachable
@@ -4831,7 +4865,10 @@ impl Population {
                         continue;
                     };
                     let ground_h = home.receipt.map_or(0.0, |r| f64::from(r.hours));
-                    let total = shape_h(shape) + ground_h - rent_h(shape) + climb_h(shape);
+                    // And what the goods its design names take over the program's own (slice B27).
+                    let named_h = self.named_extra_h(ctx, hh, held_now(), &home.spec, program);
+                    let total =
+                        shape_h(shape) + named_h + ground_h - rent_h(shape) + climb_h(shape);
                     if best.as_ref().is_none_or(|(b, _)| total < *b) {
                         best = Some((total, home));
                     }
@@ -5905,19 +5942,37 @@ impl Population {
         // Building: what is under way or what the household would begin, what it still has
         // to bring for it, and how pressing it is.
         let plan = self.home_plan(ctx, &hh, hearth, field_key, labour_per_day);
-        let (build_need, build_urgency) = match &plan {
+        // A fuel goes toward what a building's or a tool's materials are made of beyond what its
+        // hearth keeps (M11d, sixth part; slice B27); the tool's own fuel and a pot's firing wood
+        // are weighed as before.
+        let mut tool_fuel = vec![0.0; goods.len()];
+        let (build_need, build_urgency, building_of) = match &plan {
             Ok(p) => {
                 let def = &ctx.catalog.buildings[p.def];
-                let need = p.work.need_by_good(def, Stage::Roof, &stores, goods.len());
+                let of = build::materials_of(&p.spec, def, goods);
+                let mut need = p.work.need_by_good(&of, Stage::Roof, &stores, goods.len());
+                // What of it is made and not gathered it makes, and gathers what that is made of
+                // (slice B27).
+                let beyond_hearth = |g: usize| {
+                    let knows = |t: usize| self.household_knows(&hh.members, t);
+                    let held = stores.get(g).copied().unwrap_or(0.0).max(0.0);
+                    (held - market::hearth_keep(params, goods, g, household_fuel_day, &knows))
+                        .max(0.0)
+                };
+                let making =
+                    self.making_for(ctx, &hh, &stores, &mut need, &mut tool_fuel, &beyond_hearth);
                 // The work left counts the loads still to be cut and carried home.
-                let loads = need.iter().sum::<f64>() / params.household.carry_kg.max(1e-6);
-                let hours = p.work.hours_left(Stage::Roof) + loads * build::HAUL_H_PER_LOAD;
+                let made: f64 = making.goods.iter().map(|&g| need[g]).sum();
+                let loads = (need.iter().sum::<f64>() - made) / params.household.carry_kg.max(1e-6);
+                let hours =
+                    p.work.hours_left(Stage::Roof) + making.hours + loads * build::HAUL_H_PER_LOAD;
                 (
                     need,
                     build::urgency(hours, p.deadline, labour_per_day, today),
+                    making.goods,
                 )
             }
-            Err(_) => (Vec::new(), 0.0),
+            Err(_) => (Vec::new(), 0.0, Vec::new()),
         };
         // Tools: what the household wants for its working members, what of it is free (not in
         // the hands of members at work), and what the tools it lacks are made of.
@@ -6100,9 +6155,6 @@ impl Population {
             .collect();
         let dug = |g: usize| self.unpriced_h(ctx, &hh, g);
         let mut made_for: Vec<Option<(usize, f64)>> = vec![None; goods.len()];
-        // A fuel goes toward what a tool's materials are made of beyond what its hearth keeps
-        // (M11d, sixth part); the tool's own fuel and a pot's firing wood are weighed as before.
-        let mut tool_fuel = vec![0.0; goods.len()];
         let knows_any = |t: usize| knows(t);
         let beyond_hearth = |g: usize| {
             (held_of(g) - market::hearth_keep(params, goods, g, household_fuel_day, &knows_any))
@@ -6761,7 +6813,8 @@ impl Population {
             if curing.is_some_and(|until| ctx.now < until) {
                 return Err(Reason::NoWork);
             }
-            let held = p.work.held_by_slot(def, &stores);
+            let of = build::materials_of(&p.spec, def, &catalog.goods);
+            let held = p.work.held_by_slot(&of, &stores);
             let at = build::centre_m(&p.spec);
             let at_home = (at.0 - hh.home.0).abs() < 1.0 && (at.1 - hh.home.1).abs() < 1.0;
             let walk_min = if at_home {
@@ -6977,6 +7030,25 @@ impl Population {
                     return Err((Reason::NotNeeded, None));
                 }
                 (MakeWorth::Preserve { kcal: kcal * made }, want / made)
+            } else if building_of.contains(&out) {
+                // A material its building is made of (tile for its roof): as much as it is short
+                // of (slice B27).
+                let per_unit = r
+                    .outputs
+                    .iter()
+                    .find(|&&(g, _)| g == out)
+                    .map_or(0.0, |&(_, amount)| amount);
+                let short = build_need.get(out).copied().unwrap_or(0.0);
+                if per_unit <= 0.0 || short <= 0.0 {
+                    return Err((Reason::NotNeeded, None));
+                }
+                (
+                    MakeWorth::Build {
+                        share: 1.0,
+                        urgency: build_urgency,
+                    },
+                    short / per_unit,
+                )
             } else if let Some((tool, need)) = made_for.get(out).copied().flatten() {
                 // A material it makes for a tool it needs (copper for a copper axe): as much as
                 // that way is short of.
@@ -7096,6 +7168,12 @@ impl Population {
                 MakeWorth::Tool { tool, need } if material && setup => MakeWorth::Tool {
                     tool,
                     need: need * (units / wanted.min(by_time)).min(1.0),
+                },
+                // A building's material too: a firing kept small by the clay at hand is worth that
+                // share of a full one.
+                MakeWorth::Build { urgency, .. } => MakeWorth::Build {
+                    share: (units / wanted.min(by_time)).min(1.0),
+                    urgency,
                 },
                 worth => worth,
             };
@@ -10514,14 +10592,15 @@ impl Population {
         let Some(stage) = work.needs() else {
             return;
         };
-        let held = work.held_by_slot(def, &x.stores);
+        let of = build::materials_of(&ctx.land.buildings[bi].spec, def, goods);
+        let held = work.held_by_slot(&of, &x.stores);
         let mender_skill = skill
             .and_then(|(k, _)| self.people.get(h).map(|p| p.skill(k)))
             .unwrap_or(condition::MIDDLING_SKILL);
         let b = &mut ctx.land.buildings[bi];
         b.repair = Some(repair);
         let done = b.mend_work(hours, stage.labour_h, &stage.materials_kg, &held);
-        use_materials(x, def, &done.used_kg);
+        use_materials(x, &of, &done.used_kg);
         if done.done {
             // A part that gave way is rebuilt whole of new members, as well as its mender can.
             let failed = b
@@ -10628,7 +10707,8 @@ impl Population {
         let Some(stage) = work.needs() else {
             return;
         };
-        let held = work.held_by_slot(def, &x.stores);
+        let of = build::materials_of(&ctx.land.buildings[bi].spec, def, goods);
+        let held = work.held_by_slot(&of, &x.stores);
         let b = &mut ctx.land.buildings[bi];
         let done = b.work(hours, stage.labour_h, &stage.materials_kg, &held, now);
         b.skill_h += (done.hours * level) as f32;
@@ -10689,7 +10769,7 @@ impl Population {
         if let (Some((k, s)), Some(p)) = (skill, self.people.get_mut(h)) {
             p.set_skill(k, s.practised(p.skill(k), done.hours));
         }
-        use_materials(x, def, &done.used_kg);
+        use_materials(x, &of, &done.used_kg);
         // A stage of a home built for the household that asked: it owes the builder's household
         // the stage's work, as for mending.
         if owner != household && done.finished.is_some() {
@@ -11404,6 +11484,8 @@ impl Population {
         }
         self.floods_day(ctx);
         self.check_buildings(ctx);
+        // Homes of brick or tile that cannot be had in time are made in what is at hand (B27).
+        self.homes_at_hand(ctx);
         // The minutes at which each home's fires in use may escape today (M6b slice BD).
         self.plan_ignitions(ctx, day);
         self.fire_month(ctx);

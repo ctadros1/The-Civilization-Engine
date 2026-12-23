@@ -342,6 +342,9 @@ pub fn status(sim: &Sim, b: &Building) -> String {
         Stage::Foundation => format!("postholes being dug, {} done", percent(done)),
         Stage::Frame => format!("frame going up, {} done", percent(done)),
         Stage::Walls => format!("walls going up, {} done", percent(done)),
+        Stage::Roof if build::tiled(&b.spec, def) => {
+            format!("being tiled, {} done", percent(done))
+        }
         Stage::Roof => format!("being thatched, {} done", percent(done)),
         Stage::Finish => format!("roofed; floor being laid, {} done", percent(done)),
     };
@@ -356,14 +359,14 @@ pub fn status(sim: &Sim, b: &Building) -> String {
         .household(b.household)
         .map(|h| population::stores_now(h, sim.now(), &sim.rules.people, &catalog.goods))
         .unwrap_or_default();
-    let held = work.held_by_slot(def, &stores);
+    let of = build::materials_of(&b.spec, def, &catalog.goods);
+    let held = work.held_by_slot(&of, &stores);
     if let Some(needs) = work.needs()
         && work.workable_h(&held) <= 1e-6
     {
         let mut missing: Vec<String> = Vec::new();
         for (slot, kg) in needs.materials_kg.iter().enumerate() {
-            let name = def
-                .materials
+            let name = of
                 .get(slot)
                 .and_then(|&g| catalog.goods.get(g))
                 .map(|g| g.name.to_lowercase());

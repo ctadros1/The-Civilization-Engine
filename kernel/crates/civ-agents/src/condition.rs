@@ -618,6 +618,9 @@ pub fn symptoms_charred(b: &Building, upkeep: &Upkeep, charred: &[(u32, f32)]) -
             .and_then(Level::storey_index)
             .is_some_and(|t| t >= 2)
     });
+    // A roof laid in tile is told as one (slice B27).
+    let tile =
+        b.spec.params[civ_grammar::frame_params::NAMED] == 1 && crate::rules::roof_unburnt(&b.spec);
     let mut shown: Vec<(f64, String)> = Vec::new();
     for c in &b.condition {
         let Some(kind) = GroupKind::of_group(c.group) else {
@@ -645,6 +648,8 @@ pub fn symptoms_charred(b: &Building, upkeep: &Upkeep, charred: &[(u32, f32)]) -
                 "a floor gave way"
             }
             (GroupKind::TieBeams, GroupState::Failed) => "a beam broke",
+            (GroupKind::Covering, GroupState::Failed) if tile => "the roof tiles are gone",
+            (GroupKind::Covering, _) if tile => "the tiled roof leaks",
             (GroupKind::Covering, GroupState::Failed) => "the thatch is gone",
             (GroupKind::Covering, _) => "the thatch leaks",
             (GroupKind::Posts, GroupState::Failed) => "the posts gave way",

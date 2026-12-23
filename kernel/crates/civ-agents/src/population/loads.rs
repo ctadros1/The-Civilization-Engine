@@ -346,6 +346,7 @@ impl Population {
             .filter(|&(drift, _)| drift > structure::DRIFT_SHOWS)
             .map(|(_, t)| t);
         let b = &mut ctx.land.buildings[i];
+        let of = crate::build::materials_of(&b.spec, def, &catalog.goods);
         let mut fell: Vec<Fell> = Vec::new();
         let mut torn = false;
         for c in b.condition.iter_mut() {
@@ -389,9 +390,10 @@ impl Population {
                         day,
                         observer,
                     });
+                    // As it is charged (slice B27): tile where its design names it so.
                     let is_tile = g
                         .material
-                        .and_then(|slot| def.materials.get(usize::from(slot)))
+                        .and_then(|slot| of.get(usize::from(slot)))
                         .and_then(|&good| catalog.goods.get(good))
                         .is_some_and(|good| good.id.contains("tile"));
                     let capacity = if is_tile {

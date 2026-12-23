@@ -1,6 +1,7 @@
 # Firing bricks in a wood-fired kiln: stacking dried bricks, firing for several days and cooling
 # (research 07-05 §2.3, 11-08 §2.2). 100 kg of firewood heats the kiln; about 10 % break in the
-# firing (0.9 sound bricks per unit).
+# firing. Goods are kept in kilograms: a brick of 4 kg of clay fired sound nine times in ten is
+# 3.6 kg (slice B27: it gave 0.9, a count of bricks, where walls take their weight).
 kind = "recipe"
 id = "core:recipe/fire_bricks"
 name = "Fire bricks"
@@ -11,5 +12,5 @@ session_h = 8.0
 max_units = 300.0
 tools = ["core:good/kiln"]
 inputs = [{ good = "core:good/clay", amount = 4.0 }]
-outputs = [{ good = "core:good/brick", amount = 0.9 }]
+outputs = [{ good = "core:good/brick", amount = 3.6 }]
 session_inputs = [{ good = "core:good/firewood", amount = 100.0 }]

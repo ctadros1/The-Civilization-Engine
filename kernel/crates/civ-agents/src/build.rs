@@ -584,6 +584,136 @@ pub struct FireDesign {
     pub knows_systems: [bool; 5],
 }
 
+impl FireDesign {
+    /// Whether its builders know how to lay mass walls of kind `kind`: 1 rubble, 2 mud brick,
+    /// 3 fired brick in lime (ADR-0022 §10).
+    pub fn knows_wall(&self, kind: u8) -> bool {
+        match kind {
+            1 => self.knows_rubble,
+            2 => self.knows_mud_brick,
+            3 => self.knows_firing && self.knows_lime,
+            _ => false,
+        }
+    }
+}
+
+/// The good a roof that does not burn is laid in.
+pub const ROOF_TILE: &str = "core:good/roof_tile";
+
+/// The good each kind of mass wall is laid in, wall kinds 1 to 3: rubble, mud brick and fired
+/// brick (ADR-0022 §10).
+pub const WALL_GOODS: [&str; 3] = ["core:good/stone", "core:good/mud_brick", "core:good/brick"];
+
+/// What of a fire-wary design is beyond its builders' means (slice B27): they know how to make it,
+/// and cannot come by it or would pay more hours for it than it is worth to them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Beyond {
+    /// A roof of tile.
+    pub tile: bool,
+    /// Mass walls of each kind, 1 to 3: rubble, mud brick, fired brick.
+    pub walls: [bool; 3],
+}
+
+/// Whether building `spec` is charged in the goods it names ([`frame_params::NAMED`], slice B27),
+/// not in its program's own as every building begun before that slice is.
+pub fn names_its_materials(spec: &BuildingSpec, def: &BuildingDef) -> bool {
+    matches!(def.rules, ProgramRules::Frame(_)) && spec.params[frame_params::NAMED] == 1
+}
+
+/// What building `spec` of program `def` is made of, slot by slot, by index in `goods`: the goods
+/// its design names where it is charged in them ([`names_its_materials`]), else its program's own.
+/// Every reader of a building's materials asks this (slice B27): what is held, needed and used in
+/// building and mending it, what catches fire or is torn off its roof, and what the pages say. A
+/// good that has left the content is its program's.
+pub fn materials_of<'a>(
+    spec: &BuildingSpec,
+    def: &'a BuildingDef,
+    goods: &[GoodDef],
+) -> std::borrow::Cow<'a, [usize]> {
+    if !names_its_materials(spec, def) {
+        return std::borrow::Cow::Borrowed(&def.materials);
+    }
+    std::borrow::Cow::Owned(
+        def.materials
+            .iter()
+            .enumerate()
+            .map(|(slot, &own)| {
+                let Some(name) = spec.materials.get(slot) else {
+                    return own;
+                };
+                // Most slots are the program's own: only the others are looked for.
+                if goods.get(own).is_some_and(|g| g.id == *name) {
+                    return own;
+                }
+                goods.iter().position(|g| g.id == *name).unwrap_or(own)
+            })
+            .collect(),
+    )
+}
+
+/// Whether the roof of building `spec` of program `def` is of tile as it is charged
+/// ([`materials_of`]).
+pub fn tiled(spec: &BuildingSpec, def: &BuildingDef) -> bool {
+    names_its_materials(spec, def) && crate::rules::roof_unburnt(spec)
+}
+
+/// Names good `id` in material slot `slot` of building `spec`, which is from then on charged in
+/// what it names; false, and `spec` as it was, where the content has no such good or the spec no
+/// such slot.
+pub fn name_material(spec: &mut BuildingSpec, goods: &[GoodDef], slot: u8, id: &str) -> bool {
+    let Some(named) = spec
+        .materials
+        .get_mut(usize::from(slot))
+        .filter(|_| goods.iter().any(|g| g.id == id))
+    else {
+        return false;
+    };
+    id.clone_into(named);
+    spec.params[frame_params::NAMED] = 1;
+    true
+}
+
+/// Building `spec` of frame program `def` made in what is at hand (slice B27): with its program's
+/// own covering where `roof`, and with walls of wattle and daub where `walls`, everything else as
+/// it was designed. `None` when that changes nothing, or lays out nothing its program allows.
+pub fn at_hand(
+    spec: &BuildingSpec,
+    def: &BuildingDef,
+    goods: &[GoodDef],
+    roof: bool,
+    walls: bool,
+) -> Option<BuildingSpec> {
+    use frame_params as fp;
+    if !names_its_materials(spec, def) {
+        return None;
+    }
+    let own = |slot: u8| {
+        def.materials
+            .get(usize::from(slot))
+            .and_then(|&g| goods.get(g))
+            .map(|g| g.id.clone())
+    };
+    let mut plain = spec.clone();
+    if roof {
+        let slot = frame_materials::COVERING;
+        *plain.materials.get_mut(usize::from(slot))? = own(slot)?;
+    }
+    if walls && plain.params[fp::WALL_KIND] > 0 {
+        let slot = frame_materials::WATTLE;
+        *plain.materials.get_mut(usize::from(slot))? = own(slot)?;
+        plain.params[fp::WALL_KIND] = 0;
+        plain.params[fp::FOOTING] = 0;
+        plain.params[fp::TIES] = 0;
+        plain.params[fp::WALL_CM] = def.design?.wall_cm;
+        plain.params[fp::STOREY_WALL_CM..fp::OPENINGS].fill(0);
+    }
+    // One made of its program's own throughout names nothing.
+    let differs = (0..plain.materials.len())
+        .any(|slot| own(slot as u8).as_deref() != plain.materials.get(slot).map(String::as_str));
+    plain.params[fp::NAMED] = i32::from(differs);
+    (plain != *spec && expand(&plain, &def.rules).is_ok()).then_some(plain)
+}
+
 /// [`design_shape`], by builders who make the members that carry a frame building's load
 /// `caution` times as strong as usual after failures they have seen (ADR-0009 §6): a joist's
 /// diameter by the cube root of it (bending strength goes as d³), a post's by its fourth root
@@ -608,6 +738,33 @@ pub fn design_cautious(
     caution: f64,
     style: Option<[i32; crate::params::Taste::TRAITS]>,
     fire: Option<FireDesign>,
+) -> Option<BuildingSpec> {
+    design_within(
+        def,
+        goods,
+        shape,
+        at,
+        toward,
+        caution,
+        style,
+        fire,
+        Beyond::default(),
+    )
+}
+
+/// [`design_cautious`], by builders for whom some of what a fire-wary design would be made of is
+/// `beyond` their means (slice B27): they build in the best of the rest.
+#[allow(clippy::too_many_arguments)]
+pub fn design_within(
+    def: &BuildingDef,
+    goods: &[GoodDef],
+    shape: Shape,
+    at: (f32, f32),
+    toward: Option<(f32, f32)>,
+    caution: f64,
+    style: Option<[i32; crate::params::Taste::TRAITS]>,
+    fire: Option<FireDesign>,
+    beyond: Beyond,
 ) -> Option<BuildingSpec> {
     match (shape, &def.rules) {
         (Shape::Round { radius }, ProgramRules::Hut(_)) => {
@@ -681,30 +838,33 @@ pub fn design_cautious(
                 .take(frame_materials::COUNT)
                 .map(|&g| goods.get(g).map_or_else(String::new, |g| g.id.clone()))
                 .collect();
+            // What the design is charged in where it is not its program's own (slice B27).
+            let mut named = false;
+            let mut name = |slot: u8, id: &str| {
+                let good = goods.iter().any(|g| g.id == id);
+                if good && let Some(m) = materials.get_mut(usize::from(slot)) {
+                    id.clone_into(m);
+                    named = true;
+                }
+            };
             if let Some(fd) = fire {
                 // If fire caution for thatch is elevated (> 1.0) and firing is known, select tile covering.
-                if fd.caution_thatch > 1.0
-                    && fd.knows_firing
-                    && let Some(tile_good) = goods.iter().find(|g| g.id == "core:good/roof_tile")
-                    && let Some(cov) = materials.get_mut(usize::from(frame_materials::COVERING))
-                {
-                    *cov = tile_good.id.clone();
+                if fd.caution_thatch > 1.0 && fd.knows_firing && !beyond.tile {
+                    name(frame_materials::COVERING, ROOF_TILE);
                 }
                 // If fire caution for wattle/daub is elevated (> 1.0) and a masonry technique is known,
-                // select a mass wall on a stone footing.
-                if fd.caution_wattle > 1.0 {
-                    if fd.knows_firing && fd.knows_lime {
-                        wall_kind = 3; // fired brick
-                        footing = 1;
-                    } else if fd.knows_mud_brick {
-                        wall_kind = 2; // mud brick
-                        footing = 1;
-                    } else if fd.knows_rubble {
-                        wall_kind = 1; // rubble walling
-                        footing = 1;
-                    }
+                // select a mass wall on a stone footing: fired brick, else mud brick, else rubble.
+                if fd.caution_wattle > 1.0
+                    && let Some(kind) = [3u8, 2, 1]
+                        .into_iter()
+                        .find(|&k| fd.knows_wall(k) && !beyond.walls[usize::from(k) - 1])
+                {
+                    wall_kind = i32::from(kind);
+                    footing = 1;
+                    name(frame_materials::WATTLE, WALL_GOODS[usize::from(kind) - 1]);
                 }
             }
+            params[fp::NAMED] = i32::from(named);
             params[fp::WALL_KIND] = wall_kind;
             params[fp::FOOTING] = footing;
             // Mass walls of more than a storey are tied at each floor where the builders know
@@ -1454,9 +1614,10 @@ impl HomeWork {
         out
     }
 
-    /// Kilograms of each material slot at hand for the stage under way, from `stores` (by good). A
-    /// good that fills more than one slot the stage needs is shared between them by need.
-    pub fn held_by_slot(&self, def: &BuildingDef, stores: &[f64]) -> Vec<f64> {
+    /// Kilograms of each material slot at hand for the stage under way, from `stores` (by good) of
+    /// a building made of `materials` ([`materials_of`]). A good that fills more than one slot the
+    /// stage needs is shared between them by need.
+    pub fn held_by_slot(&self, materials: &[usize], stores: &[f64]) -> Vec<f64> {
         let Some(needs) = self.needs() else {
             return Vec::new();
         };
@@ -1465,14 +1626,14 @@ impl HomeWork {
             .iter()
             .enumerate()
             .map(|(slot, need)| {
-                let Some(&g) = def.materials.get(slot) else {
+                let Some(&g) = materials.get(slot) else {
                     return 0.0;
                 };
                 let have = stores.get(g).copied().unwrap_or(0.0).max(0.0);
                 let total: f64 = slots
                     .iter()
                     .enumerate()
-                    .filter(|(t, _)| def.materials.get(*t) == Some(&g))
+                    .filter(|(t, _)| materials.get(*t) == Some(&g))
                     .map(|(_, kg)| kg.max(0.0))
                     .sum();
                 if total > 0.0 {
@@ -1492,17 +1653,18 @@ impl HomeWork {
     }
 
     /// Kilograms of each good (by index; `goods` of them) the household still has to bring for
-    /// the work through stage `last`, beyond what `stores` holds.
+    /// the work through stage `last` on a building made of `materials` ([`materials_of`]), beyond
+    /// what `stores` holds.
     pub fn need_by_good(
         &self,
-        def: &BuildingDef,
+        materials: &[usize],
         last: Stage,
         stores: &[f64],
         goods: usize,
     ) -> Vec<f64> {
         let mut need = vec![0.0; goods];
         for (slot, kg) in self.materials_left(last).into_iter().enumerate() {
-            if let Some(n) = def.materials.get(slot).and_then(|&g| need.get_mut(g)) {
+            if let Some(n) = materials.get(slot).and_then(|&g| need.get_mut(g)) {
                 *n += kg;
             }
         }
@@ -1822,7 +1984,7 @@ pub(crate) mod tests {
         assert!((work.hours_left(Stage::Finish) - e.total_labour_h()).abs() < 1e-9);
         assert_eq!(work.materials_left(Stage::Finish), e.total_materials_kg());
         // The foundation needs no material, so all of it can be done with nothing at hand.
-        let held = work.held_by_slot(&def, &[0.0, 0.0]);
+        let held = work.held_by_slot(&def.materials, &[0.0, 0.0]);
         assert_eq!(work.workable_h(&held), e.stages[0].labour_h);
         // Halfway through the frame, half its timber is still to come; the rest of the timber
         // is wattle.
@@ -1836,11 +1998,11 @@ pub(crate) mod tests {
         assert!((left[0] - timber / 2.0).abs() < 1e-9);
         assert!((left[1] - wattle).abs() < 1e-9);
         // By good: timber for the frame's other half and the walls, less the 100 kg in store.
-        let need = work.need_by_good(&def, Stage::Roof, &[100.0, 0.0], 2);
+        let need = work.need_by_good(&def.materials, Stage::Roof, &[100.0, 0.0], 2);
         assert!((need[0] - (timber / 2.0 + wattle - 100.0)).abs() < 1e-9);
         // The frame needs only the timber slot: all the timber at hand is there for it, and it
         // allows as many hours as it has wood for.
-        let held = work.held_by_slot(&def, &[100.0, 0.0]);
+        let held = work.held_by_slot(&def.materials, &[100.0, 0.0]);
         assert_eq!(held, vec![100.0, 0.0, 0.0]);
         let per_hour = timber / frame.labour_h;
         assert!((work.workable_h(&held) - 100.0 / per_hour).abs() < 1e-9);

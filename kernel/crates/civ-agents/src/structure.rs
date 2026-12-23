@@ -268,7 +268,10 @@ pub fn roof_cos(e: &Expansion) -> f64 {
 
 /// What group `g` of a building of program `def` is made of as the checks read it: the
 /// `[timber]` of the good its material slot names in the program's materials, a steel skeleton's
-/// slot its sections' (ADR-0037 §4); `None` for no slot or a good without one.
+/// slot its sections' (ADR-0037 §4); `None` for no slot or a good without one. The program's own
+/// materials are read whatever a design names (slice B27): a design names only what covers the
+/// roof and fills the walls, and nothing that carries load is laid in those slots but masonry,
+/// whose strength is its program's figure ([`crate::rules::masonry`]).
 pub fn group_timber(
     goods: &[crate::params::GoodDef],
     def: &crate::params::BuildingDef,

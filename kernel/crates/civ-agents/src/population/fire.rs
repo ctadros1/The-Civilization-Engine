@@ -345,7 +345,8 @@ impl Population {
     }
 
     /// The index of the covering's good of building `b`, by the catalog's goods: the material of
-    /// its first covering group.
+    /// its first covering group, as it is charged ([`build::materials_of`]), so a roof laid in
+    /// tile does not catch.
     fn covering_good(&mut self, ctx: &Ctx, b: &Building) -> Option<usize> {
         let def = ctx
             .catalog
@@ -357,7 +358,9 @@ impl Population {
             .iter()
             .find(|g| g.kind == GroupKind::Covering)
             .and_then(|g| g.material)?;
-        def.materials.get(usize::from(slot)).copied()
+        build::materials_of(&b.spec, def, &ctx.catalog.goods)
+            .get(usize::from(slot))
+            .copied()
     }
 
     /// The threshold, kW/m², at which building `b`'s covering catches today, if it can: a roofed,

@@ -752,6 +752,7 @@ impl Population {
             return;
         };
         let mut found: Vec<usize> = Vec::new();
+        let mut tried: Vec<(u16, f64)> = Vec::new();
         let mut stores: Option<Vec<f64>> = None;
         // A blessing or a curse moves their own chance of finding (M4c slice AJ).
         let luck = self.influences.luck(who, now.day_index());
@@ -779,22 +780,14 @@ impl Population {
                     super::stores_now(x, now, ctx.params, &catalog.goods)
                 })
             });
-            if !could_find(catalog, t, &|u| p.knows(u), stores) {
+            if !self.could_find_now(catalog, ctx.land, p, t, stores) {
                 continue;
             }
-            // What it needs found in the ground, its settlement must know (M10a slice DS).
-            let settlement = self.household(p.household).and_then(|x| x.settlement);
-            if !d.needs_known.iter().all(|&g| {
-                settlement.is_some_and(|s| {
-                    ctx.land.deposits.iter().any(|x| {
-                        usize::from(x.body.good) == g
-                            && x.left_kg() > 0.0
-                            && self.knows_deposit(s, x.id)
-                    })
-                })
-            }) {
-                continue;
-            }
+            // Counted for the observer as the hours they were, whatever they count toward a find.
+            tried.push((
+                t as u16,
+                hours * if trying { 1.0 } else { k.experiment_share },
+            ));
             let chance = find_chance(hours * share, d.e50_h);
             let key = [
                 ctx.seed,
@@ -817,6 +810,9 @@ impl Population {
             }
         }
         let settlement = self.household(p.household).and_then(|x| x.settlement);
+        for (t, h) in tried {
+            *self.trying.entry((who, t)).or_default() += h;
+        }
         if let Some(luck) = luck {
             for &t in &turned {
                 self.note_turned(ctx, who, luck, Some(t));
@@ -841,6 +837,33 @@ impl Population {
                 );
             }
         }
+    }
+
+    /// Whether person `p`, their household's `stores` at hand, could find technique `t` today
+    /// (ADR-0008 §3): they do not know it, a route to it is known to them, its goods are at home,
+    /// and what it needs found in the ground their settlement knows a deposit of, with some left
+    /// (M10a slice DS).
+    pub fn could_find_now(
+        &self,
+        catalog: &Catalog,
+        land: &civ_land::Land,
+        p: &Person,
+        t: usize,
+        stores: &[f64],
+    ) -> bool {
+        if p.knows(t) || !could_find(catalog, t, &|u| p.knows(u), stores) {
+            return false;
+        }
+        let settlement = self.household(p.household).and_then(|x| x.settlement);
+        catalog.techniques[t].needs_known.iter().all(|&g| {
+            settlement.is_some_and(|s| {
+                land.deposits.iter().any(|x| {
+                    usize::from(x.body.good) == g
+                        && x.left_kg() > 0.0
+                        && self.knows_deposit(s, x.id)
+                })
+            })
+        })
     }
 
     /// What kind of find of technique `t` a find in settlement `s` would be: the first anyone

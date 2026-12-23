@@ -70,14 +70,14 @@ pub fn technique_infos<'a>(
     fbb.create_vector(&list)
 }
 
-fn name_of(sim: &Sim, id: PermanentId) -> String {
+pub(super) fn name_of(sim: &Sim, id: PermanentId) -> String {
     sim.people
         .records
         .get(&id)
         .map_or_else(|| "someone".to_owned(), |r| r.given.clone())
 }
 
-fn settlement_name(sim: &Sim, id: PermanentId) -> String {
+pub(super) fn settlement_name(sim: &Sim, id: PermanentId) -> String {
     sim.land
         .settlements
         .iter()

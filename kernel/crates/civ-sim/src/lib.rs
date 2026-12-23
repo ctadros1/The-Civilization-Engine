@@ -5,7 +5,8 @@
 //!   terrain and water (immutable after generation, shared by `Arc`), the land and its wild
 //!   stocks, the people, and the content it runs with. One thread drives it.
 //! - [`persist`] saves it as, and loads it from, `commons-persist` generations (ADR-0002).
-//! - [`frames`] builds boundary payloads from it (ADR-0001).
+//! - [`frames`] builds boundary payloads from it (ADR-0001); [`labels`] and [`look`] name what the
+//!   world has become, for the observer alone.
 //!
 //! Advancing time delivers cadence boundaries (a day boundary grows and wastes the land's
 //! stocks) and the people's scheduled events, in time order (ADR-0003).
@@ -15,6 +16,7 @@
 mod focus;
 pub mod frames;
 pub mod labels;
+pub mod look;
 pub mod observation;
 pub mod persist;
 pub mod relations;

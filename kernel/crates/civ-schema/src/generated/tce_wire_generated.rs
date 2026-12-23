@@ -937,12 +937,104 @@ impl ::flatbuffers::SimpleToVerifyInSlice for CommandBody {}
 pub struct CommandBodyUnionTableOffset {}
 
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
-pub const ENUM_MIN_QUERY_BODY: u8 = 0;
+pub const ENUM_MIN_FACT_SUBJECT: u8 = 0;
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
-pub const ENUM_MAX_QUERY_BODY: u8 = 34;
+pub const ENUM_MAX_FACT_SUBJECT: u8 = 3;
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
 #[allow(non_camel_case_types)]
-pub const ENUM_VALUES_QUERY_BODY: [QueryBody; 35] = [
+pub const ENUM_VALUES_FACT_SUBJECT: [FactSubject; 4] = [
+  FactSubject::Person,
+  FactSubject::Household,
+  FactSubject::Firm,
+  FactSubject::Settlement,
+];
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+#[repr(transparent)]
+pub struct FactSubject(pub u8);
+#[allow(non_upper_case_globals)]
+impl FactSubject {
+  pub const Person: Self = Self(0);
+  pub const Household: Self = Self(1);
+  pub const Firm: Self = Self(2);
+  pub const Settlement: Self = Self(3);
+
+  pub const ENUM_MIN: u8 = 0;
+  pub const ENUM_MAX: u8 = 3;
+  pub const ENUM_VALUES: &'static [Self] = &[
+    Self::Person,
+    Self::Household,
+    Self::Firm,
+    Self::Settlement,
+  ];
+  /// Returns the variant's name or "" if unknown.
+  pub fn variant_name(self) -> Option<&'static str> {
+    match self {
+      Self::Person => Some("Person"),
+      Self::Household => Some("Household"),
+      Self::Firm => Some("Firm"),
+      Self::Settlement => Some("Settlement"),
+      _ => None,
+    }
+  }
+}
+impl ::core::fmt::Debug for FactSubject {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+    if let Some(name) = self.variant_name() {
+      f.write_str(name)
+    } else {
+      f.write_fmt(format_args!("<UNKNOWN {:?}>", self.0))
+    }
+  }
+}
+impl<'a> ::flatbuffers::Follow<'a> for FactSubject {
+  type Inner = Self;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    let b = unsafe { ::flatbuffers::read_scalar_at::<u8>(buf, loc) };
+    Self(b)
+  }
+}
+
+impl ::flatbuffers::Push for FactSubject {
+    type Output = FactSubject;
+    #[inline]
+    unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
+        unsafe { ::flatbuffers::emplace_scalar::<u8>(dst, self.0) };
+    }
+}
+
+impl ::flatbuffers::EndianScalar for FactSubject {
+  type Scalar = u8;
+  #[inline]
+  fn to_little_endian(self) -> u8 {
+    self.0.to_le()
+  }
+  #[inline]
+  #[allow(clippy::wrong_self_convention)]
+  fn from_little_endian(v: u8) -> Self {
+    let b = u8::from_le(v);
+    Self(b)
+  }
+}
+
+impl<'a> ::flatbuffers::Verifiable for FactSubject {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    u8::run_verifier(v, pos)
+  }
+}
+
+impl ::flatbuffers::SimpleToVerifyInSlice for FactSubject {}
+#[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
+pub const ENUM_MIN_QUERY_BODY: u8 = 0;
+#[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
+pub const ENUM_MAX_QUERY_BODY: u8 = 36;
+#[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
+#[allow(non_camel_case_types)]
+pub const ENUM_VALUES_QUERY_BODY: [QueryBody; 37] = [
   QueryBody::NONE,
   QueryBody::GetRaster,
   QueryBody::GetHydrography,
@@ -978,6 +1070,8 @@ pub const ENUM_VALUES_QUERY_BODY: [QueryBody; 35] = [
   QueryBody::GetPlans,
   QueryBody::GetLand,
   QueryBody::GetQuake,
+  QueryBody::GetFacts,
+  QueryBody::GetProgress,
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
@@ -1020,9 +1114,11 @@ impl QueryBody {
   pub const GetPlans: Self = Self(32);
   pub const GetLand: Self = Self(33);
   pub const GetQuake: Self = Self(34);
+  pub const GetFacts: Self = Self(35);
+  pub const GetProgress: Self = Self(36);
 
   pub const ENUM_MIN: u8 = 0;
-  pub const ENUM_MAX: u8 = 34;
+  pub const ENUM_MAX: u8 = 36;
   pub const ENUM_VALUES: &'static [Self] = &[
     Self::NONE,
     Self::GetRaster,
@@ -1059,6 +1155,8 @@ impl QueryBody {
     Self::GetPlans,
     Self::GetLand,
     Self::GetQuake,
+    Self::GetFacts,
+    Self::GetProgress,
   ];
   /// Returns the variant's name or "" if unknown.
   pub fn variant_name(self) -> Option<&'static str> {
@@ -1098,6 +1196,8 @@ impl QueryBody {
       Self::GetPlans => Some("GetPlans"),
       Self::GetLand => Some("GetLand"),
       Self::GetQuake => Some("GetQuake"),
+      Self::GetFacts => Some("GetFacts"),
+      Self::GetProgress => Some("GetProgress"),
       _ => None,
     }
   }
@@ -1635,12 +1735,108 @@ impl<'a> ::flatbuffers::Verifiable for BookKind {
 
 impl ::flatbuffers::SimpleToVerifyInSlice for BookKind {}
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
-pub const ENUM_MIN_RESPONSE_BODY: u8 = 0;
+pub const ENUM_MIN_ORIGIN: u8 = 0;
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
-pub const ENUM_MAX_RESPONSE_BODY: u8 = 35;
+pub const ENUM_MAX_ORIGIN: u8 = 4;
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
 #[allow(non_camel_case_types)]
-pub const ENUM_VALUES_RESPONSE_BODY: [ResponseBody; 36] = [
+pub const ENUM_VALUES_ORIGIN: [Origin; 5] = [
+  Origin::Unrecorded,
+  Origin::Brought,
+  Origin::Found,
+  Origin::Observer,
+  Origin::Learnt,
+];
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+#[repr(transparent)]
+pub struct Origin(pub u8);
+#[allow(non_upper_case_globals)]
+impl Origin {
+  pub const Unrecorded: Self = Self(0);
+  pub const Brought: Self = Self(1);
+  pub const Found: Self = Self(2);
+  pub const Observer: Self = Self(3);
+  pub const Learnt: Self = Self(4);
+
+  pub const ENUM_MIN: u8 = 0;
+  pub const ENUM_MAX: u8 = 4;
+  pub const ENUM_VALUES: &'static [Self] = &[
+    Self::Unrecorded,
+    Self::Brought,
+    Self::Found,
+    Self::Observer,
+    Self::Learnt,
+  ];
+  /// Returns the variant's name or "" if unknown.
+  pub fn variant_name(self) -> Option<&'static str> {
+    match self {
+      Self::Unrecorded => Some("Unrecorded"),
+      Self::Brought => Some("Brought"),
+      Self::Found => Some("Found"),
+      Self::Observer => Some("Observer"),
+      Self::Learnt => Some("Learnt"),
+      _ => None,
+    }
+  }
+}
+impl ::core::fmt::Debug for Origin {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+    if let Some(name) = self.variant_name() {
+      f.write_str(name)
+    } else {
+      f.write_fmt(format_args!("<UNKNOWN {:?}>", self.0))
+    }
+  }
+}
+impl<'a> ::flatbuffers::Follow<'a> for Origin {
+  type Inner = Self;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    let b = unsafe { ::flatbuffers::read_scalar_at::<u8>(buf, loc) };
+    Self(b)
+  }
+}
+
+impl ::flatbuffers::Push for Origin {
+    type Output = Origin;
+    #[inline]
+    unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
+        unsafe { ::flatbuffers::emplace_scalar::<u8>(dst, self.0) };
+    }
+}
+
+impl ::flatbuffers::EndianScalar for Origin {
+  type Scalar = u8;
+  #[inline]
+  fn to_little_endian(self) -> u8 {
+    self.0.to_le()
+  }
+  #[inline]
+  #[allow(clippy::wrong_self_convention)]
+  fn from_little_endian(v: u8) -> Self {
+    let b = u8::from_le(v);
+    Self(b)
+  }
+}
+
+impl<'a> ::flatbuffers::Verifiable for Origin {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    u8::run_verifier(v, pos)
+  }
+}
+
+impl ::flatbuffers::SimpleToVerifyInSlice for Origin {}
+#[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
+pub const ENUM_MIN_RESPONSE_BODY: u8 = 0;
+#[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
+pub const ENUM_MAX_RESPONSE_BODY: u8 = 37;
+#[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
+#[allow(non_camel_case_types)]
+pub const ENUM_VALUES_RESPONSE_BODY: [ResponseBody; 38] = [
   ResponseBody::NONE,
   ResponseBody::Ack,
   ResponseBody::RasterTile,
@@ -1677,6 +1873,8 @@ pub const ENUM_VALUES_RESPONSE_BODY: [ResponseBody; 36] = [
   ResponseBody::Plans,
   ResponseBody::Land,
   ResponseBody::QuakeInfo,
+  ResponseBody::Facts,
+  ResponseBody::Progress,
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
@@ -1720,9 +1918,11 @@ impl ResponseBody {
   pub const Plans: Self = Self(33);
   pub const Land: Self = Self(34);
   pub const QuakeInfo: Self = Self(35);
+  pub const Facts: Self = Self(36);
+  pub const Progress: Self = Self(37);
 
   pub const ENUM_MIN: u8 = 0;
-  pub const ENUM_MAX: u8 = 35;
+  pub const ENUM_MAX: u8 = 37;
   pub const ENUM_VALUES: &'static [Self] = &[
     Self::NONE,
     Self::Ack,
@@ -1760,6 +1960,8 @@ impl ResponseBody {
     Self::Plans,
     Self::Land,
     Self::QuakeInfo,
+    Self::Facts,
+    Self::Progress,
   ];
   /// Returns the variant's name or "" if unknown.
   pub fn variant_name(self) -> Option<&'static str> {
@@ -1800,6 +2002,8 @@ impl ResponseBody {
       Self::Plans => Some("Plans"),
       Self::Land => Some("Land"),
       Self::QuakeInfo => Some("QuakeInfo"),
+      Self::Facts => Some("Facts"),
+      Self::Progress => Some("Progress"),
       _ => None,
     }
   }
@@ -16731,6 +16935,197 @@ impl ::core::fmt::Debug for GetLand<'_> {
       ds.finish()
   }
 }
+pub enum GetFactsOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+pub struct GetFacts<'a> {
+  pub _tab: ::flatbuffers::Table<'a>,
+}
+
+impl<'a> ::flatbuffers::Follow<'a> for GetFacts<'a> {
+  type Inner = GetFacts<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+  }
+}
+
+impl<'a> GetFacts<'a> {
+  pub const VT_SUBJECT: ::flatbuffers::VOffsetT = 4;
+  pub const VT_ID: ::flatbuffers::VOffsetT = 6;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+    GetFacts { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args GetFactsArgs
+  ) -> ::flatbuffers::WIPOffset<GetFacts<'bldr>> {
+    let mut builder = GetFactsBuilder::new(_fbb);
+    builder.add_id(args.id);
+    builder.add_subject(args.subject);
+    builder.finish()
+  }
+
+
+  #[inline]
+  pub fn subject(&self) -> FactSubject {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<FactSubject>(GetFacts::VT_SUBJECT, Some(FactSubject::Person)).unwrap()}
+  }
+  #[inline]
+  pub fn id(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(GetFacts::VT_ID, Some(0)).unwrap()}
+  }
+}
+
+impl ::flatbuffers::Verifiable for GetFacts<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.visit_table(pos)?
+     .visit_field::<FactSubject>("subject", Self::VT_SUBJECT, false)?
+     .visit_field::<u64>("id", Self::VT_ID, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct GetFactsArgs {
+    pub subject: FactSubject,
+    pub id: u64,
+}
+impl<'a> Default for GetFactsArgs {
+  #[inline]
+  fn default() -> Self {
+    GetFactsArgs {
+      subject: FactSubject::Person,
+      id: 0,
+    }
+  }
+}
+
+pub struct GetFactsBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> GetFactsBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_subject(&mut self, subject: FactSubject) {
+    self.fbb_.push_slot::<FactSubject>(GetFacts::VT_SUBJECT, subject, FactSubject::Person);
+  }
+  #[inline]
+  pub fn add_id(&mut self, id: u64) {
+    self.fbb_.push_slot::<u64>(GetFacts::VT_ID, id, 0);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> GetFactsBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    GetFactsBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> ::flatbuffers::WIPOffset<GetFacts<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    ::flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl ::core::fmt::Debug for GetFacts<'_> {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    let mut ds = f.debug_struct("GetFacts");
+      ds.field("subject", &self.subject());
+      ds.field("id", &self.id());
+      ds.finish()
+  }
+}
+pub enum GetProgressOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+pub struct GetProgress<'a> {
+  pub _tab: ::flatbuffers::Table<'a>,
+}
+
+impl<'a> ::flatbuffers::Follow<'a> for GetProgress<'a> {
+  type Inner = GetProgress<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+  }
+}
+
+impl<'a> GetProgress<'a> {
+
+  #[inline]
+  pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+    GetProgress { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+    _args: &'args GetProgressArgs
+  ) -> ::flatbuffers::WIPOffset<GetProgress<'bldr>> {
+    let mut builder = GetProgressBuilder::new(_fbb);
+    builder.finish()
+  }
+
+}
+
+impl ::flatbuffers::Verifiable for GetProgress<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.visit_table(pos)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct GetProgressArgs {
+}
+impl<'a> Default for GetProgressArgs {
+  #[inline]
+  fn default() -> Self {
+    GetProgressArgs {
+    }
+  }
+}
+
+pub struct GetProgressBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> GetProgressBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> GetProgressBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    GetProgressBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> ::flatbuffers::WIPOffset<GetProgress<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    ::flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl ::core::fmt::Debug for GetProgress<'_> {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    let mut ds = f.debug_struct("GetProgress");
+      ds.finish()
+  }
+}
 pub enum QueryOffset {}
 #[derive(Copy, Clone, PartialEq)]
 
@@ -17290,6 +17685,36 @@ impl<'a> Query<'a> {
     }
   }
 
+  #[inline]
+  #[allow(non_snake_case)]
+  pub fn body_as_get_facts(&self) -> Option<GetFacts<'a>> {
+    if self.body_type() == QueryBody::GetFacts {
+      self.body().map(|t| {
+       // Safety:
+       // Created from a valid Table for this object
+       // Which contains a valid union in this slot
+       unsafe { GetFacts::init_from_table(t) }
+     })
+    } else {
+      None
+    }
+  }
+
+  #[inline]
+  #[allow(non_snake_case)]
+  pub fn body_as_get_progress(&self) -> Option<GetProgress<'a>> {
+    if self.body_type() == QueryBody::GetProgress {
+      self.body().map(|t| {
+       // Safety:
+       // Created from a valid Table for this object
+       // Which contains a valid union in this slot
+       unsafe { GetProgress::init_from_table(t) }
+     })
+    } else {
+      None
+    }
+  }
+
 }
 
 impl ::flatbuffers::Verifiable for Query<'_> {
@@ -17334,6 +17759,8 @@ impl ::flatbuffers::Verifiable for Query<'_> {
           QueryBody::GetPlans => v.verify_union_variant::<::flatbuffers::ForwardsUOffset<GetPlans>>("QueryBody::GetPlans", pos),
           QueryBody::GetLand => v.verify_union_variant::<::flatbuffers::ForwardsUOffset<GetLand>>("QueryBody::GetLand", pos),
           QueryBody::GetQuake => v.verify_union_variant::<::flatbuffers::ForwardsUOffset<GetQuake>>("QueryBody::GetQuake", pos),
+          QueryBody::GetFacts => v.verify_union_variant::<::flatbuffers::ForwardsUOffset<GetFacts>>("QueryBody::GetFacts", pos),
+          QueryBody::GetProgress => v.verify_union_variant::<::flatbuffers::ForwardsUOffset<GetProgress>>("QueryBody::GetProgress", pos),
           _ => Ok(()),
         }
      })?
@@ -17621,6 +18048,20 @@ impl ::core::fmt::Debug for Query<'_> {
         },
         QueryBody::GetQuake => {
           if let Some(x) = self.body_as_get_quake() {
+            ds.field("body", &x)
+          } else {
+            ds.field("body", &"InvalidFlatbuffer: Union discriminant does not match value.")
+          }
+        },
+        QueryBody::GetFacts => {
+          if let Some(x) = self.body_as_get_facts() {
+            ds.field("body", &x)
+          } else {
+            ds.field("body", &"InvalidFlatbuffer: Union discriminant does not match value.")
+          }
+        },
+        QueryBody::GetProgress => {
+          if let Some(x) = self.body_as_get_progress() {
             ds.field("body", &x)
           } else {
             ds.field("body", &"InvalidFlatbuffer: Union discriminant does not match value.")
@@ -19347,6 +19788,7 @@ impl<'a> ChronicleEntry<'a> {
   pub const VT_INCIDENT_KIND: ::flatbuffers::VOffsetT = 10;
   pub const VT_INCIDENT: ::flatbuffers::VOffsetT = 12;
   pub const VT_AT: ::flatbuffers::VOffsetT = 14;
+  pub const VT_TOPIC: ::flatbuffers::VOffsetT = 16;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -19360,6 +19802,7 @@ impl<'a> ChronicleEntry<'a> {
     let mut builder = ChronicleEntryBuilder::new(_fbb);
     builder.add_minute(args.minute);
     builder.add_seq(args.seq);
+    if let Some(x) = args.topic { builder.add_topic(x); }
     if let Some(x) = args.at { builder.add_at(x); }
     builder.add_incident(args.incident);
     if let Some(x) = args.spans { builder.add_spans(x); }
@@ -19410,6 +19853,13 @@ impl<'a> ChronicleEntry<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<Vec2>(ChronicleEntry::VT_AT, None)}
   }
+  #[inline]
+  pub fn topic(&self) -> Option<&'a str> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(ChronicleEntry::VT_TOPIC, None)}
+  }
 }
 
 impl ::flatbuffers::Verifiable for ChronicleEntry<'_> {
@@ -19424,6 +19874,7 @@ impl ::flatbuffers::Verifiable for ChronicleEntry<'_> {
      .visit_field::<u8>("incident_kind", Self::VT_INCIDENT_KIND, false)?
      .visit_field::<u32>("incident", Self::VT_INCIDENT, false)?
      .visit_field::<Vec2>("at", Self::VT_AT, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("topic", Self::VT_TOPIC, false)?
      .finish();
     Ok(())
   }
@@ -19435,6 +19886,7 @@ pub struct ChronicleEntryArgs<'a> {
     pub incident_kind: u8,
     pub incident: u32,
     pub at: Option<&'a Vec2>,
+    pub topic: Option<::flatbuffers::WIPOffset<&'a str>>,
 }
 impl<'a> Default for ChronicleEntryArgs<'a> {
   #[inline]
@@ -19446,6 +19898,7 @@ impl<'a> Default for ChronicleEntryArgs<'a> {
       incident_kind: 0,
       incident: 0,
       at: None,
+      topic: None,
     }
   }
 }
@@ -19480,6 +19933,10 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> ChronicleEntryBuilder<'a, 'b,
     self.fbb_.push_slot_always::<&Vec2>(ChronicleEntry::VT_AT, at);
   }
   #[inline]
+  pub fn add_topic(&mut self, topic: ::flatbuffers::WIPOffset<&'b  str>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(ChronicleEntry::VT_TOPIC, topic);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> ChronicleEntryBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     ChronicleEntryBuilder {
@@ -19503,6 +19960,7 @@ impl ::core::fmt::Debug for ChronicleEntry<'_> {
       ds.field("incident_kind", &self.incident_kind());
       ds.field("incident", &self.incident());
       ds.field("at", &self.at());
+      ds.field("topic", &self.topic());
       ds.finish()
   }
 }
@@ -24686,6 +25144,9 @@ impl<'a> BuildingInfo<'a> {
   pub const VT_WIRE: ::flatbuffers::VOffsetT = 106;
   pub const VT_ROAD: ::flatbuffers::VOffsetT = 108;
   pub const VT_PARTS: ::flatbuffers::VOffsetT = 110;
+  pub const VT_WALLS: ::flatbuffers::VOffsetT = 112;
+  pub const VT_MACHINES: ::flatbuffers::VOffsetT = 114;
+  pub const VT_WORKS: ::flatbuffers::VOffsetT = 116;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -24703,6 +25164,8 @@ impl<'a> BuildingInfo<'a> {
     builder.add_settlement(args.settlement);
     builder.add_household(args.household);
     builder.add_id(args.id);
+    if let Some(x) = args.machines { builder.add_machines(x); }
+    if let Some(x) = args.walls { builder.add_walls(x); }
     if let Some(x) = args.parts { builder.add_parts(x); }
     if let Some(x) = args.road { builder.add_road(x); }
     if let Some(x) = args.wire { builder.add_wire(x); }
@@ -24745,6 +25208,7 @@ impl<'a> BuildingInfo<'a> {
     if let Some(x) = args.centre { builder.add_centre(x); }
     if let Some(x) = args.program { builder.add_program(x); }
     builder.add_loft_bays(args.loft_bays);
+    builder.add_works(args.works);
     builder.add_fire(args.fire);
     builder.add_state(args.state);
     builder.add_bays(args.bays);
@@ -25133,6 +25597,27 @@ impl<'a> BuildingInfo<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<BuildingPart>>>>(BuildingInfo::VT_PARTS, None)}
   }
+  #[inline]
+  pub fn walls(&self) -> Option<&'a str> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(BuildingInfo::VT_WALLS, None)}
+  }
+  #[inline]
+  pub fn machines(&self) -> Option<&'a str> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(BuildingInfo::VT_MACHINES, None)}
+  }
+  #[inline]
+  pub fn works(&self) -> bool {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<bool>(BuildingInfo::VT_WORKS, Some(false)).unwrap()}
+  }
 }
 
 impl ::flatbuffers::Verifiable for BuildingInfo<'_> {
@@ -25195,6 +25680,9 @@ impl ::flatbuffers::Verifiable for BuildingInfo<'_> {
      .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("wire", Self::VT_WIRE, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("road", Self::VT_ROAD, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<BuildingPart>>>>("parts", Self::VT_PARTS, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("walls", Self::VT_WALLS, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("machines", Self::VT_MACHINES, false)?
+     .visit_field::<bool>("works", Self::VT_WORKS, false)?
      .finish();
     Ok(())
   }
@@ -25254,6 +25742,9 @@ pub struct BuildingInfoArgs<'a> {
     pub wire: Option<::flatbuffers::WIPOffset<&'a str>>,
     pub road: Option<::flatbuffers::WIPOffset<&'a str>>,
     pub parts: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<BuildingPart<'a>>>>>,
+    pub walls: Option<::flatbuffers::WIPOffset<&'a str>>,
+    pub machines: Option<::flatbuffers::WIPOffset<&'a str>>,
+    pub works: bool,
 }
 impl<'a> Default for BuildingInfoArgs<'a> {
   #[inline]
@@ -25313,6 +25804,9 @@ impl<'a> Default for BuildingInfoArgs<'a> {
       wire: None,
       road: None,
       parts: None,
+      walls: None,
+      machines: None,
+      works: false,
     }
   }
 }
@@ -25539,6 +26033,18 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> BuildingInfoBuilder<'a, 'b, A
     self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(BuildingInfo::VT_PARTS, parts);
   }
   #[inline]
+  pub fn add_walls(&mut self, walls: ::flatbuffers::WIPOffset<&'b  str>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(BuildingInfo::VT_WALLS, walls);
+  }
+  #[inline]
+  pub fn add_machines(&mut self, machines: ::flatbuffers::WIPOffset<&'b  str>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(BuildingInfo::VT_MACHINES, machines);
+  }
+  #[inline]
+  pub fn add_works(&mut self, works: bool) {
+    self.fbb_.push_slot::<bool>(BuildingInfo::VT_WORKS, works, false);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> BuildingInfoBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     BuildingInfoBuilder {
@@ -25610,6 +26116,9 @@ impl ::core::fmt::Debug for BuildingInfo<'_> {
       ds.field("wire", &self.wire());
       ds.field("road", &self.road());
       ds.field("parts", &self.parts());
+      ds.field("walls", &self.walls());
+      ds.field("machines", &self.machines());
+      ds.field("works", &self.works());
       ds.finish()
   }
 }
@@ -44128,6 +44637,7 @@ impl<'a> VehicleInfo<'a> {
   pub const VT_LOAD_KG: ::flatbuffers::VOffsetT = 24;
   pub const VT_WORDS: ::flatbuffers::VOffsetT = 26;
   pub const VT_RUN: ::flatbuffers::VOffsetT = 28;
+  pub const VT_POWERED: ::flatbuffers::VOffsetT = 30;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -44150,6 +44660,7 @@ impl<'a> VehicleInfo<'a> {
     builder.add_x(args.x);
     if let Some(x) = args.owner_name { builder.add_owner_name(x); }
     if let Some(x) = args.name { builder.add_name(x); }
+    builder.add_powered(args.powered);
     builder.add_run(args.run);
     builder.add_mode(args.mode);
     builder.finish()
@@ -44247,6 +44758,13 @@ impl<'a> VehicleInfo<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<u8>(VehicleInfo::VT_RUN, Some(0)).unwrap()}
   }
+  #[inline]
+  pub fn powered(&self) -> bool {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<bool>(VehicleInfo::VT_POWERED, Some(false)).unwrap()}
+  }
 }
 
 impl ::flatbuffers::Verifiable for VehicleInfo<'_> {
@@ -44268,6 +44786,7 @@ impl ::flatbuffers::Verifiable for VehicleInfo<'_> {
      .visit_field::<f32>("load_kg", Self::VT_LOAD_KG, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("words", Self::VT_WORDS, false)?
      .visit_field::<u8>("run", Self::VT_RUN, false)?
+     .visit_field::<bool>("powered", Self::VT_POWERED, false)?
      .finish();
     Ok(())
   }
@@ -44286,6 +44805,7 @@ pub struct VehicleInfoArgs<'a> {
     pub load_kg: f32,
     pub words: Option<::flatbuffers::WIPOffset<&'a str>>,
     pub run: u8,
+    pub powered: bool,
 }
 impl<'a> Default for VehicleInfoArgs<'a> {
   #[inline]
@@ -44304,6 +44824,7 @@ impl<'a> Default for VehicleInfoArgs<'a> {
       load_kg: 0.0,
       words: None,
       run: 0,
+      powered: false,
     }
   }
 }
@@ -44366,6 +44887,10 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> VehicleInfoBuilder<'a, 'b, A>
     self.fbb_.push_slot::<u8>(VehicleInfo::VT_RUN, run, 0);
   }
   #[inline]
+  pub fn add_powered(&mut self, powered: bool) {
+    self.fbb_.push_slot::<bool>(VehicleInfo::VT_POWERED, powered, false);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> VehicleInfoBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     VehicleInfoBuilder {
@@ -44396,6 +44921,7 @@ impl ::core::fmt::Debug for VehicleInfo<'_> {
       ds.field("load_kg", &self.load_kg());
       ds.field("words", &self.words());
       ds.field("run", &self.run());
+      ds.field("powered", &self.powered());
       ds.finish()
   }
 }
@@ -45117,6 +45643,1222 @@ impl ::core::fmt::Debug for Land<'_> {
       ds.finish()
   }
 }
+pub enum FactOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+pub struct Fact<'a> {
+  pub _tab: ::flatbuffers::Table<'a>,
+}
+
+impl<'a> ::flatbuffers::Follow<'a> for Fact<'a> {
+  type Inner = Fact<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+  }
+}
+
+impl<'a> Fact<'a> {
+  pub const VT_KEY: ::flatbuffers::VOffsetT = 4;
+  pub const VT_LABEL: ::flatbuffers::VOffsetT = 6;
+  pub const VT_VALUE: ::flatbuffers::VOffsetT = 8;
+  pub const VT_UNIT: ::flatbuffers::VOffsetT = 10;
+  pub const VT_WHY: ::flatbuffers::VOffsetT = 12;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+    Fact { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args FactArgs<'args>
+  ) -> ::flatbuffers::WIPOffset<Fact<'bldr>> {
+    let mut builder = FactBuilder::new(_fbb);
+    if let Some(x) = args.why { builder.add_why(x); }
+    if let Some(x) = args.unit { builder.add_unit(x); }
+    if let Some(x) = args.value { builder.add_value(x); }
+    if let Some(x) = args.label { builder.add_label(x); }
+    if let Some(x) = args.key { builder.add_key(x); }
+    builder.finish()
+  }
+
+
+  #[inline]
+  pub fn key(&self) -> Option<&'a str> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(Fact::VT_KEY, None)}
+  }
+  #[inline]
+  pub fn label(&self) -> Option<&'a str> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(Fact::VT_LABEL, None)}
+  }
+  #[inline]
+  pub fn value(&self) -> Option<&'a str> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(Fact::VT_VALUE, None)}
+  }
+  #[inline]
+  pub fn unit(&self) -> Option<&'a str> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(Fact::VT_UNIT, None)}
+  }
+  #[inline]
+  pub fn why(&self) -> Option<&'a str> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(Fact::VT_WHY, None)}
+  }
+}
+
+impl ::flatbuffers::Verifiable for Fact<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.visit_table(pos)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("key", Self::VT_KEY, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("label", Self::VT_LABEL, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("value", Self::VT_VALUE, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("unit", Self::VT_UNIT, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("why", Self::VT_WHY, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct FactArgs<'a> {
+    pub key: Option<::flatbuffers::WIPOffset<&'a str>>,
+    pub label: Option<::flatbuffers::WIPOffset<&'a str>>,
+    pub value: Option<::flatbuffers::WIPOffset<&'a str>>,
+    pub unit: Option<::flatbuffers::WIPOffset<&'a str>>,
+    pub why: Option<::flatbuffers::WIPOffset<&'a str>>,
+}
+impl<'a> Default for FactArgs<'a> {
+  #[inline]
+  fn default() -> Self {
+    FactArgs {
+      key: None,
+      label: None,
+      value: None,
+      unit: None,
+      why: None,
+    }
+  }
+}
+
+pub struct FactBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> FactBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_key(&mut self, key: ::flatbuffers::WIPOffset<&'b  str>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(Fact::VT_KEY, key);
+  }
+  #[inline]
+  pub fn add_label(&mut self, label: ::flatbuffers::WIPOffset<&'b  str>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(Fact::VT_LABEL, label);
+  }
+  #[inline]
+  pub fn add_value(&mut self, value: ::flatbuffers::WIPOffset<&'b  str>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(Fact::VT_VALUE, value);
+  }
+  #[inline]
+  pub fn add_unit(&mut self, unit: ::flatbuffers::WIPOffset<&'b  str>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(Fact::VT_UNIT, unit);
+  }
+  #[inline]
+  pub fn add_why(&mut self, why: ::flatbuffers::WIPOffset<&'b  str>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(Fact::VT_WHY, why);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> FactBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    FactBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> ::flatbuffers::WIPOffset<Fact<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    ::flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl ::core::fmt::Debug for Fact<'_> {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    let mut ds = f.debug_struct("Fact");
+      ds.field("key", &self.key());
+      ds.field("label", &self.label());
+      ds.field("value", &self.value());
+      ds.field("unit", &self.unit());
+      ds.field("why", &self.why());
+      ds.finish()
+  }
+}
+pub enum FactsOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+pub struct Facts<'a> {
+  pub _tab: ::flatbuffers::Table<'a>,
+}
+
+impl<'a> ::flatbuffers::Follow<'a> for Facts<'a> {
+  type Inner = Facts<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+  }
+}
+
+impl<'a> Facts<'a> {
+  pub const VT_SUBJECT: ::flatbuffers::VOffsetT = 4;
+  pub const VT_ID: ::flatbuffers::VOffsetT = 6;
+  pub const VT_FACTS: ::flatbuffers::VOffsetT = 8;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+    Facts { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args FactsArgs<'args>
+  ) -> ::flatbuffers::WIPOffset<Facts<'bldr>> {
+    let mut builder = FactsBuilder::new(_fbb);
+    builder.add_id(args.id);
+    if let Some(x) = args.facts { builder.add_facts(x); }
+    builder.add_subject(args.subject);
+    builder.finish()
+  }
+
+
+  #[inline]
+  pub fn subject(&self) -> FactSubject {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<FactSubject>(Facts::VT_SUBJECT, Some(FactSubject::Person)).unwrap()}
+  }
+  #[inline]
+  pub fn id(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(Facts::VT_ID, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn facts(&self) -> Option<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<Fact<'a>>>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<Fact>>>>(Facts::VT_FACTS, None)}
+  }
+}
+
+impl ::flatbuffers::Verifiable for Facts<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.visit_table(pos)?
+     .visit_field::<FactSubject>("subject", Self::VT_SUBJECT, false)?
+     .visit_field::<u64>("id", Self::VT_ID, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<Fact>>>>("facts", Self::VT_FACTS, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct FactsArgs<'a> {
+    pub subject: FactSubject,
+    pub id: u64,
+    pub facts: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<Fact<'a>>>>>,
+}
+impl<'a> Default for FactsArgs<'a> {
+  #[inline]
+  fn default() -> Self {
+    FactsArgs {
+      subject: FactSubject::Person,
+      id: 0,
+      facts: None,
+    }
+  }
+}
+
+pub struct FactsBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> FactsBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_subject(&mut self, subject: FactSubject) {
+    self.fbb_.push_slot::<FactSubject>(Facts::VT_SUBJECT, subject, FactSubject::Person);
+  }
+  #[inline]
+  pub fn add_id(&mut self, id: u64) {
+    self.fbb_.push_slot::<u64>(Facts::VT_ID, id, 0);
+  }
+  #[inline]
+  pub fn add_facts(&mut self, facts: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , ::flatbuffers::ForwardsUOffset<Fact<'b >>>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(Facts::VT_FACTS, facts);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> FactsBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    FactsBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> ::flatbuffers::WIPOffset<Facts<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    ::flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl ::core::fmt::Debug for Facts<'_> {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    let mut ds = f.debug_struct("Facts");
+      ds.field("subject", &self.subject());
+      ds.field("id", &self.id());
+      ds.field("facts", &self.facts());
+      ds.finish()
+  }
+}
+pub enum TechniqueProgressOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+pub struct TechniqueProgress<'a> {
+  pub _tab: ::flatbuffers::Table<'a>,
+}
+
+impl<'a> ::flatbuffers::Follow<'a> for TechniqueProgress<'a> {
+  type Inner = TechniqueProgress<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+  }
+}
+
+impl<'a> TechniqueProgress<'a> {
+  pub const VT_TECHNIQUE: ::flatbuffers::VOffsetT = 4;
+  pub const VT_ORIGIN: ::flatbuffers::VOffsetT = 6;
+  pub const VT_MINUTE: ::flatbuffers::VOffsetT = 8;
+  pub const VT_PERSON: ::flatbuffers::VOffsetT = 10;
+  pub const VT_PERSON_NAME: ::flatbuffers::VOffsetT = 12;
+  pub const VT_SETTLEMENT: ::flatbuffers::VOffsetT = 14;
+  pub const VT_SETTLEMENT_NAME: ::flatbuffers::VOffsetT = 16;
+  pub const VT_KNOWN_BY: ::flatbuffers::VOffsetT = 18;
+  pub const VT_KNOWN_IN: ::flatbuffers::VOffsetT = 20;
+  pub const VT_LOST_MINUTE: ::flatbuffers::VOffsetT = 22;
+  pub const VT_WORDS: ::flatbuffers::VOffsetT = 24;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+    TechniqueProgress { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args TechniqueProgressArgs<'args>
+  ) -> ::flatbuffers::WIPOffset<TechniqueProgress<'bldr>> {
+    let mut builder = TechniqueProgressBuilder::new(_fbb);
+    builder.add_lost_minute(args.lost_minute);
+    builder.add_settlement(args.settlement);
+    builder.add_person(args.person);
+    builder.add_minute(args.minute);
+    if let Some(x) = args.words { builder.add_words(x); }
+    builder.add_known_in(args.known_in);
+    builder.add_known_by(args.known_by);
+    if let Some(x) = args.settlement_name { builder.add_settlement_name(x); }
+    if let Some(x) = args.person_name { builder.add_person_name(x); }
+    builder.add_technique(args.technique);
+    builder.add_origin(args.origin);
+    builder.finish()
+  }
+
+
+  #[inline]
+  pub fn technique(&self) -> u16 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u16>(TechniqueProgress::VT_TECHNIQUE, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn origin(&self) -> Origin {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<Origin>(TechniqueProgress::VT_ORIGIN, Some(Origin::Unrecorded)).unwrap()}
+  }
+  #[inline]
+  pub fn minute(&self) -> i64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<i64>(TechniqueProgress::VT_MINUTE, Some(-1)).unwrap()}
+  }
+  #[inline]
+  pub fn person(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(TechniqueProgress::VT_PERSON, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn person_name(&self) -> Option<&'a str> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(TechniqueProgress::VT_PERSON_NAME, None)}
+  }
+  #[inline]
+  pub fn settlement(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(TechniqueProgress::VT_SETTLEMENT, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn settlement_name(&self) -> Option<&'a str> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(TechniqueProgress::VT_SETTLEMENT_NAME, None)}
+  }
+  #[inline]
+  pub fn known_by(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(TechniqueProgress::VT_KNOWN_BY, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn known_in(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(TechniqueProgress::VT_KNOWN_IN, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn lost_minute(&self) -> i64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<i64>(TechniqueProgress::VT_LOST_MINUTE, Some(-1)).unwrap()}
+  }
+  #[inline]
+  pub fn words(&self) -> Option<&'a str> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(TechniqueProgress::VT_WORDS, None)}
+  }
+}
+
+impl ::flatbuffers::Verifiable for TechniqueProgress<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.visit_table(pos)?
+     .visit_field::<u16>("technique", Self::VT_TECHNIQUE, false)?
+     .visit_field::<Origin>("origin", Self::VT_ORIGIN, false)?
+     .visit_field::<i64>("minute", Self::VT_MINUTE, false)?
+     .visit_field::<u64>("person", Self::VT_PERSON, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("person_name", Self::VT_PERSON_NAME, false)?
+     .visit_field::<u64>("settlement", Self::VT_SETTLEMENT, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("settlement_name", Self::VT_SETTLEMENT_NAME, false)?
+     .visit_field::<u32>("known_by", Self::VT_KNOWN_BY, false)?
+     .visit_field::<u32>("known_in", Self::VT_KNOWN_IN, false)?
+     .visit_field::<i64>("lost_minute", Self::VT_LOST_MINUTE, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("words", Self::VT_WORDS, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct TechniqueProgressArgs<'a> {
+    pub technique: u16,
+    pub origin: Origin,
+    pub minute: i64,
+    pub person: u64,
+    pub person_name: Option<::flatbuffers::WIPOffset<&'a str>>,
+    pub settlement: u64,
+    pub settlement_name: Option<::flatbuffers::WIPOffset<&'a str>>,
+    pub known_by: u32,
+    pub known_in: u32,
+    pub lost_minute: i64,
+    pub words: Option<::flatbuffers::WIPOffset<&'a str>>,
+}
+impl<'a> Default for TechniqueProgressArgs<'a> {
+  #[inline]
+  fn default() -> Self {
+    TechniqueProgressArgs {
+      technique: 0,
+      origin: Origin::Unrecorded,
+      minute: -1,
+      person: 0,
+      person_name: None,
+      settlement: 0,
+      settlement_name: None,
+      known_by: 0,
+      known_in: 0,
+      lost_minute: -1,
+      words: None,
+    }
+  }
+}
+
+pub struct TechniqueProgressBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> TechniqueProgressBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_technique(&mut self, technique: u16) {
+    self.fbb_.push_slot::<u16>(TechniqueProgress::VT_TECHNIQUE, technique, 0);
+  }
+  #[inline]
+  pub fn add_origin(&mut self, origin: Origin) {
+    self.fbb_.push_slot::<Origin>(TechniqueProgress::VT_ORIGIN, origin, Origin::Unrecorded);
+  }
+  #[inline]
+  pub fn add_minute(&mut self, minute: i64) {
+    self.fbb_.push_slot::<i64>(TechniqueProgress::VT_MINUTE, minute, -1);
+  }
+  #[inline]
+  pub fn add_person(&mut self, person: u64) {
+    self.fbb_.push_slot::<u64>(TechniqueProgress::VT_PERSON, person, 0);
+  }
+  #[inline]
+  pub fn add_person_name(&mut self, person_name: ::flatbuffers::WIPOffset<&'b  str>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(TechniqueProgress::VT_PERSON_NAME, person_name);
+  }
+  #[inline]
+  pub fn add_settlement(&mut self, settlement: u64) {
+    self.fbb_.push_slot::<u64>(TechniqueProgress::VT_SETTLEMENT, settlement, 0);
+  }
+  #[inline]
+  pub fn add_settlement_name(&mut self, settlement_name: ::flatbuffers::WIPOffset<&'b  str>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(TechniqueProgress::VT_SETTLEMENT_NAME, settlement_name);
+  }
+  #[inline]
+  pub fn add_known_by(&mut self, known_by: u32) {
+    self.fbb_.push_slot::<u32>(TechniqueProgress::VT_KNOWN_BY, known_by, 0);
+  }
+  #[inline]
+  pub fn add_known_in(&mut self, known_in: u32) {
+    self.fbb_.push_slot::<u32>(TechniqueProgress::VT_KNOWN_IN, known_in, 0);
+  }
+  #[inline]
+  pub fn add_lost_minute(&mut self, lost_minute: i64) {
+    self.fbb_.push_slot::<i64>(TechniqueProgress::VT_LOST_MINUTE, lost_minute, -1);
+  }
+  #[inline]
+  pub fn add_words(&mut self, words: ::flatbuffers::WIPOffset<&'b  str>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(TechniqueProgress::VT_WORDS, words);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> TechniqueProgressBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    TechniqueProgressBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> ::flatbuffers::WIPOffset<TechniqueProgress<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    ::flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl ::core::fmt::Debug for TechniqueProgress<'_> {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    let mut ds = f.debug_struct("TechniqueProgress");
+      ds.field("technique", &self.technique());
+      ds.field("origin", &self.origin());
+      ds.field("minute", &self.minute());
+      ds.field("person", &self.person());
+      ds.field("person_name", &self.person_name());
+      ds.field("settlement", &self.settlement());
+      ds.field("settlement_name", &self.settlement_name());
+      ds.field("known_by", &self.known_by());
+      ds.field("known_in", &self.known_in());
+      ds.field("lost_minute", &self.lost_minute());
+      ds.field("words", &self.words());
+      ds.finish()
+  }
+}
+pub enum ProgressEventOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+pub struct ProgressEvent<'a> {
+  pub _tab: ::flatbuffers::Table<'a>,
+}
+
+impl<'a> ::flatbuffers::Follow<'a> for ProgressEvent<'a> {
+  type Inner = ProgressEvent<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+  }
+}
+
+impl<'a> ProgressEvent<'a> {
+  pub const VT_TECHNIQUE: ::flatbuffers::VOffsetT = 4;
+  pub const VT_MINUTE: ::flatbuffers::VOffsetT = 6;
+  pub const VT_LOST: ::flatbuffers::VOffsetT = 8;
+  pub const VT_SETTLEMENT: ::flatbuffers::VOffsetT = 10;
+  pub const VT_WORDS: ::flatbuffers::VOffsetT = 12;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+    ProgressEvent { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args ProgressEventArgs<'args>
+  ) -> ::flatbuffers::WIPOffset<ProgressEvent<'bldr>> {
+    let mut builder = ProgressEventBuilder::new(_fbb);
+    builder.add_settlement(args.settlement);
+    builder.add_minute(args.minute);
+    if let Some(x) = args.words { builder.add_words(x); }
+    builder.add_technique(args.technique);
+    builder.add_lost(args.lost);
+    builder.finish()
+  }
+
+
+  #[inline]
+  pub fn technique(&self) -> u16 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u16>(ProgressEvent::VT_TECHNIQUE, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn minute(&self) -> i64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<i64>(ProgressEvent::VT_MINUTE, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn lost(&self) -> bool {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<bool>(ProgressEvent::VT_LOST, Some(false)).unwrap()}
+  }
+  #[inline]
+  pub fn settlement(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(ProgressEvent::VT_SETTLEMENT, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn words(&self) -> Option<&'a str> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(ProgressEvent::VT_WORDS, None)}
+  }
+}
+
+impl ::flatbuffers::Verifiable for ProgressEvent<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.visit_table(pos)?
+     .visit_field::<u16>("technique", Self::VT_TECHNIQUE, false)?
+     .visit_field::<i64>("minute", Self::VT_MINUTE, false)?
+     .visit_field::<bool>("lost", Self::VT_LOST, false)?
+     .visit_field::<u64>("settlement", Self::VT_SETTLEMENT, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("words", Self::VT_WORDS, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct ProgressEventArgs<'a> {
+    pub technique: u16,
+    pub minute: i64,
+    pub lost: bool,
+    pub settlement: u64,
+    pub words: Option<::flatbuffers::WIPOffset<&'a str>>,
+}
+impl<'a> Default for ProgressEventArgs<'a> {
+  #[inline]
+  fn default() -> Self {
+    ProgressEventArgs {
+      technique: 0,
+      minute: 0,
+      lost: false,
+      settlement: 0,
+      words: None,
+    }
+  }
+}
+
+pub struct ProgressEventBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> ProgressEventBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_technique(&mut self, technique: u16) {
+    self.fbb_.push_slot::<u16>(ProgressEvent::VT_TECHNIQUE, technique, 0);
+  }
+  #[inline]
+  pub fn add_minute(&mut self, minute: i64) {
+    self.fbb_.push_slot::<i64>(ProgressEvent::VT_MINUTE, minute, 0);
+  }
+  #[inline]
+  pub fn add_lost(&mut self, lost: bool) {
+    self.fbb_.push_slot::<bool>(ProgressEvent::VT_LOST, lost, false);
+  }
+  #[inline]
+  pub fn add_settlement(&mut self, settlement: u64) {
+    self.fbb_.push_slot::<u64>(ProgressEvent::VT_SETTLEMENT, settlement, 0);
+  }
+  #[inline]
+  pub fn add_words(&mut self, words: ::flatbuffers::WIPOffset<&'b  str>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(ProgressEvent::VT_WORDS, words);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> ProgressEventBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    ProgressEventBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> ::flatbuffers::WIPOffset<ProgressEvent<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    ::flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl ::core::fmt::Debug for ProgressEvent<'_> {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    let mut ds = f.debug_struct("ProgressEvent");
+      ds.field("technique", &self.technique());
+      ds.field("minute", &self.minute());
+      ds.field("lost", &self.lost());
+      ds.field("settlement", &self.settlement());
+      ds.field("words", &self.words());
+      ds.finish()
+  }
+}
+pub enum InstallationRowOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+pub struct InstallationRow<'a> {
+  pub _tab: ::flatbuffers::Table<'a>,
+}
+
+impl<'a> ::flatbuffers::Follow<'a> for InstallationRow<'a> {
+  type Inner = InstallationRow<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+  }
+}
+
+impl<'a> InstallationRow<'a> {
+  pub const VT_KEY: ::flatbuffers::VOffsetT = 4;
+  pub const VT_NAME: ::flatbuffers::VOffsetT = 6;
+  pub const VT_STANDING: ::flatbuffers::VOffsetT = 8;
+  pub const VT_IN_USE: ::flatbuffers::VOffsetT = 10;
+  pub const VT_WHY: ::flatbuffers::VOffsetT = 12;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+    InstallationRow { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args InstallationRowArgs<'args>
+  ) -> ::flatbuffers::WIPOffset<InstallationRow<'bldr>> {
+    let mut builder = InstallationRowBuilder::new(_fbb);
+    if let Some(x) = args.why { builder.add_why(x); }
+    builder.add_in_use(args.in_use);
+    builder.add_standing(args.standing);
+    if let Some(x) = args.name { builder.add_name(x); }
+    if let Some(x) = args.key { builder.add_key(x); }
+    builder.finish()
+  }
+
+
+  #[inline]
+  pub fn key(&self) -> Option<&'a str> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(InstallationRow::VT_KEY, None)}
+  }
+  #[inline]
+  pub fn name(&self) -> Option<&'a str> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(InstallationRow::VT_NAME, None)}
+  }
+  #[inline]
+  pub fn standing(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(InstallationRow::VT_STANDING, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn in_use(&self) -> i32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<i32>(InstallationRow::VT_IN_USE, Some(-1)).unwrap()}
+  }
+  #[inline]
+  pub fn why(&self) -> Option<&'a str> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(InstallationRow::VT_WHY, None)}
+  }
+}
+
+impl ::flatbuffers::Verifiable for InstallationRow<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.visit_table(pos)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("key", Self::VT_KEY, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("name", Self::VT_NAME, false)?
+     .visit_field::<u32>("standing", Self::VT_STANDING, false)?
+     .visit_field::<i32>("in_use", Self::VT_IN_USE, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("why", Self::VT_WHY, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct InstallationRowArgs<'a> {
+    pub key: Option<::flatbuffers::WIPOffset<&'a str>>,
+    pub name: Option<::flatbuffers::WIPOffset<&'a str>>,
+    pub standing: u32,
+    pub in_use: i32,
+    pub why: Option<::flatbuffers::WIPOffset<&'a str>>,
+}
+impl<'a> Default for InstallationRowArgs<'a> {
+  #[inline]
+  fn default() -> Self {
+    InstallationRowArgs {
+      key: None,
+      name: None,
+      standing: 0,
+      in_use: -1,
+      why: None,
+    }
+  }
+}
+
+pub struct InstallationRowBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> InstallationRowBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_key(&mut self, key: ::flatbuffers::WIPOffset<&'b  str>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(InstallationRow::VT_KEY, key);
+  }
+  #[inline]
+  pub fn add_name(&mut self, name: ::flatbuffers::WIPOffset<&'b  str>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(InstallationRow::VT_NAME, name);
+  }
+  #[inline]
+  pub fn add_standing(&mut self, standing: u32) {
+    self.fbb_.push_slot::<u32>(InstallationRow::VT_STANDING, standing, 0);
+  }
+  #[inline]
+  pub fn add_in_use(&mut self, in_use: i32) {
+    self.fbb_.push_slot::<i32>(InstallationRow::VT_IN_USE, in_use, -1);
+  }
+  #[inline]
+  pub fn add_why(&mut self, why: ::flatbuffers::WIPOffset<&'b  str>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(InstallationRow::VT_WHY, why);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> InstallationRowBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    InstallationRowBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> ::flatbuffers::WIPOffset<InstallationRow<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    ::flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl ::core::fmt::Debug for InstallationRow<'_> {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    let mut ds = f.debug_struct("InstallationRow");
+      ds.field("key", &self.key());
+      ds.field("name", &self.name());
+      ds.field("standing", &self.standing());
+      ds.field("in_use", &self.in_use());
+      ds.field("why", &self.why());
+      ds.finish()
+  }
+}
+pub enum PlaceRowOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+pub struct PlaceRow<'a> {
+  pub _tab: ::flatbuffers::Table<'a>,
+}
+
+impl<'a> ::flatbuffers::Follow<'a> for PlaceRow<'a> {
+  type Inner = PlaceRow<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+  }
+}
+
+impl<'a> PlaceRow<'a> {
+  pub const VT_SETTLEMENT: ::flatbuffers::VOffsetT = 4;
+  pub const VT_NAME: ::flatbuffers::VOffsetT = 6;
+  pub const VT_WORDS: ::flatbuffers::VOffsetT = 8;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+    PlaceRow { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args PlaceRowArgs<'args>
+  ) -> ::flatbuffers::WIPOffset<PlaceRow<'bldr>> {
+    let mut builder = PlaceRowBuilder::new(_fbb);
+    builder.add_settlement(args.settlement);
+    if let Some(x) = args.words { builder.add_words(x); }
+    if let Some(x) = args.name { builder.add_name(x); }
+    builder.finish()
+  }
+
+
+  #[inline]
+  pub fn settlement(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(PlaceRow::VT_SETTLEMENT, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn name(&self) -> Option<&'a str> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(PlaceRow::VT_NAME, None)}
+  }
+  #[inline]
+  pub fn words(&self) -> Option<&'a str> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(PlaceRow::VT_WORDS, None)}
+  }
+}
+
+impl ::flatbuffers::Verifiable for PlaceRow<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.visit_table(pos)?
+     .visit_field::<u64>("settlement", Self::VT_SETTLEMENT, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("name", Self::VT_NAME, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("words", Self::VT_WORDS, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct PlaceRowArgs<'a> {
+    pub settlement: u64,
+    pub name: Option<::flatbuffers::WIPOffset<&'a str>>,
+    pub words: Option<::flatbuffers::WIPOffset<&'a str>>,
+}
+impl<'a> Default for PlaceRowArgs<'a> {
+  #[inline]
+  fn default() -> Self {
+    PlaceRowArgs {
+      settlement: 0,
+      name: None,
+      words: None,
+    }
+  }
+}
+
+pub struct PlaceRowBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> PlaceRowBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_settlement(&mut self, settlement: u64) {
+    self.fbb_.push_slot::<u64>(PlaceRow::VT_SETTLEMENT, settlement, 0);
+  }
+  #[inline]
+  pub fn add_name(&mut self, name: ::flatbuffers::WIPOffset<&'b  str>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(PlaceRow::VT_NAME, name);
+  }
+  #[inline]
+  pub fn add_words(&mut self, words: ::flatbuffers::WIPOffset<&'b  str>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(PlaceRow::VT_WORDS, words);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> PlaceRowBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    PlaceRowBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> ::flatbuffers::WIPOffset<PlaceRow<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    ::flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl ::core::fmt::Debug for PlaceRow<'_> {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    let mut ds = f.debug_struct("PlaceRow");
+      ds.field("settlement", &self.settlement());
+      ds.field("name", &self.name());
+      ds.field("words", &self.words());
+      ds.finish()
+  }
+}
+pub enum ProgressOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+pub struct Progress<'a> {
+  pub _tab: ::flatbuffers::Table<'a>,
+}
+
+impl<'a> ::flatbuffers::Follow<'a> for Progress<'a> {
+  type Inner = Progress<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+  }
+}
+
+impl<'a> Progress<'a> {
+  pub const VT_TECHNIQUES: ::flatbuffers::VOffsetT = 4;
+  pub const VT_LATEST: ::flatbuffers::VOffsetT = 6;
+  pub const VT_INSTALLATIONS: ::flatbuffers::VOffsetT = 8;
+  pub const VT_PLACES: ::flatbuffers::VOffsetT = 10;
+  pub const VT_FACTS: ::flatbuffers::VOffsetT = 12;
+  pub const VT_PACE: ::flatbuffers::VOffsetT = 14;
+  pub const VT_SCENARIO: ::flatbuffers::VOffsetT = 16;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+    Progress { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args ProgressArgs<'args>
+  ) -> ::flatbuffers::WIPOffset<Progress<'bldr>> {
+    let mut builder = ProgressBuilder::new(_fbb);
+    if let Some(x) = args.scenario { builder.add_scenario(x); }
+    if let Some(x) = args.pace { builder.add_pace(x); }
+    if let Some(x) = args.facts { builder.add_facts(x); }
+    if let Some(x) = args.places { builder.add_places(x); }
+    if let Some(x) = args.installations { builder.add_installations(x); }
+    if let Some(x) = args.latest { builder.add_latest(x); }
+    if let Some(x) = args.techniques { builder.add_techniques(x); }
+    builder.finish()
+  }
+
+
+  #[inline]
+  pub fn techniques(&self) -> Option<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<TechniqueProgress<'a>>>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<TechniqueProgress>>>>(Progress::VT_TECHNIQUES, None)}
+  }
+  #[inline]
+  pub fn latest(&self) -> Option<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<ProgressEvent<'a>>>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<ProgressEvent>>>>(Progress::VT_LATEST, None)}
+  }
+  #[inline]
+  pub fn installations(&self) -> Option<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<InstallationRow<'a>>>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<InstallationRow>>>>(Progress::VT_INSTALLATIONS, None)}
+  }
+  #[inline]
+  pub fn places(&self) -> Option<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<PlaceRow<'a>>>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<PlaceRow>>>>(Progress::VT_PLACES, None)}
+  }
+  #[inline]
+  pub fn facts(&self) -> Option<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<Fact<'a>>>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<Fact>>>>(Progress::VT_FACTS, None)}
+  }
+  #[inline]
+  pub fn pace(&self) -> Option<Fact<'a>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<Fact>>(Progress::VT_PACE, None)}
+  }
+  #[inline]
+  pub fn scenario(&self) -> Option<&'a str> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(Progress::VT_SCENARIO, None)}
+  }
+}
+
+impl ::flatbuffers::Verifiable for Progress<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.visit_table(pos)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<TechniqueProgress>>>>("techniques", Self::VT_TECHNIQUES, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<ProgressEvent>>>>("latest", Self::VT_LATEST, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<InstallationRow>>>>("installations", Self::VT_INSTALLATIONS, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<PlaceRow>>>>("places", Self::VT_PLACES, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<Fact>>>>("facts", Self::VT_FACTS, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<Fact>>("pace", Self::VT_PACE, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("scenario", Self::VT_SCENARIO, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct ProgressArgs<'a> {
+    pub techniques: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<TechniqueProgress<'a>>>>>,
+    pub latest: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<ProgressEvent<'a>>>>>,
+    pub installations: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<InstallationRow<'a>>>>>,
+    pub places: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<PlaceRow<'a>>>>>,
+    pub facts: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<Fact<'a>>>>>,
+    pub pace: Option<::flatbuffers::WIPOffset<Fact<'a>>>,
+    pub scenario: Option<::flatbuffers::WIPOffset<&'a str>>,
+}
+impl<'a> Default for ProgressArgs<'a> {
+  #[inline]
+  fn default() -> Self {
+    ProgressArgs {
+      techniques: None,
+      latest: None,
+      installations: None,
+      places: None,
+      facts: None,
+      pace: None,
+      scenario: None,
+    }
+  }
+}
+
+pub struct ProgressBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> ProgressBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_techniques(&mut self, techniques: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , ::flatbuffers::ForwardsUOffset<TechniqueProgress<'b >>>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(Progress::VT_TECHNIQUES, techniques);
+  }
+  #[inline]
+  pub fn add_latest(&mut self, latest: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , ::flatbuffers::ForwardsUOffset<ProgressEvent<'b >>>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(Progress::VT_LATEST, latest);
+  }
+  #[inline]
+  pub fn add_installations(&mut self, installations: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , ::flatbuffers::ForwardsUOffset<InstallationRow<'b >>>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(Progress::VT_INSTALLATIONS, installations);
+  }
+  #[inline]
+  pub fn add_places(&mut self, places: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , ::flatbuffers::ForwardsUOffset<PlaceRow<'b >>>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(Progress::VT_PLACES, places);
+  }
+  #[inline]
+  pub fn add_facts(&mut self, facts: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , ::flatbuffers::ForwardsUOffset<Fact<'b >>>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(Progress::VT_FACTS, facts);
+  }
+  #[inline]
+  pub fn add_pace(&mut self, pace: ::flatbuffers::WIPOffset<Fact<'b >>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<Fact>>(Progress::VT_PACE, pace);
+  }
+  #[inline]
+  pub fn add_scenario(&mut self, scenario: ::flatbuffers::WIPOffset<&'b  str>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(Progress::VT_SCENARIO, scenario);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> ProgressBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    ProgressBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> ::flatbuffers::WIPOffset<Progress<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    ::flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl ::core::fmt::Debug for Progress<'_> {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    let mut ds = f.debug_struct("Progress");
+      ds.field("techniques", &self.techniques());
+      ds.field("latest", &self.latest());
+      ds.field("installations", &self.installations());
+      ds.field("places", &self.places());
+      ds.field("facts", &self.facts());
+      ds.field("pace", &self.pace());
+      ds.field("scenario", &self.scenario());
+      ds.finish()
+  }
+}
 pub enum ResponseOffset {}
 #[derive(Copy, Clone, PartialEq)]
 
@@ -45691,6 +47433,36 @@ impl<'a> Response<'a> {
     }
   }
 
+  #[inline]
+  #[allow(non_snake_case)]
+  pub fn body_as_facts(&self) -> Option<Facts<'a>> {
+    if self.body_type() == ResponseBody::Facts {
+      self.body().map(|t| {
+       // Safety:
+       // Created from a valid Table for this object
+       // Which contains a valid union in this slot
+       unsafe { Facts::init_from_table(t) }
+     })
+    } else {
+      None
+    }
+  }
+
+  #[inline]
+  #[allow(non_snake_case)]
+  pub fn body_as_progress(&self) -> Option<Progress<'a>> {
+    if self.body_type() == ResponseBody::Progress {
+      self.body().map(|t| {
+       // Safety:
+       // Created from a valid Table for this object
+       // Which contains a valid union in this slot
+       unsafe { Progress::init_from_table(t) }
+     })
+    } else {
+      None
+    }
+  }
+
 }
 
 impl ::flatbuffers::Verifiable for Response<'_> {
@@ -45736,6 +47508,8 @@ impl ::flatbuffers::Verifiable for Response<'_> {
           ResponseBody::Plans => v.verify_union_variant::<::flatbuffers::ForwardsUOffset<Plans>>("ResponseBody::Plans", pos),
           ResponseBody::Land => v.verify_union_variant::<::flatbuffers::ForwardsUOffset<Land>>("ResponseBody::Land", pos),
           ResponseBody::QuakeInfo => v.verify_union_variant::<::flatbuffers::ForwardsUOffset<QuakeInfo>>("ResponseBody::QuakeInfo", pos),
+          ResponseBody::Facts => v.verify_union_variant::<::flatbuffers::ForwardsUOffset<Facts>>("ResponseBody::Facts", pos),
+          ResponseBody::Progress => v.verify_union_variant::<::flatbuffers::ForwardsUOffset<Progress>>("ResponseBody::Progress", pos),
           _ => Ok(()),
         }
      })?
@@ -46030,6 +47804,20 @@ impl ::core::fmt::Debug for Response<'_> {
         },
         ResponseBody::QuakeInfo => {
           if let Some(x) = self.body_as_quake_info() {
+            ds.field("body", &x)
+          } else {
+            ds.field("body", &"InvalidFlatbuffer: Union discriminant does not match value.")
+          }
+        },
+        ResponseBody::Facts => {
+          if let Some(x) = self.body_as_facts() {
+            ds.field("body", &x)
+          } else {
+            ds.field("body", &"InvalidFlatbuffer: Union discriminant does not match value.")
+          }
+        },
+        ResponseBody::Progress => {
+          if let Some(x) = self.body_as_progress() {
             ds.field("body", &x)
           } else {
             ds.field("body", &"InvalidFlatbuffer: Union discriminant does not match value.")

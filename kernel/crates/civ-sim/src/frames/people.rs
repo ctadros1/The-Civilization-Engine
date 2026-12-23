@@ -748,6 +748,22 @@ pub fn trips_response(sim: &Sim, ids: &[u64]) -> Result<Vec<u8>, QueryError> {
     Ok(response(fbb, wire::ResponseBody::Trips, body))
 }
 
+/// What a chronicle entry is about, for a filter (wire 1.124): "knowledge" for a technique
+/// found, learnt, brought by the observer, lost, written down or lost with its record.
+fn topic(kind: civ_agents::ChronicleKind) -> Option<&'static str> {
+    use civ_agents::ChronicleKind as K;
+    matches!(
+        kind,
+        K::TechniqueFound
+            | K::TechniqueLearned
+            | K::TechniqueLost
+            | K::TechniqueIntroduced
+            | K::RecordWritten
+            | K::RecordLost
+    )
+    .then_some("knowledge")
+}
+
 /// A `Response` with chronicle entries after `after_seq`, oldest first.
 pub fn chronicle_response(sim: &Sim, after_seq: u64, limit: u32) -> Vec<u8> {
     let limit = limit.clamp(1, MAX_CHRONICLE_PER_QUERY) as usize;
@@ -786,6 +802,7 @@ pub fn chronicle_response(sim: &Sim, after_seq: u64, limit: u32) -> Vec<u8> {
             let spans = fbb.create_vector(&spans);
             // The incident or outbreak it tells of (wire 1.65).
             let link = super::incidents::chronicle_link(sim, e);
+            let topic = topic(e.kind).map(|t| fbb.create_string(t));
             wire::ChronicleEntry::create(
                 &mut fbb,
                 &wire::ChronicleEntryArgs {
@@ -795,6 +812,7 @@ pub fn chronicle_response(sim: &Sim, after_seq: u64, limit: u32) -> Vec<u8> {
                     incident_kind: link.map_or(0, |l| l.0),
                     incident: link.map_or(0, |l| l.1),
                     at: e.place.map(|(x, y)| wire::Vec2::new(x, y)).as_ref(),
+                    topic,
                 },
             )
         })

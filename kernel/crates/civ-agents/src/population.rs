@@ -975,6 +975,11 @@ pub struct Population {
     pub margins: crate::ledger::Margins,
     /// How people spent their time (counters, not saved).
     pub time_use: TimeUse,
+    /// Hours each person has put into trying toward a technique they could find, by the technique
+    /// (counters, not saved: they begin when the world is opened): a session of trying's whole,
+    /// and the share of routine work that counts as experiment. For the observer; nothing people
+    /// do reads it.
+    pub trying: BTreeMap<(PermanentId, u16), f64>,
     /// Every infection there has been (M6a slice AZ; ADR-0021 §5). Saved.
     pub sickness: crate::sickness::Sickness,
     /// What people shed, where it lies and where it went (M6a slice AZ, step two; ADR-0021

@@ -2,7 +2,7 @@
 //! and (wire 1.100, M10b slice DV) every wagon on its line, whose it is, where it stands or who of
 //! its household has it out, how far it is made, its wear and the goods aboard; and (wire 1.101,
 //! M10b slice DW) every engine on rails, an engine or wagon on a run drawn where the run has it
-//! along its line, the run in its words. It reads the world and changes nothing.
+//! along its line, the run in its words; and (wire 1.124) whether an engine drives it. It reads the world and changes nothing.
 
 use civ_agents::person::Step;
 use civ_core::PermanentId;
@@ -42,13 +42,7 @@ impl Mode {
 
     /// The mode a vehicle of this store shows as: a rail vehicle with an engine is an engine.
     fn of(self, sim: &Sim, v: &Boat) -> Mode {
-        let engine = sim
-            .rules
-            .catalog
-            .vehicles
-            .get(usize::from(v.vehicle))
-            .is_some_and(|d| d.engine.is_some());
-        if self == Mode::Wagon && engine {
+        if self == Mode::Wagon && powered(sim, v) {
             Mode::Engine
         } else {
             self
@@ -199,6 +193,28 @@ fn out_with(sim: &Sim, v: &Boat, mode: Mode) -> Option<PermanentId> {
             })
         }
     }
+}
+
+/// Whether an engine drives vehicle `v`: a road engine, a locomotive (wire 1.124).
+fn powered(sim: &Sim, v: &Boat) -> bool {
+    sim.rules
+        .catalog
+        .vehicles
+        .get(usize::from(v.vehicle))
+        .is_some_and(|d| d.engine.is_some())
+}
+
+/// Whether cart or wagon `v` is out with someone, keeps a road line's timetable or is on a run
+/// along a line of track.
+pub(crate) fn out_or_running(sim: &Sim, v: &Boat) -> bool {
+    on_run(sim, v.id).is_some()
+        || sim
+            .land
+            .runs
+            .roads
+            .iter()
+            .any(|r| r.cart == v.id && r.runs_a_day > 0)
+        || out_with(sim, v, Mode::Cart).is_some()
 }
 
 /// The goods aboard vehicle `id`, kg: what its consignments in transit hold.
@@ -389,6 +405,7 @@ pub fn vehicles_response(sim: &Sim) -> Vec<u8> {
                     load_kg: load as f32,
                     words: Some(text),
                     run: run.map_or(0, |(r, _)| run_code(r)),
+                    powered: powered(sim, v),
                 },
             ));
         }

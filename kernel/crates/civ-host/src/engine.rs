@@ -605,6 +605,17 @@ impl Engine {
                 None => no_world(),
                 Some(w) => Reply::Response(frames::knowledge::knowledge_response(&w.sim)),
             },
+            Request::GetFacts { subject, id } => match &self.world {
+                None => no_world(),
+                Some(w) => match frames::facts::facts_response(&w.sim, subject, id) {
+                    Ok(payload) => Reply::Response(payload),
+                    Err(e) => Reply::Error(wire::ErrorCode::NotFound, e.to_string()),
+                },
+            },
+            Request::GetProgress => match &self.world {
+                None => no_world(),
+                Some(w) => Reply::Response(frames::progress::progress_response(&w.sim)),
+            },
             Request::GetStanding => match &self.world {
                 None => no_world(),
                 Some(w) => Reply::Response(frames::standing::standing_response(&w.sim)),

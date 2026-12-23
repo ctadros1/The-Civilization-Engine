@@ -1120,3 +1120,504 @@ fn a_holder_across_with_a_load_takes_it_home_through_the_boat() {
     assert!(walks_home(&sc.sim, first, sc.a), "home's side");
     assert_eq!(sc.sim.people().person(first).expect("them").across, None);
 }
+
+/// Asking across the water (the ferry brief §7.7.2, scene T4): the scene's first member stranded
+/// by the water, hungry and with nothing in hand, and the only home their field across reaches:
+/// a household of the second camp, which their household knows, its home put a walk of minutes
+/// from them. It holds dried meat (eaten as it is), which nobody here makes, besides what it had.
+struct Door {
+    sc: Scene,
+    giver: PermanentId,
+    meat: usize,
+}
+
+fn good(sim: &Sim, id: &str) -> usize {
+    sim.rules().catalog.good_index(id).expect("a good")
+}
+
+fn household_mut(sim: &mut Sim, id: PermanentId) -> &mut civ_agents::Household {
+    sim.people_mut_for_tests()
+        .households
+        .iter_mut()
+        .map(|(_, x)| x)
+        .find(|x| x.id == id)
+        .expect("the household")
+}
+
+fn stock(sim: &Sim, id: PermanentId, good: usize) -> f64 {
+    let x = sim.people().household(id).expect("the household");
+    x.stores.get(good).copied().unwrap_or(0.0)
+}
+
+fn flow(sim: &Sim, id: PermanentId, flow: civ_agents::person::Flow, good: usize) -> f64 {
+    let x = sim.people().household(id).expect("the household");
+    x.flows.get(flow, good)
+}
+
+fn door() -> Door {
+    let mut sc = scene();
+    working_across(&mut sc, 240);
+    set_draft(&mut sc.sim, 50.0);
+    let at = sc.sim.people().person(sc.first).expect("them").pos;
+    let stand = cell_of(&sc.sim, at);
+    let hearth = hearth_of(&sc.sim, sc.a);
+    // The nearest place a walk of one to ten minutes from them.
+    let (_, home) = far_cells(&sc.sim, sc.far, hearth, 400.0, 3)
+        .into_iter()
+        .filter_map(|c| Some((walk_route(&sc.sim, stand, c)?, c)))
+        .filter(|(s, _)| (60.0..600.0).contains(s))
+        .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+        .expect("a place for a home across");
+    let home = sc.sim.land().rivers.centre(home);
+    let giver = sc
+        .sim
+        .people()
+        .households
+        .iter()
+        .filter(|(_, x)| x.settlement == Some(sc.b) && !x.members.is_empty())
+        .map(|(_, x)| x.id)
+        .min()
+        .expect("a household of the second camp");
+    // Every other home of the second camp stands on the first camp's side, out of reach.
+    let others: Vec<PermanentId> = sc
+        .sim
+        .people()
+        .households
+        .iter()
+        .filter(|(_, x)| x.settlement == Some(sc.b) && x.id != giver)
+        .map(|(_, x)| x.id)
+        .collect();
+    for id in others {
+        household_mut(&mut sc.sim, id).home = hearth;
+    }
+    let meat = good(&sc.sim, "core:good/dried_meat");
+    household_mut(&mut sc.sim, giver).home = home;
+    stocked(&mut sc.sim, giver, &[("core:good/dried_meat", 4_000.0)]);
+    let household = sc.household;
+    assert!(
+        sc.sim.people().known_places.knows(household, sc.b),
+        "the camps know each other"
+    );
+    assert_eq!(stock(&sc.sim, household, meat), 0.0);
+    carrying_plants(&mut sc.sim, sc.first, 0.0, -3_000.0);
+    Door { sc, giver, meat }
+}
+
+/// Household `id` holds `goods`, brought into its books, and no other food or seed.
+fn stocked(sim: &mut Sim, id: PermanentId, goods: &[(&str, f64)]) {
+    use civ_agents::person::Flow;
+    let food: Vec<usize> = (0..sim.rules().catalog.goods.len())
+        .filter(|&g| sim.rules().catalog.goods[g].purpose == civ_agents::params::GoodUse::Food)
+        .collect();
+    let goods: Vec<(usize, f64)> = goods.iter().map(|&(g, kg)| (good(sim, g), kg)).collect();
+    let n = sim.rules().catalog.goods.len();
+    let x = household_mut(sim, id);
+    x.stores.resize(n, 0.0);
+    for g in food {
+        let had = std::mem::replace(&mut x.stores[g], 0.0);
+        x.flows.add(Flow::Departed, g, had);
+    }
+    for (g, kg) in goods {
+        x.stores[g] = kg;
+        x.flows.add(Flow::Brought, g, kg);
+    }
+}
+
+/// Whom `who` is asking, if they are asking.
+fn asking(sim: &Sim, who: PermanentId) -> Option<PermanentId> {
+    let p = sim.people().person(who).expect("alive");
+    let asks = sim.rules().catalog.activities[usize::from(p.act.def)].behavior
+        == civ_agents::Behavior::Ask;
+    match p.act.target {
+        civ_agents::Target::Household(h) if asks => Some(h),
+        _ => None,
+    }
+}
+
+/// Has `who` decide, again and again where they stand, until they ask; whether they did in forty
+/// decisions.
+fn asks(sim: &mut Sim, who: PermanentId) -> bool {
+    (0..40).any(|_| {
+        sim.with_ctx_for_tests(|pop, ctx| pop.decide_now_for_tests(ctx, who));
+        asking(sim, who).is_some()
+    })
+}
+
+/// Lives on, a minute at a time, until `who`'s ask is over.
+fn until_answered(sim: &mut Sim, who: PermanentId) {
+    for _ in 0..120 {
+        if asking(sim, who).is_none() {
+            return;
+        }
+        sim.advance_minutes(1).expect("advances");
+    }
+    panic!("an ask never answered");
+}
+
+/// Scene T4 (the ferry brief §7.7.2, §7.11): stranded, hungry and with nothing in hand, they ask
+/// a household their household knows whose home is in their field across, and eat at its door.
+/// The meal is what they were short of and the hours it keeps them full; the giver's books say
+/// given and their household's received and eaten, as much, with none of it in its stores; every
+/// good is accounted for; the tie is written both ways; no walk home is planned; and their
+/// settlement, set to household resolution meanwhile, is held Detailed.
+#[test]
+fn a_stranded_person_asks_a_known_household_across_and_eats_at_its_door() {
+    use civ_agents::person::Flow;
+    let Door {
+        mut sc,
+        giver,
+        meat,
+    } = door();
+    let (first, household, a) = (sc.first, sc.household, sc.a);
+    assert!(asks(&mut sc.sim, first), "they ask");
+    let p = sc.sim.people().person(first).expect("them");
+    assert!(p.across.is_some(), "stranded");
+    assert_eq!(asking(&sc.sim, first), Some(giver));
+    let door = sc.sim.people().household(giver).expect("it").home;
+    assert!(
+        matches!(p.act.steps[..], [Step::Walk { to }, Step::Work { .. }] if to == door),
+        "to the door and no walk home: {:?}",
+        p.act.steps
+    );
+    sc.sim.set_household_resolved([a]);
+    let before = (sc.sim.people().goods_held(), sc.sim.people().flows());
+    let given = flow(&sc.sim, giver, Flow::Given, meat);
+    let gifts = sc
+        .sim
+        .people()
+        .transfers
+        .get(civ_agents::ledger::Channel::Gift, meat);
+    until_answered(&mut sc.sim, first);
+    let p = sc.sim.people().person(first).expect("them");
+    assert_eq!(p.pos, door, "eaten where they stand");
+    assert_eq!(p.carrying.kg, 0.0, "nothing in hand");
+    let kg = flow(&sc.sim, giver, Flow::Given, meat) - given;
+    let kcal = kg * sc.sim.rules().catalog.goods[meat].kcal_per_kg;
+    assert!(
+        (3_000.0..6_000.0).contains(&kcal),
+        "a meal, the deficit made up: {kcal} kcal"
+    );
+    assert!(p.energy_kcal >= 0.0, "fed: {}", p.energy_kcal);
+    assert!(p.satiety_until > sc.sim.now(), "and full");
+    assert!((flow(&sc.sim, household, Flow::Received, meat) - kg).abs() < 1e-9);
+    assert!((flow(&sc.sim, household, Flow::Eaten, meat) - kg).abs() < 1e-9);
+    assert_eq!(stock(&sc.sim, household, meat), 0.0, "none at home");
+    let gifts = sc
+        .sim
+        .people()
+        .transfers
+        .get(civ_agents::ledger::Channel::Gift, meat)
+        - gifts;
+    assert!((gifts - kg).abs() < 1e-9, "one gift: {gifts} kg");
+    let gaps = civ_agents::population::unaccounted(
+        sc.sim.rules().catalog.goods.len(),
+        (&before.0, &before.1),
+        (&sc.sim.people().goods_held(), &sc.sim.people().flows()),
+    );
+    assert!(gaps.is_empty(), "unaccounted for: {gaps:?}");
+    let day = sc.sim.now().day_index();
+    let ties = &sc.sim.people().ties;
+    let params = &sc.sim.rules().people.ties;
+    let host = sc
+        .sim
+        .people()
+        .household(giver)
+        .expect("it")
+        .members
+        .iter()
+        .copied()
+        .find(|&m| ties.known(first, m, day, params) > 0.0)
+        .expect("they know who fed them");
+    assert!(ties.known(host, first, day, params) > 0.0, "and are known");
+    // Past the midnight the switch would take effect at.
+    while sc.sim.now().day_index() == day {
+        sc.sim.advance_minutes(10).expect("advances");
+        assert_eq!(stock(&sc.sim, household, meat), 0.0, "none reaches home");
+    }
+    sc.sim.advance_minutes(1).expect("advances");
+    assert!(
+        sc.sim
+            .people()
+            .person(first)
+            .expect("them")
+            .across
+            .is_some()
+    );
+    assert!(
+        sc.sim.people().held_detailed().contains(&a),
+        "held Detailed with a member across"
+    );
+}
+
+/// Lives twenty hours from now, a minute at a time, `who` hungry throughout: how often they set
+/// out to ask.
+fn asks_in_twenty_hours(sim: &mut Sim, who: PermanentId) -> usize {
+    let (mut times, mut last) = (0, None);
+    for minute in 0..20 * 60 {
+        if minute % 60 == 0 {
+            let now = sim.now();
+            let p = sim
+                .people_mut_for_tests()
+                .people
+                .iter_mut()
+                .map(|(_, p)| p)
+                .find(|p| p.id == who)
+                .expect("alive");
+            p.energy_kcal = -3_000.0;
+            p.satiety_until = now.plus_minutes(-60);
+        }
+        sim.advance_minutes(1).expect("advances");
+        let p = sim.people().person(who).expect("alive");
+        if asking(sim, who).is_some() && last != Some(p.act.started) {
+            last = Some(p.act.started);
+            times += 1;
+        }
+    }
+    times
+}
+
+/// A refusal (the ferry brief §7.7.2; ADR-0015 §3): a household one of whose people believes the
+/// asker took from it gives them nothing, counted as any ask refused so; and though they stay
+/// hungry they do not ask it again that day, nor every few minutes.
+#[test]
+fn a_household_that_believes_the_stranded_asker_took_from_it_refuses_and_is_not_asked_again_that_day()
+ {
+    use civ_agents::crime::{Belief, Incident, Outcome, Source};
+    use civ_agents::person::Flow;
+    let Door {
+        mut sc,
+        giver,
+        meat,
+    } = door();
+    let (first, household, now) = (sc.first, sc.household, sc.sim.now());
+    let x = sc.sim.people().household(giver).expect("it");
+    let (place, theirs) = (x.home, x.members[0]);
+    let order = &mut sc.sim.people_mut_for_tests().order;
+    let id = order.incidents.last().map_or(1, |i| i.id + 1);
+    order.incidents.push(Incident {
+        id,
+        at: now,
+        actor: first,
+        actor_household: household,
+        target: giver,
+        place,
+        outcome: Outcome::Taken,
+        goods: Vec::new(),
+        kcal: 0.0,
+        seen_by: vec![theirs],
+        noticed: true,
+        food_days: f32::NAN,
+        richer: f32::NAN,
+        across: None,
+    });
+    order.learn(Belief {
+        holder: theirs,
+        incident: id,
+        taker: Some(first),
+        source: Source::Saw,
+        from: None,
+        origin: Some(theirs),
+        day: now.day_index(),
+    });
+    let refusals = sc.sim.people().order.refusals;
+    assert!(asks(&mut sc.sim, first), "they ask: they were told nothing");
+    until_answered(&mut sc.sim, first);
+    assert_eq!(sc.sim.people().order.refusals, refusals + 1, "refused");
+    assert_eq!(flow(&sc.sim, giver, Flow::Given, meat), 0.0);
+    assert!(sc.sim.people().person(first).expect("them").energy_kcal < -2_900.0);
+    assert_eq!(asks_in_twenty_hours(&mut sc.sim, first), 0, "not again");
+    assert_eq!(sc.sim.people().order.refusals, refusals + 1);
+}
+
+/// The giver's reserve and seed (the ferry brief §7.7.2): a household with no more food than it
+/// keeps for itself, and seed besides, gives nothing; one with a little more, less than the meal
+/// asked, gives that little; and neither gives seed.
+#[test]
+fn a_household_asked_across_keeps_its_own_reserve_and_its_seed() {
+    use civ_agents::person::Flow;
+    let spare = |sim: &mut Sim, giver| {
+        sim.with_ctx_for_tests(|pop, ctx| pop.spare_food_for_tests(ctx, giver))
+    };
+    for over_kg in [0.0, 0.5] {
+        let Door {
+            mut sc,
+            giver,
+            meat,
+        } = door();
+        let first = sc.first;
+        let seed = good(&sc.sim, "core:good/seed_grain");
+        let kcal = sc.sim.rules().catalog.goods[meat].kcal_per_kg;
+        assert!(over_kg * kcal < 3_000.0, "less than the meal asked");
+        // The most it can hold and have no more than `over_kg` to spare, found by halving.
+        let (mut low, mut high) = (0.0, 4_000.0);
+        for _ in 0..40 {
+            let mid = 0.5 * (low + high);
+            stocked(
+                &mut sc.sim,
+                giver,
+                &[
+                    ("core:good/dried_meat", mid),
+                    ("core:good/seed_grain", 500.0),
+                ],
+            );
+            if spare(&mut sc.sim, giver) > over_kg * kcal {
+                high = mid;
+            } else {
+                low = mid;
+            }
+        }
+        stocked(
+            &mut sc.sim,
+            giver,
+            &[
+                ("core:good/dried_meat", low),
+                ("core:good/seed_grain", 500.0),
+            ],
+        );
+        assert!(low > 1.0, "it keeps {low} kg for itself");
+        assert!((spare(&mut sc.sim, giver) - over_kg * kcal).abs() < 1.0);
+        // Its own people have eaten, so none of what is over goes to them meanwhile.
+        let full = sc.sim.now().plus_minutes(8 * 60);
+        for (_, p) in sc.sim.people_mut_for_tests().people.iter_mut() {
+            if p.household == giver {
+                p.energy_kcal = 0.0;
+                p.satiety_until = full;
+            }
+        }
+        assert!(
+            asks(&mut sc.sim, first),
+            "what it can spare is its own to know"
+        );
+        until_answered(&mut sc.sim, first);
+        let given = flow(&sc.sim, giver, Flow::Given, meat);
+        assert!(given <= over_kg + 1e-3, "gave {given} kg of {over_kg}");
+        assert!(given >= 0.5 * over_kg, "gave {given} kg of {over_kg}");
+        assert_eq!(flow(&sc.sim, giver, Flow::Given, seed), 0.0, "no seed");
+        assert!(stock(&sc.sim, giver, seed) > 499.0, "the seed kept");
+    }
+}
+
+/// Whom a stranded person may ask (the ferry brief §7.7.2, question 6): not a household theirs
+/// does not know, however near its door; the same one once its settlement is known, or once it is
+/// close kin's though its settlement is not.
+#[test]
+fn a_stranded_person_does_not_ask_a_household_theirs_does_not_know() {
+    let Door { mut sc, giver, .. } = door();
+    let (first, household, b) = (sc.first, sc.household, sc.b);
+    let day = sc.sim.now().day_index();
+    let forget = |sim: &mut Sim| {
+        let pop = sim.people_mut_for_tests();
+        pop.known_places.known.remove(&household);
+    };
+    forget(&mut sc.sim);
+    assert!(!asks(&mut sc.sim, first), "a stranger's door");
+    sc.sim.people_mut_for_tests().known_places.learn(
+        household,
+        b,
+        day,
+        civ_agents::places::PlaceHow::Told,
+        None,
+    );
+    assert!(asks(&mut sc.sim, first), "a settlement they were told of");
+    // Kin, and the settlement unknown again; the ask above is over and out of mind.
+    forget(&mut sc.sim);
+    let theirs = sc.sim.people().household(giver).expect("it").members[0];
+    let pop = sc.sim.people_mut_for_tests();
+    pop.people
+        .iter_mut()
+        .map(|(_, p)| p)
+        .find(|p| p.id == first)
+        .expect("alive")
+        .receipts
+        .clear();
+    assert!(!asks(&mut sc.sim, first), "a stranger's door again");
+    let pop = sc.sim.people_mut_for_tests();
+    pop.records.get_mut(&theirs).expect("a record").mother = Some(first);
+    pop.forget_kin();
+    assert!(asks(&mut sc.sim, first), "kin's door");
+}
+
+/// Save and load in the middle of an ask across the water (the ferry brief §7.8): saved on the
+/// walk to the door, and again as they ask there, with every derived part forgotten, the world
+/// loaded lives the answer and the hours after it alike.
+#[test]
+fn an_ask_across_saved_half_way_and_loaded_is_answered_alike() {
+    use civ_agents::person::Flow;
+    let Door {
+        mut sc,
+        giver,
+        meat,
+    } = door();
+    let first = sc.first;
+    assert!(asks(&mut sc.sim, first), "they ask");
+    let step = |sim: &Sim| sim.people().person(first).expect("them").act.step;
+    assert_eq!(step(&sc.sim), 0, "walking to the door");
+    sc.sim.people_mut_for_tests();
+    let mut walking = twin(&mut sc.sim);
+    walking.people_mut_for_tests();
+    while step(&sc.sim) == 0 {
+        sc.sim.advance_minutes(1).expect("advances");
+        walking.advance_minutes(1).expect("advances");
+    }
+    assert_eq!(asking(&sc.sim, first), Some(giver), "at the door");
+    same(&sc.sim, &walking);
+    sc.sim.people_mut_for_tests();
+    walking.people_mut_for_tests();
+    let mut at_door = twin(&mut sc.sim);
+    at_door.people_mut_for_tests();
+    for minute in 0..6 * 60 {
+        for sim in [&mut sc.sim, &mut walking, &mut at_door] {
+            sim.advance_minutes(1).expect("advances");
+        }
+        if minute % 30 == 29 {
+            same(&sc.sim, &walking);
+            same(&sc.sim, &at_door);
+        }
+    }
+    assert!(flow(&at_door, giver, Flow::Given, meat) > 0.0, "given");
+}
+
+/// Food carries what its maker shed to a guest who eats it at the giver's door (the ferry brief
+/// §7.7.2; ADR-0045): what a household made doses none of its own, but does someone of another,
+/// by the share of the stock they ate, as if it had been given them to take away.
+#[test]
+fn a_meal_at_a_door_across_doses_its_guest_from_food_the_giver_made() {
+    use civ_agents::contagion::Node;
+    use civ_agents::person::Flow;
+    let Door {
+        mut sc,
+        giver,
+        meat,
+    } = door();
+    let first = sc.first;
+    let made = Node::MadeFood {
+        holder: giver,
+        good: meat as u16,
+    };
+    let kg = stock(&sc.sim, giver, meat);
+    sc.sim
+        .people_mut_for_tests()
+        .contagion
+        .food_add(made, 0, 1.0, kg);
+    assert!(asks(&mut sc.sim, first), "they ask");
+    until_answered(&mut sc.sim, first);
+    let given = flow(&sc.sim, giver, Flow::Given, meat);
+    assert!(given > 0.0, "fed");
+    let doses: Vec<_> = sc
+        .sim
+        .people()
+        .contagion
+        .eaten
+        .iter()
+        .filter(|e| e.0 == first)
+        .collect();
+    assert_eq!(doses.len(), 1, "one dose: {doses:?}");
+    let &(_, disease, dose, source) = doses[0];
+    assert_eq!((disease, source), (0, made));
+    // The share eaten of the load, less what died and what the giver's people ate since.
+    let share = given / kg;
+    assert!(
+        dose <= share * 1.001 && dose >= share * 0.9,
+        "{dose} of {share}"
+    );
+}

@@ -395,9 +395,9 @@ fn a_save_from_before_starts_loads_as_a_world_without_one() {
     // Schema 225, and 226 (the fixed-wage candidate's agreements), the last before a world kept
     // its start, 227 (the start, before founding cultures), 228 (the cultures, before a share
     // sown at the window's close was kept), 229 (the share sown, before the crowding
-    // calculation's two slots of an impression) and 230 (the two slots, before ferry stage 2's
-    // holds) of this world made without one: each loads, with no start, and is saved again at the
-    // current schema.
+    // calculation's two slots of an impression), 230 (the two slots, before ferry stage 2's
+    // holds) and 231 (the holds, before a sewer's leaked mass) of this world made without one:
+    // each loads, with no start, and is saved again at the current schema.
     for version in [
         persist::SCHEMA_V225,
         persist::SCHEMA_V226,
@@ -405,6 +405,7 @@ fn a_save_from_before_starts_loads_as_a_world_without_one() {
         persist::SCHEMA_V228,
         persist::SCHEMA_V229,
         persist::SCHEMA_V230,
+        persist::SCHEMA_V231,
     ] {
         info.schema_version = version;
         let old = tempfile::tempdir().expect("tempdir");
@@ -429,11 +430,12 @@ fn a_save_from_before_starts_loads_as_a_world_without_one() {
             .clone();
         assert_eq!(header.schema_version, SAVE_SCHEMA_VERSION);
     }
-    // Nothing past this build's schema is guessed at: 232 and 233 are refused. (230, the number
+    // Nothing past this build's schema is guessed at: 233 and 234 are refused. (230, the number
     // this start held before it was taken as 227, is now the crowding calculation's, and loads
-    // above; 231 is ferry stage 2's holds, the schema this build writes.)
-    assert_eq!(SAVE_SCHEMA_VERSION, 231);
-    for version in SAVE_SCHEMA_VERSION + 1..=233 {
+    // above; 231 is ferry stage 2's holds, and loads above; 232 is a sewer's leaked mass, the
+    // schema this build writes.)
+    assert_eq!(SAVE_SCHEMA_VERSION, 232);
+    for version in SAVE_SCHEMA_VERSION + 1..=234 {
         info.schema_version = version;
         let dir = tempfile::tempdir().expect("tempdir");
         let path = commons_persist::publish_file(

@@ -1904,9 +1904,26 @@ pub fn sewer_words(
         words.push_str(&format!(
             "; {} a day to the river",
             tonnes(
-                (sewer.entered_kg - sewer.deposited_kg - sewer.settled_kg - sewer.farm_kg).max(0.0)
+                (sewer.entered_kg
+                    - sewer.deposited_kg
+                    - sewer.leaked_kg
+                    - sewer.settled_kg
+                    - sewer.farm_kg)
+                    .max(0.0)
             )
         ));
+        // What its worn walls let out on the way down (research 12-11 §1): a few per cent of the
+        // flow, so less than a kilogram is said so rather than rounded to none.
+        if sewer.leaked_kg > 0.0 {
+            let leaked = if sewer.leaked_kg < 0.5 {
+                "less than 1 kg".to_owned()
+            } else {
+                tonnes(sewer.leaked_kg)
+            };
+            words.push_str(&format!(
+                ", {leaked} let out into the ground through its worn walls"
+            ));
+        }
         if sewer.settled_kg > 0.0 {
             words.push_str(&format!(", {} settled as sludge", tonnes(sewer.settled_kg)));
         }

@@ -413,6 +413,7 @@ impl Population {
             day: -1,
             entered_kg: 0.0,
             deposited_kg: 0.0,
+            leaked_kg: 0.0,
             settled_kg: 0.0,
             farm: None,
             farm_kg: 0.0,
@@ -913,9 +914,12 @@ impl Population {
     /// capacity (`Overloaded`), or of room the deposit took (`Blocked`). A home whose drain enters
     /// at or above the break gives nothing either (`Broken`); those below it still flow. Each
     /// unserved connection counts the day, by cause. Of what goes in, the content's share stays as
-    /// deposit (mass only); of the rest, a settling tank's share becomes sludge in its keeper's
-    /// store; of what leaves the tank, its farm field takes up to its area's limit into its soil
-    /// as dung; the rest goes to the river. Nothing happens where no polity lays a sewer.
+    /// deposit (mass only); of the rest, its worn walls let out into the ground on the way down the
+    /// share they let out of the doses from each drain ([`Population::sewer_leaks`]; research 12-11
+    /// §1: a share of the flow), mass only, which nothing takes up; of what is left, a settling
+    /// tank's share becomes sludge in its keeper's store; of what leaves the tank, its farm field
+    /// takes up to its area's limit into its soil as dung; the rest goes to the river. Nothing
+    /// happens where no polity lays a sewer.
     pub(super) fn sewers_day(&mut self, ctx: &mut Ctx, day: i64) {
         if self.polities.iter().all(|p| p.sewers.is_empty()) {
             return;
@@ -959,6 +963,8 @@ impl Population {
                     .collect();
                 let year = day.div_euclid(DAYS_PER_YEAR);
                 let mut entered = 0.0f64;
+                // Of what went in, what would pass the worn walls on its way down from each drain.
+                let mut passed = 0.0f64;
                 let mut turned: Option<SewerCause> = None;
                 for (ci, (h, at)) in connections.into_iter().enumerate() {
                     let gained = match self.household_mut(h) {
@@ -991,6 +997,7 @@ impl Population {
                         x.midden.kg -= kg;
                         entered += kg;
                         self.changed(h);
+                        passed += self.sewer_leaks(ctx, &def, (pi, si), h, kg).0;
                     }
                     let c = &mut self.polities[pi].sewers[si].connections[ci];
                     // A new year counts afresh; a day counts once for each cause it ends in.
@@ -1015,7 +1022,12 @@ impl Population {
                 // A share stays as deposit, mass only (ADR-0044 §5).
                 let deposited = entered * f64::from(def.deposit_share).clamp(0.0, 1.0);
                 self.polities[pi].sewers[si].deposit_kg += deposited;
-                let flow = entered - deposited;
+                // Of the rest, the worn walls let out what they let out of each drain's doses
+                // (research 12-11 §1: a share of the flow), into the ground, mass only.
+                let leaked = ((entered - passed)
+                    * (1.0 - f64::from(def.deposit_share).clamp(0.0, 1.0)))
+                .max(0.0);
+                let flow = entered - deposited - leaked;
                 let settled = flow * self.settles(&def, pi, si).unwrap_or(0.0);
                 if settled > 0.0
                     && let Some(sludge) = def.sludge
@@ -1038,7 +1050,7 @@ impl Population {
                 let farm = farm.map(|fi| ctx.land.fields[fi].id);
                 let s = &mut self.polities[pi].sewers[si];
                 (s.day, s.entered_kg, s.settled_kg) = (day, entered, settled);
-                s.deposited_kg = deposited;
+                (s.deposited_kg, s.leaked_kg) = (deposited, leaked);
                 (s.farm, s.farm_kg) = (farm, farm_kg);
             }
         }
@@ -1075,7 +1087,7 @@ impl Population {
             };
             let (id, reach, farm, farm_share) = {
                 let s = &self.polities[pi].sewers[si];
-                let rest = s.entered_kg - s.deposited_kg - s.settled_kg;
+                let rest = s.entered_kg - s.deposited_kg - s.leaked_kg - s.settled_kg;
                 let share = if rest > 0.0 {
                     (s.farm_kg / rest).clamp(0.0, 1.0)
                 } else {
@@ -1145,9 +1157,10 @@ impl Population {
         }
     }
 
-    /// What of `amount` doses entering sewer `si` of polity `pi` at household `h`'s drain reaches
-    /// its outfall, and what leaks out on the way, by route cell (research 12-11 §4): at each cell
-    /// from where the drain enters down to the outfall, what is left loses the share
+    /// What of `amount` (doses, or kilograms) entering sewer `si` of polity `pi` at household `h`'s
+    /// drain reaches its outfall, and what leaks out on the way, by route cell (research 12-11
+    /// §4): at each cell from where the drain enters down to the outfall, what is left loses the
+    /// share
     /// `leak_per_km` × the cell's wall loss × its metres ÷ 1,000 into the ground there, unless the
     /// water table stands above its invert there today. A new sewer, or a template with no
     /// `leak_per_km`, leaks nothing.

@@ -67,8 +67,9 @@ pub const SAVE_ENGINE_TAG: [u8; 8] = *b"TCE\0\0\0\0\0";
 /// slots, seen and told, each with what its hosts could spare and the homes it counted
 /// (`docs/briefs/destination-crowding-calculation.md`). 231: ferry stage 2: a household's boat is
 /// held by the member whose plan uses it, ferry counters, a crossing's step and a person's stay
-/// across the water (the ferry brief §7.5).
-pub const SAVE_SCHEMA_VERSION: u32 = 231;
+/// across the water (the ferry brief §7.5). 232: a sewer's day keeps the kilograms its worn walls
+/// let out (research 12-11 §1).
+pub const SAVE_SCHEMA_VERSION: u32 = 232;
 /// File extension of save generations.
 pub const SAVE_EXTENSION: &str = "tcesave";
 

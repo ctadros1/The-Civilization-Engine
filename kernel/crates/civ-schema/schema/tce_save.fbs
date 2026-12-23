@@ -1860,6 +1860,9 @@ table SewerSave {
   reline: bool (id: 21);
   relined_m: float (id: 22);
   unserved: [SewerUnservedSave] (id: 23);
+  // Schema 232 (research 12-11 §1): the kilograms of its last day its worn walls let out into the
+  // ground on the way down; absent, none (no save before 232 let any out).
+  leaked_kg: double (id: 24);
 }
 
 // The days of a calendar year a sewer's connection went unserved, by cause (schema 220, appended:

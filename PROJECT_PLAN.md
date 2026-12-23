@@ -12692,8 +12692,8 @@ and M6a gives rivers a daily flow.
       smoke seeds pass; content validate, fmt and clippy clean. No existing assertion moved.
       **Not yet:** the water table standing above the pipe (a leak would take groundwater in, 12-11
       §2; the kernel keeps no pipe depth; done 2026-11-18, the next entry), storms raising leakage
-      above the clogged rate, fissured ground carrying loads farther, a leak's mass, and a lived
-      world where a worn sewer's leak reaches a well.
+      above the clogged rate, fissured ground carrying loads farther, a leak's mass (done
+      2026-12-23, below), and a lived world where a worn sewer's leak reaches a well.
     - *Backlog E, the leakage's first omission (2026-11-18): a sewer below the water table leaks
       nothing there* (research 12-11 §2). **Chosen** of the open household-level and physical
       items (the others weighed are listed in §9's entry): the best grounded, since the measurements say outright
@@ -12718,7 +12718,40 @@ and M6a gives rivers a daily flow.
       pass; content validate, fmt and clippy clean. No existing assertion moved (the first
       leakage test's cells lie above the water table). **Not yet:** storms raising leakage (12-11
       §2 has it only from a search summary: up to 56 times the sealed rate in simulated storms,
-      not load-bearing), fissured ground, a leak's mass, and infiltration's water.
+      not load-bearing), fissured ground, a leak's mass (done 2026-12-23, the next entry), and
+      infiltration's water.
+    - *Backlog E, the leakage's mass (2026-12-23): what worn walls let out is taken from what a
+      sewer carries* (the two entries above, "Not yet": "a leak's mass"; research 12-11 §1).
+      **Chosen** as a small physical item with its anchor in hand, outside the areas in flight that
+      day: 12-11 measures exfiltration as a share of a sewer's *flow* (1 to 10 %), but only the
+      loads leaked, so the kilograms booked to the tank, the farm and the river summed to all that
+      left the drains less the deposit, and the leak had no mass (ADR-0038: mass closes).
+      **Built** (physical only; no law, forecast, review or content term changed): each served
+      drain's kilograms, once the deposit's share has stayed, lose on the way down the share its
+      doses lose (`Population::sewer_leaks`, cell by cell, at `leak_per_km` × wall loss × metres,
+      above the water table), into the ground, mass only, taken up by nothing; the tank settles its
+      share of what is left, the farm takes what leaves the tank up to its area's limit, and the
+      river the rest. `Sewer.leaked_kg` keeps the day's figure beside `deposited_kg`, and the
+      farm's share of the doses is its share of the kilograms leaving the tank (`sewer_loads`).
+      The settlement's services words say "... a day to the river, N kg let out into the ground
+      through its worn walls" ("less than 1 kg" below half a kilogram), and the river's figure no
+      longer counts it. **Saves 231 → 232** (built as 233 with 232 refused as claimed elsewhere;
+      taken as 232 in `claude/batch-1223b`, as nothing claims it, §9 "Batch 1223b"):
+      `SewerSave.leaked_kg` (id 24); a save of 231 or earlier let none out and loads so, through
+      the same people-and-land decoder. No content API, wire or web change. **Tested:** sewers
+      (26, one new: as new, nothing is let out and nothing told; worn to half, the day's leaked
+      kilograms are each served drain's, less the deposit's share, times what its doses lose,
+      exactly; the tank settles its share after, the farm takes its limit, and deposit, leak,
+      sludge, farm and river sum to what went in; a drain's doses go to tank, farm and river as
+      the kilograms leaving the tank do; the words tell the leak and the river without it; it
+      saves and loads exactly; below the water table all along, none is let out), roundtrip
+      (every schema since 171 loads, 233 and 234 refused), start, culture and old saves at 231
+      and 232, and civ-agents', civ-schema's and civ-sim's lib tests. The two bench
+      digests (village of 500 for 90 days; ten groups of 60 for 40 days) equal the base's in
+      every section but `meta`: neither world lays a sewer. **Not yet:** storms raising leakage,
+      fissured ground and infiltration's water (as before), what leaks feeding the ground's
+      nitrogen (the invert lies 2.8 m down, below the roots), and a lived world where a worn
+      sewer leaks.
     - *Backlog E, ADR-0021 §4's deferral, a first slice (2026-11-18): someone shedding sheds where
       they work* (ADR-0021 §4: "An infected person's shedding goes to their household's midden
       when at or near home, and to the ground where they work otherwise"; M6a slice AZ step two's
@@ -19234,3 +19267,4 @@ One line each. Don't re-litigate without a reason written next to the entry.
   | **All** | **103** | **61** | **37** | **4** | **1** |
 
   42 not caught before; 37 of those caught now by 2 unit tests and 19 scenes added; 4 equivalent and 1 left (the fault, fixed) for the reasons above. **Reason:** the calculation was taken on 2026-12-18 with scenes that read its room and spare in few configurations; a broken slot, account or load would have passed every test.
+- **A sewer's leak taken from its mass (2026-12-23; §7, "Backlog E, the leakage's mass"; the leakage entries' "Not yet": "a leak's mass"; research 12-11 §1):** Decided by Claude under standing owner authority (2026-12-23). Built on `claude/sewer-leak-mass` from `dd95cba3`. **Decisions, each with its reason:** (1) *A drain's kilograms lose the share its doses lose, by the same cell-by-cell rule and water-table check* (`sewer_leaks` called for both). **Reason:** 12-11's measured exfiltration is a share of the flow, so the leak is first of all mass; one rule keeps loads and mass leaving in step, and no coefficient is new. (2) *The deposit's share stays first, of what went in, and the leak is taken from the rest.* **Reason:** ADR-0044 §5 takes the deposit of what enters and holds no loads, so the deposit, its room and blockage, and every existing scene of them are unchanged. (3) *What leaks is taken up by nothing: no store, no field's soil, no new contagion node.* **Reason:** the invert lies 2.8 m down (12-11 §2's estimate), below any roots, and 12-11 §3 finds what leaks attenuated within the ground below the pipe; its loads already seep toward wells and rivers as before. (4) *The farm's share of the doses is its share of the kilograms leaving the tank*, which now excludes the leak. **Reason:** that is what `sewer_loads` meant by the rest (ADR-0044 §4); without it the farm's doses would be read off a denominator that still held the leak. (5) *Save schema 233, with 232 refused as claimed elsewhere* (taken as 232 at integration, no work claiming it: §9 "Batch 1223b"): `SewerSave.leaked_kg` (id 24), read by the same people-and-land decoder as 231, a save of 231 or earlier loading with none let out. **Reason:** a field the day's books now depend on is a change of the section's meaning (ADR-0002), and another batch in flight may take 232; an absent figure is the true one for every older save, which let none out. (6) *The observer says "less than 1 kg" for a leak under half a kilogram.* **Reason:** a village sewer's leak is a few per cent of tens of kilograms a day, and "0 kg let out" would say none leaked. **Can it alter a lived world?** Only one with a worn sewer: the sludge its tank keeps and the dung its farm takes fall by the leak, a few per cent at most. **Checks** (`simcheck`, `CARGO_INCREMENTAL=0`, `-j 2`): fmt; clippy `-D warnings` (workspace, all targets); `tools/gen-schema.sh --check`; the scene modules `sewers::`, `roundtrip::`, `start::`, `culture::` and `old_saves::`, one at a time; civ-agents' (365), civ-schema's (3) and civ-sim's (36) lib tests. The new scene does not build on the base (no `leaked_kg`), and fails with the farm's share of the doses read off the old rest (127.10 doses against 127.61). Digests (release `bench_village`, `--people 500 --days 90` and `--seed 1 --people 60 --groups 10 --size 2048 --known --max --days 40`): every section equal to the base's but `meta`. No NUDGE: nothing was tuned.

@@ -640,6 +640,29 @@ impl Population {
         (way, costs)
     }
 
+    /// How many of each good household `household` wants as a tool, by good, as its keep reckons
+    /// them ([`make::tool_wants_for`] and its caps): for tests.
+    #[doc(hidden)]
+    pub fn tools_wanted_for_tests(&self, ctx: &Ctx, household: PermanentId) -> Vec<f64> {
+        let Some(hh) = self.household(household) else {
+            return Vec::new();
+        };
+        let stores = stores_now(hh, ctx.now, ctx.params, &ctx.catalog.goods);
+        let ages: Vec<f64> = hh
+            .members
+            .iter()
+            .filter_map(|m| self.person(*m))
+            .map(|p| p.age_years(ctx.now))
+            .collect();
+        let knows = |t: usize| self.household_knows(&hh.members, t);
+        let grown = ctx.params.family.independent_age;
+        let mut wants = make::tool_wants_for(ctx.catalog, &ages, grown, &knows);
+        self.cap_power_wants(ctx, hh, &knows, &mut wants);
+        let costs = || self.own_costs_of(ctx, hh);
+        self.cap_unpaid_wants(ctx, hh, &stores, &knows, &costs, &mut wants);
+        wants
+    }
+
     /// What a household's goods cost it, hours of its own work per unit, at its best member's
     /// skills and from what it knows of the land.
     pub(crate) fn own_costs_of(&self, ctx: &Ctx, hh: &Household) -> Vec<Option<f64>> {

@@ -1,0 +1,380 @@
+//! The best way a household can work (slice B03; `docs/briefs/breadth-first.md` §5): of two ways
+//! of making a thing the one that costs it least of its own hours, a tool wanted only when it
+//! pays, and what a store is made of made as a tool's materials are.
+
+use std::path::Path;
+use std::sync::OnceLock;
+
+use civ_agents::market::Market;
+use civ_agents::params::GoodUse;
+use civ_content::ContentRegistry;
+use civ_core::PermanentId;
+use civ_sim::{NewWorld, Sim};
+
+const DAY: i64 = 24 * 60;
+
+fn content() -> &'static ContentRegistry {
+    static CONTENT: OnceLock<ContentRegistry> = OnceLock::new();
+    CONTENT.get_or_init(|| {
+        let root = civ_content::find_content_root(Path::new(env!("CARGO_MANIFEST_DIR")))
+            .expect("content/ is above the crate");
+        civ_content::load(&root)
+            .registry
+            .expect("the core content loads")
+    })
+}
+
+fn world() -> Sim {
+    Sim::create_for_tests(
+        &NewWorld {
+            name: "Ways".to_owned(),
+            seed: 3,
+            preset_id: "core:worldgen/river_valley".to_owned(),
+            size_cells: 512,
+            band_size: 30,
+            neighbours: Vec::new(),
+            neighbours_known: false,
+            start_id: String::new(),
+            cultures: Vec::new(),
+            regime_id: String::new(),
+        },
+        content(),
+        [5; 16],
+    )
+    .expect("generates")
+}
+
+fn good(id: &str) -> usize {
+    let id = format!("core:good/{id}");
+    content().catalog.good_index(&id).expect("a good")
+}
+
+fn recipe(id: &str) -> usize {
+    let id = format!("core:recipe/{id}");
+    let recipes = &content().catalog.recipes;
+    recipes.iter().position(|r| r.id == id).expect("a recipe")
+}
+
+fn activity(id: &str) -> u16 {
+    let id = format!("core:activity/{id}");
+    let all = &content().catalog.activities;
+    all.iter().position(|a| a.id == id).expect("an activity") as u16
+}
+
+/// The largest household and its grown members.
+fn a_household(sim: &Sim) -> (PermanentId, Vec<PermanentId>) {
+    let now = sim.now();
+    let hh = sim
+        .people()
+        .households
+        .iter()
+        .map(|(_, x)| x)
+        .max_by_key(|x| (x.members.len(), std::cmp::Reverse(x.id)))
+        .expect("a household");
+    let grown = hh
+        .members
+        .iter()
+        .copied()
+        .filter(|&m| {
+            sim.people()
+                .person(m)
+                .is_some_and(|p| p.age_years(now) >= 18.0)
+        })
+        .collect();
+    (hh.id, grown)
+}
+
+/// Sets what household `h` holds of each good named.
+fn set(sim: &mut Sim, h: PermanentId, kg: &[(&str, f64)]) {
+    let now = sim.now();
+    let params = sim.rules().people.clone();
+    let goods = &content().catalog.goods;
+    for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+        if x.id == h {
+            x.stores = civ_agents::population::stores_now(x, now, &params, goods);
+            x.stores.resize(goods.len(), 0.0);
+            x.stores_at = now;
+            for &(id, v) in kg {
+                x.stores[good(id)] = v;
+            }
+        }
+    }
+}
+
+fn teach(sim: &mut Sim, who: &[PermanentId], techniques: &[&str]) {
+    for &p in who {
+        for t in techniques {
+            sim.introduce_technique(p, &format!("core:technique/{t}"), false)
+                .expect("introduced");
+        }
+    }
+}
+
+/// Clay showing near the hearth, which the settlement knows, so what is made of it has a figure.
+fn known_clay(sim: &mut Sim, finder: PermanentId) {
+    let (settlement, hearth) = {
+        let s = sim.land().settlements.first().expect("a settlement");
+        (s.id, s.hearth_m)
+    };
+    let deposit = [(60.0, 0.0), (-60.0, 0.0), (0.0, 60.0), (0.0, -60.0)]
+        .iter()
+        .find_map(|&(dx, dy)| {
+            sim.place_deposit((hearth.0 + dx, hearth.1 + dy), "core:good/clay", 12.0, true)
+                .ok()
+        })
+        .expect("dry land by the hearth");
+    let at = sim.now();
+    sim.people_mut_for_tests()
+        .deposits_known
+        .push(civ_agents::population::DepositKnown {
+            settlement,
+            deposit,
+            finder,
+            at,
+        });
+}
+
+/// Two days of household `h` with nothing to eat but `flour` kilograms of flour, set again each
+/// hour, wood to bake with and a whole oven: the bakings begun at the hearth while nobody was at
+/// the oven, and those begun in the oven.
+fn bakings(sim: &mut Sim, h: PermanentId, flour: f64) -> (usize, usize) {
+    let (hearth, oven) = (activity("bake_bread"), activity("bake_bread_oven"));
+    let mut held: Vec<(&str, f64)> = content()
+        .catalog
+        .goods
+        .iter()
+        .filter(|d| d.purpose == GoodUse::Food)
+        .filter_map(|d| Some((d.id.strip_prefix("core:good/")?, 0.0)))
+        .collect();
+    held.extend([("flour", flour), ("firewood", 800.0), ("oven", 1.0)]);
+    let mut before: Vec<(PermanentId, u16)> = Vec::new();
+    let mut begun = (0, 0);
+    for minute in (0..2 * DAY).step_by(5) {
+        if minute % 60 == 0 {
+            set(sim, h, &held);
+        }
+        sim.advance_minutes(5).expect("advances");
+        let now: Vec<(PermanentId, u16)> = sim
+            .people()
+            .people
+            .iter()
+            .filter(|(_, p)| p.household == h && (p.act.def == hearth || p.act.def == oven))
+            .map(|(_, p)| (p.id, p.act.def))
+            .collect();
+        let busy = now.iter().chain(&before).any(|x| x.1 == oven);
+        for x in now.iter().filter(|x| !before.contains(x)) {
+            if x.1 == oven {
+                begun.1 += 1;
+            } else if !busy {
+                begun.0 += 1;
+            }
+        }
+        before = now;
+    }
+    begun
+}
+
+#[test]
+fn bread_is_baked_by_the_batch_in_the_oven_and_by_the_loaf_at_the_hearth() {
+    // Flour for days: the oven's firing, spread over the batch, costs less than the hearth's
+    // wood and hours a loaf, and nobody bakes at the hearth while the oven is free.
+    let mut sim = world();
+    let (h, grown) = a_household(&sim);
+    known_clay(&mut sim, grown[0]);
+    let (hearth, oven) = bakings(&mut sim, h, 40.0);
+    assert!(
+        hearth == 0 && oven > 0,
+        "the batch: {hearth} at the hearth, {oven} in the oven"
+    );
+    // Two kilograms: the firing alone is more than the hearth's wood and longer work.
+    let mut sim = world();
+    known_clay(&mut sim, grown[0]);
+    let (hearth, oven) = bakings(&mut sim, h, 2.0);
+    assert!(
+        hearth > 0 && oven == 0,
+        "the loaf: {hearth} at the hearth, {oven} in the oven"
+    );
+}
+
+#[test]
+fn a_tool_it_can_do_without_is_wanted_only_when_it_saves_more_than_it_costs() {
+    // How many ovens a household wants that knows how to build one in `hours`.
+    let wanted = |hours: f64, held: f64, hearth: bool| {
+        let mut sim = world();
+        let (h, grown) = a_household(&sim);
+        known_clay(&mut sim, grown[0]);
+        sim.rules_mut_for_tests()
+            .expect("rules of its own")
+            .catalog
+            .recipes[recipe("build_oven")]
+        .unit_h = hours;
+        set(&mut sim, h, &[("oven", held)]);
+        if !hearth {
+            let baking = content()
+                .catalog
+                .technique_index("core:technique/hearth_baking")
+                .expect("baking") as u16;
+            for (_, p) in sim.people_mut_for_tests().people.iter_mut() {
+                p.knows.retain(|k| k.technique != baking);
+            }
+        }
+        sim.with_ctx_for_tests(|pop, ctx| pop.tools_wanted_for_tests(ctx, h))[good("oven")]
+    };
+    // As authored it saves its cost many times over in its life.
+    assert_eq!(wanted(25.0, 0.0, true), 1.0);
+    // At a hundred times the hours it never would: the household bakes at its hearth.
+    assert_eq!(wanted(2_500.0, 0.0, true), 0.0);
+    // It is wanted at any cost where nothing else at hand bakes, and one begun is finished.
+    assert_eq!(wanted(2_500.0, 0.0, false), 1.0);
+    assert_eq!(wanted(2_500.0, 0.4, true), 1.0);
+}
+
+#[test]
+fn bar_iron_is_forged_by_the_way_at_hand_not_the_first_in_the_catalogue() {
+    let mut sim = world();
+    let (h, grown) = a_household(&sim);
+    teach(
+        &mut sim,
+        &grown,
+        &[
+            "charcoal_burning",
+            "bloomery",
+            "forging",
+            "water_hammer",
+            "blast_furnace",
+        ],
+    );
+    set(
+        &mut sim,
+        h,
+        &[
+            ("iron_bloom", 20.0),
+            ("charcoal", 400.0),
+            ("water_wheel", 0.0),
+            ("tilt_hammer", 0.0),
+        ],
+    );
+    // Fining pig iron comes first in the catalogue and wants a wheel, a hammer and a crew: with
+    // none of them at home, bar is forged by hand.
+    assert!(recipe("fine_pig_iron") < recipe("forge_bar"));
+    let way = sim.with_ctx_for_tests(|pop, ctx| pop.material_way_for_tests(ctx, h, good("iron")));
+    assert_eq!(way.as_deref(), Some("core:recipe/forge_bar"));
+}
+
+#[test]
+fn a_workshop_hires_for_the_way_that_costs_its_owners_least() {
+    // The recipe a workshop with a quern and a rotary quern hires for to make flour, by the hours
+    // the rotary quern takes a kilogram.
+    let hires = |rotary_h: f64, rotary: f64| {
+        let mut sim = world();
+        sim.advance_minutes(DAY).expect("advances");
+        let (h, grown) = a_household(&sim);
+        teach(&mut sim, &grown, &["rotary_quern"]);
+        sim.rules_mut_for_tests()
+            .expect("rules of its own")
+            .catalog
+            .recipes[recipe("grind_grain_rotary")]
+        .unit_h = rotary_h;
+        set(
+            &mut sim,
+            h,
+            &[
+                ("grain", 5_000.0),
+                ("quern", 1.0),
+                ("rotary_quern", rotary),
+                ("flour", 0.0),
+            ],
+        );
+        let flour = good("flour");
+        let firm = sim
+            .with_ctx_for_tests(|pop, ctx| pop.found_firm_for_tests(ctx, h, grown[0], flour))
+            .expect("a workshop");
+        let day = sim.now().day_index();
+        let settlement = sim
+            .people()
+            .household(h)
+            .and_then(|x| x.settlement)
+            .expect("settled");
+        let n = content().catalog.goods.len();
+        let pop = sim.people_mut_for_tests();
+        if !pop.markets.iter().any(|m| m.settlement == settlement) {
+            pop.markets.push(Market::new(settlement, n, day));
+        }
+        let m = pop
+            .markets
+            .iter_mut()
+            .find(|m| m.settlement == settlement)
+            .expect("a market");
+        m.record_unmet(flour, 60.0, 600.0);
+        let wage = sim
+            .with_ctx_for_tests(|pop, ctx| pop.plan_wage_for_tests(ctx, firm, flour))
+            .expect("it hires");
+        content().catalog.activities[usize::from(wage.activity)]
+            .id
+            .clone()
+    };
+    let (saddle, turned) = (
+        "core:activity/grind_grain",
+        "core:activity/grind_grain_rotary",
+    );
+    assert_eq!(hires(0.25, 1.0), turned, "half the hours a kilogram");
+    assert_eq!(hires(5.0, 1.0), saddle, "dearer, it is left");
+    assert_eq!(hires(0.25, 0.0), saddle, "nor is it hired for without one");
+}
+
+#[test]
+fn a_store_of_something_made_is_finished_and_what_it_is_made_of_is_made_first() {
+    let mut sim = world();
+    // A store built of what is itself made: a pot's clay comes as moulded brick, which nobody
+    // brings home and only its making gives.
+    let brick = good("mud_brick");
+    let pot = good("pot");
+    sim.rules_mut_for_tests()
+        .expect("rules of its own")
+        .catalog
+        .recipes[recipe("make_pots")]
+    .inputs = vec![(brick, 2.0), (good("firewood"), 2.0)];
+    sim.advance_minutes(DAY).expect("advances");
+    let (h, grown) = a_household(&sim);
+    known_clay(&mut sim, grown[0]);
+    let mut moulded = false;
+    let mut stands = false;
+    for _ in 0..60 {
+        // Fed, warm and under a roof, its grain on the floor, with clay at home.
+        set(
+            &mut sim,
+            h,
+            &[
+                ("grain", 900.0),
+                ("firewood", 900.0),
+                ("clay", 200.0),
+                ("bread", 40.0),
+            ],
+        );
+        for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+            if x.id == h {
+                x.sheltered = true;
+                x.keeping.roofed_kg = 2_000.0;
+            }
+        }
+        sim.advance_minutes(DAY).expect("advances");
+        let x = sim.people().household(h).expect("household");
+        moulded |= x.flows.get(civ_agents::person::Flow::Made, brick) > 0.0;
+        if x.flows.get(civ_agents::person::Flow::Made, pot) > 0.0 {
+            stands = true;
+            break;
+        }
+    }
+    let x = sim.people().household(h).expect("household");
+    assert!(
+        moulded,
+        "its brick was moulded: {:.1} held",
+        x.stores[brick]
+    );
+    assert!(
+        stands,
+        "and its pot made: {:.1} brick held",
+        x.stores[brick]
+    );
+    assert!(x.flows.get(civ_agents::person::Flow::Used, brick) > 0.0);
+}

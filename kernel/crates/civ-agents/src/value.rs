@@ -274,8 +274,9 @@ pub struct WayAt {
 /// Hours of a household's work a unit of what recipe `r` makes costs it by that recipe: the hours
 /// of every hand at it, a session's own work among them; the wear of the tools it is worked with,
 /// at their cost; and what it takes, fuel by the unit and by the session included, at `price`
-/// (hours a unit of a good). Falling water costs nothing but the wear of the wheel it turns.
-/// `None` where the household can put no figure on something it takes or wears.
+/// (hours a unit of a good). Falling water costs nothing but the wear of the wheel it turns. A
+/// tool it can put no figure on, having come by it some other way than making it, is worn for
+/// nothing. `None` where it can put no figure on something the recipe takes.
 pub fn way_h(
     goods: &[crate::params::GoodDef],
     r: &RecipeDef,
@@ -299,7 +300,7 @@ pub fn way_h(
     for &t in &r.tools {
         let life = goods.get(t)?.tool.as_ref()?.life_h;
         if life > 0.0 {
-            hours += work / life * price(t)?;
+            hours += work / life * price(t).unwrap_or(0.0);
         }
     }
     Some(hours / (units * at.per).max(1e-9))
@@ -432,12 +433,19 @@ mod tests {
         assert!((h(5.0, 1.0) - (6.5 + 5.0 + 6.0 + 0.65) / 5.0).abs() < 1e-9);
         // Every hand's hours count, though the tool wears by the hour once.
         assert!((h(4.0, 3.0) - (12.0 + 4.0 + 3.0 + 0.4) / 4.0).abs() < 1e-9);
-        // Nothing can be said of a way that takes or wears what has no figure.
+        // A tool with no figure is worn for nothing; of a way that takes what has none, nothing
+        // can be said.
         let axe = RecipeDef {
             tools: vec![3],
             ..r.clone()
         };
-        assert_eq!(way_h(&c.goods, &axe, at(4.0, 1.0), &price), None);
+        let worn = way_h(&c.goods, &axe, at(4.0, 1.0), &price).expect("a figure");
+        assert!((worn - (4.0 + 4.0 + 3.0) / 4.0).abs() < 1e-9);
+        let takes = RecipeDef {
+            inputs: vec![(3, 0.1)],
+            ..r.clone()
+        };
+        assert_eq!(way_h(&c.goods, &takes, at(4.0, 1.0), &price), None);
     }
 
     #[test]

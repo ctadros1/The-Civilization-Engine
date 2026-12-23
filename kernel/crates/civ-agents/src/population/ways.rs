@@ -215,6 +215,9 @@ impl Ways<'_, '_> {
         let (catalog, p) = (self.ctx.catalog, hands.person);
         let goods = &catalog.goods;
         let r = &catalog.recipes[ri];
+        if r.technique.is_some_and(|t| !p.knows(t)) {
+            return 0.0;
+        }
         let Some(a) = catalog
             .activities
             .iter()
@@ -232,7 +235,6 @@ impl Ways<'_, '_> {
         if hands.age < a.min_age_years
             || hands.age > a.max_age_years
             || (a.daylight_only && hands.dark)
-            || r.technique.is_some_and(|t| !p.knows(t))
             || (hands.shop.is_none() && crew_of(goods, r) > 1)
             || (r.kwh_per_unit > 0.0 && power_kw_of(self.ctx, holder) <= 0.0)
             || self.hh.batches.iter().any(|b| b.recipe == ri)
@@ -327,6 +329,9 @@ impl Population {
                     return false;
                 }
                 let batch = full_batch(r);
+                if weigh.price(t, MATERIAL_DEPTH).is_none() {
+                    return false;
+                }
                 let Some(with) = weigh.hours(ri, out, batch) else {
                     return false;
                 };

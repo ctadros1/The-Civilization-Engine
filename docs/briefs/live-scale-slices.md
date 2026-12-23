@@ -234,6 +234,10 @@ Decided by Claude under standing owner authority (2026-12-23):
 
 ## Questions for the owner
 
+**Answered on 2026-12-23,** all as recommended, except the memory a million people may use, which was
+not asked and is needed only by L14. PROJECT_PLAN.md §9, "The owner's decisions on the live-scale
+design".
+
 - May places you are not looking at be lived by household from the start, in worlds of more than three settlements and about 10,000 people? It is off today, and its comparison with full detail (Gate C) does not pass. Recommended: yes, said on the Create page, with smaller worlds unchanged. Without it 50,000 cannot run steadily. L11 needs the answer.
 - May a large world begin with its people already there, as a labelled scenario? You approved starts with machines in place on that footing. Without it about 64,000 people is the most that can be founded, and 200,000 would take some 81 simulated years more. Recommended: yes, never the default, with every page saying so. L15 needs the answer.
 - Is it all right that people away from your view are shown living yesterday's day, with a line saying so? The place you watch is always live. Recommended: yes, because otherwise people jump when their turn comes. L06 needs the answer.

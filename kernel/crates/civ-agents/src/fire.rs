@@ -300,14 +300,23 @@ impl FireParams {
 /// lost `loss` of it, after `char_mm` more char on every face: what is left shrinks from both
 /// sides (as `GroupCondition::loss` counts it, a share of the dimension).
 pub fn charred_loss(loss: f32, size_mm: f64, char_mm: f64) -> f32 {
+    charred_loss_on(loss, size_mm, char_mm, 2)
+}
+
+/// As [`charred_loss`], with the char on `faces` faces across the smaller dimension (two for a
+/// member open all round, one for one open on a side only), so what is left shrinks from that
+/// many sides.
+pub fn charred_loss_on(loss: f32, size_mm: f64, char_mm: f64, faces: u8) -> f32 {
     if size_mm.is_nan() || size_mm <= 0.0 {
         return loss;
     }
-    (f64::from(loss) + 2.0 * char_mm.max(0.0) / size_mm).clamp(0.0, 1.0) as f32
+    (f64::from(loss) + f64::from(faces) * char_mm.max(0.0) / size_mm).clamp(0.0, 1.0) as f32
 }
 
-/// The group kinds of timber members that char while a building is fully involved (members of a
-/// material that softens instead do not: ADR-0037 §5).
+/// The group kinds of timber members that char on every face while a building is fully involved:
+/// every frame member, a trussed roof's trusses and purlins (frame version 3) as its rafters
+/// (11-08 §2.5). Members of a material that softens instead do not (ADR-0037 §5). Wall ties,
+/// laid in the wall, char only where it leaves them open ([`charred_faces`]).
 pub fn chars(kind: GroupKind) -> bool {
     matches!(
         kind,
@@ -317,7 +326,37 @@ pub fn chars(kind: GroupKind) -> bool {
             | GroupKind::FloorJoists
             | GroupKind::RaisedFloor
             | GroupKind::RoofFrame
+            | GroupKind::Trusses
+            | GroupKind::Purlins
     )
+}
+
+/// How many faces across its smaller dimension a fire chars on the members of group `g` of
+/// building `e`: two for the kinds that char all round ([`chars`]); one for the wall ties at the
+/// head of its top storey, laid in the wall's thickness with only their top face open to the
+/// roof's fire above them; none for the ties of a storey below, which the next storey's wall
+/// covers, and none for any other kind. Char comes off exposed faces only (11-08 §2.5; ADR-0022
+/// §5: "its exposed timber chars"; 12-03 §1.3: protected against exposed members), and the
+/// grammar lays each storey's ties within its wall, their top at its head (`civ_grammar` frame
+/// `ties`). A simplification: the ties across the ends, under the gables, are read with the long
+/// walls' as one group.
+pub fn charred_faces(g: &civ_grammar::Group, e: &civ_grammar::Expansion) -> u8 {
+    if chars(g.kind) {
+        return 2;
+    }
+    if g.kind != GroupKind::Ties {
+        return 0;
+    }
+    let storey = |id: u32| {
+        civ_grammar::Level::from_code((id >> 24) as u8).and_then(civ_grammar::Level::storey_index)
+    };
+    let top = e
+        .groups
+        .iter()
+        .filter(|h| h.kind == GroupKind::Ties)
+        .filter_map(|h| storey(h.id))
+        .max();
+    u8::from(storey(g.id).is_some() && storey(g.id) == top)
 }
 
 /// The share of a member's section, its smaller dimension `size_mm`, that the fires of building
@@ -334,12 +373,27 @@ pub fn charred_share(
     p: &FireParams,
     now: SimTime,
 ) -> f32 {
+    charred_share_on(fires, building, renewed, loss, size_mm, 2, p, now)
+}
+
+/// As [`charred_share`], for a member charred on `faces` faces ([`charred_loss_on`]).
+#[allow(clippy::too_many_arguments)]
+pub fn charred_share_on(
+    fires: &[Fire],
+    building: PermanentId,
+    renewed: SimTime,
+    loss: f32,
+    size_mm: f64,
+    faces: u8,
+    p: &FireParams,
+    now: SimTime,
+) -> f32 {
     let char_mm: f64 = fires
         .iter()
         .filter(|f| f.building == building && f.began >= renewed)
         .map(|f| p.char_mm(f.involved_minutes_at(p, now)))
         .sum();
-    charred_loss(0.0, size_mm, char_mm).min(loss.max(0.0))
+    charred_loss_on(0.0, size_mm, char_mm, faces).min(loss.max(0.0))
 }
 
 /// Each group of building `b` (program `def`, expanded as `e`) whose members its fires have
@@ -362,14 +416,15 @@ pub fn charred_groups(
         .iter()
         .filter_map(|c| {
             let g = e.groups.iter().find(|g| g.id == c.group)?;
-            if !chars(g.kind)
+            let faces = charred_faces(g, e);
+            if faces == 0
                 || crate::structure::group_timber(goods, def, g)
                     .is_some_and(|t| t.burnt_keeps.is_some())
             {
                 return None;
             }
             let size_mm = f64::from(g.section_cm[0].min(g.section_cm[1])) * 10.0;
-            let share = charred_share(fires, b.id, c.repaired, c.loss, size_mm, p, now);
+            let share = charred_share_on(fires, b.id, c.repaired, c.loss, size_mm, faces, p, now);
             (share > 0.0).then_some((c.group, share))
         })
         .collect()
@@ -1187,6 +1242,83 @@ pub(crate) mod tests {
         assert!(p.char_mm(10.0) / 10.0 > 0.6 && p.char_mm(10.0) / 10.0 < 1.0);
         // A thin member is lost.
         assert_eq!(charred_loss(0.2, 40.0, 25.0), 1.0);
+    }
+
+    #[test]
+    fn every_kind_of_frame_member_chars_a_trussed_roof_s_with_the_rest() {
+        // Timber of any member chars all round (11-08 §2.5): a trussed roof's trusses and purlins
+        // as its rafters, beams, joists and posts; a covering burns away, infill and masonry do
+        // not char, and wall ties, laid in the wall, char only where it leaves them open.
+        let charring: Vec<GroupKind> = GroupKind::ALL.into_iter().filter(|&k| chars(k)).collect();
+        assert_eq!(
+            charring,
+            [
+                GroupKind::Posts,
+                GroupKind::TieBeams,
+                GroupKind::LoftJoists,
+                GroupKind::FloorJoists,
+                GroupKind::RaisedFloor,
+                GroupKind::RoofFrame,
+                GroupKind::Trusses,
+                GroupKind::Purlins,
+            ]
+        );
+    }
+
+    #[test]
+    fn wall_ties_char_on_their_top_face_at_the_top_storey_s_head_and_not_below() {
+        // Three storeys of tied masonry: the ties at the top storey's head lie open to the roof's
+        // fire on their top face; those below lie under the next storey's wall (11-08 §2.5:
+        // char comes off exposed faces). A post chars all round; a mass wall not at all.
+        use civ_grammar::{Group, Level, Stage, group_id};
+        let group = |level: Level, kind: GroupKind| Group {
+            id: group_id(level, None, kind, 0),
+            kind,
+            stage: Stage::Walls,
+            material: Some(0),
+            count: 10,
+            section_cm: [15, 15],
+            length_cm: 250,
+            spacing_cm: 0,
+            area_m2: 0.0,
+        };
+        let levels = [Level::Ground, Level::Upper, Level::Third];
+        let mut groups: Vec<Group> = levels.iter().map(|&l| group(l, GroupKind::Ties)).collect();
+        groups.push(group(Level::Ground, GroupKind::Posts));
+        groups.push(group(Level::Third, GroupKind::MassWall));
+        let mut params = [0; civ_grammar::PARAMS];
+        params[civ_grammar::hut_params::EAVE_CM] = 180;
+        params[civ_grammar::hut_params::PITCH_CENTIDEG] = 4500;
+        let spec = civ_grammar::BuildingSpec {
+            program: "core:building/hut".into(),
+            version: civ_grammar::HUT_VERSION,
+            footprint: civ_grammar::Footprint::Round {
+                x: 10_000,
+                y: 10_000,
+                radius: 300,
+            },
+            storeys: 1,
+            params,
+            materials: vec!["t".into(), "t".into(), "h".into()],
+            style_seed: 0,
+        };
+        let rules = civ_grammar::ProgramRules::Hut(crate::build::tests::hut_rules());
+        let mut e = civ_grammar::expand(&spec, &rules).expect("a hut");
+        e.groups = groups;
+        let faces: Vec<u8> = e.groups.iter().map(|g| charred_faces(g, &e)).collect();
+        assert_eq!(faces, [0, 0, 1, 2, 0]);
+        // Two storeys: the second's ties are the top's.
+        e.groups
+            .retain(|g| g.id >> 24 != u32::from(Level::Third.code()));
+        let faces: Vec<u8> = e.groups.iter().map(|g| charred_faces(g, &e)).collect();
+        assert_eq!(faces, [0, 1, 2]);
+        // Charred on one face, a member loses half what it would all round, on what it had lost.
+        assert!((charred_loss_on(0.1, 150.0, 30.0, 1) - 0.3).abs() < 1e-6);
+        assert_eq!(
+            charred_loss_on(0.1, 150.0, 30.0, 2),
+            charred_loss(0.1, 150.0, 30.0)
+        );
+        assert_eq!(charred_loss_on(0.1, 150.0, 30.0, 0), 0.1);
     }
 
     #[test]

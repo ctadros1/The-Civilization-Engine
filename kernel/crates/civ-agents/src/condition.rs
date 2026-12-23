@@ -658,7 +658,9 @@ pub fn symptoms_charred(b: &Building, upkeep: &Upkeep, charred: &[(u32, f32)]) -
             (GroupKind::LoftJoists, GroupState::Failed) => "a loft fell",
             (GroupKind::Trusses, GroupState::Failed) => "a truss broke",
             (GroupKind::Purlins, GroupState::Failed) => "a purlin broke",
+            (GroupKind::Ties, GroupState::Failed) if burnt => "a wall tie burnt through",
             (GroupKind::Ties, GroupState::Failed) => "a wall tie rotted through",
+            (GroupKind::Ties, _) if burnt => "char in the wall ties",
             (GroupKind::Ties, _) => "rot in the wall ties",
             (_, GroupState::Failed) => "timber gave way",
             (_, _) if burnt => "char in the roofed timber",
@@ -1054,6 +1056,36 @@ mod tests {
             words.split("; ").count(),
             rot.split("; ").count(),
             "{words} against {rot}"
+        );
+    }
+
+    #[test]
+    fn wall_ties_whose_loss_is_more_char_than_rot_show_char() {
+        // A storey's wall ties worn: rot, read alone; char, read with fires that took more of
+        // them than rot did; and, failed, burnt through rather than rotted through.
+        let (mut b, _) = hut();
+        let u = upkeep();
+        let ties = civ_grammar::group_id(Level::Ground, None, GroupKind::Ties, 0);
+        let mut c = b.condition[0];
+        c.group = ties;
+        c.loss = 0.4;
+        c.state = GroupState::Symptom;
+        b.condition = vec![c];
+        assert_eq!(symptoms(&b, &u), "rot in the wall ties");
+        assert_eq!(
+            symptoms_charred(&b, &u, &[(ties, 0.2)]),
+            "char in the wall ties"
+        );
+        assert_eq!(
+            symptoms_charred(&b, &u, &[(ties, 0.19)]),
+            "rot in the wall ties"
+        );
+        b.condition[0].loss = 1.0;
+        b.condition[0].state = GroupState::Failed;
+        assert_eq!(symptoms(&b, &u), "a wall tie rotted through");
+        assert_eq!(
+            symptoms_charred(&b, &u, &[(ties, 0.6)]),
+            "a wall tie burnt through"
         );
     }
 

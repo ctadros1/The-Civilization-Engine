@@ -1530,13 +1530,12 @@ fn one_by_household() -> (Sim, PermanentId, usize) {
     (sim, s, pi)
 }
 
-/// Coming is a close call here: at the content's own pull everyone who heard comes in a village
-/// this small and fond of its sponsor, and nobody would be seen to weigh it (a test's setting).
-fn a_close_call(sim: &mut Sim) {
-    let people = &mut sim.rules_mut_for_tests().expect("rules of its own").people;
-    people.polity.attend_base = -0.3;
-    people.elections.poll_base = -0.5;
-}
+/// The custom's own pull to a gathering, and what one has at stake in a law it decides if their
+/// household has anything, in these scenes: with it they come, without it they do not. At the
+/// content's own pull everyone who heard comes in a village this small, and nobody would be seen
+/// to weigh it (a test's settings).
+const WEAK_CUSTOM: f64 = -2.0;
+const AT_STAKE: f32 = 4.0;
 
 fn polity_of(sim: &Sim, s: PermanentId) -> usize {
     sim.people()
@@ -1599,12 +1598,18 @@ fn heard_of(
 
 /// A common store put before the gathering of settlement `s` for tomorrow, and word of it told
 /// to every adult there but a few whole households: the law, its sponsor and those kept from it.
+/// One household in four of those told has nothing at stake in it.
 fn call_a_gathering(
     sim: &mut Sim,
     s: PermanentId,
 ) -> (PermanentId, PermanentId, BTreeSet<PermanentId>) {
-    a_close_call(sim);
-    let sponsor = grown_households(sim, s)[0].1[0];
+    sim.rules_mut_for_tests()
+        .expect("rules of its own")
+        .people
+        .polity
+        .attend_base = WEAK_CUSTOM;
+    let homes = grown_households(sim, s);
+    let sponsor = homes[0].1[0];
     let store = sim
         .rules()
         .catalog
@@ -1625,15 +1630,26 @@ fn call_a_gathering(
         .expect("put forward");
     let (now, params) = (sim.now(), sim.rules().people.clone());
     let away = out_of_hearing(sim, s, sponsor);
+    let pi = polity_of(sim, s);
     let pop = sim.people_mut_for_tests();
+    pop.polities[pi]
+        .gathering
+        .as_mut()
+        .expect("called for tomorrow")
+        .stakes = homes
+        .iter()
+        .enumerate()
+        .map(|(i, h)| (h.0, if i % 4 == 2 { 0.0 } else { AT_STAKE }))
+        .collect();
     pop.hear_of_gatherings_called(now, &params);
     pop.word.let_go_of_gone(|p| !away.contains(&p));
     (law, sponsor, away)
 }
 
 /// The gathering called of `pi`, whose day has just been lived: who came, having checked that a
-/// quorum of the body did and more than the sponsor, that someone who heard stayed at home, and
-/// that nobody came who had not heard or is no member.
+/// quorum of the body did and more than the sponsor, that nobody came who had not heard or is no
+/// member, and that those who heard weighed it: whoever has something at stake came, and some with
+/// nothing stayed at home.
 fn those_who_came(sim: &Sim, pi: usize, away: &BTreeSet<PermanentId>) -> Vec<PermanentId> {
     let polity = &sim.people().polities[pi];
     let g = polity.gathering.as_ref().expect("it sat tonight");
@@ -1661,7 +1677,19 @@ fn those_who_came(sim: &Sim, pi: usize, away: &BTreeSet<PermanentId>) -> Vec<Per
         g.present.iter().all(|p| heard.contains(p)),
         "someone came who had not heard or is no member"
     );
-    assert!(g.present.len() < heard.len(), "nobody stayed at home");
+    let staked = |p: &PermanentId| {
+        let home = sim.people().person(*p).expect("lives").household;
+        g.stake(home) > 0.0
+    };
+    let stayed: Vec<&PermanentId> = heard
+        .iter()
+        .filter(|p| g.present.binary_search(p).is_err())
+        .collect();
+    assert!(!stayed.is_empty(), "nobody stayed at home");
+    assert!(
+        !stayed.into_iter().any(staked),
+        "one with a stake stayed at home"
+    );
     g.present.clone()
 }
 
@@ -1713,40 +1741,58 @@ fn only_the_bodys_members_come_to_a_gathering_in_a_household_resolved_day() {
     assert!(came.iter().all(|p| elders.contains(p)));
 }
 
-/// Those who come to a gathering keep company there, as in a Detailed day: each who gave it their
-/// evening and sat at the hearth for nothing else met someone there.
+/// Those who come to a gathering keep company there, as in a Detailed day. Nobody sits at the
+/// hearth for its own sake here (a test's setting), so the gathering is all the company there is:
+/// each who came met someone there, and the hearth's company counts in how they feel after it.
+/// That nobody is in the evening's company twice, `keep_company` itself asserts.
 #[test]
 fn those_who_come_to_a_gathering_keep_company_in_a_household_resolved_day() {
     let (mut sim, s, pi) = one_by_household();
     let (_, _, away) = call_a_gathering(&mut sim, s);
-    sim.advance_to_midnight().expect("advances");
-    let came = those_who_came(&sim, pi, &away);
-    let socialize = sim
-        .rules()
+    for a in &mut sim
+        .rules_mut_for_tests()
+        .expect("rules of its own")
         .catalog
         .activities
-        .iter()
-        .position(|x| x.behavior == civ_agents::Behavior::Socialize)
-        .expect("content has it") as u16;
-    let only_there: Vec<PermanentId> = came
-        .iter()
-        .copied()
-        .filter(|&p| blocks_of(&sim, p).iter().all(|b| b.def != socialize))
-        .collect();
-    assert!(
-        !only_there.is_empty(),
-        "each also sat at the hearth another hour"
-    );
+    {
+        if a.behavior == civ_agents::Behavior::Socialize {
+            a.min_age_years = 1_000.0;
+        }
+    }
+    sim.advance_to_midnight().expect("advances");
+    let came = those_who_came(&sim, pi, &away);
     let today = sim.now().day_index();
-    let met = only_there
-        .iter()
-        .filter(|&&p| sim.people().ties.of(p).iter().any(|t| t.day == today))
-        .count();
+    let pop = sim.people();
+    let homes = grown_households(&sim, s);
+    let met = |p: PermanentId| pop.ties.of(p).iter().any(|t| t.day == today);
+    let home_only = sim.rules().people.social.household_quality as f32;
+    let (mut there, mut elsewhere) = (Vec::new(), Vec::new());
+    for p in homes.into_iter().flat_map(|h| h.1) {
+        let company = pop.person(p).expect("lives").company;
+        if came.binary_search(&p).is_ok() {
+            there.push((met(p), company));
+        } else {
+            elsewhere.push((met(p), company));
+        }
+    }
+    let met_of = |v: &[(bool, f32)]| v.iter().filter(|x| x.0).count();
+    let mean = |v: &[(bool, f32)]| v.iter().map(|x| x.1).sum::<f32>() / v.len() as f32;
     println!(
-        "{met} of the {} who came and sat there for nothing else met someone",
-        only_there.len()
+        "{} of the {} who came met someone, {} of the {} who did not; company {:.3} and {:.3}, a \
+         household's {home_only:.3}",
+        met_of(&there),
+        there.len(),
+        met_of(&elsewhere),
+        elsewhere.len(),
+        mean(&there),
+        mean(&elsewhere),
     );
-    assert_eq!(met, only_there.len(), "some came and met nobody");
+    assert_eq!(met_of(&there), came.len(), "some came and met nobody");
+    assert_eq!(met_of(&elsewhere), 0, "the hearth had other company");
+    assert!(
+        mean(&there) > mean(&elsewhere),
+        "an evening among the village counts for less than one at home"
+    );
 }
 
 /// The two clocks: the evening of a household-resolved day is weighed an hour after sunset
@@ -1810,14 +1856,15 @@ fn those_who_heard_of_a_poll_come_to_it_in_a_household_resolved_day() {
     use civ_agents::polity::{Body, CustomVersion, Membership, PassRule};
     use civ_agents::seats::{ElectionStage, SeatMethod, Seats};
     let (mut sim, s, pi) = one_by_household();
-    a_close_call(&mut sim);
-    // Standing costs nothing here, so about half stand: the field is contested (a test's setting).
+    // Standing costs nothing here, so about half stand: the field is contested; and the custom's
+    // own pull to a poll is weak, so not everyone comes (a test's settings).
     {
         let e = &mut sim
             .rules_mut_for_tests()
             .expect("rules of its own")
             .people
             .elections;
+        e.poll_base = -0.5;
         e.sit_cost = 0.0;
         e.w_standing = 0.0;
     }

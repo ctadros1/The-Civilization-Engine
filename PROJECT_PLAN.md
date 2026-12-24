@@ -13505,8 +13505,8 @@ lived-world change.
 - **Checks** (`simcheck` for tests): fmt; clippy `-D warnings` (workspace, all targets); lib tests of
   civ-land (161), civ-agents (373) and civ-sim (41), three new. **Lived worlds unchanged:**
   `bench_village --digest` against `c634699e`: village500 (90 days) 65 of 66 sections equal and ten60
-  (40 days) 113 of 114, each differing only in `meta`, which holds the time a world was made. The
-  bench ran on the slice's first commit; only notes, words and a test's form changed after it.
+  (40 days) 113 of 114, each differing only in `meta`, which holds the time a world was made. All
+  run on the final code, after the review's corrections.
   **Left to the homelab chain:** every scene module, civ-host's tests and the browser's (web and
   saves untouched). **For whoever merges this with a slice that adds a field:** the build stops until
   the field has its line.

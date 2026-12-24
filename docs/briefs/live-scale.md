@@ -231,6 +231,8 @@ L02.
 - **The full measurements, still to run**, alone on a quiet machine, each three times (its spread is the answer to
   *how sure*). Build once: `cargo build --release -p civ-host --example bench_live`; below, `live` is
   `target/release/examples/bench_live`. Times and memory are extrapolated from small runs on a loaded container.
+  It autosaves as the host does and keeps the last five in the temporary directory: 0.5 GB of disk at 20,000
+  people, by extrapolation 1.2 GB at 50,000. Set `TMPDIR` to a real disk, so that a save is synced as a host's is.
 
 | Command | Time | Memory at most |
 |---|---|---|

@@ -1,6 +1,6 @@
 # Live scale: the slices and the rules, in full
 
-Status: **design; built so far: L03's first part, a loaded world that goes on alike** (2026-12-23), **L04, who owns what** (2026-12-24)**, and L02's first part, not wired yet** (2026-12-24). The specs an agent builds from, for
+Status: **design; built so far: L03's first part, a loaded world that goes on alike** (2026-12-23), **L03a, a save checked before it takes its name, L04, who owns what, and L02's first part, not wired yet** (2026-12-24). The specs an agent builds from, for
 [live-scale.md](live-scale.md), which gives the measurements, the reasons and the order beside the
 breadth-first waves. Save and wire numbers are taken at landing.
 
@@ -66,7 +66,8 @@ The scheduler gains an advance with a stop check after each event; the endless-l
 - **When:** now. **Size:** M. **Waits for:** nothing.
 - **Saves and wire:** Save: one number at landing. Older saves are the one-chunk case and load as today.
 - **Exact or not:** Exact for running worlds. A loaded world changes only where it now goes on as if never saved. Section digests change once with the layout.
-- **Built (2026-12-23), schema 234:** the fault below was real and is mended (plan §9, "A loaded world goes on alike"). **Left:** chunks, size checks and pruning, which take their own number.
+- **Built (2026-12-23), schema 234:** the fault below was real and is mended (plan §9, "A loaded world goes on alike"). **Left:** the chunks, which take their own number.
+- **Built (2026-12-24), L03a, no save number:** an over-size chunk, or too many, is refused before any file is made, and the finished file is checked before it takes a save's name (plan §9, "A save is checked before it takes its name"). A failed save so leaves no file and pushes no good one out. **Saves are not in many chunks yet.** `persist::save` no longer checks a second time after the rename; a test there of a small limit can use `SaveDir::with_limits`.
 - **Files:** `commons/crates/commons-persist/src/writer.rs`, `commons/crates/commons-persist/src/format.rs`, `kernel/crates/civ-core/src/ids.rs`, `kernel/crates/civ-sim/src/persist.rs`, `kernel/crates/civ-sim/src/persist/agents.rs`, `kernel/crates/civ-schema/schema/tce_save.fbs`, `kernel/crates/civ-schema/src/lib.rs`, `kernel/crates/civ-host/src/engine.rs`
 
 First, built: saves write people and households in id order, but a running world reuses freed rows and lives households in row order, so after a removal and a new household a loaded world lived in another order. The `rows` section now keeps who stands in each row, the free rows and the order markets opened in, and loading puts them back; running worlds do not change. Then one shared helper writes sections as chunks of 1 to 16 MiB and reads one or more; any split is safe because `rows` says where everyone stands, whichever chunk holds them. Check sizes before publishing, delete a file that fails its check, and prune after failures too, never below the newest good save. Start with people, households, ties, receipts, opinion, places and history. Takes its turn with B18, which also changes saves.
@@ -132,6 +133,8 @@ During wave C. Split persist::save into a capture on the engine thread and one w
 **Proof.** Files byte-equal to the old way but for ids, times and the receipts named. Exit, a kill and a change during a write each lose nothing already saved. At 20,000 people the clock waits 0.5 s or less on an idle 4-core machine; the one-core pause is given as well.
 
 ## L08. The viewer gets what it looks at
+
+**Changed 2026-12-24** (`wave-d-prep.md`; its sceptic's verdict wins over the text below): people in view are asked for, not pushed. At each publish the engine walks everybody once and makes a small plain row each, sent with the snapshot inside the host; a new query, answered from those rows outside the engine, gives the people of a rectangle with the true count, the minute and the world. So panning works through a midnight and a second viewer costs the engine nothing. The snapshot's sample of 5,000 comes only after the web asks for its view. The proof at a million rows waits. **L08a now, in the web alone:** people drawn by a grid, cut to the view, in pooled sprites, and buildings not asked for whole twice a second. Then a pure reader in the kernel, then the query, after L01, B06 and L02. A landing is judged on one real world of 50,000 watched in a browser.
 
 - **When:** between breadth waves. **Size:** L. **Waits for:** L01, L02, B04, B06.
 - **Saves and wire:** Wire: next free minor, additive, after B06.

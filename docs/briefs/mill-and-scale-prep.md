@@ -931,6 +931,10 @@ Then stop. Put harvest, opinion by place, the six counts and the polity lists on
 
 ## L03. Saves in many chunks
 
+**Built 2026-12-24, L03a:** steps 1 and 2 below, in `commons-persist` alone. The kernel's half of step
+4, dropping its own check, is left, and so is every other step (plan §9, "A save is checked before it
+takes its name").
+
 ### State
 
 In parts. The container work (commons/crates/commons-persist) can start now: no running builder's

@@ -1,6 +1,6 @@
 # Brief: a live world of fifty thousand to a million people
 
-Status: **design; built so far: L03's first part** (2026-12-23)**, L04** (2026-12-24) **and L02's first part, not wired yet** (2026-12-24). It joins six studies and two designs. Code was
+Status: **design; built so far: L03's first part** (2026-12-23), **L03a, L04 and L02's first part, not wired yet** (2026-12-24). It joins six studies and two designs. Code was
 read at `d5317d1b` on `claude/owner-decisions-1223`. Three kinds of claim are kept apart:
 
 - **Measured:** a recorded run. The newest are the *live probe* of 2026-12-23: a scratch program
@@ -120,6 +120,7 @@ All extrapolated, in CPU seconds; people in Detailed places cost more. Why each 
   through all plots twice for each (`frames/buildings.rs`).
 - **The save.** All of it runs on the engine thread. Each section is one chunk; the limit is checked
   only **after** the file is published (`persist.rs`, `save`), and a failed autosave is not pruned.
+  Mended 2026-12-24 (L03a): both are now checked before a file has a save's name.
 - **The ground.** Hearths stand 3 km apart and one feeds about 150 to 270 people. The bench worlds of
   10,000 a town live on carried food and would starve after some 18 months. **They are engine tests, not
   worlds.** From 3,750 people, births alone reach 50,000 in about 185 years.
@@ -262,8 +263,8 @@ L02.
   bytes for nothing the section of its own does not give.
 - One shared helper writes a section as chunks of 1 to 16 MiB and reads one or more. Because `rows` says where
   everyone stands, any split is safe. The first split is runs of that order; by settlement can follow without another format.
-- Sizes are checked before publishing; a file that fails its check is deleted; pruning also follows a
-  failure, never below the newest good save.
+- Sizes are checked before publishing, and a file is checked before it takes a save's name (built 2026-12-24, L03a),
+  so a failed save leaves nothing to delete or prune. The chunks are not built.
 - People, households, ties, receipts, opinion, places and history first. Older saves are the one-chunk
   case.
 - **Proof.** The fault's test passes. One world saved as 1, 7 and many chunks loads to equal digests and lives on

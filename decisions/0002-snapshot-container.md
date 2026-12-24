@@ -56,6 +56,9 @@ The persistence research's main points:
    directory where the OS allows it. Existing generations are never overwritten. A "latest"
    pointer is only a convenience: recovery scans and validates generations. Autosaves rotate
    (keep the last N); manual saves and crash snapshots are never pruned automatically.
+   *Amended 2026-12-24:* the writer holds to the reader's limits and refuses what they do not allow
+   before making any file; and the synced temp file is read back and checked in full **before** the
+   rename, so a file that fails never has a generation's name (plan §9).
 
 4. **Section payloads (TCE-specific): FlatBuffers tables**, from `civ-schema/schema/tce_save.fbs`,
    with the same evolution rules as ADR-0001. Large rasters are split into tiles so that every

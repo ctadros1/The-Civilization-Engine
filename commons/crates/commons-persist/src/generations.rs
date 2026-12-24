@@ -8,8 +8,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::error::PersistError;
-use crate::format::SnapshotInfo;
-use crate::writer::{DEFAULT_ZSTD_LEVEL, Published, SectionData, publish_file};
+use crate::format::{Limits, SnapshotInfo};
+use crate::writer::{DEFAULT_ZSTD_LEVEL, Published, SectionData, publish_within};
 
 /// Why a generation was written. Only autosaves are pruned automatically.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -61,6 +61,8 @@ pub struct SaveDir {
     extension: String,
     /// The generation an empty directory's first file gets.
     first: u64,
+    /// What a published file may hold.
+    limits: Limits,
 }
 
 impl SaveDir {
@@ -72,6 +74,7 @@ impl SaveDir {
             dir,
             extension: extension.to_owned(),
             first: 1,
+            limits: Limits::default(),
         })
     }
 
@@ -80,6 +83,13 @@ impl SaveDir {
     /// already present still come first; nothing on disk changes.
     pub fn numbered_from(mut self, first: u64) -> Self {
         self.first = first.max(1);
+        self
+    }
+
+    /// Publishes within `limits` rather than [`Limits::default`]. Files are read back with the
+    /// same limits, so they should be no wider than those of whoever opens them later.
+    pub fn with_limits(mut self, limits: Limits) -> Self {
+        self.limits = limits;
         self
     }
 
@@ -133,7 +143,9 @@ impl SaveDir {
         Ok(after.max(self.first))
     }
 
-    /// Publishes a new generation. Sets `info.generation` to the number it receives.
+    /// Publishes a new generation. Sets `info.generation` to the number it receives. A file that
+    /// is refused, or fails its check, never becomes a generation, so [`SaveDir::prune`] never
+    /// counts one in place of a good file (see [`crate::publish_file`]).
     pub fn publish(
         &self,
         kind: SaveKind,
@@ -157,12 +169,13 @@ impl SaveDir {
         for _ in 0..8 {
             let generation = self.next_generation()?;
             info.generation = generation;
-            match publish_file(
+            match publish_within(
                 &self.dir,
                 &self.file_name(generation, kind),
                 info,
                 sections,
                 zstd_level,
+                &self.limits,
             ) {
                 Err(e @ PersistError::AlreadyExists { .. }) => last_error = Some(e),
                 other => return other,

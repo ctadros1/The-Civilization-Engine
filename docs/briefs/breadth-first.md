@@ -56,9 +56,13 @@ Paths are under `kernel/crates/civ-agents/src/` unless given.
    and moving has no term for pay (`population/moving.rs:201-254`). One hearth measured holds 180.6
    ha in that walk, on which 50 m fields pack 73 ha: food for some 240 people
    (`PROJECT_PLAN.md:18719`; the 240 is arithmetic, for that one place).
-9. **There is little iron in the ground.** Bog ore is 30 kg/ha of wetland and 3 of floodplain, never
-   renewed (`content/core/land/temperate_valley.toml:419-441`). By the bloomery a kilogram of bar
-   takes 10 kg of ore, by the blast furnace 2.7. A gas engine and its retort need some 12 t of ore.
+9. **The ground held too little ore; it was copper that was short.** *Corrected 2026-12-24 with
+   B18's figures.* Loose ore is never renewed: within a gathering walk of five default sites lay 0.7
+   to 2.6 t of bog iron and 0.1 to 1.3 t of copper ore. By the bloomery a kilogram of bar takes 10 kg
+   of ore, by the blast furnace 2.7; by that cheaper way a gas engine and its retort take 3.2 t of
+   iron ore, a locomotive 8.1 and a rolling mill 13.5. A dynamo takes 0.54 t of iron ore and 2.4 of
+   copper ore. B18 put bodies of iron ore within a digging walk of all five sites (1,700 t and more
+   each). Copper ore had bodies near two of the five; B28 adds a second kind.
 10. **Works are small**, hired hours capped at 21, with no gain for a cheaper way, one owning
     household (`firm.rs:265-272`), and no public service but the few laws that exist.
 11. **Household-resolved time drops the links between places**: Visit, Fetch, Carry, Mill and Move
@@ -218,6 +222,7 @@ walk that checks it), `claude/ferry-ask`, `claude/hday-retarget-1223`, `claude/b
 | A | **B03** The best way it can work | L | - | Cheaper ways win; what a store is made of gets made |
 | A | **B04** See it advance | M | - | A Progress page, places described, one row format for later facts |
 | A | **B18** Iron in the ground (built 2026-12-24) | S | - | An iron body, and new ores for worlds already saved |
+| A | **B28** Copper in the beds (built 2026-12-24) | S | B18 | A second kind of copper body: larger, poorer, often covered |
 | A | **B27** Homes made of what they are designed in | M | - | Brick and tile are wanted, so kilns are lit |
 | B | **B05** Wants, and goods that meet them | L | B02, B03 | Clothes, blankets, soap: made, sold, worn out |
 | B | **B06** Trying at any trouble; the pace | L | B02, B03 | Finds at a workable rate, shown and adjustable |
@@ -241,7 +246,7 @@ walk that checks it), `claude/ferry-ask`, `claude/hday-retarget-1223`, `claude/b
 | G | **B15** Electronics and beyond | L | B12, B13, B14, B23 | Computers, robots, nuclear, fusion, orbit |
 | H | **B26** Machines nobody wrote | L | B15, B16 | New machines joined from drive and motion |
 
-**The path to the motor age is B02, B03, B18, B27, B05, B06, B17, B08, B19, B07, B25.** The go or no-go
+**The path to the motor age is B02, B03, B18, B28, B27, B05, B06, B17, B08, B19, B07, B25.** The go or no-go
 is between B08 and B25: `m11_world` is run again, and at least one taught settlement must build a
 dynamo or an engine. If none does, its record says what was short, and B08 is mended before B25
 lands.
@@ -333,8 +338,11 @@ them, in whole or in part.
 
 - **"Iron ends the arc before the first dynamo": not the first.** Sedgehollow held 408 kg of iron
   and 3,997 kg of ore at year 8 of the last rerun (`PROJECT_PLAN.md:18778`), against 200 kg for a
-  dynamo. What it lacked was copper. The iron body (B18) is still needed for engines and works, and
-  the go or no-go must read copper as well as iron.
+  dynamo. What it lacked was copper. The iron body (B18, built) was still needed for engines and
+  works: 8.1 t of ore for a locomotive against 0.7 to 2.6 t loose about a site. B18's report bears out
+  the copper: three of five default sites had no body of its ore within a digging walk and 128 to
+  1,290 kg loose, against 2,400 for a dynamo. B28 answers it, and the go or no-go must read copper as
+  well as iron.
 - **"The flat pull is the cause": one cause of two.** That rerun gathered the iron under the flat
   pull, and an earlier one smelted 130 kg of copper under it. Finding copper is the other cause.
   Digging and prospecting already read a household's boat (`PROJECT_PLAN.md:19167`), so B08 weighs a

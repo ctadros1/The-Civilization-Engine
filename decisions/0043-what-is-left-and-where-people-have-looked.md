@@ -75,6 +75,11 @@ session there, as it was last left (§1), would bring a tenth of a load (`WORTH_
 nudge). *Reason:* that memory never fades, so a settlement that had worked out its bog ore would
 never have looked for a body of iron ore. It holds for copper ore too.
 
+**Amended 2026-12-24 (decided by Claude under standing owner authority; breadth-first slice B28;
+plan §9, "Copper in the beds"):** ground of the right kind is ground of a slope that any of the land
+profile's rules for the good lays bodies on, as copper ore has two, in veins and in beds. *Reason:*
+by the first rule alone nobody would have looked for a bed.
+
 ### 4. The boundary
 
 The ground looked over is saved with the deposits section (appended within the unreleased saves

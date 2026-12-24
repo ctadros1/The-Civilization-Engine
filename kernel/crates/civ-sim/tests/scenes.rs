@@ -15,6 +15,7 @@ mod coal;
 mod collector;
 mod contagion;
 mod cooking;
+mod copper;
 mod council;
 mod credit;
 mod crime;

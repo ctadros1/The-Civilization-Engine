@@ -2245,6 +2245,7 @@ fn the_cores_deposit_rules_are_only_ever_added_to_at_the_end() {
             ("core:good/copper_ore", false),
             ("core:good/coal", true),
             ("core:good/iron_ore", true),
+            ("core:good/copper_ore", true),
         ]
     );
     let dig = c

@@ -19,7 +19,7 @@ fn content() -> &'static ContentRegistry {
 }
 
 /// Two settlements founded apart.
-fn world() -> Sim {
+pub(crate) fn world() -> Sim {
     world_of([7; 16])
 }
 
@@ -55,7 +55,7 @@ fn good(sim: &Sim, id: &str) -> usize {
         .expect("a good")
 }
 
-fn teach(sim: &mut Sim, household: PermanentId, id: &str) {
+pub(crate) fn teach(sim: &mut Sim, household: PermanentId, id: &str) {
     let t = sim
         .rules()
         .catalog
@@ -78,7 +78,7 @@ fn teach(sim: &mut Sim, household: PermanentId, id: &str) {
     }
 }
 
-fn set(sim: &mut Sim, household: PermanentId, g: usize, kg: f64) {
+pub(crate) fn set(sim: &mut Sim, household: PermanentId, g: usize, kg: f64) {
     for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
         if x.id == household {
             x.stores[g] = kg;
@@ -100,7 +100,7 @@ fn straight(width: u32, a: u32, b: u32) -> Vec<u32> {
 }
 
 /// A household of each settlement and their settlements and home cells.
-fn pair(sim: &Sim) -> [(PermanentId, PermanentId, u32); 2] {
+pub(crate) fn pair(sim: &Sim) -> [(PermanentId, PermanentId, u32); 2] {
     let map = sim.map().clone();
     let first = |s: PermanentId| {
         sim.people()
@@ -1484,7 +1484,9 @@ fn an_older_world_that_worked_out_its_bog_ore_looks_for_a_body_and_smelts_its_or
         people.ground_looked.mark(sa, block, today as i32);
     }
     people.rebuild_indexes();
-    let mut sim = crate::deposits::as_saved_before(&mut sim, persist::SCHEMA_V232, &|g| g == ore);
+    let mut sim = crate::deposits::as_saved_before(&mut sim, (persist::SCHEMA_V232, 0), &|d| {
+        usize::from(d.body.good) == ore
+    });
     assert!(
         sim.people()
             .household(a)

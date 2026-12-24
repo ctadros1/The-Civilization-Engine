@@ -740,11 +740,15 @@ fn the_observer_takes_a_dug_clay_body_out_of_the_ground_and_its_pit_yields_no_mo
 }
 
 /// `sim` as an older build of schema `version` saved it, without the bodies `lacks` names and with
-/// no count of the deposit rules laid, loaded by this build.
-pub(crate) fn as_saved_before(sim: &mut Sim, version: u32, lacks: &dyn Fn(usize) -> bool) -> Sim {
+/// `laid` the deposit rules it had counted (none before saves 233), loaded by this build.
+pub(crate) fn as_saved_before(
+    sim: &mut Sim,
+    (version, laid): (u32, u32),
+    lacks: &dyn Fn(&civ_land::deposits::Deposit) -> bool,
+) -> Sim {
     let land = sim.land_mut_for_tests();
-    land.deposits.retain(|d| !lacks(usize::from(d.body.good)));
-    land.deposit_rules = 0;
+    land.deposits.retain(|d| !lacks(d));
+    land.deposit_rules = laid;
     let dir = tempfile::tempdir().expect("tempdir");
     let saves = SaveDir::create(dir.path().join("saves"), civ_schema::SAVE_EXTENSION).expect("dir");
     let saved = persist::save(sim, &saves, SaveKind::Manual, "older").expect("saves");
@@ -769,9 +773,10 @@ pub(crate) fn as_saved_before(sim: &mut Sim, version: u32, lacks: &dyn Fn(usize)
 /// their own; a world saved before gains the same bodies once, on loading, told in its record, its
 /// other bodies as they were with their ids and what was taken from them, and ground its people had
 /// looked over is worth looking over again; saved and loaded again it gains nothing. One saved
-/// before coal lay in the ground gains that too.
+/// before coal lay in the ground gains that too, and one saved by B18's build, which had counted
+/// six rules laid, gains the copper beds of the seventh alone (B28), as every older one gains them.
 #[test]
-fn a_world_saved_before_iron_ore_lay_in_bodies_gains_them_once() {
+fn a_world_saved_before_a_deposit_rule_was_added_gains_its_bodies_once() {
     let goods = &content().catalog.goods;
     let index = |id: &str| goods.iter().position(|g| g.id == id).expect(id);
     let (iron, coal) = (index("core:good/iron_ore"), index("core:good/coal"));
@@ -782,13 +787,18 @@ fn a_world_saved_before_iron_ore_lay_in_bodies_gains_them_once() {
             .filter(|d| usize::from(d.body.good) == g)
             .count()
     };
-    // The first seed with both in its ground.
-    let seed = (1..=12)
+    // The bodies of a rule with ids of its own: coal's, iron ore's and the copper beds'.
+    let of_rule = |d: &civ_land::deposits::Deposit, rule| civ_land::deposits::keyed_by(d.id, rule);
+    let (seams, ores, beds) = (4, 5, 6);
+    // The first seed with all three in its ground.
+    let seed = (1..=24)
         .find(|&s| {
             let w = world(s);
-            of(&w, iron) > 0 && of(&w, coal) > 0
+            of(&w, iron) > 0
+                && of(&w, coal) > 0
+                && w.land().deposits.iter().any(|d| of_rule(d, beds))
         })
-        .expect("a seed with iron ore and coal");
+        .expect("a seed with iron ore, coal and copper beds");
     let mut new = world(seed);
     let rules = new.land().deposit_rules;
     assert_eq!(rules as usize, content().land.params.deposits.len());
@@ -807,9 +817,10 @@ fn a_world_saved_before_iron_ore_lay_in_bodies_gains_them_once() {
     assert!(!loaded.is_dirty());
 
     for (version, lacks) in [
-        (persist::SCHEMA_V232, vec![iron]),
-        (persist::SCHEMA_V219, vec![iron]),
-        (persist::SCHEMA_V174, vec![coal, iron]),
+        ((civ_schema::SAVE_SCHEMA_VERSION, 6), vec![beds]),
+        ((persist::SCHEMA_V232, 0), vec![ores, beds]),
+        ((persist::SCHEMA_V219, 0), vec![ores, beds]),
+        ((persist::SCHEMA_V174, 0), vec![seams, ores, beds]),
     ] {
         let mut old = world(seed);
         let settlement = old.land().settlements[0].id;
@@ -819,18 +830,25 @@ fn a_world_saved_before_iron_ore_lay_in_bodies_gains_them_once() {
         old.people_mut_for_tests()
             .ground_looked
             .mark(settlement, 3, 0);
-        let mut loaded = as_saved_before(&mut old, version, &|g| lacks.contains(&g));
+        let mut loaded = as_saved_before(&mut old, version, &|d| {
+            lacks.iter().any(|&rule| of_rule(d, rule))
+        });
         // Ids, places and what was taken: the older bodies first, as they were, then the new ones
-        // as a new world has them. (Coal and iron ore are the last two rules, in that order.)
-        assert_eq!(loaded.land().deposits, whole, "schema {version}");
+        // as a new world has them. (Coal, iron ore and the copper beds are the last three rules, in
+        // that order.)
+        assert_eq!(loaded.land().deposits, whole, "saved as {version:?}");
         assert_eq!(loaded.land().deposit_rules, rules);
         assert_eq!(loaded.ids().peek_next(), old.ids().peek_next());
         assert!(!loaded.people().ground_looked.looked(settlement, 3));
         let told = entries(&loaded, ChronicleKind::DepositsGained);
         let mut names: Vec<&str> = told.iter().map(|(_, n)| n.as_str()).collect();
         names.sort_unstable();
-        assert_eq!(names.len(), lacks.len());
-        assert!(names.contains(&"iron ore"), "{names:?}");
+        let mut gained: Vec<&str> = lacks
+            .iter()
+            .map(|&rule| ["coal", "iron ore", "copper ore"][rule - seams])
+            .collect();
+        gained.sort_unstable();
+        assert_eq!(names, gained);
         assert!(loaded.is_dirty(), "worth saving");
         // Lived on a day, saved at this schema and loaded, it gains no more.
         loaded.advance_minutes(24 * 60).expect("advances");

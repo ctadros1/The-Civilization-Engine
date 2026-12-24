@@ -8,6 +8,8 @@ Amended: 2026-12-03, the observer's removal of a deposit (§1; decided by Claude
 owner authority, `docs/briefs/remove-deposit.md` option (i)).
 Amended: 2026-12-24, bodies of rules added later reach worlds already saved (§1; decided by Claude
 under standing owner authority, breadth-first slice B18).
+Amended: 2026-12-24, a good may have more than one rule (§1; decided by Claude under standing owner
+authority, breadth-first slice B28).
 
 ## Context
 
@@ -89,6 +91,11 @@ Reports read: 11-12 (earthworks), 03-05 (resource geology), 03-01 (terrain gener
   where its people had looked is forgotten, as they looked before these lay there. A save from
   before the count is taken as having counted none, so one from before coal gains coal too. Rules
   without keyed ids are never laid in a world begun without them.
+- **Amended 2026-12-24 (decided by Claude under standing owner authority; breadth-first slice
+  B28):** a good may have more than one rule, as copper ore has: small rich bodies on the uplands,
+  and wider, poorer, often covered beds in gentle low ground. How a body is dug and what water it
+  passes come from the rule that laid it, known by its keyed id (`deposits::rule_of`); one without a
+  keyed id follows the first rule for its good, as do the bodies the observer lays.
 - As built (slice Q's third step): a platform finds a buried body when the deepest cut on its
   plot, times the share done, reaches the body's cover, and some of its plot lies over the body.
   This is a simplification: the deepest cut need not lie over the body. A pit is dug only on a

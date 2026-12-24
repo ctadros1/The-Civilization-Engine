@@ -13459,16 +13459,19 @@ and M6a gives rivers a daily flow.
     fourth of the seventh if one has 0.8 of skill and the rest none. *One skilled potter of an age
     for the kiln is enough*; middling potters choose mud brick, which is not fired; beginners keep
     wattle under a tiled roof. So brick walls are now possible where homes have burned and a skilled
-    potter lives, and lime, tile and clinker are what this opens to ordinary people. No rule of what is worth its hours was moved to make it otherwise.
+    potter lives, and lime, tile and clinker are what this opens to ordinary people. No rule of what
+    is worth its hours was moved to make it otherwise.
     **Tests:** `civ-content`: every recipe an activity works can be begun, in its longest session,
     by somebody of no skill, or is listed with its reason (the list is empty); and the hours and
     wood of the four firings against the research. Scenes: the household above; the best potter's
     pace, at three levels of skill; one skilled potter among beginners, lived until the roof is on; a
     sole potter of 10 and one of 77, whose households plan nothing fired and are roofed after 87 and
-    81 days (80 with no potter, 121 with one of 40 who fires brick; before the ages were asked, a
-    review's probes of such households took 190 and 234); a beginner burning 143 kg of lime in a day;
-    and a save of schema 234 that keeps its rows (`going_on_alike`). With the old recipes put back, both content tests
-    and the first three scenes fail; with only the pace put back, the two scenes of brick fail.
+    81 days (80 with no potter, 121 with one of 40 who fires brick); a beginner burning 143 kg of
+    lime in a day; and a save of schema 234 that keeps its rows (`going_on_alike`). With the old
+    recipes put back, both content tests and the scenes of brick, of the three levels and of lime
+    fail; with only the pace put back, the two scenes of brick fail; with the ages not asked, the
+    scene of the sole potters fails, the child's household planning a tiled roof and being roofed
+    after 231 days.
     **Also:** the documents that still said saves 233 for iron's count say 235.
     **Digests:** `bench_village --digest` against the base, `2f564505`: 500 people for 90 days and ten
     settlements for 40 (`--known --max`), equal in every one of 66 and 114 sections but `meta` and
@@ -13476,13 +13479,17 @@ and M6a gives rivers a daily flow.
     lives will differ.
     **Checks** (`simcheck` where built for tests): fmt; clippy `-D warnings` (workspace, all
     targets); the lib tests of `civ-agents` (377), `civ-sim` (41), `civ-schema` (3) and
-    `civ-content` (14), and its content tests (91); the scenes made_of 17, homes 22, best_way 8,
+    `civ-content` (14), and its content tests (91); the scenes made_of 19, homes 22, best_way 8,
     firms 9, going_on_alike 10 (three of a year's length ignored, not run), salvage 12, steel 22
     (cement and concrete among them), sewers 26, lamps 7, rules 4, start 5, knowledge 13 (one
     ignored), forum 30, sickness 25 (two ignored), style 4, old_saves 2, discovery 9, upkeep 12,
     tall 7 and coal 14. **Left to the homelab chain:** every other scene module (cooking, fire,
     hazard_tools and people speak of kilns too and were not run), `civ-host`'s and `civ-ffi`'s
-    tests, the ignored long ones, the smoke worlds and the browser's; web untouched.
+    tests, the ignored long ones, the smoke worlds and the browser's; web untouched. Since the ages
+    were asked, fmt, clippy, the lib tests of `civ-agents`, `civ-sim` and `civ-content`, its content
+    tests, the scenes made_of, homes, best_way, firms, steel, going_on_alike and old_saves, and both
+    digests were run again; the other scenes named here were run before that only, and are the
+    chain's to run on the final code.
     **Not done:** the default-start dashboard pair, the integrator's. **Seen and left** (listed in
     `docs/briefs/breadth-first.md` §9): spare fuel in the store is credited once for each material
     that burns it, which only puts its gathering off by one firing; a firing burns the same wood

@@ -20,13 +20,14 @@ use civ_schema::flatbuffers::FlatBufferBuilder;
 use civ_schema::wire;
 
 use super::response;
-use crate::Sim;
+use crate::{Sim, look};
 
 /// A number that changes whenever ground is claimed for a building, work on one moves on, a
 /// workshop changes firm or a building's condition changes (0 = no buildings): per building, when
 /// its stage began plus one, its stage, the minutes of work done on that stage, its firm, its
 /// state, its groups' loss in ten-thousandths and states, and the minutes of upkeep done, summed,
-/// over each gas connection's last evening and whether its burners are lit (wire 1.103).
+/// over each gas connection's last evening and whether its burners are lit (wire 1.103), and the
+/// day, so that the machines that stand in them are never more than a day old (wire 1.124).
 pub fn buildings_rev(sim: &Sim) -> u64 {
     // A building's fire changes how it stands by the minute while anything burns (wire 1.68).
     let fires = &sim.people.fires;
@@ -69,6 +70,14 @@ pub fn buildings_rev(sim: &Sim) -> u64 {
                 .wrapping_add((r.last_run.max(0) as u64) << 16)
                 .wrapping_add(u64::from(r.fee_kcal.to_bits()))
         });
+    // The machines that stand in them (wire 1.124) are read anew once a simulated day: hashing
+    // every household's stores at each snapshot would cost with the size of the world.
+    let gas = if sim.land.buildings.is_empty() {
+        gas
+    } else {
+        gas.wrapping_mul(31)
+            .wrapping_add(sim.now().day_index().max(0) as u64)
+    };
     sim.land.buildings.iter().fold(gas, |rev, b| {
         let condition = b.condition.iter().fold(0u64, |sum, c| {
             sum.wrapping_add((f64::from(c.loss) * 1e4).round().max(0.0) as u64)
@@ -472,6 +481,7 @@ pub fn buildings_response(sim: &Sim) -> Vec<u8> {
     let mut fbb = FlatBufferBuilder::new();
     let catalog = &sim.rules.catalog;
     let kept = kept_by_household(sim);
+    let machines = look::machines_by_building(sim);
     let list: Vec<_> = sim
         .land
         .buildings
@@ -666,6 +676,11 @@ pub fn buildings_response(sim: &Sim) -> Vec<u8> {
                 })
                 .unwrap_or_default();
             let parts = fbb.create_vector(&parts);
+            // What its walls are of, and what machines stand in it (wire 1.124).
+            let walls = fbb.create_string(&look::walls_words(sim, b));
+            let held = machines.get(&b.id).map_or(&[][..], Vec::as_slice);
+            let works = held.iter().any(|m| m.works);
+            let machines = fbb.create_string(&look::list_words(held));
             wire::BuildingInfo::create(
                 &mut fbb,
                 &wire::BuildingInfoArgs {
@@ -724,6 +739,9 @@ pub fn buildings_response(sim: &Sim) -> Vec<u8> {
                     wire: Some(current),
                     road: Some(road),
                     parts: Some(parts),
+                    walls: Some(walls),
+                    machines: Some(machines),
+                    works,
                 },
             )
         })

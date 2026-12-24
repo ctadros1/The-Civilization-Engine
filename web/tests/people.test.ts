@@ -520,6 +520,7 @@ describe("people payloads", () => {
           ],
           link: null,
           at: null,
+          topic: "",
         },
       ],
     });

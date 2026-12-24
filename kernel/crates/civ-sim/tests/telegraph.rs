@@ -330,6 +330,15 @@ fn a_wire_an_office_strings_whole_is_told_once_in_the_chronicle() {
     assert!(sim.land().wires.telegraphs[0].laid_m > 0.0);
     assert!(!sim.land().wires.telegraphs[0].whole());
     assert!(laid_entries(&sim).is_empty());
+    // What stands there, as the observer tells it (breadth slice B04).
+    let stands = |sim: &Sim, at: Option<PermanentId>, key: &str| {
+        civ_sim::look::installed(sim, at)
+            .into_iter()
+            .find(|m| m.key == key)
+            .map(|m| (m.standing, m.in_use))
+    };
+    let wires = "telegraph_line";
+    assert_eq!(stands(&sim, None, wires), None, "part strung, no line");
     // The rest strung, it is told once: the office's elder, its length from its office to the
     // far office's household and settlement, and that the two can send messages along it, at its
     // far end.
@@ -378,6 +387,20 @@ fn a_wire_an_office_strings_whole_is_told_once_in_the_chronicle() {
     assert_eq!(laid_entries(&sim).len(), 1);
     let loaded = saves_alike(&mut sim);
     assert_eq!(laid_entries(&loaded), told);
+    // It stands once in the world, and in each of the places it joins; broken, it is not in use,
+    // and neither are the instruments at its ends.
+    let instrument = "core:good/telegraph_instrument";
+    for (at, instruments) in [(None, 2), (Some(sa), 1), (Some(sb), 1)] {
+        for broken in [false, true] {
+            sim.land_mut_for_tests().wires.telegraphs[0].broken = broken;
+            let on = u32::from(!broken);
+            assert_eq!(stands(&sim, at, wires), Some((1, Some(on))));
+            assert_eq!(
+                stands(&sim, at, instrument),
+                Some((instruments, Some(instruments * on)))
+            );
+        }
+    }
 }
 
 /// The second household of settlement `s` (with people), other than `not`.

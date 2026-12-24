@@ -22,6 +22,8 @@ import {
 } from "./format.js";
 import {
   BUILDING_LEGEND,
+  WALL_LEGEND,
+  WORKS_MARK,
   buildingRows,
   buildingTitle,
   householdMember,
@@ -53,6 +55,15 @@ import {
 import { materialGoods, removalPreview } from "./deposits.js";
 import { saveTree } from "./savetree.js";
 import { introducible, knowRows, summaryText, techniqueRows } from "./knowledge.js";
+import {
+  PROGRESS_ORDERS,
+  factKey,
+  factValue,
+  installationText,
+  progressGroups,
+  progressSummary,
+  type ProgressOrder,
+} from "./progress.js";
 import { standingText, tieText } from "./standing.js";
 import {
   claimText,
@@ -143,6 +154,8 @@ import type {
   PersonInfo,
   SaveEntry,
   ScoredOption,
+  Fact,
+  ProgressInfo,
   SettlementKnowledge,
   SettlementWealth,
   TechniqueInfo,
@@ -1124,6 +1137,18 @@ export function bindUi(store: Store, actions: Actions): void {
       : (welcome?.activities[index]?.name ?? `activity ${index}`);
   const reasonLabel = (welcome: Welcome | null, code: number) =>
     welcome?.reasons[code] ?? `reason ${code}`;
+  /** Rows of facts as the kernel gives them (wire 1.124): none for none. */
+  const factRows = (facts: Fact[] | undefined): Node[] => {
+    if (!facts || facts.length === 0) return [];
+    const list = el("dl", { className: "facts fact-rows" });
+    for (const f of facts) {
+      const dd = el("dd", { text: factValue(f) });
+      dd.dataset.fact = f.key;
+      if (f.why) dd.append(el("span", { className: "fact-why", text: `${capitalise(f.why)}.` }));
+      list.append(el("dt", { text: f.label }), dd);
+    }
+    return [list];
+  };
   const link = (text: string, onClick: () => void) => {
     const button = el("button", { className: "link", text });
     button.type = "button";
@@ -1745,6 +1770,11 @@ export function bindUi(store: Store, actions: Actions): void {
       }
     }
     nodes.push(knowsBlock(welcome, p));
+    nodes.push(...factRows(state.facts[factKey({ subject: "person", id: p.id })]));
+    const household = factRows(state.facts[factKey({ subject: "household", id: p.household })]);
+    if (p.alive && household.length > 0) {
+      nodes.push(el("div", { className: "household-facts" }, el("h4", { text: "Their household" }), ...household));
+    }
     if (p.residence.length > 0) {
       nodes.push(
         el(
@@ -1907,6 +1937,7 @@ export function bindUi(store: Store, actions: Actions): void {
       mapAvailable: state.mapAvailable,
       // The year the clock is in: its travel is "so far".
       thisYear: yearOf(state.snapshot?.clock?.minute ?? 0),
+      facts: state.facts[factKey({ subject: "settlement", id })] ?? [],
     };
   };
   const settlementPageNodes = (view: ReturnType<typeof settlementView>): Node[] => {
@@ -1953,6 +1984,7 @@ export function bindUi(store: Store, actions: Actions): void {
     if (s.style) words.append(el("p", { className: "since style", text: `Building: ${s.style}.` }));
     for (const b of view.bands) words.append(el("p", { className: "since band", text: `${b}.` }));
     if (words.childElementCount > 0) nodes.push(words);
+    nodes.push(...factRows(view.facts));
     // Its people a year (wire 1.118).
     nodes.push(el("h4", { text: "People a year" }));
     const w = view.wealth;
@@ -2114,6 +2146,7 @@ export function bindUi(store: Store, actions: Actions): void {
       styleFrom: b.styleFrom,
       followed: page.followed ? { id: page.followed.id, name: buildingTitle(page.followed) } : null,
       mapAvailable: state.mapAvailable,
+      facts: state.facts[factKey({ subject: "household", id: b.household })] ?? [],
     };
   };
   const buildingPageNodes = (view: ReturnType<typeof buildingView>): Node[] => {
@@ -2191,6 +2224,8 @@ export function bindUi(store: Store, actions: Actions): void {
       );
     }
     nodes.push(facts);
+    const household = factRows(view.facts);
+    if (household.length > 0) nodes.push(el("h4", { text: "Its household" }), ...household);
     return nodes;
   };
   const renderPeople = (state: AppState) => {
@@ -2225,7 +2260,12 @@ export function bindUi(store: Store, actions: Actions): void {
     if (world && sel) {
       // Following changes without a new selection: the button tells it in place.
       peopleBody.querySelector(".person-head .follow")?.setAttribute("aria-pressed", String(state.following));
-      const chronicleKey = JSON.stringify(chronicleReadOf(state));
+      const household = sel.info?.household ?? 0;
+      const chronicleKey = JSON.stringify([
+        chronicleReadOf(state),
+        state.facts[factKey({ subject: "person", id: sel.id })],
+        state.facts[factKey({ subject: "household", id: household })],
+      ]);
       if (renderedSelection === sel && renderedSelectionChronicle === chronicleKey) return;
       // Not while a technique is being chosen: the list would be replaced under the pointer.
       if (introSelect?.isConnected && document.activeElement === introSelect) return;
@@ -2364,6 +2404,20 @@ export function bindUi(store: Store, actions: Actions): void {
       hutLegend.append(el("li", {}, swatch, h.label));
     }
     nodes.push(el("p", { className: "legend-title", text: "Huts" }), hutLegend);
+    // Wire 1.124: a sound roof's colour by the walls under it, and the mark of a works machine.
+    const wallLegend = el("ul", { className: "legend walls" });
+    for (const w of [
+      ...WALL_LEGEND.map((x) => ({ label: x.walls, fill: x.fill })),
+      { label: "a works machine stands in it: a wheel, an engine, a furnace", fill: WORKS_MARK },
+    ]) {
+      const swatch = el("span", { className: "swatch square" });
+      swatch.style.background = cssColour(w.fill);
+      wallLegend.append(el("li", {}, swatch, w.label));
+    }
+    nodes.push(
+      el("p", { className: "legend-title", text: "Roofs by the walls under them, darker the taller" }),
+      wallLegend,
+    );
     const pathLegend = el("ul", { className: "legend paths" });
     for (const p of PATH_LEGEND) {
       const swatch = el("span", { className: "swatch square" });
@@ -2886,7 +2940,7 @@ export function bindUi(store: Store, actions: Actions): void {
     if (f.open) facts.push(["At work now", atWorkText(info.atWork)]);
     const list = el("dl", { className: "facts" });
     for (const [k, v] of facts) list.append(el("dt", { text: k }), el("dd", { text: v }));
-    nodes.push(list);
+    nodes.push(list, ...factRows(state.facts[factKey({ subject: "firm", id: page.id })]));
     if (info.months.length > 0) {
       nodes.push(el("p", { className: "aside", text: lifeText(info.months) }));
       const head = el(
@@ -2936,7 +2990,8 @@ export function bindUi(store: Store, actions: Actions): void {
   };
   const renderFirms = (state: AppState) => {
     const world = state.snapshot?.world ?? null;
-    const key = [world?.worldId ?? null, state.firms, state.firmsError, state.firm, state.welcome];
+    const facts = state.firm ? state.facts[factKey({ subject: "firm", id: state.firm.id })] : undefined;
+    const key = [world?.worldId ?? null, state.firms, state.firmsError, state.firm, state.welcome, facts];
     if (key.length === firmsKey.length && key.every((k, i) => k === firmsKey[i])) return;
     firmsKey = key;
     if (!world) {
@@ -4198,6 +4253,117 @@ export function bindUi(store: Store, actions: Actions): void {
     knowledgeBody.replaceChildren(...nodes);
   };
 
+  // ---- Progress (wire 1.124) -----------------------------------------------------------------
+  // What the world has found, uses and lost. Each part shows whatever rows the kernel gives.
+  const progressBody = $("progress-body");
+  const progressOrder = $<HTMLSelectElement>("progress-order");
+  for (const o of PROGRESS_ORDERS) {
+    const option = el("option", { text: o.label });
+    option.value = o.key;
+    progressOrder.append(option);
+  }
+  let progressKey: unknown[] = [];
+  progressOrder.addEventListener("change", () => {
+    if (lastProgressState) renderProgress(lastProgressState);
+  });
+  let lastProgressState: AppState | null = null;
+  const progressNodes = (state: AppState, p: ProgressInfo, order: ProgressOrder): Node[] => {
+    const techniques = state.welcome?.techniques ?? [];
+    const skills = (state.welcome?.skills ?? []).map((s) => s.name);
+    const nodes: Node[] = [];
+    if (p.scenario) nodes.push(el("p", { className: "scenario", text: p.scenario }));
+    nodes.push(el("p", { className: "since", text: progressSummary(p) }));
+    nodes.push(...factRows(p.pace ? [p.pace, ...p.facts] : p.facts));
+    nodes.push(el("h3", { text: "Latest finds and losses" }));
+    nodes.push(
+      p.latest.length > 0
+        ? el(
+            "ol",
+            { className: "progress-rows latest" },
+            ...p.latest.map((e) => el("li", { className: e.lost ? "loss" : "find", text: e.words })),
+          )
+        : el("p", { className: "empty", text: "Nothing has been worked out or lost since it began." }),
+    );
+    nodes.push(el("h3", { text: "What stands" }));
+    nodes.push(
+      p.installations.length > 0
+        ? el(
+            "ul",
+            { className: "progress-rows installations" },
+            ...p.installations.map((r) => {
+              const item = el(
+                "li",
+                {},
+                el("span", { text: installationText(r) }),
+                el("p", { text: `${capitalise(r.why)}.` }),
+              );
+              item.dataset.installation = r.key;
+              return item;
+            }),
+          )
+        : el("p", { className: "empty", text: "No machine or line stands." }),
+    );
+    nodes.push(
+      el(
+        "ul",
+        { className: "progress-rows places" },
+        ...p.places.map((x) =>
+          el("li", {}, link(x.name, () => actions.openSettlement(x.settlement)), el("p", { text: x.words })),
+        ),
+      ),
+    );
+    nodes.push(el("h3", { text: "Techniques" }));
+    for (const g of progressGroups(p.techniques, techniques, skills, order)) {
+      nodes.push(
+        el("h4", { text: g.heading }),
+        el(
+          "ul",
+          { className: "progress-rows techniques-found" },
+          ...g.rows.map((r) => {
+            const item = el(
+              "li",
+              { className: r.lost ? "lost" : "known" },
+              el(
+                "div",
+                { className: "head" },
+                el("span", { className: "technique-name", text: r.name }),
+                el("span", { className: "status", text: `${r.origin}, ${r.status}` }),
+              ),
+              el("p", { text: r.words }),
+            );
+            item.dataset.technique = techniques[r.technique]?.id ?? "";
+            return item;
+          }),
+        ),
+      );
+    }
+    if (state.progressError) {
+      nodes.push(el("p", { className: "note", text: `Not up to date: ${state.progressError}` }));
+    }
+    return nodes;
+  };
+  const renderProgress = (state: AppState) => {
+    lastProgressState = state;
+    const world = state.snapshot?.world ?? null;
+    const order = progressOrder.value as ProgressOrder;
+    const key = [world?.worldId ?? null, state.progress, state.progressError, state.welcome, order];
+    if (key.length === progressKey.length && key.every((k, i) => k === progressKey[i])) return;
+    progressKey = key;
+    if (!world) {
+      progressBody.replaceChildren(el("p", { className: "empty", text: "No world loaded." }));
+      return;
+    }
+    if (state.progress === null) {
+      progressBody.replaceChildren(
+        state.progressError
+          ? el("p", { className: "form-error", text: `Its progress could not be read: ${state.progressError}` })
+          : el("p", { className: "empty", text: "Asking the host…" }),
+      );
+      return;
+    }
+    progressBody.replaceChildren(...progressNodes(state, state.progress, order));
+  };
+
   const renderTask = (state: AppState) => {
     const task = state.snapshot?.task ?? null;
     $("task").hidden = !task;
@@ -4405,6 +4571,7 @@ export function bindUi(store: Store, actions: Actions): void {
     renderWealth(state);
     renderWeather(state);
     renderKnowledge(state);
+    renderProgress(state);
     renderStanding(state);
     renderGovernment(state);
     renderIncidents(state);

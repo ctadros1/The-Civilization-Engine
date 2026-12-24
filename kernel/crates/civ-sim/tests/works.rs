@@ -625,3 +625,77 @@ fn a_works_buys_the_charcoal_it_burns_from_a_neighbour() {
         "nobody buys charcoal for a closed works: {deal:?}"
     );
 }
+
+#[test]
+fn a_works_machines_are_told_in_use_only_where_its_books_show_them_at_work() {
+    // Breadth slice B04: the hammer's bar leaves slag, as a blast furnace's iron does; the furnace
+    // and the converter standing beside it are not told in use for that.
+    let mut sim = new_world(3);
+    let (owner, who, firm) = a_hammer_works(&mut sim, true);
+    let forge = activity(&sim, "core:activity/forge_bar_by_hammer");
+    let idle = ["core:good/blast_furnace", "core:good/converter"];
+    for id in idle {
+        set(&mut sim, owner, &[(id, 1.0)]);
+        let g = good(&sim, id);
+        assert!(sim.with_ctx_for_tests(|pop, ctx| pop.put_in_station(ctx, firm, g, 1.0)));
+    }
+    let of = |sim: &Sim, id: &str| {
+        civ_sim::look::machines_of(sim, firm)
+            .into_iter()
+            .find(|m| m.key == id)
+            .map(|m| (m.standing, m.in_use))
+    };
+    let hammer = "core:good/tilt_hammer";
+    // Its wheel turns with the river; nothing else has worked.
+    assert_eq!(of(&sim, "core:good/water_wheel"), Some((1, Some(1))));
+    assert_eq!(of(&sim, hammer), Some((1, Some(0))));
+    // A session a missing hand left idle wears the hammer, which still stands, but it made
+    // nothing.
+    let start = sim.now();
+    let session = |sim: &mut Sim| {
+        sim.with_ctx_for_tests(|pop, ctx| pop.firm_make_for_tests(ctx, who, forge, 120, firm));
+    };
+    sim.with_ctx_for_tests(|pop, _| pop.at_work_for_tests(who, forge, firm, start));
+    session(&mut sim);
+    assert_eq!(of(&sim, hammer), Some((1, Some(0))));
+    // With its second hand it forges.
+    let hand = grown(&sim)
+        .into_iter()
+        .find(|&(h, _)| h != owner)
+        .map(|(_, p)| p)
+        .expect("a hand from another household");
+    sim.with_ctx_for_tests(|pop, _| pop.at_work_for_tests(hand, forge, firm, start));
+    session(&mut sim);
+    assert_eq!(of(&sim, hammer), Some((1, Some(1))));
+    for id in idle {
+        assert_eq!(of(&sim, id), Some((1, Some(0))), "{id} was not touched");
+    }
+    // The workshop's page, its settlement and the world say the same.
+    let row = civ_sim::frames::facts::rows(&sim, civ_schema::wire::FactSubject::Firm, firm.get())
+        .expect("rows")
+        .into_iter()
+        .find(|r| r.key == "machines.in_use")
+        .expect("its machines");
+    assert!(row.value.contains("1 of 1 tilt hammers"), "{row:?}");
+    assert!(row.value.contains("0 of 1 blast furnaces"), "{row:?}");
+    let place = sim.people().firm(firm).and_then(|f| f.settlement);
+    assert!(place.is_some());
+    for at in [place, None] {
+        let rows = civ_sim::look::installed(&sim, at);
+        let row = rows.iter().find(|m| m.key == hammer).expect("the hammer");
+        assert_eq!((row.standing, row.in_use), (1, Some(1)));
+    }
+    // Two months on, with nothing more forged, it stands idle.
+    if let Some(f) = sim
+        .people_mut_for_tests()
+        .firms
+        .iter_mut()
+        .find(|f| f.id == firm)
+    {
+        for m in &mut f.books.months {
+            m.month = m.month.saturating_sub(2);
+        }
+    }
+    assert!(civ_agents::market::month_of(sim.now()) >= 2);
+    assert_eq!(of(&sim, hammer), Some((1, Some(0))));
+}

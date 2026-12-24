@@ -178,6 +178,15 @@ fn a_motor_carts_keeper_posts_runs_to_a_market_and_riders_pay_their_fare_in_food
             x.stores[coal] = 5000.0;
         }
     }
+    // What stands there, as the observer tells it (breadth slice B04).
+    let stands = |sim: &Sim, at: Option<PermanentId>, key: &str| {
+        civ_sim::look::installed(sim, at)
+            .into_iter()
+            .find(|m| m.key == key)
+            .map(|m| (m.standing, m.in_use))
+    };
+    let engine_id = "core:vehicle/road_engine";
+    assert_eq!(stands(&sim, Some(home), engine_id), Some((1, Some(0))));
     // A cart but no errands run there: nothing posted.
     review(&mut sim);
     assert!(sim.land().runs.roads.is_empty());
@@ -195,6 +204,11 @@ fn a_motor_carts_keeper_posts_runs_to_a_market_and_riders_pay_their_fare_in_food
         (keeper, cart, market, 1)
     );
     assert!(line.fare_kcal > 0.0 && line.run_min() > 0.0, "{line:?}");
+    // Its engine runs to a timetable, told where its keeper lives and not where it runs to.
+    for key in [engine_id, "road_line"] {
+        assert_eq!(stands(&sim, Some(home), key), Some((1, Some(1))), "{key}");
+        assert_eq!(stands(&sim, Some(market), key), None, "{key}");
+    }
     let (first, last) = (line.cells[0], *line.cells.last().expect("cells"));
     // A neighbour at the station rides out on the day's run, paying the fare in food; the cart
     // burns the run's coal for its first rider only.

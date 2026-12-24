@@ -390,8 +390,27 @@ partsLength():number {
   return offset ? this.bb!.__vector_len(this.bb_pos + offset) : 0;
 }
 
+walls():string|null
+walls(optionalEncoding:flatbuffers.Encoding):string|Uint8Array|null
+walls(optionalEncoding?:any):string|Uint8Array|null {
+  const offset = this.bb!.__offset(this.bb_pos, 112);
+  return offset ? this.bb!.__string(this.bb_pos + offset, optionalEncoding) : null;
+}
+
+machines():string|null
+machines(optionalEncoding:flatbuffers.Encoding):string|Uint8Array|null
+machines(optionalEncoding?:any):string|Uint8Array|null {
+  const offset = this.bb!.__offset(this.bb_pos, 114);
+  return offset ? this.bb!.__string(this.bb_pos + offset, optionalEncoding) : null;
+}
+
+works():boolean {
+  const offset = this.bb!.__offset(this.bb_pos, 116);
+  return offset ? !!this.bb!.readInt8(this.bb_pos + offset) : false;
+}
+
 static startBuildingInfo(builder:flatbuffers.Builder) {
-  builder.startObject(54);
+  builder.startObject(57);
 }
 
 static addId(builder:flatbuffers.Builder, id:bigint) {
@@ -699,6 +718,18 @@ static createPartsVector(builder:flatbuffers.Builder, data:flatbuffers.Offset[])
 
 static startPartsVector(builder:flatbuffers.Builder, numElems:number) {
   builder.startVector(4, numElems, 4);
+}
+
+static addWalls(builder:flatbuffers.Builder, wallsOffset:flatbuffers.Offset) {
+  builder.addFieldOffset(54, wallsOffset, 0);
+}
+
+static addMachines(builder:flatbuffers.Builder, machinesOffset:flatbuffers.Offset) {
+  builder.addFieldOffset(55, machinesOffset, 0);
+}
+
+static addWorks(builder:flatbuffers.Builder, works:boolean) {
+  builder.addFieldInt8(56, +works, +false);
 }
 
 static endBuildingInfo(builder:flatbuffers.Builder):flatbuffers.Offset {

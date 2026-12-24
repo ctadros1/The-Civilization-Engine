@@ -5,6 +5,7 @@ import {
   BOAT_COLOUR,
   CART_COLOUR,
   ENGINE_COLOUR,
+  ROAD_ENGINE_COLOUR,
   WAGON_COLOUR,
   vehicleAt,
   vehicleLook,
@@ -26,6 +27,7 @@ function vehicle(over: Partial<VehicleInfo>): VehicleInfo {
     loadKg: 0,
     words: "Ada's household's dugout, made in year 1",
     run: 0,
+    powered: false,
     ...over,
   };
 }
@@ -52,6 +54,13 @@ describe("vehicles", () => {
     expect(cart.alpha).toBeCloseTo(0.25 + 0.45 * 0.3);
     expect(vehicleLook(vehicle({ mode: 1, made: 0 })).alpha).toBeCloseTo(0.25);
     expect(vehicleLook(vehicle({ wear: 1 })).alpha).toBeCloseTo(0.65);
+  });
+
+  it("draws a road engine as an engine, apart from a cart and from one on rails (wire 1.124)", () => {
+    const road = vehicleLook(vehicle({ mode: 1, name: "Road engine", powered: true }));
+    expect([road.engine, road.colour]).toEqual([true, ROAD_ENGINE_COLOUR]);
+    expect(road.colour).not.toBe(ENGINE_COLOUR);
+    expect(vehicleLook(vehicle({ mode: 1 })).engine).toBe(false);
   });
 
   it("is drawn beside whoever has it out, else where it stands", () => {

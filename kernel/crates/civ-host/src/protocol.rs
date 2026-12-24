@@ -242,6 +242,15 @@ pub enum Request {
     GetWealth,
     /// Read what every settlement knows.
     GetKnowledge,
+    /// The rows of facts of one person, household, workshop or settlement (wire 1.124).
+    GetFacts {
+        /// Whose rows.
+        subject: wire::FactSubject,
+        /// Permanent id.
+        id: u64,
+    },
+    /// What the world has found, uses and lost (wire 1.124).
+    GetProgress,
     /// Read every deposit and who knows it.
     GetDeposits,
     /// Read every earthwork and the tiles of ground they have changed.
@@ -787,6 +796,14 @@ pub fn decode_request(kind: FrameKind, payload: &[u8]) -> Result<Request, String
                 }
                 wire::QueryBody::GetWealth => Ok(Request::GetWealth),
                 wire::QueryBody::GetKnowledge => Ok(Request::GetKnowledge),
+                wire::QueryBody::GetFacts => {
+                    let b = query.body_as_get_facts().ok_or_else(|| missing("query"))?;
+                    Ok(Request::GetFacts {
+                        subject: b.subject(),
+                        id: b.id(),
+                    })
+                }
+                wire::QueryBody::GetProgress => Ok(Request::GetProgress),
                 wire::QueryBody::GetDeposits => Ok(Request::GetDeposits),
                 wire::QueryBody::GetEarthworks => Ok(Request::GetEarthworks),
                 wire::QueryBody::GetWeather => Ok(Request::GetWeather),
@@ -1841,6 +1858,41 @@ mod tests {
         assert_eq!(
             decode_request(FrameKind::Query, &finish(fbb, root)),
             Ok(Request::GetQuake { id: 3 })
+        );
+        let mut fbb = FlatBufferBuilder::new();
+        let body = wire::GetFacts::create(
+            &mut fbb,
+            &wire::GetFactsArgs {
+                subject: wire::FactSubject::Firm,
+                id: 9,
+            },
+        );
+        let root = wire::Query::create(
+            &mut fbb,
+            &wire::QueryArgs {
+                body_type: wire::QueryBody::GetFacts,
+                body: Some(body.as_union_value()),
+            },
+        );
+        assert_eq!(
+            decode_request(FrameKind::Query, &finish(fbb, root)),
+            Ok(Request::GetFacts {
+                subject: wire::FactSubject::Firm,
+                id: 9
+            })
+        );
+        let mut fbb = FlatBufferBuilder::new();
+        let body = wire::GetProgress::create(&mut fbb, &wire::GetProgressArgs {});
+        let root = wire::Query::create(
+            &mut fbb,
+            &wire::QueryArgs {
+                body_type: wire::QueryBody::GetProgress,
+                body: Some(body.as_union_value()),
+            },
+        );
+        assert_eq!(
+            decode_request(FrameKind::Query, &finish(fbb, root)),
+            Ok(Request::GetProgress)
         );
         let mut fbb = FlatBufferBuilder::new();
         let body = wire::GetCoverage::create(

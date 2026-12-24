@@ -584,9 +584,9 @@ export class MapView {
   }
 
   /** Each boat as a hull about 6 m long, each cart as a box on two wheels about 2 m long, each
-   * wagon as a box on four wheels about 3 m long and each engine on rails as an iron box on four
-   * wheels with its chimney, never smaller than a few pixels, where it stands, beside whoever has
-   * it out, or where its run has it along the line. */
+   * wagon as a box on four wheels about 3 m long, and each engine, on rails or on the road, as an
+   * iron box on four wheels with its chimney, never smaller than a few pixels, where it stands,
+   * beside whoever has it out, or where its run has it along the line. */
   private drawVehicles(g: Graphics, positions: Map<number, [number, number]>, pxM: number): void {
     for (const v of this.vehicles) {
       const [x, y] = vehiclePosition(v, positions);
@@ -610,7 +610,7 @@ export class MapView {
         }
         // Its chimney at the front, and a wisp of steam while it runs.
         g.circle(x + half * 0.55, y, Math.max(0.4, 0.9 * pxM)).fill({ color: 0x0b0d0e, alpha: look.alpha });
-        if (v.run === 2) {
+        if (v.run === 2 || (v.mode === 1 && v.outWith !== 0)) {
           g.circle(x + half * 0.55, y - 2.5 * tall, Math.max(0.6, 1.6 * pxM)).fill({ color: 0xe8ecef, alpha: 0.6 });
         }
       } else if (look.wagon) {

@@ -10,6 +10,8 @@ export const BOAT_COLOUR = 0x6b4423;
 export const CART_COLOUR = 0xa0703a;
 export const WAGON_COLOUR = 0x7d5530;
 export const ENGINE_COLOUR = 0x34383c;
+/** An engine on the road, apart from a cart people push and from an engine on rails. */
+export const ROAD_ENGINE_COLOUR = 0x4d5a66;
 
 /** How a vehicle is drawn: by its mode, solid once made and faint while it is being made (never
  * fainter than about a quarter, so a hull begun still shows), a little faded as it wears. */
@@ -18,16 +20,26 @@ export function vehicleLook(v: VehicleInfo): {
   alpha: number;
   boat: boolean;
   wagon: boolean;
+  /** An engine drives it, on rails or (wire 1.124) on the road. */
   engine: boolean;
 } {
   const boat = v.mode === 0;
   const wagon = v.mode === 2;
-  const engine = v.mode === 3;
+  const onRails = v.mode === 3;
+  const onRoad = v.mode === 1 && v.powered;
   const made = Math.min(1, Math.max(0, v.made));
   const worn = Math.min(1, Math.max(0, v.wear));
   const alpha = made < 1 ? 0.25 + 0.45 * made : 1 - 0.35 * worn;
-  const colour = boat ? BOAT_COLOUR : wagon ? WAGON_COLOUR : engine ? ENGINE_COLOUR : CART_COLOUR;
-  return { colour, alpha, boat, wagon, engine };
+  const colour = boat
+    ? BOAT_COLOUR
+    : wagon
+      ? WAGON_COLOUR
+      : onRails
+        ? ENGINE_COLOUR
+        : onRoad
+          ? ROAD_ENGINE_COLOUR
+          : CART_COLOUR;
+  return { colour, alpha, boat, wagon, engine: onRails || onRoad };
 }
 
 /** Where a vehicle is drawn, metres: beside whoever of its household has it out, where they are

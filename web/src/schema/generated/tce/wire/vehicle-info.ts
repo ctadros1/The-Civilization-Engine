@@ -93,8 +93,13 @@ run():number {
   return offset ? this.bb!.readUint8(this.bb_pos + offset) : 0;
 }
 
+powered():boolean {
+  const offset = this.bb!.__offset(this.bb_pos, 30);
+  return offset ? !!this.bb!.readInt8(this.bb_pos + offset) : false;
+}
+
 static startVehicleInfo(builder:flatbuffers.Builder) {
-  builder.startObject(13);
+  builder.startObject(14);
 }
 
 static addId(builder:flatbuffers.Builder, id:bigint) {
@@ -149,12 +154,16 @@ static addRun(builder:flatbuffers.Builder, run:number) {
   builder.addFieldInt8(12, run, 0);
 }
 
+static addPowered(builder:flatbuffers.Builder, powered:boolean) {
+  builder.addFieldInt8(13, +powered, +false);
+}
+
 static endVehicleInfo(builder:flatbuffers.Builder):flatbuffers.Offset {
   const offset = builder.endObject();
   return offset;
 }
 
-static createVehicleInfo(builder:flatbuffers.Builder, id:bigint, mode:number, nameOffset:flatbuffers.Offset, owner:bigint, ownerNameOffset:flatbuffers.Offset, x:number, y:number, made:number, wear:number, outWith:bigint, loadKg:number, wordsOffset:flatbuffers.Offset, run:number):flatbuffers.Offset {
+static createVehicleInfo(builder:flatbuffers.Builder, id:bigint, mode:number, nameOffset:flatbuffers.Offset, owner:bigint, ownerNameOffset:flatbuffers.Offset, x:number, y:number, made:number, wear:number, outWith:bigint, loadKg:number, wordsOffset:flatbuffers.Offset, run:number, powered:boolean):flatbuffers.Offset {
   VehicleInfo.startVehicleInfo(builder);
   VehicleInfo.addId(builder, id);
   VehicleInfo.addMode(builder, mode);
@@ -169,6 +178,7 @@ static createVehicleInfo(builder:flatbuffers.Builder, id:bigint, mode:number, na
   VehicleInfo.addLoadKg(builder, loadKg);
   VehicleInfo.addWords(builder, wordsOffset);
   VehicleInfo.addRun(builder, run);
+  VehicleInfo.addPowered(builder, powered);
   return VehicleInfo.endVehicleInfo(builder);
 }
 }

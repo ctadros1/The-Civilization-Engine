@@ -926,6 +926,9 @@ describe("decoders", () => {
           records: "Records: laying out by cord and stake, by Nell",
           wire: "Current: 0.2 kW from Ada's station; lit until 22:40",
           road: "",
+          walls: "",
+          machines: "",
+          works: false,
         },
       ],
     });
@@ -1420,7 +1423,7 @@ describe("decoders", () => {
     const words = b.createString(
       "Ada's household's locomotive, made in year 3; running home with a wagon, 380 kg aboard",
     );
-    const engine = W.VehicleInfo.createVehicleInfo(b, 71n, 3, name, 7n, owner, 12, 34, 1, 0, 0n, 0, words, 2);
+    const engine = W.VehicleInfo.createVehicleInfo(b, 71n, 3, name, 7n, owner, 12, 34, 1, 0, 0n, 0, words, 2, true);
     const list = W.Vehicles.createVehiclesVector(b, [engine]);
     const vehicles = W.Vehicles.createVehicles(b, 9n, list);
     const body = M.decodeResponse(finish(b, W.Response.createResponse(b, W.ResponseBody.Vehicles, vehicles)));
@@ -1443,6 +1446,7 @@ describe("decoders", () => {
             loadKg: 0,
             words: "Ada's household's locomotive, made in year 3; running home with a wagon, 380 kg aboard",
             run: 2,
+            powered: true,
           },
         ],
       },

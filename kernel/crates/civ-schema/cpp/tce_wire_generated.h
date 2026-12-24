@@ -283,6 +283,12 @@ struct GetVehiclesBuilder;
 struct GetLand;
 struct GetLandBuilder;
 
+struct GetFacts;
+struct GetFactsBuilder;
+
+struct GetProgress;
+struct GetProgressBuilder;
+
 struct Query;
 struct QueryBuilder;
 
@@ -669,6 +675,27 @@ struct LandPlotBuilder;
 
 struct Land;
 struct LandBuilder;
+
+struct Fact;
+struct FactBuilder;
+
+struct Facts;
+struct FactsBuilder;
+
+struct TechniqueProgress;
+struct TechniqueProgressBuilder;
+
+struct ProgressEvent;
+struct ProgressEventBuilder;
+
+struct InstallationRow;
+struct InstallationRowBuilder;
+
+struct PlaceRow;
+struct PlaceRowBuilder;
+
+struct Progress;
+struct ProgressBuilder;
 
 struct Response;
 struct ResponseBuilder;
@@ -1181,6 +1208,42 @@ bool VerifyCommandBody(::flatbuffers::VerifierTemplate<B> &verifier, const void 
 template <bool B = false>
 bool VerifyCommandBodyVector(::flatbuffers::VerifierTemplate<B> &verifier, const ::flatbuffers::Vector<::flatbuffers::Offset<void>> *values, const ::flatbuffers::Vector<CommandBody> *types);
 
+enum class FactSubject : uint8_t {
+  Person = 0,
+  Household = 1,
+  Firm = 2,
+  Settlement = 3,
+  MIN = Person,
+  MAX = Settlement
+};
+
+inline const FactSubject (&EnumValuesFactSubject())[4] {
+  static const FactSubject values[] = {
+    FactSubject::Person,
+    FactSubject::Household,
+    FactSubject::Firm,
+    FactSubject::Settlement
+  };
+  return values;
+}
+
+inline const char * const *EnumNamesFactSubject() {
+  static const char * const names[5] = {
+    "Person",
+    "Household",
+    "Firm",
+    "Settlement",
+    nullptr
+  };
+  return names;
+}
+
+inline const char *EnumNameFactSubject(FactSubject e) {
+  if (::flatbuffers::IsOutRange(e, FactSubject::Person, FactSubject::Settlement)) return "";
+  const size_t index = static_cast<size_t>(e);
+  return EnumNamesFactSubject()[index];
+}
+
 enum class QueryBody : uint8_t {
   NONE = 0,
   GetRaster = 1,
@@ -1217,11 +1280,13 @@ enum class QueryBody : uint8_t {
   GetPlans = 32,
   GetLand = 33,
   GetQuake = 34,
+  GetFacts = 35,
+  GetProgress = 36,
   MIN = NONE,
-  MAX = GetQuake
+  MAX = GetProgress
 };
 
-inline const QueryBody (&EnumValuesQueryBody())[35] {
+inline const QueryBody (&EnumValuesQueryBody())[37] {
   static const QueryBody values[] = {
     QueryBody::NONE,
     QueryBody::GetRaster,
@@ -1257,13 +1322,15 @@ inline const QueryBody (&EnumValuesQueryBody())[35] {
     QueryBody::GetVehicles,
     QueryBody::GetPlans,
     QueryBody::GetLand,
-    QueryBody::GetQuake
+    QueryBody::GetQuake,
+    QueryBody::GetFacts,
+    QueryBody::GetProgress
   };
   return values;
 }
 
 inline const char * const *EnumNamesQueryBody() {
-  static const char * const names[36] = {
+  static const char * const names[38] = {
     "NONE",
     "GetRaster",
     "GetHydrography",
@@ -1299,13 +1366,15 @@ inline const char * const *EnumNamesQueryBody() {
     "GetPlans",
     "GetLand",
     "GetQuake",
+    "GetFacts",
+    "GetProgress",
     nullptr
   };
   return names;
 }
 
 inline const char *EnumNameQueryBody(QueryBody e) {
-  if (::flatbuffers::IsOutRange(e, QueryBody::NONE, QueryBody::GetQuake)) return "";
+  if (::flatbuffers::IsOutRange(e, QueryBody::NONE, QueryBody::GetProgress)) return "";
   const size_t index = static_cast<size_t>(e);
   return EnumNamesQueryBody()[index];
 }
@@ -1448,6 +1517,14 @@ template<> struct QueryBodyTraits<tce::wire::GetLand> {
 
 template<> struct QueryBodyTraits<tce::wire::GetQuake> {
   static const QueryBody enum_value = QueryBody::GetQuake;
+};
+
+template<> struct QueryBodyTraits<tce::wire::GetFacts> {
+  static const QueryBody enum_value = QueryBody::GetFacts;
+};
+
+template<> struct QueryBodyTraits<tce::wire::GetProgress> {
+  static const QueryBody enum_value = QueryBody::GetProgress;
 };
 
 template <bool B = false>
@@ -1650,6 +1727,45 @@ inline const char *EnumNameBookKind(BookKind e) {
   return EnumNamesBookKind()[index];
 }
 
+enum class Origin : uint8_t {
+  Unrecorded = 0,
+  Brought = 1,
+  Found = 2,
+  Observer = 3,
+  Learnt = 4,
+  MIN = Unrecorded,
+  MAX = Learnt
+};
+
+inline const Origin (&EnumValuesOrigin())[5] {
+  static const Origin values[] = {
+    Origin::Unrecorded,
+    Origin::Brought,
+    Origin::Found,
+    Origin::Observer,
+    Origin::Learnt
+  };
+  return values;
+}
+
+inline const char * const *EnumNamesOrigin() {
+  static const char * const names[6] = {
+    "Unrecorded",
+    "Brought",
+    "Found",
+    "Observer",
+    "Learnt",
+    nullptr
+  };
+  return names;
+}
+
+inline const char *EnumNameOrigin(Origin e) {
+  if (::flatbuffers::IsOutRange(e, Origin::Unrecorded, Origin::Learnt)) return "";
+  const size_t index = static_cast<size_t>(e);
+  return EnumNamesOrigin()[index];
+}
+
 enum class ResponseBody : uint8_t {
   NONE = 0,
   Ack = 1,
@@ -1687,11 +1803,13 @@ enum class ResponseBody : uint8_t {
   Plans = 33,
   Land = 34,
   QuakeInfo = 35,
+  Facts = 36,
+  Progress = 37,
   MIN = NONE,
-  MAX = QuakeInfo
+  MAX = Progress
 };
 
-inline const ResponseBody (&EnumValuesResponseBody())[36] {
+inline const ResponseBody (&EnumValuesResponseBody())[38] {
   static const ResponseBody values[] = {
     ResponseBody::NONE,
     ResponseBody::Ack,
@@ -1728,13 +1846,15 @@ inline const ResponseBody (&EnumValuesResponseBody())[36] {
     ResponseBody::Vehicles,
     ResponseBody::Plans,
     ResponseBody::Land,
-    ResponseBody::QuakeInfo
+    ResponseBody::QuakeInfo,
+    ResponseBody::Facts,
+    ResponseBody::Progress
   };
   return values;
 }
 
 inline const char * const *EnumNamesResponseBody() {
-  static const char * const names[37] = {
+  static const char * const names[39] = {
     "NONE",
     "Ack",
     "RasterTile",
@@ -1771,13 +1891,15 @@ inline const char * const *EnumNamesResponseBody() {
     "Plans",
     "Land",
     "QuakeInfo",
+    "Facts",
+    "Progress",
     nullptr
   };
   return names;
 }
 
 inline const char *EnumNameResponseBody(ResponseBody e) {
-  if (::flatbuffers::IsOutRange(e, ResponseBody::NONE, ResponseBody::QuakeInfo)) return "";
+  if (::flatbuffers::IsOutRange(e, ResponseBody::NONE, ResponseBody::Progress)) return "";
   const size_t index = static_cast<size_t>(e);
   return EnumNamesResponseBody()[index];
 }
@@ -1924,6 +2046,14 @@ template<> struct ResponseBodyTraits<tce::wire::Land> {
 
 template<> struct ResponseBodyTraits<tce::wire::QuakeInfo> {
   static const ResponseBody enum_value = ResponseBody::QuakeInfo;
+};
+
+template<> struct ResponseBodyTraits<tce::wire::Facts> {
+  static const ResponseBody enum_value = ResponseBody::Facts;
+};
+
+template<> struct ResponseBodyTraits<tce::wire::Progress> {
+  static const ResponseBody enum_value = ResponseBody::Progress;
 };
 
 template <bool B = false>
@@ -9803,6 +9933,100 @@ struct GetLand::Traits {
   static auto constexpr Create = CreateGetLand;
 };
 
+struct GetFacts FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef GetFactsBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_SUBJECT = 4,
+    VT_ID = 6
+  };
+  tce::wire::FactSubject subject() const {
+    return static_cast<tce::wire::FactSubject>(GetField<uint8_t>(VT_SUBJECT, 0));
+  }
+  uint64_t id() const {
+    return GetField<uint64_t>(VT_ID, 0);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<uint8_t>(verifier, VT_SUBJECT, 1) &&
+           VerifyField<uint64_t>(verifier, VT_ID, 8) &&
+           verifier.EndTable();
+  }
+};
+
+struct GetFactsBuilder {
+  typedef GetFacts Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_subject(tce::wire::FactSubject subject) {
+    fbb_.AddElement<uint8_t>(GetFacts::VT_SUBJECT, static_cast<uint8_t>(subject), 0);
+  }
+  void add_id(uint64_t id) {
+    fbb_.AddElement<uint64_t>(GetFacts::VT_ID, id, 0);
+  }
+  explicit GetFactsBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<GetFacts> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<GetFacts>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<GetFacts> CreateGetFacts(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    tce::wire::FactSubject subject = tce::wire::FactSubject::Person,
+    uint64_t id = 0) {
+  GetFactsBuilder builder_(_fbb);
+  builder_.add_id(id);
+  builder_.add_subject(subject);
+  return builder_.Finish();
+}
+
+struct GetFacts::Traits {
+  using type = GetFacts;
+  static auto constexpr Create = CreateGetFacts;
+};
+
+struct GetProgress FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef GetProgressBuilder Builder;
+  struct Traits;
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           verifier.EndTable();
+  }
+};
+
+struct GetProgressBuilder {
+  typedef GetProgress Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  explicit GetProgressBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<GetProgress> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<GetProgress>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<GetProgress> CreateGetProgress(
+    ::flatbuffers::FlatBufferBuilder &_fbb) {
+  GetProgressBuilder builder_(_fbb);
+  return builder_.Finish();
+}
+
+struct GetProgress::Traits {
+  using type = GetProgress;
+  static auto constexpr Create = CreateGetProgress;
+};
+
 struct Query FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef QueryBuilder Builder;
   struct Traits;
@@ -9918,6 +10142,12 @@ struct Query FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   }
   const tce::wire::GetQuake *body_as_GetQuake() const {
     return body_type() == tce::wire::QueryBody::GetQuake ? static_cast<const tce::wire::GetQuake *>(body()) : nullptr;
+  }
+  const tce::wire::GetFacts *body_as_GetFacts() const {
+    return body_type() == tce::wire::QueryBody::GetFacts ? static_cast<const tce::wire::GetFacts *>(body()) : nullptr;
+  }
+  const tce::wire::GetProgress *body_as_GetProgress() const {
+    return body_type() == tce::wire::QueryBody::GetProgress ? static_cast<const tce::wire::GetProgress *>(body()) : nullptr;
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
@@ -10063,6 +10293,14 @@ template<> inline const tce::wire::GetLand *Query::body_as<tce::wire::GetLand>()
 
 template<> inline const tce::wire::GetQuake *Query::body_as<tce::wire::GetQuake>() const {
   return body_as_GetQuake();
+}
+
+template<> inline const tce::wire::GetFacts *Query::body_as<tce::wire::GetFacts>() const {
+  return body_as_GetFacts();
+}
+
+template<> inline const tce::wire::GetProgress *Query::body_as<tce::wire::GetProgress>() const {
+  return body_as_GetProgress();
 }
 
 struct QueryBuilder {
@@ -11208,7 +11446,8 @@ struct ChronicleEntry FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_SPANS = 8,
     VT_INCIDENT_KIND = 10,
     VT_INCIDENT = 12,
-    VT_AT = 14
+    VT_AT = 14,
+    VT_TOPIC = 16
   };
   uint64_t seq() const {
     return GetField<uint64_t>(VT_SEQ, 0);
@@ -11228,6 +11467,9 @@ struct ChronicleEntry FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const tce::wire::Vec2 *at() const {
     return GetStruct<const tce::wire::Vec2 *>(VT_AT);
   }
+  const ::flatbuffers::String *topic() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_TOPIC);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -11239,6 +11481,8 @@ struct ChronicleEntry FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyField<uint8_t>(verifier, VT_INCIDENT_KIND, 1) &&
            VerifyField<uint32_t>(verifier, VT_INCIDENT, 4) &&
            VerifyField<tce::wire::Vec2>(verifier, VT_AT, 4) &&
+           VerifyOffset(verifier, VT_TOPIC) &&
+           verifier.VerifyString(topic()) &&
            verifier.EndTable();
   }
 };
@@ -11265,6 +11509,9 @@ struct ChronicleEntryBuilder {
   void add_at(const tce::wire::Vec2 *at) {
     fbb_.AddStruct(ChronicleEntry::VT_AT, at);
   }
+  void add_topic(::flatbuffers::Offset<::flatbuffers::String> topic) {
+    fbb_.AddOffset(ChronicleEntry::VT_TOPIC, topic);
+  }
   explicit ChronicleEntryBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -11283,10 +11530,12 @@ inline ::flatbuffers::Offset<ChronicleEntry> CreateChronicleEntry(
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::Span>>> spans = 0,
     uint8_t incident_kind = 0,
     uint32_t incident = 0,
-    const tce::wire::Vec2 *at = nullptr) {
+    const tce::wire::Vec2 *at = nullptr,
+    ::flatbuffers::Offset<::flatbuffers::String> topic = 0) {
   ChronicleEntryBuilder builder_(_fbb);
   builder_.add_minute(minute);
   builder_.add_seq(seq);
+  builder_.add_topic(topic);
   builder_.add_at(at);
   builder_.add_incident(incident);
   builder_.add_spans(spans);
@@ -11306,8 +11555,10 @@ inline ::flatbuffers::Offset<ChronicleEntry> CreateChronicleEntryDirect(
     const std::vector<::flatbuffers::Offset<tce::wire::Span>> *spans = nullptr,
     uint8_t incident_kind = 0,
     uint32_t incident = 0,
-    const tce::wire::Vec2 *at = nullptr) {
+    const tce::wire::Vec2 *at = nullptr,
+    const char *topic = nullptr) {
   auto spans__ = spans ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::Span>>(*spans) : 0;
+  auto topic__ = topic ? _fbb.CreateString(topic) : 0;
   return tce::wire::CreateChronicleEntry(
       _fbb,
       seq,
@@ -11315,7 +11566,8 @@ inline ::flatbuffers::Offset<ChronicleEntry> CreateChronicleEntryDirect(
       spans__,
       incident_kind,
       incident,
-      at);
+      at,
+      topic__);
 }
 
 struct Chronicle FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -14882,7 +15134,10 @@ struct BuildingInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_RECORDS = 104,
     VT_WIRE = 106,
     VT_ROAD = 108,
-    VT_PARTS = 110
+    VT_PARTS = 110,
+    VT_WALLS = 112,
+    VT_MACHINES = 114,
+    VT_WORKS = 116
   };
   uint64_t id() const {
     return GetField<uint64_t>(VT_ID, 0);
@@ -15046,6 +15301,15 @@ struct BuildingInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::BuildingPart>> *parts() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::BuildingPart>> *>(VT_PARTS);
   }
+  const ::flatbuffers::String *walls() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_WALLS);
+  }
+  const ::flatbuffers::String *machines() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_MACHINES);
+  }
+  bool works() const {
+    return GetField<uint8_t>(VT_WORKS, 0) != 0;
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -15130,6 +15394,11 @@ struct BuildingInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyOffset(verifier, VT_PARTS) &&
            verifier.VerifyVector(parts()) &&
            verifier.VerifyVectorOfTables(parts()) &&
+           VerifyOffset(verifier, VT_WALLS) &&
+           verifier.VerifyString(walls()) &&
+           VerifyOffset(verifier, VT_MACHINES) &&
+           verifier.VerifyString(machines()) &&
+           VerifyField<uint8_t>(verifier, VT_WORKS, 1) &&
            verifier.EndTable();
   }
 };
@@ -15300,6 +15569,15 @@ struct BuildingInfoBuilder {
   void add_parts(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::BuildingPart>>> parts) {
     fbb_.AddOffset(BuildingInfo::VT_PARTS, parts);
   }
+  void add_walls(::flatbuffers::Offset<::flatbuffers::String> walls) {
+    fbb_.AddOffset(BuildingInfo::VT_WALLS, walls);
+  }
+  void add_machines(::flatbuffers::Offset<::flatbuffers::String> machines) {
+    fbb_.AddOffset(BuildingInfo::VT_MACHINES, machines);
+  }
+  void add_works(bool works) {
+    fbb_.AddElement<uint8_t>(BuildingInfo::VT_WORKS, static_cast<uint8_t>(works), 0);
+  }
   explicit BuildingInfoBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -15366,7 +15644,10 @@ inline ::flatbuffers::Offset<BuildingInfo> CreateBuildingInfo(
     ::flatbuffers::Offset<::flatbuffers::String> records = 0,
     ::flatbuffers::Offset<::flatbuffers::String> wire = 0,
     ::flatbuffers::Offset<::flatbuffers::String> road = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::BuildingPart>>> parts = 0) {
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::BuildingPart>>> parts = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> walls = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> machines = 0,
+    bool works = false) {
   BuildingInfoBuilder builder_(_fbb);
   builder_.add_style_from(style_from);
   builder_.add_firm(firm);
@@ -15374,6 +15655,8 @@ inline ::flatbuffers::Offset<BuildingInfo> CreateBuildingInfo(
   builder_.add_settlement(settlement);
   builder_.add_household(household);
   builder_.add_id(id);
+  builder_.add_machines(machines);
+  builder_.add_walls(walls);
   builder_.add_parts(parts);
   builder_.add_road(road);
   builder_.add_wire(wire);
@@ -15416,6 +15699,7 @@ inline ::flatbuffers::Offset<BuildingInfo> CreateBuildingInfo(
   builder_.add_centre(centre);
   builder_.add_program(program);
   builder_.add_loft_bays(loft_bays);
+  builder_.add_works(works);
   builder_.add_fire(fire);
   builder_.add_state(state);
   builder_.add_bays(bays);
@@ -15485,7 +15769,10 @@ inline ::flatbuffers::Offset<BuildingInfo> CreateBuildingInfoDirect(
     const char *records = nullptr,
     const char *wire = nullptr,
     const char *road = nullptr,
-    const std::vector<::flatbuffers::Offset<tce::wire::BuildingPart>> *parts = nullptr) {
+    const std::vector<::flatbuffers::Offset<tce::wire::BuildingPart>> *parts = nullptr,
+    const char *walls = nullptr,
+    const char *machines = nullptr,
+    bool works = false) {
   auto program__ = program ? _fbb.CreateString(program) : 0;
   auto stage_name__ = stage_name ? _fbb.CreateString(stage_name) : 0;
   auto outline__ = outline ? _fbb.CreateVectorOfStructs<tce::wire::Vec2>(*outline) : 0;
@@ -15511,6 +15798,8 @@ inline ::flatbuffers::Offset<BuildingInfo> CreateBuildingInfoDirect(
   auto wire__ = wire ? _fbb.CreateString(wire) : 0;
   auto road__ = road ? _fbb.CreateString(road) : 0;
   auto parts__ = parts ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::BuildingPart>>(*parts) : 0;
+  auto walls__ = walls ? _fbb.CreateString(walls) : 0;
+  auto machines__ = machines ? _fbb.CreateString(machines) : 0;
   return tce::wire::CreateBuildingInfo(
       _fbb,
       id,
@@ -15566,7 +15855,10 @@ inline ::flatbuffers::Offset<BuildingInfo> CreateBuildingInfoDirect(
       records__,
       wire__,
       road__,
-      parts__);
+      parts__,
+      walls__,
+      machines__,
+      works);
 }
 
 struct Buildings FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -28116,7 +28408,8 @@ struct VehicleInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_OUT_WITH = 22,
     VT_LOAD_KG = 24,
     VT_WORDS = 26,
-    VT_RUN = 28
+    VT_RUN = 28,
+    VT_POWERED = 30
   };
   uint64_t id() const {
     return GetField<uint64_t>(VT_ID, 0);
@@ -28157,6 +28450,9 @@ struct VehicleInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   uint8_t run() const {
     return GetField<uint8_t>(VT_RUN, 0);
   }
+  bool powered() const {
+    return GetField<uint8_t>(VT_POWERED, 0) != 0;
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -28176,6 +28472,7 @@ struct VehicleInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyOffset(verifier, VT_WORDS) &&
            verifier.VerifyString(words()) &&
            VerifyField<uint8_t>(verifier, VT_RUN, 1) &&
+           VerifyField<uint8_t>(verifier, VT_POWERED, 1) &&
            verifier.EndTable();
   }
 };
@@ -28223,6 +28520,9 @@ struct VehicleInfoBuilder {
   void add_run(uint8_t run) {
     fbb_.AddElement<uint8_t>(VehicleInfo::VT_RUN, run, 0);
   }
+  void add_powered(bool powered) {
+    fbb_.AddElement<uint8_t>(VehicleInfo::VT_POWERED, static_cast<uint8_t>(powered), 0);
+  }
   explicit VehicleInfoBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -28248,7 +28548,8 @@ inline ::flatbuffers::Offset<VehicleInfo> CreateVehicleInfo(
     uint64_t out_with = 0,
     float load_kg = 0.0f,
     ::flatbuffers::Offset<::flatbuffers::String> words = 0,
-    uint8_t run = 0) {
+    uint8_t run = 0,
+    bool powered = false) {
   VehicleInfoBuilder builder_(_fbb);
   builder_.add_out_with(out_with);
   builder_.add_owner(owner);
@@ -28261,6 +28562,7 @@ inline ::flatbuffers::Offset<VehicleInfo> CreateVehicleInfo(
   builder_.add_x(x);
   builder_.add_owner_name(owner_name);
   builder_.add_name(name);
+  builder_.add_powered(powered);
   builder_.add_run(run);
   builder_.add_mode(mode);
   return builder_.Finish();
@@ -28285,7 +28587,8 @@ inline ::flatbuffers::Offset<VehicleInfo> CreateVehicleInfoDirect(
     uint64_t out_with = 0,
     float load_kg = 0.0f,
     const char *words = nullptr,
-    uint8_t run = 0) {
+    uint8_t run = 0,
+    bool powered = false) {
   auto name__ = name ? _fbb.CreateString(name) : 0;
   auto owner_name__ = owner_name ? _fbb.CreateString(owner_name) : 0;
   auto words__ = words ? _fbb.CreateString(words) : 0;
@@ -28303,7 +28606,8 @@ inline ::flatbuffers::Offset<VehicleInfo> CreateVehicleInfoDirect(
       out_with,
       load_kg,
       words__,
-      run);
+      run,
+      powered);
 }
 
 struct Vehicles FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -28761,6 +29065,831 @@ inline ::flatbuffers::Offset<Land> CreateLandDirect(
       plots__);
 }
 
+struct Fact FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef FactBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_KEY = 4,
+    VT_LABEL = 6,
+    VT_VALUE = 8,
+    VT_UNIT = 10,
+    VT_WHY = 12
+  };
+  const ::flatbuffers::String *key() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_KEY);
+  }
+  const ::flatbuffers::String *label() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_LABEL);
+  }
+  const ::flatbuffers::String *value() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_VALUE);
+  }
+  const ::flatbuffers::String *unit() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_UNIT);
+  }
+  const ::flatbuffers::String *why() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_WHY);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyOffset(verifier, VT_KEY) &&
+           verifier.VerifyString(key()) &&
+           VerifyOffset(verifier, VT_LABEL) &&
+           verifier.VerifyString(label()) &&
+           VerifyOffset(verifier, VT_VALUE) &&
+           verifier.VerifyString(value()) &&
+           VerifyOffset(verifier, VT_UNIT) &&
+           verifier.VerifyString(unit()) &&
+           VerifyOffset(verifier, VT_WHY) &&
+           verifier.VerifyString(why()) &&
+           verifier.EndTable();
+  }
+};
+
+struct FactBuilder {
+  typedef Fact Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_key(::flatbuffers::Offset<::flatbuffers::String> key) {
+    fbb_.AddOffset(Fact::VT_KEY, key);
+  }
+  void add_label(::flatbuffers::Offset<::flatbuffers::String> label) {
+    fbb_.AddOffset(Fact::VT_LABEL, label);
+  }
+  void add_value(::flatbuffers::Offset<::flatbuffers::String> value) {
+    fbb_.AddOffset(Fact::VT_VALUE, value);
+  }
+  void add_unit(::flatbuffers::Offset<::flatbuffers::String> unit) {
+    fbb_.AddOffset(Fact::VT_UNIT, unit);
+  }
+  void add_why(::flatbuffers::Offset<::flatbuffers::String> why) {
+    fbb_.AddOffset(Fact::VT_WHY, why);
+  }
+  explicit FactBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<Fact> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<Fact>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<Fact> CreateFact(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    ::flatbuffers::Offset<::flatbuffers::String> key = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> label = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> value = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> unit = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> why = 0) {
+  FactBuilder builder_(_fbb);
+  builder_.add_why(why);
+  builder_.add_unit(unit);
+  builder_.add_value(value);
+  builder_.add_label(label);
+  builder_.add_key(key);
+  return builder_.Finish();
+}
+
+struct Fact::Traits {
+  using type = Fact;
+  static auto constexpr Create = CreateFact;
+};
+
+inline ::flatbuffers::Offset<Fact> CreateFactDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    const char *key = nullptr,
+    const char *label = nullptr,
+    const char *value = nullptr,
+    const char *unit = nullptr,
+    const char *why = nullptr) {
+  auto key__ = key ? _fbb.CreateString(key) : 0;
+  auto label__ = label ? _fbb.CreateString(label) : 0;
+  auto value__ = value ? _fbb.CreateString(value) : 0;
+  auto unit__ = unit ? _fbb.CreateString(unit) : 0;
+  auto why__ = why ? _fbb.CreateString(why) : 0;
+  return tce::wire::CreateFact(
+      _fbb,
+      key__,
+      label__,
+      value__,
+      unit__,
+      why__);
+}
+
+struct Facts FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef FactsBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_SUBJECT = 4,
+    VT_ID = 6,
+    VT_FACTS = 8
+  };
+  tce::wire::FactSubject subject() const {
+    return static_cast<tce::wire::FactSubject>(GetField<uint8_t>(VT_SUBJECT, 0));
+  }
+  uint64_t id() const {
+    return GetField<uint64_t>(VT_ID, 0);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::Fact>> *facts() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::Fact>> *>(VT_FACTS);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<uint8_t>(verifier, VT_SUBJECT, 1) &&
+           VerifyField<uint64_t>(verifier, VT_ID, 8) &&
+           VerifyOffset(verifier, VT_FACTS) &&
+           verifier.VerifyVector(facts()) &&
+           verifier.VerifyVectorOfTables(facts()) &&
+           verifier.EndTable();
+  }
+};
+
+struct FactsBuilder {
+  typedef Facts Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_subject(tce::wire::FactSubject subject) {
+    fbb_.AddElement<uint8_t>(Facts::VT_SUBJECT, static_cast<uint8_t>(subject), 0);
+  }
+  void add_id(uint64_t id) {
+    fbb_.AddElement<uint64_t>(Facts::VT_ID, id, 0);
+  }
+  void add_facts(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::Fact>>> facts) {
+    fbb_.AddOffset(Facts::VT_FACTS, facts);
+  }
+  explicit FactsBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<Facts> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<Facts>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<Facts> CreateFacts(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    tce::wire::FactSubject subject = tce::wire::FactSubject::Person,
+    uint64_t id = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::Fact>>> facts = 0) {
+  FactsBuilder builder_(_fbb);
+  builder_.add_id(id);
+  builder_.add_facts(facts);
+  builder_.add_subject(subject);
+  return builder_.Finish();
+}
+
+struct Facts::Traits {
+  using type = Facts;
+  static auto constexpr Create = CreateFacts;
+};
+
+inline ::flatbuffers::Offset<Facts> CreateFactsDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    tce::wire::FactSubject subject = tce::wire::FactSubject::Person,
+    uint64_t id = 0,
+    const std::vector<::flatbuffers::Offset<tce::wire::Fact>> *facts = nullptr) {
+  auto facts__ = facts ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::Fact>>(*facts) : 0;
+  return tce::wire::CreateFacts(
+      _fbb,
+      subject,
+      id,
+      facts__);
+}
+
+struct TechniqueProgress FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef TechniqueProgressBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_TECHNIQUE = 4,
+    VT_ORIGIN = 6,
+    VT_MINUTE = 8,
+    VT_PERSON = 10,
+    VT_PERSON_NAME = 12,
+    VT_SETTLEMENT = 14,
+    VT_SETTLEMENT_NAME = 16,
+    VT_KNOWN_BY = 18,
+    VT_KNOWN_IN = 20,
+    VT_LOST_MINUTE = 22,
+    VT_WORDS = 24
+  };
+  uint16_t technique() const {
+    return GetField<uint16_t>(VT_TECHNIQUE, 0);
+  }
+  tce::wire::Origin origin() const {
+    return static_cast<tce::wire::Origin>(GetField<uint8_t>(VT_ORIGIN, 0));
+  }
+  int64_t minute() const {
+    return GetField<int64_t>(VT_MINUTE, -1LL);
+  }
+  uint64_t person() const {
+    return GetField<uint64_t>(VT_PERSON, 0);
+  }
+  const ::flatbuffers::String *person_name() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_PERSON_NAME);
+  }
+  uint64_t settlement() const {
+    return GetField<uint64_t>(VT_SETTLEMENT, 0);
+  }
+  const ::flatbuffers::String *settlement_name() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_SETTLEMENT_NAME);
+  }
+  uint32_t known_by() const {
+    return GetField<uint32_t>(VT_KNOWN_BY, 0);
+  }
+  uint32_t known_in() const {
+    return GetField<uint32_t>(VT_KNOWN_IN, 0);
+  }
+  int64_t lost_minute() const {
+    return GetField<int64_t>(VT_LOST_MINUTE, -1LL);
+  }
+  const ::flatbuffers::String *words() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_WORDS);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<uint16_t>(verifier, VT_TECHNIQUE, 2) &&
+           VerifyField<uint8_t>(verifier, VT_ORIGIN, 1) &&
+           VerifyField<int64_t>(verifier, VT_MINUTE, 8) &&
+           VerifyField<uint64_t>(verifier, VT_PERSON, 8) &&
+           VerifyOffset(verifier, VT_PERSON_NAME) &&
+           verifier.VerifyString(person_name()) &&
+           VerifyField<uint64_t>(verifier, VT_SETTLEMENT, 8) &&
+           VerifyOffset(verifier, VT_SETTLEMENT_NAME) &&
+           verifier.VerifyString(settlement_name()) &&
+           VerifyField<uint32_t>(verifier, VT_KNOWN_BY, 4) &&
+           VerifyField<uint32_t>(verifier, VT_KNOWN_IN, 4) &&
+           VerifyField<int64_t>(verifier, VT_LOST_MINUTE, 8) &&
+           VerifyOffset(verifier, VT_WORDS) &&
+           verifier.VerifyString(words()) &&
+           verifier.EndTable();
+  }
+};
+
+struct TechniqueProgressBuilder {
+  typedef TechniqueProgress Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_technique(uint16_t technique) {
+    fbb_.AddElement<uint16_t>(TechniqueProgress::VT_TECHNIQUE, technique, 0);
+  }
+  void add_origin(tce::wire::Origin origin) {
+    fbb_.AddElement<uint8_t>(TechniqueProgress::VT_ORIGIN, static_cast<uint8_t>(origin), 0);
+  }
+  void add_minute(int64_t minute) {
+    fbb_.AddElement<int64_t>(TechniqueProgress::VT_MINUTE, minute, -1LL);
+  }
+  void add_person(uint64_t person) {
+    fbb_.AddElement<uint64_t>(TechniqueProgress::VT_PERSON, person, 0);
+  }
+  void add_person_name(::flatbuffers::Offset<::flatbuffers::String> person_name) {
+    fbb_.AddOffset(TechniqueProgress::VT_PERSON_NAME, person_name);
+  }
+  void add_settlement(uint64_t settlement) {
+    fbb_.AddElement<uint64_t>(TechniqueProgress::VT_SETTLEMENT, settlement, 0);
+  }
+  void add_settlement_name(::flatbuffers::Offset<::flatbuffers::String> settlement_name) {
+    fbb_.AddOffset(TechniqueProgress::VT_SETTLEMENT_NAME, settlement_name);
+  }
+  void add_known_by(uint32_t known_by) {
+    fbb_.AddElement<uint32_t>(TechniqueProgress::VT_KNOWN_BY, known_by, 0);
+  }
+  void add_known_in(uint32_t known_in) {
+    fbb_.AddElement<uint32_t>(TechniqueProgress::VT_KNOWN_IN, known_in, 0);
+  }
+  void add_lost_minute(int64_t lost_minute) {
+    fbb_.AddElement<int64_t>(TechniqueProgress::VT_LOST_MINUTE, lost_minute, -1LL);
+  }
+  void add_words(::flatbuffers::Offset<::flatbuffers::String> words) {
+    fbb_.AddOffset(TechniqueProgress::VT_WORDS, words);
+  }
+  explicit TechniqueProgressBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<TechniqueProgress> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<TechniqueProgress>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<TechniqueProgress> CreateTechniqueProgress(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint16_t technique = 0,
+    tce::wire::Origin origin = tce::wire::Origin::Unrecorded,
+    int64_t minute = -1LL,
+    uint64_t person = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> person_name = 0,
+    uint64_t settlement = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> settlement_name = 0,
+    uint32_t known_by = 0,
+    uint32_t known_in = 0,
+    int64_t lost_minute = -1LL,
+    ::flatbuffers::Offset<::flatbuffers::String> words = 0) {
+  TechniqueProgressBuilder builder_(_fbb);
+  builder_.add_lost_minute(lost_minute);
+  builder_.add_settlement(settlement);
+  builder_.add_person(person);
+  builder_.add_minute(minute);
+  builder_.add_words(words);
+  builder_.add_known_in(known_in);
+  builder_.add_known_by(known_by);
+  builder_.add_settlement_name(settlement_name);
+  builder_.add_person_name(person_name);
+  builder_.add_technique(technique);
+  builder_.add_origin(origin);
+  return builder_.Finish();
+}
+
+struct TechniqueProgress::Traits {
+  using type = TechniqueProgress;
+  static auto constexpr Create = CreateTechniqueProgress;
+};
+
+inline ::flatbuffers::Offset<TechniqueProgress> CreateTechniqueProgressDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint16_t technique = 0,
+    tce::wire::Origin origin = tce::wire::Origin::Unrecorded,
+    int64_t minute = -1LL,
+    uint64_t person = 0,
+    const char *person_name = nullptr,
+    uint64_t settlement = 0,
+    const char *settlement_name = nullptr,
+    uint32_t known_by = 0,
+    uint32_t known_in = 0,
+    int64_t lost_minute = -1LL,
+    const char *words = nullptr) {
+  auto person_name__ = person_name ? _fbb.CreateString(person_name) : 0;
+  auto settlement_name__ = settlement_name ? _fbb.CreateString(settlement_name) : 0;
+  auto words__ = words ? _fbb.CreateString(words) : 0;
+  return tce::wire::CreateTechniqueProgress(
+      _fbb,
+      technique,
+      origin,
+      minute,
+      person,
+      person_name__,
+      settlement,
+      settlement_name__,
+      known_by,
+      known_in,
+      lost_minute,
+      words__);
+}
+
+struct ProgressEvent FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef ProgressEventBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_TECHNIQUE = 4,
+    VT_MINUTE = 6,
+    VT_LOST = 8,
+    VT_SETTLEMENT = 10,
+    VT_WORDS = 12
+  };
+  uint16_t technique() const {
+    return GetField<uint16_t>(VT_TECHNIQUE, 0);
+  }
+  int64_t minute() const {
+    return GetField<int64_t>(VT_MINUTE, 0);
+  }
+  bool lost() const {
+    return GetField<uint8_t>(VT_LOST, 0) != 0;
+  }
+  uint64_t settlement() const {
+    return GetField<uint64_t>(VT_SETTLEMENT, 0);
+  }
+  const ::flatbuffers::String *words() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_WORDS);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<uint16_t>(verifier, VT_TECHNIQUE, 2) &&
+           VerifyField<int64_t>(verifier, VT_MINUTE, 8) &&
+           VerifyField<uint8_t>(verifier, VT_LOST, 1) &&
+           VerifyField<uint64_t>(verifier, VT_SETTLEMENT, 8) &&
+           VerifyOffset(verifier, VT_WORDS) &&
+           verifier.VerifyString(words()) &&
+           verifier.EndTable();
+  }
+};
+
+struct ProgressEventBuilder {
+  typedef ProgressEvent Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_technique(uint16_t technique) {
+    fbb_.AddElement<uint16_t>(ProgressEvent::VT_TECHNIQUE, technique, 0);
+  }
+  void add_minute(int64_t minute) {
+    fbb_.AddElement<int64_t>(ProgressEvent::VT_MINUTE, minute, 0);
+  }
+  void add_lost(bool lost) {
+    fbb_.AddElement<uint8_t>(ProgressEvent::VT_LOST, static_cast<uint8_t>(lost), 0);
+  }
+  void add_settlement(uint64_t settlement) {
+    fbb_.AddElement<uint64_t>(ProgressEvent::VT_SETTLEMENT, settlement, 0);
+  }
+  void add_words(::flatbuffers::Offset<::flatbuffers::String> words) {
+    fbb_.AddOffset(ProgressEvent::VT_WORDS, words);
+  }
+  explicit ProgressEventBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<ProgressEvent> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<ProgressEvent>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<ProgressEvent> CreateProgressEvent(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint16_t technique = 0,
+    int64_t minute = 0,
+    bool lost = false,
+    uint64_t settlement = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> words = 0) {
+  ProgressEventBuilder builder_(_fbb);
+  builder_.add_settlement(settlement);
+  builder_.add_minute(minute);
+  builder_.add_words(words);
+  builder_.add_technique(technique);
+  builder_.add_lost(lost);
+  return builder_.Finish();
+}
+
+struct ProgressEvent::Traits {
+  using type = ProgressEvent;
+  static auto constexpr Create = CreateProgressEvent;
+};
+
+inline ::flatbuffers::Offset<ProgressEvent> CreateProgressEventDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint16_t technique = 0,
+    int64_t minute = 0,
+    bool lost = false,
+    uint64_t settlement = 0,
+    const char *words = nullptr) {
+  auto words__ = words ? _fbb.CreateString(words) : 0;
+  return tce::wire::CreateProgressEvent(
+      _fbb,
+      technique,
+      minute,
+      lost,
+      settlement,
+      words__);
+}
+
+struct InstallationRow FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef InstallationRowBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_KEY = 4,
+    VT_NAME = 6,
+    VT_STANDING = 8,
+    VT_IN_USE = 10,
+    VT_WHY = 12
+  };
+  const ::flatbuffers::String *key() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_KEY);
+  }
+  const ::flatbuffers::String *name() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_NAME);
+  }
+  uint32_t standing() const {
+    return GetField<uint32_t>(VT_STANDING, 0);
+  }
+  int32_t in_use() const {
+    return GetField<int32_t>(VT_IN_USE, -1);
+  }
+  const ::flatbuffers::String *why() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_WHY);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyOffset(verifier, VT_KEY) &&
+           verifier.VerifyString(key()) &&
+           VerifyOffset(verifier, VT_NAME) &&
+           verifier.VerifyString(name()) &&
+           VerifyField<uint32_t>(verifier, VT_STANDING, 4) &&
+           VerifyField<int32_t>(verifier, VT_IN_USE, 4) &&
+           VerifyOffset(verifier, VT_WHY) &&
+           verifier.VerifyString(why()) &&
+           verifier.EndTable();
+  }
+};
+
+struct InstallationRowBuilder {
+  typedef InstallationRow Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_key(::flatbuffers::Offset<::flatbuffers::String> key) {
+    fbb_.AddOffset(InstallationRow::VT_KEY, key);
+  }
+  void add_name(::flatbuffers::Offset<::flatbuffers::String> name) {
+    fbb_.AddOffset(InstallationRow::VT_NAME, name);
+  }
+  void add_standing(uint32_t standing) {
+    fbb_.AddElement<uint32_t>(InstallationRow::VT_STANDING, standing, 0);
+  }
+  void add_in_use(int32_t in_use) {
+    fbb_.AddElement<int32_t>(InstallationRow::VT_IN_USE, in_use, -1);
+  }
+  void add_why(::flatbuffers::Offset<::flatbuffers::String> why) {
+    fbb_.AddOffset(InstallationRow::VT_WHY, why);
+  }
+  explicit InstallationRowBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<InstallationRow> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<InstallationRow>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<InstallationRow> CreateInstallationRow(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    ::flatbuffers::Offset<::flatbuffers::String> key = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> name = 0,
+    uint32_t standing = 0,
+    int32_t in_use = -1,
+    ::flatbuffers::Offset<::flatbuffers::String> why = 0) {
+  InstallationRowBuilder builder_(_fbb);
+  builder_.add_why(why);
+  builder_.add_in_use(in_use);
+  builder_.add_standing(standing);
+  builder_.add_name(name);
+  builder_.add_key(key);
+  return builder_.Finish();
+}
+
+struct InstallationRow::Traits {
+  using type = InstallationRow;
+  static auto constexpr Create = CreateInstallationRow;
+};
+
+inline ::flatbuffers::Offset<InstallationRow> CreateInstallationRowDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    const char *key = nullptr,
+    const char *name = nullptr,
+    uint32_t standing = 0,
+    int32_t in_use = -1,
+    const char *why = nullptr) {
+  auto key__ = key ? _fbb.CreateString(key) : 0;
+  auto name__ = name ? _fbb.CreateString(name) : 0;
+  auto why__ = why ? _fbb.CreateString(why) : 0;
+  return tce::wire::CreateInstallationRow(
+      _fbb,
+      key__,
+      name__,
+      standing,
+      in_use,
+      why__);
+}
+
+struct PlaceRow FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef PlaceRowBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_SETTLEMENT = 4,
+    VT_NAME = 6,
+    VT_WORDS = 8
+  };
+  uint64_t settlement() const {
+    return GetField<uint64_t>(VT_SETTLEMENT, 0);
+  }
+  const ::flatbuffers::String *name() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_NAME);
+  }
+  const ::flatbuffers::String *words() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_WORDS);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<uint64_t>(verifier, VT_SETTLEMENT, 8) &&
+           VerifyOffset(verifier, VT_NAME) &&
+           verifier.VerifyString(name()) &&
+           VerifyOffset(verifier, VT_WORDS) &&
+           verifier.VerifyString(words()) &&
+           verifier.EndTable();
+  }
+};
+
+struct PlaceRowBuilder {
+  typedef PlaceRow Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_settlement(uint64_t settlement) {
+    fbb_.AddElement<uint64_t>(PlaceRow::VT_SETTLEMENT, settlement, 0);
+  }
+  void add_name(::flatbuffers::Offset<::flatbuffers::String> name) {
+    fbb_.AddOffset(PlaceRow::VT_NAME, name);
+  }
+  void add_words(::flatbuffers::Offset<::flatbuffers::String> words) {
+    fbb_.AddOffset(PlaceRow::VT_WORDS, words);
+  }
+  explicit PlaceRowBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<PlaceRow> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<PlaceRow>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<PlaceRow> CreatePlaceRow(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint64_t settlement = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> name = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> words = 0) {
+  PlaceRowBuilder builder_(_fbb);
+  builder_.add_settlement(settlement);
+  builder_.add_words(words);
+  builder_.add_name(name);
+  return builder_.Finish();
+}
+
+struct PlaceRow::Traits {
+  using type = PlaceRow;
+  static auto constexpr Create = CreatePlaceRow;
+};
+
+inline ::flatbuffers::Offset<PlaceRow> CreatePlaceRowDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint64_t settlement = 0,
+    const char *name = nullptr,
+    const char *words = nullptr) {
+  auto name__ = name ? _fbb.CreateString(name) : 0;
+  auto words__ = words ? _fbb.CreateString(words) : 0;
+  return tce::wire::CreatePlaceRow(
+      _fbb,
+      settlement,
+      name__,
+      words__);
+}
+
+struct Progress FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef ProgressBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_TECHNIQUES = 4,
+    VT_LATEST = 6,
+    VT_INSTALLATIONS = 8,
+    VT_PLACES = 10,
+    VT_FACTS = 12,
+    VT_PACE = 14,
+    VT_SCENARIO = 16
+  };
+  const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::TechniqueProgress>> *techniques() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::TechniqueProgress>> *>(VT_TECHNIQUES);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::ProgressEvent>> *latest() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::ProgressEvent>> *>(VT_LATEST);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::InstallationRow>> *installations() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::InstallationRow>> *>(VT_INSTALLATIONS);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::PlaceRow>> *places() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::PlaceRow>> *>(VT_PLACES);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::Fact>> *facts() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::Fact>> *>(VT_FACTS);
+  }
+  const tce::wire::Fact *pace() const {
+    return GetPointer<const tce::wire::Fact *>(VT_PACE);
+  }
+  const ::flatbuffers::String *scenario() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_SCENARIO);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyOffset(verifier, VT_TECHNIQUES) &&
+           verifier.VerifyVector(techniques()) &&
+           verifier.VerifyVectorOfTables(techniques()) &&
+           VerifyOffset(verifier, VT_LATEST) &&
+           verifier.VerifyVector(latest()) &&
+           verifier.VerifyVectorOfTables(latest()) &&
+           VerifyOffset(verifier, VT_INSTALLATIONS) &&
+           verifier.VerifyVector(installations()) &&
+           verifier.VerifyVectorOfTables(installations()) &&
+           VerifyOffset(verifier, VT_PLACES) &&
+           verifier.VerifyVector(places()) &&
+           verifier.VerifyVectorOfTables(places()) &&
+           VerifyOffset(verifier, VT_FACTS) &&
+           verifier.VerifyVector(facts()) &&
+           verifier.VerifyVectorOfTables(facts()) &&
+           VerifyOffset(verifier, VT_PACE) &&
+           verifier.VerifyTable(pace()) &&
+           VerifyOffset(verifier, VT_SCENARIO) &&
+           verifier.VerifyString(scenario()) &&
+           verifier.EndTable();
+  }
+};
+
+struct ProgressBuilder {
+  typedef Progress Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_techniques(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::TechniqueProgress>>> techniques) {
+    fbb_.AddOffset(Progress::VT_TECHNIQUES, techniques);
+  }
+  void add_latest(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::ProgressEvent>>> latest) {
+    fbb_.AddOffset(Progress::VT_LATEST, latest);
+  }
+  void add_installations(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::InstallationRow>>> installations) {
+    fbb_.AddOffset(Progress::VT_INSTALLATIONS, installations);
+  }
+  void add_places(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::PlaceRow>>> places) {
+    fbb_.AddOffset(Progress::VT_PLACES, places);
+  }
+  void add_facts(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::Fact>>> facts) {
+    fbb_.AddOffset(Progress::VT_FACTS, facts);
+  }
+  void add_pace(::flatbuffers::Offset<tce::wire::Fact> pace) {
+    fbb_.AddOffset(Progress::VT_PACE, pace);
+  }
+  void add_scenario(::flatbuffers::Offset<::flatbuffers::String> scenario) {
+    fbb_.AddOffset(Progress::VT_SCENARIO, scenario);
+  }
+  explicit ProgressBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<Progress> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<Progress>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<Progress> CreateProgress(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::TechniqueProgress>>> techniques = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::ProgressEvent>>> latest = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::InstallationRow>>> installations = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::PlaceRow>>> places = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::Fact>>> facts = 0,
+    ::flatbuffers::Offset<tce::wire::Fact> pace = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> scenario = 0) {
+  ProgressBuilder builder_(_fbb);
+  builder_.add_scenario(scenario);
+  builder_.add_pace(pace);
+  builder_.add_facts(facts);
+  builder_.add_places(places);
+  builder_.add_installations(installations);
+  builder_.add_latest(latest);
+  builder_.add_techniques(techniques);
+  return builder_.Finish();
+}
+
+struct Progress::Traits {
+  using type = Progress;
+  static auto constexpr Create = CreateProgress;
+};
+
+inline ::flatbuffers::Offset<Progress> CreateProgressDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    const std::vector<::flatbuffers::Offset<tce::wire::TechniqueProgress>> *techniques = nullptr,
+    const std::vector<::flatbuffers::Offset<tce::wire::ProgressEvent>> *latest = nullptr,
+    const std::vector<::flatbuffers::Offset<tce::wire::InstallationRow>> *installations = nullptr,
+    const std::vector<::flatbuffers::Offset<tce::wire::PlaceRow>> *places = nullptr,
+    const std::vector<::flatbuffers::Offset<tce::wire::Fact>> *facts = nullptr,
+    ::flatbuffers::Offset<tce::wire::Fact> pace = 0,
+    const char *scenario = nullptr) {
+  auto techniques__ = techniques ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::TechniqueProgress>>(*techniques) : 0;
+  auto latest__ = latest ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::ProgressEvent>>(*latest) : 0;
+  auto installations__ = installations ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::InstallationRow>>(*installations) : 0;
+  auto places__ = places ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::PlaceRow>>(*places) : 0;
+  auto facts__ = facts ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::Fact>>(*facts) : 0;
+  auto scenario__ = scenario ? _fbb.CreateString(scenario) : 0;
+  return tce::wire::CreateProgress(
+      _fbb,
+      techniques__,
+      latest__,
+      installations__,
+      places__,
+      facts__,
+      pace,
+      scenario__);
+}
+
 struct Response FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef ResponseBuilder Builder;
   struct Traits;
@@ -28879,6 +30008,12 @@ struct Response FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   }
   const tce::wire::QuakeInfo *body_as_QuakeInfo() const {
     return body_type() == tce::wire::ResponseBody::QuakeInfo ? static_cast<const tce::wire::QuakeInfo *>(body()) : nullptr;
+  }
+  const tce::wire::Facts *body_as_Facts() const {
+    return body_type() == tce::wire::ResponseBody::Facts ? static_cast<const tce::wire::Facts *>(body()) : nullptr;
+  }
+  const tce::wire::Progress *body_as_Progress() const {
+    return body_type() == tce::wire::ResponseBody::Progress ? static_cast<const tce::wire::Progress *>(body()) : nullptr;
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
@@ -29028,6 +30163,14 @@ template<> inline const tce::wire::Land *Response::body_as<tce::wire::Land>() co
 
 template<> inline const tce::wire::QuakeInfo *Response::body_as<tce::wire::QuakeInfo>() const {
   return body_as_QuakeInfo();
+}
+
+template<> inline const tce::wire::Facts *Response::body_as<tce::wire::Facts>() const {
+  return body_as_Facts();
+}
+
+template<> inline const tce::wire::Progress *Response::body_as<tce::wire::Progress>() const {
+  return body_as_Progress();
 }
 
 struct ResponseBuilder {
@@ -29401,6 +30544,14 @@ inline bool VerifyQueryBody(::flatbuffers::VerifierTemplate<B> &verifier, const 
       auto ptr = reinterpret_cast<const tce::wire::GetQuake *>(obj);
       return verifier.VerifyTable(ptr);
     }
+    case QueryBody::GetFacts: {
+      auto ptr = reinterpret_cast<const tce::wire::GetFacts *>(obj);
+      return verifier.VerifyTable(ptr);
+    }
+    case QueryBody::GetProgress: {
+      auto ptr = reinterpret_cast<const tce::wire::GetProgress *>(obj);
+      return verifier.VerifyTable(ptr);
+    }
     default: return true;
   }
 }
@@ -29562,6 +30713,14 @@ inline bool VerifyResponseBody(::flatbuffers::VerifierTemplate<B> &verifier, con
     }
     case ResponseBody::QuakeInfo: {
       auto ptr = reinterpret_cast<const tce::wire::QuakeInfo *>(obj);
+      return verifier.VerifyTable(ptr);
+    }
+    case ResponseBody::Facts: {
+      auto ptr = reinterpret_cast<const tce::wire::Facts *>(obj);
+      return verifier.VerifyTable(ptr);
+    }
+    case ResponseBody::Progress: {
+      auto ptr = reinterpret_cast<const tce::wire::Progress *>(obj);
       return verifier.VerifyTable(ptr);
     }
     default: return true;

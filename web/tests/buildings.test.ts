@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   BUILDING_LEGEND,
+  WALL_LEGEND,
+  WORKS_MARK,
   buildingAt,
   buildingKey,
   buildingLook,
@@ -75,6 +77,9 @@ function hut(over: Partial<BuildingInfo> = {}): BuildingInfo {
     records: "",
     wire: "",
     road: "",
+    walls: "",
+    machines: "",
+    works: false,
     ...over,
   };
 }
@@ -316,6 +321,32 @@ describe("buildings on the map", () => {
     for (const k of ["marked", "frame", "walls", "roofed", "leaking", "ruin"]) {
       expect(keys.has(k)).toBe(true);
     }
+  });
+
+  it("are coloured by their walls, darker the taller, and marked for a works machine (wire 1.124)", () => {
+    const roof = (over: Partial<BuildingInfo>) =>
+      buildingLook(hut({ stage: 5, roofed: true, apexM: 4, ...over })).roofFill;
+    const colours = WALL_LEGEND.map((w) => roof({ walls: w.walls }));
+    expect(new Set(colours).size).toBe(WALL_LEGEND.length);
+    expect(colours).toEqual(WALL_LEGEND.map((w) => w.fill));
+    // Walls of an unknown kind, or none told, keep the roof's own colour.
+    expect(roof({ walls: "glass" })).toBe(roof({}));
+    expect(roof({ walls: "fired brick on a steel frame" })).toBe(roof({ walls: "steel frame" }));
+    const bright = (c: number) => ((c >> 16) & 0xff) + ((c >> 8) & 0xff) + (c & 0xff);
+    const at = (apexM: number) => bright(roof({ walls: "fired brick", apexM }));
+    expect(at(12)).toBeLessThan(at(5));
+    expect(at(20)).toBeLessThan(at(12));
+    expect(at(40)).toBe(at(20));
+    const marks = (over: Partial<BuildingInfo>) => buildingMarks(hut({ stage: 5, roofed: true, ...over }));
+    const diamond = (m: Mark) => m.kind === "poly" && m.fill?.color === WORKS_MARK;
+    expect(marks({ works: true }).filter(diamond)).toHaveLength(1);
+    expect(marks({}).some(diamond)).toBe(false);
+    expect(marks({ works: true, state: "ruin", roofed: false }).some(diamond)).toBe(false);
+    const rows = buildingRows(hut({ walls: "mud brick", machines: "1 water wheel, 2 kilns" }));
+    expect(rows.slice(-2).map((r) => [r.label, r.text])).toEqual([
+      ["Walls", "Mud brick"],
+      ["Machines", "1 water wheel, 2 kilns"],
+    ]);
   });
 
   it("show postholes as they are dug, then posts, walls and thatch", () => {

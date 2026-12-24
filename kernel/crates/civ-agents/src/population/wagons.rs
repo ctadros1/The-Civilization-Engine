@@ -97,7 +97,7 @@ impl Population {
 
     /// Whether way `way` is a line laid whole: serving wagons, with its track, and every stretch
     /// laid as wide as it is to be.
-    pub(super) fn laid_whole(way: &civ_land::ways::Way) -> bool {
+    pub fn laid_whole(way: &civ_land::ways::Way) -> bool {
         way.track.is_some()
             && way.modes & RAIL != 0
             && way

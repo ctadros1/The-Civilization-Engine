@@ -118,6 +118,16 @@ describe("the chronicle's filter", () => {
     expect(chronicleKeeps(person, 0, 9)).toBe(false);
   });
 
+  it("keeps what the kernel says is about knowledge (wire 1.124)", () => {
+    const finds = kind("Finds, lessons and losses");
+    expect(finds).toBeGreaterThan(0);
+    expect(chronicleKeeps({ ...entry(0, 9), topic: "knowledge" }, finds, 0)).toBe(true);
+    expect(chronicleKeeps({ ...entry(0, 9), topic: "knowledge" }, finds, 8)).toBe(false);
+    expect(chronicleKeeps({ ...entry(0), topic: "" }, finds, 0)).toBe(false);
+    // An older host sends no topic: nothing is claimed to be a find.
+    expect(chronicleKeeps(entry(0), finds, 0)).toBe(false);
+  });
+
   it("covers every link code the kernel sends, once", () => {
     const codes = CHRONICLE_KINDS.flatMap((k) => k.codes ?? []).sort((a, b) => a - b);
     expect(codes).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);

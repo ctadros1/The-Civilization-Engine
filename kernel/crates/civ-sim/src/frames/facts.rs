@@ -1,0 +1,376 @@
+//! Rows of facts for the pages of a person, a household, a workshop and a settlement (wire
+//! 1.124; breadth first, slice B04). A page shows any row it is given, so a later slice's new
+//! fact is a [`Row`] added here and no wire change. A row's `key` never changes once used; the
+//! words are the kernel's. Everything is read from the world as it is and changes nothing.
+
+use civ_agents::params::{ActivityDef, Behavior, TechniqueDef};
+use civ_agents::person::{Household, Person};
+use civ_agents::population::stores_now;
+use civ_core::PermanentId;
+use civ_schema::flatbuffers::{FlatBufferBuilder, ForwardsUOffset, Vector, WIPOffset};
+use civ_schema::wire;
+
+use super::{QueryError, response};
+use crate::{Sim, look};
+
+/// One fact: what it is, its value, the value's unit and why it is so.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Row {
+    /// Names the fact for tests and styling: "trying.hours".
+    pub key: String,
+    /// "Hours put into trying".
+    pub label: String,
+    /// "34".
+    pub value: String,
+    /// "h"; empty for a value in words.
+    pub unit: String,
+    /// How it was reckoned, or why it is so; empty for nothing to add.
+    pub why: String,
+}
+
+/// A row on the wire.
+pub(super) fn fact<'a>(fbb: &mut FlatBufferBuilder<'a>, r: &Row) -> WIPOffset<wire::Fact<'a>> {
+    let key = fbb.create_string(&r.key);
+    let label = fbb.create_string(&r.label);
+    let value = fbb.create_string(&r.value);
+    let unit = fbb.create_string(&r.unit);
+    let why = fbb.create_string(&r.why);
+    wire::Fact::create(
+        fbb,
+        &wire::FactArgs {
+            key: Some(key),
+            label: Some(label),
+            value: Some(value),
+            unit: Some(unit),
+            why: Some(why),
+        },
+    )
+}
+
+/// Rows on the wire, in their order.
+pub(super) fn facts<'a>(
+    fbb: &mut FlatBufferBuilder<'a>,
+    rows: &[Row],
+) -> WIPOffset<Vector<'a, ForwardsUOffset<wire::Fact<'a>>>> {
+    let list: Vec<_> = rows.iter().map(|r| fact(fbb, r)).collect();
+    fbb.create_vector(&list)
+}
+
+/// Hours in words: "0", "0.4", "12".
+fn hours(h: f64) -> String {
+    if h > 0.0 && h < 9.95 {
+        format!("{h:.1}")
+    } else {
+        format!("{h:.0}")
+    }
+}
+
+/// The hours put into trying, each counted once, and toward what, the most first: those `of`
+/// people living, or for `None` everyone's, the dead and those who left among them.
+fn trying_row(sim: &Sim, of: Option<&[PermanentId]>) -> Row {
+    let mut by: Vec<f64> = vec![0.0; sim.rules.catalog.techniques.len()];
+    let mut add = |t: u16, h: f64| {
+        if let Some(x) = by.get_mut(usize::from(t)) {
+            *x += h;
+        }
+    };
+    let trying = &sim.people.trying;
+    let total: f64 = match of {
+        Some(people) => {
+            for p in people {
+                trying.of(*p).for_each(|(t, h)| add(t, h));
+            }
+            people.iter().map(|p| trying.hours_of(*p)).sum()
+        }
+        None => {
+            trying.all().for_each(|(t, h)| add(t, h));
+            trying.hours()
+        }
+    };
+    let mut toward: Vec<(usize, f64)> = by
+        .into_iter()
+        .enumerate()
+        .filter(|(_, h)| *h > 0.0)
+        .collect();
+    toward.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+    let most: Vec<String> = toward
+        .iter()
+        .take(3)
+        .map(|&(t, h)| {
+            let name = sim.rules.catalog.techniques[t].name.to_lowercase();
+            format!("{} h toward {name}", hours(h))
+        })
+        .collect();
+    let since = "counted since this world was opened: sessions of trying, and the share of \
+                 everyday work that counts as experiment";
+    let shared = if toward.len() > 1 {
+        " (an hour of work that could find several counts toward each)"
+    } else {
+        ""
+    };
+    Row {
+        key: "trying.hours".to_owned(),
+        label: "Hours put into trying".to_owned(),
+        value: hours(total),
+        unit: "h".to_owned(),
+        why: if most.is_empty() {
+            since.to_owned()
+        } else {
+            format!("{}{shared}; {since}", most.join(", "))
+        },
+    }
+}
+
+/// The activities by which a person of `age` years could come upon technique `d`: trying, where
+/// it answers a problem trying is given to, and the everyday work it is tried in.
+fn ways_to_find<'s>(
+    sim: &'s Sim,
+    d: &'s TechniqueDef,
+    age: f64,
+) -> impl Iterator<Item = &'s ActivityDef> + 's {
+    sim.rules
+        .catalog
+        .activities
+        .iter()
+        .enumerate()
+        .filter(move |(a, def)| {
+            let way = if def.behavior == Behavior::Try {
+                !d.answers_spoilage.is_empty()
+            } else {
+                d.tried_in.contains(a)
+            };
+            way && age >= def.min_age_years && age <= def.max_age_years
+        })
+        .map(|(_, def)| def)
+}
+
+/// Each technique household `h` could find now, with the hours of trying it is expected to take
+/// (the hours to an even chance over ln 2, the mean of a chance that does not change by the hour;
+/// ADR-0008 §3): somebody of an age to do the work it is found by does not know it, knows a route
+/// to it, and has at home and in the ground what it needs.
+fn could_find_rows(sim: &Sim, h: &Household) -> Vec<Row> {
+    let now = sim.now();
+    let (catalog, params) = (&sim.rules.catalog, &sim.rules.people);
+    let k = &params.knowledge;
+    let stores = stores_now(h, now, params, &catalog.goods);
+    let members: Vec<&Person> = h
+        .members
+        .iter()
+        .filter_map(|m| sim.people.person(*m))
+        .collect();
+    let mut rows = Vec::new();
+    for (t, d) in catalog.techniques.iter().enumerate() {
+        if d.e50_h <= 0.0 {
+            continue;
+        }
+        let mut who: Vec<&str> = Vec::new();
+        let mut by: Vec<&str> = Vec::new();
+        let mut tries = false;
+        let mut aware = false;
+        for p in &members {
+            if !sim.people.could_find_now(catalog, &sim.land, p, t, &stores) {
+                continue;
+            }
+            let mut any = false;
+            for def in ways_to_find(sim, d, p.age_years(now)) {
+                any = true;
+                if def.behavior == Behavior::Try {
+                    tries = true;
+                    aware |= p.know(t).is_some();
+                } else if !by.contains(&def.name.as_str()) {
+                    by.push(&def.name);
+                }
+            }
+            if any {
+                who.push(&p.given);
+            }
+        }
+        if who.is_empty() {
+            continue;
+        }
+        let mut why = format!("{} could find it", and_list(&who));
+        if tries {
+            why.push_str(" by trying in spare hours");
+        }
+        if !by.is_empty() {
+            why.push_str(&format!(
+                "{} in the course of {}, where an hour's work counts as {} of an hour's trying",
+                if tries { ", or" } else { "" },
+                or_list(&by),
+                k.experiment_share
+            ));
+        }
+        if aware && k.aware_try_factor > 1.0 {
+            why.push_str(&format!(
+                "; an hour spent trying by someone who has heard of it counts {} times",
+                k.aware_try_factor
+            ));
+        }
+        rows.push(Row {
+            key: format!("find.{}", d.id),
+            label: format!("Expected hours to find {}", d.name.to_lowercase()),
+            value: hours(d.e50_h / std::f64::consts::LN_2),
+            unit: "h".to_owned(),
+            why,
+        });
+    }
+    rows
+}
+
+/// "a, b or c".
+fn or_list(items: &[&str]) -> String {
+    joined(items, "or")
+}
+
+/// "a, b and c".
+fn and_list(items: &[&str]) -> String {
+    joined(items, "and")
+}
+
+fn joined(items: &[&str], last: &str) -> String {
+    match items {
+        [] => String::new(),
+        [one] => (*one).to_owned(),
+        [rest @ .., end] => format!("{} {last} {end}", rest.join(", ")),
+    }
+}
+
+/// How many of a workshop's machines are in use now, by kind, as a row; `None` for no machine.
+/// What it holds its page lists already.
+fn in_use_row(list: &[look::Installed]) -> Option<Row> {
+    let used: Vec<String> = list
+        .iter()
+        .filter_map(|m| {
+            m.in_use
+                .map(|n| format!("{n} of {} {}", m.standing, m.many))
+        })
+        .collect();
+    let mut why: Vec<&str> = list
+        .iter()
+        .filter(|m| m.in_use.is_some())
+        .map(|m| m.why)
+        .collect();
+    why.sort_unstable();
+    why.dedup();
+    (!used.is_empty()).then(|| Row {
+        key: "machines.in_use".to_owned(),
+        label: "Machines in use".to_owned(),
+        value: used.join(", "),
+        unit: String::new(),
+        why: why.join("; "),
+    })
+}
+
+/// The machines `list` stands for as a row, how many of each are in use where that is known;
+/// `None` for no machine.
+fn machines_row(list: &[look::Installed]) -> Option<Row> {
+    (!list.is_empty()).then(|| Row {
+        key: "machines".to_owned(),
+        label: "Machines".to_owned(),
+        value: look::list_words(list),
+        unit: String::new(),
+        why: list
+            .iter()
+            .filter_map(|m| {
+                m.in_use
+                    .map(|n| format!("{} of {} {} in use", n, m.standing, m.many))
+            })
+            .collect::<Vec<_>>()
+            .join(", "),
+    })
+}
+
+/// The rows of person `p`.
+fn person_rows(sim: &Sim, p: PermanentId) -> Vec<Row> {
+    // Hours are kept of the living; those of the dead and gone only as the world's.
+    if sim.people.person(p).is_some() {
+        vec![trying_row(sim, Some(&[p]))]
+    } else {
+        Vec::new()
+    }
+}
+
+/// The rows of household `h`.
+fn household_rows(sim: &Sim, h: &Household) -> Vec<Row> {
+    let mut rows = vec![trying_row(sim, Some(&h.members))];
+    rows.extend(could_find_rows(sim, h));
+    rows.extend(machines_row(&look::machines_of(sim, h.id)));
+    rows
+}
+
+/// The rows of settlement `s`.
+fn settlement_rows(sim: &Sim, s: PermanentId) -> Vec<Row> {
+    let lives: Vec<PermanentId> = sim
+        .people
+        .households
+        .iter()
+        .filter(|(_, h)| h.settlement == Some(s))
+        .flat_map(|(_, h)| h.members.iter().copied())
+        .collect();
+    vec![
+        Row {
+            key: "stands".to_owned(),
+            label: "What stands here".to_owned(),
+            value: look::describe(sim, s),
+            ..Row::default()
+        },
+        trying_row(sim, Some(&lives)),
+    ]
+}
+
+/// The rows of the whole world, for the Progress page.
+pub(super) fn world_rows(sim: &Sim) -> Vec<Row> {
+    vec![trying_row(sim, None)]
+}
+
+/// The rows of `subject` `id`, in the order to show them.
+pub fn rows(sim: &Sim, subject: wire::FactSubject, id: u64) -> Result<Vec<Row>, QueryError> {
+    let missing = |what: &str| QueryError(format!("there is no {what} with id {id}"));
+    let pid = PermanentId::from_raw(id);
+    match subject {
+        wire::FactSubject::Person => pid
+            .filter(|p| sim.people.records.contains_key(p))
+            .map(|p| person_rows(sim, p))
+            .ok_or_else(|| missing("person")),
+        wire::FactSubject::Household => pid
+            .and_then(|h| sim.people.household(h))
+            .map(|h| household_rows(sim, h))
+            .ok_or_else(|| missing("household")),
+        wire::FactSubject::Firm => pid
+            .and_then(|f| sim.people.firm(f))
+            .map(|f| {
+                in_use_row(&look::machines_of(sim, f.id))
+                    .into_iter()
+                    .collect()
+            })
+            .ok_or_else(|| missing("workshop")),
+        wire::FactSubject::Settlement => pid
+            .filter(|s| sim.land.settlements.iter().any(|x| x.id == *s))
+            .map(|s| settlement_rows(sim, s))
+            .ok_or_else(|| missing("settlement")),
+        _ => Err(QueryError(format!(
+            "facts are kept of no subject of kind {}",
+            subject.0
+        ))),
+    }
+}
+
+/// A `Response` with the rows of `subject` `id`.
+pub fn facts_response(
+    sim: &Sim,
+    subject: wire::FactSubject,
+    id: u64,
+) -> Result<Vec<u8>, QueryError> {
+    let rows = rows(sim, subject, id)?;
+    let mut fbb = FlatBufferBuilder::new();
+    let list = facts(&mut fbb, &rows);
+    let body = wire::Facts::create(
+        &mut fbb,
+        &wire::FactsArgs {
+            subject,
+            id,
+            facts: Some(list),
+        },
+    );
+    Ok(response(fbb, wire::ResponseBody::Facts, body))
+}

@@ -20,6 +20,38 @@ export const BUILDING_LEGEND: { key: string; label: string; fill: number }[] = [
   { key: "ruin", label: "ruin", fill: 0x5e564c },
 ];
 
+/**
+ * What a sound roof is coloured by: the walls under it, by the kernel's words for them (wire
+ * 1.124). From above a roof is most of what shows, so it stands for the building. Thatch over
+ * wattle keeps the roof's own colour; walls the observer has no colour for do too.
+ */
+export const WALL_LEGEND: { walls: string; fill: number }[] = [
+  { walls: "wattle and daub", fill: 0xd6b25e },
+  { walls: "rubble", fill: 0xaaa899 },
+  { walls: "mud brick", fill: 0xc08a5a },
+  { walls: "fired brick", fill: 0xb4523c },
+  { walls: "steel frame", fill: 0x7f9db3 },
+];
+
+/** The mark over a building a works machine stands in: a wheel, a dynamo, a blast furnace. */
+export const WORKS_MARK = 0x35c2c9;
+
+/** The colour of a sound roof over walls of `walls`. */
+export function wallFill(walls: string): number {
+  const by = (words: string) => WALL_LEGEND.find((w) => w.walls === words)?.fill;
+  // A steel frame shows whatever its walls are of ("fired brick on a steel frame").
+  return (walls.endsWith("steel frame") ? by("steel frame") : by(walls)) ?? FILLS.roofed!;
+}
+
+/** Height at which a building starts to be drawn darker, and at which it is darkest, metres. */
+const SHADE_FROM_M = 5;
+const SHADE_TO_M = 20;
+
+/** How much darker than its colour a building `apexM` high is drawn, 0–0.45. */
+export function heightShade(apexM: number): number {
+  return 0.45 * Math.min(1, Math.max(0, (apexM - SHADE_FROM_M) / (SHADE_TO_M - SHADE_FROM_M)));
+}
+
 const FILLS: Record<string, number> = Object.fromEntries(
   BUILDING_LEGEND.map((e) => [e.key, e.fill]),
 );
@@ -204,7 +236,7 @@ export function buildingLook(b: BuildingInfo): BuildingLook {
     wallAlpha,
     wallFill: FILLS.walls!,
     roofAlpha,
-    roofFill: mix(FILLS.roofed!, FILLS.leaking!, b.leak),
+    roofFill: mix(mix(wallFill(b.walls), 0x1a1510, heightShade(b.apexM)), FILLS.leaking!, b.leak),
   };
 }
 
@@ -277,6 +309,16 @@ export function buildingMarks(b: BuildingInfo): Mark[] {
       : [b.x + dx * b.roofRadiusM * 0.92, b.y + dy * b.roofRadiusM * 0.92];
     marks.push({ kind: "circle", x, y, r: 0.35, fill: { color: DOORWAY, alpha: 0.9 } });
   }
+  if (b.works && b.state !== "ruin") {
+    // A works machine stands in it (wire 1.124): a diamond over the middle of its roof.
+    const r = Math.max(1, Math.min(2, b.roofRadiusM * 0.3));
+    marks.push({
+      kind: "poly",
+      points: [b.x, b.y - r, b.x + r, b.y, b.x, b.y + r, b.x - r, b.y],
+      fill: { color: WORKS_MARK, alpha: 0.95 },
+      stroke: { width: 0.25, color: DOORWAY, alpha: 0.9 },
+    });
+  }
   return marks;
 }
 
@@ -309,7 +351,9 @@ export type BuildingRowKey =
   | "records"
   | "gas"
   | "current"
-  | "road";
+  | "road"
+  | "walls"
+  | "machines";
 
 /** One labelled part of a building's page: the kernel's words under a label. */
 export interface BuildingRow {
@@ -335,8 +379,9 @@ export function buildingTitle(b: BuildingInfo): string {
  * A building's readout split into labelled parts for its page (plan §2: "why this house is
  * stone"): how it stands, when it was begun, its fire, what shows of its condition, the upkeep
  * under way, what is kept in it, how it was built and whose taste it followed, why its household
- * built it there, the records kept in it, its gas, its current and the road line its household
- * keeps. Every text is the kernel's; parts it leaves empty are left out. Nothing is decided here.
+ * built it there, the records kept in it, its gas, its current, the road line its household
+ * keeps, what its walls are of and the machines that stand in it. Every text is the kernel's;
+ * parts it leaves empty are left out. Nothing is decided here.
  */
 export function buildingRows(b: BuildingInfo): BuildingRow[] {
   const rows: BuildingRow[] = [];
@@ -355,6 +400,8 @@ export function buildingRows(b: BuildingInfo): BuildingRow[] {
   add("gas", "Gas", b.gas);
   add("current", "Current", b.wire);
   add("road", "Road line", b.road);
+  add("walls", "Walls", b.walls);
+  add("machines", "Machines", b.machines);
   return rows;
 }
 

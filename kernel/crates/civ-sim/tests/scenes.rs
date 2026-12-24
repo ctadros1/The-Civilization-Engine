@@ -65,6 +65,7 @@ mod patronage;
 mod people;
 mod polity;
 mod privilege;
+mod progress;
 mod public_buildings;
 mod raids;
 mod rail;

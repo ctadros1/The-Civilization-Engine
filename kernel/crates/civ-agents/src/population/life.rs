@@ -530,6 +530,7 @@ impl Population {
         // What they saw elsewhere goes with them (M5b slice AR); their faction, at once.
         self.seen_away.remove(&id);
         self.drop_from_faction(id);
+        self.trying.gone(id);
         let at = p.position_at(now.minutes() as f64);
         let age = p.age_years(now);
         let mut settlement = None;
@@ -657,6 +658,7 @@ impl Population {
                 self.note_residence(id, None, now, ResidenceWhy::Exiled);
                 // Gone from the world, they leave their faction at once.
                 self.drop_from_faction(id);
+                self.trying.gone(id);
             }
         }
         if let Some(q) = p.partner {
@@ -938,6 +940,7 @@ impl Population {
             };
             self.seen_away.remove(m);
             self.drop_from_faction(*m);
+            self.trying.gone(*m);
             gone.push((*m, p.knows.clone()));
             if let Some(r) = self.records.get_mut(m) {
                 r.left = Some(now);

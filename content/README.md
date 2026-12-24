@@ -525,8 +525,10 @@ The people profile's `[knowledge]` table (every value a tuning value):
 | `w_learn` | Utility points for working beside someone to learn what they know. |
 | `experiment_share` | The share of routine work's hours that counts as experiment toward what its practice can find (research 07-01 §2.3: 1 %). |
 | `aware_try_factor` | How many times its hours trying counts for someone already aware of the technique. |
-| `w_try` | Utility points for trying at a problem at home, times the share of the household's food the problem would cost. |
-| `try_gap_days` | Least days between one person's sessions of trying. |
+| `find_scale` | Content API 250 (slice B06; 0.01 to 1,000, 1 when left out): what every technique's `e50_h` is divided by. The core's 6 lets a world of hundreds stand for the wider one each craft's hours were authored for. A world's own pace of finding (0.1 to 100, the observer's) multiplies it. |
+| `w_try` | Utility points for a session of trying at a trouble as pressing as any. |
+| `try_gap_days` | Least days between one person's sessions of trying at a trouble just felt. |
+| `[knowledge.trying]` | Content API 250 (slice B06), what turns people to trying. `least_share`, `least_work_share`: the share of a household's life a trouble must take, and the share of its work one kind of work must take, to be felt at all. `hard_share`: the share at which a trouble presses as hard as any; between, in proportion. `hard_gap_days`, `w_least`: days between sessions there, and points of a session at a trouble just felt. `lack_share`: what going without a needed good all season comes to. `curious_share`: the share of sessions that answer no trouble, tried at the work the household did last season. `blind_share`: the share of the rest spent on what cannot be done yet, which come to nothing. |
 | `watch_m` | How far, metres (0 to 1,000; 0, never), someone at another settlement's hearth or a seller's door there sees its people at work well enough to come to know of a technique the work needs (content API 58, M5b slice AR). Awareness only. |
 
 The core pack has thirteen techniques. Ten are the founders' repertoire of today's work, known by

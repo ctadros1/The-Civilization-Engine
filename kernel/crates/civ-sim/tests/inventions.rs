@@ -206,13 +206,19 @@ fn assert_same_lives(old: &Sim, new: &Sim) {
     }
 }
 
-/// An invention nobody knows moves nobody: the same world lived with the later pack and without
+/// An invention nobody knows moves nobody who does not try at it: the same world lived with the later pack and without
 /// it is the same people doing the same things. That holds too with grain on every floor, which a
 /// sack would keep better: a household that cannot plait one gathers no reeds for it.
 #[test]
 fn what_nobody_knows_changes_no_life() {
     let mut without = world(5, &core_alone());
     let mut with = world(5, content());
+    // Nobody tries at anything: with one more thing to come upon, what someone tries at is drawn
+    // from one more (slice B06), which is a life changed by trying, not by the pack lying there.
+    for sim in [&mut without, &mut with] {
+        let k = &mut sim.rules_mut_for_tests().expect("rules").people.knowledge;
+        (k.w_try, k.trying.w_least) = (0.0, 0.0);
+    }
     let day = |without: &mut Sim, with: &mut Sim| {
         without.advance_minutes(24 * 60).expect("advances");
         with.advance_minutes(24 * 60).expect("advances");

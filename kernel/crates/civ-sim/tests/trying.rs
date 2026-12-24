@@ -77,18 +77,20 @@ fn a_day_lived_by_household_gives_every_work_of_it_its_own_draw_at_any_pace() {
         d.answers_spoilage = Vec::new();
         d.answers = Default::default();
         d.e50_h = e50_h;
-        let mut sim = world(&variant, 5, 120);
-        let k = &mut sim.rules_mut_for_tests().expect("rules").people.knowledge;
-        (k.experiment_share, k.find_scale) = (1.0, 1.0);
-        // By their work alone.
-        (k.trying.curious_share, k.w_try, k.trying.w_least) = (0.0, 0.0, 0.0);
-        sim.begin_at_pace(Pace::new(pace).expect("a pace"));
-        by_household(&mut sim);
-        let before = sim.people().trying.hours();
-        let knew = finders(&sim, drying);
-        sim.advance_minutes(4 * MINUTES_PER_DAY).expect("advances");
-        let hours = sim.people().trying.hours() - before;
-        let found = (finders(&sim, drying) - knew) as f64;
+        let (mut hours, mut found) = (0.0, 0.0);
+        for seed in 5..8 {
+            let mut sim = world(&variant, seed, 120);
+            let k = &mut sim.rules_mut_for_tests().expect("rules").people.knowledge;
+            (k.experiment_share, k.find_scale) = (1.0, 1.0);
+            // By their work alone.
+            (k.trying.curious_share, k.w_try, k.trying.w_least) = (0.0, 0.0, 0.0);
+            sim.begin_at_pace(Pace::new(pace).expect("a pace"));
+            by_household(&mut sim);
+            let (before, knew) = (toward(&sim, drying), finders(&sim, drying));
+            sim.advance_minutes(4 * MINUTES_PER_DAY).expect("advances");
+            hours += toward(&sim, drying) - before;
+            found += (finders(&sim, drying) - knew) as f64;
+        }
         // Each hour's chance added up over the hours until each found it is how many find it,
         // whatever the lengths of the works.
         let expected = std::f64::consts::LN_2 * hours / 24.0;
@@ -155,8 +157,7 @@ fn a_household_s_season_is_tallied_in_either_kind_of_day_and_kept_by_a_save() {
             sim.advance_to_midnight().expect("advances");
         }
         // The start of the year is mid-winter: into the middle of its first season.
-        sim.advance_minutes(20 * MINUTES_PER_DAY + 9 * 60)
-            .expect("advances");
+        sim.advance_minutes(20 * MINUTES_PER_DAY).expect("advances");
         let day = sim.now().day_index();
         let of = |sim: &Sim| -> Vec<(PermanentId, civ_agents::tallies::Tallies)> {
             let homes = &sim.people().households;
@@ -175,6 +176,8 @@ fn a_household_s_season_is_tallied_in_either_kind_of_day_and_kept_by_a_save() {
         }
         let mut loaded = saved_and_loaded(&mut sim, content());
         assert_eq!(of(&loaded), tallies);
+        // Which settlements live by household is the host's to say, and no save holds it.
+        loaded.set_household_resolved(sim.household_resolved().clone());
         // And it goes on as if it had not been saved.
         for s in [&mut sim, &mut loaded] {
             s.advance_minutes(6 * MINUTES_PER_DAY).expect("advances");
@@ -191,6 +194,22 @@ fn a_household_s_season_is_tallied_in_either_kind_of_day_and_kept_by_a_save() {
 fn toward(sim: &Sim, t: usize) -> f64 {
     let all = sim.people().trying.all();
     all.filter(|x| usize::from(x.0) == t).map(|x| x.1).sum()
+}
+
+/// Every household's food is grain, to be ground before it is eaten: founders bring provisions for
+/// their first year and a half, and grind little until those are gone.
+fn eat_grain(sim: &mut Sim) {
+    let (provisions, grain) = (
+        good(sim, "core:good/provisions"),
+        good(sim, "core:good/grain"),
+    );
+    let kcal = |g: usize| sim.rules().catalog.goods[g].kcal_per_kg;
+    let each = kcal(provisions) / kcal(grain);
+    let homes = &mut sim.people_mut_for_tests().households;
+    for (_, h) in homes.iter_mut() {
+        let kg = std::mem::take(&mut h.stores[provisions]);
+        h.stores[grain] += kg * each;
+    }
 }
 
 fn household_of(sim: &Sim, who: PermanentId) -> PermanentId {
@@ -237,6 +256,7 @@ fn grinding_every_day_is_trouble_enough_to_try_at_and_nothing_is_no_trouble() {
             Default::default()
         };
         let mut sim = world(&variant, 5, 40);
+        eat_grain(&mut sim);
         by_household(&mut sim);
         sim.advance_minutes(60 * MINUTES_PER_DAY).expect("advances");
         let day = sim.now().day_index();
@@ -425,8 +445,6 @@ fn the_pace_is_told_in_the_chronicle_kept_by_a_save_and_changes_only_finding() {
 #[test]
 fn from_grinding_by_hand_people_come_to_the_quern_the_frame_and_the_wheel() {
     let mut sim = world(content(), 5, 120);
-    sim.begin_at_pace(Pace::MOST);
-    by_household(&mut sim);
     let steps = [
         "core:technique/rotary_quern",
         "core:technique/jointed_frame",
@@ -436,6 +454,8 @@ fn from_grinding_by_hand_people_come_to_the_quern_the_frame_and_the_wheel() {
     for t in steps {
         assert_eq!(finders(&sim, t), 0, "founders do not know it");
     }
+    sim.begin_at_pace(Pace::MOST);
+    by_household(&mut sim);
     let mut first: [Option<i64>; 3] = [None; 3];
     for _ in 0..(3 * 365 / 10) {
         sim.advance_minutes(10 * MINUTES_PER_DAY).expect("advances");

@@ -63,6 +63,12 @@ world panel names the regime a world lives under and its rules, and the map's re
 holds the field under the pointer: its household, the settlement, or a holder that let it for a
 share of its grain until a date.
 
+The dialog's **Pace of finding** (wire 1.125; slice B06) is how fast things are found out, 1, 10 or
+100 times: under it, the fewest years in which 150, 1,000 and 5,000 people could find everything, as
+the kernel reckons it. It scales the chance alone. The same setting stands in the world panel, and
+the Progress panel's **Pace of finding…** changes it at any time, in older worlds too; the chronicle
+says each change.
+
 The dialog's **Known techniques** (wire 1.123; brief `docs/briefs/start-technology.md`) lists the
 content's starts, "None (the people profile's alone)" first and chosen, with the start's
 description and what it adds in the kernel's words; below it, a **culture** select for the first
@@ -110,8 +116,8 @@ techniques the world knows and has lost, its latest finds and losses, the machin
 stand with how many are in use where the kernel counts it, each settlement described by its walls
 and machines, and each technique once with who brought, found or was taught it, where and when.
 **Order techniques by** the time each was first known or the kind of work it is. No age or era is
-named. The frame keeps places for a pace of finding and a labelled beginning, empty until a world
-has them. The chronicle's **Finds, lessons and losses** keeps the entries about knowledge.
+named. The world's pace of finding (wire 1.125) is its first row; the frame keeps a place for a
+labelled beginning, empty until a world has one. The chronicle's **Finds, lessons and losses** keeps the entries about knowledge.
 
 A person, a household (in the inspector and on its building's page), a workshop and a settlement
 show the rows of facts `GetFacts` gives, whatever they are: a key, a label, a value, a unit and

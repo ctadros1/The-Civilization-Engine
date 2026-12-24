@@ -13882,10 +13882,15 @@ and decodes everybody, up to ten times a second, and midnight still stops the cl
   that share one sheet of looks (size, colour, awake or asleep). `briefs()`, `state().people` and
   `peopleOnScreen()` are still everybody.
 - **The buildings are asked for less often in a large world.** Never while an answer is on its way,
-  and not before four times what the last answer took to come, be decoded and be drawn, or half a
-  second if that is longer. A world's first answer is counted without the frame that draws it, which
+  and not before four times what an answer takes to come, be decoded and be drawn, or half a second
+  if that is longer. What an answer takes is the cheaper of the last two (`web/src/pace.ts`), so one
+  that the host held up does not count as a dear one. A world's first answer is counted without the frame that draws it, which
   draws all else for the first time too. A failed ask is made again in its turn, so the last change
   is fetched even if no snapshot follows; before, it was not.
+- **The map comes back whole after a reconnection or a retry** (an older fault, found in review).
+  Both empty the map, but each layer kept the revision it had last read, so buildings, fields, paths
+  and nine others stayed away until something about them changed, and for good in a paused world.
+  After a retry the people did too.
 - **Frame times** (ms; a throwaway page with made-up people, Chromium drawing in software, three
   readings each, the machine's load 13 to 22 on 4 cores). Each reading is the middle of 3 to 21
   frames: the page's own work and its drawing calls, without the wait for the software renderer. By
@@ -13909,14 +13914,26 @@ and decodes everybody, up to ten times a second, and midnight still stops the cl
 - **Buildings asked for** (the built page against a made-up host): 40 buildings, 10 asks where the
   old page made 8 and 11; 4,000 buildings with 0.7 s to answer, 8 to 22 s apart where the old page
   asked every 2 to 7 s, on a machine where drawing them took seconds. Never two at once; the last
-  change was always fetched; another world's buildings are asked for at once.
+  change was always fetched; another world's buildings are asked for at once. Those are the figures
+  from when the last answer alone set the wait. With the cheaper of the last two: 40 buildings, gaps
+  of 500 to 547 ms after the first in one run and 500 to 529 ms in another; 4,000 buildings, 7 to
+  9.5 s apart (one run). An answer held for 3 s in a world of 40 had made the next change show
+  9.4 s after the host was free; it now shows after 0.1 s, as on the old page.
+- **Reconnection and retry** (the same made-up host, one run): the old page went from 40 buildings to
+  none and asked for no layer in 5 s; now all 12 layers are asked for once each and the buildings are
+  back in 0.1 s. The same after a retry.
+- **New looks reach the graphics card once a frame.** The sheet is sent whole, and had been sent for
+  each new look: 156 new looks in one frame took 1,723 ms, and now 36 ms (one run each, two device
+  pixels a pixel). Twelve screenshots before and after this are identical.
 - **Tests:** `web/tests/crowd.test.ts`, five: the grid against the old rule on 5,000 random crowds
   (scattered, households of up to 40 on one spot, crowded, on a lattice of the spot's own reach, and
   far from the corner), the cut against a scan on 1,500, and 15,000 picks against a scan. Five
-  faults put in on purpose each failed one. The pacing of the buildings has no test in the
-  repository, since `main.ts` cannot be loaded by one; the made-up host was a throwaway.
-- **Not done, and known:** after one very slow answer, as at a large world's midnight, the buildings
-  stay as they were for up to four times as long. Buildings are still sent, and drawn, all together
+  faults put in on purpose each failed one. `web/tests/pace.test.ts`, five, on the wait between asks.
+  How `main.ts` uses it, and the reconnection, have no test in the repository, since `main.ts` cannot
+  be loaded by one; the made-up host was a throwaway.
+- **Not done, and known:** after two slow answers running, or a world's first if it is slow, the
+  buildings of any world stay as they were for up to four times as long; there is no upper limit.
+  Buildings are still sent, and drawn, all together
   (L09). The pool of dots never shrinks. The rest of L08 (the reader in the kernel, the query, the
   sample) is not begun.
 - **Checks:** `npm run build` (strict type check; the repository has no other linter for the web)
@@ -20223,4 +20240,4 @@ One line each. Don't re-litigate without a reason written next to the entry.
   1. **Everybody is placed first and the view cut after.** *Reason:* who stands apart from whom depends on who came before, so a cut made first could move people at its edge as the map is dragged. Placing by grid is cheap enough.
   2. **A click finds people where they were last drawn, not where they are at that instant.** *Reason:* that is what the viewer clicked on, and nothing is worked out twice.
   3. **Each look is drawn once with its own colour, not tinted.** *Reason:* a tint would colour the dark outline too.
-  4. **Buildings wait four times what the last answer took.** *Reason:* they then take at most about a quarter of the page's time, and a small world keeps its half second. No upper limit, so that a host that is slow is never asked more often for being slow; the price is stated in §7.
+  4. **Buildings wait four times what an answer takes, by the cheaper of the last two.** *Reason:* they then take about a quarter of the page's time at most, and a small world keeps its half second even when a save or a midnight holds one answer up. No upper limit, so that a host that is slow is never asked more often for being slow; the price is stated in §7.

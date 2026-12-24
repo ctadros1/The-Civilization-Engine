@@ -177,7 +177,7 @@ classed! {
         earthworks: own!(Place, "ground reshaped; each names the household that began it"),
         banks: own!(Place),
         ditches: own!(Place),
-        installations: own!(Household, "each at a reach whose water others use"),
+        installations: own!(Household, "or a polity's; each at a reach whose water others use"),
         pit_water: own!(Place),
         engines: own!(Household),
         pit_bailing: own!(Place),

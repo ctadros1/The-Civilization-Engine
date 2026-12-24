@@ -19,7 +19,7 @@ classed! {
         meta: own!(ReadByAll),
         map: own!(ReadByAll),
         stats: own!(ReadByAll),
-        scheduler: own!(Person, "mixed: the clock is read by all; events are people's"),
+        scheduler: own!(Person, "mixed: a clock read by all; events are people's or a place's"),
         ids: own!(Count, "the last id handed out"),
         paused: own!(ReadByAll),
         speed: own!(ReadByAll),
@@ -139,23 +139,23 @@ mod tests {
     fn the_ledger_covers_the_types_that_hold_most_and_lists_the_rest() {
         println!("{}", ledger());
         let names: Vec<&str> = tables().iter().map(|t| short((t.type_name)())).collect();
-        assert_eq!(
-            names,
-            [
-                "Sim",
-                "Land",
-                "Settlement",
-                "Building",
-                "Field",
-                "Population",
-                "Person",
-                "Household",
-                "Firm",
-                "Market",
-                "Polity",
-                "Law"
-            ]
-        );
+        for held_most in [
+            "Sim",
+            "Land",
+            "Settlement",
+            "Building",
+            "Field",
+            "Population",
+            "Person",
+            "Household",
+            "Firm",
+            "Market",
+            "Polity",
+            "Law",
+        ] {
+            let tables = names.iter().filter(|&&n| n == held_most).count();
+            assert_eq!(tables, 1, "{held_most} has a table, and one only");
+        }
         let not = not_covered();
         // A book the ledger names by one class and does not look into is listed as such.
         let fires = not

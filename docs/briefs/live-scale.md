@@ -1,6 +1,6 @@
 # Brief: a live world of fifty thousand to a million people
 
-Status: **design; built so far: L03's first part** (2026-12-23). It joins six studies and two designs. Code was
+Status: **design; built so far: L03's first part** (2026-12-23) **and L04** (2026-12-24). It joins six studies and two designs. Code was
 read at `d5317d1b` on `claude/owner-decisions-1223`. Three kinds of claim are kept apart:
 
 - **Measured:** a recorded run. The newest are the *live probe* of 2026-12-23: a scratch program
@@ -175,7 +175,7 @@ before L13.
 | Now, beside wave A | **L01** A live bench; snapshots without repeated work | M | - | yes | True figures; a third or more off snapshots |
 | Now | **L02** A clock that can stop, and says its pace | M | L01 | yes | No freeze at waking; an honest speed |
 | Now, in turn with B18 | **L03** Saves in many chunks, checked first | M | - | yes; mends a fault | No wall at 1 GiB; a loaded world goes on alike |
-| Now | **L04** Who owns what | M | - | yes | New state is sorted as it is added |
+| Built 2026-12-24 | **L04** Who owns what | M | - | yes | New state is sorted as it is added |
 | During wave B | **L05a** Less ground kept | M | L01, B18 | yes | Hamlets fit in memory |
 | Small commits, from the gap after wave A | **L05b** Midnight in steps | L | L01, L04, B03 | yes | No world scans; towns' reviews can stop |
 | During wave C, landed before D | **L06** The household day, spread | L | L02, L03, L05b, B05, B06 | declared order | **The midnight stall goes** |
@@ -271,7 +271,7 @@ L02.
   ten failed autosaves leave no files. Every kept old save loads.
 - **Save:** one number.
 
-### L04. Who owns what
+### L04. Who owns what (built 2026-12-24)
 
 - Functions that name every field with no `..`, giving each a class: owned by a place, household or person; read by
   all; a message between places; a count; or derived. They cover `Population`, `Land` **and the types that hold most
@@ -353,6 +353,8 @@ Four exact commits, each landed alone:
   (extrapolated from 1.35 s at 20,000 and 0.82 s at 10,000). Three cuts, all in this slice:
   - **Receipts kept only for people in Detailed places and those followed.** A household day writes none, so what
     others hold is left over from their last Detailed day. No rule reads a receipt (read). That is 68 % of the bytes.
+    *Corrected 2026-12-24 (L04):* since `9a35cb83` one rule does: someone stranded across the water does not ask again
+    whom their own receipts say they asked in the last day (`giver_across`). L07 makes that a field first.
     Their page says why there are none.
   - **Terrain encoded once** and kept.
   - **Chunks encoded side by side.** The world can be shared for reading (checked), and L03 cuts the large sections.

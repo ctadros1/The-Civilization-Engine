@@ -212,7 +212,7 @@ classed! {
         trip: own!(Person, "may lead to another place"),
         carrying: own!(Person),
         draws: own!(Person),
-        receipts: own!(Person, "only shown: no rule reads them"),
+        receipts: own!(Person, "shown; read by those stranded, for whom they asked"),
         partner: own!(Person),
         repro: own!(Person),
         fecundity: own!(Person),

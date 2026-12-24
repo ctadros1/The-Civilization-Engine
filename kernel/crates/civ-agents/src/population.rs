@@ -73,6 +73,7 @@ mod inoculation;
 mod knowledge;
 mod lamps;
 mod land;
+mod landmarks;
 mod learning;
 mod letters;
 mod levees;
@@ -216,49 +217,6 @@ const BANKS_KNOWN: usize = 3;
 const BANK_APART_M: f32 = 100.0;
 /// Minutes a person waits before deciding again when a walk cannot be routed.
 const WAIT_AFTER_FAILURE_MIN: u32 = 10;
-/// Cells beyond the ground people have walked that route searches are bounded by landmarks
-/// over ([`civ_world::nav::NavGrid::landmarks`]): half a wear tile, 256 m on 8 m cells.
-const LANDMARK_MARGIN_CELLS: usize = 32;
-
-/// Landmarks by region of walked ground: the regions as last surveyed (each with its margin; one,
-/// the walked area, since M10a slice DO), and each region's landmarks once a search has asked for
-/// them, with the box of cells they read ([`NavGrid::landmark_reach`]). Derived.
-#[derive(Debug, Default)]
-struct RegionLandmarks {
-    /// The paths survey the regions were drawn from ([`civ_land::paths::Wear::rev`]).
-    wear_rev: u32,
-    regions: Vec<CellBox>,
-    built: Vec<Option<(std::sync::Arc<civ_world::nav::Landmarks>, CellBox)>>,
-    /// Landmarks let go since the regions were drawn because ground they read changed, newest
-    /// first, at most [`SPARE_LANDMARKS`]: taken up again where that ground comes back as it was
-    /// (a ford a flood closed opens again), as landmarks over the same ground are the same.
-    spare: Vec<SpareLandmarks>,
-}
-
-/// Landmarks let go ([`RegionLandmarks::spare`]): of the region at `region`, with the digests of
-/// the tiles they read ([`NavGrid::tile_digests`]) as they were built on.
-#[derive(Debug)]
-struct SpareLandmarks {
-    region: usize,
-    digests: Vec<u64>,
-    landmarks: std::sync::Arc<civ_world::nav::Landmarks>,
-}
-
-/// Most landmarks kept to be taken up again ([`RegionLandmarks::spare`]). Each is the same as
-/// the landmarks it saves building, so how many changes how fast the world lives, never what
-/// happens; each holds 64 bytes a cell of its region.
-const SPARE_LANDMARKS: usize = 3;
-
-/// The digests in `digests` (one a tile of `tile` cells, `tiles_x` to a row) of the tiles that
-/// cells of `reads` lie in, row by row.
-fn digests_read(digests: &[u64], (tile, tiles_x): (usize, usize), reads: CellBox) -> Vec<u64> {
-    let ((x0, y0), (x1, y1)) = reads;
-    let tile = tile.max(1);
-    (y0 / tile..=y1 / tile)
-        .flat_map(|ty| (x0 / tile..=x1 / tile).map(move |tx| ty * tiles_x + tx))
-        .map(|k| digests.get(k).copied().unwrap_or(0))
-        .collect()
-}
 /// Fewest routes the route cache keeps in each of its two generations: when the newer is full it
 /// becomes the older, and the older is let go. A route found again is the route let go (the same
 /// paths, the same search), so its size changes how fast the world lives, never what happens.
@@ -846,12 +804,13 @@ pub struct Population {
     /// CL's measurement). Not saved.
     pub view_counts: (u64, u64, u64),
     /// Lower bounds for route searches on the paths as surveyed ([`NavGrid::landmarks`]), by
-    /// region of walked ground, each built at the first search after a survey to a cell in it.
+    /// region of walked ground, each built at the first search after a survey, or after a deck
+    /// opened or fell, to a cell in it.
     /// Derived.
-    landmarks: Option<RegionLandmarks>,
+    landmarks: Option<landmarks::RegionLandmarks>,
     /// What walking reads in each wear tile at `routes_rev` ([`NavGrid::tile_digests`]): where
-    /// a new revision leaves a tile's digest as it was, fields and landmarks that read only such
-    /// tiles are kept (M10a slice DO). Derived.
+    /// a new revision leaves a tile's digest as it was, fields that read only such tiles are
+    /// kept (M10a slice DO). Derived.
     route_tiles: Vec<u64>,
     /// Per activity, what a trip is expected to bring from each patch today.
     priors: Vec<Prior>,
@@ -3214,30 +3173,7 @@ impl Population {
             f.rev = revision;
             f.day = i64::MIN;
         }
-        match self.landmarks.as_mut() {
-            Some(by_region) if by_region.wear_rev == wear.rev() => {
-                for (region, built) in by_region.built.iter_mut().enumerate() {
-                    if built.as_ref().is_some_and(|(_, reach)| !untouched(*reach)) {
-                        // Kept with the ground it was built on: the digests before this change.
-                        if let Some((landmarks, reads)) = built.take()
-                            && self.route_tiles.len() == digests.len()
-                        {
-                            let digests = digests_read(&self.route_tiles, (tile, tiles_x), reads);
-                            by_region.spare.insert(
-                                0,
-                                SpareLandmarks {
-                                    region,
-                                    digests,
-                                    landmarks,
-                                },
-                            );
-                            by_region.spare.truncate(SPARE_LANDMARKS);
-                        }
-                    }
-                }
-            }
-            _ => self.landmarks = None,
-        }
+        self.drop_old_landmarks(ctx);
         self.route_tiles = digests;
     }
 
@@ -8056,18 +7992,7 @@ impl Population {
             );
         }
         let (from_cell, to_cell) = (key.0 as usize, key.1 as usize);
-        let width = ctx.map.width as usize;
-        let (tx, ty) = (to_cell % width, to_cell / width);
-        let landmarks = self
-            .landmarks
-            .as_ref()
-            .filter(|_| fresh)
-            .and_then(|by_region| {
-                let k = by_region.regions.iter().position(|&((x0, y0), (x1, y1))| {
-                    (x0..=x1).contains(&tx) && (y0..=y1).contains(&ty)
-                })?;
-                by_region.built.get(k)?.as_ref().map(|b| &*b.0)
-            });
+        let landmarks = self.landmarks_laid_to(ctx, to_cell);
         match ctx.nav.route_with(
             &ctx.map.elevation,
             (from_cell, to_cell),
@@ -8117,69 +8042,14 @@ impl Population {
                 // Planned on the paths as last surveyed; with no worn ground the search can
                 // assume off-trail walking everywhere and stays tight. Where people walk,
                 // landmarks bound it more tightly still (M5a slice AL).
-                // One region round all walked ground: landmarks per settlement's ground
-                // (ADR-0028 §4) left walks between settlements unbounded and were slower
-                // (M10a slice DO, measured), so the regions are the one walked area.
-                let by_region = self.landmarks.get_or_insert_with(|| {
-                    let m = LANDMARK_MARGIN_CELLS;
-                    let regions: Vec<CellBox> = wear
-                        .walked_area()
-                        .into_iter()
-                        .map(|((x0, y0), (x1, y1))| {
-                            (
-                                (x0.saturating_sub(m), y0.saturating_sub(m)),
-                                (x1 + m, y1 + m),
-                            )
-                        })
-                        .collect();
-                    RegionLandmarks {
-                        wear_rev: wear.rev(),
-                        built: vec![None; regions.len()],
-                        regions,
-                        spare: Vec::new(),
-                    }
-                });
-                let width = ctx.map.width as usize;
-                let (tx, ty) = (to_cell % width, to_cell / width);
-                let region = by_region.regions.iter().position(|&((x0, y0), (x1, y1))| {
-                    (x0..=x1).contains(&tx) && (y0..=y1).contains(&ty)
-                });
-                let route_tiles = &self.route_tiles;
-                let landmarks = region.map(|k| {
-                    let area = by_region.regions[k];
-                    &*by_region.built[k]
-                        .get_or_insert_with(|| {
-                            let reads = ctx.nav.landmark_reach(area);
-                            // Those let go over the same ground, if any, else built anew.
-                            let tile = civ_land::paths::TILE as usize;
-                            let tiles = (tile, width.div_ceil(tile));
-                            let digests = digests_read(route_tiles, tiles, reads);
-                            let spare = by_region
-                                .spare
-                                .iter()
-                                .position(|s| s.region == k && s.digests == digests);
-                            let built = match spare {
-                                Some(i) => by_region.spare.remove(i).landmarks,
-                                None => {
-                                    let trail = |c| wear.factor(c);
-                                    std::sync::Arc::new(ctx.nav.landmarks(
-                                        &ctx.map.elevation,
-                                        &trail,
-                                        area,
-                                    ))
-                                }
-                            };
-                            (built, reads)
-                        })
-                        .0
-                });
+                let landmarks = self.landmarks_to(ctx, to_cell);
                 let routed = ctx.nav.route_kept(
                     &ctx.map.elevation,
                     (from_cell, to_cell),
                     &|c| wear.factor(c),
                     wear.max_factor(),
                     ROUTE_BUDGET,
-                    landmarks,
+                    landmarks.as_deref(),
                     &mut self.steps,
                 );
                 let found = match routed {

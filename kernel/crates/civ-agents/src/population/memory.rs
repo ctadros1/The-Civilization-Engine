@@ -71,11 +71,7 @@ impl Population {
                 .values()
                 .map(|t| list(&t.points) + size_of_val(&*t.plain) + size_of_val(&*t.along))
                 .sum::<usize>();
-        let landmarks = self.landmarks.as_ref().map_or(0, |l| {
-            let built = l.built.iter().flatten().map(|b| b.0.heap_bytes());
-            let spare = l.spare.iter().map(|s| s.landmarks.heap_bytes());
-            built.chain(spare).sum()
-        });
+        let landmarks = self.landmarks.as_ref().map_or(0, |l| l.heap_bytes());
         let blocks = map(&self.day_blocks) + self.day_blocks.values().map(list).sum::<usize>();
         vec![
             ("travel fields", self.travel_fields().1),

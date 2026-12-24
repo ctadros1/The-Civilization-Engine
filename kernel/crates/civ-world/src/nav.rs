@@ -81,6 +81,11 @@ pub struct NavGrid {
     barrier_revision: u32,
     /// Derived from effective walking conditions, stable across flow-only changes and loads.
     travel_revision: u64,
+    /// Cells that floods, flows and fences leave slower than the fastest ground there can be, and
+    /// how fast each is there ([`NavGrid::fastest_ground`]); a cell may be named twice.
+    held_back: Vec<(u32, f32)>,
+    /// A digest of the fastest ground ([`NavGrid::fastest_revision`]).
+    fastest_revision: u64,
 }
 
 /// What finding ways on this thread has taken since it began, counted (never saved, and read by no
@@ -170,7 +175,7 @@ const LANDMARK_THREADS: usize = 4;
 /// least the time from a landmark to `t` less that to `v`, and at least the time from `v` to a
 /// landmark less that from `t` (research 01-08 §2A, "ALT"). Searches between cells of the area
 /// are bounded by them; elsewhere by the straight line alone.
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub struct Landmarks {
     /// Cells of the grid they were built for.
     cells: usize,
@@ -773,7 +778,7 @@ fn close_round_entries(map: &WorldMap, ground: &mut [f32]) {
 impl NavGrid {
     /// Bytes it holds ([`civ_core::heap`]).
     pub fn heap_bytes(&self) -> usize {
-        civ_core::heap::list(&self.ground)
+        civ_core::heap::list(&self.ground) + civ_core::heap::list(&self.held_back)
     }
 
     /// Derives walkability from a map.
@@ -812,8 +817,11 @@ impl NavGrid {
             return grid;
         }
         for &(c, factor) in barriers {
-            if let Some(g) = grid.ground.get_mut(c as usize) {
-                *g = g.min(factor);
+            if let Some(g) = grid.ground.get_mut(c as usize)
+                && factor < *g
+            {
+                grid.held_back.push((c, *g));
+                *g = factor;
             }
         }
         let mut hash = DefaultHasher::new();
@@ -842,6 +850,19 @@ impl NavGrid {
     }
 
     /// The map's grid with `decks` and flood depths laid over it (M6b slice BF).
+    ///
+    /// **What route landmarks rest on** (live-scale slice L05a). They are laid once a survey on
+    /// the grid [`NavGrid::with_decks`] gives, the fastest ground there can be until the next
+    /// survey or deck ([`NavGrid::fastest_ground`]), and bound searches on every day's grid. That
+    /// is right only while no step on any day's grid is faster than there. It holds because a
+    /// ford needs its mean flow under the limit as well as the day's, a flood only takes the
+    /// lesser, and a barrier is laid over all of it the same way. What would break it: anything
+    /// that opens or quickens ground between surveys, as a river dammed or turned so that a ford
+    /// opens where the mean flow is too great, ice that bears, land raised or cut, or a way paved
+    /// or a trail worn that the routes see before the next survey. Such a change must go into the
+    /// fastest ground here (as decks do) or into what the survey counts, so that landmarks are
+    /// laid again; `Population::drop_old_landmarks` checks trails and heights where debug checks
+    /// are on.
     pub fn with_decks_and_flood(
         map: &WorldMap,
         params: NavParams,
@@ -851,35 +872,44 @@ impl NavGrid {
         flood_depths: Option<&[f32]>,
         flood_revision: u32,
     ) -> Self {
-        let n = map.cell_count();
-        let mut ground = vec![1.0f32; n];
-        for (i, g) in ground.iter_mut().enumerate() {
-            match map.water[i] {
-                WATER_LAKE | WATER_OCEAN => *g = 0.0,
-                // River cells start impassable; fordable reaches open them below.
-                WATER_RIVER => *g = 0.0,
-                _ => {}
+        // The ground with each reach that can be waded at its mean flow running as `flows` has
+        // it: a ford needs both under the limit.
+        let fords = |flows: Option<&[f32]>| {
+            let mut ground = vec![1.0f32; map.cell_count()];
+            for (i, g) in ground.iter_mut().enumerate() {
+                match map.water[i] {
+                    WATER_LAKE | WATER_OCEAN => *g = 0.0,
+                    // River cells start impassable; fordable reaches open them below.
+                    WATER_RIVER => *g = 0.0,
+                    _ => {}
+                }
             }
-        }
-        for (reach_idx, reach) in map.reaches.iter().enumerate() {
-            if f64::from(reach.discharge_m3s) <= params.ford_max_discharge_m3s {
-                let discharge = reach_discharges
-                    .and_then(|d| d.get(reach_idx).copied())
-                    .unwrap_or(reach.discharge_m3s);
-                if f64::from(discharge) <= params.ford_max_discharge_m3s {
-                    // A reach ending at a confluence lists the confluence cell last, the next
-                    // reach's first: that reach's flow decides it, so a brook that can be waded
-                    // opens no ford across the river it runs into.
-                    for &c in reach.own_cells() {
-                        let c = c as usize;
-                        if map.water[c] == WATER_RIVER {
-                            ground[c] = params.wading_factor as f32;
+            for (reach_idx, reach) in map.reaches.iter().enumerate() {
+                if f64::from(reach.discharge_m3s) <= params.ford_max_discharge_m3s {
+                    let discharge = flows
+                        .and_then(|d| d.get(reach_idx).copied())
+                        .unwrap_or(reach.discharge_m3s);
+                    if f64::from(discharge) <= params.ford_max_discharge_m3s {
+                        // A reach ending at a confluence lists the confluence cell last, the next
+                        // reach's first: that reach's flow decides it, so a brook that can be waded
+                        // opens no ford across the river it runs into.
+                        for &c in reach.own_cells() {
+                            let c = c as usize;
+                            if map.water[c] == WATER_RIVER {
+                                ground[c] = params.wading_factor as f32;
+                            }
                         }
                     }
                 }
             }
-        }
-        close_round_entries(map, &mut ground);
+            close_round_entries(map, &mut ground);
+            ground
+        };
+        let mut fastest = fords(None);
+        let mut ground = match reach_discharges {
+            Some(_) => fords(reach_discharges),
+            None => fastest.clone(),
+        };
         if let Some(depths) = flood_depths {
             for (i, &d) in depths.iter().enumerate() {
                 if let Some(g) = ground.get_mut(i) {
@@ -891,10 +921,24 @@ impl NavGrid {
                 }
             }
         }
-        for &(c, factor) in decks {
-            if let Some(g) = ground.get_mut(c as usize) {
-                *g = g.max(factor);
+        for ground in [&mut ground, &mut fastest] {
+            for &(c, factor) in decks {
+                if let Some(g) = ground.get_mut(c as usize) {
+                    *g = g.max(factor);
+                }
             }
+        }
+        let mut held_back = Vec::new();
+        let mut fastest_revision = u64::from(map.width);
+        for (c, (&g, &f)) in ground.iter().zip(&fastest).enumerate() {
+            debug_assert!(g <= f, "cell {c} is faster today than it can be");
+            if g < f {
+                held_back.push((c as u32, f));
+            }
+            // One multiply a cell: read at every flood over the whole map.
+            fastest_revision = (fastest_revision ^ u64::from(f.to_bits()))
+                .wrapping_mul(0x9e37_79b9_7f4a_7c15)
+                .rotate_left(23);
         }
         let mut hash = DefaultHasher::new();
         map.width.hash(&mut hash);
@@ -924,7 +968,38 @@ impl NavGrid {
             flood_revision,
             barrier_revision: 0,
             travel_revision: hash.finish(),
+            held_back,
+            fastest_revision,
         }
+    }
+
+    /// The fastest ground there can be until a deck opens or the map changes: this grid with
+    /// every ford that can be waded at its mean flow open, no flood, no fence and no gate shut,
+    /// its decks as they are; the grid [`NavGrid::with_decks`] gives. No step on this grid is
+    /// faster than on that one, so landmarks laid there bound searches here (see
+    /// [`NavGrid::with_decks_and_flood`]). Made from the grid itself, so it is right though the
+    /// map were changed after the grid was laid, as tests change it.
+    pub fn fastest_ground(&self) -> NavGrid {
+        let mut out = NavGrid {
+            ground: self.ground.clone(),
+            held_back: Vec::new(),
+            ..*self
+        };
+        for &(c, fastest) in &self.held_back {
+            let g = &mut out.ground[c as usize];
+            *g = g.max(fastest);
+        }
+        if !self.held_back.is_empty() {
+            out.id = NEXT_GRID_ID.fetch_add(1, Ordering::Relaxed);
+        }
+        out
+    }
+
+    /// Which fastest ground ([`NavGrid::fastest_ground`]) the grid has: the same for two grids
+    /// whose fastest ground is the same, whatever floods, fences and gates lie over it, and
+    /// another once a deck opens or falls.
+    pub fn fastest_revision(&self) -> u64 {
+        self.fastest_revision
     }
 
     /// A key for route caches: actual walking costs, rather than daily hydraulic revisions.
@@ -1571,8 +1646,9 @@ impl NavGrid {
     /// (research 01-08 §2A, "ALT"): the fastest times from and to [`LANDMARKS`] cells round its
     /// edge, to and from each of its cells. `area` is the north-west and south-east corner cells,
     /// clipped to the grid. Each landmark's two searches go out until every walkable cell of
-    /// the area is reached, or as far as walking three times across it takes; they hold until
-    /// walking costs change (the paths are surveyed again).
+    /// the area is reached, or as far as walking three times across it takes. They bound searches
+    /// on this grid and on any whose steps are nowhere faster; laid on
+    /// [`NavGrid::fastest_ground`], they hold until the paths are surveyed again or a deck opens.
     pub fn landmarks(
         &self,
         elevation: &[f32],
@@ -3301,6 +3377,170 @@ mod tests {
         assert_eq!(
             dry.route(&map.elevation, 0, side * side - 1, &|_| 0.0, 30_000),
             RouteResult::BudgetExhausted
+        );
+    }
+
+    /// Hills with a river that can be waded at its mean flow, decks over it, worn trails and a
+    /// fence with a gate, 64 cells a side; the map, the decks and the fence's cells.
+    fn valley_with_a_ford() -> (WorldMap, Vec<(u32, f32)>, Vec<u32>) {
+        let mut map = flat(64, 64);
+        let mut rng = Rng64::seed_from_u64(11);
+        for (c, z) in map.elevation.iter_mut().enumerate() {
+            let (x, y) = ((c % 64) as f32, (c / 64) as f32);
+            *z = 100.0 + 9.0 * (x / 8.0).sin() * (y / 6.0).cos() + (rng.next_f64() * 2.0) as f32;
+        }
+        let river: Vec<u32> = (0..64u32).map(|y| y * 64 + 30).collect();
+        for &c in &river {
+            map.water[c as usize] = WATER_RIVER;
+        }
+        map.reaches = vec![RiverReach {
+            id: 0,
+            cells: river,
+            downstream: None,
+            terminus: Terminus::Outlet,
+            order: 1,
+            discharge_m3s: 1.0,
+            width_m: 5.0,
+            drainage_area_km2: 10.0,
+        }];
+        let decks = vec![(10 * 64 + 30, 0.9), (50 * 64 + 30, 0.9)];
+        // Round a field east of the river, twelve cells a side.
+        let fence = (20..32u32)
+            .flat_map(|y| (40..52u32).map(move |x| (x, y)))
+            .filter(|&(x, y)| x == 40 || x == 51 || y == 20 || y == 31)
+            .map(|(x, y)| y * 64 + x)
+            .collect();
+        (map, decks, fence)
+    }
+
+    #[test]
+    fn landmarks_on_the_fastest_ground_bound_searches_on_every_day() {
+        let (map, decks, fence) = valley_with_a_ford();
+        let p = params();
+        let trail = |c: usize| if (c / 64) % 7 == 3 { 1.0 } else { 0.2 };
+        let area = ((8, 8), (56, 56));
+        let mut rng = Rng64::seed_from_u64(5);
+        // The fence is climbed slowly; a shut gate is not passed at all.
+        let shut: Vec<(u32, f32)> = fence.iter().map(|&c| (c, 0.0)).collect();
+        let climbed: Vec<(u32, f32)> = fence.iter().map(|&c| (c, 0.1)).collect();
+        let (mut found, mut unreachable, mut slowed) = (0, 0, 0);
+        for (open, bars) in [
+            (&decks[..], &shut),
+            (&decks[..1], &climbed),
+            (&[][..], &climbed),
+        ] {
+            let mut depths = vec![0.0f32; 4096];
+            for _ in 0..25 {
+                let (cx, cy) = ((rng.next_u64() % 64) as i64, (rng.next_u64() % 64) as i64);
+                let d = if rng.next_f64() < 0.5 { 0.2 } else { 0.8 };
+                for (dx, dy) in (-3..=3i64).flat_map(|y| (-3..=3i64).map(move |x| (x, y))) {
+                    let (x, y) = (cx + dx, cy + dy);
+                    if (0..64).contains(&x) && (0..64).contains(&y) {
+                        depths[(y * 64 + x) as usize] = d;
+                    }
+                }
+            }
+            let today =
+                NavGrid::with_barriers(&map, p, open, 1, Some(&[50.0]), Some(&depths), 1, bars, 1);
+            let fastest = today.fastest_ground();
+            assert_eq!(fastest.ground, NavGrid::with_decks(&map, p, open, 1).ground);
+            assert!((0..4096).all(|c| fastest.ground[c] >= today.ground[c]));
+            assert!((0..4096).any(|c| fastest.ground[c] > today.ground[c]));
+            let landmarks = fastest.landmarks(&map.elevation, &trail, area);
+            for _ in 0..400 {
+                let a = (rng.next_u64() % 4096) as usize;
+                let b = (rng.next_u64() % 4096) as usize;
+                let go = |grid: &NavGrid, lm: Option<&Landmarks>| {
+                    grid.route_with(&map.elevation, (a, b), &trail, 1.0, 1_000_000, lm)
+                };
+                match (go(&today, None), go(&today, Some(&landmarks))) {
+                    (RouteResult::Found(plain), RouteResult::Found(bounded)) => {
+                        found += 1;
+                        let (p, b_s) = (plain.total_seconds(), bounded.total_seconds());
+                        assert!(
+                            (b_s - p).abs() <= 1e-4 * p.max(1.0),
+                            "{a} to {b}: {p} s, {b_s} s bounded by landmarks"
+                        );
+                        let RouteResult::Found(dry) = go(&fastest, None) else {
+                            panic!("a way today is a way on the fastest ground");
+                        };
+                        assert!(dry.total_seconds() <= p * (1.0 + 1e-4), "{a} to {b}");
+                        slowed += usize::from(dry.total_seconds() < p * 0.99);
+                    }
+                    (RouteResult::Unreachable, RouteResult::Unreachable) => unreachable += 1,
+                    other => panic!("{a} to {b}: {other:?}"),
+                }
+            }
+        }
+        assert!(
+            found > 500 && unreachable > 50 && slowed > 100,
+            "{found} found, {unreachable} unreachable, {slowed} slower than on the fastest ground"
+        );
+    }
+
+    #[test]
+    fn landmarks_laid_before_a_deck_opened_lead_searches_astray() {
+        // Why the key names the open decks: over a river nobody wades, a deck makes far banks
+        // near, and times from before it are no lower bounds any more.
+        let (mut map, _, _) = valley_with_a_ford();
+        map.reaches[0].discharge_m3s = 50.0;
+        let trail = |_: usize| 0.0;
+        let decks = [(32 * 64 + 30, 1.0)];
+        let before = NavGrid::with_decks(&map, params(), &[], 0);
+        let after = NavGrid::with_decks(&map, params(), &decks, 1);
+        assert_ne!(before.fastest_revision(), after.fastest_revision());
+        let stale = before.landmarks(&map.elevation, &trail, ((0, 0), (63, 63)));
+        let fresh = after.landmarks(&map.elevation, &trail, ((0, 0), (63, 63)));
+        let go = |lm| {
+            after.route_with(
+                &map.elevation,
+                (32 * 64 + 20, 32 * 64 + 40),
+                &trail,
+                0.0,
+                100_000,
+                lm,
+            )
+        };
+        assert!(matches!(go(None), RouteResult::Found(_)));
+        assert!(matches!(go(Some(&fresh)), RouteResult::Found(_)));
+        assert_eq!(go(Some(&stale)), RouteResult::Unreachable);
+    }
+
+    #[test]
+    fn floods_fences_and_gates_leave_the_fastest_ground_as_it_was_and_decks_do_not() {
+        let (mut map, decks, fence) = valley_with_a_ford();
+        let p = params();
+        let bars: Vec<(u32, f32)> = fence.iter().map(|&c| (c, 0.0)).collect();
+        let depths = vec![0.8f32; 4096];
+        let lay = |map: &WorldMap, decks: &[(u32, f32)], flow: f32, wet: bool, shut: bool| {
+            let depths = wet.then_some(&depths[..]);
+            let bars = if shut { &bars[..] } else { &[] };
+            NavGrid::with_barriers(map, p, decks, 1, Some(&[flow]), depths, 1, bars, 1)
+        };
+        let dry = lay(&map, &decks, 1.0, false, false);
+        for (flow, wet, shut) in [
+            (50.0, false, false),
+            (1.0, true, false),
+            (1.0, false, true),
+            (50.0, true, true),
+        ] {
+            let day = lay(&map, &decks, flow, wet, shut);
+            assert_ne!(day.travel_revision(), dry.travel_revision());
+            assert_eq!(day.fastest_revision(), dry.fastest_revision());
+            assert_eq!(day.fastest_ground().ground, dry.ground);
+        }
+        // A deck that opened, and one that fell.
+        assert_ne!(
+            lay(&map, &decks[..1], 50.0, true, true).fastest_revision(),
+            dry.fastest_revision()
+        );
+        // A map changed under a grid already laid leaves what the grid knows of its ground alone;
+        // the next grid laid is another ground.
+        map.water[5] = WATER_LAKE;
+        assert_eq!(dry.fastest_ground().ground, dry.ground);
+        assert_ne!(
+            lay(&map, &decks, 1.0, false, false).fastest_revision(),
+            dry.fastest_revision()
         );
     }
 }

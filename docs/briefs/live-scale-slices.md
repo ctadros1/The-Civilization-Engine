@@ -1,6 +1,6 @@
 # Live scale: the slices and the rules, in full
 
-Status: **design; built so far: L03's first part, a loaded world that goes on alike** (2026-12-23), **and L04, who owns what** (2026-12-24). The specs an agent builds from, for
+Status: **design; built so far: L03's first part, a loaded world that goes on alike** (2026-12-23), **L04, who owns what, and L01, a live bench and cheaper snapshots** (2026-12-24; its full measurements still to run). The specs an agent builds from, for
 [live-scale.md](live-scale.md), which gives the measurements, the reasons and the order beside the
 breadth-first waves. Save and wire numbers are taken at landing.
 
@@ -41,7 +41,8 @@ breadth-first waves. Save and wire numbers are taken at landing.
 - **When:** now. **Size:** M. **Waits for:** nothing.
 - **Saves and wire:** None
 - **Exact or not:** Exact for the world. Page revision numbers may be up to a simulated hour late while the clock runs, which is stated.
-- **Files:** `kernel/crates/civ-sim/examples/bench_live.rs`, `kernel/crates/civ-sim/src/frames/people.rs`, `kernel/crates/civ-sim/src/frames/knowledge.rs`, `kernel/crates/civ-sim/src/frames/markets.rs`, `kernel/crates/civ-sim/src/frames/wealth.rs`, `kernel/crates/civ-host/src/engine.rs`, `tools/ci/bench-compare.sh`
+- **Built (2026-12-24):** the bench and the snapshots (plan §9, "Snapshots without repeated work, and a live bench"). **Left:** the full workloads, on a quiet machine; commands, times and memory in [live-scale.md](live-scale.md), L01.
+- **Files:** `kernel/crates/civ-host/examples/bench_live.rs` (it makes the host's own snapshots, which civ-sim cannot), `kernel/crates/civ-core/src/laps.rs`, `kernel/crates/civ-sim/src/frames/kept.rs`, `kernel/crates/civ-sim/src/frames/people.rs`, `kernel/crates/civ-sim/src/frames/knowledge.rs`, `kernel/crates/civ-sim/src/frames/markets.rs`, `kernel/crates/civ-sim/src/frames/wealth.rs`, `kernel/crates/civ-host/src/engine.rs`, `tools/ci/bench-compare.sh`
 
 Add bench_live from the scratch probe: it drives the kernel as the host does, with virtual waiting. It reports longest holds and their cause, time lost, midnight by system with polity_day and band_day split into parts, publish CPU and bytes, save split into four parts, and memory by structure with bytes a cell at 768, 2,048 and 4,096. Workloads: 10 x 2,000, 5 x 10,000, 80 x 200, and a lived-in save of year 3 or later, at 1x, 3x and 10x with one place Detailed and a month's end inside. The lived-in world runs at least ten days after loading, once Detailed and once by household, with load-time cost kept apart. One run uses a made-up pack that doubles goods and recipes. Snapshots keep the same bytes: use the settlement index instead of two household scans per settlement, make once-a-day words once a day, and hash the knowledge, market and wealth numbers at most once a simulated hour, but at once after any observer command, a load or a pause. Leave frames/buildings.rs to B04.
 

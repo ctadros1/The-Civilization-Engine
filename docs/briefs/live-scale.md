@@ -1,6 +1,6 @@
 # Brief: a live world of fifty thousand to a million people
 
-Status: **design; built so far: L03's first part** (2026-12-23) **and L04** (2026-12-24). It joins six studies and two designs. Code was
+Status: **design; built so far: L03's first part** (2026-12-23), **L04 and L01** (2026-12-24; L01's full measurements still to run). It joins six studies and two designs. Code was
 read at `d5317d1b` on `claude/owner-decisions-1223`. Three kinds of claim are kept apart:
 
 - **Measured:** a recorded run. The newest are the *live probe* of 2026-12-23: a scratch program
@@ -172,7 +172,7 @@ before L13.
 
 | When | Slice | Size | Waits for | Exact? | What it gives |
 |---|---|---|---|---|---|
-| Now, beside wave A | **L01** A live bench; snapshots without repeated work | M | - | yes | True figures; a third or more off snapshots |
+| Built 2026-12-24 | **L01** A live bench; snapshots without repeated work | M | - | yes | True figures; a third or more off snapshots |
 | Now | **L02** A clock that can stop, and says its pace | M | L01 | yes | No freeze at waking; an honest speed |
 | Now, in turn with B18 | **L03** Saves in many chunks, checked first | M | - | yes; mends a fault | No wall at 1 GiB; a loaded world goes on alike |
 | Built 2026-12-24 | **L04** Who owns what | M | - | yes | New state is sorted as it is added |
@@ -207,7 +207,7 @@ L02.
   and its web part (which B04, B06 and B21 also edit) land after B06 and before B21.
 - **L09** follows B21, which owns `frames/buildings.rs` in wave C. **L10** goes before B09 takes `population.rs`.
 
-### L01. A live bench, and snapshots without repeated work
+### L01. A live bench, and snapshots without repeated work (built 2026-12-24)
 
 - `civ-sim/examples/bench_live.rs`, from the probe in the session scratchpad
   (`live-measure/live_probe.rs.txt`, `probe.patch`): 50 ms ticks, steps of at most 250 ms, virtual
@@ -226,6 +226,27 @@ L02.
 - **Proof.** Digests equal with timers on and off. Briefs byte-equal to the old scan's. A technique taught while
   paused shows on the knowledge page. At 20,000 people a publish costs 20 ms or less. The bench runs alone on the
   machine.
+- **As built:** the bench is `civ-host/examples/bench_live.rs`, because it makes the host's own snapshots. The kernel
+  reads no clock: it names its steps as they end (`civ_core::laps`) to a listener, which only the bench gives it.
+- **The full measurements, still to run**, alone on a quiet machine, each three times (its spread is the answer to
+  *how sure*). Build once: `cargo build --release -p civ-host --example bench_live`; below, `live` is
+  `target/release/examples/bench_live`. Times and memory are extrapolated from small runs on a loaded container.
+
+| Command | Time | Memory at most |
+|---|---|---|
+| `live --workload places --save-to W/places` | 10-15 min | 2.5 GB |
+| `live --workload towns --save-to W/towns` | 45-75 min | 6 GB |
+| `live --workload hamlets --save-to W/hamlets` | 12-20 min | 7 GB |
+| `live --workload aged --load W/aged/g0000000001-manual.tcesave --detailed all` | 3-6 min | 4 GB |
+| the same with `--detailed none` | 3-6 min | 4 GB |
+| `live --workload vocabulary`, then with `--double-content` | 1-2 min each | 0.5 GB |
+| `live --workload ground --size 768`, then `2048`, then `4096` | 1, 1 and 5 min | 0.2, 0.9 and 1.5 GB |
+
+  The aged world is made once, in 30 to 60 min and 4 GB:
+  `live --workload hamlets --groups 6 --people 130 --size 2048 --month-end no --settle 760 --speeds 1 --save-to W/aged`.
+  The second and third runs of `places`, `towns` and `hamlets` can begin from what the first saved, just before the
+  days it measured, and are a few minutes each: `live --workload aged --load W/places/g0000000001-manual.tcesave
+  --speeds 1,3,10 --days 1 --detailed one`.
 
 ### L02. A clock that can stop between events, and says its pace
 

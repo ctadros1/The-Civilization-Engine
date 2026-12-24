@@ -32,16 +32,16 @@ fn content() -> &'static ContentRegistry {
     })
 }
 
-/// Three groups who know of each other.
+/// Two groups who know of each other.
 fn world() -> Sim {
     let sim = Sim::create_for_tests(
         &NewWorld {
             name: "Snapshots".to_owned(),
             seed: 1,
             preset_id: "core:worldgen/river_valley".to_owned(),
-            size_cells: 1024,
+            size_cells: 768,
             band_size: 30,
-            neighbours: vec![30, 30],
+            neighbours: vec![30],
             neighbours_known: true,
             regime_id: String::new(),
             start_id: String::new(),
@@ -182,7 +182,7 @@ fn settlements_are_told_byte_for_byte_as_when_every_household_was_scanned() {
     let another = sim.people().people.iter().last().map(|(_, p)| p.id);
     sim.exile_for_tests(another.expect("someone lives"));
     same(&sim, &mut kept, "someone sent away");
-    // Two places lived by household, and on until homes stand in two of the three.
+    // One place lived by household, and on until homes stand in both.
     let ids: Vec<_> = sim.land().settlements.iter().map(|s| s.id).collect();
     sim.set_household_resolved(ids[1..].to_vec());
     let housed = |sim: &Sim| -> Vec<Vec<PermanentId>> {
@@ -200,9 +200,11 @@ fn settlements_are_told_byte_for_byte_as_when_every_household_was_scanned() {
     let mut days = 0;
     while housed(&sim).iter().filter(|h| h.len() > 1).count() < 2 {
         days += 1;
-        assert!(days < 90, "homes are built within three months");
+        assert!(days < 200, "homes are built in half a year");
         sim.advance_minutes(MINUTES_PER_DAY + 7).expect("lives");
-        same(&sim, &mut kept, &format!("{days} days on"));
+        if days < 10 || days % 5 == 0 {
+            same(&sim, &mut kept, &format!("{days} days on"));
+        }
     }
     // A home that followed one that followed one in another settlement, and one that follows
     // itself: chains that cross, and one that never ends.

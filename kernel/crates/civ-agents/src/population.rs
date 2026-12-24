@@ -916,6 +916,9 @@ pub struct Population {
     /// counted back from the end, not from midnight, and no further back than the beginning, so
     /// a repetition its part's end cuts short burns no lamp for minutes the day did not give it.
     enact_span: Option<(SimTime, SimTime)>,
+    /// How many works of the one whose household-resolved day is being lived came before this one:
+    /// what tells their draws apart, as all of them are dated from one midnight (slice B06).
+    enacted_works: Option<u32>,
     /// Sessions at a works' machine that wants a crew, lived in a household-resolved day (M10a
     /// slice DT; ADR-0032 §2, crews met in aggregate): held while the settlement's day is lived,
     /// then the machine runs for their summed minutes over its crew if as many hands as it
@@ -9098,7 +9101,13 @@ impl Population {
                 p.tried = Some(now);
             }
             let hours = f64::from(minutes) / 60.0;
-            self.discover(ctx, who, (act_def, act_target), hours, started);
+            // Every work of a household-resolved day is dated back from the one midnight, so two of
+            // the same length would share a start, and with it a draw: there its place in the day
+            // tells it apart from the others.
+            let session = self
+                .enacted_works
+                .map_or(started, |n| now.plus_minutes(i64::from(n)));
+            self.discover(ctx, who, (act_def, act_target), hours, session);
         }
         // Work wears the tools it needs (a recipe's are worn where it is worked).
         if let (Some(Step::Work { minutes }), Some(d)) = (step, def.as_ref())

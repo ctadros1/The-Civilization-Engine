@@ -389,7 +389,8 @@ impl Population {
     /// was aimed at, the more for someone already aware of it; routine work counts the share of
     /// its hours given to experiment toward each technique its practice can find. Each is a
     /// draw, keyed by person, technique (by its content id, so content added beside it moves no
-    /// draw) and session, against the chance those hours find it,
+    /// draw) and session (its start, `started`, which no two of a person's sessions may share),
+    /// against the chance those hours find it,
     /// for a technique they could find: not known, a route of what it needs known, its goods at
     /// home. The finder knows it at once, and the chronicle says what kind of find it was.
     pub(crate) fn discover(

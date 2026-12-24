@@ -79,6 +79,7 @@ classed! {
         planning: own!(Derived, "while a household's day is lived"),
         planned: own!(Derived, "while a household's day is lived"),
         enact_span: own!(Derived, "while a household's day is lived"),
+        enacted_works: own!(Derived, "while a household's day is lived"),
         crew_held: own!(Derived, "while a settlement's day is lived"),
         alongside: own!(Derived, "while a settlement's day is lived"),
         resolving: own!(Derived, "while a settlement's day is lived"),

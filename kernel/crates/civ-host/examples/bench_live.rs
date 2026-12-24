@@ -33,7 +33,8 @@
 //! `--scale F` (people a place, times F), `--load FILE`, `--speeds 1,3,10`, `--days N` (at each
 //! speed, one after another), `--detailed one|all|none`, `--settle N` (days lived first, unpaced),
 //! `--month-end yes|no`, `--pace wall|cpu` (what the virtual clock runs on; `cpu` where other work
-//! shares the machine), `--double-content`, `--save-to DIR` (keeps the world made ready, before the
+//! shares the machine), `--double-content`, `--fresh-snapshots` (nothing kept from one snapshot to
+//! the next), `--save-to DIR` (keeps the world made ready, before the
 //! measured days), `--timers off`, `--digest` (of every section a save would hold, at the end: the
 //! same with the timers on and off).
 
@@ -954,9 +955,10 @@ fn world(o: &Options, content: &mut ContentRegistry) -> Sim {
         cultures: Vec::new(),
         regime_id: String::new(),
     };
-    let sim = Sim::create_for_tests(&request, content, [7; 16]).expect("a world");
+    let sim = Sim::create_crowded_for_tests(&request, content, [7; 16]).expect("a world");
+    assert!(sim.people().living() > 0, "nobody found a place to live");
     if let Some(problem) = sim.founding_problem() {
-        panic!("{problem}");
+        println!("FEWER THAN ASKED: {problem}");
     }
     sim
 }

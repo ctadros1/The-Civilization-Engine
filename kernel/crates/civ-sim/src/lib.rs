@@ -525,7 +525,8 @@ impl Sim {
         progress: &mut dyn FnMut(Progress),
         cancel: &AtomicBool,
     ) -> Result<Sim, SimError> {
-        Sim::create_as(request, content, progress, cancel, None)
+        let most = civ_agents::MAX_FOUNDING_GROUPS;
+        Sim::create_as(request, content, progress, cancel, None, most)
     }
 
     /// Generates a new world with the identity `world_id` rather than a fresh one: a test's world
@@ -542,6 +543,25 @@ impl Sim {
             &mut |_| {},
             &AtomicBool::new(false),
             Some(world_id),
+            civ_agents::MAX_FOUNDING_GROUPS,
+        )
+    }
+
+    /// [`Sim::create_for_tests`] with as many founding groups as are asked for, for a bench of
+    /// more settlements than a world may be founded with (live-scale slice L01).
+    #[doc(hidden)]
+    pub fn create_crowded_for_tests(
+        request: &NewWorld,
+        content: &ContentRegistry,
+        world_id: [u8; 16],
+    ) -> Result<Sim, SimError> {
+        Sim::create_as(
+            request,
+            content,
+            &mut |_| {},
+            &AtomicBool::new(false),
+            Some(world_id),
+            usize::MAX,
         )
     }
 
@@ -551,6 +571,7 @@ impl Sim {
         progress: &mut dyn FnMut(Progress),
         cancel: &AtomicBool,
         identity: Option<[u8; 16]>,
+        most_groups: usize,
     ) -> Result<Sim, SimError> {
         let preset = content
             .preset(&request.preset_id)
@@ -566,7 +587,7 @@ impl Sim {
             }),
         };
         let groups = 1 + request.neighbours.len();
-        if groups > civ_agents::MAX_FOUNDING_GROUPS {
+        if groups > most_groups {
             return Err(SimError::TooManyGroups(groups));
         }
         let mut sizes = vec![size_of(request.band_size)?];
@@ -2096,6 +2117,7 @@ impl Sim {
         self.people.refresh_settled();
         if std::mem::take(&mut self.reconcile_due) {
             self.reconcile_now();
+            laps::lap("resolutions reconciled");
         }
         let target = self.now().plus_minutes(minutes);
         let mut advance = Advance {

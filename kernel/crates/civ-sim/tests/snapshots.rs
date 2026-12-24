@@ -32,7 +32,7 @@ fn content() -> &'static ContentRegistry {
     })
 }
 
-/// Three groups who know of each other, so that people visit, buy and move between them.
+/// Three groups who know of each other.
 fn world() -> Sim {
     let sim = Sim::create_for_tests(
         &NewWorld {
@@ -40,8 +40,8 @@ fn world() -> Sim {
             seed: 1,
             preset_id: "core:worldgen/river_valley".to_owned(),
             size_cells: 1024,
-            band_size: 40,
-            neighbours: vec![40, 40],
+            band_size: 30,
+            neighbours: vec![30, 30],
             neighbours_known: true,
             regime_id: String::new(),
             start_id: String::new(),
@@ -182,31 +182,69 @@ fn settlements_are_told_byte_for_byte_as_when_every_household_was_scanned() {
     let another = sim.people().people.iter().last().map(|(_, p)| p.id);
     sim.exile_for_tests(another.expect("someone lives"));
     same(&sim, &mut kept, "someone sent away");
-    // A place lived by household, and months on: homes built, visits and purchases made.
-    let first = sim.land().settlements[0].id;
-    let others: Vec<_> = sim
-        .land()
-        .settlements
-        .iter()
-        .map(|s| s.id)
-        .skip(1)
-        .collect();
-    sim.set_household_resolved(others);
-    for day in 0..60 {
+    // Two places lived by household, and on until homes stand in two of the three.
+    let ids: Vec<_> = sim.land().settlements.iter().map(|s| s.id).collect();
+    sim.set_household_resolved(ids[1..].to_vec());
+    let housed = |sim: &Sim| -> Vec<Vec<PermanentId>> {
+        let whole =
+            |x: &&civ_land::Building| x.finished() && x.state == civ_land::BuildingState::Standing;
+        let of = |s: PermanentId| {
+            let land = sim.land();
+            let there =
+                |x: &&civ_land::Building| sim.people().building_settlement(land, x) == Some(s);
+            let list = land.buildings.iter().filter(whole).filter(there);
+            list.map(|x| x.id).collect()
+        };
+        ids.iter().map(|&s| of(s)).collect()
+    };
+    let mut days = 0;
+    while housed(&sim).iter().filter(|h| h.len() > 1).count() < 2 {
+        days += 1;
+        assert!(days < 90, "homes are built within three months");
         sim.advance_minutes(MINUTES_PER_DAY + 7).expect("lives");
-        same(&sim, &mut kept, &format!("{day} days on"));
+        same(&sim, &mut kept, &format!("{days} days on"));
+    }
+    // A home that followed one that followed one in another settlement, and one that follows
+    // itself: chains that cross, and one that never ends.
+    let homes: Vec<Vec<PermanentId>> = housed(&sim).into_iter().filter(|h| h.len() > 1).collect();
+    let follows = [
+        (homes[0][0], homes[0][1]),
+        (homes[0][1], homes[1][0]),
+        (homes[1][1], homes[1][1]),
+    ];
+    for x in &mut sim.land_mut_for_tests().buildings {
+        if let Some(f) = follows.iter().find(|f| f.0 == x.id) {
+            x.style_from = Some(f.1);
+        }
     }
     assert!(
-        !told::style_clock_words(&sim, first).is_empty(),
-        "there is a style to tell of"
+        ids.iter()
+            .any(|&s| told::style_clock_words(&sim, s).contains(" after a building elsewhere"))
     );
-    assert!(
-        sim.land()
-            .settlements
-            .iter()
-            .any(|s| !told::contacts_words(&sim, s.id).is_empty()),
-        "someone has gone between the settlements"
-    );
+    same(&sim, &mut kept, "homes that follow others");
+    // Every kind of thing that passes between settlements, last year and this.
+    let this = sim.date().year - 1;
+    let contacts = &mut sim.people_mut_for_tests().contacts;
+    for year in [this - 1, this] {
+        for (i, &a) in ids.iter().enumerate() {
+            for (j, &b) in ids.iter().enumerate() {
+                let n = (i * 3 + j) as u32;
+                contacts.visit(year, a, b, 40 * n);
+                if n % 2 == 0 {
+                    contacts.marriage(year, a, b);
+                    contacts.moved(year, a, b, n + 1);
+                }
+                if n % 3 != 0 {
+                    contacts.bought(year, a, b);
+                    contacts.missed(year, a, b, civ_agents::reports::Missed::ALL[0]);
+                }
+            }
+        }
+    }
+    for &s in &ids {
+        assert!(!told::contacts_words(&sim, s).is_empty());
+    }
+    same(&sim, &mut kept, "after much between them");
 }
 
 #[test]

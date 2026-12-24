@@ -4,6 +4,7 @@
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
+use civ_core::{FastMap, PermanentId};
 use civ_land::Building;
 use civ_land::earth::{DELTA_TILE, EarthKind, Earthwork};
 use civ_schema::flatbuffers::FlatBufferBuilder;
@@ -38,8 +39,15 @@ pub fn earthworks_rev(sim: &Sim) -> u64 {
             sector.loss.to_bits().hash(&mut hasher);
         }
     }
+    // The building on each plot ([`building_on`]), looked up once for every work.
+    let mut on: FastMap<PermanentId, u64> = FastMap::default();
+    if works.iter().any(|w| w.plot.is_some()) {
+        for b in &sim.land.buildings {
+            on.entry(b.plot).or_insert(b.id.get());
+        }
+    }
     for w in works {
-        let building = building_on(sim, w).map_or(0, |b| b.id.get());
+        let building = w.plot.and_then(|p| on.get(&p)).copied().unwrap_or(0);
         (w.id.get(), w.done.to_bits(), w.cut_m3.to_bits(), building).hash(&mut hasher);
         // The water last found standing in a pit (M10a slice DS).
         if let Some(p) = sim.land.pit_water.iter().find(|p| p.work == w.id) {

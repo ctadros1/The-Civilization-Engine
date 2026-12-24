@@ -20154,3 +20154,10 @@ One line each. Don't re-litigate without a reason written next to the entry.
   3. **A failed check is an error of its own, which carries what was found.** *Reason:* "body corrupt" alone reads as if a save somebody had was lost, when none was.
   4. **Limits can be set for a save folder (`SaveDir::with_limits`).** *Reason:* a test of a refusal needs a small limit, and the kernel's can then have one with no change to `persist::save`.
   5. **Only what is used was built:** no cutting into chunks, no publishing in a stream, no listing of a section's chunks, no clearing of stray files. *Reason:* nothing calls them yet (the sceptic's verdict).
+- **Decided by Claude under standing owner authority (2026-12-24), after B20, B25, B12 and L08 were read against batch 1224d** (`docs/briefs/wave-d-prep.md`; read, not run):
+  1. **Beasts are counts in a household's stores, few and uneven at the founding, and the provisions fall by the food they stand for.** *Reason:* no herd on the map is needed yet, and the provisions already stand for the herds, so leaving both would count them twice. A third run with beasts and no cut keeps the two effects apart.
+  2. **Each field is farmed as its own crop before any second crop comes** (B20a, exact). *Reason:* every field is read as emmer today.
+  3. **The car moves from B25 to B23**, with its fuel and its engine. *Reason:* before B23 nobody would make, fuel or choose them, so they would look built and change nothing.
+  4. **A cost table for later machines comes before their files** (K01). *Reason:* the reader's hours for an engine were a third of what the content gives once wood and ore are gathered.
+  5. **Trips between places in skipped time are the ones people already weigh, and wait for L06.** *Reason:* a rate for each pair would be a second model of one thing, which ADR-0032 forbids, and settling every trip at once would bring back the hold L06 removes.
+  6. **The viewer asks for the people it looks at.** *Reason:* older viewers go on working, and panning works while the engine is busy.

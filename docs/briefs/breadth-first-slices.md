@@ -285,6 +285,8 @@ COMMON RULES. Both day modes. Older saves load with an empty tally. Take the sav
 
 GOAL. Remove the recorded reason that three taught settlements built no dynamo or engine in eight years (PROJECT_PLAN.md:18637, :18778; demos/m11). A trip for ore pulls w_tools x the share of ONE load, the same for a hoe as for a dynamo's 2,080 kg (civ-agents/src/decide.rs:1479-1486, 1563-1570), and loses to leisure (w_tools 4, w_play 3, w_social 5). ADR-0048 `a want weighed over years` (check the number).
 
+ALSO (2026-12-24, `wave-d-prep.md`): a held engine that burns fuel wants its fuel, as a whole lamp does (population/shortfall.rs, the lamp block), and never the fuel the hearth keeps. Proof: a household with the engine and no fuel goes and gets some, and one with no way to get it does not want the engine.
+
 COMMIT 1, digests equal: one list per household of good, amount short, worth, and for what, replacing the parallel arrays tool_material, _blocked and _raw in population/shortfall.rs, with the same amounts.
 
 COMMIT 2, worth over life. The pull toward a durable's materials is the greater of today's pull and: the share of the remaining shortfall this trip or session closes x the good's discounted worth over its life, divided by the hours of the trip, in the same units as other choices. Discount: b x sum of e^(-r y) x yearly hours saved, r = 0.05 a year, b = 0.9 (04-07 section 1.6; the plan's own sketch is at PROJECT_PLAN.md:18637). Everyday tools keep today's pull. Scope: goods and machines; wells and buildings later. A boat may be weighed the same way for an ore body across water. Reason 35.
@@ -348,6 +350,8 @@ BUILD.
 **Proof.** Scenes: neighbours grind at a mill in household days, and grain, flour and toll balance; one member's morning and afternoon stop at the wheel's day; a household with a strong site and few mouths builds for its neighbours and is paid, and alone does not; a weak wheel is not built. Then the arc command at pace 1 and 10 on several seeds: who found each step, who learned it from whom, which sites were weighed and why they were refused.
 
 ## B20. A second crop, flax and beasts
+
+**Changed 2026-12-24** (`wave-d-prep.md`; its sceptic's verdict wins over the text below): built in five landings. **B20a**, exact, now that B17 is about to land: field views, days to harvest, expected yield, the seed rule at threshing and the land review read each field's own crop (today a flax field would be farmed as emmer, and the first pulse threshed would nearly all be kept as seed). **B20b**: a field may change crop, and a harvest record knows its crop (a save number). **B20c**: the pulse takes a fixed share of the grain a family plans, on ground it already crops, never on ground it would rest. **B20d**: beasts as counts in a household's stores, with their own rules for moving, worth and whole kills, grazing with a winter, and a step on each household's review day; founding bands bring few and uneven beasts, and their provisions fall by the food value of what they bring. **B20e**, after B05: flax and wool, with a cost for by-products. Say how a family without beasts comes to have any.
 
 - **Branch:** `claude/crops-and-beasts`. **Size:** L. **Waits for:** B05.
 - **Saves and wire:** save: beasts by household, additive
@@ -426,6 +430,8 @@ COMMON RULES. Default worlds that need none of these must not change: show it by
 
 ## B25. Steam, current and motors: the first working path to the motor age
 
+**Changed 2026-12-24** (`wave-d-prep.md`; its sceptic's verdict wins over the text below): B25 is steam, a dynamo turned by steam, and the motor. Motor spirit, the four-stroke engine, the lorry and the car move to B23, which can choose and fuel them; battery, lamp, transformer, coal-tar fuel, telephone and radio go to the deepen-later list or to the slice that gives them something to do (B05's `serve`, B12's `tell`). A cost table comes first (K01): every hour gathered and burned counted, and beside it the hours saved a year for one family and for ten customers. Metal for each kilowatt stays in line with the core's engines. B08 gives a held engine a want for its own fuel, and no engine may burn what the hearth keeps.
+
 - **Branch:** `claude/steam-current-motors`. **Size:** L. **Waits for:** B07, B08, B17, B18, B19.
 - **Saves and wire:** none
 - **What changes in lived worlds:** Worlds that get there can have steam power away from rivers, motors, electric light, telephones, radio and cars.
@@ -487,6 +493,8 @@ COMMON RULES. Both day modes. Older saves load. Never weaken a food or hunger te
 **Proof.** Unit tests of demand, the cut limit and the light ceiling. Nitrogen in equals out plus change. The failed-harvest scene. A ploughed field sown in fewer hours. Paired dashboards from the default start and from a late start; hunger rows decide.
 
 ## B12. Goods and word between places in skipped time
+
+**Changed 2026-12-24** (`wave-d-prep.md`; its sceptic's verdict wins over the text below): no new model and no trips-per-pair number. The member's own weighed trips are lived as journeys: at most one a day, drawn by its own key, its minutes, energy and company charged when drawn, settled at the far end as queued work in id order that can stop and be saved. It comes **after L06**. First a paired reading of how often visits and fetches happen in a world of many settlements, both ways; then one batch with word first and goods on foot second, with a bound on the reports a household holds and tells. Grain to a mill is B29's. The walking grid is not part of it (a count goes into the live bench; mend changed cells in L05a if quiet days are common). Vehicles and `tell` come later.
 
 - **Branch:** `claude/skipped-links`. **Size:** L. **Waits for:** B08.
 - **Saves and wire:** save: trips under way, additive if a trip can span a save
@@ -592,6 +600,8 @@ COMMON RULES. With only spear and axe present, results must be exactly as before
 **Proof.** The existing war suite passes unchanged, and a war scene with only spear and axe matches exactly. Unit tests of reach, protection and running out. An old save made in the middle of a war loads and ends. Every new weapon's chain is reachable.
 
 ## B23. Vehicles chosen by worth; ships and flight
+
+**Changed 2026-12-24** (`wave-d-prep.md`; its sceptic's verdict wins over the text below): takes motor spirit, the four-stroke engine, the lorry and the car over from B25, so that they land with somebody to choose them. A held vehicle wants its own fuel.
 
 - **Branch:** `claude/vehicles-by-worth`. **Size:** M. **Waits for:** B12, B25.
 - **Saves and wire:** save: additive only if a new mode needs state; wire additive for the new mode

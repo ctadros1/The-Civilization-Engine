@@ -13245,8 +13245,8 @@ and M6a gives rivers a daily flow.
     (`Population::shaft`, in `population/drive.rs`) to own making, works and hired sessions, grinding
     for others, lifts, evening light, and the rules that weigh ways of making; wheels and engines
     pumping pits draw on the same day. **A day's tally** for each household or workshop: kilowatt-hours
-    by drive and fuel burned, at most the rating over 24 hours, saved (the `drives` section) and let
-    go at midnight. **Fuel is burned by the work it gives**, from the household's stores, and set
+    by drive, the hours each wheel turned, and fuel burned, at most the rating over 24 hours, saved (the
+    `drives` section) and let go at midnight. **Fuel is burned by the work it gives**, from the household's stores, and set
     aside first from what the recipe takes; at a works it is on the books. **The one cost rule**
     (`value::way_h`) counts what a kilowatt-hour costs: fuel, the drive's wear, the meter. **Public
     mills:** a household that knows the way and has an engine or motor grinds for its neighbours for
@@ -13258,8 +13258,26 @@ and M6a gives rivers a daily flow.
     **Found on the way:** nothing ever hands a mill's installation to a works, so no works in a lived
     world had power, and no hammer, blast furnace, converter or rolling mill could have run in one:
     a works is now turned by its owners' drives as well as its own, as their tools do its work.
-    **Scenes** (`drives::`, 9; one more part in `tall::`; content and cost-rule tests): SCENES_RUN
-    **Not yet:** NOT_YET
+    **Scenes** (`drives::`, 9; one more part in `tall::`; content and cost-rule tests).
+    **Checks** (`simcheck`): fmt; clippy `-D warnings` (workspace, all targets); `gen-schema.sh
+    --check`; civ-agents lib 377, civ-sim lib 41, civ-schema and civ-content whole (3 and 104);
+    scenes drives 9, mills 4, tall 7, works 8, wires 8, destructor 6, best_way 8, firms 8, coal 14,
+    steel 22, residues 8, gas 9, roundtrip 115, old_saves 2, going_on_alike 9, start 5, culture 6,
+    deposits 7, progress 5, iron 6, metal 30, made_of 15, lamps 7, letting 6, discovery 9, boats 11
+    and ditches 3. Both bench digests equal the base's in every section but `meta` and `content`,
+    and `drives` is the one added: no life in those worlds changed, as nobody there has a drive.
+    **What the older scenes caught, all mended in the slice:** a wheel's day counted in
+    kilowatt-hours gave nothing more once the river fell, so it is counted in hours; an engine was
+    said to be in use after its gas had run out; and an engine's gas was read as leaked before the
+    stores were settled, so the stores are settled first. **Tests changed:** `roundtrip::` counts one
+    section more, and `start::` and `culture::` name 236 as the schema written and load a save of 235.
+    **Not yet:** the paired fifty-year dashboard, which the slice asks for; every other scene module,
+    civ-host's tests, the smoke seeds and the browser's (web untouched): the homelab chain's. No lived
+    world has yet been seen to set an engine to work: that waits on engines being invented and made
+    (B02, B08, B25). *Within an hour* two sessions may each run a drive at its full rating. *Lines*
+    keep no daily tally of their own. *Station machines* do not wear by the current they give. *An
+    engine's mill* asks no millstones. *The sky* gives one share of its rating whatever the weather,
+    and nothing in the core content uses it or a motor yet (B13, B15).
   - *Iron in the ground, and new ores for worlds already saved (2026-12-24; breadth-first slice B18;
     saves 233; no wire or content API change)* (§9, "Iron in the ground"; ADR-0010 §1, amended). The
     only iron was bog ore, little and never renewed. **Content:** the land profile's last
@@ -19936,14 +19954,17 @@ One line each. Don't re-litigate without a reason written next to the entry.
   8. **The gain is told in the world's record as a thing of the loading, not of the world's life** (`ChronicleKind::DepositsGained`, code 79). *Reason:* nobody in the world did it, and a reader of the record should know why the ground changed.
 - **Any drive, by the day (2026-12-24; breadth-first slice B17; §7 M11, the entry of the same day; ADR-0033 §5, amended):** Decided by Claude under standing owner authority (2026-12-23). Built on `claude/any-drive` from `286046dc`. **Decisions, each with its reason:**
   1. **A works may be turned by its owners' drives, not only its own.** *Reason:* nothing ever gives a works an installation, so none could have had power in a lived world; and its owners' tools already do its work.
-  2. **A drive's day is its rating times 24 hours.** *Reason:* the brief asks for the rating times the hours of a day in total; a river runs all night, and an engine is held by its fuel. Two sessions at the same hour may still each run at the full rating, so long as the day holds both (deepen later).
+  2. **A drive's day is its rating times 24 hours, and a wheel's is counted in hours at the river's power when it turned.** A wheel that has turned ten hours has fourteen left, however the river falls. *Reason:* the brief asks for the rating times the hours of a day in total; a river runs all night, and an engine is held by its fuel. Two sessions at the same hour may still each run at the full rating, so long as the day holds both (deepen later).
   3. **What costs nothing gives first:** water, the sky, engines, then motors. *Reason:* it is what a household would choose, and needs no weighing.
   4. **A tally is a row for each holder that has turned something, by drive, dropped at midnight.** *Reason:* it stays as small as the drives there are, and a drive that passes with its household cannot give its day twice.
   5. **An engine that burns any fuel stays at its pit; one that turns machines names its fuel.** *Reason:* that is how the content already tells a pumping engine from a rotary one ("a rotary drive is a further technique"), so B25's steam engine needs no new mark.
   6. **NUDGE: a drive wanted for making is reckoned to work at most 8 hours a day and to be worth having for at most 20 years.** *Reason:* a mill's and a pit engine's own figures.
   7. **What a household needs is read from its people and its market, never from its flows.** *Reason:* flows are counters that a save does not keep, so a loaded world would choose otherwise. (`mills_day` still reads them: noted below.)
   8. **A lift takes its day's work at midnight.** *Reason:* no trip by lift is lived yet, only weighed for lodgings, so there is no moment of use to charge.
-  9. **A neighbour's engine is a mill only on days its owner gains by the toll.** *Reason:* water costs an owner nothing, but fuel does, and nobody burns it for others at a loss.
+  9. **NUDGE: an engine, a motor or a drive of the sky's turns while it is worn by no more than a tenth; dynamos must be whole, as before.** *Reason:* a kiln stands idle until mended after every session, and by that rule an engine would have stopped after its first. A design prior; one pass.
+  10. **What a household's stores have lost by now is reckoned before an engine burns from them.** *Reason:* gas with no holder is soon gone, and an engine would have worked on gas that had leaked. An evening's station still reads its stores as last settled, as it did.
+  11. **A neighbour's engine is a mill only on days its owner gains by the toll.** *Reason:* water costs an owner nothing, but fuel does, and nobody burns it for others at a loss.
   - **Departs from the spec:** `drive` is not made LIVE among the effects: that list is B02's (`claude/invention-files`) and not in this base. The wheel's place takes no `shaft` good, as a dynamo's shaft is what the other drives give it. Panels that give current from the sky straight need a mark of their own (B15).
   - **Read in passing, not changed:** `mills_day` counts what a household ground from `flows`, which are not saved, so a mill's review after loading may choose otherwise than in the world never saved. An installation turns a dynamo or a lift with no wheel held at it.
-RESULTS9
+  - **Results:** the scenes and checks are in the §7 entry. Both bench digests equal the base's but for `meta`, `content` and the section added. Not measured: any effect on a lived world that has engines, and the paired dashboard.
+  - **For whoever lands it:** saves 236 is still free on `claude/batch-1224d`, but content API 248 was taken there by B02's invention files, so this one's becomes 249 on landing.

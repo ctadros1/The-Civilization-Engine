@@ -13511,6 +13511,63 @@ lived-world change.
   saves untouched). **For whoever merges this with a slice that adds a field:** the build stops until
   the field has its line.
 
+**Live scale, slice L01, a live bench, and snapshots without repeated work (2026-12-24;
+[live-scale-slices.md](docs/briefs/live-scale-slices.md)).** No life, save, wire or content change
+(§9, "Snapshots without repeated work, and a live bench").
+
+- **Snapshots:** what is told of the settlements is read for all of them together: each one's
+  households by the kept index, and the buildings, contacts and a year's comings and goings in one
+  pass each, where every settlement had its own pass over everything. The year in words is kept until
+  someone is born, comes, goes or dies, or what it tells is a year past. Food is read from the food in
+  store alone. The numbers of the knowledge, market and wealth pages, hashed over everyone, are worked
+  out at most once a simulated hour while the clock runs, and at once after any command, a load or a
+  pause. Two more numbers read less: the water page's no longer looks at every cell of the map, nor the
+  earthworks' at every building for each work.
+- **The one thing an observer could notice:** those three pages, left open while the clock runs, may
+  be up to a simulated hour behind (some 40 seconds at 1x).
+- **`bench_live`** (`civ-host/examples`) lives a world as the host's engine thread does, waiting in
+  virtual time, and tells the longest holds and their cause, how long a request waits, the time the
+  clock lost, midnight by system with `polity_day` and `band_day` in parts, publishing, a save in four
+  parts, and memory by structure with bytes a cell; processor seconds beside wall seconds, and the
+  load. Workloads `places`, `towns`, `hamlets`, `aged`, `vocabulary` and `ground`.
+  `tools/ci/bench-compare.sh` runs two small ones with `BENCH_LIVE=1`.
+- **Measured here** (four cores shared with other builders, load 5 to 17; one run each, so no spread,
+  and midnights of one kind of world differ by up to twice between runs):
+
+  | World | A publish, CPU ms | Longest hold, CPU s | Mostly |
+  |---|---|---|---|
+  | 20,002 in ten places, all by household, 10x, first day after loading | 4.6 at the median, 14.6 at most | 26.9, midnight | household days 23.5, raids weighed (`prospect`) 2.9 |
+  | 10,054 in one town, by household, 10x, first day after loading | 2.3, 7.2 | 24.9, midnight | household days 22.9 |
+  | the same with one place Detailed, 1x, before the last two numbers were cut | 9.0, 21.0 | 15.3, midnight | household days 13.5, raids weighed (`prospect`) 1.5 |
+  | 2,010 in ten places, one Detailed, 1x | 0.8, 2.7 | 0.6, midnight | household days |
+  | 6,001 in 30 hamlets on 4,096 cells, 1x | 2.3, 6.8 | 3.7, midnight | household days |
+  | 4,500 in 45 hamlets on 4,096 cells, 1x (2.6 GB, 1.8 of it travel fields) | 1.6, 5.9 | 4.3, midnight | household days |
+  | 783 in six places, year 3, Detailed, four days at 1x | 0.4 to 0.6, 1.4 | 2.9, midnight | raids weighed 2.8 |
+
+  The probe of 2026-12-23 had 24 to 37 ms a publish at 20,000 people. The target was 20.
+- **Seen by the bench, for later slices:** in the year 3 world route landmarks held 0.24 GB one day
+  after loading and 0.96 GB after four Detailed days (L05a), and each morning one person's step held
+  the thread 14 to 21 s of wall time at a load of 12, mostly on helper threads, as landmarks are
+  built (inferred); weighing raids was up to nine tenths of its midnight (L05b); the ground is 33
+  bytes a cell and one 32-byte-a-cell table of step times beside it; a travel field is 21 MB on
+  2,048 cells and 41 on 4,096; a pack that doubles goods and recipes raised the cost of living in a small young world from 0.8
+  to 2.9 ms a person-day.
+- **Not done:** the full measurements and their spread, which wait for a quiet machine (commands, time and
+  memory in live-scale.md §6; both are extrapolated from the small runs here); the lived-in world they
+  use has still to be made; `bench-compare.sh` was not run whole with `BENCH_LIVE=1`, only its
+  live summary on logs already made; the bench makes no autosave while a day is paced, but measures one
+  save at the end; with nothing kept, a world of one settlement tells its briefs a little slower
+  than before (1.2 ms against 0.7 at 10,054 people).
+- **Checks** (`simcheck` for tests): fmt; clippy `-D warnings` (workspace, all targets); schema check; lib
+  tests of civ-core (35), civ-world (69), civ-land (161), civ-agents (373),
+  civ-sim (41) and civ-host (132); scenes `settlements::`, `diffusion::` and `snapshots::` (65, three new).
+  **Lived worlds unchanged:** `bench_village --digest` against `41fa1275`: village500 (90 days) 65 of 66
+  sections equal and ten60 (40 days) 113 of 114, each differing only in `meta`; and a live world the
+  same with the bench's timers on and off. The scenes, lib tests, digests and the 45
+  hamlets ran on the final code.
+  **Left to the homelab chain:** every other scene module, civ-host's integration tests and the browser's (web
+  and saves untouched).
+
 ---
 
 ## 8. Risks and open questions
@@ -19737,3 +19794,4 @@ One line each. Don't re-litigate without a reason written next to the entry.
   - **Not yet:** the rest of L03 (chunks, size checks before publishing, pruning after failures). The homelab chain runs the whole suite before promotion.
 - **Who owns what: a ledger of every field (2026-12-24; live-scale slice L04, [live-scale.md](docs/briefs/live-scale.md), [live-scale-slices.md](docs/briefs/live-scale-slices.md); §7 "slice L04, who owns what"):** Decided by Claude under standing owner authority (2026-12-23). (1) *One list makes both the table and the compiler's check.* *Reason:* a check beside a separate table would drift from it. (2) *The check is a pattern naming every field, with no `..`, kept in the builder's own lines.* *Reason:* the error then names the field and shows the line that says what to do; written inside the macro it named no field. (3) *`..`, `name` and `name: _` are refused in words.* *Reason:* they are what the compiler offers first. (4) *One class a field, and a note where a book is mixed.* *Reason:* the seven classes stay few, and the books to be parted are named for L13. (5) *The ground belongs to a place, shared or not.* *Reason:* no class of its own was asked for; the notes say where several places use one wood, river or path. (6) *The types not covered are read from the compiler's names of the fields' types and only printed, never held to a number.* *Reason:* a fixed list would fail every slice that adds a type. (7) *Shared words live in `civ-land`, the lowest crate that needs them.* *Reason:* no new crate, and nothing in `civ-core` changes.
   - **Found on the way:** the live-scale design says that no rule reads a decision receipt, and L07 is to drop most of them on that ground. One does, since `9a35cb83` (2026-12-23): someone stranded across the water does not ask again whom their receipts say they asked in the last day (`giver_across`). Noted at L07 in both briefs; no code changed here.
+- **Snapshots without repeated work, and a live bench (2026-12-24; live-scale slice L01, [live-scale.md](docs/briefs/live-scale.md), [live-scale-slices.md](docs/briefs/live-scale-slices.md); §7 "slice L01"):** Decided by Claude under standing owner authority (2026-12-23). (1) *What is told of a settlement stays exact to the byte; only the three pages' numbers may be late.* *Reason:* the slice allowed lateness to those alone, and one pass for all settlements already made the rest cheap. (2) *The year's words are kept by a count of every birth, death, coming and going, and by the minute the oldest of them is a year past; not made once a day.* *Reason:* people arrive and die at any hour, so a daily copy would be wrong until midnight. Debug builds check them against the records. (3) *A paused world is always hashed, and every request not listed as a question counts as a command.* *Reason:* a paused world has no next hour, and a command added later is then safe without anyone remembering. (4) *What a host keeps between snapshots lives with the host, never in the world.* *Reason:* nothing people do can then read it, and a new world starts with none. (5) *The kernel reads no clock: it names its steps as they end, to a listener only a bench gives (`civ_core::laps`).* *Reason:* no wall time can reach a life, and every other program pays one look at an empty cell a step. (6) *The bench is in `civ-host`, not `civ-sim`.* *Reason:* it makes the host's own snapshots with the host's own limits, and `civ-sim` cannot see the host without a circle of dependencies that would slow `bench_village`'s build. (7) *`rustix`, already in the lock file, is named as a test dependency on Unix* for the thread's processor time. *Reason:* `/proc` tells it only in steps of 4 ms, and the workspace forbids the unsafe call. (8) *Founding brings as many bands as it is asked for; thirty stays the most a world is made with, refused where worlds are made.* *Reason:* eighty hamlets could not otherwise be benched. (9) *Memory is counted by structure from the room lists have taken, and what is not counted is a row of its own.* *Reason:* a counting allocator needs unsafe code, and the remainder keeps the account honest.

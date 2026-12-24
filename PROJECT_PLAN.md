@@ -14097,7 +14097,9 @@ Only days lived by household on which something sits are lived differently.
   one who comes alone can be the quorum. A figure for 10,000 people beyond three weeks:
   `cargo run --release -p civ-sim --example bench_village -- --seed 2 --people 10000 --size 2048
   --household 1 --days 180 --window 30 --known --max --turnout`, one to two hours on this machine.
-- **Checks** (`simcheck` for tests): being run on the final code as this is written.
+- **Checks** (`simcheck` for tests): fmt; clippy `-D warnings` (workspace, all targets); lib tests of
+  civ-agents (379) and civ-sim (41); all 34 scenes of `resolution::`, on the final code. The digests and
+  readings are of the same kernel code, built before the scenes were finished.
   **Left to the homelab chain:** every other scene module, `polity::`, `faction::`, `forum::`,
   `council::` and `word::` among them, civ-host's tests, Gate C and the browser's (web and saves
   untouched). **Not merged with the batch**, which has moved since (B17).

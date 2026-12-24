@@ -210,9 +210,9 @@ compose by sum (offsets) and product (factors).
   gathering, a poll or a petition is now a block counted as an arrival there is, so a
   household-resolved settlement takes part in its polity's decisions; holding it for every
   gathering would have kept settlements Detailed most of the time. Fires and bands still hold.
-  **Not true until 2026-12-24.** From the next amendment on, the evening was weighed at sunset + 60,
-  the minute a gathering ends, so nobody could come to one, nor to a poll, a petition or a forum's
-  sitting: in one saved world nobody at all came to 2,931 of 3,178 laws put forward. Now that day's
+  **Not true until 2026-12-24.** The day was weighed at sunrise, and from the next
+  amendment on its evening at sunset + 60, the minute a gathering ends, so nobody could come to one,
+  nor to a poll, a petition or a forum's sitting: in one saved world nobody at all came to 2,931 of 3,178 laws put forward. Now that day's
   planning asks what sits at the hearth at sunset, when the evening it weighs begins; everything
   else is still weighed at sunset + 60. Those who come join the evening's pool and keep company, as
   an arrival does in a Detailed day. Quorums and the cost of proposing are as they were. A scene

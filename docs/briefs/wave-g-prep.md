@@ -6,6 +6,10 @@ sceptic's verdict stands over the reader's.
 
 ## LAWS1. Laws that nobody came to
 
+**Built 2026-12-24** as the sceptic's verdict asks, on `claude/everyone-may-come`; what was read before
+and after, and what is left, in plan §7, "Slice LAWS1". The review after a town-wide gathering is
+dear (8.3 s at 10,000 people), so a bound is proposed there as a slice of its own, **LAWS2**.
+
 ### The sceptic's verdict (stands over the rest)
 
 The diagnosis is right and I would also choose A: ask the four hearth facts at sunset in a

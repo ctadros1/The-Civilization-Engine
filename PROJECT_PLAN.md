@@ -5587,7 +5587,8 @@ and M6a gives rivers a daily flow.
         and a unit test fails if one is added without saying which. **Shared** besides DG's: paid
         work, crossings, wells, banks, ditches, palisades, ways, raising, boats and carts made,
         the watch, tending, taking, and coming to a gathering, poll or petition (counted as an
-        arrival there is: `attend`, `cast`, `join_petition`); paid work, taking, a round of the
+        arrival there is: `attend`, `cast`, `join_petition`; in fact nobody could, at any
+        minute the day was weighed at, until slice LAWS1 of 2026-12-24); paid work, taking, a round of the
         watch and each gathering at most once a day. **Never taken** (`NOT_TAKEN`): visits,
         fetching, carrying dues, bands and the four fire behaviours; options moved by boat or cart
         wait for slice DJ's journeys. **Lived apart:** the night, meals and water. Each step of a
@@ -14040,6 +14041,67 @@ sum for a way of making (`value::way_h`).
   **Left to the homelab chain:** every other scene module, civ-host's integration tests and the browser's (web
   and saves untouched).
 
+**Slice LAWS1, everyone may come to what sits at the hearth (2026-12-24;
+[wave-g-prep.md](docs/briefs/wave-g-prep.md), ADR-0032 amended).** No save, wire or content change.
+Only days lived by household on which something sits are lived differently.
+
+- **The fault:** a household-resolved day weighs its evening an hour after sunset, the minute a
+  gathering ends, so nobody there could come to a gathering, a poll, a petition or a forum's sitting.
+- **The mend:** that day's planning asks those four at sunset, when the evening it weighs begins.
+  Those who come join the evening's company at the hearth and meet the others, as an arrival does in
+  a Detailed day. No quorum is lowered, and proposing costs what it did.
+- **Scenes** (`resolution::`, seven new, each seen to fail with its own part switched off), and the
+  share of those who had heard that came: a called gathering (15 of 19; the quorum met, the law
+  decided, all with something at stake there, the four with nothing at home, nobody who had not
+  heard); one that only the elders decide (5 of 7); a contested poll (13 of 19); a petition (19 of
+  19); a forum's sitting (8 of the 8 drawn). Those who came met someone and end the day in better
+  company than those who stayed at home; without that part they met nobody and were the lonelier for
+  coming. The two clocks are held through the day's own planning: the scene fails with the evening
+  weighed at 45 or 75 minutes, or a gathering that sits 90.
+- **The reading** (`bench_village --turnout`, new; the same worlds before and after; times are wall
+  times on a loaded machine, good to about a factor of two):
+
+| | Two villages of 150, two years | A town of 2,000, 180 days | A town of 10,000, 21 days |
+|---|---|---|---|
+| Body at the first gathering | 89 and 95 | 1,181 | 5,899 |
+| Had heard by the midnight before | 89 and 95 | 698 | 5,284 |
+| Came, before → after | 0 → 89 and 95 | 0 → 1,060 | 0 → 5,862 |
+| Laws decided a year | 47 and 48 → 9 and 24 | 35 → 28 | too short to say |
+| Of them without a quorum | 181 of 190 → 0 of 65 | 17 of 17 → 0 of 14 | 1 of 1 → 0 of 2 |
+| Passed | 8 → 46 | 0 → 6 | 0 → 2 |
+| Polity section, KB | 317 → 470 | 11 → 490 | 230 → 1,078 |
+| Weekly review after the first gathering, ms | no rise seen | 25 → 313 (752 in another run) | 131 → 8,320 |
+
+- **What it shows.** (1) *In a town the review after a town-wide gathering is dear:* everyone who
+  came weighs what to propose, about 0.3 to 0.7 ms each at 2,000 people and 1.4 ms at 10,000. It is
+  rare so far: after two such gatherings each of the three smaller places had narrowed its body to 4 to
+  9 people, whose reviews add nothing to speak of. (2) *A town's reviews take about a second each from
+  the tenth week, before the mend as after it:* that is not this slice's, was not traced, and is
+  L06's. (3) *The save grows by whole-town stances:* two gatherings of a thousand brought some 255 KB
+  in the town's first 60 days; what the rest of its 490 KB holds was not split. (4) *In the 10,000
+  world the last week's days took 40 s against 16 and peak memory was 2.5 GB against 0.8,* builds
+  running beside both. Its two laws passed; what they set going was not traced. (5) *Coming
+  is all or nothing where people's stakes are alike:* the day rounds its shares with no draw, so in a
+  scene the turnout fell from 19 of 19 to 1 of 19 within 0.05 of a point.
+- **Proposed, not built: LAWS2, those a gathering reached weigh in turns.** In a body of more than
+  about 150, whoever came to a gathering or learnt a law weighs at one of the next few reviews, by a
+  turn keyed by person, so that about 150 of them weigh at each; notables and those something pressed
+  weigh as now. `periodic_turn` is there already. At 10,000 people that would be about 0.2 s, not 8.
+  Villages would live as they do.
+- **Lives that must not change did not:** `bench_village --digest` against the base, every section
+  equal but `meta`, which holds the time a world was made: village500 (Detailed, 90 days) and ten60
+  (Detailed, 40 days), and two worlds with places lived by household in which nothing sat (3 × 150,
+  two by household, 6 days; 3 × 60, all by household, 30 days).
+- **Not done:** an old lived-in save lived on, to see what laws begun at once cost in labour and
+  food; Gate C and the dashboards, which will move; what turnout is in an old council's hamlet, where
+  one who comes alone can be the quorum. A figure for 10,000 people beyond three weeks:
+  `cargo run --release -p civ-sim --example bench_village -- --seed 2 --people 10000 --size 2048
+  --household 1 --days 180 --window 30 --known --max --turnout`, one to two hours on this machine.
+- **Checks** (`simcheck` for tests): being run on the final code as this is written.
+  **Left to the homelab chain:** every other scene module, `polity::`, `faction::`, `forum::`,
+  `council::` and `word::` among them, civ-host's tests, Gate C and the browser's (web and saves
+  untouched). **Not merged with the batch**, which has moved since (B17).
+
 ---
 
 ## 8. Risks and open questions
@@ -20366,3 +20428,7 @@ One line each. Don't re-litigate without a reason written next to the entry.
 - **Decided by Claude under standing owner authority (2026-12-24), after two questions from the wave-f reading were read against the code** (`docs/briefs/wave-g-prep.md`; two saves decoded, nothing built):
   1. **Fault: away from the view, nobody can come to a gathering, a poll, a petition or a sitting.** A household-resolved day weighs its evening at sunset + 60, when the gathering ends. ADR-0032's DH amendment says such a settlement takes part in its polity's decisions; it never could. *Decided:* in that day's planning the four hearth facts are asked at sunset, those who come keep company as in a Detailed day, and no quorum is lowered. *Reason:* it is the least change that makes the ADR true, and people still weigh coming for themselves. Before promotion: how many had heard, how many came, the size of the body, laws a year, what the save grows by, and the time of a weekly review in household-resolved towns of 2,000 and 10,000, since all who come then weigh proposals.
   2. **Landmarks are laid on the fastest ground there can be, and built again only at a survey or for a new deck.** This amends the wording, not the rule, of the owner's decision of 2026-11-20 ("Flooding: water and walkability stay daily"): each day's water still rules every step, every time and every closed way; only the search's aid is no longer laid again. It also corrects this plan's earlier remark that such landmarks are not a safe bound where a flood slows a step: a slower step raises the true time, never the bound. *Reason:* a saved world of 783 people stops for 14 to 21 s on wet mornings. *To be sent back* if a paired wet year shows a new search that gives up although its ends join, or more main-thread time than the builds saved.
+- **Everyone may come to what sits at the hearth (2026-12-24; slice LAWS1, [wave-g-prep.md](docs/briefs/wave-g-prep.md); §7 "Slice LAWS1"; ADR-0032, amended; decision 1 of the entry above):** Decided by Claude under standing owner authority (2026-12-24).
+  1. **Only the four things that sit at the hearth are asked at sunset;** all else of a household-resolved evening is still weighed an hour after it. *Reason:* it is the least change that lets people come, and evenings on which nothing sits stay exactly as they were.
+  2. **Coming counts as company** in such a day, for a gathering, a poll and a petition alike. *Reason:* a Detailed day does so, and without it those who came to a full hearth were the lonelier for it.
+  3. **The town's dear review is recorded, not bounded here.** The review after a gathering of 5,862 took 8.3 s against 0.13 before. A bound (LAWS2, those reached weigh in turns) is proposed as a slice of its own. *Reason:* it changes who proposes, which deserves its own reading, and no quorum or cost may be moved to hide it.

@@ -732,8 +732,8 @@ COMMON RULES. Determinism with its own RNG key. Older saves load. No person is r
 
 **Built 2026-12-23, amended 2026-12-24 after review** on its branch; the paired dashboard is still to run
 (`PROJECT_PLAN.md` §9, "Homes made of what they are designed in"). Tile is wanted where homes have burned and a household
-knows framing and firing; brick walls only where all the household are masters at the kiln (F01), and stone not yet, as
-their weight costs too much. Read tile and kilns made in
+knows framing and firing; brick walls only where one of the household of an age for the kiln is a skilled potter (F01; 0.8
+of skill was enough in a scene), and stone not yet, as their weight costs too much. Read tile and kilns made in
 the dashboard before counting the kiln branch open.
 
 - **Branch:** `claude/homes-of-what-they-are`. **Size:** M. **Waits for:** nothing.
@@ -757,7 +757,7 @@ OLD WORLDS. Buildings that stand keep what they were charged; a building under w
 
 - **Branch:** `claude/firings-that-fit`. **Size:** S. **Waits for:** B27.
 - **Saves and wire:** none.
-- **What changes in lived worlds:** Anybody who knows how can fire brick, tile, lime or clinker in a day, where only the skilled could. A household weighs brick, tile and lime at the pace of its own best potter.
+- **What changes in lived worlds:** Anybody who knows how can fire brick, tile, lime or clinker in a day, where only the skilled could. A household weighs brick, tile and lime at the pace of its own best potter of an age for the kiln.
 
 GOAL. A firing began with more hours than a beginner has in a day at the kiln, so a household that found firing could fire nothing. And what a home of brick or tile would cost was reckoned at a middling pace, whoever was to fire it.
 

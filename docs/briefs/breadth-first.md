@@ -338,8 +338,14 @@ To deepen later, roughly in order:
   credited once for each material that burns it (`population/made_of.rs`, `population/market.rs`),
   which only puts its gathering off by one firing; a firing burns the same wood however full the
   kiln; sessions are counted by a full kiln, not by what a day at it makes, in `value::way_h` and
-  what gathering is worth; and hours are hired by the piece at a middling pace, with no setting up
-  (`population/firm.rs`).
+  what gathering is worth; hours are hired by the piece at a middling pace, with no setting up
+  (`population/firm.rs`); a home's goods are reckoned all at the best potter's hours, where everyone
+  who knows firing fires, each at their own pace and each firing on its full wood, so a household of
+  one master and beginners burns about twice the wood it reckoned; and a household's own cost of a
+  good, from which a workshop asks its price (`value::own_costs`), leaves out a session's setting up
+  and its wood, for every recipe: at a middling pace lime is costed at 14 hours a tonne of work (40
+  before F01) where a full kiln takes 27, and at none of its wood, and brick at 14 (8 before)
+  where a full kiln takes 16.
 
 ## 10. Challenged and kept
 

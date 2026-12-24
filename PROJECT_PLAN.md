@@ -13446,26 +13446,34 @@ and M6a gives rivers a daily flow.
     and are held to no figure. **The pace:** what a home's brick, tile or lime would cost was
     reckoned at a middling pace (`population/made_of.rs`, `sessions_for`), whoever was to fire it. It
     now takes the pace of the household's best at it, the one rule by which every way of making is
-    weighed (`population/ways.rs`). Of the other places that reckon a making's hours, a mill's toll
-    (`population/mills.rs`) is right at 1, the wheel setting the pace; the hours a firm hires by the
-    piece are not, and are left (below).
+    weighed (`population/ways.rs`). **Who is reckoned on (after review):** that rule asked who knew
+    the work and not who may do it, so a household whose only potter was a child of ten or a person
+    of 77 planned walls or a tiled roof no one would fire, and waited most of the building year for
+    them. It now counts only those of an age for an activity that works the recipe (at a workshop
+    anybody, since hired hands may do it), for every way of making and not only firings. Of
+    the other places that reckon a making's hours, a mill's toll (`population/mills.rs`) is right at
+    1, the wheel setting the pace; the hours a firm hires by the piece are not, and are left (below).
     **What it opens, and what it does not:** a household that fears fire, with a kiln, clay and wood
     and no brick to be had, reckons brick within its means, fires 28.2 t of it and is roofed over
-    brick walls by the seventh of the sixth month, *if all of it are masters at the kiln*. One
-    master in the household is enough for it to choose brick; middling potters choose mud brick,
-    which is not fired; beginners keep wattle under a tiled roof. So brick walls
-    are now possible and will be rare, and lime, tile and clinker are what this opens to ordinary
-    people. No rule of what is worth its hours was moved to make it otherwise.
+    brick walls by the seventh of the sixth month if all of it are masters at the kiln, and by the
+    fourth of the seventh if one has 0.8 of skill and the rest none. *One skilled potter of an age
+    for the kiln is enough*; middling potters choose mud brick, which is not fired; beginners keep
+    wattle under a tiled roof. So brick walls are now possible where homes have burned and a skilled
+    potter lives, and lime, tile and clinker are what this opens to ordinary people. No rule of what is worth its hours was moved to make it otherwise.
     **Tests:** `civ-content`: every recipe an activity works can be begun, in its longest session,
     by somebody of no skill, or is listed with its reason (the list is empty); and the hours and
     wood of the four firings against the research. Scenes: the household above; the best potter's
-    pace, at three levels of skill; a beginner burning 143 kg of lime in a day; and a save of schema
-    234 that keeps its rows (`going_on_alike`). With the old recipes put back, both content tests
+    pace, at three levels of skill; one skilled potter among beginners, lived until the roof is on; a
+    sole potter of 10 and one of 77, whose households plan nothing fired and are roofed after 87 and
+    81 days (80 with no potter, 121 with one of 40 who fires brick; before the ages were asked, a
+    review's probes of such households took 190 and 234); a beginner burning 143 kg of lime in a day;
+    and a save of schema 234 that keeps its rows (`going_on_alike`). With the old recipes put back, both content tests
     and the first three scenes fail; with only the pace put back, the two scenes of brick fail.
     **Also:** the documents that still said saves 233 for iron's count say 235.
     **Digests:** `bench_village --digest` against the base, `2f564505`: 500 people for 90 days and ten
     settlements for 40 (`--known --max`), equal in every one of 66 and 114 sections but `meta` and
-    `content`. So nobody fired any of these in them; longer lives will differ.
+    `content`, and equal again with the ages asked. So nobody fired any of these in them; longer
+    lives will differ.
     **Checks** (`simcheck` where built for tests): fmt; clippy `-D warnings` (workspace, all
     targets); the lib tests of `civ-agents` (377), `civ-sim` (41), `civ-schema` (3) and
     `civ-content` (14), and its content tests (91); the scenes made_of 17, homes 22, best_way 8,
@@ -13480,7 +13488,13 @@ and M6a gives rivers a daily flow.
     that burns it, which only puts its gathering off by one firing; a firing burns the same wood
     however full the kiln, so a full kiln of brick burns 0.13 kg a kilogram, under the research's 0.2;
     sessions are counted by a full kiln, not by a day's, where a way is weighed and gathering is
-    valued; and a firm hires by the piece's hours at a middling pace, with no setting up.
+    valued; a firm hires by the piece's hours at a middling pace, with no setting up; a home's goods
+    are reckoned all at the best potter's hours though everyone who knows firing fires, so one master
+    among beginners burns about twice the wood reckoned (a review's probe: 14.8 t, the hearth's among
+    it, against 6.9); and a household's own cost of a good, from which a workshop asks its price
+    (`value::own_costs`), leaves out a session's setting up and wood, as it did before this slice, so
+    moving hours to the piece moved it: lime's work from 40 to 14 hours a tonne at a middling pace,
+    where a full kiln takes 27, and brick's from 8 to 14, where one takes 16.
 - **M12, Optional LLM `Deliberator`, multi-viewer, close-up fidelity**
   (MetaHuman-grade notables).
   - *Design (2026-10-30, §9 "M12 design"):* brief `docs/briefs/m12-deliberator-viewers.md` (reads
@@ -20097,5 +20111,7 @@ One line each. Don't re-litigate without a reason written next to the entry.
   3. **Clinker is mended too, though the slice did not name it.** *Reason:* the guard found that one who had never tended a kiln burnt none in a day; a full kiln takes the hours it did.
   4. **The guard's list of recipes beyond a beginner is empty.** *Reason:* none needs to be on it; a recipe that should be is to be named there with its skill and reason.
   5. **What a household could make for its home is reckoned at the pace of its best at it, by the rule every way of making is weighed by.** *Reason:* two rules of pace would have it choose a way by one and a home by the other.
-  6. **The brick of the proof is fired by a household of masters.** *Reason:* a longhouse's walls take 28 t. At a middling pace mud brick costs it fewer hours, and that is a true choice, not a fault; loosening the measure of what is worth its hours to get brick would weaken the rule for every home.
+  6. **The brick of the proof is fired by a household of masters, and by one with a single skilled potter.** *Reason:* a longhouse's walls take 28 t. At a middling pace mud brick costs it fewer hours, and that is a true choice, not a fault; loosening the measure of what is worth its hours to get brick would weaken the rule for every home.
   7. **Iron's count of rules is recorded as saves 235** ("Iron in the ground", 9), and what still said 233 is mended. *Reason:* no build ever published 233.
+  8. **Only those of an age for the work set a household's pace at it, for every way of making; a workshop's ways are weighed by all who know them, as before.** *Reason:* a child's or an old person's skill makes nothing, and a home planned on it waits for goods that cannot come; an age asked for homes alone would have it pick a way by the child and price it by the grown. Hired hands may work what no owner is of an age for.
+  9. **What asking prices leave out of a firing is recorded, not mended.** *Reason:* it is older than the slice, holds for every recipe with a session, and would move every price; it is a slice of its own.

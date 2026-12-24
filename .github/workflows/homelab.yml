@@ -128,11 +128,13 @@ jobs:
         working-directory: kernel
         run: |
           set -euo pipefail
-          cargo build --locked --release -p civ-host
-          target/release/civ-host smoke --years 10
-          target/release/civ-host consistency --json "$RUNNER_TEMP/consistency.json"
-          target/release/civ-host notables --json "$RUNNER_TEMP/notables.json"
-          target/release/civ-host dashboard --json "$RUNNER_TEMP/dashboard.json"
+          # Diagnostic (scratch, never merged): where default households' hours go, by season, on B06.
+          cargo build --locked --release -p civ-sim --example season_hours
+          mkdir -p "$RUNNER_TEMP/arc"
+          one() { timeout 19800 target/release/examples/season_hours "${@:2}" > "$RUNNER_TEMP/arc/$1.txt" 2>&1 || echo "$1 stopped: $?" >> "$RUNNER_TEMP/arc/$1.txt"; }
+          one three-minute 1 3 50 4 minute & one three-household 2 3 50 4 household & one one-household 3 1 125 4 household &
+          wait
+          for f in "$RUNNER_TEMP"/arc/*.txt; do echo "=== $f"; cat "$f"; done
       - name: Keep gate reports
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -142,6 +144,8 @@ jobs:
             ${{ runner.temp }}/consistency.json
             ${{ runner.temp }}/notables.json
             ${{ runner.temp }}/dashboard.json
+            ${{ runner.temp }}/saves
+            ${{ runner.temp }}/arc
           if-no-files-found: ignore
           retention-days: 14
   # A milestone demo's long run (M10 slice EL; M11d), dispatched by the owner: the example's record is

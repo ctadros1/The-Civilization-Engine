@@ -13867,6 +13867,64 @@ save format, wire or content change; a save's bytes are what they were.
   **The kernel was not built with this. Left to the homelab chain:** that, and every kernel, scene
   and browser test.
 
+**Live scale, slice L08a, crowds on screen (2026-12-24;
+[live-scale-slices.md](docs/briefs/live-scale-slices.md) L08,
+[wave-d-prep.md](docs/briefs/wave-d-prep.md) L08).** In `web/` only: no kernel, host, save, wire or
+content change. **This alone does not make a world of 50,000 watchable:** the snapshot still sends
+and decodes everybody, up to ten times a second, and midnight still stops the clock.
+
+- **People are placed by grid** (`web/src/map/crowd.ts`), once a frame and only when somebody may
+  have moved; before, each person was compared with every spot, twice a frame while following. The
+  places are exactly those of `spread`, which stays as the plain statement of the rule. Drawing,
+  following, vehicles, bands and clicks all use the places last drawn, and a click finds its person
+  by grid.
+- **Only those in view are drawn,** with a margin of 12 pixels, as sprites kept from frame to frame
+  that share one sheet of looks (size, colour, awake or asleep). `briefs()`, `state().people` and
+  `peopleOnScreen()` are still everybody.
+- **The buildings are asked for less often in a large world.** Never while an answer is on its way,
+  and not before four times what the last answer took to come, be decoded and be drawn, or half a
+  second if that is longer. A world's first answer is counted without the frame that draws it, which
+  draws all else for the first time too. A failed ask is made again in its turn, so the last change
+  is fetched even if no snapshot follows; before, it was not.
+- **Frame times** (ms; a throwaway page with made-up people, Chromium drawing in software, three
+  readings each, the machine's load 13 to 22 on 4 cores). Each reading is the middle of 3 to 21
+  frames: the page's own work and its drawing calls, without the wait for the software renderer. By
+  day four in ten walk; by night all are at home, where the places are kept from frame to frame and
+  worked out anew only at a snapshot.
+
+  | People | Day, all in view: before | after | Day, following: before | after | Night, all in view: before | after |
+  |---|---|---|---|---|---|---|
+  | 500 | 35 to 45 | 0.9 to 1.1 | 22 to 32 | 0.6 to 0.8 | 34 to 42 | 0.6 to 1.2 |
+  | 2,000 | 262 to 323 | 1.9 to 7.8 | 241 to 348 | 1.1 to 1.5 | 198 to 246 | 1.8 to 2.4 |
+  | 5,000 | 1,075 to 1,514 | 5.5 to 21 | 1,502 to 2,344 | 2.2 to 3.6 | 443 to 1,138 | 2.8 to 12 |
+  | 20,000 | 14,611 to 26,239 | 53 to 102 | 20,188 to 29,305 | 14 to 25 | 3,758 to 6,050 | 42 to 62 |
+
+  So 20,000 all in view at once is still far from smooth here, and most of what is left is the
+  drawing calls. The wait for the picture came on top: 188 to 362 ms by day for those 20,000
+  (2,198 to 4,065 before), which says nothing of a real graphics card.
+- **The same picture:** at 200 people, by day and night, near and far, at one and two device pixels
+  a pixel, everybody's place and 4,233 picks over the screen are the same before and after, and the
+  screenshots, looked at side by side, differ only in the smoothing of the dots' edges. Following
+  ends at the same camera, and real clicks select the same people.
+- **Buildings asked for** (the built page against a made-up host): 40 buildings, 10 asks where the
+  old page made 8 and 11; 4,000 buildings with 0.7 s to answer, 8 to 22 s apart where the old page
+  asked every 2 to 7 s, on a machine where drawing them took seconds. Never two at once; the last
+  change was always fetched; another world's buildings are asked for at once.
+- **Tests:** `web/tests/crowd.test.ts`, five: the grid against the old rule on 5,000 random crowds
+  (scattered, households of up to 40 on one spot, crowded, on a lattice of the spot's own reach, and
+  far from the corner), the cut against a scan on 1,500, and 15,000 picks against a scan. Five
+  faults put in on purpose each failed one. The pacing of the buildings has no test in the
+  repository, since `main.ts` cannot be loaded by one; the made-up host was a throwaway.
+- **Not done, and known:** after one very slow answer, as at a large world's midnight, the buildings
+  stay as they were for up to four times as long. Buildings are still sent, and drawn, all together
+  (L09). The pool of dots never shrinks. The rest of L08 (the reader in the kernel, the query, the
+  sample) is not begun.
+- **Checks:** `npm run build` (strict type check; the repository has no other linter for the web)
+  and `npm test`. The bench digests, scenes, `fmt` and clippy do not apply, and **the kernel was not
+  built. No end-to-end spec was run,** as they need `civ-host`. **Left to the homelab chain:** all of
+  them; those that touch what changed are `people`, `building`, `page-states`, `observer`, `panels`,
+  `fire`, `progress`, `resolution`, `influence`, `traffic` and `m9-demo`.
+
 ---
 
 ## 8. Risks and open questions
@@ -20161,3 +20219,8 @@ One line each. Don't re-litigate without a reason written next to the entry.
   4. **A cost table for later machines comes before their files** (K01). *Reason:* the reader's hours for an engine were a third of what the content gives once wood and ore are gathered.
   5. **Trips between places in skipped time are the ones people already weigh, and wait for L06.** *Reason:* a rate for each pair would be a second model of one thing, which ADR-0032 forbids, and settling every trip at once would bring back the hold L06 removes.
   6. **The viewer asks for the people it looks at.** *Reason:* older viewers go on working, and panning works while the engine is busy.
+- **Crowds on screen (2026-12-24; live-scale slice L08a, [live-scale-slices.md](docs/briefs/live-scale-slices.md) L08; §7 "slice L08a"):** Decided by Claude under standing owner authority (2026-12-23). Built on `claude/crowds-on-screen` from `72624610`, in the web alone. The snapshot still sends everybody, so this alone does not make 50,000 people watchable.
+  1. **Everybody is placed first and the view cut after.** *Reason:* who stands apart from whom depends on who came before, so a cut made first could move people at its edge as the map is dragged. Placing by grid is cheap enough.
+  2. **A click finds people where they were last drawn, not where they are at that instant.** *Reason:* that is what the viewer clicked on, and nothing is worked out twice.
+  3. **Each look is drawn once with its own colour, not tinted.** *Reason:* a tint would colour the dark outline too.
+  4. **Buildings wait four times what the last answer took.** *Reason:* they then take at most about a quarter of the page's time, and a small world keeps its half second. No upper limit, so that a host that is slow is never asked more often for being slow; the price is stated in §7.

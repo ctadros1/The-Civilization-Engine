@@ -1,6 +1,6 @@
 # Live scale: the slices and the rules, in full
 
-Status: **design; built so far: L03's first part, a loaded world that goes on alike** (2026-12-23), **L03a, a save checked before it takes its name, and L04, who owns what** (2026-12-24). The specs an agent builds from, for
+Status: **design; built so far: L03's first part, a loaded world that goes on alike** (2026-12-23), **L03a, a save checked before it takes its name, L04, who owns what, and L08a, crowds on screen, in the web alone** (2026-12-24). The specs an agent builds from, for
 [live-scale.md](live-scale.md), which gives the measurements, the reasons and the order beside the
 breadth-first waves. Save and wire numbers are taken at landing.
 
@@ -133,7 +133,7 @@ During wave C. Split persist::save into a capture on the engine thread and one w
 
 ## L08. The viewer gets what it looks at
 
-**Changed 2026-12-24** (`wave-d-prep.md`; its sceptic's verdict wins over the text below): people in view are asked for, not pushed. At each publish the engine walks everybody once and makes a small plain row each, sent with the snapshot inside the host; a new query, answered from those rows outside the engine, gives the people of a rectangle with the true count, the minute and the world. So panning works through a midnight and a second viewer costs the engine nothing. The snapshot's sample of 5,000 comes only after the web asks for its view. The proof at a million rows waits. **L08a now, in the web alone:** people drawn by a grid, cut to the view, in pooled sprites, and buildings not asked for whole twice a second. Then a pure reader in the kernel, then the query, after L01, B06 and L02. A landing is judged on one real world of 50,000 watched in a browser.
+**Changed 2026-12-24** (`wave-d-prep.md`; its sceptic's verdict wins over the text below): people in view are asked for, not pushed. At each publish the engine walks everybody once and makes a small plain row each, sent with the snapshot inside the host; a new query, answered from those rows outside the engine, gives the people of a rectangle with the true count, the minute and the world. So panning works through a midnight and a second viewer costs the engine nothing. The snapshot's sample of 5,000 comes only after the web asks for its view. The proof at a million rows waits. **L08a, in the web alone, built 2026-12-24 (`claude/crowds-on-screen`; `PROJECT_PLAN.md` §7, "slice L08a"):** people drawn by a grid, cut to the view, in pooled sprites, and buildings asked for again only after four times what the last answer took. The snapshot still sends everybody, so this alone does not make 50,000 watchable. Then a pure reader in the kernel, then the query, after L01, B06 and L02. A landing is judged on one real world of 50,000 watched in a browser.
 
 - **When:** between breadth waves. **Size:** L. **Waits for:** L01, L02, B04, B06.
 - **Saves and wire:** Wire: next free minor, additive, after B06.

@@ -1235,7 +1235,8 @@ It still walks everybody once a publish, so the 1 ms proof at a million rows mus
   ADR-0028 section 5 is still needed.
 **Order I would build.**
 1. Now, in the web: the grid, the cut to the view and the pooled dots in view.ts. This helps every
-  world of a few thousand.
+  world of a few thousand. **Built 2026-12-24 as L08a (`claude/crowds-on-screen`), with the page's
+  part of 3, buildings asked for less often. 2, the kernel's part of 3, and 4 to 6 are not built.**
 2. Now, in the kernel: view.rs as pure functions over plain rows, with a test that they equal
   `person_briefs`. Do not touch people.rs until L01 and B17 are in.
 3. After L01, and agreed with B21 and L09: plots found by id in `buildings_response`, and buildings

@@ -62,6 +62,9 @@ The persistence research's main points:
    chunk stays within about 1–16 MiB. A save stores **authoritative state only**. Derived caches
    are rebuilt on load (flow accumulation from receivers, presentation shading, grammar geometry).
    The test for "derived" is that rebuilding preserves the model, not merely that code calls it a cache.
+   *Amended 2026-12-24:* the order a world goes through its people, households and markets in, and
+   the rows free for the next to come, are authoritative by that test: rebuilt in id order they gave
+   a loaded world another life (schema 234's `rows` section; plan §9).
 
 5. **Versions are independent.** There are separate versions for the container, the engine schema,
    each section, and the content fingerprint. A compression change needs no world migration.

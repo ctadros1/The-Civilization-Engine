@@ -276,21 +276,37 @@ fn a_detailed_month_goes_on_alike_with_a_household_replaced() {
     goes_on_alike(Way::Detailed, Before::HouseholdReplaced, 30);
 }
 
-/// A year each way, every section compared at every midnight. Minutes a scene, so run by hand:
-/// `cargo test -p civ-sim --profile simcheck --test scenes going_on_alike:: -- --ignored`.
-#[test]
-#[ignore = "a year of life twice over, for each way of living and each thing before it"]
-fn a_year_goes_on_alike_every_way() {
-    for way in [Way::HouseholdResolved, Way::Accelerated, Way::Detailed] {
-        for before in [
-            Before::Nothing,
-            Before::HouseholdReplaced,
-            Before::PersonReplaced,
-            Before::HouseholdGone,
-        ] {
-            goes_on_alike(way, before, 366);
-        }
+/// A year lived `way` with each thing before it.
+fn a_year_goes_on_alike(way: Way) {
+    for before in [
+        Before::Nothing,
+        Before::HouseholdReplaced,
+        Before::PersonReplaced,
+        Before::HouseholdGone,
+    ] {
+        goes_on_alike(way, before, 366);
     }
+}
+
+// The years take tens of minutes, so they are run by hand:
+// `cargo test -p civ-sim --profile simcheck --test scenes going_on_alike:: -- --ignored`.
+
+#[test]
+#[ignore = "a year of life twice over, for each thing before it"]
+fn a_household_resolved_year_goes_on_alike() {
+    a_year_goes_on_alike(Way::HouseholdResolved);
+}
+
+#[test]
+#[ignore = "a year of life twice over, for each thing before it"]
+fn an_accelerated_year_goes_on_alike() {
+    a_year_goes_on_alike(Way::Accelerated);
+}
+
+#[test]
+#[ignore = "a year of life twice over, for each thing before it"]
+fn a_detailed_year_goes_on_alike() {
+    a_year_goes_on_alike(Way::Detailed);
 }
 
 /// What the rows are saved for: the same save read as one from before they were (schema 232),

@@ -36,20 +36,31 @@ pub const LOST_MADE_REMAIN: f64 = 2.0;
 /// slice AR; 07-02 §5.4: no local practitioner, but an accessible one).
 pub const LOST_KNOWN_NEAR: f64 = 4.0;
 
-/// Hours put into trying toward each technique somebody could find: a session of trying's whole,
-/// and the share of routine work that counts as experiment. Kept by person for the living, and as
-/// one sum a technique for those who died or left, so it holds at most as many numbers as there
-/// are living people and one, times the techniques there are to find.
+/// Hours put into trying where something could be found: a session of trying's whole, and the
+/// share of routine work that counts as experiment. Kept each person's hours as they were spent,
+/// and apart from them the hours toward each technique, where one hour of work that could find
+/// several counts toward each. Kept by person for the living, and as one sum, and one a
+/// technique, for those who died or left, so it holds at most as many numbers as there are living
+/// people and one, times the techniques there are to find and one.
 #[derive(Clone, Debug, Default)]
 pub struct Trying {
+    spent: BTreeMap<PermanentId, f64>,
+    spent_gone: f64,
     living: BTreeMap<(PermanentId, u16), f64>,
     gone: BTreeMap<u16, f64>,
 }
 
 impl Trying {
-    /// `h` more hours of `who`'s toward technique `t`.
-    fn note(&mut self, who: PermanentId, t: u16, h: f64) {
-        *self.living.entry((who, t)).or_default() += h;
+    /// `h` more hours of `who`'s, that could have found any of `toward`; nothing where that is
+    /// none.
+    fn note(&mut self, who: PermanentId, h: f64, toward: &[u16]) {
+        if toward.is_empty() {
+            return;
+        }
+        *self.spent.entry(who).or_default() += h;
+        for &t in toward {
+            *self.living.entry((who, t)).or_default() += h;
+        }
     }
 
     /// `who` is no longer among the living here: their hours join the sum of those gone.
@@ -59,9 +70,21 @@ impl Trying {
             self.living.remove(&(who, t));
             *self.gone.entry(t).or_default() += h;
         }
+        self.spent_gone += self.spent.remove(&who).unwrap_or(0.0);
     }
 
-    /// The hours of `who`, while they live here, by technique.
+    /// The hours `who` has put in while they live here, each counted once.
+    pub fn hours_of(&self, who: PermanentId) -> f64 {
+        self.spent.get(&who).copied().unwrap_or(0.0)
+    }
+
+    /// Everyone's hours, those gone among them, each counted once.
+    pub fn hours(&self) -> f64 {
+        self.spent.values().sum::<f64>() + self.spent_gone
+    }
+
+    /// The hours of `who`, while they live here, toward each technique: an hour that could find
+    /// several is in each.
     pub fn of(&self, who: PermanentId) -> impl Iterator<Item = (u16, f64)> + '_ {
         self.living
             .range((who, 0)..=(who, u16::MAX))
@@ -794,7 +817,9 @@ impl Population {
             return;
         };
         let mut found: Vec<usize> = Vec::new();
-        let mut tried: Vec<(u16, f64)> = Vec::new();
+        // Counted for the observer as the hours they were, whatever they count toward a find.
+        let spent = hours * if trying { 1.0 } else { k.experiment_share };
+        let mut toward: Vec<u16> = Vec::new();
         let mut stores: Option<Vec<f64>> = None;
         // A blessing or a curse moves their own chance of finding (M4c slice AJ).
         let luck = self.influences.luck(who, now.day_index());
@@ -825,11 +850,7 @@ impl Population {
             if !self.could_find_now(catalog, ctx.land, p, t, stores) {
                 continue;
             }
-            // Counted for the observer as the hours they were, whatever they count toward a find.
-            tried.push((
-                t as u16,
-                hours * if trying { 1.0 } else { k.experiment_share },
-            ));
+            toward.push(t as u16);
             let chance = find_chance(hours * share, d.e50_h);
             let key = [
                 ctx.seed,
@@ -852,9 +873,7 @@ impl Population {
             }
         }
         let settlement = self.household(p.household).and_then(|x| x.settlement);
-        for (t, h) in tried {
-            self.trying.note(who, t, h);
-        }
+        self.trying.note(who, spent, &toward);
         if let Some(luck) = luck {
             for &t in &turned {
                 self.note_turned(ctx, who, luck, Some(t));

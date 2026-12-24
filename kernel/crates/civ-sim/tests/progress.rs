@@ -248,17 +248,76 @@ fn every_known_technique_is_told_once_with_its_true_finder_and_a_lost_one_as_los
     assert_eq!(newest, (rotary, true), "the loss is the latest news");
 
     // Hours are kept by person only of the living: the finder's join one sum for the world.
-    let world = |sim: &Sim| -> f64 { sim.people().trying.all().map(|(_, h)| h).sum() };
+    let world = |sim: &Sim| -> f64 { sim.people().trying.hours() };
     let before = world(&sim);
     assert!(sim.people().trying.of(finder).next().is_some());
     sim.die_for_tests(finder);
     assert!(sim.people().trying.of(finder).next().is_none());
+    assert_eq!(sim.people().trying.hours_of(finder), 0.0);
     assert!((world(&sim) - before).abs() < 1e-9, "no hour is lost");
     let techniques = sim.rules().catalog.techniques.len();
     let living = sim.people().people.iter().count();
     assert!(sim.people().trying.all().count() <= (living + 1) * techniques);
     let gone = rows(&sim, wire::FactSubject::Person, finder.get()).expect("rows");
     assert!(fact(&gone, "trying.hours").is_none(), "{gone:?}");
+}
+
+#[test]
+fn an_hour_of_work_that_could_find_several_techniques_is_counted_once() {
+    // Raising huts could find several techniques: told toward each, its hours are still those
+    // worked.
+    let mut sim = world(content());
+    let jointed = technique(&sim, "core:technique/jointed_frame");
+    let everyone: Vec<PermanentId> = sim.people().people.iter().map(|(_, p)| p.id).collect();
+    for p in everyone {
+        sim.introduce_technique(p, "core:technique/jointed_frame", false)
+            .expect("introduced");
+    }
+    sim.advance_minutes(20 * 24 * 60).expect("advances");
+    let trying = &sim.people().trying;
+    let build = sim
+        .rules()
+        .catalog
+        .activities
+        .iter()
+        .position(|a| a.id == "core:activity/build_hut")
+        .expect("raising a hut");
+    let builder = sim
+        .people()
+        .people
+        .iter()
+        .map(|(_, p)| p.id)
+        .find(|p| {
+            let by_building = trying.of(*p).filter(|(t, _)| {
+                let def = &sim.rules().catalog.techniques[usize::from(*t)];
+                def.tried_in.contains(&build)
+            });
+            by_building.count() >= 2
+        })
+        .expect("someone whose raising could find two techniques or more");
+    let toward: Vec<(u16, f64)> = trying.of(builder).collect();
+    assert!(toward.iter().all(|(t, _)| usize::from(*t) != jointed));
+    let hours = trying.hours_of(builder);
+    let most = toward.iter().map(|x| x.1).fold(0.0, f64::max);
+    let summed: f64 = toward.iter().map(|x| x.1).sum();
+    assert!(hours + 1e-9 >= most, "{hours} spent, {toward:?}");
+    assert!(
+        hours + most / 2.0 < summed,
+        "an hour toward several is one hour: {hours} spent, {toward:?}"
+    );
+    let person = rows(&sim, wire::FactSubject::Person, builder.get()).expect("rows");
+    let row = fact(&person, "trying.hours").expect("their hours");
+    let told: f64 = row.value.parse().expect("a number");
+    assert!((told - hours).abs() <= 0.51, "{hours} told as {row:?}");
+    assert!(row.why.contains("counts toward each"), "{row:?}");
+    // The world's are its people's.
+    let all: f64 = sim
+        .people()
+        .people
+        .iter()
+        .map(|(_, p)| trying.hours_of(p.id))
+        .sum();
+    assert!(trying.hours() + 1e-9 >= all);
 }
 
 #[test]

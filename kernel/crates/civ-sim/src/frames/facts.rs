@@ -65,8 +65,8 @@ fn hours(h: f64) -> String {
     }
 }
 
-/// The hours put into trying, toward what, the most first: those `of` people living, or for `None`
-/// everyone's, the dead and those who left among them.
+/// The hours put into trying, each counted once, and toward what, the most first: those `of`
+/// people living, or for `None` everyone's, the dead and those who left among them.
 fn trying_row(sim: &Sim, of: Option<&[PermanentId]>) -> Row {
     let mut by: Vec<f64> = vec![0.0; sim.rules.catalog.techniques.len()];
     let mut add = |t: u16, h: f64| {
@@ -75,14 +75,18 @@ fn trying_row(sim: &Sim, of: Option<&[PermanentId]>) -> Row {
         }
     };
     let trying = &sim.people.trying;
-    match of {
-        Some(people) => people
-            .iter()
-            .flat_map(|p| trying.of(*p))
-            .for_each(|(t, h)| add(t, h)),
-        None => trying.all().for_each(|(t, h)| add(t, h)),
-    }
-    let total: f64 = by.iter().sum();
+    let total: f64 = match of {
+        Some(people) => {
+            for p in people {
+                trying.of(*p).for_each(|(t, h)| add(t, h));
+            }
+            people.iter().map(|p| trying.hours_of(*p)).sum()
+        }
+        None => {
+            trying.all().for_each(|(t, h)| add(t, h));
+            trying.hours()
+        }
+    };
     let mut toward: Vec<(usize, f64)> = by
         .into_iter()
         .enumerate()
@@ -99,6 +103,11 @@ fn trying_row(sim: &Sim, of: Option<&[PermanentId]>) -> Row {
         .collect();
     let since = "counted since this world was opened: sessions of trying, and the share of \
                  everyday work that counts as experiment";
+    let shared = if toward.len() > 1 {
+        " (an hour of work that could find several counts toward each)"
+    } else {
+        ""
+    };
     Row {
         key: "trying.hours".to_owned(),
         label: "Hours put into trying".to_owned(),
@@ -107,7 +116,7 @@ fn trying_row(sim: &Sim, of: Option<&[PermanentId]>) -> Row {
         why: if most.is_empty() {
             since.to_owned()
         } else {
-            format!("{}; {since}", most.join(", "))
+            format!("{}{shared}; {since}", most.join(", "))
         },
     }
 }

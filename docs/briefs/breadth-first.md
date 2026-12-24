@@ -237,15 +237,15 @@ walk that checks it), `claude/ferry-ask`, `claude/hday-retarget-1223`, `claude/b
 | C | **B07** Cloth, glass, paper and machine tools | L | B05, B06, B17 | The workshop age, content only |
 | C | **B21** Works halls, storeyed rooms, power houses | M | B03 | Later towns look like it |
 | D | **B25** Steam, current and motors | M | B07, B08, B17, B18, B19 | **The first working path to current and motors**, away from rivers too; the car moves to B23 |
-| D | **B09** Food for those who do not farm | L | B08, B20 | Surplus, farm machines, moving for pay |
+| D | **B09** Food for those who do not farm | M | B08, B17, B20a, L10 | Farms that grow to sell, and families that live by pay without giving up |
 | D | **B12** Goods and word in skipped time | L | B08, L06 | Long runs and far towns keep trade and news, by the trips people already weigh |
 | E | **B11** Works that hire, and gain | L | B08, B09 | Factories, if people want them |
-| E | **B13** Health, births, chemistry | L | B09, B25 | Medicine, fertiliser, smaller families |
+| E | **B13** Births chosen; soap and health | M | B05, B06, B20d | Smaller families, and fewer deaths by a thing people make |
 | E | **B22** Arms and protection by content | S | B25 | No spears in a motor age |
 | E | **B23** Vehicles chosen by worth; ships and flight | L | B12, B25 | Motor fuel, lorries, cars and aircraft get made, fuelled and used |
-| E | **B16** Designs found in this world | L | B06, B08, B20 | A world's own engines, tools and strains |
+| F | **B16** Designs found in this world | L | B14a, B20, and B26 or a crop strain | A world's own machines and strains, kept and forgotten within a bound |
 | E | **B10** Equipped starts | M | B21, B25 | Labelled scenarios, approved by the owner on 2026-12-23 |
-| F | **B14** Paid research; ways that get better | L | B11, B19 | Researchers, and known ways improving |
+| D/F | **B14** Ways that get better (B14a, first); paid research (B14b) | L | B14a: B06, F01; B14b: B11, B19 | Known ways improving with use; later, researchers |
 | F | **B24** Shares, public works and services | L | B11, B13 | Companies, clinic, police, fire crew, post |
 | G | **B15** Electronics and beyond | L | B12, B13, B14, B23 | Computers, robots, nuclear, fusion, orbit |
 | H | **B26** Machines nobody wrote | L | B15, B16 | New machines joined from drive and motion |

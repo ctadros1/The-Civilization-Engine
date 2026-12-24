@@ -111,6 +111,14 @@ Four exact commits, each landed alone and agreed with the wave's file owner; one
 
 ## L06. The household day, spread over the day
 
+**Changed 2026-12-24** (`wave-e-prep.md`; its sceptic's verdict wins over the text below): the spread stays, with its queue saved, but it is built otherwise and in this order.
+- **L06.0, now:** water never settles backwards, in a household's store and in a well (a late household would else give a well the same hours twice).
+- **L06.1, before the spread, exact:** laps inside the household day on the live bench, then an index in place of each scan of the whole world inside it: `housed` over every building, firms by owner, fields by id. Without them no figure above 20,000 people holds.
+- **L06.2, exact, after B06 and B29:** the household days cut into begin a place, live one household, close a place. All views are cleared once at midnight, before the queue. Common work is paid at the end of each household's day, so no owed pay is saved.
+- **L06.3, declared:** household days run last at their midnight, in the coarsest cadence due, and a parked person schedules nothing. Household days count no gas or wire light, in weighing or in doing.
+- **L06.4, declared, behind a switch:** the households due live in `Cadence::Minute` from 00:01 to 22:00, not as scheduler events, so no tie-break is drawn and the scheduler does not change. The queue is saved (most autosaves of a watched world will fall in it), and a loaded world keeps the day's places parked until midnight, which changes `a_loaded_world_not_set_again_takes_up_its_day_at_once` and must be declared in ADR-0032. The switch's two positions are compared at 23:59, never at a midnight.
+- Its real waits are B06 and B29 (`resolution.rs`), and L05a's landmarks for the 250 ms proof. L02 is a wait from about 200,000 people. Household living is off until it is turned on, so a watched world gains only with that setting (L11), and the note at landing says so. The proof reports the whole day's longest holds. Yesterday's day is shown with a note, as the owner decided on 2026-12-23.
+
 - **When:** between breadth waves. **Size:** L. **Waits for:** L02, L03, L05b, B05, B06.
 - **Saves and wire:** Save: one number, additive. Older saves read as wholly lived. No wire change.
 - **Exact or not:** Declared, switchable change of order. Expected exact on days when nothing else happens and all places are lived by household.

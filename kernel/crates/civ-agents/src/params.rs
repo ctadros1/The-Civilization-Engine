@@ -551,6 +551,10 @@ pub enum PowerSource {
     Fuel,
     /// The shaft of a wheel or an engine it is set beside (a dynamo, M11a; ADR-0036 §2).
     Shaft,
+    /// The day's wind or sun, a share of its rating (content API 249; breadth first, slice B17).
+    Sky,
+    /// Current, from a dynamo or a line: a motor (content API 249; slice B17).
+    Current,
 }
 
 /// The power a wheel or an engine delivers (M10a slice DR; research 07-06 §2.2): its source, the
@@ -563,6 +567,9 @@ pub struct GoodPower {
     /// The one fuel an engine burns, by good index (M11b, first part; research 07-13 §1.5: fuels
     /// are not interchangeable across engines); `None` for one that burns any fuel by its heat.
     pub fuel: Option<usize>,
+    /// The share of its rating a day's sky gives a drive of the sky's, through the year (content
+    /// API 249); 1 for any other, which reads it nowhere.
+    pub share: f64,
 }
 
 /// The light a lamp gives (M10b slice DU; ADR-0034 §9): the fuel it burns and how fast. Light's

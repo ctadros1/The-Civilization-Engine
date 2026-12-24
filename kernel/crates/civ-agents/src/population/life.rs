@@ -1421,6 +1421,8 @@ impl Population {
         for e in land.engines.iter_mut().filter(|e| e.owner == from) {
             e.owner = to;
         }
+        // What its drives have given today counts against them still (B17).
+        self.drive_day_passes(ctx, from, to);
     }
 
     /// Household `from` joins household `to` with its fields: for tests.

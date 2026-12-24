@@ -531,6 +531,11 @@ impl Population {
                 stores[l.good] += moved;
                 flows.add(Flow::Received, l.good, moved);
             }
+            // A drive takes what it has given today with it (slice B17).
+            if from_kg > 0.0 && moved > 0.0 && goods[l.good].power.is_some() {
+                let (day, share) = (now.day_index(), moved / from_kg);
+                self.drive_changes_hands(day, (l.from, l.to), l.good, share);
+            }
             // Food carries what its maker passed to it (ADR-0045).
             if self.contagion.food_loaded() && goods[l.good].edible() {
                 self.food_moved(

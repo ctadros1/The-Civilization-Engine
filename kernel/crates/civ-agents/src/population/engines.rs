@@ -13,6 +13,7 @@
 //! engine, which it makes or buys as it would any tool.
 
 use super::digging;
+use super::drive::DriveBy;
 use super::*;
 use crate::params::PowerSource;
 use civ_land::earth::EarthKind;
@@ -38,8 +39,9 @@ const ENGINE_HOURS_A_DAY: f64 = 12.0;
 /// part; a design prior: research 07-06 §5 names pumping among a wheel's work but gives no reach).
 const ROD_REACH_M: f64 = 300.0;
 
-/// The hours a day a wheel pumps a pit, as long as an engine is kept going (a design prior: the
-/// wheel's other work, a mill's or a hammer's, is taken in the same daylight and not netted off).
+/// The most hours a day a wheel pumps its holder's pits, as long as an engine is kept going (a design
+/// prior). They come out of the wheel's day ([`super::DRIVE_HOURS`]): a mill or a hammer has the rest
+/// of it (slice B17).
 const WHEEL_PUMP_HOURS: f64 = 12.0;
 
 impl Population {
@@ -68,7 +70,9 @@ impl Population {
                 })
                 .collect();
             pits.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-            let mut kwh = kw * WHEEL_PUMP_HOURS;
+            let by = DriveBy::Site(x.id);
+            let most = self.drive_left(ctx, x.owner, by, kw, kw * WHEEL_PUMP_HOURS);
+            let mut kwh = most;
             for (_, pit) in pits {
                 if kwh <= 1e-12 {
                     break;
@@ -90,6 +94,9 @@ impl Population {
                 kwh -= done;
                 ctx.land
                     .set_pit_water(pit, state.water_m3 * (1.0 - done / need), now);
+            }
+            if kwh < most {
+                self.tally_drive(ctx, x.owner, by, most - kwh, &[]);
             }
         }
     }
@@ -313,29 +320,39 @@ impl Population {
         let Some(&hd) = self.hh_index.get(&e.owner) else {
             return;
         };
+        // The engine itself, whole, among the owner's things.
+        // An engine that burns one named fuel is not set at a pit (M11b, first part).
+        let Some((engine, held)) = self.households.get(hd).and_then(|o| {
+            let held = |g: usize| o.stores.get(g).copied().unwrap_or(0.0);
+            (0..goods.len())
+                .find(|&g| {
+                    goods[g]
+                        .power
+                        .is_some_and(|p| p.source == PowerSource::Fuel && p.fuel.is_none())
+                        && held(g) >= decide::MIN_TOOL
+                })
+                .map(|g| (g, held(g)))
+        }) else {
+            return;
+        };
+        // What its engines, however many pits they stand at, have left of the day (slice B17).
+        let by = DriveBy::Good(engine as u16);
+        let kw = e.rated_kw * held.floor().max(1.0);
+        let left = self.drive_left(ctx, e.owner, by, kw, e.rated_kw * ENGINE_HOURS_A_DAY);
         let Some(o) = self.households.get_mut(hd) else {
             return;
         };
         let members = o.members.len().max(1);
         o.settle_stores(now, goods, &home_hearth(params, members));
         o.stores.resize(goods.len(), 0.0);
-        // The engine itself, whole, among the owner's things.
-        // An engine that burns one named fuel is not set at a pit (M11b, first part).
-        let Some(engine) = (0..goods.len()).find(|&g| {
-            goods[g]
-                .power
-                .is_some_and(|p| p.source == PowerSource::Fuel && p.fuel.is_none())
-                && o.stores[g] >= decide::MIN_TOOL
-        }) else {
-            return;
-        };
         // The work it would take to lift it all out, and as much as its hours give.
         let lift = state.lift_m();
         let need_kwh = lift_kwh(state.water_m3, lift, PUMP_EFFICIENCY);
-        let mut kwh = need_kwh.min(e.rated_kw * ENGINE_HOURS_A_DAY);
+        let mut kwh = need_kwh.min(left);
         // Its fuel: the owner's fuels, in the catalogue's order, by their heat.
         let before = o.stores.clone();
         let mut done = 0.0;
+        let mut burned: Vec<(usize, f64)> = Vec::new();
         for (g, d) in goods.iter().enumerate() {
             if kwh <= 1e-12 {
                 break;
@@ -351,6 +368,9 @@ impl Population {
             o.stores[g] -= burn;
             // Its ash stays in the owner's store (ADR-0038 §5), counted made below.
             make::leave_ash(goods, &mut o.stores, g, burn);
+            if burn > 0.0 {
+                burned.push((g, burn));
+            }
             done += burn / per_kwh;
             kwh -= burn / per_kwh;
         }
@@ -365,6 +385,7 @@ impl Population {
             .add_changes(&before, &o.stores, Flow::Made, Flow::Used);
         let left = state.water_m3 * (1.0 - (done / need_kwh.max(1e-12)).min(1.0));
         ctx.land.set_pit_water(e.pit, left, now);
+        self.tally_drive(ctx, e.owner, by, done, &burned);
     }
 }
 

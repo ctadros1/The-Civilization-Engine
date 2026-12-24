@@ -1094,13 +1094,13 @@ pub(crate) fn wire_words(sim: &Sim, b: &Building) -> String {
         let engine = catalog.goods.iter().enumerate().find(|(g, d)| {
             d.power.is_some_and(|p| {
                 p.source == civ_agents::params::PowerSource::Fuel && p.fuel.is_some()
-            }) && x.stores.get(*g).copied().unwrap_or(0.0) >= 1.0 - 1e-9
+            }) && civ_agents::population::turning(&x.stores, *g) >= 1.0
         });
         if dynamos > 0 && (owns || engine.is_some()) {
             // The engine, its rating and what it burns at it over an evening (ADR-0038 §5): "its
             // refuse destructor, 6 kW, burning up to 447 kg of refuse an evening".
             let engine = engine.map(|(g, e)| {
-                let n = x.stores[g].floor() as u32;
+                let n = civ_agents::population::turning(&x.stores, g) as u32;
                 let name = e.name.to_lowercase();
                 let rated = e.power.map_or(0.0, |p| p.rated_kw) * f64::from(n);
                 let burns = civ_agents::population::engine_evening_kg(&catalog.goods, g)

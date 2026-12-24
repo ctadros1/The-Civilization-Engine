@@ -14,7 +14,7 @@ use std::path::Path;
 use std::sync::OnceLock;
 
 use civ_agents::params::{Catalog, GoodDef, GoodUse, PowerSource, RecipeDef, interpolate};
-use civ_agents::value::{WayAt, grown_costs, way_h};
+use civ_agents::value::{Power, WayAt, grown_costs, way_h};
 use civ_content::{ContentRegistry, load};
 use civ_land::carting::{G, Wheels};
 use civ_land::power::fuel_kg;
@@ -341,7 +341,10 @@ impl Costs {
             per: per * quality,
             speed,
             crew,
-            kw: kit.kw,
+            power: Power {
+                kw: kit.kw,
+                ..Power::default()
+            },
         };
         let own_h = way_h(&c.goods, r, at, &|_| Some(0.0))?;
         let mut takes = self.wear(c, kit, &r.tools, own_h / crew)?;
@@ -1039,7 +1042,7 @@ impl Costs {
             per: gives,
             speed: interpolate(&c.skills[r.skill.expect("a smith's")].speed, SKILL),
             crew: 1.0,
-            kw: 0.0,
+            power: Power::default(),
         };
         let weld = way_h(&c.goods, r, at, &|g| {
             if g == scrap { Some(0.0) } else { self.h[g] }

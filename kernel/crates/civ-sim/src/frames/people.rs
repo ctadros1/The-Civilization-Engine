@@ -1083,7 +1083,11 @@ pub fn describe_target(
                 "the mill {} of home",
                 bearing(home, (m.at[0] as f32, m.at[1] as f32))
             ),
-            None => "a mill".to_owned(),
+            // Or one a neighbour's engine or motor turns, at their home (breadth first, B17).
+            None => match sim.people.household(id) {
+                Some(o) => format!("the powered mill {} of home", bearing(home, o.home)),
+                None => "a mill".to_owned(),
+            },
         },
         // An irrigation ditch (M6b slice BG): "the ditch south of home".
         Target::Ditch(id) => match sim.land.ditches.iter().find(|d| d.work == id) {

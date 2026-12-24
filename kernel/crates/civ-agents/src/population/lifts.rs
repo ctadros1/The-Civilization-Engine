@@ -1,11 +1,13 @@
 //! Lifts in buildings (ADR-0042 §2): a household's whole passenger lifts stand in its frame
 //! buildings of version 4 and more than one storey, one each, the tallest first (the first built
-//! among equals). A lift's shaft takes its floor on every storey; while its keeper has power that
-//! day (its installations' or its engines' shaft, on the fuel it holds for the lift's hours, at
-//! least the lift's drive, or a hookup of its on a wire that was served), a trip out and back from
-//! a storey above the ground takes the lift's wait and ride where that is quicker than the stair.
-//! Nothing else reads a lift.
+//! among equals). A lift's shaft takes its floor on every storey; on a day it was given its work, a
+//! trip out and back from a storey above the ground takes the lift's wait and ride where that is
+//! quicker than the stair. Nothing else reads a lift. Each midnight a lift takes its hours' work for
+//! the day from its keeper's drives, on the fuel they have, or from the station of the line its
+//! keeper is hooked up to, which its keeper pays (slice B17). One not given all of it stands still
+//! that day.
 
+use super::drive::Water;
 use super::*;
 use crate::params::GoodLift;
 
@@ -57,24 +59,42 @@ impl Population {
             && b.standing()
     }
 
-    /// Whether household `keeper` has power today for a lift driven by `drive_kw` (ADR-0042 §2;
-    /// ADR-0033 §5, ADR-0036): its installations' and its engines' shaft for [`LIFT_HOURS`] on
-    /// the fuel it holds, or a hookup of its on a wire that was served and is not cut off.
-    pub(super) fn has_power(&self, ctx: &Ctx, keeper: PermanentId, drive_kw: f64) -> bool {
-        let hooked = ctx.land.wires.hookups.iter().any(|h| {
-            h.household == keeper
-                && !h.cut_off
-                && h.cause == civ_land::wire::Cause::Served
-                && h.lit_until >= 0
-        });
-        if hooked {
-            return true;
+    /// Whether the lift in building `b` was given its day's work (ADR-0042 §2; slice B17).
+    fn has_power(&self, ctx: &Ctx, b: &Building) -> bool {
+        self.drive_day(b.household, ctx.now.day_index())
+            .is_some_and(|d| d.lifts.contains(&b.id))
+    }
+
+    /// Every lift standing in a building is given its day's work, its drive's kilowatts for
+    /// [`LIFT_HOURS`], where its keeper's drives or its line can give all of it (slice B17).
+    pub(super) fn lifts_day(&mut self, ctx: &mut Ctx) {
+        let goods = &ctx.catalog.goods;
+        if goods.iter().all(|d| d.lift.is_none()) {
+            return;
         }
-        let engines = self.household(keeper).map_or(0.0, |x| {
-            let stores = stores_now(x, ctx.now, ctx.params, &ctx.catalog.goods);
-            engine_kw(&ctx.catalog.goods, &stores, LIFT_HOURS).0
-        });
-        power_kw_of(ctx, keeper) + engines + 1e-9 >= drive_kw
+        let lifts: Vec<(PermanentId, PermanentId, f64)> = ctx
+            .land
+            .buildings
+            .iter()
+            .filter(|b| Self::takes_lift(b))
+            .filter_map(|b| {
+                let l = self.lift_in(ctx.land, goods, b)?;
+                Some((b.household, b.id, l.drive_kw * LIFT_HOURS))
+            })
+            .collect();
+        let day = ctx.now.day_index();
+        for (keeper, building, want) in lifts {
+            self.settle_feeds(ctx, keeper);
+            let mut turn = self.shaft(ctx, keeper, want, LIFT_HOURS, Water::Beside);
+            if turn.kwh + 1e-9 < want {
+                turn = self.current_for(ctx, keeper, want, LIFT_HOURS, false);
+            }
+            if turn.kwh + 1e-9 < want {
+                continue;
+            }
+            self.settle_turn(ctx, &turn);
+            self.drive_row(keeper, day).lifts.insert(building);
+        }
     }
 
     /// Seconds a trip out and back from storey `storey` of building `b` takes today (ADR-0042
@@ -87,7 +107,7 @@ impl Population {
         let Some(lift) = self.lift_in(ctx.land, &ctx.catalog.goods, b) else {
             return stair;
         };
-        if !self.has_power(ctx, b.household, lift.drive_kw) {
+        if !self.has_power(ctx, b) {
             return stair;
         }
         let storey_m = f64::from(b.spec.params[civ_grammar::frame_params::EAVE_CM].max(0)) / 100.0;

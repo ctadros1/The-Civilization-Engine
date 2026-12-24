@@ -3,9 +3,9 @@
 //! fact is a [`Row`] added here and no wire change. A row's `key` never changes once used; the
 //! words are the kernel's. Everything is read from the world as it is and changes nothing.
 
-use civ_agents::params::{ActivityDef, Behavior, TechniqueDef};
+use civ_agents::params::{ActivityDef, Behavior, PowerSource, TechniqueDef};
 use civ_agents::person::{Household, Person};
-use civ_agents::population::stores_now;
+use civ_agents::population::{DriveBy, stores_now};
 use civ_core::PermanentId;
 use civ_schema::flatbuffers::{FlatBufferBuilder, ForwardsUOffset, Vector, WIPOffset};
 use civ_schema::wire;
@@ -280,6 +280,84 @@ fn machines_row(list: &[look::Installed]) -> Option<Row> {
     })
 }
 
+/// What the drives of `holder`, a household or a workshop, have given today and what fuel they
+/// burned for it (B17), as rows; none for one whose drives have turned nothing.
+fn drive_rows(sim: &Sim, holder: PermanentId) -> Vec<Row> {
+    let Some(day) = sim.people.drive_day(holder, sim.now().day_index()) else {
+        return Vec::new();
+    };
+    let goods = &sim.rules.catalog.goods;
+    let kwh = |v: f64| {
+        if v < 9.95 {
+            format!("{v:.1}")
+        } else {
+            format!("{v:.0}")
+        }
+    };
+    let is_dynamo = |g: usize| {
+        goods[g]
+            .power
+            .is_some_and(|p| p.source == PowerSource::Shaft)
+    };
+    let (mut water, mut pits, mut work, mut current) = (0.0, 0.0, 0.0, 0.0);
+    let mut by: Vec<String> = Vec::new();
+    for (d, &v) in day.given.iter().filter(|(_, v)| **v > 0.0) {
+        match *d {
+            DriveBy::Site(_) => water += v,
+            DriveBy::Good(g) if is_dynamo(usize::from(g)) => current += v,
+            DriveBy::Good(g) => {
+                let d = &goods[usize::from(g)];
+                if d.power
+                    .is_some_and(|p| p.source == PowerSource::Fuel && p.fuel.is_none())
+                {
+                    pits += v;
+                }
+                work += v;
+                by.push(format!("{} kWh by its {}", kwh(v), d.name.to_lowercase()));
+            }
+        }
+    }
+    let given = water + work;
+    if water > 0.0 {
+        by.insert(0, format!("{} kWh by falling water", kwh(water)));
+    }
+    if pits > 0.0 {
+        by.push("an engine at a pit pumps it".to_owned());
+    }
+    if current > 0.0 {
+        by.push(format!("{} kWh of it left as current", kwh(current)));
+    }
+    let mut rows = Vec::new();
+    if given > 0.0 {
+        rows.push(Row {
+            key: "drives.given".to_owned(),
+            label: "Work its drives gave today".to_owned(),
+            value: kwh(given),
+            unit: "kWh".to_owned(),
+            why: by.join(", "),
+        });
+    }
+    let burned: Vec<String> = day
+        .burned
+        .iter()
+        .filter(|(_, kg)| **kg > 0.0)
+        .map(|(&g, kg)| {
+            let name = goods[usize::from(g)].name.to_lowercase();
+            format!("{} kg of {name}", kwh(*kg))
+        })
+        .collect();
+    if !burned.is_empty() {
+        rows.push(Row {
+            key: "drives.burned".to_owned(),
+            label: "Fuel its engines burned today".to_owned(),
+            value: burned.join(", "),
+            unit: String::new(),
+            why: "by the heat it holds and the engine's efficiency".to_owned(),
+        });
+    }
+    rows
+}
+
 /// The rows of person `p`.
 fn person_rows(sim: &Sim, p: PermanentId) -> Vec<Row> {
     // Hours are kept of the living; those of the dead and gone only as the world's.
@@ -295,6 +373,7 @@ fn household_rows(sim: &Sim, h: &Household) -> Vec<Row> {
     let mut rows = vec![trying_row(sim, Some(&h.members))];
     rows.extend(could_find_rows(sim, h));
     rows.extend(machines_row(&look::machines_of(sim, h.id)));
+    rows.extend(drive_rows(sim, h.id));
     rows
 }
 
@@ -341,6 +420,7 @@ pub fn rows(sim: &Sim, subject: wire::FactSubject, id: u64) -> Result<Vec<Row>, 
             .map(|f| {
                 in_use_row(&look::machines_of(sim, f.id))
                     .into_iter()
+                    .chain(drive_rows(sim, f.id))
                     .collect()
             })
             .ok_or_else(|| missing("workshop")),

@@ -79,7 +79,7 @@ id = "core"
 name = "Core"
 version = "0.1.0"
 content_schema = 1
-kernel_content_api = 248
+kernel_content_api = 249
 "#;
 
 /// Writes a pack named `core` containing exactly the given files and loads it.
@@ -512,6 +512,57 @@ fn a_wheel_says_the_power_it_delivers_and_a_recipe_the_power_it_takes() {
             ("worldgen/river_valley.toml", &real_preset()),
             (path, &body),
         ]);
+        assert_eq!(codes(&report), vec!["E3001"], "{needle}");
+        assert!(
+            report.diagnostics[0].message.contains(needle),
+            "{needle}: {}",
+            report.diagnostics[0].message
+        );
+    }
+}
+
+#[test]
+fn a_drive_may_take_the_sky_or_current_and_be_as_large_as_a_power_station() {
+    // Slice B17 (content API 249): two more sources, the sky's with the share of its rating a day
+    // gives it, and ratings above a thousand kilowatts.
+    let with = |power: &str| format!("{}\n[power]\n{power}\n", real("good/kiln.toml"));
+    let load = |power: &str| {
+        load_fixture(&[
+            ("worldgen/river_valley.toml", &real_preset()),
+            ("good/kiln.toml", &with(power)),
+        ])
+    };
+    for fine in [
+        "source = \"sky\"\nrated_kw = 5.0\nefficiency = 0.3\nshare = 0.25",
+        "source = \"current\"\nrated_kw = 5.0\nefficiency = 0.8",
+        "source = \"shaft\"\nrated_kw = 500000.0\nefficiency = 0.98",
+    ] {
+        let report = load(fine);
+        assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    }
+    for (wrong, needle) in [
+        (
+            "source = \"sky\"\nrated_kw = 5.0\nefficiency = 0.3",
+            "set `power.share`",
+        ),
+        (
+            "source = \"sky\"\nrated_kw = 5.0\nefficiency = 0.3\nshare = 1.5",
+            "`power.share` must be",
+        ),
+        (
+            "source = \"current\"\nrated_kw = 5.0\nefficiency = 0.8\nshare = 0.5",
+            "only a drive of the sky's",
+        ),
+        (
+            "source = \"current\"\nrated_kw = 5.0\nefficiency = 1.1",
+            "power.efficiency",
+        ),
+        (
+            "source = \"shaft\"\nrated_kw = 20000000.0\nefficiency = 0.98",
+            "power.rated_kw",
+        ),
+    ] {
+        let report = load(wrong);
         assert_eq!(codes(&report), vec!["E3001"], "{needle}");
         assert!(
             report.diagnostics[0].message.contains(needle),

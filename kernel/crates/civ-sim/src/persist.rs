@@ -620,6 +620,9 @@ pub const SCHEMA_V232: u32 = 232;
 /// laid down their bodies in it (schema 235, B18): a save of 234 or earlier gains on loading the
 /// bodies of each rule with keyed ids that has none in it.
 pub const SCHEMA_V234: u32 = 234;
+/// The deposit rules laid counted, before a day's work of each holder's drives was kept (schema
+/// 236, B17): a save of 235 or earlier loads as if they had given nothing on its day.
+pub const SCHEMA_V235: u32 = 235;
 
 /// Schema numbers this build does not read.
 #[derive(Clone, Copy, Debug)]
@@ -1461,7 +1464,7 @@ fn check_compatible(info: &SnapshotInfo) -> Result<(), LoadError> {
             "it uses world schema version {}; this build reads versions {SCHEMA_V1} to \
              {SCHEMA_V222}, {SCHEMA_V225}, {SCHEMA_V226}, {SCHEMA_V227}, {SCHEMA_V228}, \
              {SCHEMA_V229}, {SCHEMA_V230}, {SCHEMA_V231}, {SCHEMA_V232}, \
-             {SCHEMA_V234} and {SAVE_SCHEMA_VERSION}",
+             {SCHEMA_V234}, {SCHEMA_V235} and {SAVE_SCHEMA_VERSION}",
             info.schema_version
         )));
     }

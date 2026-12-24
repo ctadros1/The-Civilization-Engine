@@ -281,7 +281,7 @@ impl Population {
             let whole = make::serving(&catalog.goods, t)
                 .map(|s| stores.get(s).copied().unwrap_or(0.0))
                 .fold(0.0, f64::max);
-            if whole < decide::MIN_TOOL {
+            if whole < decide::MIN_TOOL && !self.place_filled(ctx, hh.id, r, t) {
                 hours += self.make_h(ctx, hh, stores, (t, 1.0), back, costs)?;
             }
         }

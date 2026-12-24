@@ -179,7 +179,8 @@ mod transfer;
 mod travelled;
 mod trust;
 
-use drive::{crew_of, engine_kw, engine_work, power_kw_of, units_by_power};
+use drive::crew_of;
+pub use drive::{DRIVE_HOURS, DriveBy, DriveDay, turning};
 use knowledge::Gate;
 pub use knowledge::{LOST_AWARE, LOST_MADE_REMAIN};
 
@@ -1072,6 +1073,8 @@ pub struct Population {
     pub fire_trust: Vec<crate::caution::FireTrust>,
     /// The deposits each settlement knows, in the order they were found (ADR-0010 §1).
     pub deposits_known: Vec<DepositKnown>,
+    /// What the drives of each holder that has turned any have given today (B17).
+    pub drive_days: BTreeMap<PermanentId, DriveDay>,
     /// The ground each settlement's prospectors have looked over (ADR-0043 §2).
     pub ground_looked: deposits::GroundLooked,
     /// What each person remembers of others (ADR-0014).
@@ -6067,7 +6070,7 @@ impl Population {
                 .clone()
         };
         let mut wants = make::tool_wants_for(catalog, &ages, params.family.independent_age, &knows);
-        self.cap_power_wants(ctx, &hh, &knows, &mut wants);
+        self.cap_power_wants(ctx, &hh, &knows, &costs, &mut wants);
         self.cap_unpaid_wants(ctx, &hh, &stores, &knows, &costs, &mut wants);
         // As the market would ask them again for the purchase weighed below.
         let tool_wants = wants.clone();
@@ -7137,8 +7140,20 @@ impl Population {
             if let Some(&t) = r.tools.iter().find(|&&t| {
                 free_tools.get(t).copied().unwrap_or(0.0) < decide::MIN_TOOL
                     && shop.is_none_or(|f| self.station_for(goods, f, t) < decide::MIN_TOOL)
+                    && !self.place_filled(ctx, shop.unwrap_or(hh_id), r, t)
             }) {
-                return Err((Reason::NoTool, Some(t)));
+                let place = drive::is_place(goods, r, t);
+                let why = if place {
+                    Reason::NoDrive
+                } else {
+                    Reason::NoTool
+                };
+                return Err((why, Some(t)));
+            }
+            // Nor is one begun that nothing would turn now (B17): a dry river, an engine without
+            // its fuel.
+            if !self.turns(ctx, shop.unwrap_or(hh_id), r) {
+                return Err((Reason::NoDrive, None));
             }
             // A material made toward a tool (bar for an instrument) is worth a session the same
             // however long it is, while its effort grows with its hours, so one works the
@@ -9260,6 +9275,9 @@ impl Population {
         let Some(recipe) = def.recipe.and_then(|r| ctx.catalog.recipes.get(r)) else {
             return;
         };
+        if let Some(home) = self.people.get(h).map(|p| p.household) {
+            self.settle_yards(ctx, home, recipe);
+        }
         let Some(p) = self.people.get(h) else {
             return;
         };
@@ -9280,7 +9298,8 @@ impl Population {
         };
         let hours = f64::from(minutes) / 60.0;
         let mut units = make::units_in(recipe, f64::from(minutes), speed);
-        units = units_by_power(ctx, household, recipe, hours, units);
+        let session = self.session_at(ctx, household, recipe, hours, units);
+        units = session.units;
         // A machine its crew left idles (M10a slice DT).
         if !self.crewed(ctx, h, crew_of(goods, recipe)) {
             units = 0.0;
@@ -9324,7 +9343,7 @@ impl Population {
             }
             return;
         }
-        let mut lit = None;
+        let (mut lit, mut turned) = (None, 0.0);
         // Food made by someone shedding carries what they passed to it (ADR-0045 slice 2): what
         // was made, kept only while they shed.
         let who = self.people.get(h).map(|p| p.id);
@@ -9362,11 +9381,14 @@ impl Population {
             x.settle_stores(now, goods, &home_hearth(params, members));
             x.stores.resize(goods.len(), 0.0);
             let before = x.stores.clone();
-            let aside: Vec<f64> = hearth_kept
-                .iter()
-                .zip(x.stores.iter_mut())
-                .map(|(&keep, kg)| {
-                    let a = kg.max(0.0).min(keep);
+            // So is what an engine turning it will burn (B17).
+            let aside: Vec<f64> = x
+                .stores
+                .iter_mut()
+                .enumerate()
+                .map(|(g, kg)| {
+                    let keep = hearth_kept.get(g).copied().unwrap_or(0.0);
+                    let a = kg.max(0.0).min(keep + session.aside(household, g));
                     *kg -= a;
                     a
                 })
@@ -9395,6 +9417,7 @@ impl Population {
                     if !running {
                         let started =
                             make::start(recipe, &mut x.stores, goods, units, reserve_ok, protected);
+                        turned = started;
                         if started > 0.0 {
                             x.batches.push(Batch {
                                 recipe: ri,
@@ -9406,7 +9429,7 @@ impl Population {
                     }
                 }
                 None => {
-                    make::apply(
+                    turned = make::apply(
                         recipe,
                         &mut x.stores,
                         goods,
@@ -9432,7 +9455,7 @@ impl Population {
                     .collect();
             }
             let before = x.stores.clone();
-            for (g, kg) in make::wear(&mut x.stores, goods, &recipe.tools, hours) {
+            for (g, kg) in make::wear(&mut x.stores, goods, &session.worn(goods, recipe), hours) {
                 x.midden.discard(g, kg);
             }
             x.flows
@@ -9483,6 +9506,7 @@ impl Population {
         if self.order.lamp_first_lit.is_none() {
             self.order.lamp_first_lit = lit;
         }
+        self.settle_session(ctx, household, recipe, &session, turned);
         if let (true, Some(who)) = (!made.is_empty(), who) {
             self.food_made(ctx, who, household, &made, hours);
         }
@@ -11413,6 +11437,10 @@ impl Population {
         // ditch's intake is opened or shut for the day.
         self.ditches_day(ctx, day);
         laps::lap("ditches_day");
+        // What turns machines: the day's tallies begun, lifts given their work, and engines' mills
+        // opened for the neighbours (B17), whose toll a mill of one's own is weighed against.
+        self.drives_day(ctx);
+        laps::lap("drives_day");
         // And the mills (M10a slice DR): the households whose day it is weigh one.
         self.mills_day(ctx, day);
         laps::lap("mills_day");

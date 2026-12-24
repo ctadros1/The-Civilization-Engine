@@ -231,13 +231,23 @@ impl Ways<'_, '_> {
                 .shop
                 .is_some_and(|f| self.pop.station_for(goods, f, t) >= decide::MIN_TOOL)
         };
+        let shop_batches = hands
+            .shop
+            .and_then(|f| self.pop.firm(f))
+            .map(|f| f.batches.as_slice())
+            .unwrap_or_default();
         let free = |t: usize| hands.free_tools.get(t).copied().unwrap_or(0.0) >= decide::MIN_TOOL;
         if hands.age < a.min_age_years
             || hands.age > a.max_age_years
             || (a.daylight_only && hands.dark)
             || (hands.shop.is_none() && crew_of(goods, r) > 1)
             || (r.kwh_per_unit > 0.0 && power_kw_of(self.ctx, holder) <= 0.0)
-            || self.hh.batches.iter().any(|b| b.recipe == ri)
+            || self
+                .hh
+                .batches
+                .iter()
+                .chain(shop_batches)
+                .any(|b| b.recipe == ri)
             || r.tools.iter().any(|&t| !free(t) && !at_shop(t))
         {
             return 0.0;

@@ -7021,8 +7021,9 @@ impl Population {
             };
             // Another way of making the same that they could work here and now, and that costs the
             // household fewer hours a unit, is the one offered. A tool the household needs has its
-            // way already.
-            let settled = out_good.tool.is_some() && matches!(worth, MakeWorth::Tool { .. });
+            // way already, and a batch whose days are past is only opened, its cost spent.
+            let settled = waiting > 0.0
+                || (out_good.tool.is_some() && matches!(worth, MakeWorth::Tool { .. }));
             if let (false, Some(p), Some(ri)) = (settled, person, a.recipe) {
                 let per = r
                     .outputs

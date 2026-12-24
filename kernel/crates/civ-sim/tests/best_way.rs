@@ -197,6 +197,39 @@ fn bread_is_baked_by_the_batch_in_the_oven_and_by_the_loaf_at_the_hearth() {
 }
 
 #[test]
+fn a_batch_whose_days_are_past_is_opened_though_another_way_costs_less() {
+    // Loaves left a day at the hearth, their work and flour already spent: they are taken out,
+    // though the oven is the cheaper way to bake the flour still at hand.
+    let mut sim = world();
+    let (h, grown) = a_household(&sim);
+    known_clay(&mut sim, grown[0]);
+    let hearth = recipe("bake_bread");
+    sim.rules_mut_for_tests()
+        .expect("rules of its own")
+        .catalog
+        .recipes[hearth]
+        .elapsed_days = 1.0;
+    let ends_day = sim.now().day_index() - 1;
+    for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+        if x.id == h {
+            x.batches.push(civ_agents::person::Batch {
+                recipe: hearth,
+                units: 6.0,
+                quality: 1.0,
+                ends_day,
+            });
+        }
+    }
+    bakings(&mut sim, h, 40.0);
+    let x = sim.people().household(h).expect("household");
+    assert!(
+        x.batches.iter().all(|b| b.ends_day > ends_day),
+        "its finished batch stands unopened: {:?}",
+        x.batches
+    );
+}
+
+#[test]
 fn a_tool_it_can_do_without_is_wanted_only_when_it_saves_more_than_it_costs() {
     // How many ovens a household wants that knows how to build one in `hours`, alone or whole.
     let wanted = |hours: f64, held: f64, hearth: bool, alone: bool| {

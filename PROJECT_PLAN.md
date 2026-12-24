@@ -13099,13 +13099,14 @@ and M6a gives rivers a daily flow.
     and its neighbour, which does not, never start.
     **What the report says** (`cargo run --release -p civ-sim --example reach`; the least hours, every find
     shared at once): the dynamo is nine finds and 1.54 million hours from the founders, 66 years of a
-    thousand people's trying (11 with B06's `find_scale` of 6); the passenger lift, the farthest, fifteen and
-    4.43 million. *Shut before they are known,* for want of a good nobody would want: the bloomery (iron ore,
-    charcoal), copper smelting (copper ore), forging (bloom, charcoal), coke smelting (coke), rolling (steel),
-    the skeleton frame (steel sections) and reinforced concrete (concrete, bar). *Tried only at work nobody
-    would do:* forging, lime burning, Portland cement, rolling. The brief's §2 item 13 also names coking and
-    gas making: the walk finds coal wanted for the hearth by then, so they are not on the list. *Goods without
-    a use:* slag, coal tar, gas liquor and mud brick (no home is charged in brick until B27). *Iron:* default
+    thousand people's trying (11 with B06's `find_scale` of 6); the passenger lift, the farthest, sixteen
+    and 4.43 million. *Shut before they are known,* for want of a good nobody would want: the bloomery (iron
+    ore, charcoal), copper smelting (copper ore), forging (bloom, charcoal), coke smelting (coke), rolling
+    (steel), the skeleton frame (steel sections) and reinforced concrete (concrete, bar). *Tried only at
+    work nobody would do:* forging, lime burning, Portland cement, rolling, and the refuse destructor (lime
+    burning, or gas making at a retort no household wants). The brief's §2 item 13 also names coking and gas
+    making: the walk finds coal wanted for the hearth by then, so they are not on the list. *Goods without a
+    use:* slag, coal tar, gas liquor and mud brick (no home is charged in brick until B27). *Iron:* default
     worlds of seeds 1 to 4 hold 4.0 to 9.8 t of ore in all, and a gas engine takes 6 t, a locomotive 30 t, a
     road engine 40 t (B18). Copper ore is plentiful on the map, 3.7 to 6.1 thousand t, much of it unseen or
     out of reach.
@@ -13119,17 +13120,18 @@ and M6a gives rivers a daily flow.
     second). Those runs stop before the first harvest, and without the rule that a household wants no store
     it cannot make they are as equal, so they do not show it holds. The reviewer's run past the harvest does
     (seed 2, 300 people, 280 days, 65 sections): equal to the base but for the same sections and in every
-    count of people, fields and buildings; with the rule off, 28 more sections differ, the fields from days
-    141 to 150 (232 against 240). A scene lives one world with the pack and without it, 30 days, then until a home
-    stands, then 10 more with two tonnes of grain on each housed floor, and finds every household's stores and every
-    person's knowledge, skill and act the same, by content id; it fails with the rule off.
+    count of people, fields and buildings; with the rule off, 28 sections besides `meta` and `clock` differ
+    from the run with it, the fields from days 141 to 150 (232 against 240). A scene lives one world with
+    the pack and without it, 30 days, then until a home stands, then 10 more with two tonnes of grain on
+    each housed floor, and finds every household's stores and every person's knowledge, skill and act the
+    same, by content id; it fails with the rule off.
     **What an invention costs before anyone knows it:** with 60 copies of the sack added, 500 people's 30
     days took 20 % more processor time (means of four runs each on a busy machine, 24.7 to 29.7 s; the base
     26.0 s), and the people's own code 30 % more instructions (counted, 60 people, 5 days): about half a
     percent for each. Each decision walks every good, recipe and activity there is. Seventy later inventions
     would cost it about a third more, so walking only what a household holds, knows or wants is work to do
     before the pack is large.
-    **Checks** (`simcheck`): fmt; clippy `-D warnings` (workspace, all targets); civ-content 14 and 95
+    **Checks** (`simcheck`): fmt; clippy `-D warnings` (workspace, all targets); civ-content 14 and 97
     (the walk's own test kept, on the moved function); civ-agents lib 373; the inventions (3, new),
     deposits (6), discovery (9), knowledge (13, one ignored as before), start (5), old_saves (2) and
     roundtrip scenes.

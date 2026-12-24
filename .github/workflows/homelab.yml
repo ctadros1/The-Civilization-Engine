@@ -132,33 +132,36 @@ jobs:
           # starve, bands of 50 do not. One band of 50 and one of 125 on seeds 2 and 3, fourteen months,
           # month by month: what an hour at the fields buys and what keeps each household from new ground.
           # Beside them the world that starved by the minute (run 51635380402), lived by household.
+          # The clock starts before the builds, so that all of it ends inside the job's six hours.
+          all=19800; SECONDS=0
           cargo build --locked --release -p civ-host
           cargo build --locked --release -p civ-sim --example field_ledger
-          out="$RUNNER_TEMP/arc"; mkdir -p "$out"; nproc; free -g | sed -n 2p
-          all=19800; SECONDS=0; seven=07070707070707070707070707070707
+          out="$RUNNER_TEMP/arc"; mkdir -p "$out"; nproc; free -g | sed -n 2p; echo "built after $SECONDS s"
+          seven=07070707070707070707070707070707
           # run NAME SECONDS COMMAND: under a timeout, and never past the end of the whole.
           run() {
             local name=$1 most=$2 code=0 left=$(( all - SECONDS )); shift 2
             if (( left < 60 )); then echo "NOT FINISHED $name: no time was left to begin it" > "$out/$name.txt"; return 0; fi
-            timeout "$(( most < left ? most : left ))" "$@" > "$out/$name.txt" 2>&1 || code=$?
+            timeout -k 30 "$(( most < left ? most : left ))" "$@" > "$out/$name.txt" 2>&1 || code=$?
             if (( code )); then echo "NOT FINISHED $name: stopped with $code (124 is its timeout) after $SECONDS s in all" >> "$out/$name.txt"; fi
           }
           arc_one() { # SEED BAND HOW SECONDS [--detailed]: the ledger's own world, as arc reads it
             run "arc-seed$1-band$2-$3" "$4" target/release/civ-host arc --groups 1 --size 1024 --years 2 --every 1 \
               --seed "$1" --band "$((10#$2))" --identity "$seven" "${@:5}"
           }
-          four() { # COMMAND [ARGUMENTS]: for the four worlds at once
+          four() { # HOW SECONDS [--detailed]: the four worlds at once, each with arc's reading of it beside it
             local pids=() s b
-            for s in 2 3; do for b in 050 125; do "$1" "$s" "$b" "${@:2}" & pids+=($!); done; done
+            for s in 2 3; do for b in 050 125; do
+              ledger_one "$s" "$b" "$1" "$2" & pids+=($!)
+              arc_one "$s" "$b" "$@" & pids+=($!)
+            done; done
             wait "${pids[@]}"
           }
           ledger_one() { run "ledger-seed$1-band$2-$3" "$4" target/release/examples/field_ledger "$1" "$((10#$2))" "$3" 1024; }
           run arc-seed2-20x125-household 19800 target/release/civ-host arc --groups 20 --band 125 --size 2048 --years 3 --every 1 \
             --seed 2 --identity 4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d & big=$!
-          four ledger_one household 5400
-          four arc_one household 3600
-          four ledger_one minute 12600
-          four arc_one minute 7200 --detailed
+          four household 5400
+          four minute "$all" --detailed
           wait "$big"
           # The lived proof: the most ground under crop, as the ledger read it and as arc does.
           {
@@ -169,6 +172,13 @@ jobs:
               if [[ -z "$mine" || "$(wc -w <<< "$arcs")" != 2 ]]; then v='NOT READ'; elif [[ "$mine" == "$arcs" ]]; then v=PASS; else v=FAIL; fi
               echo "CHECK $w sows what arc says, hectares in years 1 and 2: $v (ledger ${mine:-none}; arc ${arcs:-none})"
             done; done; done
+            # A band of 50 and one of 125 tell of size only where they share a hearth.
+            for how in household minute; do for s in 2 3; do
+              small=$(sed -n 's/^hearth of .*(cell \(.*\))$/\1/p' "$out/ledger-seed$s-band050-$how.txt")
+              large=$(sed -n 's/^hearth of .*(cell \(.*\))$/\1/p' "$out/ledger-seed$s-band125-$how.txt")
+              if [[ -z "$small" || -z "$large" ]]; then v='NOT READ'; elif [[ "$small" == "$large" ]]; then v='the same'; else v='DIFFERENT, so the pair does not tell of size alone'; fi
+              echo "HEARTHS seed $s by $how: $v (50 at ${small:-none}; 125 at ${large:-none})"
+            done; done
           } > "$out/lived-proof.txt"
           echo "=== checks"; cat "$out/lived-proof.txt"; grep -H '^CHECK' "$out"/ledger-*.txt | sed "s#^$out/##" || true
           echo "=== not finished"; grep -h '^NOT FINISHED' "$out"/*.txt || echo 'all finished'

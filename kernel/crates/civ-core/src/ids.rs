@@ -123,6 +123,11 @@ impl<T: fmt::Debug> fmt::Debug for GenTable<T> {
 }
 
 impl<T> GenTable<T> {
+    /// Bytes its rows have taken, what their items point to left out ([`crate::heap`]).
+    pub fn heap_bytes(&self) -> usize {
+        crate::heap::list(&self.slots) + crate::heap::list(&self.free)
+    }
+
     /// An empty table.
     pub fn new() -> Self {
         GenTable {

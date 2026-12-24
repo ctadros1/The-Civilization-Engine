@@ -1292,6 +1292,11 @@ impl Keeping {
             .zip(stores)
             .filter_map(|(g, &n)| g.store.as_ref().map(|s| n.max(0.0) * s.keeps_kg))
             .sum();
+        self.with_pots(pots)
+    }
+
+    /// This keeping with pots that keep `pots` kilograms ([`Keeping::with_stores`]).
+    fn with_pots(&self, pots: f64) -> Keeping {
         let kept = pots.min(self.roofed_kg.max(0.0));
         Keeping {
             raised_kg: self.raised_kg + kept,
@@ -1383,7 +1388,124 @@ impl Keeping {
     }
 }
 
+/// What of the goods' list the food in a household's stores depends on, picked out once: reading
+/// every household's food at each snapshot need not go through every good of every household
+/// ([`Household::stock_kcal_at`]).
+#[derive(Clone, Debug, Default)]
+pub struct FoodLook {
+    /// Each food [`stock_kcal`] counts: its index, kcal a kilogram, and half-lives in the open
+    /// and under a roof.
+    foods: Vec<(usize, f64, f64, f64)>,
+    /// Each good that keeps others (a pot), and the kilograms one keeps.
+    pots: Vec<(usize, f64)>,
+    /// The goods that keep better under a roof.
+    roofed: Vec<usize>,
+    /// No food is held in a holder with a room of its own ([`crate::make::keep_to_holders`]).
+    plain: bool,
+}
+
+impl FoodLook {
+    /// What `goods` say of food and its keeping.
+    pub fn of(goods: &[GoodDef]) -> FoodLook {
+        let counts = |g: &GoodDef| g.purpose == GoodUse::Food && !g.kept_back();
+        FoodLook {
+            foods: goods
+                .iter()
+                .enumerate()
+                .filter(|(_, g)| counts(g))
+                .map(|(i, g)| {
+                    (
+                        i,
+                        g.kcal_per_kg,
+                        g.half_life_days,
+                        g.sheltered_half_life_days,
+                    )
+                })
+                .collect(),
+            pots: goods
+                .iter()
+                .enumerate()
+                .filter_map(|(i, g)| g.store.as_ref().map(|s| (i, s.keeps_kg)))
+                .collect(),
+            roofed: goods
+                .iter()
+                .enumerate()
+                .filter(|(_, g)| g.sheltered_half_life_days > 0.0)
+                .map(|(i, _)| i)
+                .collect(),
+            plain: !goods.iter().any(|g| {
+                g.holder
+                    .and_then(|h| h.good)
+                    .and_then(|held| goods.get(held))
+                    .is_some_and(counts)
+            }),
+        }
+    }
+}
+
 impl Household {
+    /// The food energy of the stores at `t`, kcal: [`stock_kcal`] of
+    /// [`Household::stores_by_hearth`], to the bit, reading only the goods it depends on (`look`,
+    /// of the same `goods`). What the hearth burns is no food.
+    pub fn stock_kcal_at(
+        &self,
+        t: SimTime,
+        goods: &[GoodDef],
+        look: &FoodLook,
+        hearth: &dyn HearthBurn,
+    ) -> f64 {
+        let whole = || stock_kcal(&self.stores_by_hearth(t, goods, hearth), goods);
+        let (t0, t1) = (self.stores_at.minutes(), t.minutes());
+        if t1 <= t0 || !look.plain {
+            return whole();
+        }
+        let days = (t1 - t0) as f64 / MINUTES_PER_DAY as f64;
+        let held = |i: usize| self.stores.get(i).copied().unwrap_or(0.0);
+        let pots = look.pots.iter().map(|&(i, kg)| held(i).max(0.0) * kg).sum();
+        let keeping = self.keeping.with_pots(pots);
+        let holds_all = || {
+            keeping.raised_kg <= 0.0
+                && look.roofed.iter().map(|&i| held(i).max(0.0)).sum::<f64>() <= keeping.roofed_kg
+        };
+        let shares = (self.sheltered && !holds_all()).then(|| keeping.shares(&self.stores, goods));
+        let left = |half_life: f64| {
+            if half_life > 0.0 {
+                0.5f64.powf(days / half_life)
+            } else {
+                1.0
+            }
+        };
+        let kcal = look
+            .foods
+            .iter()
+            .map(|&(i, kcal_per_kg, open_days, roofed_days)| {
+                let mut kg = held(i);
+                // Nothing held is nothing left.
+                if kg == 0.0 {
+                    return 0.0;
+                }
+                let roofed = self.sheltered && roofed_days > 0.0;
+                match shares.as_ref().and_then(|s| s.get(i)) {
+                    Some(&(raised, under)) if roofed => {
+                        let open = (1.0 - raised - under).max(0.0);
+                        kg *= raised * left(roofed_days * keeping.raised_factor)
+                            + under * left(roofed_days)
+                            + open * left(open_days);
+                    }
+                    _ => {
+                        let half_life = if roofed { roofed_days } else { open_days };
+                        if half_life > 0.0 {
+                            kg *= 0.5f64.powf(days / half_life);
+                        }
+                    }
+                }
+                kg.max(0.0) * kcal_per_kg
+            })
+            .sum();
+        debug_assert_eq!(kcal, whole(), "food read apart from the stores");
+        kcal
+    }
+
     /// Water in store at `t`, given the litres the household uses per day.
     pub fn water_at_time(&self, t: SimTime, litres_per_day: f64) -> f64 {
         let days = (t.minutes() - self.water_at.minutes()).max(0) as f64 / 1440.0;

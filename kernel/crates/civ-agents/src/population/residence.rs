@@ -82,6 +82,50 @@ impl Population {
             since: now,
             why,
         });
+        self.accounts_moved += 1;
+    }
+
+    /// A record was made: the accounts kept from before are out of date.
+    pub(crate) fn records_moved(&mut self) {
+        self.accounts_moved += 1;
+    }
+
+    /// Changes whenever anyone is born, comes, goes or dies ([`Self::year_accounts`]).
+    pub fn accounts_moved(&self) -> (u64, usize) {
+        (self.accounts_moved, self.records.len())
+    }
+
+    /// Each of `settlements`' accounts over the year to `now`, that minute included, as
+    /// [`Self::accounts`] has them, read in one pass over the records; and the last minute they
+    /// hold for while [`Self::accounts_moved`] stays as it is, after which something in them is
+    /// more than a year past.
+    pub fn year_accounts(
+        &self,
+        settlements: impl Iterator<Item = PermanentId>,
+        now: SimTime,
+    ) -> (BTreeMap<PermanentId, Accounts>, i64) {
+        let year = civ_core::time::MINUTES_PER_YEAR;
+        let (from, to) = (now.plus_minutes(-year), now.plus_minutes(1));
+        let times: BTreeMap<PermanentId, Vec<SimTime>> =
+            settlements.map(|s| (s, vec![from, to])).collect();
+        let accounts = self
+            .accounts_between(&times)
+            .into_iter()
+            .map(|(s, mut a)| (s, a.pop().unwrap_or_default()))
+            .collect();
+        // What is counted drops out a year after it happened; what is dated ahead comes in then.
+        let mut until = i64::MAX;
+        for r in self.records.values() {
+            let stays = r.residence.iter().map(|x| x.since);
+            for at in stays.chain(r.died.map(|(d, _)| d)) {
+                if at >= to {
+                    until = until.min(at.minutes() - 1);
+                } else if at >= from {
+                    until = until.min(at.minutes() + year);
+                }
+            }
+        }
+        (accounts, until)
     }
 
     /// Settlement `s`'s accounts from `from` to `to` (ADR-0018 §3).
@@ -289,6 +333,7 @@ impl Population {
             .iter()
             .map(|(_, p)| (p.id, self.household(p.household).and_then(|x| x.settlement)))
             .collect();
+        self.accounts_moved += 1;
         for r in self.records.values_mut() {
             if !r.residence.is_empty() {
                 continue;

@@ -9,6 +9,7 @@ use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use civ_core::laps;
 use civ_core::time::{DAYS_PER_YEAR, MINUTES_PER_DAY};
 use civ_core::{FastMap, GenTable, Handle, IdAllocator, PermanentId, Rng64, SimTime};
 use civ_grammar::{BuildingSpec, Expansion, Stage, StageNeeds};
@@ -135,6 +136,7 @@ mod polity;
 mod privileges;
 mod reapers;
 pub use reapers::{FieldHire, HARVEST_BID_PER_DAY};
+mod memory;
 mod register;
 mod relations;
 mod residence;
@@ -976,6 +978,10 @@ pub struct Population {
     /// ([`Self::refresh_kin`]). Derived.
     children: FastMap<PermanentId, Vec<PermanentId>>,
     children_indexed: usize,
+    /// Counts every record made and every death and change of home noted in one
+    /// ([`Self::records`]): what the year's accounts kept between snapshots are read against
+    /// ([`Self::year_accounts`]). Derived, never saved.
+    accounts_moved: u64,
     /// What became of the goods of households that are no more (counters, not saved).
     pub flows_gone: Flows,
     /// What moved between households, by channel (counters, not saved).
@@ -2235,6 +2241,24 @@ impl Population {
             .into_iter()
             .flatten()
             .filter_map(|&h| self.households.get(h))
+    }
+
+    /// The households of settlement `s`, from the index as [`Self::households_in`] or, where
+    /// households were changed by hand since it was made (tests only), by a scan of them all: for
+    /// what is told of the world between advances.
+    pub fn homes_in(&self, s: PermanentId) -> impl Iterator<Item = &Household> + '_ {
+        let stale = self.settled_stale;
+        let indexed = (!stale).then(|| self.households_in(s));
+        let scanned = stale.then(|| {
+            self.households
+                .iter()
+                .map(|(_, x)| x)
+                .filter(move |x| x.settlement == Some(s))
+        });
+        indexed
+            .into_iter()
+            .flatten()
+            .chain(scanned.into_iter().flatten())
     }
 
     /// The households of any of `settlements`, in the order a scan of every household finds
@@ -10959,16 +10983,15 @@ impl Population {
         goods: &[GoodDef],
     ) -> Option<f64> {
         let mut households: Vec<&Household> = self
-            .households
-            .iter()
-            .map(|(_, x)| x)
-            .filter(|x| x.settlement == Some(settlement) && !x.members.is_empty())
+            .homes_in(settlement)
+            .filter(|x| !x.members.is_empty())
             .collect();
         // A fixed order, so the sum is the same however the table is laid out.
         households.sort_by_key(|x| x.id);
+        let look = crate::person::FoodLook::of(goods);
         let (mut kcal, mut members) = (0.0, 0usize);
         for x in households {
-            kcal += stock_kcal(&stores_now(x, now, params, goods), goods);
+            kcal += x.stock_kcal_at(now, goods, &look, &home_hearth(params, x.members.len()));
             members += x.members.len();
         }
         (members > 0)
@@ -11091,38 +11114,52 @@ impl Population {
 
     pub fn on_day(&mut self, ctx: &mut Ctx) {
         self.ovens_day(ctx.catalog, ctx.now.day_index());
+        laps::lap("ovens_day");
         self.pay_for_work_given(ctx);
+        laps::lap("pay_for_work_given");
         self.close_travel_day(ctx);
+        laps::lap("close_travel_day");
         // What each money is worth to those who used it, afresh for the day (M10d slice EF).
         self.money_day(ctx);
+        laps::lap("money_day");
         let (now, params, goods) = (ctx.now, ctx.params, &ctx.catalog.goods);
         // Gates are opened at first light and kept at dusk (M6c slice BK).
         self.schedule_gates(ctx);
+        laps::lap("schedule_gates");
         // Gas is lit at dusk where mains are laid (M10b slice DY).
         self.schedule_gas(ctx);
+        laps::lap("schedule_gas");
         // Households see their options afresh each day (ADR-0011 §4), and a leisure block that
         // runs past midnight ends in a decision made afresh: nobody decides between midnight's
         // day of work and the day's first event, so a save there loses nothing.
         self.views.clear();
         self.switched.clear();
         self.index_fields(ctx.land);
+        laps::lap("index_fields");
         // Those out for hire on a field, found afresh, letting go of those no longer.
         self.hired_hands = None;
         self.index_hired(ctx);
+        laps::lap("index_hired");
         // On the first of each month, ties to those no longer here are let go and standing is
         // worked out afresh (ADR-0014 §1, §3).
         if now.date().day == 1 {
             self.prune_ties();
+            laps::lap("prune_ties");
             self.prune_beliefs(now, params);
+            laps::lap("prune_beliefs");
             self.derive_standing(now, params);
+            laps::lap("derive_standing");
             // And where each stands on the questions content names is anchored afresh in their
             // household's lot (M4c slice AG, ADR-0016 §4).
             // Everyone holds each value content names, before their anchors are worked out from
             // them (M4c slice AG).
             self.values_month(ctx);
+            laps::lap("values_month");
             self.opinion_month(ctx);
+            laps::lap("opinion_month");
             // Everyone holds a state of each norm content names (M4c slice AG).
             self.norm_month(ctx);
+            laps::lap("norm_month");
         }
         // The season turns for every field: a sowing window passes, a crop left standing is lost.
         // A sown crop drowned under water is a loss its household saw (M6b slice BG): the seed
@@ -11201,6 +11238,7 @@ impl Population {
                 x.remember_flood_loss(loss);
             }
         }
+        laps::lap("fields' day");
         // A settlement's harvest is in once none of its fields has a crop growing or unthreshed.
         for i in 0..ctx.land.settlements.len() {
             let s = &ctx.land.settlements[i];
@@ -11241,14 +11279,17 @@ impl Population {
             let (name, place) = (s.name.clone(), s.hearth_m);
             self.chronicle_push(now, kind, Vec::new(), Some(id), Some(place), days, name);
         }
+        laps::lap("harvests and food days");
         // Each settlement's polity: founded under the custom, its gathering decided, word of its
         // laws gone round, its review held (ADR-0013).
         self.polity_day(ctx);
         // The fields under plans in force that take or pay for them (M8c slice CU, fifth part).
         self.claim_plan_fields(ctx);
+        laps::lap("claim_plan_fields");
         // Takings found, word of them gone round, and what households taken from choose and are
         // owed (ADR-0015).
         self.crime_day(ctx);
+        laps::lap("crime_day");
         self.band_day(ctx);
         // The yearly land review (ADR-0007 §2): fields given out by need, or ground nobody holds
         // any more taken up.
@@ -11258,13 +11299,16 @@ impl Population {
                 self.review_land(ctx, s);
             }
         }
+        laps::lap("review_land");
         // A month of weather on every building, on the first of the month (ADR-0009 §4), and
         // each day every building weighed against what it carries (§5). What stood out in the
         // weather just lived goes into the chronicle (ADR-0012).
         if now.date().day == 1 {
             self.wear_buildings(ctx);
+            laps::lap("wear_buildings");
             // A month's rot at the foot of every palisade's posts (M6c slice BK).
             self.wear_enclosures(ctx);
+            laps::lap("wear_enclosures");
             // Each household's midden grows with its members and wastes (M3c slice V).
             for (_, h) in self.households.iter_mut() {
                 let members = h.members.len();
@@ -11286,110 +11330,154 @@ impl Population {
                 );
             }
         }
+        laps::lap("middens and weather notes");
         self.floods_day(ctx);
+        laps::lap("floods_day");
         self.check_buildings(ctx);
+        laps::lap("check_buildings");
         // Homes of brick or tile that cannot be had in time are made in what is at hand (B27).
         self.homes_at_hand(ctx);
+        laps::lap("homes_at_hand");
         // The minutes at which each home's fires in use may escape today (M6b slice BD).
         self.plan_ignitions(ctx, day);
+        laps::lap("plan_ignitions");
         self.fire_month(ctx);
+        laps::lap("fire_month");
         // And the crossings over water (M5c slice AW): rot and failure, then the households
         // whose day it is weigh building one where their people wade.
         if !ctx.land.crossings.list.is_empty() {
             self.crossings_day(ctx);
+            laps::lap("crossings_day");
         }
         if !self.fords.households.is_empty() {
             self.crossing_reviews(ctx, day);
+            laps::lap("crossing_reviews");
         }
         // What households wanted across the water, faded below its least, let go of (the ferry
         // brief, stage 1).
         self.forget_wants(ctx, day);
+        laps::lap("forget_wants");
         // Lines of track weighed and trains timetabled (M10b slices DV and DW), every day
         // whether or not anyone has waded (M10b slice DX, second part: they had been weighed only
         // where someone had).
         self.line_reviews(ctx, day);
+        laps::lap("line_reviews");
         self.engine_runs(ctx, day);
+        laps::lap("engine_runs");
         // Gas mains weighed by the works whose day it is (M10b slice DY, fourth part).
         self.main_reviews(ctx, day);
+        laps::lap("main_reviews");
         // Refuse drawn from tips by the destructors' keepers, before their stations are weighed
         // (M11f, fourth part; ADR-0038 §5).
         self.refuse_draws(ctx);
+        laps::lap("refuse_draws");
         // The wire's homes hooked up, and lines weighed by the stations whose day it is (M11a).
         self.wire_reviews(ctx, day);
+        laps::lap("wire_reviews");
         // Telegraph wires weighed by the offices whose day it is (M11c).
         self.telegraph_reviews(ctx, day);
+        laps::lap("telegraph_reviews");
         // Road lines weighed by the motor carts' keepers whose day it is (M11b, third part).
         self.transit_reviews(ctx, day);
+        laps::lap("transit_reviews");
         // Refuse rounds kept by law, weighed by the carts' keepers whose day it is, and run on
         // their days (M11f, third part; ADR-0038 §4).
         self.refuse_day(ctx, day);
+        laps::lap("refuse_day");
         // A child sent to learn a craft the household buys (M10c slice EB, second part).
         self.enrol_reviews(ctx, day);
+        laps::lap("enrol_reviews");
         // And the wells (M6a slice AY, step three): what was drawn taken from the water table, a
         // month's rot on their linings, then the households whose day it is weigh one.
         if !ctx.land.wells.list.is_empty() {
             self.wells_day(ctx);
+            laps::lap("wells_day");
             if now.date().day == 1 {
                 self.wells_month(ctx);
+                laps::lap("wells_month");
             }
         }
         self.well_reviews(ctx, day);
+        laps::lap("well_reviews");
         // A month's wear on the sewers' walls, as wet as their ground and the month just lived
         // were (ADR-0044 §5).
         if now.date().day == 1 {
             self.sewers_month(ctx);
+            laps::lap("sewers_month");
             self.gone_households_month(ctx);
+            laps::lap("gone_households_month");
             self.vehicles_left_month(ctx);
+            laps::lap("vehicles_left_month");
         }
         // And the ditches (M6b slice BG): the households whose day it is weigh one, and every
         // ditch's intake is opened or shut for the day.
         self.ditches_day(ctx, day);
+        laps::lap("ditches_day");
         // And the mills (M10a slice DR): the households whose day it is weigh one.
         self.mills_day(ctx, day);
+        laps::lap("mills_day");
         // And the engines at pits pump them (M10a slice DS, third part); the households whose
         // day it is weigh one (its fourth part).
         self.engine_reviews(ctx, day);
+        laps::lap("engine_reviews");
         // Water wheels pump their holders' pits near them first (M10a slice DT, fifth part).
         if !ctx.land.installations.is_empty() && !ctx.land.pit_water.is_empty() {
             self.wheels_day(ctx);
+            laps::lap("wheels_day");
         }
         if !ctx.land.engines.is_empty() {
             self.engines_day(ctx);
+            laps::lap("engines_day");
         }
         // A month ended: its asks and prices per pair of settlements are recorded (M5b slice AQ).
         self.record_convergence(ctx);
+        laps::lap("record_convergence");
         // Households whose day it is review what they offer and on what terms.
         self.review_offers(ctx, day);
+        laps::lap("review_offers");
         // Telegrams handed in at the reviews queued and paid for (M11c).
         self.telegrams_handed(ctx);
+        laps::lap("telegrams_handed");
         // Rooms let to households with no roof of their own, before what they leave in custody
         // (ADR-0040).
         self.letting_day(ctx, day);
+        laps::lap("letting_day");
         // Goods kept for households with no roof of their own (M10d slice EG, second part).
         self.custody_day(ctx, day);
+        laps::lap("custody_day");
         // Those that found a boat would save them more walking over its life than making it
         // takes begin one (M8b slice CO, third part).
         self.begin_boats(ctx);
+        laps::lap("begin_boats");
         // Households whose day it is and whose seed is short at the window put grain into seed,
         // before they weigh borrowing (brief `seed-for-sowing` §3 A).
         self.seed_from_grain(ctx, day, false);
+        laps::lap("seed_from_grain");
         // Households whose day it is weigh borrowing, and loans due are paid (M7d slice CA).
         self.credit_day(ctx, day);
+        laps::lap("credit_day");
         // Households bring metal to their polity's mint (M7d slice CE2b).
         self.bring_to_mints(ctx);
+        laps::lap("bring_to_mints");
         self.reconcile_coin(ctx);
+        laps::lap("reconcile_coin");
         // A workshop whose firm closed goes to another firm of its household that has none.
         self.hand_on_workshops(ctx.land, ctx.catalog);
+        laps::lap("hand_on_workshops");
         // Births, deaths, couples and the households they make.
         self.live_day(ctx);
+        laps::lap("live_day");
         // Children who have reached the age of their household's work learn it (ADR-0008 §4).
         self.bring_up(ctx);
+        laps::lap("bring_up");
         // The households of a migration wave whose day it is come (M5a slice AN).
         if !self.influences.waves.is_empty() {
             crate::found::wave_arrivals(self, ctx);
+            laps::lap("wave_arrivals");
         }
         // Hours given to common works today are paid for (M7d slice CE3a).
         self.pay_for_work_given(ctx);
+        laps::lap("pay_for_work_given");
     }
 }
 

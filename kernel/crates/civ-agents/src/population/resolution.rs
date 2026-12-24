@@ -1020,6 +1020,7 @@ impl Population {
                         p.burn_kcal_min = rate;
                     }
                 }
+                laps::lap("household days: a household");
             }
             // The works' machines whose crews came today run (M10a slice DT).
             self.run_held_crews(ctx);
@@ -1050,6 +1051,7 @@ impl Population {
                         / span.max(1.0)) as f32;
                 }
             }
+            laps::lap("household days: a place's crews and company");
         }
         self.resolving = false;
         // The views the day's weighings kept (ADR-0032's serial amendment) are set aside, as

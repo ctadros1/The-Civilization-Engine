@@ -40,5 +40,9 @@ ureq = { workspace = true }
 futures-util = { workspace = true }
 tokio-tungstenite = "0.28.0"
 
+# The live bench reads the thread's and the process's own processor time (live-scale slice L01).
+[target.'cfg(unix)'.dev-dependencies]
+rustix = { version = "1.1.5", features = ["time"] }
+
 [lints]
 workspace = true

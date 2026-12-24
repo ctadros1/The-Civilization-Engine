@@ -5,7 +5,7 @@
 //! the chronicle. Observers show it; they never compose explanations of their own.
 
 use civ_agents::params::Taste;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use civ_agents::history::{self, Span};
 use civ_agents::params::GoodUse;
@@ -16,6 +16,7 @@ use civ_land::Building;
 use civ_schema::flatbuffers::{FlatBufferBuilder, ForwardsUOffset, Vector, WIPOffset};
 use civ_schema::wire;
 
+use super::kept::Kept;
 use super::{QueryError, response};
 use crate::Sim;
 
@@ -196,18 +197,31 @@ pub fn settlement_briefs<'a>(
     fbb: &mut FlatBufferBuilder<'a>,
     sim: &Sim,
 ) -> Offsets<'a, wire::SettlementBrief<'a>> {
+    settlement_briefs_from(fbb, sim, &mut Kept::default())
+}
+
+/// [`settlement_briefs`], byte for byte, with what `kept` still holds true of the world not
+/// worked out again, and what is said of each settlement read for all of them together.
+pub fn settlement_briefs_from<'a>(
+    fbb: &mut FlatBufferBuilder<'a>,
+    sim: &Sim,
+    kept: &mut Kept,
+) -> Offsets<'a, wire::SettlementBrief<'a>> {
+    let years = kept.year_words(sim);
+    let styles = sim.people.all_style_clocks(
+        &sim.rules.catalog,
+        &sim.land,
+        sim.now(),
+        sim.land.settlements.iter().map(|s| s.id),
+    );
+    let contacts = contacts_by_settlement(sim);
+    let no_contacts = ContactYears::default();
     let briefs: Vec<_> = sim
         .land
         .settlements
         .iter()
         .map(|s| {
-            let population: usize = sim
-                .people
-                .households
-                .iter()
-                .filter(|(_, h)| h.settlement == Some(s.id))
-                .map(|(_, h)| h.members.len())
-                .sum();
+            let population: usize = sim.people.homes_in(s.id).map(|h| h.members.len()).sum();
             let name = fbb.create_string(&s.name);
             let food_days = sim.people.settlement_food_days(
                 s.id,
@@ -216,9 +230,17 @@ pub fn settlement_briefs<'a>(
                 &sim.rules.catalog.goods,
             );
             let founding = fbb.create_string(&founding_words(sim, s));
-            let year = fbb.create_string(&year_words(sim, s.id));
-            let contacts = fbb.create_string(&contacts_words(sim, s.id));
-            let style = fbb.create_string(&style_clock_words(sim, s.id));
+            let year = years.and_then(|y| y.get(&s.id)).map_or("", String::as_str);
+            debug_assert_eq!(
+                year,
+                year_words(sim, s.id),
+                "a settlement's year is out of step with its records"
+            );
+            let year = fbb.create_string(year);
+            let met = contacts.get(&s.id).unwrap_or(&no_contacts);
+            let contacts = fbb.create_string(&contact_years_words(sim, s.id, met));
+            let style = styles.get(&s.id).map(clocks_words).unwrap_or_default();
+            let style = fbb.create_string(&style);
             let coalitions: Vec<_> = coalition_words(sim, s.id)
                 .iter()
                 .map(|w| fbb.create_string(w))
@@ -355,7 +377,11 @@ pub fn founding_words(sim: &Sim, s: &civ_land::Settlement) -> String {
 pub fn year_words(sim: &Sim, s: PermanentId) -> String {
     let now = sim.now();
     let from = now.plus_minutes(-civ_core::time::MINUTES_PER_YEAR);
-    let a = sim.people.accounts(s, from, now.plus_minutes(1));
+    accounts_words(sim, &sim.people.accounts(s, from, now.plus_minutes(1)))
+}
+
+/// A year's accounts in words ([`year_words`]).
+pub(super) fn accounts_words(sim: &Sim, a: &civ_agents::population::Accounts) -> String {
     let mut parts = Vec::new();
     if a.births > 0 {
         parts.push(format!("{} born", a.births));
@@ -440,6 +466,11 @@ pub fn style_clock_words(sim: &Sim, s: PermanentId) -> String {
     let c = sim
         .people
         .style_clocks(&sim.rules.catalog, &sim.land, sim.now(), s);
+    clocks_words(&c)
+}
+
+/// A settlement's three clocks in words ([`style_clock_words`]).
+fn clocks_words(c: &civ_agents::style::Clocks) -> String {
     let mut parts = Vec::new();
     if let Some(way) = c.way {
         parts.push(format!(
@@ -513,6 +544,31 @@ pub fn seen_away_words(sim: &Sim, p: PermanentId) -> String {
 /// Ashford; 5 people moved here from Ashford"; empty when nothing did.
 pub fn contacts_words(sim: &Sim, s: PermanentId) -> String {
     let this = sim.now().date().year - 1;
+    let all = [this - 1, this].map(|year| sim.people.contacts.of_year(year).collect());
+    contact_years_words(sim, s, &all)
+}
+
+/// Contacts of last year and of this, each in `(from, to)` order.
+type ContactYears = [Vec<(PermanentId, PermanentId, civ_agents::places::Contact)>; 2];
+
+/// Last year's contacts and this year's by each settlement they touch, in one pass.
+fn contacts_by_settlement(sim: &Sim) -> BTreeMap<PermanentId, ContactYears> {
+    let this = sim.now().date().year - 1;
+    let mut out: BTreeMap<PermanentId, ContactYears> = BTreeMap::new();
+    for (i, year) in [this - 1, this].into_iter().enumerate() {
+        for x in sim.people.contacts.of_year(year) {
+            out.entry(x.0).or_default()[i].push(x);
+            if x.1 != x.0 {
+                out.entry(x.1).or_default()[i].push(x);
+            }
+        }
+    }
+    out
+}
+
+/// [`contacts_words`] from `contacts`, which holds at least every one that touches `s`.
+fn contact_years_words(sim: &Sim, s: PermanentId, contacts: &ContactYears) -> String {
+    let this = sim.now().date().year - 1;
     let count = |n: u32, one: &str, many: &str| {
         if n == 1 {
             format!("1 {one}")
@@ -521,9 +577,9 @@ pub fn contacts_words(sim: &Sim, s: PermanentId) -> String {
         }
     };
     let mut parts = Vec::new();
-    for year in [this - 1, this] {
+    for (year, met) in [this - 1, this].into_iter().zip(contacts) {
         let mut lines = Vec::new();
-        for (from, to, c) in sim.people.contacts.of_year(year) {
+        for &(from, to, c) in met {
             if to == s && c.visits > 0 {
                 lines.push(format!(
                     "{} from {}, {:.0} hours at the hearth here",

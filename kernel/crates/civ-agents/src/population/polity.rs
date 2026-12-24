@@ -1424,16 +1424,20 @@ impl Population {
         // Those who met outsiders at a place their polity claims hold it against them, and views
         // of polities long unfed, or of those gone, are let go (M5c slice AT, step two).
         self.trespass(ctx, &meetings);
+        laps::lap("polity_day: trespass");
         let mut views = std::mem::take(&mut self.polity_views);
         views.prune(day, &ctx.params.relations, |p| self.person(p).is_some());
         self.polity_views = views;
         // Claims heard of that no law in force makes now are let go (M5c slice AU).
         if !self.claims_heard.households.is_empty() {
             self.forget_ended_claims();
+            laps::lap("polity_day: forget_ended_claims");
         }
         self.lapse_keepers(ctx);
+        laps::lap("polity_day: lapse_keepers");
         // Councils' elections, called, stood for, polled, counted and seated (M7a slice BO).
         self.elections_day(ctx);
+        laps::lap("polity_day: elections_day");
         for pi in 0..self.polities.len() {
             if self.polities[pi]
                 .gathering
@@ -1441,6 +1445,7 @@ impl Population {
                 .is_some_and(|g| g.day < day)
             {
                 self.decide_gathering(ctx, pi);
+                laps::lap("polity_day: decide_gathering");
             }
         }
         // Forums hear the cases brought to them before today, those not settled or withdrawn
@@ -1452,14 +1457,18 @@ impl Population {
             .any(|c| c.forum.is_some() && c.stage == crate::crime::CaseStage::Open)
         {
             self.settle_cases(ctx);
+            laps::lap("polity_day: settle_cases");
             self.forums_day(ctx);
+            laps::lap("polity_day: forums_day");
         }
         // Agreements between polities: a gathering's decision on one, a side not yet put to its
         // gathering, and one coming into force, failing or ending (M5c slice AU).
         self.agreements_day(ctx);
+        laps::lap("polity_day: agreements_day");
         // And the payments they owe, set aside and carried (M5c slice AV).
         if !self.agreements.list.is_empty() {
             self.dues_day(ctx);
+            laps::lap("polity_day: dues_day");
         }
         // Cases still waiting go before the next gathering (M4b slice AB).
         if self
@@ -1478,27 +1487,38 @@ impl Population {
             }
         }
         self.tell_households(day);
+        laps::lap("polity_day: tell_households");
         // Anyone new takes what they hold of each value and norm, and of the ideologies a founder
         // brings or a parent holds (M4c slice AG).
         self.take_new_holdings(ctx);
+        laps::lap("polity_day: take_new_holdings");
         self.take_ideology_starts(ctx);
+        laps::lap("polity_day: take_ideology_starts");
         // Founders under a culture prior have drawn (brief `culture-priors.md`): it is let go, and
         // nothing after founding asks which one a group came with.
         self.founding_priors.clear();
         // Households tell their members of gatherings ahead, and those short of food who find
         // the common store empty hold it against it (M4c slice AE).
         self.word_day(ctx);
+        laps::lap("polity_day: word_day");
         // A crop no one is left to reap is left to be gleaned once it is ripe (research 08-22).
         self.crops_left_standing(ctx);
+        laps::lap("polity_day: crops_left_standing");
         // Those who hold news of sickness tally the sources they know (M6a slice BA).
         self.suspicion_day(ctx);
+        laps::lap("polity_day: suspicion_day");
         self.grieve_empty_stores(ctx);
+        laps::lap("polity_day: grieve_empty_stores");
         // Petitions that have sat go before the gathering, and those decided are answered; then
         // those whose day it is review where they belong (M4c slice AH).
         self.petitions_day(ctx);
+        laps::lap("polity_day: petitions_day");
         self.revolts_day(ctx);
+        laps::lap("polity_day: revolts_day");
         self.coups_day(ctx);
+        laps::lap("polity_day: coups_day");
         self.factions_day(ctx);
+        laps::lap("polity_day: factions_day");
         for pi in 0..self.polities.len() {
             let p = &self.polities[pi];
             // One taken in decides no more (M6c slice BM).
@@ -1507,40 +1527,54 @@ impl Population {
             {
                 self.polities[pi].reviewed = day;
                 self.review(ctx, pi);
+                laps::lap("polity_day: review");
                 // Whether a fault of its sewers it has learned of is worth mending under the law
                 // that laid it (ADR-0044 §5).
                 self.sewer_reviews(ctx, pi);
+                laps::lap("polity_day: sewer_reviews");
                 // And whether its wells want relining or a lid and curb, under the law that dug
                 // them (backlog D; ADR-0021 §7).
                 self.public_well_reviews(ctx, pi);
+                laps::lap("polity_day: public_well_reviews");
                 // And whether a passing place has grown over, under the law that cleared it
                 // (backlog D, fourteenth item; ADR-0029 §6).
                 self.way_keeping_reviews(ctx, pi);
+                laps::lap("polity_day: way_keeping_reviews");
                 // Whether anyone bound by a law a limit forbids challenges it (M7b slice BT).
                 self.weigh_challenges(ctx, pi);
+                laps::lap("polity_day: weigh_challenges");
                 // Whether a member of an organization brings a breach of its privilege (M7c
                 // slice BX).
                 self.weigh_breaches(ctx, pi);
+                laps::lap("polity_day: weigh_breaches");
                 self.weigh_plan_cases(ctx, pi);
+                laps::lap("polity_day: weigh_plan_cases");
                 // Whether someone who saw the stubble gleaned against its law brings it (§8 19,
                 // seventh, slice 2).
                 self.weigh_stubble_cases(ctx, pi);
+                laps::lap("polity_day: weigh_stubble_cases");
                 // Whether a creditor brings a loan refused or left unpaid (M7d slice CB).
                 self.weigh_debts(ctx, pi);
+                laps::lap("polity_day: weigh_debts");
                 // Whether a household that found false notes brings their passer (M10d slice
                 // EK, third part).
                 self.weigh_counterfeits(ctx, pi);
+                laps::lap("polity_day: weigh_counterfeits");
                 // Whether the store's keeper draws from it for their own household (M7c slice
                 // BY).
                 self.keeper_weighs_drawing(ctx, pi);
+                laps::lap("polity_day: keeper_weighs_drawing");
                 self.forget_patron_gifts(ctx, pi);
+                laps::lap("polity_day: forget_patron_gifts");
                 // Terms with another polity are sought when nothing was put to the gathering
                 // (M5c slice AU).
                 self.seek_terms(ctx, pi);
+                laps::lap("polity_day: seek_terms");
             }
         }
         // Forums sit this evening on the cases now before them (ADR-0025 §1).
         self.sit_forums(ctx);
+        laps::lap("polity_day: sit_forums");
     }
 
     /// Who may not be named or drawn for office template `policy` of polity `pi` on `day` (M7a

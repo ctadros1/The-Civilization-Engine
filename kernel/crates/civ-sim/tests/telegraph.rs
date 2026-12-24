@@ -1314,6 +1314,108 @@ fn a_household_short_of_charcoal_for_its_instruments_iron_gathers_wood_and_burns
     );
 }
 
+/// A place 300 m from the home of `household` (its cell `home_cell`), on the first bearing whose
+/// ground round it is within a quarter of an hour's walk on worn trails (in [`world`], the first
+/// bearing, east, lies across a river): there, open arable ground south of the settlement.
+fn open_ground_near(sim: &mut Sim, household: PermanentId, home_cell: u32) -> (f32, f32) {
+    let home = sim.people().household(household).expect("household").home;
+    let map = sim.map().clone();
+    let w = map.width as i64;
+    (0..16)
+        .map(|k| {
+            let bearing = k as f32 * std::f32::consts::TAU / 16.0;
+            (
+                home.0 + 300.0 * bearing.cos(),
+                home.1 + 300.0 * bearing.sin(),
+            )
+        })
+        .find(|&at| {
+            let cell = civ_agents::population::cell_of(&map, at) as i64;
+            sim.with_ctx_for_tests(|_, ctx| {
+                let field =
+                    ctx.nav
+                        .travel_field(&ctx.map.elevation, home_cell as usize, 900.0, &|_| 1.0);
+                (-2..=2).all(|dy| {
+                    (-2..=2).all(|dx| field.seconds_to((cell + dy * w + dx) as usize).is_some())
+                })
+            })
+        })
+        .expect("open ground 300 m from home")
+}
+
+/// Iron ore dug from a body (B18): a household short only of iron for its instrument, knowing the
+/// whole way from ore to bar and holding charcoal, with no bog ore on the land and a body of iron
+/// ore showing a few minutes' walk from home, finds the body, digs it, and smelts what it dug.
+#[test]
+fn a_household_short_of_iron_digs_an_ore_body_showing_near_home_and_smelts_it() {
+    let mut sim = world();
+    let [(a, sa, home_cell), (b, _, _)] = pair(&sim);
+    let [instrument, copper, timber, iron, bloom, ore, charcoal] = [
+        "core:good/telegraph_instrument",
+        "core:good/copper",
+        "core:good/timber",
+        "core:good/iron",
+        "core:good/iron_bloom",
+        "core:good/iron_ore",
+        "core:good/charcoal",
+    ]
+    .map(|id| good(&sim, id));
+    for t in [
+        "core:technique/telegraphy",
+        "core:technique/writing",
+        "core:technique/charcoal_burning",
+        "core:technique/bloomery",
+        "core:technique/forging",
+    ] {
+        teach(&mut sim, a, t);
+    }
+    teach(&mut sim, b, "core:technique/telegraphy");
+    for (g, kg) in [
+        (copper, 10.0),
+        (timber, 4.0),
+        (iron, 0.0),
+        (ore, 0.0),
+        (charcoal, 200.0),
+    ] {
+        set(&mut sim, a, g, kg);
+    }
+    // No bog ore anywhere: what ore it gets it digs.
+    let r = sim.rules().land.resource("iron_ore").expect("bog ore");
+    sim.land_mut_for_tests().stocks[r].fill(0.0);
+    sim.people_mut_for_tests().rebuild_indexes();
+    let at = open_ground_near(&mut sim, a, home_cell);
+    let body = sim
+        .place_deposit(at, "core:good/iron_ore", 20.0, true)
+        .expect("placed");
+    let (mut most_ore, mut most_iron) = (0.0f64, 0.0f64);
+    for _ in 0..90 {
+        sim.advance_minutes(24 * 60).expect("advances");
+        let s = &sim.people().household(a).expect("household").stores;
+        most_ore = most_ore.max(s[ore]);
+        // Its bloom as the bar it makes, its bar, and the bar built into the instrument so far.
+        most_iron = most_iron.max(s[bloom] / 1.25 + s[iron] + 8.0 * s[instrument]);
+    }
+    let dug = sim
+        .land()
+        .deposits
+        .iter()
+        .filter(|d| usize::from(d.body.good) == ore)
+        .map(|d| (d.id, d.taken_kg))
+        .collect::<Vec<_>>();
+    println!("ore held at most {most_ore:.1} kg, iron {most_iron:.2} kg, dug {dug:?}");
+    assert!(sim.people().knows_deposit(sa, body), "the body was found");
+    let taken: f64 = dug.iter().map(|d| d.1).sum();
+    assert!(
+        dug.iter().any(|&(id, kg)| id == body && kg > 0.0),
+        "its ore was dug: {dug:?}"
+    );
+    assert!(most_ore > 0.0, "ore was carried home");
+    assert!(most_iron > 0.0, "iron was smelted from it");
+    // Eight kilograms of ore a kilogram of bloom, and a quarter more bloom than bar: no more iron
+    // than was dug for it.
+    assert!(most_iron <= taken / 10.0 + 1e-6, "{most_iron} of {taken}");
+}
+
 /// Ground where a body shows at the surface is not broken for a field (M11d, ninth part): a
 /// household short only of copper for its instrument, with copper ore showing on open ground a
 /// few minutes' walk from home, finds it, digs it and smelts the copper. Before, a neighbour's
@@ -1341,32 +1443,7 @@ fn a_household_short_of_copper_digs_ore_showing_near_home_where_a_field_would_ha
     teach(&mut sim, b, "core:technique/telegraphy");
     set(&mut sim, a, iron, 8.0);
     set(&mut sim, a, timber, 4.0);
-    // An outcrop 300 m from home on the first bearing whose ground round it is within a quarter
-    // of an hour's walk on worn trails (the first bearing, east, lies across a river): on this
-    // map, open arable ground south of the settlement.
-    let home = sim.people().household(a).expect("household").home;
-    let map = sim.map().clone();
-    let w = map.width as i64;
-    let at = (0..16)
-        .map(|k| {
-            let bearing = k as f32 * std::f32::consts::TAU / 16.0;
-            (
-                home.0 + 300.0 * bearing.cos(),
-                home.1 + 300.0 * bearing.sin(),
-            )
-        })
-        .find(|&at| {
-            let cell = civ_agents::population::cell_of(&map, at) as i64;
-            sim.with_ctx_for_tests(|_, ctx| {
-                let field =
-                    ctx.nav
-                        .travel_field(&ctx.map.elevation, home_cell as usize, 900.0, &|_| 1.0);
-                (-2..=2).all(|dy| {
-                    (-2..=2).all(|dx| field.seconds_to((cell + dy * w + dx) as usize).is_some())
-                })
-            })
-        })
-        .expect("open ground 300 m from home");
+    let at = open_ground_near(&mut sim, a, home_cell);
     let body = sim
         .place_deposit(at, "core:good/copper_ore", 10.0, true)
         .expect("placed");

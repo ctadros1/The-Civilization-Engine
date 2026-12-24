@@ -731,6 +731,40 @@ impl Sim {
         Ok(sim)
     }
 
+    /// Lays down, in a world being loaded, the bodies of the content's deposit rules added since
+    /// its own were laid ([`civ_land::Land::place_new_deposits`]), each good told once in the
+    /// chronicle (B18). Its people looked over the ground when these did not lie in it, so where
+    /// they have looked is forgotten: ground is worth looking over again. Returns whether the
+    /// world changed: once saved, it gains nothing the next time.
+    pub(crate) fn gain_new_deposits(&mut self) -> bool {
+        let (laid, before) = (self.land.deposit_rules, self.land.deposits.len());
+        self.land
+            .place_new_deposits(&self.map, &self.rules.land, self.meta.seed, &mut self.ids);
+        let mut gained = std::collections::BTreeMap::<u16, u32>::new();
+        for d in &self.land.deposits[before..] {
+            *gained.entry(d.body.good).or_default() += 1;
+        }
+        if !gained.is_empty() {
+            self.people.ground_looked = civ_agents::population::GroundLooked::default();
+        }
+        let now = self.now();
+        for (good, bodies) in gained {
+            let name = self.rules.catalog.goods[usize::from(good)]
+                .name
+                .to_lowercase();
+            self.people.chronicle_push(
+                now,
+                civ_agents::history::ChronicleKind::DepositsGained,
+                Vec::new(),
+                None,
+                None,
+                f64::from(bodies),
+                name,
+            );
+        }
+        self.land.deposit_rules != laid
+    }
+
     /// Brings a founding band of `size` people to the world now. They choose where to camp.
     pub fn found_band(&mut self, size: u32) -> Result<Founded, String> {
         self.found_bands(&[size]).map(|mut all| all.remove(0))

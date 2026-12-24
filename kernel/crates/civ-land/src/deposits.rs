@@ -114,27 +114,36 @@ impl Deposit {
 /// qualifying land cell drawn at random, its sizes drawn within the rule's ranges. The same seed,
 /// map and rules give the same bodies.
 pub fn place(map: &WorldMap, rules: &[DepositRule], channel_area_m2: f32, seed: u64) -> Vec<Body> {
-    place_ruled(map, rules, channel_area_m2, seed)
+    place_ruled(map, rules, channel_area_m2, seed, &|_| true)
         .into_iter()
         .map(|(_, b)| b)
         .collect()
 }
 
-/// [`place`]'s bodies, each with the index of the rule that placed it.
+/// Whether `id` is one that [`keyed_id`] gives a body of rule `rule`.
+pub fn keyed_by(id: PermanentId, rule: usize) -> bool {
+    let first = KEYED_ID_BASE + ((rule as u64) << 16);
+    (first..first + (1 << 16)).contains(&id.get())
+}
+
+/// [`place`]'s bodies of the rules `wanted` names by index, each with the index of the rule that
+/// placed it: each rule draws from a key of its own, so its bodies are the same whichever others
+/// are placed with it.
 pub fn place_ruled(
     map: &WorldMap,
     rules: &[DepositRule],
     channel_area_m2: f32,
     seed: u64,
+    wanted: &dyn Fn(usize) -> bool,
 ) -> Vec<(usize, Body)> {
-    if rules.is_empty() {
+    if !(0..rules.len()).any(wanted) {
         return Vec::new();
     }
     let slope = terrain::slopes(map);
     let hand = terrain::height_above_drainage(map, channel_area_m2);
     let cell_m = f64::from(map.cell_size_m);
     let mut out = Vec::new();
-    for (r, rule) in rules.iter().enumerate() {
+    for (r, rule) in rules.iter().enumerate().filter(|(r, _)| wanted(*r)) {
         let fits = |(lo, hi): (f64, f64), v: f32| f64::from(v) >= lo && f64::from(v) <= hi;
         let cells: Vec<usize> = (0..map.water.len())
             .filter(|&i| {

@@ -1,0 +1,19 @@
+# Digging iron ore out of a body at a deposit the settlement knows, and carrying it home (B18; tuning
+# starting points, as for copper ore). Only done while the household needs ore for something it
+# makes, and when it brings more for the walk than cutting bog ore. Digging is heavy work.
+kind = "activity"
+id = "core:activity/dig_iron_ore"
+name = "Dig iron ore"
+doing = "digging iron ore"
+behavior = "dig"
+digs = "core:good/iron_ore"
+par = 5.5
+min_age_years = 14.0
+max_age_years = 60.0
+min_minutes = 30
+max_minutes = 180
+daylight_only = true
+max_walk_minutes = 60
+technique = ""
+tools = []
+rate = 1.0

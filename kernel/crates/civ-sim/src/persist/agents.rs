@@ -135,7 +135,7 @@ use super::{
     SCHEMA_V209, SCHEMA_V210, SCHEMA_V211, SCHEMA_V212, SCHEMA_V213, SCHEMA_V214, SCHEMA_V215,
     SCHEMA_V216, SCHEMA_V217, SCHEMA_V218, SCHEMA_V219, SCHEMA_V220, SCHEMA_V221, SCHEMA_V222,
     SCHEMA_V225, SCHEMA_V226, SCHEMA_V227, SCHEMA_V228, SCHEMA_V229, SCHEMA_V230, SCHEMA_V231,
-    finish, section, section_root, single_chunk, unreadable,
+    SCHEMA_V232, finish, section, section_root, single_chunk, unreadable,
 };
 use crate::{Rules, Sim, SimEvent};
 
@@ -961,8 +961,9 @@ pub(super) fn decode<R: Read + Seek>(
         SCHEMA_V226 | SCHEMA_V227 | SCHEMA_V228 => Schema::V226,
         SCHEMA_V229 => Schema::V229,
         SCHEMA_V230 => Schema::V230,
-        // A sewer's day's leaked kilograms (schema 232) are read wherever saved.
-        SCHEMA_V231 | SAVE_SCHEMA_VERSION => Schema::V231,
+        // A sewer's day's leaked kilograms (schema 232) and the deposit rules laid (233) are read
+        // wherever saved.
+        SCHEMA_V231 | SCHEMA_V232 | SAVE_SCHEMA_VERSION => Schema::V231,
         other => {
             return Err(LoadError::Incompatible(format!(
                 "world schema version {other} has no people-and-land decoder"
@@ -1095,6 +1096,10 @@ pub(super) fn decode<R: Read + Seek>(
         let bytes = single_chunk(reader, SECTION_DEPOSITS)?;
         (land.deposits, people.deposits_known, people.ground_looked) =
             decode_deposits(&bytes, rules)?;
+        // How many deposit rules had laid down their bodies (schema 233): 0, not counted, before.
+        land.deposit_rules = section_root::<save::Deposits>(&bytes)
+            .map_err(|e| unreadable(SECTION_DEPOSITS, &e))?
+            .rules_laid();
     }
     // Earthworks (schema 20); before them nobody had changed the ground.
     if schema >= Schema::V20 {
@@ -4842,6 +4847,7 @@ fn encode_deposits(land: &Land, pop: &Population, goods: &[&str]) -> Vec<u8> {
             known: Some(known),
             looked: Some(looked),
             removed_kg: removed,
+            rules_laid: land.deposit_rules,
         },
     );
     finish(fbb, root)
@@ -5415,6 +5421,7 @@ fn decode_land(
         wear: Wear::new(map.width, map.height, map.cell_size_m),
         // Read from its own section (schema 19 on), or placed from the seed on loading.
         deposits: Vec::new(),
+        deposit_rules: 0,
         // Read from its own section (schema 20 on).
         earthworks: Vec::new(),
         banks: Vec::new(),
@@ -8164,6 +8171,7 @@ fn chronicle_code(kind: ChronicleKind) -> u16 {
         ChronicleKind::Stayed => 76,
         ChronicleKind::LeftBehind => 77,
         ChronicleKind::DepositRemoved => 78,
+        ChronicleKind::DepositsGained => 79,
     }
 }
 
@@ -8247,6 +8255,7 @@ fn chronicle_kind(code: u16) -> Option<ChronicleKind> {
         76 => Some(ChronicleKind::Stayed),
         77 => Some(ChronicleKind::LeftBehind),
         78 => Some(ChronicleKind::DepositRemoved),
+        79 => Some(ChronicleKind::DepositsGained),
         _ => None,
     }
 }
@@ -17211,7 +17220,9 @@ mod tests {
         assert_eq!(chronicle_kind(77), Some(ChronicleKind::LeftBehind));
         assert_eq!(chronicle_code(ChronicleKind::DepositRemoved), 78);
         assert_eq!(chronicle_kind(78), Some(ChronicleKind::DepositRemoved));
-        assert_eq!(seen, 78, "codes 1 to 78, each read");
+        assert_eq!(chronicle_code(ChronicleKind::DepositsGained), 79);
+        assert_eq!(chronicle_kind(79), Some(ChronicleKind::DepositsGained));
+        assert_eq!(seen, 79, "codes 1 to 79, each read");
     }
 
     /// Each issue code a save may hold reads back as the kind written under it and no other, and

@@ -44236,6 +44236,7 @@ impl<'a> Deposits<'a> {
   pub const VT_KNOWN: ::flatbuffers::VOffsetT = 8;
   pub const VT_LOOKED: ::flatbuffers::VOffsetT = 10;
   pub const VT_REMOVED_KG: ::flatbuffers::VOffsetT = 12;
+  pub const VT_RULES_LAID: ::flatbuffers::VOffsetT = 14;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -44247,6 +44248,7 @@ impl<'a> Deposits<'a> {
     args: &'args DepositsArgs<'args>
   ) -> ::flatbuffers::WIPOffset<Deposits<'bldr>> {
     let mut builder = DepositsBuilder::new(_fbb);
+    builder.add_rules_laid(args.rules_laid);
     if let Some(x) = args.removed_kg { builder.add_removed_kg(x); }
     if let Some(x) = args.looked { builder.add_looked(x); }
     if let Some(x) = args.known { builder.add_known(x); }
@@ -44291,6 +44293,13 @@ impl<'a> Deposits<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, f64>>>(Deposits::VT_REMOVED_KG, None)}
   }
+  #[inline]
+  pub fn rules_laid(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(Deposits::VT_RULES_LAID, Some(0)).unwrap()}
+  }
 }
 
 impl ::flatbuffers::Verifiable for Deposits<'_> {
@@ -44304,6 +44313,7 @@ impl ::flatbuffers::Verifiable for Deposits<'_> {
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, DepositKnownEntry>>>("known", Self::VT_KNOWN, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, GroundLookedEntry>>>("looked", Self::VT_LOOKED, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, f64>>>("removed_kg", Self::VT_REMOVED_KG, false)?
+     .visit_field::<u32>("rules_laid", Self::VT_RULES_LAID, false)?
      .finish();
     Ok(())
   }
@@ -44314,6 +44324,7 @@ pub struct DepositsArgs<'a> {
     pub known: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, DepositKnownEntry>>>,
     pub looked: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, GroundLookedEntry>>>,
     pub removed_kg: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, f64>>>,
+    pub rules_laid: u32,
 }
 impl<'a> Default for DepositsArgs<'a> {
   #[inline]
@@ -44324,6 +44335,7 @@ impl<'a> Default for DepositsArgs<'a> {
       known: None,
       looked: None,
       removed_kg: None,
+      rules_laid: 0,
     }
   }
 }
@@ -44354,6 +44366,10 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> DepositsBuilder<'a, 'b, A> {
     self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(Deposits::VT_REMOVED_KG, removed_kg);
   }
   #[inline]
+  pub fn add_rules_laid(&mut self, rules_laid: u32) {
+    self.fbb_.push_slot::<u32>(Deposits::VT_RULES_LAID, rules_laid, 0);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> DepositsBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     DepositsBuilder {
@@ -44376,6 +44392,7 @@ impl ::core::fmt::Debug for Deposits<'_> {
       ds.field("known", &self.known());
       ds.field("looked", &self.looked());
       ds.field("removed_kg", &self.removed_kg());
+      ds.field("rules_laid", &self.rules_laid());
       ds.finish()
   }
 }

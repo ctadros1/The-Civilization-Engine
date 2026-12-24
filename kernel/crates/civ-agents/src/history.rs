@@ -1013,6 +1013,9 @@ pub enum ChronicleKind {
     /// the influence's number, and `name` what was taken in words ("4200 kg of clay left near
     /// Heronbank").
     DepositRemoved,
+    /// A world saved before the content laid down bodies of some good gained them as it was loaded
+    /// (B18): `number` the bodies, and `name` the good in words ("iron ore").
+    DepositsGained,
 }
 
 /// What happened to a road line, in a [`ChronicleKind::RoadLine`] entry. Numeric in saves: append
@@ -1716,6 +1719,15 @@ pub fn render(event: &ChronicleEvent, name_of: &dyn Fn(PermanentId) -> String) -
                 event.name
             ))]
         }
+        ChronicleKind::DepositsGained => {
+            let n = event.number.round().max(1.0) as u64;
+            vec![Span::Text(format!(
+                "{n} {} of {} came to lie in the ground when this older world was loaded, where a \
+                 new world of its seed has them.",
+                if n == 1 { "body" } else { "bodies" },
+                event.name
+            ))]
+        }
         ChronicleKind::Influence => {
             let verb = match crate::influence::InfluenceKind::from_code(event.number.round() as u8)
             {
@@ -2070,6 +2082,31 @@ mod tests {
             plain(&render(&e, &|_| String::new())),
             "The observer took the 4200 kg of clay left near Heronbank out of the ground."
         );
+    }
+
+    /// Bodies an older world gained on loading (B18) are told with their number and good.
+    #[test]
+    fn bodies_an_older_world_gained_are_told_with_their_number() {
+        let told = |number: f64| {
+            let e = ChronicleEvent {
+                seq: 3,
+                at: SimTime::ZERO,
+                kind: ChronicleKind::DepositsGained,
+                people: Vec::new(),
+                settlement: None,
+                place: None,
+                number,
+                name: "iron ore".to_owned(),
+                firm: None,
+            };
+            plain(&render(&e, &|_| String::new()))
+        };
+        assert_eq!(
+            told(4.0),
+            "4 bodies of iron ore came to lie in the ground when this older world was loaded, \
+             where a new world of its seed has them."
+        );
+        assert!(told(1.0).starts_with("1 body of iron ore came"));
     }
 
     /// The twenty-sixth coverage pass: a move's goods left behind by a household with nobody left

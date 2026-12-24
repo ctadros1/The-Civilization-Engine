@@ -301,3 +301,218 @@ fn nobody_holds_iron_where_nobody_knows_the_bloomery() {
         "no batch was started"
     );
 }
+
+/// Kilograms of iron and copper ore a unit of good `g` takes by the way that takes least of both,
+/// from the ground up: scrap is nobody's first iron, so ways from it are left out.
+fn ore_in(
+    sim: &Sim,
+    g: usize,
+    ores: (usize, usize),
+    scrap: usize,
+    seen: &mut Vec<usize>,
+) -> Option<(f64, f64)> {
+    if g == ores.0 {
+        return Some((1.0, 0.0));
+    }
+    if g == ores.1 {
+        return Some((0.0, 1.0));
+    }
+    if seen.contains(&g) {
+        return None;
+    }
+    seen.push(g);
+    let mut best: Option<(f64, f64)> = None;
+    let mut made = false;
+    for r in &sim.rules().catalog.recipes {
+        // The good the recipe is for comes first; slag and other residues are not made for.
+        let Some(&(_, amount)) = r.outputs.first().filter(|o| o.0 == g) else {
+            continue;
+        };
+        if takes(r, scrap) > 0.0 {
+            continue;
+        }
+        made = true;
+        let sum = r.inputs.iter().try_fold((0.0, 0.0), |sum, &(i, kg)| {
+            let (iron, copper) = ore_in(sim, i, ores, scrap, seen)?;
+            Some((sum.0 + kg * iron, sum.1 + kg * copper))
+        });
+        if let Some((iron, copper)) = sum {
+            let each = (iron / amount, copper / amount);
+            if best.is_none_or(|b| each.0 + each.1 < b.0 + b.1) {
+                best = Some(each);
+            }
+        }
+    }
+    seen.pop();
+    // A good nothing makes is got off the land and holds no ore.
+    if made { best } else { Some((0.0, 0.0)) }
+}
+
+/// The report B18 asks for: at default sites, the iron and copper ore within reach of a hearth
+/// (bodies and what is picked off the ground, each within its activity's longest walk) beside what
+/// the machines of the core take from the ground by the way that takes least. A reading to be read
+/// in its output, not a promise: where bodies lie is an authoring prior, and one near is still to
+/// be found. Held here: every site is founded, what the machines take is as the recipes say, and
+/// among these sites iron ore bodies lie within a digging walk of some and hold more than any one
+/// machine takes.
+#[test]
+fn the_ore_within_reach_of_default_sites_is_told_beside_what_the_machines_take() {
+    let default_site = |preset: &str, seed: u64| {
+        Sim::create_for_tests(
+            &NewWorld {
+                name: "Ore".to_owned(),
+                seed,
+                preset_id: format!("core:worldgen/{preset}"),
+                size_cells: civ_sim::DEFAULT_MAP_SIZE,
+                band_size: 0,
+                neighbours: Vec::new(),
+                neighbours_known: false,
+                start_id: String::new(),
+                cultures: Vec::new(),
+                regime_id: String::new(),
+            },
+            content(),
+            [9; 16],
+        )
+        .expect("generates")
+    };
+    let mut table = Vec::new();
+    let mut most_iron = 0.0f64;
+    let mut machines = Vec::new();
+    for (preset, seed) in [
+        ("river_valley", 1),
+        ("river_valley", 2),
+        ("river_valley", 3),
+        ("ria_coast", 1),
+        ("ria_coast", 2),
+    ] {
+        let sim = default_site(preset, seed);
+        let ores = (good(&sim, "iron_ore"), good(&sim, "copper_ore"));
+        if machines.is_empty() {
+            let scrap = good(&sim, "scrap_iron");
+            let catalog = &sim.rules().catalog;
+            for a in &catalog.activities {
+                let Some(r) = a
+                    .recipe
+                    .filter(|_| a.id.starts_with("core:activity/build_"))
+                else {
+                    continue;
+                };
+                let g = catalog.recipes[r].outputs[0].0;
+                let (iron, copper) =
+                    ore_in(&sim, g, ores, scrap, &mut Vec::new()).expect("a way to make it");
+                if iron + copper > 0.0 {
+                    machines.push((catalog.goods[g].name.clone(), iron, copper));
+                }
+            }
+            for v in &catalog.vehicles {
+                let (iron, copper) =
+                    ore_in(&sim, v.good, ores, scrap, &mut Vec::new()).expect("a way to make it");
+                if iron + copper > 0.0 {
+                    machines.push((v.name.clone(), iron * v.material_kg, copper * v.material_kg));
+                }
+            }
+            machines.sort_by(|a, b| a.1.total_cmp(&b.1));
+        }
+        let hearth = sim
+            .land()
+            .settlements
+            .first()
+            .expect("a settlement")
+            .hearth_m;
+        let map = sim.map();
+        let from = civ_agents::population::cell_of(map, hearth);
+        let field = sim
+            .nav()
+            .travel_field(&map.elevation, from, 90.0 * 60.0, &|_| 0.0);
+        let walk = |at: (f32, f32)| {
+            field
+                .seconds_to(civ_agents::population::cell_of(map, at))
+                .map(|s| f64::from(s) / 60.0)
+        };
+        let mut row = format!("{preset} {seed}:");
+        for g in [ores.0, ores.1] {
+            let max_walk = |digs: bool| {
+                sim.rules()
+                    .catalog
+                    .activities
+                    .iter()
+                    .find(|a| {
+                        if digs {
+                            a.digs == Some(g)
+                        } else {
+                            a.resource
+                                .is_some_and(|r| sim.rules().land.resources[r].good == g)
+                        }
+                    })
+                    .map(|a| f64::from(a.max_walk_minutes))
+                    .expect("a way to get it")
+            };
+            // The ore fit for use in each body within the digging walk.
+            let near: Vec<(f64, bool, f64)> = sim
+                .land()
+                .deposits
+                .iter()
+                .filter(|d| usize::from(d.body.good) == g)
+                .filter_map(|d| {
+                    let at = (d.body.at_cm.0 as f32 / 100.0, d.body.at_cm.1 as f32 / 100.0);
+                    let w = walk(at).filter(|&w| w <= max_walk(true))?;
+                    let fit = d.left_kg() * f64::from(d.body.quality);
+                    Some((w, d.body.exposed, fit))
+                })
+                .collect();
+            let all = sim
+                .land()
+                .deposits
+                .iter()
+                .filter(|d| usize::from(d.body.good) == g)
+                .count();
+            let bodies: f64 = near.iter().map(|b| b.2).sum();
+            // What lies loose within the gathering walk.
+            let r = sim
+                .rules()
+                .land
+                .resources
+                .iter()
+                .position(|r| r.good == g)
+                .expect("a resource");
+            let patches = &sim.land().patches;
+            let loose: f64 = (0..patches.len())
+                .filter(|&p| walk(patches.centre_m(p)).is_some_and(|w| w <= max_walk(false)))
+                .map(|p| f64::from(sim.land().stocks[r][p]) * sim.rules().land.resources[r].unit_kg)
+                .sum();
+            let shows = near.iter().filter(|b| b.1).count();
+            row.push_str(&format!(
+                " {} {bodies:.0} kg in {} bodies ({shows} showing) of {all} on the map, {loose:.0} \
+                 kg loose;",
+                sim.rules().catalog.goods[g].name,
+                near.len(),
+            ));
+            if g == ores.0 {
+                assert!(all > 0, "{preset} {seed} has iron ore in its ground");
+                most_iron = most_iron.max(bodies);
+            }
+        }
+        table.push(row);
+    }
+    println!("ore within reach of default sites:");
+    for row in &table {
+        println!("  {row}");
+    }
+    println!("ore a machine takes from the ground, by the way that takes least:");
+    for (name, iron, copper) in &machines {
+        println!("  {name}: iron ore {iron:.0} kg, copper ore {copper:.0} kg");
+    }
+    // A dynamo's 200 kg of bar by the blast furnace, 2.7 kg of ore a kilogram, and 120 kg of
+    // copper at 20 kg of ore a kilogram.
+    let dynamo = machines
+        .iter()
+        .find(|m| m.0 == "Dynamo")
+        .expect("the dynamo");
+    assert!((dynamo.1 - 540.0).abs() < 1e-6 && (dynamo.2 - 2_400.0).abs() < 1e-6);
+    let heaviest = machines.last().expect("machines").1;
+    assert!(
+        most_iron > heaviest,
+        "{most_iron:.0} kg of ore for {heaviest:.0}"
+    );
+}

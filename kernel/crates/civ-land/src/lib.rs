@@ -425,6 +425,9 @@ pub struct Land {
     pub wear: Wear,
     /// Deposits in the ground, in the order they were placed (ADR-0010 §1). Saved.
     pub deposits: Vec<deposits::Deposit>,
+    /// How many of the land profile's deposit rules, from the first, have laid down their bodies
+    /// in this world; 0 for a world saved before they were counted (save 233). Saved.
+    pub deposit_rules: u32,
     /// Earthworks, in the order they were begun (ADR-0010 §2). Saved.
     pub earthworks: Vec<earth::Earthwork>,
     /// Sub-grid bank crests, linked to their earthwork and borrow pit. Saved.
@@ -698,6 +701,7 @@ impl Land {
             buildings: Vec::new(),
             wear: Wear::new(map.width, map.height, map.cell_size_m),
             deposits: Vec::new(),
+            deposit_rules: 0,
             earthworks: Vec::new(),
             banks: Vec::new(),
             ditches: Vec::new(),
@@ -938,11 +942,48 @@ impl Land {
         seed: u64,
         ids: &mut civ_core::IdAllocator,
     ) -> usize {
+        self.lay_deposits(map, params, seed, ids, &|_| true)
+    }
+
+    /// Lays down the bodies of the keyed rules added to `params` since this world's were laid
+    /// ([`Self::deposit_rules`]), once: the bodies, in the places and with the ids, that a new
+    /// world of the seed has of them. Nothing else in the world moves. A rule whose bodies are
+    /// here is not laid again, so a world saved before the rules were counted gains only what it
+    /// lacks; one whose bodies take the world's own ids is never laid in a world begun without it.
+    /// Returns how many bodies it laid.
+    pub fn place_new_deposits(
+        &mut self,
+        map: &WorldMap,
+        params: &LandParams,
+        seed: u64,
+        ids: &mut civ_core::IdAllocator,
+    ) -> usize {
+        let new: Vec<bool> = (0..params.deposits.len())
+            .map(|r| {
+                r >= self.deposit_rules as usize
+                    && params.deposits[r].keyed_ids
+                    && !self.deposits.iter().any(|d| deposits::keyed_by(d.id, r))
+            })
+            .collect();
+        self.lay_deposits(map, params, seed, ids, &|r| new[r])
+    }
+
+    /// Lays down the bodies of the rules `wanted` names, and counts every rule as laid.
+    fn lay_deposits(
+        &mut self,
+        map: &WorldMap,
+        params: &LandParams,
+        seed: u64,
+        ids: &mut civ_core::IdAllocator,
+        wanted: &dyn Fn(usize) -> bool,
+    ) -> usize {
+        self.deposit_rules = self.deposit_rules.max(params.deposits.len() as u32);
         let bodies = deposits::place_ruled(
             map,
             &params.deposits,
             (params.channel_area_km2 * 1e6) as f32,
             seed,
+            wanted,
         );
         let n = bodies.len();
         // A rule whose bodies take keyed ids numbers them itself (M10a slice DS).
@@ -2371,11 +2412,9 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_rule_with_keyed_ids_moves_no_other_id() {
-        // M10a slice DS: clay placed alone and clay placed with a keyed rule after it take the
-        // same ids, and the keyed rule takes none of the world's.
-        let rule = |good: usize, keyed_ids: bool| deposits::DepositRule {
+    /// A rule for bodies of good `good` nearly anywhere, some of them in the test map.
+    fn rule(good: usize, keyed_ids: bool) -> deposits::DepositRule {
+        deposits::DepositRule {
             good,
             slope: (0.0, 10.0),
             hand_m: (0.0, 1e6),
@@ -2390,7 +2429,73 @@ mod tests {
             working: "pit".to_owned(),
             k_m_day: 0.0,
             keyed_ids,
+        }
+    }
+
+    /// B18: a world begun under a profile's first rules gains, once, the bodies of the keyed rules
+    /// added after them, where and as a new world has them, and nothing else of it moves; a world
+    /// that does not know how many it laid gains only the ones it lacks.
+    #[test]
+    fn a_world_gains_the_bodies_of_a_rule_added_later_once_as_a_new_world_has_them() {
+        let with = |rules: &[deposits::DepositRule]| {
+            let mut p = params();
+            p.deposits = rules.to_vec();
+            p
         };
+        let old = with(&[rule(3, false), rule(4, true)]);
+        let new = with(&[rule(3, false), rule(4, true), rule(5, true), rule(6, false)]);
+        let begun = |p: &LandParams| {
+            let mut land = create(p, 1, 400);
+            let mut ids = civ_core::IdAllocator::new();
+            land.place_deposits(&map(), p, 7, &mut ids);
+            (land, ids)
+        };
+        let (fresh, _) = begun(&new);
+        let keyed = |r: usize| -> Vec<deposits::Deposit> {
+            fresh
+                .deposits
+                .iter()
+                .copied()
+                .filter(|d| deposits::keyed_by(d.id, r))
+                .collect()
+        };
+        assert!(!keyed(1).is_empty() && !keyed(2).is_empty());
+        for counted in [true, false] {
+            let (mut land, mut ids) = begun(&old);
+            assert_eq!(land.deposit_rules, 2);
+            land.deposits[0].taken_kg = 5.0;
+            let (before, next) = (land.deposits.clone(), ids.peek_next());
+            if !counted {
+                land.deposit_rules = 0;
+            }
+            let n = land.place_new_deposits(&map(), &new, 7, &mut ids);
+            assert_eq!(&land.deposits[..before.len()], &before[..]);
+            // The unkeyed rule's bodies are not laid: only a new world has them.
+            assert_eq!(&land.deposits[before.len()..], &keyed(2)[..]);
+            assert_eq!((n, ids.peek_next()), (keyed(2).len(), next));
+            assert_eq!(land.deposit_rules, 4);
+            // Not again.
+            let all = land.deposits.clone();
+            assert_eq!(land.place_new_deposits(&map(), &new, 7, &mut ids), 0);
+            assert_eq!(land.deposits, all);
+        }
+        // Begun before both keyed rules, it gains both.
+        let (mut land, mut ids) = begun(&with(&[rule(3, false)]));
+        land.deposit_rules = 0;
+        land.place_new_deposits(&map(), &new, 7, &mut ids);
+        let gained: Vec<_> = land
+            .deposits
+            .iter()
+            .copied()
+            .filter(|d| d.id.get() >= deposits::KEYED_ID_BASE)
+            .collect();
+        assert_eq!(gained, [keyed(1), keyed(2)].concat());
+    }
+
+    #[test]
+    fn a_rule_with_keyed_ids_moves_no_other_id() {
+        // M10a slice DS: clay placed alone and clay placed with a keyed rule after it take the
+        // same ids, and the keyed rule takes none of the world's.
         let placed = |rules: Vec<deposits::DepositRule>| {
             let mut p = params();
             p.deposits = rules;

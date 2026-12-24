@@ -597,9 +597,12 @@ fn a_household_beside_an_engine_that_grinds_for_a_toll_sets_no_mill_at_its_revie
             .find(|&o| o != h && sim.people().household(o).expect("o").settlement == home)
             .expect("a neighbour");
         let (engine, fuel) = (good(&sim, "gas_engine"), good(&sim, "coal_gas"));
+        // Gas with no holder is lost to the air before the midnight comes.
+        let holder = good(&sim, "gas_holder");
         for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
             if x.id == neighbour {
-                (x.stores[engine], x.stores[fuel]) = (1.0, gas);
+                (x.stores[engine], x.stores[holder]) = (1.0, 1.0);
+                x.stores[fuel] = gas;
             }
         }
         ground_a_year(&mut sim, h);
@@ -615,5 +618,5 @@ fn a_household_beside_an_engine_that_grinds_for_a_toll_sets_no_mill_at_its_revie
         sim.land().installations.iter().any(|i| i.owner == h)
     };
     assert!(set_by_review(0.0), "with no mill near, it sets its own");
-    assert!(!set_by_review(1000.0), "beside an engine's mill, none");
+    assert!(!set_by_review(100.0), "beside an engine's mill, none");
 }

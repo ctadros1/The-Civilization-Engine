@@ -13260,7 +13260,16 @@ and M6a gives rivers a daily flow.
     **Found on the way:** nothing ever hands a mill's installation to a works, so no works in a lived
     world had power, and no hammer, blast furnace, converter or rolling mill could have run in one:
     a works is now turned by its owners' drives as well as its own, as their tools do its work.
-    **Scenes** (`drives::`, 9; one more part in `tall::`; content and cost-rule tests).
+    **Scenes** (`drives::`, 13; one more in `mills::`; one changed in `tall::`; content and cost-rule
+    tests). **After review:** a lift ran on a line marked as served whether anything had turned it; an
+    engine was wanted where its fuel could not be had; and neighbours at a wheel could burn its
+    owner's fuel. All three are mended, with four smaller ones (§9).
+    **A mill lived beside the base's:** a village of 30 with a neighbour's water mill, 300 kg of grain
+    a household, for 40 days, with a wheel of 3 kW and of 0.1 kW, each with and without a flooded pit
+    beside it that the wheel pumps: the wheel's hours, flour, toll and water pumped are the same every
+    day, and every section of the save but `meta`, `content` and `drives`. The most the small wheel
+    was asked for in a day was 20.7 hours (12 at the pit, 8.7 at the stones), so its day never ran
+    out; where one would, the base gave more than it had and this does not, which the scenes hold.
     **Checks** (`simcheck`): fmt; clippy `-D warnings` (workspace, all targets); `gen-schema.sh
     --check`; civ-agents lib 377, civ-sim lib 41, civ-schema and civ-content whole (3 and 104);
     scenes drives 9, mills 4, tall 7, works 8, wires 8, destructor 6, best_way 8, firms 8, coal 14,
@@ -19970,6 +19979,8 @@ One line each. Don't re-litigate without a reason written next to the entry.
   13. **A drive that changes hands takes with it its share of what it has given that day.** *Reason:* otherwise one engine could give two days' work in one. It is done where every payment and gift passes (`Population::transfer`), and where one household joins another.
   14. **Engines' mills are opened before the yearly reviews of the same midnight.** *Reason:* a household weighs a mill of its own against its neighbours', and could never have seen an engine's.
   - **Departs from the spec:** `drive` is not made LIVE among the effects: that list is B02's (`claude/invention-files`) and not in this base. The wheel's place takes no `shaft` good, as a dynamo's shaft is what the other drives give it. Panels that give current from the sky straight need a mark of their own (B15).
+  - **Changed after review:** decisions 8 (the building, not only the line, and none of it if not all) and 11 (the wheel's half), and 12, 13 and 14, are the review's. `tall::a_powered_lift_...` recorded the old choice, a lift running on a line marked as served, and now asks for a station that gives it its day.
+  - **Known gaps:** what counts as fuel to be had does not ask how much of it there is, nor whether the tool that makes it is held. An owner whose wheel stands dry opens no mill by its engine that day. The fuel a drive burned stays on the page of whoever burned it when the drive changes hands. An engine set to grind may burn fuel the hearth needs.
   - **Read in passing, not changed:** `mills_day` counts what a household ground from `flows`, which are not saved, so a mill's review after loading may choose otherwise than in the world never saved. An installation turns a dynamo or a lift with no wheel held at it.
-  - **Results:** the scenes and checks are in the §7 entry. Both bench digests equal the base's but for `meta`, `content` and the section added. Not measured: any effect on a lived world that has engines, and the paired dashboard.
+  - **Results:** the scenes, the checks and a mill lived beside the base's are in the §7 entry. Both bench digests equal the base's but for `meta`, `content` and the section added. Not measured: any effect on a lived world that has engines, and the paired dashboard.
   - **For whoever lands it:** saves 236 is still free on `claude/batch-1224d`, but content API 248 was taken there by B02's invention files, so this one's becomes 249 on landing.

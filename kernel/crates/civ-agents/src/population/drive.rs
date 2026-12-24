@@ -14,7 +14,7 @@ use civ_land::Land;
 use civ_land::power::{Installation, fuel_kg};
 use civ_land::wire::Line;
 
-use super::{Ctx, Population, gas, wires};
+use super::{Ctx, Population, gas, market, wires};
 use crate::ledger::Channel;
 use crate::make;
 use crate::params::{
@@ -291,7 +291,7 @@ impl Population {
 
     /// The work `holder`'s drives can give now toward `want_kwh` over `hours` (slice B17): each no
     /// more than it gives running those hours, nor than is left of its day, nor than its fuel
-    /// holds. What costs nothing goes first: falling water (as `water` says), then the sky, then
+    /// holds beyond what the hearth keeps of it. What costs nothing goes first: falling water (as `water` says), then the sky, then
     /// engines on their fuel, then motors on current.
     pub(crate) fn shaft(
         &self,
@@ -418,11 +418,7 @@ impl Population {
                             .filter(|b| b.0 == feeds && b.1 == f)
                             .map(|b| b.2)
                             .sum();
-                        let held = self
-                            .household(feeds)
-                            .and_then(|x| x.stores.get(f))
-                            .copied()
-                            .unwrap_or(0.0);
+                        let held = self.engine_fuel(ctx, feeds, f);
                         kwh = kwh.min((held - used).max(0.0) * mj * p.efficiency / 3.6);
                         burn = Some((feeds, f, fuel_kg(kwh, mj, p.efficiency)));
                     }
@@ -440,6 +436,20 @@ impl Population {
             }
         }
         t
+    }
+
+    /// Kilograms of fuel `f` household `feeds` has for its engines: what it holds beyond what its
+    /// hearth keeps of it, as a kiln or a forge takes it. A fuel no hearth of its burns (gas, refuse,
+    /// a coal nobody of it knows how to burn) is all the engines'.
+    fn engine_fuel(&self, ctx: &Ctx, feeds: PermanentId, f: usize) -> f64 {
+        let Some(x) = self.household(feeds) else {
+            return 0.0;
+        };
+        let held = x.stores.get(f).copied().unwrap_or(0.0);
+        let day_kg = super::fuel_per_day(ctx.params, x.members.len(), ctx.now.day_index());
+        let knows = |t: usize| self.household_knows(&x.members, t);
+        let keep = market::hearth_keep(ctx.params, &ctx.catalog.goods, f, day_kg, &knows);
+        (held - keep).max(0.0)
     }
 
     /// Whether a drive of the sky's or an engine of `holder`'s can turn a dynamo now.

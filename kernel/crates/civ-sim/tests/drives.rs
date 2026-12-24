@@ -388,6 +388,46 @@ fn no_drive_gives_more_work_than_its_fuel_s_heat_or_its_sky() {
 }
 
 #[test]
+fn an_engine_leaves_the_hearth_the_fuel_it_keeps() {
+    // An engine that burns coal, which a hearth burns too where someone knows how.
+    let mut sim = world();
+    let (owner, who, works) = a_hammer_works(&mut sim);
+    let coal = good(&sim, "coal");
+    engine_is(
+        &mut sim,
+        GoodPower {
+            source: PowerSource::Fuel,
+            rated_kw: 300.0,
+            efficiency: 0.12,
+            fuel: Some(coal),
+            share: 1.0,
+        },
+    );
+    // Nobody of the household burns coal at the hearth: it is all the engine's.
+    set(&mut sim, owner, &[("gas_engine", 1.0), ("coal", 5.0)]);
+    assert!(forge(&mut sim, who, works, 600) > 0.0);
+    assert!(held(&sim, owner, "coal") < 1e-9, "all of it is burned");
+    // Once one of them does, the engine leaves the days of it the hearth keeps, and no more.
+    teach(&mut sim, who, &["coal_burning"]);
+    let rules = sim.rules();
+    let members = sim.people().household(owner).expect("a home").members.len();
+    let day_kg =
+        civ_agents::population::fuel_per_day(&rules.people, members, sim.now().day_index());
+    let keep = rules.people.household.fuel_target_days * day_kg
+        / civ_agents::params::fuel_ratio(&rules.catalog.goods, coal);
+    assert!(keep > 1.0, "{keep}");
+    sim.people_mut_for_tests().drive_days.clear();
+    set(&mut sim, owner, &[("coal", keep + 2.0)]);
+    let made = forge(&mut sim, who, works, 600);
+    assert!(made > 0.0);
+    let left = held(&sim, owner, "coal");
+    assert!((left - keep).abs() < 1e-6, "{left} of {keep}");
+    // With only the hearth's left, nothing turns.
+    assert_eq!(forge(&mut sim, who, works, 600), 0.0);
+    assert!((held(&sim, owner, "coal") - left).abs() < 1e-9);
+}
+
+#[test]
 fn a_motor_on_a_line_turns_a_mill_by_what_its_station_gives_and_is_paid_for() {
     let mut sim = world();
     let homes = grown(&sim);

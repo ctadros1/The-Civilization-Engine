@@ -13538,7 +13538,7 @@ lived-world change.
   |---|---|---|---|
   | 20,002 in ten places, all by household, 10x, first day after loading | 4.6 at the median, 14.6 at most | 26.9, midnight | household days 23.5, raids weighed (`prospect`) 2.9 |
   | 10,054 in one town, by household, 10x, first day after loading | 2.3, 7.2 | 24.9, midnight | household days 22.9 |
-  | the same with one place Detailed, 1x, before the last two numbers were cut | 9.0, 21.0 | 15.3, midnight | household days 13.5, raids weighed (`prospect`) 1.5 |
+  | the 20,002 with one place Detailed, 1x, before the last two numbers were cut | 9.0, 21.0 | 15.3, midnight | household days 13.5, raids weighed (`prospect`) 1.5 |
   | 2,010 in ten places, one Detailed, 1x | 0.8, 2.7 | 0.6, midnight | household days |
   | 6,001 in 30 hamlets on 4,096 cells, 1x | 2.3, 6.8 | 3.7, midnight | household days |
   | 4,500 in 45 hamlets on 4,096 cells, 1x (2.6 GB, 1.8 of it travel fields) | 1.6, 5.9 | 4.3, midnight | household days |

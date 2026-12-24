@@ -199,7 +199,8 @@ fn bread_is_baked_by_the_batch_in_the_oven_and_by_the_loaf_at_the_hearth() {
 #[test]
 fn a_batch_whose_days_are_past_is_opened_though_another_way_costs_less() {
     // Loaves left a day at the hearth, their work and flour already spent: they are taken out,
-    // though the oven is the cheaper way to bake the flour still at hand.
+    // though the oven is the cheaper way to bake the flour still at hand. One of the household
+    // alone can bake, so the oven stands free whenever they choose.
     let mut sim = world();
     let (h, grown) = a_household(&sim);
     known_clay(&mut sim, grown[0]);
@@ -209,6 +210,15 @@ fn a_batch_whose_days_are_past_is_opened_though_another_way_costs_less() {
         .catalog
         .recipes[hearth]
         .elapsed_days = 1.0;
+    let baking = ["hearth_baking", "oven_baking"].map(|t| {
+        let id = format!("core:technique/{t}");
+        content().catalog.technique_index(&id).expect("baking") as u16
+    });
+    for (_, p) in sim.people_mut_for_tests().people.iter_mut() {
+        if p.household == h && p.id != grown[0] {
+            p.knows.retain(|k| !baking.contains(&k.technique));
+        }
+    }
     let ends_day = sim.now().day_index() - 1;
     for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
         if x.id == h {

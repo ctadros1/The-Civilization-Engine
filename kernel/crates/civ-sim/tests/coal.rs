@@ -126,17 +126,24 @@ fn coal_is_reckoned_against_firewood_and_asks_its_technique() {
 #[test]
 fn seams_take_ids_of_their_own() {
     // Over a few seeds, every coal body, and every body of iron ore since that has bodies too
-    // (B18), has a keyed id, and every other body one the world gave.
+    // (B18), has a keyed id, and every other body one the world gave, but copper ore's: its veins
+    // have the world's and its beds (B28, the seventh rule) their own.
     let mut seams = 0;
     for seed in 1..=6 {
         let sim = world(seed);
         let coal = good(&sim, "core:good/coal");
         let iron = good(&sim, "core:good/iron_ore");
+        let copper = good(&sim, "core:good/copper_ore");
         let next = sim.ids().peek_next();
         for d in &sim.land().deposits {
             if [coal, iron].contains(&usize::from(d.body.good)) {
                 seams += usize::from(usize::from(d.body.good) == coal);
                 assert!(d.id.get() >= civ_land::deposits::KEYED_ID_BASE, "{d:?}");
+            } else if usize::from(d.body.good) == copper {
+                assert!(
+                    d.id.get() < next || civ_land::deposits::keyed_by(d.id, 6),
+                    "{d:?}"
+                );
             } else {
                 assert!(d.id.get() < next, "{d:?}");
             }

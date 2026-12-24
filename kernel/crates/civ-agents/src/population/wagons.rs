@@ -683,8 +683,7 @@ impl Population {
                 def.rail_resistance,
                 def.pull_n,
             );
-            let rates =
-                super::digging::rates(ctx.land_params, &d.body, ctx.params.digging.h_per_m3);
+            let rates = super::digging::rates(ctx.land_params, d, ctx.params.digging.h_per_m3);
             let kg_h = super::digging::dig_kg_per_hour(&d.body, rates);
             let session_h = f64::from(act.max_minutes) / 60.0;
             let by_wagon = load.min(kg_h * session_h);
@@ -838,7 +837,7 @@ impl Population {
             });
         let side = ctx.params.digging.pit_side_m;
         let pit = super::digging::dig_place(ctx.land, ctx.map, &d, toward, side)?;
-        let rates = super::digging::rates(ctx.land_params, &d.body, ctx.params.digging.h_per_m3);
+        let rates = super::digging::rates(ctx.land_params, &d, ctx.params.digging.h_per_m3);
         let kg_h = super::digging::dig_kg_per_hour(&d.body, rates);
         let session_h = f64::from(act.max_minutes) / 60.0;
         let pace = ctx.params.nav.tobler_ms(0.0) * ctx.params.nav.offtrail_factor;
@@ -1336,8 +1335,7 @@ impl Population {
                 Self::freight_room(ctx, consignments, household, home, hearth, pit)
             && let Some(d) = ctx.land.deposits.iter().find(|d| d.id == deposit)
         {
-            let rates =
-                super::digging::rates(ctx.land_params, &d.body, ctx.params.digging.h_per_m3);
+            let rates = super::digging::rates(ctx.land_params, d, ctx.params.digging.h_per_m3);
             let kg_h = super::digging::dig_kg_per_hour(&d.body, rates);
             let own = Self::wagon_haul(ctx, household, home, hearth, pit)
                 .filter(|h| h.load_kg > carry)
@@ -1359,8 +1357,7 @@ impl Population {
                 Self::station_room(ctx, consignments, home, hearth, pit)
             && let Some(d) = ctx.land.deposits.iter().find(|d| d.id == deposit)
         {
-            let rates =
-                super::digging::rates(ctx.land_params, &d.body, ctx.params.digging.h_per_m3);
+            let rates = super::digging::rates(ctx.land_params, d, ctx.params.digging.h_per_m3);
             let kg_h = super::digging::dig_kg_per_hour(&d.body, rates);
             let own = Self::wagon_haul(ctx, household, home, hearth, pit)
                 .filter(|h| h.load_kg > carry)

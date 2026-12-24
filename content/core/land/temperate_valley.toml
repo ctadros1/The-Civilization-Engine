@@ -578,6 +578,34 @@ dig_h_per_m3 = 12.0              # broken out as stone is, with hammers and wedg
 working = "pit"
 keyed_ids = true
 
+[[deposit]]
+# Copper in beds (docs/briefs/breadth-first-slices.md, B28): sandstones and shales of an old basin
+# with copper minerals through a layer of them, beside the small rich bodies on the uplands above.
+# The research names the family, not its figures (03-05 §1.1: "sediment-hosted mineralization in
+# suitable basins"; its sources, the USGS sediment-hosted models: "a second major copper pathway"):
+# wider and poorer than a vein's body, and often covered. The core has no layer for a basin, so the
+# gentle low ground between the floodplain and the uplands stands for one: an authoring prior, as
+# are the number, the size and the cover.
+# Its grade costs in the digging: 0.2-1.0 % of the rock is copper (03-05 §2.2, a bulk body), the ore
+# carried home is picked and holds 8 % (`recipe/smelt_copper`), and three fifths of the copper is
+# picked out of the rock (an authoring prior; with the smelting's 60 % it leaves 36 % of what is in
+# the ground, within 03-05 §2.2's 0.3-0.8), so 1.5-7.5 % of what is dug is fit to smelt and the rest
+# goes to the heap. A bed therefore gives less ore for an hour than a vein does, and picked ore
+# smelts alike from either. NUDGE (2026-12-24): how many there are, and how large.
+good = "core:good/copper_ore"
+slope = [0.02, 0.15]             # terraces, footslopes and low hills
+hand_m = [3.0, 80.0]
+per_km2 = 0.05                   # few: many valleys still hold none (03-05 §1.1)
+radius_m = [40.0, 100.0]
+top_m = [0.0, 4.0]               # from showing to four metres under
+thickness_m = [0.5, 2.0]
+quality = [0.015, 0.075]         # what is picked out as ore; the rest goes to the heap
+exposed_share = 0.4              # green in a stream cut or a bank; the others wait for an earthwork
+density_kg_m3 = 2400.0           # rock and all, as sandstone lies
+dig_h_per_m3 = 20.0              # 12 to break it out, as stone, and 8 to crush and pick it over (prior)
+working = "pit"
+keyed_ids = true
+
 [banks]
 # Design prior, not historical failure frequency (research 11-12 §4.2).
 erosion_per_head_day = 0.02

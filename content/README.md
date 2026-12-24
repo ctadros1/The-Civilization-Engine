@@ -1647,7 +1647,12 @@ first of each is coal: `good/coal`, the coal rule of `land/temperate_valley`,
 the end of the profile, with `keyed_ids`, and never reorder them:** a rule's bodies are drawn and
 numbered by its place. A world counts the rules laid in it (saves 233), so one saved before such a
 rule gains its bodies once, on loading, where a new world of its seed has them; one without
-`keyed_ids` reaches new worlds only.
+`keyed_ids` reaches new worlds only. **A good may have more than one rule** (B28): copper ore's
+second lays wide, poor, often covered beds in gentle low ground, beside the small rich bodies of
+the uplands. Each body is dug by its own rule, and people look over the ground of all of them. A
+poorer ore is a lower `quality`, the share of what is dug that is fit for use: it costs more
+digging a kilogram, and what is carried home is as good as any. The observer's own bodies are laid
+by the first rule for the good.
 
 Content API 163 (M10a slice DS, second part) lets a deposit rule give `k_m_day` (0–100, default
 0), the hydraulic conductivity of the body and the ground it lies in: a pit dug below the water

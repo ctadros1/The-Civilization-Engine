@@ -13305,6 +13305,126 @@ and M6a gives rivers a daily flow.
     batched with another wave A slice; it is the integrator's. **Seen and left:** a good
     patch remembered out of reach, as after a move, still keeps a household from prospecting; worlds saved before copper ore had a rule gain no copper bodies, as that
     rule has no keyed ids; and `capture`, `m10_world` and `m11_world` do not report iron bodies.
+  - *Copper in the beds (2026-12-24; breadth-first slice B28; no save, wire or content API change)*
+    (§9, "Copper in the beds"; ADR-0010 §1 and ADR-0043 §3, amended). B18's report left copper as
+    what is short. **Content:** the land profile's last `[[deposit]]` lays a second kind of body of
+    copper ore, beds in gentle low ground (slope 0.02-0.15, 3 to 80 m above the channel), beside the
+    small rich bodies on the uplands, called veins below: 40-100 m in radius against 5-20, 0.5-2 m
+    thick under 0-4 m of cover, two in five showing. The research names the family and gives no
+    figures for it (03-05 §1.1 and its USGS sources); the core has no layer for a basin, so gentle
+    low ground stands for one. The dynamo's recipe, the vein rule and its density are untouched.
+    **Poor ore costs more by the rule there was:** a body's `quality` is the share of what is dug
+    that is fit for use, so a kilogram of rock from a poorer body gives less ore. A bed's is 1.5 to
+    7.5 % of 2,400 kg/m³ of rock, from the research's 0.2-1.0 % of copper in a bulk body (03-05
+    §2.2), 8 % in picked ore and three fifths picked out (a prior). A cubic metre takes 20 hours,
+    12 to break and 8 to pick over (a prior), against a vein's 15. A middling bed with nothing over
+    it gives 5.4 kg of ore an hour, a middling vein 12. What comes home is picked ore from either,
+    so it smelts alike, 20 kg a kilogram: the cost is in digging, more loads, and the heap.
+    **Kernel:** a good may have more than one rule. How a body is dug and what water it passes came
+    from its good's first rule; now from the rule that laid it (`civ_land::deposits::rule_of`), and
+    those who look for a good go over the ground of every rule for it, or nobody would have looked
+    for a bed. **Older worlds** gain the beds once, by B18's count of rules laid.
+    **The report** (`copper::`, four tests, printed with `--nocapture`), worlds of 2,048 cells: ore fit
+    for use in bodies within the hour's walk allowed for digging, and what lies loose within 90
+    minutes. "Hours" are of digging, then of walking there and back, for a dynamo's 2,400 kg at the
+    cheapest body that shows, with the trips. A trip brings a full load of 20 kg, or what the longest
+    session, three hours, digs where that is less, as at most beds. Smelting its 120 kg of copper
+    takes 720 hours and 4,800 kg of firewood from any body.
+
+    | Site | Veins in reach (showing) | Ore | Hours (trips) | Beds in reach (showing) | Ore | Hours (trips) | Loose |
+    |---|---|---|---|---|---|---|---|
+    | `river_valley` 1 | 1 (1) | 242 t | 438 + 292 (147) | 2 (0) | 9,139 t | - | 306 kg |
+    | `river_valley` 2 | 0 | - | - | 0 | - | - | 1,290 kg |
+    | `river_valley` 3 | 0 | - | - | 1 (1) | 543 t | 563 + 313 (188) | 629 kg |
+    | `river_valley` 4 | 0 | - | - | 2 (1) | 3,255 t | 1,346 + 611 (449) | 42 kg |
+    | `river_valley` 5 | 2 (2) | 253 t | 221 + 213 (120) | 0 | - | - | 908 kg |
+    | `river_valley` 6 | 0 | - | - | 1 (0) | 412 t | - | 365 kg |
+    | `ria_coast` 1 | 1 (1) | 242 t | 438 + 268 (147) | 1 (1) | 3,393 t | 764 + 417 (255) | 522 kg |
+    | `ria_coast` 2 | 0 | - | - | 3 (3) | 6,802 t | 444 + 151 (149) | 128 kg |
+    | `ria_coast` 3 | 0 | - | - | 0 | - | - | 1,103 kg |
+    | `ria_coast` 4 | 0 | - | - | 1 (0) | 2,523 t | - | 847 kg |
+    | `ria_coast` 5 | 1 (1) | 161 t | 350 + 82 (120) | 2 (1) | 1,869 t | 2,593 + 909 (865) | 310 kg |
+    | `ria_coast` 6 | 0 | - | - | 3 (3) | 7,161 t | 474 + 191 (158) | 85 kg |
+
+    With a dynamo's ore in bodies that show, by the veins alone and now: default sites 4 and 8 of 12;
+    worlds of three settlements with at least one such place 4 and 6 of 6, their settlements 6 and
+    11 of 18; worlds of ten 6 and 6 of 6, their settlements 33 and 42 of 60. **So worlds of ten were
+    not short of copper in the ground before this; small worlds and single places were.** The loose
+    ore of a site never makes a dynamo. A map holds 5 to 8 beds beside 17 to 33 veins. Four sites of
+    twelve still have none that shows, two of them a buried bed. **What poor ore costs:** a dynamo's
+    is 430 to 730 hours of digging and walking at the veins and 600 to 3,500 at the beds, and at
+    the poorest bed a trip brings 2.8 kg. **How far to trust the count:** what bodies a seed draws,
+    and which show, is the same under both presets; only where the ground lets them lie differs. So
+    the twelve sites are six draws of bodies, and the worlds of several settlements three.
+    **Read again on fresh seeds, 7 to 12, by a run not kept as a test:** twelve sites 2 by the veins
+    and 4 with the beds (the coast's six gain nothing); six worlds of three settlements 3 and 5,
+    their settlements 3 and 5 of 18. Seeds 1 to 6 were the luckier. Over all twelve seeds: sites 6
+    and 12 of 24, worlds of three 7 and 11 of 12, their settlements 9 and 16 of 36. So most worlds
+    of several settlements do hold a dynamo's copper where someone can find it, and most of their
+    places do not. Nothing was tuned on it.
+    **Would it really happen today?** *Finding and digging, for a small want near home: yes, in a
+    scene.* A household short of the 10 kg of copper of a telegraph instrument looked over ground
+    too gentle for veins, found a bed showing 15 to 35 minutes out, and in 90 days dug 9.0 t of rock,
+    picked 403 kg of ore and made 14.1 kg of copper. (The bed was laid by the test, middling and
+    with no cover, on ground it would look over; loose ore and other bodies were taken away.) *For a
+    dynamo: not shown, and these stand in the way* (paths under `kernel/crates/civ-agents/src/`; none
+    is built here):
+    - *The flat pull.* A trip for ore is worth its load and no more, whatever it is for: a full load
+      is two thirds of the tool weight for a hoe or for 2,400 kg (`decide.rs:1481-1488, 1565-1572`).
+      A dynamo's copper is 600 to 3,500 hours of digging and walking at the beds above and 720 of
+      smelting, and nothing sums what it would bring. B08.
+    - *Cover.* A pit 3 m square through 2 m of cover is 144 hours of digging before the first ore
+      (`population/digging.rs`, `dig_at`), and the pull of those sessions is the same average.
+    - *Buried beds are found by chance.* Walking finds only what shows (`population/deposits.rs:440`);
+      a buried body waits for a house plot cut down to it (`population/digging.rs:533`). Three beds in
+      five are buried and nobody sinks a trial pit.
+    - *Water nobody crosses.* A body no walk reaches is passed over and only wanted across
+      (`population.rs:6318-6334, 6407`); one over an hour's walk is not dug at all (`:6347`).
+    - *Knowledge of ground.* A find is its own settlement's (`population/deposits.rs:391-460`); no word
+      of it passes to another, and nobody looks while any body in reach is known, however poor, or
+      while a patch of loose ore still gives a tenth of a load (`population.rs:6387-6402`).
+    - *Nobody looks before they can smelt*, as the search is for what a wanted tool is made of
+      (`population.rs:6401-6402`), and finding smelting asks ore at home
+      (`content/core/technique/copper_smelting.toml`). B06 and B27.
+    - *Trade.* Wants are recorded, and things made for sale, only for tools
+      (`population/market.rs:1160, 3641`), so a place with copper is not asked for it by one without.
+      B08 and B12. Until then a world that holds copper somewhere has it only there.
+    **The observer** says of each deposit how much of what is left is fit for use ("46,181 t left,
+    4.5 % of it fit for use"), in its words and the removal tool's preview: a bed is weighed rock and
+    all, and read as an enormous store. The share was on the wire already.
+    **Tests:** `copper::` (seven: the report's four; mass and grade of a bed against a vein; a bed and
+    a vein dug through the kernel, each at its own rule's rate, 5.4 and 12 kg an hour; the
+    settlement above); in `deposits::` a world saved by B18's build, having counted six rules, and
+    ones published as 232, 219 and 174 without the later bodies, gain them once, each where a new
+    world has it, and nothing on the next load; in `civ-land`, a body follows the rule that laid it;
+    the core's rule order. **Changed openly:** `coal::seams_take_ids_of_their_own` held that copper
+    bodies have the world's ids, and now allows the beds theirs; B18's older-world scene is renamed
+    for any rule and holds three rules where it held two. **New worlds differ, and how:**
+    `bench_village --digest` against B18's head: with the kernel change alone both runs equal it in
+    every section but `meta` (65 and 113 sections); with the beds, in every section but `meta`,
+    `content` and `deposits`, so nobody lived differently in those 90 and 40 days. Over longer lives
+    they will: a bed that shows keeps fields off up to 3 ha of gentle ground.
+    **Reviewed and mended (2026-12-24):** the report had counted every trip as a full load, and no
+    test had failed when beds were dug at the veins' rate; the hours above and the digging test are
+    of the mending, with the observer's words, and the tests over three and ten settlements now also
+    hold that the beds serve more than the veins do. With both kernel changes put back to a good's
+    first rule, the digging scene fails (7.2 kg an hour at a bed) and so does the scene that looks
+    for one (no gentle ground is looked over).
+    **Checks** (`simcheck` where built for tests): fmt; clippy `-D warnings` (workspace, all targets);
+    the lib tests of `civ-land` (162), `civ-agents` (373), `civ-content` (14) and `civ-schema` (3) and
+    `civ-content`'s content tests (89); the scenes copper 7, deposits 7, coal 14, iron 6, telegraph
+    21, metal 30, old_saves 2, roundtrip 115, start 5, culture 6, discovery 9, determinism 1 and
+    homes 21. The report was read over six worlds of ten; its standing test then keeps two of them,
+    for time, and passed again. It is still the slice's costliest: 20 worlds of 2,048 cells to make,
+    with six together some 15 processor minutes on a busy machine before the cut. **Left to the
+    homelab chain:** every other scene module, `civ-host`'s, `civ-ffi`'s and `civ-sim`'s own lib
+    tests, the smoke worlds and the browser tests but one. After the mending: fmt, clippy, the copper
+    scenes, the web's build and unit tests (313) and its `remove-deposit` browser test were run
+    again; no kernel code changed, so the rest was not.
+    **Not done:** the default-start dashboard pair, the integrator's. **Seen and left:** bodies are
+    laid singly, not in districts; a bed's pit stays dry, though sandstone passes water; a showing
+    bed bars fields over the whole of it, not only where it shows; the observer lays only the
+    uplands' kind of copper.
 - **M12, Optional LLM `Deliberator`, multi-viewer, close-up fidelity**
   (MetaHuman-grade notables).
   - *Design (2026-10-30, §9 "M12 design"):* brief `docs/briefs/m12-deliberator-viewers.md` (reads
@@ -19908,3 +20028,9 @@ One line each. Don't re-litigate without a reason written next to the entry.
   6. **Where an older world's people had looked is forgotten when it gains bodies.** *Reason:* ground looked over is never prospected again, so ore that came to lie there after would be found only by chance.
   7. **NUDGE: a remembered patch of a stock that only falls stops the search for a body only while a session there would bring a tenth of a load, 2 kg** (`WORTH_GOING_BACK`; ADR-0043 §3, amended). *Reason:* that memory never fades, so a settlement that had ever cut bog ore would never have looked for the bodies it gains, and decision 6 would have done nothing for iron. The share is a design prior: a session on a whole block of the poorest ground that holds such ore brings somewhat more. One pass; not tuned. It holds for copper ore too.
   8. **The gain is told in the world's record as a thing of the loading, not of the world's life** (`ChronicleKind::DepositsGained`, code 79). *Reason:* nobody in the world did it, and a reader of the record should know why the ground changed.
+- **Copper in the beds (2026-12-24; breadth-first slice B28; §7 M11, the entry of the same day; ADR-0010 §1 and ADR-0043 §3, amended):** Decided by Claude under standing owner authority (2026-12-23). Built on `claude/copper-in-the-beds` from `89246f87`. **Decisions, each with its reason:**
+  1. **A second kind of copper body, not more of the first.** *Reason:* the research calls copper patchy, with many valleys holding none, and names a second family, hosted in sediments, that the world lacked (03-05 §1.1).
+  2. **Its grade costs in the digging, by the `quality` there was; no second good, recipe or grade of ore.** *Reason:* people pick ore over before they carry it (07-05: "sort/crush"), so what comes home is alike and what differs is the rock moved for it. A lean ore smelted as it comes would need its own good and recipe, and is left to deepen.
+  3. **Each body follows the rule that laid it, and people look over the ground of every rule for a good.** *Reason:* by the first rule alone a bed would have been dug at a vein's rate, and nobody would have looked where beds lie.
+  4. **NUDGE: the number and size of the beds:** 0.05 a square kilometre of ground 3 to 80 m above the channel and sloping 0.02 to 0.15; radius 40-100 m, 0.5-2 m thick under 0-4 m of cover, 0.4 of the covered showing; 2,400 kg/m³, 0.015-0.075 of it picked out as ore; 20 hours a cubic metre. *Reason:* only the grade has a figure in the research (0.2-1.0 % of copper in a bulk body, itself a low-confidence prior); the rest are authoring priors. **One pass of tuning, on the count alone:** at 0.08, 9 of 12 default sites had a dynamo's copper showing, too many for ore that many valleys lack; at 0.05, 8 of 12, and still all six worlds of three settlements. The twelve share six seeds' bodies, so this rests on six draws, and seeds 7 to 12, read after, are poorer: 4 of 12 sites, 5 of 6 worlds of three. Left as it is: the aim is worlds of several settlements, and it holds. Not tuned against any lived world.
+  5. **Worlds of ten settlements already held copper enough by the veins (33 of 60 places, all six worlds).** *Reason to record it:* what stops the electric age there is not the ground but the flat pull, finds that stay at home and the want of trade in materials (§7). B08 and B12 matter more than a further ore.

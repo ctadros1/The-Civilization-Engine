@@ -45,22 +45,30 @@ function kilograms(kg: number): string {
   return `${Math.round(kg).toLocaleString("en")} kg`;
 }
 
+/** How much of what is left in a deposit is its good, in words: ", 4.5 % of it fit for use". What
+ * is left is weighed as it lies, and a poor bed is mostly rock (B28). Empty when none is left. */
+export function fitWords(d: Pick<DepositInfo, "leftKg" | "quality">): string {
+  if (!(d.leftKg > 0)) return "";
+  const percent = d.quality * 100;
+  return `, ${percent < 10 ? percent.toFixed(1) : Math.round(percent)} % of it fit for use`;
+}
+
 /** What the observer removed from a deposit, in words (wire 1.117): "4,200 kg removed by the
  * observer"; empty when nothing was removed. */
 export function removedWords(d: Pick<DepositInfo, "removedKg">): string {
   return d.removedKg > 0 ? `${kilograms(d.removedKg)} removed by the observer` : "";
 }
 
-/** The readout's words for a deposit: "clay, 16 m across, showing at the surface; 975 t left;
- * found by Ash of Alderford in year 1", and since wire 1.117 "; 4,200 kg removed by the observer"
- * after what is left when the observer took it out of the ground. */
+/** The readout's words for a deposit: "clay, 16 m across, showing at the surface; 975 t left,
+ * 60 % of it fit for use; found by Ash of Alderford in year 1", and since wire 1.117 "; 4,200 kg
+ * removed by the observer" after what is left when the observer took it out of the ground. */
 export function depositWords(d: DepositInfo, goods: GoodInfo[]): string {
   const what = (goods[d.good]?.name ?? "a deposit").toLowerCase();
   const across = `${Math.round(d.radiusM * 2)} m across`;
   const where = d.exposed ? "showing at the surface" : `under ${d.coverM.toFixed(1)} m of ground`;
   const known = d.finds.length > 0 ? d.finds.join("; ") : "not yet found";
   const removed = removedWords(d);
-  return `${what}, ${across}, ${where}; ${mass(d.leftKg)} left${removed ? `; ${removed}` : ""}; ${known}`;
+  return `${what}, ${across}, ${where}; ${mass(d.leftKg)} left${fitWords(d)}${removed ? `; ${removed}` : ""}; ${known}`;
 }
 
 /** Names joined in words: "Ash", "Ash and Bo", "Ash, Bo and Cy". */
@@ -71,10 +79,11 @@ function joined(names: string[]): string {
 
 /**
  * The removal tool's preview (wire 1.117, ADR-0010 §1 amended 2026-12-03), saying only what is
- * certain: the good, the kilograms left, the settlements that know it, and a pit open on it. "Clay,
- * showing at the surface: 4,200 kg left, known to Heronbank, with a pit open on it. All that is
- * left will be taken out of the ground; the body stays, with nothing left in it to dig." `names`
- * gives a settlement's name by id ("" when not known); `pit` whether a pit is dug on it.
+ * certain: the good, the kilograms left and how much of them is fit for use, the settlements that
+ * know it, and a pit open on it. "Clay, showing at the surface: 4,200 kg left, 60 % of it fit for
+ * use, known to Heronbank, with a pit open on it. All that is left will be taken out of the
+ * ground; the body stays, with nothing left in it to dig." `names` gives a settlement's name by id
+ * ("" when not known); `pit` whether a pit is dug on it.
  */
 export function removalPreview(
   d: DepositInfo,
@@ -93,7 +102,7 @@ export function removalPreview(
         : `, known to ${d.knownBy.length === 1 ? "one settlement" : `${d.knownBy.length} settlements`}`;
   const pitWords = pit ? ", with a pit open on it" : "";
   return (
-    `${what}, ${where}: ${kilograms(d.leftKg)} left${knownWords}${pitWords}. ` +
+    `${what}, ${where}: ${kilograms(d.leftKg)} left${fitWords(d)}${knownWords}${pitWords}. ` +
     "All that is left will be taken out of the ground; the body stays, with nothing left in it to dig."
   );
 }

@@ -6,7 +6,7 @@
 //! into a buried body finds it. Beside a building, a daub pit gives the earth its walls are daubed
 //! with, as they go up and as they are mended; all of that earth goes into the walls.
 
-use civ_land::deposits::{Body, Deposit};
+use civ_land::deposits::{Body, Deposit, rule_of};
 use civ_land::earth::{self, EarthKind, Earthwork};
 use civ_land::{LandParams, RectCm};
 
@@ -38,15 +38,11 @@ fn layers(b: &Body) -> (f64, f64) {
     )
 }
 
-/// Hours a capable adult takes to dig a cubic metre of body `b`'s cover and of the body itself:
-/// the cover as earth, at `earth_h`, and the body at the land profile's rate for its good, or as
-/// earth when the profile gives none.
-pub(crate) fn rates(land: &LandParams, b: &Body, earth_h: f64) -> (f64, f64) {
-    let body = land
-        .deposits
-        .iter()
-        .find(|r| r.good == usize::from(b.good))
-        .map_or(0.0, |r| r.dig_h_per_m3);
+/// Hours a capable adult takes to dig a cubic metre of deposit `d`'s cover and of its body: the
+/// cover as earth, at `earth_h`, and the body at the rate of the land profile's rule for it
+/// ([`rule_of`]), or as earth when that gives none.
+pub(crate) fn rates(land: &LandParams, d: &Deposit, earth_h: f64) -> (f64, f64) {
+    let body = rule_of(&land.deposits, d).map_or(0.0, |r| r.dig_h_per_m3);
     (earth_h, if body > 0.0 { body } else { earth_h })
 }
 
@@ -81,10 +77,7 @@ pub(super) fn dry_share(
     hours: f64,
 ) -> f64 {
     let (land, map, params) = ctx_land;
-    let wet = params
-        .deposits
-        .iter()
-        .any(|r| r.good == usize::from(d.body.good) && r.k_m_day > 0.0);
+    let wet = rule_of(&params.deposits, d).is_some_and(|r| r.k_m_day > 0.0);
     if !wet {
         return 1.0;
     }
@@ -270,7 +263,7 @@ pub(super) fn dig_at(
     let d = ctx.land.deposits[di];
     let (cover, thick) = layers(&d.body);
     let (density, quality) = (density(&d.body), f64::from(d.body.quality));
-    let (cover_h, body_h) = rates(ctx.land_params, &d.body, rules.h_per_m3);
+    let (cover_h, body_h) = rates(ctx.land_params, &d, rules.h_per_m3);
     if d.left_kg() <= 0.0 || density <= 0.0 || cover_h <= 0.0 || body_h <= 0.0 || effort_h <= 0.0 {
         return 0.0;
     }

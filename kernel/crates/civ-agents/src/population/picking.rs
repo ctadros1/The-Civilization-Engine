@@ -156,8 +156,7 @@ impl Population {
                     && self.knows_deposit(settlement, d.id)
             })
             .filter_map(|d| {
-                let rates =
-                    super::digging::rates(ctx.land_params, &d.body, ctx.params.digging.h_per_m3);
+                let rates = super::digging::rates(ctx.land_params, d, ctx.params.digging.h_per_m3);
                 let kg_h = super::digging::dig_kg_per_hour(&d.body, rates);
                 if kg_h <= 0.0 {
                     return None;

@@ -1008,8 +1008,8 @@ impl Land {
 
     /// The water standing in pit `work` at `now`, and how it stands (M10a slice DS; ADR-0033
     /// §7): from what was last worked out, toward the water table's head under it, at the rate
-    /// its body lets water in ([`pits::inflow_rate`], the land profile's `k_m_day` for the good
-    /// of the deposit it is dug for, over `influence_m`). `None` for an earthwork that is not a
+    /// its body lets water in ([`pits::inflow_rate`], the `k_m_day` of the land profile's
+    /// rule for the deposit it is dug for, over `influence_m`). `None` for an earthwork that is not a
     /// pit, or a pit in a body that passes no water.
     pub fn pit_water_now(
         &self,
@@ -1023,16 +1023,8 @@ impl Land {
             .earthworks
             .iter()
             .find(|w| w.id == work && w.kind == earth::EarthKind::Pit)?;
-        let good = self
-            .deposits
-            .iter()
-            .find(|d| Some(d.id) == w.deposit)
-            .map(|d| usize::from(d.body.good))?;
-        let k = params
-            .deposits
-            .iter()
-            .find(|r| r.good == good)
-            .map_or(0.0, |r| r.k_m_day);
+        let d = self.deposits.iter().find(|d| Some(d.id) == w.deposit)?;
+        let k = deposits::rule_of(&params.deposits, d).map_or(0.0, |r| r.k_m_day);
         if k <= 0.0 {
             return None;
         }

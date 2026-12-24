@@ -1,6 +1,6 @@
 # Live scale: the slices and the rules, in full
 
-Status: **design; built so far: L03's first part, a loaded world that goes on alike** (2026-12-23). The specs an agent builds from, for
+Status: **design; built so far: L03's first part, a loaded world that goes on alike** (2026-12-23), **and L04, who owns what** (2026-12-24). The specs an agent builds from, for
 [live-scale.md](live-scale.md), which gives the measurements, the reasons and the order beside the
 breadth-first waves. Save and wire numbers are taken at landing.
 
@@ -75,6 +75,7 @@ First, built: saves write people and households in id order, but a running world
 - **When:** now. **Size:** M. **Waits for:** nothing.
 - **Saves and wire:** None
 - **Exact or not:** Exact
+- **Built (2026-12-24):** twelve tables, 430 fields (plan §9, "Who owns what"). A field added to one of the twelve types does not build until it is classed; `cargo test -p civ-sim --lib ward:: -- --nocapture` prints the ledger and the types it does not look into, 201 of them. **For L13's census:** the notes marked "mixed" name the books found so far to hold more than one owner's entries, which have to be parted first; nothing checks that there are no more. One of them stands against ids from leased blocks: `Ideologies.seen` is the highest person id given a start, so a child born with a lower one would never take up a parent's ideology.
 - **Files:** `kernel/crates/civ-agents/src/population/ward.rs`, `kernel/crates/civ-land/src/ward.rs`, `kernel/crates/civ-sim/src/ward.rs`, `kernel/crates/civ-agents/src/population.rs (module line)`, `kernel/crates/civ-land/src/lib.rs (module line)`, `kernel/crates/civ-sim/src/lib.rs (module line)`
 
 Functions that destructure with no `..` and class every field: owned by a place, household or person; read by all; a message between places; a count; or derived. They cover Population and Land, and the types that hold most state and will grow most: Sim, Person, Household, Settlement, Building, Field, Firm, Polity, Law and Market. A new field in any of these does not compile until it is classed. A test prints the ledger and lists the nested types not covered. Code goes in new files, with one line in each module.
@@ -222,7 +223,7 @@ Decided by Claude under standing owner authority (2026-12-23):
 - The household day keeps its midnight date. Living its parts at their own hours is truer but changes the model, so it waits.
 - Towns' own midnight reviews are made stoppable in L05b and spread in L06, not left until after the arc.
 - Saves keep each row's place and the free places, so a loaded world goes on alike. Walking everyone in id order everywhere is simpler but would change every world.
-- Decision receipts are kept only for people lived in detail or followed, brought forward from L14 to L07. They are two thirds of a save, and no rule reads them.
+- Decision receipts are kept only for people lived in detail or followed, brought forward from L14 to L07. They are two thirds of a save, and no rule reads them. *Corrected 2026-12-24 (L04):* one does since `9a35cb83`: someone stranded across the water reads whom they asked in the last day (`giver_across`). L07 makes that a field first.
 - Lend whole settlements to workers rather than weigh many people at once. It leaves the decision code alone, which every breadth wave edits. Its cost is unknown, so L13 has a go or no-go and a fallback.
 - Travel fields are trimmed, not dropped and rebuilt daily: rebuilding would cost more than the hamlets' own days (inferred).
 - Hamlets before towns, and no larger founding bands. Peopled starts are labelled scenarios held to what their ground feeds.

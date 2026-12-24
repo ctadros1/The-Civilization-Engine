@@ -13472,6 +13472,45 @@ lived-world change.
   `carts` 3; `observation`, `old_saves`, `firms` and `start`; end to end `founding`, `observer` and
   `viewers`. **Left to the homelab chain:** those, and every other scene module and end-to-end spec.
 
+**Live scale, slice L04, who owns what (2026-12-24;
+[live-scale-slices.md](docs/briefs/live-scale-slices.md)).** No life, save, wire or content change
+(§9, "Who owns what").
+
+- **The ledger:** every field of twelve types has a class: a place's, a household's, a person's, read
+  by all, a message between places, a count, or derived. The types are `Sim`, `Land`, `Population`,
+  `Person`, `Household`, `Settlement`, `Building`, `Field`, `Firm`, `Polity`, `Law` and `Market`; 430
+  fields. It is in three new files, `civ-land/src/ward.rs`, `civ-agents/src/population/ward.rs` and
+  `civ-sim/src/ward.rs`, with one line in each crate's module.
+- **A new field in one of the twelve does not build until it is classed.** The error names the field
+  and shows the line that says what to do; the compiler's own offers (`..`, `name`, `name: _`) are
+  refused with the classes and where to read of them. `AGENTS.md` ("Rules for changes") says the
+  same. Shown once and taken out again: a field `dummy` in `Firm` and one in `Population` each broke
+  the build, `..` did not mend it, and a class did.
+- **What it does not cover:** `cargo test -p civ-sim --lib ward:: -- --nocapture` prints the ledger
+  and the 201 types that these fields hold and that have no table (`Order`, `Word`, `Sickness` and
+  `Fires` among them). A field added inside one of those builds without a class, and what they hold
+  in turn is not listed.
+- **Not done:** seventeen fields are marked "mixed", books holding more than one kind of owner's
+  entries; the ledger names those found so far and parts none (L13's). The classes were read from the
+  types, their comments and, where a review asked, the code that reads and writes them; no run checks
+  that a place's day writes only what is its own (L13's census).
+- **Put right after review (2026-12-24):** a count is now a number *no decision reads*, since places
+  lived apart would each begin one afresh. Tallies that rules do read went to their owners:
+  `contacts` (telegrams and wires), a law's `compliance` (gleaners), and the `flows` of a household
+  (its mill), a workshop and a polity. `influences` is people's, who mark it as they weigh it, not
+  read by all. What a polity keeps by household (`bank_given` and five like it) and a law's `stances`
+  are the place's record, which stays when one leaves. `work_given` and `boat_wishes` are derived,
+  as they last one step. Four books were newly marked mixed: `ideologies`, `influences`, `runs` and
+  `fires`. **For L13:** `Ideologies.seen` takes ids only to grow, which leased blocks would break.
+- **Checks** (`simcheck` for tests): fmt; clippy `-D warnings` (workspace, all targets); lib tests of
+  civ-land (161), civ-agents (373) and civ-sim (41), three new. **Lived worlds unchanged:**
+  `bench_village --digest` against `c634699e`: village500 (90 days) 65 of 66 sections equal and ten60
+  (40 days) 113 of 114, each differing only in `meta`, which holds the time a world was made. All
+  run on the final code, after the review's corrections.
+  **Left to the homelab chain:** every scene module, civ-host's tests and the browser's (web and
+  saves untouched). **For whoever merges this with a slice that adds a field:** the build stops until
+  the field has its line.
+
 ---
 
 ## 8. Risks and open questions
@@ -19696,3 +19735,5 @@ One line each. Don't re-litigate without a reason written next to the entry.
   - **Worlds never saved are unchanged:** `bench_village --people 500 --days 90 --digest` (65 sections) and `--seed 1 --people 60 --groups 10 --size 2048 --known --max --days 40 --digest` (113) equal `b6eee586`'s in every section but `meta`, which names the world's run and differs between any two; `rows` is the one section added.
   - **Since when:** saves have listed people and households by id since M1 slice A (2026-10-03, `23001400`) and rows have been reused since births, deaths and households came (M1 slice E, the same day, `38474432`), so any save since then of a world where a household had ended could go its own way, soonest where settlements are household-resolved (M9a, 2026-10-20). Read from the history; no old build was run. Saves of 232 and earlier hold no rows and load as they did, in id order; saved again by this build, they go on exactly from there.
   - **Not yet:** the rest of L03 (chunks, size checks before publishing, pruning after failures). The homelab chain runs the whole suite before promotion.
+- **Who owns what: a ledger of every field (2026-12-24; live-scale slice L04, [live-scale.md](docs/briefs/live-scale.md), [live-scale-slices.md](docs/briefs/live-scale-slices.md); §7 "slice L04, who owns what"):** Decided by Claude under standing owner authority (2026-12-23). (1) *One list makes both the table and the compiler's check.* *Reason:* a check beside a separate table would drift from it. (2) *The check is a pattern naming every field, with no `..`, kept in the builder's own lines.* *Reason:* the error then names the field and shows the line that says what to do; written inside the macro it named no field. (3) *`..`, `name` and `name: _` are refused in words.* *Reason:* they are what the compiler offers first. (4) *One class a field, and a note where a book is mixed.* *Reason:* the seven classes stay few, and the books to be parted are named for L13. (5) *The ground belongs to a place, shared or not.* *Reason:* no class of its own was asked for; the notes say where several places use one wood, river or path. (6) *The types not covered are read from the compiler's names of the fields' types and only printed, never held to a number.* *Reason:* a fixed list would fail every slice that adds a type. (7) *Shared words live in `civ-land`, the lowest crate that needs them.* *Reason:* no new crate, and nothing in `civ-core` changes.
+  - **Found on the way:** the live-scale design says that no rule reads a decision receipt, and L07 is to drop most of them on that ground. One does, since `9a35cb83` (2026-12-23): someone stranded across the water does not ask again whom their receipts say they asked in the last day (`giver_across`). Noted at L07 in both briefs; no code changed here.

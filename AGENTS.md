@@ -140,6 +140,11 @@ runs/demos; budgets above six hours exclude node4. Benchmarks stay pinned to nod
   block has a `SAFETY:` comment. `clippy -D warnings` must pass. Avoid `unwrap` outside tests.
   Doc comments are short, factual and in plain English. Never set `panic = "abort"`: the C
   interface catches panics.
+- **A new field has an owner.** A field added to `Sim`, `Land`, `Population`, `Person`,
+  `Household`, `Settlement`, `Building`, `Field`, `Firm`, `Polity`, `Law` or `Market` does not build
+  (`E0027`) until it is classed: add `name: own!(Household),` (or another class, with a note if it is
+  not plain) to its type's table in the `ward.rs` the error names, never `..` or `name: _`. The
+  classes are explained at the top of `kernel/crates/civ-land/src/ward.rs`.
 - **C interface** (`civ-ffi`, ADR-0005): one export, `tce_get_api`, and a versioned table.
   Within ABI 1, only append functions to the table and fields to structures. After changing
   `src/exports.rs`, regenerate the header with `TCE_BLESS=1 cargo test -p civ-ffi --test header`

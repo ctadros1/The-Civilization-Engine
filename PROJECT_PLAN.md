@@ -13277,6 +13277,11 @@ and M6a gives rivers a daily flow.
     deposits 7, progress 5, iron 6, metal 30, made_of 15, lamps 7, letting 6, discovery 9, boats 11
     and ditches 3. Both bench digests equal the base's in every section but `meta` and `content`,
     and `drives` is the one added: no life in those worlds changed, as nobody there has a drive.
+    **Run again on the code as mended:** fmt; clippy; `gen-schema.sh --check`; the lib tests of
+    civ-agents, civ-sim and civ-schema; scenes drives 13, mills 5, tall 7, destructor 6, wires 8,
+    works 8, firms 8, letting 6, coal 14, start 5, roundtrip, old_saves and going_on_alike (134 with
+    wires, 3 more ignored as before); and both bench digests, equal as before. The other modules named
+    here were run before the review's changes.
     **What the older scenes caught, all mended in the slice:** a wheel's day counted in
     kilowatt-hours gave nothing more once the river fell, so it is counted in hours; an engine was
     said to be in use after its gas had run out; and an engine's gas was read as leaked before the

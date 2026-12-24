@@ -4956,7 +4956,7 @@ fn every_technique_is_a_founders_craft_or_can_be_found_from_them() {
         .map(|&(t, _)| t)
         .collect();
     let exempt: Vec<&str> = ONLY_THE_OBSERVER_BRINGS.iter().map(|e| e.0).collect();
-    let cut: Vec<String> = beyond_finding(&c.catalog, &founders)
+    let cut: Vec<String> = beyond_finding(&c.catalog, &c.land.params, &founders)
         .into_iter()
         .filter(|id| !exempt.contains(&id.as_str()))
         .collect();
@@ -4973,14 +4973,14 @@ fn every_technique_is_a_founders_craft_or_can_be_found_from_them() {
         .tried_in
         .clear();
     assert_eq!(
-        beyond_finding(&broken, &founders),
+        beyond_finding(&broken, &c.land.params, &founders),
         ["core:technique/telegraphy"]
     );
     let mut broken = c.catalog.clone();
     broken.techniques[at("core:technique/atmospheric_engine")]
         .tried_in
         .clear();
-    let closed = beyond_finding(&broken, &founders);
+    let closed = beyond_finding(&broken, &c.land.params, &founders);
     for id in [
         "atmospheric_engine",
         "gas_engine",
@@ -5453,6 +5453,16 @@ fn faults_in_an_invention_are_refused_by_file_table_and_code() {
             "needs `core:good/slag` at home, which nobody would want",
         ),
         (
+            // Lime is burnt for mortar and concrete, which no household asks for by itself.
+            edit(
+                "requires = [[\"core:technique/pottery\"]]\ntried_in = [\"core:activity/make_pots\"]",
+                "requires = [[\"core:technique/lime_burning\"]]\ntried_in = [\"core:activity/burn_lime\"]",
+            ),
+            "E3009",
+            "[technique]",
+            "only work nobody would do before knowing it",
+        ),
+        (
             edit(
                 "purpose = \"tool\"\nhalf_life_days = 0.0\n\n[good.tool]\nlife_h = 1000.0\nper_worker = 0.0\nfixed = false\n\n[[good.effect]]\nverb = \"serve\"\ntarget = \"later:want/luck\"\namount = 1.0\n",
                 "purpose = \"material\"\nhalf_life_days = 0.0\n",
@@ -5560,6 +5570,142 @@ fn the_core_names_nothing_of_another_pack() {
         .map(|d| (d.code, d.file.as_str()))
         .collect();
     assert_eq!(found, [("E2007", "core/technique/knapping.toml")]);
+}
+
+/// Two inventions, each waiting on the other through digging that only those who know the first can
+/// do: tin ore is dug by those who can find it, who needed a tin axe at home, which is made of it.
+#[test]
+fn an_ore_that_only_its_own_invention_digs_opens_nothing_that_waits_on_it() {
+    let ore = real("good/copper_ore.toml").replace("copper_ore", "tin_ore");
+    let land = format!(
+        "{}\n{}",
+        real("land/temperate_valley.toml"),
+        r#"
+[[deposit]]
+good = "core:good/tin_ore"
+slope = [0.0, 10.0]
+hand_m = [0.0, 1000.0]
+per_km2 = 0.1
+radius_m = [10.0, 30.0]
+top_m = [0.0, 2.0]
+thickness_m = [1.0, 2.0]
+quality = [0.5, 1.0]
+exposed_share = 0.5
+density_kg_m3 = 2000.0
+"#
+    );
+    let core = [
+        ("good/tin_ore.toml", ore.as_str()),
+        ("land/temperate_valley.toml", land.as_str()),
+    ];
+    let finding = r#"kind = "invention"
+id = "later:invention/tin_finding"
+
+[technique]
+id = "later:technique/tin_finding"
+name = "Finding tin"
+can = "tell tin stone and dig it"
+domain = "later:skill/textiles"
+requires = []
+tried_in = ["core:activity/dig_clay"]
+needs = ["later:good/tin_axe"]
+e50_h = 1000.0
+learn_h = 10.0
+upbringing = true
+
+[[dig]]
+id = "later:activity/dig_tin"
+name = "Dig tin stone"
+doing = "digging tin stone"
+digs = "core:good/tin_ore"
+"#;
+    let smelting = r#"kind = "invention"
+id = "later:invention/tin_smelting"
+
+[technique]
+id = "later:technique/tin_smelting"
+name = "Smelting tin"
+can = "smelt tin stone and cast an axe"
+domain = "later:skill/textiles"
+requires = []
+tried_in = ["core:activity/make_pots"]
+needs = ["core:good/tin_ore"]
+e50_h = 1000.0
+learn_h = 10.0
+upbringing = true
+
+[[good]]
+id = "later:good/tin_axe"
+name = "Tin axe"
+purpose = "tool"
+half_life_days = 0.0
+
+[good.tool]
+life_h = 1000.0
+per_worker = 0.0
+fixed = false
+serves = "core:good/axe"
+
+[[recipe]]
+id = "later:recipe/cast_tin_axe"
+name = "Cast a tin axe"
+doing = "casting a tin axe"
+unit_h = 1.0
+inputs = [{ good = "core:good/tin_ore", amount = 1.0 }]
+outputs = [{ good = "later:good/tin_axe", amount = 1.0 }]
+"#;
+    let shut = |finding: &str| -> Vec<String> {
+        let report = load_both_as_if_live(
+            &core,
+            &[
+                ("invention/tin_finding.toml", finding),
+                ("invention/tin_smelting.toml", smelting),
+            ],
+            &[],
+        );
+        // Nobody wants the ore before they can smelt it either (E3009); nothing else is wrong.
+        for d in &report.diagnostics {
+            assert!(["E3008", "E3009"].contains(&d.code), "{d}");
+        }
+        report
+            .diagnostics
+            .into_iter()
+            .filter(|d| d.code == "E3008")
+            .map(|d| d.file)
+            .collect()
+    };
+    assert_eq!(
+        shut(finding),
+        [
+            "later/invention/tin_finding.toml",
+            "later/invention/tin_smelting.toml"
+        ]
+    );
+    // Found with clay at home instead, it is open, and the smelting after it.
+    let open = finding.replace("later:good/tin_axe", "core:good/clay");
+    let none: [&str; 0] = [];
+    assert_eq!(shut(&open), none);
+}
+
+/// Coal is brought home only by those who know how to burn it, so what needs coal waits on that.
+#[test]
+fn a_route_counts_the_find_that_digging_what_it_needs_takes() {
+    let charm = CHARM.replace(
+        "needs = [\"core:good/clay\"]",
+        "needs = [\"core:good/coal\"]",
+    );
+    let files = [(CHARM_AT, charm.as_str()), (LUCK_AT, LUCK)];
+    let c = registry(load_both_as_if_live(&[], &files, &[Verb::Serve]));
+    let at = |id: &str| c.catalog.technique_index(id).expect(id);
+    let finds = |id: &str| &c.reach.techniques[at(id)].route.as_ref().expect(id).finds;
+    let coal = at("core:technique/coal_burning");
+    assert_eq!(
+        finds("later:technique/charm"),
+        &[coal, at("later:technique/charm")]
+    );
+    // It is found where coal shows, before anyone can dig it.
+    assert_eq!(finds("core:technique/coal_burning"), &[coal]);
+    assert!(finds("core:technique/portland_cement").contains(&coal));
 }
 
 /// What finding takes, by hand (docs/briefs/breadth-first.md §3): a craft of 100,000 h is some

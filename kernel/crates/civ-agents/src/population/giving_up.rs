@@ -810,21 +810,14 @@ impl Population {
             (None, true) => Ok((0.0, Reach::Unknown, false)),
             (None, false) if !kept => Err(ScreenFail::Route),
             (None, false) => {
-                // A route kept as none says nothing of why: asked again, uncached.
-                let wear = &ctx.land.wear;
-                match ctx.nav.route_with(
-                    &ctx.map.elevation,
-                    (from as usize, to as usize),
-                    &|c| wear.factor(c),
-                    wear.max_factor(),
-                    ROUTE_BUDGET,
-                    None,
-                ) {
-                    RouteResult::Found(r) => {
-                        Ok((f64::from(r.total_seconds()), Reach::Within, false))
-                    }
-                    RouteResult::BudgetExhausted => Ok((0.0, Reach::Unknown, false)),
-                    RouteResult::Unreachable => Err(ScreenFail::Route),
+                // A route kept as none says nothing of why. The search that found none ran out of
+                // its budget where the two join, and learnt that no walk goes where they do not
+                // ([`NavGrid::joined`]): the answer it gave then.
+                let (from, to) = (from as usize, to as usize);
+                if ctx.nav.joined(&ctx.map.elevation, from, to) {
+                    Ok((0.0, Reach::Unknown, false))
+                } else {
+                    Err(ScreenFail::Route)
                 }
             }
         }

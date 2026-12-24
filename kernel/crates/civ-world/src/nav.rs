@@ -16,6 +16,7 @@
 use std::cell::RefCell;
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
+use std::collections::VecDeque;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -94,6 +95,12 @@ pub struct RouteWork {
     pub gave_up: u64,
     /// Sets of landmarks built ([`NavGrid::landmarks`]).
     pub landmark_builds: u64,
+    /// Fills from both ends of a walk to see whether they join ([`NavGrid::joined`]).
+    pub fills: u64,
+    /// Cells those fills looked at.
+    pub filled: u64,
+    /// Searches ended because their ends do not join.
+    pub cut_off: u64,
 }
 
 impl RouteWork {
@@ -104,6 +111,9 @@ impl RouteWork {
             cells: self.cells - earlier.cells,
             gave_up: self.gave_up - earlier.gave_up,
             landmark_builds: self.landmark_builds - earlier.landmark_builds,
+            fills: self.fills - earlier.fills,
+            filled: self.filled - earlier.filled,
+            cut_off: self.cut_off - earlier.cut_off,
         }
     }
 }
@@ -139,6 +149,15 @@ fn count_searched(cells: usize) {
         w.searches += 1;
     });
 }
+
+/// Cells a route search expands before it asks whether its ends join at all
+/// ([`NavGrid::joined`]): few searches between ends that join look at so many, and one between
+/// ends that do not would go on until the ground on its side, or its budget, ran out.
+const ASK_JOINED_AFTER: usize = 20_000;
+
+/// Whole parts of the walking ground kept to answer [`NavGrid::joined`] at once: a bit a cell
+/// each. How many changes how fast the answer comes, never what it is.
+const PARTS_KEPT: usize = 4;
 
 /// Landmarks round the area people walk ([`NavGrid::landmarks`]).
 pub const LANDMARKS: usize = 8;
@@ -275,7 +294,8 @@ pub enum RouteResult {
     Found(Route),
     /// No walkable route exists.
     Unreachable,
-    /// The search gave up after its node budget; a route may still exist.
+    /// The search gave up after its node budget. After [`ASK_JOINED_AFTER`] cells or more the
+    /// ends are known to join, so a route exists; under a smaller budget one may.
     BudgetExhausted,
 }
 
@@ -608,7 +628,54 @@ impl StepSeconds {
     }
 }
 
-/// Each grid's id, for [`StepSpeeds`] and [`StepSeconds`].
+/// Whole parts of the walking ground, each every cell that can be walked to from any of its
+/// cells, as [`NavGrid::joined`] found them by filling, newest first. Kept per thread for the
+/// grid and the elevation they were filled on, as [`StepSpeeds`] are.
+#[derive(Default)]
+struct Parts {
+    grid: u64,
+    elevation: usize,
+    cells: usize,
+    /// Each part, a bit a cell.
+    whole: Vec<Vec<u64>>,
+    /// The two sides of the fill under way or last done, a bit a cell.
+    sides: [Vec<u64>; 2],
+}
+
+impl Parts {
+    /// Readies the parts for `grid` over `elevation`, forgetting another's.
+    fn ready(&mut self, grid: &NavGrid, elevation: &[f32]) {
+        let key = (
+            grid.id,
+            elevation.as_ptr() as usize,
+            grid.width * grid.height,
+        );
+        if (self.grid, self.elevation, self.cells) != key {
+            (self.grid, self.elevation, self.cells) = key;
+            self.whole.clear();
+        }
+    }
+
+    fn has(bits: &[u64], cell: usize) -> bool {
+        bits[cell / 64] & (1 << (cell % 64)) != 0
+    }
+
+    /// Whether any of `starts` joins `to`, if the parts known say.
+    fn known(&self, starts: &mut Vec<u32>, to: usize) -> Option<bool> {
+        for part in &self.whole {
+            if Self::has(part, to) {
+                return Some(starts.iter().any(|&c| Self::has(part, c as usize)));
+            }
+            starts.retain(|&c| !Self::has(part, c as usize));
+            if starts.is_empty() {
+                return Some(false);
+            }
+        }
+        None
+    }
+}
+
+/// Each grid's id, for [`StepSpeeds`], [`StepSeconds`] and [`Parts`].
 static NEXT_GRID_ID: AtomicU64 = AtomicU64::new(1);
 
 /// Grids up to this many cells (a 2048² map) search with [`DenseScores`], about 12 bytes a cell;
@@ -623,10 +690,14 @@ thread_local! {
             cells: 0,
             gave_up: 0,
             landmark_builds: 0,
+            fills: 0,
+            filled: 0,
+            cut_off: 0,
         })
     };
     static DENSE_SCORES: RefCell<DenseScores> = RefCell::new(DenseScores::default());
     static STEP_SPEEDS: RefCell<StepSpeeds> = RefCell::new(StepSpeeds::default());
+    static PARTS: RefCell<Parts> = RefCell::new(Parts::default());
 }
 
 /// A cell on the open list with its scores, packed into one integer that orders as the list
@@ -939,6 +1010,21 @@ impl NavGrid {
         to: usize,
         dist_cells: f64,
     ) -> Option<f64> {
+        self.step_slope(elevation, from, to, dist_cells)
+            .map(|slope| self.params.tobler_ms(slope))
+    }
+
+    /// The slope of the step from `from` to its neighbour `to`, rise over run; `None` if the
+    /// step cannot be walked. Between two cells people can stand in, a step can be walked both
+    /// ways or neither: both ways cross the same corners, as steep.
+    #[inline]
+    fn step_slope(
+        &self,
+        elevation: &[f32],
+        from: usize,
+        to: usize,
+        dist_cells: f64,
+    ) -> Option<f64> {
         if f64::from(self.step_ground(from, to)) <= 0.0 {
             return None;
         }
@@ -948,7 +1034,125 @@ impl NavGrid {
         if slope.abs() > self.params.max_slope {
             return None;
         }
-        Some(self.params.tobler_ms(slope))
+        Some(slope)
+    }
+
+    /// The cells one step from `cell` can be walked to.
+    fn steps_from<'a>(
+        &'a self,
+        elevation: &'a [f32],
+        cell: usize,
+    ) -> impl Iterator<Item = usize> + 'a {
+        let (x, y) = ((cell % self.width) as i64, (cell / self.width) as i64);
+        D8.iter().zip(D8_DIST).filter_map(move |(&(dx, dy), dist)| {
+            let (nx, ny) = (x + i64::from(dx), y + i64::from(dy));
+            if nx < 0 || ny < 0 || nx >= self.width as i64 || ny >= self.height as i64 {
+                return None;
+            }
+            let to = ny as usize * self.width + nx as usize;
+            self.step_slope(elevation, cell, to, dist).map(|_| to)
+        })
+    }
+
+    /// Whether any walk goes from `from` to `to`, however long: exactly when
+    /// [`NavGrid::route`] with no budget would find one. Found by filling outwards from both
+    /// ends in turn until the fills meet or one runs out of ground, so it costs about twice the
+    /// smaller side; a side that ran out is kept ([`Parts`]) and answers for its cells at once.
+    pub fn joined(&self, elevation: &[f32], from: usize, to: usize) -> bool {
+        self.ask_joined(elevation, (from, to), true).unwrap_or(true)
+    }
+
+    /// [`NavGrid::joined`], or with `fill` false only what the parts already found say.
+    fn ask_joined(
+        &self,
+        elevation: &[f32],
+        (from, to): (usize, usize),
+        fill: bool,
+    ) -> Option<bool> {
+        let n = self.width * self.height;
+        if from >= n || to >= n || !self.walkable(to) {
+            return Some(false);
+        }
+        if from == to {
+            return Some(true);
+        }
+        PARTS.with(|parts| {
+            let parts = &mut *parts.borrow_mut();
+            parts.ready(self, elevation);
+            if !fill && parts.whole.is_empty() {
+                return None;
+            }
+            // A walk may begin where nobody can stand (in a river waded on another day): it goes
+            // on from any cell beside it, which may lie in more than one part.
+            let standing = self.walkable(from);
+            let mut starts: Vec<u32> = if standing {
+                vec![from as u32]
+            } else {
+                self.steps_from(elevation, from).map(|c| c as u32).collect()
+            };
+            if starts.is_empty() {
+                return Some(false);
+            }
+            let known = parts.known(&mut starts, to);
+            if known.is_some() || !fill {
+                return known;
+            }
+            Some(self.fill_both(elevation, (&starts, standing), to, parts))
+        })
+    }
+
+    /// Fills outwards from `starts` and from `to` in turn, a cell each, and says whether they
+    /// met. The side that ran out instead is kept in `parts` where it is one whole part (that of
+    /// `to`, or of one start).
+    fn fill_both(
+        &self,
+        elevation: &[f32],
+        (starts, one_start): (&[u32], bool),
+        to: usize,
+        parts: &mut Parts,
+    ) -> bool {
+        let words = (self.width * self.height).div_ceil(64);
+        for side in &mut parts.sides {
+            side.clear();
+            side.resize(words, 0);
+        }
+        let set = |bits: &mut [u64], c: usize| bits[c / 64] |= 1 << (c % 64);
+        let mut fronts: [VecDeque<u32>; 2] = [starts.iter().copied().collect(), [to as u32].into()];
+        for &c in starts {
+            set(&mut parts.sides[0], c as usize);
+        }
+        set(&mut parts.sides[1], to);
+        let mut filled = 0u64;
+        let mut met = starts.contains(&(to as u32));
+        let mut side = 0;
+        while !met {
+            let Some(cell) = fronts[side].pop_front() else {
+                if side == 1 || one_start {
+                    parts
+                        .whole
+                        .insert(0, std::mem::take(&mut parts.sides[side]));
+                    parts.whole.truncate(PARTS_KEPT);
+                }
+                break;
+            };
+            filled += 1;
+            for next in self.steps_from(elevation, cell as usize) {
+                if Parts::has(&parts.sides[1 - side], next) {
+                    met = true;
+                    break;
+                }
+                if !Parts::has(&parts.sides[side], next) {
+                    set(&mut parts.sides[side], next);
+                    fronts[side].push_back(next as u32);
+                }
+            }
+            side = 1 - side;
+        }
+        count_work(|w| {
+            w.fills += 1;
+            w.filled += filled;
+        });
+        met
     }
 
     /// Seconds for a walkable step from `from` into `to` at Tobler's speed `tobler` (from
@@ -1268,6 +1472,15 @@ impl NavGrid {
         steps: &mut [f32],
     ) -> RouteResult {
         let (w, h) = (self.width as i64, self.height as i64);
+        let cut_off = |expanded: usize| {
+            count_searched(expanded);
+            count_work(|w| w.cut_off += 1);
+            RouteResult::Unreachable
+        };
+        // Ends already found to lie in parts that do not join need no search.
+        if self.ask_joined(elevation, (from, to), false) == Some(false) {
+            return cut_off(0);
+        }
         // The least time from a cell to `to`: the straight line at the top speed, or what the
         // landmarks show, whichever is more.
         let target = landmarks.and_then(|l| Some((l, Landmarks::aim(l.at(to)?))));
@@ -1302,6 +1515,9 @@ impl NavGrid {
                 count_searched(expanded);
                 count_work(|w| w.gave_up += 1);
                 return RouteResult::BudgetExhausted;
+            }
+            if expanded == ASK_JOINED_AFTER && !self.joined(elevation, from, to) {
+                return cut_off(expanded);
             }
             let (x, y) = ((i % self.width) as i64, (i / self.width) as i64);
             // The steps out of the cell, all worked out and kept at its first expansion; off the
@@ -2980,5 +3196,111 @@ mod tests {
             );
             assert_eq!(plain, fast, "{a} to {b}");
         }
+    }
+
+    /// Hills with steps too steep to walk and small lakes over two fifths of the ground, from
+    /// `seed`: many parts that do not join, with gaps that open only from corner to corner.
+    fn broken_ground(side: usize, seed: u64) -> WorldMap {
+        let mut map = flat(side as u32, side as u32);
+        let mut rng = Rng64::seed_from_u64(seed);
+        for (c, z) in map.elevation.iter_mut().enumerate() {
+            let (x, y) = ((c % side) as f32, (c / side) as f32);
+            *z = 100.0 + 6.0 * (x / 5.0).sin() * (y / 4.0).cos() + (rng.next_f64() * 6.0) as f32;
+        }
+        for _ in 0..side * side / 2 {
+            let c = (rng.next_u64() % (side * side) as u64) as usize;
+            map.water[c] = WATER_LAKE;
+        }
+        map
+    }
+
+    #[test]
+    fn whether_ends_join_is_what_a_search_without_a_budget_finds() {
+        let side = 40;
+        let (mut joined, mut apart, mut from_water) = (0, 0, 0);
+        for seed in 0..12 {
+            let map = broken_ground(side, seed);
+            let nav = NavGrid::new(&map, params());
+            let mut rng = Rng64::seed_from_u64(900 + seed);
+            let cell = |rng: &mut Rng64| (rng.next_u64() % (side * side) as u64) as usize;
+            for _ in 0..150 {
+                let (a, b) = (cell(&mut rng), cell(&mut rng));
+                // A search of so small a map never asks, unless parts are known already: none are
+                // on a grid of its own.
+                let alone = NavGrid::new(&map, params());
+                let want = match alone.route(&map.elevation, a, b, &|_| 0.0, 1_000_000) {
+                    RouteResult::Found(_) => true,
+                    RouteResult::Unreachable => false,
+                    RouteResult::BudgetExhausted => panic!("budget too small"),
+                };
+                assert_eq!(nav.joined(&map.elevation, a, b), want, "{a} to {b}, {seed}");
+                // Asked again, by the parts found, and by a search told by them.
+                assert_eq!(nav.joined(&map.elevation, a, b), want, "{a} to {b}, {seed}");
+                let told = nav.route(&map.elevation, a, b, &|_| 0.0, 1_000_000);
+                assert_eq!(matches!(told, RouteResult::Found(_)), want);
+                joined += usize::from(want);
+                apart += usize::from(!want && nav.walkable(b));
+                from_water += usize::from(!nav.walkable(a) && nav.walkable(b));
+            }
+        }
+        assert!(
+            joined > 100 && apart > 100 && from_water > 100,
+            "{joined} joined, {apart} apart, {from_water} from water"
+        );
+    }
+
+    #[test]
+    fn a_far_bank_cut_off_is_known_before_the_budget_runs_out() {
+        // A river in flood parts a map in two; the near bank is wider than the budget reaches.
+        let side = 400usize;
+        let mut map = flat(side as u32, side as u32);
+        let river: Vec<u32> = (0..side as u32).map(|y| y * side as u32 + 300).collect();
+        for &c in &river {
+            map.water[c as usize] = WATER_RIVER;
+        }
+        map.reaches = vec![RiverReach {
+            id: 0,
+            cells: river,
+            downstream: None,
+            terminus: Terminus::Outlet,
+            order: 1,
+            discharge_m3s: 1.0,
+            width_m: 5.0,
+            drainage_area_km2: 10.0,
+        }];
+        let nav = NavGrid::with_decks_and_flood(&map, params(), &[], 0, Some(&[50.0]), None, 1);
+        let (near, far) = (200 * side + 20, 200 * side + 380);
+        let budget = 40_000;
+        let before = route_work();
+        assert_eq!(
+            nav.route(&map.elevation, near, far, &|_| 0.0, budget),
+            RouteResult::Unreachable
+        );
+        let first = route_work().since(before);
+        assert_eq!((first.fills, first.cut_off, first.gave_up), (1, 1, 0));
+        assert_eq!(first.cells as usize, ASK_JOINED_AFTER);
+        // The far bank is 99 columns: about twice that was looked at.
+        assert!(first.filled <= 2 * 99 * side as u64 + 2, "{}", first.filled);
+        // The next asks nothing more, either way across.
+        let before = route_work();
+        for (a, b) in [(near + 7, far), (far, near), (far - 9, near + 3)] {
+            let r = nav.route(&map.elevation, a, b, &|_| 0.0, budget);
+            assert_eq!(r, RouteResult::Unreachable);
+        }
+        let then = route_work().since(before);
+        assert_eq!((then.cells, then.fills, then.cut_off), (0, 0, 3));
+        // With the river down it is a walk, though the parts of the flooded grid are kept.
+        let dry = NavGrid::new(&map, params());
+        assert!(dry.joined(&map.elevation, near, far));
+        assert!(matches!(
+            dry.route(&map.elevation, near, far, &|_| 0.0, 600_000),
+            RouteResult::Found(_)
+        ));
+        assert!(!nav.joined(&map.elevation, near, far));
+        // Ends that join still end at a budget too small for them.
+        assert_eq!(
+            dry.route(&map.elevation, 0, side * side - 1, &|_| 0.0, 30_000),
+            RouteResult::BudgetExhausted
+        );
     }
 }

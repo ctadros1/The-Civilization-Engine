@@ -13839,6 +13839,44 @@ lived-world change.
   saves untouched). **For whoever merges this with a slice that adds a field:** the build stops until
   the field has its line.
 
+**Live scale, slice L02's first part, a scheduler that can stop and an account of time (2026-12-24;
+[live-scale-slices.md](docs/briefs/live-scale-slices.md), [wave-c-prep.md](docs/briefs/wave-c-prep.md)).**
+**Nothing is wired yet, and a viewer sees no change:** `civ-sim`, the engine, the wire and the web call
+none of it. No life, save, wire or content change (§9, "A clock that can stop").
+
+- **The scheduler** (`civ-core/src/scheduler.rs`): `advance_to_or_stop` and
+  `advance_before_events_or_stop` do at least one piece of work, a cadence boundary or an event, ask
+  after each whether to stop, and say if they stopped with work left. The endless-loop count is kept
+  between calls. `cadences_left_now` tells a stop between two cadences of one instant, which
+  `settle_cadences` ends where the clock stands; `events_begun_now` tells a stop among an instant's
+  events, which only a later instant ends. The present advances are the same loop with a check that
+  never stops.
+- **The account** (`civ-host/src/pace.rs`, `Pace`): real time passed is owed until it is paid. At most
+  30 s is owed; the rest is dropped and counted. At most 1.25 times the chosen speed is paid, and
+  nothing while a paid minute is unlived. It gives the achieved speed and a word: keeping pace,
+  catching up or behind. It reads no clock. **Detailed speeds only:** at 60x and 600x the kernel lives
+  a day in chunks, one a tick, and throws paid time away, so even an empty world would be called
+  behind; at Max the speed is infinite.
+- **Shown by tests:** cut after every piece, and at random (96 cases), an advance equals one uncut and
+  the old loop (kept word for word in the tests) in order, times, cadences, what each handler saw,
+  and the queue and tie-break stream left. That holds over days with several cadences at one instant,
+  and over a month's, a season's and a year's end. A loop within an instant is found after the same
+  50 events when each call stops after one. A stop between Day and Month gives Month at the same
+  midnight, with its events still queued. In virtual time, made-up worlds that live a fifth, a half
+  and nine tenths of 1x, 3x and 10x show their speed within 5 % at every moment of two minutes; a
+  20 s hold is repaid in 68 to 74 s, never faster than allowed; a 60 s hold leaves 30 s owed and 30 s
+  dropped.
+- **Checks:** `civ-core`: 40 tests (`simcheck`), clippy `-D warnings` on all targets, docs; fmt on the
+  workspace. `pace.rs`: 10 tests and clippy `-D warnings` in a throwaway crate outside the repository,
+  with the workspace's lints. **`civ-host` itself was not compiled, nor any other crate:** the machine
+  was overloaded, so whoever joins this to the batch builds it first. **Not run:** workspace clippy,
+  `civ-host`'s and `civ-sim`'s tests, the scenes and both bench digests; web checks do not apply.
+  The homelab chain has not run on it.
+- **Not done, the rest of L02:** the Sim's stopping advance, one "at rest at a midnight" test in place of
+  the bare `minute_of_day() == 0`, and the guard that refuses a save part way; the engine's 40 ms of
+  work and answers between; running ahead and skipping with the same check; viewers counted; the pace
+  on the wire and the page; `bench_live` on the new path. The time a stop check takes was not measured.
+
 ---
 
 ## 8. Risks and open questions
@@ -20120,3 +20158,11 @@ One line each. Don't re-litigate without a reason written next to the entry.
   3. **The mill town (B10) lands ahead of the motor town**, after B29's trip. *Reason:* everything in it exists, and the owner can watch a machine at work sooner.
   4. **The midnight is not cut into steps before L06**; one exact mend of the factions' forecast now. *Reason:* nothing could stop inside it yet, and nine tenths of it is the household days.
   5. **Saves are cut in today's id order**, after a first small commit that checks a save before it takes its name. *Reason:* small worlds keep their exact bytes.
+- **A clock that can stop, first part (2026-12-24; live-scale slice L02, commits 1 and 2; §7 "slice L02's first part"):** Decided by Claude under standing owner authority (2026-12-23). Built on `claude/clock-that-stops` from `40163a77`. Nothing calls it yet; a viewer sees no change. **Decisions, each with its reason:**
+  1. **A stop is told only when work is left by the target.** *Reason:* otherwise a caller would have to call once more to move the clock over empty time.
+  2. **An instant counts as begun once any of its events is delivered, even when none is left there.** *Reason:* a midnight whose events were all lived still reads minute 0, and would otherwise pass for a midnight at rest.
+  3. **The endless-loop count starts again after its error, as it does today,** as well as when the instant is over. *Reason:* kept, it would fail every later call, and a world that met the error could never be brought to rest and saved.
+  4. **The right to be paid adds up to one minute's worth, or a quarter of a second's at 1.25 where that is more.** *Reason:* a minute is the least a world lives; without it a world living nine tenths of the pace would wait idle before each minute, and without a bound a long hold would be followed by a leap. So over any stretch no more is paid than 1.25 times the chosen speed and that much once.
+  5. **`pace.rs` covers Detailed speeds only.** *Reason:* paced Accelerated days are chunked and their paid time is thrown away by the kernel, and at Max the speed is infinite; changing that is a slice of its own.
+  6. **Keeping pace is owing 2 s or less; time dropped in the last 10 s is always "behind".** *Reason:* 2 s is the brief's target for an ordinary day at 1x, and lost time should be said for as long as someone may look up.
+  7. **What was dropped is counted for the life of the account;** a pause or a new speed clears only what is owed. *Reason:* it is a fact about the past, not a debt.

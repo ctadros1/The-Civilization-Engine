@@ -1,20 +1,24 @@
 //! How a live world keeps up (live-scale slice L01): lives a world minute by minute as the host's
 //! engine thread does (`Engine::tick`: 50 ms ticks, steps of at most 250 ms of real time, a
-//! snapshot at most every 100 ms), waiting in virtual time, so a day at 1x takes the time its
-//! work takes and not 900 s. `bench_village` tells how fast a world can be lived; this tells what
-//! the person watching one would feel.
+//! snapshot at most every 100 ms, an autosave every five minutes and at each month's end), waiting
+//! in virtual time, so a day at 1x takes the time its work takes and not 900 s. `bench_village`
+//! tells how fast a world can be lived; this tells what the person watching one would feel.
 //!
 //! ```sh
 //! cargo run --release -p civ-host --example bench_live -- --workload places --scale 0.1
 //! ```
 //!
-//! For each day it tells: the engine thread's processor seconds beside wall seconds, of living and
-//! of publishing; every stretch in which the thread answers nothing (a *hold*), how long a request
-//! waits, and what the longest holds were spent on; the time the clock lost; and the midnight by
-//! system, `polity_day` and `band_day` in their parts, with work outside household days as its own
-//! row. At the end: a publish by its parts, its bytes, a save split into encoding, compressing,
+//! For each day it tells: the engine thread's processor seconds beside wall seconds, of living, of
+//! publishing and of autosaves; every stretch in which the thread answers nothing (a *hold*), how
+//! long a request waits, and what the longest holds were spent on; the time the clock lost, which
+//! is what each hold took over 250 ms, the day's own midnight included; and the midnight by system,
+//! `polity_day` and `band_day` in their parts, with work outside household days as its own row. At the end: a publish by its parts, its bytes, a save split into encoding, compressing,
 //! writing and checking, and memory by structure with bytes a cell. Lines beginning `LIVE` are the
 //! same figures by tab, for `tools/ci/bench-compare.sh`.
+//!
+//! Autosaves go to a temporary directory (`TMPDIR` says where; the host keeps the last five), and
+//! are counted from the first measured day on, through every day and speed of the run. They leave
+//! the world as it was but for its save's own number, in `meta`.
 //!
 //! **Workloads** (`--workload`), each with one place Detailed and the rest by household, a day
 //! each at 1x, 3x and 10x, the last day ending a month:
@@ -41,17 +45,17 @@
 use std::collections::BTreeMap;
 use std::fmt::{Debug, Write as _};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use civ_content::ContentRegistry;
 use civ_core::laps;
 use civ_core::time::MINUTES_PER_DAY;
-use civ_host::engine::{ACCELERATED_CHUNK_MINUTES, MAX_STEP, SNAPSHOT_INTERVAL};
+use civ_host::engine::{ACCELERATED_CHUNK_MINUTES, EngineConfig, MAX_STEP, SNAPSHOT_INTERVAL};
 use civ_host::protocol::{SnapshotParts, snapshot_payload};
 use civ_schema::flatbuffers::FlatBufferBuilder;
 use civ_sim::frames::{self, kept::Kept};
-use civ_sim::{NewWorld, Sim, persist};
+use civ_sim::{Mode, NewWorld, Sim, persist};
 use commons_persist::{Limits, SaveDir, SaveKind, SnapshotInfo, SnapshotReader, SnapshotWriter};
 
 /// The host's tick, seconds ([`civ_host::engine::EngineConfig`]'s default).
@@ -248,8 +252,9 @@ struct Hold {
     at: i64,
     minutes: i64,
     spent: Spent,
-    /// Of it, the publish.
+    /// Of it, the publish and the autosave.
     publish: f64,
+    save: f64,
     events: u64,
     /// What it was spent on, the most first.
     causes: Vec<(String, Tally)>,
@@ -281,20 +286,64 @@ fn wait(busy: &[f64], share: f64) -> f64 {
     hi
 }
 
+/// The host's clocks in virtual time, seconds, carried from one measured day into the next.
+struct Pace {
+    /// Now, at the start of a tick.
+    clock: f64,
+    /// Since the tick before began.
+    elapsed: f64,
+    published: f64,
+    /// When the last autosave began.
+    saved: f64,
+    autosave_interval: f64,
+    keep_autosaves: usize,
+    saves: SaveDir,
+    /// Holds the autosaves until the run ends.
+    _dir: tempfile::TempDir,
+}
+
+impl Pace {
+    /// As the host is when it has just been given a world.
+    fn new(content: ContentRegistry) -> Pace {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let saves =
+            SaveDir::create(dir.path(), civ_schema::SAVE_EXTENSION).expect("a save directory");
+        let host = EngineConfig::new(Arc::new(content), dir.path().to_owned());
+        Pace {
+            clock: 0.0,
+            elapsed: TICK_S,
+            published: f64::NEG_INFINITY,
+            saved: 0.0,
+            autosave_interval: host.autosave_interval.as_secs_f64(),
+            keep_autosaves: host.keep_autosaves,
+            saves,
+            _dir: dir,
+        }
+    }
+}
+
 /// Lives one day at `speed` as the host does, and tells of it. Returns the engine thread's CPU
 /// seconds of living and of publishing.
-fn paced_day(sim: &mut Sim, kept: &mut Kept, speed: f32, o: &Options, note: &str) -> (f64, f64) {
+fn paced_day(
+    sim: &mut Sim,
+    kept: &mut Kept,
+    pace: &mut Pace,
+    speed: f32,
+    o: &Options,
+    note: &str,
+) -> (f64, f64) {
     sim.set_speed(speed * civ_sim::SPEED_1X).expect("a speed");
     sim.set_paused(false);
     kept.renew();
     let start = sim.now().minutes();
     let end = start + MINUTES_PER_DAY;
     let day0 = start.div_euclid(MINUTES_PER_DAY) * MINUTES_PER_DAY;
-    let (mut clock, mut published, mut elapsed) = (0.0f64, f64::NEG_INFINITY, TICK_S);
+    let began = pace.clock;
     let mut holds: Vec<Hold> = Vec::new();
     let mut busy: Vec<f64> = Vec::new();
     let mut publishes: Vec<f64> = Vec::new();
-    let (mut live, mut publish) = (Spent::default(), Spent::default());
+    let mut autosaves: Vec<f64> = Vec::new();
+    let (mut live, mut publish, mut save) = (Spent::default(), Spent::default(), Spent::default());
     let (mut lost, mut bytes, mut changed) = (0.0, 0usize, false);
     let mut midnight: BTreeMap<&'static str, Tally> = BTreeMap::new();
     let mut events: BTreeMap<String, Tally> = BTreeMap::new();
@@ -306,8 +355,7 @@ fn paced_day(sim: &mut Sim, kept: &mut Kept, speed: f32, o: &Options, note: &str
     };
     let paced = |s: Spent| if o.pace_cpu { s.cpu } else { s.wall };
     while sim.now().minutes() < end {
-        let step = elapsed.min(MAX_STEP.as_secs_f64());
-        lost += elapsed - step;
+        let step = pace.elapsed.min(MAX_STEP.as_secs_f64());
         begin();
         let at = sim.now().minutes();
         let (advance, mut hold) = timed(|| {
@@ -319,8 +367,33 @@ fn paced_day(sim: &mut Sim, kept: &mut Kept, speed: f32, o: &Options, note: &str
             changed = true;
             more(&mut live, hold);
         }
+        // Accelerated days are published and saved only at a midnight (ADR-0011 §2).
+        let at_rest = sim.mode() != Mode::Accelerated || sim.now().minute_of_day() == 0;
+        let now = pace.clock + paced(hold);
+        let mut saved = None;
+        if (advance.months > 0 || now - pace.saved >= pace.autosave_interval)
+            && at_rest
+            && sim.is_dirty()
+        {
+            pace.saved = now;
+            let ((), took) = timed(|| {
+                persist::save(sim, &pace.saves, SaveKind::Autosave, "Autosave").expect("saves");
+                pace.saves
+                    .prune(SaveKind::Autosave, pace.keep_autosaves)
+                    .expect("old autosaves go");
+            });
+            more(&mut save, took);
+            more(&mut hold, took);
+            autosaves.push(took.cpu);
+            saved = Some(took.cpu);
+        }
+        // An autosave is told of at once.
+        let now = pace.clock + paced(hold);
         let mut published_cpu = 0.0;
-        if changed && clock - published >= SNAPSHOT_INTERVAL.as_secs_f64() {
+        if at_rest
+            && (saved.is_some()
+                || (changed && now - pace.published >= SNAPSHOT_INTERVAL.as_secs_f64()))
+        {
             if o.fresh_snapshots {
                 *kept = Kept::default();
             }
@@ -334,14 +407,17 @@ fn paced_day(sim: &mut Sim, kept: &mut Kept, speed: f32, o: &Options, note: &str
             more(&mut hold, took);
             publishes.push(took.cpu);
             published_cpu = took.cpu;
-            published = clock;
+            pace.published = pace.clock + paced(hold);
             changed = false;
         }
         let took = paced(hold);
         busy.push(took);
-        elapsed = took.max(TICK_S);
-        clock += elapsed;
-        if advance.minutes == 0 {
+        pace.elapsed = took.max(TICK_S);
+        pace.clock += pace.elapsed;
+        // What the next step will not make up. Counted here, so that the midnight, the last hold
+        // of its day and often the longest, is in its own day's figure.
+        lost += (pace.elapsed - MAX_STEP.as_secs_f64()).max(0.0);
+        if advance.minutes == 0 && saved.is_none() {
             continue;
         }
         let mut causes: Vec<(String, Tally)> = told
@@ -349,6 +425,11 @@ fn paced_day(sim: &mut Sim, kept: &mut Kept, speed: f32, o: &Options, note: &str
             .iter()
             .map(|(&k, &t)| (k.to_owned(), t))
             .chain(told.events.iter().map(|(k, &t)| (format!("{k} events"), t)))
+            .chain(saved.map(|cpu| {
+                let mut t = Tally::default();
+                t.add(cpu);
+                ("autosave".to_owned(), t)
+            }))
             .collect();
         causes.sort_by(|a, b| b.1.cpu.total_cmp(&a.1.cpu));
         causes.truncate(3);
@@ -365,6 +446,7 @@ fn paced_day(sim: &mut Sim, kept: &mut Kept, speed: f32, o: &Options, note: &str
             minutes: advance.minutes,
             spent: hold,
             publish: published_cpu,
+            save: saved.unwrap_or(0.0),
             events: lived,
             causes,
             longest_event: told.longest,
@@ -375,8 +457,9 @@ fn paced_day(sim: &mut Sim, kept: &mut Kept, speed: f32, o: &Options, note: &str
     let date = sim.date();
     println!(
         "\nDAY to year {} month {} day {} at {speed}x{note}: {people} people. Living {:.2} CPU s \
-         ({:.2} wall, {:.2} on every thread); {} publishes {:.2} CPU s ({:.2} wall); {:.0} s of \
-         virtual time against {budget:.0}; the clock lost {lost:.1} s; load {before} -> {}",
+         ({:.2} wall, {:.2} on every thread); {} publishes {:.2} CPU s ({:.2} wall); {} autosaves \
+         {:.2} CPU s ({:.2} wall); {:.0} s of virtual time against {budget:.0}; the clock lost \
+         {lost:.1} s; load {before} -> {}",
         date.year,
         date.month,
         date.day,
@@ -386,14 +469,17 @@ fn paced_day(sim: &mut Sim, kept: &mut Kept, speed: f32, o: &Options, note: &str
         publishes.len(),
         publish.cpu,
         publish.wall,
-        clock,
+        autosaves.len(),
+        save.cpu,
+        save.wall,
+        pace.clock - began,
         load(),
     );
     let held: Vec<f64> = holds.iter().map(|h| h.spent.cpu).collect();
     let over = |ms: f64| held.iter().filter(|&&c| c * 1e3 > ms).count();
     println!(
-        "  holds that lived a minute, CPU ms: p50 {:.2}, p90 {:.2}, p99 {:.1}, longest {:.1}; over \
-         50 ms {}, over 250 ms {}. A request waits {:.1} ms at p99, {:.1} at worst",
+        "  holds that lived a minute or saved, CPU ms: p50 {:.2}, p90 {:.2}, p99 {:.1}, longest \
+         {:.1}; over 50 ms {}, over 250 ms {}. A request waits {:.1} ms at p99, {:.1} at worst",
         percentile(&held, 0.5) * 1e3,
         percentile(&held, 0.9) * 1e3,
         percentile(&held, 0.99) * 1e3,
@@ -411,14 +497,15 @@ fn paced_day(sim: &mut Sim, kept: &mut Kept, speed: f32, o: &Options, note: &str
             .map(|(k, t)| format!("{k} {:.1} ({} times)", t.cpu * 1e3, t.times))
             .collect();
         println!(
-            "    at {:02}:{:02}, {} min: {:.1} CPU ms, {:.1} wall ({:.1} publishing), {} events; \
-             most in {}; longest event {:.1} {}",
+            "    at {:02}:{:02}, {} min: {:.1} CPU ms, {:.1} wall ({:.1} publishing, {:.1} saving), \
+             {} events; most in {}; longest event {:.1} {}",
             (h.at / 60) % 24,
             h.at % 60,
             h.minutes,
             h.spent.cpu * 1e3,
             h.spent.wall * 1e3,
             h.publish * 1e3,
+            h.save * 1e3,
             h.events,
             causes.join(", "),
             h.longest_event.0 * 1e3,
@@ -448,10 +535,11 @@ fn paced_day(sim: &mut Sim, kept: &mut Kept, speed: f32, o: &Options, note: &str
     println!("  events, CPU ms:");
     table("    ", &events, 6);
     println!(
-        "LIVE\t{}\t{speed}\t{people}\t{:.4}\t{:.4}\t{:.4}\t{:.4}\t{:.4}\t{:.1}",
+        "LIVE\t{}\t{speed}\t{people}\t{:.4}\t{:.4}\t{:.4}\t{:.4}\t{:.4}\t{:.4}\t{:.1}",
         o.workload,
         live.cpu,
         publish.cpu,
+        save.cpu,
         percentile(&held, 1.0),
         all,
         all - household,
@@ -1063,6 +1151,7 @@ fn main() {
         });
     }
     let mut kept = Kept::default();
+    let mut pace = Pace::new(content);
     let (mut lived, mut steady) = (0, (0.0, 0.0, 0.0));
     for &speed in &o.speeds {
         for _ in 0..o.days {
@@ -1071,7 +1160,7 @@ fn main() {
                 (0, true) => " (the first after loading)",
                 _ => "",
             };
-            let (live, publish) = paced_day(&mut sim, &mut kept, speed, &o, note);
+            let (live, publish) = paced_day(&mut sim, &mut kept, &mut pace, speed, &o, note);
             if lived > 0 || o.load.is_none() {
                 steady.0 += live;
                 steady.1 += publish;

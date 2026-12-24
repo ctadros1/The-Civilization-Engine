@@ -9,8 +9,9 @@
 # BENCH_CPUS (taskset list, default 0-3, or every CPU under four), BENCH_ROUNDS (default 3), BENCH_JOBS (cargo -j, default
 # 2) and BENCH_GATE=1 (also M9's gate workload once a revision: 10 × 10,000 people, about an hour
 # each on four cores and 2.5 GB) and BENCH_LIVE=1 (also the live bench's worlds, lived at 1x to 10x
-# as the host lives them: processor seconds of living and publishing, the longest hold and the
-# midnight; about two minutes a round; both revisions must have `bench_live`). Both revisions must be in the local clone (fetch-depth 0 in CI).
+# as the host lives them: processor seconds of living, publishing and autosaves, the longest hold
+# and the midnight; about two minutes a round; both revisions must have `bench_live` and write its
+# lines alike). Both revisions must be in the local clone (fetch-depth 0 in CI).
 set -euo pipefail
 if (( $# != 3 )); then
   echo 'usage: tools/ci/bench-compare.sh <base rev> <new rev> <out dir>' >&2
@@ -123,13 +124,13 @@ fi
 } | tee "$out/summary.tsv"
 
 # The live worlds: each day's medians over the rounds, processor seconds, and new over base. A
-# bench_live line has, after its name: speed, people, living, publishing, longest hold, midnight,
-# midnight outside household days, and seconds the clock lost.
+# bench_live line has, after its name: speed, people, living, publishing, autosaves, longest hold,
+# midnight, midnight outside household days, and seconds the clock lost.
 if (( ${#live_names[@]} )); then
   {
     printf 'workload\tspeed\twhat\tbase s\tnew s\tnew/base\n'
     for name in "${live_names[@]}"; do
-      what=(living publishing 'longest hold' midnight 'midnight outside household days')
+      what=(living publishing autosaves 'longest hold' midnight 'midnight outside household days')
       for speed in $(grep -h '^LIVE' "$out/logs/$name-new-1.txt" | cut -f3); do
         for i in "${!what[@]}"; do
           for side in base new; do

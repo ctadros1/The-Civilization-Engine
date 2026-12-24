@@ -3738,9 +3738,10 @@ pub(super) struct MaterialWants<'a> {
 }
 
 impl MaterialWants<'_> {
-    /// `amount` of good `g` toward tool or store `t`, needed `need` (its work waiting on it if `blocked`):
-    /// what it is short of beyond what it holds (`held`), and, where it makes that itself by the
-    /// way it would ([`way_to_material`]), what that is made of in turn, `depth` steps on.
+    /// `amount` of good `g` toward tool or store `t`, needed `need` (its work waiting on it if
+    /// `blocked`): what it is short of beyond what it holds (`held`), and, where it makes that
+    /// itself by the way it would ([`way_to_material`]), what that is made of in turn, `depth`
+    /// steps on.
     pub(super) fn toward(
         &mut self,
         catalog: &crate::params::Catalog,

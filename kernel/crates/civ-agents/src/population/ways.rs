@@ -13,7 +13,7 @@ use super::drive::{crew_of, power_kw_of};
 use super::market::MATERIAL_DEPTH;
 use super::{Ctx, Person, Population};
 use crate::make::{self, Weigh};
-use crate::params::{Behavior, RecipeDef, interpolate};
+use crate::params::{Behavior, GoodUse, RecipeDef, interpolate};
 use crate::person::Household;
 use crate::{decide, value};
 
@@ -266,10 +266,11 @@ impl Population {
     /// Leaves household `hh`, holding `stores`, wanting no tool it lacks that only serves to make
     /// what it can make now without it, unless the hours the tool would save it over its life are
     /// more than the tool costs it: unless the way with the tool, its wear counted, costs fewer
-    /// hours a unit. A tool some other work needs, one that makes what nothing else at hand does,
-    /// one it holds or has begun, and one it can put no figure on are wanted as before; so are
-    /// machines that turn others, which are wanted by the place they would stand
-    /// (`Population::cap_power_wants`).
+    /// hours a unit. Food is weighed by no bigger a batch than the days of it the household keeps
+    /// made ready, the most it makes at once. A tool some other work needs, one that makes what
+    /// nothing else at hand does, one it holds or has begun, and one it can put no figure on are
+    /// wanted as before; so are machines that turn others, which are wanted by the place they
+    /// would stand (`Population::cap_power_wants`).
     pub(crate) fn cap_unpaid_wants(
         &self,
         ctx: &Ctx,
@@ -283,6 +284,19 @@ impl Population {
         let goods = &catalog.goods;
         let known = |t: Option<usize>| t.is_none_or(knows);
         let weigh = Ways::new(self, ctx, hh, stores, costs);
+        let hp = &ctx.params.household;
+        let kcal_day = hh.members.len().max(1) as f64 * hp.daily_kcal_per_person;
+        let at_once = |g: usize| match goods.get(g) {
+            Some(d) if d.purpose == GoodUse::Food && d.kcal_per_kg > 0.0 => {
+                let days = if d.edible() {
+                    hp.ready_food_days
+                } else {
+                    hp.processed_food_days
+                };
+                days * kcal_day / d.kcal_per_kg
+            }
+            _ => f64::INFINITY,
+        };
         for (t, want) in wants.iter_mut().enumerate().filter(|(_, w)| **w > 0.0) {
             if goods.get(t).is_none_or(|d| {
                 d.tool.is_none() || d.power.is_some() || d.telegraph.is_some() || d.light.is_some()
@@ -328,7 +342,7 @@ impl Population {
                 if others.is_empty() {
                     return false;
                 }
-                let batch = full_batch(r);
+                let batch = full_batch(r).min(at_once(out));
                 if weigh.price(t, MATERIAL_DEPTH).is_none() {
                     return false;
                 }

@@ -198,11 +198,22 @@ fn bread_is_baked_by_the_batch_in_the_oven_and_by_the_loaf_at_the_hearth() {
 
 #[test]
 fn a_tool_it_can_do_without_is_wanted_only_when_it_saves_more_than_it_costs() {
-    // How many ovens a household wants that knows how to build one in `hours`.
-    let wanted = |hours: f64, held: f64, hearth: bool| {
+    // How many ovens a household wants that knows how to build one in `hours`, alone or whole.
+    let wanted = |hours: f64, held: f64, hearth: bool, alone: bool| {
         let mut sim = world();
         let (h, grown) = a_household(&sim);
         known_clay(&mut sim, grown[0]);
+        if alone {
+            let members = sim
+                .people()
+                .household(h)
+                .expect("household")
+                .members
+                .clone();
+            for m in members.into_iter().filter(|&m| m != grown[0]) {
+                sim.die_for_tests(m);
+            }
+        }
         sim.rules_mut_for_tests()
             .expect("rules of its own")
             .catalog
@@ -220,13 +231,15 @@ fn a_tool_it_can_do_without_is_wanted_only_when_it_saves_more_than_it_costs() {
         }
         sim.with_ctx_for_tests(|pop, ctx| pop.tools_wanted_for_tests(ctx, h))[good("oven")]
     };
-    // As authored it saves its cost many times over in its life.
-    assert_eq!(wanted(25.0, 0.0, true), 1.0);
-    // At a hundred times the hours it never would: the household bakes at its hearth.
-    assert_eq!(wanted(2_500.0, 0.0, true), 0.0);
+    // As authored it saves a family its cost many times over in its life.
+    assert_eq!(wanted(25.0, 0.0, true, false), 1.0);
+    // Someone alone never bakes a batch that pays the firing.
+    assert_eq!(wanted(25.0, 0.0, true, true), 0.0);
+    // At a hundred times the hours it would save nobody its cost.
+    assert_eq!(wanted(2_500.0, 0.0, true, false), 0.0);
     // It is wanted at any cost where nothing else at hand bakes, and one begun is finished.
-    assert_eq!(wanted(2_500.0, 0.0, false), 1.0);
-    assert_eq!(wanted(2_500.0, 0.4, true), 1.0);
+    assert_eq!(wanted(2_500.0, 0.0, false, false), 1.0);
+    assert_eq!(wanted(2_500.0, 0.4, true, false), 1.0);
 }
 
 #[test]

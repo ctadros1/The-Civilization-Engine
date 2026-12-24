@@ -64,9 +64,9 @@ impl Population {
         let mut tool_material_blocked = vec![false; goods.len()];
         let mut tool_material_raw = vec![false; goods.len()];
         // How each tool it needs is made: by the recipe of it, or of a tool that serves for it,
-        // that costs the fewest of its hours for each hour of use (M7d slice CE). And the materials those ways
-        // need that it makes itself (copper for a copper axe): the tool each is for, and how
-        // much of it.
+        // that costs the fewest of its hours for each hour of use (M7d slice CE). And the
+        // materials those ways need that it makes itself (copper for a copper axe): the tool each
+        // is for, and how much of it.
         let weigh = Ways::new(self, ctx, hh, stores, costs);
         // Only for a tool it needs or would make to sell: no other way is ever asked for.
         let ways: Vec<Option<usize>> = (0..goods.len())

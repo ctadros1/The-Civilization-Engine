@@ -13214,7 +13214,7 @@ and M6a gives rivers a daily flow.
       a buried body waits for a house plot cut down to it (`population/digging.rs:533`). Three beds in
       five are buried and nobody sinks a trial pit.
     - *Water nobody crosses.* A body no walk reaches is passed over and only wanted across
-      (`population.rs:6316-6334, 6407`); one over an hour's walk is not dug at all (`:6347`).
+      (`population.rs:6318-6334, 6407`); one over an hour's walk is not dug at all (`:6347`).
     - *Knowledge of ground.* A find is its own settlement's (`population/deposits.rs:391-460`); no word
       of it passes to another, and nobody looks while any body in reach is known, however poor, or
       while a patch of loose ore still gives a tenth of a load (`population.rs:6387-6402`).
@@ -13235,7 +13235,15 @@ and M6a gives rivers a daily flow.
     every section but `meta` (65 and 113 sections); with the beds, in every section but `meta`,
     `content` and `deposits`, so nobody lived differently in those 90 and 40 days. Over longer lives
     they will: a bed that shows keeps fields off up to 3 ha of gentle ground.
-    **Checks:** CHECKS
+    **Checks** (`simcheck` where built for tests): fmt; clippy `-D warnings` (workspace, all targets);
+    the lib tests of `civ-land` (162), `civ-agents` (373), `civ-content` (14) and `civ-schema` (3) and
+    `civ-content`'s content tests (89); the scenes copper 6, deposits 7, coal 14, iron 6, telegraph
+    21, metal 30, old_saves 2, roundtrip 115, start 5, culture 6, discovery 9, determinism 1 and
+    homes 21. The report was read over six worlds of ten; its standing test then keeps two of them,
+    for time, and passed again. It is still the slice's costliest: 20 worlds of 2,048 cells to make,
+    with six together some 15 processor minutes on a busy machine before the cut. **Left to the
+    homelab chain:** every other scene module, `civ-host`'s, `civ-ffi`'s and `civ-sim`'s own lib
+    tests, the smoke worlds and the browser's (web untouched).
     **Not done:** the default-start dashboard pair, the integrator's. **Seen and left:** bodies are
     laid singly, not in districts; a bed's pit stays dry, though sandstone passes water; a showing
     bed bars fields over the whole of it, not only where it shows; the observer lays only the

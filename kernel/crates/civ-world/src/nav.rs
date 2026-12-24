@@ -3423,14 +3423,18 @@ mod tests {
         // The fence is climbed slowly; a shut gate is not passed at all.
         let shut: Vec<(u32, f32)> = fence.iter().map(|&c| (c, 0.0)).collect();
         let climbed: Vec<(u32, f32)> = fence.iter().map(|&c| (c, 0.1)).collect();
-        let (mut found, mut unreachable, mut slowed) = (0, 0, 0);
-        for (open, bars) in [
-            (&decks[..], &shut),
-            (&decks[..1], &climbed),
-            (&[][..], &climbed),
-        ] {
+        let (mut found, mut unreachable, mut slowed, mut as_dry, mut tied) = (0, 0, 0, 0, 0);
+        for day in 0..24 {
+            let (open, bars) = [
+                (&decks[..], &shut[..]),
+                (&decks[..1], &climbed[..]),
+                (&[][..], &climbed[..]),
+                (&decks[..], &[][..]),
+            ][day % 4];
+            // The river down, up over its ford, and out over its banks.
+            let (flow, wet) = [(1.0, false), (50.0, false), (50.0, true)][day % 3];
             let mut depths = vec![0.0f32; 4096];
-            for _ in 0..25 {
+            for _ in 0..if wet { 25 } else { 0 } {
                 let (cx, cy) = ((rng.next_u64() % 64) as i64, (rng.next_u64() % 64) as i64);
                 let d = if rng.next_f64() < 0.5 { 0.2 } else { 0.8 };
                 for (dx, dy) in (-3..=3i64).flat_map(|y| (-3..=3i64).map(move |x| (x, y))) {
@@ -3441,40 +3445,63 @@ mod tests {
                 }
             }
             let today =
-                NavGrid::with_barriers(&map, p, open, 1, Some(&[50.0]), Some(&depths), 1, bars, 1);
+                NavGrid::with_barriers(&map, p, open, 1, Some(&[flow]), Some(&depths), 1, bars, 1);
             let fastest = today.fastest_ground();
             assert_eq!(fastest.ground, NavGrid::with_decks(&map, p, open, 1).ground);
             assert!((0..4096).all(|c| fastest.ground[c] >= today.ground[c]));
-            assert!((0..4096).any(|c| fastest.ground[c] > today.ground[c]));
+            let slower = (0..4096).any(|c| fastest.ground[c] > today.ground[c]);
+            assert_eq!(slower, wet || flow > 1.0 || !bars.is_empty());
             let landmarks = fastest.landmarks(&map.elevation, &trail, area);
-            for _ in 0..400 {
+            // As they were laid before: on the day's own ground.
+            let days_own = today.landmarks(&map.elevation, &trail, area);
+            for _ in 0..200 {
                 let a = (rng.next_u64() % 4096) as usize;
                 let b = (rng.next_u64() % 4096) as usize;
                 let go = |grid: &NavGrid, lm: Option<&Landmarks>| {
                     grid.route_with(&map.elevation, (a, b), &trail, 1.0, 1_000_000, lm)
                 };
-                match (go(&today, None), go(&today, Some(&landmarks))) {
-                    (RouteResult::Found(plain), RouteResult::Found(bounded)) => {
+                match (
+                    go(&today, None),
+                    go(&today, Some(&landmarks)),
+                    go(&today, Some(&days_own)),
+                ) {
+                    (
+                        RouteResult::Found(plain),
+                        RouteResult::Found(bounded),
+                        RouteResult::Found(before),
+                    ) => {
                         found += 1;
-                        let (p, b_s) = (plain.total_seconds(), bounded.total_seconds());
-                        assert!(
-                            (b_s - p).abs() <= 1e-4 * p.max(1.0),
-                            "{a} to {b}: {p} s, {b_s} s bounded by landmarks"
-                        );
+                        let p = plain.total_seconds();
+                        for r in [&bounded, &before] {
+                            assert_eq!(
+                                r.total_seconds().to_bits(),
+                                p.to_bits(),
+                                "{a} to {b}, day {day}: {p} s, {} s bounded by landmarks",
+                                r.total_seconds()
+                            );
+                        }
+                        tied += usize::from(bounded.cells != before.cells);
                         let RouteResult::Found(dry) = go(&fastest, None) else {
                             panic!("a way today is a way on the fastest ground");
                         };
-                        assert!(dry.total_seconds() <= p * (1.0 + 1e-4), "{a} to {b}");
+                        assert!(dry.total_seconds() <= p, "{a} to {b}");
                         slowed += usize::from(dry.total_seconds() < p * 0.99);
+                        as_dry += usize::from(dry.total_seconds() == p);
                     }
-                    (RouteResult::Unreachable, RouteResult::Unreachable) => unreachable += 1,
+                    (RouteResult::Unreachable, RouteResult::Unreachable, before) => {
+                        assert_eq!(before, RouteResult::Unreachable);
+                        unreachable += 1;
+                    }
                     other => panic!("{a} to {b}: {other:?}"),
                 }
             }
         }
+        println!(
+            "{found} found, {tied} by another equally quick way than the day's landmarks gave"
+        );
         assert!(
-            found > 500 && unreachable > 50 && slowed > 100,
-            "{found} found, {unreachable} unreachable, {slowed} slower than on the fastest ground"
+            found > 2000 && unreachable > 200 && slowed > 200 && as_dry > 200,
+            "{found} found, {unreachable} unreachable, {slowed} slower than on the fastest              ground, {as_dry} as quick"
         );
     }
 

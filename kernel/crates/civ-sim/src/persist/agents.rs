@@ -6507,7 +6507,8 @@ fn carried(
         | Schema::V226
         | Schema::V229
         | Schema::V230
-        | Schema::V231 => {
+        | Schema::V231
+        | Schema::V234 => {
             match p.carry_good() {
                 -1 => (None, 0.0),
                 i => match usize::try_from(i).ok().and_then(|i| goods.get(i)) {
@@ -6919,7 +6920,8 @@ fn decode_households(
             | Schema::V226
             | Schema::V229
             | Schema::V230
-            | Schema::V231 => {
+            | Schema::V231
+            | Schema::V234 => {
                 let saved: Vec<f64> = h.stores().map(|v| v.iter().collect()).unwrap_or_default();
                 if saved.len() != goods.len() {
                     return Err(LoadError::Malformed(format!(

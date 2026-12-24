@@ -1559,12 +1559,13 @@ A good may say what it does by a **verb** the kernel reads, from a closed list, 
 | `work` | an activity goes faster | an activity |
 | `season`, `soil` | a crop grows better; its ground is fed | a crop |
 | `health` | a named risk is lower | the risk's name |
-| `know` | an hour of trying counts for more | a skill, or none |
+| `know` | an hour of a session of trying counts for more: `amount` times `quality` more, for each kind of good the household holds one of, up to twice as much in all | the skill of what is tried at, or none for any |
 | `tell` | word travels | none |
 | `drive` | turns machines | none |
 | `hands` | works with no person at it | an activity |
 
-**No verb is read yet**, so a good that uses one is refused (E3012); the slice that first reads a verb adds it
+**`know` is read** (content API 250, slice B06), though nobody sets out to get a good for it yet, and no good
+has it. The others are not, so a good that uses one is refused (E3012); the slice that first reads a verb adds it
 to `LIVE` in `civ-agents/src/effects.rs`. A good with an effect is a tool with `per_worker = 0`: held and
 worn as a tool, wanted for no work. `look` (one lowercase word) is what the observer may draw a good
 as. `field` (10 to 1,000 m, a tool only) is the longest side of a field it lets a household work. No rule

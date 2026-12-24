@@ -316,7 +316,7 @@ pub fn beyond_finding(catalog: &Catalog, land: &LandParams, founders: &[usize]) 
 /// are known, as the kernel decides it today (`population.rs`, `best_make` and the needs before
 /// it): food; a fuel gathered or dug that its hearth may burn; tools for work it does, and what
 /// they are made of; what a store it can make is plaited or thrown from; what its homes, boats and
-/// lines are built of; and a good with a live effect. A slice that makes people want more says so
+/// lines are built of; and a good with a live effect but `know`. A slice that makes people want more says so
 /// here. Goods only a law or a works wants are left out.
 fn wanted(
     catalog: &Catalog,
@@ -368,9 +368,11 @@ fn wanted(
         .map(|w| w > 0.0)
         .collect();
     for (g, d) in goods.iter().enumerate() {
-        // A lamp it can make is wanted for its evenings; a good with a live effect for that.
+        // A lamp it can make is wanted for its evenings; a good with a live effect for that, but
+        // for what helps people find things out (`know`), which nobody sets out to get yet.
         let lamp = d.light.as_ref().is_some_and(|l| !l.piped);
-        let effect = catalog.effects.of(g).any(|e| live.contains(&e.verb));
+        let mut effects = catalog.effects.of(g);
+        let effect = effects.any(|e| e.verb != Verb::Know && live.contains(&e.verb));
         if (lamp || effect) && made_here(g) {
             tools[g] = true;
         }
@@ -454,6 +456,13 @@ fn wanted(
         }
     }
     out
+}
+
+/// Whether good `g` is a raw thing people may fetch a little of for a try: a material or a fuel
+/// that grows, lies about or is dug.
+fn fetched(catalog: &Catalog, land: &LandParams, g: usize) -> bool {
+    matches!(catalog.goods[g].purpose, GoodUse::Material | GoodUse::Fuel)
+        && (land.resources.iter().any(|r| r.good == g) || land.deposits.iter().any(|r| r.good == g))
 }
 
 /// Goods that do something: eaten, kept as seed, burnt, paid with, a store, a tool of work, a
@@ -862,7 +871,14 @@ impl Reach {
                 TechniqueReach {
                     founders: false,
                     route,
-                    unwanted: d.needs.iter().copied().filter(|&g| !want[g]).collect(),
+                    // A raw thing of the ground is fetched for a try by those who know where it
+                    // lies, whatever else it is good for (slice B06).
+                    unwanted: d
+                        .needs
+                        .iter()
+                        .copied()
+                        .filter(|&g| !want[g] && !fetched(catalog, land, g))
+                        .collect(),
                     // What answers a trouble at home is tried there in spare hours too (ADR-0008 §3).
                     idle_work: !d.tried_in.iter().any(|&a| worth_doing(a))
                         && !d.answers_spoilage.iter().any(|&g| want[g])

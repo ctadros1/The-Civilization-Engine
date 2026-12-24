@@ -5586,7 +5586,7 @@ fn wants_check_their_numbers_and_their_verb_is_not_read_yet() {
             report.diagnostics
         );
     }
-    // By the verbs the kernel reads, none yet, the charm is refused.
+    // By the verbs the kernel reads, this one not among them yet, the charm is refused.
     let report = load_both(&[(CHARM_AT, CHARM), (LUCK_AT, LUCK)]);
     if !civ_agents::effects::LIVE.contains(&Verb::Serve) {
         assert_eq!(codes(&report), ["E3012"]);
@@ -5771,7 +5771,9 @@ fn the_reach_report_adds_up_a_route_and_says_what_nobody_would_want() {
     }
     // One takes 120 kg of copper and 200 of iron: at least the ore those hold.
     assert!(dynamo.ore_to_make[0] > 200.0 && dynamo.ore_to_make[1] > 120.0);
-    // Copper ore is wanted by nobody who cannot smelt it; clay by everyone who makes pots.
+    // Blooms are wanted by nobody who cannot forge them. Copper ore is wanted by nobody who cannot
+    // smelt it either, but those who know where it lies fetch some to try (slice B06); clay is
+    // wanted by everyone who makes pots.
     let goods = |id: &str| -> Vec<&str> {
         of(id)
             .unwanted
@@ -5779,10 +5781,8 @@ fn the_reach_report_adds_up_a_route_and_says_what_nobody_would_want() {
             .map(|&g| c.catalog.goods[g].id.as_str())
             .collect()
     };
-    assert_eq!(
-        goods("core:technique/copper_smelting"),
-        ["core:good/copper_ore"]
-    );
+    assert!(goods("core:technique/forging").contains(&"core:good/iron_bloom"));
+    assert!(goods("core:technique/copper_smelting").is_empty());
     assert!(goods("core:technique/firing").is_empty());
     let sack = of("later:technique/plaiting");
     assert!(
@@ -5791,7 +5791,7 @@ fn the_reach_report_adds_up_a_route_and_says_what_nobody_would_want() {
     );
     let text = c.reach.report(&c.catalog, 1.0, None);
     for line in [
-        "core:technique/copper_smelting: core:good/copper_ore",
+        "core:technique/forging: core:good/iron_bloom",
         "later:technique/plaiting",
         "No route (0):",
     ] {

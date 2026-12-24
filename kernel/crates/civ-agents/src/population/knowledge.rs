@@ -390,9 +390,9 @@ impl Population {
     /// its hours given to experiment toward each technique its practice can find. Each is a
     /// draw, keyed by person, technique (by its content id, so content added beside it moves no
     /// draw) and session (its start, `started`, which no two of a person's sessions may share),
-    /// against the chance those hours find it,
-    /// for a technique they could find: not known, a route of what it needs known, its goods at
-    /// home as the work ended or before it used them (`began`). The finder knows it at once, and the chronicle says what kind of find it was.
+    /// against the chance those hours find it, for a technique they could find: not known, a route
+    /// of what it needs known, its goods at home as the work ended or before it used them
+    /// (`began`). The finder knows it at once, and the chronicle says what kind of find it was.
     pub(crate) fn discover(
         &mut self,
         ctx: &mut Ctx,
@@ -455,7 +455,13 @@ impl Population {
                 continue;
             }
             toward.push(t as u16);
-            let chance = find_chance(hours * share, d.e50_h, ease);
+            // What the household has to help it (the effect `know`) helps a session.
+            let helped = if trying {
+                catalog.effects.know(stores, d.domain)
+            } else {
+                1.0
+            };
+            let chance = find_chance(hours * share * helped, d.e50_h, ease);
             let key = [
                 ctx.seed,
                 crate::found::PURPOSE_FIND,

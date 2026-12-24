@@ -74,6 +74,7 @@ classed! {
         views: own!(Derived, "in Accelerated mode a kept one is chosen by till midnight"),
         switched: own!(Person, "until the next midnight"),
         resolved: own!(ReadByAll, "a run setting, by settlement"),
+        finding_pace: own!(ReadByAll, "a setting of the world's"),
         held: own!(Derived),
         planning: own!(Derived, "while a household's day is lived"),
         planned: own!(Derived, "while a household's day is lived"),

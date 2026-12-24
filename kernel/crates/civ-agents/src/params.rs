@@ -2554,6 +2554,9 @@ pub struct KnowledgeParams {
     /// `(skill index, [from, to])`, a level drawn for each grown founder who brings a technique
     /// of that skill. Empty unless the world was created with a start that names one.
     pub start_skills: Vec<(usize, [f64; 2])>,
+    /// How many times over every hour of trying counts toward a find (slice B06): divides every
+    /// technique's `e50_h`, in one place, so that the hours authored stay as research gives them.
+    pub find_scale: f64,
 }
 
 /// [`interpolate`] in a table of `len` rows read through `row`, nothing gathered: the same

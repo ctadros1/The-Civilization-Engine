@@ -2200,6 +2200,14 @@ pub(crate) struct Knowledge {
     pub watch_m: f64,
     /// Hours of writing that make a record of a technique (content API 182).
     pub record_h: f64,
+    /// Content API 250 (slice B06): how many times over every hour of trying counts toward a
+    /// find; 1 by default.
+    #[serde(default = "find_scale")]
+    pub find_scale: f64,
+}
+
+fn find_scale() -> f64 {
+    1.0
 }
 
 #[derive(Debug, Deserialize)]
@@ -2849,6 +2857,7 @@ impl PeopleFile {
                 watch_m: self.knowledge.watch_m,
                 record_h: self.knowledge.record_h,
                 start_skills: Vec::new(),
+                find_scale: self.knowledge.find_scale,
             },
             digging: civ_agents::params::Digging {
                 h_per_m3: self.digging.h_per_m3,
@@ -3426,6 +3435,12 @@ impl PeopleFile {
             p.push(format!(
                 "`knowledge.aware_try_factor` must be at least 1 (got {})",
                 k.aware_try_factor
+            ));
+        }
+        if !(k.find_scale.is_finite() && (0.01..=1_000.0).contains(&k.find_scale)) {
+            p.push(format!(
+                "`knowledge.find_scale` must be between 0.01 and 1000 (got {})",
+                k.find_scale
             ));
         }
         if !(k.w_try.is_finite() && k.w_try >= 0.0) {

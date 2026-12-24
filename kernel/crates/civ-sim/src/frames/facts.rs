@@ -152,6 +152,7 @@ fn could_find_rows(sim: &Sim, h: &Household) -> Vec<Row> {
     let now = sim.now();
     let (catalog, params) = (&sim.rules.catalog, &sim.rules.people);
     let k = &params.knowledge;
+    let ease = sim.people.find_ease(k);
     let stores = stores_now(h, now, params, &catalog.goods);
     let members: Vec<&Person> = h
         .members
@@ -209,7 +210,7 @@ fn could_find_rows(sim: &Sim, h: &Household) -> Vec<Row> {
         rows.push(Row {
             key: format!("find.{}", d.id),
             label: format!("Expected hours to find {}", d.name.to_lowercase()),
-            value: hours(d.e50_h / std::f64::consts::LN_2),
+            value: hours(civ_agents::knowledge::mean_find_h(d.e50_h, ease)),
             unit: "h".to_owned(),
             why,
         });

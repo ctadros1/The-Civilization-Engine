@@ -567,7 +567,7 @@ fn members(set: &Set) -> impl Iterator<Item = usize> + '_ {
 
 /// Hours of trying to find technique `t`, on average.
 fn mean_h(catalog: &Catalog, t: usize) -> f64 {
-    catalog.techniques[t].e50_h / std::f64::consts::LN_2
+    civ_agents::knowledge::mean_find_h(catalog.techniques[t].e50_h, 1.0)
 }
 
 /// The finds each technique takes by the cheapest route found, and the work it is tried in on it:

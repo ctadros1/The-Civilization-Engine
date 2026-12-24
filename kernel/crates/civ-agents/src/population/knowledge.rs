@@ -416,6 +416,7 @@ impl Population {
         // A blessing or a curse moves their own chance of finding (M4c slice AJ).
         let luck = self.influences.luck(who, now.day_index());
         let mut turned: Vec<usize> = Vec::new();
+        let ease = self.find_ease(k);
         for (t, d) in catalog.techniques.iter().enumerate() {
             let share = if trying {
                 if target != Target::Technique(t as u16) {
@@ -443,7 +444,7 @@ impl Population {
                 continue;
             }
             toward.push(t as u16);
-            let chance = find_chance(hours * share, d.e50_h);
+            let chance = find_chance(hours * share, d.e50_h, ease);
             let key = [
                 ctx.seed,
                 crate::found::PURPOSE_FIND,
@@ -517,6 +518,12 @@ impl Population {
                 })
             })
         })
+    }
+
+    /// How many times over an hour spent toward a find counts in this world
+    /// ([`crate::knowledge::find_ease`]): the content's scale and the pace it is set to.
+    pub fn find_ease(&self, k: &crate::params::KnowledgeParams) -> f64 {
+        crate::knowledge::find_ease(k.find_scale, self.finding_pace)
     }
 
     /// What kind of find of technique `t` a find in settlement `s` would be: the first anyone

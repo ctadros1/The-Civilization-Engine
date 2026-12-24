@@ -1834,6 +1834,7 @@ pub(crate) mod tests {
                 watch_m: 100.0,
                 record_h: 20.0,
                 start_skills: Vec::new(),
+                find_scale: 1.0,
             },
             digging: crate::params::Digging {
                 h_per_m3: 8.0,

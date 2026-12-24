@@ -902,6 +902,8 @@ pub struct Population {
     /// The settlements household-resolved (M9a slice DF, ADR-0032 §1): a run setting, never
     /// saved; their people are parked ([`Self::reconcile_resolutions`]).
     resolved: BTreeSet<PermanentId>,
+    /// How quickly people find what they do not know (slice B06): a setting of the world's.
+    pub finding_pace: crate::knowledge::Pace,
     /// Of those, the ones held Detailed for now (ADR-0032 §1): a fire burns there, or a band is
     /// called from it, out from it, or come to it. Derived from saved state at each reconcile.
     held: BTreeSet<PermanentId>,

@@ -732,7 +732,8 @@ COMMON RULES. Determinism with its own RNG key. Older saves load. No person is r
 
 **Built 2026-12-23, amended 2026-12-24 after review** on its branch; the paired dashboard is still to run
 (`PROJECT_PLAN.md` §9, "Homes made of what they are designed in"). Tile is wanted where homes have burned and a household
-knows framing and firing; brick and stone walls are not yet, as their weight costs too much. Read tile and kilns made in
+knows framing and firing; brick walls only where all the household are masters at the kiln (F01), and stone not yet, as
+their weight costs too much. Read tile and kilns made in
 the dashboard before counting the kiln branch open.
 
 - **Branch:** `claude/homes-of-what-they-are`. **Size:** M. **Waits for:** nothing.
@@ -749,6 +750,18 @@ THE CHOICE MUST KNOW ITS PRICE. A household may design in brick or tile only if 
 OLD WORLDS. Buildings that stand keep what they were charged; a building under way when an older save loads finishes in what it began with. Say how the two are told apart, and test both.
 
 **Proof.** A scene in which a household that knows firing and fears fire builds a tiled house: tiles are fired, carried and used up, mass closes, and no thatch is taken for the roof. The same for fired brick, mud brick and rubble walls. Each fails before the change. A household without the means still has a roof by winter. Older saves load, with a house half built. A paired fifty-year dashboard: people without a roof, building hours, brick and tile made, and techniques found.
+
+## F01. Firings that fit a day
+
+**Built 2026-12-24** on its branch (`PROJECT_PLAN.md` §9, "Firings that fit"). Found while B27 and B03 were read.
+
+- **Branch:** `claude/firings-that-fit`. **Size:** S. **Waits for:** B27.
+- **Saves and wire:** none.
+- **What changes in lived worlds:** Anybody who knows how can fire brick, tile, lime or clinker in a day, where only the skilled could. A household weighs brick, tile and lime at the pace of its own best potter.
+
+GOAL. A firing began with more hours than a beginner has in a day at the kiln, so a household that found firing could fire nothing. And what a home of brick or tile would cost was reckoned at a middling pace, whoever was to fire it.
+
+**Proof.** A household that fears fire, with a kiln, clay and wood and no brick to be had, reckons brick within its means, fires it and lays walls of it; a beginner burns lime in a day; and every recipe somebody works can be begun by one of no skill. Each fails without the change.
 
 ## Nudges to log
 

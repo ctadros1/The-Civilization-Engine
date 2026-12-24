@@ -227,6 +227,7 @@ walk that checks it), `claude/ferry-ask`, `claude/hday-retarget-1223`, `claude/b
 | A | **B18** Iron in the ground (built 2026-12-24) | S | - | An iron body, and new ores for worlds already saved |
 | A | **B28** Copper in the beds (built 2026-12-24) | S | B18 | A second kind of copper body: larger, poorer, often covered |
 | A | **B27** Homes made of what they are designed in | M | - | Brick and tile are wanted, so kilns are lit |
+| A | **F01** Firings that fit a day (built 2026-12-24) | S | B27 | Anybody who knows how can fire brick, tile, lime and clinker |
 | B | **B05** Wants, and goods that meet them | L | B02, B03 | Clothes, blankets, soap: made, sold, worn out |
 | B | **B06** Trying at any trouble; the pace | L | B02, B03 | Finds at a workable rate, shown and adjustable |
 | B | **B17** Any drive, by the day | L | B03 | Engines and motors do the wheel's work |
@@ -333,6 +334,12 @@ To deepen later, roughly in order:
 - Help from a mother settlement to its daughters.
 - Minds as persons (the owner's decision).
 - Settlements of 10,000 and of 100,000 people.
+- What a firing's reckoning still leaves rough (seen with F01, none built): spare fuel in the store is
+  credited once for each material that burns it (`population/made_of.rs`, `population/market.rs`),
+  which only puts its gathering off by one firing; a firing burns the same wood however full the
+  kiln; sessions are counted by a full kiln, not by what a day at it makes, in `value::way_h` and
+  what gathering is worth; and hours are hired by the piece at a middling pace, with no setting up
+  (`population/firm.rs`).
 
 ## 10. Challenged and kept
 

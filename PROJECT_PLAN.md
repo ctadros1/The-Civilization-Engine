@@ -13425,6 +13425,62 @@ and M6a gives rivers a daily flow.
     laid singly, not in districts; a bed's pit stays dry, though sandstone passes water; a showing
     bed bars fields over the whole of it, not only where it shows; the observer lays only the
     uplands' kind of copper.
+  - *Firings that fit (2026-12-24; breadth-first slice F01; no save, wire or content API number
+    changed)* (§9, "Firings that fit"). Reading B27 and B03 found that a household which had learned
+    to fire could fire nothing. **The fault:** firing brick (with ash or without) and burning lime
+    took 8 hours before the first piece, tile 6 and cement clinker 4, at a middling pace, where a
+    day at the kiln is 8 hours at most and a beginner works at half that pace. **Now** a firing takes
+    2 hours however small and a little for each piece, set so that anybody's day and a full kiln lie
+    inside the research's priors (07-05 §2.3: plain brick 10-80 person-hours a tonne on 0.2-1 kg of
+    dry wood a kilogram; quicklime 10-60 on 1-5). A day at the kiln, in kilograms:
+
+    | | Beginner | Middling | Master | Hours a tonne now, the three | A full kiln, h/t |
+    |---|---|---|---|---|---|
+    | Brick, with ash or without | 0 → 144 | 0 → 432 | 384 → 662 | 56, 19, 12 | 15.7 → 15.7 |
+    | Roof tile | 0 → 108 | 180 → 324 | 468 → 497 | 74, 25, 16 | 20.0 → 21.5 |
+    | Quicklime | 0 → 143 | 0 → 150 | 80 → 150 | 56, 27, 20 | 93.3 → 27.3 |
+    | Cement clinker | 0 → 62 | 133 → 188 | 240 → 288 | 128, 43, 28 | 34.0 → 34.0 |
+
+    The wood of a firing rises with it, so that a day's stays inside the same priors: brick 100 to
+    135 kg, tile 80 to 100, lime 120 to 150. Clinker the guard below found; its hours are not brick's
+    and are held to no figure. **The pace:** what a home's brick, tile or lime would cost was
+    reckoned at a middling pace (`population/made_of.rs`, `sessions_for`), whoever was to fire it. It
+    now takes the pace of the household's best at it, the one rule by which every way of making is
+    weighed (`population/ways.rs`). Of the other places that reckon a making's hours, a mill's toll
+    (`population/mills.rs`) is right at 1, the wheel setting the pace; the hours a firm hires by the
+    piece are not, and are left (below).
+    **What it opens, and what it does not:** a household that fears fire, with a kiln, clay and wood
+    and no brick to be had, reckons brick within its means, fires 28.2 t of it and is roofed over
+    brick walls by the seventh of the sixth month, *if all of it are masters at the kiln*. One
+    master in the household is enough for it to choose brick; middling potters choose mud brick,
+    which is not fired; beginners keep wattle under a tiled roof. So brick walls
+    are now possible and will be rare, and lime, tile and clinker are what this opens to ordinary
+    people. No rule of what is worth its hours was moved to make it otherwise.
+    **Tests:** `civ-content`: every recipe an activity works can be begun, in its longest session,
+    by somebody of no skill, or is listed with its reason (the list is empty); and the hours and
+    wood of the four firings against the research. Scenes: the household above; the best potter's
+    pace, at three levels of skill; a beginner burning 143 kg of lime in a day; and a save of schema
+    234 that keeps its rows (`going_on_alike`). With the old recipes put back, both content tests
+    and the first three scenes fail; with only the pace put back, the two scenes of brick fail.
+    **Also:** the documents that still said saves 233 for iron's count say 235.
+    **Digests:** `bench_village --digest` against the base, `2f564505`: 500 people for 90 days and ten
+    settlements for 40 (`--known --max`), equal in every one of 66 and 114 sections but `meta` and
+    `content`. So nobody fired any of these in them; longer lives will differ.
+    **Checks** (`simcheck` where built for tests): fmt; clippy `-D warnings` (workspace, all
+    targets); the lib tests of `civ-agents` (377), `civ-sim` (41), `civ-schema` (3) and
+    `civ-content` (14), and its content tests (91); the scenes made_of 17, homes 22, best_way 8,
+    firms 9, going_on_alike 10 (three of a year's length ignored, not run), salvage 12, steel 22
+    (cement and concrete among them), sewers 26, lamps 7, rules 4, start 5, knowledge 13 (one
+    ignored), forum 30, sickness 25 (two ignored), style 4, old_saves 2, discovery 9, upkeep 12,
+    tall 7 and coal 14. **Left to the homelab chain:** every other scene module (cooking, fire,
+    hazard_tools and people speak of kilns too and were not run), `civ-host`'s and `civ-ffi`'s
+    tests, the ignored long ones, the smoke worlds and the browser's; web untouched.
+    **Not done:** the default-start dashboard pair, the integrator's. **Seen and left** (listed in
+    `docs/briefs/breadth-first.md` §9): spare fuel in the store is credited once for each material
+    that burns it, which only puts its gathering off by one firing; a firing burns the same wood
+    however full the kiln, so a full kiln of brick burns 0.13 kg a kilogram, under the research's 0.2;
+    sessions are counted by a full kiln, not by a day's, where a way is weighed and gathering is
+    valued; and a firm hires by the piece's hours at a middling pace, with no setting up.
 - **M12, Optional LLM `Deliberator`, multi-viewer, close-up fidelity**
   (MetaHuman-grade notables).
   - *Design (2026-10-30, §9 "M12 design"):* brief `docs/briefs/m12-deliberator-viewers.md` (reads
@@ -20035,3 +20091,11 @@ One line each. Don't re-litigate without a reason written next to the entry.
   3. **Each body follows the rule that laid it, and people look over the ground of every rule for a good.** *Reason:* by the first rule alone a bed would have been dug at a vein's rate, and nobody would have looked where beds lie.
   4. **NUDGE: the number and size of the beds:** 0.05 a square kilometre of ground 3 to 80 m above the channel and sloping 0.02 to 0.15; radius 40-100 m, 0.5-2 m thick under 0-4 m of cover, 0.4 of the covered showing; 2,400 kg/m³, 0.015-0.075 of it picked out as ore; 20 hours a cubic metre. *Reason:* only the grade has a figure in the research (0.2-1.0 % of copper in a bulk body, itself a low-confidence prior); the rest are authoring priors. **One pass of tuning, on the count alone:** at 0.08, 9 of 12 default sites had a dynamo's copper showing, too many for ore that many valleys lack; at 0.05, 8 of 12, and still all six worlds of three settlements. The twelve share six seeds' bodies, so this rests on six draws, and seeds 7 to 12, read after, are poorer: 4 of 12 sites, 5 of 6 worlds of three. Left as it is: the aim is worlds of several settlements, and it holds. Not tuned against any lived world.
   5. **Worlds of ten settlements already held copper enough by the veins (33 of 60 places, all six worlds).** *Reason to record it:* what stops the electric age there is not the ground but the flat pull, finds that stay at home and the want of trade in materials (§7). B08 and B12 matter more than a further ore.
+- **Firings that fit (2026-12-24; breadth-first slice F01; §7 M11, the entry of the same day; research 07-05 §2.3):** Decided by Claude under standing owner authority (2026-12-23). Built on `claude/firings-that-fit` from `2f564505`. **Decisions, each with its reason:**
+  1. **A firing's fixed hours are cut to 2 and what they gave up is put on the piece; the day at the kiln stays at 8 hours.** *Reason:* a longer day would hide the fault, and a beginner's 144 kg at 56 hours a tonne and a full kiln's 16 both lie inside the research's 10 to 80. Both figures are priors.
+  2. **The wood of a firing rises to 135 kg for brick, 100 for tile and 150 for lime.** *Reason:* more is now fired in a day on the same wood, which would have fallen under the research's least for a master's day of brick and tile; lime's was under it already. Tile has no figures of its own and is held to brick's.
+  3. **Clinker is mended too, though the slice did not name it.** *Reason:* the guard found that one who had never tended a kiln burnt none in a day; a full kiln takes the hours it did.
+  4. **The guard's list of recipes beyond a beginner is empty.** *Reason:* none needs to be on it; a recipe that should be is to be named there with its skill and reason.
+  5. **What a household could make for its home is reckoned at the pace of its best at it, by the rule every way of making is weighed by.** *Reason:* two rules of pace would have it choose a way by one and a home by the other.
+  6. **The brick of the proof is fired by a household of masters.** *Reason:* a longhouse's walls take 28 t. At a middling pace mud brick costs it fewer hours, and that is a true choice, not a fault; loosening the measure of what is worth its hours to get brick would weaken the rule for every home.
+  7. **Iron's count of rules is recorded as saves 235** ("Iron in the ground", 9), and what still said 233 is mended. *Reason:* no build ever published 233.

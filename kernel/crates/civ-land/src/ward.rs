@@ -139,8 +139,8 @@ macro_rules! classed {
     (@table $($other:tt)*) => {
         ::std::compile_error!(
             "every field needs a class of its own, as `name: own!(Household),` or \
-             `name: own!(Place, \"why\"),`: never `..`, `name` or `name: _`. The classes are Place, \
-             Household, Person, ReadByAll, Message, Count and Derived: see \
+             `name: own!(Place, \"why\"),`: never `..`, `name` or `name: _`. The classes \
+             are Place, Household, Person, ReadByAll, Message, Count and Derived: see \
              kernel/crates/civ-land/src/ward.rs"
         )
     };

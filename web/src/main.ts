@@ -21,6 +21,7 @@ import { wayWords } from "./ways.js";
 import { legend, lensId, type LensLayer } from "./coverage.js";
 import { seasonOf } from "./weather.js";
 import { mayCommand } from "./viewers.js";
+import { Pace } from "./pace.js";
 import { factKey, factMoment, type FactAsk } from "./progress.js";
 
 /**
@@ -180,22 +181,18 @@ async function syncFields(): Promise<void> {
   if (ok) void syncFields();
 }
 
-/** `world:revision` of the buildings on the map, and when they were last asked for. */
+/** `world:revision` of the buildings on the map. */
 let buildingsKey = "";
 let buildingsBusy = false;
-let buildingsAskedAt = 0;
-/** The world they were last asked for in, and what that ask took until they were drawn, or until
- * it failed, milliseconds. */
+/** The world they were last asked for in. */
 let buildingsAskedFor = "";
-let buildingsTook = 0;
 let buildingsFrame = 0;
 /** An ask held back by the rate limit, so the last change is always fetched. */
 let buildingsTimer = 0;
-/** Least real time between fetches of the buildings while work moves on, milliseconds; and as a
- * multiple of what the last one took, so that a large world's buildings, all sent again each
- * time, take the host and the page at most a quarter of their time. */
-const BUILDINGS_REFRESH_MS = 500;
-const BUILDINGS_REFRESH_TIMES = 4;
+/** Between fetches of the buildings while work moves on: half a second, or four times what one
+ * takes until it is drawn or fails, so that a large world's buildings, all sent again each time,
+ * take the host and the page about a quarter of their time at most. */
+const buildingsPace = new Pace(500, 4);
 
 /** The buildings as the host last listed them, and the world they belong to. */
 let shownBuildings: M.BuildingInfo[] = [];
@@ -269,18 +266,17 @@ async function syncBuildings(): Promise<void> {
     return;
   }
   // A new world's buildings come at once; work moving on waits its turn.
-  const now = performance.now();
-  const waited = now - buildingsAskedAt;
-  const least = Math.max(BUILDINGS_REFRESH_MS, BUILDINGS_REFRESH_TIMES * buildingsTook);
-  if (buildingsAskedFor === worldKey && waited < least) {
-    buildingsLater(least - waited);
+  const first = buildingsAskedFor !== worldKey;
+  if (first) buildingsPace.restart();
+  const left = buildingsPace.left(performance.now());
+  if (left > 0) {
+    buildingsLater(left);
     return;
   }
   clearTimeout(buildingsTimer);
   buildingsTimer = 0;
   buildingsBusy = true;
-  buildingsAskedAt = now;
-  const first = buildingsAskedFor !== worldKey;
+  buildingsPace.asked(performance.now());
   buildingsAskedFor = worldKey;
   let ok = false;
   try {
@@ -298,14 +294,13 @@ async function syncBuildings(): Promise<void> {
   } finally {
     buildingsBusy = false;
   }
-  const took = performance.now() - now;
-  buildingsTook = took;
+  const answer = buildingsPace.answered(performance.now());
   // The map draws them in its next frame, which counts too (a hidden page has none until it
   // shows); but not a world's first, slow with all else the map then draws for the first time.
   cancelAnimationFrame(buildingsFrame);
   if (!first) {
     buildingsFrame = requestAnimationFrame((start) => {
-      setTimeout(() => (buildingsTook = took + performance.now() - start));
+      setTimeout(() => (answer.ms += performance.now() - start));
     });
   }
   // A failed ask is made again in its turn; without a connection, the next one's snapshot asks.

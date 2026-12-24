@@ -518,7 +518,18 @@ fn walls_planned(sim: &mut Sim, household: PermanentId) -> i32 {
 
 #[test]
 fn a_household_of_potters_that_fears_fire_fires_its_own_brick_and_lays_walls_of_it() {
-    let (mut sim, household) = would_be_brickmakers(1.0, 1.0);
+    fires_its_own_brick(1.0, 1.0);
+}
+
+#[test]
+fn one_skilled_potter_is_enough_for_a_household_to_lay_walls_of_its_own_brick() {
+    fires_its_own_brick(0.8, 0.0);
+}
+
+/// A household whose best potter has `level` of skill and the rest `others`, holding no brick,
+/// plans walls of it, fires it all and has its roof on by winter.
+fn fires_its_own_brick(level: f64, others: f64) {
+    let (mut sim, household) = would_be_brickmakers(level, others);
     assert_eq!(
         walls_planned(&mut sim, household),
         3,
@@ -559,6 +570,73 @@ fn what_is_within_a_households_means_is_reckoned_at_its_best_potters_pace() {
     for (level, kind) in [(0.0, 0), (0.5, 2), (1.0, 3)] {
         let (mut sim, household) = would_be_brickmakers(level, 0.0);
         assert_eq!(walls_planned(&mut sim, household), kind, "at skill {level}");
+    }
+}
+
+/// [`would_be_brickmakers`] of whom only the first, `age` years old and a master, knows how to
+/// fire: or none, where `age` is `None`.
+fn sole_potter(age: Option<f64>) -> (Sim, PermanentId) {
+    let (mut sim, household) = would_be_brickmakers(1.0, 0.0);
+    let catalog = &content().catalog;
+    let kilns = ["core:technique/firing", "core:technique/lime_burning"].map(|id| {
+        catalog
+            .techniques
+            .iter()
+            .position(|t| t.id == id)
+            .unwrap_or_else(|| panic!("{id}"))
+    });
+    let now = sim.now();
+    let first = sim
+        .people()
+        .household(household)
+        .expect("the household")
+        .members[0];
+    for (_, p) in sim.people_mut_for_tests().people.iter_mut() {
+        if p.household != household {
+            continue;
+        }
+        match age.filter(|_| p.id == first) {
+            Some(age) => {
+                p.born = now.plus_minutes(-(age * civ_core::time::MINUTES_PER_YEAR as f64) as i64);
+            }
+            None => p
+                .knows
+                .retain(|k| !kilns.contains(&usize::from(k.technique))),
+        }
+    }
+    (sim, household)
+}
+
+/// A potter too young or too old to work a kiln puts nothing fired within the household's means
+/// (F01): it plans the home it would without them, and waits for no brick or tile of theirs.
+#[test]
+fn a_potter_who_may_not_work_the_kiln_is_not_reckoned_on() {
+    let roofed = |age: Option<f64>| {
+        let (mut sim, household) = sole_potter(age);
+        let spec = sim
+            .with_ctx_for_tests(|pop, ctx| pop.first_home_for_tests(ctx, household))
+            .expect("a home");
+        let (kind, tiled) = (
+            spec.params[frame_params::WALL_KIND],
+            build::tiled(&spec, longhouse()),
+        );
+        let began = sim.now().day_index();
+        roofed_by_winter(&mut sim, household);
+        let days = sim.now().day_index() - began;
+        eprintln!("a potter of {age:?}: walls {kind}, tiled {tiled}, roofed after {days} days");
+        (kind == 3 || tiled, days)
+    };
+    let without = roofed(None);
+    assert!(!without.0, "nobody could fire anything");
+    assert!(roofed(Some(40.0)).0, "a grown master may");
+    for age in [10.0, 77.0] {
+        let (fired, days) = roofed(Some(age));
+        assert!(!fired, "a potter of {age} fires nothing");
+        assert!(
+            days <= without.1 + 30,
+            "roofed after {days} days, {} without a potter",
+            without.1
+        );
     }
 }
 

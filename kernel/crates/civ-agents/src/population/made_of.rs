@@ -7,7 +7,7 @@
 //! Buildings begun before the slice name their covering and are charged their program's own
 //! materials all the same ([`build::names_its_materials`]): none of this touches them.
 
-use super::ways::Ways;
+use super::ways::{Ways, works};
 use super::*;
 use crate::build::{Beyond, FireDesign, Shape};
 use crate::params::RecipeDef;
@@ -289,9 +289,9 @@ impl Population {
     }
 
     /// The sessions `units` of recipe `r` are made in, the longest its activity allows, and the
-    /// hours they take, by the best of the household who know its technique at their own pace
-    /// ([`Ways::speed`], as every way of making is weighed); `None` for a recipe nobody works or
-    /// none of them knows, or of which they would make none in a session.
+    /// hours they take, by the best of the household who know its technique and are of an age
+    /// to work it, at their own pace ([`Ways::speed`], as every way of making is weighed); `None`
+    /// for a recipe nobody works or none of them could, or of which they would make none in a session.
     fn sessions_for(
         catalog: &crate::params::Catalog,
         r: &RecipeDef,
@@ -299,14 +299,7 @@ impl Population {
         weigh: &Ways<'_, '_>,
     ) -> Option<(f64, f64)> {
         let speed = weigh.speed(r)?;
-        let longest = catalog
-            .activities
-            .iter()
-            .filter(|a| {
-                a.recipe
-                    .and_then(|i| catalog.recipes.get(i))
-                    .is_some_and(|x| std::ptr::eq(x, r))
-            })
+        let longest = works(catalog, r)
             .map(|a| f64::from(a.max_minutes))
             .fold(0.0, f64::max);
         let most = make::units_in(r, longest, speed);

@@ -13,7 +13,7 @@ use super::drive::{crew_of, power_kw_of};
 use super::market::MATERIAL_DEPTH;
 use super::{Ctx, Person, Population};
 use crate::make::{self, Weigh};
-use crate::params::{Behavior, GoodUse, RecipeDef, interpolate};
+use crate::params::{ActivityDef, Behavior, Catalog, GoodUse, RecipeDef, interpolate};
 use crate::person::Household;
 use crate::{decide, value};
 
@@ -70,16 +70,27 @@ impl<'a, 'c> Ways<'a, 'c> {
     }
 
     /// The work done an hour against recipe `r`'s rates, and the standard tools a tool made by it
-    /// is worth, at the skill of the best of the household who know its technique: `None` where
-    /// nobody does.
+    /// is worth, at the skill of the best of the household who know its technique and are of an age
+    /// to work it: `None` where nobody is.
     fn pace(&self, r: &RecipeDef) -> Option<(f64, f64)> {
+        // At a workshop hired hands may do what none of its owners is of an age for.
+        let hired = self.holder != self.hh.id;
+        let ages: Vec<_> = works(self.ctx.catalog, r)
+            .map(|a| a.min_age_years..=a.max_age_years)
+            .collect();
+        let of_age = |p: &Person| {
+            hired || ages.is_empty() || {
+                let age = p.age_years(self.ctx.now);
+                ages.iter().any(|a| a.contains(&age))
+            }
+        };
         let skill = |p: &Person| r.skill.map_or(0.0, |k| p.skill(k));
         let level = self
             .hh
             .members
             .iter()
             .filter_map(|m| self.pop.person(*m))
-            .filter(|p| r.technique.is_none_or(|t| p.knows(t)))
+            .filter(|p| r.technique.is_none_or(|t| p.knows(t)) && of_age(p))
             .map(skill)
             .reduce(f64::max)?;
         let catalog = self.ctx.catalog;
@@ -402,6 +413,18 @@ impl Population {
             }
         }
     }
+}
+
+/// The activities that work recipe `r`, one of `catalog`'s own.
+pub(super) fn works<'a>(
+    catalog: &'a Catalog,
+    r: &'a RecipeDef,
+) -> impl Iterator<Item = &'a ActivityDef> {
+    catalog.activities.iter().filter(move |a| {
+        a.recipe
+            .and_then(|i| catalog.recipes.get(i))
+            .is_some_and(|x| std::ptr::eq(x, r))
+    })
 }
 
 /// The most of its first output a session of recipe `r` gives, or a day's work of it where it

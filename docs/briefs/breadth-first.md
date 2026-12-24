@@ -60,9 +60,11 @@ Paths are under `kernel/crates/civ-agents/src/` unless given.
    B18's figures.* Loose ore is never renewed: within a gathering walk of five default sites lay 0.7
    to 2.6 t of bog iron and 0.1 to 1.3 t of copper ore. By the bloomery a kilogram of bar takes 10 kg
    of ore, by the blast furnace 2.7; by that cheaper way a gas engine and its retort take 3.2 t of
-   iron ore, a locomotive 8.1 and a rolling mill 13.5. A dynamo takes 0.54 t of iron ore and 2.4 of
-   copper ore. B18 put bodies of iron ore within a digging walk of all five sites (1,700 t and more
-   each). Copper ore had bodies near two of the five; B28 adds a second kind.
+   iron ore (12 by the bloomery), a locomotive 8.1 and a rolling mill 13.5. A dynamo takes 0.54 t of iron ore and 2.4 of
+   copper ore. B18 put bodies of iron ore within a digging walk of all five sites (1,666 t and more
+   each). Copper ore had bodies near two of the five. B28 adds a second kind: with it 8 of 12 sites
+   have a dynamo's copper in a body that shows, where 4 had, and all six worlds of three
+   settlements read have it by one of them or more, where four had.
 10. **Works are small**, hired hours capped at 21, with no gain for a cheaper way, one owning
     household (`firm.rs:265-272`), and no public service but the few laws that exist.
 11. **Household-resolved time drops the links between places**: Visit, Fetch, Carry, Mill and Move

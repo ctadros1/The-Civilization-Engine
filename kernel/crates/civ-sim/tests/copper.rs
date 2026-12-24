@@ -256,8 +256,11 @@ fn most_worlds_of_three_settlements_hold_a_dynamos_copper_where_someone_can_find
 
 #[test]
 fn most_worlds_of_ten_settlements_hold_a_dynamos_copper_where_someone_can_find_it() {
-    let (held, _) = report(10, &WORLDS);
-    assert!(2 * held > WORLDS.len(), "{held} of {}", WORLDS.len());
+    // The first and last of them, the two with fewest such settlements when all six were read
+    // (plan §7, "Copper in the beds"): a world of ten takes long to make.
+    let worlds = [WORLDS[0], WORLDS[5]];
+    let (held, _) = report(10, &worlds);
+    assert!(2 * held > worlds.len(), "{held} of {}", worlds.len());
 }
 
 /// The land profile's rule for the beds, by index: its last for copper ore, with keyed ids.

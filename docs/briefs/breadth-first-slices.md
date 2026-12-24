@@ -134,6 +134,9 @@ COMMON RULES. Older saves load. Never weaken a test.
 
 ## B28. Copper in the beds
 
+**Built 2026-12-24** on `claude/copper-in-the-beds`, no new save number (`PROJECT_PLAN.md` §7 M11 and
+§9, "Copper in the beds"). The dashboard pair is still to be run.
+
 - **Branch:** `claude/copper-in-the-beds`, from `claude/iron-in-the-ground`. **Size:** S. **Waits for:** B18.
 - **Saves and wire:** none; B18's count of the rules laid is used.
 - **What changes in lived worlds:** Copper ore lies in a second kind of body, older worlds included, and people short of copper look over gentler ground too.

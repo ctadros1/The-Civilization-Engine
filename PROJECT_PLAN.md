@@ -20093,3 +20093,7 @@ One line each. Don't re-litigate without a reason written next to the entry.
   8. **No want is shipped.** *Reason:* one that nothing serves does nothing.
   9. **The test that there is one pack now asks for two, by name.** *Reason:* it recorded the choice this direction replaces (`docs/briefs/breadth-first.md` §8, decision 10).
   10. **`NUDGE:` a sack holds 30 kg, takes 3 hours and 3 kg of reeds, and half are gone in a year**, against a pot's 35 kg, some 7 hours and three years; plaiting's median find is 2,000 hours, as drying's. One pass; the reports give no figures for plaited containers.
+- **Decided by Claude under standing owner authority (2026-12-24), after wave B's specs were read against batch 1224c** (`docs/briefs/wave-b-prep.md`; read, not run):
+  1. **B19 (crafts pass between families) starts as soon as B06 lands**, ahead of B07 and B20. *Reason:* a person learns only within their household, as a hired hand or by enrolment, and enrolment needs goods that brick, charcoal and bloom are not; so one family would have to find firing, charcoal, the bloomery and forging in turn, 75 years or more by the reader's arithmetic.
+  2. **B06 also gives a small share of tries to any technique that could be found at work the household did last season.** *Reason:* charcoal and coke answer no trouble anybody has, so iron would stay shut; naming their successors would write the plot.
+  3. **B21 yields its place to B05 and B06.** *Reason:* it is on nobody's path to a first machine.

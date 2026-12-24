@@ -1,6 +1,7 @@
 //! Goods (`kind = "good"`): things people carry home and keep, with how they keep. What anyone
 //! gathers, stores or eats is decided by people at run time.
 
+use civ_agents::effects::Verb;
 use civ_agents::params::{
     Eaten, GoodDef, GoodFire, GoodFuel, GoodHolder, GoodLift, GoodLight, GoodPower, GoodTelegraph,
     GoodUse, MoneyDef, PowerSource, StoreDef, ToolDef,
@@ -67,6 +68,40 @@ pub(crate) struct GoodFile {
     /// Content API 220 (ADR-0044 §1): what a whole one leaves as it wears away; only a tool.
     #[serde(default)]
     pub scrap: Option<ScrapFile>,
+    /// Content API 248 (slice B02): what it does, by verbs the kernel reads
+    /// ([`civ_agents::effects`]); only a tool nobody wants for work (`per_worker` 0), so that it
+    /// is held and wears as a tool does.
+    #[serde(default)]
+    pub effect: Vec<EffectFile>,
+    /// Content API 248: what the observer may draw it as, one lowercase word; read by no rule.
+    #[serde(default)]
+    pub look: Option<String>,
+    /// Content API 248: for a tool, the longest side of a field it lets a household work, metres;
+    /// read by no rule yet.
+    #[serde(default)]
+    pub field: Option<f64>,
+}
+
+/// One thing a good does (slice B02). See [`civ_agents::effects::GoodEffect`].
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EffectFile {
+    /// One of [`Verb::ALL`], by name.
+    pub verb: String,
+    /// What it is aimed at: a want for `serve`, an activity for `work` and `hands`, a crop for
+    /// `season` and `soil`, a risk's name for `health`; a skill, or nothing, for `know`; nothing
+    /// for `tell` and `drive`.
+    #[serde(default)]
+    pub target: String,
+    /// How much of it one gives, in the verb's own measure.
+    pub amount: f64,
+    /// How good it is at it: 1, the default, for an ordinary one.
+    #[serde(default = "ordinary")]
+    pub quality: f64,
+}
+
+fn ordinary() -> f64 {
+    1.0
 }
 
 /// What a tool leaves as it wears away (ADR-0044 §1): its holder throws it on its heap.
@@ -357,9 +392,64 @@ impl GoodFile {
         })
     }
 
+    /// Problems of its effects, `look` and `field`, as messages.
+    fn effect_problems(&self) -> Vec<String> {
+        let mut p = Vec::new();
+        for (i, e) in self.effect.iter().enumerate() {
+            let at = format!("[[effect]] {}", i + 1);
+            let Some(verb) = Verb::from_name(&e.verb) else {
+                p.push(format!(
+                    "{at}: unknown verb `{}` (known: {})",
+                    e.verb,
+                    Verb::ALL.map(Verb::name).join(", ")
+                ));
+                continue;
+            };
+            let aimed = !e.target.is_empty();
+            match verb {
+                Verb::Tell | Verb::Drive if aimed => {
+                    p.push(format!("{at}: `{}` takes no `target`", e.verb));
+                }
+                Verb::Tell | Verb::Drive | Verb::Know => {}
+                _ if !aimed => p.push(format!("{at}: `{}` names its `target`", e.verb)),
+                _ => {}
+            }
+            for (name, v) in [("amount", e.amount), ("quality", e.quality)] {
+                if !(v.is_finite() && v > 0.0) {
+                    p.push(format!("{at}: `{name}` must be above 0 (got {v})"));
+                }
+            }
+        }
+        if !self.effect.is_empty() && self.tool.as_ref().is_none_or(|t| t.per_worker != 0.0) {
+            p.push(
+                "a good with an effect is held and wears as a tool nobody wants for work: \
+                 `[[effect]]` needs a `[tool]` table with `per_worker = 0`"
+                    .to_owned(),
+            );
+        }
+        if let Some(l) = &self.look
+            && !crate::segment_ok(l)
+        {
+            p.push(format!(
+                "`look` is one lowercase word [a-z0-9_] (got `{l}`)"
+            ));
+        }
+        if let Some(f) = self.field {
+            if !(f.is_finite() && (10.0..=1_000.0).contains(&f)) {
+                p.push(format!("`field` must be between 10 and 1000 m (got {f})"));
+            }
+            if self.tool.is_none() {
+                p.push(
+                    "only a tool allows larger fields: `field` needs a `[tool]` table".to_owned(),
+                );
+            }
+        }
+        p
+    }
+
     /// Range problems, as messages.
     pub fn problems(&self) -> Vec<String> {
-        let mut p = Vec::new();
+        let mut p = self.effect_problems();
         if let Some(m) = &self.money {
             for (name, v) in [
                 ("money.verify_h", m.verify_h),

@@ -14,7 +14,9 @@
 //! Kinds so far: world-generation presets (M0); the people profile, the land profile, name lists,
 //! activities, goods, crops and building programs (M1); recipes and skills (M3a slice H),
 //! property regimes (slice K), techniques (M3b slice M), policy templates (M4a slice Z), and norms,
-//! values and ideologies (M4c slice AG). Later milestones add the rest of the plan's primitives, each as a new `kind`.
+//! values and ideologies (M4c slice AG), and inventions and wants (slice B02): an invention is one
+//! file for one invention, written out as ordinary definitions before anything is checked. Later
+//! milestones add the rest of the plan's primitives, each as a new `kind`.
 
 #![forbid(unsafe_code)]
 
@@ -22,6 +24,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+use civ_agents::effects::{Effects, GoodEffect, Target, Verb};
 use civ_agents::params::{Catalog, GoodUse, PeopleParams};
 use civ_land::LandParams;
 use civ_world::TerrainParams;
@@ -36,11 +39,13 @@ mod culture;
 mod disease;
 mod good;
 mod ideology;
+mod invention;
 mod land;
 mod names;
 mod norm;
 mod people;
 mod policy;
+pub mod reach;
 mod recipe;
 mod regime;
 mod skill;
@@ -48,6 +53,7 @@ mod start;
 mod technique;
 mod value;
 mod vehicle;
+mod want;
 mod well;
 mod worldgen;
 
@@ -57,7 +63,10 @@ pub use start::StartDef;
 /// Version of the authoring format this build understands.
 pub const CONTENT_SCHEMA: u32 = 1;
 /// Version of the kernel's content API (which kinds and meanings exist).
-pub const KERNEL_CONTENT_API: u32 = 247;
+pub const KERNEL_CONTENT_API: u32 = 248;
+/// The base pack. It names no other pack's ids (E2007), and the rules for what a pack adds (E3009
+/// to E3011) are only reported for it ([`reach::Reach`]).
+pub const CORE_PACK: &str = "core";
 
 /// How serious a diagnostic is. Errors prevent the registry from being built.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -83,6 +92,7 @@ pub enum Severity {
 /// | E2004 | The file's path does not match its id (`<kind>/<name>.toml`) |
 /// | E2005 | Two definitions share an id |
 /// | E2006 | A reference names something that is not defined (a name list, a land resource, a good, a crop, a building program, a recipe, a skill, a technique, an activity, a value, a policy template) |
+/// | E2007 | The core names something of another pack |
 /// | E3001 | A value is out of its allowed range |
 /// | E3002 | The `kind` is unknown, or missing |
 /// | E3003 | Not exactly one world-generation preset is marked `default = true` |
@@ -90,6 +100,11 @@ pub enum Severity {
 /// | E3005 | A technique gates no work: no recipe, activity, building program, bridge, vehicle or well system names it, nor any disease as a treatment, nor any law as what its sponsor must know, nor does it prevent deaths in childbirth, nor does a technique that does need it |
 /// | E3006 | Techniques' prerequisites form a cycle |
 /// | E3007 | A recipe can never be worked: an input or tool comes only from recipes that need it |
+/// | E3008 | A technique is neither a founders' craft nor findable from them by work people do ([`reach`]) |
+/// | E3009 | Outside the core: a technique must be tried with a good nobody would want before it is known |
+/// | E3010 | Outside the core: a good has no use |
+/// | E3011 | Outside the core: nobody could put a cost to a good in hours of their own work |
+/// | E3012 | A good has an effect the kernel does not read yet |
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Diagnostic {
     /// Stable code, for example `E2004`.
@@ -204,6 +219,9 @@ pub struct ContentRegistry {
     /// Cultures: optional priors on how a founding group's founders are drawn, chosen per group
     /// when a world is created (brief `culture-priors.md`), in id order.
     pub cultures: Vec<CultureDef>,
+    /// What can be found from the founders' crafts, and how, and which goods do nothing or could
+    /// be given no cost (slice B02): for checks and reports, read by nobody in a world.
+    pub reach: reach::Reach,
     /// BLAKE3 of the effective content (see the crate docs).
     pub fingerprint: [u8; 32],
 }
@@ -412,6 +430,8 @@ fn toml_files(dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
 
 /// One parsed definition, before cross-references are resolved.
 struct Def<T> {
+    /// Its file; for one an invention wrote out, the file, [`invention::TABLE_MARK`] and the table
+    /// ([`name_tables`] makes a diagnostic's file and message of it).
     rel: String,
     pack: String,
     file: T,
@@ -444,6 +464,11 @@ struct Parsed {
     vehicles: Vec<Def<vehicle::VehicleFile>>,
     wells: Vec<Def<well::WellFile>>,
     diseases: Vec<Def<disease::DiseaseFile>>,
+    wants: Vec<Def<want::WantFile>>,
+    /// The effects the kernel reads ([`civ_agents::effects::LIVE`]).
+    live: Vec<Verb>,
+    /// The line each table an invention wrote out begins on, by its place ([`Def::rel`]).
+    table_lines: BTreeMap<String, usize>,
     /// Files declaring `kind = "people"`, parsed or not (so a broken profile is not also
     /// reported as a missing one).
     people_files: usize,
@@ -456,11 +481,21 @@ struct Parsed {
 
 /// Loads, validates and compiles every pack under `root`.
 pub fn load(root: &Path) -> LoadReport {
+    load_as_if_live(root, civ_agents::effects::LIVE)
+}
+
+/// [`load`], taking the verbs in `live` as those the kernel reads, for tests of content whose
+/// effects no kernel reads yet.
+#[doc(hidden)]
+pub fn load_as_if_live(root: &Path, live: &[Verb]) -> LoadReport {
     let mut c = Collector {
         diagnostics: Vec::new(),
     };
     let mut packs = Vec::new();
-    let mut parsed = Parsed::default();
+    let mut parsed = Parsed {
+        live: live.to_vec(),
+        ..Parsed::default()
+    };
     let mut seen_ids = HashSet::new();
 
     let mut pack_dirs: Vec<PathBuf> = match std::fs::read_dir(root) {
@@ -599,10 +634,18 @@ pub fn load(root: &Path) -> LoadReport {
     let (people, land, catalog) = resolve(&mut c, &parsed);
     let starts = resolve_starts(&mut c, &parsed, &catalog, people.as_ref());
     let cultures = resolve_cultures(&mut c, &parsed, &catalog);
+    // Judged only over content that is otherwise sound: one error is enough.
+    let reach = match (&people, &land) {
+        (Some(p), Some(l)) if c.diagnostics.is_empty() => {
+            Some(reach_problems(&mut c, &parsed, &catalog, p, l))
+        }
+        _ => None,
+    };
+    name_tables(&mut c, &parsed);
 
     let has_errors = c.diagnostics.iter().any(|d| d.severity == Severity::Error);
-    let registry = match (has_errors, people, land) {
-        (false, Some(people), Some(land)) => {
+    let registry = match (has_errors, people, land, reach) {
+        (false, Some(people), Some(land), Some(reach)) => {
             let fingerprint = semantic_fingerprint(&parsed.presets, &parsed_tables(&parsed));
             let mut presets = parsed.presets;
             presets.sort_by(|a, b| a.id.cmp(&b.id));
@@ -615,6 +658,7 @@ pub fn load(root: &Path) -> LoadReport {
                 catalog,
                 starts,
                 cultures,
+                reach,
                 fingerprint,
             })
         }
@@ -637,6 +681,151 @@ fn missing(c: &mut Collector, parsed: &Parsed, rel: &str, field: &str, id: &str)
             format!("`{field}` refers to `{id}`, which is not defined"),
         );
     }
+}
+
+/// Puts the table of an invention a diagnostic is about where a reader finds it: its file and line
+/// in their places, and the table's name at the head of the message.
+fn name_tables(c: &mut Collector, parsed: &Parsed) {
+    for d in &mut c.diagnostics {
+        let Some((file, table)) = d.file.split_once(invention::TABLE_MARK) else {
+            continue;
+        };
+        d.line = d.line.or(parsed.table_lines.get(&d.file).copied());
+        d.message = format!("{table}: {}", d.message);
+        d.file = file.to_owned();
+    }
+}
+
+/// Checks that every technique can be found (E3008), and that what a pack other than the core adds
+/// does something people could come to: its techniques are practised (a domain), are no harder to
+/// find than the core's hardest, and ask at home only for goods somebody would want before (E3009);
+/// its goods have a use (E3010) and a cost (E3011). In the core these last are reported, not
+/// refused: slag, coal tar, gas liquor and sludge are byproducts.
+fn reach_problems(
+    c: &mut Collector,
+    parsed: &Parsed,
+    catalog: &Catalog,
+    people: &PeopleProfile,
+    land: &LandProfile,
+) -> reach::Reach {
+    let founders: Vec<usize> = people
+        .params
+        .knowledge
+        .founders
+        .iter()
+        .filter(|&&(_, share)| share > 0.0)
+        .map(|&(t, _)| t)
+        .collect();
+    // Goods a law or a treatment names, wherever in its file.
+    let mut ids = Vec::new();
+    for table in parsed
+        .policies
+        .iter()
+        .map(|d| &d.table)
+        .chain(parsed.diseases.iter().map(|d| &d.table))
+    {
+        named_ids(table, &mut |id| ids.push(id.to_owned()));
+    }
+    let named: Vec<usize> = catalog
+        .goods
+        .iter()
+        .enumerate()
+        .filter(|(_, g)| ids.contains(&g.id))
+        .map(|(g, _)| g)
+        .collect();
+    let reach = reach::Reach::of(
+        catalog,
+        &land.params,
+        &founders,
+        &people.params.build.programs,
+        &named,
+        &parsed.live,
+    );
+    for d in &parsed.techniques {
+        let Some(t) = catalog.technique_index(&d.file.id) else {
+            continue;
+        };
+        let found = &reach.techniques[t];
+        if found.route.is_none() {
+            c.push(
+                "E3008",
+                &d.rel,
+                None,
+                format!(
+                    "technique `{}` is neither a founders' craft nor findable from them by work \
+                     people do: a route's prerequisites, the work it is `tried_in` or the goods \
+                     it `needs` are out of reach",
+                    d.file.id
+                ),
+            );
+        }
+        if d.pack == CORE_PACK {
+            continue;
+        }
+        if d.file.domain.is_empty() {
+            c.push(
+                "E3001",
+                &d.rel,
+                None,
+                "`domain` must name the skill whose practice it is (only the core leaves it out)"
+                    .to_owned(),
+            );
+        }
+        if d.file.e50_h > reach::MAX_E50_H {
+            c.push(
+                "E3001",
+                &d.rel,
+                None,
+                format!(
+                    "`e50_h` must be at most {} (got {}): the core's hardest find",
+                    reach::MAX_E50_H,
+                    d.file.e50_h
+                ),
+            );
+        }
+        for &g in &found.unwanted {
+            c.push(
+                "E3009",
+                &d.rel,
+                None,
+                format!(
+                    "technique `{}` needs `{}` at home, which nobody would want before knowing it",
+                    d.file.id, catalog.goods[g].id
+                ),
+            );
+        }
+    }
+    for d in parsed.goods.iter().filter(|d| d.pack != CORE_PACK) {
+        let Some(g) = catalog.goods.iter().position(|x| x.id == d.file.id) else {
+            continue;
+        };
+        if reach.idle_goods.contains(&g) {
+            c.push(
+                "E3010",
+                &d.rel,
+                None,
+                format!(
+                    "good `{}` has no use: it is not eaten, burnt, paid with, worked with, built \
+                     with or kept in, no law or treatment asks for it, it has no effect, and \
+                     nothing with a use is made of it",
+                    d.file.id
+                ),
+            );
+        }
+        if reach.uncosted_goods.contains(&g) {
+            c.push(
+                "E3011",
+                &d.rel,
+                None,
+                format!(
+                    "nobody could put a cost to good `{}` in hours of their own work: no way of \
+                     getting it leads back to goods gathered, dug or grown",
+                    d.file.id
+                ),
+            );
+        }
+    }
+    reach
 }
 
 /// Checks the profiles (E3004) and resolves cross-references (E2006).
@@ -1654,6 +1843,7 @@ fn resolve(
             h.good = held;
         }
     }
+    let effects = resolve_effects(c, parsed, &goods, &crops, &activities, &skills, &techniques);
     let catalog = Catalog {
         activities,
         goods,
@@ -1671,9 +1861,103 @@ fn resolve(
         vehicles,
         wells,
         diseases,
+        effects,
     };
     knowledge_problems(c, parsed, &catalog, land.as_ref());
     (people, land, catalog)
+}
+
+/// Compiles the wants, and what goods do (slice B02): each effect's target found by its verb
+/// (E2006), a verb the kernel does not read refused (E3012), and each good's `look` and `field`.
+fn resolve_effects(
+    c: &mut Collector,
+    parsed: &Parsed,
+    goods: &[civ_agents::params::GoodDef],
+    crops: &[civ_land::CropParams],
+    activities: &[civ_agents::params::ActivityDef],
+    skills: &[civ_agents::params::SkillDef],
+    techniques: &[civ_agents::params::TechniqueDef],
+) -> Effects {
+    let mut out = Effects::default();
+    let technique_index = |id: &str| techniques.iter().position(|t| t.id == id);
+    for d in &parsed.wants {
+        for t in &d.file.needs {
+            if technique_index(t).is_none() {
+                missing(c, parsed, &d.rel, "needs", t);
+            }
+        }
+        out.wants.extend(d.file.def(&technique_index));
+    }
+    out.wants.sort_by(|a, b| a.id.cmp(&b.id));
+    for d in &parsed.goods {
+        let Some(good) = goods.iter().position(|g| g.id == d.file.id) else {
+            continue;
+        };
+        if let Some(l) = &d.file.look {
+            out.looks.push((good, l.clone()));
+        }
+        if let Some(f) = d.file.field {
+            out.fields.push((good, f));
+        }
+        for e in &d.file.effect {
+            // An unknown verb is reported with the file's own problems.
+            let Some(verb) = Verb::from_name(&e.verb) else {
+                continue;
+            };
+            if !parsed.live.contains(&verb) {
+                c.push(
+                    "E3012",
+                    &d.rel,
+                    None,
+                    format!(
+                        "the kernel does not read the effect `{}` yet, so the good would do \
+                         nothing by it (read now: {})",
+                        e.verb,
+                        if parsed.live.is_empty() {
+                            "none".to_owned()
+                        } else {
+                            parsed
+                                .live
+                                .iter()
+                                .map(|v| v.name())
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        }
+                    ),
+                );
+            }
+            let id = e.target.as_str();
+            let target = match verb {
+                _ if id.is_empty() => Some(Target::Any),
+                Verb::Serve => out.want_index(id).map(Target::Want),
+                Verb::Work | Verb::Hands => activities
+                    .iter()
+                    .position(|a| a.id == id)
+                    .map(Target::Activity),
+                Verb::Season | Verb::Soil => {
+                    crops.iter().position(|x| x.id == id).map(Target::Crop)
+                }
+                Verb::Know => skills.iter().position(|k| k.id == id).map(Target::Skill),
+                Verb::Health => Some(Target::Risk(id.to_owned())),
+                Verb::Tell | Verb::Drive => Some(Target::Any),
+            };
+            match target {
+                None => missing(c, parsed, &d.rel, "effect.target", id),
+                Some(target) => out.goods.push(GoodEffect {
+                    good,
+                    verb,
+                    target,
+                    amount: e.amount,
+                    quality: e.quality,
+                }),
+            }
+        }
+    }
+    // By good; each good's own in the order it lists them (the sort is stable).
+    out.goods.sort_by_key(|e| e.good);
+    out.looks.sort_by_key(|x| x.0);
+    out.fields.sort_by_key(|x| x.0);
+    out
 }
 
 /// Resolves the technique a piece of work names: `Ok(None)` for `""`, and an error (reported,
@@ -2159,14 +2443,46 @@ fn parsed_tables(parsed: &Parsed) -> Vec<(&str, &toml::Table)> {
     all.extend(tables(&parsed.vehicles, |f| &f.id));
     all.extend(tables(&parsed.wells, |f| &f.id));
     all.extend(tables(&parsed.diseases, |f| &f.id));
+    all.extend(tables(&parsed.wants, |f| &f.id));
     all
 }
 
-fn parse<T: DeserializeOwned>(c: &mut Collector, rel: &str, source: &str) -> Option<T> {
-    match toml::from_str(source) {
+/// Calls `found` with every text in `table` that has the form of a content id, keys included,
+/// however deep.
+fn named_ids(table: &toml::Table, found: &mut dyn FnMut(&str)) {
+    fn of(value: &toml::Value, found: &mut dyn FnMut(&str)) {
+        match value {
+            toml::Value::String(s) if parse_id(s).is_some() => found(s),
+            toml::Value::Array(items) => items.iter().for_each(|v| of(v, found)),
+            toml::Value::Table(t) => named_ids(t, found),
+            _ => {}
+        }
+    }
+    for (key, value) in table {
+        if parse_id(key).is_some() {
+            found(key);
+        }
+        of(value, found);
+    }
+}
+
+/// What a definition is read from: a file's text, whose errors know their lines, or a table an
+/// invention wrote out.
+#[derive(Clone, Copy)]
+enum Source<'a> {
+    Text(&'a str),
+    Entry(&'a toml::Table),
+}
+
+fn parse<T: DeserializeOwned>(c: &mut Collector, rel: &str, source: Source) -> Option<T> {
+    let (read, text) = match source {
+        Source::Text(text) => (toml::from_str(text), text),
+        Source::Entry(table) => (table.clone().try_into(), ""),
+    };
+    match read {
         Ok(f) => Some(f),
         Err(e) => {
-            c.toml_error(rel, source, &e);
+            c.toml_error(rel, text, &e);
             None
         }
     }
@@ -2207,8 +2523,9 @@ fn check_identity(
             format!("id `{id}` has kind segment `{kind_segment}`; this kind uses `{id_kind}`"),
         );
     }
+    // What an invention wrote out has its file's place, not its own.
     let expected_path = format!("{pack}/{id_kind}/{name}.toml");
-    if rel != expected_path {
+    if rel != expected_path && !rel.contains(invention::TABLE_MARK) {
         c.push(
             "E2004",
             rel,
@@ -2228,7 +2545,7 @@ fn range_problems(c: &mut Collector, rel: &str, problems: Vec<String>) {
     }
 }
 
-const KINDS: [&str; 22] = [
+const KINDS: [&str; 24] = [
     worldgen::KIND,
     people::KIND,
     land::KIND,
@@ -2251,6 +2568,8 @@ const KINDS: [&str; 22] = [
     vehicle::KIND,
     well::KIND,
     disease::KIND,
+    invention::KIND,
+    want::KIND,
 ];
 
 fn compile_file(
@@ -2268,6 +2587,73 @@ fn compile_file(
             return;
         }
     };
+    // The core is whole without the packs beside it. (An `id` of another pack is E2002.)
+    if pack == CORE_PACK {
+        for (key, value) in table.iter().filter(|(k, _)| *k != "id") {
+            let one = toml::Table::from_iter([(key.clone(), value.clone())]);
+            named_ids(&one, &mut |id| {
+                if parse_id(id).is_some_and(|(p, ..)| p != CORE_PACK) {
+                    c.push(
+                        "E2007",
+                        rel,
+                        None,
+                        format!("`{key}` names `{id}`: the core names nothing of another pack"),
+                    );
+                }
+            });
+        }
+    }
+    if table.get("kind").and_then(|k| k.as_str()) != Some(invention::KIND) {
+        compile_table(c, pack, rel, Source::Text(source), table, seen_ids, parsed);
+        return;
+    }
+    // An invention is written out as the ordinary definitions it stands for.
+    let id = table.get("id").and_then(|k| k.as_str()).unwrap_or("");
+    if !check_identity(c, pack, rel, id, invention::ID_KIND, seen_ids) {
+        return;
+    }
+    match invention::expand(&table, source) {
+        Err(problems) => {
+            for (label, line, message) in problems {
+                let message = if label.is_empty() {
+                    message
+                } else {
+                    format!("{label}: {message}")
+                };
+                c.push("E1001", rel, line, message);
+            }
+        }
+        Ok(entries) => {
+            for e in entries {
+                let at = format!("{rel}{}{}", invention::TABLE_MARK, e.label);
+                if let Some(line) = e.line {
+                    parsed.table_lines.insert(at.clone(), line);
+                }
+                let table = e.table.clone();
+                compile_table(
+                    c,
+                    pack,
+                    &at,
+                    Source::Entry(&e.table),
+                    table,
+                    seen_ids,
+                    parsed,
+                );
+            }
+        }
+    }
+}
+
+/// Reads one definition, `table`, by its kind, into `parsed`.
+fn compile_table(
+    c: &mut Collector,
+    pack: &str,
+    rel: &str,
+    source: Source,
+    table: toml::Table,
+    seen_ids: &mut HashSet<String>,
+    parsed: &mut Parsed,
+) {
     let kind = table.get("kind").and_then(|k| k.as_str()).unwrap_or("");
     if let Some(id) = table.get("id").and_then(|k| k.as_str()) {
         parsed.declared.insert(id.to_owned());
@@ -2512,6 +2898,16 @@ fn compile_file(
             if check_identity(c, pack, rel, &file.id, technique::ID_KIND, seen_ids) {
                 range_problems(c, rel, file.problems());
                 parsed.techniques.push(def(rel, pack, file, table));
+            }
+        }
+        want::KIND => {
+            let Some(file) = parse::<want::WantFile>(c, rel, source) else {
+                return;
+            };
+            debug_assert_eq!(file.kind, want::KIND, "dispatched on kind");
+            if check_identity(c, pack, rel, &file.id, want::ID_KIND, seen_ids) {
+                range_problems(c, rel, file.problems());
+                parsed.wants.push(def(rel, pack, file, table));
             }
         }
         "" => c.push(

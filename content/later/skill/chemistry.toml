@@ -1,0 +1,10 @@
+# Making acids, alkalis, dyes, medicines and fertilisers in batches, and knowing when one has gone
+# wrong. Taken as 2,500 hours, as machining is: an authoring prior. Nobody arrives with it. Speeds,
+# quality and levels are tuning values.
+kind = "skill"
+id = "later:skill/chemistry"
+name = "Chemistry"
+t80_h = 2500.0
+speed = [[0.0, 0.5], [0.5, 1.0], [1.0, 1.4]]
+quality = [[0.0, 0.5], [0.5, 1.0], [1.0, 1.5]]
+founder_level = [0.0, 0.0]

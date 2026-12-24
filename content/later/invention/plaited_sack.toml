@@ -1,0 +1,52 @@
+# Plaiting reeds and tall grass into sacks that keep grain (docs/briefs/breadth-first.md §6: an
+# authoring prior, as the research reports give no figures for plaited containers; every number
+# here is a tuning value). The first invention written as one file, and the first past the core.
+#
+# It keeps to one recipe from a gathered good on purpose: what a store is made of is gathered but
+# not made yet (slice B03), so a sack of woven cloth would never be started.
+#
+# Nobody brings it. It comes of handling cut reeds, slowly, as routine work's experiment does. It
+# does answer a trouble, grain lost in store, but `answers` stays empty here: naming grain would
+# set every household with a full store trying an hour a week, a change to every world that slice
+# B06 makes for all troubles at once, with its own paired runs.
+kind = "invention"
+id = "later:invention/plaited_sack"
+
+[technique]
+id = "later:technique/plaiting"
+name = "Plaiting reeds"
+can = "split reeds and grass and plait them into sacks that keep grain"
+domain = "later:skill/textiles"
+requires = []
+tried_in = ["core:activity/cut_reeds"]
+needs = ["core:good/thatch"]
+e50_h = 2000.0                   # a near technique, as drying is
+learn_h = 20.0
+upbringing = true
+
+# A close-plaited sack of about 2 kg. Tied at the neck and stood under a roof it keeps its grain
+# off the floor and from the damp, as a pot does, for less work and fewer years: it holds a little
+# less than a 35 kg pot, and half are worn through or gnawed in a year, against three for a pot.
+[[good]]
+id = "later:good/plaited_sack"
+name = "Plaited sack"
+purpose = "store"
+half_life_days = 365.0
+look = "sack"
+
+[good.store]
+keeps_kg = 30.0
+
+# Splitting and plaiting 3 kg of stems, a third of them lost as waste, in three hours.
+[[recipe]]
+id = "later:recipe/plait_sack"
+name = "Plait a sack"
+doing = "plaiting a sack"
+unit_h = 3.0
+max_units = 2.0
+inputs = [{ good = "core:good/thatch", amount = 3.0 }]
+outputs = [{ good = "later:good/plaited_sack", amount = 1.0 }]
+
+[recipe.work]
+par = 1.8                        # done sitting
+min_age_years = 10.0

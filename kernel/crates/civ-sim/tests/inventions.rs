@@ -6,6 +6,7 @@
 use std::path::Path;
 use std::sync::OnceLock;
 
+use civ_agents::build;
 use civ_content::ContentRegistry;
 use civ_core::PermanentId;
 use civ_schema::SAVE_EXTENSION;
@@ -206,14 +207,54 @@ fn assert_same_lives(old: &Sim, new: &Sim) {
 }
 
 /// An invention nobody knows moves nobody: the same world lived with the later pack and without
-/// it is the same people doing the same things.
+/// it is the same people doing the same things. That holds too with grain on every floor, which a
+/// sack would keep better: a household that cannot plait one gathers no reeds for it.
 #[test]
 fn what_nobody_knows_changes_no_life() {
     let mut without = world(5, &core_alone());
     let mut with = world(5, content());
-    for _ in 0..30 {
+    let day = |without: &mut Sim, with: &mut Sim| {
         without.advance_minutes(24 * 60).expect("advances");
         with.advance_minutes(24 * 60).expect("advances");
+    };
+    for _ in 0..30 {
+        day(&mut without, &mut with);
+    }
+    assert_same_lives(&without, &with);
+
+    // A sack is of use only under a roof: until some home stands.
+    let housed = |sim: &Sim| sim.people().households.iter().any(|(_, h)| h.sheltered);
+    for _ in 0..60 {
+        if housed(&with) {
+            break;
+        }
+        day(&mut without, &mut with);
+    }
+    for sim in [&mut without, &mut with] {
+        let (grain, thatch) = (good(sim, "core:good/grain"), good(sim, "core:good/thatch"));
+        for (_, h) in sim.people_mut_for_tests().households.iter_mut() {
+            if h.sheltered {
+                h.stores[grain] += 2_000.0;
+                h.stores[thatch] = 0.0;
+            }
+        }
+    }
+    let sack = good(&with, "later:good/plaited_sack");
+    let goods = &with.rules().catalog.goods;
+    let keeps_kg = goods[sack].store.as_ref().expect("a store").keeps_kg;
+    let would_gain = with
+        .people()
+        .households
+        .iter()
+        .filter(|(_, h)| {
+            let keeping = h.keeping.with_stores(&h.stores, goods);
+            let horizon = with.rules().people.build.store_horizon_days;
+            build::pots_wanted(&h.stores, goods, &keeping, h.sheltered, keeps_kg, horizon).0 > 0.0
+        })
+        .count();
+    assert!(would_gain > 0, "someone's grain would keep better in sacks");
+    for _ in 0..10 {
+        day(&mut without, &mut with);
     }
     assert_same_lives(&without, &with);
 }

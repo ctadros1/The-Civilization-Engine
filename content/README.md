@@ -55,7 +55,7 @@ CI runs the validator. Diagnostics have stable codes:
 | E3006 | Techniques' prerequisites form a cycle |
 | E3007 | A recipe can never be worked: an input or tool comes only from recipes that need it (research 07-03 §6's bootstrap test) |
 | E3008 | A technique is neither a founders' craft nor findable from them by work people do |
-| E3009 | Outside the core: a technique `needs` a good at home that nobody would want before knowing it |
+| E3009 | Outside the core: a technique `needs` a good at home that nobody would want before knowing it, or is `tried_in` only work nobody would do |
 | E3010 | Outside the core: a good has no use, and nothing with a use is made of it |
 | E3011 | Outside the core: nobody could put a cost to a good in hours of their own work |
 | E3012 | A good has an effect whose verb the kernel does not read yet |
@@ -1531,13 +1531,15 @@ An error names the file, the table and the table's line. Ids and references are 
 A `[[recipe]]` also says `doing`, what the inspector says someone at it is doing. `[recipe.work]` may set
 the activity's `par` (2.5), ages (12 to 75), minutes (60 to 300) and `daylight_only` (true).
 
-**In any pack but the core** every technique names a `domain`, asks at most 600,000 hours (`e50_h`), and
-needs at home only goods somebody would want without it; every good is eaten, burnt, paid with, worked
-with, built with, kept in, asked for by a law or a treatment, or has an effect, or something with a use is
-made of it; and every good can be given a cost in hours. There is no limit on the depth of a chain, so
-long as it can be costed. In the core these are only reported: slag, coal tar, gas liquor and sludge are
-byproducts. What is wanted is read as the kernel decides it today (`civ-content/src/reach.rs`,
-`wanted`): a slice that makes people want more says so there.
+**In any pack but the core** every technique names a `domain`, asks at most 600,000 hours (`e50_h`), and needs
+at home only goods somebody would want without it, and is tried in some work somebody would do without it;
+every good is eaten, burnt, paid with, worked with, built with, kept in, asked for by a law or a treatment, or
+has an effect, or something with a use is made of it; and every good can be given a cost in hours. A good is
+to be had only once some work that brings it is open: what only a technique's own `[[dig]]` or `[[gather]]`
+brings waits on that technique. There is no limit on the depth of a chain, so long as it can be costed. In the
+core these are only reported: slag, coal tar, gas liquor and sludge are byproducts. What is wanted is read as
+the kernel decides it today (`civ-content/src/reach.rs`, `wanted`): a slice that makes people want more says
+so there.
 
 ### `want`
 

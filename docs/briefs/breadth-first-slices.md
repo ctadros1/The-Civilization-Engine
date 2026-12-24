@@ -31,7 +31,7 @@ COMMON RULES. Branch from the head that holds the in-flight branches. Follow AGE
 departs from this spec, and why:
 
 - *Codes.* Beside E3008 (unreachable), E2007 (the core names another pack), E3009 (a needed good nobody would want
-  before), E3010 (no use), E3011 (no cost) and E3012 (a verb not read yet).
+  before, or no work to try it at that anybody would do), E3010 (no use), E3011 (no cost) and E3012 (a verb not read yet).
 - *The report is an example,* `cargo run --release -p civ-sim --example reach [-- --scale 6 --seed 3]`: it makes a
   default world to count its ore, which `civ-content` cannot, and `civ-host` was B01's.
 - *`population.rs` was touched* (one closure): a household wants no store nobody in it can make. Without it every

@@ -14,6 +14,7 @@ use civ_agents::effects::Verb;
 use civ_agents::make;
 use civ_agents::params::{Behavior, Catalog, GoodUse, RecipeDef};
 use civ_land::LandParams;
+use civ_land::fields::FieldTask;
 
 /// The ores the report weighs a route by, as they are gathered or dug.
 pub const ORES: [&str; 2] = ["core:good/iron_ore", "core:good/copper_ore"];
@@ -85,38 +86,138 @@ fn unwanted_tool(catalog: &Catalog, g: usize) -> bool {
         .is_some_and(|t| t.fixed && t.per_worker <= 0.0)
 }
 
-/// Whether each good is made by no recipe, nor left by a tool as it wears away: gathered, dug or
-/// grown.
-fn raw(catalog: &Catalog) -> Vec<bool> {
-    let mut raw = vec![true; catalog.goods.len()];
-    for &(g, _) in catalog.recipes.iter().flat_map(|r| &r.outputs) {
-        raw[g] = false;
-    }
-    for (_, left) in scraps(catalog) {
-        raw[left] = false;
-    }
-    raw
+/// A way of bringing a good home that is no recipe's.
+struct Way {
+    /// What must be done, by activity index: one of each group (a crop's sowing, its reaping).
+    work: Vec<Vec<usize>>,
+    /// The tool it is what is left of, as that wears away.
+    from: Option<usize>,
 }
 
-/// Each tool that leaves something as it wears away, and what.
-fn scraps(catalog: &Catalog) -> impl Iterator<Item = (usize, usize)> + '_ {
-    let left = |d: &civ_agents::params::GoodDef| d.tool.as_ref()?.scrap.map(|(g, _)| g);
-    catalog
-        .goods
-        .iter()
-        .enumerate()
-        .filter_map(move |(t, d)| Some((t, left(d)?)))
+/// How each good comes to people but by a recipe, by index in the goods.
+struct Sources {
+    /// Gathering, digging, picking over and growing it. The work may ask a technique of its own, as
+    /// digging coal does.
+    ways: Vec<Vec<Way>>,
+    /// Nothing people do brings it: the kernel hands it out (provisions, notes, refuse, sludge).
+    handed: Vec<bool>,
+    /// The land lays down deposits of it, so a settlement may know where it lies.
+    ground: Vec<bool>,
+}
+
+impl Sources {
+    fn of(catalog: &Catalog, land: &LandParams) -> Sources {
+        let n = catalog.goods.len();
+        let mut ways: Vec<Vec<Way>> = (0..n).map(|_| Vec::new()).collect();
+        let mut handed = vec![true; n];
+        for &(g, _) in catalog.recipes.iter().flat_map(|r| &r.outputs) {
+            handed[g] = false;
+        }
+        for r in &land.resources {
+            handed[r.good] = false;
+        }
+        for (a, d) in catalog.activities.iter().enumerate() {
+            let gathered = d.resource.map(|r| land.resources[r].good);
+            for g in gathered.into_iter().chain(d.digs) {
+                ways[g].push(Way {
+                    work: vec![vec![a]],
+                    from: None,
+                });
+            }
+        }
+        // What lies whole in a heap: the ash of a fire, and what is left of a worn tool.
+        for g in 0..n {
+            let tools: Vec<usize> = catalog
+                .goods
+                .iter()
+                .enumerate()
+                .filter(|(_, d)| {
+                    let scrap = d.tool.as_ref().and_then(|t| t.scrap);
+                    scrap.is_some_and(|(left, _)| left == g)
+                })
+                .map(|(t, _)| t)
+                .collect();
+            handed[g] &= tools.is_empty();
+            let picked: Vec<usize> = (0..catalog.activities.len())
+                .filter(|&a| catalog.activities[a].picks == Some(g))
+                .collect();
+            if picked.is_empty() {
+                continue;
+            }
+            let from = if tools.is_empty() {
+                vec![None]
+            } else {
+                tools.into_iter().map(Some).collect()
+            };
+            ways[g].extend(from.into_iter().map(|from| Way {
+                work: vec![picked.clone()],
+                from,
+            }));
+        }
+        // An untended crop still yields something, and few are manured.
+        let field = || -> Vec<Vec<usize>> {
+            [
+                FieldTask::Prepare,
+                FieldTask::Sow,
+                FieldTask::Reap,
+                FieldTask::Carry,
+                FieldTask::Thresh,
+            ]
+            .into_iter()
+            .map(|task| {
+                (0..catalog.activities.len())
+                    .filter(|&a| catalog.activities[a].task == Some(task))
+                    .collect::<Vec<usize>>()
+            })
+            .filter(|acts| !acts.is_empty())
+            .collect()
+        };
+        for c in &catalog.crops {
+            let straw = c.straw.map(|(g, _)| g);
+            for g in [c.good, c.seed_good].into_iter().chain(straw) {
+                ways[g].push(Way {
+                    work: field(),
+                    from: None,
+                });
+            }
+        }
+        for (g, w) in ways.iter().enumerate() {
+            handed[g] &= w.is_empty();
+        }
+        let mut ground = vec![false; n];
+        for d in &land.deposits {
+            ground[d.good] = true;
+        }
+        Sources {
+            ways,
+            handed,
+            ground,
+        }
+    }
 }
 
 /// The recipe each good is first made by where `known` techniques are known, each worked from
 /// goods had before it, so following it back always ends; and whether each good is to be had. A
-/// recipe is worked where its technique is known, its inputs and tools are to be had, and it asks
-/// for no fixed tool nobody wants (`per_worker` 0).
-fn ways(catalog: &Catalog, known: &[bool]) -> (Vec<Option<usize>>, Vec<bool>) {
-    let mut had = raw(catalog);
+/// good is had where the work of one of its [`Way`]s is done, or a recipe that makes it worked: its
+/// technique known, its inputs and tools to be had, and no fixed tool asked for that nobody wants
+/// (`per_worker` 0).
+fn ways(catalog: &Catalog, sources: &Sources, known: &[bool]) -> (Vec<Option<usize>>, Vec<bool>) {
+    let mut had = sources.handed.clone();
     let mut by = vec![None; catalog.goods.len()];
     loop {
         let mut more = false;
+        for (g, ways) in sources.ways.iter().enumerate() {
+            let brought = |w: &Way| {
+                w.from.is_none_or(|t| had[t])
+                    && w.work
+                        .iter()
+                        .all(|acts| acts.iter().any(|&a| done(catalog, a, known, &had)))
+            };
+            if !had[g] && ways.iter().any(brought) {
+                had[g] = true;
+                more = true;
+            }
+        }
         for (ri, r) in catalog.recipes.iter().enumerate() {
             if works(catalog, r, known, &had) {
                 for &(g, _) in &r.outputs {
@@ -128,16 +229,22 @@ fn ways(catalog: &Catalog, known: &[bool]) -> (Vec<Option<usize>>, Vec<bool>) {
                 }
             }
         }
-        for (tool, left) in scraps(catalog) {
-            if had[tool] && !had[left] {
-                had[left] = true;
-                more = true;
-            }
-        }
         if !more {
             return (by, had);
         }
     }
+}
+
+/// Whether activity `a` can be done: its technique known, its tools to be had, and its recipe
+/// worked.
+fn done(catalog: &Catalog, a: usize, known: &[bool], had: &[bool]) -> bool {
+    let a = &catalog.activities[a];
+    a.technique.is_none_or(|t| known[t])
+        && a.tools
+            .iter()
+            .all(|&g| had[g] && !unwanted_tool(catalog, g))
+        && a.recipe
+            .is_none_or(|r| works(catalog, &catalog.recipes[r], known, had))
 }
 
 fn works(catalog: &Catalog, r: &RecipeDef, known: &[bool], had: &[bool]) -> bool {
@@ -154,17 +261,22 @@ fn works(catalog: &Catalog, r: &RecipeDef, known: &[bool], had: &[bool]) -> bool
 /// The techniques that people who begin with the `founders`' crafts alone can come to know, those
 /// crafts included, with technique `barred` never found. A technique is findable where, of what
 /// can already be known: one of its routes (`requires`) is wholly known; some work it is tried in
-/// is done (one that asks no technique, or a known one; and a recipe's with its inputs and tools
-/// to be had); and each good it needs at home is to be had. It says a route is open, not that
-/// anyone would want the goods it is tried at before they know it
-/// ([`TechniqueReach::unwanted`] says that).
-fn open_to(catalog: &Catalog, founders: &[usize], barred: Option<usize>) -> Vec<bool> {
+/// is done ([`done`]); each good it needs at home is to be had ([`ways`]); and each it needs known in
+/// the ground lies there, whether or not anyone can dig it yet. It says a route is open, not that
+/// anyone would want the goods it is tried at before they know it ([`TechniqueReach::unwanted`] says
+/// that).
+fn open_to(
+    catalog: &Catalog,
+    sources: &Sources,
+    founders: &[usize],
+    barred: Option<usize>,
+) -> Vec<bool> {
     let mut known = vec![false; catalog.techniques.len()];
     for &t in founders {
         known[t] = true;
     }
     loop {
-        let (_, had) = ways(catalog, &known);
+        let (_, had) = ways(catalog, sources, &known);
         let mut more = false;
         for (t, d) in catalog.techniques.iter().enumerate() {
             if known[t] || barred == Some(t) {
@@ -172,15 +284,10 @@ fn open_to(catalog: &Catalog, founders: &[usize], barred: Option<usize>) -> Vec<
             }
             let route =
                 d.requires.is_empty() || d.requires.iter().any(|r| r.iter().all(|&u| known[u]));
-            let tried = |a: usize| {
-                let a = &catalog.activities[a];
-                a.technique.is_none_or(|t| known[t])
-                    && a.recipe
-                        .is_none_or(|r| works(catalog, &catalog.recipes[r], &known, &had))
-            };
             if route
-                && d.tried_in.iter().any(|&a| tried(a))
-                && d.needs.iter().chain(&d.needs_known).all(|&g| had[g])
+                && d.tried_in.iter().any(|&a| done(catalog, a, &known, &had))
+                && d.needs.iter().all(|&g| had[g])
+                && d.needs_known.iter().all(|&g| sources.ground[g])
             {
                 known[t] = true;
                 more = true;
@@ -194,11 +301,12 @@ fn open_to(catalog: &Catalog, founders: &[usize], barred: Option<usize>) -> Vec<
 
 /// Techniques of `catalog` that are neither one of the `founders`' crafts nor findable by people
 /// who begin with those crafts alone, by id.
-pub fn beyond_finding(catalog: &Catalog, founders: &[usize]) -> Vec<String> {
+pub fn beyond_finding(catalog: &Catalog, land: &LandParams, founders: &[usize]) -> Vec<String> {
+    let sources = Sources::of(catalog, land);
     catalog
         .techniques
         .iter()
-        .zip(open_to(catalog, founders, None))
+        .zip(open_to(catalog, &sources, founders, None))
         .filter(|(_, known)| !known)
         .map(|(d, _)| d.id.clone())
         .collect()
@@ -214,7 +322,7 @@ fn wanted(
     catalog: &Catalog,
     land: &LandParams,
     programs: &[usize],
-    raw: &[bool],
+    sources: &Sources,
     known: &[bool],
     live: &[Verb],
 ) -> Vec<bool> {
@@ -301,12 +409,16 @@ fn wanted(
                 toward(catalog, known, &mut out, &mut followed, fuel, 0);
             }
         }
-        // What a store is made of is gathered, never made (until B03).
+        // What a store is made of is brought home, never made (until B03).
         if d.store.is_some() && made_here(g) {
             out[g] = true;
             for r in &catalog.recipes {
                 if open(r.technique) && r.outputs.iter().any(|&(o, _)| o == g) {
-                    for &(i, _) in r.inputs.iter().filter(|&&(i, _)| raw[i]) {
+                    for &(i, _) in r
+                        .inputs
+                        .iter()
+                        .filter(|&&(i, _)| !sources.ways[i].is_empty())
+                    {
                         out[i] = true;
                     }
                 }
@@ -459,10 +571,10 @@ fn mean_h(catalog: &Catalog, t: usize) -> f64 {
 }
 
 /// The finds each technique takes by the cheapest route found, and the work it is tried in on it:
-/// each choice (a route, the work, the way a good is made) is improved until none gets cheaper.
+/// each choice (a route, the work, the way a good is brought or made) is improved until none gets cheaper.
 /// Finds shared by two parts of a route count once within each choice, so the route is a good one
 /// and always open, though not proved the least there is.
-fn cheapest(catalog: &Catalog, founders: &[usize]) -> Vec<Option<(Set, usize)>> {
+fn cheapest(catalog: &Catalog, sources: &Sources, founders: &[usize]) -> Vec<Option<(Set, usize)>> {
     let words = catalog.techniques.len().div_ceil(64);
     let none: Set = vec![0; words];
     let cost = |s: &Set| members(s).map(|t| mean_h(catalog, t)).sum::<f64>();
@@ -471,9 +583,10 @@ fn cheapest(catalog: &Catalog, founders: &[usize]) -> Vec<Option<(Set, usize)>> 
     for &t in founders {
         known[t] = Some(none.clone());
     }
-    let mut had: Vec<Option<Set>> = raw(catalog)
-        .into_iter()
-        .map(|r| r.then(|| none.clone()))
+    let mut had: Vec<Option<Set>> = sources
+        .handed
+        .iter()
+        .map(|&h| h.then(|| none.clone()))
         .collect();
     let all = |parts: &mut dyn Iterator<Item = Option<Set>>| -> Option<Set> {
         let mut out = none.clone();
@@ -510,19 +623,46 @@ fn cheapest(catalog: &Catalog, founders: &[usize]) -> Vec<Option<(Set, usize)>> 
             }
             work.push(set);
         }
-        for (tool, left) in scraps(catalog) {
-            if let Some(s) = had[tool].clone().filter(|s| cheaper(s, &had[left])) {
-                had[left] = Some(s);
-                more = true;
+        // What each activity takes, its tools and its recipe's work with it.
+        let acts: Vec<Option<Set>> = catalog
+            .activities
+            .iter()
+            .map(|a| {
+                if a.tools.iter().any(|&g| unwanted_tool(catalog, g)) {
+                    return None;
+                }
+                all(&mut a
+                    .technique
+                    .iter()
+                    .map(|&t| known[t].clone())
+                    .chain(a.tools.iter().map(|&g| had[g].clone()))
+                    .chain(a.recipe.iter().map(|&r| work[r].clone())))
+            })
+            .collect();
+        let least = |group: &Vec<usize>| {
+            group
+                .iter()
+                .filter_map(|&a| acts[a].clone())
+                .min_by(|a, b| cost(a).total_cmp(&cost(b)))
+        };
+        for (g, ways) in sources.ways.iter().enumerate() {
+            for w in ways {
+                let set = all(&mut w
+                    .work
+                    .iter()
+                    .map(least)
+                    .chain(w.from.iter().map(|&t| had[t].clone())));
+                if let Some(s) = set.filter(|s| cheaper(s, &had[g])) {
+                    had[g] = Some(s);
+                    more = true;
+                }
             }
         }
         for (t, d) in catalog.techniques.iter().enumerate() {
-            let goods = all(&mut d
-                .needs
-                .iter()
-                .chain(&d.needs_known)
-                .map(|&g| had[g].clone()));
-            let Some(goods) = goods else {
+            if d.needs_known.iter().any(|&g| !sources.ground[g]) {
+                continue;
+            }
+            let Some(goods) = all(&mut d.needs.iter().map(|&g| had[g].clone())) else {
                 continue;
             };
             let routes: Vec<Set> = if d.requires.is_empty() {
@@ -534,19 +674,13 @@ fn cheapest(catalog: &Catalog, founders: &[usize]) -> Vec<Option<(Set, usize)>> 
                     .collect()
             };
             for &a in &d.tried_in {
-                let act = &catalog.activities[a];
-                let Some(at) = all(&mut act
-                    .technique
-                    .iter()
-                    .map(|&u| known[u].clone())
-                    .chain(act.recipe.iter().map(|&r| work[r].clone())))
-                else {
+                let Some(at) = &acts[a] else {
                     continue;
                 };
                 for r in &routes {
                     let mut s = r.clone();
                     join(&mut s, &goods);
-                    join(&mut s, &at);
+                    join(&mut s, at);
                     s[t / 64] |= 1 << (t % 64);
                     if cheaper(&s, &known[t]) {
                         known[t] = Some(s);
@@ -635,8 +769,8 @@ impl Reach {
     ) -> Reach {
         let good = |id: &str| catalog.goods.iter().position(|g| g.id == id);
         let ores = ORES.map(good);
-        let raw = raw(catalog);
-        let routes = cheapest(catalog, founders);
+        let sources = Sources::of(catalog, land);
+        let routes = cheapest(catalog, &sources, founders);
         let techniques = catalog
             .techniques
             .iter()
@@ -661,7 +795,7 @@ impl Reach {
                     for &u in founders.iter().chain(&finds) {
                         known[u] = true;
                     }
-                    let (by, _) = ways(catalog, &known);
+                    let (by, _) = ways(catalog, &sources, &known);
                     let bill = || Bill {
                         catalog,
                         by: by.clone(),
@@ -710,29 +844,28 @@ impl Reach {
                     }
                 });
                 // What people would want who knew all that can be known without it.
-                let without = open_to(catalog, founders, Some(t));
-                let want = wanted(catalog, land, programs, &raw, &without, live);
-                let done = |a: usize| {
+                let without = open_to(catalog, &sources, founders, Some(t));
+                let (_, had) = ways(catalog, &sources, &without);
+                let want = wanted(catalog, land, programs, &sources, &without, live);
+                let worth_doing = |a: usize| {
+                    let open = done(catalog, a, &without, &had);
                     let a = &catalog.activities[a];
-                    a.technique.is_none_or(|t| without[t])
-                        && match (a.behavior, a.recipe) {
-                            (_, Some(r)) => {
-                                let r = &catalog.recipes[r];
-                                r.technique.is_none_or(|t| without[t])
-                                    && r.outputs.iter().any(|&(g, _)| want[g])
-                            }
-                            (Behavior::Dig, _) => a.digs.is_none_or(|g| want[g]),
-                            (Behavior::Gather, _) => {
-                                a.resource.is_none_or(|r| want[land.resources[r].good])
-                            }
-                            _ => true,
+                    open && match (a.behavior, a.recipe) {
+                        (_, Some(r)) => catalog.recipes[r].outputs.iter().any(|&(g, _)| want[g]),
+                        (Behavior::Dig, _) => a.digs.is_none_or(|g| want[g]),
+                        (Behavior::Gather, _) => {
+                            a.resource.is_none_or(|r| want[land.resources[r].good])
                         }
+                        _ => true,
+                    }
                 };
                 TechniqueReach {
                     founders: false,
                     route,
                     unwanted: d.needs.iter().copied().filter(|&g| !want[g]).collect(),
-                    idle_work: !d.tried_in.iter().any(|&a| done(a)),
+                    // What answers a trouble at home is tried there in spare hours too (ADR-0008 §3).
+                    idle_work: !d.tried_in.iter().any(|&a| worth_doing(a))
+                        && !d.answers_spoilage.iter().any(|&g| want[g]),
                 }
             })
             .collect();

@@ -258,6 +258,65 @@ pub fn own_costs(
     cost
 }
 
+/// How a way of making is worked, for [`way_h`].
+#[derive(Clone, Copy, Debug)]
+pub struct WayAt {
+    /// Units of the recipe wanted, which its sessions' own work and fuel are spread over.
+    pub units: f64,
+    /// What a unit gives, tools in standard tools.
+    pub per: f64,
+    /// Work done an hour against the recipe's rates.
+    pub speed: f64,
+    /// Hands at it together.
+    pub crew: f64,
+    /// Kilowatts turning it, where it takes any: a unit waits on its power as well as on its
+    /// hands.
+    pub kw: f64,
+}
+
+/// Hours of a household's work a unit of what recipe `r` makes costs it by that recipe: the hours
+/// of every hand at it, a session's own work among them; the wear of the tools it is worked with,
+/// at their cost; and what it takes, fuel by the unit and by the session included, at `price`
+/// (hours a unit of a good). Falling water costs nothing but the wear of the wheel it turns, and
+/// the hours it takes to turn a unit where there is little of it. A
+/// tool it can put no figure on, having come by it some other way than making it, is worn for
+/// nothing. `None` where it can put no figure on something the recipe takes.
+pub fn way_h(
+    goods: &[crate::params::GoodDef],
+    r: &RecipeDef,
+    at: WayAt,
+    price: &dyn Fn(usize) -> Option<f64>,
+) -> Option<f64> {
+    let units = at.units.max(1e-9);
+    let sessions = if r.max_units > 0.0 {
+        (units / r.max_units).ceil().max(1.0)
+    } else {
+        1.0
+    };
+    // Someone minds it for as long as its power takes, however little there is to do.
+    let turning = if r.kwh_per_unit > 0.0 && at.kw > 0.0 {
+        units * r.kwh_per_unit / at.kw
+    } else {
+        0.0
+    };
+    let speed = at.speed.max(1e-6);
+    let work = (units * r.unit_h / speed).max(turning) + sessions * r.session_h / speed;
+    let mut hours = work * at.crew.max(1.0);
+    for &(g, a) in &r.inputs {
+        hours += units * a * price(g)?;
+    }
+    for &(g, a) in &r.session_inputs {
+        hours += sessions * a * price(g)?;
+    }
+    for &t in &r.tools {
+        let life = goods.get(t)?.tool.as_ref()?.life_h;
+        if life > 0.0 {
+            hours += work / life * price(t).unwrap_or(0.0);
+        }
+    }
+    Some(hours / (units * at.per).max(1e-9))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -354,6 +413,63 @@ mod tests {
         // Nor when nobody in the household knows how to make one (ADR-0008 §1).
         let unknown = own_costs(&c, &|_| None, &gathered, &[]);
         assert_eq!(unknown[2], None);
+    }
+
+    #[test]
+    fn a_way_costs_its_hands_fuel_and_wear_and_a_small_batch_pays_its_firing_alone() {
+        let c = catalog();
+        // A firing for the sickle (2) as its tool, of 100 hours' life: 2 h and 6 kg of wood a
+        // session of at most 4 units, half an hour and 0.5 kg of flint a unit.
+        let r = RecipeDef {
+            unit_h: 0.5,
+            session_h: 2.0,
+            max_units: 4.0,
+            inputs: vec![(0, 0.5)],
+            session_inputs: vec![(1, 6.0)],
+            tools: vec![2],
+            ..c.recipes[0].clone()
+        };
+        let price = |g: usize| [Some(2.0), Some(0.5), Some(10.0), None][g];
+        let at = |units: f64, crew: f64| WayAt {
+            units,
+            per: 1.0,
+            speed: 1.0,
+            crew,
+            kw: 0.0,
+        };
+        let h = |units, crew| way_h(&c.goods, &r, at(units, crew), &price).expect("a figure");
+        // Four units: 4 h at it, 2 kg of flint (4 h), 6 kg of wood (3 h) and 0.4 h of wear.
+        assert!((h(4.0, 1.0) - (4.0 + 4.0 + 3.0 + 0.4) / 4.0).abs() < 1e-9);
+        // One unit pays the firing alone, and five pay a second.
+        assert!((h(1.0, 1.0) - (2.5 + 1.0 + 3.0 + 0.25)).abs() < 1e-9);
+        assert!((h(5.0, 1.0) - (6.5 + 5.0 + 6.0 + 0.65) / 5.0).abs() < 1e-9);
+        // Every hand's hours count, though the tool wears by the hour once.
+        assert!((h(4.0, 3.0) - (12.0 + 4.0 + 3.0 + 0.4) / 4.0).abs() < 1e-9);
+        // A tool with no figure is worn for nothing; of a way that takes what has none, nothing
+        // can be said.
+        let axe = RecipeDef {
+            tools: vec![3],
+            ..r.clone()
+        };
+        let worn = way_h(&c.goods, &axe, at(4.0, 1.0), &price).expect("a figure");
+        assert!((worn - (4.0 + 4.0 + 3.0) / 4.0).abs() < 1e-9);
+        let takes = RecipeDef {
+            inputs: vec![(3, 0.1)],
+            ..r.clone()
+        };
+        assert_eq!(way_h(&c.goods, &takes, at(4.0, 1.0), &price), None);
+        // Turned by power: with plenty it costs its hands' hours; with little, the hours its
+        // power takes (four units at 0.5 kWh over a quarter kilowatt, 8 h, for the hands' 2 h).
+        let turned = RecipeDef {
+            kwh_per_unit: 0.5,
+            ..r.clone()
+        };
+        let by = |kw: f64| {
+            let at = WayAt { kw, ..at(4.0, 1.0) };
+            way_h(&c.goods, &turned, at, &price).expect("a figure")
+        };
+        assert!((by(10.0) - h(4.0, 1.0)).abs() < 1e-9);
+        assert!((by(0.25) - (10.0 + 4.0 + 3.0 + 1.0) / 4.0).abs() < 1e-9);
     }
 
     #[test]

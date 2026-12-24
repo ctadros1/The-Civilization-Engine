@@ -247,11 +247,36 @@ pub enum Reason {
     /// not given its share: what keeping to the gathering's word is worth to them (M5c slice AW,
     /// step three).
     PublicWork = 33,
+    // Set aside for the breadth-first slices (`docs/briefs/breadth-first.md` §7), so that slices
+    // built side by side take no code twice; none is given until a slice uses it.
+    /// A want of the household this would serve (clothes, light, warmth), for the hours a year
+    /// having it is worth.
+    Served = 34,
+    /// What a big thing would bring over the years it lasts, weighed against the hours now.
+    OverItsLife = 35,
+    /// A trouble at home that trying might find an answer to.
+    Trouble = 36,
+    /// What people found nobody offering in the market.
+    MarketShort = 37,
+    /// The pay to be had where they would go.
+    Pay = 38,
+    /// The goods to be had where they would go.
+    GoodsThere = 39,
+    /// The trying led nowhere.
+    NothingFound = 170,
+    /// No drive to turn the machine it needs (a wheel, an engine, current).
+    NoDrive = 171,
+    /// One who knows it would not teach them.
+    WouldNotTeach = 172,
+    /// They have nothing to pay with that would be taken.
+    CannotPay = 173,
+    /// Nobody has any of it to spare.
+    NoneSpare = 174,
 }
 
 impl Reason {
     /// Every reason, for the observer's label table.
-    pub const ALL: [Reason; 103] = [
+    pub const ALL: [Reason; 114] = [
         Reason::Hunger,
         Reason::Sleep,
         Reason::Loneliness,
@@ -355,6 +380,17 @@ impl Reason {
         Reason::Stubble,
         Reason::Rain,
         Reason::BoatOut,
+        Reason::Served,
+        Reason::OverItsLife,
+        Reason::Trouble,
+        Reason::MarketShort,
+        Reason::Pay,
+        Reason::GoodsThere,
+        Reason::NothingFound,
+        Reason::NoDrive,
+        Reason::WouldNotTeach,
+        Reason::CannotPay,
+        Reason::NoneSpare,
     ];
 
     /// The reason with this code.
@@ -470,6 +506,17 @@ impl Reason {
             Reason::Stubble => "a law keeps the stubble for those who cannot earn the harvest wage",
             Reason::Rain => "rain on the hearth, with no roof over it",
             Reason::BoatOut => "the household's boat is out with another of it",
+            Reason::Served => "a want of theirs it would serve",
+            Reason::OverItsLife => "what it would bring over its life",
+            Reason::Trouble => "a trouble it might find an answer to",
+            Reason::MarketShort => "it is short in the market",
+            Reason::Pay => "the pay to be had",
+            Reason::GoodsThere => "the goods to be had there",
+            Reason::NothingFound => "nothing came of the trying",
+            Reason::NoDrive => "nothing to drive the machine",
+            Reason::WouldNotTeach => "who knows it would not teach it",
+            Reason::CannotPay => "they cannot pay for it",
+            Reason::NoneSpare => "there is none to spare",
         }
     }
 }

@@ -101,30 +101,29 @@ pub(crate) struct Known<'a> {
     /// [`Population::holding_with`] of the decision's household and stores, with these costs and
     /// wants: one decision's sale, purchase and paid work ask it of the same stores.
     pub holding: &'a std::cell::OnceCell<Holding>,
-    /// The way it would make each tool ([`make::way_to_tool`] with its own costs and the ways it
-    /// can work from the decision's stores), by good, worked out when first wanted: its holding
-    /// and the decision's making weigh the same tools.
+    /// The way it would make each tool ([`make::way_to_tool`], weighed from the decision's
+    /// stores), by good, worked out when first wanted: its holding and the decision's making
+    /// weigh the same tools.
     pub ways: &'a [std::cell::OnceCell<Option<usize>>],
     /// The catalogue's servers and makers, read once for the decision ([`make::Lookup`]).
     pub lookup: &'a make::Lookup<'a>,
 }
 
 impl Known<'_> {
-    /// The way to tool `t` ([`make::way_to_tool`] by `can_work` and `costs`, which must be the
-    /// decision's own), kept after the first ask (an exact cut, ADR-0028 §1).
+    /// The way to tool `t` ([`make::way_to_tool`] by `weigh`, which must be the decision's own),
+    /// kept after the first ask (an exact cut, ADR-0028 §1).
     pub(crate) fn way_to_tool(
         &self,
         catalog: &Catalog,
         t: usize,
-        can_work: &dyn Fn(&crate::params::RecipeDef) -> bool,
-        costs: &dyn Fn() -> Vec<Option<f64>>,
+        weigh: &dyn make::Weigh,
     ) -> Option<usize> {
-        let fresh = || make::way_to_tool_by(catalog, self.lookup, t, can_work, costs);
+        let fresh = || make::way_to_tool(catalog, self.lookup, t, weigh);
         let way = match self.ways.get(t) {
             Some(cell) => *cell.get_or_init(fresh),
             None => fresh(),
         };
-        debug_assert_eq!(way, make::way_to_tool(catalog, t, can_work, costs));
+        debug_assert_eq!(way, fresh());
         way
     }
 }
@@ -633,11 +632,35 @@ impl Population {
         };
         let stores = stores_now(hh, ctx.now, ctx.params, &ctx.catalog.goods);
         let costs = self.own_costs_of(ctx, hh);
-        let can_work = |r: &crate::params::RecipeDef| self.can_work_way(ctx, hh, &stores, r);
-        let way = make::way_to_tool(ctx.catalog, t, &can_work, &|| costs.clone())
+        let own = || costs.clone();
+        let weigh = super::ways::Ways::new(self, ctx, hh, &stores, &own);
+        let way = make::way_to_tool(ctx.catalog, &make::Lookup::of(ctx.catalog), t, &weigh)
             .and_then(|r| ctx.catalog.recipes.get(r))
             .map(|r| r.id.clone());
         (way, costs)
+    }
+
+    /// How many of each good household `household` wants as a tool, by good, as its keep reckons
+    /// them ([`make::tool_wants_for`] and its caps): for tests.
+    #[doc(hidden)]
+    pub fn tools_wanted_for_tests(&self, ctx: &Ctx, household: PermanentId) -> Vec<f64> {
+        let Some(hh) = self.household(household) else {
+            return Vec::new();
+        };
+        let stores = stores_now(hh, ctx.now, ctx.params, &ctx.catalog.goods);
+        let ages: Vec<f64> = hh
+            .members
+            .iter()
+            .filter_map(|m| self.person(*m))
+            .map(|p| p.age_years(ctx.now))
+            .collect();
+        let knows = |t: usize| self.household_knows(&hh.members, t);
+        let grown = ctx.params.family.independent_age;
+        let mut wants = make::tool_wants_for(ctx.catalog, &ages, grown, &knows);
+        self.cap_power_wants(ctx, hh, &knows, &mut wants);
+        let costs = || self.own_costs_of(ctx, hh);
+        self.cap_unpaid_wants(ctx, hh, &stores, &knows, &costs, &mut wants);
+        wants
     }
 
     /// What a household's goods cost it, hours of its own work per unit, at its best member's
@@ -871,17 +894,6 @@ impl Population {
             .map(|p| p.age_years(ctx.now))
             .collect();
         let knows = |t: usize| self.household_knows(&hh.members, t);
-        let wants = match known {
-            Some(k) => k.wants.to_vec(),
-            None => {
-                let mut wants =
-                    make::tool_wants_for(catalog, &ages, params.family.independent_age, &knows);
-                self.cap_power_wants(ctx, hh, &knows, &mut wants);
-                wants
-            }
-        };
-        let can_work = |r: &crate::params::RecipeDef| self.can_work_way(ctx, hh, stores, r);
-        let dug = |g: usize| self.unpriced_h(ctx, hh, g);
         let costs_here = std::cell::OnceCell::new();
         let costs_once = known.map_or(&costs_here, |k| k.costs);
         let costs = || {
@@ -889,6 +901,19 @@ impl Population {
                 .get_or_init(|| self.own_costs_of(ctx, hh))
                 .clone()
         };
+        let wants = match known {
+            Some(k) => k.wants.to_vec(),
+            None => {
+                let mut wants =
+                    make::tool_wants_for(catalog, &ages, params.family.independent_age, &knows);
+                self.cap_power_wants(ctx, hh, &knows, &mut wants);
+                self.cap_unpaid_wants(ctx, hh, stores, &knows, &costs, &mut wants);
+                wants
+            }
+        };
+        let weigh = super::ways::Ways::new(self, ctx, hh, stores, &costs);
+        let lookup_here = make::Lookup::of(catalog);
+        let lookup = known.map_or(&lookup_here, |k| k.lookup);
         for (t, &w) in wants.iter().enumerate() {
             if w <= 0.0 {
                 continue;
@@ -896,14 +921,7 @@ impl Population {
             keep[t] = w + make::SPARE_TOOL;
             // The tools that serve for it are kept as it is (M7d slice CE).
             // Through the decision's lookup when it has one (an exact cut, ADR-0028 §1).
-            let scanned: Vec<usize>;
-            let others: &[usize] = match known {
-                Some(k) => k.lookup.others(t),
-                None => {
-                    scanned = make::serving(goods, t).skip(1).collect();
-                    &scanned
-                }
-            };
+            let others = lookup.others(t);
             for &s in others {
                 keep[s] = keep[t];
             }
@@ -912,8 +930,8 @@ impl Population {
                 .map(held)
                 .sum();
             let way = |t: usize| match known {
-                Some(k) => k.way_to_tool(catalog, t, &can_work, &costs),
-                None => make::way_to_tool(catalog, t, &can_work, &costs),
+                Some(k) => k.way_to_tool(catalog, t, &weigh),
+                None => make::way_to_tool(catalog, lookup, t, &weigh),
             };
             if make::tool_need(w, held_all) > 0.0
                 && let Some(r) = way(t).and_then(|r| catalog.recipes.get(r))
@@ -921,9 +939,9 @@ impl Population {
                 for &(g, amount) in &r.inputs {
                     keep_made_of(
                         catalog,
+                        lookup,
                         &held,
-                        &can_work,
-                        (&costs, &dug),
+                        &weigh,
                         &mut keep,
                         (g, amount),
                         MATERIAL_DEPTH,
@@ -1331,9 +1349,9 @@ impl Population {
         if ways.is_empty() {
             return out;
         }
-        let can_work = |r: &RecipeDef| self.can_work_way(ctx, hh, stores, r);
-        let unpriced = |g: usize| self.unpriced_h(ctx, hh, g);
         let all_costs = || costs.to_vec();
+        let weigh = super::ways::Ways::new(self, ctx, hh, stores, &all_costs);
+        let lookup = make::Lookup::of(catalog);
         let had = |_: usize| true;
         for r in ways {
             let Some(&(m, per)) = r
@@ -1346,40 +1364,30 @@ impl Population {
             if !self.can_work_way_with(ctx, hh, stores, r, &had) {
                 continue;
             }
-            let Some((first, first_per)) =
-                way_to_material(catalog, m, &can_work, &all_costs, &unpriced)
-            else {
+            let amount = short(m);
+            let Some((first, _)) = way_to_material(catalog, &lookup, (m, amount), &weigh) else {
                 continue;
             };
+            let first_h = make::Weigh::hours(&weigh, first, m, amount);
+            let first = &catalog.recipes[first];
             if std::ptr::eq(first, r) {
                 continue;
             }
-            let first_h = way_unit_h(goods, first, first_per, costs, &unpriced);
             // The salvage good it would have to get from someone (the first it does not keep: a
             // trace of it on its own heap, too little to work the way by, does not price it), and
-            // its own hours of the way's work and its other inputs.
+            // its own hours of the way beside it.
             let wanted = r
                 .inputs
                 .iter()
                 .copied()
                 .find(|&(i, _)| open(i) && short(i) <= 1e-9);
-            let mut rest = r.unit_h;
-            for &(i, a) in r
-                .inputs
-                .iter()
-                .filter(|&&(i, _)| Some(i) != wanted.map(|w| w.0))
-            {
-                rest += costs
-                    .get(i)
-                    .copied()
-                    .flatten()
-                    .or_else(|| unpriced(i))
-                    .map_or(f64::INFINITY, |c| a * c);
-            }
             let Some((g, a)) = wanted.filter(|&(_, a)| a > 0.0) else {
                 continue;
             };
-            let worth = (first_h * per - rest) / a;
+            let (Some(first_h), Some(rest)) = (first_h, weigh.hours_beside(r, m, amount, g)) else {
+                continue;
+            };
+            let worth = (first_h - rest) * per / a;
             if worth.is_finite() && worth > 0.0 {
                 out.push((g, short(m) / per * a, worth));
             }
@@ -3717,9 +3725,9 @@ fn makes(
     })
 }
 
-/// What a household short of a tool must bring or make toward it, by good (M7d slice CE): how
-/// much it is short of each material, whether the tool is one its work waits on, and the tool
-/// each material it makes itself is for.
+/// What a household short of a tool or a store must bring or make toward it, by good (M7d slice
+/// CE): how much it is short of each material, whether the tool is one its work waits on, and
+/// what each material it makes itself is for.
 pub(super) struct MaterialWants<'a> {
     pub need: &'a mut Vec<f64>,
     pub blocked: &'a mut Vec<bool>,
@@ -3732,21 +3740,20 @@ pub(super) struct MaterialWants<'a> {
     pub fuel: &'a mut Vec<f64>,
     /// What it holds of a good beyond its hearth's keep.
     pub beyond_hearth: &'a dyn Fn(usize) -> f64,
-    /// Its own costs of each good, and its hours a kilogram of digging one, asked only where a
-    /// way that takes salvage competes ([`way_to_material`]).
-    pub costs: &'a dyn Fn() -> Vec<Option<f64>>,
-    pub dug: &'a dyn Fn(usize) -> Option<f64>,
+    /// The catalogue's makers, and what its ways are weighed by ([`way_to_material`]).
+    pub lookup: &'a make::Lookup<'a>,
+    pub weigh: &'a dyn make::Weigh,
 }
 
 impl MaterialWants<'_> {
-    /// `amount` of good `g` toward tool `t`, needed `need` (its work waiting on it if `blocked`):
-    /// what it is short of beyond what it holds (`held`), and, where it makes that itself by the
-    /// way it would ([`way_to_material`]), what that is made of in turn, `depth` steps on.
+    /// `amount` of good `g` toward tool or store `t`, needed `need` (its work waiting on it if
+    /// `blocked`): what it is short of beyond what it holds (`held`), and, where it makes that
+    /// itself by the way it would ([`way_to_material`]), what that is made of in turn, `depth`
+    /// steps on.
     pub(super) fn toward(
         &mut self,
         catalog: &crate::params::Catalog,
         held: &dyn Fn(usize) -> f64,
-        can_work: &dyn Fn(&crate::params::RecipeDef) -> bool,
         (t, need, blocked): (usize, f64, bool),
         (g, amount): (usize, f64),
         depth: u32,
@@ -3763,7 +3770,7 @@ impl MaterialWants<'_> {
         }
         // A material it makes itself, and what that is made of.
         let Some((made, per_unit)) = (short > 0.0)
-            .then(|| way_to_material(catalog, g, can_work, self.costs, self.dug))
+            .then(|| way_to_material(catalog, self.lookup, (g, short), self.weigh))
             .flatten()
         else {
             return;
@@ -3771,11 +3778,14 @@ impl MaterialWants<'_> {
         if per_unit <= 0.0 {
             return;
         }
-        if let Some(f) = self.made_for.get_mut(g) {
+        // Of two things it would go into, the one needed more (the later where as much).
+        if let Some(f) = self.made_for.get_mut(g)
+            && f.is_none_or(|(_, n)| need >= n)
+        {
             *f = Some((t, need));
         }
         let units = short / per_unit;
-        for (i, a) in made_of(made, units) {
+        for (i, a) in made_of(&catalog.recipes[made], units) {
             if let Some(r) = self.raw.get_mut(i) {
                 *r = true;
             }
@@ -3787,87 +3797,29 @@ impl MaterialWants<'_> {
             {
                 *f += (a - (self.beyond_hearth)(i)).max(0.0);
             }
-            self.toward(
-                catalog,
-                held,
-                can_work,
-                (t, need, blocked),
-                (i, a),
-                depth - 1,
-            );
+            self.toward(catalog, held, (t, need, blocked), (i, a), depth - 1);
         }
     }
 }
 
-/// The recipe a household makes good `g` by toward a tool, and what a unit of it gives: the first
-/// it can work (`can_work`), as ever; or, where another it can work takes something picked out of
-/// a heap or a tip (ADR-0044 §2: ash for clay, scrap for bloom), that one where a unit of `g` by
-/// it costs fewer of the household's hours (`costs`, asked only then): its work and inputs at
-/// their own costs, a dug good, which own costs leave out, at its digging hours (`dug`). Salvage
-/// competes with the first way by cost; the order of the other ways is unchanged.
-pub(super) fn way_to_material<'r>(
-    catalog: &'r crate::params::Catalog,
-    g: usize,
-    can_work: &dyn Fn(&crate::params::RecipeDef) -> bool,
-    costs: &dyn Fn() -> Vec<Option<f64>>,
-    dug: &dyn Fn(usize) -> Option<f64>,
-) -> Option<(&'r RecipeDef, f64)> {
-    let mut ways = catalog.recipes.iter().filter_map(|m| {
-        m.outputs
-            .iter()
-            .find(|&&(o, a)| o == g && a > 0.0)
-            .map(|&(_, a)| (m, a))
-    });
-    let first = ways.by_ref().find(|(m, _)| can_work(m))?;
-    let salvage = |m: &RecipeDef| {
-        m.inputs
-            .iter()
-            .any(|&(i, _)| make::is_salvage(&catalog.goods, i))
-    };
-    let others: Vec<(&RecipeDef, f64)> = ways
-        .filter(|(m, _)| salvage(m) != salvage(first.0) && can_work(m))
-        .collect();
-    if others.is_empty() {
-        return Some(first);
-    }
-    let costs = costs();
-    let unit = |(m, per): (&RecipeDef, f64)| way_unit_h(&catalog.goods, m, per, &costs, dug);
-    let mut best = (first, unit(first));
-    for w in others {
-        let h = unit(w);
-        if h < best.1 {
-            best = (w, h);
-        }
-    }
-    Some(best.0)
-}
-
-/// The hours a unit of what recipe `m` makes costs by it, `per` a unit of work: its work and its
-/// inputs at their own `costs`, or else at `dug` (a dug good, or salvage bought); salvage at the
-/// fewer of its own hours of picking it and of buying it (a trace on its own heap is dear to pick);
-/// infinite where an input has neither.
-fn way_unit_h(
-    goods: &[GoodDef],
-    m: &RecipeDef,
-    per: f64,
-    costs: &[Option<f64>],
-    dug: &dyn Fn(usize) -> Option<f64>,
-) -> f64 {
-    m.inputs
+/// The recipe, by index, a household makes `amount` of good `g` by toward a tool, and what a unit
+/// of it gives: of the recipes that make it which it can work, the one that costs it the fewest of
+/// its own hours, among those whose tools it has at hand if any are ([`make::cheapest`]).
+pub(super) fn way_to_material(
+    catalog: &Catalog,
+    lookup: &make::Lookup<'_>,
+    (g, amount): (usize, f64),
+    weigh: &dyn make::Weigh,
+) -> Option<(usize, f64)> {
+    let ways: Vec<usize> = lookup
+        .makers(g)
         .iter()
-        .map(|&(i, a)| {
-            let own = costs.get(i).copied().flatten();
-            let c = match own {
-                Some(own) if make::is_salvage(goods, i) => {
-                    Some(dug(i).map_or(own, |bought| own.min(bought)))
-                }
-                Some(own) => Some(own),
-                None => dug(i),
-            };
-            c.map(|c| a * c)
-        })
-        .sum::<Option<f64>>()
-        .map_or(f64::INFINITY, |inputs| (m.unit_h + inputs) / per)
+        .copied()
+        .filter(|&r| weigh.can_work(r))
+        .collect();
+    let r = make::cheapest(&ways, &|r| weigh.at_hand(r), &|r| weigh.hours(r, g, amount))?;
+    let per = catalog.recipes[r].outputs.iter().find(|&&(o, _)| o == g)?.1;
+    Some((r, per))
 }
 
 /// What `units` of recipe `r` are made of, by good: its inputs for each unit, and its session
@@ -3911,22 +3863,13 @@ pub(super) fn hearth_keep(
 /// charcoal from wood), as far as it is short at each step and knows a way to make it.
 pub(super) const MATERIAL_DEPTH: u32 = 3;
 
-/// A household's own costs of each good, and its hours a kilogram of digging one: what
-/// [`way_to_material`] weighs a way that takes salvage by.
-type Pricing<'a> = (
-    &'a dyn Fn() -> Vec<Option<f64>>,
-    &'a dyn Fn(usize) -> Option<f64>,
-);
-
 /// Keeps `amount` of good `g` toward a tool household lacks, and, `depth` steps on, what it makes
-/// that of as far as it is short of it (`held`), by the way it would ([`way_to_material`]: the
-/// first recipe it can work, `can_work`, unless one taking salvage is cheaper by `costs` and
-/// `dug`).
+/// that of as far as it is short of it (`held`), by the way it would ([`way_to_material`]).
 fn keep_made_of(
     catalog: &crate::params::Catalog,
+    lookup: &make::Lookup<'_>,
     held: &dyn Fn(usize) -> f64,
-    can_work: &dyn Fn(&crate::params::RecipeDef) -> bool,
-    (costs, dug): Pricing<'_>,
+    weigh: &dyn make::Weigh,
     keep: &mut [f64],
     (g, amount): (usize, f64),
     depth: u32,
@@ -3939,19 +3882,11 @@ fn keep_made_of(
     }
     let short = (amount - held(g)).max(0.0);
     let made = (short > 0.0)
-        .then(|| way_to_material(catalog, g, can_work, costs, dug))
+        .then(|| way_to_material(catalog, lookup, (g, short), weigh))
         .flatten();
     if let Some((m, per_unit)) = made {
-        for (i, a) in made_of(m, short / per_unit) {
-            keep_made_of(
-                catalog,
-                held,
-                can_work,
-                (costs, dug),
-                keep,
-                (i, a),
-                depth - 1,
-            );
+        for (i, a) in made_of(&catalog.recipes[m], short / per_unit) {
+            keep_made_of(catalog, lookup, held, weigh, keep, (i, a), depth - 1);
         }
     }
 }

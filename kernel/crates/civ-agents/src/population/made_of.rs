@@ -7,6 +7,7 @@
 //! Buildings begun before the slice name their covering and are charged their program's own
 //! materials all the same ([`build::names_its_materials`]): none of this touches them.
 
+use super::ways::Ways;
 use super::*;
 use crate::build::{Beyond, FireDesign, Shape};
 use crate::params::RecipeDef;
@@ -264,9 +265,10 @@ impl Population {
     ) -> Option<f64> {
         let catalog = ctx.catalog;
         let back = depth.checked_sub(1)?;
-        let can_work = |r: &RecipeDef| self.can_work_way(ctx, hh, stores, r);
-        let dug = |g: usize| self.unpriced_h(ctx, hh, g);
-        let (r, per) = market::way_to_material(catalog, g, &can_work, costs, &dug)?;
+        let lookup = make::Lookup::of(catalog);
+        let weigh = Ways::new(self, ctx, hh, stores, costs);
+        let (r, per) = market::way_to_material(catalog, &lookup, (g, kg), &weigh)?;
+        let r = &catalog.recipes[r];
         let (units, sessions) = Self::sessions_for(catalog, r, kg / per.max(1e-9))?;
         let mut hours = units * r.unit_h + sessions * r.session_h;
         for &(i, a) in &r.inputs {
@@ -512,15 +514,16 @@ impl Population {
         }
         let own = std::cell::OnceCell::new();
         let costs = || own.get_or_init(|| self.own_costs_of(ctx, hh)).clone();
-        let can_work = |r: &RecipeDef| self.can_work_way(ctx, hh, stores, r);
-        let dug = |g: usize| self.unpriced_h(ctx, hh, g);
+        let lookup = make::Lookup::of(catalog);
+        let weigh = Ways::new(self, ctx, hh, stores, &costs);
         for _ in 0..market::MATERIAL_DEPTH {
             let mut next = Vec::new();
             for (g, kg) in short {
-                let Some((r, per)) = market::way_to_material(catalog, g, &can_work, &costs, &dug)
+                let Some((r, per)) = market::way_to_material(catalog, &lookup, (g, kg), &weigh)
                 else {
                     continue;
                 };
+                let r = &catalog.recipes[r];
                 let Some((units, sessions)) = Self::sessions_for(catalog, r, kg / per.max(1e-9))
                 else {
                     continue;

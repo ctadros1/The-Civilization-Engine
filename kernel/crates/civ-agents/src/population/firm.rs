@@ -906,39 +906,73 @@ impl Population {
         let fp = &params.firm;
         let ways = || {
             catalog.activities.iter().enumerate().filter_map(|(i, a)| {
-                let r = catalog.recipes.get(a.recipe?)?;
+                let ri = a.recipe?;
+                let r = catalog.recipes.get(ri)?;
                 (a.behavior == Behavior::Make && r.outputs.first().is_some_and(|&(g, _)| g == line))
-                    .then_some((i, r))
+                    .then_some((i, ri, r))
             })
         };
-        // A works that holds a machine wanting a crew hires for a way its owners know that works
-        // it (M10a slice DT); else for the first way of making the line, as before.
+        // A machine wanting a crew that the works holds, and a way its owners know that works it
+        // (M10a slice DT).
         let goods = &catalog.goods;
-        let members = self
-            .household(f.owner)
-            .map(|x| x.members.clone())
-            .unwrap_or_default();
+        let owner = self.household(f.owner);
+        let knows = |r: &crate::params::RecipeDef| {
+            r.technique
+                .is_none_or(|t| owner.is_some_and(|x| self.household_knows(&x.members, t)))
+        };
         let machine = |r: &crate::params::RecipeDef| {
             super::crew_of(goods, r) > 1
-                && r.technique
-                    .is_none_or(|t| self.household_knows(&members, t))
+                && knows(r)
                 && r.tools.iter().all(|&t| {
                     goods[t].tool.as_ref().is_none_or(|x| x.crew <= 1)
                         || self.station_for(goods, f.id, t) >= crate::decide::MIN_TOOL
                 })
         };
-        // Never a way wanting a crew at a machine it cannot work.
-        let (activity, recipe) = ways()
-            .find(|&(_, r)| machine(r))
-            .or_else(|| ways().find(|&(_, r)| super::crew_of(goods, r) <= 1))
-            .or_else(|| ways().next())?;
         let market = self.market(f.settlement?)?;
         let review = f64::from(params.market.review_days.max(1));
         let share = 1.0 - 0.5f64.powf(review / params.market.memory_days.max(1e-6));
         let wanted = market.unmet.get(line).copied().unwrap_or(0.0)
             + market.sold.get(line).copied().unwrap_or(0.0) * share
             - f.stores.get(line).copied().unwrap_or(0.0);
-        if wanted <= 0.0 || recipe.unit_h <= 0.0 {
+        if wanted <= 0.0 {
+            return None;
+        }
+        // Of the ways its owners know that can be worked now, with its stations, their tools and
+        // its power, the one that costs the fewest of their hours for what is wanted (slice B03);
+        // a machine's first where they cost the same.
+        let ready = |r: &crate::params::RecipeDef| {
+            let held = |g: usize| owner_stores.get(g).copied().unwrap_or(0.0);
+            knows(r)
+                && (super::crew_of(goods, r) <= 1 || machine(r))
+                && r.tools.iter().all(|&t| {
+                    make::tools_for(goods, t, &held) >= crate::decide::MIN_TOOL
+                        || self.station_for(goods, f.id, t) >= crate::decide::MIN_TOOL
+                })
+                && (r.kwh_per_unit <= 0.0 || super::power_kw_of(ctx, f.id) > 0.0)
+        };
+        let mut able: Vec<(usize, usize)> = ways()
+            .filter(|&(_, _, r)| ready(r))
+            .map(|(i, ri, _)| (i, ri))
+            .collect();
+        able.sort_by_key(|&(_, ri)| !machine(&catalog.recipes[ri]));
+        let cheapest = owner.and_then(|hh| {
+            let own = || costs.to_vec();
+            let weigh = super::ways::Ways::new(self, ctx, hh, owner_stores, &own).at_works(f.id);
+            make::cheapest(&able, &|_| true, &|(_, ri)| {
+                make::Weigh::hours(&weigh, ri, line, wanted)
+            })
+        });
+        // Where none can be worked yet, never a way wanting a crew at a machine it cannot work.
+        let (activity, recipe) = cheapest
+            .map(|(i, ri)| (i, &catalog.recipes[ri]))
+            .or_else(|| ways().map(|(i, _, r)| (i, r)).find(|&(_, r)| machine(r)))
+            .or_else(|| {
+                ways()
+                    .map(|(i, _, r)| (i, r))
+                    .find(|&(_, r)| super::crew_of(goods, r) <= 1)
+            })
+            .or_else(|| ways().map(|(i, _, r)| (i, r)).next())?;
+        if recipe.unit_h <= 0.0 {
             return None;
         }
         let ask = costs.get(line).copied().flatten()? * (1.0 + params.market.margin);

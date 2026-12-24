@@ -50,6 +50,7 @@ mod deposits;
 mod destructor;
 mod digging;
 mod ditches;
+mod drive;
 mod duties;
 mod elections;
 mod enclosures;
@@ -93,14 +94,18 @@ mod rounds;
 mod search;
 mod seed_probe;
 mod sewers;
+mod shortfall;
+mod sowing;
 mod telegraph;
 mod tips;
 mod trains;
 mod transit;
+mod trying;
 mod wagons;
 mod wanting;
 mod war;
 mod way_works;
+mod ways;
 mod wires;
 pub use boating::{LeftKind, VehiclesLeft};
 pub use contagion::{HANDLED_SWEEP_M2_PER_H, HandledProbe};
@@ -171,6 +176,7 @@ mod transfer;
 mod travelled;
 mod trust;
 
+use drive::{crew_of, engine_kw, engine_work, power_kw_of, units_by_power};
 use knowledge::Gate;
 pub use knowledge::{LOST_AWARE, LOST_MADE_REMAIN};
 
@@ -1582,27 +1588,6 @@ fn manure_grain_per_kg(params: &PeopleParams, land: &LandParams, crop: &CropPara
 /// The side of the squares fields are kept by for finding those near a point
 /// ([`Population::fields_near`]), metres.
 const FIELD_CELL_M: f64 = 500.0;
-
-/// Grain a household holding `stores` may put into seed, kilograms: what it holds beyond what it
-/// eats until its harvest, `to_harvest` days off, after its other food, at `need_day` kcal a
-/// day (brief `seed-for-sowing` §3 A; research 08-02 §2.3: in a crisis seed is eaten, so grain
-/// that will be eaten is not sown).
-fn grain_for_seed(
-    stores: &[f64],
-    goods: &[GoodDef],
-    crop: &CropParams,
-    need_day: f64,
-    to_harvest: f64,
-) -> f64 {
-    let grain = stores.get(crop.good).copied().unwrap_or(0.0).max(0.0);
-    let per_kg = goods.get(crop.good).map_or(0.0, |g| g.kcal_per_kg);
-    if per_kg <= 0.0 {
-        return grain;
-    }
-    let other = stock_kcal(stores, goods) - grain * per_kg;
-    let eaten = ((need_day * to_harvest - other).max(0.0) / per_kg).min(grain);
-    grain - eaten
-}
 
 /// Field work a capable adult gives on a day at a peak, against an ordinary day's.
 fn peak_ratio(params: &PeopleParams) -> f64 {
@@ -6050,11 +6035,17 @@ impl Population {
             debug_assert_eq!(k, self.household_knows(&hh.members, t));
             k
         };
+        let costs_once = OnceCell::new();
+        let costs = || {
+            costs_once
+                .get_or_init(|| self.own_costs_of(ctx, &hh))
+                .clone()
+        };
         let mut wants = make::tool_wants_for(catalog, &ages, params.family.independent_age, &knows);
         self.cap_power_wants(ctx, &hh, &knows, &mut wants);
+        self.cap_unpaid_wants(ctx, &hh, &stores, &knows, &costs, &mut wants);
         // As the market would ask them again for the purchase weighed below.
         let tool_wants = wants.clone();
-        let costs_once = OnceCell::new();
         // What it keeps and wants of each good, from these stores, as its sale, purchase and paid
         // work weigh it below: worked out at the first of them to ask.
         let holding_once = OnceCell::new();
@@ -6070,11 +6061,6 @@ impl Population {
             holding: &holding_once,
             ways: &ways_once,
             lookup: &lookup,
-        };
-        let costs = || {
-            costs_once
-                .get_or_init(|| self.own_costs_of(ctx, &hh))
-                .clone()
         };
         // A light it knows how to make is wanted where an hour lit costs it less of its own
         // hours, in fuel and in the lamp's wear, than the hour of making at home it gives after
@@ -6190,125 +6176,29 @@ impl Population {
         // Tools others want and nobody offers, which the household makes for fewer hours than
         // they would give: worth making to sell (slice I).
         let for_sale = self.for_sale(ctx, &hh, &stores, &tool_need, known);
-        let mut tool_material = vec![0.0; goods.len()];
-        let mut tool_material_blocked = vec![false; goods.len()];
-        let mut tool_material_raw = vec![false; goods.len()];
-        // How each tool it needs is made: its own recipe, or a tool that serves for it that costs
-        // fewer of its hours for each hour of use (M7d slice CE). And the materials those ways
-        // need that it makes itself (copper for a copper axe): the tool each is for, and how
-        // much of it.
-        let can_work = |r: &crate::params::RecipeDef| self.can_work_way(ctx, &hh, &stores, r);
-        // Only for a tool it needs or would make to sell: no other way is ever asked for.
-        let ways: Vec<Option<usize>> = (0..goods.len())
-            .map(|t| {
-                if goods[t].tool.is_none()
-                    || (tool_need[t] <= 0.0 && for_sale.get(t).copied().unwrap_or(0.0) <= 0.0)
-                {
-                    None
-                } else if goods[t].tool.as_ref().is_some_and(|x| x.serves.is_some()) {
-                    lookup.first_maker(t)
-                } else {
-                    known.way_to_tool(catalog, t, &can_work, &costs)
-                }
-            })
-            .collect();
-        let dug = |g: usize| self.unpriced_h(ctx, &hh, g);
-        let mut made_for: Vec<Option<(usize, f64)>> = vec![None; goods.len()];
+        let shortfall::Shortfall {
+            need: tool_material,
+            blocked: tool_material_blocked,
+            raw: tool_material_raw,
+            made_for,
+            fuel: tool_fuel,
+            ways,
+        } = self.shortfall(
+            ctx,
+            &hh,
+            &stores,
+            known,
+            &knows,
+            &costs,
+            shortfall::Toward {
+                tools: &tool_need,
+                for_sale: &for_sale,
+                pots: &pots,
+                fuel_day: household_fuel_day,
+                fuel: tool_fuel,
+            },
+        );
         let knows_any = |t: usize| knows(t);
-        let beyond_hearth = |g: usize| {
-            (held_of(g) - market::hearth_keep(params, goods, g, household_fuel_day, &knows_any))
-                .max(0.0)
-        };
-        for (t, need) in tool_need.iter().enumerate() {
-            if *need <= 0.0 && for_sale.get(t).copied().unwrap_or(0.0) <= 0.0 {
-                continue;
-            }
-            let Some(r) = ways[t].and_then(|r| catalog.recipes.get(r)) else {
-                continue;
-            };
-            let blocked = make::tools_for_by(goods, &lookup, t, &held_of) < decide::MIN_TOOL;
-            let mut wanting = market::MaterialWants {
-                need: &mut tool_material,
-                blocked: &mut tool_material_blocked,
-                made_for: &mut made_for,
-                raw: &mut tool_material_raw,
-                fuel: &mut tool_fuel,
-                beyond_hearth: &beyond_hearth,
-                costs: &costs,
-                dug: &dug,
-            };
-            for &(g, amount) in &r.inputs {
-                wanting.toward(
-                    catalog,
-                    &held_of,
-                    &can_work,
-                    (t, *need, blocked),
-                    (g, amount),
-                    market::MATERIAL_DEPTH,
-                );
-            }
-        }
-        // A whole lamp it holds wants its fuel, to `LAMP_FUEL_HOURS` of light: made as a tool's
-        // material is, for the lamp (M10b slice DU).
-        if let Some((lamp, fuel, kg_h)) = goods.iter().enumerate().find_map(|(g, d)| {
-            let l = d.light.as_ref().filter(|l| !l.piped)?;
-            (make::in_use(goods, g, held_of(g)) >= decide::MIN_TOOL).then_some((
-                g,
-                l.fuel?,
-                l.kg_per_hour,
-            ))
-        }) {
-            let reserve = kg_h * LAMP_FUEL_HOURS;
-            let short = (reserve - held_of(fuel)).max(0.0);
-            if short > 0.0 && reserve > 0.0 {
-                made_for[fuel] = Some((lamp, short / reserve));
-                if let Some(m) = tool_material.get_mut(fuel) {
-                    *m += short;
-                }
-            }
-        }
-        // A works laying a gas main wants the pipe the rest of it takes, as a tool's material is
-        // wanted (M10b slice DY, fourth part).
-        if let Some(p) = ctx.land_params.gas_main
-            && let Some(m) = ctx
-                .land
-                .gas
-                .mains
-                .iter()
-                .find(|m| m.works == hh.id && !m.whole())
-        {
-            let need = f64::from(m.length_m - m.laid_m).max(0.0) * p.good_kg_m;
-            let short = (need - held_of(p.good)).max(0.0);
-            if short > 0.0
-                && let Some(t) = tool_material.get_mut(p.good)
-            {
-                *t += short;
-            }
-        }
-        // And what the pots it would gain from are made of, a session's worth at most.
-        for (t, &(want, _)) in pots.iter().enumerate() {
-            // Recipes are searched only for a pot it wants: most goods are not pots.
-            if want <= 0.0 {
-                continue;
-            }
-            let Some((r, per_unit)) = catalog.recipes.iter().find_map(|r| {
-                r.outputs
-                    .iter()
-                    .find(|&&(g, _)| g == t)
-                    .map(|&(_, amount)| (r, amount))
-            }) else {
-                continue;
-            };
-            if per_unit <= 0.0 {
-                continue;
-            }
-            let units = (want / per_unit).min(r.max_units.max(1.0));
-            for &(g, amount) in &r.inputs {
-                if let Some(m) = tool_material.get_mut(g) {
-                    *m += (amount * units - held_of(g)).max(0.0);
-                }
-            }
-        }
         let home = self.homes.get(&field_key);
         // Where to gather, dig and pick is sought from the field with the boat, if any.
         // Stranded, from their field where they stand, and only food that needs no fire (the
@@ -6902,6 +6792,7 @@ impl Population {
         // A hearth tool weighed toward the household's need, as units with the hearth's keep and
         // with all it holds (the cooking-fuel brief's §3.6 (a) count): for the record only.
         let oven_weighed: std::cell::Cell<Option<(f64, f64)>> = std::cell::Cell::new(None);
+        let weigh = ways::Ways::new(self, ctx, &hh, &stores, &costs);
         let best_make = |def: usize,
                          _blocked: &[usize]|
          -> Result<MakeOption, (Reason, Option<usize>)> {
@@ -7237,6 +7128,17 @@ impl Population {
                 worth => worth,
             };
             let worth = match worth {
+                // Made for a store (yarn for a sack): worth the food its store's making would
+                // keep, as making the store is.
+                MakeWorth::Tool { tool, need } if goods[tool].store.is_some() => {
+                    let half = (params.decision.trip_half_worth_days * kcal_day).max(1.0);
+                    MakeWorth::Preserve {
+                        kcal: half * need / (1.0 - need).max(1e-9) / units,
+                    }
+                }
+                worth => worth,
+            };
+            let worth = match worth {
                 MakeWorth::Food {
                     short,
                     room,
@@ -7258,6 +7160,30 @@ impl Population {
                 },
                 tool => tool,
             };
+            // Another way of making the same that they could work here and now, and that costs the
+            // household fewer hours a unit, is the one offered. A tool the household needs has its
+            // way already, and a batch whose days are past is only opened, its cost spent.
+            let settled = waiting > 0.0
+                || (out_good.tool.is_some() && matches!(worth, MakeWorth::Tool { .. }));
+            if let (false, Some(p), Some(ri)) = (settled, person, a.recipe) {
+                let per = r
+                    .outputs
+                    .iter()
+                    .find(|&&(g, _)| g == out)
+                    .map_or(0.0, |&(_, amount)| amount);
+                let hands = ways::Hands {
+                    person: p,
+                    age: facts.age,
+                    capacity,
+                    dark,
+                    free_tools: &free_tools,
+                    shop,
+                    have: &have,
+                };
+                if weigh.beaten(&lookup, ri, out, (units * per, wanted * per), &hands) {
+                    return Err((Reason::BetterWay, None));
+                }
+            }
             let firm = match worth {
                 MakeWorth::Sale { .. } => self.workshop_of(hh_id, out),
                 _ => None,
@@ -7295,47 +7221,7 @@ impl Population {
             makes_tool: &makes_tool,
             knows: &|t| self.people.get(h).is_some_and(|p| p.knows(t)),
         };
-        // Trying toward a technique that would answer a problem at home (ADR-0008 §3): the one
-        // whose problem would cost the household the most food, among those the person could
-        // find.
-        let try_gap_min = (params.knowledge.try_gap_days * MINUTES_PER_DAY as f64) as i64;
-        let trying = || -> Result<decide::TryOption, Reason> {
-            let p = self.people.get(h).ok_or(Reason::NoProblem)?;
-            if p.tried
-                .is_some_and(|t| now.minutes() - t.minutes() < try_gap_min)
-            {
-                return Err(Reason::TriedLately);
-            }
-            let half = (params.decision.trip_half_worth_days * kcal_day).max(1.0);
-            let knows = |t: usize| p.knows(t);
-            let mut best: Option<(f64, usize)> = None;
-            for (t, def) in catalog.techniques.iter().enumerate() {
-                if def.answers_spoilage.is_empty()
-                    || p.knows(t)
-                    || !crate::knowledge::could_find(catalog, t, &knows, &stores)
-                {
-                    continue;
-                }
-                let kcal = crate::knowledge::spoiling_kcal(
-                    goods,
-                    &stores,
-                    hh.sheltered,
-                    kcal_day,
-                    &def.answers_spoilage,
-                );
-                let share = kcal / (kcal + half);
-                if best.is_none_or(|(b, _)| share > b) {
-                    best = Some((share, t));
-                }
-            }
-            let (share, t) = best
-                .filter(|&(share, _)| share >= crate::knowledge::MIN_PROBLEM_SHARE)
-                .ok_or(Reason::NoProblem)?;
-            Ok(decide::TryOption {
-                technique: t as u16,
-                points: params.knowledge.w_try * share,
-            })
-        };
+        let trying = || self.try_option(ctx, h, &hh, &stores, kcal_day);
         // Taking from another household's store (M4b slice AA, ADR-0015 §2): the person's moral
         // filter first, then the household's target.
         let take = || -> Result<decide::TakeOption, Reason> {
@@ -9347,11 +9233,7 @@ impl Population {
         };
         let hours = f64::from(minutes) / 60.0;
         let mut units = make::units_in(recipe, f64::from(minutes), speed);
-        // A powered recipe makes no more than its household's installations deliver over the
-        // session (M10a slice DR; ADR-0033 §5).
-        if recipe.kwh_per_unit > 0.0 {
-            units = units.min(power_kw_of(ctx, household) * hours / recipe.kwh_per_unit);
-        }
+        units = units_by_power(ctx, household, recipe, hours, units);
         // A machine its crew left idles (M10a slice DT).
         if !self.crewed(ctx, h, crew_of(goods, recipe)) {
             units = 0.0;
@@ -10232,166 +10114,6 @@ impl Population {
                     });
                 }
             }
-        }
-    }
-
-    /// Every household with grain puts what its seed is short into seed now, as at its review
-    /// day in the window (brief `seed-for-sowing` §3 A): for tests.
-    #[doc(hidden)]
-    pub fn seed_from_grain_for_tests(&mut self, ctx: &Ctx) {
-        self.seed_from_grain(ctx, ctx.now.day_index(), true);
-    }
-
-    /// [`Self::seed_short_kg`] today: for tests.
-    #[doc(hidden)]
-    pub fn seed_short_kg_for_tests(&self, ctx: &Ctx, id: PermanentId) -> f64 {
-        self.seed_short_kg(ctx, id, ctx.now.day_index())
-    }
-
-    /// Seed household `id` is short at the window for preparing ground, beyond what its grain
-    /// would make up, kilograms (0 outside the window or under a tenth of a hectare's seed): what
-    /// its plan still sows of the ground it holds unsown, less the seed it holds and the grain it
-    /// need not eat before its harvest (brief `seed-for-sowing` §3 B).
-    pub(super) fn seed_short_kg(&self, ctx: &Ctx, id: PermanentId, day: i64) -> f64 {
-        let (now, params, goods) = (ctx.now, ctx.params, &ctx.catalog.goods);
-        let ci = params.farm.crop;
-        let Some(crop) = ctx.catalog.crops.get(ci) else {
-            return 0.0;
-        };
-        if !crop.can_prepare(day) || crop.good == crop.seed_good {
-            return 0.0;
-        }
-        let Some(&hh) = self.hh_index.get(&id) else {
-            return 0.0;
-        };
-        let Some(x) = self.households.get(hh) else {
-            return 0.0;
-        };
-        let Some(plan) = self.plan_sow_ha(ctx, hh, ci) else {
-            return 0.0;
-        };
-        // A field part-sown has the seed for its sown part in it: that part is sown, not unsown.
-        let sown = farm::sown_ha(self.fields_of(ctx.land, id), crop, ci);
-        let held: f64 = self
-            .fields_of(ctx.land, id)
-            .filter(|f| usize::from(f.crop) == ci && f.stage != FieldStage::Reaped)
-            .map(Field::area_ha)
-            .sum();
-        let unsown = (held - sown).max(0.0);
-        let stores = stores_now(x, now, params, goods);
-        let need_day = x.members.len() as f64 * params.household.daily_kcal_per_person;
-        let to_harvest = farm::days_to_harvest(crop, self.fields_of(ctx.land, id), day);
-        let free = grain_for_seed(&stores, goods, crop, need_day, to_harvest);
-        let seed = stores.get(crop.seed_good).copied().unwrap_or(0.0).max(0.0);
-        // Only the ground it holds: new ground its plan wants is broken and sown from its own
-        // grain, not borrowed for (the window may close before it is ready).
-        let short = (plan - sown).clamp(0.0, unsown) * crop.seed_kg_per_ha - seed - free;
-        if short < 0.1 * crop.seed_kg_per_ha {
-            return 0.0;
-        }
-        short
-    }
-
-    /// Hectares the household at `hh` plans to sow of crop `ci` in its coming season: what its
-    /// people need, bounded by its ground and its hands ([`farm::plan_area_ha`]). The plan seed is
-    /// kept by, at threshing and again at the window.
-    fn plan_sow_ha(&self, ctx: &Ctx, hh: Handle<Household>, ci: usize) -> Option<f64> {
-        let (now, params, goods) = (ctx.now, ctx.params, &ctx.catalog.goods);
-        let crop = ctx.catalog.crops.get(ci)?;
-        let x = self.households.get(hh)?;
-        let begun = farm::begun_ha(self.fields_of(ctx.land, x.id), ci);
-        let kcal = goods.get(crop.good).map_or(0.0, |g| g.kcal_per_kg);
-        let expected =
-            farm::expected_yield_kg_ha(self.fields_of(ctx.land, x.id), crop, now.day_index());
-        let need = farm::need_area_ha(x.members.len(), params, crop, kcal, expected);
-        let labour = self.labour_per_day(&x.members, now, params);
-        let share = farm::plan_share(workable_share(ctx.land, ci), peak_ratio(params));
-        Some(farm::plan_area_ha(need, begun, labour, share, crop))
-    }
-
-    /// [`Self::protected_seed_of`]: for tests.
-    #[doc(hidden)]
-    pub fn protected_seed_for_tests(
-        &self,
-        ctx: &Ctx,
-        household: PermanentId,
-    ) -> Option<(usize, f64)> {
-        self.protected_seed_of(ctx, household)
-    }
-
-    /// The seed household `household` never eats, `(good, kg)`: its plan's, less the ground it
-    /// has sown, and none once the window has closed on ground sown ([`farm::protected_seed`];
-    /// brief `protected-seed`, §5). Asked only of one hungry enough to eat the reserve
-    /// ([`may_eat_reserve`]), so a meal does not plan.
-    fn protected_seed_of(&self, ctx: &Ctx, household: PermanentId) -> Option<(usize, f64)> {
-        let ci = ctx.params.farm.crop;
-        let crop = ctx.catalog.crops.get(ci)?;
-        let hh = *self.hh_index.get(&household)?;
-        // A field part-sown has the seed for its sown part in it.
-        let sown = farm::sown_ha(self.fields_of(ctx.land, household), crop, ci);
-        farm::protected_seed(
-            crop,
-            self.plan_sow_ha(ctx, hh, ci)?,
-            sown,
-            ctx.now.day_index(),
-        )
-    }
-
-    /// Seed set aside from a household's own grain at the window (brief `seed-for-sowing` §3 A;
-    /// research 08-02 §2.3, planning behaviour: the seed reserve comes first): on its review day
-    /// while ground may be prepared for the crop, a household whose seed falls short of what its
-    /// plan still sows puts grain into seed, up to the shortfall and the grain it holds beyond
-    /// what it eats until its harvest ([`grain_for_seed`]). Counted as at threshing: got as seed,
-    /// not as grain.
-    /// `everyone`: every household now, whatever its review day (for tests).
-    pub(super) fn seed_from_grain(&mut self, ctx: &Ctx, day: i64, everyone: bool) {
-        let (now, params, goods) = (ctx.now, ctx.params, &ctx.catalog.goods);
-        let ci = params.farm.crop;
-        let Some(crop) = ctx.catalog.crops.get(ci) else {
-            return;
-        };
-        if !crop.can_prepare(day) || crop.good == crop.seed_good {
-            return;
-        }
-        let review = i64::from(params.credit.review_days.max(1));
-        let due: Vec<Handle<Household>> = self
-            .households
-            .iter()
-            .filter(|(_, x)| {
-                x.settlement.is_some()
-                    && !x.members.is_empty()
-                    && (everyone || (x.id.get() as i64 + day).rem_euclid(review) == 0)
-                    && x.stores.get(crop.good).is_some_and(|&g| g > 1e-9)
-            })
-            .map(|(h, _)| h)
-            .collect();
-        for hh in due {
-            let Some(id) = self.households.get(hh).map(|x| x.id) else {
-                continue;
-            };
-            // The ground still to sow: a field part-sown has the seed for its sown part in it.
-            let sown = farm::sown_ha(self.fields_of(ctx.land, id), crop, ci);
-            let Some(plan) = self.plan_sow_ha(ctx, hh, ci) else {
-                continue;
-            };
-            let want = (plan - sown).max(0.0) * crop.seed_kg_per_ha;
-            let to_harvest = farm::days_to_harvest(crop, self.fields_of(ctx.land, id), day);
-            let Some(x) = self.households.get_mut(hh) else {
-                continue;
-            };
-            let members = x.members.len();
-            x.settle_stores(now, goods, &home_hearth(params, members));
-            x.stores.resize(goods.len(), 0.0);
-            let need_day = members as f64 * params.household.daily_kcal_per_person;
-            let free = grain_for_seed(&x.stores, goods, crop, need_day, to_harvest);
-            let to_seed = (want - x.stores[crop.seed_good].max(0.0)).clamp(0.0, free);
-            if to_seed <= 1e-9 {
-                continue;
-            }
-            x.stores[crop.good] -= to_seed;
-            x.stores[crop.seed_good] += to_seed;
-            x.flows.add(Flow::Got, crop.good, -to_seed);
-            x.flows.add(Flow::Got, crop.seed_good, to_seed);
         }
     }
 
@@ -12006,93 +11728,6 @@ fn water_edges(map: &WorldMap, field: &TravelField, shore: &[bool]) -> Vec<(u32,
     out
 }
 
-/// The kilowatts the installations `holder` owns deliver today (M10a slice DR; ADR-0033 §5):
-/// the sum of their powers from the day's river. Nothing for a holder that owns none.
-pub(crate) fn power_kw_of(ctx: &Ctx, holder: PermanentId) -> f64 {
-    ctx.land
-        .installations
-        .iter()
-        .enumerate()
-        .filter(|(_, x)| x.owner == holder)
-        .map(|(i, _)| ctx.land.installation_kw(ctx.land_params, i))
-        .sum()
-}
-
-impl Population {
-    /// The kilowatts of current `holder`'s whole dynamos give today from the shafts of the
-    /// installations it owns (M11a, second part; ADR-0036 §2), a household's or a firm's, and of
-    /// the engines that burn a named fuel it holds, for an evening's hours on the fuel it holds
-    /// (M11b, first part; ADR-0036 §7).
-    pub fn electric_kw(&self, ctx: &Ctx, holder: PermanentId) -> f64 {
-        let stores = match self.household(holder) {
-            Some(h) => h.stores.as_slice(),
-            None => match self.firm(holder) {
-                Some(f) => f.stores.as_slice(),
-                None => return 0.0,
-            },
-        };
-        let shaft =
-            power_kw_of(ctx, holder) + engine_kw(&ctx.catalog.goods, stores, gas::GAS_EVENING_H).0;
-        make::dynamo_kw(&ctx.catalog.goods, stores, shaft)
-    }
-}
-
-/// The shaft kilowatts the engines that burn a named fuel in `stores` give for `hours` (M11b,
-/// first part; ADR-0036 §7: an engine set where power is used is a drive as a wheel is), and the
-/// kilograms of each fuel that takes: each whole engine, in the catalogue's order, gives its
-/// rating for as long as the fuel left lasts at its efficiency (research 07-06 §2.3: 3.6 /
-/// (MJ η) kg a kWh). An engine that burns any fuel by its heat is set at a pit, not here.
-pub(crate) fn engine_kw(goods: &[GoodDef], stores: &[f64], hours: f64) -> (f64, Vec<(usize, f64)>) {
-    engine_work(goods, stores, f64::INFINITY, hours)
-}
-
-/// As [`engine_kw`], giving no more than `want_kwh` of shaft work over the `hours`.
-pub(crate) fn engine_work(
-    goods: &[GoodDef],
-    stores: &[f64],
-    want_kwh: f64,
-    hours: f64,
-) -> (f64, Vec<(usize, f64)>) {
-    let hours = hours.max(1e-9);
-    let mut want = want_kwh.max(0.0);
-    let mut burned: Vec<(usize, f64)> = Vec::new();
-    let mut kwh = 0.0;
-    for d in goods.iter().enumerate() {
-        let (g, d) = d;
-        let Some(p) = d
-            .power
-            .filter(|p| p.source == crate::params::PowerSource::Fuel)
-        else {
-            continue;
-        };
-        let Some(f) = p.fuel else {
-            continue;
-        };
-        let whole = (stores.get(g).copied().unwrap_or(0.0) + 1e-9)
-            .floor()
-            .max(0.0);
-        let mj = goods
-            .get(f)
-            .and_then(|x| x.fuel)
-            .map_or(0.0, |x| x.mj_per_kg);
-        if whole <= 0.0 || mj <= 0.0 || want <= 0.0 {
-            continue;
-        }
-        let used: f64 = burned.iter().filter(|b| b.0 == f).map(|b| b.1).sum();
-        let held = (stores.get(f).copied().unwrap_or(0.0) - used).max(0.0);
-        let give = (whole * p.rated_kw * hours)
-            .min(held * mj * p.efficiency / 3.6)
-            .min(want);
-        if give <= 0.0 {
-            continue;
-        }
-        burned.push((f, civ_land::power::fuel_kg(give, mj, p.efficiency)));
-        kwh += give;
-        want -= give;
-    }
-    (kwh / hours, burned)
-}
-
 /// The lamp a household holding `stores` lights for work after dark (M10b slice DU; ADR-0034
 /// §9): of the whole lamps it holds whose fuel it has (a piped burner is none: its gas comes by a
 /// main, M10b slice DY), the one whose fuel lasts longest, as the
@@ -12151,152 +11786,6 @@ pub fn dark_at(params: &PeopleParams, now: SimTime) -> bool {
     let sun = needs::daylight(params.latitude_deg, civ_land::day_of_year(now.day_index()));
     let minute = now.minute_of_day();
     minute < sun.0 || minute >= sun.1
-}
-
-/// The crew recipe `recipe`'s tools need: the most hands any of them wants at it together (M10a
-/// slice DT; ADR-0033 §8), 1 for a recipe of hand tools.
-pub(crate) fn crew_of(goods: &[GoodDef], recipe: &crate::params::RecipeDef) -> u8 {
-    recipe
-        .tools
-        .iter()
-        .filter_map(|&t| goods.get(t)?.tool.as_ref().map(|x| x.crew))
-        .max()
-        .unwrap_or(1)
-        .max(1)
-}
-
-impl Population {
-    /// Caps household `hh`'s want of each powered tool at the places it has to set one: a wheel
-    /// at the installations it owns whose headraces are dug (M10a slice DR), an engine at the pits
-    /// it has chosen to set one at (M10a slice DS, fourth part), and a dynamo at those
-    /// installations where its household `knows` a way of making one (M11a). A wheel, an engine or
-    /// a dynamo is wanted only where one can be set. Where it has no installation ready, an
-    /// engine that burns a named fuel turns a dynamo instead (M11b, first part): it is wanted by
-    /// a household that knows a way of making it and a dynamo and holds its fuel, and a dynamo by
-    /// one that holds such an engine whole. A destructor's refuse is at hand where its polity's
-    /// open tip holds some (ADR-0038 §5). A telegraph instrument (M11c) is wanted, one, by a
-    /// household that knows a way of making it, where someone of it can write and someone of
-    /// another settlement knows the technique of a recipe making it, a far office to be.
-    pub(crate) fn cap_power_wants(
-        &self,
-        ctx: &Ctx,
-        hh: &Household,
-        knows: &dyn Fn(usize) -> bool,
-        wants: &mut [f64],
-    ) {
-        use crate::params::PowerSource;
-        let holder = hh.id;
-        let goods = &ctx.catalog.goods;
-        let recipe_known = |g: usize| {
-            ctx.catalog
-                .recipes
-                .iter()
-                .any(|r| r.outputs.iter().any(|&(o, _)| o == g) && r.technique.is_some_and(knows))
-        };
-        let whole = |g: usize| hh.stores.get(g).copied().unwrap_or(0.0) >= 1.0 - 1e-9;
-        let sites = std::cell::OnceCell::new();
-        let sites = || {
-            *sites.get_or_init(|| {
-                ctx.land
-                    .installations
-                    .iter()
-                    .enumerate()
-                    .filter(|&(i, x)| x.owner == holder && ctx.land.installation_ready(i))
-                    .count()
-            })
-        };
-        let pits = || {
-            ctx.land
-                .engines
-                .iter()
-                .filter(|e| e.owner == holder)
-                .count()
-        };
-        // An engine that burns a named fuel, held whole, to turn a dynamo.
-        let named_engine = || {
-            goods.iter().enumerate().any(|(g, d)| {
-                d.power
-                    .is_some_and(|p| p.source == PowerSource::Fuel && p.fuel.is_some())
-                    && whole(g)
-            })
-        };
-        let dynamo_known = || {
-            goods.iter().enumerate().any(|(g, d)| {
-                d.power.is_some_and(|p| p.source == PowerSource::Shaft) && recipe_known(g)
-            })
-        };
-        for (g, want) in wants.iter_mut().enumerate() {
-            // Capping takes nothing from a good not wanted: it is not weighed.
-            if *want <= 0.0 {
-                continue;
-            }
-            let Some(d) = goods.get(g) else {
-                continue;
-            };
-            if d.telegraph.is_some() && d.power.is_none() {
-                *want = want.min(f64::from(u8::from(
-                    self.wants_instrument(ctx, hh, g, knows),
-                )));
-                continue;
-            }
-            let Some(p) = d.power.as_ref() else {
-                continue;
-            };
-            let n = match (p.source, p.fuel) {
-                (PowerSource::Water, _) => sites(),
-                (PowerSource::Fuel, None) => pits(),
-                (PowerSource::Fuel, Some(fuel)) => usize::from(
-                    sites() == 0
-                        && recipe_known(g)
-                        && dynamo_known()
-                        && (hh.stores.get(fuel).copied().unwrap_or(0.0) > 0.0
-                            || self.refuse_at_hand(ctx, hh, fuel)),
-                ),
-                (PowerSource::Shaft, _) if recipe_known(g) => {
-                    sites().max(usize::from(named_engine()))
-                }
-                (PowerSource::Shaft, _) => 0,
-            };
-            *want = want.min(n as f64);
-        }
-    }
-
-    /// Whether household `hh` wants telegraph instrument `g` (M11c): it knows a way of making it,
-    /// someone of it can write, and someone of another settlement knows the technique of a
-    /// recipe making it.
-    fn wants_instrument(
-        &self,
-        ctx: &Ctx,
-        hh: &Household,
-        g: usize,
-        knows: &dyn Fn(usize) -> bool,
-    ) -> bool {
-        let Some(home) = hh.settlement else {
-            return false;
-        };
-        let Some(writing) = Self::letter_technique(ctx.catalog, Behavior::Write) else {
-            return false;
-        };
-        let techniques: Vec<usize> = ctx
-            .catalog
-            .recipes
-            .iter()
-            .filter(|r| r.outputs.iter().any(|&(o, _)| o == g))
-            .filter_map(|r| r.technique)
-            .collect();
-        if techniques.is_empty() || !techniques.iter().any(|&t| knows(t)) || !knows(writing) {
-            return false;
-        }
-        self.households
-            .iter()
-            .map(|(_, y)| y)
-            .filter(|y| y.settlement.is_some_and(|s| s != home))
-            .flat_map(|y| y.members.iter())
-            .any(|&m| {
-                self.person(m)
-                    .is_some_and(|q| techniques.iter().any(|&t| q.knows(t)))
-            })
-    }
 }
 
 /// A flat 32-cell map where a brook from the west (reach 0) joins a river running north to

@@ -1818,10 +1818,11 @@ fn a_hand_set_out_by_hand_is_counted_against_the_offer(
 /// the offer is all the hours short, not what it can pay for.
 #[test]
 fn a_reaper_set_out_by_hand_after_the_list_was_made_is_counted_against_the_offer() {
-    // World 1: in world 3, since a hungry household could buy food (§9, "A hungry buyer is short
-    // of the food it keeps"), the neighbours' season of trade leaves every grown one of them out
+    // World 2: in world 3, since a hungry household could buy food (§9, "A hungry buyer is short
+    // of the food it keeps"), and in world 1, since a household wants an oven only where it pays
+    // (§9, "The best way it can work"), the neighbours' season leaves every grown one of them out
     // reaping for hire within the hour, and none is left to set out by hand.
-    let (sim, employer, neighbours, _, hire) = short_of_hands_at_the_harvest_in(1, 5000.0);
+    let (sim, employer, neighbours, _, hire) = short_of_hands_at_the_harvest_in(2, 5000.0);
     a_hand_set_out_by_hand_is_counted_against_the_offer(
         sim,
         employer,

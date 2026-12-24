@@ -244,6 +244,9 @@ pub struct Lookup<'a> {
     servers: std::cell::OnceCell<(Vec<usize>, Vec<usize>)>,
     /// By good, the first recipe that makes it.
     first_maker: std::cell::OnceCell<Vec<Option<usize>>>,
+    /// The recipes worked to make each good, by the good and then their own index, as the goods
+    /// and the recipes.
+    makers: std::cell::OnceCell<(Vec<usize>, Vec<usize>)>,
 }
 
 impl<'a> Lookup<'a> {
@@ -253,7 +256,29 @@ impl<'a> Lookup<'a> {
             catalog,
             servers: std::cell::OnceCell::new(),
             first_maker: std::cell::OnceCell::new(),
+            makers: std::cell::OnceCell::new(),
         }
+    }
+
+    /// Every recipe, by index and in the catalogue's order, worked to make good `g`: those whose
+    /// first output it is. One that only leaves it over (coke from gas making) is never offered
+    /// for it, so it is no way to come by it.
+    pub fn makers(&self, g: usize) -> &[usize] {
+        let (goods, by) = self.makers.get_or_init(|| {
+            let mut pairs: Vec<(usize, usize)> = self
+                .catalog
+                .recipes
+                .iter()
+                .enumerate()
+                .filter_map(|(r, def)| {
+                    let &(o, a) = def.outputs.first()?;
+                    (a > 0.0).then_some((o, r))
+                })
+                .collect();
+            pairs.sort_unstable();
+            pairs.into_iter().unzip()
+        });
+        &by[goods.partition_point(|&x| x < g)..goods.partition_point(|&x| x <= g)]
     }
 
     /// [`serving`]: tool `t` and the tools that serve for it, `t` first.
@@ -330,83 +355,75 @@ pub fn served(goods: &[GoodDef], g: usize) -> usize {
         .unwrap_or(g)
 }
 
-/// The recipe, by index, a household makes tool `t` by (M7d slice CE): `t`'s first recipe, or
-/// a recipe of a tool that serves for it which the household can work (`can_work`), whichever
-/// costs it least of its own hours (`costs`, hours a unit, asked only when there is a choice)
-/// for each hour of use. A way whose cost it cannot tell is never chosen over `t`'s own.
-pub fn way_to_tool(
-    catalog: &crate::params::Catalog,
-    t: usize,
-    can_work: &dyn Fn(&RecipeDef) -> bool,
-    costs: &dyn Fn() -> Vec<Option<f64>>,
-) -> Option<usize> {
-    let makes = |r: &RecipeDef, g: usize| r.outputs.iter().any(|&(o, _)| o == g);
-    let own = catalog.recipes.iter().position(|r| makes(r, t));
-    way_among(
-        catalog,
-        t,
-        own,
-        serving(&catalog.goods, t).skip(1),
-        can_work,
-        costs,
-    )
+/// What a household weighs its ways of making by, each a recipe by index (slice B03).
+pub trait Weigh {
+    /// Whether it knows recipe `r` and can come by what it takes.
+    fn can_work(&self, r: usize) -> bool;
+    /// Whether the tools, power and hands recipe `r` is worked with are at hand now.
+    fn at_hand(&self, r: usize) -> bool;
+    /// Hours of its own work a unit of good `g` costs it by recipe `r`, making `amount` of it
+    /// ([`crate::value::way_h`]); `None` where it can put no figure on it.
+    fn hours(&self, r: usize, g: usize, amount: f64) -> Option<f64>;
 }
 
-/// [`way_to_tool`] read through `lookup`, the catalogue's as it stands.
-pub fn way_to_tool_by(
+/// Of `ways`, the one of the fewest `hours`: among those `at_hand` if any is, else among them all.
+/// The first on a tie, and a way it can put no figure on only where that is the first of them and
+/// none of the others has one. The hours are asked only where there is a choice.
+pub fn cheapest<W: Copy>(
+    ways: &[W],
+    at_hand: &dyn Fn(W) -> bool,
+    hours: &dyn Fn(W) -> Option<f64>,
+) -> Option<W> {
+    if ways.len() < 2 {
+        return ways.first().copied();
+    }
+    let ready: Vec<W> = ways.iter().copied().filter(|&w| at_hand(w)).collect();
+    let among = if ready.is_empty() { ways } else { &ready };
+    let (&first, rest) = among.split_first()?;
+    if rest.is_empty() {
+        return Some(first);
+    }
+    let mut best = (first, hours(first));
+    for &w in rest {
+        if let Some(h) = hours(w)
+            && best.1.is_none_or(|b| h < b * (1.0 - 1e-9))
+        {
+            best = (w, Some(h));
+        }
+    }
+    Some(best.0)
+}
+
+/// The recipe, by index, a household makes tool `t` by (M7d slice CE): of the recipes that make
+/// `t` or a tool that serves for it which it can work, the one that costs it least of its own
+/// hours for each hour of use ([`cheapest`]); `t`'s first recipe where it can work none.
+pub fn way_to_tool(
     catalog: &crate::params::Catalog,
     lookup: &Lookup<'_>,
     t: usize,
-    can_work: &dyn Fn(&RecipeDef) -> bool,
-    costs: &dyn Fn() -> Vec<Option<f64>>,
+    weigh: &dyn Weigh,
 ) -> Option<usize> {
     let own = lookup.first_maker(t);
-    way_among(catalog, t, own, lookup.serving(t).skip(1), can_work, costs)
-}
-
-/// [`way_to_tool`] given `t`'s own first recipe and the tools `serving` for it.
-fn way_among(
-    catalog: &crate::params::Catalog,
-    t: usize,
-    own: Option<usize>,
-    serving: impl Iterator<Item = usize>,
-    can_work: &dyn Fn(&RecipeDef) -> bool,
-    costs: &dyn Fn() -> Vec<Option<f64>>,
-) -> Option<usize> {
-    let makes = |r: &RecipeDef, g: usize| r.outputs.iter().any(|&(o, _)| o == g);
-    // Walked as they are weighed, not gathered first: most tools have no other.
-    let mut others = serving
-        .filter_map(|g| {
-            catalog
-                .recipes
-                .iter()
-                .position(|r| makes(r, g) && can_work(r))
-                .map(|r| (g, r))
-        })
-        .peekable();
-    if others.peek().is_none() {
+    let of = |g: usize| lookup.makers(g).iter().map(move |&r| (r, g));
+    let mut ways: Vec<(usize, usize)> = lookup
+        .serving(t)
+        .flat_map(of)
+        .filter(|&(r, _)| Some(r) != own && weigh.can_work(r))
+        .collect();
+    if ways.is_empty() {
         return own;
     }
-    let costs = costs();
-    let per_hour = |g: usize| {
-        let life = life_of(&catalog.goods, g);
-        costs
-            .get(g)
-            .copied()
-            .flatten()
-            .filter(|_| life > 0.0)
-            .map(|c| c / life)
-    };
-    let mut best = own.map(|r| (r, per_hour(t)));
-    for (g, r) in others {
-        let Some(h) = per_hour(g) else {
-            continue;
-        };
-        if best.is_none_or(|(_, b)| b.is_none_or(|b| h < b)) {
-            best = Some((r, Some(h)));
-        }
+    if let Some(r) = own.filter(|&r| weigh.can_work(r)) {
+        ways.insert(0, (r, t));
     }
-    best.map(|(r, _)| r)
+    let hours = |(r, g): (usize, usize)| {
+        let life = life_of(&catalog.goods, g);
+        weigh
+            .hours(r, g, 1.0)
+            .filter(|_| life > 0.0)
+            .map(|h| h / life)
+    };
+    cheapest(&ways, &|(r, _)| weigh.at_hand(r), &hours).map(|(r, _)| r)
 }
 
 /// The kilowatts of current the whole dynamos in `stores` give from `shaft_kw` of a wheel's or an
@@ -1263,18 +1280,73 @@ mod tests {
     #[test]
     fn a_household_makes_a_tool_the_way_that_costs_it_least_for_each_hour_of_use() {
         let c = axes();
-        let yes = |_: &RecipeDef| true;
+        let lookup = Lookup::of(&c);
+        let way = |w: Told| way_to_tool(&c, &lookup, 1, &w);
         // A stone axe at 16 hours for 200 hours' use; a copper axe at 30 hours for 600.
-        let costs = || vec![Some(1.0 / 1.5), Some(16.0), Some(30.0)];
-        assert_eq!(way_to_tool(&c, 1, &yes, &costs), Some(1), "the copper axe");
+        let told = |copper: Option<f64>| Told {
+            can: vec![true, true],
+            ready: vec![true, true],
+            hours: Some(vec![Some(16.0), copper]),
+        };
+        assert_eq!(way(told(Some(30.0))), Some(1), "the copper axe");
         // Dearer for each hour of use, or of a cost it cannot tell: its own way.
-        let dear = || vec![Some(1.0 / 1.5), Some(16.0), Some(60.0)];
-        assert_eq!(way_to_tool(&c, 1, &yes, &dear), Some(0));
-        let unknown = || vec![Some(1.0 / 1.5), Some(16.0), None];
-        assert_eq!(way_to_tool(&c, 1, &yes, &unknown), Some(0));
+        assert_eq!(way(told(Some(60.0))), Some(0));
+        assert_eq!(way(told(None)), Some(0));
         // A way it cannot work is never weighed, and its costs never asked.
-        let no = |r: &RecipeDef| r.id != "cast_axe";
-        let never = || -> Vec<Option<f64>> { panic!("costs asked with no choice") };
-        assert_eq!(way_to_tool(&c, 1, &no, &never), Some(0));
+        assert_eq!(
+            way(Told {
+                can: vec![true, false],
+                ready: vec![true, true],
+                hours: None,
+            }),
+            Some(0)
+        );
+    }
+
+    /// Ways told by recipe: whether each can be worked, whether what it is worked with is at hand,
+    /// and its hours a unit (none: a question that must not be asked).
+    struct Told {
+        can: Vec<bool>,
+        ready: Vec<bool>,
+        hours: Option<Vec<Option<f64>>>,
+    }
+
+    impl Weigh for Told {
+        fn can_work(&self, r: usize) -> bool {
+            self.can[r]
+        }
+        fn at_hand(&self, r: usize) -> bool {
+            self.ready[r]
+        }
+        fn hours(&self, r: usize, _: usize, _: f64) -> Option<f64> {
+            self.hours.as_ref().expect("hours asked with no choice")[r]
+        }
+    }
+
+    #[test]
+    fn of_two_recipes_for_one_tool_the_cheaper_is_taken_and_the_first_on_a_tie() {
+        let mut c = axes();
+        c.recipes.push(recipe("grind_axe", 1, vec![(0, 2.0)], 9.0));
+        let lookup = Lookup::of(&c);
+        assert_eq!(lookup.makers(1), [0, 2]);
+        assert_eq!(lookup.makers(0), [0usize; 0]);
+        let way = |hours: [Option<f64>; 3], ready: [bool; 3]| {
+            let told = Told {
+                can: vec![true, false, true],
+                ready: ready.to_vec(),
+                hours: Some(hours.to_vec()),
+            };
+            way_to_tool(&c, &lookup, 1, &told)
+        };
+        let all = [true; 3];
+        assert_eq!(way([Some(16.0), None, Some(10.0)], all), Some(2));
+        assert_eq!(way([Some(10.0), None, Some(16.0)], all), Some(0));
+        assert_eq!(way([Some(16.0), None, Some(16.0)], all), Some(0), "a tie");
+        assert_eq!(way([None, None, Some(16.0)], all), Some(2));
+        // The cheaper wants a tool that is not at hand: the one it can work now is taken; with
+        // neither at hand, the cheaper again.
+        let without = [true, true, false];
+        assert_eq!(way([Some(16.0), None, Some(10.0)], without), Some(0));
+        assert_eq!(way([Some(16.0), None, Some(10.0)], [false; 3]), Some(2));
     }
 }

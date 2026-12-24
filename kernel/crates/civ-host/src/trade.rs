@@ -51,9 +51,11 @@ pub struct GoodSeen {
     pub gap: f64,
     /// The same over the twelve months before the pair's first trade in it, if both offered it
     /// then.
+    #[serde(deserialize_with = "crate::dashboard::present")]
     pub before: Option<f64>,
     /// The median of 100 × |ln(what a unit fetched in the first ÷ in the second)| over the
     /// window's months in which it sold in both, if any: realised prices beside the asks.
+    #[serde(deserialize_with = "crate::dashboard::present")]
     pub paid_gap: Option<f64>,
     /// Months of the window in which it sold in both.
     pub paid_months: usize,

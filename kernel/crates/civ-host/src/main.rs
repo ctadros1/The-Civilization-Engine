@@ -1169,8 +1169,9 @@ fn run_dashboard(args: DashboardArgs) -> anyhow::Result<ExitCode> {
         args.keep_saves.as_deref(),
         &|world| println!("{}", dashboard::format_world(world)),
     );
-    write_json(args.json.as_deref(), &report)?;
-    if let Some(seed) = args.only {
+    // Printed before the JSON is written: a path that cannot be written must not lose the grades
+    // of a run of many hours.
+    let code = if let Some(seed) = args.only {
         // One world grades no row: `dashboard-combine` grades the five together.
         let passed = report.passed();
         println!(
@@ -1180,13 +1181,16 @@ fn run_dashboard(args: DashboardArgs) -> anyhow::Result<ExitCode> {
             report.seconds,
             dashboard::WORLDS
         );
-        return Ok(if passed {
+        if passed {
             ExitCode::SUCCESS
         } else {
             ExitCode::FAILURE
-        });
-    }
-    Ok(dashboard_verdict(&report))
+        }
+    } else {
+        dashboard_verdict(&report)
+    };
+    write_json(args.json.as_deref(), &report)?;
+    Ok(code)
 }
 
 fn combine_dashboard(args: DashboardCombineArgs) -> anyhow::Result<ExitCode> {
@@ -1208,8 +1212,9 @@ fn combine_dashboard(args: DashboardCombineArgs) -> anyhow::Result<ExitCode> {
     for world in &report.worlds {
         println!("{}", dashboard::format_world(world));
     }
+    let code = dashboard_verdict(&report);
     write_json(args.json.as_deref(), &report)?;
-    Ok(dashboard_verdict(&report))
+    Ok(code)
 }
 
 fn run_smoke(args: SmokeArgs) -> anyhow::Result<ExitCode> {

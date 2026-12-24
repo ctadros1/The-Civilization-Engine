@@ -120,6 +120,17 @@ pub const GROUPS: u32 = 2;
 /// A graded check and what was seen, in words.
 pub type Seen = (Grade, String);
 
+/// Reads an optional field of a world's report that must be there, `null` standing for none.
+/// `serde` would otherwise read a missing one as none too, and a row whose figure is missing is not
+/// graded, so a report written by a build without the field could pass where it had failed.
+pub(crate) fn present<'de, D, T>(d: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::deserialize(d)
+}
+
 /// One world's run.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct WorldRun {
@@ -148,14 +159,18 @@ pub struct WorldRun {
     /// Failures of buildings nobody lived in.
     pub empty_failures: u32,
     /// Food stocks after the harvest, as graded.
+    #[serde(deserialize_with = "present")]
     pub stocks: Option<Seen>,
     /// Grain asked before the harvest against after, as graded.
+    #[serde(deserialize_with = "present")]
     pub asks: Option<Seen>,
     /// How the workshops' sizes spread, as graded.
+    #[serde(deserialize_with = "present")]
     pub workshops: Option<Seen>,
     /// The checks it failed.
     pub failures: Vec<String>,
     /// How its band ended, if it fell below [`KEEP`].
+    #[serde(deserialize_with = "present")]
     pub ended: Option<String>,
     /// The saves kept at each tenth year's end.
     pub saves: Vec<PathBuf>,
@@ -442,9 +457,11 @@ pub struct VitalsSeen {
     pub infant_deaths: u32,
     /// Life expectancy at birth from the run's deaths and exposure by age (a period life table),
     /// when the run saw deaths enough to read one.
+    #[serde(deserialize_with = "present")]
     pub e0: Option<f64>,
     /// The run's year with the largest share of its people dying: (year, deaths over the people
     /// living as it began).
+    #[serde(deserialize_with = "present")]
     pub worst_year: Option<(u32, f64)>,
     /// Births someone attended over the run, mothers who died in childbirth, and of those the
     /// mothers someone attended.
@@ -666,6 +683,7 @@ pub struct OutbreakSeen {
     pub water_cases: u32,
     /// The source, those of its cases who took it there, and its households that drew the
     /// disease there against the rest, each as (households, with a case, cases).
+    #[serde(deserialize_with = "present")]
     pub source: Option<String>,
     pub took: u32,
     pub drew: (u32, u32, u32),
@@ -2504,7 +2522,8 @@ pub fn run(
 /// Every number comes back exactly (`serde_json`'s `float_roundtrip`). JSON has no NaN and no
 /// infinity: `serde_json` writes either as `null`. None is expected in a world's report; a number
 /// that must be there refuses to be read from `null`, so such a report is refused, not graded. Only
-/// an optional one would come back as none, and none of those grades a row better for being absent.
+/// an optional one would come back as none, and none of those grades a row better for being `null`
+/// where it was a number. A field missing altogether is refused, an optional one too ([`present`]).
 #[derive(Clone, Debug, Deserialize)]
 pub struct Part {
     /// The engine's version.
@@ -2532,7 +2551,13 @@ pub struct Part {
 /// this version, the same content, size, years and founding groups, and hold each of the
 /// [`WORLDS`] seeds once. Of the worlds' identities it asks nothing: five lived at once draw a
 /// fresh one each, or all take the one given, and either is a dashboard; each world's report
-/// carries its own, so that any of them can be made again. Its seconds are the longest part's, the parts having lived side by side.
+/// carries its own, so that any of them can be made again. Its seconds are the longest part's, the
+/// parts having lived side by side.
+///
+/// **The version does not tell two builds apart:** it is the package's, which stays the same from
+/// commit to commit. A report that lacks a field this build reads is refused, but any other from
+/// another build of the same content is not noticed: combine only reports of one build, as the
+/// weekly workflow's are.
 pub fn combine(parts: Vec<Part>) -> Result<Dashboard, String> {
     let first = parts.first().ok_or("no reports to combine")?;
     let (content, size, years) = (first.content.clone(), first.size, first.years);
@@ -6369,6 +6394,12 @@ mod tests {
         let mut shorter = parts.clone();
         shorter[2].years = 2;
         assert!(combine(shorter).is_err(), "a world of two years");
+        let mut smaller = parts.clone();
+        smaller[2].size = 512;
+        assert!(combine(smaller).is_err(), "a world of another size");
+        let mut changed = parts.clone();
+        changed[2].content = "decade".to_owned();
+        assert!(combine(changed).is_err(), "a world of other content");
         let mut lonely = parts.clone();
         lonely[1].groups = 1;
         assert!(combine(lonely).is_err(), "a world of one founding group");
@@ -6376,6 +6407,54 @@ mod tests {
         other[0].version = "0.0.0".to_owned();
         assert!(combine(other).is_err(), "another version");
         assert!(combine(Vec::new()).is_err());
+    }
+
+    /// The JSON pointers of every key of every object in `v`.
+    fn keys(v: &serde_json::Value, path: &str, out: &mut Vec<(String, String)>) {
+        match v {
+            serde_json::Value::Array(list) => {
+                for (i, x) in list.iter().enumerate() {
+                    keys(x, &format!("{path}/{i}"), out);
+                }
+            }
+            serde_json::Value::Object(map) => {
+                for (k, x) in map {
+                    out.push((path.to_owned(), k.clone()));
+                    keys(x, &format!("{path}/{k}"), out);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    #[test]
+    fn a_report_that_lacks_any_field_is_refused_not_graded() {
+        let whole = serde_json::to_value(filled(1)).expect("a value");
+        assert!(serde_json::from_value::<WorldRun>(whole.clone()).is_ok());
+        let mut all = Vec::new();
+        keys(&whole, "", &mut all);
+        assert!(all.iter().any(|(_, k)| k == "workshops"));
+        let read_without: Vec<String> = all
+            .iter()
+            .filter(|(path, key)| {
+                let mut less = whole.clone();
+                less.pointer_mut(path)
+                    .and_then(serde_json::Value::as_object_mut)
+                    .and_then(|map| map.remove(key))
+                    .expect("the key was there");
+                serde_json::from_value::<WorldRun>(less).is_ok()
+            })
+            .map(|(path, key)| format!("{path}/{key}"))
+            .collect();
+        assert!(
+            read_without.is_empty(),
+            "read although missing (an optional field needs `present`): {read_without:?}"
+        );
+        // None is still written as null and read back as none.
+        let mut none = whole;
+        none["workshops"] = serde_json::Value::Null;
+        let back: WorldRun = serde_json::from_value(none).expect("read");
+        assert!(back.workshops.is_none());
     }
 
     #[test]

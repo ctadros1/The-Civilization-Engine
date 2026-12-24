@@ -1642,7 +1642,12 @@ fuel's `[fuel] technique` names the technique a household must know to keep that
 hearth (the hearth's measure stays the first fuel that asks none); and a technique's
 `needs_known` lists goods its finder's settlement must know a deposit of, with some left. The
 first of each is coal: `good/coal`, the coal rule of `land/temperate_valley`,
-`activity/dig_coal` and `technique/coal_burning`.
+`activity/dig_coal` and `technique/coal_burning`. The second rule with `keyed_ids` is iron ore's
+(`activity/dig_iron_ore`), beside the bog ore picked from wet ground. **Add a deposit rule only at
+the end of the profile, with `keyed_ids`, and never reorder them:** a rule's bodies are drawn and
+numbered by its place. A world counts the rules laid in it (saves 233), so one saved before such a
+rule gains its bodies once, on loading, where a new world of its seed has them; one without
+`keyed_ids` reaches new worlds only.
 
 Content API 163 (M10a slice DS, second part) lets a deposit rule give `k_m_day` (0–100, default
 0), the hydraulic conductivity of the body and the ground it lies in: a pit dug below the water

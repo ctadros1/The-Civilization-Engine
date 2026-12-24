@@ -467,7 +467,7 @@ fn the_ore_within_reach_of_default_sites_is_told_beside_what_the_machines_take()
                 .iter()
                 .filter(|d| usize::from(d.body.good) == g)
                 .count();
-            let bodies: f64 = near.iter().map(|b| b.2).sum();
+            let bodies = near.iter().fold(0.0, |sum, b| sum + b.2);
             // What lies loose within the gathering walk.
             let r = sim
                 .rules()

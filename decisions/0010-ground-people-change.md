@@ -6,6 +6,8 @@ Milestone: M3b
 Amended: 2026-10-10, M6 design: a well is a pit whose yield is its water column (ADR-0021 §3).
 Amended: 2026-12-03, the observer's removal of a deposit (§1; decided by Claude under standing
 owner authority, `docs/briefs/remove-deposit.md` option (i)).
+Amended: 2026-12-24, bodies of rules added later reach worlds already saved (§1; decided by Claude
+under standing owner authority, breadth-first slice B18).
 
 ## Context
 
@@ -79,6 +81,14 @@ Reports read: 11-12 (earthworks), 03-05 (resource geology), 03-01 (terrain gener
   (`ChronicleKind::DepositRemoved`). Refused for an id that is not a body and a body already
   empty. `removed_kg` and the chronicle code were appended within the unreleased saves 221; an
   older save reads 0.
+- **Amended 2026-12-24 (decided by Claude under standing owner authority; breadth-first slice
+  B18):** rules are added to a profile only at its end, with keyed ids. A world counts the rules
+  that have laid down their bodies in it (`rules_laid`, saves 233); on loading it gains, once, the
+  bodies of each keyed rule beyond that count that has none in it, in the places and with the ids
+  a new world of its seed gives them, told in its record (`ChronicleKind::DepositsGained`), and
+  where its people had looked is forgotten, as they looked before these lay there. A save from
+  before the count is taken as having counted none, so one from before coal gains coal too. Rules
+  without keyed ids are never laid in a world begun without them.
 - As built (slice Q's third step): a platform finds a buried body when the deepest cut on its
   plot, times the share done, reaches the body's cover, and some of its plot lies over the body.
   This is a simplification: the deepest cut need not lie over the body. A pit is dug only on a

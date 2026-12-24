@@ -1,6 +1,6 @@
 # Breadth first: the slices, in full
 
-Status: **design; nothing here is built** (2026-12-23). The specs an agent builds from, one for each slice of
+Status: **design; a slice that is built says so under its title** (2026-12-23). The specs an agent builds from, one for each slice of
 [breadth-first.md](breadth-first.md), which gives the reasons, the order and the waves. Line numbers are those of
 `a2a41f13` and will move: read the code before trusting one. Save, wire and content API numbers are taken at landing.
 
@@ -105,6 +105,11 @@ COMMON RULES. The kernel owns truth; the web only shows it. Plain words. Accessi
 **Proof.** Exact world digests before and after. Kernel test: every known technique in a scene appears once with its true finder. Web unit and end-to-end tests with a small world and an old save. tools/gen-schema.sh --check passes.
 
 ## B18. Iron in the ground, and new ores for worlds already saved
+
+**Built 2026-12-24** on `claude/iron-in-the-ground`, saves 233 (`PROJECT_PLAN.md` §7 M11 and §9,
+"Iron in the ground"). It departs from the text below in one thing: a save with no count is taken as
+having counted no rules, not five, and gains the bodies of each keyed rule that has none in it, so
+a world from before coal gains coal too. The dashboard pair is still to be run.
 
 - **Branch:** `claude/iron-in-the-ground`. **Size:** S. **Waits for:** nothing.
 - **Saves and wire:** save: one additive number

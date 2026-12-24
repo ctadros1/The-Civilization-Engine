@@ -10,6 +10,7 @@
 //! Limitation: the mill is minded from home, so only a site within a ditch's reach of home is
 //! weighed.
 
+use super::drive::Water;
 use super::*;
 use crate::decide::MillFacts;
 use crate::ledger::{Channel, Leg};
@@ -42,10 +43,19 @@ const MIN_SEEN_DAYS: i64 = 180;
 
 /// A way of making by falling water: its recipe, the wheel it turns on, and that wheel's power.
 #[derive(Clone, Copy)]
-struct PoweredWay {
-    recipe: usize,
+pub(super) struct PoweredWay {
+    pub recipe: usize,
     wheel: usize,
     power: GoodPower,
+}
+
+/// A neighbour's mill: an installation, or since B17 the home of a household whose engine or motor
+/// turns the stones, by that household's id.
+#[derive(Clone, Copy)]
+struct Mill {
+    id: PermanentId,
+    owner: PermanentId,
+    at: (f32, f32),
 }
 
 /// A mill a household would set: its intake and wheel on a reach, the headrace between them, and
@@ -180,7 +190,7 @@ impl Population {
             .flatten();
         let saved = match by_toll {
             None => saved,
-            Some((_, w, walk_min)) => {
+            Some((_, w, _, walk_min)) => {
                 let r = &ctx.catalog.recipes[w.recipe];
                 let by_toll = r.inputs.first().zip(r.outputs.first()).and_then(
                     |(&(_, per_in), &(out, per))| {
@@ -255,20 +265,40 @@ impl Population {
     }
 
     /// The working mill of another household of household `x`'s settlement nearest it by its
-    /// people's walk, if any (M10a slice DR, fourth part): its installation's index, the way it
-    /// grinds by, and the walk there, minutes. A mill works whose headrace is dug, whose owner
-    /// holds a wheel for one of the ways and whose river turns it today.
+    /// people's walk, if any (M10a slice DR, fourth part): the mill, the way it grinds by, the
+    /// kilowatts there are for it now, and the walk there, minutes. A mill works whose headrace is
+    /// dug, whose owner holds a wheel for one of the ways and whose river turns it today; or, since
+    /// B17, whose owner's engine or motor turns, where it took to grinding for a toll at midnight.
     fn nearest_mill(
         &self,
         ctx: &Ctx,
         x: &Household,
         field_key: PermanentId,
         ways: &[PoweredWay],
-    ) -> Option<(usize, PoweredWay, f64)> {
+    ) -> Option<(Mill, PoweredWay, f64, f64)> {
         let reach = &self.homes.get(&field_key)?.reach;
-        let mut best: Option<(usize, PoweredWay, f64)> = None;
-        for (i, m) in ctx.land.installations.iter().enumerate() {
-            if m.owner == x.id || !ctx.land.installation_ready(i) {
+        let mut best: Option<(Mill, PoweredWay, f64, f64)> = None;
+        let day = ctx.now.day_index();
+        let wheels = ctx.land.installations.iter().enumerate();
+        let wheels = wheels
+            .filter(|&(i, _)| ctx.land.installation_ready(i))
+            .map(|(_, m)| Mill {
+                id: m.id,
+                owner: m.owner,
+                at: (m.at[0] as f32, m.at[1] as f32),
+            });
+        let engines = self
+            .drive_days
+            .iter()
+            .filter(|(_, d)| d.mill && d.day == day)
+            .filter_map(|(&h, _)| self.household(h))
+            .map(|o| Mill {
+                id: o.id,
+                owner: o.id,
+                at: o.home,
+            });
+        for m in wheels.chain(engines) {
+            if m.owner == x.id {
                 continue;
             }
             let Some(owner) = self.household(m.owner) else {
@@ -277,26 +307,32 @@ impl Population {
             if owner.members.is_empty() || owner.settlement != x.settlement {
                 continue;
             }
-            let Some(way) = ways
-                .iter()
-                .copied()
-                .find(|w| owner.stores.get(w.wheel).copied().unwrap_or(0.0) >= decide::MIN_TOOL)
-            else {
+            let Some(way) = Self::miller_way(ways, owner, m.id == m.owner) else {
                 continue;
             };
-            if ctx.land.installation_kw(ctx.land_params, i) <= 0.0 {
+            let kw = self
+                .shaft(ctx, m.owner, f64::INFINITY, 1.0, Water::ByWheel)
+                .kwh;
+            if kw <= 0.0 {
                 continue;
             }
-            let at = (m.at[0] as f32, m.at[1] as f32);
-            let Some(secs) = reach.seconds_to(cell_of(ctx.map, at)) else {
+            let Some(secs) = reach.seconds_to(cell_of(ctx.map, m.at)) else {
                 continue;
             };
             let walk = f64::from(secs) / 60.0;
-            if best.as_ref().is_none_or(|b| walk < b.2) {
-                best = Some((i, way, walk));
+            if best.as_ref().is_none_or(|b| walk < b.3) {
+                best = Some((m, way, kw, walk));
             }
         }
         best
+    }
+
+    /// The way of `ways` that `owner`'s mill grinds by: one it holds a wheel for, or, at an `engine`
+    /// or a motor, the first.
+    fn miller_way(ways: &[PoweredWay], owner: &Household, engine: bool) -> Option<PoweredWay> {
+        ways.iter().copied().find(|w| {
+            engine || owner.stores.get(w.wheel).copied().unwrap_or(0.0) >= decide::MIN_TOOL
+        })
     }
 
     /// The neighbour's mill household `x`'s people could grind its grain at, as their decision
@@ -313,7 +349,8 @@ impl Population {
         field_key: PermanentId,
         dark: bool,
     ) -> Option<MillFacts> {
-        if dark || ctx.land.installations.is_empty() {
+        if dark || (ctx.land.installations.is_empty() && !self.drive_days.values().any(|d| d.mill))
+        {
             return None;
         }
         let owns = ctx
@@ -326,7 +363,7 @@ impl Population {
             return None;
         }
         let ways = toll_ways(ctx.catalog);
-        let (i, way, walk_min) = self.nearest_mill(ctx, x, field_key, &ways)?;
+        let (mill, way, kw, walk_min) = self.nearest_mill(ctx, x, field_key, &ways)?;
         let r = &ctx.catalog.recipes[way.recipe];
         let (&(grain, per_in), &(flour, per)) = (r.inputs.first()?, r.outputs.first()?);
         let goods = &ctx.catalog.goods;
@@ -356,12 +393,10 @@ impl Population {
         if saved <= 0.0 {
             return None;
         }
-        let kw = ctx.land.installation_kw(ctx.land_params, i);
         let unit_hours = r.unit_h.max(r.kwh_per_unit / kw.max(1e-9));
-        let m = &ctx.land.installations[i];
         Some(MillFacts {
-            mill: m.id,
-            at: (m.at[0] as f32, m.at[1] as f32),
+            mill: mill.id,
+            at: mill.at,
             walk_min,
             left_h: units * unit_hours,
             saves_per_hour: saved / unit_hours,
@@ -393,7 +428,7 @@ impl Population {
     /// `minutes` of person `h` grinding their household's grain at mill `mill` (M10a slice DR,
     /// fourth part): as much as the session, the mill's power today and a load of the grain held
     /// allow, the flour theirs but the toll, which goes to the mill's owner; the owner's wheel
-    /// wears by the hours it turned.
+    /// wears by the hours it turned, or its engine burns its fuel and wears (B17).
     pub(super) fn mill_grind(
         &mut self,
         ctx: &mut Ctx,
@@ -401,23 +436,27 @@ impl Population {
         mill: PermanentId,
         minutes: u32,
     ) {
-        let Some(i) = ctx.land.installations.iter().position(|m| m.id == mill) else {
-            return;
+        let site = ctx.land.installations.iter().position(|m| m.id == mill);
+        // Without a wheel there, an engine's or a motor's owner grinds for others that day.
+        let owner = match site {
+            Some(i) => ctx.land.installations[i].owner,
+            None => mill,
         };
-        let owner = ctx.land.installations[i].owner;
+        let day = ctx.now.day_index();
+        let open = match site {
+            Some(i) => ctx.land.installation_ready(i),
+            None => self.drive_day(mill, day).is_some_and(|d| d.mill),
+        };
         let Some(p) = self.people.get(h) else {
             return;
         };
         let household = p.household;
-        if owner == household || !ctx.land.installation_ready(i) {
+        if owner == household || !open {
             return;
         }
         let ways = toll_ways(ctx.catalog);
-        let Some(way) = self.household(owner).and_then(|o| {
-            ways.iter()
-                .copied()
-                .find(|w| o.stores.get(w.wheel).copied().unwrap_or(0.0) >= decide::MIN_TOOL)
-        }) else {
+        let way = self.household(owner);
+        let Some(way) = way.and_then(|o| Self::miller_way(&ways, o, site.is_none())) else {
             return;
         };
         let (now, params, goods) = (ctx.now, ctx.params, &ctx.catalog.goods);
@@ -427,10 +466,10 @@ impl Population {
             return;
         };
         let hours = f64::from(minutes) / 60.0;
-        let kw = ctx.land.installation_kw(ctx.land_params, i);
-        let mut units = make::units_in(r, f64::from(minutes), 1.0)
-            .min(kw * hours / r.kwh_per_unit.max(1e-9))
+        let wanted = make::units_in(r, f64::from(minutes), 1.0)
             .min(params.household.carry_kg / per_in.max(1e-9));
+        let session = self.session_at(ctx, owner, r, hours, wanted);
+        let mut units = session.units;
         let mut toll = 0.0;
         if let Some(x) = self
             .hh_index
@@ -462,7 +501,10 @@ impl Population {
             amount: toll,
         }];
         self.transfer(now, params, goods, &legs, Channel::Toll);
-        // The wheel turned for the hours the grinding took.
+        // The wheel turned for the hours the grinding took at its power, and what else turned the
+        // stones wears by what it gave.
+        self.settle_session(ctx, owner, r, &session, units);
+        let kw = site.map_or(0.0, |i| ctx.land.installation_kw(ctx.land_params, i));
         let turned = units * r.kwh_per_unit / kw.max(1e-9);
         if let Some(o) = self
             .hh_index
@@ -473,7 +515,12 @@ impl Population {
             o.settle_stores(now, goods, &home_hearth(params, members));
             o.stores.resize(goods.len(), 0.0);
             let before = o.stores.clone();
-            for (g, kg) in make::wear(&mut o.stores, goods, &r.tools, turned.min(hours)) {
+            for (g, kg) in make::wear(
+                &mut o.stores,
+                goods,
+                &session.worn(goods, r),
+                turned.min(hours),
+            ) {
                 o.midden.discard(g, kg);
             }
             o.flows
@@ -649,7 +696,7 @@ fn powered_ways(catalog: &crate::params::Catalog) -> Vec<PoweredWay> {
 /// The water ways a neighbour grinds at another's mill for a toll: those that make a food, as
 /// grinding grain to flour does (M10a slice DR, fourth part). Grinding clinker to cement turns
 /// on water too (M11e, first part), but nobody carries their grain to it.
-fn toll_ways(catalog: &crate::params::Catalog) -> Vec<PoweredWay> {
+pub(super) fn toll_ways(catalog: &crate::params::Catalog) -> Vec<PoweredWay> {
     powered_ways(catalog)
         .into_iter()
         .filter(|w| {

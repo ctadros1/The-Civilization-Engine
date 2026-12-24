@@ -126,7 +126,8 @@ pub(crate) struct LightFile {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PowerFile {
-    /// `water` (a wheel at an installation) or `fuel` (an engine).
+    /// `water` (a wheel at an installation), `fuel` (an engine), `shaft` (a dynamo) or, since
+    /// content API 248, `sky` (the day's wind or sun) or `current` (a motor).
     pub source: String,
     /// The most it delivers, kilowatts.
     pub rated_kw: f64,
@@ -137,6 +138,10 @@ pub(crate) struct PowerFile {
     /// for one that burns any fuel by its heat. Only an engine (`fuel`) names one.
     #[serde(default)]
     pub fuel: Option<String>,
+    /// Content API 248 (breadth first, slice B17): the share of its rating a day's sky gives it,
+    /// through the year, above 0 and at most 1. A drive of the `sky` must give it, and no other.
+    #[serde(default)]
+    pub share: Option<f64>,
 }
 
 /// What a good gives burned (M10a slice DP, ADR-0033 §1).
@@ -326,12 +331,15 @@ impl GoodFile {
                 source: match w.source.as_str() {
                     "fuel" => PowerSource::Fuel,
                     "shaft" => PowerSource::Shaft,
+                    "sky" => PowerSource::Sky,
+                    "current" => PowerSource::Current,
                     _ => PowerSource::Water,
                 },
                 rated_kw: w.rated_kw,
                 efficiency: w.efficiency,
                 // Resolved once the goods are known (`civ_content::compile`).
                 fuel: None,
+                share: w.share.unwrap_or(1.0),
             }),
             light: self.light.as_ref().map(|l| GoodLight {
                 // Resolved once the goods are known (`civ_content::compile`).
@@ -401,17 +409,36 @@ impl GoodFile {
             }
         }
         if let Some(w) = &self.power {
-            if !matches!(w.source.as_str(), "water" | "fuel" | "shaft") {
+            if !matches!(
+                w.source.as_str(),
+                "water" | "fuel" | "shaft" | "sky" | "current"
+            ) {
                 p.push(format!(
-                    "unknown `power.source` `{}` (known: water, fuel, shaft)",
+                    "unknown `power.source` `{}` (known: water, fuel, shaft, sky, current)",
                     w.source
                 ));
             }
-            if !(w.rated_kw.is_finite() && w.rated_kw > 0.0 && w.rated_kw <= 1000.0) {
+            // A large power station's one set, and room above it.
+            if !(w.rated_kw.is_finite() && w.rated_kw > 0.0 && w.rated_kw <= 10_000_000.0) {
                 p.push(format!(
-                    "`power.rated_kw` must be above 0 and at most 1000 (got {})",
+                    "`power.rated_kw` must be above 0 and at most 10000000 (got {})",
                     w.rated_kw
                 ));
+            }
+            match w.share {
+                Some(s) if !(s.is_finite() && s > 0.0 && s <= 1.0) => p.push(format!(
+                    "`power.share` must be above 0 and at most 1 (got {s})"
+                )),
+                Some(_) if w.source != "sky" => p.push(
+                    "only a drive of the sky's gives a share of its rating: `power.share` needs \
+                     `source = \"sky\"`"
+                        .to_owned(),
+                ),
+                None if w.source == "sky" => p.push(
+                    "a drive of the sky's gives a share of its rating: set `power.share`"
+                        .to_owned(),
+                ),
+                _ => {}
             }
             if !(w.efficiency.is_finite() && w.efficiency > 0.0 && w.efficiency <= 1.0) {
                 p.push(format!(

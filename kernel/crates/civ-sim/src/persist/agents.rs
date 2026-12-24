@@ -80,7 +80,7 @@ use civ_agents::knowledge::{KnowledgeEvent, KnowledgeEventKind};
 use civ_agents::ledger::{Channel, Trade};
 use civ_agents::market::{Market, MoneyBelief, MonthOfTrade, Offer};
 use civ_agents::person::{Agreed, Know, KnowSource};
-use civ_agents::population::{DepositKnown, GroundLooked};
+use civ_agents::population::{DepositKnown, DriveBy, DriveDay, GroundLooked};
 use civ_agents::seats::Seats;
 use civ_agents::wealth::{Spread, WealthYear};
 use civ_agents::{
@@ -135,7 +135,7 @@ use super::{
     SCHEMA_V209, SCHEMA_V210, SCHEMA_V211, SCHEMA_V212, SCHEMA_V213, SCHEMA_V214, SCHEMA_V215,
     SCHEMA_V216, SCHEMA_V217, SCHEMA_V218, SCHEMA_V219, SCHEMA_V220, SCHEMA_V221, SCHEMA_V222,
     SCHEMA_V225, SCHEMA_V226, SCHEMA_V227, SCHEMA_V228, SCHEMA_V229, SCHEMA_V230, SCHEMA_V231,
-    SCHEMA_V232, SCHEMA_V234, finish, section, section_root, single_chunk, unreadable,
+    SCHEMA_V232, SCHEMA_V234, SCHEMA_V235, finish, section, section_root, single_chunk, unreadable,
 };
 use crate::{Rules, Sim, SimEvent};
 
@@ -237,6 +237,8 @@ pub const SECTION_QUAKES: SectionTag = SectionTag::new("quakes");
 /// Section: the rows people and households stand in and those free, and the order markets opened
 /// in (schema 234, `docs/briefs/live-scale.md` L03).
 pub const SECTION_ROWS: SectionTag = SectionTag::new("rows");
+/// Section: what each holder's drives have given today (schema 236; breadth first, slice B17).
+pub const SECTION_DRIVES: SectionTag = SectionTag::new("drives");
 
 /// Activity index meaning "an activity the loaded content no longer has" (receipts only).
 pub const UNKNOWN_ACTIVITY: u16 = u16::MAX;
@@ -347,6 +349,7 @@ pub(super) fn encode(sim: &Sim) -> Vec<SectionData> {
         section(SECTION_FLOODS, 0, encode_floods(&sim.land, &sim.people)),
         section(SECTION_QUAKES, 0, encode_quakes(&sim.people)),
         section(SECTION_ROWS, 0, encode_rows(&sim.people)),
+        section(SECTION_DRIVES, 0, encode_drives(&sim.people, &goods)),
         section(SECTION_WAYS, 0, encode_ways(&sim.land)),
         section(SECTION_BOATS, 0, encode_boats(&sim.land.boats, &sim.rules)),
         section(SECTION_CARTS, 0, encode_boats(&sim.land.carts, &sim.rules)),
@@ -971,8 +974,9 @@ pub(super) fn decode<R: Read + Seek>(
         SCHEMA_V230 => Schema::V230,
         // A sewer's day's leaked kilograms (schema 232) are read wherever saved.
         SCHEMA_V231 | SCHEMA_V232 => Schema::V231,
-        // And the deposit rules laid (schema 235), none counted in a save without them.
-        SCHEMA_V234 | SAVE_SCHEMA_VERSION => Schema::V234,
+        // And the deposit rules laid (schema 235) and a day's work of the drives (236), none counted
+        // in a save without them.
+        SCHEMA_V234 | SCHEMA_V235 | SAVE_SCHEMA_VERSION => Schema::V234,
         other => {
             return Err(LoadError::Incompatible(format!(
                 "world schema version {other} has no people-and-land decoder"
@@ -1133,6 +1137,10 @@ pub(super) fn decode<R: Read + Seek>(
         land.deposit_rules = section_root::<save::Deposits>(&bytes)
             .map_err(|e| unreadable(SECTION_DEPOSITS, &e))?
             .rules_laid();
+    }
+    // What the drives gave on the day of the save (schema 236): nothing in older saves.
+    if reader.has_section(SECTION_DRIVES) {
+        people.drive_days = decode_drives(&single_chunk(reader, SECTION_DRIVES)?, rules)?;
     }
     // Earthworks (schema 20); before them nobody had changed the ground.
     if schema >= Schema::V20 {
@@ -5683,6 +5691,103 @@ fn decode_rows(bytes: &[u8]) -> Result<Rows, LoadError> {
             .map(|s| required(s, "a market's settlement"))
             .collect::<Result<_, _>>()?,
     })
+}
+
+fn encode_drives(pop: &Population, goods: &[&str]) -> Vec<u8> {
+    let mut fbb = FlatBufferBuilder::new();
+    let dictionary = strings(&mut fbb, goods);
+    let days: Vec<_> = pop
+        .drive_days
+        .iter()
+        .map(|(holder, d)| {
+            let given: Vec<_> = d
+                .given
+                .iter()
+                .map(|(by, &kwh)| match *by {
+                    DriveBy::Site(id) => save::DriveGivenSave::new(id.get(), kwh, 0),
+                    DriveBy::Good(g) => save::DriveGivenSave::new(0, kwh, g),
+                })
+                .collect();
+            let given = fbb.create_vector(&given);
+            let burned: Vec<_> = d
+                .burned
+                .iter()
+                .map(|(&g, &kg)| save::FuelBurnedSave::new(kg, g))
+                .collect();
+            let burned = fbb.create_vector(&burned);
+            save::DriveDaySave::create(
+                &mut fbb,
+                &save::DriveDaySaveArgs {
+                    holder: holder.get(),
+                    day: d.day,
+                    given: Some(given),
+                    burned: Some(burned),
+                    lift_kwh: d.lift_kwh,
+                    mill: d.mill,
+                },
+            )
+        })
+        .collect();
+    let days = fbb.create_vector(&days);
+    let root = save::DrivesSave::create(
+        &mut fbb,
+        &save::DrivesSaveArgs {
+            goods: Some(dictionary),
+            days: Some(days),
+        },
+    );
+    finish(fbb, root)
+}
+
+/// What the drives of each holder gave on the day of the save. What a good the loaded content no
+/// longer has gave, or was burned of it, is dropped.
+fn decode_drives(
+    bytes: &[u8],
+    rules: &Rules,
+) -> Result<BTreeMap<PermanentId, DriveDay>, LoadError> {
+    let root =
+        section_root::<save::DrivesSave>(bytes).map_err(|e| unreadable(SECTION_DRIVES, &e))?;
+    let goods: Vec<Option<usize>> = read_strings(root.goods())
+        .iter()
+        .map(|id| rules.catalog.good_index(id))
+        .collect();
+    let good = |g: u16| {
+        goods.get(usize::from(g)).copied().ok_or_else(|| {
+            LoadError::Malformed(format!("a drive names good {g} of {}", goods.len()))
+        })
+    };
+    let amount = |v: f64| {
+        if v.is_finite() && v >= 0.0 {
+            Ok(v)
+        } else {
+            Err(LoadError::Malformed(format!("a drive gave {v}")))
+        }
+    };
+    let mut out = BTreeMap::new();
+    for d in root.days().iter().flatten() {
+        let mut day = DriveDay {
+            day: d.day(),
+            lift_kwh: amount(d.lift_kwh())?,
+            mill: d.mill(),
+            ..DriveDay::default()
+        };
+        for x in d.given().iter().flatten() {
+            let by = match PermanentId::from_raw(x.site()) {
+                Some(id) => Some(DriveBy::Site(id)),
+                None => good(x.good())?.map(|g| DriveBy::Good(g as u16)),
+            };
+            if let Some(by) = by {
+                *day.given.entry(by).or_default() += amount(x.kwh())?;
+            }
+        }
+        for x in d.burned().iter().flatten() {
+            if let Some(g) = good(x.good())? {
+                *day.burned.entry(g as u16).or_default() += amount(x.kg())?;
+            }
+        }
+        out.insert(required(d.holder(), "a drive's holder")?, day);
+    }
+    Ok(out)
 }
 
 /// `list` seated in the rows it was saved in. Refused unless every one of `list` has exactly one

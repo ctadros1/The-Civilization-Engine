@@ -45,7 +45,7 @@ pub struct LineReckoning {
 }
 
 /// The meter's price of a kilowatt-hour, kcal of food.
-fn meter_kcal_kwh(ctx: &Ctx) -> f64 {
+pub(super) fn meter_kcal_kwh(ctx: &Ctx) -> f64 {
     METER_FOOD_DAYS_KWH * ctx.params.household.daily_kcal_per_person
 }
 
@@ -80,8 +80,8 @@ impl Population {
     }
 
     /// Whether household `x` holds a whole dynamo beside an installation of its own that is ready,
-    /// or beside an engine it holds with the fuel it burns for an evening (M11b, first part).
-    fn turns_dynamo(ctx: &Ctx, x: &Household, dynamos: &[usize]) -> bool {
+    /// or beside a drive of the sky's or an engine with fuel that turns it (M11b, first part; B17).
+    fn turns_dynamo(&self, ctx: &Ctx, x: &Household, dynamos: &[usize]) -> bool {
         dynamos
             .iter()
             .any(|&g| x.stores.get(g).copied().unwrap_or(0.0) >= 1.0 - 1e-9)
@@ -91,8 +91,7 @@ impl Population {
                 .iter()
                 .enumerate()
                 .any(|(i, s)| s.owner == x.id && ctx.land.installation_ready(i))
-                || super::engine_kw(&ctx.catalog.goods, &x.stores, super::gas::GAS_EVENING_H).0
-                    > 0.0)
+                || self.engines_turn(ctx, x.id))
     }
 
     /// Whether cell `cell` lies on or beside a whole, unbroken line of station `station`, where a
@@ -142,7 +141,7 @@ impl Population {
         let mut due: Vec<(PermanentId, PermanentId, u32)> = Vec::new();
         let mut stations: Vec<PermanentId> = Vec::new();
         for (_, x) in self.households.iter() {
-            if !Self::turns_dynamo(ctx, x, &dynamos) {
+            if !self.turns_dynamo(ctx, x, &dynamos) {
                 continue;
             }
             if Rng64::from_key(&[ctx.seed, PURPOSE_LINE_REVIEW, x.id.get()]).next_u64()
@@ -240,7 +239,7 @@ impl Population {
         let stations: Vec<&Household> = ours
             .iter()
             .copied()
-            .filter(|x| Self::turns_dynamo(ctx, x, &dynamos))
+            .filter(|x| self.turns_dynamo(ctx, x, &dynamos))
             .collect();
         if stations.is_empty() {
             return None;
@@ -456,7 +455,7 @@ impl Population {
         if x.members.is_empty()
             || dynamos.is_empty()
             || !knows
-            || !Self::turns_dynamo(ctx, x, &dynamos)
+            || !self.turns_dynamo(ctx, x, &dynamos)
             || wires
                 .lines
                 .iter()
@@ -825,29 +824,16 @@ impl Population {
     }
 
     /// Station `station` sent `sent_kw` of current down its tree, losses included, for the
-    /// evening's hours: its engines that burn a named fuel give what its installations' shafts do
-    /// not, burning that fuel from its stores (M11b, first part) and leaving its ash (ADR-0038
-    /// §5).
-    fn burn_for_current(&mut self, ctx: &Ctx, station: PermanentId, sent_kw: f64) {
+    /// evening's hours: taken from its drives' day (slice B17), its engines giving what its
+    /// installations' shafts do not, burning their fuel from its stores (M11b, first part) and
+    /// leaving its ash (ADR-0038 §5).
+    fn burn_for_current(&mut self, ctx: &mut Ctx, station: PermanentId, sent_kw: f64) {
         if sent_kw <= 0.0 {
             return;
         }
-        let goods = &ctx.catalog.goods;
-        let water = super::power_kw_of(ctx, station);
         let hours = super::gas::GAS_EVENING_H;
-        let Some(x) = self.household_mut(station) else {
-            return;
-        };
-        let shaft = make::dynamo_shaft_kw(goods, &x.stores, sent_kw);
-        let from_engines = (shaft - water).max(0.0) * hours;
-        if from_engines <= 0.0 {
-            return;
-        }
-        let (_, burned) = super::engine_work(goods, &x.stores, from_engines, hours);
-        // Each fuel leaves its ash, and refuse its load ends with it (ADR-0038 §5).
-        for (f, kg) in burned {
-            self.burn_engine_fuel(goods, station, f, kg);
-        }
+        let turn = self.current(ctx, station, sent_kw * hours, hours);
+        self.settle_turn(ctx, &turn);
     }
 
     /// Homes along station `station`'s lines weigh hooking up (M11a, fifth part; ADR-0036 §6): a

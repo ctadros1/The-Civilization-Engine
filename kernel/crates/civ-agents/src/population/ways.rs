@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 use civ_core::PermanentId;
 
-use super::drive::{crew_of, power_kw_of};
+use super::drive::{Water, crew_of};
 use super::market::MATERIAL_DEPTH;
 use super::{Ctx, Person, Population};
 use crate::make::{self, Weigh};
@@ -149,26 +149,27 @@ impl<'a, 'c> Ways<'a, 'c> {
         let goods = &self.ctx.catalog.goods;
         let per = r.outputs.iter().find(|&&(o, a)| o == g && a > 0.0)?.1;
         let (speed, quality) = self.pace(r)?;
+        let units = amount / (per * quality);
+        let price = |x| self.price(x, depth);
+        let power = self.pop.power_at(
+            self.ctx,
+            holder,
+            r,
+            (units, units * r.unit_h / speed),
+            &price,
+        )?;
         value::way_h(
             goods,
             r,
             value::WayAt {
-                units: amount / (per * quality),
+                units,
                 per: per * quality,
                 speed,
                 crew: f64::from(crew_of(goods, r)),
-                kw: if r.kwh_per_unit > 0.0 {
-                    power_kw_of(self.ctx, holder)
-                } else {
-                    0.0
-                },
+                power,
             },
             &|x| {
-                if free == Some(x) {
-                    Some(0.0)
-                } else {
-                    self.price(x, depth)
-                }
+                if free == Some(x) { Some(0.0) } else { price(x) }
             },
         )
     }
@@ -247,8 +248,14 @@ impl Ways<'_, '_> {
         else {
             return 0.0;
         };
-        let kw = if r.kwh_per_unit > 0.0 {
-            power_kw_of(self.ctx, hands.shop.unwrap_or(self.hh.id))
+        let longest = f64::from(a.max_minutes);
+        let holder = hands.shop.unwrap_or(self.hh.id);
+        let kwh = if r.kwh_per_unit > 0.0 {
+            let drives = |water| {
+                self.pop
+                    .shaft(self.ctx, holder, f64::INFINITY, longest / 60.0, water)
+            };
+            drives(Water::ByWheel).kwh
         } else {
             f64::INFINITY
         };
@@ -267,14 +274,16 @@ impl Ways<'_, '_> {
             || hands.age > a.max_age_years
             || (a.daylight_only && hands.dark)
             || (hands.shop.is_none() && crew_of(goods, r) > 1)
-            || kw <= 0.0
+            || kwh <= 0.0
             || self
                 .hh
                 .batches
                 .iter()
                 .chain(shop_batches)
                 .any(|b| b.recipe == ri)
-            || r.tools.iter().any(|&t| !free(t) && !at_shop(t))
+            || r.tools
+                .iter()
+                .any(|&t| !free(t) && !at_shop(t) && !self.pop.place_filled(self.ctx, holder, r, t))
         {
             return 0.0;
         }
@@ -289,11 +298,10 @@ impl Ways<'_, '_> {
             .unwrap_or(1.0)
             * hands.capacity
             * a.rate;
-        let longest = f64::from(a.max_minutes);
         let mut units =
             make::units_from_inputs(r, hands.have).min(make::units_in(r, longest, speed));
         if r.kwh_per_unit > 0.0 {
-            units = units.min(kw * longest / 60.0 / r.kwh_per_unit);
+            units = units.min(kwh / r.kwh_per_unit);
         }
         let made = units * per;
         if made.is_nan() { 0.0 } else { made.min(wanted) }
@@ -436,10 +444,11 @@ impl Weigh for Ways<'_, '_> {
         let held = |g: usize| self.stores.get(g).copied().unwrap_or(0.0);
         self.ctx.catalog.recipes.get(r).is_some_and(|r| {
             crew_of(goods, r) <= 1
-                && r.tools
-                    .iter()
-                    .all(|&t| make::tools_for(goods, t, &held) >= decide::MIN_TOOL)
-                && (r.kwh_per_unit <= 0.0 || power_kw_of(self.ctx, self.holder) > 0.0)
+                && r.tools.iter().all(|&t| {
+                    make::tools_for(goods, t, &held) >= decide::MIN_TOOL
+                        || self.pop.place_filled(self.ctx, self.holder, r, t)
+                })
+                && self.pop.turns(self.ctx, self.holder, r)
         })
     }
 

@@ -134,6 +134,7 @@ classed! {
         trust: own!(Place),
         fire_trust: own!(Place),
         deposits_known: own!(Place),
+        drive_days: own!(Household, "or its workshop's; the day's"),
         ground_looked: own!(Place, "a household's of no settlement is under its own id"),
         ties: own!(Person, "the other may live elsewhere"),
         standing: own!(Place),

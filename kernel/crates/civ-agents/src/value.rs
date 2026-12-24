@@ -184,6 +184,30 @@ pub fn own_costs(
     gathered: &[Option<f64>],
     grown: &[Option<f64>],
 ) -> Vec<Option<f64>> {
+    own_costs_turned(catalog, level, &|| None, gathered, grown)
+}
+
+/// What stands in a wheel's place where a household has no falling water (slice B17).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Turned {
+    /// The engine, drive of the sky's or motor that turns the machine, by good index, and its
+    /// rating.
+    pub drive: usize,
+    pub rated_kw: f64,
+    /// What a kilowatt-hour of its work takes: an engine's fuel, or the food a motor's current is
+    /// paid for with.
+    pub takes: Option<(usize, f64)>,
+}
+
+/// [`own_costs`] of a household whose powered ways are turned by `turned`, or for `None` by a
+/// wheel: asked only once it knows such a way.
+pub fn own_costs_turned(
+    catalog: &Catalog,
+    level: &dyn Fn(&RecipeDef) -> Option<f64>,
+    turned: &dyn Fn() -> Option<Turned>,
+    gathered: &[Option<f64>],
+    grown: &[Option<f64>],
+) -> Vec<Option<f64>> {
     let n = catalog.goods.len();
     let pick = |a: Option<f64>, b: Option<f64>| match (a, b) {
         (Some(a), Some(b)) => Some(a.min(b)),
@@ -231,7 +255,20 @@ pub fn own_costs(
                     _ => None,
                 };
             }
+            let turned = (r.kwh_per_unit > 0.0).then(turned).flatten();
+            if let Some((g, amount)) = turned.and_then(|t| t.takes) {
+                hours = match (hours, cost.get(g).copied().flatten()) {
+                    (Some(h), Some(c)) => Some(h + r.kwh_per_unit * amount * c),
+                    _ => None,
+                };
+            }
             for &t in &r.tools {
+                let place = catalog.goods.get(t).is_some_and(|d| d.power.is_some());
+                // What fills a wheel's place wears by the work it gives.
+                let (t, work) = match turned.filter(|_| place) {
+                    Some(x) => (x.drive, r.kwh_per_unit / x.rated_kw.max(1e-9)),
+                    None => (t, work),
+                };
                 let life = catalog
                     .goods
                     .get(t)
@@ -269,16 +306,38 @@ pub struct WayAt {
     pub speed: f64,
     /// Hands at it together.
     pub crew: f64,
-    /// Kilowatts turning it, where it takes any: a unit waits on its power as well as on its
-    /// hands.
+    /// What turns it, where it takes power: a unit waits on it as well as on its hands.
+    pub power: Power,
+}
+
+/// What turns a powered way of making, for [`way_h`].
+#[derive(Clone, Copy, Debug)]
+pub struct Power {
+    /// Kilowatts there are for it; none for work done by hand.
     pub kw: f64,
+    /// Hours of the household's work a kilowatt-hour costs it: an engine's fuel and wear, or what a
+    /// motor's current is paid for. Falling water costs nothing.
+    pub kwh_h: f64,
+    /// Whether a wheel turns it, which wears as the recipe's tools do.
+    pub wheel: bool,
+}
+
+impl Default for Power {
+    fn default() -> Power {
+        Power {
+            kw: 0.0,
+            kwh_h: 0.0,
+            wheel: true,
+        }
+    }
 }
 
 /// Hours of a household's work a unit of what recipe `r` makes costs it by that recipe: the hours
 /// of every hand at it, a session's own work among them; the wear of the tools it is worked with,
 /// at their cost; and what it takes, fuel by the unit and by the session included, at `price`
-/// (hours a unit of a good). Falling water costs nothing but the wear of the wheel it turns, and
-/// the hours it takes to turn a unit where there is little of it. A
+/// (hours a unit of a good). Its power costs what [`Power`] says a kilowatt-hour does (falling water
+/// nothing but the wear of the wheel it turns), and the hours it takes to turn a unit where there is
+/// little of it. A
 /// tool it can put no figure on, having come by it some other way than making it, is worn for
 /// nothing. `None` where it can put no figure on something the recipe takes.
 pub fn way_h(
@@ -294,8 +353,8 @@ pub fn way_h(
         1.0
     };
     // Someone minds it for as long as its power takes, however little there is to do.
-    let turning = if r.kwh_per_unit > 0.0 && at.kw > 0.0 {
-        units * r.kwh_per_unit / at.kw
+    let turning = if r.kwh_per_unit > 0.0 && at.power.kw > 0.0 {
+        units * r.kwh_per_unit / at.power.kw
     } else {
         0.0
     };
@@ -308,9 +367,12 @@ pub fn way_h(
     for &(g, a) in &r.session_inputs {
         hours += sessions * a * price(g)?;
     }
+    hours += units * r.kwh_per_unit * at.power.kwh_h;
     for &t in &r.tools {
         let life = goods.get(t)?.tool.as_ref()?.life_h;
-        if life > 0.0 {
+        // A wheel's place that something else fills wears no wheel.
+        let place = r.kwh_per_unit > 0.0 && goods[t].power.is_some();
+        if life > 0.0 && (at.power.wheel || !place) {
             hours += work / life * price(t).unwrap_or(0.0);
         }
     }
@@ -435,7 +497,7 @@ mod tests {
             per: 1.0,
             speed: 1.0,
             crew,
-            kw: 0.0,
+            power: Power::default(),
         };
         let h = |units, crew| way_h(&c.goods, &r, at(units, crew), &price).expect("a figure");
         // Four units: 4 h at it, 2 kg of flint (4 h), 6 kg of wood (3 h) and 0.4 h of wear.
@@ -465,11 +527,29 @@ mod tests {
             ..r.clone()
         };
         let by = |kw: f64| {
-            let at = WayAt { kw, ..at(4.0, 1.0) };
+            let power = Power {
+                kw,
+                ..Power::default()
+            };
+            let at = WayAt {
+                power,
+                ..at(4.0, 1.0)
+            };
             way_h(&c.goods, &turned, at, &price).expect("a figure")
         };
         assert!((by(10.0) - h(4.0, 1.0)).abs() < 1e-9);
         assert!((by(0.25) - (10.0 + 4.0 + 3.0 + 1.0) / 4.0).abs() < 1e-9);
+        // An engine's kilowatt-hours cost what they burn: two for the four units, at 0.3 h each.
+        let engine = WayAt {
+            power: Power {
+                kw: 10.0,
+                kwh_h: 0.3,
+                wheel: false,
+            },
+            ..at(4.0, 1.0)
+        };
+        let burnt = way_h(&c.goods, &turned, engine, &price).expect("a figure");
+        assert!((burnt - h(4.0, 1.0) - 2.0 * 0.3 / 4.0).abs() < 1e-9);
     }
 
     #[test]

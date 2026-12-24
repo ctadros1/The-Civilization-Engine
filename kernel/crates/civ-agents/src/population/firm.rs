@@ -207,7 +207,13 @@ impl Population {
     /// Workshop `id`'s stations for `tools` worn by `hours` of its work, each tool's work done by
     /// the longest-lived of its stations in use, as [`make::wear`] does a household's; the wear
     /// is a cost on its books at what the station is worth to its owners.
-    fn wear_stations(&mut self, ctx: &Ctx, id: PermanentId, tools: &[usize], hours: f64) {
+    pub(super) fn wear_stations(
+        &mut self,
+        ctx: &Ctx,
+        id: PermanentId,
+        tools: &[usize],
+        hours: f64,
+    ) {
         let goods = &ctx.catalog.goods;
         let keep = ctx.params.firm.book_entries;
         let Some(owner) = self.firm(id).map(|f| f.owner) else {
@@ -529,11 +535,10 @@ impl Population {
         let quality = skill.map_or(1.0, |(_, s)| interpolate(&s.quality, level));
         let hours = f64::from(minutes) / 60.0;
         let mut units = make::units_in(recipe, f64::from(minutes), speed);
-        // A powered recipe makes no more than its installations deliver over the session (M10a
-        // slice DR; ADR-0033 §5).
-        if recipe.kwh_per_unit > 0.0 {
-            units = units.min(super::power_kw_of(ctx, id) * hours / recipe.kwh_per_unit);
-        }
+        // A powered recipe makes no more than its drives deliver over the session (M10a slice DR;
+        // ADR-0033 §5; B17): its own, and its owners', as their tools.
+        let session = self.session_at(ctx, id, recipe, hours, units);
+        units = session.units;
         // A machine runs only while its crew is at it (M10a slice DT; ADR-0033 §8): a missing
         // hand idles it. In a household-resolved day the session is held, and the day's crew is
         // counted once the settlement's day is lived (ADR-0032 §2).
@@ -590,8 +595,16 @@ impl Population {
             return;
         };
         let before: Vec<f64> = x.stores.iter().zip(&wip).map(|(h, w)| h + w).collect();
-        let mut after = before.clone();
+        // What its engine will burn is set aside from what the recipe may take.
+        let aside: Vec<f64> = before
+            .iter()
+            .enumerate()
+            .map(|(g, kg)| session.aside(owner, g).min(kg.max(0.0)))
+            .collect();
+        let mut after: Vec<f64> = before.iter().zip(&aside).map(|(b, a)| b - a).collect();
         let mut started = 0.0;
+        // The units its power turned.
+        let turned;
         if batch.is_some() {
             for &(u, q) in &opened {
                 make::give(recipe, &mut after, goods, u, q);
@@ -599,8 +612,12 @@ impl Population {
             if !running {
                 started = make::start(recipe, &mut after, goods, units, false, None);
             }
+            turned = started;
         } else {
-            make::apply(recipe, &mut after, goods, units, quality, false, None);
+            turned = make::apply(recipe, &mut after, goods, units, quality, false, None);
+        }
+        for (kg, a) in after.iter_mut().zip(&aside) {
+            *kg += a;
         }
         let used: Vec<(usize, f64)> = before
             .iter()
@@ -692,10 +709,14 @@ impl Population {
         if put_in && !made.is_empty() {
             self.food_made(ctx, who, id, &made, hours);
         }
+        // What turned it is taken from its drives, the fuel of its owners' stores on its books.
+        if put_in {
+            self.turn_works(ctx, (id, owner), recipe, &session, turned, &worth);
+        }
         // Its stations do the work they can and wear on its books; the owners' tools do the rest.
         let goods = &ctx.catalog.goods;
-        let (stations, theirs): (Vec<usize>, Vec<usize>) = recipe
-            .tools
+        let (stations, theirs): (Vec<usize>, Vec<usize>) = session
+            .worn(goods, recipe)
             .iter()
             .partition(|&&t| self.station_for(goods, id, t) >= crate::decide::MIN_TOOL);
         if !stations.is_empty() {
@@ -705,6 +726,43 @@ impl Population {
         if let (Some((k, s)), Some(p)) = (skill, self.people.get_mut(h)) {
             let next = s.practised(p.skill(k), hours);
             p.set_skill(k, next);
+        }
+    }
+
+    /// What turned `made` units of `recipe` at workshop `id` of household `owner` is taken from the
+    /// drives (slice B17), and the fuel its owners' stores gave is on its books as put in and used,
+    /// at what it is `worth` to them.
+    fn turn_works(
+        &mut self,
+        ctx: &mut Ctx,
+        (id, owner): (PermanentId, PermanentId),
+        recipe: &crate::params::RecipeDef,
+        session: &super::drive::Session,
+        made: f64,
+        worth: &[f64],
+    ) {
+        let turn = self.settle_session(ctx, id, recipe, session, made);
+        let (at, keep) = (ctx.now, ctx.params.firm.book_entries);
+        let Some(f) = self.firm_mut(id) else {
+            return;
+        };
+        for (whose, fuel, kg) in turn.gives.iter().filter_map(|g| g.burn) {
+            if whose != owner || kg <= 0.0 {
+                continue;
+            }
+            for (kind, cost) in [
+                (BookKind::PutIn, 0.0),
+                (BookKind::Used, kg * worth.get(fuel).copied().unwrap_or(0.0)),
+            ] {
+                let entry = Entry {
+                    at,
+                    kind,
+                    good: fuel as u16,
+                    amount: kg as f32,
+                    other: Some(owner),
+                };
+                f.books.record(entry, cost, keep);
+            }
         }
     }
 
@@ -947,8 +1005,9 @@ impl Population {
                 && r.tools.iter().all(|&t| {
                     make::tools_for(goods, t, &held) >= crate::decide::MIN_TOOL
                         || self.station_for(goods, f.id, t) >= crate::decide::MIN_TOOL
+                        || self.place_filled(ctx, f.id, r, t)
                 })
-                && (r.kwh_per_unit <= 0.0 || super::power_kw_of(ctx, f.id) > 0.0)
+                && self.turns(ctx, f.id, r)
         };
         let mut able: Vec<(usize, usize)> = ways()
             .filter(|&(_, _, r)| ready(r))
@@ -1156,6 +1215,7 @@ impl Population {
                 let held = |g: usize| owner.stores.get(g).copied().unwrap_or(0.0);
                 make::tools_for(&catalog.goods, t, &held) < crate::decide::MIN_TOOL
                     && self.station_for(&catalog.goods, f.id, t) < crate::decide::MIN_TOOL
+                    && !self.place_filled(ctx, f.id, recipe, t)
             }) {
                 continue;
             }

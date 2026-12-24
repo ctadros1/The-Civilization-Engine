@@ -15,7 +15,7 @@ use civ_agents::firm::{BookKind, Firm};
 use civ_agents::market::month_of;
 use civ_agents::params::{GoodDef, PowerSource};
 use civ_agents::person::Household;
-use civ_agents::population::Population;
+use civ_agents::population::{DriveBy, Population};
 use civ_agents::{make, rules::wall_kind};
 use civ_core::PermanentId;
 use civ_grammar::{ProgramRules, frame_params};
@@ -144,9 +144,10 @@ fn why(d: &GoodDef) -> &'static str {
             PowerSource::Water => "in use while its river turns it",
             PowerSource::Shaft => "in use where a home had its current when last asked for",
             PowerSource::Fuel if p.fuel.is_some() => {
-                "in use where a home had its current when last asked for; not counted where a \
-                 wheel turns the same dynamo"
+                "in use where it has turned something today, or a home had its current when last \
+                 asked for; not counted where a wheel turns the same dynamo"
             }
+            PowerSource::Sky | PowerSource::Current => "in use where it has turned something today",
             PowerSource::Fuel => "in use where it is set at a pit to pump it",
         },
         (_, Some(_), _) => "in use while it holds gas",
@@ -272,10 +273,17 @@ fn in_use(
     let all = |on: bool| Some(if on { whole } else { 0 });
     let count = |of: &BTreeMap<PermanentId, u32>| of.get(&id).copied().unwrap_or(0).min(whole);
     if let Some(p) = &d.power {
+        let gave = sim
+            .people
+            .drive_day(id, sim.now().day_index())
+            .and_then(|x| x.given.get(&DriveBy::Good(g as u16)))
+            .is_some_and(|kwh| *kwh > 0.0);
         return match p.source {
             PowerSource::Water => Some(count(&uses.turning)),
             // An engine that burns one named fuel turns a dynamo by what its owner's wheels do
             // not give; any other pumps a pit.
+            PowerSource::Fuel if p.fuel.is_some() && gave => all(true),
+            PowerSource::Sky | PowerSource::Current => all(gave),
             PowerSource::Fuel if p.fuel.is_some() => match uses.served.contains(&id) {
                 true if uses.turning.contains_key(&id) => None,
                 served => all(served),

@@ -6,7 +6,8 @@ use std::path::Path;
 use std::sync::OnceLock;
 
 use civ_agents::Reason;
-use civ_agents::params::{GoodPower, PowerSource};
+use civ_agents::params::{Behavior, GoodPower, PowerSource};
+use civ_agents::person::Flow;
 use civ_agents::population::{DRIVE_HOURS, DriveBy};
 use civ_content::ContentRegistry;
 use civ_core::PermanentId;
@@ -207,11 +208,17 @@ fn an_engine_turns_the_wheel_s_hammer_on_the_heat_of_its_gas() {
     let wear = 1.0 - held(&sim, owner, "gas_engine");
     assert!((wear - made / 3.0 / 40_000.0).abs() < 1e-12, "{wear}");
     assert_eq!(held(&sim, owner, "water_wheel"), 0.0);
+    // Worn that little, it turns the hammer again; worn by a fifth, it waits to be mended.
+    let again = forge(&mut sim, who, works, 60);
+    assert!(again > 0.0, "a worn engine still turns");
+    set(&mut sim, owner, &[("gas_engine", 0.8)]);
+    assert_eq!(forge(&mut sim, who, works, 60), 0.0);
+    let burned = 50.0 - held(&sim, owner, "coal_gas");
     // The gas is a cost on the works' books, as its charcoal is.
     let f = sim.people().firm(works).expect("works");
     let month = f.books.months.last().expect("a month");
     let used = month.amount(civ_agents::firm::BookKind::Used, gas);
-    assert!((used - burned).abs() < 1e-3, "{used}");
+    assert!((f64::from(used) - burned).abs() < 1e-3, "{used}");
     // The owner's page says so.
     let rows =
         civ_sim::frames::facts::rows(&sim, civ_schema::wire::FactSubject::Household, owner.get())
@@ -362,7 +369,7 @@ fn no_drive_gives_more_work_than_its_fuel_s_heat_or_its_sky() {
         &mut sim,
         GoodPower {
             source: PowerSource::Sky,
-            rated_kw: 2.0,
+            rated_kw: 0.4,
             efficiency: 0.3,
             fuel: None,
             share: 0.25,
@@ -372,8 +379,8 @@ fn no_drive_gives_more_work_than_its_fuel_s_heat_or_its_sky() {
     set(&mut sim, owner, &[("gas_engine", 1.0), ("coal_gas", 0.0)]);
     let made = forge(&mut sim, who, works, 600);
     assert!(
-        (made - 0.5 * 10.0).abs() < 1e-6,
-        "ten hours at half a kilowatt: {made}"
+        (made - 0.1 * 10.0).abs() < 1e-6,
+        "ten hours at a tenth of a kilowatt: {made}"
     );
     let day = sim.now().day_index();
     let row = sim.people().drive_day(owner, day).expect("a day");
@@ -408,10 +415,16 @@ fn a_motor_on_a_line_turns_a_mill_by_what_its_station_gives_and_is_paid_for() {
             ("water_wheel", 0.0),
         ],
     );
+    // What it made, some of which pays for its current.
+    let made = |sim: &Sim| {
+        let flour = good(sim, "flour");
+        let x = sim.people().household(home).expect("a home");
+        x.flows.get(Flow::Made, flour)
+    };
     let ground = |sim: &mut Sim| {
-        let before = held(sim, home, "flour");
+        let before = made(sim);
         sim.with_ctx_for_tests(|pop, ctx| pop.make_work_for_tests(ctx, who, grind, 60));
-        held(sim, home, "flour") - before
+        made(sim) - before
     };
     assert_eq!(ground(&mut sim), 0.0, "a motor off the line turns nothing");
     let (building, line) = (sim.allocate_id_for_tests(), sim.allocate_id_for_tests());
@@ -432,6 +445,10 @@ fn a_motor_on_a_line_turns_a_mill_by_what_its_station_gives_and_is_paid_for() {
         let g = &sim.rules().catalog.goods;
         civ_agents::person::stock_kcal(&sim.people().household(station).expect("it").stores, g)
     };
+    // Asked with nothing to grind, so that the station's food is as it is now.
+    set(&mut sim, home, &[("grain", 0.0)]);
+    assert_eq!(ground(&mut sim), 0.0);
+    set(&mut sim, home, &[("grain", 2000.0)]);
     let paid = kcal(&sim);
     let flour = ground(&mut sim);
     // An hour at the motor's one kilowatt: 0.06 kWh and 0.98 kg of flour a kilogram of grain, by no
@@ -440,7 +457,8 @@ fn a_motor_on_a_line_turns_a_mill_by_what_its_station_gives_and_is_paid_for() {
     assert!(work > 0.0 && work <= 1.0 + 1e-9, "{work}");
     let (motor, dynamo) = (good(&sim, "gas_engine"), good(&sim, "dynamo"));
     let by = |g: usize| DriveBy::Good(g as u16);
-    assert!((gave(&sim, home, by(motor)) - work).abs() < 1e-9);
+    let turned = gave(&sim, home, by(motor));
+    assert!((turned - work).abs() < 1e-9, "{turned} for {work}");
     // The station's dynamo gave the motor's current and the line's loss, and its wheel turned it.
     let sent = gave(&sim, station, by(dynamo));
     assert!(sent >= work / 0.8 - 1e-9, "{sent} for {work}");
@@ -482,12 +500,13 @@ fn neighbours_grind_at_an_engine_s_mill_for_a_toll() {
     sim.with_ctx_for_tests(|pop, ctx| pop.drives_day_for_tests(ctx));
     let mill = facts(&mut sim).expect("a mill to grind at");
     assert_eq!(mill.mill, owner);
-    let (grain, gas) = (held(&sim, customer, "grain"), held(&sim, owner, "coal_gas"));
+    let grain = held(&sim, customer, "grain");
     let flour = held(&sim, owner, "flour");
     sim.with_ctx_for_tests(|pop, ctx| pop.mill_grind_for_tests(ctx, carrier, owner, 60));
     let ground = grain - held(&sim, customer, "grain");
     assert!(ground > 0.0, "grain was ground");
-    let burned = gas - held(&sim, owner, "coal_gas");
+    let row = sim.people().drive_day(owner, sim.now().day_index());
+    let burned = row.expect("a day").burned[&(good(&sim, "coal_gas") as u16)];
     assert!((gas_kwh(&sim, burned, 0.12) - ground * 0.06).abs() < 1e-9);
     let toll = held(&sim, owner, "flour") - flour;
     assert!((toll - ground * 0.98 / 16.0).abs() < 1e-6, "{toll}");
@@ -534,12 +553,23 @@ fn a_way_nothing_would_turn_is_left_out_for_want_of_a_drive() {
         h,
         &[("grain", 500.0), ("flour", 0.0), ("water_wheel", 1.0)],
     );
-    let grind = activity(&sim, "grind_grain_water") as u16;
+    // A choice's receipt keeps the first few it left out, so there is only the mill to look at, and
+    // rest: study is weighed by none but pupils.
+    let grind = activity(&sim, "grind_grain_water");
+    let rules = sim.rules_mut_for_tests().expect("rules of its own");
+    for (i, a) in rules.catalog.activities.iter_mut().enumerate() {
+        if i != grind && a.behavior != Behavior::Rest {
+            a.behavior = Behavior::Study;
+        }
+    }
     let left_out = |sim: &mut Sim| {
         sim.with_ctx_for_tests(|pop, ctx| pop.decide_now_for_tests(ctx, who));
         let p = sim.people().person(who).expect("them");
         let r = p.receipts.back().expect("a receipt");
-        r.excluded.iter().find(|e| e.0 == grind).map(|e| e.1)
+        r.excluded
+            .iter()
+            .find(|e| usize::from(e.0) == grind)
+            .map(|e| e.1)
     };
     // The river dry, a wheel standing in it turns nothing.
     sim.land_mut_for_tests().reach_discharges[0] = 0.0;

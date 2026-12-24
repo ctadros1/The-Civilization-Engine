@@ -468,6 +468,7 @@ impl Population {
         let hours = f64::from(minutes) / 60.0;
         let wanted = make::units_in(r, f64::from(minutes), 1.0)
             .min(params.household.carry_kg / per_in.max(1e-9));
+        self.settle_yards(ctx, owner, r);
         let session = self.session_at(ctx, owner, r, hours, wanted);
         let mut units = session.units;
         let mut toll = 0.0;

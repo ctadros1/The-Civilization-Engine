@@ -515,6 +515,7 @@ impl Population {
         let Some(recipe) = def.recipe.and_then(|r| ctx.catalog.recipes.get(r)) else {
             return;
         };
+        self.settle_yards(ctx, id, recipe);
         let Some(p) = self.people.get(h) else {
             return;
         };

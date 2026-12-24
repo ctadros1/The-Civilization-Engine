@@ -29281,10 +29281,10 @@ impl<'a> TravelGoingTodaySave {
 // struct DriveGivenSave, aligned to 8
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq)]
-pub struct DriveGivenSave(pub [u8; 24]);
+pub struct DriveGivenSave(pub [u8; 32]);
 impl Default for DriveGivenSave {
   fn default() -> Self {
-    Self([0; 24])
+    Self([0; 32])
   }
 }
 impl ::core::fmt::Debug for DriveGivenSave {
@@ -29292,6 +29292,7 @@ impl ::core::fmt::Debug for DriveGivenSave {
     f.debug_struct("DriveGivenSave")
       .field("site", &self.site())
       .field("kwh", &self.kwh())
+      .field("hours", &self.hours())
       .field("good", &self.good())
       .finish()
   }
@@ -29339,11 +29340,13 @@ impl<'a> DriveGivenSave {
   pub fn new(
     site: u64,
     kwh: f64,
+    hours: f64,
     good: u16,
   ) -> Self {
-    let mut s = Self([0; 24]);
+    let mut s = Self([0; 32]);
     s.set_site(site);
     s.set_kwh(kwh);
+    s.set_hours(hours);
     s.set_good(good);
     s
   }
@@ -29406,6 +29409,35 @@ impl<'a> DriveGivenSave {
     }
   }
 
+  pub fn hours(&self) -> f64 {
+    let mut mem = ::core::mem::MaybeUninit::<<f64 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[16..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<f64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_hours(&mut self, x: f64) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[16..].as_mut_ptr(),
+        ::core::mem::size_of::<<f64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
   pub fn good(&self) -> u16 {
     let mut mem = ::core::mem::MaybeUninit::<<u16 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
     // Safety:
@@ -29413,7 +29445,7 @@ impl<'a> DriveGivenSave {
     // Which contains a valid value in this slot
     ::flatbuffers::EndianScalar::from_little_endian(unsafe {
       ::core::ptr::copy_nonoverlapping(
-        self.0[16..].as_ptr(),
+        self.0[24..].as_ptr(),
         mem.as_mut_ptr() as *mut u8,
         ::core::mem::size_of::<<u16 as ::flatbuffers::EndianScalar>::Scalar>(),
       );
@@ -29429,7 +29461,7 @@ impl<'a> DriveGivenSave {
     unsafe {
       ::core::ptr::copy_nonoverlapping(
         &x_le as *const _ as *const u8,
-        self.0[16..].as_mut_ptr(),
+        self.0[24..].as_mut_ptr(),
         ::core::mem::size_of::<<u16 as ::flatbuffers::EndianScalar>::Scalar>(),
       );
     }

@@ -144,8 +144,8 @@ fn why(d: &GoodDef) -> &'static str {
             PowerSource::Water => "in use while its river turns it",
             PowerSource::Shaft => "in use where a home had its current when last asked for",
             PowerSource::Fuel if p.fuel.is_some() => {
-                "in use where it has turned something today, or a home had its current when last \
-                 asked for; not counted where a wheel turns the same dynamo"
+                "in use where a home had its current when last asked for or, where it sends none, it \
+                 has turned something today; not counted where a wheel turns the same dynamo"
             }
             PowerSource::Sky | PowerSource::Current => "in use where it has turned something today",
             PowerSource::Fuel => "in use where it is set at a pit to pump it",
@@ -259,6 +259,11 @@ impl Owner<'_> {
     }
 }
 
+/// Whether `id` sends current along a line.
+fn keeps_station(sim: &Sim, id: PermanentId) -> bool {
+    sim.land.wires.lines.iter().any(|l| l.station == id)
+}
+
 /// How many of the `whole` machines `g` that `owner` holds are in use now, `recipes` being those
 /// it does a tool's work in; `None` where the kernel cannot say.
 fn in_use(
@@ -281,8 +286,8 @@ fn in_use(
         return match p.source {
             PowerSource::Water => Some(count(&uses.turning)),
             // An engine that burns one named fuel turns a dynamo by what its owner's wheels do
-            // not give; any other pumps a pit.
-            PowerSource::Fuel if p.fuel.is_some() && gave => all(true),
+            // not give, or, where it keeps no station, a machine; any other pumps a pit.
+            PowerSource::Fuel if p.fuel.is_some() && gave && !keeps_station(sim, id) => all(true),
             PowerSource::Sky | PowerSource::Current => all(gave),
             PowerSource::Fuel if p.fuel.is_some() => match uses.served.contains(&id) {
                 true if uses.turning.contains_key(&id) => None,

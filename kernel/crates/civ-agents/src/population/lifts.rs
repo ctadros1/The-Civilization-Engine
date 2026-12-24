@@ -98,6 +98,7 @@ impl Population {
             .collect();
         let day = ctx.now.day_index();
         for (keeper, want) in lifts {
+            self.settle_feeds(ctx, keeper);
             let mut turn = self.shaft(ctx, keeper, want, LIFT_HOURS, Water::Beside);
             if turn.kwh + 1e-9 < want {
                 turn = self.current_for(ctx, keeper, want, LIFT_HOURS, false);

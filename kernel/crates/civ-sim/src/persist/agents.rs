@@ -5704,8 +5704,11 @@ fn encode_drives(pop: &Population, goods: &[&str]) -> Vec<u8> {
                 .given
                 .iter()
                 .map(|(by, &kwh)| match *by {
-                    DriveBy::Site(id) => save::DriveGivenSave::new(id.get(), kwh, 0),
-                    DriveBy::Good(g) => save::DriveGivenSave::new(0, kwh, g),
+                    DriveBy::Site(id) => {
+                        let hours = d.turned_h.get(&id).copied().unwrap_or(0.0);
+                        save::DriveGivenSave::new(id.get(), kwh, hours, 0)
+                    }
+                    DriveBy::Good(g) => save::DriveGivenSave::new(0, kwh, 0.0, g),
                 })
                 .collect();
             let given = fbb.create_vector(&given);
@@ -5776,6 +5779,9 @@ fn decode_drives(
                 Some(id) => Some(DriveBy::Site(id)),
                 None => good(x.good())?.map(|g| DriveBy::Good(g as u16)),
             };
+            if let Some(DriveBy::Site(id)) = by {
+                *day.turned_h.entry(id).or_default() += amount(x.hours())?;
+            }
             if let Some(by) = by {
                 *day.given.entry(by).or_default() += amount(x.kwh())?;
             }

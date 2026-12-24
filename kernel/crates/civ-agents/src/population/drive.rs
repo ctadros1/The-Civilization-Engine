@@ -50,6 +50,9 @@ pub struct DriveDay {
     pub day: i64,
     /// Kilowatt-hours each has given: of work at its shaft, or of current for a dynamo.
     pub given: BTreeMap<DriveBy, f64>,
+    /// The hours of the day each of its installations has turned, at the river's power when it did:
+    /// what is left of its day is the rest of them, whatever the river does meanwhile.
+    pub turned_h: BTreeMap<PermanentId, f64>,
     /// Kilograms of each fuel its engines have burned.
     pub burned: BTreeMap<u16, f64>,
     /// Kilowatt-hours its lifts were given for the day.
@@ -149,8 +152,19 @@ pub(crate) fn is_place(goods: &[GoodDef], recipe: &RecipeDef, t: usize) -> bool 
     recipe.kwh_per_unit > 0.0 && goods.get(t).is_some_and(|d| d.power.is_some())
 }
 
-/// The whole ones of good `g` in `stores`: a drive partly built, or worn below whole, turns
-/// nothing.
+/// How much of an engine, a motor or a drive of the sky's may be worn, or yet to be built, and it
+/// still turns (a design prior): mended below this, it need not be after every session, as a kiln
+/// is.
+const WORN_SHARE: f64 = 0.1;
+
+/// The drives of good `g` in `stores` that turn: those no more worn than [`WORN_SHARE`].
+fn turning(stores: &[f64], g: usize) -> f64 {
+    (stores.get(g).copied().unwrap_or(0.0) + WORN_SHARE)
+        .floor()
+        .max(0.0)
+}
+
+/// The whole dynamos of good `g` in `stores`: one partly built, or worn below whole, turns nothing.
 fn whole(stores: &[f64], g: usize) -> f64 {
     (stores.get(g).copied().unwrap_or(0.0) + 1e-9)
         .floor()
@@ -206,12 +220,31 @@ impl Population {
 
     /// Kilowatt-hours drive `by` of `holder` may still give today, running at `kw`.
     fn room(&self, ctx: &Ctx, holder: PermanentId, by: DriveBy, kw: f64) -> f64 {
-        let given = self
-            .drive_day(holder, ctx.now.day_index())
-            .and_then(|d| d.given.get(&by))
-            .copied()
-            .unwrap_or(0.0);
-        (kw * DRIVE_HOURS - given).max(0.0)
+        let row = self.drive_day(holder, ctx.now.day_index());
+        let gone = match by {
+            DriveBy::Site(id) => row.and_then(|d| d.turned_h.get(&id)).map(|h| h * kw),
+            DriveBy::Good(_) => row.and_then(|d| d.given.get(&by)).copied(),
+        };
+        let left = kw * DRIVE_HOURS - gone.unwrap_or(0.0);
+        // A day spent but for its rounding is spent.
+        if left > kw * 1e-9 { left } else { 0.0 }
+    }
+
+    /// Counts `kwh` that drive `by` of `holder` gives against its day.
+    fn count(&mut self, ctx: &Ctx, holder: PermanentId, by: DriveBy, kwh: f64) {
+        let site = match by {
+            DriveBy::Site(id) => {
+                let i = ctx.land.installations.iter().position(|x| x.id == id);
+                let kw = i.map_or(0.0, |i| ctx.land.installation_kw(ctx.land_params, i));
+                (kw > 0.0).then(|| (id, kwh / kw))
+            }
+            DriveBy::Good(_) => None,
+        };
+        let row = self.drive_row(holder, ctx.now.day_index());
+        *row.given.entry(by).or_default() += kwh;
+        if let Some((id, hours)) = site {
+            *row.turned_h.entry(id).or_default() += hours;
+        }
     }
 
     /// The day's row of `holder`, begun if there is none.
@@ -224,6 +257,31 @@ impl Population {
             };
         }
         row
+    }
+
+    /// Settles the stores that feed `holder`'s drives, and those of the station it is hooked up to,
+    /// before a session of `recipe` where that asks for power: an engine burns what is there now.
+    pub(super) fn settle_yards(&mut self, ctx: &Ctx, holder: PermanentId, recipe: &RecipeDef) {
+        if recipe.kwh_per_unit > 0.0 {
+            self.settle_feeds(ctx, holder);
+        }
+    }
+
+    /// Settles the stores that feed `holder`'s drives, and those of the station it is hooked up to.
+    pub(super) fn settle_feeds(&mut self, ctx: &Ctx, holder: PermanentId) {
+        let mut feeds: Vec<PermanentId> = self.yards(holder).iter().map(|y| y.1).collect();
+        let stations = feeds
+            .iter()
+            .filter_map(|&f| Some(line_to(ctx.land, f)?[0].station));
+        feeds.extend(stations.collect::<Vec<_>>());
+        feeds.sort_unstable();
+        feeds.dedup();
+        for f in feeds {
+            if let Some(x) = self.household_mut(f) {
+                let hearth = super::home_hearth(ctx.params, x.members.len().max(1));
+                x.settle_stores(ctx.now, &ctx.catalog.goods, &hearth);
+            }
+        }
     }
 
     /// The work `holder`'s drives can give now toward `want_kwh` over `hours` (slice B17): each no
@@ -248,7 +306,7 @@ impl Population {
         let motor = yards.iter().find_map(|&(of, feeds, stores)| {
             goods.iter().enumerate().find_map(|(g, d)| {
                 let p = d.power.filter(|p| p.source == PowerSource::Current)?;
-                let n = whole(stores, g);
+                let n = turning(stores, g);
                 (n > 0.0).then_some((of, feeds, g, p, n))
             })
         });
@@ -327,7 +385,7 @@ impl Population {
                     else {
                         continue;
                     };
-                    let n = whole(stores, g);
+                    let n = turning(stores, g);
                     if n <= 0.0 || t.kwh >= want_kwh {
                         continue;
                     }
@@ -348,12 +406,11 @@ impl Population {
                             .filter(|b| b.0 == feeds && b.1 == f)
                             .map(|b| b.2)
                             .sum();
-                        let held = self.household(feeds).map_or(0.0, |x| {
-                            super::stores_now(x, ctx.now, ctx.params, goods)
-                                .get(f)
-                                .copied()
-                                .unwrap_or(0.0)
-                        });
+                        let held = self
+                            .household(feeds)
+                            .and_then(|x| x.stores.get(f))
+                            .copied()
+                            .unwrap_or(0.0);
                         kwh = kwh.min((held - used).max(0.0) * mj * p.efficiency / 3.6);
                         burn = Some((feeds, f, fuel_kg(kwh, mj, p.efficiency)));
                     }
@@ -509,9 +566,9 @@ impl Population {
                     self.burn_engine_fuel(&ctx.catalog.goods, of, fuel, kg),
                 )
             });
-            let row = self.drive_row(g.holder, day);
-            *row.given.entry(g.by).or_default() += g.kwh;
+            self.count(ctx, g.holder, g.by, g.kwh);
             if let Some((fuel, kg)) = burned {
+                let row = self.drive_row(g.holder, day);
                 *row.burned.entry(fuel as u16).or_default() += kg;
             }
             if let (DriveBy::Good(good), Some(hours)) = (g.by, g.wear_h) {
@@ -540,6 +597,9 @@ impl Population {
         for (by, kwh) in gone.given {
             *row.given.entry(by).or_default() += kwh;
         }
+        for (site, hours) in gone.turned_h {
+            *row.turned_h.entry(site).or_default() += hours;
+        }
         for (fuel, kg) in gone.burned {
             *row.burned.entry(fuel).or_default() += kg;
         }
@@ -555,8 +615,8 @@ impl Population {
         kwh: f64,
         burned: &[(usize, f64)],
     ) {
+        self.count(ctx, holder, by, kwh);
         let row = self.drive_row(holder, ctx.now.day_index());
-        *row.given.entry(by).or_default() += kwh;
         for &(fuel, kg) in burned {
             *row.burned.entry(fuel as u16).or_default() += kg;
         }
@@ -758,7 +818,9 @@ impl Population {
         self.households
             .iter()
             .map(|(_, x)| x)
-            .filter(|x| !x.members.is_empty() && drives.iter().any(|&g| whole(&x.stores, g) > 0.0))
+            .filter(|x| {
+                !x.members.is_empty() && drives.iter().any(|&g| turning(&x.stores, g) > 0.0)
+            })
             .filter(|x| {
                 let known = ways.iter().find_map(|w| {
                     let r = &ctx.catalog.recipes[w.recipe];
@@ -918,7 +980,7 @@ pub(super) fn turned_by(
             let p = d
                 .power
                 .filter(|p| p.source == source && is_other_drive(p))?;
-            (whole(&hh.stores, g) > 0.0).then_some((g, p))
+            (turning(&hh.stores, g) > 0.0).then_some((g, p))
         })
     };
     let turned = |(drive, p): (usize, GoodPower), takes| value::Turned {
@@ -1039,7 +1101,6 @@ impl Population {
                 .iter()
                 .any(|r| r.outputs.iter().any(|&(o, _)| o == g) && r.technique.is_some_and(knows))
         };
-        let whole = |g: usize| hh.stores.get(g).copied().unwrap_or(0.0) >= 1.0 - 1e-9;
         let sites = std::cell::OnceCell::new();
         let sites = || {
             *sites.get_or_init(|| {
@@ -1058,12 +1119,12 @@ impl Population {
                 .filter(|e| e.owner == holder)
                 .count()
         };
-        // An engine that burns a named fuel, held whole, to turn a dynamo.
+        // An engine that burns a named fuel, held, to turn a dynamo.
         let named_engine = || {
             goods.iter().enumerate().any(|(g, d)| {
                 d.power
                     .is_some_and(|p| p.source == PowerSource::Fuel && p.fuel.is_some())
-                    && whole(g)
+                    && turning(&hh.stores, g) > 0.0
             })
         };
         let dynamo_known = || {

@@ -4845,6 +4845,8 @@ struct DriveGivenSave {
   // An installation's id, or 0 for the holder's whole drives of good `good`.
   site: ulong;
   kwh: double;
+  // The hours an installation has turned today, at the river's power when it did; 0 for a good.
+  hours: double;
   good: ushort;
 }
 

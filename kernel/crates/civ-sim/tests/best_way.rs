@@ -113,6 +113,11 @@ fn teach(sim: &mut Sim, who: &[PermanentId], techniques: &[&str]) {
 
 /// Clay showing near the hearth, which the settlement knows, so what is made of it has a figure.
 fn known_clay(sim: &mut Sim, finder: PermanentId) {
+    known_body(sim, finder, "core:good/clay");
+}
+
+/// A body of `good` showing near the hearth, which the settlement knows.
+fn known_body(sim: &mut Sim, finder: PermanentId, good: &str) {
     let (settlement, hearth) = {
         let s = sim.land().settlements.first().expect("a settlement");
         (s.id, s.hearth_m)
@@ -120,7 +125,7 @@ fn known_clay(sim: &mut Sim, finder: PermanentId) {
     let deposit = [(60.0, 0.0), (-60.0, 0.0), (0.0, 60.0), (0.0, -60.0)]
         .iter()
         .find_map(|&(dx, dy)| {
-            sim.place_deposit((hearth.0 + dx, hearth.1 + dy), "core:good/clay", 12.0, true)
+            sim.place_deposit((hearth.0 + dx, hearth.1 + dy), good, 12.0, true)
                 .ok()
         })
         .expect("dry land by the hearth");
@@ -195,6 +200,50 @@ fn bread_is_baked_by_the_batch_in_the_oven_and_by_the_loaf_at_the_hearth() {
         hearth > 0 && oven == 0,
         "the loaf: {hearth} at the hearth, {oven} in the oven"
     );
+}
+
+#[test]
+fn a_household_resolved_day_bakes_by_the_same_rule() {
+    // The day lived at its midnight (ADR-0032 §2) weighs the ways as a Detailed one does: flour
+    // for days goes to the oven, which wears, and two kilograms to the hearth.
+    use civ_agents::person::Flow;
+    let day_of = |flour: f64| {
+        let mut sim = world();
+        sim.advance_minutes(DAY).expect("advances");
+        let (h, grown) = a_household(&sim);
+        known_clay(&mut sim, grown[0]);
+        let settlement = sim.land().settlements[0].id;
+        sim.set_household_resolved([settlement]);
+        sim.advance_to_midnight().expect("advances");
+        let read = |sim: &Sim| {
+            let x = sim.people().household(h).expect("household");
+            (
+                x.flows.get(Flow::Made, good("bread")),
+                x.flows.get(Flow::Worn, good("oven")),
+            )
+        };
+        let mut held: Vec<(&str, f64)> = content()
+            .catalog
+            .goods
+            .iter()
+            .filter(|d| d.purpose == GoodUse::Food)
+            .filter_map(|d| Some((d.id.strip_prefix("core:good/")?, 0.0)))
+            .collect();
+        held.extend([("flour", flour), ("firewood", 800.0), ("oven", 1.0)]);
+        set(&mut sim, h, &held);
+        let before = read(&sim);
+        sim.advance_to_midnight().expect("advances");
+        assert!(
+            sim.people().household_resolved().contains(&settlement),
+            "lived by households"
+        );
+        let after = read(&sim);
+        (after.0 - before.0, after.1 - before.1)
+    };
+    let (bread, worn) = day_of(40.0);
+    assert!(bread > 0.0 && worn > 0.0, "{bread} kg, {worn} worn");
+    let (bread, worn) = day_of(2.0);
+    assert!(bread > 0.0 && worn == 0.0, "{bread} kg, {worn} worn");
 }
 
 #[test]
@@ -464,6 +513,7 @@ fn coke_a_home_retort_would_only_leave_over_does_not_stop_its_coking() {
     let mut sim = world();
     let (h, grown) = a_household(&sim);
     let coke = good("coke");
+    known_body(&mut sim, grown[0], "core:good/coal");
     let (coal, retort) = (("coal", 2_000.0), ("gas_retort", 1.0));
     teach(
         &mut sim,

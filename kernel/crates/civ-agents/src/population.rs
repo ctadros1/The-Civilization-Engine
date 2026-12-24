@@ -8486,6 +8486,7 @@ impl Population {
         }
         let now = ctx.now;
         let params = ctx.params;
+        let began = self.began_with(ctx, h);
         let Some(p) = self.people.get_mut(h) else {
             return;
         };
@@ -9117,7 +9118,7 @@ impl Population {
             let session = self
                 .enacted_works
                 .map_or(started, |n| now.plus_minutes(i64::from(n)));
-            self.discover(ctx, who, (act_def, act_target), hours, session);
+            self.discover(ctx, who, (act_def, act_target), hours, session, began);
         }
         // Work wears the tools it needs (a recipe's are worn where it is worked).
         if let (Some(Step::Work { minutes }), Some(d)) = (step, def.as_ref())

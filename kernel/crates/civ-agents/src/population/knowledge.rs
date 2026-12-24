@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 
-use civ_core::{PermanentId, Rng64, SimTime};
+use civ_core::{Handle, PermanentId, Rng64, SimTime};
 
 use super::{Ctx, Population};
 use crate::history::{
@@ -392,7 +392,7 @@ impl Population {
     /// draw) and session (its start, `started`, which no two of a person's sessions may share),
     /// against the chance those hours find it,
     /// for a technique they could find: not known, a route of what it needs known, its goods at
-    /// home. The finder knows it at once, and the chronicle says what kind of find it was.
+    /// home as the work ended or before it used them (`began`). The finder knows it at once, and the chronicle says what kind of find it was.
     pub(crate) fn discover(
         &mut self,
         ctx: &mut Ctx,
@@ -400,6 +400,7 @@ impl Population {
         (def, target): (u16, Target),
         hours: f64,
         started: SimTime,
+        began: Option<Vec<f64>>,
     ) {
         let (now, catalog, k) = (ctx.now, ctx.catalog, &ctx.params.knowledge);
         let trying = catalog
@@ -437,9 +438,13 @@ impl Population {
                 continue;
             }
             let stores = stores.get_or_insert_with(|| {
-                self.household(p.household).map_or_else(Vec::new, |x| {
+                let mut at_hand = self.household(p.household).map_or_else(Vec::new, |x| {
                     super::stores_now(x, now, ctx.params, &catalog.goods)
-                })
+                });
+                for (have, &had) in at_hand.iter_mut().zip(began.iter().flatten()) {
+                    *have = have.max(had);
+                }
+                at_hand
             });
             if !self.could_find_now(catalog, ctx.land, p, t, stores) {
                 continue;
@@ -492,6 +497,32 @@ impl Population {
                 );
             }
         }
+    }
+
+    /// What the household of the person at `h` has at home before the step of work they are ending
+    /// takes from it, for a work that could find them something that needs goods at home: a potter
+    /// who has used all their clay had it in their hands while they worked. `None` where nothing
+    /// could be found so.
+    pub(super) fn began_with(&self, ctx: &Ctx, h: Handle<Person>) -> Option<Vec<f64>> {
+        let p = self.people.get(h)?;
+        let work = matches!(
+            p.act.steps.get(usize::from(p.act.step)),
+            Some(Step::Work { .. })
+        );
+        let def = usize::from(p.act.def);
+        let finds = |(t, d): (usize, &crate::params::TechniqueDef)| {
+            !d.needs.is_empty() && d.tried_in.contains(&def) && !p.knows(t)
+        };
+        if !work || !ctx.catalog.techniques.iter().enumerate().any(finds) {
+            return None;
+        }
+        let x = self.household(p.household)?;
+        Some(super::stores_now(
+            x,
+            ctx.now,
+            ctx.params,
+            &ctx.catalog.goods,
+        ))
     }
 
     /// Whether person `p`, their household's `stores` at hand, could find technique `t` today
@@ -1068,7 +1099,7 @@ impl Population {
         hours: f64,
         started: SimTime,
     ) {
-        self.discover(ctx, who, (def as u16, Target::Home), hours, started);
+        self.discover(ctx, who, (def as u16, Target::Home), hours, started, None);
     }
 
     /// [`Population::see_made_with`], for tests of a purchase between settlements.

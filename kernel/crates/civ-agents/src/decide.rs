@@ -790,6 +790,13 @@ pub enum MakeWorth {
         /// Units of the household's want it answers, 0–1.
         need: f64,
     },
+    /// A material its building is made of (tile for its roof, slice B27).
+    Build {
+        /// How full a session it is of what is short, 0–1.
+        share: f64,
+        /// How pressing the building is ([`crate::build::urgency`]).
+        urgency: f64,
+    },
     /// A good others want and nobody offers, made to sell (slice I): the share of what they would
     /// give that the household keeps over its own cost, times how much of it is wanted, 0–1.
     Sale {
@@ -2890,6 +2897,18 @@ pub fn candidates(
                         if toward_meal && !f.has_food {
                             term(&mut terms, Reason::Hunger, w.w_hunger * f.hunger * worth);
                         }
+                    }
+                    // Worth what a load brought home toward the building is: two thirds for a full
+                    // session, the winter pressing on it.
+                    MakeWorth::Build { share, urgency } => {
+                        let share = share.clamp(0.0, 1.0);
+                        let worth = share / (share + 0.5);
+                        term(&mut terms, Reason::Shelter, w.w_shelter * worth);
+                        term(
+                            &mut terms,
+                            Reason::Deadline,
+                            w.w_deadline * urgency.clamp(0.0, 2.0) * worth,
+                        );
                     }
                     MakeWorth::Sale { share } => {
                         term(

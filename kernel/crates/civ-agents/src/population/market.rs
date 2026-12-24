@@ -965,6 +965,14 @@ impl Population {
                 };
             }
         }
+        // The brick or tile its building is made of and short of is kept toward it, and bought of a
+        // neighbour who offers some (slice B27).
+        if !housed {
+            for (g, short) in self.short_for_building(ctx, hh, stores) {
+                keep[g] = keep[g].max(held(g) + short);
+                want[g] = 1.0;
+            }
+        }
         // Notes are wanted as the goods they are redeemed in (M10d slice EH, second part).
         if let Some(note) = goods
             .iter()

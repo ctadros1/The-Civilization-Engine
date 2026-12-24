@@ -131,7 +131,8 @@ fn upkeep(b: &Building, e: Option<&Expansion>) -> String {
 /// How building `b` of program `def` was built, in words, and the building its household's taste
 /// followed (M3b slice R): "roof pitched 49°, walls 1.9 m to the eaves, after Bo's hut"; for a
 /// frame building its storeys and how far its eaves reach: "roof pitched 50°, storeys 2.1 m to
-/// the eaves, eaves 0.6 m out", and from version 3 its front; and where the building followed stands if in another settlement
+/// the eaves, eaves 0.6 m out", and from version 3 its front; where its design names what it is
+/// made of, that too: "roofed in tile, roof pitched 50°, walls of brick, walls 2.0 m to the eaves"; and where the building followed stands if in another settlement
 /// (M5b slice AR): "after Bo's hut at Westford". Empty when the content lacks its program.
 pub fn style_words(sim: &Sim, b: &Building, def: Option<&BuildingDef>) -> String {
     let Some(def) = def else {
@@ -139,6 +140,20 @@ pub fn style_words(sim: &Sim, b: &Building, def: Option<&BuildingDef>) -> String
     };
     let t = civ_agents::style::traits_of(&b.spec, def);
     let mut words = vec![format!("roof pitched {:.0}°", t.pitch_centideg / 100.0)];
+    // What it is made of where its design names it (slice B27): "roofed in tile", "walls of brick".
+    if build::tiled(&b.spec, def) {
+        words[0] = format!("roofed in tile, {}", words[0]);
+    }
+    let kind = usize::from(civ_agents::rules::wall_kind(&b.spec, &def.rules));
+    if build::names_its_materials(&b.spec, def)
+        && let Some(id) = kind.checked_sub(1).and_then(|k| build::WALL_GOODS.get(k))
+        && let Some(g) = sim.rules.catalog.good_index(id)
+    {
+        words.push(format!(
+            "walls of {}",
+            sim.rules.catalog.goods[g].name.to_lowercase()
+        ));
+    }
     let walls = if b.spec.storeys > 1 {
         "storeys"
     } else {
@@ -230,9 +245,7 @@ fn rules_kept_by(sim: &Sim, b: &Building, def: &BuildingDef) -> Vec<String> {
         .filter_map(|l| {
             let rule = policies.get(usize::from(l.policy))?.rule.as_ref()?;
             let (what, kept) = match rule.template {
-                RuleTemplate::RoofsUnburnt { .. } => {
-                    ("its roof kept", civ_agents::rules::roof_unburnt(&b.spec))
-                }
+                RuleTemplate::RoofsUnburnt { .. } => ("its roof kept", build::tiled(&b.spec, def)),
                 RuleTemplate::WallsOfKinds { kinds } => (
                     "its walls kept",
                     kinds & (1 << civ_agents::rules::wall_kind(&b.spec, &def.rules)) != 0,
@@ -351,6 +364,9 @@ pub fn status(sim: &Sim, b: &Building) -> String {
         Stage::Foundation => format!("postholes being dug, {} done", percent(done)),
         Stage::Frame => format!("frame going up, {} done", percent(done)),
         Stage::Walls => format!("walls going up, {} done", percent(done)),
+        Stage::Roof if build::tiled(&b.spec, def) => {
+            format!("being tiled, {} done", percent(done))
+        }
         Stage::Roof => format!("being thatched, {} done", percent(done)),
         Stage::Finish => format!("roofed; floor being laid, {} done", percent(done)),
     };
@@ -365,14 +381,14 @@ pub fn status(sim: &Sim, b: &Building) -> String {
         .household(b.household)
         .map(|h| population::stores_now(h, sim.now(), &sim.rules.people, &catalog.goods))
         .unwrap_or_default();
-    let held = work.held_by_slot(def, &stores);
+    let of = build::materials_of(&b.spec, def, &catalog.goods);
+    let held = work.held_by_slot(&of, &stores);
     if let Some(needs) = work.needs()
         && work.workable_h(&held) <= 1e-6
     {
         let mut missing: Vec<String> = Vec::new();
         for (slot, kg) in needs.materials_kg.iter().enumerate() {
-            let name = def
-                .materials
+            let name = of
                 .get(slot)
                 .and_then(|&g| catalog.goods.get(g))
                 .map(|g| g.name.to_lowercase());

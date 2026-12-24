@@ -50,6 +50,7 @@ mod knowledge;
 mod lamps;
 mod letting;
 mod levees;
+mod made_of;
 mod market;
 mod mending;
 mod metal;

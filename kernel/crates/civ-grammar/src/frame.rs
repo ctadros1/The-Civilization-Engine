@@ -204,8 +204,13 @@ pub mod frame_params {
     /// A steel skeleton's posts, beams and joists cased in the program's concrete against fire:
     /// 0, bare; 1, cased (version 5; ADR-0037 §5).
     pub const ENCASEMENT: usize = 28;
+    /// Whether the building is made of the goods its spec names, slot by slot
+    /// ([`crate::BuildingSpec::materials`]): 1, or 0 for one made of its program's own whatever
+    /// the spec names, as every building designed before slice B27 is (from version 3). It
+    /// changes nothing the grammar lays out: which good fills a slot is for whoever charges it.
+    pub const NAMED: usize = 29;
     /// The first parameter no version has yet; it and those after it are 0.
-    pub const SPARE: usize = 29;
+    pub const SPARE: usize = 30;
 
     /// The long wall to the right of the length's direction (`+v`).
     pub const SIDE_RIGHT: i32 = 0;
@@ -226,7 +231,7 @@ pub mod frame_params {
 pub mod frame_materials {
     /// Posts, plates, beams, rafters and joists.
     pub const TIMBER: u8 = 0;
-    /// Rods woven between the posts.
+    /// What fills the walls: rods woven between the posts, or a mass wall's stone or brick.
     pub const WATTLE: u8 = 1;
     /// The roof covering.
     pub const COVERING: u8 = 2;
@@ -669,6 +674,7 @@ impl<'r> Layout<'r> {
                     || i == fp::ROOF_SYSTEM
                     || i == fp::POST_SYSTEM
                     || i == fp::TIES
+                    || i == fp::NAMED
                     || (i == fp::ENCASEMENT && spec.version >= 5))
         };
         if let Some(i) = (fp::ROOF_SYSTEM..crate::PARAMS).find(|&i| p[i] != 0 && !laid_out(i)) {
@@ -724,6 +730,14 @@ impl<'r> Layout<'r> {
             let (fourth, wall_t) = (openings[3], storey_wt[3]);
             openings[4..].fill(fourth);
             storey_wt[4..].fill(wall_t);
+        }
+        let named = p[fp::NAMED];
+        if !(0..=1).contains(&named) {
+            return refuse(format!(
+                "materials {named} (parameter {}) are unknown to frame version {}",
+                fp::NAMED,
+                spec.version
+            ));
         }
         let roof_system = p[fp::ROOF_SYSTEM];
         if !(0..=1).contains(&roof_system) {
@@ -3169,6 +3183,15 @@ mod tests {
         let mut spare = at(3, 3);
         spare.params[fp::SPARE] = 1;
         assert!(expand_frame(&spare, &r).is_err());
+        // Naming its own materials (slice B27) lays out the same building, from version 3.
+        let mut named = at(3, 3);
+        named.params[fp::NAMED] = 1;
+        assert_eq!(expand_frame(&named, &r), expand_frame(&at(3, 3), &r));
+        named.params[fp::NAMED] = 2;
+        assert!(expand_frame(&named, &r).is_err());
+        named.params[fp::NAMED] = 1;
+        named.version = 2;
+        assert!(expand_frame(&named, &r).is_err());
         // Three storeys need a stair.
         let mut r3 = r.clone();
         r3.storeys = (1, 4);

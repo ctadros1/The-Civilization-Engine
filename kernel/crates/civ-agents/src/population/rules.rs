@@ -220,7 +220,7 @@ impl Population {
                     // it remembers of that kind; and what its next building would cost more.
                     let (forbidden, seen, extra): (&Forbids, f64, f64) = match rule.template {
                         RuleTemplate::RoofsUnburnt { .. } => (
-                            &|b: &civ_land::Building| !crate::rules::roof_unburnt(&b.spec),
+                            &|b: &civ_land::Building| !Self::roofed_in_tile(ctx, b),
                             burnt,
                             self.redesign_hours(ctx, x, &|spec, _| self.tiled(ctx, x, spec)),
                         ),
@@ -480,20 +480,12 @@ impl Population {
         {
             return false;
         }
-        let covering = usize::from(civ_grammar::frame::frame_materials::COVERING);
-        let Some(tile) = ctx
-            .catalog
-            .goods
-            .iter()
-            .find(|g| g.id == "core:good/roof_tile")
-        else {
-            return false;
-        };
-        let Some(slot) = spec.materials.get_mut(covering) else {
-            return false;
-        };
-        *slot = tile.id.clone();
-        true
+        build::name_material(
+            spec,
+            &ctx.catalog.goods,
+            civ_grammar::frame::frame_materials::COVERING,
+            build::ROOF_TILE,
+        )
     }
 
     /// Building `spec` (of program rules `rules`) with walls of the best of `kinds` household
@@ -534,14 +526,20 @@ impl Population {
         use civ_grammar::frame::frame_params as fp;
         spec.params[fp::WALL_KIND] = i32::from(k);
         spec.params[fp::FOOTING] = 1;
+        // Its walls take the stone or brick they are of (slice B27).
+        build::name_material(
+            spec,
+            &ctx.catalog.goods,
+            civ_grammar::frame::frame_materials::WATTLE,
+            build::WALL_GOODS[usize::from(k) - 1],
+        );
         true
     }
 
     /// The work its newest home, a frame building, built again as `change` makes it would take
-    /// more than it took, hours: building and carrying, and making what it is built of at the
-    /// household's own cost in hours (M6b slice BH). Nothing for a hut, or when `change` cannot
-    /// make it so: such a household keeps a rule some other way or breaks it, which it reckons
-    /// costs it nothing.
+    /// more than it took, hours until its roof is on: building it, and coming by what it is built
+    /// of (M6b slice BH; slice B27). Nothing for a hut, or when `change` cannot make it so: such a
+    /// household keeps a rule some other way or breaks it, which it reckons costs it nothing.
     fn redesign_hours(
         &self,
         ctx: &Ctx,
@@ -571,25 +569,9 @@ impl Population {
         if !change(&mut changed, &def.rules) {
             return 0.0;
         }
-        let costs = self.own_costs_of(ctx, x);
-        let cost = |spec: &civ_grammar::BuildingSpec| -> Option<f64> {
-            let e = civ_grammar::expand(spec, &def.rules).ok()?;
-            let kg = e.total_materials_kg();
-            let mut h = e.total_labour_h()
-                + kg.iter().sum::<f64>() / ctx.params.household.carry_kg.max(1e-6)
-                    * build::HAUL_H_PER_LOAD;
-            for (slot, kg) in kg.iter().enumerate() {
-                if *kg <= 0.0 {
-                    continue;
-                }
-                let g = spec
-                    .materials
-                    .get(slot)
-                    .and_then(|id| ctx.catalog.good_index(id))?;
-                h += kg * costs.get(g).copied().flatten()?;
-            }
-            Some(h)
-        };
+        // As the choice of a home reckons what it is made of ([`Population::design_h`], slice B27).
+        let stores = stores_now(x, ctx.now, ctx.params, &ctx.catalog.goods);
+        let cost = |spec: &civ_grammar::BuildingSpec| self.design_h(ctx, x, &stores, spec, def);
         match (cost(&changed), cost(&b.spec)) {
             (Some(with), Some(without)) => (with - without).max(0.0),
             _ => 0.0,
@@ -1064,7 +1046,7 @@ impl Population {
         for (law, t) in rules {
             let (bound, kept) = match t {
                 RuleTemplate::RoofsUnburnt { within_m } => {
-                    (near(within_m), crate::rules::roof_unburnt(&b.spec))
+                    (near(within_m), Self::roofed_in_tile(ctx, b))
                 }
                 RuleTemplate::WallsOfKinds { kinds } => (true, kinds & (1 << wall) != 0),
                 RuleTemplate::LeastGap { gap_m } => (true, !near(gap_m)),

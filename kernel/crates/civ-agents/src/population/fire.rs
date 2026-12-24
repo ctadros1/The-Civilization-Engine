@@ -345,7 +345,8 @@ impl Population {
     }
 
     /// The index of the covering's good of building `b`, by the catalog's goods: the material of
-    /// its first covering group.
+    /// its first covering group, as it is charged ([`build::materials_of`]), so a roof laid in
+    /// tile does not catch.
     fn covering_good(&mut self, ctx: &Ctx, b: &Building) -> Option<usize> {
         let def = ctx
             .catalog
@@ -357,7 +358,9 @@ impl Population {
             .iter()
             .find(|g| g.kind == GroupKind::Covering)
             .and_then(|g| g.material)?;
-        def.materials.get(usize::from(slot)).copied()
+        build::materials_of(&b.spec, def, &ctx.catalog.goods)
+            .get(usize::from(slot))
+            .copied()
     }
 
     /// The threshold, kW/m², at which building `b`'s covering catches today, if it can: a roofed,
@@ -1370,6 +1373,14 @@ impl Population {
         if !covered {
             return Err("its covering is gone".to_owned());
         }
+        // A roof charged in tile is laid of nothing that burns (slice B27).
+        let burns = self
+            .covering_good(ctx, &b)
+            .and_then(|g| ctx.catalog.goods.get(g))
+            .is_none_or(|g| g.fire.is_some());
+        if !burns {
+            return Err("its roof does not burn".to_owned());
+        }
         let id = self.fires.list.len() as u32 + 1;
         let influence = self
             .influences
@@ -2153,7 +2164,7 @@ impl Population {
             return;
         };
         let hours = Self::fire_cost_h(ctx, b) as f32;
-        let burnable = !crate::rules::roof_unburnt(&b.spec);
+        let burnable = !Self::roofed_in_tile(ctx, b);
         let mut saw: Vec<PermanentId> = self
             .fires
             .knew
@@ -2232,11 +2243,7 @@ impl Population {
         };
         // The settlement remembers a building lost to fire by covering and wall kind (ADR-0022 §7).
         if let Some(b) = ctx.land.buildings.iter().find(|b| b.id == building) {
-            let tile = b
-                .spec
-                .materials
-                .get(usize::from(civ_grammar::frame::frame_materials::COVERING))
-                .is_some_and(|m| m.contains("tile"));
+            let tile = Self::roofed_in_tile(ctx, b);
             let wall_kind = b.spec.params[civ_grammar::frame::frame_params::WALL_KIND] as u8;
             self.remember_fire_loss(settlement, tile, wall_kind, now, &ctx.params.build.caution);
         }

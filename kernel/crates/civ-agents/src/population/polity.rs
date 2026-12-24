@@ -271,27 +271,55 @@ pub(super) struct Forecasts {
 /// purpose at home.
 #[derive(Default)]
 pub(super) struct TradeForecast {
-    away: Vec<super::duties::BoughtAway>,
+    pub(super) away: Vec<super::duties::BoughtAway>,
     /// (household, good, kcal a unit), in household then good order.
-    unit: Vec<(PermanentId, usize, f64)>,
+    pub(super) unit: Vec<(PermanentId, usize, f64)>,
     /// (household, purpose) for each purpose a household offers goods of at home.
-    sellers: Vec<(PermanentId, GoodUse)>,
+    pub(super) sellers: Vec<(PermanentId, GoodUse)>,
     /// Each good's purpose, by index in the catalog's goods.
     purpose: Vec<GoodUse>,
-    households: usize,
+    pub(super) households: usize,
     /// The polity's duties in force (M7c slice BW): each one's purpose, rate, and whether it
     /// spares those who offer such goods at home.
     duties: Vec<(GoodUse, f64, bool)>,
     /// The organizations by stake with members among the polity's households (M7c slice BW):
     /// each one's id, purpose, those households in order, and whether a law in force of the
     /// polity recognizes it.
-    orgs: Vec<(PermanentId, GoodUse, Vec<PermanentId>, bool)>,
+    pub(super) orgs: Vec<StakeOrg>,
     /// Sales at the settlement's own doors within a year (M7c slice BX): (the selling household,
     /// a workshop's owner for a workshop's, the buying household, good, units).
     home: Vec<(PermanentId, PermanentId, usize, f64)>,
 }
 
+/// What an hour's work brings in food at `costs`, hours of it a unit of each of `goods`, kcal
+/// ([`Population::hour_kcal`]).
+fn hour_kcal_at(goods: &[crate::params::GoodDef], costs: &[Option<f64>]) -> f64 {
+    costs
+        .iter()
+        .zip(goods)
+        .filter_map(|(c, g)| {
+            let hours = (*c)?;
+            (g.kcal_per_kg > 0.0 && hours > 0.0).then(|| g.kcal_per_kg / hours)
+        })
+        .fold(0.0, f64::max)
+}
+
+/// An organization by stake as a [`TradeForecast`] holds it.
+pub(super) type StakeOrg = (PermanentId, GoodUse, Vec<PermanentId>, bool);
+
 impl TradeForecast {
+    /// One of the purchases `away`, of the catalog's `goods`, with nothing else in it yet.
+    pub(super) fn of_goods(
+        goods: &[crate::params::GoodDef],
+        away: Vec<super::duties::BoughtAway>,
+    ) -> TradeForecast {
+        TradeForecast {
+            away,
+            purpose: goods.iter().map(|g| g.purpose).collect(),
+            ..TradeForecast::default()
+        }
+    }
+
     fn unit(&self, h: PermanentId, good: usize) -> f64 {
         self.unit
             .binary_search_by_key(&(h, good), |u| (u.0, u.1))
@@ -3324,33 +3352,13 @@ impl Population {
             self.polities[pi].settlement,
             ctx.now.day_index() - DAYS_PER_YEAR,
         );
-        // Sales at home, of goods some privilege in the content is over (M7c slice BX).
-        let privileged: Vec<GoodUse> = ctx
-            .catalog
-            .policies
-            .iter()
-            .filter_map(|d| d.privilege.map(|g| g.purpose))
-            .collect();
-        let since = ctx.now.day_index() - DAYS_PER_YEAR;
         let home: Vec<(PermanentId, PermanentId, usize, f64)> = self
-            .market(self.polities[pi].settlement)
-            .map(|m| {
-                m.recent
-                    .iter()
-                    .filter(|t| t.at.day_index() >= since)
-                    .filter(|t| {
-                        ctx.catalog
-                            .goods
-                            .get(usize::from(t.good))
-                            .is_some_and(|g| privileged.contains(&g.purpose))
-                    })
-                    .map(|t| {
-                        let seller = self.firm(t.seller).map_or(t.seller, |f| f.owner);
-                        (seller, t.buyer, usize::from(t.good), f64::from(t.units))
-                    })
-                    .collect()
+            .licensed_sales(ctx, self.polities[pi].settlement)
+            .map(|t| {
+                let seller = self.firm(t.seller).map_or(t.seller, |f| f.owner);
+                (seller, t.buyer, usize::from(t.good), f64::from(t.units))
             })
-            .unwrap_or_default();
+            .collect();
         if away.is_empty() && home.is_empty() {
             return TradeForecast::default();
         }
@@ -3369,32 +3377,7 @@ impl Population {
             let Some(x) = self.household(h) else {
                 continue;
             };
-            let costs = self.own_costs_of(ctx, x);
-            let hour = self.hour_kcal(ctx, x);
-            for &g in &goods {
-                // What a unit is worth to it: what making one would cost it, or, for a good it
-                // cannot make, its own ask for one if it offers it, or else what was paid for one
-                // at the other doors, at its own cost of the payment (M7c slice BW).
-                let own = costs.get(g).copied().flatten().or_else(|| {
-                    x.offers
-                        .iter()
-                        .filter(|o| usize::from(o.good) == g && o.ask_h > 0.0)
-                        .map(|o| f64::from(o.ask_h))
-                        .reduce(f64::min)
-                });
-                let paid = || {
-                    let (mut cost, mut units) = (0.0, 0.0);
-                    for b in away.iter().filter(|b| b.good == g) {
-                        let pay = costs.get(b.payment).copied().flatten()?;
-                        cost += b.paid * pay;
-                        units += b.units;
-                    }
-                    (units > 0.0).then(|| cost / units)
-                };
-                if let Some(c) = own.or_else(paid) {
-                    unit.push((h, g, c * hour));
-                }
-            }
+            self.worth_of_units(ctx, x, &goods, &away, &mut unit);
             for p in GoodUse::ALL {
                 if self.offers_at_home(ctx, h, p) {
                     sellers.push((h, p));
@@ -3410,8 +3393,89 @@ impl Population {
                 Some((d.purpose, f64::from(l.levy_share), d.exempt_sellers))
             })
             .collect();
-        let mut orgs: Vec<(PermanentId, GoodUse, Vec<PermanentId>, bool)> = Vec::new();
-        for &h in &hs {
+        TradeForecast {
+            away,
+            unit,
+            sellers,
+            purpose: ctx.catalog.goods.iter().map(|g| g.purpose).collect(),
+            households: hs.len(),
+            duties,
+            orgs: self.stake_organizations_among(pi, &hs),
+            home,
+        }
+    }
+
+    /// The trades within a year at settlement `s`'s own doors, of goods some privilege in the
+    /// content is over (M7c slice BX), in the order its market remembers them.
+    pub(super) fn licensed_sales<'a>(
+        &'a self,
+        ctx: &'a Ctx,
+        s: PermanentId,
+    ) -> impl Iterator<Item = &'a crate::ledger::Trade> {
+        let since = ctx.now.day_index() - DAYS_PER_YEAR;
+        let licensed = move |t: &&crate::ledger::Trade| {
+            let of = ctx.catalog.goods.get(usize::from(t.good));
+            of.is_some_and(|g| {
+                ctx.catalog
+                    .policies
+                    .iter()
+                    .any(|d| d.privilege.is_some_and(|p| p.purpose == g.purpose))
+            })
+        };
+        self.market(s)
+            .into_iter()
+            .flat_map(|m| &m.recent)
+            .filter(move |t| t.at.day_index() >= since)
+            .filter(licensed)
+    }
+
+    /// What a unit of each of `goods` is worth to household `x`, kcal, added to `unit`: what
+    /// making one would cost it, or, for a good it cannot make, its own ask for one if it offers
+    /// it, or else what was paid for one at the other doors, by the purchases `away`, at its own
+    /// cost of the payment (M7c slice BW). Its costs are worked out once.
+    pub(super) fn worth_of_units(
+        &self,
+        ctx: &Ctx,
+        x: &Household,
+        goods: &[usize],
+        away: &[super::duties::BoughtAway],
+        unit: &mut Vec<(PermanentId, usize, f64)>,
+    ) {
+        let costs = self.own_costs_of(ctx, x);
+        let hour = hour_kcal_at(&ctx.catalog.goods, &costs);
+        for &g in goods {
+            let own = costs.get(g).copied().flatten().or_else(|| {
+                x.offers
+                    .iter()
+                    .filter(|o| usize::from(o.good) == g && o.ask_h > 0.0)
+                    .map(|o| f64::from(o.ask_h))
+                    .reduce(f64::min)
+            });
+            let paid = || {
+                let (mut cost, mut units) = (0.0, 0.0);
+                for b in away.iter().filter(|b| b.good == g) {
+                    let pay = costs.get(b.payment).copied().flatten()?;
+                    cost += b.paid * pay;
+                    units += b.units;
+                }
+                (units > 0.0).then(|| cost / units)
+            };
+            if let Some(c) = own.or_else(paid) {
+                unit.push((x.id, g, c * hour));
+            }
+        }
+    }
+
+    /// The organizations by stake with members among `households`, given in id order (M7c slice
+    /// BW), as a [`TradeForecast`] of polity `pi` holds them: in id order, each with those of
+    /// `households` its members belong to.
+    pub(super) fn stake_organizations_among(
+        &self,
+        pi: usize,
+        households: &[PermanentId],
+    ) -> Vec<StakeOrg> {
+        let mut orgs: Vec<StakeOrg> = Vec::new();
+        for &h in households {
             let Some(x) = self.household(h) else {
                 continue;
             };
@@ -3438,29 +3502,13 @@ impl Population {
             }
         }
         orgs.sort_unstable_by_key(|o| o.0);
-        TradeForecast {
-            away,
-            unit,
-            sellers,
-            purpose: ctx.catalog.goods.iter().map(|g| g.purpose).collect(),
-            households: hs.len(),
-            duties,
-            orgs,
-            home,
-        }
+        orgs
     }
 
     /// What an hour of household `hh`'s work brings it in food, kcal: of the foods it can get,
     /// the most energy for an hour at its own cost (M3a, ADR-0006).
     pub(super) fn hour_kcal(&self, ctx: &Ctx, hh: &Household) -> f64 {
-        self.own_costs_of(ctx, hh)
-            .iter()
-            .zip(&ctx.catalog.goods)
-            .filter_map(|(c, g)| {
-                let hours = (*c)?;
-                (g.kcal_per_kg > 0.0 && hours > 0.0).then(|| g.kcal_per_kg / hours)
-            })
-            .fold(0.0, f64::max)
+        hour_kcal_at(&ctx.catalog.goods, &self.own_costs_of(ctx, hh))
     }
 
     /// The places households `households` of polity `pi`'s settlement saw people of another

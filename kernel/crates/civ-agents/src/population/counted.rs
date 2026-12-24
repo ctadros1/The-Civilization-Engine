@@ -6,6 +6,8 @@
 /// What this thread has counted so far.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Counted {
+    /// Times what a household's goods cost it was worked out.
+    pub own_costs: u64,
     /// Places found that were told of, and households looked at to tell them.
     pub tellings: u64,
     pub told: u64,
@@ -15,6 +17,7 @@ pub struct Counted {
 thread_local! {
     static COUNTED: std::cell::Cell<Counted> = const {
         std::cell::Cell::new(Counted {
+            own_costs: 0,
             tellings: 0,
             told: 0,
         })
@@ -32,6 +35,12 @@ fn count(add: impl FnOnce(&mut Counted)) {
     });
 }
 
+/// A household's costs are worked out.
+#[inline]
+pub(super) fn own_costs() {
+    count(|c| c.own_costs += 1);
+}
+
 /// `n` households are looked at to tell them of a place found.
 #[inline]
 pub(super) fn told(n: usize) {
@@ -47,4 +56,10 @@ pub fn so_far() -> Counted {
     return COUNTED.with(std::cell::Cell::get);
     #[cfg(not(debug_assertions))]
     Counted::default()
+}
+
+/// Puts the count back to `then`: a debug check's own work is not counted.
+#[cfg(debug_assertions)]
+pub(super) fn put_back(then: Counted) {
+    COUNTED.with(|c| c.set(then));
 }

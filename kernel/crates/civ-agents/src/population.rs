@@ -100,6 +100,7 @@ mod seed_probe;
 mod sewers;
 mod shortfall;
 mod sowing;
+mod stake;
 mod telegraph;
 mod tips;
 mod told;
@@ -946,6 +947,10 @@ pub struct Population {
     /// of what has faded ([`Self::remember_patch`]): cleared again that day, they would lose
     /// nothing. Derived; forgotten when the household's places come from elsewhere.
     known_pruned: FastMap<(PermanentId, u16), i64>,
+    /// While the day's reviews of where people belong are held ([`Self::factions_day`]), what the
+    /// people of each settlement bought elsewhere within a year, listed at the first review that
+    /// asks. Never saved.
+    bought_today: Option<stake::BoughtToday>,
     /// The fields each household works, by index into the land's fields, in order, for the
     /// first `fields_indexed` of them ([`Self::fields_of`]). Brought up to date at midnight;
     /// emptied when a field changes hands. Derived.

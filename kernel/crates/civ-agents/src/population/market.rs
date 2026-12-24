@@ -666,6 +666,7 @@ impl Population {
     /// What a household's goods cost it, hours of its own work per unit, at its best member's
     /// skills and from what it knows of the land.
     pub(crate) fn own_costs_of(&self, ctx: &Ctx, hh: &Household) -> Vec<Option<f64>> {
+        super::counted::own_costs();
         self.own_costs_with(
             ctx.catalog,
             ctx.params,

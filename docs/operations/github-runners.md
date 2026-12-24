@@ -26,7 +26,11 @@ All homelab jobs also require `self-hosted, Linux, X64, tce-ci`. The policy labe
 
 The ten-year smoke, mode consistency and notables checks run nightly at 06:17 UTC in `nightly.yml`. The five-world, fifty-year dashboard runs weekly on Sunday at 06:47 UTC in `weekly.yml`. Both workflows also support manual dispatch; the shorter checks still run on pull requests into main.
 
-Both workflows use standard GitHub-hosted Ubuntu runners for every event, including manual dispatches. They request no homelab labels, so scheduled work cannot occupy nodes1/3/4 or queue ahead of Claude's development chains. The public repository can use these standard hosted runners without compute charges. Weekly and nightly workflows have separate concurrency groups, so starting either cannot cancel the other or a development run. The weekly job has a six-hour budget for the cold build and fifty-year simulation; the nightly budgets remain two hours for smoke and one hour for consistency/notables.
+The nightly jobs, and the weekly job that grades the five worlds together, use standard GitHub-hosted Ubuntu runners for every event, including manual dispatches, and request no homelab labels. The public repository can use these standard hosted runners without compute charges. Their budgets are two hours for smoke, one hour for consistency/notables and thirty minutes for the grading.
+
+**The weekly run's five worlds live on the homelab:** one job a world on `tce-auto-long` (node1 and node3, never node4), with up to twelve hours each, because one world alone outlived a hosted job's six hours. Each VM runs one job at a time, so a weekly run can hold both long nodes for roughly half a day from Sunday 06:47 UTC, or from a manual dispatch; development work that needs those nodes waits behind it, and shorter work goes to node4 when it is online. Only the schedule and the owner's own dispatches start the world jobs. Plan long homelab work around them.
+
+Weekly and nightly workflows have separate concurrency groups, so starting either cannot cancel the other or a development run.
 
 For an explicitly requested homelab long run, `Homelab validation` still provides `suite=long`. That manual suite shares the development runner pool; the scheduling change does not alter it. Previously started workflows retain their original runner assignments.
 

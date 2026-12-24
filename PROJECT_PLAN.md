@@ -13930,8 +13930,9 @@ brought back into the batch").** A tool and workflow change: no life, save, wire
   a quick look, not the dashboard, and says nothing of fifty.
 - **A second pair at 256² cells** founds no world (one of the two groups finds no room for fields), and
   the failures too come back the same.
-- **Refusals seen,** each saying why: `--only 6`; two reports in place of five; one world twice; and,
-  among the real reports, one of another size, other content or another number of founding groups.
+- **Refusals seen,** each saying why: `--only 6`; two reports in place of five; one world twice; a real
+  report of another size; and two altered copies of a real report, one with its content's fingerprint
+  overwritten by hand, one with its number of founding groups.
 - **Checks:** fmt and clippy `-D warnings` on the workspace, all targets; `civ-host`'s lib tests (147),
   `civ-core`'s (40), `civ-land`'s `wells::` (4) and `civ-agents`'s `person::` (14), in `simcheck`: all
   pass.

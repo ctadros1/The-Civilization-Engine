@@ -14084,8 +14084,8 @@ sum for a way of making (`value::way_h`).
   **What this shows and does not.** `factions_day` is gone in the town and the review is down by a third
   or more. **The household days are no shorter in these worlds on an ordinary day, within a spread of
   a fifth.** Their scans were small beside route searches at this size; what the indexes buy is that
-  the day no longer grows with the rest of the world, which the counting tests hold and no bench
-  has timed. Earlier runs an hour apart seemed to halve the household day: that was the machine's
+  these scans no longer grow with the rest of the world, which the counting tests hold and no bench
+  has timed; those over every workshop still do. Earlier runs an hour apart seemed to halve the household day: that was the machine's
   load. The midnight still holds the thread 12 to 26 CPU seconds; only the spread (L06) cures it.
 - **Tests that count work:** one member's stake works out one household's costs, and no more with
   the town doubled; a household day looks at three buildings at most, on average, each time a

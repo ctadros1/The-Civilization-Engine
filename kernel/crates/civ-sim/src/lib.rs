@@ -21,6 +21,7 @@ pub mod observation;
 pub mod persist;
 pub mod relations;
 pub mod skip;
+pub mod ward;
 
 pub use focus::{DETAILED_AT_LEAST_DAYS, DETAILED_UP_TO, FocusPolicy};
 

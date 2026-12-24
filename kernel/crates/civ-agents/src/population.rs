@@ -141,6 +141,7 @@ mod stubble;
 mod suspicion;
 mod terms;
 mod values;
+pub mod ward;
 mod watch;
 mod wells;
 pub use wells::WellWeighed;

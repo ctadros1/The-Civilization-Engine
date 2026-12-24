@@ -41,6 +41,7 @@ pub mod sewers;
 pub mod soil;
 pub mod tips;
 pub mod trains;
+pub mod ward;
 pub mod water;
 pub mod ways;
 pub mod weather;

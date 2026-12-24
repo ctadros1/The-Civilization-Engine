@@ -74,7 +74,7 @@ test("the observer removes what is left in a deposit, and its readout and the ch
     await expect(tool).toHaveAttribute("aria-pressed", "false");
     const preview = page.locator("#tool-preview");
     await expect(preview).toBeVisible();
-    await expect(page.locator("#tool-preview-text")).toContainText(/^Clay, showing at the surface: [\d,]+ kg left/);
+    await expect(page.locator("#tool-preview-text")).toContainText(/^Clay, showing at the surface: [\d,]+ kg left, \d+ % of it fit for use, /);
     await expect(page.locator("#tool-preview-text")).toContainText("the body stays, with nothing left in it to dig");
     await expect(page.locator("#river-choices")).toBeHidden();
     await expect(page.locator("#storm-choices")).toBeHidden();

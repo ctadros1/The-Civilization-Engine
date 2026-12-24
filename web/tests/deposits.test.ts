@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { depositAt, depositLook, depositWords, materialGoods, removalPreview, removedWords } from "../src/deposits.js";
+import { depositAt, depositLook, depositWords, fitWords, materialGoods, removalPreview, removedWords } from "../src/deposits.js";
 import type { DepositInfo, GoodInfo } from "../src/net/messages.js";
 
 const good = (id: string, name: string, purpose: string): GoodInfo =>
@@ -42,7 +42,9 @@ describe("deposits", () => {
   });
 
   it("says what a deposit is, where it lies, what is left and who found it", () => {
-    expect(depositWords(deposit(), GOODS)).toBe("clay, 16 m across, showing at the surface; 975 t left; not yet found");
+    expect(depositWords(deposit(), GOODS)).toBe(
+      "clay, 16 m across, showing at the surface; 975 t left, 60 % of it fit for use; not yet found",
+    );
     const buried = deposit({
       good: 2,
       exposed: false,
@@ -52,8 +54,14 @@ describe("deposits", () => {
       knownBy: [12],
     });
     expect(depositWords(buried, GOODS)).toBe(
-      "stone, 16 m across, under 1.3 m of ground; 4.2 t left; found by Ash of Alderford in year 3",
+      "stone, 16 m across, under 1.3 m of ground; 4.2 t left, 60 % of it fit for use; found by Ash of Alderford in year 3",
     );
+  });
+
+  it("says how little of a poor bed is its good (B28), and nothing of one worked out", () => {
+    const bed = deposit({ radiusM: 70, quality: 0.045, leftKg: 46_181_000 });
+    expect(depositWords(bed, GOODS)).toContain("; 46,181 t left, 4.5 % of it fit for use; ");
+    expect(fitWords({ quality: 0.6, leftKg: 0 })).toBe("");
   });
 
   it("draws found deposits solid and unfound ones faint and outlined", () => {
@@ -77,11 +85,11 @@ describe("deposits", () => {
   it("previews a removal with only what is certain: the good, what is left, who knows it, a pit", () => {
     const names = (id: number): string => (id === 12 ? "Heronbank" : id === 14 ? "Alderford" : "");
     expect(removalPreview(deposit({ leftKg: 4_200, knownBy: [12] }), GOODS, names, true)).toBe(
-      "Clay, showing at the surface: 4,200 kg left, known to Heronbank, with a pit open on it. " +
+      "Clay, showing at the surface: 4,200 kg left, 60 % of it fit for use, known to Heronbank, with a pit open on it. " +
         "All that is left will be taken out of the ground; the body stays, with nothing left in it to dig.",
     );
     expect(removalPreview(deposit({ good: 2, exposed: false, coverM: 1.25, leftKg: 975_000 }), GOODS, names, false)).toBe(
-      "Stone, under 1.3 m of ground: 975,000 kg left, known to no settlement. " +
+      "Stone, under 1.3 m of ground: 975,000 kg left, 60 % of it fit for use, known to no settlement. " +
         "All that is left will be taken out of the ground; the body stays, with nothing left in it to dig.",
     );
     expect(removalPreview(deposit({ knownBy: [12, 14] }), GOODS, names, false)).toContain(

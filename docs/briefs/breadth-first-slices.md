@@ -462,6 +462,8 @@ COMMON RULES. e50_h at most 600,000. No era word, no date, no guarantee: a world
 
 ## B09. Food for those who do not farm
 
+**Changed 2026-12-24** (`wave-e-prep.md`; its sceptic's verdict wins over the text below): three pushes, and no plough in them. It waits for B17, B08, B20a and L10. **Before any of it, readings only:** how many default worlds have a landless family at all, grain on offer by month and how many paid families it would feed, and the failed-harvest scene on today's code. **B09a, record only:** three saved numbers a household: food had for work or goods this year, net of what it resold or put into a workshop; the same for last year; and food sold from its own threshing, blended over years. They are copied at a move and shared at a marriage or an exile. Say what rent is. They fill the arc's `fed by pay or purchase`. **B09b:** last year's food by pay counts where the question is whether a family is in trouble (pressed, the outlook door, credit), and **never** in how long food should last: a pay family must go on buying in autumn with a month in hand (a test). **B09c:** farm to sell: a sale aim, own need first, a stepped fall in what a family grows for itself that binds sowing only, and unmet food (days not covered before the next pay or harvest, not a store below its target) divided among those who could sow for it. Slices of their own: siting a field beside another; the plough, teams and machines (after B20d and B05); moving for pay, once a visit leaves a saved record of pay at a place. By hoe this gives a minority living by pay in a village: promise no town. Beasts lent within a place stay in the first version (B20).
+
 - **Branch:** `claude/food-for-others`. **Size:** L. **Waits for:** B08, B20.
 - **Saves and wire:** save: food demand over three years, additive
 - **What changes in lived worlds:** Some families farm to sell, others live by craft and pay, and people move for work when there is food to buy.
@@ -552,6 +554,8 @@ COMMON RULES. Both day modes. Pay only from what the store holds. Older saves lo
 
 ## B13. Health, births and chemistry
 
+**Changed 2026-12-24** (`wave-e-prep.md`; its sceptic's verdict wins over the text below): smaller, and no longer waiting for B25. Dropped: dressings, surgery, sulfa and antibiotics (nobody has a wound or an illness they would act on: a wound kills at once or costs days, and no illness starts by itself), the water filter jar, acids, dyes, rubber, plastics, and the tractor (B23). **B13a, births, after B06:** a neutral factor on conception, then a craft of sparing births that founders do not know, found at everyday work that names `hunger` among what it answers, with a domain skill, learned at home; a couple who know it weigh the children living, her age and food, worked out each time and never saved. It is proved found, by count, in a long run. **B13b, soap, after B05, B06 and B20d** (it needs fat): the baseline's risks named in content, with an `other` share that nothing lowers; `health` made live in both of mortality's draws, scaled by the share of people one bar serves; soap lowers the gut and fever share. Neither waits for the other. Fertiliser waits until long runs show yields falling. Everyday disease and lasting wounds are on the deepen-later list, and medicines after them.
+
 - **Branch:** `claude/health-and-chemistry`. **Size:** L. **Waits for:** B09, B25.
 - **Saves and wire:** none expected; couples' choice additive if it must persist
 - **What changes in lived worlds:** Where people find and make them, medicines lower deaths, couples choose family size, and fertiliser feeds fields.
@@ -627,6 +631,8 @@ COMMON RULES. Both day modes. Older saves load. No person in two places.
 
 ## B16. Designs found in this world
 
+**Changed 2026-12-24** (`wave-e-prep.md`; its sceptic's verdict wins over the text below): not built as written, and after B14a. A random definition at every find has no bound over time and uses up the 65,535 technique numbers in about 20 years of a world of a million; the reader's list of 24 is the same in every world and runs dry. **Now, exact:** the sleeping-rows probe (rows nobody knows added to a catalog: what they cost, and what they change; a purchase between settlements must be in it, since `see_made_with` is expected to fail), and the pack name `world` reserved. **ADR-0049 is settled when the first thing comes that a file cannot list in advance:** a composed machine (B26) or a crop strain (after B20). The record is then designed for goods from the start, a design carries a link to its base read by finding, tallies, batches, seeing and teaching, identity takes coarse buckets of its numbers, a world has a limit on rows in use, and success is counted as households using a design outside its finder's. Its file is `decisions/0049-…`.
+
 - **Branch:** `claude/world-definitions`. **Size:** L. **Waits for:** B06, B08, B20.
 - **Saves and wire:** save: a definitions section, additive; wire: additive message
 - **What changes in lived worlds:** Makers and farmers find their own improved engines, methods and strains, which spread or are forgotten.
@@ -678,6 +684,8 @@ COMMON RULES. Older saves load without the mark. Nothing is topped up after the 
 **Proof.** Both scenarios live three years on three seeds with hunger, deaths and machines in use reported. Goods conserved from the first tick. The mark survives save, load and export and is on every page named. A refusal test on bad ground. End-to-end test of the dialog.
 
 ## B14. Paid research, and ways that get better
+
+**Changed 2026-12-24** (`wave-e-prep.md`; its sceptic's verdict wins over the text below): the levels come first, and before B16. **B14a:** two numbers for each settlement and technique, hours and the fuel its content declares as fuel, each with a ceiling, and one function that applies level and skill together. No new rows, ids or wire words, and bounded for ever. It needs neither B11 nor paid research, which stay as **B14b**.
 
 - **Branch:** `claude/paid-research`. **Size:** L. **Waits for:** B11, B19.
 - **Saves and wire:** save: projects and levels, additive

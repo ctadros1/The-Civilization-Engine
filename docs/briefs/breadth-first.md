@@ -221,7 +221,7 @@ walk that checks it), `claude/ferry-ask`, `claude/hday-retarget-1223`, `claude/b
 | Wave | Slice | Size | Waits for | What it gives |
 |---|---|---|---|---|
 | A | **B01** The arc, by decade | S | - | How far a world got, and at what cost |
-| A | **B02** One file, one invention | M | - | The format, effects, skills, the reach report, sacks |
+| A | **B02** One file, one invention (built 2026-12-24) | M | - | The format, effects, skills, the reach report, sacks |
 | A | **B03** The best way it can work | L | - | Cheaper ways win; what a store is made of gets made |
 | A | **B04** See it advance | M | - | A Progress page, places described, one row format for later facts |
 | A | **B18** Iron in the ground (built 2026-12-24) | S | - | An iron body, and new ores for worlds already saved |
@@ -320,6 +320,9 @@ in a yard, a station in orbit that is a good and not a place, an aircraft that i
 To deepen later, roughly in order:
 
 - The household week, if B01 shows that deciding is what costs most.
+- Walking only the goods, recipes and activities a household holds, knows or wants. Each decision walks them all: an
+  invention nobody knows costs about half a percent of the people's own work (counted by B02, 2026-12-24), so seventy
+  cost about a third. Better done before the pack is large.
 - Banks that lend to works; markets in shares.
 - Herds, pasture and rotations on the map; more crops.
 - Allied help, open trade by treaty; sieges with later arms.

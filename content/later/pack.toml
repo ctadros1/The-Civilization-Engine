@@ -1,0 +1,10 @@
+# What people may come to past the core's vocabulary (docs/briefs/breadth-first.md §5): one file
+# for one invention, the wants its goods meet and the skills it is practised by. It stands on the
+# core and names its ids; the core never names this pack's. Raw goods, and the deposits and
+# growth they come from, are the core's, because a world has one land profile.
+id = "later"
+name = "Later"
+version = "0.1.0"
+content_schema = 1
+kernel_content_api = 248
+description = "Inventions past the base vocabulary, each in a file of its own."

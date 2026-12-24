@@ -904,6 +904,9 @@ pub struct Catalog {
     /// Diseases, in content id order (M6a slice AZ). Episodes refer to them by index, saves by
     /// content id.
     pub diseases: Vec<DiseaseDef>,
+    /// What goods do by effect, and the wants they meet: side tables, so a good without an effect
+    /// costs nothing (slice B02).
+    pub effects: crate::effects::Effects,
 }
 
 /// A well system (content kind `well`, M6a slice AY, step three; ADR-0021 §3; research 03-02

@@ -6156,21 +6156,35 @@ impl Population {
             })
             .collect();
         // Pots: as many more as would keep the food that lies anywhere but a raised floor or a
-        // pot, and the food the next would keep over the store horizon (M3b slice Q).
+        // pot, and the food the next would keep over the store horizon (M3b slice Q). None of a
+        // store nobody in it knows how to make: it would gather what a sack is made of for a
+        // sack it could never plait (slice B02).
+        let mut makes_store = vec![false; goods.len()];
+        for r in &catalog.recipes {
+            for &(o, _) in &r.outputs {
+                if goods[o].store.is_some() && !makes_store[o] {
+                    makes_store[o] = r.technique.is_none_or(&knows);
+                }
+            }
+        }
         let keeping_now = hh.keeping.with_stores(&stores, goods);
         let pots: Vec<(f64, f64)> = goods
             .iter()
-            .map(|d| {
-                d.store.as_ref().map_or((0.0, 0.0), |s| {
-                    build::pots_wanted(
-                        &stores,
-                        goods,
-                        &keeping_now,
-                        hh.sheltered,
-                        s.keeps_kg,
-                        params.build.store_horizon_days,
-                    )
-                })
+            .enumerate()
+            .map(|(g, d)| {
+                d.store
+                    .as_ref()
+                    .filter(|_| makes_store[g])
+                    .map_or((0.0, 0.0), |s| {
+                        build::pots_wanted(
+                            &stores,
+                            goods,
+                            &keeping_now,
+                            hh.sheltered,
+                            s.keeps_kg,
+                            params.build.store_horizon_days,
+                        )
+                    })
             })
             .collect();
         // Tools others want and nobody offers, which the household makes for fewer hours than

@@ -47,6 +47,7 @@ mod holdings;
 mod homes;
 mod ideology;
 mod influence;
+mod inventions;
 mod iron;
 mod knowledge;
 mod lamps;

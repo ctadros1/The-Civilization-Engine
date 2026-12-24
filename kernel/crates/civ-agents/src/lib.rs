@@ -45,6 +45,7 @@ pub mod custody;
 pub mod decide;
 pub mod deliberation;
 pub mod demography;
+pub mod effects;
 pub mod enclose;
 pub mod faction;
 pub mod farm;

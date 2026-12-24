@@ -51,7 +51,7 @@ Before changing anything:
 | `kernel/crates/civ-host` | The command line and the localhost observer server. |
 | `kernel/crates/civ-ffi` | The kernel's C interface: the `tce_kernel` library Unreal loads, with its generated header `include/tce_kernel.h` (ADR-0005). |
 | `commons/` | `engine-commons`, staged in-repo: `commons-wire` (frame envelope), `commons-persist` (snapshot container), and `cpp/` (the envelope and timed paths in header-only C++ for C++ hosts, tested by `crates/commons-cpp`). Engine-agnostic. |
-| `content/` | Authored packs (`content/core`). See `content/README.md`. |
+| `content/` | Authored packs (`content/core`, and `content/later` for what lies past it). See `content/README.md`. |
 | `web/` | The web observer (TypeScript, Vite, PixiJS). See `web/README.md`. |
 | `decisions/` | ADRs. |
 | `research/` | Deep-research reports, indexed by milestone. |

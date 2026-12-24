@@ -326,6 +326,26 @@ COMMON RULES. Older saves load. No world is given a craft by rule; it may still 
 
 **Proof.** Scenes: a neighbour's child learns weaving; a grown friend learns; a rival refuses; two tied households together find what neither could alone; a craft written down outlives its last knower. A count of households knowing a craft one, three and five years after its find, before and after. Paired dashboard, which may be batched.
 
+## B29. What a mill is worth
+
+- **Branch:** `claude/what-a-mill-is-worth`. **Size:** S. **Waits for:** B17 (it holds `mills.rs`) and B06.
+- **Saves and wire:** none expected.
+- **What changes in lived worlds:** Mills are weighed for the flour a settlement grinds, not for one household's.
+- **Files:** `kernel/crates/civ-agents/src/population/mills.rs`
+
+GOAL. The first machine a default world can reach is a water mill: it needs no metal. Today an ordinary household that knows how to build one still turns it down.
+
+TODAY (read 2026-12-24, `wave-c-prep.md`). `review_mill` counts only the owner's own flour, less 100 h of upkeep a year. By arithmetic a mill repays at about 515 kg of flour a year against a rotary quern and 247 kg against a saddle quern, near or above what most households grind.
+
+BUILD.
+1. Count the toll a household could expect from the neighbours who grind by hand within carrying distance, by what they really ground last season, as well as its own flour. Neighbours already served by a mill do not count.
+2. Split the review by output, so that a wheel driving something else than stones can be weighed later (B07's loom, B17's drives). No new drive here.
+3. Say on the page why a site was refused.
+
+NOT HERE. In a settlement lived by households nobody carries grain to a mill (`resolution.rs`, ADR-0032 section 2). Counting a toll there that nobody will pay would be a false promise, so count neighbours only where they can come, until that is decided.
+
+**Proof.** Scenes: a household with a site and few mouths builds for its neighbours and is paid; the same household alone does not build; a second mill beside a first is refused. Then the arc command at pace 1 and 10 on several seeds: who found each step, who learned it from whom, which sites were weighed and why they were refused.
+
 ## B20. A second crop, flax and beasts
 
 - **Branch:** `claude/crops-and-beasts`. **Size:** L. **Waits for:** B05.

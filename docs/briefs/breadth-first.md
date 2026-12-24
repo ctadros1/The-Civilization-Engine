@@ -231,6 +231,7 @@ walk that checks it), `claude/ferry-ask`, `claude/hday-retarget-1223`, `claude/b
 | B | **B06** Trying at any trouble; the pace | L | B02, B03 | Finds at a workable rate, shown and adjustable |
 | B | **B17** Any drive, by the day | L | B03 | Engines and motors do the wheel's work |
 | B | **B19** Crafts pass between families | M | B06 | A find leaves the family that made it |
+| B | **B29** What a mill is worth | S | B17, B06 | A mill is weighed by its neighbours' flour too, not its owner's alone |
 | C | **B08** Make what is short, weighed over its life | L | B05 | Big machines are worth starting; parts are sold |
 | C | **B20** A second crop, flax and beasts | L | B05 | Fibre, milk, wool, dung, pull |
 | C | **B07** Cloth, glass, paper and machine tools | L | B05, B06, B17 | The workshop age, content only |
@@ -249,7 +250,7 @@ walk that checks it), `claude/ferry-ask`, `claude/hday-retarget-1223`, `claude/b
 | G | **B15** Electronics and beyond | L | B12, B13, B14, B23 | Computers, robots, nuclear, fusion, orbit |
 | H | **B26** Machines nobody wrote | L | B15, B16 | New machines joined from drive and motion |
 
-**The path to the motor age is B02, B03, B18, B28, B27, B05, B06, B19, B17, B08, B07, B25.** B19 was moved up on 2026-12-24, and wave B's specs were checked against the code then: read [wave-b-prep.md](wave-b-prep.md) with them. The go or no-go
+**The path to the motor age is B02, B03, B18, B28, B27, B17, B06, B19, B29, B05, B08, B07, B25.** The first machine is a water mill, reached by B29; the engine and dynamo come after B08. Read [wave-c-prep.md](wave-c-prep.md) for what stays shut. B19 was moved up on 2026-12-24, and wave B's specs were checked against the code then: read [wave-b-prep.md](wave-b-prep.md) with them. The go or no-go
 is between B08 and B25: `m11_world` is run again, and at least one taught settlement must build a
 dynamo or an engine. If none does, its record says what was short, and B08 is mended before B25
 lands.

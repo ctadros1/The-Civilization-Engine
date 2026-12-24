@@ -189,7 +189,7 @@ prior": no history to check against.
 | Motor, electric light | dynamo, wire, glass | drives and evenings anywhere on a line | B25 | 07-13 E04, E08 |
 | Refined fuel, four-stroke engine | coal tar, later oil; gas engine | a drive that moves | B25 | 07-13 C01-C05 |
 | Lorry, car, powered boat, aircraft | engine, machine tools | loads and people farther in a day | B25, B23 | 07-13 C06-C08; flight authoring prior |
-| Telephone, radio | wire, telegraph | word without carrying it | B25 | 07-13 T03-T09 |
+| Telephone, radio | wire, telegraph; a valve or transistor | word without carrying it | after B12 (`tell`); see B15 | 07-13 T03-T09 |
 | Bow, blade, shield, firearm, armoured car | forging; powder; engine | harm and protection | B22 | 07-10 |
 | Works hall, storeyed rooms, power house | frames (core) | room for machines and people | B21 | authoring prior |
 | Acid, alkali, ammonia, fertiliser | salt, coal, gas liquor (core) | more from the same field | B13 | authoring prior; 03-04 `:276-280` |
@@ -229,6 +229,7 @@ walk that checks it), `claude/ferry-ask`, `claude/hday-retarget-1223`, `claude/b
 | A | **B27** Homes made of what they are designed in | M | - | Brick and tile are wanted, so kilns are lit |
 | B | **B05** Wants, and goods that meet them | L | B02, B03 | Clothes, blankets, soap: made, sold, worn out |
 | B | **B06** Trying at any trouble; the pace | L | B02, B03 | Finds at a workable rate, shown and adjustable |
+| B | **B30** Doors to metal | S-M | B06 | Charcoal, copper and iron can be found by work people do |
 | B | **B17** Any drive, by the day | L | B03 | Engines and motors do the wheel's work |
 | B | **B19** Crafts pass between families | M | B06 | A find leaves the family that made it |
 | B | **B29** Grain to a neighbour's mill, and what a mill is worth | M | B17, B06 | A survey of sites first; then families use each other's mills in every mode, and a mill is weighed for all its flour |
@@ -236,7 +237,7 @@ walk that checks it), `claude/ferry-ask`, `claude/hday-retarget-1223`, `claude/b
 | C | **B20** A second crop, flax and beasts | L | B05 | Fibre, milk, wool, dung, pull |
 | C | **B07** Cloth, glass, paper and machine tools | L | B05, B06, B17 | The workshop age, content only |
 | C | **B21** Works halls, storeyed rooms, power houses | M | B03 | Later towns look like it |
-| D | **B25** Steam, current and motors | M | B07, B08, B17, B18, B19 | **The first working path to current and motors**, away from rivers too; the car moves to B23 |
+| D | **B25** Steam, current and motors | M | B08, B17, B18, B19, B30 | **The first working path to current and motors**, away from rivers too; the car moves to B23 |
 | D | **B09** Food for those who do not farm | M | B08, B17, B20a, L10 | Farms that grow to sell, and families that live by pay without giving up |
 | D | **B12** Goods and word in skipped time | L | B08, L06 | Long runs and far towns keep trade and news, by the trips people already weigh |
 | E | **B11** Works that hire, and gain | L | B08, B09 | Factories, if people want them |
@@ -250,7 +251,7 @@ walk that checks it), `claude/ferry-ask`, `claude/hday-retarget-1223`, `claude/b
 | G | **B15** Electronics and beyond | L | B12, B13, B14, B23 | Computers, robots, nuclear, fusion, orbit |
 | H | **B26** Machines nobody wrote | L | B15, B16 | New machines joined from drive and motion |
 
-**The path to the motor age is B02, B03, B18, B28, B27, B17, B06, B19, B29, B05, B08, B07, B25.** The first machine is a water mill, reached by B29; the engine and dynamo come after B08. Read [wave-c-prep.md](wave-c-prep.md) for what stays shut. B19 was moved up on 2026-12-24, and wave B's specs were checked against the code then: read [wave-b-prep.md](wave-b-prep.md) with them. The go or no-go
+**The path to the motor age is B02, B03, B18, B28, B27, B17, F01, B06, B30, B19, B29, B05 (a want for evening light with it), B08, B25** (changed 2026-12-24; [wave-h-prep.md](wave-h-prep.md) for what stays shut and why). B07 is off it but for sand, glass and wire, which the transistor needs; B11a to B11c come before B25 if the price of iron is what stops the first engine. The first machine is a water mill, reached by B29; the engine and the dynamo come after B08, side by side, neither waiting for the other. The light want lands before B08 weighs a dynamo, which would otherwise shut a door that is open today. **Off the path, in any order beside it:** B07's rest, B09, B10, B12, B13, B14, B16, B20 to B24, B26. B19 was moved up on 2026-12-24, and wave B's specs were checked against the code then: read [wave-b-prep.md](wave-b-prep.md) with them. The go or no-go
 is between B08 and B25: `m11_world` is run again, and at least one taught settlement must build a
 dynamo or an engine. If none does, its record says what was short, and B08 is mended before B25
 lands.

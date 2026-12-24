@@ -247,6 +247,22 @@ COMMON RULES. Older saves load at pace 1. No dates, no guaranteed find.
 
 **Proof.** Statistical test of the chance at paces 1 and 10. Pace 1 with find_scale 1 and one-person trying gives the old chance. Mid-season save and load continue exactly. A changed pace is in the chronicle and survives a save. Paired dashboard, hunger and hours lost to trying read first. Arc runs at pace 1 and 10.
 
+## B30. Doors to metal
+
+- **Branch:** `claude/doors-to-metal`. **Size:** S to M. **Waits for:** B06, and a reading of where a default year's hours go (`claude/season-hours-diag`).
+- **Saves and wire:** none; the content API number at landing.
+- **What changes in lived worlds:** A default world can come from its pots to charcoal, copper and iron by its own trying.
+
+**Why** (`wave-h-prep.md`, first part). B06 opens the quern and the water wheel and then stops. Firing is tried only at making pots; charcoal and copper only at kilns nobody lights before bricks are wanted; the bloomery only at burning charcoal, which nobody does before iron, or at smelting copper, which a family does about once in 30 years; forging only at smelting iron. A try also asks for each made good at home already, so a bloom has to be there before anyone could think of a bloom.
+
+1. **A handful will do.** In `could_try` a made good counts when someone at home knows its recipe, its raw things can be fetched and any fixed tool is held, at most three steps deep. The reach report uses the same rule. NUDGE.
+2. **Work people really do.** Content only: charcoal is also tried at making pots, firing tiles and gathering wood; copper at making pots and firing tiles; the bloomery at making pots, firing tiles and gathering bog ore, and it answers the lack of an axe, a hoe and a sickle, as forging does; forging gets everyday work of its own; the dynamo, the gas engine and telegraphy get work done by then; the first engine gets a second place to be tried, so that a place without coal is not shut out. A technique names a trouble people have or work they do, never the invention that should follow.
+3. **Whose turn it is.** Curiosity is drawn evenly among the open techniques whose work the household does, not by hours, as grinding and wood take nearly all of them. A session at a trouble is drawn among the felt troubles by how hard each presses, not always the single worst, or everything waits behind grinding. NUDGE.
+
+**Proof.** Lived, at pace 1: a household without copper that knows firing and charcoal holds sessions at the bloomery within a season, and does not once its new line is taken out; the hours tried at each step are printed. A household that knows the bloomery and charcoal and can fetch iron ore can try forging. At the greatest pace a settlement comes from pots to a forged tool over a few seeds, and does not with each of the three parts taken out in turn. The reach report alone proves nothing: it goes clean with the bloomery still shut. With trying switched off, lives are equal but for the content id. A paired dashboard for harm: hunger, field hours, hours spent trying.
+
+**Then B19 at once.** It edits the same files, so not beside this slice; before it, a find dies in one family and no arc reading can be judged.
+
 ## B17. Any drive, by the day
 
 - **Branch:** `claude/any-drive`. **Size:** L. **Waits for:** B03.
@@ -432,7 +448,7 @@ COMMON RULES. Default worlds that need none of these must not change: show it by
 
 **Changed 2026-12-24** (`wave-d-prep.md`; its sceptic's verdict wins over the text below): B25 is steam, a dynamo turned by steam, and the motor. Motor spirit, the four-stroke engine, the lorry and the car move to B23, which can choose and fuel them; battery, lamp, transformer, coal-tar fuel, telephone and radio go to the deepen-later list or to the slice that gives them something to do (B05's `serve`, B12's `tell`). A cost table comes first (K01, **built 2026-12-24**: [what-machines-cost.md](what-machines-cost.md)): every hour gathered and burned counted, and beside it the hours saved a year for one family and for ten customers. Metal for each kilowatt stays in line with the core's engines. B08 gives a held engine a want for its own fuel, and no engine may burn what the hearth keeps.
 
-- **Branch:** `claude/steam-current-motors`. **Size:** L. **Waits for:** B07, B08, B17, B18, B19.
+- **Branch:** `claude/steam-current-motors`. **Size:** L. **Waits for:** B08, B17, B18, B19, B30 (not B07: only the parts dropped above needed its glass and wire).
 - **Saves and wire:** none
 - **What changes in lived worlds:** Worlds that get there can have steam power away from rivers, motors, electric light, telephones, radio and cars.
 - **Files:** `content/later/invention/*.toml`, `content/later/vehicle/*.toml`, `content/later/start/current_and_motors.toml`, `kernel/crates/civ-content/tests/later.rs`, `kernel/crates/civ-agents/tests/later_arc.rs`, `kernel/crates/civ-agents/tests/physics.rs`, `web/e2e/founding.spec.ts`
@@ -590,6 +606,8 @@ COMMON RULES. Older saves load; new ores reach them once through B18. e50_h at m
 
 ## B22. Arms and protection by content
 
+**Changed 2026-12-24** (`wave-h-prep.md`; its sceptic's verdict wins over the text below): in one piece with a reason to want it, after B05, B08 and B12, when a raided household can want protection and a band can set out in household days. **Now, useful by themselves:** `hurt_until` reads an index that catches up from the lists it has already read (exact); and one small lived change, so that worn tools and metal axes count in a fight: today a spear used for one hunt counts as bare hands, as whole tools are counted.
+
 - **Branch:** `claude/weapons-from-content`. **Size:** S. **Waits for:** B25.
 - **Saves and wire:** save: the content id of what is held, additive
 - **What changes in lived worlds:** Fights are decided by what each person holds and wears, up to firearms and armoured cars where they exist.
@@ -699,6 +717,8 @@ COMMON RULES. Older saves load without the mark. Nothing is topped up after the 
 
 ## B14. Paid research, and ways that get better
 
+**Changed 2026-12-24** (`wave-h-prep.md`; its sceptic's verdict wins over the text below): B14a as below, with these points settled. A place's level stays with the place. Movers bring its hours times the share of its knowers who moved, at most half, as the larger of the two and never a sum; old hours are read before any loss, and losses and carries are queued, saved and applied at one point at midnight after the day is lived. **First a reading** of how many hours a year each found craft is practised in one settlement: the hours that make half a level come from it, for a village and for a city. The firm's hiring sums (`population/firm.rs`, two places) change in the same commit, or practised towns would pay less. The ceiling sits a stated step above the skill's own top, so that a master gains too. The loader refuses levels on a technique no recipe uses. Fuel is a later slice of its own: too many places read a recipe's fuel, and asking prices would not show it.
+
 **Changed 2026-12-24** (`wave-e-prep.md`; its sceptic's verdict wins over the text below): the levels come first, and before B16. **B14a:** two numbers for each settlement and technique, hours and the fuel its content declares as fuel, each with a ceiling, and one function that applies level and skill together. No new rows, ids or wire words, and bounded for ever. It needs neither B11 nor paid research, which stay as **B14b**.
 
 - **Branch:** `claude/paid-research`. **Size:** L. **Waits for:** B11, B19.
@@ -722,6 +742,12 @@ COMMON RULES. Both day modes. Pay only from stores. Own RNG key. No guaranteed f
 **Proof.** Unit tests of the scarcest-speciality cap and of the ceiling on levels. A scene in which a works funds a project that succeeds, and one that is stopped. Pay conserved. Save and load in mid-project. Paired dashboards from the default and a late start, with projects begun, ended and found.
 
 ## B24. Shares, public works and services by law
+
+**Changed 2026-12-24** (`wave-h-prep.md`; its sceptic's verdict wins over the text below): no general service policy: school, watch, register, lamps, refuse, common store and sickhouse are laws already. **What stops them is that nobody can come to a gathering away from the view (LAWS1), not pay.** In this order.
+- LAWS1, then a census on m10's save lived on by household: laws of each kind proposed, passed and finished, and what stopped the rest.
+- **B24a**, only if the census shows work stopped for want of pay: the store pays in grain, above the 30-day reserve the code already keeps and less what notes promise; the forecast is capped by the hours the works ask; the template's id sorts after all others.
+- An election is not called where nobody is left to vote. Small now, and safe. The recall rule for small councils waits for the reading after LAWS1.
+- **B24b, roads between places,** after B12 and B23: new siting and worth, not a longer passing place. **B24c** school building, clinic and power house after B21 and B13; a town's own power station after B17 and B21. **B24d** shares, after B11.
 
 - **Branch:** `claude/services-and-shares`. **Size:** L. **Waits for:** B11, B13.
 - **Saves and wire:** save: shares and services, additive; policy codes appended
@@ -747,6 +773,14 @@ COMMON RULES. Both day modes. Accounts conserved. Never weaken a test. Take the 
 **Proof.** An older save's works keeps its owner and accounts. Pay-outs sum to the gain. Scenes: three households start a works none could alone; a settlement votes a clinic, it treats someone, then closes when the store is empty. Paired dashboards; inequality, hunger and tax reported. Arc runs after the wave.
 
 ## B15. Electronics and beyond
+
+**Changed 2026-12-24** (`wave-h-prep.md`; its sceptic's verdict wins over the text below): split, one row at a time, each only when it has something that reads it and somebody who wants it. Most of the list would do nothing today or be refused at load.
+- **First, for every row to come:** a decision walks only the goods, recipes and activities a household holds, knows or wants. Sixty more inventions made people's own code 30 % slower, whether or not anyone had them. Goes with the sleeping-rows probe agreed under B16.
+- **B15a transistor, then computer** (`know`, live since B06): waits for glass, pure sand and current, and for something that wants a good which helps knowing (schools, or B14b). It needs no valve.
+- **Wireless, telephone and home receiver:** after B12's journeys and `tell`, and only if a count shows more than a handful of errands a year that would ask. The research gives no reach for an early set: an authoring prior.
+- **Panels:** after the transistor, as a source of current. A lamp fed by a daily charge has to save the charge used, or its light is free.
+- **Robots** when `hands` has a reader. **Nuclear, relay, fusion, station, tank food, slower ageing:** the deepen-later list, with their limits written there. A labelled start (B10) is where to see them early.
+- **How the arc goes on without a list:** B14a's levels under physical ceilings first, then B26.
 
 - **Branch:** `claude/electronics-and-beyond`. **Size:** L. **Waits for:** B12, B13, B14, B23.
 - **Saves and wire:** none expected beyond existing tables
@@ -775,6 +809,8 @@ COMMON RULES. e50_h at most 600,000 as authored. Everything reachable. No era wo
 **Proof.** The physics table holds for every drive, store, food and way. The element fuel cannot be burned in a hearth. Reach check and cost table pass. Each good made and used once in a scene; a robot works in a works with its minder. A default pair for harm, and a pair from the computing start with counts made. Arc runs at pace 1 and 10.
 
 ## B26. Machines nobody wrote
+
+**Changed 2026-12-24** (`wave-h-prep.md`; its sceptic's verdict wins over the text below): it does not wait for B15. One slice, checker and living half together, once B20 makes `work` live. Before that only a throwaway table inside a test, printing which joins of motion, drive and material would be accepted: a fixed drive reaches no field, wood or pit, so the list may be no more than threshing and pounding, and then power has to be able to reach the field first. A drive's rated power is already what it delivers: do not take its losses twice. How a forgotten machine's row is used again is still unsolved; `wave-e-prep.md` says rows are never dropped at load.
 
 - **Branch:** `claude/composed-machines`. **Size:** L. **Waits for:** B15, B16.
 - **Saves and wire:** save: uses B16's definitions section, additive fields

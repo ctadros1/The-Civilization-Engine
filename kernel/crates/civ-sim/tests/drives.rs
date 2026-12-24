@@ -403,10 +403,15 @@ fn an_engine_leaves_the_hearth_the_fuel_it_keeps() {
             share: 1.0,
         },
     );
-    // Nobody of the household burns coal at the hearth: it is all the engine's.
-    set(&mut sim, owner, &[("gas_engine", 1.0), ("coal", 5.0)]);
-    assert!(forge(&mut sim, who, works, 600) > 0.0);
-    assert!(held(&sim, owner, "coal") < 1e-9, "all of it is burned");
+    // Nobody of the household burns coal at the hearth: it is all the engine's. Two kilograms are
+    // less than two beginners' ten hours at the hammer take.
+    set(&mut sim, owner, &[("gas_engine", 1.0), ("coal", 2.0)]);
+    let made = forge(&mut sim, who, works, 600);
+    let left = held(&sim, owner, "coal");
+    assert!(
+        made > 0.0 && left < 1e-9,
+        "all of it is burned: {left} left, {made} made"
+    );
     // Once one of them does, the engine leaves the days of it the hearth keeps, and no more.
     teach(&mut sim, who, &["coal_burning"]);
     let rules = sim.rules();

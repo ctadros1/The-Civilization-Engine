@@ -9,10 +9,11 @@
 //! The world is the one `civ-host arc --groups 1 --band <band> --size <size> --seed <seed>
 //! --identity 07...07` makes, lived as `arc` lives it (`--detailed` for `minute`).
 //!
-//! By household a day is lived at the midnight it begins, so its gates are asked just after, of the
-//! ground and seed as the day before left them (with the midnight's own work on the fields done)
-//! and of the weather that midnight brought. By the minute they are asked at the midnight before
-//! the day is lived.
+//! By household a day is lived at the midnight it begins, so its gates are asked just after: of the
+//! people as that midnight left them, of the ground and seed as the day before did (with the
+//! midnight's own work on the fields done) and of the weather that midnight brought. By the minute
+//! they are asked at the midnight before the day is lived. The day of the founding, from six in the
+//! morning, is lived by the minute either way.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -145,9 +146,11 @@ struct Tally {
     work_h: f64,
     walk_h: f64,
     walk_farm_h: f64,
-    /// Preparing as counted at the fields, and the same with clearing left out.
+    /// Preparing as counted at the fields, the same with clearing left out, and of the first what
+    /// went into ground not yet broken.
     counted_h: f64,
     counted_bare_h: f64,
+    breaking_h: f64,
     /// Hectares, by kind of ground.
     marked: [f64; 3],
     broken: [f64; 3],
@@ -174,6 +177,7 @@ impl Tally {
         self.walk_farm_h += o.walk_farm_h;
         self.counted_h += o.counted_h;
         self.counted_bare_h += o.counted_bare_h;
+        self.breaking_h += o.breaking_h;
         for k in 0..KINDS.len() {
             self.marked[k] += o.marked[k];
             self.broken[k] += o.broken[k];
@@ -212,6 +216,12 @@ impl Tally {
             self.work_h / n,
             self.walk_h / n,
             self.walk_farm_h / n,
+        );
+        println!(
+            "   of the preparing, counted at the fields, a head: clearing and breaking new ground {:.1}, \
+             preparing broken ground again {:.1}",
+            self.breaking_h / n,
+            (self.counted_h - self.breaking_h) / n,
         );
         for (name, ha) in [
             ("marked out", &self.marked),
@@ -252,6 +262,31 @@ impl Tally {
                 100.0 * f64::from(count) / f64::from(self.home_days.max(1))
             );
         }
+        let free: u32 = STATES
+            .iter()
+            .zip(self.states)
+            .filter(|((s, _), _)| matches!(s, State::Idle | State::HeldFirst | State::Begun))
+            .map(|(_, n)| n)
+            .sum();
+        println!(
+            "     so of {free} household-days wanted and free, a field was begun on {}",
+            self.states[STATES.len() - 1]
+        );
+    }
+
+    /// What breaking new ground took, where any was finished: the hours put into ground not yet
+    /// broken (what lies part-broken with it) over the hectares broken.
+    fn breaking_words(&self) -> String {
+        let broken: f64 = self.broken.iter().sum();
+        if broken <= 0.0 {
+            return format!("{:.0} h of breaking, no ground broken", self.breaking_h);
+        }
+        format!(
+            "{:.0} h of clearing and breaking, part-broken ground's among them, for {broken:.2} ha \
+             broken: {:.0} h a hectare",
+            self.breaking_h,
+            self.breaking_h / broken
+        )
     }
 }
 
@@ -357,12 +392,40 @@ fn digests(sim: &mut Sim) -> Result<Vec<(SectionTag, u32, u64)>, String> {
         .collect())
 }
 
+/// Lives `sim` on to where its next day is read: midnight, but that by household the day of the
+/// founding stops a minute short of it, as at that midnight the next day is lived whole.
+fn step(sim: &mut Sim, by_household: bool) -> Result<(), String> {
+    let into = sim.now().minute_of_day();
+    let lived = if by_household && founding_day(sim) {
+        sim.advance_minutes(MINUTES_PER_DAY - 1 - into)
+    } else {
+        sim.advance_to_midnight()
+    };
+    lived.map(|_| ()).map_err(|e| format!("{e:?}"))
+}
+
+/// Whether the clock stands within the day of the founding, which begins in the morning.
+fn founding_day(sim: &Sim) -> bool {
+    let into = sim.now().minute_of_day();
+    into != 0 && into != MINUTES_PER_DAY - 1
+}
+
+/// Whether every day to `last` is lived: by household it is once its own midnight is.
+fn over(sim: &Sim, by_household: bool, last: i64) -> bool {
+    let day = sim.now().day_index();
+    if by_household {
+        day >= last
+    } else {
+        day > last
+    }
+}
+
 /// The same world lived the same days with nothing read of it, and its digests.
 fn unread(content: &ContentRegistry, asked: Asked) -> Result<Vec<(SectionTag, u32, u64)>, String> {
     let mut sim = make(content, asked)?;
     let last = last_day(sim.rules());
-    while sim.now().day_index() <= last {
-        sim.advance_to_midnight().map_err(|e| format!("{e:?}"))?;
+    while !over(&sim, asked.by_household, last) {
+        step(&mut sim, asked.by_household)?;
     }
     digests(&mut sim)
 }
@@ -405,28 +468,40 @@ impl Standing {
         all.filter(|f| f.household == household).collect()
     }
 
-    /// As a household-resolved `day` finds it: the midnight's own work on the fields done (a
-    /// prepared field's window closing, a crop lost), and in the window the seed a household set
-    /// aside from its grain at the midnight, read back from what `closing` holds and the day sowed.
+    /// As a household-resolved `day` finds it. Its people, their labour, their homes and whose
+    /// each field is are `closing`'s: births, deaths, new households and the land's changing hands
+    /// come at the midnight, before the day is lived. The midnight's own work on the fields is done
+    /// (a prepared field's window closing, a crop lost), and in the window the seed is what a
+    /// household set aside from its grain or borrowed at the midnight, read back from what
+    /// `closing` holds and the day sowed.
     fn at_midnight(&self, rules: &Rules, closing: &Standing, day: i64) -> Standing {
         let crop = crop_of(rules);
         let ci = rules.people.farm.crop;
         let midnight = SimTime::from_minutes(day * MINUTES_PER_DAY);
+        let worked_by: BTreeMap<PermanentId, PermanentId> =
+            closing.fields.iter().map(|f| (f.id, f.household)).collect();
         let mut fields = self.fields.clone();
+        fields.retain(|f| worked_by.contains_key(&f.id));
         for f in &mut fields {
+            if let Some(&household) = worked_by.get(&f.id) {
+                f.household = household;
+            }
             if let Some(c) = rules.catalog.crops.get(usize::from(f.crop)) {
                 let _ = f.new_day(c, day, midnight, 0.0);
             }
         }
-        let mut homes = self.homes.clone();
-        if crop.can_prepare(day) {
-            let sown = |s: &Standing, h| farm::sown_ha(s.of(h).into_iter(), crop, ci);
-            for h in &mut homes {
-                if let Some(after) = closing.homes.iter().find(|x| x.id == h.id) {
-                    let went = (sown(closing, h.id) - sown(self, h.id)).max(0.0);
-                    h.seed_kg = h.seed_kg.max(after.seed_kg + went * crop.seed_kg_per_ha);
-                }
-            }
+        let sown = |of: &[Field], household: PermanentId| {
+            farm::sown_ha(of.iter().filter(|f| f.household == household), crop, ci)
+        };
+        let mut homes = closing.homes.clone();
+        for h in &mut homes {
+            let went = (sown(&closing.fields, h.id) - sown(&fields, h.id)).max(0.0);
+            let could = h.seed_kg + went * crop.seed_kg_per_ha;
+            h.seed_kg = match self.homes.iter().find(|x| x.id == h.id) {
+                Some(before) if crop.can_prepare(day) => before.seed_kg.max(could),
+                Some(before) => before.seed_kg,
+                None => could,
+            };
         }
         Standing { homes, fields }
     }
@@ -534,6 +609,23 @@ fn hearth(sim: &Sim, home: &Home) -> (PermanentId, (f32, f32)) {
         .unwrap_or((home.id, home.at))
 }
 
+/// The ground `home` plans from, worked out in `grounds` if it is not there: the walks from its
+/// settlement's hearth, or from its own door where water cuts it off from them, as the engine takes
+/// them.
+fn ground_of(sim: &Sim, home: &Home, grounds: &mut BTreeMap<PermanentId, Ground>) -> PermanentId {
+    let (key, origin) = hearth(sim, home);
+    let from = grounds.entry(key).or_insert_with(|| ground(sim, origin));
+    let door = cell_of(sim.map(), home.at);
+    let flooded = sim.land().flood_depths.get(door).is_some_and(|&d| d > 0.0);
+    if key == home.id || flooded || from.reach.seconds_to(door).is_some() {
+        return key;
+    }
+    grounds
+        .entry(home.id)
+        .or_insert_with(|| ground(sim, home.at));
+    home.id
+}
+
 /// The one new site `home` is shown on `day`, found by the engine's own search.
 fn site(sim: &Sim, home: &Home, from: &Ground, day: i64) -> Option<Site> {
     let rules = sim.rules();
@@ -598,8 +690,8 @@ fn gates(sim: &Sim, opening: &Standing, day: i64) -> Gates {
     let mut grounds: BTreeMap<PermanentId, Ground> = BTreeMap::new();
     let mut of = BTreeMap::new();
     for home in &opening.homes {
-        let (key, origin) = hearth(sim, home);
-        let from = grounds.entry(key).or_insert_with(|| ground(sim, origin));
+        let key = ground_of(sim, home, &mut grounds);
+        let from = &grounds[&key];
         let fields = opening.of(home.id);
         let (mut beyond_walk, mut near_ha) = (Vec::new(), 0.0);
         for f in &fields {
@@ -671,7 +763,8 @@ fn preparing_h(before: Option<&Field>, f: &Field, crop: &CropParams, clearing: b
     } else {
         0.0
     };
-    if !fallow {
+    // Broken ground grown over since takes up no hours.
+    if !fallow || (broken && !f.broken) {
         return now;
     }
     if f.stage == FieldStage::Fallow && f.broken == broken {
@@ -764,7 +857,11 @@ fn count_day(
         };
         let was = before.get(&f.id).copied();
         let k = kind(f64::from(f.clear_h_per_ha), woodland);
-        t.counted_h += preparing_h(was, f, crop, true);
+        let hours = preparing_h(was, f, crop, true);
+        t.counted_h += hours;
+        if !was.is_some_and(|b| b.broken) {
+            t.breaking_h += hours;
+        }
         t.counted_bare_h += preparing_h(was, f, crop, false);
         let stage = was.map_or(FieldStage::Fallow, |b| b.stage);
         if was.is_none() {
@@ -784,9 +881,10 @@ fn count_day(
         if ready && stage != FieldStage::Prepared {
             t.prepared[k] += f.area_ha();
         }
-        if f.stage == FieldStage::Sown && stage != FieldStage::Sown {
-            t.sown[k] += f.crop_ha();
-        }
+        // Ground is sown as its seed goes in, whichever day the field is finished or its window
+        // closes on it.
+        let sown = |f: &Field| farm::sown_ha(std::iter::once(f), crop, usize::from(f.crop));
+        t.sown[k] += (sown(f) - was.map_or(0.0, sown)).max(0.0);
     }
     // The households.
     for home in &opening.homes {
@@ -875,7 +973,7 @@ fn print_ground(rules: &Rules, s: &Standing) {
             of[3][k] += f.crop_ha();
         }
     }
-    let names = ["marked only", "part-broken", "broken", "under crop"];
+    let names = ["marked only", "part-broken", "broken", "(its crop)"];
     for (name, ha) in names.iter().zip(&of) {
         println!("   held, {name:11} {}", by_kind(ha, people.max(1.0)));
     }
@@ -958,18 +1056,28 @@ fn read(sim: &mut Sim, by_household: bool) -> (Tally, Checks) {
     let mut checks = Checks::default();
     let mut raw = standing(sim);
     print_founding(sim, &raw);
+    println!(
+        "a household-day is in the first state of its list that holds, but that one on which it marked \
+         a field out is begun: the site and the weather are asked only where neither seed nor labour \
+         refuses, so 'wet, snow or frozen' is not every day the ground was shut, and 'nothing begun' \
+         holds the days light, age, illness or want of the craft kept them from it as well as those \
+         they chose other work; this is one world, and a field is 0.25 ha, so a difference under one \
+         field a household may be chance"
+    );
     let mut held = held_words(&rules, &raw);
     let (mut all, mut month) = (Tally::default(), Tally::default());
     let mut seasons: [Tally; 4] = Default::default();
     let mut under: Option<(i64, u8)> = None;
+    // Those living as each year's ground may first be prepared.
+    let mut spring_people = 0.0f64;
     // The most ground under crop in each of `arc`'s years, which begin at the first midnight.
     let mut arc_start: Option<i64> = None;
     let mut arc_sown = [0.0f64; 2];
-    while sim.now().day_index() <= last {
+    while !over(sim, by_household, last) {
         let time = sim.people().time_use.clone();
         let field_h = sim.people().margins.field_h;
-        let (day, lived, closing, opening, asked) = if by_household {
-            let lived = sim.advance_to_midnight();
+        let (day, lived, closing, opening, asked) = if by_household && !founding_day(sim) {
+            let lived = step(sim, true);
             let day = sim.now().day_index();
             let closing = standing(sim);
             let opening = raw.at_midnight(&rules, &closing, day);
@@ -978,11 +1086,11 @@ fn read(sim: &mut Sim, by_household: bool) -> (Tally, Checks) {
         } else {
             let day = sim.now().day_index();
             let asked = gates(sim, &raw, day);
-            let lived = sim.advance_to_midnight();
+            let lived = step(sim, by_household);
             (day, lived, standing(sim), raw.clone(), asked)
         };
         if let Err(e) = lived {
-            println!("the world stopped on day {day}: {e:?}");
+            println!("the world stopped on day {day}: {e}");
             break;
         }
         // A month's end, before the first day of the next is counted.
@@ -996,6 +1104,9 @@ fn read(sim: &mut Sim, by_household: bool) -> (Tally, Checks) {
             }
             under = Some(month_of(day));
         }
+        if day.rem_euclid(DAYS_PER_YEAR) == i64::from(crop.prepare_from_day) {
+            spring_people = opening.homes.iter().map(|h| h.members as f64).sum();
+        }
         let t = count_day(
             sim,
             day,
@@ -1006,7 +1117,7 @@ fn read(sim: &mut Sim, by_household: bool) -> (Tally, Checks) {
             (&time, &field_h),
             &mut checks,
         );
-        let season = if day > last || (day >= DAYS_PER_YEAR && crop.can_prepare(day)) {
+        let season = if day >= DAYS_PER_YEAR && crop.can_prepare(day) {
             3
         } else if crop.can_prepare(day) {
             0
@@ -1022,6 +1133,7 @@ fn read(sim: &mut Sim, by_household: bool) -> (Tally, Checks) {
         let now = sim.now().day_index();
         let sown = sown_ha(&rules, &closing.fields);
         match arc_start {
+            _ if sim.now().minute_of_day() != 0 => {}
             None => arc_start = Some(now),
             Some(start) => {
                 let year = ((now - start - 1) / DAYS_PER_YEAR) as usize;
@@ -1034,13 +1146,12 @@ fn read(sim: &mut Sim, by_household: bool) -> (Tally, Checks) {
             let people: f64 = closing.homes.iter().map(|h| h.members as f64).sum();
             println!(
                 "\n** the sowing window closes, year {}: {sown:.2} ha under crop, {:.3} a head of \
-                 {people:.0}; since the founding {:.0} h of preparing for {:.2} ha broken, {:.0} h a \
-                 hectare",
+                 {people:.0}, {:.3} of the {spring_people:.0} living as it opened; since the \
+                 founding {}",
                 day.div_euclid(DAYS_PER_YEAR) + 1,
                 sown / people.max(1.0),
-                all.prepare_h,
-                all.broken.iter().sum::<f64>(),
-                all.prepare_h / all.broken.iter().sum::<f64>().max(1e-9)
+                sown / spring_people.max(1.0),
+                all.breaking_words()
             );
             print_ground(&rules, &closing);
         }
@@ -1054,13 +1165,7 @@ fn read(sim: &mut Sim, by_household: bool) -> (Tally, Checks) {
     for (name, t) in SEASONS.iter().zip(&seasons) {
         println!("\n== {name}");
         t.print();
-        let broken: f64 = t.broken.iter().sum();
-        if broken > 0.0 {
-            println!(
-                "   {:.0} h of preparing for each hectare broken in it",
-                t.prepare_h / broken
-            );
-        }
+        println!("   {}", t.breaking_words());
     }
     println!(
         "\nARC the most ground under crop: arc's year 1 {:.1} ha, year 2 {:.1} ha",
@@ -1079,6 +1184,10 @@ fn print_checks(all: &Tally, checks: &Checks) {
         verdict(whole.abs() <= 5.0),
         all.counted_h,
         all.prepare_h
+    );
+    println!(
+        "   (the engine counts a session whole where a field needed less of it: a reading too low is \
+         hours given to ground already done)"
     );
     println!(
         "   with clearing left out it is {bare:+.1} %: the check {}",
@@ -1136,8 +1245,8 @@ fn print_sites(sim: &mut Sim) {
     let mut grounds: BTreeMap<PermanentId, Ground> = BTreeMap::new();
     let mut mine = Vec::new();
     for home in &homes {
-        let (key, origin) = hearth(sim, home);
-        let from = grounds.entry(key).or_insert_with(|| ground(sim, origin));
+        let key = ground_of(sim, home, &mut grounds);
+        let from = &grounds[&key];
         mine.push(site(sim, home, from, day).map(|s| (s.rect, s.walk_min)));
     }
     let engine = sim.with_ctx_for_tests(|people, ctx| {
@@ -1194,6 +1303,11 @@ fn main() {
         print_checks(&all, &checks);
         let read_of = digests(&mut sim);
         print_sites(&mut sim);
+        // Lived a day longer, to see the check below fail.
+        let longer = sim
+            .advance_to_midnight()
+            .map_err(|e| format!("{e:?}"))
+            .and_then(|_| digests(&mut sim));
         // Last, as the unread world may still be living.
         match (read_of, twin.join()) {
             (Ok(a), Ok(Ok(b))) => {
@@ -1206,6 +1320,14 @@ fn main() {
                     a.len(),
                     b.len(),
                     one.symmetric_difference(&other).count()
+                );
+                println!(
+                    "   against a world lived a day longer: the check {}",
+                    if longer.is_ok_and(|c| c != b) {
+                        "is seen to fail"
+                    } else {
+                        "could NOT be seen to fail here"
+                    }
                 );
             }
             (Err(e), _) | (_, Ok(Err(e))) => {

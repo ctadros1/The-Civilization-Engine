@@ -60,8 +60,8 @@ export function removedWords(d: Pick<DepositInfo, "removedKg">): string {
 }
 
 /** The readout's words for a deposit: "clay, 16 m across, showing at the surface; 975 t left,
- * 60 % of it fit for use; found by Ash of Alderford in year 1", and since wire 1.117 "; 4,200 kg removed by the observer"
- * after what is left when the observer took it out of the ground. */
+ * 60 % of it fit for use; found by Ash of Alderford in year 1", and since wire 1.117 "; 4,200 kg
+ * removed by the observer" after what is left when the observer took it out of the ground. */
 export function depositWords(d: DepositInfo, goods: GoodInfo[]): string {
   const what = (goods[d.good]?.name ?? "a deposit").toLowerCase();
   const across = `${Math.round(d.radiusM * 2)} m across`;

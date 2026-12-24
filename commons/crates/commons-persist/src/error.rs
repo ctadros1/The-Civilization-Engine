@@ -57,20 +57,21 @@ pub enum PersistError {
         /// Which digest failed: `"stored"` or `"raw"`.
         stage: &'static str,
     },
-    /// A chunk declares a size beyond the configured limits.
+    /// A chunk's size is beyond the configured limits. The writer refuses it before writing it,
+    /// the reader before trusting it.
     ChunkTooLarge {
         /// Section of the chunk.
         tag: SectionTag,
         /// Chunk index within the section.
         index: u32,
-        /// Declared length.
+        /// The chunk's length.
         len: u64,
         /// Largest length allowed.
         max: u64,
     },
-    /// The manifest lists more chunks than the configured limit.
+    /// There are more chunks than the configured limit.
     TooManyChunks {
-        /// Declared count.
+        /// How many there are, or, from a writer given them one at a time, would be.
         count: u64,
         /// Largest count allowed.
         max: u32,
@@ -127,6 +128,12 @@ pub enum PersistError {
         /// The existing file.
         path: PathBuf,
     },
+    /// A snapshot was written, but the file read back does not pass its own checks. It was removed
+    /// without ever having its final name.
+    FailedCheck {
+        /// What the check found.
+        cause: Box<PersistError>,
+    },
     /// The snapshot belongs to a different engine.
     WrongEngine {
         /// Engine tag in the file.
@@ -176,10 +183,13 @@ impl fmt::Display for PersistError {
                 max,
             } => write!(
                 f,
-                "section `{tag}` chunk {index} declares {len} bytes, limit is {max}"
+                "section `{tag}` chunk {index} is {len} bytes, more than the {max} allowed"
             ),
             PersistError::TooManyChunks { count, max } => {
-                write!(f, "manifest lists {count} chunks, limit is {max}")
+                write!(
+                    f,
+                    "snapshot has {count} chunks, more than the {max} allowed"
+                )
             }
             PersistError::Decompress {
                 tag,
@@ -208,6 +218,11 @@ impl fmt::Display for PersistError {
                 "{} already exists; snapshots are never overwritten",
                 path.display()
             ),
+            PersistError::FailedCheck { cause } => write!(
+                f,
+                "the snapshot just written failed its check and was not kept; those already there \
+                 are untouched ({cause})"
+            ),
             PersistError::WrongEngine { found, expected } => write!(
                 f,
                 "snapshot belongs to engine {:?}, expected {:?}",
@@ -225,6 +240,7 @@ impl std::error::Error for PersistError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             PersistError::Io(e) => Some(e),
+            PersistError::FailedCheck { cause } => Some(cause.as_ref()),
             _ => None,
         }
     }

@@ -741,7 +741,7 @@ fn the_observer_takes_a_dug_clay_body_out_of_the_ground_and_its_pit_yields_no_mo
 
 /// `sim` as an older build of schema `version` saved it, without the bodies `lacks` names and with
 /// no count of the deposit rules laid, loaded by this build.
-fn as_saved_before(sim: &mut Sim, version: u32, lacks: &dyn Fn(usize) -> bool) -> Sim {
+pub(crate) fn as_saved_before(sim: &mut Sim, version: u32, lacks: &dyn Fn(usize) -> bool) -> Sim {
     let land = sim.land_mut_for_tests();
     land.deposits.retain(|d| !lacks(usize::from(d.body.good)));
     land.deposit_rules = 0;

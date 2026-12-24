@@ -93,6 +93,26 @@ impl GroundLooked {
 /// right kind within reach where there is any, few enough to draw on every decision.
 const PROSPECT_DRAWS: usize = 32;
 
+/// The least a session at a remembered patch must be believed to bring, as a share of a load, for
+/// the patch to count as somewhere the good is still gathered. NUDGE (2026-12-24): a tenth, 2 kg;
+/// a fresh patch of the poorest ground that holds bog ore or loose copper ore brings more.
+const WORTH_GOING_BACK: f64 = 0.1;
+
+/// Whether a remembered patch `k` of resource `res` still gives enough to go back to, so that
+/// nobody need look for a body of its good instead (B18): always where the resource grows back,
+/// and for a stock that only falls (bog ore, loose copper ore) while a session of `hours` there,
+/// as it was last left ([`KnownPatch::saw_left`]), would bring [`WORTH_GOING_BACK`] of a load of
+/// `carry_kg`. Such a memory never fades, so a patch worked out would otherwise stop its
+/// settlement from ever looking for a body.
+pub(super) fn worth_going_back(
+    res: &civ_land::ResourceParams,
+    k: &KnownPatch,
+    hours: f64,
+    carry_kg: f64,
+) -> bool {
+    res.renews() || f64::from(k.rate) * res.unit_kg * hours >= WORTH_GOING_BACK * carry_kg
+}
+
 /// Its key in the world's draws.
 const PURPOSE_PROSPECT: u64 = 0x7072_6f73_7065_6374; // "prospect"
 
@@ -446,7 +466,8 @@ impl Population {
 
 #[cfg(test)]
 mod tests {
-    use super::{GroundLooked, to_segment};
+    use super::{GroundLooked, to_segment, worth_going_back};
+    use crate::person::KnownPatch;
     use civ_core::PermanentId;
 
     #[test]
@@ -464,6 +485,49 @@ mod tests {
         assert_eq!((g.blocks(s), g.blocks(t)), (2, 1));
         let all: Vec<_> = g.entries().collect();
         assert_eq!(all, vec![(s, 7, 11), (s, 40, 10), (t, 40, 5)]);
+    }
+
+    /// A patch of a stock that only falls counts as somewhere to go back to while a session there
+    /// would bring a tenth of a load, however long ago it was seen; one that grows back always.
+    #[test]
+    fn a_patch_worked_out_is_no_longer_worth_going_back_to() {
+        let mut res = civ_land::ResourceParams {
+            id: "ore".to_owned(),
+            name: "Ore".to_owned(),
+            good: 0,
+            unit_kg: 1.0,
+            discrete: false,
+            in_water: false,
+            range_patches: 1,
+            growth: civ_land::Growth::Deposit {
+                stock_per_ha: vec![30.0],
+            },
+            max_rate_per_hour: 6.0,
+            half_rate_stock_per_ha: 10.0,
+            reaped: false,
+        };
+        let left = |units: f64| {
+            let mut k = KnownPatch {
+                resource: 0,
+                patch: 4,
+                rate: 0.0,
+                hours: 0.0,
+                seen_day: 0,
+            };
+            k.saw_left(9.0, units, 3.0, 10);
+            k
+        };
+        assert!(worth_going_back(&res, &left(8.0), 3.0, 20.0));
+        assert!(worth_going_back(&res, &left(2.1), 3.0, 20.0));
+        assert!(!worth_going_back(&res, &left(1.9), 3.0, 20.0));
+        assert!(!worth_going_back(&res, &left(0.0), 3.0, 20.0));
+        res.growth = civ_land::Growth::Plant {
+            production_per_ha_yr: vec![1.0],
+            loss_per_day: 0.0,
+            season: [1.0; 12],
+            follows_water: false,
+        };
+        assert!(worth_going_back(&res, &left(0.0), 3.0, 20.0));
     }
 
     #[test]

@@ -13855,12 +13855,14 @@ save format, wire or content change; a save's bytes are what they were.
   still read back whole; ten saves running over a small limit leave the folder as it was; the sizes are refused even
   where no temp file could be made; the writer refuses a chunk over its limits and writes none of it.
 - **What the check costs:** 0.74 to 0.94 s (0.66 to 0.72 s of CPU) on a made-up file of 130 MB
-  holding 395 MB, three readings on a loaded machine, of 2.2 to 2.5 s for the whole publication. The
-  kernel's own check after the rename still runs, so for now a save pays this twice.
+  holding 395 MB, three readings on a loaded machine, of 2.2 to 2.5 s for the whole publication. A
+  reviewer's three readings at the same size: 0.80 to 1.21 s (0.65 to 0.91 s of CPU). The kernel's own
+  check after the rename still runs, so for now a save pays this twice.
 - **Not done:** saves are **not** in many chunks; each section but the rasters is still one, and a
   world past the limit still cannot be saved, it only fails cleanly. `persist::save` in `civ-sim`
-  still checks again after the rename (left for the integrator: no kernel file was touched). Bad
-  files that earlier builds left under a save's name are still counted by a prune. The check shows
+  still checks again after the rename, and a failure there would still leave a file with a save's
+  name (left for the integrator, who takes that check out and builds the kernel: no kernel file was
+  touched). Bad files that earlier builds left under a save's name are still counted by a prune. The check shows
   that the bytes are what was meant, not that the kernel can load them, nor that the disk has taken
   them if the system answers from memory.
 - **Checks:** in `commons`: fmt, clippy `-D warnings` (workspace, all targets), and `commons-persist`'s

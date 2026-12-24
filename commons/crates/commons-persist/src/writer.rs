@@ -405,7 +405,7 @@ mod tests {
         write_temp(saves.path(), &info(), &sections(), 1, &Limits::default()).expect("written")
     }
 
-    /// A disk that loses or changes what it was given, between the writing and the naming.
+    /// A file changed, as the system reads it, between the writing and the naming.
     #[test]
     fn a_file_damaged_before_it_is_named_never_takes_a_saves_name_or_place() {
         let dir = tempfile::tempdir().expect("tempdir");

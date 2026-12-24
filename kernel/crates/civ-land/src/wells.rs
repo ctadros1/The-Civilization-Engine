@@ -134,8 +134,12 @@ impl Well {
         (self.level_now(now, head, rate) - self.floor_m()).max(0.0) * area_m2 * 1000.0
     }
 
-    /// Brings its water up to `now`.
+    /// Brings its water up to `now`. A time before its own changes nothing: set back, its column
+    /// would refill twice for the hours between.
     pub fn settle(&mut self, now: SimTime, head: f64, rate: f64) {
+        if now < self.level_at {
+            return;
+        }
         self.level_m = self.level_now(now, head, rate);
         self.level_at = now;
     }
@@ -330,6 +334,27 @@ mod tests {
         let mut dry = well(4.0, 96.0);
         assert!(!dry.draw(SimTime::ZERO, 90.0, rate, area, 15.0));
         assert_eq!(dry.drawn_l, 0.0);
+    }
+
+    #[test]
+    fn a_draw_dated_before_the_last_does_not_refill_the_column_twice() {
+        let area = std::f64::consts::PI * 0.6 * 0.6;
+        let rate = refill_rate(0.1, 0.6, 50.0);
+        let noon = SimTime::from_minutes(720);
+        let evening = SimTime::from_minutes(1080);
+        let mut in_order = well(4.0, 96.5);
+        assert!(in_order.draw(noon, 98.0, rate, area, 15.0));
+        assert!(in_order.draw(noon, 98.0, rate, area, 15.0));
+        let mut late = well(4.0, 96.5);
+        assert!(late.draw(noon, 98.0, rate, area, 15.0));
+        assert!(late.draw(SimTime::ZERO, 98.0, rate, area, 15.0));
+        assert_eq!(late.level_at, noon);
+        assert!((late.drawn_l - 30.0).abs() < 1e-12);
+        let (a, b) = (
+            late.level_now(evening, 98.0, rate),
+            in_order.level_now(evening, 98.0, rate),
+        );
+        assert!((a - b).abs() < 1e-9, "{a} {b}");
     }
 
     #[test]

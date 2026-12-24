@@ -13116,21 +13116,28 @@ lived-world change.
   reads the saved histories; nothing in `civ-agents` can read it, and no era is named. Places are
   kept for the pace of finding (B06) and a scenario's label (B10).
 - **Rows of facts** (`frames/facts.rs`; `Fact {key, label, value, unit, why}`) for a person, a
-  household, a workshop and a settlement: hours put into trying, and the expected hours of each
-  technique a household could find now (the hours to an even chance over ln 2). The web shows any
-  row it is given.
+  household, a workshop and a settlement: hours put into trying, each hour counted once however
+  many techniques it could find, and the expected hours of each technique a household could find
+  now (the hours to an even chance over ln 2). The web shows any row it is given.
 - **Description** (`civ-sim/src/look.rs`, beside `labels.rs`): a settlement by its walls, storeys,
-  machines, lines and engines. A machine is any good the content marks as fixed, so new content is
-  described without a change here.
+  machines, lines (gas, current, telegraph, road lines and track) and engines, the buildings its
+  people raised together among them. A machine is any good the content marks as fixed, so new
+  content is described without a change here; it stands once built, though its work has worn it by
+  up to a tenth, and a line once laid whole. A workshop's machine is told in use only where its
+  books show it: worn by work this month or last, with what its recipe takes used and what it
+  makes made. Where the kernel cannot say, no count is given.
 - **Web:** a Progress panel ordered by time or by the kind of work; the chronicle's "Finds, lessons
   and losses"; roofs coloured by the walls under them and darker the taller; a diamond on a
   building with a works machine; a road engine drawn as an engine.
-- **Tests:** scenes `progress::` (four), the wire's decoders in `civ-host`, `web/tests/progress.test.ts`
+- **Tests:** scenes `progress::` (five); what stands and is in use is asserted, both in use and
+  idle, in the scenes of the works (an idle blast furnace beside a working hammer), telegraph, gas,
+  current, road line, track and storehouse; the wire's decoders in `civ-host`, `web/tests/progress.test.ts`
   and `web/e2e/progress.spec.ts` (a small world, and the schema 219 save).
 - **Not done:** no chimney is described, since the building grammar has none; there is no household
   page, so its rows are in the inspector and on its building's page; hours of trying are counted
   from when the world was opened, as saving them would need a schema change; whether a household
-  uses its own ovens, kilns and forges is not counted, and the page says so.
+  uses its own ovens, kilns and forges is not counted, nor how many of several machines of a kind a
+  workshop works with, and the page says so. Bridges, wells, sewers and street lamps are not told.
 - **The live-scale rules** ([live-scale-slices.md](docs/briefs/live-scale-slices.md)) were adopted
   while this was built and are followed: every settlement is described in one pass over the world;
   the machines in the building list are read anew once a simulated day, and nothing new is hashed

@@ -184,10 +184,18 @@ async function syncFields(): Promise<void> {
 let buildingsKey = "";
 let buildingsBusy = false;
 let buildingsAskedAt = 0;
+/** The world they were last asked for in, and what that ask took until they were drawn, or until
+ * it failed, milliseconds. */
+let buildingsAskedFor = "";
+let buildingsTook = 0;
+let buildingsFrame = 0;
 /** An ask held back by the rate limit, so the last change is always fetched. */
 let buildingsTimer = 0;
-/** Least real time between fetches of the buildings while work moves on, milliseconds. */
+/** Least real time between fetches of the buildings while work moves on, milliseconds; and as a
+ * multiple of what the last one took, so that a large world's buildings, all sent again each
+ * time, take the host and the page at most a quarter of their time. */
 const BUILDINGS_REFRESH_MS = 500;
+const BUILDINGS_REFRESH_TIMES = 4;
 
 /** The buildings as the host last listed them, and the world they belong to. */
 let shownBuildings: M.BuildingInfo[] = [];
@@ -233,7 +241,16 @@ function closeSettlement(): void {
   if (store.state.settlementPage !== null) store.update({ settlementPage: null });
 }
 
-/** Fetches the buildings when one was begun or its work moved on (at most twice a second). */
+/** Calls `syncBuildings` again in `ms`, unless a call is already waiting. */
+function buildingsLater(ms: number): void {
+  buildingsTimer ||= window.setTimeout(() => {
+    buildingsTimer = 0;
+    void syncBuildings();
+  }, ms);
+}
+
+/** Fetches the buildings when one was begun or its work moved on: at most twice a second, less
+ * often when they take long, and never while an answer is on its way. */
 async function syncBuildings(): Promise<void> {
   const s = store.state.snapshot;
   const world = s?.world;
@@ -251,20 +268,19 @@ async function syncBuildings(): Promise<void> {
     map.setBuildings([]);
     return;
   }
-  // A new world's buildings come at once; work moving on is shown at most twice a second.
+  // A new world's buildings come at once; work moving on waits its turn.
   const now = performance.now();
   const waited = now - buildingsAskedAt;
-  if (buildingsKey.startsWith(`${worldKey}:`) && waited < BUILDINGS_REFRESH_MS) {
-    if (!buildingsTimer) {
-      buildingsTimer = window.setTimeout(() => {
-        buildingsTimer = 0;
-        void syncBuildings();
-      }, BUILDINGS_REFRESH_MS - waited);
-    }
+  const least = Math.max(BUILDINGS_REFRESH_MS, BUILDINGS_REFRESH_TIMES * buildingsTook);
+  if (buildingsAskedFor === worldKey && waited < least) {
+    buildingsLater(least - waited);
     return;
   }
+  clearTimeout(buildingsTimer);
+  buildingsTimer = 0;
   buildingsBusy = true;
   buildingsAskedAt = now;
+  buildingsAskedFor = worldKey;
   let ok = false;
   try {
     const { buildings } = await client.buildings();
@@ -281,7 +297,15 @@ async function syncBuildings(): Promise<void> {
   } finally {
     buildingsBusy = false;
   }
-  if (ok) void syncBuildings();
+  const took = performance.now() - now;
+  buildingsTook = took;
+  // The map draws them in its next frame, which counts too. A hidden page has none until it shows.
+  cancelAnimationFrame(buildingsFrame);
+  buildingsFrame = requestAnimationFrame((start) => {
+    setTimeout(() => (buildingsTook = took + performance.now() - start));
+  });
+  // A failed ask is made again in its turn; without a connection, the next one's snapshot asks.
+  if (ok || store.state.connection.state === "open") void syncBuildings();
 }
 
 /** `world:revision` of the deposits on the map. */

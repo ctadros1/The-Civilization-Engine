@@ -803,8 +803,8 @@ fn a_household_resolved_day_holds_a_wheel_to_its_day() {
 
 #[test]
 fn a_mill_s_wheel_is_held_to_its_day_however_the_days_are_lived() {
-    // Days by the clock, by household and Accelerated, with a wheel the neighbours grind at: it
-    // works, and on none of them turns longer than its day, by what it wore.
+    // Days by the clock, by household and Accelerated, with a wheel whose neighbours grind at it by
+    // their own choice, half a day a load: it turns, and never longer than its day, by what it wore.
     let kw = 0.1;
     for way in ["by the clock", "by household", "Accelerated"] {
         let mut sim = world();
@@ -836,7 +836,6 @@ fn a_mill_s_wheel_is_held_to_its_day_however_the_days_are_lived() {
             assert!(hours <= DRIVE_HOURS + 1e-6, "{way}: {hours} h");
             most = most.max(hours);
         }
-        println!("{way}: {most} h");
         assert!(most > 0.0, "{way}: the wheel turned");
     }
 }

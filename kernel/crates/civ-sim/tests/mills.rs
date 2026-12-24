@@ -586,7 +586,10 @@ fn a_household_beside_an_engine_that_grinds_for_a_toll_sets_no_mill_at_its_revie
     let set_by_review = |gas: f64| {
         let mut sim = village();
         teach(&mut sim);
-        sim.advance_minutes(days * DAY - 1).expect("advances");
+        // To the last minute before it: the world does not begin at a midnight.
+        let into = sim.now().minute_of_day();
+        sim.advance_minutes(days * DAY - into - 1)
+            .expect("advances");
         let home = sim.people().household(h).expect("it is there").settlement;
         let neighbour = grown(&sim)
             .into_iter()

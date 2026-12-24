@@ -13250,9 +13250,11 @@ and M6a gives rivers a daily flow.
     aside first from what the recipe takes; at a works it is on the books. **The one cost rule**
     (`value::way_h`) counts what a kilowatt-hour costs: fuel, the drive's wear, the meter. **Public
     mills:** a household that knows the way and has an engine or motor grinds for its neighbours for
-    the usual toll on days when the toll is worth more to it than the fuel. **Wanting one:** a
-    household that knows how to make such a drive wants it where the hours it would save on its food
-    and its workshop's sales, over the drive's life and at most 20 years, are more than it costs. A
+    the usual toll on days when the toll is worth more to it than the fuel; at a wheel, neighbours
+    grind by its water alone. **Wanting one:** a household that knows how to make such a drive, and
+    could feed it, wants it where the hours it would save on its food and its workshop's sales, over
+    the drive's life and at most 20 years, are more than it costs. **Lifts:** each is given its day's
+    work at midnight, all of it or none, and runs that day only if it was. A
     way that nothing would turn is left out as "nothing to drive the machine" (reason 171). A household's
     and a workshop's pages say what their drives gave today and what fuel they burned.
     **Found on the way:** nothing ever hands a mill's installation to a works, so no works in a lived
@@ -19960,10 +19962,13 @@ One line each. Don't re-litigate without a reason written next to the entry.
   5. **An engine that burns any fuel stays at its pit; one that turns machines names its fuel.** *Reason:* that is how the content already tells a pumping engine from a rotary one ("a rotary drive is a further technique"), so B25's steam engine needs no new mark.
   6. **NUDGE: a drive wanted for making is reckoned to work at most 8 hours a day and to be worth having for at most 20 years.** *Reason:* a mill's and a pit engine's own figures.
   7. **What a household needs is read from its people and its market, never from its flows.** *Reason:* flows are counters that a save does not keep, so a loaded world would choose otherwise. (`mills_day` still reads them: noted below.)
-  8. **A lift takes its day's work at midnight.** *Reason:* no trip by lift is lived yet, only weighed for lodgings, so there is no moment of use to charge.
+  8. **A lift takes its day's work at midnight, all of it or none, and the day's record names each building whose lift was given it.** A hookup that lit its lamps is not enough. *Reason:* no trip by lift is lived yet, only weighed for lodgings, so there is no moment of use to charge; and a lift that runs on what no drive gave is what the slice is there to end. In a save of 235 or earlier, lifts stand still until the first midnight after loading.
   9. **NUDGE: an engine, a motor or a drive of the sky's turns while it is worn by no more than a tenth; dynamos must be whole, as before.** *Reason:* a kiln stands idle until mended after every session, and by that rule an engine would have stopped after its first. A design prior; one pass.
   10. **What a household's stores have lost by now is reckoned before an engine burns from them.** *Reason:* gas with no holder is soon gone, and an engine would have worked on gas that had leaked. An evening's station still reads its stores as last settled, as it did.
-  11. **A neighbour's engine is a mill only on days its owner gains by the toll.** *Reason:* water costs an owner nothing, but fuel does, and nobody burns it for others at a loss.
+  11. **A neighbour's engine is a mill only on days its owner gains by the toll, and at a wheel neighbours grind by its water alone, whatever engine stands by it.** *Reason:* water costs an owner nothing, but fuel does, and nobody burns it for others at a loss.
+  12. **An engine is wanted, or kept up, only where it could be fed:** its fuel is held, lies at the polity's tip, is offered by a neighbour, or is one the household has a way to get; a motor, where there is a line or a dynamo of its own. *Reason:* a fuel no one can put a price on was counted at firewood's, so a household would have spent hundreds of hours on an engine for a gas nobody makes. The older rule beside it already asked for fuel held or refuse at hand.
+  13. **A drive that changes hands takes with it its share of what it has given that day.** *Reason:* otherwise one engine could give two days' work in one. It is done where every payment and gift passes (`Population::transfer`), and where one household joins another.
+  14. **Engines' mills are opened before the yearly reviews of the same midnight.** *Reason:* a household weighs a mill of its own against its neighbours', and could never have seen an engine's.
   - **Departs from the spec:** `drive` is not made LIVE among the effects: that list is B02's (`claude/invention-files`) and not in this base. The wheel's place takes no `shaft` good, as a dynamo's shaft is what the other drives give it. Panels that give current from the sky straight need a mark of their own (B15).
   - **Read in passing, not changed:** `mills_day` counts what a household ground from `flows`, which are not saved, so a mill's review after loading may choose otherwise than in the world never saved. An installation turns a dynamo or a lift with no wheel held at it.
   - **Results:** the scenes and checks are in the §7 entry. Both bench digests equal the base's but for `meta`, `content` and the section added. Not measured: any effect on a lived world that has engines, and the paired dashboard.

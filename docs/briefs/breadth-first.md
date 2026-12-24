@@ -312,6 +312,9 @@ in a yard, a station in orbit that is a good and not a place, an aircraft that i
 To deepen later, roughly in order:
 
 - The household week, if B01 shows that deciding is what costs most.
+- Walking only the goods, recipes and activities a household holds, knows or wants. Each decision walks them all: an
+  invention nobody knows costs about half a percent of the people's own work (counted by B02, 2026-12-24), so seventy
+  cost about a third. Better done before the pack is large.
 - Banks that lend to works; markets in shares.
 - Herds, pasture and rotations on the map; more crops.
 - Allied help, open trade by treaty; sieges with later arms.

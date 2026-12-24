@@ -13080,6 +13080,54 @@ and M6a gives rivers a daily flow.
     `meta` and `content`, which carry the content's fingerprint. **Left to the homelab chain:**
     every other scene module, the wires, gas, transit, carts, mills, coal and sewers ones among
     them.
+  - *Breadth slice B02: one file for one invention, and a check that people can reach it (2026-12-24;
+    the owner's breadth-first direction of 2026-12-23; content API 248; no save or wire change)* (§9,
+    "One file for one invention"; `docs/briefs/breadth-first-slices.md` B02). **A second pack**,
+    `content/later`, for what lies past the core's vocabulary; the core names none of its ids (E2007).
+    **An `invention` file** holds a technique, its goods, its recipes and any digging or gathering, and
+    compiles to exactly what a file each would give (a test compares catalogue, reach and
+    fingerprint); an error names the file, the table and its line. **Wants** (`want`) and **effects**
+    (`[[effect]]`: serve, work, season, soil, health, know, tell, drive, hands) compile to one side
+    table, `Catalog::effects`; no verb is read yet (`effects::LIVE` is empty), so a good that uses one
+    is refused (E3012). **Six skills** nobody arrives with. **The reach check** (`civ-content/src/reach.rs`,
+    from the walk of `claude/inventable-electric`): E3008 over both packs, with no list of exceptions; and,
+    for any pack but the core, E3009 (a good to try with that nobody would want before), E3010 (a good
+    without a use) and E3011 (without a cost). **The first invention, plaited sacks:** reeds plaited in one
+    recipe into a store of 30 kg; a scene has a household that knows how plait them and keep grain in them,
+    and its neighbour, which does not, never start.
+    **What the report says** (`cargo run --release -p civ-sim --example reach`; the least hours, every find
+    shared at once): the dynamo is nine finds and 1.54 million hours from the founders, 66 years of a
+    thousand people's trying (11 with B06's `find_scale` of 6); the passenger lift, the farthest, fifteen and
+    4.43 million. *Shut before they are known,* for want of a good nobody would want: the bloomery (iron ore,
+    charcoal), copper smelting (copper ore), forging (bloom, charcoal), coke smelting (coke), rolling (steel),
+    the skeleton frame (steel sections) and reinforced concrete (concrete, bar). *Tried only at work nobody
+    would do:* forging, lime burning, Portland cement, rolling. The brief's §2 item 13 also names coking and
+    gas making: the walk finds coal wanted for the hearth by then, so they are not on the list. *Goods without
+    a use:* slag, coal tar, gas liquor and mud brick (no home is charged in brick until B27). *Iron:* default
+    worlds of seeds 1 to 4 hold 4.0 to 9.8 t of ore in all, and a gas engine takes 6 t, a locomotive 30 t, a
+    road engine 40 t (B18). Copper ore is plentiful on the map, 3.7 to 6.1 thousand t, much of it unseen or
+    out of reach.
+    **Not done:** nobody will find plaiting soon in a default world (1 % of the hours of cutting reeds) until
+    B06 names grain's spoilage among its troubles; `look`, `field`, wants and effects are read by nothing;
+    the B05, B06 and B27 slices must each add what they make people want to `reach::wanted`.
+    **No life changes until somebody knows how to plait:** `bench_village --digest` against `b6eee586`, 65
+    sections (500 people, 90 days) and 113 (600 people in 10 groups, 40 days): equal but for `meta` and
+    `content` (the fingerprint) and the sections that write a list of content ids (people, households,
+    receipts, markets, workshops, knowledge, deposits, polities, order and factions, and places in the
+    second). A scene lives one world 30 days with the pack and without it and finds every household's
+    stores and every person's knowledge, skill and act the same, by content id.
+    **What an invention costs before anyone knows it:** with 60 copies of the sack added, 500 people's 30
+    days took 20 % more processor time (means of four runs each on a busy machine, 24.7 to 29.7 s; the base
+    26.0 s), and the people's own code 30 % more instructions (counted, 60 people, 5 days): about half a
+    percent for each. Each decision walks every good, recipe and activity there is. Seventy later inventions
+    would cost it about a third more, so walking only what a household holds, knows or wants is work to do
+    before the pack is large.
+    **Checks** (`simcheck`): fmt; clippy `-D warnings` (workspace, all targets); civ-content 14 and 95
+    (the walk's own test kept, on the moved function); civ-agents lib 373; the inventions (3, new),
+    deposits (6), discovery (9), knowledge (13, one ignored as before), start (5), old_saves (2) and
+    roundtrip scenes.
+    **Left to the homelab chain:** every other scene module, the civ-host and web tests, the browser tests
+    and smoke. No paired dashboard was run: no life was seen to change.
 - **M12, Optional LLM `Deliberator`, multi-viewer, close-up fidelity**
   (MetaHuman-grade notables).
   - *Design (2026-10-30, §9 "M12 design"):* brief `docs/briefs/m12-deliberator-viewers.md` (reads
@@ -19446,3 +19494,14 @@ One line each. Don't re-litigate without a reason written next to the entry.
   - **The coast's Gini gap of 2026-12-18 did not appear:** +16.9 % then, −1.7 % here (three household years: 0.140, 0.154, 0.154 against Detailed's 0.152). Why it went was not looked into. `days_to_harvest` and the borrowing rule stay as they are, as the owner chose, and this reading gives no reason to reopen them.
   - **Detailed unchanged:** `bench_village --people 500 --days 90 --digest` (65 sections) and `--seed 1 --people 60 --groups 10 --size 2048 --known --max --days 40 --digest` (113 sections) equal the base's in every section but `meta`. No save, schema, content or wire change.
   - **Not decided here:** ADR-0032 §5 keeps household resolution from being a host default until Gate C passes. It passes here; whether and where it becomes one is a separate change.
+- **One file for one invention, and a check that people can reach it (2026-12-24; the owner's breadth-first direction of 2026-12-23; `docs/briefs/breadth-first-slices.md` B02; §7 M11, the entry of the same day):** Decided by Claude under standing owner authority (2026-12-23). Built on `claude/invention-files` from `b6eee586`; content API 247 → 248, no save or wire change. **Decisions, each with its reason:**
+  1. **An invention is written out as ordinary definitions before anything is checked.** *Reason:* nothing after the loader can treat one differently, and an invention can be split into files later without a save noticing.
+  2. **Its ids are written whole** (`later:good/plaited_sack`), not worked out from its name. *Reason:* they are found by a search, and saves hold them.
+  3. **The core's own faults of reach are reported, not refused; unreachable techniques (E3008) are refused in every pack.** *Reason:* slag, coal tar and gas liquor are byproducts, and the needed goods nobody wants are B06's and B27's to open; an unreachable technique was already a failing test.
+  4. **What is wanted is read as the kernel decides it today, once for each technique, supposing everything else that can be found is known.** *Reason:* that is the kindest case, so what it still lists is truly shut. It leaves out what only a law or a works wants.
+  5. **The route is the cheapest found by improving choices, not proved the least.** *Reason:* finds are shared between branches, which makes the least one a hard search; the report says so.
+  6. **A household wants no store nobody in it can make** (`population.rs`, one pass over the recipes). *Reason:* read in the code, every household with food on its floor would otherwise gather reeds for sacks it cannot plait. For pots it changes only a household left without a potter.
+  7. **Plaiting does not name grain among the spoilage it answers.** *Reason:* every household with a full store would try an hour a week from the first day, a change to every world that wants its own paired runs; B06 makes it for all troubles at once.
+  8. **No want is shipped.** *Reason:* one that nothing serves does nothing.
+  9. **The test that there is one pack now asks for two, by name.** *Reason:* it recorded the choice this direction replaces (`docs/briefs/breadth-first.md` §8, decision 10).
+  10. **`NUDGE:` a sack holds 30 kg, takes 3 hours and 3 kg of reeds, and half are gone in a year**, against a pot's 35 kg, some 7 hours and three years; plaiting's median find is 2,000 hours, as drying's. One pass; the reports give no figures for plaited containers.

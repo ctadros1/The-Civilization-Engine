@@ -44,7 +44,7 @@ use civ_core::time::MINUTES_PER_YEAR;
 use civ_schema::SAVE_EXTENSION;
 use civ_sim::{NewWorld, SPEED_MAX, Sim, persist};
 use commons_persist::{SaveDir, SaveKind};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::economy::Grade;
 use crate::smoke::{self, LongRun};
@@ -99,7 +99,8 @@ pub struct DashboardOptions {
     /// together with the others (ADR-0018 §6): [`GROUPS`] from M5a; 1 is the dashboard of M3c to
     /// M4.
     pub groups: u32,
-    /// Live only the world of this seed, to see one again. `None` for the dashboard itself.
+    /// Live only the world of this seed, as the whole dashboard lives it, and grade nothing:
+    /// [`combine`] grades the worlds' reports together. `None` lives all [`WORLDS`].
     pub only: Option<u64>,
     /// Make the worlds with this identity rather than a fresh one each. An identity orders the
     /// events of an instant, so only the same seed, build and identity live the same world again:
@@ -110,6 +111,9 @@ pub struct DashboardOptions {
     pub keep_from: Option<u32>,
 }
 
+/// How the worlds advance, as a report says it.
+pub const MODE: &str = "the first month Detailed, then Accelerated at Max";
+
 /// Founding groups a dashboard world is made with (M5a slice AK).
 pub const GROUPS: u32 = 2;
 
@@ -117,7 +121,7 @@ pub const GROUPS: u32 = 2;
 pub type Seen = (Grade, String);
 
 /// One world's run.
-#[derive(Clone, Debug, Default, Serialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct WorldRun {
     /// Seed.
     pub seed: u64,
@@ -231,7 +235,7 @@ pub struct WorldRun {
 
 /// What a world's households did with their own boats across the water over its run (the ferry
 /// brief §7.12, stage 2): reported, never graded.
-#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct FerrySeen {
     /// Boats made and standing at the end.
     pub boats: u32,
@@ -290,7 +294,7 @@ impl FerrySeen {
 /// §6.2): options dropped for want of a walk across a river nobody wades, counted at the near
 /// bank and fading. Reported, never graded (the owner's decision 6 keeps new acceptance rules
 /// apart).
-#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct WantedSeen {
     /// Households and settlements holding any.
     pub households: u32,
@@ -395,7 +399,7 @@ impl WantedSeen {
 /// A world's giving-up counts over its run (the brief's §6 metrics, never targeted): households
 /// that reconsidered, those on their outlook alone, plans held by the day's bound, moves made,
 /// households that left the map, and vehicles set to be pulled or driven and those that came.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GivingUpSeen {
     pub reconsidered: u64,
     pub on_outlook: u64,
@@ -425,7 +429,7 @@ impl GivingUpSeen {
 /// A world's vital rates over its run, from its people's records (plan §8 32, second item):
 /// reported, never graded. Exposure runs from when each person came into the world (born, founded
 /// or arrived) or the run's start, to their death, their leaving the map or the run's end.
-#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct VitalsSeen {
     /// Years lived in the world over the run, everyone together.
     pub person_years: f64,
@@ -637,7 +641,7 @@ pub fn life_expectancy(exposure: &[f64; AGE_FROM.len()], deaths: &[u32; AGE_FROM
 /// A world's infections over a run, and each outbreak's cases against the source most of its
 /// water cases took it at, judged in the month it ended while the moves it reads are still kept
 /// (M6a slice BB, ADR-0021 §8).
-#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct EpidemicsSeen {
     /// Infections the observer brought; only the observer brings a disease until imports from
     /// off the map exist.
@@ -652,7 +656,7 @@ pub struct EpidemicsSeen {
 }
 
 /// One outbreak's cases against the source most of its water cases took it at.
-#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct OutbreakSeen {
     /// Its number in its world.
     pub id: u32,
@@ -773,7 +777,7 @@ impl EpidemicsSeen {
 
 /// Where a world's people drew their water over a run, its wells at the end, and the litres each
 /// person used a day at the end (M6a slice AY, ADR-0021 §1).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct WaterSeen {
     /// Loads drawn over the run, by the kind of place, and the litres they came to.
     pub draws: Draws,
@@ -788,7 +792,7 @@ pub struct WaterSeen {
 }
 
 /// Loads of water drawn, by the kind of place ([`civ_agents::WaterDraws`]).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Draws {
     pub wells: u64,
     pub short: u64,
@@ -798,7 +802,7 @@ pub struct Draws {
 }
 
 /// The fires a world saw (M6b slice BD; research 12-03 §4.4, §5.7).
-#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct FiresSeen {
     /// Households counted at each year's end, summed.
     pub household_years: u64,
@@ -882,7 +886,7 @@ impl FiresSeen {
 
 /// The shakings the observer sent and what they did (M8d slice DA, ADR-0031 §4): kept apart
 /// from the structural failures row, which counts only what fell by itself.
-#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ShakingSeen {
     pub events: u32,
     pub reached: u32,
@@ -915,7 +919,7 @@ impl ShakingSeen {
 
 /// The floods and storms a world saw (M6b slice BF), the observer's left out (ADR-0022 §14:
 /// statistics leave them out by origin) and counted apart.
-#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct FloodsSeen {
     pub flood_episodes: u32,
     pub high_waters: u32,
@@ -1121,7 +1125,7 @@ impl WaterSeen {
 
 /// People who came to live in one settlement from another, by why: the moves 05-06 §5.4 counts,
 /// less forced displacement, and the exiles it leaves out.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Between {
     /// With their household, by its choice or in an emergency.
     pub moved: u32,
@@ -1180,7 +1184,7 @@ impl WorldRun {
 /// Attempts to take of one kind, counted with where each taker's household stood among its
 /// settlement's by food: the sum of the shares of its neighbours that held more
 /// ([`civ_agents::crime::Incident::richer`]).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Ranked {
     /// Attempts whose household could be compared with its neighbours.
     pub n: u32,
@@ -1209,7 +1213,7 @@ impl Ranked {
 }
 
 /// A world's attempts to take, the truth, with what came to be known of them beside it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct CrimeSeen {
     /// Every attempt.
     pub attempts: Ranked,
@@ -1230,7 +1234,7 @@ pub struct CrimeSeen {
 }
 
 /// A world's cases and challenges (M7b slice BU): by forum or gathering, how each closed.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct JusticeSeen {
     /// Cases of takings brought before the gathering.
     pub gathering: u32,
@@ -1488,7 +1492,7 @@ impl CrimeSeen {
 /// newest livelihoods, which the notables' gate cannot (gleaning, research 08-22; reaping hired at
 /// the harvest, research 08-10 §1.3; fuel at market, research 08-16 §1.4). Reported, never graded:
 /// no tolerance until a run is seen.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct MarginsSeen {
     /// Sessions of reaping hired, their hours and their pay, kilograms of grain.
     pub reapings: u32,
@@ -1691,7 +1695,7 @@ impl MarginsSeen {
 /// A world's meals by a fire lit only for them over a run (ADR-0033 §1, amended 2026-12-16;
 /// `docs/briefs/cooking-fuel.md` §7): the meals, the wood their dishes took and the kcal eaten
 /// at them. Reported, never graded, read by no decision.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct HearthsSeen {
     pub meals: u64,
     pub dish_wood_kg: f64,
@@ -1731,7 +1735,7 @@ impl HearthsSeen {
 /// household's days from its first weighing of building one to its oven standing, those still
 /// waiting and those whose household went first; and the weighings at which the keep held back
 /// its wood. Reported, never graded, read by no decision; counted afresh after a load.
-#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct OvensSeen {
     pub knowing: u32,
     pub standing: u32,
@@ -1837,7 +1841,7 @@ impl OvensSeen {
 /// to an heir far off and at a move; and of those nobody held that were taken up, how many a right
 /// under the revised rule would have stood against. Reported, never graded, read by no decision;
 /// counted afresh after a load.
-#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct VehiclesLeftSeen {
     pub passed_far: u32,
     /// Left at a passing far off and at a move, in [`civ_agents::population::LeftKind::ALL`]'s
@@ -1941,7 +1945,7 @@ fn left_kind_words(kind: civ_agents::population::LeftKind) -> &'static str {
 /// worker was hired, and the would-be doses at each value of
 /// [`civ_agents::population::HANDLED_SWEEP_M2_PER_H`]. Nothing is dosed. Reported, never graded;
 /// counted afresh after a load.
-#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct HandledSeen {
     pub steps: u64,
     /// Indexed `[sewer led onto it][hired]`.
@@ -2027,7 +2031,7 @@ fn sig(x: f64) -> String {
 /// reserved, its parcels and those given, the buildings begun on its ground, those no case names
 /// and the cases waiting to be heard; and what households reckoned their plots worth, the hours
 /// a year the chosen saved over the next best, by walk to the hearth.
-#[derive(Clone, Debug, Default, Serialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct LandSeen {
     /// Each settlement: its name, residents, footprint and home plots, hectares.
     pub settlements: Vec<(String, u32, f64, f64)>,
@@ -2187,7 +2191,7 @@ impl LandSeen {
 
 /// A world's travel over a run, all its settlements and years together (M8b slice CR, first
 /// part; see [`civ_agents::travel`]).
-#[derive(Clone, Debug, Default, Serialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct TravelSeen {
     /// Residents' days by occupation (in [`civ_agents::travel::Occupation::ALL`] order) and band
     /// of the day's travel.
@@ -2394,6 +2398,8 @@ pub struct Dashboard {
     pub size: u32,
     /// Years each world lived.
     pub years: u32,
+    /// Founding groups each world was made with.
+    pub groups: u32,
     /// Seconds the whole took.
     pub seconds: f64,
     /// The worlds, by seed.
@@ -2436,8 +2442,9 @@ impl Dashboard {
     }
 }
 
-/// Runs the five worlds, as many at a time as there are cores, reporting each as it finishes;
-/// keeps each one's saves at every tenth year's end under `saves` if given; and grades them.
+/// Runs the five worlds (or only `options.only`), as many at a time as there are cores, reporting
+/// each as it finishes; keeps each one's saves at every tenth year's end under `saves` if given;
+/// and grades them (all five only: one world alone is graded with the others by [`combine`]).
 pub fn run(
     content: &ContentRegistry,
     options: DashboardOptions,
@@ -2445,11 +2452,11 @@ pub fn run(
     report: &(dyn Fn(&WorldRun) + Sync),
 ) -> Dashboard {
     let started = Instant::now();
-    let next = AtomicUsize::new(0);
-    let results = Mutex::new(Vec::new());
     let seeds: Vec<u64> = options
         .only
         .map_or_else(|| (1..=WORLDS).collect(), |s| vec![s]);
+    let next = AtomicUsize::new(0);
+    let results = Mutex::new(Vec::new());
     let workers = std::thread::available_parallelism()
         .map_or(1, |n| n.get())
         .min(seeds.len())
@@ -2472,18 +2479,109 @@ pub fn run(
         .into_inner()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     worlds.sort_by_key(|w| w.seed);
-    let rows = grade(&worlds, options.years);
+    let rows = if options.only.is_none() {
+        grade(&worlds, options.years)
+    } else {
+        Vec::new()
+    };
     Dashboard {
         version: env!("CARGO_PKG_VERSION"),
         content: content.fingerprint_hex(),
-        mode: "the first month Detailed, then Accelerated at Max",
+        mode: MODE,
         preset: PRESET,
         size: options.size,
         years: options.years,
+        groups: options.groups,
         seconds: started.elapsed().as_secs_f64(),
         worlds,
         rows,
     }
+}
+
+/// A dashboard's report read back from its JSON: one world's, as `dashboard --only` writes it,
+/// to be combined with the others' ([`combine`]). Its rows are not read: they are graded again.
+///
+/// Every number comes back exactly (`serde_json`'s `float_roundtrip`). JSON has no NaN and no
+/// infinity: `serde_json` writes either as `null`. None is expected in a world's report; a number
+/// that must be there refuses to be read from `null`, so such a report is refused, not graded. Only
+/// an optional one would come back as none, and none of those grades a row better for being absent.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Part {
+    /// The engine's version.
+    pub version: String,
+    /// The content's fingerprint.
+    pub content: String,
+    /// How the worlds advanced.
+    pub mode: String,
+    /// The landscape.
+    pub preset: String,
+    /// Cells per side.
+    pub size: u32,
+    /// Years each world lived.
+    pub years: u32,
+    /// Founding groups each world was made with.
+    pub groups: u32,
+    /// Seconds it took.
+    pub seconds: f64,
+    /// Its worlds.
+    pub worlds: Vec<WorldRun>,
+}
+
+/// The dashboard of the worlds the reports `parts` hold, each lived alone (`dashboard --only`),
+/// graded together by [`grade`] as [`run`] grades the five lived at once: the reports must be of
+/// this version, the same content, size, years and founding groups, and hold each of the
+/// [`WORLDS`] seeds once. Of the worlds' identities it asks nothing: five lived at once draw a
+/// fresh one each, or all take the one given, and either is a dashboard; each world's report
+/// carries its own, so that any of them can be made again. Its seconds are the longest part's, the parts having lived side by side.
+pub fn combine(parts: Vec<Part>) -> Result<Dashboard, String> {
+    let first = parts.first().ok_or("no reports to combine")?;
+    let (content, size, years) = (first.content.clone(), first.size, first.years);
+    let groups = first.groups;
+    let version = env!("CARGO_PKG_VERSION");
+    for p in &parts {
+        if p.version != version || p.mode != MODE || p.preset != PRESET {
+            return Err(format!(
+                "a report of version {} ({}, {}) cannot be combined by version {version} ({MODE}, \
+                 {PRESET})",
+                p.version, p.mode, p.preset
+            ));
+        }
+        if (p.content.as_str(), p.size, p.years) != (content.as_str(), size, years) {
+            return Err(format!(
+                "reports of different content, sizes or years: {} at {}² cells for {} years \
+                 against {content} at {size}² cells for {years} years",
+                p.content, p.size, p.years
+            ));
+        }
+        if p.groups != groups {
+            return Err(format!(
+                "reports of worlds founded by different numbers of groups: {} against {groups}",
+                p.groups
+            ));
+        }
+    }
+    let seconds = parts.iter().map(|p| p.seconds).fold(0.0, f64::max);
+    let mut worlds: Vec<WorldRun> = parts.into_iter().flat_map(|p| p.worlds).collect();
+    worlds.sort_by_key(|w| w.seed);
+    let seeds: Vec<u64> = worlds.iter().map(|w| w.seed).collect();
+    if seeds != (1..=WORLDS).collect::<Vec<u64>>() {
+        return Err(format!(
+            "the dashboard needs each of the worlds 1 to {WORLDS} once; the reports hold {seeds:?}"
+        ));
+    }
+    let rows = grade(&worlds, years);
+    Ok(Dashboard {
+        version,
+        content,
+        mode: MODE,
+        preset: PRESET,
+        size,
+        years,
+        groups,
+        seconds,
+        worlds,
+        rows,
+    })
 }
 
 fn run_one(
@@ -5316,6 +5414,7 @@ mod tests {
             preset: PRESET,
             size: 0,
             years: 1,
+            groups: GROUPS,
             seconds: 0.0,
             worlds,
             rows,
@@ -5841,6 +5940,7 @@ mod tests {
         );
         let seeds: Vec<u64> = report.worlds.iter().map(|w| w.seed).collect();
         assert_eq!(seeds, vec![3], "only world 3 lived");
+        assert!(report.rows.is_empty(), "one world alone grades no row");
         // Made with the identity asked, and the identity kept and printed, so that a world seen
         // to fail can be made again exactly.
         assert_eq!(report.worlds[0].identity, "5a".repeat(16));
@@ -5855,5 +5955,438 @@ mod tests {
             "year 1's save kept, though not a tenth year: {:?}",
             report.worlds[0].failures
         );
+    }
+
+    /// A made-up world with every field filled and none left at its default, each number unlike
+    /// the others'. Every struct is written out in full, so that a field added later does not
+    /// compile until it is given a value here.
+    fn filled(seed: u64) -> WorldRun {
+        use crate::crossings;
+        use crate::trade::{GoodSeen, PairSeen};
+        let id = |n| civ_core::PermanentId::from_raw(n).expect("non-zero");
+        let n = |k: u32| 10 * k + seed as u32;
+        // Sevenths and thirteenths: no short decimal writes them.
+        let f = |k: u32| f64::from(n(k)) / 7.0 + 1.0 / 13.0;
+        let ranked = |k: u32| Ranked {
+            n: n(k),
+            richer: f(k),
+        };
+        let way = |k: u32| crossings::Way {
+            contact: n(k),
+            through: n(k + 1),
+            crossed: crossings::Crossed {
+                buildings: n(k + 2),
+                admired: n(k + 3),
+                brought: n(k + 4),
+                seen: n(k + 5),
+            },
+        };
+        WorldRun {
+            seed,
+            identity: format!("{:032x}", 0xabc0 + seed),
+            regime: "Village fields".to_owned(),
+            seconds: f(1),
+            founders: 40,
+            people: vec![40, 45 + seed as usize, 50],
+            gini: vec![(1, 1.0 / 3.0, 40), (2, 0.41, 44)],
+            lived_building_months: u64::from(n(400)),
+            lived_failures: n(1),
+            lived_failed: vec![(2, "Ash's house, 1 killed".to_owned())],
+            empty_failures: n(2),
+            stocks: Some((Grade::Green, "rose".to_owned())),
+            asks: Some((Grade::Amber, "1.5 points higher".to_owned())),
+            workshops: Some((Grade::Red, "the mean below the median".to_owned())),
+            failures: vec!["the clock stopped in year 3".to_owned()],
+            ended: Some("fell to 9 in year 3, from 50 at most".to_owned()),
+            saves: vec![PathBuf::from("saves/dashboard/year 10.tce")],
+            labels: vec!["council community (seasonal)".to_owned()],
+            regimes: vec![("Council community".to_owned(), "its body sits".to_owned())],
+            regimes_by_decade: vec![(10, vec!["Band".to_owned()])],
+            crime: CrimeSeen {
+                attempts: ranked(3),
+                takings: ranked(4),
+                seen: ranked(5),
+                cases: ranked(6),
+                gleaned_kg: f(7),
+                gleaned_short_kg: f(8),
+                stubble_breaches: n(9),
+                stubble_brought: n(10),
+            },
+            justice: JusticeSeen {
+                gathering: n(11),
+                forum: n(12),
+                found: n(13),
+                not_found: n(14),
+                unheard: n(15),
+                lapsed: n(16),
+                settled: n(17),
+                withdrawn: n(18),
+                challenges: n(19),
+                struck: n(20),
+                departed: n(21),
+                days: i64::from(n(22)),
+                closed: n(23),
+                written: n(24),
+                read_hearings: n(25),
+                breach_cases: n(26),
+                breach_found: n(27),
+            },
+            settlements: vec![("A".to_owned(), 30), ("B".to_owned(), 20)],
+            accounting: vec!["A: 1 person unaccounted for in year 2".to_owned()],
+            moves: smoke::Moves {
+                births: n(28),
+                deaths: n(29),
+                arrivals: n(30),
+                from_off_map: n(31),
+                departures: n(32),
+                off_map: n(6),
+            },
+            contacts: (n(34), f(35), n(36)),
+            travel: TravelSeen {
+                days: (0..civ_agents::travel::Occupation::ALL.len() as u32)
+                    .map(|o| vec![n(37 + o); civ_agents::travel::BANDS])
+                    .collect(),
+                minutes: (0..civ_agents::travel::Occupation::ALL.len() as u32)
+                    .map(|o| f(41 + o))
+                    .collect(),
+                purposes: vec![("farm".to_owned(), n(45), f(46))],
+                modes: (0..civ_agents::travel::Mode::ALL.len() as u32)
+                    .map(|m| (n(47 + m), f(50 + m)))
+                    .collect(),
+                waits: (n(53), f(54)),
+            },
+            land: LandSeen {
+                settlements: vec![("A".to_owned(), 30, f(55), f(56))],
+                fees_kcal: f(57),
+                rents_kcal: f(58),
+                plans: vec![(f(59), n(60), n(61), n(62), n(63), n(64))],
+                reckoned: [(n(65), f(66)), (n(67), f(68)), (n(69), f(70))],
+            },
+            between: Between {
+                moved: n(244),
+                founded: n(245),
+                married: n(246),
+                taken_in: n(247),
+                exiled: n(248),
+                fled: n(249),
+            },
+            trade: vec![(
+                "A".to_owned(),
+                "B".to_owned(),
+                PairSeen {
+                    a: id(seed),
+                    b: id(seed + 10),
+                    trades: 40,
+                    trips: 41,
+                    walk_h: std::f64::consts::PI,
+                    goods: vec![GoodSeen {
+                        good: 3,
+                        months: 36,
+                        gap: f(71),
+                        before: Some(f(72)),
+                        paid_gap: Some(f(73)),
+                        paid_months: 12,
+                        band: f(74),
+                        carried: f(75),
+                        wrong_way: n(76),
+                        carried_unasked: f(77),
+                        bought_judged: n(78),
+                        bought_no_home: n(79),
+                        wrong_bought: n(80),
+                        wrong_months: n(81),
+                        carried_unjudged: f(82),
+                    }],
+                },
+            )],
+            neighbours: vec![(
+                "A".to_owned(),
+                "B".to_owned(),
+                crossings::PairSeen {
+                    a: id(seed),
+                    b: id(seed + 10),
+                    to_b: way(250),
+                    to_a: way(256),
+                },
+            )],
+            water: WaterSeen {
+                draws: Draws {
+                    wells: u64::from(n(83)),
+                    short: u64::from(n(84)),
+                    springs: u64::from(n(85)),
+                    banks: u64::from(n(86)),
+                    litres: f(87),
+                },
+                wells: [n(88), n(89), n(90), n(91)],
+                people: n(92),
+                use_l: f(93),
+                least_l: f(94),
+                most_l: f(95),
+            },
+            fires: FiresSeen {
+                household_years: u64::from(n(96)),
+                escapes: n(97),
+                put_out: n(98),
+                burned: n(99),
+                spread: n(100),
+                set: n(101),
+                deaths: n(102),
+                observer_burned: n(103),
+                observer_spread: n(104),
+                observer_deaths: n(105),
+            },
+            epidemics: EpidemicsSeen {
+                introduced: n(106),
+                cases: n(107),
+                ill: n(108),
+                died: n(109),
+                water_cases: n(110),
+                outbreaks: vec![OutbreakSeen {
+                    id: n(111),
+                    name: "Cholera at A".to_owned(),
+                    cases: n(112),
+                    water_cases: n(113),
+                    source: Some("a well of A".to_owned()),
+                    took: n(114),
+                    drew: (n(115), n(116), n(117)),
+                    rest: (n(118), n(119), n(120)),
+                }],
+            },
+            floods: FloodsSeen {
+                flood_episodes: n(121),
+                high_waters: n(122),
+                buildings_flooded: n(123),
+                fields_lost: n(124),
+                spoiled_kg: 0.1 + seed as f32 / 7.0,
+                storm_episodes: n(125),
+                storm_damages: n(126),
+                observer_high_waters: n(127),
+                observer_storm_damages: n(128),
+                bank_segments: n(129),
+                banks_breached: n(130),
+                ditches: n(131),
+            },
+            shaking: ShakingSeen {
+                events: n(132),
+                reached: n(133),
+                fell: n(134),
+                cracked: n(135),
+                deaths: n(136),
+            },
+            margins: MarginsSeen {
+                reapings: n(137),
+                reaped_h: f(138),
+                reaped_paid_kg: f(139),
+                gleaned_able_kg: f(140),
+                gleaned_other_kg: f(141),
+                fuel_sold_kg: f(142),
+                fuel_bartered_kg: f(143),
+                stubble_proposed: n(144),
+                stubble_passed: n(145),
+                stubble_in_force: n(146),
+                agreed_field: n(147),
+                agreed_field_drifted: n(148),
+                agreed_field_paid_kg: f(149),
+                agreed_field_read_kg: f(150),
+                agreed_field_short_kg: f(151),
+                agreed_workshop: n(152),
+                agreed_workshop_drifted: n(153),
+                harvest_kg: 40.0 * f(154),
+                sowing_kept: n(155),
+                sowing_kept_ha: f(156),
+                sowing_lapsed_seed_kg: f(157),
+            },
+            hearths: HearthsSeen {
+                // Beyond what a float holds exactly.
+                meals: u64::MAX - seed,
+                dish_wood_kg: f(158),
+                kcal: f(159) * 1e9,
+            },
+            ovens: OvensSeen {
+                knowing: n(160),
+                standing: n(161),
+                waits: vec![i64::from(n(162)), 3],
+                open: vec![i64::from(n(163)), 5],
+                gone: n(164),
+                not_begun: u64::from(n(165)),
+                cut_short: u64::from(n(166)),
+                held_households: n(167),
+                most_held: u64::from(n(168)),
+            },
+            vehicles_left: VehiclesLeftSeen {
+                passed_far: n(169),
+                at_passing: (170..175).map(n).collect(),
+                moved_along: n(175),
+                at_move: (176..181).map(n).collect(),
+                taken_up: n(181),
+                taken_up_left: n(182),
+                against_right: n(183),
+                against_right_tied: n(184),
+                by_right: n(185),
+                line_ended: n(186),
+                standing: n(187),
+            },
+            handled: HandledSeen {
+                steps: u64::from(n(188)),
+                loaded_steps: [[1, 2], [3, 4]].map(|s| s.map(|k| u64::from(n(188 + k)))),
+                loaded_h: [[1, 2], [3, 4]].map(|s| s.map(|k| f(192 + k))),
+                // The least doses a sweep gives are far below one.
+                dose: [[1, 2], [3, 4]]
+                    .map(|s| s.map(|k| vec![f(196 + k) * 1e-12, f(200 + k), f(204 + k)])),
+                workers: [n(209) as usize, n(210) as usize],
+                most: vec![f(211) * 1e-300, f(212)],
+            },
+            giving_up: GivingUpSeen {
+                reconsidered: u64::from(n(213)),
+                on_outlook: u64::from(n(214)),
+                held_by_bound: u64::from(n(215)),
+                moved: u64::from(n(216)),
+                left_map: u64::from(n(217)),
+                vehicles_pulled: u64::from(n(218)),
+                vehicles_came: u64::from(n(219)),
+            },
+            vitals: VitalsSeen {
+                person_years: 40.0 * f(220),
+                births: n(221),
+                deaths: n(222),
+                births_judged: n(223),
+                infant_deaths: n(224),
+                e0: Some(f(25)),
+                worst_year: Some((2, 0.1 + seed as f64 / 70.0)),
+                births_attended: n(225),
+                maternal_deaths: n(226),
+                maternal_attended: n(227),
+            },
+            wanted: WantedSeen {
+                households: n(228),
+                settlements: n(229),
+                wants: f(230),
+                hours: f(231),
+                by_kind: vec![("visit".to_owned(), f(232)), ("move".to_owned(), f(233))],
+                banks: vec![("A".to_owned(), n(234), n(235), f(236))],
+            },
+            ferry: FerrySeen {
+                boats: n(237),
+                crossings: n(238),
+                held_dropped: n(239),
+                no_boat: n(240),
+                closed_on_holder: n(241),
+                days_across: f(242),
+                across_now: n(243),
+            },
+        }
+    }
+
+    /// The paths in `v` that hold a default: nothing, 0, false, "" or an empty list.
+    fn at_default(v: &serde_json::Value, path: &str, out: &mut Vec<String>) {
+        use serde_json::Value;
+        let default = match v {
+            Value::Null | Value::Bool(false) => true,
+            Value::Bool(true) => false,
+            Value::Number(x) => x.as_f64() == Some(0.0),
+            Value::String(s) => s.is_empty(),
+            Value::Array(list) => {
+                for (i, x) in list.iter().enumerate() {
+                    at_default(x, &format!("{path}[{i}]"), out);
+                }
+                list.is_empty()
+            }
+            Value::Object(map) => {
+                for (k, x) in map {
+                    at_default(x, &format!("{path}.{k}"), out);
+                }
+                map.is_empty()
+            }
+        };
+        if default {
+            out.push(path.to_owned());
+        }
+    }
+
+    #[test]
+    fn five_worlds_lived_alone_and_combined_report_as_the_five_lived_at_once() {
+        let report = |worlds: Vec<WorldRun>, rows: Vec<Row>, seconds: f64| Dashboard {
+            version: env!("CARGO_PKG_VERSION"),
+            content: "c0ffee".to_owned(),
+            mode: MODE,
+            preset: PRESET,
+            size: 1024,
+            years: 3,
+            groups: GROUPS,
+            seconds,
+            worlds,
+            rows,
+        };
+        let worlds: Vec<WorldRun> = (1..=WORLDS)
+            .map(|seed| {
+                let mut w = filled(seed);
+                let mut empty = Vec::new();
+                at_default(
+                    &serde_json::to_value(&w).expect("a value"),
+                    "world",
+                    &mut empty,
+                );
+                assert!(empty.is_empty(), "left at their defaults: {empty:?}");
+                // One world alone failed a check.
+                if seed != 2 {
+                    w.failures.clear();
+                }
+                w
+            })
+            .collect();
+        let at_once = report(worlds.clone(), grade(&worlds, 3), 7.5);
+        // Each world's report as `dashboard --only` writes it, in any order.
+        let parts: Vec<Part> = worlds
+            .iter()
+            .rev()
+            .map(|w| {
+                let alone = report(vec![w.clone()], Vec::new(), 8.5 - w.seed as f64);
+                let json = serde_json::to_string_pretty(&alone).expect("written");
+                serde_json::from_str(&json).expect("read back")
+            })
+            .collect();
+        let combined = combine(parts.clone()).expect("combined");
+        assert_eq!(
+            serde_json::to_string_pretty(&combined).expect("written"),
+            serde_json::to_string_pretty(&at_once).expect("written"),
+            "the same report, seconds included (the longest part's)"
+        );
+        // Nothing lost that JSON would not show: the worlds as they were, to the last bit.
+        for (w, back) in worlds.iter().zip(&combined.worlds) {
+            assert_eq!(format!("{w:?}"), format!("{back:?}"));
+        }
+        // Their identities are their own affair: five fresh ones above, one given to all here.
+        let mut alike = parts.clone();
+        for p in &mut alike {
+            p.worlds[0].identity = "3c".repeat(16);
+        }
+        assert!(combine(alike).is_ok(), "one identity given to all five");
+        // Every world, each once, of one content, size and length.
+        let err = combine(parts[1..].to_vec()).expect_err("world 5 missing");
+        assert!(err.contains("[1, 2, 3, 4]"), "{err}");
+        let mut twice = parts.clone();
+        twice.push(parts[0].clone());
+        assert!(combine(twice).is_err(), "world 5 twice");
+        let mut shorter = parts.clone();
+        shorter[2].years = 2;
+        assert!(combine(shorter).is_err(), "a world of two years");
+        let mut lonely = parts.clone();
+        lonely[1].groups = 1;
+        assert!(combine(lonely).is_err(), "a world of one founding group");
+        let mut other = parts;
+        other[0].version = "0.0.0".to_owned();
+        assert!(combine(other).is_err(), "another version");
+        assert!(combine(Vec::new()).is_err());
+    }
+
+    #[test]
+    fn a_report_with_a_number_that_is_not_finite_is_refused_not_graded() {
+        // JSON has neither: `serde_json` writes both as null, and a number is not read from it.
+        for bad in [f64::NAN, f64::INFINITY] {
+            let mut w = filled(1);
+            w.margins.harvest_kg = bad;
+            let json = serde_json::to_string(&w).expect("written");
+            assert!(json.contains("\"harvest_kg\":null"));
+            assert!(serde_json::from_str::<WorldRun>(&json).is_err(), "{bad}");
+        }
     }
 }

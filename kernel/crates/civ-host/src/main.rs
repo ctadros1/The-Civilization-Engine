@@ -47,6 +47,9 @@ enum Command {
     Smoke(SmokeArgs),
     /// Live the sanity dashboard's five river-valley worlds fifty years and grade plan §4.7.
     Dashboard(DashboardArgs),
+    /// Grade the sanity dashboard's worlds, each lived alone with `dashboard --only`, together
+    /// from their JSON reports, as one dashboard of the five lived at once.
+    DashboardCombine(DashboardCombineArgs),
     /// Gate B (ADR-0011 §5): a year from two fixture worlds, several times in each mode, and
     /// Accelerated mode's aggregates against Detailed mode's.
     Consistency(ConsistencyArgs),
@@ -551,9 +554,9 @@ struct DashboardArgs {
     /// dashboard of M3c to M4.
     #[arg(long, default_value_t = civ_host::dashboard::GROUPS)]
     groups: u32,
-    /// Live only the world of this seed (1 to 5), to see one again. A look at one world, not the
-    /// dashboard.
-    #[arg(long)]
+    /// Live only the world of this seed, as the whole dashboard lives it, and grade nothing:
+    /// `dashboard-combine` grades the five worlds' JSON reports together.
+    #[arg(long, value_parser = clap::value_parser!(u64).range(1..=civ_host::dashboard::WORLDS))]
     only: Option<u64>,
     /// Make the worlds with this identity (32 hex digits, as each world's line prints it) rather
     /// than a fresh one: with `--only`, a world the dashboard printed lives again exactly.
@@ -563,6 +566,17 @@ struct DashboardArgs {
     /// world's last years with the chronicle example.
     #[arg(long)]
     keep_from: Option<u32>,
+}
+
+#[derive(Args)]
+struct DashboardCombineArgs {
+    /// The worlds' JSON reports, as `dashboard --only <seed> --json` wrote them: each of the
+    /// seeds once.
+    #[arg(required = true)]
+    reports: Vec<PathBuf>,
+    /// Also write the combined report as JSON to this file.
+    #[arg(long)]
+    json: Option<PathBuf>,
 }
 
 #[derive(Args)]
@@ -612,6 +626,7 @@ fn main() -> ExitCode {
         }
         Command::Smoke(args) => run_smoke(args),
         Command::Dashboard(args) => run_dashboard(args),
+        Command::DashboardCombine(args) => combine_dashboard(args),
         Command::Consistency(args) => run_consistency(args),
         Command::Notables(args) => run_notables(args),
         Command::Run(args) => run_world(args),
@@ -1079,29 +1094,68 @@ fn run_consistency(args: ConsistencyArgs) -> anyhow::Result<ExitCode> {
     })
 }
 
-fn run_dashboard(args: DashboardArgs) -> anyhow::Result<ExitCode> {
+/// The dashboard's opening lines: what it lives, and the header of its worlds' lines.
+fn dashboard_intro(worlds: &str, size: u32, years: u32) {
     use civ_host::dashboard;
-    let layout = paths::locate(args.folders.content, None, None)?;
-    let content = commands::load_content(&layout.content)?;
     println!(
-        "Sanity dashboard (plan §4.7): {} worlds of {} at {}² cells, each its first month by the \
-         minute and then {} years a day at a time at Max, checked at every year's end",
-        dashboard::WORLDS,
+        "Sanity dashboard (plan §4.7): {worlds} of {} at {size}² cells, each its first month by \
+         the minute and then {years} years a day at a time at Max, checked at every year's end",
         dashboard::PRESET,
-        args.size,
-        args.years
     );
-    if let Some(seed) = args.only {
-        println!("only world {seed}: a look at one world, not the dashboard");
-    }
-    if args.years < dashboard::YEARS {
+    if years < dashboard::YEARS {
         println!(
-            "only {} of the dashboard's {} years: a quick look, not the dashboard",
-            args.years,
+            "only {years} of the dashboard's {} years: a quick look, not the dashboard",
             dashboard::YEARS
         );
     }
     println!("{}", dashboard::header());
+}
+
+/// Writes the report as JSON to `path`, if given.
+fn write_json(
+    path: Option<&std::path::Path>,
+    report: &impl serde::Serialize,
+) -> anyhow::Result<()> {
+    if let Some(path) = path {
+        let json = serde_json::to_string_pretty(report)?;
+        std::fs::write(path, json)
+            .map_err(|e| anyhow::anyhow!("cannot write {}: {e}", path.display()))?;
+    }
+    Ok(())
+}
+
+/// The dashboard's closing lines, its rows graded, and how it exits.
+fn dashboard_verdict(report: &civ_host::dashboard::Dashboard) -> ExitCode {
+    use civ_host::dashboard;
+    println!("{}", dashboard::format_rows(&report.rows));
+    let verdict = if report.passed() { "passed" } else { "FAILED" };
+    println!(
+        "{}; the dashboard {verdict} in {:.0} s",
+        report.summary(),
+        report.seconds
+    );
+    if report.passed() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+fn run_dashboard(args: DashboardArgs) -> anyhow::Result<ExitCode> {
+    use civ_host::dashboard;
+    let identity = parse_identity(args.identity.as_deref())?;
+    let layout = paths::locate(args.folders.content, None, None)?;
+    let content = commands::load_content(&layout.content)?;
+    if let Some(seed) = args.only {
+        println!(
+            "only world {seed}: a look at one world, not the dashboard; none of its rows is graded"
+        );
+    }
+    let worlds = args.only.map_or_else(
+        || format!("{} worlds", dashboard::WORLDS),
+        |seed| format!("world {seed} of the {}, lived alone,", dashboard::WORLDS),
+    );
+    dashboard_intro(&worlds, args.size, args.years);
     let report = dashboard::run(
         &content,
         dashboard::DashboardOptions {
@@ -1109,29 +1163,53 @@ fn run_dashboard(args: DashboardArgs) -> anyhow::Result<ExitCode> {
             years: args.years,
             groups: args.groups,
             only: args.only,
+            identity,
             keep_from: args.keep_from,
-            identity: parse_identity(args.identity.as_deref())?,
         },
         args.keep_saves.as_deref(),
         &|world| println!("{}", dashboard::format_world(world)),
     );
-    println!("{}", dashboard::format_rows(&report.rows));
-    if let Some(path) = &args.json {
-        let json = serde_json::to_string_pretty(&report)?;
-        std::fs::write(path, json)
-            .map_err(|e| anyhow::anyhow!("cannot write {}: {e}", path.display()))?;
+    write_json(args.json.as_deref(), &report)?;
+    if let Some(seed) = args.only {
+        // One world grades no row: `dashboard-combine` grades the five together.
+        let passed = report.passed();
+        println!(
+            "world {seed} {} its checks in {:.0} s; no row is graded for one world alone: \
+             `dashboard-combine` grades the {} worlds' reports together",
+            if passed { "passed" } else { "FAILED" },
+            report.seconds,
+            dashboard::WORLDS
+        );
+        return Ok(if passed {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
+        });
     }
-    let verdict = if report.passed() { "passed" } else { "FAILED" };
-    println!(
-        "{}; the dashboard {verdict} in {:.0} s",
-        report.summary(),
-        report.seconds
+    Ok(dashboard_verdict(&report))
+}
+
+fn combine_dashboard(args: DashboardCombineArgs) -> anyhow::Result<ExitCode> {
+    use civ_host::dashboard;
+    let mut parts = Vec::new();
+    for path in &args.reports {
+        let text = std::fs::read_to_string(path)
+            .map_err(|e| anyhow::anyhow!("cannot read {}: {e}", path.display()))?;
+        let part: dashboard::Part = serde_json::from_str(&text)
+            .map_err(|e| anyhow::anyhow!("{} is not a dashboard's report: {e}", path.display()))?;
+        parts.push(part);
+    }
+    let report = dashboard::combine(parts).map_err(|e| anyhow::anyhow!(e))?;
+    dashboard_intro(
+        &format!("{} worlds, each lived alone,", dashboard::WORLDS),
+        report.size,
+        report.years,
     );
-    Ok(if report.passed() {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::FAILURE
-    })
+    for world in &report.worlds {
+        println!("{}", dashboard::format_world(world));
+    }
+    write_json(args.json.as_deref(), &report)?;
+    Ok(dashboard_verdict(&report))
 }
 
 fn run_smoke(args: SmokeArgs) -> anyhow::Result<ExitCode> {

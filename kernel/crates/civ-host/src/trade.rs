@@ -27,7 +27,7 @@ use std::collections::BTreeMap;
 use civ_agents::convergence::Convergence;
 use civ_agents::places::Contacts;
 use civ_core::PermanentId;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::economy::Grade;
 
@@ -41,7 +41,7 @@ pub const WINDOW_MONTHS: u32 = 120;
 pub const MIN_MONTHS: usize = 24;
 
 /// One good offered in both settlements of a pair, as judged.
-#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct GoodSeen {
     /// By index in the catalog's goods.
     pub good: u16,
@@ -87,11 +87,11 @@ pub struct GoodSeen {
 }
 
 /// One pair of settlements, `a` before `b`, as judged.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PairSeen {
-    #[serde(serialize_with = "raw_id")]
+    #[serde(serialize_with = "raw_id", deserialize_with = "from_raw_id")]
     pub a: PermanentId,
-    #[serde(serialize_with = "raw_id")]
+    #[serde(serialize_with = "raw_id", deserialize_with = "from_raw_id")]
     pub b: PermanentId,
     /// Purchases by people of either at the other's sellers' doors, all years.
     pub trades: u32,
@@ -150,6 +150,13 @@ impl PairSeen {
 
 fn raw_id<S: serde::Serializer>(id: &PermanentId, s: S) -> Result<S::Ok, S::Error> {
     s.serialize_u64(id.get())
+}
+
+/// Reads back an id [`raw_id`] wrote, for a report read back to be combined
+/// ([`crate::dashboard::combine`]).
+pub(crate) fn from_raw_id<'de, D: serde::Deserializer<'de>>(d: D) -> Result<PermanentId, D::Error> {
+    let raw = u64::deserialize(d)?;
+    PermanentId::from_raw(raw).ok_or_else(|| serde::de::Error::custom("an id of 0"))
 }
 
 fn median(xs: &mut [f64]) -> Option<f64> {

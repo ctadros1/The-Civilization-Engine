@@ -11,6 +11,10 @@
 //!   while time passes, but only to one minute's worth, or a quarter of a second's at speeds where
 //!   that is more: so a world that lives a minute slowly may begin the next at once, and a long
 //!   hold is not followed by a leap.
+//!   **The price:** time spent on one slow minute earns the right to one minute only. A world whose
+//!   every second or tenth minute is slow falls behind for good and sits idle between, though it
+//!   could keep the pace on average. Slow minutes that come together or seldom (a waking, a
+//!   midnight, one an hour) are made up for.
 //! - Nothing is paid while a minute already paid for is unlived: a slow world owes, and does not
 //!   gather minutes it has begun.
 //! - A pause or a new speed clears what is owed.
@@ -37,25 +41,37 @@ use std::time::Duration;
 pub const MAX_OWED: Duration = Duration::from_secs(30);
 /// The most a world is paid, as a multiple of the chosen speed.
 pub const MAX_REPAY: f64 = 1.25;
-/// Owing no more than this is keeping pace: the target for an ordinary day at 1x
+/// Owing more than this is no longer keeping pace: the target for an ordinary day at 1x
 /// (`docs/briefs/live-scale-slices.md`, "Targets").
 pub const KEEPING_PACE: Duration = Duration::from_secs(2);
-/// The real time an achieved speed is measured over, where minutes come that often.
+/// A world that owed more keeps pace again once it owes no more than this. It is lower than
+/// [`KEEPING_PACE`] by more than a minute's pay at 1x (0.625 s), by which what is owed goes up and
+/// down all the time, so that the word does not flicker.
+pub const PACE_AGAIN: Duration = Duration::from_secs(1);
+/// The real time an achieved speed is measured over, where minutes come that often. Also how far
+/// back a debt is looked at to tell whether it falls.
 pub const ACHIEVED_OVER: Duration = Duration::from_secs(10);
+/// A debt falls when the highest it was over the last [`ACHIEVED_OVER`] is longer ago than this.
+pub const FALLING_FOR: Duration = Duration::from_secs(2);
 
 /// Real time the right to be paid adds up over at least, whatever the speed.
 const BURST: Duration = Duration::from_millis(250);
+/// The least a debt must have fallen by to be called falling: a debt that stays level goes up and
+/// down by nothing but rounding from one minute's pay to the next.
+const FALLEN: Duration = Duration::from_millis(50);
 /// Simulated seconds in a minute, the least a world lives.
 const MINUTE: f64 = 60.0;
 
 /// Whether the world keeps up with the speed chosen for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Keeping {
-    /// It owes no more than [`KEEPING_PACE`].
+    /// It owes no more than [`KEEPING_PACE`], or than [`PACE_AGAIN`] once it has owed more.
     Pace,
-    /// It owes more, and lives faster than the chosen speed to repay it.
+    /// It owes more, but less than it lately did: what it owes has been falling for
+    /// [`FALLING_FOR`]. So the word comes that long after a hold is over.
     CatchingUp,
-    /// It owes more and does not repay it, or time was dropped within [`ACHIEVED_OVER`].
+    /// It owes more, and that has not been falling for [`FALLING_FOR`]; or time was dropped within
+    /// [`ACHIEVED_OVER`], even if what is still owed is being repaid.
     Behind,
 }
 
@@ -79,6 +95,15 @@ struct Mark {
     minutes: f64,
 }
 
+/// What was owed at a moment.
+#[derive(Clone, Copy, Debug)]
+struct Debt {
+    /// When, in real time since the account began.
+    at: Duration,
+    /// Simulated seconds.
+    owed: f64,
+}
+
 /// The account of one world's time. See the module.
 #[derive(Clone, Debug, Default)]
 pub struct Pace {
@@ -89,6 +114,11 @@ pub struct Pace {
     passed: Duration,
     /// Simulated seconds owed, less what is paid.
     owed: f64,
+    /// Whether more than [`KEEPING_PACE`] was owed, and [`PACE_AGAIN`] not reached since.
+    late: bool,
+    /// What was owed over the last [`ACHIEVED_OVER`], but only where no more was owed later: so the
+    /// first is the highest, and each is the highest from then on.
+    highest: VecDeque<Debt>,
     /// Simulated seconds that may be paid now without going over [`MAX_REPAY`].
     allowed: f64,
     /// Real time dropped since this account was made.
@@ -156,6 +186,21 @@ impl Pace {
             self.dropped_at = Some(self.passed);
             self.owed = most_owed;
         }
+        self.late |= self.owed() > KEEPING_PACE;
+        while self.highest.back().is_some_and(|d| d.owed <= self.owed) {
+            self.highest.pop_back();
+        }
+        self.highest.push_back(Debt {
+            at: self.passed,
+            owed: self.owed,
+        });
+        while self
+            .highest
+            .front()
+            .is_some_and(|d| self.passed - d.at > ACHIEVED_OVER)
+        {
+            self.highest.pop_front();
+        }
     }
 
     /// The simulated seconds to give the world now: what it is owed, as fast as [`MAX_REPAY`]
@@ -167,6 +212,7 @@ impl Pace {
         let paid = self.owed.min(self.allowed);
         self.owed -= paid;
         self.allowed -= paid;
+        self.late &= self.owed() > PACE_AGAIN;
         paid
     }
 
@@ -219,6 +265,18 @@ impl Pace {
         Some((minutes / span).min(at_best) * MINUTE)
     }
 
+    /// Whether what is owed has been falling for [`FALLING_FOR`].
+    fn falling(&self, speed: f64) -> bool {
+        let lately = self
+            .highest
+            .iter()
+            .find(|d| self.passed - d.at <= FALLING_FOR);
+        let (Some(highest), Some(lately)) = (self.highest.front(), lately) else {
+            return false;
+        };
+        highest.owed - lately.owed > FALLEN.as_secs_f64() * speed
+    }
+
     /// Whether the world keeps up. None while paused or when no Detailed speed is chosen.
     pub fn keeping(&self) -> Option<Keeping> {
         let speed = self.running()?;
@@ -227,9 +285,9 @@ impl Pace {
             .is_some_and(|at| self.passed - at < ACHIEVED_OVER);
         Some(if dropped_lately {
             Keeping::Behind
-        } else if self.owed() <= KEEPING_PACE {
+        } else if !self.late {
             Keeping::Pace
-        } else if self.achieved_speed().is_some_and(|a| a > speed) {
+        } else if self.falling(speed) {
             Keeping::CatchingUp
         } else {
             Keeping::Behind
@@ -251,12 +309,13 @@ mod tests {
         Duration::from_secs_f64(s)
     }
 
-    /// A made-up host and world in virtual time: each minute takes `cost` to live, in slices of at
-    /// most [`SLICE`], and the host waits for the next tick only when it has no minute to live.
+    /// A made-up host and world in virtual time: each minute takes the next of `costs` to live,
+    /// round and round, in slices of at most [`SLICE`], and the host waits for the next tick only
+    /// when it has no minute to live.
     struct Host {
         pace: Pace,
         speed: f64,
-        cost: Duration,
+        costs: Vec<Duration>,
         /// Real time since the start.
         now: Duration,
         /// Simulated seconds paid and not yet a whole minute.
@@ -276,15 +335,19 @@ mod tests {
     impl Host {
         /// A world that can live `share` of the pace of `speed`.
         fn new(speed: f32, share: f64) -> Self {
-            let cost = seconds(MINUTE / f64::from(speed) / share);
+            Host::uneven(speed, vec![seconds(MINUTE / f64::from(speed) / share)])
+        }
+
+        fn uneven(speed: f32, costs: Vec<Duration>) -> Self {
+            let left = costs[0];
             Host {
                 pace: Pace::new(Some(speed)),
                 speed: f64::from(speed),
-                cost,
+                costs,
                 now: Duration::ZERO,
                 carry: 0.0,
                 unlived: 0,
-                left: cost,
+                left,
                 paid: 0.0,
                 lived: 0,
                 ahead: 0.0,
@@ -323,9 +386,9 @@ mod tests {
                 self.left -= step;
                 self.pass(step);
                 if self.left.is_zero() {
-                    self.left = self.cost;
                     self.unlived -= 1;
                     self.lived += 1;
+                    self.left = self.costs[self.lived as usize % self.costs.len()];
                     self.pace.lived(1);
                 }
             }
@@ -336,6 +399,23 @@ mod tests {
             while self.now < until {
                 self.round();
             }
+        }
+
+        /// Runs for `real`, and gives each word there was and how long it stood.
+        fn words(&mut self, real: Duration) -> Vec<(Keeping, Duration)> {
+            let until = self.now + real;
+            let mut words: Vec<(Keeping, Duration)> = Vec::new();
+            while self.now < until {
+                let word = self.pace.keeping().expect("running");
+                let from = self.now;
+                self.round();
+                let stood = self.now - from;
+                match words.last_mut() {
+                    Some((last, so_far)) if *last == word => *so_far += stood,
+                    _ => words.push((word, stood)),
+                }
+            }
+            words
         }
 
         /// The most that may be paid at once: a minute, or a quarter second at 1.25.
@@ -403,29 +483,96 @@ mod tests {
             assert!(host.pace.owed() >= seconds(20.0) && host.pace.owed() < seconds(20.3));
             assert_eq!(host.pace.keeping(), Some(Keeping::Behind));
             let (since, paid, lived) = (host.now, host.paid, host.lived);
-            let mut words = vec![Keeping::Behind];
-            while host.pace.owed() > KEEPING_PACE {
+            while host.pace.keeping() != Some(Keeping::Pace) {
                 host.round();
                 let real = (host.now - since).as_secs_f64();
                 let most = MAX_REPAY * host.speed * real + host.burst() + 1e-6;
                 assert!(host.paid - paid <= most);
                 assert!((host.lived - lived) as f64 * MINUTE <= most + MINUTE);
-                let word = host.pace.keeping().expect("running");
-                if words.last() != Some(&word) {
-                    words.push(word);
-                }
                 assert!(host.now - since < seconds(100.0), "it is repaid");
             }
-            // 18 s at a quarter of a second each: 72 s, less the minute it may begin with.
+            // 19 s at a quarter of a second each: 76 s, less the minute it may begin with.
+            // The word turned as it was paid, and a tick or a slice has passed since.
+            assert!(host.pace.owed() <= PACE_AGAIN + TICK);
             let took = host.now - since;
-            assert!(took > seconds(68.0) && took < seconds(74.0), "{took:?}");
-            assert_eq!(words, [Keeping::Behind, Keeping::CatchingUp, Keeping::Pace]);
+            assert!(took > seconds(72.0) && took < seconds(78.0), "{took:?}");
             assert_eq!(host.pace.dropped(), Duration::ZERO);
             assert!(host.ahead <= host.burst() + 1e-6);
             // Every second of the hold was lived in the end.
             host.run(seconds(30.0));
             let accounted = host.paid / host.speed + host.pace.owed().as_secs_f64();
             assert!((accounted - host.now.as_secs_f64()).abs() < 1e-6);
+        }
+    }
+
+    #[test]
+    fn a_hold_being_repaid_is_soon_called_catching_up() {
+        for speed in SPEEDS {
+            for hold in [3.0, 5.0, 10.0, 20.0] {
+                let mut host = Host::new(speed, 20.0);
+                host.run(seconds(30.0));
+                host.pass(seconds(hold));
+                let words = host.words(seconds(100.0));
+                let [
+                    (Keeping::Behind, behind),
+                    (Keeping::CatchingUp, catching),
+                    (Keeping::Pace, _),
+                ] = words[..]
+                else {
+                    panic!("{words:?} after {hold} s at {speed}");
+                };
+                assert!(behind >= FALLING_FOR && behind < seconds(2.2), "{behind:?}");
+                // To owe a second again takes four seconds for each one owed over it.
+                let took = (behind + catching).as_secs_f64();
+                let expected = 4.0 * (hold - 1.0);
+                assert!((took - expected).abs() < 3.0, "{took} against {expected}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_word_does_not_flicker() {
+        for speed in SPEEDS {
+            // Just short of the pace, at it, and just over it.
+            for (share, keeps) in [(0.9, false), (0.98, false), (1.0, true), (1.02, true)] {
+                let words = Host::new(speed, share).words(seconds(600.0));
+                let words: Vec<Keeping> = words.iter().map(|(word, _)| *word).collect();
+                if keeps {
+                    assert_eq!(words, [Keeping::Pace], "share {share} of {speed}");
+                } else {
+                    assert_eq!(
+                        words,
+                        [Keeping::Pace, Keeping::Behind],
+                        "{share} of {speed}"
+                    );
+                }
+            }
+            // A debt that stays level is not one being repaid.
+            let mut host = Host::new(speed, 1.0);
+            host.run(seconds(30.0));
+            host.pass(seconds(10.0));
+            let words = host.words(seconds(600.0));
+            assert!(matches!(words[..], [(Keeping::Behind, _)]), "{words:?}");
+        }
+    }
+
+    #[test]
+    fn a_day_with_slow_minutes_in_it_is_lived_whole() {
+        // At 1x, ten minutes of waking at 3 s each and a midnight of 15 s, the rest quick.
+        let mut day = vec![seconds(0.03); 1440];
+        day[360..370].fill(seconds(3.0));
+        day[1439] = seconds(15.0);
+        let mut host = Host::uneven(SPEEDS[0], day);
+        let words = host.words(seconds(2700.0));
+        assert_eq!(host.pace.dropped(), Duration::ZERO);
+        // Three days and each slow stretch of them made up for by the end.
+        assert!(host.lived >= 3 * 1440 - 3, "{}", host.lived);
+        let words: Vec<Keeping> = words.iter().map(|(word, _)| *word).collect();
+        let each = [Keeping::Pace, Keeping::Behind, Keeping::CatchingUp];
+        // The last midnight may be under way when the time is up.
+        assert!((16..=20).contains(&words.len()), "{words:?}");
+        for (word, expected) in words.iter().zip(each.iter().cycle()) {
+            assert_eq!(word, expected, "{words:?}");
         }
     }
 

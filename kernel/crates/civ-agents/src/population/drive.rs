@@ -806,7 +806,7 @@ impl Population {
     /// The households whose engine or motor their neighbours may grind at today for a toll: those
     /// that know the way, hold a drive that turns and no installation of their own, and to whom the
     /// toll is worth more than what turning the stones costs.
-    fn open_mills(&self, ctx: &Ctx) -> Vec<PermanentId> {
+    fn open_mills(&mut self, ctx: &Ctx) -> Vec<PermanentId> {
         let goods = &ctx.catalog.goods;
         let drives: Vec<usize> = (0..goods.len())
             .filter(|&g| goods[g].power.is_some_and(|p| is_other_drive(&p)))
@@ -815,12 +815,22 @@ impl Population {
         if drives.is_empty() || ways.is_empty() {
             return Vec::new();
         }
-        self.households
+        let holders: Vec<PermanentId> = self
+            .households
             .iter()
             .map(|(_, x)| x)
             .filter(|x| {
                 !x.members.is_empty() && drives.iter().any(|&g| turning(&x.stores, g) > 0.0)
             })
+            .map(|x| x.id)
+            .collect();
+        // Their fuel is what is left of it now: gas without a holder is soon gone.
+        for &h in &holders {
+            self.settle_feeds(ctx, h);
+        }
+        holders
+            .iter()
+            .filter_map(|&h| self.household(h))
             .filter(|x| {
                 let known = ways.iter().find_map(|w| {
                     let r = &ctx.catalog.recipes[w.recipe];

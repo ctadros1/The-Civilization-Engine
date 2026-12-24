@@ -497,13 +497,17 @@ fn neighbours_grind_at_an_engine_s_mill_for_a_toll() {
             sim.introduce_technique(miller, &id, false).expect("taught");
         }
     }
+    set(&mut sim, owner, &[("coal_gas", 20.0)]);
     sim.with_ctx_for_tests(|pop, ctx| pop.drives_day_for_tests(ctx));
     let mill = facts(&mut sim).expect("a mill to grind at");
     assert_eq!(mill.mill, owner);
-    let grain = held(&sim, customer, "grain");
-    let flour = held(&sim, owner, "flour");
+    let used = |sim: &Sim| {
+        let x = sim.people().household(customer).expect("a home");
+        x.flows.get(Flow::Used, good(sim, "grain"))
+    };
+    let (before, flour) = (used(&sim), held(&sim, owner, "flour"));
     sim.with_ctx_for_tests(|pop, ctx| pop.mill_grind_for_tests(ctx, carrier, owner, 60));
-    let ground = grain - held(&sim, customer, "grain");
+    let ground = used(&sim) - before;
     assert!(ground > 0.0, "grain was ground");
     let row = sim.people().drive_day(owner, sim.now().day_index());
     let burned = row.expect("a day").burned[&(good(&sim, "coal_gas") as u16)];
@@ -555,6 +559,16 @@ fn a_way_nothing_would_turn_is_left_out_for_want_of_a_drive() {
     );
     // A choice's receipt keeps the first few it left out, so there is only the mill to look at, and
     // rest: study is weighed by none but pupils.
+    // With nothing ready to eat, flour is wanted.
+    let food = |g: &civ_agents::params::GoodDef| g.edible() && !g.kept_back();
+    let ready: Vec<bool> = sim.rules().catalog.goods.iter().map(food).collect();
+    for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+        if x.id == h {
+            for (kg, _) in x.stores.iter_mut().zip(&ready).filter(|(_, r)| **r) {
+                *kg = 0.0;
+            }
+        }
+    }
     let grind = activity(&sim, "grind_grain_water");
     let rules = sim.rules_mut_for_tests().expect("rules of its own");
     for (i, a) in rules.catalog.activities.iter_mut().enumerate() {

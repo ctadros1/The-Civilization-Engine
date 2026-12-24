@@ -54,14 +54,93 @@ const DAYS: f64 = 365.0;
 // ---- What the table must say ------------------------------------------------------------------
 
 /// Machines whose making ten families never win back, and why.
-const NEVER: &[(&str, &str)] = &[];
+const NEVER: &[(&str, &str)] = &[
+    (
+        "core:good/blast_furnace",
+        "ten families wear away some 12 kg of bar a year; it takes a works that sells bar",
+    ),
+    (
+        "core:good/destructor",
+        "all it does is light homes, and a lamp of tallow costs a home 54 hours a year",
+    ),
+    (
+        "core:good/gas_burner",
+        "gas saves a home some 5 hours a year over tallow, and its main takes 1,250 kg of iron",
+    ),
+    (
+        "core:good/gas_engine",
+        "burning gas in it to turn a dynamo costs more hours than the tallow lamp it replaces",
+    ),
+    ("core:good/gas_holder", "as the gas burner"),
+    ("core:good/gas_retort", "as the gas burner"),
+    (
+        "core:good/iron_hoe",
+        "it lasts five wooden hoes and costs more hours than five",
+    ),
+    (
+        "core:good/tilt_hammer",
+        "ten families wear away some 12 kg of bar a year; it takes a smithy that sells bar",
+    ),
+    (
+        "core:vehicle/locomotive",
+        "a wagon pushed by hand does ten families' carrying; an engine wants a town's",
+    ),
+    (
+        "core:vehicle/road_engine",
+        "ten families' loads keep it at work a few days a year",
+    ),
+];
 
 /// Machines whose worth no hours of a family's say, and why.
-const NOT_BY_HOURS: &[(&str, &str)] = &[];
+const NOT_BY_HOURS: &[(&str, &str)] = &[
+    (
+        "core:good/atmospheric_engine",
+        "it bails flooded pits, by the pit's own water; it turns nothing else yet",
+    ),
+    (
+        "core:good/converter",
+        "steel, which no hand way makes and no family uses",
+    ),
+    ("core:good/fat_lamp", "light, where there was none"),
+    ("core:good/hoe", "no field is made ready without one"),
+    (
+        "core:good/kiln",
+        "brick, tile, lime and cement, which no hand way makes",
+    ),
+    ("core:good/lift", "it saves climbing in tall buildings"),
+    (
+        "core:good/rolling_mill",
+        "sections and bars of steel, which no family uses",
+    ),
+    (
+        "core:good/settling_tank",
+        "it cleans a sewer's water: health, not hours",
+    ),
+    (
+        "core:good/telegraph_instrument",
+        "word sent, which no family's year of farming needs",
+    ),
+];
 
 /// Goods nobody can come by from the ground up by making, digging, gathering or growing them, and
 /// where they do come from.
-const NO_WAY: &[(&str, &str)] = &[];
+const NO_WAY: &[(&str, &str)] = &[
+    (
+        "core:good/ammoniacal_liquor",
+        "comes with coal gas; no household reckons a second output",
+    ),
+    ("core:good/ash", "left by fires, picked out of heaps"),
+    (
+        "core:good/coal_tar",
+        "comes with coal gas; no household reckons a second output",
+    ),
+    ("core:good/note", "written by whoever issues it"),
+    ("core:good/provisions", "carried in by the founders"),
+    ("core:good/refuse", "thrown away by homes"),
+    ("core:good/scrap_iron", "left by worn iron tools"),
+    ("core:good/slag", "comes with metal from its ore"),
+    ("core:good/sludge", "left in a settling tank"),
+];
 
 // ---- Hours ------------------------------------------------------------------------------------
 
@@ -703,10 +782,11 @@ impl Table {
             Thing::Vehicle(_) => f64::INFINITY,
         };
         // As many as it takes to do `use_h` hours of work a year, and the years they last at it.
+        let many = |use_h: f64| (use_h / (HOURS_A_DAY * DAYS)).ceil().max(1.0);
         let of_tools = |use_h: f64, beside: f64, saves_h: f64| {
-            let n = (use_h / (HOURS_A_DAY * DAYS)).ceil().max(1.0);
+            let n = many(use_h);
             Worth {
-                cost_h: n * own + beside,
+                cost_h: n * (own + beside),
                 saves_h,
                 lasts: (life * n / use_h.max(1e-9)).min(MOST_YEARS),
             }
@@ -775,14 +855,29 @@ impl Table {
                 let (home_h, fuel_h) = self.fed(costs, fed);
                 // A burner is one a home; every other machine is one for them all.
                 let burner = matches!(x, Thing::Tool(g) if c.goods[g].light.is_some());
-                let homes = if burner { families - 1.0 } else { families };
-                of_tools(
-                    y.light_h,
-                    beside(takes)
-                        + homes * home_h
-                        + f64::from(u8::from(burner)) * line_h(costs, fed),
-                    families * (lamp_h - y.light_h * fuel_h),
-                )
+                let (one, homes) = if burner {
+                    (0.0, own + line_h(costs, fed) + (families - 1.0) * home_h)
+                } else {
+                    (own, families * home_h)
+                };
+                // As many stations as their drives have the power for.
+                let kw = |g: usize| c.goods[g].power.map_or(0.0, |p| p.rated_kw);
+                let shaft = match fed {
+                    Fed::Wheel => kw(core("water_wheel")),
+                    Fed::Engine(name) => kw(core(name)),
+                    Fed::Gas => f64::INFINITY,
+                };
+                let dynamo = c.goods[core("dynamo")].power.as_ref()?;
+                let kw = shaft.min(dynamo.rated_kw) * dynamo.efficiency;
+                let stations = match fed {
+                    Fed::Gas => 1.0,
+                    _ => (families * HOME_LIGHT_KW / kw - 1e-9).ceil(),
+                };
+                Worth {
+                    cost_h: stations * (one + beside(takes)) + homes,
+                    saves_h: families * (lamp_h - y.light_h * fuel_h),
+                    lasts: (life / y.light_h).min(MOST_YEARS),
+                }
             }
             Use::Haul => {
                 let Thing::Vehicle(v) = x else { return None };
@@ -790,7 +885,8 @@ impl Table {
                 let d = &c.vehicles[v];
                 let rail = d.gauge_m > 0.0;
                 let pulled = rail && d.engine.is_some();
-                let mut cost_h = own;
+                let each_h = haul_h_kg(costs, v);
+                let mut cost_h = many(kg * each_h) * own;
                 if rail {
                     let track = registry().land.params.track.as_ref()?;
                     cost_h += DISTANCE_M * (track.lay_h_m + track.good_kg_m * costs.h(track.good));
@@ -801,7 +897,7 @@ impl Table {
                 }
                 Worth {
                     cost_h,
-                    saves_h: kg * (walk_h_kg() - haul_h_kg(costs, v)),
+                    saves_h: kg * (walk_h_kg() - each_h),
                     lasts: d.life_years.min(MOST_YEARS),
                 }
             }
@@ -954,9 +1050,20 @@ const ORE_HOLDS: [(&str, &str, f64); 2] =
     [("iron", "iron_ore", 0.70), ("copper", "copper_ore", 0.89)];
 
 /// Recipes that give out more than they weigh in, and where the rest comes from.
-const TAKES_UP: &[(&str, &str)] = &[];
+const TAKES_UP: &[(&str, &str)] = &[
+    ("core:recipe/bake_bread", "the water in the dough"),
+    ("core:recipe/bake_bread_oven", "the water in the dough"),
+    (
+        "core:recipe/make_vaccine_matter",
+        "kept going from arm to arm",
+    ),
+];
 /// Vehicles that weigh more than what they are made of: the content names one material a vehicle.
-const HEAVIER_THAN_MADE: &[&str] = &[];
+const HEAVIER_THAN_MADE: &[&str] = &[
+    "core:vehicle/locomotive",
+    "core:vehicle/road_engine",
+    "core:vehicle/wagon",
+];
 
 /// Every recipe that gives out more than it takes in: in all, of what is not fuel, or of heat.
 fn mass_problems(c: &Catalog) -> Vec<String> {
@@ -1012,7 +1119,7 @@ fn metal(c: &Catalog, takes: &[(usize, f64)]) -> f64 {
     let of = takes
         .iter()
         .filter(|t| METALS.contains(&c.goods[t.0].id.as_str()));
-    of.map(|t| t.1).sum()
+    of.map(|t| t.1).sum::<f64>() + 0.0
 }
 
 /// Something that gives power: a wheel, an engine, a dynamo, or a vehicle's engine.
@@ -1211,13 +1318,13 @@ fn years(w: Worth) -> String {
 
 impl Table {
     /// The fewest families, up to 10,000, whom `x` pays within its life or [`MOST_YEARS`].
-    fn fewest(&self, x: Thing) -> Option<f64> {
+    fn fewest(&self, costs: &Costs, x: Thing) -> Option<f64> {
         let mut n = 1.0;
         while n <= 10_000.0 {
-            if self.worth(&self.best, x, n)?.pays() {
+            if self.worth(costs, x, n)?.pays() {
                 return Some(n);
             }
-            n = (n * 1.05_f64).ceil();
+            n += (n / 100.0_f64).floor().max(1.0);
         }
         None
     }
@@ -1227,10 +1334,10 @@ impl Table {
         let c = &registry().catalog;
         let mut s = String::new();
         let mut line = |text: String| writeln!(s, "{}", text.trim_end()).expect("a string");
-        line("WHAT EACH TAKES TO MAKE (kg in it; wood, ore and coal from the ground up)".into());
+        line("WHAT EACH TAKES TO MAKE (kg; earth is stone, clay, brick and lime; wood, ore and coal are what its materials burn and smelt by hand ways)".into());
         line(format!(
             "{:<22}{:>9}{:>9}{:>8}{:>8}{:>8}{:>8}{:>9}{:>8}{:>8}",
-            "", "hours", "no works", "iron", "copper", "timber", "stone", "wood", "ore", "coal"
+            "", "hours", "no works", "iron", "copper", "timber", "earth", "wood", "ore", "coal"
         ));
         for x in things() {
             let takes = match x {
@@ -1249,7 +1356,7 @@ impl Table {
                 let of = takes
                     .iter()
                     .filter(|t| names.iter().any(|n| core(n) == t.0));
-                of.map(|t| t.1).sum()
+                of.map(|t| t.1).sum::<f64>() + 0.0
             };
             // By hand, the way its first makers go.
             let mut kg = vec![0.0; c.goods.len()];
@@ -1286,7 +1393,7 @@ impl Table {
         line(String::new());
         line("WHAT EACH SAVES A YEAR (cost with all it needs to work; hours)".into());
         line(format!(
-            "{:<22}{:>9}{:>8}{:>8}{:>7}{:>10}{:>8}{:>8}{:>7}{:>10}",
+            "{:<22}{:>9}{:>8}{:>8}{:>7}{:>10}{:>8}{:>8}{:>7}{:>10}{:>9}",
             "",
             "1: cost",
             "saves",
@@ -1296,10 +1403,15 @@ impl Table {
             "saves",
             "years",
             "lasts",
-            "pays from"
+            "pays from",
+            "no works"
         ));
         for x in things() {
             let of = |n: f64| self.worth(&self.best, x, n);
+            let from = |costs: &Costs| {
+                let n = self.fewest(costs, x);
+                n.map_or("nobody".to_owned(), |n| format!("{n:.0}"))
+            };
             let (Some(one), Some(ten)) = (of(1.0), of(TEN)) else {
                 line(format!(
                     "{:<22}  not by hours: {}",
@@ -1309,7 +1421,7 @@ impl Table {
                 continue;
             };
             line(format!(
-                "{:<22}{:>9.0}{:>8.0}{:>8}{:>7.1}{:>10.0}{:>8.0}{:>8}{:>7.1}{:>10}",
+                "{:<22}{:>9.0}{:>8.0}{:>8}{:>7.1}{:>10.0}{:>8.0}{:>8}{:>7.1}{:>10}{:>9}",
                 short(x.id()),
                 one.cost_h,
                 one.saves_h,
@@ -1319,8 +1431,8 @@ impl Table {
                 ten.saves_h,
                 years(ten),
                 ten.lasts,
-                self.fewest(x)
-                    .map_or("nobody".to_owned(), |n| format!("{n:.0}")),
+                from(&self.best),
+                from(&self.hand),
             ));
         }
         line(String::new());
@@ -1346,8 +1458,14 @@ impl Table {
                 let saved = ready_h_kcal(&self.hand) - ready_h_kcal(&Costs::with(&kit));
                 let ground = recipe("grind_grain_water");
                 let kwh = self.year.flour_kg / ground.outputs[0].1 * ground.kwh_per_unit;
+                // A gas engine is nothing without its gasworks.
+                let works = if d.fuel == Some(core("coal_gas")) {
+                    self.best.h(core("gas_retort")) + self.best.h(core("gas_holder"))
+                } else {
+                    0.0
+                };
                 Some(Worth {
-                    cost_h: own,
+                    cost_h: own + works,
                     saves_h: n * (saved * self.year.kcal - kwh * fuel),
                     lasts: MOST_YEARS,
                 })
@@ -1390,4 +1508,64 @@ fn why(list: &[(&'static str, &'static str)], id: &str) -> &'static str {
 fn what_machines_cost() {
     let table = Table::new();
     println!("{}", table.print());
+
+    // A new machine says what it is for, and one that never pays says why.
+    let named = |list: &[(&'static str, &'static str)]| -> Vec<&'static str> {
+        list.iter().map(|x| x.0).collect()
+    };
+    let (mut never, mut untold) = (Vec::new(), Vec::new());
+    for x in things() {
+        assert!(use_of(x.id()).is_some(), "{} has no line in use_of", x.id());
+        match table.worth(&table.best, x, TEN) {
+            None => untold.push(x.id()),
+            Some(w) if !w.pays() => never.push(x.id()),
+            Some(_) => {}
+        }
+    }
+    assert_eq!(never, named(NEVER), "what ten families never win back");
+    assert_eq!(untold, named(NOT_BY_HOURS), "what no hours say");
+    let c = &registry().catalog;
+    let lost = c.goods.iter().zip(&table.best.h).filter(|x| x.1.is_none());
+    let lost: Vec<&str> = lost.map(|x| x.0.id.as_str()).collect();
+    assert_eq!(lost, named(NO_WAY), "what nobody can come by");
+}
+
+#[test]
+fn every_hour_gathered_and_burned_is_counted() {
+    let c = &registry().catalog;
+    let (best, hand) = (Costs::with(&Kit::all(c)), Costs::with(&Kit::hand(c)));
+    // The parts of everything, down to the wood and the ore, come to the whole.
+    for (g, d) in c.goods.iter().enumerate() {
+        for costs in [&best, &hand] {
+            if let Some(h) = costs.h[g] {
+                let parts = costs.ground_up(g, 1.0);
+                let sum = parts.make_h + parts.get_h;
+                assert!((h - sum).abs() < 1e-4 * h, "{}: {h} is not {sum}", d.id);
+            }
+        }
+    }
+    let within = |h: f64, (from, to): (f64, f64), what: &str| {
+        assert!((from..=to).contains(&h), "{what}: {h:.0} h");
+    };
+    // What was reckoned by hand (`docs/briefs/wave-d-prep.md`, B25), by the bloomery and by the
+    // blast furnace: a dynamo some 9,000 h and 4,300 h, with 28 t of wood; the rotary engine once
+    // proposed, 900 h of work on 400 kg of iron and 60 kg of copper, 14,700 to 17,000 h and 5,300.
+    let dynamo = core("dynamo");
+    within(hand.h(dynamo), (8_200.0, 9_500.0), "a dynamo by hand");
+    within(
+        best.h(dynamo),
+        (3_900.0, 4_700.0),
+        "a dynamo of furnace iron",
+    );
+    let burnt = hand.ground_up(dynamo, 1.0);
+    within(
+        burnt.kg[core("firewood")] / 1_000.0,
+        (26.0, 30.0),
+        "its wood, tonnes",
+    );
+    let rotary = |x: &Costs| 900.0 + 400.0 * x.h(core("iron")) + 60.0 * x.h(core("copper"));
+    within(rotary(&hand), (14_700.0, 17_000.0), "the rotary engine");
+    within(rotary(&best), (4_700.0, 5_900.0), "it of furnace iron");
+    // The slip those figures corrected: leave out the gathering, and a dynamo is 3,600 h.
+    within(burnt.make_h, (3_400.0, 3_800.0), "its making alone");
 }

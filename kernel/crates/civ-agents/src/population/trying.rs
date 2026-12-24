@@ -71,7 +71,9 @@ impl Population {
     /// Trying toward a technique that might ease a trouble at home (ADR-0008 §3; slice B06): the
     /// household `hh`, holding `stores` and eating `kcal_day` a day, tries at what presses it
     /// most of the troubles that something the person at `h` could find answers; which of those
-    /// answers they happen on is a draw, since nobody who tries knows what there is to find.
+    /// answers they happen on is a draw, since nobody who tries knows what there is to find. Some
+    /// sessions are for curiosity's sake, at the work the household does, and some at what cannot
+    /// come off yet; with no trouble and nothing they are curious about, none is held.
     /// `None` while they tried lately, the longer the less it presses.
     pub(super) fn try_option(
         &self,
@@ -98,37 +100,59 @@ impl Population {
             kcal_day,
             day: now.day_index(),
         };
-        // The trouble that presses most, of those with an answer they could find, and the answers.
-        let mut worst: Option<(Trouble, f64)> = None;
-        let mut answers: Vec<usize> = Vec::new();
-        for t in 0..catalog.techniques.len() {
-            if p.knows(t) || !crate::knowledge::could_find(catalog, t, &knows, stores) {
-                continue;
-            }
-            let Some(felt) = troubles.eased_by(ctx, t) else {
-                continue;
-            };
-            if worst.is_none_or(|w| felt.1 > w.1) {
-                worst = Some(felt);
-                answers.clear();
-            }
-            if worst == Some(felt) {
-                answers.push(t);
-            }
-        }
-        let (trouble, pressing) = worst.ok_or(Reason::NoProblem)?;
+        // What this session is for, whatever the day brings: something tried for its own sake,
+        // something that cannot come off yet, or a trouble with an answer they could find.
+        let mut draw = session_draw(ctx.seed, p, now);
+        let (curious, blind) = (draw.chance(t.curious_share), draw.chance(t.blind_share));
+        let open: Vec<(usize, bool)> = (0..catalog.techniques.len())
+            .filter(|&t| !p.knows(t))
+            .map(|t| (t, crate::knowledge::could_find(catalog, t, &knows, stores)))
+            .collect();
+        let felt: Vec<(usize, bool, (Trouble, f64))> = open
+            .iter()
+            .filter_map(|&(t, can)| Some((t, can, troubles.eased_by(ctx, t)?)))
+            .collect();
+        // The trouble that presses most of those answered by what they could find (`can`) or not,
+        // how hard, and its answers.
+        let worst = |can: bool| {
+            let among = || felt.iter().filter(|f| f.1 == can);
+            let most = among()
+                .map(|f| f.2)
+                .reduce(|a, b| if b.1 > a.1 { b } else { a })?;
+            let answers: Vec<usize> = among().filter(|f| f.2 == most).map(|f| f.0).collect();
+            Some((most, answers))
+        };
+        let at_trouble = || {
+            blind
+                .then(|| worst(false))
+                .flatten()
+                .or_else(|| worst(true))
+        };
+        let pick = draw.next_f64();
+        let (technique, pressing, why) = curious
+            .then(|| troubles.curious_about(ctx, &open, pick))
+            .flatten()
+            .map(|t| {
+                let presses = felt.iter().map(|f| f.2.1).fold(0.0, f64::max);
+                (t, presses, Reason::Curiosity)
+            })
+            .or_else(|| {
+                let ((trouble, pressing), answers) = at_trouble()?;
+                let at = (pick * answers.len() as f64) as usize;
+                let why = match trouble {
+                    Trouble::Spoiling => Reason::Problem,
+                    _ => Reason::Trouble,
+                };
+                Some((answers[at.min(answers.len() - 1)], pressing, why))
+            })
+            .ok_or(Reason::NoProblem)?;
         if !rested(by_pressing(k.try_gap_days, t.hard_gap_days, pressing)) {
             return Err(self.after_trying(p));
         }
-        let mut draw = session_draw(ctx.seed, p, now);
-        let technique = answers[draw.below(answers.len() as u64) as usize];
         Ok(decide::TryOption {
             technique: technique as u16,
             points: by_pressing(t.w_least, k.w_try, pressing),
-            why: match trouble {
-                Trouble::Spoiling => Reason::Problem,
-                _ => Reason::Trouble,
-            },
+            why,
         })
     }
 
@@ -218,6 +242,31 @@ impl Troubles<'_> {
             .chain(lacks)
             .chain(harms)
             .reduce(|a, b| if b.1 > a.1 { b } else { a })
+    }
+
+    /// One of the techniques of `open` that could be found (`true` beside them) by practising work
+    /// the household has done, by the hours it gave that work, where `pick` falls among them.
+    fn curious_about(&self, ctx: &Ctx, open: &[(usize, bool)], pick: f64) -> Option<usize> {
+        let hours = |t: usize| -> f64 {
+            let at = &ctx.catalog.techniques[t].tried_in;
+            at.iter()
+                .map(|&a| self.hh.tallies.hours_at(self.day, a as u16))
+                .sum()
+        };
+        let by: Vec<(usize, f64)> = open
+            .iter()
+            .filter(|o| o.1)
+            .map(|&(t, _)| (t, hours(t)))
+            .filter(|&(_, h)| h > 0.0)
+            .collect();
+        let mut left = pick * by.iter().map(|x| x.1).sum::<f64>();
+        for &(t, h) in &by {
+            left -= h;
+            if left < 0.0 {
+                return Some(t);
+            }
+        }
+        by.last().map(|x| x.0)
     }
 
     /// The share of its food it would lose to `goods` spoiling: what would spoil against some days

@@ -256,6 +256,8 @@ pub enum Reason {
     OverItsLife = 35,
     /// A trouble at home that trying might find an answer to.
     Trouble = 36,
+    /// Trying for its own sake, at the work they do.
+    Curiosity = 40,
     /// What people found nobody offering in the market.
     MarketShort = 37,
     /// The pay to be had where they would go.
@@ -276,7 +278,7 @@ pub enum Reason {
 
 impl Reason {
     /// Every reason, for the observer's label table.
-    pub const ALL: [Reason; 114] = [
+    pub const ALL: [Reason; 115] = [
         Reason::Hunger,
         Reason::Sleep,
         Reason::Loneliness,
@@ -383,6 +385,7 @@ impl Reason {
         Reason::Served,
         Reason::OverItsLife,
         Reason::Trouble,
+        Reason::Curiosity,
         Reason::MarketShort,
         Reason::Pay,
         Reason::GoodsThere,
@@ -509,6 +512,7 @@ impl Reason {
             Reason::Served => "a want of theirs it would serve",
             Reason::OverItsLife => "what it would bring over its life",
             Reason::Trouble => "a trouble it might find an answer to",
+            Reason::Curiosity => "to see what comes of it",
             Reason::MarketShort => "it is short in the market",
             Reason::Pay => "the pay to be had",
             Reason::GoodsThere => "the goods to be had there",

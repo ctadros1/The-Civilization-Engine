@@ -2589,6 +2589,12 @@ pub struct TryingParams {
     pub w_least: f64,
     /// What going without a good it needs all season is, as a share of a household's life.
     pub lack_share: f64,
+    /// The share of sessions given to nothing but curiosity: to anything that might be found at the
+    /// work the household did last season, by the hours it gave each.
+    pub curious_share: f64,
+    /// The share of the rest aimed at what cannot be found yet, for want of something known or had:
+    /// nothing comes of them.
+    pub blind_share: f64,
 }
 
 impl Default for TryingParams {
@@ -2600,6 +2606,8 @@ impl Default for TryingParams {
             hard_gap_days: 2.0,
             w_least: 1.4,
             lack_share: 0.3,
+            curious_share: 0.25,
+            blind_share: 0.2,
         }
     }
 }

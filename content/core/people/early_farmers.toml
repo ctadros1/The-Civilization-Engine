@@ -571,6 +571,13 @@ hard_gap_days = 2.0
 w_least = 1.4
 # What going without a good it needs all season comes to, as a share of a household's life.
 lack_share = 0.3
+# The share of sessions that answer no trouble: people try at something for its own sake, at the work
+# their household did last season. Without it nothing would ever be tried at charcoal, a bloom or
+# coke, which ease no trouble anyone has before iron is known (NUDGE).
+curious_share = 0.25
+# The share of the rest spent on what cannot be done yet, for want of something nobody there knows
+# or has: hours nothing comes of (NUDGE).
+blind_share = 0.2
 
 [ties]                           # what people remember of one another (ADR-0014); tuning values
 # Ties a person keeps (research 04-06 §2.2: 32-128 directed records; 04-11 §2.4: 16-64). When a

@@ -2219,6 +2219,8 @@ pub(crate) struct Trying {
     pub hard_gap_days: f64,
     pub w_least: f64,
     pub lack_share: f64,
+    pub curious_share: f64,
+    pub blind_share: f64,
 }
 
 impl Default for Trying {
@@ -2231,6 +2233,8 @@ impl Default for Trying {
             hard_gap_days: d.hard_gap_days,
             w_least: d.w_least,
             lack_share: d.lack_share,
+            curious_share: d.curious_share,
+            blind_share: d.blind_share,
         }
     }
 }
@@ -2890,6 +2894,8 @@ impl PeopleFile {
                     hard_gap_days: self.knowledge.trying.hard_gap_days,
                     w_least: self.knowledge.trying.w_least,
                     lack_share: self.knowledge.trying.lack_share,
+                    curious_share: self.knowledge.trying.curious_share,
+                    blind_share: self.knowledge.trying.blind_share,
                 },
                 watch_m: self.knowledge.watch_m,
                 record_h: self.knowledge.record_h,
@@ -3485,6 +3491,8 @@ impl PeopleFile {
             ("least_share", t.least_share),
             ("least_work_share", t.least_work_share),
             ("lack_share", t.lack_share),
+            ("curious_share", t.curious_share),
+            ("blind_share", t.blind_share),
         ] {
             if !(v.is_finite() && (0.0..=1.0).contains(&v)) {
                 p.push(format!(

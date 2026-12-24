@@ -25,6 +25,7 @@ fn main() {
         .expect("drying");
     for d in &mut content.catalog.techniques {
         d.tried_in = Vec::new();
+        d.answers = Default::default();
     }
     content.catalog.techniques[t].needs = Vec::new();
     content.catalog.techniques[t].e50_h = 1e12;
@@ -57,6 +58,9 @@ fn main() {
             .expect("generates");
             let k = &mut sim.rules_mut_for_tests().expect("rules").people.knowledge;
             (k.try_gap_days, k.w_try) = (gap, points);
+            // As pressing or not, the same worth and the same gap.
+            (k.trying.w_least, k.trying.hard_gap_days) = (points, gap);
+            (k.trying.curious_share, k.trying.blind_share) = (0.0, 0.0);
             let meat = {
                 let goods = &sim.rules().catalog.goods;
                 goods.iter().position(|g| g.id == "core:good/meat")

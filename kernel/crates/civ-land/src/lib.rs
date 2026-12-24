@@ -225,6 +225,21 @@ impl ResourceParams {
         }
     }
 
+    /// Whether ground of habitat class `class` holds any of it.
+    pub fn lives_in(&self, class: usize) -> bool {
+        let per_ha = match &self.growth {
+            Growth::Plant {
+                production_per_ha_yr,
+                ..
+            } => production_per_ha_yr,
+            Growth::Deposit { stock_per_ha } => stock_per_ha,
+            Growth::Animal {
+                capacity_per_ha, ..
+            } => capacity_per_ha,
+        };
+        per_ha.get(class).is_some_and(|&v| v > 0.0)
+    }
+
     /// Whether what is taken of the resource grows back: not for a stock laid down once (stone,
     /// ore), which only falls.
     pub fn renews(&self) -> bool {

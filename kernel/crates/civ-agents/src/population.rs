@@ -882,6 +882,10 @@ pub struct Population {
     /// activity since ([`Population::take_up`]), each at most once. Some have drawn since or done
     /// something else; each read keeps those still on their way. Derived, never saved.
     water_trips: std::sync::Mutex<WaterTrips>,
+    /// Whether any of the ground a settlement's people have walked over bears each raw good asked
+    /// about, with how many blocks of it there were when it was looked through
+    /// ([`Population::could_fetch`]). Derived, never saved.
+    ground_borne: std::sync::Mutex<FastMap<(PermanentId, u16), (usize, bool)>>,
     /// The day's asks for help with mending (research 11-04 §1.6): worked out once a day, saved.
     mend_asks: MendAsks,
     /// Per household helping another with a first home (help with mending's asks), the day and

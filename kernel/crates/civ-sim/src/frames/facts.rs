@@ -147,7 +147,7 @@ fn ways_to_find<'s>(
 /// Each technique household `h` could find now, with the hours of trying it is expected to take
 /// (the hours to an even chance over ln 2, the mean of a chance that does not change by the hour;
 /// ADR-0008 §3): somebody of an age to do the work it is found by does not know it, knows a route
-/// to it, and has at home and in the ground what it needs.
+/// to it, and has at home and in the ground what it needs, or for trying, knows where to fetch it.
 fn could_find_rows(sim: &Sim, h: &Household) -> Vec<Row> {
     let now = sim.now();
     let (catalog, params) = (&sim.rules.catalog, &sim.rules.people);
@@ -169,11 +169,18 @@ fn could_find_rows(sim: &Sim, h: &Household) -> Vec<Row> {
         let mut tries = false;
         let mut aware = false;
         for p in &members {
-            if !sim.people.could_find_now(catalog, &sim.land, p, t, &stores) {
-                continue;
-            }
+            let ground = (&sim.land, &sim.rules.land, &*sim.map);
+            let by_trying = sim.people.could_try(ground, catalog, p, t, &stores);
+            let at_work = sim.people.could_find_now(catalog, &sim.land, p, t, &stores);
             let mut any = false;
             for def in ways_to_find(sim, d, p.age_years(now)) {
+                if !(if def.behavior == Behavior::Try {
+                    by_trying
+                } else {
+                    at_work
+                }) {
+                    continue;
+                }
                 any = true;
                 if def.behavior == Behavior::Try {
                     tries = true;

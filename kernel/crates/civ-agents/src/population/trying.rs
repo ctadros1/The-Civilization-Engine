@@ -6,11 +6,25 @@ use civ_core::{Handle, Rng64, SimTime};
 
 use super::{Ctx, LEAN_FUEL_DAYS, Population, energy_now, fuel_kg, fuel_per_day, stores_now};
 use crate::history::Reason;
-use crate::knowledge::{by_pressing, pressing};
-use crate::params::{GoodUse, Hazard};
+use crate::knowledge::{at_home, by_pressing, has_route, pressing};
+use crate::params::{Catalog, GoodDef, GoodUse, Hazard};
 use crate::person::{Household, KnowSource, Person};
 use crate::tallies::{LOOK_DAYS, Look};
 use crate::{decide, make};
+
+/// The ground a try is made on: the land, how it was made and its map.
+pub type Ground<'a> = (
+    &'a civ_land::Land,
+    &'a civ_land::LandParams,
+    &'a civ_world::WorldMap,
+);
+
+impl Ctx<'_> {
+    /// The ground, for what asks whether something could be tried ([`Population::could_try`]).
+    pub(super) fn ground(&self) -> Ground<'_> {
+        (self.land, self.land_params, self.map)
+    }
+}
 
 impl Population {
     /// The week's look at the households whose day it is ([`LOOK_DAYS`]): what each goes without
@@ -93,7 +107,6 @@ impl Population {
         if !rested(t.hard_gap_days.min(k.try_gap_days)) {
             return Err(self.after_trying(p));
         }
-        let knows = |t: usize| p.knows(t);
         let troubles = Troubles {
             hh,
             stores,
@@ -106,7 +119,7 @@ impl Population {
         let (curious, blind) = (draw.chance(t.curious_share), draw.chance(t.blind_share));
         let open: Vec<(usize, bool)> = (0..catalog.techniques.len())
             .filter(|&t| !p.knows(t))
-            .map(|t| (t, crate::knowledge::could_find(catalog, t, &knows, stores)))
+            .map(|t| (t, self.could_try(ctx.ground(), catalog, p, t, stores)))
             .collect();
         let felt: Vec<(usize, bool, (Trouble, f64))> = open
             .iter()
@@ -154,6 +167,89 @@ impl Population {
             points: by_pressing(t.w_least, k.w_try, pressing),
             why,
         })
+    }
+
+    /// Whether person `p` could come upon technique `t` by a session of trying, their household's
+    /// `stores` at hand: they do not know it, a route to it is known to them, what must be known in
+    /// the ground is, and each good it needs is at home or theirs for the fetching
+    /// ([`Self::could_fetch`]). Everyday work, which uses what it is done with, asks for it at home
+    /// ([`Self::could_find_now`]).
+    pub fn could_try(
+        &self,
+        (land, land_params, map): Ground<'_>,
+        catalog: &Catalog,
+        p: &Person,
+        t: usize,
+        stores: &[f64],
+    ) -> bool {
+        let (def, knows) = (&catalog.techniques[t], |u: usize| p.knows(u));
+        let Some(x) = self.household(p.household) else {
+            return false;
+        };
+        !p.knows(t)
+            && has_route(def, &knows)
+            && def
+                .needs_known
+                .iter()
+                .all(|&g| self.knows_a_body_of(land, x.settlement, g))
+            && def.needs.iter().all(|&g| {
+                at_home(stores, g)
+                    || self.could_fetch((land, land_params, map), &catalog.goods, x, g)
+            })
+    }
+
+    /// Whether household `x` knows where a little of good `g`, a raw thing of the ground, is to be
+    /// had for a try: a deposit its settlement knows with some left, a place someone there has
+    /// gathered it, or ground of the kind that bears it which its people have walked over (stone,
+    /// timber, loose ore, bog ore). What is fetched for a try is a handful, and neither its weight
+    /// nor the walk for it is counted.
+    pub(super) fn could_fetch(
+        &self,
+        (land, land_params, map): Ground<'_>,
+        goods: &[GoodDef],
+        x: &Household,
+        g: usize,
+    ) -> bool {
+        if !matches!(goods[g].purpose, GoodUse::Material | GoodUse::Fuel) {
+            return false;
+        }
+        if self.knows_a_body_of(land, x.settlement, g) {
+            return true;
+        }
+        let bears: Vec<usize> = (0..land_params.resources.len())
+            .filter(|&r| land_params.resources[r].good == g)
+            .collect();
+        if bears.is_empty() {
+            return false;
+        }
+        if x.known.iter().any(|k| {
+            bears.contains(&usize::from(k.resource))
+                && k.rate > 0.0
+                && land.patches.class.len() > k.patch as usize
+        }) {
+            return true;
+        }
+        let key = x.settlement.unwrap_or(x.id);
+        let walked = self.ground_looked.blocks(key);
+        // Whether any ground walked over bears it, kept while they walk over no more: what kind
+        // of ground a place is does not change.
+        let memo = (key, g as u16);
+        let mut borne = self.ground_borne.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(&(blocks, found)) = borne.get(&memo)
+            && (found || blocks == walked)
+        {
+            return found;
+        }
+        let found = self.ground_looked.places(map, key).any(|cell| {
+            let p = land.patches.of_cell(cell, map.width);
+            bears.iter().any(|&r| {
+                let res = &land_params.resources[r];
+                res.lives_in(usize::from(land.patches.class[p]))
+                    && land.patches.resource_ha(res, p) > 0.0
+            })
+        });
+        borne.insert(memo, (walked, found));
+        found
     }
 
     /// Why someone who tried lately does not try again yet: nothing came of it, if they found

@@ -446,7 +446,12 @@ impl Population {
                 }
                 at_hand
             });
-            if !self.could_find_now(catalog, ctx.land, p, t, stores) {
+            let could = if trying {
+                self.could_try(ctx.ground(), catalog, p, t, stores)
+            } else {
+                self.could_find_now(catalog, ctx.land, p, t, stores)
+            };
+            if !could {
                 continue;
             }
             toward.push(t as u16);
@@ -541,13 +546,22 @@ impl Population {
             return false;
         }
         let settlement = self.household(p.household).and_then(|x| x.settlement);
-        catalog.techniques[t].needs_known.iter().all(|&g| {
-            settlement.is_some_and(|s| {
-                land.deposits.iter().any(|x| {
-                    usize::from(x.body.good) == g
-                        && x.left_kg() > 0.0
-                        && self.knows_deposit(s, x.id)
-                })
+        catalog.techniques[t]
+            .needs_known
+            .iter()
+            .all(|&g| self.knows_a_body_of(land, settlement, g))
+    }
+
+    /// Whether settlement `settlement` knows a deposit of good `g` with some left in it.
+    pub(super) fn knows_a_body_of(
+        &self,
+        land: &civ_land::Land,
+        settlement: Option<PermanentId>,
+        g: usize,
+    ) -> bool {
+        settlement.is_some_and(|s| {
+            land.deposits.iter().any(|x| {
+                usize::from(x.body.good) == g && x.left_kg() > 0.0 && self.knows_deposit(s, x.id)
             })
         })
     }

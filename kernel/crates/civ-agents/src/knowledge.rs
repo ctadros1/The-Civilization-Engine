@@ -252,12 +252,18 @@ pub fn could_find(
     let Some(def) = catalog.techniques.get(t) else {
         return false;
     };
-    let route = def.requires.is_empty() || def.requires.iter().any(|r| r.iter().all(|&u| knows(u)));
-    route
-        && def
-            .needs
-            .iter()
-            .all(|&g| stores.get(g).copied().unwrap_or(0.0) >= NEEDS_MIN)
+    has_route(def, knows) && def.needs.iter().all(|&g| at_home(stores, g))
+}
+
+/// Whether one of the routes to technique `def` is wholly known to someone who knows what `knows`
+/// says, or it needs none.
+pub fn has_route(def: &crate::params::TechniqueDef, knows: &dyn Fn(usize) -> bool) -> bool {
+    def.requires.is_empty() || def.requires.iter().any(|r| r.iter().all(|&u| knows(u)))
+}
+
+/// Whether there is enough of good `g` in `stores` to try something with.
+pub fn at_home(stores: &[f64], g: usize) -> bool {
+    stores.get(g).copied().unwrap_or(0.0) >= NEEDS_MIN
 }
 
 /// Food energy, kcal, expected to spoil from a household's `stores` of the `answered` goods

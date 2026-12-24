@@ -13867,6 +13867,29 @@ save format, wire or content change; a save's bytes are what they were.
   **The kernel was not built with this. Left to the homelab chain:** that, and every kernel, scene
   and browser test.
 
+**Breadth first, slice K01, what machines cost (2026-12-24;
+[what-machines-cost.md](docs/briefs/what-machines-cost.md)).** A test and a page; no content, life,
+save or wire change. `kernel/crates/civ-content/tests/later.rs` prints, for all 33 tools and vehicles, the
+hours to make one from the ground up (with works, and by the first makers' ways), its materials, and
+what it costs and saves one family and ten, with the years to win it back. It uses the kernel's own
+sum for a way of making (`value::way_h`).
+
+- **What it shows:** a dynamo is 9,181 hours with no works and 4,365 with them; the engine once
+  proposed for B25 14,700 to 17,000 with none. A water wheel pays one family; a dynamo with its wheel
+  needs nine, a tilt hammer 17, a blast furnace 21, a road engine 30; gas light and the iron hoe pay
+  nobody. A family wears away 0.7 kg of iron a year, so metalworks live by selling.
+- **Tests (five):** weight and heat of every recipe, which the loader does not check; drives against
+  their fuel's heat and metal for each kilowatt; slips put in on purpose, each caught; the parts of
+  every good adding up to its price; and the named lists (never pays ten families, not said by
+  hours, no way to be made), which fail on a missing name and on a stale one.
+- **Not done:** nothing was tuned. Three vehicles weigh more than what they are made of, named and
+  left. Left out of the sums: a mill's headrace and its water, tending engines, water in pits,
+  by-products, tolls and carrying to a neighbour's mill. What B17's landing changes is listed on the
+  page, from reading its code, not from a run. `content/later` has no tool yet, so no row is from it.
+- **Checks:** civ-content alone: fmt, clippy `-D warnings` (all targets) and the new test file. The
+  bench digests, scenes and web checks do not apply, as nothing outside a test and the documents
+  changed. **Left to the homelab chain:** the whole kernel, civ-content's other tests among it.
+
 ---
 
 ## 8. Risks and open questions
@@ -20161,3 +20184,11 @@ One line each. Don't re-litigate without a reason written next to the entry.
   4. **A cost table for later machines comes before their files** (K01). *Reason:* the reader's hours for an engine were a third of what the content gives once wood and ore are gathered.
   5. **Trips between places in skipped time are the ones people already weigh, and wait for L06.** *Reason:* a rate for each pair would be a second model of one thing, which ADR-0032 forbids, and settling every trip at once would bring back the hold L06 removes.
   6. **The viewer asks for the people it looks at.** *Reason:* older viewers go on working, and panning works while the engine is busy.
+- **What machines cost (2026-12-24; breadth-first slice K01, [what-machines-cost.md](docs/briefs/what-machines-cost.md); §7 "slice K01"):** Decided by Claude under standing owner authority (2026-12-23). Built on `claude/what-machines-cost` from `72624610`; a test, no content.
+  1. **The table uses the kernel's own sum for a way of making, from the loaded catalog.** *Reason:* a second sum would drift from what households weigh.
+  2. **One distance (1 km) for everything fetched, in place of the kernel's fixed allowance for trips.** *Reason:* dug goods have no such allowance, and one stated figure can be changed and read again.
+  3. **Two prices, with works and by the first makers' ways.** *Reason:* for what is mostly metal the second is up to three and a half times the first, and the first maker pays the higher one.
+  4. **Places at the best their land rule allows.** *Reason:* it is the one figure that is not a guess about a site; half as rich was run once and is on the page.
+  5. **A machine that never pays ten families is named with its reason, and a name that no longer holds fails.** *Reason:* a limit in years of spare hours, as B07's text asked, would pass everything beneath it.
+  6. **Metal for each kilowatt is held at 100 to 700 kg for engines and 15 to 60 for dynamos.** *Reason:* the core's lie at 112 to 667 and 32; a later age's lighter engine widens the range openly, with a source.
+  7. **For B25, from the table:** the steam engine is a neighbours' or a workshop's, and the motor is what gives a dynamo its worth, as light alone saves a home 54 hours a year.

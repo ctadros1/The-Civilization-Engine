@@ -504,7 +504,7 @@ I would not choose A. Two of its four 'things that work' (motor spirit with the 
   milling; the only want that would fire is B17's unweighed one, which is the harmful one.
 I choose C, sharpened: B25 is steam, dynamo by steam, and motor. Move spirit, four-stroke engine,
   lorry and car into B23 in the plan.
-1. Now: the cost table, with gathering counted and with hours saved beside hours spent. No engine
+1. Now (built 2026-12-24: [what-machines-cost.md](what-machines-cost.md)): the cost table, with gathering counted and with hours saved beside hours spent. No engine
   file yet, as its numbers should come from the table.
 2. Ask B17, before it lands or as a follow-up, to weigh worth in the 'known dynamo and fuel held'
   want, and to leave the hearth's keep alone.

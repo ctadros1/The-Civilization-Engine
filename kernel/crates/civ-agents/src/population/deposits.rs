@@ -114,6 +114,15 @@ pub(super) fn worth_going_back(
     res.renews() || f64::from(k.rate) * res.unit_kg * hours >= WORTH_GOING_BACK * carry_kg
 }
 
+/// Whether ground of a slope (rise over run) is of the kind the land profile lays bodies of good
+/// `good` in, by any of its rules for it: copper ore lies in the uplands' veins and in the gentler
+/// ground's beds (B28), and those who look go over both. `None` where the profile lays none.
+fn bearing_slopes(land: &civ_land::LandParams, good: usize) -> Option<impl Fn(f64) -> bool + '_> {
+    let rules = move || land.deposits.iter().filter(move |r| r.good == good);
+    rules().next()?;
+    Some(move |slope: f64| rules().any(|r| slope >= r.slope.0 && slope <= r.slope.1))
+}
+
 /// Its key in the world's draws.
 const PURPOSE_PROSPECT: u64 = 0x7072_6f73_7065_6374; // "prospect"
 
@@ -131,8 +140,8 @@ pub struct Prospect {
 
 impl Population {
     /// Where someone of household `household` would look on day `day` for a body of good `good`
-    /// (M11d): two places drawn afresh each day on ground of the slope the land profile's rule for
-    /// it lays bodies on, within `max_walk_min` of its home by its walking field `reach`, and not
+    /// (M11d): two places drawn afresh each day on ground of a slope one of the land profile's rules
+    /// for it lays bodies on, within `max_walk_min` of its home by its walking field `reach`, and not
     /// yet looked over by its settlement's prospectors (ADR-0043 §3), the first and the one
     /// farthest from it, the walks, and the share of such ground not yet looked over. None where
     /// the profile lays no such body, no such ground is in reach, or all of it has been looked
@@ -148,13 +157,11 @@ impl Population {
     ) -> Option<Prospect> {
         let hh = self.household(household)?;
         let (home, key) = (hh.home, hh.settlement.unwrap_or(household));
-        let rule = ctx.land_params.deposits.iter().find(|r| r.good == good)?;
+        let bears = bearing_slopes(ctx.land_params, good)?;
         let map = ctx.map;
         let kind = |cell: usize| {
-            let slope = f64::from(civ_world::terrain::slope_at(map, cell));
             map.water[cell] == WATER_LAND
-                && slope >= rule.slope.0
-                && slope <= rule.slope.1
+                && bears(f64::from(civ_world::terrain::slope_at(map, cell)))
                 && reach
                     .seconds_to(cell)
                     .is_some_and(|s| f64::from(s) / 60.0 <= max_walk_min)
@@ -181,8 +188,7 @@ impl Population {
             if map.water[cell] != WATER_LAND {
                 continue;
             }
-            let slope = f64::from(civ_world::terrain::slope_at(map, cell));
-            if slope < rule.slope.0 || slope > rule.slope.1 {
+            if !bears(f64::from(civ_world::terrain::slope_at(map, cell))) {
                 continue;
             }
             let Some(secs) = reach.seconds_to(cell) else {
@@ -273,7 +279,7 @@ impl Population {
             return;
         };
         let (home, key) = (hh.home, hh.settlement.unwrap_or(household));
-        let Some(rule) = ctx.land_params.deposits.iter().find(|r| r.good == good) else {
+        let Some(bears) = bearing_slopes(ctx.land_params, good) else {
             return;
         };
         let map = ctx.map;
@@ -299,8 +305,7 @@ impl Population {
             if map.water[cell] != WATER_LAND {
                 continue;
             }
-            let slope = f64::from(civ_world::terrain::slope_at(map, cell));
-            if slope < rule.slope.0 || slope > rule.slope.1 {
+            if !bears(f64::from(civ_world::terrain::slope_at(map, cell))) {
                 continue;
             }
             of_kind += 1;

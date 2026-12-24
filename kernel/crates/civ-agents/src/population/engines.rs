@@ -222,7 +222,7 @@ impl Population {
                     {
                         return None;
                     }
-                    let rates = digging::rates(ctx.land_params, &d.body, rules.h_per_m3);
+                    let rates = digging::rates(ctx.land_params, d, rules.h_per_m3);
                     let kg_h = digging::dig_kg_per_hour(&d.body, rates);
                     (kg_h > 0.0).then(|| fuel_kg(1.0, f.mj_per_kg, power.efficiency) / kg_h)
                 });

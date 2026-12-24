@@ -126,6 +126,19 @@ pub fn keyed_by(id: PermanentId, rule: usize) -> bool {
     (first..first + (1 << 16)).contains(&id.get())
 }
 
+/// The rule of `rules` that deposit `d` was laid down by: its own where its id is keyed
+/// ([`keyed_id`]), else the first rule for its good, as the observer's bodies are laid by. Two
+/// rules may lay the same good in different ground (B28: copper ore in veins and in beds), so a
+/// body's own rule, not its good's first, says how it is dug.
+pub fn rule_of<'a>(rules: &'a [DepositRule], d: &Deposit) -> Option<&'a DepositRule> {
+    let good = usize::from(d.body.good);
+    d.id.get()
+        .checked_sub(KEYED_ID_BASE)
+        .and_then(|k| rules.get(usize::try_from(k >> 16).ok()?))
+        .filter(|r| r.keyed_ids && r.good == good)
+        .or_else(|| rules.iter().find(|r| r.good == good))
+}
+
 /// [`place`]'s bodies of the rules `wanted` names by index, each with the index of the rule that
 /// placed it: each rule draws from a key of its own, so its bodies are the same whichever others
 /// are placed with it.
@@ -252,6 +265,44 @@ mod tests {
         steep.slope = (50.0, 60.0);
         assert!(place(&map, &[steep], 1e6, 7).is_empty());
         assert!(place(&map, &[], 1e6, 7).is_empty());
+    }
+
+    /// Two rules for one good: a body with a keyed id is its own rule's, one without the first's,
+    /// and an id keyed to a rule for another good falls back to the first for its own.
+    #[test]
+    fn a_body_is_dug_by_the_rule_that_laid_it() {
+        let rules = [
+            rule(1.0),
+            {
+                let mut r = rule(1.0);
+                r.good = 5;
+                r.keyed_ids = true;
+                r
+            },
+            {
+                let mut r = rule(1.0);
+                r.dig_h_per_m3 = 20.0;
+                r.keyed_ids = true;
+                r
+            },
+        ];
+        let map = crate::tests::map();
+        let body = place(&map, &[rule(400.0)], 1e6, 7)[0];
+        let of = |id: PermanentId| {
+            let d = Deposit {
+                id,
+                body,
+                taken_kg: 0.0,
+                removed_kg: 0.0,
+            };
+            rule_of(&rules, &d).map(|r| r.dig_h_per_m3)
+        };
+        let plain = PermanentId::from_raw(8).expect("nonzero");
+        assert_eq!(of(plain), Some(0.0));
+        assert_eq!(of(keyed_id(2, 0)), Some(20.0));
+        assert_eq!(of(keyed_id(2, 7)), Some(20.0));
+        assert_eq!(of(keyed_id(1, 0)), Some(0.0));
+        assert_eq!(of(keyed_id(9, 0)), Some(0.0));
     }
 
     #[test]

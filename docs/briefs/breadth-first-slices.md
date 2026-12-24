@@ -132,6 +132,31 @@ COMMON RULES. Older saves load. Never weaken a test.
 
 **Proof.** A new world has the bodies and all other bodies keep their ids and places. A save from before gains them once and not again on the next load. A scene in which a household digs iron ore and smelts it. A default-start dashboard pair, which may be batched with another wave A slice.
 
+## B28. Copper in the beds
+
+- **Branch:** `claude/copper-in-the-beds`, from `claude/iron-in-the-ground`. **Size:** S. **Waits for:** B18.
+- **Saves and wire:** none; B18's count of the rules laid is used.
+- **What changes in lived worlds:** Copper ore lies in a second kind of body, older worlds included, and people short of copper look over gentler ground too.
+- **Files:** `content/core/land/temperate_valley.toml`, `kernel/crates/civ-land/src/deposits.rs`, `kernel/crates/civ-land/src/lib.rs`, `kernel/crates/civ-agents/src/population/deposits.rs`, `kernel/crates/civ-agents/src/population/digging.rs`, `kernel/crates/civ-content/tests/content.rs`, `kernel/crates/civ-sim/tests/copper.rs`
+
+GOAL. A world's people can come by enough copper for the electric age without being handed it. B18's report found bodies of iron ore in reach of five default sites of five, and of copper ore of two; the other three have 128 to 1,290 kg of loose ore, against 2,400 kg for one dynamo. Copper is patchy and many valleys hold none (research 03-05 §1.1), so the present rule is not made denser. The research names a second family the world lacks, copper hosted in sediments (03-05, the copper row of §1.1 and the USGS sediment-hosted models of its sources): larger bodies of poorer ore in basins, beside today's small rich bodies on upland slopes.
+
+CONTENT (core). One more copper_ore [[deposit]], LAST in the file, keyed_ids = true: larger, poorer and often covered beds in gentle low ground. Terrain, depth, thickness, grade and exposure from the research where it gives figures, else marked as authoring priors. No new good, activity, recipe or technique, and the dynamo's recipe is not touched.
+
+POOR ORE COSTS MORE. A body's `quality` is the share of what is dug that is fit for use: a kilogram of rock from a poorer body gives less ore, and an hour's digging brings less home. What comes home is picked ore, the same from any body, so it smelts alike. Use that; add no second grade.
+
+TWO RULES FOR ONE GOOD. The kernel took a good's first rule for how a body is dug, what water it passes and where people look. Each body must follow its own rule, and those who look must go over the ground of every rule for the good.
+
+OLDER WORLDS gain the beds once, by B18's count, with no new save number.
+
+REPORT. B18's table for copper, over at least twelve default sites and for worlds of three and ten settlements: bodies in reach by kind, how much, how many settlements of several have some, and the hours of digging and smelting for one dynamo's copper by each. A single place may still lack it: that is the point of trade. The aim is that most worlds of several settlements hold enough somewhere people can find it. One NUDGE entry for the counts, one pass of tuning.
+
+SAY PLAINLY whether finding, digging and carrying it happens by today's rules, and what would stop it, with file and line. Do not build those. No scripted find, no guarantee.
+
+COMMON RULES. Older saves load. Never weaken a test.
+
+**Proof.** The report as a scene. A scene in which a settlement looks for, finds and digs such a bed. An older world gains it once and not twice. Mass and grade tests. An old save loads. New worlds change, so digests differ: say how. The paired dashboard is the integrator's.
+
 ## B05. Wants, and the goods that meet them
 
 - **Branch:** `claude/wants-and-goods`. **Size:** L. **Waits for:** B02, B03.

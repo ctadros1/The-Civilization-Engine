@@ -6333,7 +6333,7 @@ impl Population {
                         continue;
                     };
                     let walk = f64::from(secs) / 60.0;
-                    let rates = digging::rates(ctx.land_params, &d.body, params.digging.h_per_m3);
+                    let rates = digging::rates(ctx.land_params, d, params.digging.h_per_m3);
                     // Less where water standing in the pit must be lifted out first (M10a
                     // slice DS).
                     let kg_per_hour = digging::dig_kg_per_hour(&d.body, rates)

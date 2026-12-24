@@ -23,6 +23,7 @@ use std::time::{Duration, Instant};
 
 use civ_core::SimTime;
 
+use civ_agents::knowledge::Pace;
 use civ_content::ContentRegistry;
 use civ_schema::{SAVE_EXTENSION, wire};
 use civ_sim::{Mode, NewWorld, Sim, SimError, frames, persist};
@@ -462,7 +463,7 @@ impl Engine {
 
     fn request(&mut self, request: Request) -> Reply {
         match request {
-            Request::NewWorld(new_world) => self.start_new_world(new_world),
+            Request::NewWorld(new_world, pace) => self.start_new_world(new_world, pace),
             Request::SaveWorld { label } => self.save_manual(&label),
             Request::LoadWorld { file } => self.start_load(file),
             Request::SetClock { paused, speed } => self.set_clock(paused, speed),
@@ -508,6 +509,7 @@ impl Engine {
                 wet_factor,
                 ramp_years,
             } => self.force_climate(offset_c, wet_factor, ramp_years),
+            Request::SetFindingPace(pace) => self.set_finding_pace(pace),
             Request::SetFire { building } => self.set_fire(building),
             Request::HandOver { .. } => Reply::Error(
                 wire::ErrorCode::BadRequest,
@@ -792,7 +794,7 @@ impl Engine {
         self.next_task
     }
 
-    fn start_new_world(&mut self, request: NewWorld) -> Reply {
+    fn start_new_world(&mut self, request: NewWorld, pace: Pace) -> Reply {
         if let Some(busy) = self.busy() {
             return busy;
         }
@@ -857,7 +859,9 @@ impl Engine {
                     }
                 };
                 let result = catch_unwind(AssertUnwindSafe(|| {
-                    Sim::create(&request, &content, &mut progress, &cancel)
+                    let mut sim = Sim::create(&request, &content, &mut progress, &cancel)?;
+                    sim.begin_at_pace(pace);
+                    Ok(sim)
                 }));
                 let outcome = match result {
                     Ok(Ok(sim)) => Outcome::Created(Ok(sim)),
@@ -1716,6 +1720,29 @@ impl Engine {
         }
     }
 
+    /// The observer sets how fast things are found out from now on (wire 1.125).
+    fn set_finding_pace(&mut self, pace: Pace) -> Reply {
+        if let Some(busy) = self.busy() {
+            return busy;
+        }
+        let Some(world) = self.world.as_mut() else {
+            return no_world();
+        };
+        match world.sim.set_finding_pace(pace) {
+            Ok(_) => {
+                let text = format!(
+                    "The observer sets the pace of finding to {} times what it was made for",
+                    pace.words()
+                );
+                self.changed = true;
+                self.urgent = true;
+                self.event(wire::EventKind::Info, text.clone());
+                ack(&text)
+            }
+            Err(e) => Reply::Error(wire::ErrorCode::BadRequest, e),
+        }
+    }
+
     /// The observer holds back the rain over the settlement for `months` months, `depth`
     /// standard deviations dry (M6a slice BA, ADR-0021 §8).
     /// The observer forces the climate (wire 1.96, ADR-0032 §9): what follows is the world's.
@@ -2166,18 +2193,21 @@ mod tests {
         }
 
         fn create(&mut self, name: &str) {
-            let reply = self.ask(Request::NewWorld(NewWorld {
-                name: name.to_owned(),
-                seed: 9,
-                preset_id: PRESET.to_owned(),
-                size_cells: 256,
-                band_size: 0,
-                neighbours: Vec::new(),
-                neighbours_known: false,
-                start_id: String::new(),
-                cultures: Vec::new(),
-                regime_id: String::new(),
-            }));
+            let reply = self.ask(Request::NewWorld(
+                NewWorld {
+                    name: name.to_owned(),
+                    seed: 9,
+                    preset_id: PRESET.to_owned(),
+                    size_cells: 256,
+                    band_size: 0,
+                    neighbours: Vec::new(),
+                    neighbours_known: false,
+                    start_id: String::new(),
+                    cultures: Vec::new(),
+                    regime_id: String::new(),
+                },
+                Pace::ONE,
+            ));
             assert!(matches!(reply, Reply::Response(_)), "{reply:?}");
             self.finish_task();
             assert!(self.engine.world.is_some(), "{:?}", self.engine.last_error);
@@ -4183,26 +4213,26 @@ mod tests {
             regime_id: String::new(),
         };
         assert_eq!(
-            error_code(&h.ask(Request::NewWorld(new_world.clone()))),
+            error_code(&h.ask(Request::NewWorld(new_world.clone(), Pace::ONE))),
             Some(wire::ErrorCode::BadRequest)
         );
         new_world.size_cells = 256;
         new_world.preset_id = "core:worldgen/nowhere".to_owned();
         assert_eq!(
-            error_code(&h.ask(Request::NewWorld(new_world.clone()))),
+            error_code(&h.ask(Request::NewWorld(new_world.clone(), Pace::ONE))),
             Some(wire::ErrorCode::BadRequest)
         );
         new_world.preset_id = PRESET.to_owned();
         new_world.regime_id = "core:regime/nobody".to_owned();
         assert_eq!(
-            error_code(&h.ask(Request::NewWorld(new_world.clone()))),
+            error_code(&h.ask(Request::NewWorld(new_world.clone(), Pace::ONE))),
             Some(wire::ErrorCode::BadRequest)
         );
         new_world.regime_id = "core:regime/village".to_owned();
         // A start or culture the content lacks, or more cultures than groups, is refused with
         // the reason (item 10), never made as a world without it.
         new_world.start_id = "core:start/nowhere".to_owned();
-        let refused = h.ask(Request::NewWorld(new_world.clone()));
+        let refused = h.ask(Request::NewWorld(new_world.clone(), Pace::ONE));
         assert_eq!(error_code(&refused), Some(wire::ErrorCode::BadRequest));
         assert!(
             matches!(&refused, Reply::Error(_, why) if why.contains("no start `core:start/nowhere`")),
@@ -4211,7 +4241,7 @@ mod tests {
         new_world.start_id = "core:start/kilns_and_copper".to_owned();
         new_world.cultures = vec![String::new(), "core:culture/nowhere".to_owned()];
         new_world.neighbours = vec![30];
-        let refused = h.ask(Request::NewWorld(new_world.clone()));
+        let refused = h.ask(Request::NewWorld(new_world.clone(), Pace::ONE));
         assert!(
             matches!(&refused, Reply::Error(wire::ErrorCode::BadRequest, why)
                 if why.contains("no culture `core:culture/nowhere`")),
@@ -4222,7 +4252,7 @@ mod tests {
             String::new(),
             "core:culture/households_first".to_owned(),
         ];
-        let refused = h.ask(Request::NewWorld(new_world.clone()));
+        let refused = h.ask(Request::NewWorld(new_world.clone(), Pace::ONE));
         assert!(
             matches!(&refused, Reply::Error(wire::ErrorCode::BadRequest, why)
                 if why.contains("3 cultures were named for 2 founding groups")),
@@ -4230,11 +4260,11 @@ mod tests {
         );
         new_world.cultures = vec![String::new(), "core:culture/households_first".to_owned()];
         assert!(matches!(
-            h.ask(Request::NewWorld(new_world.clone())),
+            h.ask(Request::NewWorld(new_world.clone(), Pace::ONE)),
             Reply::Response(_)
         ));
         assert_eq!(
-            error_code(&h.ask(Request::NewWorld(new_world))),
+            error_code(&h.ask(Request::NewWorld(new_world, Pace::ONE))),
             Some(wire::ErrorCode::Busy)
         );
         h.finish_task();
@@ -4251,18 +4281,21 @@ mod tests {
     fn cancelled_generation_leaves_no_world() {
         let mut h = Harness::new(None, None);
         assert!(matches!(
-            h.ask(Request::NewWorld(NewWorld {
-                name: "Big".to_owned(),
-                seed: 3,
-                preset_id: PRESET.to_owned(),
-                size_cells: 2048,
-                band_size: 0,
-                neighbours: Vec::new(),
-                neighbours_known: false,
-                start_id: String::new(),
-                cultures: Vec::new(),
-                regime_id: String::new(),
-            })),
+            h.ask(Request::NewWorld(
+                NewWorld {
+                    name: "Big".to_owned(),
+                    seed: 3,
+                    preset_id: PRESET.to_owned(),
+                    size_cells: 2048,
+                    band_size: 0,
+                    neighbours: Vec::new(),
+                    neighbours_known: false,
+                    start_id: String::new(),
+                    cultures: Vec::new(),
+                    regime_id: String::new(),
+                },
+                Pace::ONE
+            )),
             Reply::Response(_)
         ));
         assert!(matches!(h.ask(Request::CancelTask), Reply::Response(_)));

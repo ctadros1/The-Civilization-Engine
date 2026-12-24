@@ -415,6 +415,8 @@ async fn an_observer_creates_saves_and_loads_a_world() {
                     // As an observer before wire 1.123 sends it: no start, no cultures.
                     start_id: None,
                     cultures: None,
+                    // Nor a pace of finding (wire 1.125).
+                    finding_pace: 1000,
                 },
             )
             .as_union_value()

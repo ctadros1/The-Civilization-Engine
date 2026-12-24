@@ -17126,7 +17126,8 @@ fn decode_influences(
             | InfluenceKind::Storm
             | InfluenceKind::Earthquake
             | InfluenceKind::Climate
-            | InfluenceKind::DepositRemoved => i.subject(),
+            | InfluenceKind::DepositRemoved
+            | InfluenceKind::Pace => i.subject(),
             InfluenceKind::Ideology | InfluenceKind::Agitator => {
                 match map.get(i.subject() as usize) {
                     Some(Some(k)) => *k,

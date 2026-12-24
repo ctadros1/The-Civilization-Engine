@@ -1824,6 +1824,13 @@ pub fn render(event: &ChronicleEvent, name_of: &dyn Fn(PermanentId) -> String) -
                         event.name
                     ))];
                 }
+                // The pace of finding set (slice B06): its words are the entry's.
+                Some(crate::influence::InfluenceKind::Pace) => {
+                    return vec![Span::Text(format!(
+                        "One recorded influence: the observer set how fast things are found out{}",
+                        event.name
+                    ))];
+                }
                 // A deposit's remainder taken (told as its own kind, [`ChronicleKind::DepositRemoved`]).
                 Some(crate::influence::InfluenceKind::DepositRemoved) => {
                     return vec![Span::Text(format!(

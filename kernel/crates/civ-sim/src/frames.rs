@@ -146,6 +146,7 @@ pub fn world_info<'a>(
             regime_name: Some(regime_name),
             start_id: Some(start_id),
             start_name: Some(start_name),
+            finding_pace: sim.finding_pace().thousandths(),
         },
     )
 }

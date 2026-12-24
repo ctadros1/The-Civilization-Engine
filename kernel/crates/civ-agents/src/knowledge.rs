@@ -165,6 +165,22 @@ impl Pace {
         self.0
     }
 
+    /// In words, as a number of times: "1", "2.5", "100".
+    pub fn words(self) -> String {
+        let s = format!("{:.3}", self.times());
+        s.trim_end_matches('0').trim_end_matches('.').to_owned()
+    }
+
+    /// The range it can be set in, in words, for one that cannot be: `asked` thousandths.
+    pub fn refusal(asked: u32) -> String {
+        format!(
+            "the pace of finding may be set from {} to {} times, not {}",
+            Pace::LEAST.words(),
+            Pace::MOST.words(),
+            Pace(asked).words()
+        )
+    }
+
     /// As a number of times.
     pub fn times(self) -> f64 {
         f64::from(self.0) / f64::from(Pace::ONE.0)

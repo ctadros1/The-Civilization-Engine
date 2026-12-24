@@ -33,6 +33,13 @@ fn quick_drying(needs: Option<&str>) -> ContentRegistry {
         .technique_index("core:technique/drying")
         .expect("drying");
     c.catalog.techniques[t].e50_h = 0.05;
+    // Food spoiling is the one trouble tried at here, as it was the only one there was before slice
+    // B06: the others, and trying for its own sake, have scenes of their own (`trying.rs`).
+    for d in &mut c.catalog.techniques {
+        d.answers = Default::default();
+    }
+    let k = &mut c.people.params.knowledge.trying;
+    (k.curious_share, k.blind_share) = (0.0, 0.0);
     if let Some(id) = needs {
         let g = c.catalog.goods.iter().position(|g| g.id == id).expect(id);
         c.catalog.techniques[t].needs = vec![g];

@@ -764,6 +764,30 @@ impl Bill<'_> {
     }
 }
 
+/// The sizes of world whose years of finding are told where a pace is chosen.
+pub const FINDING_PEOPLE: [u32; 3] = [150, 1_000, 5_000];
+
+/// The years `hours` of trying take `people` people of whom [`GROWN`] are grown and [`TRYING`] of
+/// those try [`TRYING_H_YEAR`] hours a year.
+fn trying_years(hours: f64, people: f64) -> f64 {
+    hours / (people * GROWN * TRYING * TRYING_H_YEAR)
+}
+
+/// The fewest years in which `people` people would find out every technique the `founders` lack, at
+/// `find_scale`: always trying at something they could find, each find known to all at once.
+pub fn years_to_find_all(
+    catalog: &Catalog,
+    founders: &[usize],
+    find_scale: f64,
+    people: u32,
+) -> f64 {
+    let hours: f64 = (0..catalog.techniques.len())
+        .filter(|t| !founders.contains(t))
+        .map(|t| mean_h(catalog, t))
+        .sum();
+    trying_years(hours / find_scale, f64::from(people))
+}
+
 impl Reach {
     /// What the content of `catalog` and `land` leaves open to people who begin with the
     /// `founders`' crafts and build by `programs`, where goods in `named` are asked for by a law
@@ -908,9 +932,7 @@ impl Reach {
     /// cost. `held` is the ore a world holds, if one was asked about.
     pub fn report(&self, catalog: &Catalog, find_scale: f64, held: Option<OreKg>) -> String {
         let mut out = String::new();
-        let years = |hours: f64, people: f64| {
-            hours / find_scale / (people * GROWN * TRYING * TRYING_H_YEAR)
-        };
+        let years = |hours: f64, people: f64| trying_years(hours / find_scale, people);
         let _ = writeln!(
             out,
             "Routes from the founders' crafts, least hours first, the hours of finding divided by \

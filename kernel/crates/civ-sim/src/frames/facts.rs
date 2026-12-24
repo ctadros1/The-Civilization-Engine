@@ -56,6 +56,30 @@ pub(super) fn facts<'a>(
     fbb.create_vector(&list)
 }
 
+/// How fast things are found out in the world, and who set it so (slice B06).
+pub(super) fn pace_row(sim: &Sim) -> Row {
+    let pace = sim.finding_pace();
+    let kind = civ_agents::influence::InfluenceKind::Pace;
+    let set = sim.people.influences.list.iter().find(|i| i.kind == kind);
+    let why = match set {
+        Some(i) => format!(
+            "set by the observer, last {}; it scales the chance that hours of work or trying find \
+             something, and nothing else",
+            civ_agents::polity::day_words(i.last)
+        ),
+        None => "times the content's own; it scales the chance that hours of work or trying find \
+                 something, and nothing else"
+            .to_owned(),
+    };
+    Row {
+        key: "finding.pace".to_owned(),
+        label: "Pace of finding".to_owned(),
+        value: pace.words(),
+        unit: "×".to_owned(),
+        why,
+    }
+}
+
 /// Hours in words: "0", "0.4", "12".
 fn hours(h: f64) -> String {
     if h > 0.0 && h < 9.95 {

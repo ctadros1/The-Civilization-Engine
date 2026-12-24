@@ -62,6 +62,9 @@ struct CultureInfoBuilder;
 struct Welcome;
 struct WelcomeBuilder;
 
+struct FindingYears;
+struct FindingYearsBuilder;
+
 struct Clock;
 struct ClockBuilder;
 
@@ -157,6 +160,9 @@ struct DroughtBuilder;
 
 struct ForceClimate;
 struct ForceClimateBuilder;
+
+struct SetFindingPace;
+struct SetFindingPaceBuilder;
 
 struct HandOver;
 struct HandOverBuilder;
@@ -1024,11 +1030,12 @@ enum class CommandBody : uint8_t {
   ForceClimate = 23,
   HandOver = 24,
   RemoveDeposit = 25,
+  SetFindingPace = 26,
   MIN = NONE,
-  MAX = RemoveDeposit
+  MAX = SetFindingPace
 };
 
-inline const CommandBody (&EnumValuesCommandBody())[26] {
+inline const CommandBody (&EnumValuesCommandBody())[27] {
   static const CommandBody values[] = {
     CommandBody::NONE,
     CommandBody::NewWorld,
@@ -1055,13 +1062,14 @@ inline const CommandBody (&EnumValuesCommandBody())[26] {
     CommandBody::SetResolution,
     CommandBody::ForceClimate,
     CommandBody::HandOver,
-    CommandBody::RemoveDeposit
+    CommandBody::RemoveDeposit,
+    CommandBody::SetFindingPace
   };
   return values;
 }
 
 inline const char * const *EnumNamesCommandBody() {
-  static const char * const names[27] = {
+  static const char * const names[28] = {
     "NONE",
     "NewWorld",
     "SaveWorld",
@@ -1088,13 +1096,14 @@ inline const char * const *EnumNamesCommandBody() {
     "ForceClimate",
     "HandOver",
     "RemoveDeposit",
+    "SetFindingPace",
     nullptr
   };
   return names;
 }
 
 inline const char *EnumNameCommandBody(CommandBody e) {
-  if (::flatbuffers::IsOutRange(e, CommandBody::NONE, CommandBody::RemoveDeposit)) return "";
+  if (::flatbuffers::IsOutRange(e, CommandBody::NONE, CommandBody::SetFindingPace)) return "";
   const size_t index = static_cast<size_t>(e);
   return EnumNamesCommandBody()[index];
 }
@@ -1201,6 +1210,10 @@ template<> struct CommandBodyTraits<tce::wire::HandOver> {
 
 template<> struct CommandBodyTraits<tce::wire::RemoveDeposit> {
   static const CommandBody enum_value = CommandBody::RemoveDeposit;
+};
+
+template<> struct CommandBodyTraits<tce::wire::SetFindingPace> {
+  static const CommandBody enum_value = CommandBody::SetFindingPace;
 };
 
 template <bool B = false>
@@ -3860,7 +3873,8 @@ struct Welcome FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_IDEOLOGIES = 44,
     VT_DISEASES = 46,
     VT_STARTS = 48,
-    VT_CULTURES = 50
+    VT_CULTURES = 50,
+    VT_FINDING = 52
   };
   const ::flatbuffers::String *host() const {
     return GetPointer<const ::flatbuffers::String *>(VT_HOST);
@@ -3934,6 +3948,9 @@ struct Welcome FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::CultureInfo>> *cultures() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::CultureInfo>> *>(VT_CULTURES);
   }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::FindingYears>> *finding() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::FindingYears>> *>(VT_FINDING);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -3991,6 +4008,9 @@ struct Welcome FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyOffset(verifier, VT_CULTURES) &&
            verifier.VerifyVector(cultures()) &&
            verifier.VerifyVectorOfTables(cultures()) &&
+           VerifyOffset(verifier, VT_FINDING) &&
+           verifier.VerifyVector(finding()) &&
+           verifier.VerifyVectorOfTables(finding()) &&
            verifier.EndTable();
   }
 };
@@ -4071,6 +4091,9 @@ struct WelcomeBuilder {
   void add_cultures(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::CultureInfo>>> cultures) {
     fbb_.AddOffset(Welcome::VT_CULTURES, cultures);
   }
+  void add_finding(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::FindingYears>>> finding) {
+    fbb_.AddOffset(Welcome::VT_FINDING, finding);
+  }
   explicit WelcomeBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -4107,8 +4130,10 @@ inline ::flatbuffers::Offset<Welcome> CreateWelcome(
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::IdeologyInfo>>> ideologies = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::DiseaseInfo>>> diseases = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::StartInfo>>> starts = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::CultureInfo>>> cultures = 0) {
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::CultureInfo>>> cultures = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::FindingYears>>> finding = 0) {
   WelcomeBuilder builder_(_fbb);
+  builder_.add_finding(finding);
   builder_.add_cultures(cultures);
   builder_.add_starts(starts);
   builder_.add_diseases(diseases);
@@ -4166,7 +4191,8 @@ inline ::flatbuffers::Offset<Welcome> CreateWelcomeDirect(
     const std::vector<::flatbuffers::Offset<tce::wire::IdeologyInfo>> *ideologies = nullptr,
     const std::vector<::flatbuffers::Offset<tce::wire::DiseaseInfo>> *diseases = nullptr,
     const std::vector<::flatbuffers::Offset<tce::wire::StartInfo>> *starts = nullptr,
-    const std::vector<::flatbuffers::Offset<tce::wire::CultureInfo>> *cultures = nullptr) {
+    const std::vector<::flatbuffers::Offset<tce::wire::CultureInfo>> *cultures = nullptr,
+    const std::vector<::flatbuffers::Offset<tce::wire::FindingYears>> *finding = nullptr) {
   auto host__ = host ? _fbb.CreateString(host) : 0;
   auto version__ = version ? _fbb.CreateString(version) : 0;
   auto presets__ = presets ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::PresetInfo>>(*presets) : 0;
@@ -4185,6 +4211,7 @@ inline ::flatbuffers::Offset<Welcome> CreateWelcomeDirect(
   auto diseases__ = diseases ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::DiseaseInfo>>(*diseases) : 0;
   auto starts__ = starts ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::StartInfo>>(*starts) : 0;
   auto cultures__ = cultures ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::CultureInfo>>(*cultures) : 0;
+  auto finding__ = finding ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::FindingYears>>(*finding) : 0;
   return tce::wire::CreateWelcome(
       _fbb,
       host__,
@@ -4210,8 +4237,67 @@ inline ::flatbuffers::Offset<Welcome> CreateWelcomeDirect(
       ideologies__,
       diseases__,
       starts__,
-      cultures__);
+      cultures__,
+      finding__);
 }
+
+struct FindingYears FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef FindingYearsBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_PEOPLE = 4,
+    VT_YEARS = 6
+  };
+  uint32_t people() const {
+    return GetField<uint32_t>(VT_PEOPLE, 0);
+  }
+  float years() const {
+    return GetField<float>(VT_YEARS, 0.0f);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<uint32_t>(verifier, VT_PEOPLE, 4) &&
+           VerifyField<float>(verifier, VT_YEARS, 4) &&
+           verifier.EndTable();
+  }
+};
+
+struct FindingYearsBuilder {
+  typedef FindingYears Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_people(uint32_t people) {
+    fbb_.AddElement<uint32_t>(FindingYears::VT_PEOPLE, people, 0);
+  }
+  void add_years(float years) {
+    fbb_.AddElement<float>(FindingYears::VT_YEARS, years, 0.0f);
+  }
+  explicit FindingYearsBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<FindingYears> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<FindingYears>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<FindingYears> CreateFindingYears(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint32_t people = 0,
+    float years = 0.0f) {
+  FindingYearsBuilder builder_(_fbb);
+  builder_.add_years(years);
+  builder_.add_people(people);
+  return builder_.Finish();
+}
+
+struct FindingYears::Traits {
+  using type = FindingYears;
+  static auto constexpr Create = CreateFindingYears;
+};
 
 struct Clock FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef ClockBuilder Builder;
@@ -4696,7 +4782,8 @@ struct WorldInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_REGIME_ID = 46,
     VT_REGIME_NAME = 48,
     VT_START_ID = 50,
-    VT_START_NAME = 52
+    VT_START_NAME = 52,
+    VT_FINDING_PACE = 54
   };
   const ::flatbuffers::String *world_id() const {
     return GetPointer<const ::flatbuffers::String *>(VT_WORLD_ID);
@@ -4773,6 +4860,9 @@ struct WorldInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::String *start_name() const {
     return GetPointer<const ::flatbuffers::String *>(VT_START_NAME);
   }
+  uint32_t finding_pace() const {
+    return GetField<uint32_t>(VT_FINDING_PACE, 1000);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -4808,6 +4898,7 @@ struct WorldInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            verifier.VerifyString(start_id()) &&
            VerifyOffset(verifier, VT_START_NAME) &&
            verifier.VerifyString(start_name()) &&
+           VerifyField<uint32_t>(verifier, VT_FINDING_PACE, 4) &&
            verifier.EndTable();
   }
 };
@@ -4891,6 +4982,9 @@ struct WorldInfoBuilder {
   void add_start_name(::flatbuffers::Offset<::flatbuffers::String> start_name) {
     fbb_.AddOffset(WorldInfo::VT_START_NAME, start_name);
   }
+  void add_finding_pace(uint32_t finding_pace) {
+    fbb_.AddElement<uint32_t>(WorldInfo::VT_FINDING_PACE, finding_pace, 1000);
+  }
   explicit WorldInfoBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -4928,11 +5022,13 @@ inline ::flatbuffers::Offset<WorldInfo> CreateWorldInfo(
     ::flatbuffers::Offset<::flatbuffers::String> regime_id = 0,
     ::flatbuffers::Offset<::flatbuffers::String> regime_name = 0,
     ::flatbuffers::Offset<::flatbuffers::String> start_id = 0,
-    ::flatbuffers::Offset<::flatbuffers::String> start_name = 0) {
+    ::flatbuffers::Offset<::flatbuffers::String> start_name = 0,
+    uint32_t finding_pace = 1000) {
   WorldInfoBuilder builder_(_fbb);
   builder_.add_created_unix_ms(created_unix_ms);
   builder_.add_generation(generation);
   builder_.add_seed(seed);
+  builder_.add_finding_pace(finding_pace);
   builder_.add_start_name(start_name);
   builder_.add_start_id(start_id);
   builder_.add_regime_name(regime_name);
@@ -4989,7 +5085,8 @@ inline ::flatbuffers::Offset<WorldInfo> CreateWorldInfoDirect(
     const char *regime_id = nullptr,
     const char *regime_name = nullptr,
     const char *start_id = nullptr,
-    const char *start_name = nullptr) {
+    const char *start_name = nullptr,
+    uint32_t finding_pace = 1000) {
   auto world_id__ = world_id ? _fbb.CreateString(world_id) : 0;
   auto name__ = name ? _fbb.CreateString(name) : 0;
   auto preset_id__ = preset_id ? _fbb.CreateString(preset_id) : 0;
@@ -5023,7 +5120,8 @@ inline ::flatbuffers::Offset<WorldInfo> CreateWorldInfoDirect(
       regime_id__,
       regime_name__,
       start_id__,
-      start_name__);
+      start_name__,
+      finding_pace);
 }
 
 struct Task FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -6520,7 +6618,8 @@ struct NewWorld FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_NEIGHBOURS = 16,
     VT_NEIGHBOURS_KNOWN = 18,
     VT_START_ID = 20,
-    VT_CULTURES = 22
+    VT_CULTURES = 22,
+    VT_FINDING_PACE = 24
   };
   uint64_t seed() const {
     return GetField<uint64_t>(VT_SEED, 0);
@@ -6552,6 +6651,9 @@ struct NewWorld FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>> *cultures() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>> *>(VT_CULTURES);
   }
+  uint32_t finding_pace() const {
+    return GetField<uint32_t>(VT_FINDING_PACE, 1000);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -6572,6 +6674,7 @@ struct NewWorld FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyOffset(verifier, VT_CULTURES) &&
            verifier.VerifyVector(cultures()) &&
            verifier.VerifyVectorOfStrings(cultures()) &&
+           VerifyField<uint32_t>(verifier, VT_FINDING_PACE, 4) &&
            verifier.EndTable();
   }
 };
@@ -6610,6 +6713,9 @@ struct NewWorldBuilder {
   void add_cultures(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> cultures) {
     fbb_.AddOffset(NewWorld::VT_CULTURES, cultures);
   }
+  void add_finding_pace(uint32_t finding_pace) {
+    fbb_.AddElement<uint32_t>(NewWorld::VT_FINDING_PACE, finding_pace, 1000);
+  }
   explicit NewWorldBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -6632,9 +6738,11 @@ inline ::flatbuffers::Offset<NewWorld> CreateNewWorld(
     ::flatbuffers::Offset<::flatbuffers::Vector<uint32_t>> neighbours = 0,
     bool neighbours_known = false,
     ::flatbuffers::Offset<::flatbuffers::String> start_id = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> cultures = 0) {
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> cultures = 0,
+    uint32_t finding_pace = 1000) {
   NewWorldBuilder builder_(_fbb);
   builder_.add_seed(seed);
+  builder_.add_finding_pace(finding_pace);
   builder_.add_cultures(cultures);
   builder_.add_start_id(start_id);
   builder_.add_neighbours(neighbours);
@@ -6663,7 +6771,8 @@ inline ::flatbuffers::Offset<NewWorld> CreateNewWorldDirect(
     const std::vector<uint32_t> *neighbours = nullptr,
     bool neighbours_known = false,
     const char *start_id = nullptr,
-    const std::vector<::flatbuffers::Offset<::flatbuffers::String>> *cultures = nullptr) {
+    const std::vector<::flatbuffers::Offset<::flatbuffers::String>> *cultures = nullptr,
+    uint32_t finding_pace = 1000) {
   auto preset_id__ = preset_id ? _fbb.CreateString(preset_id) : 0;
   auto name__ = name ? _fbb.CreateString(name) : 0;
   auto regime_id__ = regime_id ? _fbb.CreateString(regime_id) : 0;
@@ -6681,7 +6790,8 @@ inline ::flatbuffers::Offset<NewWorld> CreateNewWorldDirect(
       neighbours__,
       neighbours_known,
       start_id__,
-      cultures__);
+      cultures__,
+      finding_pace);
 }
 
 struct SaveWorld FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -7792,6 +7902,54 @@ struct ForceClimate::Traits {
   static auto constexpr Create = CreateForceClimate;
 };
 
+struct SetFindingPace FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef SetFindingPaceBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_THOUSANDTHS = 4
+  };
+  uint32_t thousandths() const {
+    return GetField<uint32_t>(VT_THOUSANDTHS, 0);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<uint32_t>(verifier, VT_THOUSANDTHS, 4) &&
+           verifier.EndTable();
+  }
+};
+
+struct SetFindingPaceBuilder {
+  typedef SetFindingPace Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_thousandths(uint32_t thousandths) {
+    fbb_.AddElement<uint32_t>(SetFindingPace::VT_THOUSANDTHS, thousandths, 0);
+  }
+  explicit SetFindingPaceBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<SetFindingPace> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<SetFindingPace>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<SetFindingPace> CreateSetFindingPace(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint32_t thousandths = 0) {
+  SetFindingPaceBuilder builder_(_fbb);
+  builder_.add_thousandths(thousandths);
+  return builder_.Finish();
+}
+
+struct SetFindingPace::Traits {
+  using type = SetFindingPace;
+  static auto constexpr Create = CreateSetFindingPace;
+};
+
 struct HandOver FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef HandOverBuilder Builder;
   struct Traits;
@@ -8255,6 +8413,9 @@ struct Command FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const tce::wire::RemoveDeposit *body_as_RemoveDeposit() const {
     return body_type() == tce::wire::CommandBody::RemoveDeposit ? static_cast<const tce::wire::RemoveDeposit *>(body()) : nullptr;
   }
+  const tce::wire::SetFindingPace *body_as_SetFindingPace() const {
+    return body_type() == tce::wire::CommandBody::SetFindingPace ? static_cast<const tce::wire::SetFindingPace *>(body()) : nullptr;
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -8363,6 +8524,10 @@ template<> inline const tce::wire::HandOver *Command::body_as<tce::wire::HandOve
 
 template<> inline const tce::wire::RemoveDeposit *Command::body_as<tce::wire::RemoveDeposit>() const {
   return body_as_RemoveDeposit();
+}
+
+template<> inline const tce::wire::SetFindingPace *Command::body_as<tce::wire::SetFindingPace>() const {
+  return body_as_SetFindingPace();
 }
 
 struct CommandBuilder {
@@ -30383,6 +30548,10 @@ inline bool VerifyCommandBody(::flatbuffers::VerifierTemplate<B> &verifier, cons
     }
     case CommandBody::RemoveDeposit: {
       auto ptr = reinterpret_cast<const tce::wire::RemoveDeposit *>(obj);
+      return verifier.VerifyTable(ptr);
+    }
+    case CommandBody::SetFindingPace: {
+      auto ptr = reinterpret_cast<const tce::wire::SetFindingPace *>(obj);
       return verifier.VerifyTable(ptr);
     }
     default: return true;

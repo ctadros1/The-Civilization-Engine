@@ -18,6 +18,7 @@ use civ_agents::ChronicleKind;
 use civ_agents::farm;
 use civ_agents::firm::BookKind;
 use civ_agents::history::{Cause, FOUND_FIRST_ANYWHERE, Origin};
+use civ_agents::knowledge::Pace;
 use civ_agents::ledger::WageKind;
 use civ_agents::market::month_of;
 use civ_agents::params::{Behavior, GoodDef, GoodUse, PowerSource};
@@ -33,9 +34,6 @@ use crate::report::{self, RunOptions};
 
 /// Years between rows, unless asked otherwise.
 pub const EVERY: u32 = 10;
-
-/// The pace of finding a world runs at. Nothing changes it yet (breadth-first slice B06).
-const PACE: u32 = 1;
 
 /// What to live and how often to say how it stands.
 #[derive(Clone, Debug)]
@@ -56,6 +54,9 @@ pub struct ArcOptions {
     pub regime: Option<String>,
     /// The start (techniques founders bring besides the people profile's), or none.
     pub start: Option<String>,
+    /// How fast things are found out (breadth-first slice B06); a loaded world keeps its own when
+    /// absent, and a new one begins at the content's.
+    pub pace: Option<Pace>,
     /// The world's identity, which orders the events of an instant; a fresh one when absent.
     pub identity: Option<[u8; 16]>,
     /// A save to live on from instead of making a world.
@@ -96,8 +97,8 @@ pub struct Header {
     pub known: Option<bool>,
     /// The save lived on from, if one was.
     pub loaded: Option<PathBuf>,
-    /// The pace of finding.
-    pub pace: u32,
+    /// The pace of finding, as a number of times the content's own.
+    pub pace: f64,
     /// How the years were lived: `skip` or `detailed`.
     pub mode: &'static str,
     /// Years to live and years between rows.
@@ -243,6 +244,14 @@ pub fn run(
         }
     };
     let made = options.load.is_none();
+    // A new world begins at it; one lived on from is changed as an observer changes it.
+    if let Some(pace) = options.pace {
+        if made {
+            sim.begin_at_pace(pace);
+        } else if pace != sim.finding_pace() {
+            sim.set_finding_pace(pace).map_err(|e| anyhow::anyhow!(e))?;
+        }
+    }
     let header = Header {
         version: env!("CARGO_PKG_VERSION"),
         content: content.fingerprint_hex(),
@@ -256,7 +265,7 @@ pub fn run(
         band: made.then_some(options.band),
         known: made.then_some(options.known),
         loaded: options.load.clone(),
-        pace: PACE,
+        pace: sim.finding_pace().times(),
         mode: if options.detailed { "detailed" } else { "skip" },
         years: options.years,
         every: options.every,

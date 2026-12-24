@@ -751,8 +751,9 @@ enum Schema {
     /// none where absent) read their people and land as this.
     V231,
     /// The rows people and households stand in, those free, and the order markets opened in
-    /// (`docs/briefs/live-scale.md` L03: the `rows` section). Schema 233 is claimed by work this
-    /// build does not have.
+    /// (`docs/briefs/live-scale.md` L03: the `rows` section). Schema 233 was never released: iron
+    /// ore in the ground was built as it and is 235 (the deposit rules a world has counted, read
+    /// wherever saved), which reads its people and lands as this.
     V234,
 }
 

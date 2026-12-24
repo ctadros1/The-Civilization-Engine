@@ -1645,7 +1645,7 @@ first of each is coal: `good/coal`, the coal rule of `land/temperate_valley`,
 `activity/dig_coal` and `technique/coal_burning`. The second rule with `keyed_ids` is iron ore's
 (`activity/dig_iron_ore`), beside the bog ore picked from wet ground. **Add a deposit rule only at
 the end of the profile, with `keyed_ids`, and never reorder them:** a rule's bodies are drawn and
-numbered by its place. A world counts the rules laid in it (saves 233), so one saved before such a
+numbered by its place. A world counts the rules laid in it (saves 235), so one saved before such a
 rule gains its bodies once, on loading, where a new world of its seed has them; one without
 `keyed_ids` reaches new worlds only. **A good may have more than one rule** (B28): copper ore's
 second lays wide, poor, often covered beds in gentle low ground, beside the small rich bodies of

@@ -109,7 +109,7 @@ COMMON RULES. The kernel owns truth; the web only shows it. Plain words. Accessi
 
 ## B18. Iron in the ground, and new ores for worlds already saved
 
-**Built 2026-12-24** on `claude/iron-in-the-ground`, saves 233 (`PROJECT_PLAN.md` §7 M11 and §9,
+**Built 2026-12-24** on `claude/iron-in-the-ground`, saves 235 (`PROJECT_PLAN.md` §7 M11 and §9,
 "Iron in the ground"). It departs from the text below in one thing: a save with no count is taken as
 having counted no rules, not five, and gains the bodies of each keyed rule that has none in it, so
 a world from before coal gains coal too. The dashboard pair is still to be run.
@@ -129,7 +129,7 @@ REPORT. A test table: iron and copper ore within digging reach of default sites 
 
 Note in the slice's record that this is an authoring prior for a temperate valley, not a guarantee near any settlement: bodies are still found by walking within 50 m or by prospecting (population/deposits.rs).
 
-FILES THAT SAVE CHANGES TOUCH: tce_save.fbs, generated code, civ-schema/src/lib.rs, persist.rs, persist/agents.rs. Take the save number at landing (next free is 233 after batch 1223b).
+FILES THAT SAVE CHANGES TOUCH: tce_save.fbs, generated code, civ-schema/src/lib.rs, persist.rs, persist/agents.rs. Take the save number at landing (next free is 236 after batch 1224c).
 
 COMMON RULES. Older saves load. Never weaken a test.
 

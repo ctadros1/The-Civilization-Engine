@@ -258,7 +258,7 @@ lands.
 B08, D B09 (with `sowing.rs`), E B11, F B24. The save files (`tce_save.fbs`, its generated code,
 `civ-schema/src/lib.rs`, `persist.rs`, `persist/agents.rs`), the wire schema and the content API
 number are touched by many: **save- and wire-changing slices land one at a time**, and each takes
-its number at landing (233 is the next free after batch 1223b), regenerates, and reruns the old-save
+its number at landing (236 is the next free after batch 1224c), regenerates, and reruns the old-save
 tests. Receipt reasons are set aside once, by B03: 34-39 and 170-174.
 
 **Cost, for every slice** (the owner's aim of 2026-12-23: 50,000 to 1,000,000 people, live). Nothing

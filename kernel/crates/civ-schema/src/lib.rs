@@ -70,9 +70,9 @@ pub const SAVE_ENGINE_TAG: [u8; 8] = *b"TCE\0\0\0\0\0";
 /// across the water (the ferry brief §7.5). 232: a sewer's day keeps the kilograms its worn walls
 /// let out (research 12-11 §1). 234: the rows people and households stand in, the free rows and
 /// the order markets opened in are kept, so a loaded world goes on as one never saved
-/// (`docs/briefs/live-scale.md` L03); 233 is claimed by work not in this build. 235: a world counts
-/// the deposit rules that have laid down their bodies in it, so that an older one gains, once, the
-/// bodies of rules added since (B18, built as 233 and never released so).
+/// (`docs/briefs/live-scale.md` L03). 235: a world counts the deposit rules that have laid down
+/// their bodies in it, so that an older one gains, once, the bodies of rules added since (B18; it
+/// was built as 233, which was never released and is refused).
 pub const SAVE_SCHEMA_VERSION: u32 = 235;
 /// File extension of save generations.
 pub const SAVE_EXTENSION: &str = "tcesave";

@@ -265,9 +265,7 @@ fn task_done(ctx: &Ctx, c: &decide::Candidate) -> bool {
         return false;
     }
     ctx.land
-        .fields
-        .iter()
-        .find(|f| f.id == field)
+        .field(field)
         .and_then(|f| {
             let crop = ctx.catalog.crops.get(usize::from(f.crop))?;
             Some(f.task(crop, ctx.now.day_index()) != Some(task))

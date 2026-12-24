@@ -434,7 +434,7 @@ impl Population {
         hours: f64,
     ) {
         let now = ctx.now;
-        let Some(bi) = ctx.land.buildings.iter().position(|b| b.id == building) else {
+        let Some(bi) = ctx.land.building_at(building) else {
             return;
         };
         let Some(polity) = ctx.land.buildings[bi].polity else {

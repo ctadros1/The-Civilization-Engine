@@ -6822,7 +6822,7 @@ impl Population {
             let curing = p
                 .building
                 .filter(|_| cast)
-                .and_then(|id| ctx.land.buildings.iter().find(|b| b.id == id))
+                .and_then(|id| ctx.land.building(id))
                 .and_then(|b| build::curing_until(def, &catalog.goods, b));
             if curing.is_some_and(|until| ctx.now < until) {
                 return Err(Reason::NoWork);
@@ -9112,9 +9112,7 @@ impl Population {
                         let with = match act_target {
                             Target::Field(f) => ctx
                                 .land
-                                .fields
-                                .iter()
-                                .find(|x| x.id == f)
+                                .field(f)
                                 .map_or(act_target, |x| Target::Household(x.household)),
                             t => t,
                         };
@@ -10064,7 +10062,7 @@ impl Population {
         field: PermanentId,
     ) -> Option<f64> {
         let hh = *self.hh_index.get(&household)?;
-        let fi = ctx.land.fields.iter().position(|f| f.id == field)?;
+        let fi = ctx.land.field_at(field)?;
         self.walk_to_field_min(ctx, hh, fi)
     }
 
@@ -10077,10 +10075,8 @@ impl Population {
         field: PermanentId,
         hours: f64,
     ) {
-        let (Some(&hh), Some(fi)) = (
-            self.hh_index.get(&household),
-            ctx.land.fields.iter().position(|f| f.id == field),
-        ) else {
+        let (Some(&hh), Some(fi)) = (self.hh_index.get(&household), ctx.land.field_at(field))
+        else {
             return;
         };
         self.manure_field(ctx, hh, fi, hours);
@@ -10145,7 +10141,7 @@ impl Population {
         hours: f64,
     ) {
         let (now, params, goods) = (ctx.now, ctx.params, &ctx.catalog.goods);
-        let Some(fi) = ctx.land.fields.iter().position(|f| f.id == field) else {
+        let Some(fi) = ctx.land.field_at(field) else {
             return;
         };
         let Some(crop) = ctx.catalog.crops.get(usize::from(ctx.land.fields[fi].crop)) else {
@@ -10452,7 +10448,7 @@ impl Population {
     ) {
         let (now, params, catalog) = (ctx.now, ctx.params, ctx.catalog);
         let goods = &catalog.goods;
-        let Some(bi) = ctx.land.buildings.iter().position(|b| b.id == building) else {
+        let Some(bi) = ctx.land.building_at(building) else {
             return;
         };
         // Its own, or one it was asked to mend, or a home it was asked to build (research 11-04
@@ -10641,7 +10637,7 @@ impl Population {
             (x.sheltered, x.keeping) =
                 shelter_with(&self.letting.lets, ctx.land, ctx.catalog, params, owner);
         }
-        let Some(bi) = ctx.land.buildings.iter().position(|b| b.id == building) else {
+        let Some(bi) = ctx.land.building_at(building) else {
             return;
         };
         let first = !self

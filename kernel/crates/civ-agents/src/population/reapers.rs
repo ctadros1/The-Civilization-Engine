@@ -182,7 +182,7 @@ impl Population {
     #[doc(hidden)]
     pub fn hire_rate_for_tests(&self, ctx: &Ctx, field: PermanentId) -> f64 {
         let day = ctx.now.day_index();
-        let Some(fi) = ctx.land.fields.iter().position(|f| f.id == field) else {
+        let Some(fi) = ctx.land.field_at(field) else {
             return 0.0;
         };
         let f = &ctx.land.fields[fi];
@@ -749,7 +749,7 @@ impl Population {
         else {
             return;
         };
-        let Some(fi) = ctx.land.fields.iter().position(|f| f.id == field) else {
+        let Some(fi) = ctx.land.field_at(field) else {
             return;
         };
         let employer = ctx.land.fields[fi].household;
@@ -890,7 +890,7 @@ impl Population {
         else {
             return;
         };
-        let Some(fi) = ctx.land.fields.iter().position(|f| f.id == field) else {
+        let Some(fi) = ctx.land.field_at(field) else {
             return;
         };
         let employer = ctx.land.fields[fi].household;
@@ -981,7 +981,7 @@ impl Population {
         else {
             return;
         };
-        let Some(fi) = ctx.land.fields.iter().position(|f| f.id == field) else {
+        let Some(fi) = ctx.land.field_at(field) else {
             return;
         };
         let employer = ctx.land.fields[fi].household;
@@ -1073,7 +1073,7 @@ impl Population {
         else {
             return;
         };
-        let Some(fi) = ctx.land.fields.iter().position(|f| f.id == field) else {
+        let Some(fi) = ctx.land.field_at(field) else {
             return;
         };
         let employer = ctx.land.fields[fi].household;

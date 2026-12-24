@@ -21,6 +21,7 @@ import { wayWords } from "./ways.js";
 import { legend, lensId, type LensLayer } from "./coverage.js";
 import { seasonOf } from "./weather.js";
 import { mayCommand } from "./viewers.js";
+import { Pace } from "./pace.js";
 import { factKey, factMoment, type FactAsk } from "./progress.js";
 
 /**
@@ -72,14 +73,8 @@ const client = new HostClient(socketUrl(), {
   },
   snapshot: (snapshot, epoch) => {
     store.update({ snapshot, epoch });
-    syncMap();
-    map.setPeople(snapshot.people, snapshot.settlements, snapshot.clock, snapshot.bands);
-    followSelected();
-    map.setSeason(seasonOf(snapshot.clock));
+    drawSnapshot(snapshot);
     void syncChronicle();
-    void syncFields();
-    void syncBuildings();
-    void syncPaths();
     void syncMarkets();
     void syncFirms();
     void syncWealth();
@@ -91,15 +86,6 @@ const client = new HostClient(socketUrl(), {
     void syncGovernment();
     void syncOrder();
     void syncIncidents();
-    void syncDeposits();
-    void syncEarthworks();
-    void syncCrossings();
-    void syncWays();
-    void syncVehicles();
-    void syncPlans();
-    void syncLand();
-    void syncWater();
-    void syncLens();
     void syncServices();
     void refreshPerson(false);
   },
@@ -180,14 +166,18 @@ async function syncFields(): Promise<void> {
   if (ok) void syncFields();
 }
 
-/** `world:revision` of the buildings on the map, and when they were last asked for. */
+/** `world:revision` of the buildings on the map. */
 let buildingsKey = "";
 let buildingsBusy = false;
-let buildingsAskedAt = 0;
+/** The world they were last asked for in. */
+let buildingsAskedFor = "";
+let buildingsFrame = 0;
 /** An ask held back by the rate limit, so the last change is always fetched. */
 let buildingsTimer = 0;
-/** Least real time between fetches of the buildings while work moves on, milliseconds. */
-const BUILDINGS_REFRESH_MS = 500;
+/** Between fetches of the buildings while work moves on: half a second, or four times what one
+ * takes until it is drawn or fails, so that a large world's buildings, all sent again each time,
+ * take the host and the page about a quarter of their time at most. */
+const buildingsPace = new Pace(500, 4);
 
 /** The buildings as the host last listed them, and the world they belong to. */
 let shownBuildings: M.BuildingInfo[] = [];
@@ -233,7 +223,16 @@ function closeSettlement(): void {
   if (store.state.settlementPage !== null) store.update({ settlementPage: null });
 }
 
-/** Fetches the buildings when one was begun or its work moved on (at most twice a second). */
+/** Calls `syncBuildings` again in `ms`, unless a call is already waiting. */
+function buildingsLater(ms: number): void {
+  buildingsTimer ||= window.setTimeout(() => {
+    buildingsTimer = 0;
+    void syncBuildings();
+  }, ms);
+}
+
+/** Fetches the buildings when one was begun or its work moved on: at most twice a second, less
+ * often when they take long, and never while an answer is on its way. */
 async function syncBuildings(): Promise<void> {
   const s = store.state.snapshot;
   const world = s?.world;
@@ -251,20 +250,19 @@ async function syncBuildings(): Promise<void> {
     map.setBuildings([]);
     return;
   }
-  // A new world's buildings come at once; work moving on is shown at most twice a second.
-  const now = performance.now();
-  const waited = now - buildingsAskedAt;
-  if (buildingsKey.startsWith(`${worldKey}:`) && waited < BUILDINGS_REFRESH_MS) {
-    if (!buildingsTimer) {
-      buildingsTimer = window.setTimeout(() => {
-        buildingsTimer = 0;
-        void syncBuildings();
-      }, BUILDINGS_REFRESH_MS - waited);
-    }
+  // A new world's buildings come at once; work moving on waits its turn.
+  const first = buildingsAskedFor !== worldKey;
+  if (first) buildingsPace.restart();
+  const left = buildingsPace.left(performance.now());
+  if (left > 0) {
+    buildingsLater(left);
     return;
   }
+  clearTimeout(buildingsTimer);
+  buildingsTimer = 0;
   buildingsBusy = true;
-  buildingsAskedAt = now;
+  buildingsPace.asked(performance.now());
+  buildingsAskedFor = worldKey;
   let ok = false;
   try {
     const { buildings } = await client.buildings();
@@ -281,7 +279,17 @@ async function syncBuildings(): Promise<void> {
   } finally {
     buildingsBusy = false;
   }
-  if (ok) void syncBuildings();
+  const answer = buildingsPace.answered(performance.now());
+  // The map draws them in its next frame, which counts too (a hidden page has none until it
+  // shows); but not a world's first, slow with all else the map then draws for the first time.
+  cancelAnimationFrame(buildingsFrame);
+  if (!first) {
+    buildingsFrame = requestAnimationFrame((start) => {
+      setTimeout(() => (answer.ms += performance.now() - start));
+    });
+  }
+  // A failed ask is made again in its turn; without a connection, the next one's snapshot asks.
+  if (ok || store.state.connection.state === "open") void syncBuildings();
 }
 
 /** `world:revision` of the deposits on the map. */
@@ -1674,12 +1682,50 @@ function followSelected(): void {
   map.setFollowing(brief ? brief.id : null);
 }
 
+/** Brings the map up to a snapshot: its world, people and season, and each layer that changed. */
+function drawSnapshot(snapshot: M.Snapshot): void {
+  syncMap();
+  map.setPeople(snapshot.people, snapshot.settlements, snapshot.clock, snapshot.bands);
+  followSelected();
+  map.setSeason(seasonOf(snapshot.clock));
+  void syncFields();
+  void syncBuildings();
+  void syncPaths();
+  void syncDeposits();
+  void syncEarthworks();
+  void syncCrossings();
+  void syncWays();
+  void syncVehicles();
+  void syncPlans();
+  void syncLand();
+  void syncWater();
+  void syncLens();
+}
+
+/** The map was emptied: every layer is asked for again, though nothing on it may have changed. */
+function forgetLayers(): void {
+  fieldsKey = "";
+  buildingsKey = "";
+  buildingsAskedFor = "";
+  pathsKey = "";
+  depositsKey = "";
+  earthworksKey = "";
+  crossingsKey = "";
+  waysKey = "";
+  vehiclesKey = "";
+  plansKey = "";
+  landKey = "";
+  waterKey = "";
+  lensKey = "";
+}
+
 function syncMap(): void {
   if (!store.state.mapAvailable) return;
   const world = store.state.snapshot?.world ?? null;
   const key = world ? `${store.state.epoch}:${world.worldId}` : "";
   if (key === shownWorld) return;
   shownWorld = key;
+  forgetLayers();
   if (world) void map.show(world, client);
   else map.clear();
 }
@@ -1803,7 +1849,7 @@ bindUi(store, {
   recover: (accept) => command(M.recoverWorld(accept)),
   retryMap: () => {
     shownWorld = "";
-    syncMap();
+    if (store.state.snapshot) drawSnapshot(store.state.snapshot);
   },
   select,
   setFollowing: (on) => {

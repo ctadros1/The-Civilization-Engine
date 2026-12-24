@@ -1,6 +1,6 @@
 # Brief: a live world of fifty thousand to a million people
 
-Status: **design; built so far: L03's first part** (2026-12-23), **L03a and L04** (2026-12-24). It joins six studies and two designs. Code was
+Status: **design; built so far: L03's first part** (2026-12-23), **L03a, L04 and L08a** (2026-12-24). It joins six studies and two designs. Code was
 read at `d5317d1b` on `claude/owner-decisions-1223`. Three kinds of claim are kept apart:
 
 - **Measured:** a recorded run. The newest are the *live probe* of 2026-12-23: a scratch program
@@ -369,6 +369,9 @@ Four exact commits, each landed alone:
   The pause is given on one core as well.
 
 ### L08. The viewer gets what it looks at
+
+**L08a is built (2026-12-24), in the web alone:** the grid, the cut to the view and the batched sprites below. The rest
+is changed as `wave-d-prep.md` says and not built: the snapshot still sends everybody.
 
 - Each connection sends its rectangle, detail and followed people. The snapshot keeps the clock, totals and
   settlements with their people counted. People in view come on the Delta frame, which exists and is unused, with

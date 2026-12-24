@@ -694,8 +694,10 @@ COMMON RULES. Determinism with its own RNG key. Older saves load. No person is r
 
 ## B27. Homes made of what they are designed in
 
-**Built 2026-12-23** on its branch; the paired dashboard is still to run (`PROJECT_PLAN.md` §9, "Homes made of what they
-are designed in").
+**Built 2026-12-23, amended 2026-12-24 after review** on its branch; the paired dashboard is still to run
+(`PROJECT_PLAN.md` §9, "Homes made of what they are designed in"). Tile is wanted where homes have burned and a household
+knows framing and firing; brick and stone walls are not yet, as their weight costs too much. Read tile and kilns made in
+the dashboard before counting the kiln branch open.
 
 - **Branch:** `claude/homes-of-what-they-are`. **Size:** M. **Waits for:** nothing.
 - **Saves and wire:** none expected: a building already saves its design.

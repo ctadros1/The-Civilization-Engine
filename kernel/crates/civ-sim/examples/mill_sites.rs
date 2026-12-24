@@ -18,9 +18,15 @@
 //! - `site`: whether any of its homes has a site; `homes_site`, `homes_quern_low` and
 //!   `homes_rotary_low` how many have one at all, and one that beats each quern at low flow. The rest
 //!   is of the strongest site at low flow of all its homes'.
-//! - `far_m` from that home to the wheel in a straight line, `walk_min` from the hearth on foot.
+//! - `kw_engine`: the power at low flow the engine's own siting sees. It takes a tail in a lake or
+//!   the sea at the bed's height, not the water's; every other figure is with the water's.
+//! - `far_m` from that home to the wheel in a straight line, `home_min` and `walk_min` from it and
+//!   from the hearth on foot, a dash beyond the walk to a mill the content allows.
 //! - `head_m`, the fall at the wheel; `race_m` and `dig_h`, its headrace and the digging of it;
 //!   `race_m3s`, what the headrace carries full.
+//! - `ground_h`: the same digging were the race cut or banked to its line through the ground as it
+//!   lies, which the engine does not look at; `cut_m` and `fill_m` the most the ground stands over
+//!   and under that line, `wet_m` how much of it lies over water past its intake.
 //! - `mean_m3s` the reach's mean flow; `low_share` the low flow as a share of it: of 30 years of the
 //!   world's own weather, the median of each year's leanest calendar month's mean flow; `low_m3s`
 //!   the two together; `q95_share` the flow passed on 95 days in 100, for comparison.
@@ -32,16 +38,24 @@
 //!   it ate; `lived_kg`, what a household here really made, by the year, after its first year.
 //! - `fams_low`: families of `need_kg` the mill grinds for in the leanest month of a middling year,
 //!   `hours` a day; `fams_year` over the whole of a mean year; `fams_low_24h` were it never to stop.
+//! - `fams_eaten`: `fams_low` at `lived_kg` a family, not `need_kg`.
+//!
+//! What a mill pays is asked of every home's sites, the strongest and those of less digging and less
+//! power, and the best answer told; left out where too little was lived to know `lived_kg`:
 //! - `gain_quern`, `gain_rotary`: other households that would gain by its toll, walk and wait at low
 //!   flow, were each quern what they had.
 //! - `pay_quern`, `pay_rotary`: neighbours' whole custom its owner needs for the mill to pay over a
 //!   ditch's years, at low flow and `lived_kg`: 0 alone, `never` where more than gain or the wheel can
-//!   serve; `own_quern`, `own_rotary`: families it would take to pay were it theirs in common.
+//!   serve, or its owner cannot walk there. `own_quern`, `own_rotary`: families it would take to pay
+//!   were it theirs in common, each walking there; `never` past those who live there.
+//! - `payg_*`, `owng_*`: the same by the ground's digging, and `payg_race_*`, `payg_dig_*` the race
+//!   that does it.
 
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use civ_agents::Behavior;
+use civ_agents::irrigation::DitchPlanParams;
 use civ_agents::params::{GoodDef, RecipeDef, interpolate};
 use civ_agents::person::Flow;
 use civ_agents::population::{Population, cell_of};
@@ -52,12 +66,16 @@ use civ_land::day_of_year;
 use civ_land::power::Installation;
 use civ_land::weather::month_of;
 use civ_sim::{NewWorld, SPEED_MAX, Sim};
+use civ_world::{WATER_LAKE, WATER_LAND, WATER_OCEAN, WorldMap};
 
 const FLOW_YEARS: usize = 30;
 const YEAR: f64 = DAYS_PER_YEAR as f64;
 /// Hours a wheel, its shaft and its stones cost, all told (civ-content's tests/later.rs), where no
 /// household here can put its own figure on one.
 const WHEEL_H: f64 = 373.0;
+/// Powers a cheaper site than the strongest is looked for at, as multiples of what beats a saddle
+/// quern: by the root of two, to a wheel's full rating.
+const POWERS: [f64; 10] = [1.0, 1.41, 2.0, 2.83, 4.0, 5.66, 8.0, 11.3, 16.0, 22.6];
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -124,8 +142,6 @@ fn run(
         println!("founding: {problem}");
     }
     sim.set_speed(SPEED_MAX).expect("Max is a speed");
-    let all: Vec<PermanentId> = sim.land().settlements.iter().map(|s| s.id).collect();
-    sim.set_household_resolved(all);
     println!(
         "{preset} seed {seed}, {groups} groups of {band} (0: the default), generated in {:.0} s",
         began.elapsed().as_secs_f64()
@@ -141,7 +157,14 @@ fn run(
     // Flour is counted once they have a year behind them: the first is lived on carried food.
     let mut before = BTreeMap::new();
     let mut lived = 0;
+    let mut places = usize::MAX;
     while lived < days && began.elapsed() < budget {
+        // Settlements founded since live by household days too.
+        if places != sim.land().settlements.len() {
+            places = sim.land().settlements.len();
+            let all: Vec<PermanentId> = sim.land().settlements.iter().map(|s| s.id).collect();
+            sim.set_household_resolved(all);
+        }
         sim.advance_minutes(1440).expect("the world lives on");
         lived += 1;
         if lived == DAYS_PER_YEAR {
@@ -262,6 +285,76 @@ struct Home {
     wheel_h: Option<f64>,
     best: Option<Site>,
     over: [Option<Site>; 2],
+    /// The least dug at each of [`POWERS`], up to the strongest.
+    tried: Vec<Site>,
+    /// What the engine's own siting makes its strongest site give at low flow.
+    kw_engine: f64,
+}
+
+/// What the ground along a headrace asks, which the engine's siting does not look at: the hours of
+/// digging it, the most it stands over and under the race's line, and its length over water.
+struct Ground {
+    dig_h: f64,
+    cut_m: f64,
+    fill_m: f64,
+    wet_m: f64,
+}
+
+/// The ground along `site`'s headrace, its bed falling at `gradient` from the intake: each stretch
+/// dug, or banked up, as a ditch so much deeper, by the engine's own hours.
+fn ground_of(map: &WorldMap, dp: &DitchPlanParams, gradient: f64, site: &Site) -> Ground {
+    let (a, b) = (site.1, site.0.at);
+    let length = race_m(site).max(1e-6);
+    let cell = f64::from(map.cell_size_m);
+    let steps = (length * 4.0 / cell).ceil().max(1.0) as u32;
+    let each = length / f64::from(steps);
+    let top = civ_land::height_at(map, a[0] as f32, a[1] as f32);
+    let mut out = Ground {
+        dig_h: 0.0,
+        cut_m: 0.0,
+        fill_m: 0.0,
+        wet_m: 0.0,
+    };
+    for i in 0..steps {
+        let along = (f64::from(i) + 0.5) * each;
+        let t = along / length;
+        let at = (
+            (a[0] + (b[0] - a[0]) * t) as f32,
+            (a[1] + (b[1] - a[1]) * t) as f32,
+        );
+        let over = civ_land::height_at(map, at.0, at.1) - (top - gradient * along);
+        let deep = DitchPlanParams {
+            depth_m: dp.depth_m + over.abs(),
+            ..dp.clone()
+        };
+        out.dig_h += deep.dig_hours(each);
+        out.cut_m = out.cut_m.max(over);
+        out.fill_m = out.fill_m.max(-over);
+        if along > 1.5 * cell && map.water[cell_of(map, at)] != WATER_LAND {
+            out.wet_m += each;
+        }
+    }
+    out
+}
+
+/// What a mill is worth to a settlement against one quern: neighbours who would gain by it, the
+/// custom its owner needs of them, and the families it would take to own it together.
+#[derive(Clone, Copy)]
+struct Worth {
+    gain: usize,
+    pay: Option<f64>,
+    own: Option<f64>,
+}
+
+/// The fewest families so far, with the digging and the length of the race that asks so few.
+type Fewest = Option<[f64; 3]>;
+
+fn fewer(best: &mut Fewest, n: Option<f64>, dig_h: f64, race_m: f64) {
+    if let Some(n) = n
+        && best.is_none_or(|b| (n, dig_h) < (b[0], b[1]))
+    {
+        *best = Some([n, dig_h, race_m]);
+    }
 }
 
 fn race_m(s: &Site) -> f64 {
@@ -284,7 +377,9 @@ fn survey(sim: &mut Sim, world: &str, lived: &BTreeMap<PermanentId, f64>) {
     let per = by_water.outputs[0].1;
     let max_share = rules.land.ditches.max_share;
     let [mill_hours, upkeep_h, toll] = Population::mill_terms_for_survey();
-    let life_years = rules.people.ditches.life_years;
+    let dp = &rules.people.ditches;
+    let gradient = rules.land.ditches.min_gradient;
+    let life_years = dp.life_years;
     let trip = rules
         .catalog
         .activities
@@ -352,6 +447,8 @@ fn survey(sim: &mut Sim, world: &str, lived: &BTreeMap<PermanentId, f64>) {
                     wheel_h: way_h(&ctx.catalog.goods, wheelwright, once, &price),
                     best: None,
                     over: [None, None],
+                    tried: Vec::new(),
+                    kw_engine: 0.0,
                 })
             })
             .collect()
@@ -390,6 +487,44 @@ fn survey(sim: &mut Sim, world: &str, lived: &BTreeMap<PermanentId, f64>) {
     };
     sim.with_ctx_for_tests(|pop, ctx| {
         for h in &mut homes {
+            let site = pop.mill_site_for_survey(ctx, h.id, f64::INFINITY);
+            h.kw_engine = site.as_ref().map_or(0.0, &low_kw);
+        }
+    });
+    // A reach's last cell may be the lake or sea it ends in, and the engine takes its fall to that
+    // cell's bed: there the tail is the water's own surface.
+    let drowned: Vec<(usize, f32)> = {
+        let map = sim.map();
+        let mut ends: Vec<usize> = map
+            .reaches
+            .iter()
+            .filter_map(|r| r.cells.last().map(|&c| c as usize))
+            .collect();
+        ends.sort_unstable();
+        ends.dedup();
+        ends.into_iter()
+            .filter_map(|c| {
+                let level = match map.water[c] {
+                    WATER_OCEAN => map.sea_level_m,
+                    WATER_LAKE => {
+                        let lake = (map.lake_id[c] as usize).checked_sub(1)?;
+                        map.lakes.get(lake)?.level_m
+                    }
+                    _ => return None,
+                };
+                (level > map.elevation[c]).then_some((c, level))
+            })
+            .collect()
+    };
+    let beds: Vec<f32> = drowned.iter().map(|d| sim.map().elevation[d.0]).collect();
+    {
+        let map = sim.map_mut_for_tests();
+        for &(c, level) in &drowned {
+            map.elevation[c] = level;
+        }
+    }
+    sim.with_ctx_for_tests(|pop, ctx| {
+        for h in &mut homes {
             h.best = pop.mill_site_for_survey(ctx, h.id, f64::INFINITY);
             let speed = speed_at(levels.get(&h.settlement).copied().unwrap_or(0.5));
             for k in 0..2 {
@@ -399,8 +534,30 @@ fn survey(sim: &mut Sim, world: &str, lived: &BTreeMap<PermanentId, f64>) {
                     .mill_site_for_survey(ctx, h.id, kw)
                     .filter(|s| low_kw(s) >= beats_kw(k, speed));
             }
+            for x in POWERS {
+                let kw = beats_kw(0, speed) * x;
+                let Some(site) = pop.mill_site_for_survey(ctx, h.id, kw * 1.000_01) else {
+                    break;
+                };
+                h.tried.push(site);
+                // Short of what was asked: there is no stronger.
+                if low_kw(&site) < kw {
+                    break;
+                }
+            }
+            if let Some(site) = h.best
+                && !h.tried.contains(&site)
+            {
+                h.tried.push(site);
+            }
         }
     });
+    {
+        let map = sim.map_mut_for_tests();
+        for (&(c, _), &bed) in drowned.iter().zip(&beds) {
+            map.elevation[c] = bed;
+        }
+    }
     for (r, &m) in sim.map_mut_for_tests().reaches.iter_mut().zip(&means) {
         r.discharge_m3s = m;
     }
@@ -427,41 +584,50 @@ fn survey(sim: &mut Sim, world: &str, lived: &BTreeMap<PermanentId, f64>) {
         let mut line = format!(
             "S {world} place={name} homes={} family={family:.1} level={level:.2} \
              quern_kgh={:.2} rotary_kgh={:.2} quern_mid={:.2} rotary_mid={:.2} need_kg={need_kg:.0} \
-             lived_kg={} low_share={low:.3} q95_share={q95:.3}",
+             lived_kg={} low_share={low:.3} q95_share={q95:.3} kw_engine={:.3}",
             here.len(),
             1.0 / hand[0],
             1.0 / hand[1],
             mid[0],
             mid[1],
             told(lived_kg),
+            here.iter().map(|h| h.kw_engine).fold(0.0, f64::max),
         );
         let best = here
             .iter()
-            .filter_map(|h| Some((*h, h.best.as_ref()?)))
-            .max_by(|a, b| {
-                let kw = low_kw(a.1).total_cmp(&low_kw(b.1));
-                kw.then(b.1.2.total_cmp(&a.1.2))
+            .enumerate()
+            .filter_map(|(i, h)| Some((i, h.best.as_ref()?)))
+            .max_by(|(_, a), (_, b)| {
+                let kw = low_kw(a).total_cmp(&low_kw(b));
+                kw.then(b.2.total_cmp(&a.2))
             });
         let Some((owner, site)) = best else {
             println!("{line} site=no");
             continue;
         };
         let wheel = site.0;
+        let ground = ground_of(sim.map(), dp, gradient, site);
         let q = f64::from(means[wheel.reach as usize]);
         let kw = [wheel.power_kw(q, max_share), low_kw(site)];
         let by_wheel = kw.map(|kw| hours_a_kg(goods, by_water, speed, kw));
-        // The walk, taken from the wheel outward: the engine walks it from the home, which differs
-        // by the slope alone.
-        let walk = sim.nav().travel_field(
-            &sim.map().elevation,
-            cell_of(sim.map(), (wheel.at[0] as f32, wheel.at[1] as f32)),
-            trip.max_walk_minutes as f32 * 60.0,
-            &|c| sim.land().wear.factor(c),
-        );
-        let minutes = |at| {
-            walk.seconds_to(cell_of(sim.map(), at))
-                .map(|s| f64::from(s) / 60.0)
+        // Minutes from the hearth and from each home to a wheel, where the content's walk to a mill
+        // reaches. The walk is taken from the wheel outward: the engine walks it from the home, which
+        // differs by the slope alone.
+        let walk_to = |at: [f64; 2]| -> (Option<f64>, Vec<Option<f64>>) {
+            let walk = sim.nav().travel_field(
+                &sim.map().elevation,
+                cell_of(sim.map(), (at[0] as f32, at[1] as f32)),
+                trip.max_walk_minutes as f32 * 60.0,
+                &|c| sim.land().wear.factor(c),
+            );
+            let minutes = |from: (f32, f32)| {
+                walk.seconds_to(cell_of(sim.map(), from))
+                    .map(|s| f64::from(s) / 60.0)
+            };
+            let homes: Vec<Option<f64>> = here.iter().map(|h| minutes(h.at)).collect();
+            (minutes(hearth), homes)
         };
+        let (hearth_min, homes_min) = walk_to(wheel.at);
         let beating = |k: usize| here.iter().filter(|h| h.over[k].is_some()).count();
         let shortest = |k: usize| {
             here.iter()
@@ -469,27 +635,40 @@ fn survey(sim: &mut Sim, world: &str, lived: &BTreeMap<PermanentId, f64>) {
                 .reduce(f64::min)
         };
         // Kilograms a day at each day's own flow, against what a family's people need.
-        let kg_day = |f: f64| {
-            mill_hours / hours_a_kg(goods, by_water, speed, wheel.power_kw(q * f, max_share))
+        let kg_day = |w: &Installation, f: f64| {
+            let q = f64::from(means[w.reach as usize]);
+            mill_hours / hours_a_kg(goods, by_water, speed, w.power_kw(q * f, max_share))
+        };
+        let lean_day = |w: &Installation| {
+            let least = years.iter().map(|y| leanest(y, &|f| kg_day(w, f)));
+            median(least.collect()).unwrap_or(0.0)
         };
         let need_day = (need_kg / YEAR).max(1e-9);
-        let lean = median(years.iter().map(|y| leanest(y, &kg_day)).collect()).unwrap_or(0.0);
-        let all: f64 = years.iter().flatten().map(|d| kg_day(d.1)).sum::<f64>();
+        let lean = lean_day(&wheel);
+        let all: f64 = years.iter().flatten().map(|d| kg_day(&wheel, d.1)).sum();
         let year_kg = all / years.len() as f64;
         let fams_low = lean / need_day;
         line += &format!(
-            " site=yes homes_site={} homes_quern_low={} homes_rotary_low={} far_m={:.0} walk_min={} \
-             head_m={:.2} race_m={:.0} dig_h={:.0} race_m3s={:.3} mean_m3s={q:.3} low_m3s={:.3} \
+            " site=yes homes_site={} homes_quern_low={} homes_rotary_low={} far_m={:.0} home_min={} \
+             walk_min={} head_m={:.2} race_m={:.0} dig_h={:.0} ground_h={:.0} cut_m={:.1} \
+             fill_m={:.1} wet_m={:.0} race_m3s={:.3} mean_m3s={q:.3} low_m3s={:.3} \
              kw_mean={:.3} kw_low={:.3} kgh_mean={:.2} kgh_low={:.2} race_quern_m={} race_rotary_m={} \
-             hours={mill_hours} fams_low={fams_low:.2} fams_year={:.2} fams_low_24h={:.2}",
+             hours={mill_hours} fams_low={fams_low:.2} fams_year={:.2} fams_low_24h={:.2} \
+             fams_eaten={}",
             here.iter().filter(|h| h.best.is_some()).count(),
             beating(0),
             beating(1),
-            (wheel.at[0] - f64::from(owner.at.0)).hypot(wheel.at[1] - f64::from(owner.at.1)),
-            told(minutes(hearth)),
+            (wheel.at[0] - f64::from(here[owner].at.0))
+                .hypot(wheel.at[1] - f64::from(here[owner].at.1)),
+            told(homes_min[owner]),
+            told(hearth_min),
             wheel.head_m,
             race_m(site),
             site.2,
+            ground.dig_h,
+            ground.cut_m,
+            ground.fill_m,
+            ground.wet_m,
             wheel.race_m3s,
             q * low,
             kw[0],
@@ -500,56 +679,99 @@ fn survey(sim: &mut Sim, world: &str, lived: &BTreeMap<PermanentId, f64>) {
             told(shortest(1)),
             year_kg / YEAR / need_day,
             fams_low * 24.0 / mill_hours,
+            told(lived_kg.filter(|kg| *kg > 0.0).map(|kg| lean * YEAR / kg)),
         );
-        // Whether a neighbour gains: as `review_mill` weighs grinding for a toll, but at the wheel's
-        // pace, and with no more in a trip than its session grinds.
-        let unit_h = by_wheel[1] * per;
-        let load = (rules.people.household.carry_kg / per_in)
-            .min(f64::from(trip.max_minutes) / 60.0 / unit_h);
-        let gaining = |k: usize| {
-            here.iter()
-                .filter(|h| h.id != owner.id)
-                .filter_map(|h| minutes(h.at))
-                .filter(|m| unit_h + 2.0 * m / 60.0 / load < hand[k] * per * (1.0 - toll))
-                .count()
-        };
-        // Whether the mill pays its owner: `mill_site`'s own weighing (what it saves, less its
-        // keeping, over a ditch's years, against the digging and the wheel), at low flow's pace, with
-        // the toll's flour worth its grain and what grinding it here takes.
-        let eats = lived_kg.unwrap_or(need_kg);
+        // How its people price a wheel and grain.
         let wheel_h = median(here.iter().filter_map(|h| h.wheel_h).collect());
         let grain_h = median(here.iter().filter_map(|h| h.grain_h).collect()).unwrap_or(0.0);
-        let owes = (site.2 + wheel_h.unwrap_or(WHEEL_H)) / life_years + upkeep_h;
-        let can_kg = lean * YEAR;
-        let custom_kg = eats / (1.0 - toll);
         line += &format!(
             " wheel_h={:.0}{} grain_h={grain_h:.3}",
             wheel_h.unwrap_or(WHEEL_H),
             if wheel_h.is_some() { "" } else { "?" }
         );
-        for (k, by) in ["quern", "rotary"].into_iter().enumerate() {
-            let gain = gaining(k);
-            let saves = (hand[k] - by_wheel[1]) * eats.min(can_kg);
-            let toll_h = custom_kg * toll * (grain_h * per_in / per + by_wheel[1]);
-            let room = ((can_kg - eats).max(0.0) / custom_kg.max(1e-9)).floor();
-            let wanted = if saves >= owes {
-                0.0
-            } else {
-                ((owes - saves) / toll_h.max(1e-9)).ceil()
-            };
-            // A wheel slower than its own stones is no mill its owner would use.
-            let pays = by_wheel[1] < hand[k] && wanted <= room.min(gain as f64);
-            let common = (hand[k] - by_wheel[1]) * eats;
-            let own = (common > 0.0).then(|| (owes / common).ceil());
-            let own = own.filter(|n| n * eats <= can_kg.max(eats));
-            line += &format!(
-                " gain_{by}={gain} pay_{by}={} own_{by}={}",
-                if pays {
-                    format!("{wanted:.0}")
+        let Some(eats) = lived_kg.filter(|kg| *kg > 0.0) else {
+            println!("{line}");
+            continue;
+        };
+        // What the mill at `s`, its race `dig_h` hours' work, is worth to home `me` and those round
+        // it. A neighbour gains as `review_mill` weighs grinding for a toll (its flour, and the grain
+        // in it, against the walk and the wait), but at the wheel's pace and with no more in a trip
+        // than its session grinds. The mill pays its owner as `mill_site` weighs it (what it saves,
+        // less its keeping, over a ditch's years, against the digging and the wheel), at low flow's
+        // pace, with the toll's flour worth its grain and what grinding it here takes.
+        let worth = |me: usize, s: &Site, dig_h: f64, away: &[Option<f64>]| -> [Worth; 2] {
+            let pace = hours_a_kg(goods, by_water, speed, low_kw(s));
+            let can_kg = lean_day(&s.0) * YEAR;
+            let owes = (dig_h + wheel_h.unwrap_or(WHEEL_H)) / life_years + upkeep_h;
+            let load = (rules.people.household.carry_kg / per_in)
+                .min(f64::from(trip.max_minutes) / 60.0 / (pace * per));
+            let walk_h = |minutes: f64| 2.0 * minutes / 60.0 / load;
+            let reached: Vec<f64> = away.iter().flatten().copied().collect();
+            let custom_kg = eats / (1.0 - toll);
+            [0, 1].map(|k: usize| {
+                let gain = away
+                    .iter()
+                    .enumerate()
+                    .filter(|&(i, _)| i != me)
+                    .filter_map(|(_, m)| *m)
+                    .filter(|&m| {
+                        pace * per + walk_h(m) + toll * per_in * grain_h
+                            < hand[k] * per * (1.0 - toll)
+                    })
+                    .count();
+                let saves = (hand[k] - pace) * eats.min(can_kg);
+                // A wheel slower than its own stones, or out of its owner's reach, is no mill for it.
+                let pay = if away[me].is_none() || pace >= hand[k] {
+                    None
+                } else if saves >= owes {
+                    Some(0.0)
                 } else {
-                    "never".to_owned()
-                },
-                told(own)
+                    let toll_h = custom_kg * toll * (grain_h * per_in / per + pace);
+                    let wanted = ((owes - saves) / toll_h.max(1e-9)).ceil();
+                    let room = ((can_kg - eats).max(0.0) / custom_kg).floor();
+                    (wanted <= room.min(gain as f64)).then_some(wanted)
+                };
+                let common = median(reached.clone())
+                    .map_or(0.0, |m| (hand[k] - pace - walk_h(m) / per) * eats);
+                let own = (common > 0.0)
+                    .then(|| (owes / common).ceil())
+                    .filter(|n| n * eats <= can_kg && *n <= reached.len() as f64);
+                Worth { gain, pay, own }
+            })
+        };
+        let mut walks = BTreeMap::new();
+        let mut gain = [0; 2];
+        // By the engine's digging and by the ground's; against each quern.
+        let mut pay: [[Fewest; 2]; 2] = Default::default();
+        let mut own: [[Fewest; 2]; 2] = Default::default();
+        for (me, h) in here.iter().enumerate() {
+            for s in &h.tried {
+                let at = s.0.at;
+                let cell = cell_of(sim.map(), (at[0] as f32, at[1] as f32));
+                let (_, away) = walks.entry(cell).or_insert_with(|| walk_to(at));
+                let by_ground = ground_of(sim.map(), dp, gradient, s).dig_h;
+                for (g, dig_h) in [s.2, by_ground].into_iter().enumerate() {
+                    for (k, w) in worth(me, s, dig_h, away).into_iter().enumerate() {
+                        gain[k] = w.gain.max(gain[k]);
+                        fewer(&mut pay[g][k], w.pay, dig_h, race_m(s));
+                        fewer(&mut own[g][k], w.own, dig_h, race_m(s));
+                    }
+                }
+            }
+        }
+        let families =
+            |f: &Fewest| f.map_or_else(|| "never".to_owned(), |f| format!("{:.0}", f[0]));
+        for (k, by) in ["quern", "rotary"].into_iter().enumerate() {
+            line += &format!(
+                " gain_{by}={} pay_{by}={} own_{by}={} payg_{by}={} owng_{by}={} payg_race_{by}={} \
+                 payg_dig_{by}={}",
+                gain[k],
+                families(&pay[0][k]),
+                families(&own[0][k]),
+                families(&pay[1][k]),
+                families(&own[1][k]),
+                told(pay[1][k].map(|f| f[2])),
+                told(pay[1][k].map(|f| f[1])),
             );
         }
         println!("{line}");
@@ -623,17 +845,31 @@ fn summary(title: &str, rows: &[&BTreeMap<String, String>]) {
     if rows.is_empty() {
         return;
     }
-    let share = |what: &str, is: &dyn Fn(&BTreeMap<String, String>) -> bool| {
-        let n = rows.iter().filter(|r| is(r)).count();
+    let share_of = |of: &[&BTreeMap<String, String>],
+                    what: &str,
+                    is: &dyn Fn(&BTreeMap<String, String>) -> bool| {
+        let n = of.iter().filter(|r| is(r)).count();
         println!(
-            "  {what:60} {n:4}  {:5.1} %",
-            100.0 * n as f64 / rows.len() as f64
+            "  {what:66} {n:4}  {:5.1} %",
+            100.0 * n as f64 / of.len().max(1) as f64
         );
     };
+    let share = |what: &str, is: &dyn Fn(&BTreeMap<String, String>) -> bool| {
+        share_of(rows, what, is);
+    };
+    // Whether a mill pays is known only where the flour they live on is.
+    let known: Vec<&BTreeMap<String, String>> = rows
+        .iter()
+        .filter(|r| number(r, "lived_kg").is_some_and(|kg| kg > 0.0))
+        .copied()
+        .collect();
     let more = |r: &BTreeMap<String, String>, a: &str, b: &str| {
         number(r, a).zip(number(r, b)).is_some_and(|(a, b)| a > b)
     };
     share("with any site", &|r| r["site"] == "yes");
+    share("the engine's siting sees power no water gives", &|r| {
+        number(r, "kw_engine").unwrap_or(0.0) > number(r, "kw_low").unwrap_or(0.0) + 0.005
+    });
     for (by, name) in [("quern", "saddle quern"), ("rotary", "rotary quern")] {
         for (at, flow) in [("kgh_mean", "mean"), ("kgh_low", "low")] {
             share(&format!("beats a {name} at {flow} flow, own skill"), &|r| {
@@ -644,16 +880,32 @@ fn summary(title: &str, rows: &[&BTreeMap<String, String>]) {
             &format!("beats a {name} at low flow, middling skill"),
             &|r| more(r, "kgh_low", &format!("{by}_mid")),
         );
-        share(&format!("pays its owner alone, against a {name}"), &|r| {
-            number(r, &format!("pay_{by}")) == Some(0.0)
-        });
         share(
-            &format!("pays with neighbours' toll, against a {name}"),
-            &|r| number(r, &format!("pay_{by}")).is_some_and(|n| n > 0.0),
+            &format!("beats a {name} at low flow, and its home can walk there"),
+            &|r| more(r, "kgh_low", &format!("{by}_kgh")) && number(r, "home_min").is_some(),
         );
-        share(&format!("pays no single owner, against a {name}"), &|r| {
-            r.get(&format!("pay_{by}")).is_none_or(|p| p == "never")
-        });
+        println!(
+            "  against a {name}, of the {} whose flour is known:",
+            known.len()
+        );
+        for (g, dug) in [("", "a level race"), ("g", "the ground's digging")] {
+            let pay = format!("pay{g}_{by}");
+            let own = format!("own{g}_{by}");
+            share_of(&known, &format!("  pays its owner alone, {dug}"), &|r| {
+                number(r, &pay) == Some(0.0)
+            });
+            share_of(
+                &known,
+                &format!("  pays its owner with neighbours' toll, {dug}"),
+                &|r| number(r, &pay).is_some_and(|n| n > 0.0),
+            );
+            share_of(&known, &format!("  pays no single owner, {dug}"), &|r| {
+                number(r, &pay).is_none()
+            });
+            share_of(&known, &format!("  pays if held in common, {dug}"), &|r| {
+                number(r, &own).is_some()
+            });
+        }
     }
     // The spread of families served in the leanest month, settlements without a site as none.
     let bins = [0.0, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0, f64::INFINITY];
@@ -673,6 +925,7 @@ fn summary(title: &str, rows: &[&BTreeMap<String, String>]) {
     for k in [
         "fams_low",
         "fams_year",
+        "fams_eaten",
         "kgh_mean",
         "kgh_low",
         "quern_kgh",
@@ -681,16 +934,26 @@ fn summary(title: &str, rows: &[&BTreeMap<String, String>]) {
         "head_m",
         "race_m",
         "dig_h",
+        "ground_h",
+        "cut_m",
+        "fill_m",
+        "wet_m",
         "race_quern_m",
         "race_rotary_m",
         "far_m",
+        "home_min",
+        "walk_min",
         "mean_m3s",
         "low_m3s",
         "low_share",
         "need_kg",
         "lived_kg",
-        "own_quern",
-        "own_rotary",
+        "gain_quern",
+        "gain_rotary",
+        "payg_quern",
+        "payg_rotary",
+        "owng_quern",
+        "owng_rotary",
     ] {
         let mut v: Vec<f64> = rows
             .iter()

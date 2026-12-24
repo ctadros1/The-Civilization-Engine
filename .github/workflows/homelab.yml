@@ -139,8 +139,8 @@ jobs:
           for s in 1 2 3 4 5 6 7 8 9 10; do while read -r p; do echo "$p $s 4 0"; done < "$RUNNER_TEMP/presets.txt" >> "$jobs"; done
           for s in 1 2 3; do while read -r p; do echo "$p $s 20 40"; done < "$RUNNER_TEMP/presets.txt" >> "$jobs"; done
           while read -r p s g b; do echo "not begun" > "$OUT/${p##*/}-seed$s-x$g.txt"; done < "$jobs"
-          one='f="$OUT/${0##*/}-seed$1-x$2.txt"; "$BIN" "$0" "$1" "$2" "$3" 730 45 > "$f" 2>&1 || echo "stopped: $?" >> "$f"'
-          timeout 16800 xargs -P 6 -L 1 bash -c "$one" < "$jobs" || echo "the worlds were stopped: $?"
+          one='f="$OUT/${0##*/}-seed$1-x$2.txt"; "$BIN" "$0" "$1" "$2" "$3" 730 40 > "$f" 2>&1 || echo "stopped: $?" >> "$f"'
+          timeout 16200 xargs -P 6 -L 1 bash -c "$one" < "$jobs" || echo "the worlds were stopped: $?"
           "$BIN" table "$OUT"/*-seed*.txt > "$OUT/a-table.txt"
           for f in "$RUNNER_TEMP"/arc/*.txt; do echo "=== $f"; cat "$f"; done
       - name: Keep gate reports

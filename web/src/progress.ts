@@ -120,3 +120,11 @@ export interface FactAsk {
 export function factKey(ask: FactAsk): string {
   return `${ask.subject}:${ask.id}`;
 }
+
+/**
+ * The moment of the world's clock `ask`'s facts were read at, as far as they are kept fresh: the
+ * minute, or for a settlement the day, since telling what stands there passes over the world.
+ */
+export function factMoment(ask: FactAsk, minute: number): number {
+  return ask.subject === "settlement" ? Math.floor(minute / 1440) : minute;
+}

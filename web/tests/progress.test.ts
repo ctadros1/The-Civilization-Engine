@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import * as M from "../src/net/messages.js";
 import {
   factKey,
+  factMoment,
   factValue,
   installationText,
   progressGroups,
@@ -49,6 +50,18 @@ function info(over: Partial<M.ProgressInfo>): M.ProgressInfo {
 
 const TECHNIQUES = [technique("Pottery", 1), technique("Knapping", 0), technique("Drying", -1)];
 const SKILLS = ["Shaping stone", "Potting"];
+
+describe("how fresh facts are kept", () => {
+  it("asks for a settlement's again once a simulated day, and others' as the clock moves", () => {
+    const morning = 10 * DAY + 60;
+    const place = { subject: "settlement", id: 3 } as const;
+    expect(factMoment(place, morning + 600)).toBe(factMoment(place, morning));
+    expect(factMoment(place, morning + DAY)).not.toBe(factMoment(place, morning));
+    for (const subject of ["person", "household", "firm"] as const) {
+      expect(factMoment({ subject, id: 3 }, morning + 1)).not.toBe(factMoment({ subject, id: 3 }, morning));
+    }
+  });
+});
 
 describe("the progress page", () => {
   it("orders techniques by when they were first known, under each year", () => {

@@ -21,7 +21,7 @@ import { wayWords } from "./ways.js";
 import { legend, lensId, type LensLayer } from "./coverage.js";
 import { seasonOf } from "./weather.js";
 import { mayCommand } from "./viewers.js";
-import { factKey, type FactAsk } from "./progress.js";
+import { factKey, factMoment, type FactAsk } from "./progress.js";
 
 /**
  * The observer socket: this page's host, or `?host=` in its address. A `?token=` in the address
@@ -1217,12 +1217,14 @@ let factsPages = "";
 let factsBusy = false;
 let factsAskedAt = -Infinity;
 let factsTimer = 0;
+/** The world and the moment each page's facts held were read at, by `factKey`. */
+let factsReadAt: Record<string, string> = {};
 /** Least real time between fetches of the same pages' facts, milliseconds. */
 const FACTS_REFRESH_MS = 2000;
 
 /**
  * Fetches the rows of facts of the pages open (wire 1.124): at once when a page opens, and again
- * as the world's clock moves.
+ * as the world's clock moves (a settlement's once a simulated day).
  */
 async function syncFacts(): Promise<void> {
   const s = store.state.snapshot;
@@ -1235,7 +1237,8 @@ async function syncFacts(): Promise<void> {
     if (Object.keys(store.state.facts).length > 0) store.update({ facts: {} });
     return;
   }
-  const key = `${pages}@${s?.clock?.minute ?? 0}`;
+  const minute = s?.clock?.minute ?? 0;
+  const key = `${pages}@${wanted.map((ask) => factMoment(ask, minute)).join(" ")}`;
   if (key === factsKey || factsBusy) return;
   const waited = performance.now() - factsAskedAt;
   if (pages === factsPages && waited < FACTS_REFRESH_MS) {
@@ -1253,20 +1256,31 @@ async function syncFacts(): Promise<void> {
   factsKey = key;
   try {
     const facts: AppState["facts"] = {};
+    const readAt: Record<string, string> = {};
     for (const ask of wanted) {
       const k = factKey(ask);
       const old = store.state.facts[k];
+      const at = `${worldKey}@${factMoment(ask, minute)}`;
+      if (old && factsReadAt[k] === at) {
+        facts[k] = old;
+        readAt[k] = at;
+        continue;
+      }
       try {
         const rows = await client.facts(ask.subject, ask.id);
         // Unchanged rows stay the same object, so a page showing them is not drawn again.
         facts[k] = old && JSON.stringify(old) === JSON.stringify(rows) ? old : rows;
+        readAt[k] = at;
       } catch (e) {
         // A household that died out or a workshop gone has none; its page says so itself.
         console.debug(`tce: no facts of ${k}: ${errorText(e)}`);
       }
     }
     const now = store.state.snapshot?.world;
-    if (now && `${store.state.epoch}:${now.worldId}` === worldKey) store.update({ facts });
+    if (now && `${store.state.epoch}:${now.worldId}` === worldKey) {
+      factsReadAt = readAt;
+      store.update({ facts });
+    }
   } finally {
     factsBusy = false;
   }

@@ -8,6 +8,9 @@
 pub struct Counted {
     /// Times what a household's goods cost it was worked out.
     pub own_costs: u64,
+    /// Times a household's buildings were asked for, and buildings looked at for it.
+    pub homes_asked: u64,
+    pub buildings: u64,
     /// Places found that were told of, and households looked at to tell them.
     pub tellings: u64,
     pub told: u64,
@@ -18,6 +21,8 @@ thread_local! {
     static COUNTED: std::cell::Cell<Counted> = const {
         std::cell::Cell::new(Counted {
             own_costs: 0,
+            homes_asked: 0,
+            buildings: 0,
             tellings: 0,
             told: 0,
         })
@@ -39,6 +44,15 @@ fn count(add: impl FnOnce(&mut Counted)) {
 #[inline]
 pub(super) fn own_costs() {
     count(|c| c.own_costs += 1);
+}
+
+/// `n` buildings are looked at for a household's own.
+#[inline]
+pub(super) fn buildings(n: usize) {
+    count(|c| {
+        c.homes_asked += 1;
+        c.buildings += n as u64;
+    });
 }
 
 /// `n` households are looked at to tell them of a place found.

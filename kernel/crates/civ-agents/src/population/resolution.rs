@@ -724,6 +724,7 @@ impl Population {
             // hearth, and that span: the company their relatedness eases toward until then.
             let mut relating: Vec<(Handle<Person>, f64, f64, f64)> = Vec::new();
             let households: Vec<PermanentId> = self.households_in(s).map(|x| x.id).collect();
+            self.index_buildings(ctx.land);
             laps::lap("household days: beginning a place");
             for id in households {
                 let Some(hh) = self.household(id).cloned() else {

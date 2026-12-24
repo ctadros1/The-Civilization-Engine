@@ -68,6 +68,7 @@ mod founding;
 mod gas;
 mod giving_up;
 pub use giving_up::{PlanView, outlook_night};
+mod held;
 mod holds;
 mod ideology;
 mod influence;
@@ -3631,10 +3632,7 @@ impl Population {
     /// Brings the index of buildings by household up to the land's buildings: those added since
     /// are added to it, and it is made again if any it holds was taken out since.
     fn index_buildings(&mut self, land: &civ_land::Land) {
-        let n = self.buildings_indexed;
-        let stands = n <= land.buildings.len()
-            && n.checked_sub(1).map(|i| land.buildings[i].id) == self.buildings_last;
-        if !stands {
+        if !self.building_index_stands(land) {
             self.buildings_moved();
         }
         for (i, b) in land

@@ -1014,7 +1014,7 @@ impl Population {
     /// what it builds with stays for that ([`Self::holding_with`]).
     pub(crate) fn housed(&self, ctx: &Ctx, hh: &Household) -> bool {
         let catalog = ctx.catalog;
-        let mine = || ctx.land.buildings.iter().filter(|b| b.household == hh.id);
+        let mine = || self.buildings_held(ctx.land, hh.id);
         let mending = |b: &civ_land::Building| {
             catalog
                 .building_index(&b.spec.program)

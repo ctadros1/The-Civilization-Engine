@@ -73,14 +73,8 @@ const client = new HostClient(socketUrl(), {
   },
   snapshot: (snapshot, epoch) => {
     store.update({ snapshot, epoch });
-    syncMap();
-    map.setPeople(snapshot.people, snapshot.settlements, snapshot.clock, snapshot.bands);
-    followSelected();
-    map.setSeason(seasonOf(snapshot.clock));
+    drawSnapshot(snapshot);
     void syncChronicle();
-    void syncFields();
-    void syncBuildings();
-    void syncPaths();
     void syncMarkets();
     void syncFirms();
     void syncWealth();
@@ -92,15 +86,6 @@ const client = new HostClient(socketUrl(), {
     void syncGovernment();
     void syncOrder();
     void syncIncidents();
-    void syncDeposits();
-    void syncEarthworks();
-    void syncCrossings();
-    void syncWays();
-    void syncVehicles();
-    void syncPlans();
-    void syncLand();
-    void syncWater();
-    void syncLens();
     void syncServices();
     void refreshPerson(false);
   },
@@ -1697,12 +1682,50 @@ function followSelected(): void {
   map.setFollowing(brief ? brief.id : null);
 }
 
+/** Brings the map up to a snapshot: its world, people and season, and each layer that changed. */
+function drawSnapshot(snapshot: M.Snapshot): void {
+  syncMap();
+  map.setPeople(snapshot.people, snapshot.settlements, snapshot.clock, snapshot.bands);
+  followSelected();
+  map.setSeason(seasonOf(snapshot.clock));
+  void syncFields();
+  void syncBuildings();
+  void syncPaths();
+  void syncDeposits();
+  void syncEarthworks();
+  void syncCrossings();
+  void syncWays();
+  void syncVehicles();
+  void syncPlans();
+  void syncLand();
+  void syncWater();
+  void syncLens();
+}
+
+/** The map was emptied: every layer is asked for again, though nothing on it may have changed. */
+function forgetLayers(): void {
+  fieldsKey = "";
+  buildingsKey = "";
+  buildingsAskedFor = "";
+  pathsKey = "";
+  depositsKey = "";
+  earthworksKey = "";
+  crossingsKey = "";
+  waysKey = "";
+  vehiclesKey = "";
+  plansKey = "";
+  landKey = "";
+  waterKey = "";
+  lensKey = "";
+}
+
 function syncMap(): void {
   if (!store.state.mapAvailable) return;
   const world = store.state.snapshot?.world ?? null;
   const key = world ? `${store.state.epoch}:${world.worldId}` : "";
   if (key === shownWorld) return;
   shownWorld = key;
+  forgetLayers();
   if (world) void map.show(world, client);
   else map.clear();
 }
@@ -1826,7 +1849,7 @@ bindUi(store, {
   recover: (accept) => command(M.recoverWorld(accept)),
   retryMap: () => {
     shownWorld = "";
-    syncMap();
+    if (store.state.snapshot) drawSnapshot(store.state.snapshot);
   },
   select,
   setFollowing: (on) => {

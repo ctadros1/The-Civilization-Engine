@@ -196,7 +196,6 @@ pub struct Landmarks {
 
 /// The seconds of the steps out of each cell of a box ([`NavGrid::step_costs`]).
 struct StepCosts {
-    map_width: usize,
     x0: usize,
     y0: usize,
     w: usize,
@@ -207,18 +206,13 @@ struct StepCosts {
     walkable: Vec<u8>,
 }
 
-impl StepCosts {
-    /// The seconds of the step out of `cell` in direction `k` of [`D8`], `None` within if it
-    /// cannot be walked; `None` for a cell outside the box.
-    #[inline]
-    fn get(&self, cell: usize, k: usize) -> Option<Option<f32>> {
-        let (x, y) = (cell % self.map_width, cell / self.map_width);
-        let (lx, ly) = (x.wrapping_sub(self.x0), y.wrapping_sub(self.y0));
-        (lx < self.w && ly < self.h).then(|| {
-            let l = ly * self.w + lx;
-            (self.walkable[l] & (1 << k) != 0).then(|| self.seconds[l * 8 + k])
-        })
-    }
+/// What one landmark search works in ([`NavGrid::fill_area`]), over the box its steps' costs are
+/// worked out for and used again by the next: 5 bytes a cell.
+struct FillScratch {
+    /// Best time so far to each cell of the box, row by row; infinite where none is known.
+    seconds: Vec<f32>,
+    /// Whether that time is final. One that is not is only the best of the ways looked at.
+    done: Vec<bool>,
 }
 
 impl std::fmt::Debug for Landmarks {
@@ -321,7 +315,7 @@ impl Route {
 }
 
 /// Fastest travel times from one cell to every cell within a time limit. Kept densely over the
-/// box of cells the limit could reach at the top speed.
+/// box of the cells it reached and those beside them.
 #[derive(Clone, Debug, Default)]
 pub struct TravelField {
     /// Map width, cells.
@@ -384,6 +378,26 @@ impl TravelField {
         ))
     }
 
+    /// Lets go of what lies beyond the cells it reached and those beside them
+    /// ([`TravelField::reach_box`]), all infinite, and of room it does not use: every answer it
+    /// gives stays the same.
+    fn trimmed(mut self) -> TravelField {
+        if let Some(((x0, y0), (x1, y1))) = self.reach_box() {
+            let (w, h) = (x1 - x0 + 1, y1 - y0 + 1);
+            if (w, h) != (self.w, self.h) {
+                let mut seconds = Vec::with_capacity(w * h);
+                for y in y0 - self.y0..=y1 - self.y0 {
+                    let row = y * self.w + x0 - self.x0;
+                    seconds.extend_from_slice(&self.seconds[row..row + w]);
+                }
+                (self.x0, self.y0, self.w, self.h) = (x0, y0, w, h);
+                self.seconds = seconds;
+            }
+        }
+        self.reached.shrink_to_fit();
+        self
+    }
+
     /// This field and `far`, reached `offset_s` seconds later (a field walked out from the far
     /// bank of a crossing, offset by the walk to the near bank and the crossing; the ferry brief
     /// §7.2): each cell at the lower of its two times, over the box holding both. Nothing is
@@ -428,7 +442,7 @@ impl TravelField {
         }
         reached.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         out.reached = reached.into_iter().map(|(_, c)| c).collect();
-        out
+        out.trimmed()
     }
 
     /// Seconds to reach `cell`, if it is within the field's limit.
@@ -1345,35 +1359,6 @@ impl NavGrid {
         seconds
     }
 
-    /// [`NavGrid::kept_speed`] from a table another thread keeps: a step not yet in it is worked
-    /// out (the same arithmetic) and not kept.
-    #[inline]
-    fn shared_speed(
-        &self,
-        speeds: &[f64],
-        elevation: &[f32],
-        (from, k, to): (usize, usize, usize),
-        dist_cells: f64,
-    ) -> Option<f64> {
-        match speeds.get(from * 8 + k) {
-            Some(&kept) if kept != 0.0 => (kept > 0.0).then_some(kept),
-            _ => self.step_speed(elevation, from, to, dist_cells),
-        }
-    }
-
-    /// Works out and keeps in `speeds` the steps out of `cell` to each neighbour.
-    fn step_speeds_out(&self, speeds: &mut [f64], elevation: &[f32], cell: usize) {
-        let (x, y) = ((cell % self.width) as i64, (cell / self.width) as i64);
-        for (k, (&(dx, dy), dist)) in D8.iter().zip(D8_DIST).enumerate() {
-            let (nx, ny) = (x + i64::from(dx), y + i64::from(dy));
-            if nx < 0 || ny < 0 || nx >= self.width as i64 || ny >= self.height as i64 {
-                continue;
-            }
-            let j = ny as usize * self.width + nx as usize;
-            let _ = self.kept_speed(speeds, elevation, (cell, k, j), dist);
-        }
-    }
-
     /// Runs `f` with the thread's [`StepSpeeds`] for this grid over `elevation`, or with no
     /// table on a grid too large for one or from inside another search.
     fn with_speeds<R>(&self, elevation: &[f32], f: impl FnOnce(&mut [f64]) -> R) -> R {
@@ -1663,66 +1648,62 @@ impl NavGrid {
         let k = sites.len();
         let mut seconds = vec![f32::INFINITY; w * h * 2 * k];
         let cap = self.landmark_cap(w, h);
-        let area = (x0, y0, w, h);
         let jobs: Vec<(usize, bool)> = sites
             .iter()
             .flat_map(|&site| [(site, false), (site, true)])
             .collect();
-        self.with_speeds(elevation, |speeds| {
-            // The steps out of the area's cells are worked out here and shared; the searches
-            // run side by side, each the same whichever thread runs it.
-            if !speeds.is_empty() {
-                for c in (y0..=y1).flat_map(|y| (x0..=x1).map(move |x| y * self.width + x)) {
-                    self.step_speeds_out(speeds, elevation, c);
-                }
-            }
-            let speeds: &[f64] = speeds;
-            let threads = std::thread::available_parallelism()
-                .map_or(1, |t| t.get())
-                .clamp(1, LANDMARK_THREADS)
-                .min(jobs.len());
-            // Every step the searches can take, worked out once for all of them.
-            let reach = self.landmark_reach(((x0, y0), (x1, y1)));
-            let costs = self.step_costs(speeds, elevation, trail, reach, threads);
-            let costs = &costs;
-            let next = std::sync::atomic::AtomicUsize::new(0);
-            let done: Vec<(usize, Vec<f32>)> = std::thread::scope(|scope| {
-                let workers: Vec<_> = (0..threads)
-                    .map(|_| {
-                        scope.spawn(|| {
-                            let mut out = Vec::new();
-                            let mut scores = DenseScores::default();
-                            loop {
-                                let j = next.fetch_add(1, Ordering::Relaxed);
-                                let Some(&job) = jobs.get(j) else {
-                                    break out;
+        let threads = std::thread::available_parallelism()
+            .map_or(1, |t| t.get())
+            .clamp(1, LANDMARK_THREADS)
+            .min(jobs.len());
+        // Every step the searches can take, worked out once for all of them.
+        let reach = self.landmark_reach(((x0, y0), (x1, y1)));
+        let costs = self.step_costs(elevation, trail, reach, threads);
+        let standing = (y0..=y1)
+            .flat_map(|y| (x0..=x1).map(move |x| y * self.width + x))
+            .filter(|&c| self.walkable(c))
+            .count();
+        // The searches run side by side, each the same whichever thread runs it, and each written
+        // into the one table as it ends, so that a thread needs room for one at a time.
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let table = std::sync::Mutex::new(&mut seconds);
+        std::thread::scope(|scope| {
+            for _ in 0..threads {
+                scope.spawn(|| {
+                    let mut scratch = FillScratch {
+                        seconds: vec![f32::INFINITY; costs.w * costs.h],
+                        done: vec![false; costs.w * costs.h],
+                    };
+                    loop {
+                        // Job j is landmark j / 2, from it (even) or to it (odd).
+                        let j = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(&job) = jobs.get(j) else {
+                            break;
+                        };
+                        let area = (x0, y0, w, h);
+                        let stopped =
+                            self.fill_area(job, (area, standing), cap, &costs, &mut scratch);
+                        let mut table = table
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        for y in 0..h {
+                            let row = (y0 + y - costs.y0) * costs.w + (x0 - costs.x0);
+                            for x in 0..w {
+                                let l = row + x;
+                                table[(y * w + x) * 2 * k + j] = if scratch.done[l] {
+                                    scratch.seconds[l]
+                                } else if let Some(at_least) = stopped
+                                    && self.walkable((y0 + y) * self.width + x0 + x)
+                                {
+                                    // Stopped at the cap: it takes at least that long.
+                                    -at_least
+                                } else {
+                                    f32::INFINITY
                                 };
-                                let mut times = vec![f32::INFINITY; w * h];
-                                let into = (&mut times[..], &mut scores);
-                                self.fill_area(
-                                    elevation,
-                                    job,
-                                    trail,
-                                    area,
-                                    cap,
-                                    into,
-                                    (speeds, costs),
-                                );
-                                out.push((j, times));
                             }
-                        })
-                    })
-                    .collect();
-                workers
-                    .into_iter()
-                    .flat_map(|t| t.join().expect("a landmark search ends"))
-                    .collect()
-            });
-            for (j, times) in done {
-                // Job j is landmark j / 2, from it (even) or to it (odd).
-                for (c, &t) in times.iter().enumerate() {
-                    seconds[c * 2 * k + j] = t;
-                }
+                        }
+                    }
+                });
             }
         });
         Landmarks {
@@ -1889,7 +1870,6 @@ impl NavGrid {
     /// each work out the same steps again.
     fn step_costs(
         &self,
-        speeds: &[f64],
         elevation: &[f32],
         trail: &(impl Fn(usize) -> f32 + Sync + ?Sized),
         ((x0, y0), (x1, y1)): ((usize, usize), (usize, usize)),
@@ -1897,7 +1877,6 @@ impl NavGrid {
     ) -> StepCosts {
         let (w, h) = (x1 - x0 + 1, y1 - y0 + 1);
         let mut costs = StepCosts {
-            map_width: self.width,
             x0,
             y0,
             w,
@@ -1928,9 +1907,7 @@ impl NavGrid {
                                 continue;
                             }
                             let b = ny as usize * self.width + nx as usize;
-                            if let Some(tobler) =
-                                self.shared_speed(speeds, elevation, (a, k, b), dist)
-                            {
+                            if let Some(tobler) = self.step_speed(elevation, a, b, dist) {
                                 seconds[l * 8 + k] =
                                     self.seconds_at(tobler, (a, b), dist, trail(b));
                                 *ways |= 1 << k;
@@ -1943,109 +1920,105 @@ impl NavGrid {
         costs
     }
 
-    /// Fastest times from `source` to each cell of `area` (its corner and size), or with
-    /// `reverse` from each to `source`, into `out` row by row; Dijkstra over the grid, until
-    /// every walkable cell of the area has its time or the times reach `cap`. A time not
-    /// worked out is written as the negative of what it is at least; one with no way, infinite.
-    /// `scores` is scratch for the search; `costs` holds steps worked out beforehand, and those
-    /// outside its box are worked out as they are taken, with `speeds`.
-    #[allow(clippy::too_many_arguments)]
+    /// Fastest times from `source` to each cell of `area` (its corner and size, `standing` of its
+    /// cells walkable), or with `reverse` from each to `source`, left in `scratch`; Dijkstra over
+    /// the box of `costs`, until every walkable cell of the area has its time or the times reach
+    /// `cap`. Gives the time it stopped at if the cap ended it: every walkable cell not `done`
+    /// then takes at least that long. If it does not, a cell not `done` has no way, or cannot be
+    /// walked and was not looked for.
     fn fill_area(
         &self,
-        elevation: &[f32],
         (source, reverse): (usize, bool),
-        trail: &(impl Fn(usize) -> f32 + ?Sized),
-        (x0, y0, aw, ah): (usize, usize, usize, usize),
+        ((x0, y0, aw, ah), standing): ((usize, usize, usize, usize), usize),
         cap: f32,
-        (out, scores): (&mut [f32], &mut DenseScores),
-        (speeds, costs): (&[f64], &StepCosts),
-    ) {
-        let (w, h) = (self.width as i64, self.height as i64);
-        let inside = |c: usize| {
-            let (x, y) = (c % self.width, c / self.width);
-            (x >= x0 && y >= y0 && x < x0 + aw && y < y0 + ah).then(|| (y - y0) * aw + (x - x0))
-        };
-        let mut left = (y0..y0 + ah)
-            .flat_map(|y| (x0..x0 + aw).map(move |x| y * self.width + x))
-            .filter(|&c| self.walkable(c))
-            .count();
-        out.fill(f32::INFINITY);
-        // Best times so far and whether final, cleared lazily as for route searches.
-        const FINAL: u32 = 1;
-        scores.begin(self.width * self.height);
+        costs: &StepCosts,
+        scratch: &mut FillScratch,
+    ) -> Option<f32> {
+        let FillScratch { seconds, done } = scratch;
+        seconds.fill(f32::INFINITY);
+        done.fill(false);
+        let (bw, bh) = (costs.w, costs.h);
+        let local = |x: usize, y: usize| (y - costs.y0) * bw + (x - costs.x0);
+        let mut left = standing;
         let key = |g: f32, cell: u32| Reverse((u64::from(g.to_bits()) << 32) | u64::from(cell));
         let mut open = BinaryHeap::new();
-        scores.set(source as u32, 0.0, 0);
+        seconds[local(source % self.width, source / self.width)] = 0.0;
         open.push(key(0.0, source as u32));
-        let mut stopped_at = None;
         while let Some(Reverse(packed)) = open.pop() {
-            let (g, cell) = (f32::from_bits((packed >> 32) as u32), packed as u32);
-            let i = cell as usize;
-            match scores.get(cell) {
-                Some((bg, done)) if done == FINAL || g > bg => continue,
-                _ => {}
+            let (g, i) = (
+                f32::from_bits((packed >> 32) as u32),
+                packed as u32 as usize,
+            );
+            let (x, y) = (i % self.width, i / self.width);
+            let l = local(x, y);
+            if done[l] || g > seconds[l] {
+                continue;
             }
             if g > cap {
-                stopped_at = Some(g);
-                break;
+                return Some(g);
             }
-            scores.set(cell, g, FINAL);
-            if let Some(k) = inside(i) {
-                out[k] = g;
-                // In reverse a cell people cannot walk is reached too, as where a walk might
-                // start; only walkable cells are waited for.
-                if self.walkable(i) {
-                    left -= 1;
-                    if left == 0 {
-                        break;
-                    }
+            done[l] = true;
+            // In reverse a cell people cannot walk is reached too, as where a walk might start;
+            // only walkable cells are waited for.
+            if x >= x0 && y >= y0 && x < x0 + aw && y < y0 + ah && self.walkable(i) {
+                left -= 1;
+                if left == 0 {
+                    return None;
                 }
             }
-            let (x, y) = ((i % self.width) as i64, (i / self.width) as i64);
-            for (k, (&(dx, dy), dist)) in D8.iter().zip(D8_DIST).enumerate() {
-                let (nx, ny) = (x + i64::from(dx), y + i64::from(dy));
-                if nx < 0 || ny < 0 || nx >= w || ny >= h {
+            for (k, &(dx, dy)) in D8.iter().enumerate() {
+                // Beside the box in cells of it: beyond it lies only the map's edge, as no step
+                // is faster than the top speed and the searches stop at their cap
+                // ([`NavGrid::landmark_reach`]).
+                let (lx, ly) = (
+                    (x - costs.x0).wrapping_add_signed(dx as isize),
+                    (y - costs.y0).wrapping_add_signed(dy as isize),
+                );
+                if lx >= bw || ly >= bh {
+                    debug_assert!(
+                        (x as i64 + i64::from(dx)) as usize >= self.width
+                            || (y as i64 + i64::from(dy)) as usize >= self.height,
+                        "a landmark search left the ground it reads"
+                    );
                     continue;
                 }
-                let j = (ny * w + nx) as usize;
-                if scores.get(j as u32).is_some_and(|(_, done)| done == FINAL) {
+                let m = ly * bw + lx;
+                if done[m] {
                     continue;
                 }
-                // Forward, the step from `i` to `j`; in reverse, the step from `j` to `i`.
-                let (a, d, b) = if reverse {
-                    (j, (k + 4) % 8, i)
-                } else {
-                    (i, k, j)
-                };
-                let step = match costs.get(a, d) {
-                    Some(step) => step,
-                    None => self
-                        .shared_speed(speeds, elevation, (a, d, b), dist)
-                        .map(|tobler| self.seconds_at(tobler, (a, b), dist, trail(b))),
-                };
-                let Some(step) = step else {
+                // Forward, the step from this cell to that one; in reverse, back from that one.
+                let (from, d) = if reverse { (m, (k + 4) % 8) } else { (l, k) };
+                if costs.walkable[from] & (1 << d) == 0 {
                     continue;
-                };
-                let ng = g + step;
-                if scores.get(j as u32).is_none_or(|(bg, _)| ng < bg) {
-                    scores.set(j as u32, ng, 0);
-                    open.push(key(ng, j as u32));
+                }
+                let ng = g + costs.seconds[from * 8 + d];
+                if ng < seconds[m] {
+                    seconds[m] = ng;
+                    open.push(key(
+                        ng,
+                        ((ly + costs.y0) * self.width + lx + costs.x0) as u32,
+                    ));
                 }
             }
         }
-        // Stopped at the cap: every cell not yet final takes at least that long.
-        if let Some(g) = stopped_at {
-            for (k, t) in out.iter_mut().enumerate() {
-                let c = (y0 + k / aw) * self.width + x0 + k % aw;
-                if t.is_infinite() && self.walkable(c) {
-                    *t = -g;
-                }
-            }
-        }
+        None
     }
 
     /// Fastest travel times from `from` to every cell reachable within `max_seconds` (Dijkstra).
     pub fn travel_field(
+        &self,
+        elevation: &[f32],
+        from: usize,
+        max_seconds: f32,
+        trail: &dyn Fn(usize) -> f32,
+    ) -> TravelField {
+        self.travel_field_untrimmed(elevation, from, max_seconds, trail)
+            .trimmed()
+    }
+
+    /// [`NavGrid::travel_field`] over the whole box the limit could reach at the top speed, as it
+    /// is worked out.
+    fn travel_field_untrimmed(
         &self,
         elevation: &[f32],
         from: usize,
@@ -3569,5 +3542,229 @@ mod tests {
             lay(&map, &decks, 1.0, false, false).fastest_revision(),
             dry.fastest_revision()
         );
+    }
+
+    /// Landmarks as they were worked out before each search had only its reach to work in (until
+    /// live-scale slice L05a): scores over the whole map and a table of times for each search,
+    /// each step worked out as it is taken. What [`NavGrid::landmarks`] is held to, bit for bit.
+    fn landmarks_by_whole_map_scores(
+        nav: &NavGrid,
+        elevation: &[f32],
+        trail: &dyn Fn(usize) -> f32,
+        area: ((usize, usize), (usize, usize)),
+        cap: Option<f32>,
+    ) -> Vec<f32> {
+        let ((x0, y0), (x1, y1)) = nav.clip(area);
+        let (aw, ah) = (x1 - x0 + 1, y1 - y0 + 1);
+        let sites = nav.landmark_cells((x0, y0), (x1, y1));
+        let cap = cap.unwrap_or(nav.landmark_cap(aw, ah));
+        let mut seconds = vec![f32::INFINITY; aw * ah * 2 * sites.len()];
+        let mut scores = DenseScores::default();
+        for (j, (source, reverse)) in sites
+            .iter()
+            .flat_map(|&site| [(site, false), (site, true)])
+            .enumerate()
+        {
+            let mut out = vec![f32::INFINITY; aw * ah];
+            let inside = |c: usize| {
+                let (x, y) = (c % nav.width, c / nav.width);
+                (x >= x0 && y >= y0 && x <= x1 && y <= y1).then(|| (y - y0) * aw + (x - x0))
+            };
+            let mut left = (0..nav.width * nav.height)
+                .filter(|&c| inside(c).is_some() && nav.walkable(c))
+                .count();
+            const FINAL: u32 = 1;
+            scores.begin(nav.width * nav.height);
+            let key = |g: f32, cell: u32| Reverse((u64::from(g.to_bits()) << 32) | u64::from(cell));
+            let mut open = BinaryHeap::new();
+            scores.set(source as u32, 0.0, 0);
+            open.push(key(0.0, source as u32));
+            let mut stopped_at = None;
+            while let Some(Reverse(packed)) = open.pop() {
+                let (g, cell) = (f32::from_bits((packed >> 32) as u32), packed as u32);
+                let i = cell as usize;
+                match scores.get(cell) {
+                    Some((bg, done)) if done == FINAL || g > bg => continue,
+                    _ => {}
+                }
+                if g > cap {
+                    stopped_at = Some(g);
+                    break;
+                }
+                scores.set(cell, g, FINAL);
+                if let Some(k) = inside(i) {
+                    out[k] = g;
+                    if nav.walkable(i) {
+                        left -= 1;
+                        if left == 0 {
+                            break;
+                        }
+                    }
+                }
+                let (x, y) = ((i % nav.width) as i64, (i / nav.width) as i64);
+                for (&(dx, dy), dist) in D8.iter().zip(D8_DIST) {
+                    let (nx, ny) = (x + i64::from(dx), y + i64::from(dy));
+                    if nx < 0 || ny < 0 || nx >= nav.width as i64 || ny >= nav.height as i64 {
+                        continue;
+                    }
+                    let j = ny as usize * nav.width + nx as usize;
+                    if scores.get(j as u32).is_some_and(|(_, done)| done == FINAL) {
+                        continue;
+                    }
+                    let (a, b) = if reverse { (j, i) } else { (i, j) };
+                    let Some(step) = nav.step_seconds(elevation, a, b, dist, trail(b)) else {
+                        continue;
+                    };
+                    let ng = g + step;
+                    if scores.get(j as u32).is_none_or(|(bg, _)| ng < bg) {
+                        scores.set(j as u32, ng, 0);
+                        open.push(key(ng, j as u32));
+                    }
+                }
+            }
+            if let Some(g) = stopped_at {
+                for (k, t) in out.iter_mut().enumerate() {
+                    let c = (y0 + k / aw) * nav.width + x0 + k % aw;
+                    if t.is_infinite() && nav.walkable(c) {
+                        *t = -g;
+                    }
+                }
+            }
+            for (c, &t) in out.iter().enumerate() {
+                seconds[c * 2 * sites.len() + j] = t;
+            }
+        }
+        seconds
+    }
+
+    #[test]
+    fn landmarks_in_less_room_are_the_same_bit_for_bit() {
+        // Hills, lakes and islands; areas in the middle and at the edges, small in a large map so
+        // that the searches' ground is a box of it, and paces so uneven that some searches stop at
+        // their cap with cells still to come, and others end while the water beside the last cell
+        // has a time that is not final.
+        let side = 150;
+        let (mut capped, mut never, mut boxed, mut water) = (0, 0, 0, 0);
+        for seed in 0..5u64 {
+            let mut map = broken_ground(side, 40 + seed);
+            let mut rng = Rng64::seed_from_u64(70 + seed);
+            for c in 0..side * side {
+                // Fewer lakes than broken ground has, but whole ones.
+                if rng.next_f64() < 0.7 {
+                    map.water[c] = WATER_LAND;
+                }
+            }
+            for _ in 0..10 {
+                let (cx, cy) = (
+                    rng.next_u64() as usize % side,
+                    rng.next_u64() as usize % side,
+                );
+                for c in 0..side * side {
+                    if (c % side).abs_diff(cx) < 5 && (c / side).abs_diff(cy) < 5 {
+                        map.water[c] = WATER_LAKE;
+                    }
+                }
+            }
+            // An island in a lake.
+            map.water[75 * side + 75] = WATER_LAND;
+            for c in 0..side * side {
+                let d = (c % side).abs_diff(75).max((c / side).abs_diff(75));
+                if d == 1 || d == 2 {
+                    map.water[c] = WATER_LAKE;
+                }
+            }
+            // Ground walked at a tenth of the pace in places: a walk across takes longer than
+            // three times what the cap reckons.
+            let bars: Vec<(u32, f32)> = (0..(side * side) as u32)
+                .filter(|&c| (c as usize / side) % 20 < 14)
+                .map(|c| (c, 0.05))
+                .collect();
+            let bars = if seed % 2 == 0 { &bars[..] } else { &[] };
+            let nav = NavGrid::with_barriers(&map, params(), &[], 0, None, None, 0, bars, 1);
+            let trail = |c: usize| if c % 13 == 4 { 1.0 } else { 0.3 };
+            for area in [
+                ((60, 60), (80, 78)),
+                ((0, 0), (12, 9)),
+                ((140, 100), (149, 149)),
+                ((0, 0), (149, 149)),
+                ((70, 70), (76, 76)),
+            ] {
+                let ((rx0, ry0), (rx1, ry1)) = nav.landmark_reach(area);
+                boxed += usize::from((rx1 - rx0 + 1, ry1 - ry0 + 1) != (side, side));
+                let now = nav.landmarks(&map.elevation, &trail, area);
+                let then = landmarks_by_whole_map_scores(&nav, &map.elevation, &trail, area, None);
+                assert_eq!(now.seconds.len(), then.len());
+                for (at, (a, b)) in now.seconds.iter().zip(&then).enumerate() {
+                    assert_eq!(
+                        a.to_bits(),
+                        b.to_bits(),
+                        "{at} of {area:?}, {seed}: {a} {b}"
+                    );
+                    let c = at / (2 * now.count);
+                    let cell = (now.y0 + c / now.w) * side + now.x0 + c % now.w;
+                    capped += usize::from(*a < 0.0);
+                    never += usize::from(a.is_infinite() && nav.walkable(cell));
+                    // Water no walk leaves in time: neither a time nor a bound.
+                    water += usize::from(at % 2 == 1 && a.is_infinite() && !nav.walkable(cell));
+                }
+            }
+        }
+        assert!(
+            capped > 100 && never > 10 && boxed > 5 && water > 10,
+            "{capped} stopped at the cap, {never} with no way, {boxed} boxes, {water} in water"
+        );
+    }
+
+    #[test]
+    fn a_travel_field_keeps_only_the_ground_it_reached_and_answers_the_same() {
+        let side = 120;
+        let mut smaller = 0;
+        for seed in 0..6u64 {
+            let map = broken_ground(side, seed);
+            let nav = NavGrid::new(&map, params());
+            let trail = |c: usize| if c % 11 == 0 { 1.0 } else { 0.0 };
+            let mut rng = Rng64::seed_from_u64(seed);
+            let mut last: Option<(TravelField, TravelField)> = None;
+            // Corners and edges of the map, then anywhere.
+            let corners = [0, side - 1, side * (side - 1), side * side - 1, side / 2];
+            let anywhere: Vec<usize> = (0..20)
+                .map(|_| rng.next_u64() as usize % (side * side))
+                .collect();
+            for from in corners.into_iter().chain(anywhere) {
+                let limit = 60.0 + (rng.next_f64() * 500.0) as f32;
+                let trimmed = nav.travel_field(&map.elevation, from, limit, &trail);
+                let whole = nav.travel_field_untrimmed(&map.elevation, from, limit, &trail);
+                let check = |a: &TravelField, b: &TravelField| {
+                    assert_eq!(a.cells(), b.cells());
+                    assert_eq!(a.reach_box(), b.reach_box());
+                    for c in 0..side * side {
+                        let bits = |f: &TravelField| f.seconds_to(c).map(f32::to_bits);
+                        assert_eq!(bits(a), bits(b), "cell {c}");
+                    }
+                    assert!(a.iter().eq(b.iter()));
+                    for within in [0.0, limit * 0.5, limit * 2.0] {
+                        assert_eq!(a.within_by_cell(within), b.within_by_cell(within));
+                    }
+                    // Its box is the ground it reached and a cell more each way, if so much.
+                    let ((x0, y0), (x1, y1)) = a.reach_box().expect("it reaches its start");
+                    assert_eq!((a.x0, a.y0), (x0, y0));
+                    assert_eq!((a.w, a.h), (x1 - x0 + 1, y1 - y0 + 1));
+                    assert_eq!(a.reached.capacity(), a.reached.len());
+                };
+                check(&trimmed, &whole);
+                smaller += usize::from(trimmed.seconds.len() < whole.seconds.len());
+                if let Some((near, near_whole)) = &last {
+                    check(
+                        &near.composed(&trimmed, 90.0),
+                        &near_whole.composed(&whole, 90.0),
+                    );
+                    check(&TravelField::default().composed(&trimmed, 5.0), &{
+                        TravelField::default().composed(&whole, 5.0)
+                    });
+                }
+                last = Some((trimmed, whole));
+            }
+        }
+        assert!(smaller > 50, "{smaller} fields took less room");
     }
 }

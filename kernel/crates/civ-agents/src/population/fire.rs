@@ -2164,7 +2164,7 @@ impl Population {
             return;
         };
         let hours = Self::fire_cost_h(ctx, b) as f32;
-        let burnable = !crate::rules::roof_unburnt(&b.spec);
+        let burnable = !Self::roofed_in_tile(ctx, b);
         let mut saw: Vec<PermanentId> = self
             .fires
             .knew
@@ -2243,11 +2243,7 @@ impl Population {
         };
         // The settlement remembers a building lost to fire by covering and wall kind (ADR-0022 §7).
         if let Some(b) = ctx.land.buildings.iter().find(|b| b.id == building) {
-            let tile = b
-                .spec
-                .materials
-                .get(usize::from(civ_grammar::frame::frame_materials::COVERING))
-                .is_some_and(|m| m.contains("tile"));
+            let tile = Self::roofed_in_tile(ctx, b);
             let wall_kind = b.spec.params[civ_grammar::frame::frame_params::WALL_KIND] as u8;
             self.remember_fire_loss(settlement, tile, wall_kind, now, &ctx.params.build.caution);
         }

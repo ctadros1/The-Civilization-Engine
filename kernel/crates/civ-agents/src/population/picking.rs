@@ -141,8 +141,9 @@ impl Population {
     /// the deposit of it its settlement knows that gives it cheapest, a capable adult's hours of
     /// digging a kilogram there and the walk there and back over a load, walked in a straight line
     /// on level ground. None where it knows no deposit of it. What picking competes with where a
-    /// way to a material takes salvage in place of a dug good (ADR-0044 §2: ash for clay).
-    pub(crate) fn dug_h(&self, ctx: &Ctx, hh: &Household, g: usize) -> Option<f64> {
+    /// way to a material takes salvage in place of a dug good (ADR-0044 §2: ash for clay). A
+    /// kilogram takes `least_h` hours of digging at least.
+    pub(crate) fn dug_h(&self, ctx: &Ctx, hh: &Household, g: usize, least_h: f64) -> Option<f64> {
         let settlement = hh.settlement?;
         let walk_ms = ctx.params.nav.tobler_ms(0.0).max(1e-6);
         let carry = ctx.params.household.carry_kg.max(1e-9);
@@ -163,7 +164,7 @@ impl Population {
                 }
                 let at = (d.body.at_cm.0 as f64 / 100.0, d.body.at_cm.1 as f64 / 100.0);
                 let metres = (at.0 - f64::from(hh.home.0)).hypot(at.1 - f64::from(hh.home.1));
-                Some(1.0 / kg_h + 2.0 * metres / walk_ms / 3600.0 / carry)
+                Some((1.0 / kg_h).max(least_h) + 2.0 * metres / walk_ms / 3600.0 / carry)
             })
             .reduce(f64::min)
     }
@@ -173,7 +174,7 @@ impl Population {
     /// ([`Population::dug_h`]), or, for salvage it may not pick, buying it at a neighbour's terms
     /// ([`Population::bought_h`]; salvage picked to sell, ADR-0044 §2 as amended 2026-12-17).
     pub(crate) fn unpriced_h(&self, ctx: &Ctx, hh: &Household, g: usize) -> Option<f64> {
-        self.dug_h(ctx, hh, g).or_else(|| {
+        self.dug_h(ctx, hh, g, 0.0).or_else(|| {
             make::is_salvage(&ctx.catalog.goods, g)
                 .then(|| self.bought_h(ctx, hh, g))
                 .flatten()
@@ -526,7 +527,7 @@ impl Population {
     /// Hours per kilogram of digging good `g` for household `household`: for tests.
     #[doc(hidden)]
     pub fn dug_h_for_tests(&self, ctx: &Ctx, household: PermanentId, g: usize) -> Option<f64> {
-        self.dug_h(ctx, self.household(household)?, g)
+        self.dug_h(ctx, self.household(household)?, g, 0.0)
     }
 
     /// What household `household` would pick to sell now, by good: the share it keeps and the

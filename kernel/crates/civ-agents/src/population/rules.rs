@@ -220,7 +220,7 @@ impl Population {
                     // it remembers of that kind; and what its next building would cost more.
                     let (forbidden, seen, extra): (&Forbids, f64, f64) = match rule.template {
                         RuleTemplate::RoofsUnburnt { .. } => (
-                            &|b: &civ_land::Building| !crate::rules::roof_unburnt(&b.spec),
+                            &|b: &civ_land::Building| !Self::roofed_in_tile(ctx, b),
                             burnt,
                             self.redesign_hours(ctx, x, &|spec, _| self.tiled(ctx, x, spec)),
                         ),
@@ -1046,7 +1046,7 @@ impl Population {
         for (law, t) in rules {
             let (bound, kept) = match t {
                 RuleTemplate::RoofsUnburnt { within_m } => {
-                    (near(within_m), crate::rules::roof_unburnt(&b.spec))
+                    (near(within_m), Self::roofed_in_tile(ctx, b))
                 }
                 RuleTemplate::WallsOfKinds { kinds } => (true, kinds & (1 << wall) != 0),
                 RuleTemplate::LeastGap { gap_m } => (true, !near(gap_m)),

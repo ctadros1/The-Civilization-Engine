@@ -13,9 +13,16 @@ use crate::params::RecipeDef;
 use civ_grammar::GroupKind;
 use civ_land::GroupState;
 
-/// The share of a covering lost from which a roof whose material its household can no longer come
-/// by is laid again in what is at hand (a design prior): short of it, the roof leaks and waits.
-const ROOF_GIVEN_UP: f32 = 0.5;
+/// The share of a covering lost from which a roof counts as gone (a design prior): a household does
+/// not wait for its material under one, as it may under a leak.
+const ROOF_GONE: f32 = 0.5;
+/// Days a household waits for goods its building names that it cannot come by now, before it makes
+/// do with what is at hand (a design prior): a neighbour who offers none tonight may tomorrow. And
+/// the days it gives a roof that is gone to be laid again in them where it can come by them.
+const GOODS_WAIT_DAYS: f64 = 30.0;
+/// Days a roof may leak while its household could come by what it is laid in and has not laid it,
+/// before it makes do with what is at hand (a design prior): half a year.
+const LEAK_WAIT_DAYS: f64 = 182.0;
 
 /// What a building's work asks to be made ([`Population::making_for`]).
 #[derive(Debug, Default)]
@@ -116,6 +123,25 @@ fn recast(
     }
 }
 
+/// Days from `then` to `now`.
+fn days_since(now: SimTime, then: SimTime) -> f64 {
+    (now.minutes() - then.minutes()) as f64 / 1440.0
+}
+
+/// Whether group `c` is a roof's covering.
+fn is_covering(c: &civ_land::GroupCondition) -> bool {
+    GroupKind::of_group(c.group) == Some(GroupKind::Covering)
+}
+
+/// The share of covering `c` that is gone.
+fn roof_lost(c: &civ_land::GroupCondition) -> f64 {
+    if c.state == GroupState::Failed {
+        1.0
+    } else {
+        f64::from(c.loss)
+    }
+}
+
 impl Population {
     /// Whether good `g` is made and not gathered: a recipe makes it and no place on the land gives
     /// it.
@@ -125,6 +151,15 @@ impl Population {
             .iter()
             .any(|r| r.outputs.iter().any(|&(o, _)| o == g))
             && !ctx.land_params.resources.iter().any(|r| r.good == g)
+    }
+
+    /// Whether the roof of building `b` is of tile as it is charged ([`build::tiled`]): what a fire,
+    /// those who saw it and a law on roofs find on it, whatever its design names.
+    pub(super) fn roofed_in_tile(ctx: &Ctx, b: &Building) -> bool {
+        ctx.catalog
+            .building_index(&b.spec.program)
+            .and_then(|d| ctx.catalog.buildings.get(d))
+            .is_some_and(|d| build::tiled(&b.spec, d))
     }
 
     /// What of good `g` household `hh`'s neighbours of its settlement offer now (households and
@@ -166,7 +201,8 @@ impl Population {
     /// Hours of its own work household `hh`, holding `stores`, would give to come by `kg`
     /// kilograms of good `g` beyond what it holds, `depth` steps of making back at most: cutting,
     /// digging or gathering a raw good and bringing it home, as every home's materials are
-    /// reckoned ([`build::HAUL_H_PER_LOAD`]); a worked one bought of a neighbour who offers it, or
+    /// reckoned ([`build::HAUL_H_PER_LOAD`]) unless it knows where to dig it
+    /// ([`Self::dug_load_h`]); a worked one bought of a neighbour who offers it, or
     /// made by a way it can work, with all that takes and the tool for it. `None` where it can do
     /// neither.
     fn come_by_h(
@@ -184,7 +220,8 @@ impl Population {
         }
         let haul = |kg: f64| kg / ctx.params.household.carry_kg.max(1e-6) * build::HAUL_H_PER_LOAD;
         if !Self::is_worked(ctx, g) {
-            return Some(haul(short));
+            let dug = self.dug_load_h(ctx, hh, g);
+            return Some(haul(short) * dug.map_or(1.0, |h| h / build::HAUL_H_PER_LOAD));
         }
         let own = std::cell::OnceCell::new();
         let costs = || own.get_or_init(|| self.own_costs_of(ctx, hh)).clone();
@@ -198,6 +235,20 @@ impl Population {
             Some(made) => Some(made.min(buying + made * (1.0 - bought / short))),
             None => (offered >= short).then_some(buying),
         }
+    }
+
+    /// Hours a load of good `g` takes household `hh` from the deposit of it its settlement knows
+    /// that gives it cheapest: a session of digging it, at least the shortest one digs for, and
+    /// the walk there and back ([`Population::dug_h`]). `None` where it knows no deposit of it.
+    fn dug_load_h(&self, ctx: &Ctx, hh: &Household, g: usize) -> Option<f64> {
+        let load = ctx.params.household.carry_kg.max(1e-6);
+        let least_h = ctx
+            .catalog
+            .activities
+            .iter()
+            .find(|a| a.behavior == Behavior::Dig && a.digs == Some(g))
+            .map(|a| f64::from(a.min_minutes) / 60.0)?;
+        self.dug_h(ctx, hh, g, least_h / load).map(|h| h * load)
     }
 
     /// Hours household `hh`, holding `stores`, would take to make `kg` kilograms of worked good `g`
@@ -513,9 +564,9 @@ impl Population {
         out
     }
 
-    /// The worked goods household `hh`, holding `stores`, is short of for a building it has under
-    /// way that names its materials, kilograms by good: kept and bought toward it as what a tool
-    /// is made of is.
+    /// The worked goods household `hh`, holding `stores`, is short of for a building of its that
+    /// names its materials, under way or to be mended, kilograms by good: kept and bought toward it
+    /// as what a tool is made of is.
     pub(super) fn short_for_building(
         &self,
         ctx: &Ctx,
@@ -524,12 +575,7 @@ impl Population {
     ) -> Vec<(usize, f64)> {
         let catalog = ctx.catalog;
         let mut out = Vec::new();
-        for b in ctx
-            .land
-            .buildings
-            .iter()
-            .filter(|b| b.household == hh.id && !b.finished())
-        {
+        for b in ctx.land.buildings.iter().filter(|b| b.household == hh.id) {
             let Some(def) = catalog
                 .building_index(&b.spec.program)
                 .and_then(|i| catalog.buildings.get(i))
@@ -537,16 +583,20 @@ impl Population {
             else {
                 continue;
             };
-            let Some(stages) = build::stage_needs(&b.spec, def) else {
+            let work = if b.finished() {
+                condition::repair_of(b, &def.upkeep).and_then(|r| {
+                    let e = civ_grammar::expand(&b.spec, &def.rules).ok()?;
+                    let needs = condition::mend_needs(&e, r.group, f64::from(r.share))?;
+                    Some(HomeWork::mend(needs, f64::from(r.work_h)))
+                })
+            } else {
+                build::stage_needs(&b.spec, def).map(|stages| HomeWork::of(b, stages))
+            };
+            let Some(work) = work else {
                 continue;
             };
             let of = build::materials_of(&b.spec, def, &catalog.goods);
-            let need = HomeWork::of(b, stages).need_by_good(
-                &of,
-                Stage::Finish,
-                stores,
-                catalog.goods.len(),
-            );
+            let need = work.need_by_good(&of, Stage::Finish, stores, catalog.goods.len());
             out.extend(
                 need.into_iter()
                     .enumerate()
@@ -556,12 +606,85 @@ impl Population {
         out
     }
 
+    /// The home household `hh`, holding `stores`, would build in place of `chosen`, a first home of
+    /// a program that has no form that does not burn (a hut), if its settlement has lost homes to
+    /// fire under thatch and it knows how to answer it (slice B27): the framed house that takes
+    /// fewest hours under a roof of tile, of those with room for what `need` asks as `chosen` has.
+    /// Weighed as a tile roof itself is ([`Self::beyond_means`]): it can come by the tile, would be
+    /// under it within `time_h` hours, and gives no more hours over `chosen` than its caution less
+    /// one times those of `chosen`. `None` where any of that fails: it builds as before.
+    pub(super) fn unburnt_home(
+        &self,
+        ctx: &Ctx,
+        hh: &Household,
+        stores: &dyn Fn() -> Vec<f64>,
+        (chosen, programs, need): ((usize, Shape), &[usize], &build::HomeNeed),
+        time_h: f64,
+    ) -> Option<(usize, Shape)> {
+        let catalog = ctx.catalog;
+        if !matches!(chosen.1, Shape::Round { .. }) {
+            return None;
+        }
+        let caution = self.fire_caution_thatch(hh.settlement, ctx.now, &ctx.params.build.caution);
+        if caution <= 1.0
+            || !catalog
+                .technique_index("core:technique/firing")
+                .is_some_and(|t| self.household_knows(&hh.members, t))
+        {
+            return None;
+        }
+        let framed = build::framed_alternatives(
+            &catalog.buildings,
+            programs,
+            need,
+            chosen,
+            ctx.params.household.carry_kg,
+        );
+        if framed.is_empty() {
+            return None;
+        }
+        let stores = stores();
+        let fire = FireDesign {
+            caution_thatch: caution,
+            caution_wattle: 1.0,
+            knows_firing: true,
+            ..FireDesign::default()
+        };
+        let hours = |(p, shape): (usize, Shape)| {
+            let def = &catalog.buildings[p];
+            let spec = build::design_cautious(
+                def,
+                &catalog.goods,
+                shape,
+                (0.0, 0.0),
+                None,
+                1.0,
+                None,
+                Some(fire),
+            )?;
+            self.design_h(ctx, hh, &stores, &spec, def)
+        };
+        let plain_h = hours(chosen)?;
+        framed
+            .into_iter()
+            .filter(|&(p, shape)| {
+                let def = &catalog.buildings[p];
+                !self
+                    .beyond_means(ctx, hh, &stores, (def, shape), fire, time_h)
+                    .tile
+            })
+            .filter_map(|c| Some((hours(c)?, c)))
+            .filter(|&(h, _)| h - plain_h <= (caution - 1.0) * plain_h)
+            .reduce(|a, b| if b.0 < a.0 { b } else { a })
+            .map(|(_, c)| c)
+    }
+
     /// Each midnight, the buildings made of goods their design names (slice B27) that cannot be
     /// had in time are made in what is at hand instead, so that nobody goes without a roof for
-    /// want of brick or tile: one under way whose household can no longer come by them, or could
+    /// want of brick or tile: one under way whose household has waited for them in vain, or could
     /// not be under its roof by the day it wants it with what is left to do; and a standing roof
-    /// mostly gone whose material its household cannot come by. What was laid of them comes back
-    /// to the household.
+    /// that leaks or is gone, whose material does not come. What was laid of them comes back to
+    /// the household.
     pub(super) fn homes_at_hand(&mut self, ctx: &mut Ctx) {
         for i in 0..ctx.land.buildings.len() {
             let b = &ctx.land.buildings[i];
@@ -579,7 +702,10 @@ impl Population {
 
     /// The building under way at index `i` made in what is at hand, if it must be
     /// ([`Self::homes_at_hand`]): its roof alone, else its walls alone, else both, the first of
-    /// these that can be done in time, or the one that takes least where none can.
+    /// these that can be done in time, or the one that takes least where none can. Goods it cannot
+    /// come by tonight it waits for [`GOODS_WAIT_DAYS`] of the stage under way, while the plainer
+    /// house would still be roofed in half the time left, as any home's size is judged
+    /// ([`build::HOUSE_TIME_SHARE`]).
     fn home_at_hand(&mut self, ctx: &mut Ctx, i: usize) {
         let (catalog, now) = (ctx.catalog, ctx.now);
         let b = ctx.land.buildings[i].clone();
@@ -610,6 +736,7 @@ impl Population {
         if left.is_some_and(|h| h <= can_h) {
             return;
         }
+        let waited = days_since(now, b.stage_since);
         let old_of = build::materials_of(&b.spec, def, &catalog.goods).into_owned();
         let mut best: Option<(f64, BuildingSpec, Recast)> = None;
         for (roof, walls) in [(true, false), (false, true), (true, true)] {
@@ -638,7 +765,8 @@ impl Population {
             let Some(h) = self.left_h(ctx, &hh, &with, (&spec, def), &work) else {
                 continue;
             };
-            if left.is_some_and(|l| h >= l) {
+            // Goods it has long been able to come by and has not are not coming.
+            if waited < GOODS_WAIT_DAYS && left.is_some_and(|l| h >= l) {
                 continue;
             }
             let in_time = h <= can_h;
@@ -649,9 +777,12 @@ impl Population {
                 break;
             }
         }
-        let Some((_, spec, cast)) = best else {
+        let Some((h, spec, cast)) = best else {
             return;
         };
+        if left.is_none() && waited < GOODS_WAIT_DAYS && h <= can_h * build::HOUSE_TIME_SHARE {
+            return;
+        }
         let Ok(e) = civ_grammar::expand(&spec, &def.rules) else {
             return;
         };
@@ -671,25 +802,44 @@ impl Population {
         self.taken_out(ctx, owner, &cast.back);
     }
 
-    /// The standing building at index `i`, its named covering mostly gone and beyond its
-    /// household to come by, stripped of what is left of it to be laid in its program's own
-    /// ([`Self::homes_at_hand`]).
+    /// Days the roof of building `b` has leaked, by its wear since its covering first showed it or
+    /// since the last storm that tore it, whichever is less: nothing else is kept of when. `None`
+    /// while it does not leak.
+    fn roof_leaks_days(
+        &self,
+        b: &Building,
+        upkeep: &crate::params::Upkeep,
+        now: SimTime,
+    ) -> Option<f64> {
+        let wear = upkeep.covering;
+        let worst = b
+            .condition
+            .iter()
+            .filter(|c| is_covering(c) && condition::wear_state(c, upkeep) != GroupState::Sound)
+            .map(roof_lost)
+            .reduce(f64::max)?;
+        let by_wear = (worst - wear.shows_at).max(0.0) / wear.per_year.max(1e-9) * 365.0;
+        let torn = self
+            .floods
+            .storm_damages
+            .iter()
+            .rev()
+            .find(|d| d.building == b.id)
+            .map(|d| days_since(now, d.time));
+        Some(torn.map_or(by_wear, |t| t.min(by_wear)))
+    }
+
+    /// The standing building at index `i`, its named covering leaking or gone and not to be laid
+    /// again in time in what it names, stripped of what is left of it to be laid in its program's
+    /// own ([`Self::homes_at_hand`]). Where its household cannot come by the goods, a roof that is
+    /// gone ([`ROOF_GONE`]) does not wait and a leak waits [`GOODS_WAIT_DAYS`]; where it could,
+    /// and still has not, they wait that and [`LEAK_WAIT_DAYS`].
     fn roof_at_hand(&mut self, ctx: &mut Ctx, i: usize) {
         let catalog = ctx.catalog;
         let b = &ctx.land.buildings[i];
-        let covering = |c: &civ_land::GroupCondition| {
-            GroupKind::of_group(c.group) == Some(GroupKind::Covering)
-        };
-        if !b.standing()
-            || self.fires.burning_in(b.id).is_some()
-            || !b
-                .condition
-                .iter()
-                .any(|c| covering(c) && (c.loss >= ROOF_GIVEN_UP || c.state == GroupState::Failed))
-        {
+        if !b.standing() || !b.condition.iter().any(|c| is_covering(c) && c.loss > 0.0) {
             return;
         }
-        let b = b.clone();
         let Some(def) = catalog
             .building_index(&b.spec.program)
             .and_then(|d| catalog.buildings.get(d))
@@ -697,6 +847,20 @@ impl Population {
         else {
             return;
         };
+        let Some(leaks) = self.roof_leaks_days(b, &def.upkeep, ctx.now) else {
+            return;
+        };
+        if self.fires.burning_in(b.id).is_some() {
+            return;
+        }
+        let gone = b
+            .condition
+            .iter()
+            .any(|c| is_covering(c) && roof_lost(c) >= f64::from(ROOF_GONE));
+        if !gone && leaks < GOODS_WAIT_DAYS {
+            return;
+        }
+        let b = b.clone();
         let (Some(hh), Some(e)) = (
             self.household(b.household).cloned(),
             self.expansion_of(&b, def),
@@ -708,24 +872,35 @@ impl Population {
             return;
         };
         let laid = |group: u32, share: f64| {
-            condition::mend_needs(&e, group, share)
-                .and_then(|n| n.materials_kg.get(slot).copied())
-                .unwrap_or(0.0)
+            condition::mend_needs(&e, group, share).map_or((0.0, 0.0), |n| {
+                (n.materials_kg.get(slot).copied().unwrap_or(0.0), n.labour_h)
+            })
         };
         let (mut lost, mut left) = (0.0, 0.0);
-        for c in b.condition.iter().filter(|c| covering(c)) {
-            let gone = if c.state == GroupState::Failed {
-                1.0
-            } else {
-                f64::from(c.loss)
-            };
-            lost += laid(c.group, gone);
-            left += laid(c.group, 1.0 - gone);
+        for c in b.condition.iter().filter(|c| is_covering(c)) {
+            lost += laid(c.group, roof_lost(c)).0;
+            left += laid(c.group, 1.0 - roof_lost(c)).0;
+        }
+        // What a mending under way has laid already is on the roof, and in no loss yet.
+        let mending = b
+            .repair
+            .filter(|r| GroupKind::of_group(r.group) == Some(GroupKind::Covering));
+        if let Some(r) = mending {
+            let (kg, hours) = laid(r.group, f64::from(r.share));
+            let done = kg * (f64::from(r.work_h) / hours.max(1e-9)).clamp(0.0, 1.0);
+            lost = (lost - done).max(0.0);
+            left += done;
         }
         let stores = stores_now(&hh, ctx.now, ctx.params, &catalog.goods);
+        let waits = if gone {
+            GOODS_WAIT_DAYS
+        } else {
+            LEAK_WAIT_DAYS
+        };
+        // All it lacks is at hand, or it can come by it and has not waited too long.
         if self
             .come_by_h(ctx, &hh, &stores, (good, lost), market::MATERIAL_DEPTH)
-            .is_some()
+            .is_some_and(|h| h <= 0.0 || leaks < waits)
         {
             return;
         }
@@ -734,8 +909,10 @@ impl Population {
         };
         let b = &mut ctx.land.buildings[i];
         b.spec = spec;
-        b.repair = None;
-        for c in b.condition.iter_mut().filter(|c| covering(c)) {
+        if mending.is_some() {
+            b.repair = None;
+        }
+        for c in b.condition.iter_mut().filter(|c| is_covering(c)) {
             c.loss = 1.0;
             c.state = GroupState::Failed;
         }

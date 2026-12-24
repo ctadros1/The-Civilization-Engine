@@ -562,11 +562,25 @@ fn stranded(stage: Stage, share: f64) -> (Sim, PermanentId, PermanentId) {
 fn a_house_that_cannot_have_its_tile_is_roofed_in_thatch_by_winter() {
     let (mut sim, household, id) = stranded(Stage::Roof, 0.25);
     let e = expand(&building(&sim, id).spec, &longhouse().rules).expect("expands");
+    let work_h = building(&sim, id).work_h;
     let laid =
         0.25 * e.stages[Stage::Roof.index()].materials_kg[usize::from(frame_materials::COVERING)];
     let tile = stored(&sim, household, "core:good/roof_tile");
     let built = flow(&sim, household, Flow::Built, "core:good/roof_tile");
-    sim.with_ctx_for_tests(|pop, ctx| pop.homes_at_hand_for_tests(ctx));
+    // It waits a month for tile, with the year before it, and then makes do: lived, as midnight
+    // comes, and not asked for.
+    let mut waited = 0;
+    while build::tiled(&building(&sim, id).spec, longhouse()) {
+        assert_eq!(
+            building(&sim, id).work_h,
+            work_h,
+            "nothing to lay, and what is laid stays"
+        );
+        assert!(waited <= 31, "still waiting after {waited} days");
+        sim.advance_minutes(DAY).expect("advances");
+        waited += 1;
+    }
+    assert!(waited >= 30, "{waited} days are no wait");
     let b = building(&sim, id);
     assert!(!build::tiled(&b.spec, longhouse()), "in thatch now");
     assert_eq!(
@@ -574,7 +588,8 @@ fn a_house_that_cannot_have_its_tile_is_roofed_in_thatch_by_winter() {
         1,
         "its walls, already up, stay"
     );
-    assert_eq!((b.stage, b.work_h), (Stage::Roof.index() as u8, 0.0));
+    assert_eq!(b.stage, Stage::Roof.index() as u8);
+    assert_eq!(b.work_h, 0.0, "no thatch on it yet");
     // What was laid comes back to it, and is no longer built in.
     let back = stored(&sim, household, "core:good/roof_tile") - tile;
     assert!((back - laid).abs() < 1.0, "{back} of {laid} kg back");
@@ -659,43 +674,191 @@ fn of_stone(kg: &std::collections::BTreeMap<usize, f64>, stone: usize) -> f64 {
     kg.get(&stone).copied().unwrap_or(0.0)
 }
 
-#[test]
-fn a_worn_out_tile_roof_no_tile_can_be_had_for_is_laid_again_in_thatch() {
-    let (mut sim, household, id) = stranded(Stage::Finish, 1.0);
+/// Building `id` of `sim` finished, `loss` of its covering gone.
+fn finished(sim: &mut Sim, id: PermanentId, loss: f32) {
     for b in &mut sim.land_mut_for_tests().buildings {
         if b.id == id {
             b.stage = Stage::ALL.len() as u8;
             b.work_h = 0.0;
-        }
-    }
-    let covering = |loss: f32, sim: &mut Sim| {
-        for b in &mut sim.land_mut_for_tests().buildings {
             for c in b.condition.iter_mut().filter(|c| {
-                b.id == id
-                    && civ_grammar::GroupKind::of_group(c.group)
-                        == Some(civ_grammar::GroupKind::Covering)
+                civ_grammar::GroupKind::of_group(c.group) == Some(civ_grammar::GroupKind::Covering)
             }) {
                 c.loss = loss;
-                c.state = civ_land::GroupState::Symptom;
+                c.state = if loss >= 1.0 {
+                    civ_land::GroupState::Failed
+                } else {
+                    civ_land::GroupState::Symptom
+                };
             }
         }
+    }
+}
+
+/// The share of building `id`'s covering that is gone.
+fn covering_lost(sim: &Sim, id: PermanentId) -> f32 {
+    building(sim, id)
+        .condition
+        .iter()
+        .filter(|c| {
+            civ_grammar::GroupKind::of_group(c.group) == Some(civ_grammar::GroupKind::Covering)
+        })
+        .map(|c| c.loss)
+        .fold(0.0, f32::max)
+}
+
+/// A neighbour of `household` offers 20 t of tile at ten grams of grain a kilogram, or none.
+fn neighbour_offers(sim: &mut Sim, household: PermanentId, tile: bool) {
+    let settlement = sim
+        .people()
+        .household(household)
+        .and_then(|h| h.settlement)
+        .expect("settled");
+    let (roof_tile, grain) = (good("core:good/roof_tile"), good("core:good/grain"));
+    for (_, h) in sim.people_mut_for_tests().households.iter_mut() {
+        if h.settlement == Some(settlement) && h.id != household {
+            h.offers.retain(|o| usize::from(o.good) != roof_tile);
+            h.stores[roof_tile] = 0.0;
+        }
+    }
+    if tile {
+        let seller = sim
+            .people_mut_for_tests()
+            .households
+            .iter_mut()
+            .map(|(_, h)| h)
+            .find(|h| h.settlement == Some(settlement) && h.id != household)
+            .expect("a neighbour");
+        seller.stores[roof_tile] = 20_000.0;
+        seller.offers.push(civ_agents::market::Offer {
+            good: roof_tile as u16,
+            payment: grain as u16,
+            price: 0.01,
+            units: 20_000.0,
+            ask_h: 0.05,
+        });
+    }
+}
+
+#[test]
+fn a_tile_roof_no_tile_can_be_had_for_is_laid_again_in_thatch() {
+    let (mut sim, household, id) = stranded(Stage::Finish, 1.0);
+    let tiled = |sim: &mut Sim, loss: f32| {
+        finished(sim, id, loss);
         sim.with_ctx_for_tests(|pop, ctx| pop.homes_at_hand_for_tests(ctx));
         build::tiled(&building(sim, id).spec, longhouse())
     };
-    assert!(covering(0.3, &mut sim), "a leak waits for tile");
+    // A leak that has only begun waits for tile.
+    assert!(tiled(&mut sim, 0.152), "a leak just begun waits");
     let words = civ_agents::condition::symptoms(building(&sim, id), &longhouse().upkeep);
     assert!(words.contains("the tiled roof leaks"), "{words}");
+    // One that has leaked for years does not, and its sound tiles are kept.
     let had = stored(&sim, household, "core:good/roof_tile");
-    assert!(!covering(0.6, &mut sim), "a roof mostly gone does not");
-    assert!(
-        stored(&sim, household, "core:good/roof_tile") > had + 100.0,
-        "its sound tiles are kept"
-    );
-    assert!(
-        civ_agents::condition::repair_of(building(&sim, id), &longhouse().upkeep)
-            .is_some_and(|r| r.share == 1.0),
-        "and it is to be thatched whole"
-    );
+    assert!(!tiled(&mut sim, 0.3), "an old leak does not");
+    let e = expand(&building(&sim, id).spec, &longhouse().rules).expect("expands");
+    let whole = 65.0
+        * e.groups
+            .iter()
+            .filter(|g| g.kind == civ_grammar::GroupKind::Covering)
+            .map(|g| g.area_m2)
+            .sum::<f64>();
+    let back = stored(&sim, household, "core:good/roof_tile") - had;
+    assert!((back - 0.7 * whole).abs() < 1.0, "{back} of {whole} kg");
+    // Its people lay it in thatch, and the house is sound again.
+    let mut days = 0;
+    while covering_lost(&sim, id) > 0.1 {
+        sim.advance_minutes(DAY).expect("advances");
+        days += 1;
+        assert!(days <= 60, "no roof on it after {days} days");
+    }
+    assert!(flow(&sim, household, Flow::Built, "core:good/thatch") > 0.0);
+}
+
+#[test]
+fn a_mending_in_tile_given_up_half_way_gives_its_tile_back() {
+    let (mut sim, household, id) = stranded(Stage::Finish, 1.0);
+    finished(&mut sim, id, 1.0);
+    let group = building(&sim, id)
+        .condition
+        .iter()
+        .map(|c| c.group)
+        .find(|&g| civ_grammar::GroupKind::of_group(g) == Some(civ_grammar::GroupKind::Covering))
+        .expect("a covering");
+    let e = expand(&building(&sim, id).spec, &longhouse().rules).expect("expands");
+    let needs = civ_agents::condition::mend_needs(&e, group, 1.0).expect("a slope of the roof");
+    let laid = 0.5 * needs.materials_kg[usize::from(frame_materials::COVERING)];
+    assert!(laid > 500.0, "{laid} kg");
+    for b in &mut sim.land_mut_for_tests().buildings {
+        if b.id == id {
+            b.repair = Some(civ_land::Repair {
+                group,
+                share: 1.0,
+                work_h: (needs.labour_h * 0.5) as f32,
+            });
+        }
+    }
+    let had = stored(&sim, household, "core:good/roof_tile");
+    let built = flow(&sim, household, Flow::Built, "core:good/roof_tile");
+    sim.with_ctx_for_tests(|pop, ctx| pop.homes_at_hand_for_tests(ctx));
+    assert!(!build::tiled(&building(&sim, id).spec, longhouse()));
+    assert_eq!(building(&sim, id).repair, None);
+    let back = stored(&sim, household, "core:good/roof_tile") - had;
+    assert!((back - laid).abs() < 1.0, "{back} of {laid} kg back");
+    let unbuilt = built - flow(&sim, household, Flow::Built, "core:good/roof_tile");
+    assert!((unbuilt - laid).abs() < 1.0, "{unbuilt} of {laid} kg");
+}
+
+#[test]
+fn a_tile_roof_torn_away_is_laid_again_in_a_neighbours_tile() {
+    // It cannot fire tile, having no clay, and a neighbour offers it: it buys what the mending
+    // takes, though its home is finished.
+    let (mut sim, household, id) = stranded(Stage::Finish, 1.0);
+    give(&mut sim, household, &[("core:good/grain", 2_000.0)]);
+    finished(&mut sim, id, 1.0);
+    let (at, now) = (build::centre_m(&building(&sim, id).spec), sim.now());
+    sim.people_mut_for_tests()
+        .floods
+        .storm_damages
+        .push(civ_agents::floods::StormDamage {
+            origin: Default::default(),
+            id: 1,
+            building: id,
+            household,
+            settlement: None,
+            at,
+            time: now,
+            wind_speed_ms: 60.0,
+            uplift_pa: 2_600.0,
+            episode: None,
+        });
+    let mut days = 0;
+    while covering_lost(&sim, id) > 0.1 {
+        neighbour_offers(&mut sim, household, true);
+        sim.advance_minutes(DAY).expect("advances");
+        days += 1;
+        assert!(days <= 30, "no roof on it after {days} days");
+    }
+    assert!(build::tiled(&building(&sim, id).spec, longhouse()));
+    assert!(flow(&sim, household, Flow::Received, "core:good/roof_tile") > 1_000.0);
+    assert_eq!(flow(&sim, household, Flow::Built, "core:good/thatch"), 0.0);
+}
+
+#[test]
+fn an_offer_that_lapses_for_a_night_does_not_strip_a_roof() {
+    let (mut sim, household, id) = stranded(Stage::Roof, 0.1);
+    give(&mut sim, household, &[("core:good/grain", 2_000.0)]);
+    for day in 0..60 {
+        neighbour_offers(&mut sim, household, day != 2);
+        let laid = building(&sim, id).work_h;
+        sim.advance_minutes(DAY).expect("advances");
+        let b = building(&sim, id);
+        assert!(build::tiled(&b.spec, longhouse()), "in thatch on day {day}");
+        if b.roofed() {
+            assert!(day > 2, "the night without an offer came first");
+            return;
+        }
+        assert!(b.work_h >= laid, "what was laid stays");
+    }
+    panic!("no roof on it");
 }
 
 /// `sim` as saved and loaded again.
@@ -803,4 +966,114 @@ fn tile_a_neighbour_offers_is_to_be_had_and_is_kept_toward_the_roof() {
     let keep = sim.with_ctx_for_tests(|pop, ctx| pop.keep_for_tests(ctx, household));
     let kept = keep[good("core:good/roof_tile")];
     assert!((kept - asked).abs() < 1.0, "{kept} kg kept toward {asked}");
+}
+
+/// World 3 with every home its people build, whose people all know how to frame, to lay stone and
+/// to fire, hold nothing toward a home, know of no clay and have seen homes burn: the world, and
+/// its first household.
+fn all_taught() -> (Sim, PermanentId) {
+    let (mut sim, household, _) = afraid(&[], 1);
+    sim.rules_mut_for_tests()
+        .expect("the only holder")
+        .people
+        .build
+        .programs = content().people.params.build.programs.clone();
+    let everyone: Vec<PermanentId> = sim.people().people.iter().map(|(_, p)| p.id).collect();
+    for p in everyone {
+        for t in [
+            "core:technique/jointed_frame",
+            "core:technique/rubble_walling",
+            "core:technique/firing",
+        ] {
+            let _ = sim.introduce_technique(p, t, false);
+        }
+    }
+    (sim, household)
+}
+
+/// Clay lies `m` metres from the hearth of `household`'s settlement, which knows of it.
+fn clay_at(sim: &mut Sim, household: PermanentId, m: f32) {
+    let settlement = sim
+        .people()
+        .household(household)
+        .and_then(|h| h.settlement)
+        .expect("settled");
+    let hearth = sim
+        .land()
+        .settlements
+        .iter()
+        .find(|s| s.id == settlement)
+        .expect("its settlement")
+        .hearth_m;
+    let deposit = (0..8)
+        .find_map(|k| {
+            let a = std::f32::consts::FRAC_PI_4 * k as f32;
+            let at = (hearth.0 + m * a.cos(), hearth.1 + m * a.sin());
+            sim.place_deposit(at, "core:good/clay", 8.0, true).ok()
+        })
+        .expect("ground for a clay bed");
+    let (finder, at) = (household, sim.now());
+    sim.people_mut_for_tests()
+        .deposits_known
+        .push(civ_agents::population::DepositKnown {
+            settlement,
+            deposit,
+            finder,
+            at,
+        });
+}
+
+#[test]
+fn households_that_would_build_huts_frame_tiled_houses_where_they_have_seen_homes_burn() {
+    // How each household of the world would build its first home: under tile, or in a hut.
+    let homes = |sim: &mut Sim| {
+        let mut all: Vec<PermanentId> = sim.people().households.iter().map(|(_, h)| h.id).collect();
+        all.sort_unstable();
+        let (mut tiled, mut huts) = (Vec::new(), 0);
+        for h in all {
+            let Some(spec) = sim.with_ctx_for_tests(|pop, ctx| pop.first_home_for_tests(ctx, h))
+            else {
+                continue;
+            };
+            if build::tiled(&spec, longhouse()) {
+                assert_eq!(spec.program, "core:building/longhouse");
+                tiled.push(h);
+            } else if spec.program == "core:building/hut" {
+                huts += 1;
+            }
+        }
+        (tiled, huts)
+    };
+    // Fear alone frames no house: with no clay to be had each builds as it always did.
+    let (mut sim, first) = all_taught();
+    let (tiled, as_before) = homes(&mut sim);
+    assert_eq!(tiled, [], "no clay");
+    assert!(as_before > 0);
+    // Nor does clay near by, where nothing has burned.
+    clay_at(&mut sim, first, 300.0);
+    let trust = std::mem::take(&mut sim.people_mut_for_tests().fire_trust);
+    assert_eq!(
+        homes(&mut sim),
+        (Vec::new(), as_before),
+        "nothing has burned"
+    );
+    // Both, and those it is worth its hours to give up a hut for a framed house under tile.
+    sim.people_mut_for_tests().fire_trust = trust;
+    let (tiled, huts) = homes(&mut sim);
+    assert!(huts < as_before, "{huts} huts of {as_before}");
+    let household = *tiled.first().expect("one that asks for tile");
+    // And it does it, given nothing: a kiln built and fired, its tile laid, and no thatch.
+    let id = roofed_by_winter(&mut sim, household);
+    let b = building(&sim, id);
+    assert!(build::tiled(&b.spec, longhouse()), "in tile: {:?}", b.spec);
+    assert!(flow(&sim, household, Flow::Made, "core:good/kiln") >= 1.0);
+    let (fired, laid) = (
+        flow(&sim, household, Flow::Made, "core:good/roof_tile"),
+        flow(&sim, household, Flow::Built, "core:good/roof_tile"),
+    );
+    assert!(
+        laid > 1_000.0 && fired >= laid,
+        "{fired} fired, {laid} laid"
+    );
+    assert_eq!(flow(&sim, household, Flow::Built, "core:good/thatch"), 0.0);
 }

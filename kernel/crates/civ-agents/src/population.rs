@@ -4222,6 +4222,16 @@ impl Population {
                     time_h,
                 ),
             }?;
+            // Builders of a first home who have seen homes burn weigh a framed house that does not
+            // against the hut they would have built (slice B27).
+            let chosen = current
+                .is_none()
+                .then(|| {
+                    let held = || stores_now(hh, ctx.now, ctx.params, &catalog.goods);
+                    self.unburnt_home(ctx, hh, &held, (chosen, &programs, &need), time_h)
+                })
+                .flatten()
+                .unwrap_or(chosen);
             // And the shapes on less ground its means would also pay for, to be weighed with the
             // ground each takes (M8d slice CZ): a first home's extra over the one chosen within
             // what it would put into a home, a new home's whole within its means.

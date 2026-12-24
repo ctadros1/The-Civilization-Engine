@@ -217,11 +217,7 @@ impl Population {
                 }
             }
             if let Some(s) = settlement {
-                let tile = b
-                    .spec
-                    .materials
-                    .get(usize::from(civ_grammar::frame::frame_materials::COVERING))
-                    .is_some_and(|m| m.contains("tile"));
+                let tile = Self::roofed_in_tile(ctx, b);
                 let wall_kind = b.spec.params[civ_grammar::frame::frame_params::WALL_KIND] as u8;
                 *fire_standing.entry((s, tile, wall_kind)).or_default() += 1;
             }

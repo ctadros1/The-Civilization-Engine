@@ -236,9 +236,7 @@ fn rules_kept_by(sim: &Sim, b: &Building, def: &BuildingDef) -> Vec<String> {
         .filter_map(|l| {
             let rule = policies.get(usize::from(l.policy))?.rule.as_ref()?;
             let (what, kept) = match rule.template {
-                RuleTemplate::RoofsUnburnt { .. } => {
-                    ("its roof kept", civ_agents::rules::roof_unburnt(&b.spec))
-                }
+                RuleTemplate::RoofsUnburnt { .. } => ("its roof kept", build::tiled(&b.spec, def)),
                 RuleTemplate::WallsOfKinds { kinds } => (
                     "its walls kept",
                     kinds & (1 << civ_agents::rules::wall_kind(&b.spec, &def.rules)) != 0,

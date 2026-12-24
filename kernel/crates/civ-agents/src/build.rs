@@ -1329,6 +1329,39 @@ pub fn compact_alternatives(
         .collect()
 }
 
+/// The frame programs of `programs` a household might build in place of `chosen`, a program's
+/// index in `buildings` and a shape of it, each in the shape that takes fewest hours of those
+/// covering `need` as well as `chosen` does (`carry_kg` a load): what a builder who fears fire
+/// weighs against a hut (slice B27).
+pub fn framed_alternatives(
+    buildings: &[BuildingDef],
+    programs: &[usize],
+    need: &HomeNeed,
+    chosen: (usize, Shape),
+    carry_kg: f64,
+) -> Vec<(usize, Shape)> {
+    let Some(cov) = buildings.get(chosen.0).and_then(|d| {
+        let c = d.shapes.iter().find(|c| c.shape == chosen.1)?;
+        Some(coverage(d, c, need))
+    }) else {
+        return Vec::new();
+    };
+    programs
+        .iter()
+        .filter(|&&p| p != chosen.0)
+        .filter_map(|&p| {
+            let def = buildings
+                .get(p)
+                .filter(|d| matches!(d.rules, ProgramRules::Frame(_)))?;
+            def.shapes
+                .iter()
+                .filter(|c| coverage(def, c, need) >= cov)
+                .min_by(|a, b| a.hours(carry_kg).total_cmp(&b.hours(carry_kg)))
+                .map(|c| (p, c.shape))
+        })
+        .collect()
+}
+
 /// What goods kept in a store instead of in the open would save over `horizon_days`, in hours of
 /// its household's own work: `goods_kg` kilograms of each good, worth `cost_h` hours a kilogram,
 /// in `room` kilograms of room by kind ([`civ_grammar::storage`]). The goods that gain most from a

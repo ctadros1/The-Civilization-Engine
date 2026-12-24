@@ -13147,7 +13147,12 @@ and M6a gives rivers a daily flow.
     the slice before these fixes in every section but `meta`, so the figures above stand. *Cost, by
     instruction counts* (`cachegrind`, `bench_village --people 500 --days 2`, by the reviewer before
     these fixes): 35.03 to 36.03 billion, 2.8 % more, mostly own costs asked whenever a household
-    lacks an oven it knows how to use.
+    lacks an oven it knows how to use. *Checks after the fixes* (`simcheck`): fmt; clippy
+    `-D warnings` (workspace, all targets); civ-agents lib 373 and civ-sim lib 36; scenes best_way
+    8, hiring 16, raids 12, resolution 27, telegraph 19, gas 9, mills 4, firms 8, iron 5, steel 22,
+    metal 30, people 64, polity 17, patronage 4 and giving_up 121. The reviewer ran roundtrip,
+    old_saves and some fifty other modules on the slice before the fixes, all green; they are the
+    chain's to run on this head.
     **Not yet:** the paired fifty-year dashboard, which the slice asks for as more than bread moves;
     it is the integrator's. *Ovens are still overbuilt:* the want is weighed by the most a family
     would bake at once and by an oven used its whole life, while most bakings are smaller and an

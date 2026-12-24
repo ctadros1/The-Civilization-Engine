@@ -5559,6 +5559,15 @@ impl Population {
         }
     }
 
+    /// A part of a weighing is done: told to a bench only while a household's day is weighed, so
+    /// that an event's own decisions stay the event's ([`laps`]).
+    #[inline]
+    fn weighed(&self, part: &'static str) {
+        if self.planning {
+            laps::lap(part);
+        }
+    }
+
     fn decide(&mut self, ctx: &mut Ctx, h: Handle<Person>, depth: u32) {
         // Someone of a household-resolved settlement decides nothing: their day is lived at
         // midnight (ADR-0032 §2).
@@ -5919,6 +5928,7 @@ impl Population {
                 > 0.0,
             shelter: hearth,
         };
+        self.weighed("household days: weighing, how things stand");
         let limits = Limits {
             sleep_needed_min: needs::minutes_to_rest(&params.sleep, f64::from(p.sleep_pressure)),
             sleep_min: params.sleep.min_hours * 60.0,
@@ -6043,6 +6053,7 @@ impl Population {
             }
             Err(_) => (Vec::new(), 0.0, Vec::new()),
         };
+        self.weighed("household days: weighing, field and home");
         // Tools: what the household wants for its working members, what of it is free (not in
         // the hands of members at work), and what the tools it lacks are made of.
         let catalog = ctx.catalog;
@@ -6237,6 +6248,7 @@ impl Population {
                 fuel: tool_fuel,
             },
         );
+        self.weighed("household days: weighing, goods wanted");
         let knows_any = |t: usize| knows(t);
         let home = self.homes.get(&field_key);
         // Where to gather, dig and pick is sought from the field with the boat, if any.

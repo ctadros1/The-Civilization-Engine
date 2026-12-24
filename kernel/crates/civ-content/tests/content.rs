@@ -5145,7 +5145,10 @@ e50_h = 2000.0
 learn_h = 20.0
 upbringing = true
 [answers]
-spoilage = []
+spoilage = ["core:good/grain"]
+activities = []
+goods = []
+hazards = []
 "#,
         ),
         (

@@ -5665,8 +5665,7 @@ fn decode_rows(bytes: &[u8]) -> Result<Rows, LoadError> {
             free: t.free().iter().flatten().collect(),
         })
     };
-    let root =
-        section_root::<save::RowsSave>(bytes).map_err(|e| unreadable(SECTION_ROWS, &e))?;
+    let root = section_root::<save::RowsSave>(bytes).map_err(|e| unreadable(SECTION_ROWS, &e))?;
     Ok(Rows {
         households: table(root.households()),
         people: table(root.people()),

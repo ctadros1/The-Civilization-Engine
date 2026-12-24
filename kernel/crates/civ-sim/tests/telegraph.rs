@@ -943,19 +943,21 @@ fn an_office_to_be_short_of_copper_looks_for_it_and_finds_an_outcrop_nobody_pass
             .find(|x| x.id == "core:activity/dig_ore")
             .map(|x| f64::from(x.max_walk_minutes))
             .expect("digging ore");
-        // An outcrop where the household would look on one of the coming days, twenty minutes to
-        // half an hour out, beyond the ground its daily round crosses: the same place whether or
-        // not it wants copper.
+        // An outcrop at each place the household would look on the coming days that lies twenty
+        // minutes out or more, beyond the ground its daily round crosses: the same places whether
+        // or not it wants copper. At each, as which day it finds the time to go hangs on its other
+        // work (its homes to build, whether it wants an oven).
         let today = sim.now().day_index();
-        let at = (today + 1..today + 30)
-            .find_map(|day| {
+        let places: Vec<(f32, f32)> = (today + 1..today + 30)
+            .filter_map(|day| {
                 sim.with_ctx_for_tests(|pop, ctx| {
                     pop.prospect_points_for_tests(ctx, a, ore, max_walk, day)
                 })
-                .filter(|p| (20.0..30.0).contains(&p.walk_min))
+                .filter(|p| p.walk_min >= 20.0)
                 .map(|p| p.at)
             })
-            .expect("copper ground within half an hour of home");
+            .collect();
+        assert!(!places.is_empty(), "copper ground beyond the daily round");
         // The only copper to be had: a household that comes on ore lying loose on the uplands
         // first gathers it there and looks for no body, so what lies loose is gone.
         let loose = sim
@@ -964,12 +966,16 @@ fn an_office_to_be_short_of_copper_looks_for_it_and_finds_an_outcrop_nobody_pass
             .resources
             .iter()
             .position(|r| r.good == ore);
-        for r in loose {
+        if let Some(r) = loose {
             sim.land_mut_for_tests().stocks[r].fill(0.0);
         }
-        let body = sim
-            .place_deposit(at, "core:good/copper_ore", 10.0, true)
-            .expect("placed");
+        let bodies: Vec<PermanentId> = places
+            .into_iter()
+            .map(|at| {
+                sim.place_deposit(at, "core:good/copper_ore", 10.0, true)
+                    .expect("placed")
+            })
+            .collect();
         if want {
             for t in [
                 "core:technique/telegraphy",
@@ -986,14 +992,14 @@ fn an_office_to_be_short_of_copper_looks_for_it_and_finds_an_outcrop_nobody_pass
         }
         for _ in 0..30 {
             sim.advance_minutes(24 * 60).expect("advances");
-            if sim.people().knows_deposit(sa, body) {
+            if bodies.iter().any(|&b| sim.people().knows_deposit(sa, b)) {
                 return true;
             }
         }
         false
     };
-    assert!(found(true), "it looked and found the outcrop");
-    assert!(!found(false), "nobody passed near it without looking");
+    assert!(found(true), "it looked and found an outcrop");
+    assert!(!found(false), "nobody passed near one without looking");
 }
 
 /// Gives `household` its first home, where and as it would lay it out now, built whole: begun, then

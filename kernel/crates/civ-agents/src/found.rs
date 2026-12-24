@@ -1832,6 +1832,7 @@ pub(crate) mod tests {
                 aware_try_factor: 3.0,
                 w_try: 2.0,
                 try_gap_days: 7.0,
+                trying: Default::default(),
                 watch_m: 100.0,
                 record_h: 20.0,
                 start_skills: Vec::new(),

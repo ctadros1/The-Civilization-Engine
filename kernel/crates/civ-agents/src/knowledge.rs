@@ -228,9 +228,17 @@ pub fn expected_spoilage_kcal(
 /// Least of a good, kilograms or tools, that counts as holding it for a technique's `needs`.
 pub const NEEDS_MIN: f64 = 0.01;
 
-/// Least share of a household's food that a problem must threaten for anyone to try at it: a
-/// problem nobody has gets no attention (a tuning value).
-pub const MIN_PROBLEM_SHARE: f64 = 0.05;
+/// How pressing a trouble is that takes `share` of a household's life, 0 to 1, where one below
+/// `least` is not felt (`None`) and one of `hard` or more is as pressing as any.
+pub fn pressing(share: f64, least: f64, hard: f64) -> Option<f64> {
+    (share >= least && share > 0.0)
+        .then(|| ((share - least) / (hard - least).max(1e-9)).clamp(0.0, 1.0))
+}
+
+/// From `just_felt` to `hardest` as a trouble goes from just felt to as `pressing` as any.
+pub fn by_pressing(just_felt: f64, hardest: f64, pressing: f64) -> f64 {
+    just_felt + (hardest - just_felt) * pressing
+}
 
 /// Whether someone who knows what `knows` says could find technique `t` with the household's
 /// `stores` (ADR-0008 §3): one of its routes is wholly known to them (or it needs none), and the
@@ -361,6 +369,7 @@ mod tests {
             learn_h: 50.0,
             upbringing,
             answers_spoilage: Vec::new(),
+            answers: Default::default(),
             birth: [0.0; 3],
             group: 3,
             codified: 0.0,
@@ -381,6 +390,7 @@ mod tests {
             aware_try_factor: 3.0,
             w_try: 2.0,
             try_gap_days: 7.0,
+            trying: Default::default(),
             watch_m: 100.0,
             record_h: 20.0,
             start_skills: Vec::new(),

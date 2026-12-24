@@ -18,3 +18,5 @@ upbringing = true
 
 [answers]
 spoilage = []
+# The hours spent at a pit, bailing among them. (slice B06)
+activities = ["core:activity/dig_coal"]

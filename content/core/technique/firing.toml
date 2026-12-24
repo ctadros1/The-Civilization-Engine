@@ -15,3 +15,5 @@ upbringing = true
 
 [answers]
 spoilage = []
+# A home lost under a roof that burns. (slice B06)
+hazards = ["fire"]

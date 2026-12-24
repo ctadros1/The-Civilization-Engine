@@ -2192,10 +2192,13 @@ pub(crate) struct Knowledge {
     pub experiment_share: f64,
     /// How many times its hours trying counts for someone already aware of the technique.
     pub aware_try_factor: f64,
-    /// Utility points for trying at a problem, times the share of food it would cost.
+    /// Utility points for a session at a trouble as pressing as any.
     pub w_try: f64,
-    /// Least days between one person's sessions of trying.
+    /// Least days between one person's sessions of trying at a trouble just felt.
     pub try_gap_days: f64,
+    /// Content API 250 (slice B06): what turns people to trying; the kernel's own by default.
+    #[serde(default)]
+    pub trying: Trying,
     /// How far, metres, someone in another settlement sees work done there (content API 58).
     pub watch_m: f64,
     /// Hours of writing that make a record of a technique (content API 182).
@@ -2204,6 +2207,32 @@ pub(crate) struct Knowledge {
     /// find; 1 by default.
     #[serde(default = "find_scale")]
     pub find_scale: f64,
+}
+
+/// What turns people to trying ([`civ_agents::params::TryingParams`]).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub(crate) struct Trying {
+    pub least_share: f64,
+    pub least_work_share: f64,
+    pub hard_share: f64,
+    pub hard_gap_days: f64,
+    pub w_least: f64,
+    pub lack_share: f64,
+}
+
+impl Default for Trying {
+    fn default() -> Trying {
+        let d = civ_agents::params::TryingParams::default();
+        Trying {
+            least_share: d.least_share,
+            least_work_share: d.least_work_share,
+            hard_share: d.hard_share,
+            hard_gap_days: d.hard_gap_days,
+            w_least: d.w_least,
+            lack_share: d.lack_share,
+        }
+    }
 }
 
 fn find_scale() -> f64 {
@@ -2854,6 +2883,14 @@ impl PeopleFile {
                 aware_try_factor: self.knowledge.aware_try_factor,
                 w_try: self.knowledge.w_try,
                 try_gap_days: self.knowledge.try_gap_days,
+                trying: civ_agents::params::TryingParams {
+                    least_share: self.knowledge.trying.least_share,
+                    least_work_share: self.knowledge.trying.least_work_share,
+                    hard_share: self.knowledge.trying.hard_share,
+                    hard_gap_days: self.knowledge.trying.hard_gap_days,
+                    w_least: self.knowledge.trying.w_least,
+                    lack_share: self.knowledge.trying.lack_share,
+                },
                 watch_m: self.knowledge.watch_m,
                 record_h: self.knowledge.record_h,
                 start_skills: Vec::new(),
@@ -3442,6 +3479,36 @@ impl PeopleFile {
                 "`knowledge.find_scale` must be between 0.01 and 1000 (got {})",
                 k.find_scale
             ));
+        }
+        let t = &k.trying;
+        for (name, v) in [
+            ("least_share", t.least_share),
+            ("least_work_share", t.least_work_share),
+            ("lack_share", t.lack_share),
+        ] {
+            if !(v.is_finite() && (0.0..=1.0).contains(&v)) {
+                p.push(format!(
+                    "`knowledge.trying.{name}` must be between 0 and 1 (got {v})"
+                ));
+            }
+        }
+        let least = t.least_share.max(t.least_work_share);
+        if !(t.hard_share.is_finite() && t.hard_share > least && t.hard_share <= 1.0) {
+            p.push(format!(
+                "`knowledge.trying.hard_share` must be above the least shares and at most 1 (got \
+                 {})",
+                t.hard_share
+            ));
+        }
+        for (name, v, most) in [
+            ("hard_gap_days", t.hard_gap_days, k.try_gap_days),
+            ("w_least", t.w_least, k.w_try),
+        ] {
+            if !(v.is_finite() && v >= 0.0 && v <= most) {
+                p.push(format!(
+                    "`knowledge.trying.{name}` must be between 0 and {most} (got {v})"
+                ));
+            }
         }
         if !(k.w_try.is_finite() && k.w_try >= 0.0) {
             p.push(format!(

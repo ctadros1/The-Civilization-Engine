@@ -1,13 +1,14 @@
-//! Trying toward a technique not known yet: what a household's trouble makes worth an hour of
-//! trying (ADR-0008 §3).
+//! Trying toward a technique not known yet: which of a household's troubles makes an hour of trying
+//! worth it, and how often (ADR-0008 §3; slice B06).
 
-use civ_core::Handle;
-use civ_core::time::MINUTES_PER_DAY;
+use civ_core::time::{DAYS_PER_YEAR, MINUTES_PER_DAY};
+use civ_core::{Handle, Rng64, SimTime};
 
 use super::{Ctx, LEAN_FUEL_DAYS, Population, energy_now, fuel_kg, fuel_per_day, stores_now};
 use crate::history::Reason;
-use crate::params::GoodUse;
-use crate::person::{Household, Person};
+use crate::knowledge::{by_pressing, pressing};
+use crate::params::{GoodUse, Hazard};
+use crate::person::{Household, KnowSource, Person};
 use crate::tallies::{LOOK_DAYS, Look};
 use crate::{decide, make};
 
@@ -67,9 +68,11 @@ impl Population {
         }
     }
 
-    /// Trying toward a technique that would answer a problem at home (ADR-0008 §3): the one
-    /// whose problem would cost household `hh`, holding `stores` and eating `kcal_day` a day, the
-    /// most food, among those the person at `h` could find.
+    /// Trying toward a technique that might ease a trouble at home (ADR-0008 §3; slice B06): the
+    /// household `hh`, holding `stores` and eating `kcal_day` a day, tries at what presses it
+    /// most of the troubles that something the person at `h` could find answers; which of those
+    /// answers they happen on is a draw, since nobody who tries knows what there is to find.
+    /// `None` while they tried lately, the longer the less it presses.
     pub(super) fn try_option(
         &self,
         ctx: &Ctx,
@@ -78,43 +81,200 @@ impl Population {
         stores: &[f64],
         kcal_day: f64,
     ) -> Result<decide::TryOption, Reason> {
-        let (now, params, catalog) = (ctx.now, ctx.params, ctx.catalog);
-        let goods = &catalog.goods;
-        let try_gap_min = (params.knowledge.try_gap_days * MINUTES_PER_DAY as f64) as i64;
+        let (now, catalog, k) = (ctx.now, ctx.catalog, &ctx.params.knowledge);
+        let t = &k.trying;
         let p = self.people.get(h).ok_or(Reason::NoProblem)?;
-        if p.tried
-            .is_some_and(|t| now.minutes() - t.minutes() < try_gap_min)
-        {
-            return Err(Reason::TriedLately);
+        let rested = |gap_days: f64| {
+            let gap = (gap_days * MINUTES_PER_DAY as f64) as i64;
+            p.tried.is_none_or(|t| now.minutes() - t.minutes() >= gap)
+        };
+        if !rested(t.hard_gap_days.min(k.try_gap_days)) {
+            return Err(self.after_trying(p));
         }
-        let half = (params.decision.trip_half_worth_days * kcal_day).max(1.0);
         let knows = |t: usize| p.knows(t);
-        let mut best: Option<(f64, usize)> = None;
-        for (t, def) in catalog.techniques.iter().enumerate() {
-            if def.answers_spoilage.is_empty()
-                || p.knows(t)
-                || !crate::knowledge::could_find(catalog, t, &knows, stores)
-            {
+        let troubles = Troubles {
+            hh,
+            stores,
+            kcal_day,
+            day: now.day_index(),
+        };
+        // The trouble that presses most, of those with an answer they could find, and the answers.
+        let mut worst: Option<(Trouble, f64)> = None;
+        let mut answers: Vec<usize> = Vec::new();
+        for t in 0..catalog.techniques.len() {
+            if p.knows(t) || !crate::knowledge::could_find(catalog, t, &knows, stores) {
                 continue;
             }
-            let kcal = crate::knowledge::spoiling_kcal(
-                goods,
-                stores,
-                hh.sheltered,
-                kcal_day,
-                &def.answers_spoilage,
-            );
-            let share = kcal / (kcal + half);
-            if best.is_none_or(|(b, _)| share > b) {
-                best = Some((share, t));
+            let Some(felt) = troubles.eased_by(ctx, t) else {
+                continue;
+            };
+            if worst.is_none_or(|w| felt.1 > w.1) {
+                worst = Some(felt);
+                answers.clear();
+            }
+            if worst == Some(felt) {
+                answers.push(t);
             }
         }
-        let (share, t) = best
-            .filter(|&(share, _)| share >= crate::knowledge::MIN_PROBLEM_SHARE)
-            .ok_or(Reason::NoProblem)?;
+        let (trouble, pressing) = worst.ok_or(Reason::NoProblem)?;
+        if !rested(by_pressing(k.try_gap_days, t.hard_gap_days, pressing)) {
+            return Err(self.after_trying(p));
+        }
+        let mut draw = session_draw(ctx.seed, p, now);
+        let technique = answers[draw.below(answers.len() as u64) as usize];
         Ok(decide::TryOption {
-            technique: t as u16,
-            points: params.knowledge.w_try * share,
+            technique: technique as u16,
+            points: by_pressing(t.w_least, k.w_try, pressing),
+            why: match trouble {
+                Trouble::Spoiling => Reason::Problem,
+                _ => Reason::Trouble,
+            },
         })
     }
+
+    /// Why someone who tried lately does not try again yet: nothing came of it, if they found
+    /// nothing by it, else that they tried.
+    fn after_trying(&self, p: &Person) -> Reason {
+        let found = p
+            .knows
+            .iter()
+            .any(|k| k.known && k.source == KnowSource::Found && Some(k.since) >= p.tried);
+        if found {
+            Reason::TriedLately
+        } else {
+            Reason::NothingFound
+        }
+    }
 }
+
+/// The draws of person `p`'s next session, from when they last tried and the week: the same however
+/// often they are asked in it.
+fn session_draw(seed: u64, p: &Person, now: SimTime) -> Rng64 {
+    Rng64::from_key(&[
+        seed,
+        PURPOSE_TRY,
+        p.id.get(),
+        p.tried.map_or(u64::MAX, |t| t.minutes() as u64),
+        now.day_index().div_euclid(7) as u64,
+    ])
+}
+
+/// Its key in the world's draws.
+const PURPOSE_TRY: u64 = 0x7472_7969_6e67; // "trying"
+
+/// A trouble a household has, of those it could try to find a way out of.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Trouble {
+    /// Food spoiling before it is eaten.
+    Spoiling,
+    /// The hours a work takes.
+    Work(usize),
+    /// Going without a good it needs.
+    Lack(usize),
+    /// A harm that comes on it.
+    Harm(Hazard),
+}
+
+/// What a household's troubles are reckoned from: what it has and what it has been through, which
+/// is all it knows. Nothing here asks what finding a way out would bring.
+struct Troubles<'a> {
+    hh: &'a Household,
+    stores: &'a [f64],
+    kcal_day: f64,
+    day: i64,
+}
+
+impl Troubles<'_> {
+    /// The trouble that presses the household most of those technique `t` might ease, and how hard,
+    /// 0 to 1; `None` where it feels none of them.
+    fn eased_by(&self, ctx: &Ctx, t: usize) -> Option<(Trouble, f64)> {
+        let def = &ctx.catalog.techniques[t];
+        let k = &ctx.params.knowledge.trying;
+        let felt = |trouble: Trouble, share: f64, least: f64| {
+            Some((trouble, pressing(share, least, k.hard_share)?))
+        };
+        let work = def
+            .answers
+            .activities
+            .iter()
+            .filter_map(|&a| felt(Trouble::Work(a), self.hours_share(a), k.least_work_share));
+        let lacks = def.answers.goods.iter().filter_map(|&g| {
+            let share = k.lack_share * self.hh.tallies.lacked(self.day, g as u16);
+            felt(Trouble::Lack(g), share, k.least_share)
+        });
+        let harms = def
+            .answers
+            .hazards
+            .iter()
+            .filter_map(|&z| felt(Trouble::Harm(z), self.harm_share(z), k.least_share));
+        (!def.answers_spoilage.is_empty())
+            .then(|| {
+                let share = self.spoiling_share(ctx, &def.answers_spoilage);
+                felt(Trouble::Spoiling, share, k.least_share)
+            })
+            .flatten()
+            .into_iter()
+            .chain(work)
+            .chain(lacks)
+            .chain(harms)
+            .reduce(|a, b| if b.1 > a.1 { b } else { a })
+    }
+
+    /// The share of its food it would lose to `goods` spoiling: what would spoil against some days
+    /// of eating.
+    fn spoiling_share(&self, ctx: &Ctx, goods: &[usize]) -> f64 {
+        let half = (ctx.params.decision.trip_half_worth_days * self.kcal_day).max(1.0);
+        let kcal = crate::knowledge::spoiling_kcal(
+            &ctx.catalog.goods,
+            self.stores,
+            self.hh.sheltered,
+            self.kcal_day,
+            goods,
+        );
+        kcal / (kcal + half)
+    }
+
+    /// The share of its hours of work that activity `a` takes, this season and last.
+    fn hours_share(&self, a: usize) -> f64 {
+        let t = &self.hh.tallies;
+        t.hours_at(self.day, a as u16) / t.hours(self.day).max(LEAST_TALLIED_H)
+    }
+
+    /// The share of its life `hazard` takes: for illness and hunger, of its members' time; for fire
+    /// and flood, what the year's losses cost it in work, against the work it does.
+    fn harm_share(&self, hazard: Hazard) -> f64 {
+        let t = &self.hh.tallies;
+        let year = |day: i64| self.day - day < DAYS_PER_YEAR;
+        let lost: f64 = match hazard {
+            Hazard::Illness => return t.ill(self.day),
+            Hazard::Hunger => return t.hungry(self.day),
+            Hazard::Fire => {
+                let losses = self.hh.fire_losses.iter();
+                losses
+                    .filter(|l| l.own && year(l.day))
+                    .map(|l| f64::from(l.hours))
+                    .sum()
+            }
+            Hazard::Flood => {
+                let losses = self.hh.flood_losses.iter().filter(|l| year(l.day));
+                // Food lost as the days of work it took to get: a day's food a day's work.
+                let day_h = t.hours(self.day) / DAYS_OF_TWO_SEASONS;
+                losses
+                    .map(|l| {
+                        f64::from(l.hours) + f64::from(l.kcal) / self.kcal_day.max(1.0) * day_h
+                    })
+                    .sum()
+            }
+        };
+        let worked =
+            t.hours(self.day).max(LEAST_TALLIED_H) * DAYS_PER_YEAR as f64 / DAYS_OF_TWO_SEASONS;
+        lost / (lost + worked)
+    }
+}
+
+/// Hours of work a household must have behind it before a work's share of them is what it seems:
+/// some weeks of one person's. Before that a day's chore would look like a life's.
+const LEAST_TALLIED_H: f64 = 200.0;
+
+/// Days a household's tallies run over, on average: the last season and half of this one.
+const DAYS_OF_TWO_SEASONS: f64 = 1.5 * DAYS_PER_YEAR as f64 / 4.0;

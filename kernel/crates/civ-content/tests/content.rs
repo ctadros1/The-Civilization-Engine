@@ -79,15 +79,20 @@ id = "core"
 name = "Core"
 version = "0.1.0"
 content_schema = 1
-kernel_content_api = 248
+kernel_content_api = {api}
 "#;
+
+/// The manifest of a pack this build reads.
+fn pack() -> String {
+    PACK.replace("{api}", &civ_content::KERNEL_CONTENT_API.to_string())
+}
 
 /// Writes a pack named `core` containing exactly the given files and loads it.
 fn load_files(files: &[(&str, &str)]) -> LoadReport {
     let dir = tempfile::tempdir().expect("tempdir");
     let core = dir.path().join("core");
     std::fs::create_dir_all(core.join("worldgen")).expect("mkdir");
-    std::fs::write(core.join("pack.toml"), PACK).expect("write pack");
+    std::fs::write(core.join("pack.toml"), pack()).expect("write pack");
     for (path, body) in files {
         let full = core.join(path);
         std::fs::create_dir_all(full.parent().expect("parent")).expect("mkdir");
@@ -660,7 +665,7 @@ fn unsupported_schemas_are_rejected() {
     std::fs::create_dir_all(&core).expect("mkdir");
     std::fs::write(
         core.join("pack.toml"),
-        PACK.replace("content_schema = 1", "content_schema = 9"),
+        pack().replace("content_schema = 1", "content_schema = 9"),
     )
     .expect("write");
     let report = load(dir.path());
@@ -5095,7 +5100,7 @@ fn load_both_as_if_live(
         std::fs::create_dir_all(full.parent().expect("parent")).expect("mkdir");
         std::fs::write(full, body).expect("write");
     };
-    write("core", "pack.toml", PACK);
+    write("core", "pack.toml", &pack());
     write("core", "worldgen/river_valley.toml", &real_preset());
     for (path, body) in people_files() {
         write("core", &path, &body);

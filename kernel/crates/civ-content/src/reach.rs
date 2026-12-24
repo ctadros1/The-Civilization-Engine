@@ -865,7 +865,10 @@ impl Reach {
                     unwanted: d.needs.iter().copied().filter(|&g| !want[g]).collect(),
                     // What answers a trouble at home is tried there in spare hours too (ADR-0008 §3).
                     idle_work: !d.tried_in.iter().any(|&a| worth_doing(a))
-                        && !d.answers_spoilage.iter().any(|&g| want[g]),
+                        && !d.answers_spoilage.iter().any(|&g| want[g])
+                        && !d.answers.goods.iter().any(|&g| want[g])
+                        && !d.answers.activities.iter().any(|&a| worth_doing(a))
+                        && d.answers.hazards.is_empty(),
                 }
             })
             .collect();

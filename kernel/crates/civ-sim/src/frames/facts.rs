@@ -135,7 +135,7 @@ fn ways_to_find<'s>(
         .enumerate()
         .filter(move |(a, def)| {
             let way = if def.behavior == Behavior::Try {
-                !d.answers_spoilage.is_empty()
+                !d.answers_spoilage.is_empty() || !d.answers.is_empty()
             } else {
                 d.tried_in.contains(a)
             };

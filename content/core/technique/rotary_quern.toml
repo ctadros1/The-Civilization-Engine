@@ -19,3 +19,5 @@ upbringing = true
 
 [answers]
 spoilage = []
+# The hours grinding takes of every day. (slice B06)
+activities = ["core:activity/grind_grain", "core:activity/pound_grain"]

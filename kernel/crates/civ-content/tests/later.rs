@@ -26,7 +26,7 @@ const SKILL: f64 = 0.5;
 /// How far wood, ore, stone, clay, coal and fields lie from the hearth, metres one way.
 const DISTANCE_M: f64 = 1_000.0;
 /// What a place gives an hour, as a share of the best its land rule allows. At the best, the hours
-/// here are the fewest they can be: a machine that never pays here never pays.
+/// to make a machine are the fewest they can be, and so are those it saves of wood and of iron.
 const RICHNESS: f64 = 1.0;
 /// People in a family (slice K01's figure).
 const FAMILY: f64 = 4.4;
@@ -57,7 +57,7 @@ const DAYS: f64 = 365.0;
 const NEVER: &[(&str, &str)] = &[
     (
         "core:good/blast_furnace",
-        "ten families wear away some 12 kg of bar a year; it takes a works that sells bar",
+        "ten families wear away some 7 kg of bar a year; it takes a works that sells bar",
     ),
     (
         "core:good/destructor",
@@ -79,7 +79,7 @@ const NEVER: &[(&str, &str)] = &[
     ),
     (
         "core:good/tilt_hammer",
-        "ten families wear away some 12 kg of bar a year; it takes a smithy that sells bar",
+        "ten families wear away some 7 kg of bar a year; it takes a smithy that sells bar",
     ),
     (
         "core:vehicle/locomotive",
@@ -87,7 +87,7 @@ const NEVER: &[(&str, &str)] = &[
     ),
     (
         "core:vehicle/road_engine",
-        "ten families' loads keep it at work a few days a year",
+        "ten families' loads keep it at work some 140 hours a year",
     ),
 ];
 
@@ -1390,6 +1390,13 @@ impl Table {
                 kg[core("coal")],
             ));
         }
+        line(String::new());
+        let y = &self.year;
+        line(format!(
+            "A FAMILY'S YEAR: {:.0} kg of flour, {:.0} h hoeing, {:.0} h reaping, {:.0} h felling, \
+             {:.1} kg of iron worn from its tools, {:.0} kg carried home, {:.0} h of light",
+            y.flour_kg, y.hoe_h, y.reap_h, y.axe_h, y.iron_kg, y.haul_kg, y.light_h
+        ));
         line(String::new());
         line("WHAT EACH SAVES A YEAR (cost with all it needs to work; hours)".into());
         line(format!(

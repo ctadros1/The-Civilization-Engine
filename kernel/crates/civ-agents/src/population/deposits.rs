@@ -95,7 +95,8 @@ const PROSPECT_DRAWS: usize = 32;
 
 /// The least a session at a remembered patch must be believed to bring, as a share of a load, for
 /// the patch to count as somewhere the good is still gathered. NUDGE (2026-12-24): a tenth, 2 kg;
-/// a fresh patch of the poorest ground that holds bog ore or loose copper ore brings more.
+/// an adult's session on a whole block of the poorest ground that holds bog ore or loose copper ore
+/// brings some 2.6 kg while it is fresh.
 const WORTH_GOING_BACK: f64 = 0.1;
 
 /// Whether a remembered patch `k` of resource `res` still gives enough to go back to, so that

@@ -534,6 +534,11 @@ experiment_share = 0.01
 # Trying counts three times its hours for someone already aware of what they try toward:
 # finding again what is known of is easier than inventing (07-02 §1.7; a tuning value).
 aware_try_factor = 3.0
+# What every technique's `e50_h` is divided by (slice B06; content API 250). NUDGE, 1 -> 6: the
+# hardest of the core's finds, 600,000 hours for an even chance, becomes 100,000, the most that
+# 07-01 §2.3's grid tests. Those hours are for a craft with a whole region at it, and a world here
+# holds hundreds, who stand for that wider one. The hours of each technique stay as authored.
+find_scale = 6.0
 # Utility points for a session of trying at a trouble as pressing as any (a tuning value, about what
 # useful work is worth); `trying.w_least` at one just felt.
 w_try = 2.0

@@ -95,6 +95,8 @@ id. The scans grow with the world, so without them the claim that 200,000 people
 footing. Each is exact and small. Those in market.rs and firm.rs do not wait for resolution.rs, but
 need their present owners' agreement; `task_done` waits for B06 and B29.
 
+**Built 2026-12-24:** the laps, the index for `housed`, and fields by id, `task_done` with them, ahead of B06 and B29 as one line there (plan §7, "a shorter midnight"). Firms by owner are left to B08.
+
 What can land first alone: the two water guards now, then the laps and indexes, then the exact
 split. Commit 2 (household days last, nothing scheduled for parked people) follows as its own
 declared change.

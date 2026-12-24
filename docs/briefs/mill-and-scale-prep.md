@@ -631,6 +631,8 @@ If the survey finds too few sites, offer the scenario on a named seed known to h
 
 ## L05b. Midnight in steps
 
+**Built 2026-12-24:** the sceptic's one small slice, items 1 and 2 below, and from its later list the laps, `housed`, and fields and buildings by id (plan §7, "a shorter midnight"). Item 3 was left out. The rest stands as written.
+
 ### State
 
 Partly. Four exact mends in files B06 and B17 do not touch can start now, best straight after L01

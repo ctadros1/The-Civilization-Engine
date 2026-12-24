@@ -14040,6 +14040,74 @@ sum for a way of making (`value::way_h`).
   **Left to the homelab chain:** every other scene module, civ-host's integration tests and the browser's (web
   and saves untouched).
 
+**Live scale, the exact parts of L05b and L06.1, a shorter midnight (2026-12-24, on
+`claude/shorter-midnight`; [live-scale-slices.md](docs/briefs/live-scale-slices.md) L05b and L06,
+[mill-and-scale-prep.md](docs/briefs/mill-and-scale-prep.md),
+[wave-e-prep.md](docs/briefs/wave-e-prep.md)).** Exact: no life, save, wire or content change (§9,
+"World scans taken out of the household day"). **Neither L05b nor L06 is built by this.**
+
+- **Laps inside the household day** on `bench_live`: beginning a place, settling and the night,
+  weighing (how things stand, field and home, goods wanted, the options), living, the household's
+  water, closing a place.
+- **One member's stake in a duty** no longer works out every household's costs. `stake_points` reads
+  only what the duty's sum reads: the seat's households alone, sellers and buyers spared by
+  recognition included. What was bought elsewhere is listed once for a day's reviews. The whole
+  forecast works out a household's costs once, not twice.
+- **What a trip found** is told to the households of its own settlement by the kept index, not by a
+  reading of every household of the world.
+- **Whether a household is housed** is read from its own buildings by the kept index, not from every
+  building of the world, twice, at each weighing of a purchase.
+- **A field or a building is found by its id** by halves in lists that only grow at their ends;
+  anything that does not answer to the id is sought by reading the whole list, as before.
+- **The search for a home's ground** reads the slope by rows and holds a plot only against the pits
+  and heaps near it. The new laps showed it: a polity's weekly review weighs where each household
+  without a home would build.
+- **When an index is stale:** a building put up since it was made is read from the end of the land's
+  list; one taken out or given makes the whole list be read until the index is next brought up to
+  date, as a place's day begins or a home is planned; after a load it starts empty. Households by settlement keep their own stale mark. Each reading is held to
+  the old scan by a debug assertion, which the scenes and lib tests run.
+- **Measured** (four cores shared, load 11 to 14; base with the laps against the final code, turn
+  about, two runs each, two days from the same saves; CPU seconds):
+
+  | World, all by household | Part | Before | After |
+  |---|---|---|---|
+  | 10,054 in one town, first day | the midnight | 23.0, 22.7 | 17.9, 19.8 |
+  | | `factions_day` | 1.52, 1.66 | under 0.001 |
+  | | living | 14.4, 14.0 | 11.5, 12.5 |
+  | 10,056, second day | the midnight | 14.0, 13.4 | 12.1, 13.2 |
+  | | household days | 12.2, 11.5 | 12.0, 12.9 |
+  | 20,002 in ten places, first day | the midnight | 24.7, 27.4 | 26.9, 24.3 |
+  | 20,005, second day, a review day | the midnight | 27.8, 26.7 | 21.9, 22.0 |
+  | | `polity_day: review` | 15.3, 11.8 | 8.8, 7.7 |
+  | | household days | 12.1, 14.5 | 12.8, 13.9 |
+
+  **What this shows and does not.** `factions_day` is gone in the town and the review is down by a third
+  or more. **The household days are no shorter in these worlds on an ordinary day, within a spread of
+  a fifth.** Their scans were small beside route searches at this size; what the indexes buy is that
+  the day no longer grows with the rest of the world, which the counting tests hold and no bench
+  has timed. Earlier runs an hour apart seemed to halve the household day: that was the machine's
+  load. The midnight still holds the thread 12 to 26 CPU seconds; only the spread (L06) cures it.
+- **Tests that count work:** one member's stake works out one household's costs, and no more with
+  the town doubled; a household day looks at three buildings at most, on average, each time a
+  household's own are asked for, also with four times the world's buildings; a field or building is found in 17 looks among
+  10,000. Beside them: the lean stake is the whole forecast's to the bit, for a seller, a buyer, one
+  with no part, a recognized organization's members, and one of a place taken in.
+- **Not done:** firms by owner (`works_fuel_keep`, `find_deal`, `best_job`: B08's time);
+  `workshop_plans` and `begin_home`, which still read every building, for the few who come to them;
+  the `prospect` and `take_target` tidying, which has no shown benefit; the step list, the split and
+  the spread (L05b, L06). A world large enough to time what the indexes save was not run.
+- **Lived worlds unchanged:** `bench_village --digest` against `1b4e2395`, section by section, final
+  binaries of both: village500 (90 days) 65 of 66 sections equal and ten60 (40 days) 113 of 114, each
+  differing only in `meta`; ten60 with one place by household (60 days) the same; and equal in all
+  114 a lived-in save of year 3, 783 people (30 days, one place of six by household), the 20,003
+  people with all ten places by household (5 days, a weekly review among them) and the 10,054 in one town by
+  household (5 days).
+- **Checks** (`simcheck` for tests): fmt; clippy `-D warnings` (workspace, all targets); lib tests of
+  civ-land (166), civ-agents (380) and civ-sim (41); scenes `organization::` (7) and `resolution::`
+  (28), three of the tests new. All on the final code, before it meets the batch's later slices.
+  **Left to the homelab chain:** every other scene module, civ-host's tests and the browser's (web and
+  saves untouched), and the whole of it merged with B17 and F01, which this branch does not hold.
+
 ---
 
 ## 8. Risks and open questions
@@ -20356,3 +20424,4 @@ One line each. Don't re-litigate without a reason written next to the entry.
   7. **For B25, from the table:** the steam engine is a neighbours' or a workshop's, and for hours saved the motor is what gives a dynamo its worth, as the lamp it replaces costs a home 48 hours a year.
   8. **A machine is set against the best way without it**, simpler machines among them, and light only against the lamp a family's own game feeds. *Reason:* hours a handcart has saved are not a railway's to save again, and light a home never had is worth something other than hours.
 - **Snapshots without repeated work, and a live bench (2026-12-24; live-scale slice L01, [live-scale.md](docs/briefs/live-scale.md), [live-scale-slices.md](docs/briefs/live-scale-slices.md); §7 "slice L01"):** Decided by Claude under standing owner authority (2026-12-23). (1) *What is told of a settlement stays exact to the byte; only the three pages' numbers may be late.* *Reason:* the slice allowed lateness to those alone, and one pass for all settlements already made the rest cheap. (2) *The year's words are kept by a count of every birth, death, coming and going, and by the minute the oldest of them is a year past; not made once a day.* *Reason:* people arrive and die at any hour, so a daily copy would be wrong until midnight. Debug builds check them against the records. (3) *A paused world is always hashed, and every request not listed as a question counts as a command.* *Reason:* a paused world has no next hour, and a command added later is then safe without anyone remembering. (4) *What a host keeps between snapshots lives with the host, never in the world.* *Reason:* nothing people do can then read it, and a new world starts with none. (5) *The kernel reads no clock: it names its steps as they end, to a listener only a bench gives (`civ_core::laps`).* *Reason:* no wall time can reach a life, and every other program pays one look at an empty cell a step. (6) *The bench is in `civ-host`, not `civ-sim`.* *Reason:* it makes the host's own snapshots with the host's own limits, and `civ-sim` cannot see the host without a circle of dependencies that would slow `bench_village`'s build. (7) *`rustix`, already in the lock file, is named as a test dependency on Unix* for the thread's processor time. *Reason:* `/proc` tells it only in steps of 4 ms, and the workspace forbids the unsafe call. (8) *Founding brings as many bands as it is asked for; thirty stays the most a world is made with, refused where worlds are made.* *Reason:* eighty hamlets could not otherwise be benched. (9) *Memory is counted by structure from the room lists have taken, and what is not counted is a row of its own.* *Reason:* a counting allocator needs unsafe code, and the remainder keeps the account honest.
+- **World scans taken out of the household day (2026-12-24; the exact parts of live-scale slices L05b and L06.1, [live-scale-slices.md](docs/briefs/live-scale-slices.md), [mill-and-scale-prep.md](docs/briefs/mill-and-scale-prep.md), [wave-e-prep.md](docs/briefs/wave-e-prep.md); §7 "a shorter midnight"):** Decided by Claude under standing owner authority (2026-12-23). (1) *The lean stake reads the seat's households alone, and sellers and buyers spared by recognition, as the whole forecast does; a seller in a place taken in still weighs nothing.* *Reason:* the slice is exact; whether such a seller should have a stake is a change to lives and its own decision. (2) *Both forecasts end in the same sum (`TradeForecast::duty`), and debug builds work out the whole one beside every lean one.* *Reason:* the worlds the digests live hardly reach recognized organizations or places taken in, so the check has to go wherever the scenes go. (3) *What was bought elsewhere is kept only while one day's reviews are held.* *Reason:* no review makes a trade, so nothing can make it stale, and nothing new is saved. (4) *A field or building is found by halves and then asked its id, not by a kept index.* *Reason:* there is nothing to go stale; a list out of order is read whole, as before. (5) *An index out of date falls back to the old reading rather than being mended in the middle of a day.* *Reason:* it is always right, and a building is seldom given or taken out in a household day. (6) *The search for a home's ground was taken in though no brief names it.* *Reason:* the laps showed the weekly review dearer than the household days in ten places of 2,000, and the cut was exact and small. (7) *Work is counted in debug builds only.* *Reason:* the tests run there, and a release build spends nothing. (8) *Firms by owner are left to B08.* *Reason:* it is changing those files.

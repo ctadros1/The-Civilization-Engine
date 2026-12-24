@@ -1,6 +1,6 @@
 # Live scale: the slices and the rules, in full
 
-Status: **design; built so far: L03's first part, a loaded world that goes on alike** (2026-12-23), **L03a, a save checked before it takes its name, L04, who owns what, L01, a live bench and cheaper snapshots, and L08a, crowds on screen, in the web alone** (2026-12-24; L01's full measurements still to run). The specs an agent builds from, for
+Status: **design; built so far: L03's first part, a loaded world that goes on alike** (2026-12-23), **L03a, a save checked before it takes its name, L04, who owns what, L01, a live bench and cheaper snapshots, and L08a, crowds on screen, in the web alone** (2026-12-24; L01's full measurements still to run). Of L05b and L06.1 only the exact parts are built (2026-12-24, noted under each); neither slice is. The specs an agent builds from, for
 [live-scale.md](live-scale.md), which gives the measurements, the reasons and the order beside the
 breadth-first waves. Save and wire numbers are taken at landing.
 
@@ -101,6 +101,8 @@ During wave B, when no breadth slice owns these files. Build landmarks on the lo
 
 **Changed 2026-12-24** (`mill-and-scale-prep.md`): the midnight is not cut yet, since nothing can stop inside the day's step before L06. Now, one small exact slice only: factions_day's forecast in a large town (1.8 s of a midnight of 25 s with 10,000 people in one place), with the prospect and take_target edits as tidying. The step list is built with L06. Judge by the whole midnight, never by the part outside household days, which is under a tenth of it.
 
+**Built 2026-12-24, that one small slice only** (plan §7, "a shorter midnight"): `factions_day` from 1.5-1.7 CPU s to under 1 ms with 10,000 people in one place, one member's stake working out one household's costs; and, shown by the new laps, the home-ground search inside the weekly review, from 11.8-15.3 CPU s to 7.7-8.8 in ten places of 2,000. That review is still a hold of about 0.8 s a place. **Not built:** everything else here, the four commits and the step list; the `prospect` and `take_target` tidying was left out, having no shown benefit.
+
 - **When:** between breadth waves. **Size:** L. **Waits for:** L01, L04, B03.
 - **Saves and wire:** None
 - **Exact or not:** Exact
@@ -115,6 +117,7 @@ Four exact commits, each landed alone and agreed with the wave's file owner; one
 **Changed 2026-12-24** (`wave-e-prep.md`; its sceptic's verdict wins over the text below): the spread stays, with its queue saved, but it is built otherwise and in this order.
 - **L06.0, now:** water never settles backwards, in a household's store and in a well (a late household would else give a well the same hours twice).
 - **L06.1, before the spread, exact:** laps inside the household day on the live bench, then an index in place of each scan of the whole world inside it: `housed` over every building, firms by owner, fields by id. Without them no figure above 20,000 people holds.
+  **Built 2026-12-24 but for firms by owner, which wait for B08:** the laps, `housed`, fields and buildings by id, and what a trip found told by settlement. At 10,000 to 20,000 people the household day is no shorter within the spread of the runs; what is held, by counting, is that it does not grow with the world's buildings. Not timed above 20,000.
 - **L06.2, exact, after B06 and B29:** the household days cut into begin a place, live one household, close a place. All views are cleared once at midnight, before the queue. Common work is paid at the end of each household's day, so no owed pay is saved.
 - **L06.3, declared:** household days run last at their midnight, in the coarsest cadence due, and a parked person schedules nothing. Household days count no gas or wire light, in weighing or in doing.
 - **L06.4, declared, behind a switch:** the households due live in `Cadence::Minute` from 00:01 to 22:00, not as scheduler events, so no tie-break is drawn and the scheduler does not change. The queue is saved (most autosaves of a watched world will fall in it), and a loaded world keeps the day's places parked until midnight, which changes `a_loaded_world_not_set_again_takes_up_its_day_at_once` and must be declared in ADR-0032. The switch's two positions are compared at 23:59, never at a midnight.

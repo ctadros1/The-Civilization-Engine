@@ -13916,6 +13916,29 @@ none of it. No life, save, wire or content change (§9, "A clock that can stop")
   costs at most about 12 ns an event more than the old one (the review's own benchmark, on a loaded
   machine); a check that reads the clock was not measured.
 
+**`main` (PR #40) brought back into the batch: one `dashboard --only`, and `dashboard-combine`
+(2026-12-24; merge `d06b2c05` on `claude/main-into-batch`; the choices are in §9, "`main` (PR #40)
+brought back into the batch").** A tool and workflow change: no life, save, wire or content changes.
+
+- **The proof, five worlds alone against five at once:** the river valley at 512² cells for one year
+  with one `--identity`, a `simcheck` build. `dashboard --only` 1 to 5, each with `--json` (world 3
+  also with `--keep-saves` and `--keep-from 1`), then `dashboard-combine` given the reports out of
+  order, against one whole `dashboard`. The two JSON reports hold the same value in every field but
+  the seconds taken and the list of saves world 3 was asked to keep. All 29 rows are the same, words
+  and grades: 7 passed, 4 amber, 17 not yet applicable, 1 failed. **The failed row is `Firm sizes`**
+  (world 1's mean workshop 0.9 times its median), in both reports alike, so both exit 1; one year is
+  a quick look, not the dashboard, and says nothing of fifty.
+- **A second pair at 256² cells** founds no world (one of the two groups finds no room for fields), and
+  the failures too come back the same.
+- **Refusals seen,** each saying why: `--only 6`; two reports in place of five; one world twice; and,
+  among the real reports, one of another size, other content or another number of founding groups.
+- **Checks:** fmt and clippy `-D warnings` on the workspace, all targets; `civ-host`'s lib tests (147),
+  `civ-core`'s (40), `civ-land`'s `wells::` (4) and `civ-agents`'s `person::` (14), in `simcheck`: all
+  pass.
+- **Not run:** the weekly and nightly workflows, a fifty-year dashboard, the notables' gate itself, the
+  scenes, both bench digests and the web checks. **Left to the homelab chain:** the whole suite.
+- **Not done:** `--only` prints no rows, even ungraded; what they are written from is in its JSON.
+
 ---
 
 ## 8. Risks and open questions

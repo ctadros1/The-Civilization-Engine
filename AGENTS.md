@@ -110,9 +110,9 @@ artifact; Ubuntu lanes cover the web shell and schema freshness. Keep it green.
 `.github/workflows/nightly.yml` runs the ten-year smoke seeds nightly on `main` and on pull
 requests into it; run them yourself before a change to how people live, farm, build or die.
 The consistency and notables checks remain nightly; `.github/workflows/weekly.yml` runs the
-five-world, fifty-year dashboard on Sundays, one hosted job a world and a last job grading the
-five reports together. Both background workflows use GitHub-hosted
-Ubuntu runners so they cannot occupy the homelab development pool.
+five-world, fifty-year dashboard on Sundays, one job a world on the homelab's long runners
+(`tce-auto-long`) and a last job on a GitHub-hosted runner grading the five reports together. The
+nightly jobs use GitHub-hosted Ubuntu runners.
 `.github/workflows/chain.yml` runs the whole per-slice chain (fmt, schema, clippy, the simcheck
 suite, smoke, content validator, commons, web build, unit and browser tests) on the homelab
 cluster's self-hosted runners, by hand only (`workflow_dispatch` with a `ref`, the runner labels

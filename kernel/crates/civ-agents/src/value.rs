@@ -269,12 +269,16 @@ pub struct WayAt {
     pub speed: f64,
     /// Hands at it together.
     pub crew: f64,
+    /// Kilowatts turning it, where it takes any: a unit waits on its power as well as on its
+    /// hands.
+    pub kw: f64,
 }
 
 /// Hours of a household's work a unit of what recipe `r` makes costs it by that recipe: the hours
 /// of every hand at it, a session's own work among them; the wear of the tools it is worked with,
 /// at their cost; and what it takes, fuel by the unit and by the session included, at `price`
-/// (hours a unit of a good). Falling water costs nothing but the wear of the wheel it turns. A
+/// (hours a unit of a good). Falling water costs nothing but the wear of the wheel it turns, and
+/// the hours it takes to turn a unit where there is little of it. A
 /// tool it can put no figure on, having come by it some other way than making it, is worn for
 /// nothing. `None` where it can put no figure on something the recipe takes.
 pub fn way_h(
@@ -289,7 +293,14 @@ pub fn way_h(
     } else {
         1.0
     };
-    let work = (units * r.unit_h + sessions * r.session_h) / at.speed.max(1e-6);
+    // Someone minds it for as long as its power takes, however little there is to do.
+    let turning = if r.kwh_per_unit > 0.0 && at.kw > 0.0 {
+        units * r.kwh_per_unit / at.kw
+    } else {
+        0.0
+    };
+    let speed = at.speed.max(1e-6);
+    let work = (units * r.unit_h / speed).max(turning) + sessions * r.session_h / speed;
     let mut hours = work * at.crew.max(1.0);
     for &(g, a) in &r.inputs {
         hours += units * a * price(g)?;
@@ -424,6 +435,7 @@ mod tests {
             per: 1.0,
             speed: 1.0,
             crew,
+            kw: 0.0,
         };
         let h = |units, crew| way_h(&c.goods, &r, at(units, crew), &price).expect("a figure");
         // Four units: 4 h at it, 2 kg of flint (4 h), 6 kg of wood (3 h) and 0.4 h of wear.
@@ -446,6 +458,18 @@ mod tests {
             ..r.clone()
         };
         assert_eq!(way_h(&c.goods, &takes, at(4.0, 1.0), &price), None);
+        // Turned by power: with plenty it costs its hands' hours; with little, the hours its
+        // power takes (four units at 0.5 kWh over a quarter kilowatt, 8 h, for the hands' 2 h).
+        let turned = RecipeDef {
+            kwh_per_unit: 0.5,
+            ..r.clone()
+        };
+        let by = |kw: f64| {
+            let at = WayAt { kw, ..at(4.0, 1.0) };
+            way_h(&c.goods, &turned, at, &price).expect("a figure")
+        };
+        assert!((by(10.0) - h(4.0, 1.0)).abs() < 1e-9);
+        assert!((by(0.25) - (10.0 + 4.0 + 3.0 + 1.0) / 4.0).abs() < 1e-9);
     }
 
     #[test]

@@ -957,7 +957,7 @@ impl Population {
         able.sort_by_key(|&(_, ri)| !machine(&catalog.recipes[ri]));
         let cheapest = owner.and_then(|hh| {
             let own = || costs.to_vec();
-            let weigh = super::ways::Ways::new(self, ctx, hh, owner_stores, &own);
+            let weigh = super::ways::Ways::new(self, ctx, hh, owner_stores, &own).at_works(f.id);
             make::cheapest(&able, &|_| true, &|(_, ri)| {
                 make::Weigh::hours(&weigh, ri, line, wanted)
             })

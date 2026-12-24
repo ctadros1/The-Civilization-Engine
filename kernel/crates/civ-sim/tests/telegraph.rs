@@ -956,6 +956,17 @@ fn an_office_to_be_short_of_copper_looks_for_it_and_finds_an_outcrop_nobody_pass
                 .map(|p| p.at)
             })
             .expect("copper ground within half an hour of home");
+        // The only copper to be had: a household that comes on ore lying loose on the uplands
+        // first gathers it there and looks for no body, so what lies loose is gone.
+        let loose = sim
+            .rules()
+            .land
+            .resources
+            .iter()
+            .position(|r| r.good == ore);
+        for r in loose {
+            sim.land_mut_for_tests().stocks[r].fill(0.0);
+        }
         let body = sim
             .place_deposit(at, "core:good/copper_ore", 10.0, true)
             .expect("placed");

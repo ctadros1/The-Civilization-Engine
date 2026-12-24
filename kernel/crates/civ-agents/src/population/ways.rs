@@ -27,6 +27,8 @@ pub(crate) struct Ways<'a, 'c> {
     pop: &'a Population,
     ctx: &'a Ctx<'c>,
     hh: &'a Household,
+    /// Whose power turns what is weighed: the household, or its workshop.
+    holder: PermanentId,
     stores: &'a [f64],
     /// Its own costs of each good (`Population::own_costs_of`), asked for only where there is a
     /// choice.
@@ -50,11 +52,20 @@ impl<'a, 'c> Ways<'a, 'c> {
             pop,
             ctx,
             hh,
+            holder: hh.id,
             stores,
             costs,
             own: OnceCell::new(),
             workable: RefCell::default(),
             prices: RefCell::default(),
+        }
+    }
+
+    /// The same, worked at its workshop `firm`, by the power there.
+    pub(super) fn at_works(self, firm: PermanentId) -> Self {
+        Ways {
+            holder: firm,
+            ..self
         }
     }
 
@@ -118,19 +129,20 @@ impl<'a, 'c> Ways<'a, 'c> {
                 .recipes
                 .iter()
                 .filter(|r| r.outputs.first().is_some_and(|&(o, _)| o == g))
-                .filter_map(|r| self.hours_at(r, g, full_batch(r), back, None))
+                .filter_map(|r| self.hours_at(r, g, (full_batch(r), self.holder), back, None))
                 .reduce(f64::min)
         });
         self.prices.borrow_mut().insert((g, depth), price);
         price
     }
 
-    /// [`Weigh::hours`], its makings priced `depth` steps back, and good `free` at nothing.
+    /// [`Weigh::hours`] of `amount` by the power of `holder`, its makings priced `depth` steps
+    /// back, and good `free` at nothing.
     fn hours_at(
         &self,
         r: &RecipeDef,
         g: usize,
-        amount: f64,
+        (amount, holder): (f64, PermanentId),
         depth: u32,
         free: Option<usize>,
     ) -> Option<f64> {
@@ -145,6 +157,11 @@ impl<'a, 'c> Ways<'a, 'c> {
                 per: per * quality,
                 speed,
                 crew: f64::from(crew_of(goods, r)),
+                kw: if r.kwh_per_unit > 0.0 {
+                    power_kw_of(self.ctx, holder)
+                } else {
+                    0.0
+                },
             },
             &|x| {
                 if free == Some(x) {
@@ -164,7 +181,7 @@ impl<'a, 'c> Ways<'a, 'c> {
         amount: f64,
         free: usize,
     ) -> Option<f64> {
-        self.hours_at(r, g, amount, MATERIAL_DEPTH, Some(free))
+        self.hours_at(r, g, (amount, self.holder), MATERIAL_DEPTH, Some(free))
     }
 }
 
@@ -198,12 +215,17 @@ impl Ways<'_, '_> {
         if makers.len() < 2 {
             return false;
         }
+        let holder = hands.shop.unwrap_or(self.hh.id);
+        let hours = |r: usize, amount: f64| {
+            let def = self.ctx.catalog.recipes.get(r)?;
+            self.hours_at(def, g, (amount, holder), MATERIAL_DEPTH, None)
+        };
         let mine = OnceCell::new();
         makers.iter().filter(|&&o| o != ri).any(|&o| {
             let could = self.could_make(o, g, wanted, hands);
             could > 1e-6
-                && self.hours(o, g, could).is_some_and(|h| {
-                    mine.get_or_init(|| self.hours(ri, g, made))
+                && hours(o, could).is_some_and(|h| {
+                    mine.get_or_init(|| hours(ri, made))
                         .is_some_and(|m: f64| h < m * (1.0 - 1e-9))
                 })
         })
@@ -225,7 +247,11 @@ impl Ways<'_, '_> {
         else {
             return 0.0;
         };
-        let holder = hands.shop.unwrap_or(self.hh.id);
+        let kw = if r.kwh_per_unit > 0.0 {
+            power_kw_of(self.ctx, hands.shop.unwrap_or(self.hh.id))
+        } else {
+            f64::INFINITY
+        };
         let at_shop = |t: usize| {
             hands
                 .shop
@@ -241,7 +267,7 @@ impl Ways<'_, '_> {
             || hands.age > a.max_age_years
             || (a.daylight_only && hands.dark)
             || (hands.shop.is_none() && crew_of(goods, r) > 1)
-            || (r.kwh_per_unit > 0.0 && power_kw_of(self.ctx, holder) <= 0.0)
+            || kw <= 0.0
             || self
                 .hh
                 .batches
@@ -263,11 +289,13 @@ impl Ways<'_, '_> {
             .unwrap_or(1.0)
             * hands.capacity
             * a.rate;
-        let made = make::units_from_inputs(r, hands.have).min(make::units_in(
-            r,
-            f64::from(a.max_minutes),
-            speed,
-        )) * per;
+        let longest = f64::from(a.max_minutes);
+        let mut units =
+            make::units_from_inputs(r, hands.have).min(make::units_in(r, longest, speed));
+        if r.kwh_per_unit > 0.0 {
+            units = units.min(kw * longest / 60.0 / r.kwh_per_unit);
+        }
+        let made = units * per;
         if made.is_nan() { 0.0 } else { made.min(wanted) }
     }
 }
@@ -343,7 +371,7 @@ impl Population {
                     .filter(|&o| {
                         let x = &catalog.recipes[o];
                         o != ri
-                            && x.outputs.iter().any(|&(g, a)| g == out && a > 0.0)
+                            && x.outputs.first().is_some_and(|&(g, a)| g == out && a > 0.0)
                             && !used(x)
                             && known(x.technique)
                             && weigh.at_hand(o)
@@ -411,12 +439,12 @@ impl Weigh for Ways<'_, '_> {
                 && r.tools
                     .iter()
                     .all(|&t| make::tools_for(goods, t, &held) >= decide::MIN_TOOL)
-                && (r.kwh_per_unit <= 0.0 || power_kw_of(self.ctx, self.hh.id) > 0.0)
+                && (r.kwh_per_unit <= 0.0 || power_kw_of(self.ctx, self.holder) > 0.0)
         })
     }
 
     fn hours(&self, r: usize, g: usize, amount: f64) -> Option<f64> {
         let r = self.ctx.catalog.recipes.get(r)?;
-        self.hours_at(r, g, amount, MATERIAL_DEPTH, None)
+        self.hours_at(r, g, (amount, self.holder), MATERIAL_DEPTH, None)
     }
 }

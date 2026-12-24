@@ -5,6 +5,7 @@
 use std::path::Path;
 use std::sync::OnceLock;
 
+use civ_agents::history::Reason;
 use civ_agents::market::Market;
 use civ_agents::params::GoodUse;
 use civ_content::ContentRegistry;
@@ -393,8 +394,10 @@ fn a_store_of_something_made_is_finished_and_what_it_is_made_of_is_made_first() 
     sim.advance_minutes(DAY).expect("advances");
     let (h, grown) = a_household(&sim);
     known_clay(&mut sim, grown[0]);
+    let moulding = activity("mould_mud_brick");
     let mut moulded = false;
     let mut stands = false;
+    let mut whys: Vec<Vec<Reason>> = Vec::new();
     for _ in 0..60 {
         // Fed, warm and under a roof, its grain on the floor, with clay at home.
         set(
@@ -414,6 +417,16 @@ fn a_store_of_something_made_is_finished_and_what_it_is_made_of_is_made_first() 
             }
         }
         sim.advance_minutes(DAY).expect("advances");
+        for &m in &grown {
+            let receipts = sim.people().person(m).map(|p| &p.receipts);
+            whys.extend(
+                receipts
+                    .into_iter()
+                    .flatten()
+                    .filter(|r| r.chosen.def == moulding)
+                    .map(|r| r.chosen.terms.iter().map(|t| t.reason).collect()),
+            );
+        }
         let x = sim.people().household(h).expect("household");
         moulded |= x.flows.get(civ_agents::person::Flow::Made, brick) > 0.0;
         if x.flows.get(civ_agents::person::Flow::Made, pot) > 0.0 {
@@ -421,6 +434,14 @@ fn a_store_of_something_made_is_finished_and_what_it_is_made_of_is_made_first() 
             break;
         }
     }
+    // The brick is weighed as the pot is, by the food the pot would keep, not as a tool's
+    // material.
+    assert!(!whys.is_empty(), "somebody chose to mould");
+    assert!(
+        whys.iter()
+            .all(|w| w.contains(&Reason::Spoiling) && !w.contains(&Reason::Tools)),
+        "why the brick was moulded: {whys:?}"
+    );
     let x = sim.people().household(h).expect("household");
     assert!(
         moulded,
@@ -433,4 +454,46 @@ fn a_store_of_something_made_is_finished_and_what_it_is_made_of_is_made_first() 
         x.stores[brick]
     );
     assert!(x.flows.get(civ_agents::person::Flow::Used, brick) > 0.0);
+}
+
+#[test]
+fn coke_a_home_retort_would_only_leave_over_does_not_stop_its_coking() {
+    // Gas making leaves coke over and costs fewer hours a kilogram of it, but nobody at home
+    // wants the gas, so it is never offered: a household with a retort and a use for coke cokes
+    // its coal, and is not told that a better way is at hand.
+    let mut sim = world();
+    let (h, grown) = a_household(&sim);
+    let coke = good("coke");
+    let (coal, retort) = (("coal", 2_000.0), ("gas_retort", 1.0));
+    teach(
+        &mut sim,
+        &grown,
+        &["charcoal_burning", "coal_burning", "coking", "gas_making"],
+    );
+    let sickle = recipe("make_sickle");
+    sim.rules_mut_for_tests()
+        .expect("rules of its own")
+        .catalog
+        .recipes[sickle]
+        .inputs
+        .push((coke, 60.0));
+    set(&mut sim, h, &[coal, retort, ("sickle", 0.0)]);
+    let way = sim.with_ctx_for_tests(|pop, ctx| pop.material_way_for_tests(ctx, h, coke));
+    assert_eq!(way.as_deref(), Some("core:recipe/coke_coal"));
+    let made = |sim: &Sim| {
+        let x = sim.people().household(h).expect("household");
+        x.flows.get(civ_agents::person::Flow::Made, coke)
+    };
+    for _ in 0..25 {
+        set(
+            &mut sim,
+            h,
+            &[coal, retort, ("grain", 900.0), ("bread", 40.0)],
+        );
+        sim.advance_minutes(DAY).expect("advances");
+        if made(&sim) > 0.0 {
+            return;
+        }
+    }
+    panic!("no coke in twenty-five days beside a retort");
 }

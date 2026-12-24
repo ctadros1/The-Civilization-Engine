@@ -596,14 +596,25 @@ fn a_newcomer_without_kin_or_ties_finds_field_work_by_search() {
 /// exploration) go and do the work for hire within three days and are paid in grain, while none
 /// goes whose search that day does not weigh it.
 fn found_by_search(task: FieldTask, stage: impl Fn(&mut Sim, PermanentId)) {
-    let (mut sim, v) = search_village();
-    let employer = v.band[0];
+    // The first household of the founding band that is short of hands for it so staged: which
+    // ones have hands enough of their own depends on who the band's years left at home.
+    let offers: Vec<_> = search_village()
+        .1
+        .band
+        .iter()
+        .map(|&e| {
+            let (mut sim, _) = search_village();
+            stage(&mut sim, e);
+            (e, offer(&mut sim, e))
+        })
+        .collect();
+    let employer = offers
+        .iter()
+        .find(|(_, o)| o.is_some_and(|o| o.0 == task && o.1 >= 0.5))
+        .unwrap_or_else(|| panic!("short of hands for {task:?}: {offers:?}"))
+        .0;
+    let (mut sim, _) = search_village();
     stage(&mut sim, employer);
-    let o = offer(&mut sim, employer);
-    assert!(
-        o.is_some_and(|o| o.0 == task && o.1 >= 0.5),
-        "short of hands for {task:?}: {o:?}"
-    );
     let seeker = newcomer(&mut sim);
     assert!(
         contacts(&mut sim, seeker).is_empty(),

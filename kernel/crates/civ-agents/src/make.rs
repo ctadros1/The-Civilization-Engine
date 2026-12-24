@@ -244,8 +244,8 @@ pub struct Lookup<'a> {
     servers: std::cell::OnceCell<(Vec<usize>, Vec<usize>)>,
     /// By good, the first recipe that makes it.
     first_maker: std::cell::OnceCell<Vec<Option<usize>>>,
-    /// The recipes that make each good, by the good and then their own index, as the goods and
-    /// the recipes.
+    /// The recipes worked to make each good, by the good and then their own index, as the goods
+    /// and the recipes.
     makers: std::cell::OnceCell<(Vec<usize>, Vec<usize>)>,
 }
 
@@ -260,7 +260,9 @@ impl<'a> Lookup<'a> {
         }
     }
 
-    /// Every recipe, by index and in the catalogue's order, that makes good `g`.
+    /// Every recipe, by index and in the catalogue's order, worked to make good `g`: those whose
+    /// first output it is. One that only leaves it over (coke from gas making) is never offered
+    /// for it, so it is no way to come by it.
     pub fn makers(&self, g: usize) -> &[usize] {
         let (goods, by) = self.makers.get_or_init(|| {
             let mut pairs: Vec<(usize, usize)> = self
@@ -268,15 +270,12 @@ impl<'a> Lookup<'a> {
                 .recipes
                 .iter()
                 .enumerate()
-                .flat_map(|(r, def)| {
-                    def.outputs
-                        .iter()
-                        .filter(|&&(_, a)| a > 0.0)
-                        .map(move |&(o, _)| (o, r))
+                .filter_map(|(r, def)| {
+                    let &(o, a) = def.outputs.first()?;
+                    (a > 0.0).then_some((o, r))
                 })
                 .collect();
             pairs.sort_unstable();
-            pairs.dedup();
             pairs.into_iter().unzip()
         });
         &by[goods.partition_point(|&x| x < g)..goods.partition_point(|&x| x <= g)]

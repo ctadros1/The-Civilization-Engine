@@ -1167,6 +1167,21 @@ fn a_household_resolved_morning_lives_the_fraction_of_a_building_session_it_hold
     let first = sim.land().settlements[0].id;
     sim.set_household_resolved([first, s]);
     sim.advance_to_midnight().expect("advances");
+    // A session of at most 200 minutes, so that what a morning of building holds beyond one is
+    // well past the shortest: at the 240 authored, a builder whose whole morning goes to it holds
+    // some 1.25 sessions, 60 minutes beyond the first, and the few in a hundred of the morning
+    // that anything else on offer takes (reeds, poles, an oven half built) leaves less than the
+    // hour a session lasts at least, which is rightly not lived.
+    for a in &mut sim
+        .rules_mut_for_tests()
+        .expect("rules of its own")
+        .catalog
+        .activities
+    {
+        if a.behavior == Behavior::Build {
+            a.max_minutes = a.max_minutes.min(200);
+        }
+    }
     let rules = sim.rules().clone();
     let behavior = |def: u16| rules.catalog.activities[usize::from(def)].behavior;
     let shortest = rules

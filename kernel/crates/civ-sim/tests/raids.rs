@@ -941,7 +941,10 @@ fn under_a_word_against_raiding_a_raid_comes_before_the_raiders_own_gathering() 
     sim.advance_minutes(DAY).expect("advances");
     let (a, b) = (sim.land().settlements[0].id, sim.land().settlements[1].id);
     let (agreement, law) = a_word(&mut sim, a, b, vec![Clause::NoRaids { from: 0 }]);
-    let id = a_band(&mut sim, a, b, 5, 10);
+    // Mustered at three in the morning, so that the household raided is at home to stand against
+    // the band and know whose it was: by day it may be out, as in this world it now is at eleven,
+    // and then nobody has seen a raider.
+    let id = a_band(&mut sim, a, b, 5, 3);
     let mut clash_day = None;
     for _ in 0..(3 * 24 * 4) {
         sim.advance_minutes(15).expect("advances");

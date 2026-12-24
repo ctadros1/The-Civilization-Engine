@@ -13295,7 +13295,7 @@ and M6a gives rivers a daily flow.
     engine's mill* asks no millstones. *The sky* gives one share of its rating whatever the weather,
     and nothing in the core content uses it or a motor yet (B13, B15).
   - *Iron in the ground, and new ores for worlds already saved (2026-12-24; breadth-first slice B18;
-    saves 233; no wire or content API change)* (§9, "Iron in the ground"; ADR-0010 §1, amended). The
+    saves 235; no wire or content API change)* (§9, "Iron in the ground"; ADR-0010 §1, amended). The
     only iron was bog ore, little and never renewed. **Content:** the land profile's last
     `[[deposit]]` lays bodies of iron ore in the uplands, with ids of their own, and
     `activity/dig_iron_ore` digs them as copper ore is dug. Bog ore stays. It is an authoring prior
@@ -13542,6 +13542,83 @@ and M6a gives rivers a daily flow.
     roundtrip scenes.
     **Left to the homelab chain:** every other scene module, the civ-host and web tests, the browser tests
     and smoke. No paired dashboard was run: no life was seen to change.
+  - *Firings that fit (2026-12-24; breadth-first slice F01; no save, wire or content API number
+    changed)* (§9, "Firings that fit"). Reading B27 and B03 found that a household which had learned
+    to fire could fire nothing. **The fault:** firing brick (with ash or without) and burning lime
+    took 8 hours before the first piece, tile 6 and cement clinker 4, at a middling pace, where a
+    day at the kiln is 8 hours at most and a beginner works at half that pace. **Now** a firing takes
+    2 hours however small and a little for each piece, set so that anybody's day and a full kiln lie
+    inside the research's priors (07-05 §2.3: plain brick 10-80 person-hours a tonne on 0.2-1 kg of
+    dry wood a kilogram; quicklime 10-60 on 1-5). A day at the kiln, in kilograms:
+
+    | | Beginner | Middling | Master | Hours a tonne now, the three | A full kiln, h/t |
+    |---|---|---|---|---|---|
+    | Brick, with ash or without | 0 → 144 | 0 → 432 | 384 → 662 | 56, 19, 12 | 15.7 → 15.7 |
+    | Roof tile | 0 → 108 | 180 → 324 | 468 → 497 | 74, 25, 16 | 20.0 → 21.5 |
+    | Quicklime | 0 → 143 | 0 → 150 | 80 → 150 | 56, 27, 20 | 93.3 → 27.3 |
+    | Cement clinker | 0 → 62 | 133 → 188 | 240 → 288 | 128, 43, 28 | 34.0 → 34.0 |
+
+    The wood of a firing rises with it, so that a day's stays inside the same priors: brick 100 to
+    135 kg, tile 80 to 100, lime 120 to 150. Clinker the guard below found; its hours are not brick's
+    and are held to no figure. **The pace:** what a home's brick, tile or lime would cost was
+    reckoned at a middling pace (`population/made_of.rs`, `sessions_for`), whoever was to fire it. It
+    now takes the pace of the household's best at it, the one rule by which every way of making is
+    weighed (`population/ways.rs`). **Who is reckoned on (after review):** that rule asked who knew
+    the work and not who may do it, so a household whose only potter was a child of ten or a person
+    of 77 planned walls or a tiled roof no one would fire, and waited most of the building year for
+    them. It now counts only those of an age for an activity that works the recipe (at a workshop
+    anybody, since hired hands may do it), for every way of making and not only firings. Of
+    the other places that reckon a making's hours, a mill's toll (`population/mills.rs`) is right at
+    1, the wheel setting the pace; the hours a firm hires by the piece are not, and are left (below).
+    **What it opens, and what it does not:** a household that fears fire, with a kiln, clay and wood
+    and no brick to be had, reckons brick within its means, fires 28.2 t of it and is roofed over
+    brick walls by the seventh of the sixth month if all of it are masters at the kiln, and by the
+    fourth of the seventh if one has 0.8 of skill and the rest none. *One skilled potter of an age
+    for the kiln is enough*; middling potters choose mud brick, which is not fired; beginners keep
+    wattle under a tiled roof. So brick walls are now possible where homes have burned and a skilled
+    potter lives, and lime, tile and clinker are what this opens to ordinary people. No rule of what
+    is worth its hours was moved to make it otherwise.
+    **Tests:** `civ-content`: every recipe an activity works can be begun, in its longest session,
+    by somebody of no skill, or is listed with its reason (the list is empty); and the hours and
+    wood of the four firings against the research. Scenes: the household above; the best potter's
+    pace, at three levels of skill; one skilled potter among beginners, lived until the roof is on; a
+    sole potter of 10 and one of 77, whose households plan nothing fired and are roofed after 87 and
+    81 days (80 with no potter, 121 with one of 40 who fires brick); a beginner burning 143 kg of
+    lime in a day; and a save of schema 234 that keeps its rows (`going_on_alike`). With the old
+    recipes put back, both content tests and the scenes of brick, of the three levels and of lime
+    fail; with only the pace put back, the two scenes of brick fail; with the ages not asked, the
+    scene of the sole potters fails, the child's household planning a tiled roof and being roofed
+    after 231 days.
+    **Also:** the documents that still said saves 233 for iron's count say 235.
+    **Digests:** `bench_village --digest` against the base, `2f564505`: 500 people for 90 days and ten
+    settlements for 40 (`--known --max`), equal in every one of 66 and 114 sections but `meta` and
+    `content`, and equal again with the ages asked. So nobody fired any of these in them; longer
+    lives will differ.
+    **Checks** (`simcheck` where built for tests): fmt; clippy `-D warnings` (workspace, all
+    targets); the lib tests of `civ-agents` (377), `civ-sim` (41), `civ-schema` (3) and
+    `civ-content` (14), and its content tests (91); the scenes made_of 19, homes 22, best_way 8,
+    firms 9, going_on_alike 10 (three of a year's length ignored, not run), salvage 12, steel 22
+    (cement and concrete among them), sewers 26, lamps 7, rules 4, start 5, knowledge 13 (one
+    ignored), forum 30, sickness 25 (two ignored), style 4, old_saves 2, discovery 9, upkeep 12,
+    tall 7 and coal 14. **Left to the homelab chain:** every other scene module (cooking, fire,
+    hazard_tools and people speak of kilns too and were not run), `civ-host`'s and `civ-ffi`'s
+    tests, the ignored long ones, the smoke worlds and the browser's; web untouched. Since the ages
+    were asked, fmt, clippy, the lib tests of `civ-agents`, `civ-sim` and `civ-content`, its content
+    tests, the scenes made_of, homes, best_way, firms, steel, going_on_alike and old_saves, and both
+    digests were run again; the other scenes named here were run before that only, and are the
+    chain's to run on the final code.
+    **Not done:** the default-start dashboard pair, the integrator's. **Seen and left** (listed in
+    `docs/briefs/breadth-first.md` §9): spare fuel in the store is credited once for each material
+    that burns it, which only puts its gathering off by one firing; a firing burns the same wood
+    however full the kiln, so a full kiln of brick burns 0.13 kg a kilogram, under the research's 0.2;
+    sessions are counted by a full kiln, not by a day's, where a way is weighed and gathering is
+    valued; a firm hires by the piece's hours at a middling pace, with no setting up; a home's goods
+    are reckoned all at the best potter's hours though everyone who knows firing fires, so one master
+    among beginners burns about twice the wood reckoned (a review's probe: 14.8 t, the hearth's among
+    it, against 6.9); and a household's own cost of a good, from which a workshop asks its price
+    (`value::own_costs`), leaves out a session's setting up and wood, as it did before this slice, so
+    moving hours to the piece moved it: lime's work from 40 to 14 hours a tonne at a middling pace,
+    where a full kiln takes 27, and brick's from 8 to 14, where one takes 16.
 - **M12, Optional LLM `Deliberator`, multi-viewer, close-up fidelity**
   (MetaHuman-grade notables).
   - *Design (2026-10-30, §9 "M12 design"):* brief `docs/briefs/m12-deliberator-viewers.md` (reads
@@ -20340,12 +20417,13 @@ One line each. Don't re-litigate without a reason written next to the entry.
 - **Iron in the ground, and new ores for worlds already saved (2026-12-24; breadth-first slice B18; §7 M11, the entry of the same day; ADR-0010 §1, amended):** Decided by Claude under standing owner authority (2026-12-23). Built on `claude/iron-in-the-ground` from `b6eee586`. **Decisions, each with its reason:**
   1. **Iron ore lies in bodies beside the bog ore, by the core's sixth deposit rule.** *Reason:* bog ore is never renewed, and what lies loose about a default site (0.7 to 2.6 t) makes no locomotive (8.1 t of ore) or rolling mill (13.5 t).
   2. **NUDGE: the number and size of iron ore bodies:** 0.4 a square kilometre of ground 10 m or more above the channel and sloping 0.05 to 0.6; radius 20-60 m, 0.5-2 m thick under 0-3 m of cover, half of the covered showing; 1,500 kg/m³, 0.4-0.8 of it fit; 12 hours a cubic metre. *Reason:* the research gives no figures (03-05 §1.1), so these are authoring priors for a temperate valley. The slice set the first, the sizes, the density and the quality; the ground is coal's, set a little higher; the hours are the quarry's. One pass; not tuned against any world.
-  3. **A world counts the deposit rules laid in it (saves 233), and gains later ones once on loading.** *Reason:* B07, B13 and B15 add ores, and a world lived for decades should not be shut out of them.
+  3. **A world counts the deposit rules laid in it (saves 235, built as 233), and gains later ones once on loading.** *Reason:* B07, B13 and B15 add ores, and a world lived for decades should not be shut out of them.
   4. **A save with no count is taken as having counted none; a rule whose bodies are already there is not laid again.** *Reason:* the spec's "absent means five" is false for a world from before coal, which would then never have coal. Bodies have their ids by rule and number, so what is there can be seen, and a rule that laid none in a world lays none again, its draws being the same.
   5. **Only rules with keyed ids are laid in a world begun without them.** *Reason:* theirs are the ids and places a new world has; others would take whatever ids come next.
   6. **Where an older world's people had looked is forgotten when it gains bodies.** *Reason:* ground looked over is never prospected again, so ore that came to lie there after would be found only by chance.
   7. **NUDGE: a remembered patch of a stock that only falls stops the search for a body only while a session there would bring a tenth of a load, 2 kg** (`WORTH_GOING_BACK`; ADR-0043 §3, amended). *Reason:* that memory never fades, so a settlement that had ever cut bog ore would never have looked for the bodies it gains, and decision 6 would have done nothing for iron. The share is a design prior: a session on a whole block of the poorest ground that holds such ore brings somewhat more. One pass; not tuned. It holds for copper ore too.
   8. **The gain is told in the world's record as a thing of the loading, not of the world's life** (`ChronicleKind::DepositsGained`, code 79). *Reason:* nobody in the world did it, and a reader of the record should know why the ground changed.
+  9. **Its save number is 235, not the 233 it was built as (2026-12-24; batch 1224c).** *Reason:* a loaded world's rows took 234 and reached development first, and a save schema only goes up. No released build wrote 233, so a save of it is refused, never guessed at (`SCHEMA_CLAIMED_ELSEWHERE`). The records and comments that still said 233 were corrected with F01 (below).
 - **Copper in the beds (2026-12-24; breadth-first slice B28; §7 M11, the entry of the same day; ADR-0010 §1 and ADR-0043 §3, amended):** Decided by Claude under standing owner authority (2026-12-23). Built on `claude/copper-in-the-beds` from `89246f87`. **Decisions, each with its reason:**
   1. **A second kind of copper body, not more of the first.** *Reason:* the research calls copper patchy, with many valleys holding none, and names a second family, hosted in sediments, that the world lacked (03-05 §1.1).
   2. **Its grade costs in the digging, by the `quality` there was; no second good, recipe or grade of ore.** *Reason:* people pick ore over before they carry it (07-05: "sort/crush"), so what comes home is alike and what differs is the rock moved for it. A lean ore smelted as it comes would need its own good and recipe, and is left to deepen.
@@ -20454,3 +20532,13 @@ One line each. Don't re-litigate without a reason written next to the entry.
   - **Results:** the scenes, the checks and a mill lived beside the base's are in the §7 entry. Both bench digests equal the base's but for `meta`, `content` and the section added. Not measured: any effect on a lived world that has engines, and the paired dashboard.
   - **Landed** on `claude/batch-1224d`: saves 236 as built, content API 249, because B02's invention files
     took 248 there first.
+- **Firings that fit (2026-12-24; breadth-first slice F01; §7 M11, the entry of the same day; research 07-05 §2.3):** Decided by Claude under standing owner authority (2026-12-23). Built on `claude/firings-that-fit` from `2f564505`. **Decisions, each with its reason:**
+  1. **A firing's fixed hours are cut to 2 and what they gave up is put on the piece; the day at the kiln stays at 8 hours.** *Reason:* a longer day would hide the fault, and a beginner's 144 kg at 56 hours a tonne and a full kiln's 16 both lie inside the research's 10 to 80. Both figures are priors.
+  2. **The wood of a firing rises to 135 kg for brick, 100 for tile and 150 for lime.** *Reason:* more is now fired in a day on the same wood, which would have fallen under the research's least for a master's day of brick and tile; lime's was under it already. Tile has no figures of its own and is held to brick's.
+  3. **Clinker is mended too, though the slice did not name it.** *Reason:* the guard found that one who had never tended a kiln burnt none in a day; a full kiln takes the hours it did.
+  4. **The guard's list of recipes beyond a beginner is empty.** *Reason:* none needs to be on it; a recipe that should be is to be named there with its skill and reason.
+  5. **What a household could make for its home is reckoned at the pace of its best at it, by the rule every way of making is weighed by.** *Reason:* two rules of pace would have it choose a way by one and a home by the other.
+  6. **The brick of the proof is fired by a household of masters, and by one with a single skilled potter.** *Reason:* a longhouse's walls take 28 t. At a middling pace mud brick costs it fewer hours, and that is a true choice, not a fault; loosening the measure of what is worth its hours to get brick would weaken the rule for every home.
+  7. **Iron's count of rules is recorded as saves 235** ("Iron in the ground", 9), and what still said 233 is mended. *Reason:* no build ever published 233.
+  8. **Only those of an age for the work set a household's pace at it, for every way of making; a workshop's ways are weighed by all who know them, as before.** *Reason:* a child's or an old person's skill makes nothing, and a home planned on it waits for goods that cannot come; an age asked for homes alone would have it pick a way by the child and price it by the grown. Hired hands may work what no owner is of an age for.
+  9. **What asking prices leave out of a firing is recorded, not mended.** *Reason:* it is older than the slice, holds for every recipe with a session, and would move every price; it is a slice of its own.

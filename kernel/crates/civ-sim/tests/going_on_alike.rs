@@ -326,6 +326,36 @@ fn a_save_from_before_the_rows_were_kept_loads_and_goes_its_own_way() {
     );
 }
 
+/// Who stands in each row of a world: the people, the households, and the free rows of both in the
+/// order they are to be filled.
+type Rows = ([Vec<Option<PermanentId>>; 2], [Vec<u32>; 2]);
+
+fn rows(sim: &Sim) -> Rows {
+    let (people, households) = (&sim.people().people, &sim.people().households);
+    (
+        [
+            people.rows().map(|p| p.map(|p| p.id)).collect(),
+            households.rows().map(|h| h.map(|h| h.id)).collect(),
+        ],
+        [people.free_rows().to_vec(), households.free_rows().to_vec()],
+    )
+}
+
+/// The rows were first kept at schema 234, and stay kept in a save of it whatever has come since:
+/// nothing of the world differs, and its next day is the one it would have lived.
+#[test]
+fn a_save_of_the_schema_that_first_kept_the_rows_keeps_them() {
+    let mut sim = lived(Way::HouseholdResolved, Before::HouseholdReplaced);
+    let mut loaded = saved_and_loaded(&mut sim, persist::SCHEMA_V234);
+    let none: Vec<String> = Vec::new();
+    assert_eq!(differing(&sim, &loaded), none, "as saved");
+    assert_eq!(rows(&loaded), rows(&sim));
+    assert!(!in_order(&household_rows(&loaded)), "a row was reused");
+    live_a_day(&mut sim);
+    live_a_day(&mut loaded);
+    assert_eq!(differing(&sim, &loaded), none, "a day on");
+}
+
 #[test]
 fn everyone_stands_in_the_row_they_were_saved_in() {
     let mut sim = lived(Way::Accelerated, Before::HouseholdReplaced);
@@ -337,22 +367,6 @@ fn everyone_stands_in_the_row_they_were_saved_in() {
     let free = sim.people().people.free_rows().to_vec();
     assert!(free.len() > 2 && !free.is_sorted());
     let loaded = saved_and_loaded(&mut sim, SAVE_SCHEMA_VERSION);
-    let rows = |sim: &Sim| {
-        let people = sim.people();
-        (
-            people
-                .people
-                .rows()
-                .map(|p| p.map(|p| p.id))
-                .collect::<Vec<_>>(),
-            people
-                .households
-                .rows()
-                .map(|h| h.map(|h| h.id))
-                .collect::<Vec<_>>(),
-            people.households.free_rows().to_vec(),
-        )
-    };
     assert_eq!(rows(&loaded), rows(&sim));
     assert_eq!(loaded.people().people.free_rows(), free);
 }

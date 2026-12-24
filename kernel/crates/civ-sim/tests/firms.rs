@@ -1128,6 +1128,83 @@ fn a_mill_grinds_what_its_wheel_turns_more_when_the_river_runs_and_none_when_it_
     assert!(sim.people().firm(firm).expect("firm").stores[wheel] < 1.0);
 }
 
+/// Lime is burnt by somebody who has never tended a kiln (F01): a day at it leaves quicklime, of
+/// its stone and its wood, where a burn once took a day's work before the first kilogram.
+#[test]
+fn a_beginner_burns_lime_in_a_day() {
+    let mut sim = new_world(3);
+    sim.advance_minutes(24 * 60).expect("advances");
+    let rules = sim.rules().clone();
+    let (goods, skills) = (&rules.catalog.goods, &rules.catalog.skills);
+    let good = |id: &str| goods.iter().position(|d| d.id == id).expect(id);
+    let (kiln, stone, wood, lime) = (
+        good("core:good/kiln"),
+        good("core:good/stone"),
+        good("core:good/firewood"),
+        good("core:good/quicklime"),
+    );
+    let burn = rules
+        .catalog
+        .activities
+        .iter()
+        .position(|a| a.id == "core:activity/burn_lime")
+        .expect("burn_lime");
+    let minutes = rules.catalog.activities[burn].max_minutes;
+    let pottery = skills
+        .iter()
+        .position(|s| s.id == "core:skill/pottery")
+        .expect("pottery");
+    let now = sim.now();
+    let (maker, who) = sim
+        .people()
+        .households
+        .iter()
+        .find_map(|(_, h)| {
+            let grown = h.members.iter().copied().find(|&m| {
+                sim.people()
+                    .person(m)
+                    .is_some_and(|p| (20.0..45.0).contains(&p.age_years(now)))
+            })?;
+            Some((h.id, grown))
+        })
+        .expect("a household with a grown member");
+    set_skill(&mut sim, maker, pottery, 0.0);
+    set(
+        &mut sim,
+        maker,
+        &[
+            ("core:good/kiln", 1.0),
+            ("core:good/stone", 1_000.0),
+            ("core:good/firewood", 1_000.0),
+        ],
+    );
+    let firm = sim
+        .with_ctx_for_tests(|pop, ctx| pop.found_firm_for_tests(ctx, maker, who, lime))
+        .expect("a workshop");
+    assert!(sim.with_ctx_for_tests(|pop, ctx| pop.put_in_station(ctx, firm, kiln, 1.0)));
+    let has = |sim: &Sim, g: usize| {
+        let at = |s: &[f64]| s.get(g).copied().unwrap_or(0.0);
+        at(&sim.people().household(maker).expect("maker").stores)
+            + at(&sim.people().firm(firm).expect("firm").stores)
+    };
+    let before = [stone, wood, lime].map(|g| has(&sim, g));
+    sim.with_ctx_for_tests(|pop, ctx| {
+        pop.firm_make_for_tests(ctx, who, burn, minutes, firm);
+    });
+    let [took, burnt, made] = {
+        let after = [stone, wood, lime].map(|g| has(&sim, g));
+        [
+            before[0] - after[0],
+            before[1] - after[1],
+            after[2] - before[2],
+        ]
+    };
+    eprintln!("{made:.0} kg of quicklime of {took:.0} kg of stone and {burnt:.0} kg of wood");
+    assert!(made > 100.0, "{made} kg of quicklime in {minutes} minutes");
+    assert!((took - 2.0 * made).abs() < 0.5, "{took} kg of stone");
+    assert!((burnt - 150.0).abs() < 1.0, "{burnt} kg of wood");
+}
+
 /// Coverage (backlog E; ADR-0006 §5): a workshop passes with its owners' household: their people
 /// joining another household, the workshop stays open, its stores and stations with it, and is
 /// the other household's from that day.

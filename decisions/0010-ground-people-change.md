@@ -85,7 +85,7 @@ Reports read: 11-12 (earthworks), 03-05 (resource geology), 03-01 (terrain gener
   older save reads 0.
 - **Amended 2026-12-24 (decided by Claude under standing owner authority; breadth-first slice
   B18):** rules are added to a profile only at its end, with keyed ids. A world counts the rules
-  that have laid down their bodies in it (`rules_laid`, saves 233); on loading it gains, once, the
+  that have laid down their bodies in it (`rules_laid`, saves 235); on loading it gains, once, the
   bodies of each keyed rule beyond that count that has none in it, in the places and with the ids
   a new world of its seed gives them, told in its record (`ChronicleKind::DepositsGained`), and
   where its people had looked is forgotten, as they looked before these lay there. A save from

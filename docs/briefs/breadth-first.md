@@ -227,6 +227,7 @@ walk that checks it), `claude/ferry-ask`, `claude/hday-retarget-1223`, `claude/b
 | A | **B18** Iron in the ground (built 2026-12-24) | S | - | An iron body, and new ores for worlds already saved |
 | A | **B28** Copper in the beds (built 2026-12-24) | S | B18 | A second kind of copper body: larger, poorer, often covered |
 | A | **B27** Homes made of what they are designed in | M | - | Brick and tile are wanted, so kilns are lit |
+| A | **F01** Firings that fit a day (built 2026-12-24) | S | B27 | Anybody who knows how can fire brick, tile, lime and clinker |
 | B | **B05** Wants, and goods that meet them | L | B02, B03 | Clothes, blankets, soap: made, sold, worn out |
 | B | **B06** Trying at any trouble; the pace | L | B02, B03 | Finds at a workable rate, shown and adjustable |
 | B | **B30** Doors to metal | S-M | B06 | Charcoal, copper and iron can be found by work people do |
@@ -260,7 +261,7 @@ lands.
 B08, D B09 (with `sowing.rs`), E B11, F B24. The save files (`tce_save.fbs`, its generated code,
 `civ-schema/src/lib.rs`, `persist.rs`, `persist/agents.rs`), the wire schema and the content API
 number are touched by many: **save- and wire-changing slices land one at a time**, and each takes
-its number at landing (233 is the next free after batch 1223b), regenerates, and reruns the old-save
+its number at landing (237 is the next free after batch 1224d), regenerates, and reruns the old-save
 tests. Receipt reasons are set aside once, by B03: 34-39 and 170-174.
 
 **Cost, for every slice** (the owner's aim of 2026-12-23: 50,000 to 1,000,000 people, live). Nothing
@@ -338,6 +339,18 @@ To deepen later, roughly in order:
 - Help from a mother settlement to its daughters.
 - Minds as persons (the owner's decision).
 - Settlements of 10,000 and of 100,000 people.
+- What a firing's reckoning still leaves rough (seen with F01, none built): spare fuel in the store is
+  credited once for each material that burns it (`population/made_of.rs`, `population/market.rs`),
+  which only puts its gathering off by one firing; a firing burns the same wood however full the
+  kiln; sessions are counted by a full kiln, not by what a day at it makes, in `value::way_h` and
+  what gathering is worth; hours are hired by the piece at a middling pace, with no setting up
+  (`population/firm.rs`); a home's goods are reckoned all at the best potter's hours, where everyone
+  who knows firing fires, each at their own pace and each firing on its full wood, so a household of
+  one master and beginners burns about twice the wood it reckoned; and a household's own cost of a
+  good, from which a workshop asks its price (`value::own_costs`), leaves out a session's setting up
+  and its wood, for every recipe: at a middling pace lime is costed at 14 hours a tonne of work (40
+  before F01) where a full kiln takes 27, and at none of its wood, and brick at 14 (8 before)
+  where a full kiln takes 16.
 
 ## 10. Challenged and kept
 

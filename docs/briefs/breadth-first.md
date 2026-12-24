@@ -64,7 +64,8 @@ Paths are under `kernel/crates/civ-agents/src/` unless given.
    copper ore. B18 put bodies of iron ore within a digging walk of all five sites (1,666 t and more
    each). Copper ore had bodies near two of the five. B28 adds a second kind: with it 8 of 12 sites
    have a dynamo's copper in a body that shows, where 4 had, and all six worlds of three
-   settlements read have it by one of them or more, where four had.
+   settlements read have it by one of them or more, where four had. Fresh seeds are poorer: over
+   all twelve seeds read, 12 sites of 24 where 6 had, and 11 worlds of three of 12 where 7 had.
 10. **Works are small**, hired hours capped at 21, with no gain for a cheaper way, one owning
     household (`firm.rs:265-272`), and no public service but the few laws that exist.
 11. **Household-resolved time drops the links between places**: Visit, Fetch, Carry, Mill and Move

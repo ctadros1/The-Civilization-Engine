@@ -1,6 +1,6 @@
 # Brief: a live world of fifty thousand to a million people
 
-Status: **design; built so far: L03's first part** (2026-12-24). It joins six studies and two designs. Code was
+Status: **design; built so far: L03's first part** (2026-12-23). It joins six studies and two designs. Code was
 read at `d5317d1b` on `claude/owner-decisions-1223`. Three kinds of claim are kept apart:
 
 - **Measured:** a recorded run. The newest are the *live probe* of 2026-12-23: a scratch program
@@ -249,7 +249,7 @@ L02.
 
 ### L03. Saves in many chunks, checked before they are published
 
-- **First, a fault shown and mended (built 2026-12-24, save schema 234).** Saves write people and households in id
+- **First, a fault shown and mended (built 2026-12-23, save schema 234).** Saves write people and households in id
   order, and loading filled the tables in that order (`persist/agents.rs`, `sorted_people`, `encode_people`). In a
   running world a freed row is reused first (`civ-core/src/ids.rs`, `insert`), and households are lived in row order
   (`households_in`). So after a household had gone and another come, a loaded world lived in another order than one

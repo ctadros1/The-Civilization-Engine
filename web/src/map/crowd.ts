@@ -161,6 +161,8 @@ export class Dots {
   private readonly pool: Sprite[] = [];
   private shown = 0;
   private used = 0;
+  /** A look was added to the sheet since the graphics card last had it. */
+  private drawn = false;
   private sheet: { ctx: CanvasRenderingContext2D; texture: Texture; cell: number; fine: number } | null = null;
   private readonly looks = new Map<number, Texture>();
 
@@ -193,8 +195,11 @@ export class Dots {
     dot.scale.set(pxM / this.sheet!.fine);
   }
 
-  /** Ends the frame: dots it did not need are hidden until one does. */
+  /** Ends the frame: dots it did not need are hidden until one does, and new looks go to the
+   * graphics card, all at once, since the whole sheet is sent each time. */
   end(): void {
+    if (this.drawn) this.sheet!.texture.source.update();
+    this.drawn = false;
     for (let i = this.used; i < this.shown; i++) this.pool[i]!.visible = false;
     this.shown = this.used;
   }
@@ -220,7 +225,7 @@ export class Dots {
     ctx.lineWidth = fine;
     ctx.strokeStyle = "#14181b";
     ctx.stroke();
-    sheet.texture.source.update();
+    this.drawn = true;
     const look = new Texture({ source: sheet.texture.source, frame: new Rectangle(x, y, cell, cell) });
     this.looks.set(key, look);
     return look;

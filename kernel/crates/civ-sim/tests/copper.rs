@@ -68,6 +68,27 @@ fn dig_h_per_kg(rule: &DepositRule, d: &Deposit) -> f64 {
         / (fit_kg_m3(rule.density_kg_m3, f64::from(d.body.quality)) * thick)
 }
 
+/// What a trip to dig brings home, as a household reckons it: a full load, or what the longest
+/// session digs at `kg_per_h` where that is less.
+fn load_kg(kg_per_h: f64) -> f64 {
+    let dig = "core:activity/dig_ore";
+    let dig = content().catalog.activities.iter().find(|a| a.id == dig);
+    let longest_h = f64::from(dig.expect("digging ore").max_minutes) / 60.0;
+    let carry = content().people.params.household.carry_kg;
+    carry.min(kg_per_h * longest_h)
+}
+
+/// The least a dynamo's ore costs at a body of one kind that shows.
+#[derive(Clone, Copy)]
+struct Cost {
+    dig_h: f64,
+    trips: f64,
+    /// Hours of walking there and back, all trips together.
+    walk_h: f64,
+    /// Minutes' walk to it.
+    walk_min: f64,
+}
+
 /// Copper ore of one kind within a digging walk of a hearth.
 #[derive(Clone, Copy, Default)]
 struct Near {
@@ -76,9 +97,8 @@ struct Near {
     /// Kilograms fit for use in all of them, and in those that show.
     fit_kg: f64,
     showing_kg: f64,
-    /// The least hours of digging, and walking there and back, for a dynamo's ore at one that
-    /// shows, and the minutes' walk to it.
-    hours: Option<(f64, f64, f64)>,
+    /// The least hours, of digging and walking together, for a dynamo's ore at one that shows.
+    cost: Option<Cost>,
 }
 
 impl Near {
@@ -100,7 +120,6 @@ fn about(sim: &Sim, ore_kg: f64) -> Vec<([Near; 2], f64)> {
         activity("core:activity/dig_ore"),
         activity("core:activity/gather_ore"),
     );
-    let carry = sim.rules().people.household.carry_kg;
     let r = sim.rules().land.resource("copper_ore").expect("loose ore");
     let map = sim.map();
     let hearths = sim.land().settlements.iter().map(|s| s.hearth_m);
@@ -132,10 +151,17 @@ fn about(sim: &Sim, ore_kg: f64) -> Vec<([Near; 2], f64)> {
                 if d.body.exposed {
                     n.showing += 1;
                     n.showing_kg += fit;
-                    let dig = ore_kg * dig_h_per_kg(rule, d);
-                    let carried = (ore_kg / carry).ceil() * 2.0 * w / 60.0;
-                    if n.hours.is_none_or(|(a, b, _)| dig + carried < a + b) {
-                        n.hours = Some((dig, carried, w));
+                    let h_per_kg = dig_h_per_kg(rule, d);
+                    let trips = (ore_kg / load_kg(1.0 / h_per_kg)).ceil();
+                    let cost = Cost {
+                        dig_h: ore_kg * h_per_kg,
+                        trips,
+                        walk_h: trips * 2.0 * w / 60.0,
+                        walk_min: w,
+                    };
+                    let all = |c: &Cost| c.dig_h + c.walk_h;
+                    if n.cost.is_none_or(|c| all(&cost) < all(&c)) {
+                        n.cost = Some(cost);
                     }
                 }
             }
@@ -149,13 +175,21 @@ fn about(sim: &Sim, ore_kg: f64) -> Vec<([Near; 2], f64)> {
         .collect()
 }
 
+/// How many worlds of a report have some settlement with a dynamo's ore in bodies that show within
+/// a digging walk, and how many settlements in all have it; and the same by the veins alone, as
+/// every world was before the beds.
+struct Served {
+    worlds: usize,
+    worlds_by_veins: usize,
+    settlements: usize,
+    settlements_by_veins: usize,
+}
+
 /// The report B28 asks for, for worlds of `groups` settlements by `sites` (preset and seed), printed
 /// with `--nocapture`: copper ore about each settlement, in veins, in beds and loose, against a
 /// dynamo's, and the hours of a dynamo's copper by each. A reading, not a promise: where bodies
-/// lie is an authoring prior, and one near is still to be found. Returns how many worlds have
-/// some settlement with a dynamo's ore in bodies that show within a digging walk, and how many
-/// would by the veins alone, as every world was before the beds.
-fn report(groups: usize, sites: &[(&str, u64)]) -> (usize, usize) {
+/// lie is an authoring prior, and one near is still to be found.
+fn report(groups: usize, sites: &[(&str, u64)]) -> Served {
     let (copper, ore) = (good("core:good/copper"), good("core:good/copper_ore"));
     let firewood = good("core:good/firewood");
     let copper_kg = takes("core:recipe/build_dynamo", copper);
@@ -203,9 +237,10 @@ fn report(groups: usize, sites: &[(&str, u64)]) -> (usize, usize) {
                     n.showing,
                     n.fit_kg / 1000.0
                 ));
-                if let Some((dig, carried, w)) = n.hours {
+                if let Some(c) = n.cost {
                     out.push_str(&format!(
-                        " [{dig:.0} h dug, {carried:.0} h carried, {w:.0} min]"
+                        " [{:.0} h dug, {:.0} h walked in {:.0} trips of {:.0} min]",
+                        c.dig_h, c.walk_h, c.trips, c.walk_min
                     ));
                 }
                 out.push_str("; ");
@@ -219,22 +254,30 @@ fn report(groups: usize, sites: &[(&str, u64)]) -> (usize, usize) {
          veins); of {} settlements {some} ({some_veins} in veins)",
         worlds * groups
     );
-    (held, by_veins)
+    Served {
+        worlds: held,
+        worlds_by_veins: by_veins,
+        settlements: some,
+        settlements_by_veins: some_veins,
+    }
 }
 
 /// Twelve default sites, in two halves so the harness can live them side by side. One place may
-/// lack copper: some do.
+/// lack copper: some do. The bodies a seed draws are the same under both presets, which differ
+/// only in where the ground lets them lie, so the twelve are six draws of bodies and not twelve.
 #[test]
 fn copper_within_reach_of_default_sites_in_the_valley_is_told_beside_what_a_dynamo_takes() {
     let sites: Vec<_> = (1..=6).map(|s| ("river_valley", s)).collect();
-    let (held, veins) = report(1, &sites);
+    let r = report(1, &sites);
+    let (held, veins) = (r.worlds, r.worlds_by_veins);
     assert!(held >= veins && held < sites.len(), "{held} of six");
 }
 
 #[test]
 fn copper_within_reach_of_default_sites_on_the_coast_is_told_beside_what_a_dynamo_takes() {
     let sites: Vec<_> = (1..=6).map(|s| ("ria_coast", s)).collect();
-    let (held, veins) = report(1, &sites);
+    let r = report(1, &sites);
+    let (held, veins) = (r.worlds, r.worlds_by_veins);
     assert!(held > veins && held < sites.len(), "{held} of six");
 }
 
@@ -250,8 +293,10 @@ const WORLDS: [(&str, u64); 6] = [
 
 #[test]
 fn most_worlds_of_three_settlements_hold_a_dynamos_copper_where_someone_can_find_it() {
-    let (held, _) = report(3, &WORLDS);
+    let r = report(3, &WORLDS);
+    let (held, veins) = (r.worlds, r.worlds_by_veins);
     assert!(2 * held > WORLDS.len(), "{held} of {}", WORLDS.len());
+    assert!(held > veins, "the beds serve worlds the veins do not");
 }
 
 #[test]
@@ -259,8 +304,12 @@ fn most_worlds_of_ten_settlements_hold_a_dynamos_copper_where_someone_can_find_i
     // The first and last of them, the two with fewest such settlements when all six were read
     // (plan §7, "Copper in the beds"): a world of ten takes long to make.
     let worlds = [WORLDS[0], WORLDS[5]];
-    let (held, _) = report(10, &worlds);
+    let r = report(10, &worlds);
+    let held = r.worlds;
     assert!(2 * held > worlds.len(), "{held} of {}", worlds.len());
+    // The veins alone already serve someone in each world of ten; the beds serve more places.
+    let (with, veins) = (r.settlements, r.settlements_by_veins);
+    assert!(with > veins, "{with} settlements, {veins} by the veins");
 }
 
 /// The land profile's rule for the beds, by index: its last for copper ore, with keyed ids.
@@ -319,6 +368,50 @@ fn a_bed_holds_more_copper_than_a_vein_and_gives_less_for_an_hour() {
         assert!((q * 0.08 / 0.6 - grade).abs() < 1e-9, "{q}");
     }
     assert!(bed.per_km2 < vein.per_km2, "beds are fewer than veins");
+}
+
+/// The kernel digs each body at the rate of the rule that laid it: an hour at a middling bare bed
+/// brings 5.4 kg of ore and at a middling vein 12, so the longest session at the bed comes home
+/// short of a full load, and the report's hours are the ones people work.
+#[test]
+fn an_hours_digging_brings_what_the_rule_that_laid_the_body_gives() {
+    let mut sim = crate::telegraph::world();
+    let [(a, _, _), _] = crate::telegraph::pair(&sim);
+    let rules = &content().land.params.deposits;
+    let ore = good("core:good/copper_ore");
+    let vein = rules.iter().position(|r| r.good == ore).expect("the veins");
+    let land = sim.land_mut_for_tests();
+    land.deposits.retain(|d| usize::from(d.body.good) != ore);
+    let home = sim.people().household(a).expect("household").home;
+    let ids = [
+        sim.with_ctx_for_tests(|_, ctx| ctx.ids.allocate()),
+        civ_land::deposits::keyed_id(beds(), 999),
+    ];
+    for (id, rule) in ids.into_iter().zip([vein, beds()]) {
+        sim.land_mut_for_tests().deposits.push(Deposit {
+            id,
+            body: middling(&rules[rule], home),
+            taken_kg: 0.0,
+            removed_kg: 0.0,
+        });
+    }
+    for ((id, rule), kg_h) in ids.into_iter().zip([vein, beds()]).zip([12.0, 5.4]) {
+        let find = |sim: &Sim| {
+            let d = sim.land().deposits.iter().find(|d| d.id == id);
+            *d.expect("the body")
+        };
+        let d = find(&sim);
+        let reckoned = 1.0 / dig_h_per_kg(&rules[rule], &d);
+        assert!((reckoned - kg_h).abs() < 0.01, "{reckoned} of {kg_h}");
+        for hours in [1.0, 3.0] {
+            let kg = sim.with_ctx_for_tests(|pop, ctx| {
+                pop.dig_and_bring_for_tests(ctx, a, id, hours * 60.0)
+            });
+            let load = (hours * kg_h).min(load_kg(kg_h));
+            assert!((kg - load).abs() < 0.01, "{kg} kg in {hours} h, not {load}");
+        }
+    }
+    assert!((load_kg(5.4) - 16.2).abs() < 1e-9 && load_kg(12.0) == 20.0);
 }
 
 /// A settlement prospects and digs a bed (B28): a household short only of copper for its

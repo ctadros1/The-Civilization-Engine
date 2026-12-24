@@ -232,11 +232,11 @@ fn settlements_are_told_byte_for_byte_as_when_every_household_was_scanned() {
             for (j, &b) in ids.iter().enumerate() {
                 let n = (i * 3 + j) as u32;
                 contacts.visit(year, a, b, 40 * n);
-                if n % 2 == 0 {
+                if n.is_multiple_of(2) {
                     contacts.marriage(year, a, b);
                     contacts.moved(year, a, b, n + 1);
                 }
-                if n % 3 != 0 {
+                if !n.is_multiple_of(3) {
                     contacts.bought(year, a, b);
                     contacts.missed(year, a, b, civ_agents::reports::Missed::ALL[0]);
                 }

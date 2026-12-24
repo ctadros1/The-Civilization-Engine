@@ -777,8 +777,9 @@ pub fn world_dir_name(meta: &WorldMeta) -> String {
     format!("{slug}-{}", &meta.world_id_hex()[..8])
 }
 
-/// Writes `sim` as a new generation in `dir`, verifies the written file, and records it as the
-/// state's last snapshot.
+/// Writes `sim` as a new generation in `dir` and records it as the state's last snapshot.
+/// Publishing reads the written file back before it takes a save's name, so a file that fails
+/// its check is never kept and what stood there before still stands.
 pub fn save(
     sim: &mut Sim,
     dir: &SaveDir,
@@ -794,8 +795,6 @@ pub fn save(
     info.label = clean_label(label);
     let sections = encode_sections(sim);
     let published = dir.publish(kind, &mut info, &sections)?;
-    // The plan's autosave rule: temp file, fsync, rename, verify checksum (§3.5).
-    SnapshotReader::open_file(&published.path, Limits::default())?.verify_all()?;
     sim.last_snapshot = Some(info.snapshot_id);
     sim.generation = info.generation;
     sim.dirty = false;

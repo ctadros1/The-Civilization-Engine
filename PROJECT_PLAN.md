@@ -13857,12 +13857,9 @@ save format, wire or content change; a save's bytes are what they were.
 - **What the check costs:** 0.74 to 0.94 s (0.66 to 0.72 s of CPU) on a made-up file of 130 MB
   holding 395 MB, three readings on a loaded machine, of 2.2 to 2.5 s for the whole publication. A
   reviewer's three readings at the same size: 0.80 to 1.21 s (0.65 to 0.91 s of CPU). The kernel's own
-  check after the rename still runs, so for now a save pays this twice.
+  check after the rename is gone, so a save pays this once, as it did before.
 - **Not done:** saves are **not** in many chunks; each section but the rasters is still one, and a
-  world past the limit still cannot be saved, it only fails cleanly. `persist::save` in `civ-sim`
-  still checks again after the rename, and a failure there would still leave a file with a save's
-  name (left for the integrator, who takes that check out and builds the kernel: no kernel file was
-  touched). Bad files that earlier builds left under a save's name are still counted by a prune. The check shows
+  world past the limit still cannot be saved, it only fails cleanly. Bad files that earlier builds left under a save's name are still counted by a prune. The check shows
   that the bytes are what was meant, not that the kernel can load them, nor that the disk has taken
   them if the system answers from memory.
 - **Checks:** in `commons`: fmt, clippy `-D warnings` (workspace, all targets), and `commons-persist`'s
@@ -20151,7 +20148,7 @@ One line each. Don't re-litigate without a reason written next to the entry.
   3. **The mill town (B10) lands ahead of the motor town**, after B29's trip. *Reason:* everything in it exists, and the owner can watch a machine at work sooner.
   4. **The midnight is not cut into steps before L06**; one exact mend of the factions' forecast now. *Reason:* nothing could stop inside it yet, and nine tenths of it is the household days.
   5. **Saves are cut in today's id order**, after a first small commit that checks a save before it takes its name. *Reason:* small worlds keep their exact bytes.
-- **A save is checked before it takes its name (2026-12-24; live-scale slice L03a, [live-scale-slices.md](docs/briefs/live-scale-slices.md) L03, [mill-and-scale-prep.md](docs/briefs/mill-and-scale-prep.md); ADR-0002 §3, amended; §7 "slice L03a"):** Decided by Claude under standing owner authority (2026-12-23). Built on `claude/save-checked-first` from `40163a77`, in `commons-persist` alone; no save number.
+- **A save is checked before it takes its name (2026-12-24; live-scale slice L03a, [live-scale-slices.md](docs/briefs/live-scale-slices.md) L03, [mill-and-scale-prep.md](docs/briefs/mill-and-scale-prep.md); ADR-0002 §3, amended; §7 "slice L03a"):** Decided by Claude under standing owner authority (2026-12-23). Built on `claude/save-checked-first` from `40163a77`, in `commons-persist`, with `persist::save`'s own check after the rename taken out at integration; no save number.
   1. **Check before the rename, not delete after it.** *Reason:* a bad file then never has a save's name, so nothing has to find it, delete it or leave it out of a prune.
   2. **The writer holds to the reader's own limits.** *Reason:* a second set could drift, and the writer would again make what the reader refuses.
   3. **A failed check is an error of its own, which carries what was found.** *Reason:* "body corrupt" alone reads as if a save somebody had was lost, when none was.

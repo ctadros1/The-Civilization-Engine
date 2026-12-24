@@ -88,6 +88,11 @@ Functions that destructure with no `..` and class every field: owned by a place,
 
 ## L05a. Less ground kept
 
+**Changed 2026-12-24** (`wave-f-prep.md`; its sceptic's verdict wins over the text below): no longer only a matter of memory. In a year-3 world of 783 people, one morning's step held the clock 14 to 21 s on each of four Detailed days, as landmarks were built again each time a flood changed what can be waded. On 4,096 cells the same would take 40 to 60 s of CPU, by arithmetic, and about 3.5 GB while building. So, in this order:
+- **First, exact:** each travel field is cut to the ground it reached.
+- **Then, declared:** landmarks are built on the fastest ground there can be (fords open, no flood depth, no barrier, decks in place), so that a flood never makes them wrong and only a survey or a new deck builds them again; on a helper, with less scratch memory. This is the sceptic's inference from the triangle bound and must first be shown by a test against true times. Ties between equally fast routes and the search budget may change, so a paired run compares it.
+- Spare landmark sets stay as they are: dropping them, as the reader proposed, would undo a measured cure.
+
 - **When:** between breadth waves. **Size:** M. **Waits for:** L01, B18.
 - **Saves and wire:** None
 - **Exact or not:** Exact. Two-byte travel times would be a separate declared approximation.
@@ -131,6 +136,8 @@ Built during wave C, after B05 and B06, landed before B12. If B12 comes first, L
 
 ## L07. Saves written off the engine thread
 
+**Changed 2026-12-24** (`wave-f-prep.md`; its sceptic's verdict wins over the text below): the split of `persist::save` into capture and publish can be made first, on one thread, but after B06, which changes engine.rs and persist.rs, and in agreed order with L02, which plans a guard in the same function. L10's bounds come before the worker, as they shrink what must be captured.
+
 - **When:** between breadth waves. **Size:** M. **Waits for:** L03.
 - **Saves and wire:** None
 - **Exact or not:** Exact for lives. Fewer receipts reduce what can be inspected for people lived by household, and their page says so.
@@ -166,6 +173,13 @@ During wave D, after B21, which owns frames/buildings.rs in wave C. First find p
 
 ## L10. History that need not stay in memory
 
+**Changed 2026-12-24** (`wave-f-prep.md`; its sceptic's verdict wins over the text below): the plain bounds come first, and the sealed blocks last with no working file yet. What grows is not mainly moves and births: they are 0.01 to 0.03 of about 1.4 KB a person and year. It is laws (who stood where and who knows them), elections, closed firms, and on large maps floods that touched nobody. The order between them differs from world to world. By extrapolation from small worlds a save of 50,000 people passes the 1 GiB a section may hold somewhere between 18 and 110 years, and a million people outgrow 16 GB in a few years.
+- **First, exact:** a kept index of open high waters. Then a reading of one present village, the polity section split by part.
+- **Ended laws, one slice:** in one yearly sweep the dead and the long-ended leave the lists, counts are saved in their place, and ended laws stand in a list of their own, since over a hundred places walk every law ever made. Held back: a law named by an open payment, an agreement in force, or the last election with the same seats as today's council. An exile who lives on keeps what they know. Pages say that names were not kept, never that nobody came.
+- **Then** counted floods, chronicle facts as fields, closed firms, and at the end older entries in compressed blocks, which a million people need as well.
+- **Look first at why about 94 % of laws put forward fail for want of enough people** (2,987 of 3,178 in m10's world). A mend there may remove most of the growth; it changes lives, so it is a slice of its own.
+- **For the owner:** whether floods that touched nobody are only counted, and failed laws become a yearly count after two years. Until then both are kept.
+
 - **When:** between breadth waves. **Size:** L. **Waits for:** L03, L07.
 - **Saves and wire:** Save: one number.
 - **Exact or not:** Exact for lives. Price gaps are bounded, which is declared.
@@ -176,6 +190,13 @@ In the gap after wave C, before B09 takes population.rs and before waves E and F
 **Proof.** Twenty years live the same with and without it, compared decoded. Every old page and report reads the same. Facts filled from an old save equal what the scans found. Growth from year 10 to 20 is given for total memory and every save section, for the same number of people; none grows but sealed blocks and those listed with reason and rate. A kill, a branch from an older save and a save copied alone each keep their history.
 
 ## L11. Large worlds start right, and many bands
+
+**Changed 2026-12-24** (`wave-f-prep.md`; its sceptic's verdict wins over the text below): ordinary bands on a larger map first, and in this order.
+- **0, no code:** 20 bands of 125 on 2,048 cells for two years, as the Create page makes them. If they starve, nothing after this matters.
+- **1.** L05a's two parts. **2.** The page says how many of the groups asked for found room; today it asks for 30, places about 22 and says nothing.
+- **3.** 4,096 cells with 30 bands of 125, all Detailed, benched through a month's end and ten wet days. Offered only if no hold passes a few seconds, with the peak memory recorded. **4.** More bands, capped by that bench.
+- **5.** Living by household from the start is set by the host, with the observer's choice saved, and lands with the first start that can pass 10,000 people; before that it changes nothing.
+- The Create page does not offer 50,000 people until 8,192 cells or better farming, L05b, L06, L08's query and L07 stand. By hoe about 240 people live round a hearth: roughly 4,800 on 2,048 cells, 19,000 on 4,096 and 77,000 on 8,192.
 
 - **When:** between breadth waves. **Size:** L. **Waits for:** L05a, L05b, L06, B20.
 - **Saves and wire:** Save: additive setting, one number unless landed with L06.
@@ -188,6 +209,8 @@ During wave D or E, after B20. Save the observer's focus setting as the observer
 
 ## L12. Larger maps, and quiet month ends
 
+**Changed 2026-12-24** (`wave-f-prep.md`; its sceptic's verdict wins over the text below): nothing in the Unreal observer has to be raised: its limit is on the raster it asks for, which it halves until it fits, so larger maps only look coarser there.
+
 - **When:** after the arc. **Size:** L. **Waits for:** L05a, L11, B12.
 - **Saves and wire:** Save: size limit only.
 - **Exact or not:** Exact in route times. Where another equally fast route is chosen, it is stated and compared by a paired run.
@@ -198,6 +221,8 @@ Route search tables by tile, made when touched. Landmarks for each place's own g
 **Proof.** Equal route times on present maps in a debug check. A 4,096 map within 1.2 times a 2,048 one for the same people. Bytes a cell by structure. No hold over 1 s across a month's end at 50,000. Then 250 bands of 200 on 8,192 cells live two years within 8 GB: the first real world of 50,000.
 
 ## L15. A world already peopled
+
+**Changed 2026-12-24** (`wave-f-prep.md`; its sceptic's verdict wins over the text below): composed, not kept as a file: growing 50,000 people by births takes more than a century of lived years, and a save of 20,000 is over 90 MB and stale at each change of the format. A lived world serves as a test fixture or a small scenario. Needs B10's seam and a two-year lived run.
 
 - **When:** after the arc. **Size:** L. **Waits for:** L11, L12, B09, B10.
 - **Saves and wire:** B10's mark, additive.

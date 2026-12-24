@@ -524,6 +524,14 @@ COMMON RULES. Goods conserved. Order of settlements fixed, own RNG keys. Never w
 
 ## B11. Works that hire, and gain
 
+**Changed 2026-12-24** (`wave-f-prep.md`; its sceptic's verdict wins over the text below): not built as written, as nearly every step would change nothing: only tools are ever a works' line, nobody sets a machine in a works, and the weekly draw would take it home again. In this order.
+- **B11a, right after B17, faults in code that exists:** a machine's hours are counted once a shift, by one rule in both day modes (today N hands round one furnace of four run it N-3 times over); its wear too; and the crew enters the wage, the backlog and the works' own cost, which leave it out. Lived worlds should not move, as none sets a crew machine.
+- **B11b:** crew machines set in the works stay there. No pay without the inputs and a whole crew.
+- **B11c, after B05 and B08:** any good may be a line, with the demand for bar carried back to pig iron, and owners able to work at it. Hours are posted in whole shifts for a whole crew: the least of the backlog, the inputs, the pay a full crew needs and the machines held. The page names which one it was. The flat 21 hours stays for hand-tool workshops.
+- **B11d:** a further machine out of the gain, by B17's sum of what is needed a year. Without this, do not call it works that gain. Then the price and wage steps, on the mended cost.
+- Dropped for now: closing after a year at a loss, which could hardly ever fire. A household remembers its last closing, so that it does not open the same works again next day.
+- **Now, reading only:** open workshops by line, most hands at once, hours open and taken, in the arc report; and a table of how many families' wants keep one and ten hands busy.
+
 - **Branch:** `claude/works-that-gain`. **Size:** L. **Waits for:** B08, B09.
 - **Saves and wire:** save: posts, price and wage state, additive
 - **What changes in lived worlds:** Workshops with a better way can hire many hands, gain, grow, fail and close.
@@ -604,6 +612,12 @@ COMMON RULES. With only spear and axe present, results must be exactly as before
 **Proof.** The existing war suite passes unchanged, and a war scene with only spear and axe matches exactly. Unit tests of reach, protection and running out. An old save made in the middle of a war loads and ends. Every new weapon's chain is reachable.
 
 ## B23. Vehicles chosen by worth; ships and flight
+
+**Changed 2026-12-24** (`wave-f-prep.md`; its sceptic's verdict wins over the text below): split, and most of it later. **No default world can make a handcart today:** founders do not know the wheel and axle, no start file gives it, and it takes 50,000 hours to find. Generated hearths lie 3 to 6 km apart, where motors gain nobody anything.
+- **Now:** the wagon, locomotive and road engine are given weights that agree with what they are made of. And three readings: sheaves by length of walk, the share of fields a loaded handcart can reach, and the year the wheel is found on a B06 build.
+- **B23a, after B06, and only if the mean walk to a field is about 5 minutes or more:** a held cart carries the harvest home, by one travel field for carts a settlement, read alike by choice, work, offers and wages. In the same slice the wish for a cart is formed at the weekly review, apart from errands, with its timber wanted; without that there are no carts to use.
+- **B23b, later:** the choice between kinds, the lorry, the car and the powered boat wait for a road at least 2 m wide (B24), a want for fuel (B08), B25, B11 and a works or merchant with hundreds of tonnes a year to move.
+- **Flight** goes on the deepen-later list until maps pass about 100 km or something light and urgent has to travel. A **rocket** exists only inside B15's relay file.
 
 **Changed 2026-12-24** (`wave-d-prep.md`; its sceptic's verdict wins over the text below): takes motor spirit, the four-stroke engine, the lorry and the car over from B25, so that they land with somebody to choose them. A held vehicle wants its own fuel.
 

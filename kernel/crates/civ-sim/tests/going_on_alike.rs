@@ -435,57 +435,51 @@ fn a_save_whose_rows_disagree_with_its_people_is_refused() {
         .map(|m| m.settlement.get())
         .collect();
     let rows = homes.len() as u32;
-    let with = |bytes: Option<Vec<u8>>| {
-        let mut sections = persist::encode_sections(&sim);
-        match bytes {
-            Some(bytes) => {
-                let rows = sections
-                    .iter_mut()
-                    .find(|s| s.tag == SECTION_ROWS)
-                    .expect("the rows");
-                rows.bytes = bytes;
-            }
-            None => sections.retain(|s| s.tag != SECTION_ROWS),
-        }
+    let mut sections = persist::encode_sections(&sim);
+    let at = sections
+        .iter()
+        .position(|s| s.tag == SECTION_ROWS)
+        .expect("the rows");
+    let mut with = |bytes: Vec<u8>| {
+        sections[at].bytes = bytes;
         load_sections(&info, &sections)
     };
     let good = (&homes[..], &[][..]);
     let ours = (&people[..], &[][..]);
     // As saved, and with a row free beside them.
-    with(Some(rows_section(good, ours, &markets))).expect("loads");
+    with(rows_section(good, ours, &markets)).expect("loads");
     let gap = [&homes[..], &[0]].concat();
-    with(Some(rows_section((&gap, &[rows]), ours, &markets))).expect("loads");
+    with(rows_section((&gap, &[rows]), ours, &markets)).expect("loads");
     let twice = [&homes[..], &homes[..1]].concat();
     let another = [&markets[..], &[u64::MAX]].concat();
     let damaged = [
-        ("no rows", None),
         (
             "a household without a row",
-            Some(rows_section((&homes[1..], &[]), ours, &markets)),
+            rows_section((&homes[1..], &[]), ours, &markets),
         ),
         (
             "a household in two rows",
-            Some(rows_section((&twice, &[]), ours, &markets)),
+            rows_section((&twice, &[]), ours, &markets),
         ),
         (
             "a person without a row",
-            Some(rows_section(good, (&people[1..], &[]), &markets)),
+            rows_section(good, (&people[1..], &[]), &markets),
         ),
         (
             "a free row with someone in it",
-            Some(rows_section((&homes, &[0]), ours, &markets)),
+            rows_section((&homes, &[0]), ours, &markets),
         ),
         (
             "a free row past the last",
-            Some(rows_section((&homes, &[rows]), ours, &markets)),
+            rows_section((&homes, &[rows]), ours, &markets),
         ),
         (
             "a row free twice",
-            Some(rows_section((&gap, &[rows, rows]), ours, &markets)),
+            rows_section((&gap, &[rows, rows]), ours, &markets),
         ),
         (
             "a market that is not there",
-            Some(rows_section(good, ours, &another)),
+            rows_section(good, ours, &another),
         ),
     ];
     for (what, bytes) in damaged {
@@ -495,4 +489,6 @@ fn a_save_whose_rows_disagree_with_its_people_is_refused() {
             "{what}: {refused}"
         );
     }
+    sections.remove(at);
+    load_sections(&info, &sections).expect_err("no rows");
 }

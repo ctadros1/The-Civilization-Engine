@@ -299,6 +299,12 @@ fn a_common_store_that_spoils_is_answered_by_a_storehouse_raised_together_that_t
     let g = gains(&mut sim);
     assert!(g.iter().all(|g| g.1 == 0.0), "{g:?}");
     // Its store is not yet sheltered; the households give their hours until it stands.
+    let huts = sim
+        .land()
+        .buildings
+        .iter()
+        .filter(|b| b.id != building && b.finished() && b.standing())
+        .count();
     assert_eq!(sim.people().polities[pi].storehouse, None);
     let worker = sim
         .people()
@@ -333,6 +339,15 @@ fn a_common_store_that_spoils_is_answered_by_a_storehouse_raised_together_that_t
             .iter()
             .any(|b| b.id == building && b.finished())
     );
+    // It is told among what stands in the settlement (breadth slice B04), though no household of
+    // it holds the building.
+    let words = civ_sim::look::describe(&sim, settlement);
+    let told: usize = words
+        .split(['(', ')'])
+        .filter_map(|x| x.parse::<usize>().ok())
+        .sum();
+    assert_eq!(told, huts + 1, "{words}");
+    assert_eq!(civ_sim::look::describe_all(&sim), [words]);
     // Finished, it keeps the common store under its roof, and that survives a save.
     let loaded = reloaded(&mut sim);
     assert_eq!(loaded.people().polities[pi].storehouse, Some(building));

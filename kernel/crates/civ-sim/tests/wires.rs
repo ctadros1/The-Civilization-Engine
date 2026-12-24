@@ -689,6 +689,15 @@ fn a_station_that_knows_the_dynamo_strings_a_line_to_homes_that_pay_by_the_meter
     assert_eq!(seen.len(), 2);
     assert!(seen[1].3.ends_with(", 0% strung."), "{}", seen[1].3);
     assert_eq!(seen[1].2, 0.0);
+    // What stands there, as the observer tells it (breadth slice B04).
+    let stands = |sim: &Sim, at: Option<PermanentId>, key: &str| {
+        civ_sim::look::installed(sim, at)
+            .into_iter()
+            .find(|m| m.key == key)
+            .map(|m| (m.standing, m.in_use))
+    };
+    let current = "current_line";
+    assert_eq!(stands(&sim, None, current), None, "none of it strung");
     // A second review begins none while it is being strung.
     sim.with_ctx_for_tests(|pop, ctx| pop.review_wire_line_for_tests(ctx, station));
     assert_eq!(sim.land().wires.lines.len(), 2);
@@ -710,6 +719,17 @@ fn a_station_that_knows_the_dynamo_strings_a_line_to_homes_that_pay_by_the_meter
             .iter()
             .all(|h| h.cause == Cause::Served && h.household != station)
     );
+    // It is told as a line in use where its station is, with the dynamo that feeds it, and the
+    // homes on it, the station's own among them; broken, it stands idle.
+    let place = sim.people().household(station).and_then(|h| h.settlement);
+    assert!(place.is_some());
+    assert_eq!(stands(&sim, place, current), Some((1, Some(1))));
+    assert_eq!(stands(&sim, place, "core:good/dynamo"), Some((1, Some(1))));
+    let on = theirs.len() as u32 + 1;
+    assert_eq!(stands(&sim, None, "current_home"), Some((on, Some(on))));
+    sim.land_mut_for_tests().wires.lines[1].broken = true;
+    assert_eq!(stands(&sim, place, current), Some((1, Some(0))));
+    sim.land_mut_for_tests().wires.lines[1].broken = false;
     // The observer sees the line strung and its homes lit, each building's current, the station,
     // and a member's light.
     let seen = currents_seen(&sim);
@@ -1172,6 +1192,14 @@ fn a_gas_engine_turns_a_dynamo_where_no_water_falls_burning_its_gas_by_the_curre
     );
     set(&mut sim, station, dynamo, 1.0);
     set(&mut sim, station, gas, 0.0);
+    // What stands there, as the observer tells it (breadth slice B04).
+    let stands = |sim: &Sim, at: Option<PermanentId>, key: &str| {
+        civ_sim::look::installed(sim, at)
+            .into_iter()
+            .find(|m| m.key == key)
+            .map(|m| (m.standing, m.in_use))
+    };
+    let engine_id = "core:good/gas_engine";
     // A dynamo with no shaft turns nothing, so nothing is hooked up.
     sim.with_ctx_for_tests(|pop, ctx| pop.wire_reviews_for_tests(ctx));
     assert!(sim.land().wires.hookups.is_empty());
@@ -1181,6 +1209,11 @@ fn a_gas_engine_turns_a_dynamo_where_no_water_falls_burning_its_gas_by_the_curre
     assert!(sim.land().wires.hookups.is_empty());
     // With gas held, the engine turns the dynamo: its home is hooked up and lit at the evening.
     set(&mut sim, station, gas, 10.0);
+    assert_eq!(
+        stands(&sim, None, engine_id),
+        Some((1, Some(0))),
+        "holding gas is no use of it"
+    );
     let current = sim.with_ctx_for_tests(|pop, ctx| pop.electric_kw(ctx, station));
     // 3 kW of shaft at 80 % (10 kg of gas would run it longer than an evening).
     assert!((current - 2.4).abs() < 1e-9, "{current}");
@@ -1188,6 +1221,7 @@ fn a_gas_engine_turns_a_dynamo_where_no_water_falls_burning_its_gas_by_the_curre
     assert_eq!(sim.land().wires.hookups.len(), 1);
     sim.with_ctx_for_tests(|pop, ctx| pop.wire_evening_for_tests(ctx));
     assert_eq!(sim.land().wires.hookups[0].cause, Cause::Served);
+    assert_eq!(stands(&sim, None, engine_id), Some((1, Some(1))));
     // Its home's 0.2 kW on a line of no length took 0.25 kW of shaft for 4 hours: 1 kWh, burning
     // 3.6 / (40 MJ x 12 %) = 0.75 kg of gas.
     let left = sim.people().household(station).expect("station").stores[gas];
@@ -1196,6 +1230,7 @@ fn a_gas_engine_turns_a_dynamo_where_no_water_falls_burning_its_gas_by_the_curre
     set(&mut sim, station, gas, 0.0);
     sim.with_ctx_for_tests(|pop, ctx| pop.wire_evening_for_tests(ctx));
     assert_eq!(sim.land().wires.hookups[0].cause, Cause::StationShort);
+    assert_eq!(stands(&sim, None, engine_id), Some((1, Some(0))));
 }
 
 #[test]

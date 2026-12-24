@@ -284,8 +284,22 @@ fn a_main_lights_its_connections_at_dusk_from_its_works_gas_and_names_why_not() 
         sim.land().gas.connections[0].clone()
     };
     let held = |sim: &Sim| sim.people().household(works).expect("works").stores[gas];
+    // What stands there, as the observer tells it (breadth slice B04).
+    let stands = |sim: &Sim, at: Option<PermanentId>, key: &str| {
+        civ_sim::look::installed(sim, at)
+            .into_iter()
+            .find(|m| m.key == key)
+            .map(|m| (m.standing, m.in_use))
+    };
     // Lit from now for four hours, two burners' gas drawn from the works.
     let c = evening(&mut sim);
+    for (key, n) in [
+        ("gas_main", 1),
+        ("gas_home", 1),
+        ("core:good/gas_holder", 1),
+    ] {
+        assert_eq!(stands(&sim, None, key), Some((n, Some(n))), "{key}");
+    }
     let t = sim.now().minutes();
     assert_eq!(
         (c.cause, c.lit_from, c.lit_until),
@@ -327,6 +341,8 @@ fn a_main_lights_its_connections_at_dusk_from_its_works_gas_and_names_why_not() 
     sim.land_mut_for_tests().gas.mains[0].capacity_kg_h = 1.0;
     sim.land_mut_for_tests().gas.mains[0].broken = true;
     assert_eq!(evening(&mut sim).cause, Cause::Broken);
+    assert_eq!(stands(&sim, None, "gas_main"), Some((1, Some(0))));
+    assert_eq!(stands(&sim, None, "gas_home"), Some((1, Some(0))));
     sim.land_mut_for_tests().gas.mains[0].broken = false;
     sim.land_mut_for_tests().gas.connections[0].cut_off = true;
     assert_eq!(evening(&mut sim).cause, Cause::CutOff);

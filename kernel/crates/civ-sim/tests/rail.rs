@@ -220,6 +220,13 @@ fn a_line_is_laid_by_its_keepers_work_and_timber_and_carries_wagons_once_whole()
             .count()
     };
     assert_eq!(laid_entries(&sim), 0);
+    let told = |sim: &Sim| {
+        civ_sim::look::installed(sim, None)
+            .into_iter()
+            .find(|m| m.key == "track_line")
+            .map(|m| (m.standing, m.in_use))
+    };
+    assert_eq!(told(&sim), None, "half a line is no line");
     // The rest of its timber and hours finish it, and then it carries wagons.
     set_timber(&mut sim, household, half + 100.0);
     work(&mut sim, f64::from(track.labour_h));
@@ -228,6 +235,7 @@ fn a_line_is_laid_by_its_keepers_work_and_timber_and_carries_wagons_once_whole()
     assert!((timber_held(&sim, household) - 100.0).abs() < 1.0);
     // Finished, it is chronicled once and shown laid.
     assert_eq!(laid_entries(&sim), 1);
+    assert_eq!(told(&sim), Some((1, Some(0))), "laid, with nothing on it");
     work(&mut sim, 5.0);
     assert_eq!(laid_entries(&sim), 1);
     let (_, _, laid, words) = line_seen(&sim, id);
@@ -497,6 +505,22 @@ fn a_wagon_on_a_line_from_the_pit_brings_home_what_the_work_digs() {
         .at;
     assert_eq!(at, home_cell);
     assert_ne!(civ_sim::frames::vehicles::vehicles_rev(&sim), before);
+    // The line is told among what stands where its keeper lives (breadth slice B04), in use while
+    // the wagon stands on it.
+    let place = sim.people().household(household).and_then(|h| h.settlement);
+    assert!(place.is_some());
+    let track = |sim: &Sim, at: Option<PermanentId>| {
+        civ_sim::look::installed(sim, at)
+            .into_iter()
+            .find(|m| m.key == "track_line")
+            .map(|m| (m.standing, m.in_use))
+    };
+    assert_eq!(track(&sim, place), Some((1, Some(1))));
+    let words = civ_sim::look::describe_all(&sim).join(" ");
+    assert!(words.contains("1 line of track"), "{words}");
+    let wagons = std::mem::take(&mut sim.land_mut_for_tests().wagons.list);
+    assert_eq!(track(&sim, place), Some((1, Some(0))));
+    sim.land_mut_for_tests().wagons.list = wagons;
     // From the home end it goes out empty with the next digger and comes back loaded.
     assert!(dig(&mut sim, 180.0) > 2.0 * carry);
     // Saved and loaded, the wagon stands where it was left.

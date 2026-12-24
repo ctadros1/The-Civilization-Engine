@@ -5723,6 +5723,16 @@ impl Population {
         } else {
             0.0
         };
+        // What sits at the hearth this evening (a gathering, a forum, a petition, a poll) is asked
+        // of as the minute stands; but a household-resolved day weighs its evening once, an hour
+        // after sunset, for all of it from sunset on: by then a gathering is ending, and nobody
+        // could ever have come. Its planning asks at sunset, when that evening begins (ADR-0032,
+        // amended 2026-12-24).
+        let hearth_minute = if self.planning {
+            minute.min(sun.1)
+        } else {
+            minute
+        };
         // The food that would see the household through to its next harvest, with a margin
         // (research 08-01 §2.3: a seasonal reserve until the next reliable food, plus 0-90 days).
         let food_outlook_days = ctx.catalog.crops.get(params.farm.crop).map_or(0.0, |c| {
@@ -5867,8 +5877,8 @@ impl Population {
             // A gathering, or a forum's sitting, at the hearth tonight: one evening there serves
             // both (ADR-0025 §1).
             gathering: match (
-                self.gathering_facts(ctx, p.id, age, &hh, minute, evening_start),
-                self.sitting_facts(ctx, p.id, &hh, minute, evening_start),
+                self.gathering_facts(ctx, p.id, age, &hh, hearth_minute, evening_start),
+                self.sitting_facts(ctx, p.id, &hh, hearth_minute, evening_start),
             ) {
                 (Some(g), Some(t)) => Some(decide::GatheringFacts {
                     points: g.points.max(t.points),
@@ -5876,8 +5886,8 @@ impl Population {
                 }),
                 (g, t) => g.or(t),
             },
-            petition: self.petition_facts(ctx, p.id, age, &hh, minute, evening_start),
-            poll: self.poll_facts(ctx, p.id, age, &hh, minute, evening_start),
+            petition: self.petition_facts(ctx, p.id, age, &hh, hearth_minute, evening_start),
+            poll: self.poll_facts(ctx, p.id, age, &hh, hearth_minute, evening_start),
             campaign: self.campaign_points(ctx, p.id),
             hearth_rain: hh.settlement.map_or(0.0, |s| self.hearth_rain(ctx, s)),
             watch: self.watch_facts(ctx, p.id, &hh, dark),

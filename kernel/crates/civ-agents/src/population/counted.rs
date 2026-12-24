@@ -1,0 +1,50 @@
+//! Work counted, for the tests that hold a cost to what it should grow with (live-scale slices L05b
+//! and L06.1): how often a household's costs are worked out, and how many buildings and
+//! households are looked at for one household. Counted on each thread where debug checks are on, as
+//! the kernel's tests run; elsewhere nothing is counted and nothing is spent.
+
+/// What this thread has counted so far.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Counted {
+    /// Places found that were told of, and households looked at to tell them.
+    pub tellings: u64,
+    pub told: u64,
+}
+
+#[cfg(debug_assertions)]
+thread_local! {
+    static COUNTED: std::cell::Cell<Counted> = const {
+        std::cell::Cell::new(Counted {
+            tellings: 0,
+            told: 0,
+        })
+    };
+}
+
+#[inline]
+#[cfg_attr(not(debug_assertions), allow(unused_variables))]
+fn count(add: impl FnOnce(&mut Counted)) {
+    #[cfg(debug_assertions)]
+    COUNTED.with(|c| {
+        let mut now = c.get();
+        add(&mut now);
+        c.set(now);
+    });
+}
+
+/// `n` households are looked at to tell them of a place found.
+#[inline]
+pub(super) fn told(n: usize) {
+    count(|c| {
+        c.tellings += 1;
+        c.told += n as u64;
+    });
+}
+
+/// What this thread has counted so far: nought of each where debug checks are off.
+pub fn so_far() -> Counted {
+    #[cfg(debug_assertions)]
+    return COUNTED.with(std::cell::Cell::get);
+    #[cfg(not(debug_assertions))]
+    Counted::default()
+}

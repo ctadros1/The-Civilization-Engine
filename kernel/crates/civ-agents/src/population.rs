@@ -45,6 +45,8 @@ mod boating;
 mod bottlenecks;
 mod cases;
 mod contagion;
+#[doc(hidden)]
+pub mod counted;
 mod crime;
 mod crossings;
 mod deposits;
@@ -100,6 +102,7 @@ mod shortfall;
 mod sowing;
 mod telegraph;
 mod tips;
+mod told;
 mod trains;
 mod transit;
 mod trying;
@@ -9802,58 +9805,6 @@ impl Population {
             kcal: kcal as f32,
             person: Some(person),
         });
-    }
-
-    /// Records what a trip found at a place: `(resource, place, units, hours, day)`, and for a
-    /// stock that only falls, `left`, what as many hours more there would have given as they left
-    /// it, which replaces what was seen before (ADR-0043 §1). Households of a settlement share
-    /// what they learn (they talk at the hearth), so every one of them remembers it; what has
-    /// faded to almost nothing is dropped.
-    fn remember_patch(
-        &mut self,
-        household: PermanentId,
-        (resource, patch, units, hours, day): (u16, u32, f64, f64, i64),
-        left: Option<f64>,
-        renewal_days: f64,
-    ) {
-        let settlement = self.household(household).and_then(|h| h.settlement);
-        for (_, hh) in self.households.iter_mut() {
-            if hh.id != household && (settlement.is_none() || hh.settlement != settlement) {
-                continue;
-            }
-            // What has faded is let go, once a day: a place seen since was seen that day, and
-            // has not faded (M5a slice AL).
-            if self.known_pruned.insert((hh.id, resource), day) != Some(day) {
-                hh.known.retain(|k| {
-                    k.resource != resource
-                        || k.weight(day, renewal_days) >= 0.05 * f64::from(k.hours)
-                });
-            }
-            match hh
-                .known
-                .iter_mut()
-                .find(|k| k.resource == resource && k.patch == patch)
-            {
-                Some(k) => match left {
-                    Some(l) => k.saw_left(units, l, hours, day),
-                    None => k.observe(units, hours, day, renewal_days),
-                },
-                None => {
-                    let mut k = KnownPatch {
-                        resource,
-                        patch,
-                        rate: 0.0,
-                        hours: 0.0,
-                        seen_day: day,
-                    };
-                    match left {
-                        Some(l) => k.saw_left(units, l, hours, day),
-                        None => k.observe(units, hours, day, renewal_days),
-                    }
-                    hh.known.push(k);
-                }
-            }
-        }
     }
 
     /// Household `giver` gives household `to`, which asked, food it can spare: up to what brings

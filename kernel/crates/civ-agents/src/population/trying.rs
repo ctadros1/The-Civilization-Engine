@@ -84,7 +84,7 @@ impl Population {
 
     /// Trying toward a technique that might ease a trouble at home (ADR-0008 §3; slice B06): the
     /// household `hh`, holding `stores` and eating `kcal_day` a day, tries at what presses it
-    /// most of the troubles that something the person at `h` could find answers; which of those
+    /// most of the troubles that something it could find answers; which of those
     /// answers they happen on is a draw, since nobody who tries knows what there is to find. Some
     /// sessions are for curiosity's sake, at the work the household does, and some at what cannot
     /// come off yet; with no trouble and nothing they are curious about, none is held.
@@ -118,7 +118,7 @@ impl Population {
         let mut draw = session_draw(ctx.seed, p, now);
         let (curious, blind) = (draw.chance(t.curious_share), draw.chance(t.blind_share));
         let open: Vec<(usize, bool)> = (0..catalog.techniques.len())
-            .filter(|&t| !p.knows(t))
+            .filter(|&t| !self.known_at_home(hh, t))
             .map(|t| (t, self.could_try(ctx.ground(), catalog, p, t, stores)))
             .collect();
         let felt: Vec<(usize, bool, (Trouble, f64))> = open
@@ -169,8 +169,17 @@ impl Population {
         })
     }
 
+    /// Whether anyone of household `x` knows technique `t`: a household tries with what its members
+    /// know between them, each showing the others their part (slice B06). Everyday work is one
+    /// person's, and finds by what they know themselves.
+    fn known_at_home(&self, x: &Household, t: usize) -> bool {
+        let members = x.members.iter().filter_map(|&m| self.person(m));
+        members.into_iter().any(|p| p.knows(t))
+    }
+
     /// Whether person `p` could come upon technique `t` by a session of trying, their household's
-    /// `stores` at hand: they do not know it, a route to it is known to them, what must be known in
+    /// `stores` at hand: nobody at home knows it, or they would be taught it; a route to it is known
+    /// to its members between them ([`Self::known_at_home`]), what must be known in
     /// the ground is, and each good it needs is at home or theirs for the fetching
     /// ([`Self::could_fetch`]). Everyday work, which uses what it is done with, asks for it at home
     /// ([`Self::could_find_now`]).
@@ -182,11 +191,11 @@ impl Population {
         t: usize,
         stores: &[f64],
     ) -> bool {
-        let (def, knows) = (&catalog.techniques[t], |u: usize| p.knows(u));
         let Some(x) = self.household(p.household) else {
             return false;
         };
-        !p.knows(t)
+        let (def, knows) = (&catalog.techniques[t], |u: usize| self.known_at_home(x, u));
+        !knows(t)
             && has_route(def, &knows)
             && def
                 .needs_known

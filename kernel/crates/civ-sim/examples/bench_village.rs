@@ -212,8 +212,7 @@ fn sitting(sim: &Sim, ahead: i64) -> Vec<Sat> {
 
 /// What `--turnout` prints: `sat` is every gathering of the days lived since `from`.
 fn print_turnout(sim: &Sim, sat: &[Sat], from: civ_core::time::SimTime) {
-    let years =
-        (sim.now().minutes() - from.minutes()) as f64 / (365 * MINUTES_PER_DAY) as f64;
+    let years = (sim.now().minutes() - from.minutes()) as f64 / (365 * MINUTES_PER_DAY) as f64;
     for s in &sim.land().settlements {
         let of: Vec<&Sat> = sat.iter().filter(|x| x.settlement == s.id).collect();
         if !of.is_empty() {
@@ -236,9 +235,17 @@ fn print_turnout(sim: &Sim, sat: &[Sat], from: civ_core::time::SimTime) {
                 .take(12)
                 .map(|x| format!("{}/{}/{}/{}", x.came, x.told, x.heard, x.body))
                 .collect();
-            println!("  the first, came/told before/heard/body: {}", each.join(" "));
+            println!(
+                "  the first, came/told before/heard/body: {}",
+                each.join(" ")
+            );
         }
-        for p in sim.people().polities.iter().filter(|p| p.settlement == s.id) {
+        for p in sim
+            .people()
+            .polities
+            .iter()
+            .filter(|p| p.settlement == s.id)
+        {
             let laws: Vec<_> = p
                 .laws
                 .iter()
@@ -392,10 +399,7 @@ fn main() {
         }
     }
     if a.turnout {
-        laps::listen(Listener {
-            lap,
-            event: |_| {},
-        });
+        laps::listen(Listener { lap, event: |_| {} });
     }
     let turnout_from = sim.now();
     let mut sat: Vec<Sat> = Vec::new();

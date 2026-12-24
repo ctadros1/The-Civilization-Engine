@@ -620,6 +620,10 @@ pub const SCHEMA_V232: u32 = 232;
 /// laid down their bodies in it (schema 235, B18): a save of 234 or earlier gains on loading the
 /// bodies of each rule with keyed ids that has none in it.
 pub const SCHEMA_V234: u32 = 234;
+/// The deposit rules laid counted, before households kept what their life went to and a world its
+/// pace of finding (schema 237, slice B06): a save of 235 or earlier begins its tallies afresh and
+/// goes on at a pace of one.
+pub const SCHEMA_V235: u32 = 235;
 
 /// Schema numbers this build does not read.
 #[derive(Clone, Copy, Debug)]
@@ -646,9 +650,9 @@ impl IntoIterator for Claimed {
 
 /// Schema numbers claimed on 2026-12-16 by partial sowing and the crowding calculation before they
 /// were renumbered (partial sowing is 229 here, the crowding calculation 230 and the ferry's hold
-/// 231), and 233, which iron ore in the ground was built as and never released with (it is 235
-/// here): a save of one is refused, never guessed at. Every number past [`SAVE_SCHEMA_VERSION`] is refused too.
-pub const SCHEMA_CLAIMED_ELSEWHERE: Claimed = Claimed(&[223..=224, 233..=233]);
+/// 231), 233, which iron ore in the ground was built as and never released with (it is 235 here),
+/// and 236, taken by work not in this build: a save of one is refused, never guessed at. Every number past [`SAVE_SCHEMA_VERSION`] is refused too.
+pub const SCHEMA_CLAIMED_ELSEWHERE: Claimed = Claimed(&[223..=224, 233..=233, 236..=236]);
 
 /// Section: identity and provenance.
 pub const SECTION_META: SectionTag = SectionTag::new("meta");
@@ -880,6 +884,7 @@ pub fn load(path: &Path, content: &ContentRegistry) -> Result<Sim, LoadError> {
         lake_evaporation_mm_per_yr: meta.lake_evaporation_mm_per_yr(),
     };
     let (cell_size_m, sea_level_m) = (meta.cell_size_m(), meta.sea_level_m());
+    let finding_pace = saved_pace(&meta)?;
 
     let clock_bytes = single_chunk(&mut reader, SECTION_CLOCK)?;
     let clock =
@@ -1019,6 +1024,8 @@ pub fn load(path: &Path, content: &ContentRegistry) -> Result<Sim, LoadError> {
         people.give_founding_prior(settlement, prior);
     }
 
+    people.finding_pace = finding_pace;
+
     let mut sim = Sim::assemble(
         world_meta,
         map,
@@ -1056,6 +1063,16 @@ fn saved_start<'a>(meta: &save::Meta<'a>, schema_version: u32) -> &'a str {
     } else {
         ""
     }
+}
+
+/// The pace of finding a save's world goes on at (schema 237); one for every older save.
+fn saved_pace(meta: &save::Meta<'_>) -> Result<civ_agents::knowledge::Pace, LoadError> {
+    let thousandths = meta.finding_pace();
+    civ_agents::knowledge::Pace::new(thousandths).ok_or_else(|| {
+        LoadError::Malformed(format!(
+            "the pace of finding, {thousandths} thousandths, is out of range"
+        ))
+    })
 }
 
 /// The founding groups a save's world created under a culture prior: kept from schema 228 (brief
@@ -1258,6 +1275,8 @@ fn encode_meta(sim: &Sim) -> Vec<u8> {
             regime_id: Some(regime_id),
             start_id,
             cultures,
+            // Absent at a pace of one, so a world that never changed it saves no such field.
+            finding_pace: sim.people.finding_pace.thousandths(),
         },
     );
     finish(fbb, root)
@@ -1462,7 +1481,7 @@ fn check_compatible(info: &SnapshotInfo) -> Result<(), LoadError> {
             "it uses world schema version {}; this build reads versions {SCHEMA_V1} to \
              {SCHEMA_V222}, {SCHEMA_V225}, {SCHEMA_V226}, {SCHEMA_V227}, {SCHEMA_V228}, \
              {SCHEMA_V229}, {SCHEMA_V230}, {SCHEMA_V231}, {SCHEMA_V232}, \
-             {SCHEMA_V234} and {SAVE_SCHEMA_VERSION}",
+             {SCHEMA_V234}, {SCHEMA_V235} and {SAVE_SCHEMA_VERSION}",
             info.schema_version
         )));
     }

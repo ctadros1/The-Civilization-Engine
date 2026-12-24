@@ -950,6 +950,8 @@ pub struct Household {
     /// What it had made by water-powered ways' outputs when it last weighed a mill (M10a slice
     /// DR), so the next review reads a year's making from the change; none until its first.
     pub mill_seen: Option<MillSeen>,
+    /// What its life went to this season and last (slice B06).
+    pub tallies: crate::tallies::Tallies,
 }
 
 /// A household's count, at a review, of the goods it has made that a water-powered way would
@@ -1697,6 +1699,7 @@ mod tests {
             gave_way: Vec::new(),
             batches: Vec::new(),
             mill_seen: None,
+            tallies: Default::default(),
         }
     }
 

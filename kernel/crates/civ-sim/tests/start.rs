@@ -410,6 +410,7 @@ fn a_save_from_before_starts_loads_as_a_world_without_one() {
         persist::SCHEMA_V231,
         persist::SCHEMA_V232,
         persist::SCHEMA_V234,
+        persist::SCHEMA_V235,
     ] {
         info.schema_version = version;
         let old = tempfile::tempdir().expect("tempdir");
@@ -434,13 +435,15 @@ fn a_save_from_before_starts_loads_as_a_world_without_one() {
             .clone();
         assert_eq!(header.schema_version, SAVE_SCHEMA_VERSION);
     }
-    // Nothing past this build's schema, nor 233 (never released), is guessed at: 233, 236 and 237
-    // are refused. (230, the number this start held before it was taken as 227, is now the
+    // Nothing past this build's schema, nor a number claimed by work not in it, is guessed at: each
+    // is refused. (230, the number this start held before it was taken as 227, is now the
     // crowding calculation's, and loads above; 231 is ferry stage 2's holds, 232 a sewer's leaked
-    // mass and 234 the rows people and households stand in, and all load above; 235 counts the
-    // deposit rules laid, the schema this build writes.)
-    assert_eq!(SAVE_SCHEMA_VERSION, 235);
-    for version in [233, SAVE_SCHEMA_VERSION + 1, SAVE_SCHEMA_VERSION + 2] {
+    // mass and 234 the rows people and households stand in and 235 the
+    // deposit rules laid, and all load above.)
+    for version in persist::SCHEMA_CLAIMED_ELSEWHERE
+        .into_iter()
+        .chain([SAVE_SCHEMA_VERSION + 1, SAVE_SCHEMA_VERSION + 2])
+    {
         info.schema_version = version;
         let dir = tempfile::tempdir().expect("tempdir");
         let path = commons_persist::publish_file(

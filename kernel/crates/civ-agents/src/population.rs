@@ -9093,6 +9093,16 @@ impl Population {
         if let (Some(Step::Work { minutes }), Some(t)) = (step, technique) {
             self.practise(ctx, who, t, act_def, act_target, f64::from(minutes) / 60.0);
         }
+        // Its hours are its household's, that season's (slice B06): in either kind of day, as both
+        // end their work here.
+        if let Some(Step::Work { minutes }) = step
+            && let Some(x) = self
+                .hh_index
+                .get(&household)
+                .and_then(|&hd| self.households.get_mut(hd))
+        {
+            x.tally_work(ctx.catalog, now.day_index(), act_def, minutes);
+        }
         // The work may have found something new (ADR-0008 §3).
         if let Some(Step::Work { minutes }) = step {
             if def.as_ref().is_some_and(|d| d.behavior == Behavior::Try)
@@ -11117,6 +11127,7 @@ impl Population {
         self.views.clear();
         self.switched.clear();
         self.index_fields(ctx.land);
+        self.look_at_households(ctx);
         // Those out for hire on a field, found afresh, letting go of those no longer.
         self.hired_hands = None;
         self.index_hired(ctx);

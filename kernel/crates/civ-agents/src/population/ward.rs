@@ -259,6 +259,7 @@ classed! {
         gave_way: own!(Household),
         batches: own!(Household),
         mill_seen: own!(Household),
+        tallies: own!(Household),
     }
 }
 

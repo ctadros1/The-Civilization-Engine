@@ -700,6 +700,7 @@ mod tests {
                 gave_way: Vec::new(),
                 batches: Vec::new(),
                 mill_seen: None,
+                tallies: Default::default(),
             });
         }
         pop

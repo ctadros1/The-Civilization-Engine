@@ -9,7 +9,7 @@ use std::sync::OnceLock;
 use civ_content::ContentRegistry;
 use civ_core::PermanentId;
 use civ_core::time::MINUTES_PER_DAY;
-use civ_sim::{NewWorld, Sim};
+use civ_sim::{NewWorld, Sim, persist};
 
 fn content() -> &'static ContentRegistry {
     static CONTENT: OnceLock<ContentRegistry> = OnceLock::new();
@@ -122,4 +122,57 @@ fn a_day_lived_by_household_holds_one_session_of_trying_at_most() {
     let most = hours.iter().copied().fold(0.0, f64::max);
     assert!(hours.iter().filter(|&&h| h > 0.0).count() > 5, "{hours:?}");
     assert!(most <= 1.0 + 1e-9, "one session: {most} hours");
+}
+
+/// `sim` as a save of it loads.
+fn saved_and_loaded(sim: &mut Sim, content: &ContentRegistry) -> Sim {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let saves = commons_persist::SaveDir::create(dir.path().join("w"), civ_schema::SAVE_EXTENSION)
+        .expect("dir");
+    let saved =
+        persist::save(sim, &saves, commons_persist::SaveKind::Manual, "mid").expect("saves");
+    persist::load(&saved.path, content).expect("loads")
+}
+
+#[test]
+fn a_household_s_season_is_tallied_in_either_kind_of_day_and_kept_by_a_save() {
+    let mut worked = Vec::new();
+    for household in [false, true] {
+        let mut sim = world(content(), 5, 40);
+        if household {
+            by_household(&mut sim);
+        } else {
+            sim.advance_to_midnight().expect("advances");
+        }
+        // The start of the year is mid-winter: into the middle of its first season.
+        sim.advance_minutes(20 * MINUTES_PER_DAY + 9 * 60)
+            .expect("advances");
+        let day = sim.now().day_index();
+        let of = |sim: &Sim| -> Vec<(PermanentId, civ_agents::tallies::Tallies)> {
+            let homes = &sim.people().households;
+            homes
+                .iter()
+                .map(|(_, h)| (h.id, h.tallies.clone()))
+                .collect()
+        };
+        let tallies = of(&sim);
+        let hours: f64 = tallies.iter().map(|(_, t)| t.hours(day)).sum();
+        let people = sim.people().people.len() as f64;
+        worked.push(hours / people / day as f64);
+        for (h, t) in &tallies {
+            assert!((2..=3).contains(&t.now.looks), "{h}: {} looks", t.now.looks);
+            assert_eq!(t.problem(), None);
+        }
+        let mut loaded = saved_and_loaded(&mut sim, content());
+        assert_eq!(of(&loaded), tallies);
+        // And it goes on as if it had not been saved.
+        for s in [&mut sim, &mut loaded] {
+            s.advance_minutes(6 * MINUTES_PER_DAY).expect("advances");
+        }
+        assert_eq!(of(&loaded), of(&sim));
+        assert_ne!(of(&sim), tallies);
+    }
+    // Two pictures of the same life: hours of work a person a day.
+    println!("work, hours a person a day: {worked:?}");
+    assert!(worked.iter().all(|h| (0.5..12.0).contains(h)), "{worked:?}");
 }

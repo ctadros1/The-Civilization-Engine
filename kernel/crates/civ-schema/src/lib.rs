@@ -72,8 +72,10 @@ pub const SAVE_ENGINE_TAG: [u8; 8] = *b"TCE\0\0\0\0\0";
 /// the order markets opened in are kept, so a loaded world goes on as one never saved
 /// (`docs/briefs/live-scale.md` L03); 233 is claimed by work not in this build. 235: a world counts
 /// the deposit rules that have laid down their bodies in it, so that an older one gains, once, the
-/// bodies of rules added since (B18, built as 233 and never released so).
-pub const SAVE_SCHEMA_VERSION: u32 = 235;
+/// bodies of rules added since (B18, built as 233 and never released so). 237: what each
+/// household's life went to, season by season, and the pace of finding (slice B06); 236 is claimed
+/// by work not in this build.
+pub const SAVE_SCHEMA_VERSION: u32 = 237;
 /// File extension of save generations.
 pub const SAVE_EXTENSION: &str = "tcesave";
 

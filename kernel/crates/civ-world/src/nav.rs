@@ -82,22 +82,62 @@ pub struct NavGrid {
     travel_revision: u64,
 }
 
-/// Cells the route searches on this thread have expanded, summed: what a benchmark reads to
-/// see how hard searches work.
+/// What finding ways on this thread has taken since it began, counted (never saved, and read by no
+/// decision): what a benchmark or a test reads before and after ([`RouteWork::since`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RouteWork {
+    /// Route searches run.
+    pub searches: u64,
+    /// Cells they expanded (the landmarks' own threads are not counted).
+    pub cells: u64,
+    /// Searches that ran out of their budget.
+    pub gave_up: u64,
+    /// Sets of landmarks built ([`NavGrid::landmarks`]).
+    pub landmark_builds: u64,
+}
+
+impl RouteWork {
+    /// What was done since `earlier` was read, on the same thread.
+    pub fn since(self, earlier: RouteWork) -> RouteWork {
+        RouteWork {
+            searches: self.searches - earlier.searches,
+            cells: self.cells - earlier.cells,
+            gave_up: self.gave_up - earlier.gave_up,
+            landmark_builds: self.landmark_builds - earlier.landmark_builds,
+        }
+    }
+}
+
+/// The work of finding ways on this thread so far.
+pub fn route_work() -> RouteWork {
+    ROUTE_WORK.with(std::cell::Cell::get)
+}
+
+/// Counts work in [`route_work`].
+fn count_work(add: impl FnOnce(&mut RouteWork)) {
+    ROUTE_WORK.with(|c| {
+        let mut w = c.get();
+        add(&mut w);
+        c.set(w);
+    });
+}
+
+/// Cells the route searches on this thread have expanded, summed ([`RouteWork::cells`]).
 pub fn cells_searched() -> u64 {
-    CELLS_SEARCHED.with(std::cell::Cell::get)
+    route_work().cells
 }
 
-/// Route searches run on this thread, counted: what a benchmark reads beside
-/// [`cells_searched`].
+/// Route searches run on this thread, counted ([`RouteWork::searches`]).
 pub fn searches() -> u64 {
-    SEARCHES.with(std::cell::Cell::get)
+    route_work().searches
 }
 
-/// Adds a search's expanded cells to [`cells_searched`], and the search to [`searches`].
+/// Counts a search and the cells it expanded in [`route_work`].
 fn count_searched(cells: usize) {
-    CELLS_SEARCHED.with(|c| c.set(c.get() + cells as u64));
-    SEARCHES.with(|c| c.set(c.get() + 1));
+    count_work(|w| {
+        w.cells += cells as u64;
+        w.searches += 1;
+    });
 }
 
 /// Landmarks round the area people walk ([`NavGrid::landmarks`]).
@@ -576,10 +616,15 @@ static NEXT_GRID_ID: AtomicU64 = AtomicU64::new(1);
 const DENSE_SCORES_MAX_CELLS: usize = 1 << 22;
 
 thread_local! {
-    /// Cells route searches on this thread have looked at ([`cells_searched`]).
-    static CELLS_SEARCHED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-    /// Route searches on this thread ([`searches`]).
-    static SEARCHES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// The work of finding ways on this thread ([`route_work`]).
+    static ROUTE_WORK: std::cell::Cell<RouteWork> = const {
+        std::cell::Cell::new(RouteWork {
+            searches: 0,
+            cells: 0,
+            gave_up: 0,
+            landmark_builds: 0,
+        })
+    };
     static DENSE_SCORES: RefCell<DenseScores> = RefCell::new(DenseScores::default());
     static STEP_SPEEDS: RefCell<StepSpeeds> = RefCell::new(StepSpeeds::default());
 }
@@ -1255,6 +1300,7 @@ impl NavGrid {
             expanded += 1;
             if expanded > budget {
                 count_searched(expanded);
+                count_work(|w| w.gave_up += 1);
                 return RouteResult::BudgetExhausted;
             }
             let (x, y) = ((i % self.width) as i64, (i / self.width) as i64);
@@ -1317,6 +1363,7 @@ impl NavGrid {
         trail: &(impl Fn(usize) -> f32 + Sync + ?Sized),
         area: ((usize, usize), (usize, usize)),
     ) -> Landmarks {
+        count_work(|w| w.landmark_builds += 1);
         let n = self.width * self.height;
         let ((x0, y0), (x1, y1)) = self.clip(area);
         let (w, h) = (x1 - x0 + 1, y1 - y0 + 1);

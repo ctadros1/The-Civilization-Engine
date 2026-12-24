@@ -1160,13 +1160,16 @@ fn main() {
                 (0, true) => " (the first after loading)",
                 _ => "",
             };
+            let ways = civ_world::nav::route_work();
             let (live, publish) = paced_day(&mut sim, &mut kept, &mut pace, speed, &o, note);
+            let ways = civ_world::nav::route_work().since(ways);
             if lived > 0 || o.load.is_none() {
                 steady.0 += live;
                 steady.1 += publish;
                 steady.2 += sim.people().living() as f64;
             }
             lived += 1;
+            println!("  ways: {ways:?}");
             println!(
                 "  memory {:.0} MB, {:.0} at most",
                 status("VmRSS:"),

@@ -1055,7 +1055,7 @@ impl Population {
     /// The units of good `g` a year household `hh` has a use for: what its people would eat of it,
     /// for food; and, with a `shop` that makes it, what its settlement's market sold and was asked
     /// for in vain.
-    fn needs_a_year(&self, ctx: &Ctx, hh: &Household, g: usize, shop: bool) -> f64 {
+    pub fn needs_a_year(&self, ctx: &Ctx, hh: &Household, g: usize, shop: bool) -> f64 {
         let year = DAYS_PER_YEAR as f64;
         let eaten = match ctx.catalog.goods.get(g) {
             Some(d) if d.purpose == GoodUse::Food && d.kcal_per_kg > 0.0 => {

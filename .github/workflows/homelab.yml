@@ -128,11 +128,21 @@ jobs:
         working-directory: kernel
         run: |
           set -euo pipefail
-          cargo build --locked --release -p civ-host
-          target/release/civ-host smoke --years 10
-          target/release/civ-host consistency --json "$RUNNER_TEMP/consistency.json"
-          target/release/civ-host notables --json "$RUNNER_TEMP/notables.json"
-          target/release/civ-host dashboard --json "$RUNNER_TEMP/dashboard.json"
+          # Diagnostic (scratch, never merged): B29's survey, step 0: on the ground worlds have, how many
+          # settlements have a site where a wheel beats a quern at low flow, and whom it would pay.
+          # Six worlds at a time, each told what it may take, and the lot ended inside five hours.
+          cargo build --locked --release -p civ-sim --example mill_sites
+          export BIN="$PWD/target/release/examples/mill_sites" OUT="$RUNNER_TEMP/arc"
+          mkdir -p "$OUT"; nproc; free -g | sed -n 2p
+          "$BIN" presets > "$RUNNER_TEMP/presets.txt"; cat "$RUNNER_TEMP/presets.txt"
+          jobs="$RUNNER_TEMP/mill-jobs.txt"; : > "$jobs"
+          for s in 1 2 3 4 5 6 7 8 9 10; do while read -r p; do echo "$p $s 4 0"; done < "$RUNNER_TEMP/presets.txt" >> "$jobs"; done
+          for s in 1 2 3; do while read -r p; do echo "$p $s 20 40"; done < "$RUNNER_TEMP/presets.txt" >> "$jobs"; done
+          while read -r p s g b; do echo "not begun" > "$OUT/${p##*/}-seed$s-x$g.txt"; done < "$jobs"
+          one='f="$OUT/${0##*/}-seed$1-x$2.txt"; "$BIN" "$0" "$1" "$2" "$3" 730 45 > "$f" 2>&1 || echo "stopped: $?" >> "$f"'
+          timeout 16800 xargs -P 6 -L 1 bash -c "$one" < "$jobs" || echo "the worlds were stopped: $?"
+          "$BIN" table "$OUT"/*-seed*.txt > "$OUT/a-table.txt"
+          for f in "$RUNNER_TEMP"/arc/*.txt; do echo "=== $f"; cat "$f"; done
       - name: Keep gate reports
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -142,6 +152,9 @@ jobs:
             ${{ runner.temp }}/consistency.json
             ${{ runner.temp }}/notables.json
             ${{ runner.temp }}/dashboard.json
+            ${{ runner.temp }}/saves
+            ${{ runner.temp }}/arc
+            ${{ runner.temp }}/year.txt
           if-no-files-found: ignore
           retention-days: 14
   # A milestone demo's long run (M10 slice EL; M11d), dispatched by the owner: the example's record is

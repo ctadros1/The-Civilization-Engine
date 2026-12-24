@@ -103,6 +103,47 @@ impl Population {
         }
     }
 
+    /// Scratch, never merged: the site [`mill_site`] gives household `household` for a food mill of
+    /// up to `kw` kilowatts at the flows `ctx.map` says, whatever a mill would save it: the
+    /// strongest up to `kw`, and of those as strong the one of least digging. The wheel's record,
+    /// its intake and the hours of digging its headrace takes.
+    #[doc(hidden)]
+    pub fn mill_site_for_survey(
+        &self,
+        ctx: &Ctx,
+        household: PermanentId,
+        kw: f64,
+    ) -> Option<(Installation, [f64; 2], f64)> {
+        let x = self.household(household)?;
+        let way = *toll_ways(ctx.catalog).first()?;
+        let r = &ctx.catalog.recipes[way.recipe];
+        let per = r.outputs.first()?.1;
+        let kg_year = kw * MILL_HOURS_A_DAY * DAYS_PER_YEAR as f64 / r.kwh_per_unit * per;
+        let home = [f64::from(x.home.0), f64::from(x.home.1)];
+        // Hours saved a kilogram so many that power decides, and a wheel that costs so much less
+        // than nothing that no site is refused as not worth it.
+        let p = mill_site(ctx, household, home, &way, kg_year, 1e6, -1e9)?;
+        let wheel = Installation {
+            id: household,
+            reach: p.reach,
+            at: p.wheel,
+            head_m: p.head_m,
+            race_m3s: p.race_m3s,
+            efficiency: way.power.efficiency,
+            rated_kw: way.power.rated_kw,
+            owner: household,
+            building: None,
+        };
+        Some((wheel, p.intake, p.dig_h))
+    }
+
+    /// Scratch, never merged: the hours a day a mill is reckoned to grind, the hours a year its
+    /// keeping asks and the share of what it grinds for others that its owner keeps.
+    #[doc(hidden)]
+    pub fn mill_terms_for_survey() -> [f64; 3] {
+        [MILL_HOURS_A_DAY, MILL_UPKEEP_H, TOLL_SHARE]
+    }
+
     /// Household `household` weighs a mill now, whatever its day of the year: for tests.
     #[doc(hidden)]
     pub fn review_mill_for_tests(&mut self, ctx: &mut Ctx, household: PermanentId) {

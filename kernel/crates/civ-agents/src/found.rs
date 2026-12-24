@@ -798,6 +798,7 @@ fn add_family(
         let mother = m.mother.map(|i| ids[i]);
         let father = m.father.map(|i| ids[i]);
         let id = ids[mi];
+        pop.records_moved();
         pop.records.insert(
             id,
             PersonRecord {

@@ -981,5 +981,5 @@ pub(super) struct WithBoat {
 pub(super) struct AcrossField {
     /// What it was walked from: the cell, the route revision and the day.
     key: (usize, u64, i64),
-    field: TravelField,
+    pub field: TravelField,
 }

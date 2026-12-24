@@ -99,6 +99,7 @@ classed! {
         hire_counts: own!(Count),
         children: own!(Derived),
         children_indexed: own!(Derived),
+        accounts_moved: own!(Count),
         flows_gone: own!(Count),
         transfers: own!(Count),
         margins: own!(Count),

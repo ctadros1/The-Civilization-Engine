@@ -154,6 +154,12 @@ impl PartialOrd for Open {
 type Costs = Vec<(Option<f64>, Option<f64>)>;
 
 impl RiverGraph {
+    /// Bytes it holds ([`civ_core::heap`]).
+    pub fn heap_bytes(&self) -> usize {
+        use civ_core::heap::{list, lists};
+        list(&self.nodes) + list(&self.edges) + lists(&self.touching) + list(&self.banks)
+    }
+
     /// The graph of `map`'s rivers.
     pub fn new(map: &WorldMap) -> Self {
         let cell_m = f64::from(map.cell_size_m);

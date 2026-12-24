@@ -168,6 +168,11 @@ impl std::fmt::Debug for Landmarks {
 }
 
 impl Landmarks {
+    /// Bytes they hold ([`civ_core::heap`]).
+    pub fn heap_bytes(&self) -> usize {
+        civ_core::heap::list(&self.seconds)
+    }
+
     /// Share of the triangle bounds used: the times are sums of many steps in single
     /// precision, each a little off, and a bound must never exceed the time a search adds up.
     const SURE: f32 = 1.0 - 4e-4;
@@ -268,6 +273,11 @@ pub struct TravelField {
 }
 
 impl TravelField {
+    /// Bytes it holds ([`civ_core::heap`]).
+    pub fn heap_bytes(&self) -> usize {
+        civ_core::heap::list(&self.seconds) + civ_core::heap::list(&self.reached)
+    }
+
     fn slot(&self, cell: usize) -> Option<usize> {
         if self.map_width == 0 {
             return None;
@@ -536,6 +546,11 @@ impl std::fmt::Debug for StepSeconds {
 }
 
 impl StepSeconds {
+    /// Bytes they hold ([`civ_core::heap`]).
+    pub fn heap_bytes(&self) -> usize {
+        civ_core::heap::list(&self.seconds)
+    }
+
     /// Lets every step go: for a new trail.
     pub fn forget(&mut self) {
         self.seconds = Vec::new();
@@ -640,6 +655,11 @@ fn close_round_entries(map: &WorldMap, ground: &mut [f32]) {
 }
 
 impl NavGrid {
+    /// Bytes it holds ([`civ_core::heap`]).
+    pub fn heap_bytes(&self) -> usize {
+        civ_core::heap::list(&self.ground)
+    }
+
     /// Derives walkability from a map.
     pub fn new(map: &WorldMap, params: NavParams) -> Self {
         Self::with_decks_and_flood(map, params, &[], 0, None, None, 0)

@@ -34,6 +34,7 @@ pub use civ_agents::Approximations;
 use civ_agents::params::{Catalog, PeopleParams, RegimeDef};
 use civ_agents::{AgentEvent, Ctx, Founded, Population, Spawned};
 use civ_content::ContentRegistry;
+use civ_core::laps;
 use civ_core::time::DEFAULT_WORLD_START;
 use civ_core::{Cadence, Date, Due, IdAllocator, ScheduleError, Scheduler, SimTime};
 use civ_land::{Land, LandParams};
@@ -1582,6 +1583,17 @@ impl Sim {
         &self.nav
     }
 
+    /// Bytes the world holds in memory, by structure, for a bench's account of it
+    /// ([`civ_core::heap`]): the map and the ground first, then the people. What it leaves out
+    /// shows as the difference from what the process holds.
+    pub fn heap_bytes(&self) -> Vec<(&'static str, usize)> {
+        let mut out = self.map.heap_bytes().to_vec();
+        out.push(("walking grid", self.nav.heap_bytes()));
+        out.extend(self.land.heap_bytes());
+        out.extend(self.people.heap_bytes());
+        out
+    }
+
     /// Habitat patches, wild stocks and settlements.
     pub fn land(&self) -> &Land {
         &self.land
@@ -2115,6 +2127,7 @@ impl Sim {
                         advance.days += 1;
                         // The day that just ended is complete.
                         land.advance_to_day(&rules.land, map, at.day_index() - 1);
+                        laps::lap("land.advance_to_day");
                         // Boats, carts and wagons age a day; those past use are gone (M8b slices
                         // CO and CP, M10b slice DV). A boat or cart being made ages too once its
                         // household is no more (backlog D, eleventh item); a wagon stays with
@@ -2163,8 +2176,10 @@ impl Sim {
                             schedule: &mut pending,
                             approx: in_mode(*approximations, *mode),
                         };
+                        laps::lap("vehicles and walking grid");
                         people.left_across(&ctx, &left);
                         people.on_day(&mut ctx);
+                        laps::lap("on_day: the rest");
                         // Resolutions per settlement (ADR-0032 §1–§3): a change held for this
                         // midnight takes effect, people's execution is brought in line, and the
                         // household-resolved settlements live the day now beginning.
@@ -2190,11 +2205,14 @@ impl Sim {
                             people.set_household_resolved(next);
                             before
                         });
+                        laps::lap("focus and resolution");
                         people.park_resolved(&mut ctx);
+                        laps::lap("park_resolved");
                         if let Some(before) = switched {
                             check_switch(&before, &switch_check(people, ctx.land));
                         }
                         people.resume_unresolved(&mut ctx);
+                        laps::lap("resume_unresolved");
                         people.live_household_days(&mut ctx);
                         // Holds whose plans the day ended (the ferry brief §7.5).
                         people.keep_holds(&mut ctx);
@@ -2208,6 +2226,7 @@ impl Sim {
                         if let Some(next) = mode_next.take() {
                             *mode = next;
                         }
+                        laps::lap("holds and the day's first events");
                     }
                     Cadence::Month => {
                         advance.months += 1;
@@ -2220,6 +2239,7 @@ impl Sim {
                         land.ways
                             .survey(day, &land.settlements, map.width, map.cell_size_m);
                         people.note_trails(land, at);
+                        laps::lap("month: paths surveyed");
                     }
                     Cadence::Year => {
                         advance.years += 1;
@@ -2234,6 +2254,7 @@ impl Sim {
                         );
                         // Taste moves toward the year's admired buildings (M3b slice R).
                         people.review_tastes(&rules.catalog, &rules.people, &rules.land, land, at);
+                        laps::lap("year: wealth and tastes");
                     }
                     _ => {}
                 },
@@ -2262,6 +2283,7 @@ impl Sim {
                         let _ = followups.schedule(t, PHASE_AGENT, SimEvent::Agent(e));
                     }
                     refresh_nav(nav, map, rules, land);
+                    laps::event(&event);
                 }
             })
             .map_err(SimError::Schedule)?;

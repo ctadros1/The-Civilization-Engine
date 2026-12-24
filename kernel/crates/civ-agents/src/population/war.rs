@@ -80,9 +80,13 @@ impl Population {
                 b.since = minute;
             }
         }
+        laps::lap("band_day: stages");
         self.holds_day(ctx);
+        laps::lap("band_day: holds_day");
         self.bands_by_law(ctx);
+        laps::lap("band_day: bands_by_law");
         self.raid_reports(ctx);
+        laps::lap("band_day: raid_reports");
         if bp.review_days == 0 {
             return;
         }
@@ -106,6 +110,7 @@ impl Population {
             }
         }
         due.sort_unstable();
+        laps::lap("band_day: who is due");
         for (p, hh) in due {
             if self
                 .order
@@ -115,16 +120,20 @@ impl Population {
             {
                 continue;
             }
-            let Some(pros) = self.prospect(ctx, p, hh, None) else {
+            let pros = self.prospect(ctx, p, hh, None);
+            laps::lap("band_day: prospect");
+            let Some(pros) = pros else {
                 continue;
             };
             let worth = self.call_worth(ctx, p, hh, &pros);
+            laps::lap("band_day: call_worth");
             let [lo, hi] = bp.call_threshold;
             let u = Rng64::from_key(&[ctx.seed, PURPOSE_CALL, p.get(), day as u64]).next_f64();
             if worth <= lo + (hi - lo) * u {
                 continue;
             }
             self.call_band(ctx, p, hh, pros);
+            laps::lap("band_day: call_band");
         }
     }
 

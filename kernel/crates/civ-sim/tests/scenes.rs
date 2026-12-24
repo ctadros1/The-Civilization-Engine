@@ -83,6 +83,7 @@ mod salvage;
 mod settlements;
 mod sewers;
 mod sickness;
+mod snapshots;
 mod soil;
 mod sowing;
 mod start;

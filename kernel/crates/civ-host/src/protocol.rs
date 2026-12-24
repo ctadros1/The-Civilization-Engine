@@ -7,6 +7,7 @@ use civ_content::ContentRegistry;
 use civ_schema::flatbuffers::{self, FlatBufferBuilder, WIPOffset};
 use civ_schema::{WIRE_SCHEMA, wire};
 use civ_sim::frames::RasterQuery;
+use civ_sim::frames::kept::Kept;
 use civ_sim::{NewWorld, Sim};
 use commons_wire::{FrameKind, FrameMeta, Sequencer, WireError};
 
@@ -319,6 +320,52 @@ pub enum Request {
     GetStorm { id: u32 },
     /// A shaking's page (wire 1.91).
     GetQuake { id: u32 },
+}
+
+impl Request {
+    /// Whether answering it changes nothing: it asks for part of the world or of the saves. What
+    /// is not listed is taken for a command.
+    pub fn only_reads(&self) -> bool {
+        matches!(
+            self,
+            Request::GetRaster(_)
+                | Request::GetHydrography { .. }
+                | Request::ListSaves
+                | Request::GetTrips { .. }
+                | Request::GetPerson { .. }
+                | Request::GetChronicle { .. }
+                | Request::GetFields
+                | Request::GetBuildings
+                | Request::GetPaths
+                | Request::GetMarkets
+                | Request::GetFirms
+                | Request::GetFirm { .. }
+                | Request::GetWealth
+                | Request::GetKnowledge
+                | Request::GetFacts { .. }
+                | Request::GetProgress
+                | Request::GetDeposits
+                | Request::GetEarthworks
+                | Request::GetWeather
+                | Request::GetStanding
+                | Request::GetGovernment
+                | Request::GetOrder
+                | Request::GetCrossings
+                | Request::GetWays
+                | Request::GetVehicles
+                | Request::GetPlans
+                | Request::GetLand
+                | Request::GetWater
+                | Request::GetIncidents { .. }
+                | Request::GetIncident { .. }
+                | Request::GetOutbreak { .. }
+                | Request::GetConflagration { .. }
+                | Request::GetCoverage { .. }
+                | Request::GetFlood { .. }
+                | Request::GetStorm { .. }
+                | Request::GetQuake { .. }
+        )
+    }
 }
 
 /// A long-running operation, as the snapshot shows it.
@@ -1083,8 +1130,8 @@ pub struct SnapshotParts<'a> {
     pub last_autosave_unix_ms: i64,
 }
 
-/// A `Snapshot` payload.
-pub fn snapshot_payload(parts: &SnapshotParts<'_>) -> Vec<u8> {
+/// A `Snapshot` payload, made with what `kept` holds from the world's last one.
+pub fn snapshot_payload(parts: &SnapshotParts<'_>, kept: &mut Kept) -> Vec<u8> {
     let mut fbb = FlatBufferBuilder::new();
     let world = parts
         .sim
@@ -1095,7 +1142,7 @@ pub fn snapshot_payload(parts: &SnapshotParts<'_>) -> Vec<u8> {
         .map(|sim| civ_sim::frames::people::person_briefs(&mut fbb, sim));
     let settlements = parts
         .sim
-        .map(|sim| civ_sim::frames::people::settlement_briefs(&mut fbb, sim));
+        .map(|sim| civ_sim::frames::people::settlement_briefs_from(&mut fbb, sim, kept));
     let bands = parts
         .sim
         .map(|sim| civ_sim::frames::people::band_briefs(&mut fbb, sim));
@@ -1105,12 +1152,10 @@ pub fn snapshot_payload(parts: &SnapshotParts<'_>) -> Vec<u8> {
         .sim
         .map_or(0, civ_sim::frames::buildings::buildings_rev);
     let paths_rev = parts.sim.map_or(0, civ_sim::frames::paths::paths_rev);
-    let markets_rev = parts.sim.map_or(0, civ_sim::frames::markets::markets_rev);
-    let firms_rev = parts.sim.map_or(0, civ_sim::frames::firms::firms_rev);
-    let wealth_rev = parts.sim.map_or(0, civ_sim::frames::wealth::wealth_rev);
-    let knowledge_rev = parts
+    let page_revs = parts
         .sim
-        .map_or(0, civ_sim::frames::knowledge::knowledge_rev);
+        .map_or_else(Default::default, |sim| kept.page_revs(sim));
+    let firms_rev = parts.sim.map_or(0, civ_sim::frames::firms::firms_rev);
     let deposits_rev = parts.sim.map_or(0, civ_sim::frames::deposits::deposits_rev);
     let earthworks_rev = parts
         .sim
@@ -1172,10 +1217,10 @@ pub fn snapshot_payload(parts: &SnapshotParts<'_>) -> Vec<u8> {
             fields_rev,
             buildings_rev,
             paths_rev,
-            markets_rev,
+            markets_rev: page_revs.markets,
             firms_rev,
-            wealth_rev,
-            knowledge_rev,
+            wealth_rev: page_revs.wealth,
+            knowledge_rev: page_revs.knowledge,
             deposits_rev,
             earthworks_rev,
             weather_rev,

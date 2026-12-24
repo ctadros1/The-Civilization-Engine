@@ -93,13 +93,93 @@ impl Population {
         let mut at = b.style_from;
         // A chain is short; the bound keeps a cycle from running on.
         for _ in 0..64 {
-            let x = land.buildings.iter().find(|x| Some(x.id) == at)?;
+            let followed = at?;
+            let x = land.buildings.iter().find(|x| x.id == followed)?;
             if self.building_settlement(land, x) != home {
                 return Some(x.id);
             }
             at = x.style_from;
         }
         None
+    }
+
+    /// Every one of `settlements`' style on the three clocks, as [`Self::style_clocks`] has each,
+    /// from one pass over the buildings.
+    pub fn all_style_clocks(
+        &self,
+        catalog: &Catalog,
+        land: &Land,
+        now: SimTime,
+        settlements: impl Iterator<Item = PermanentId>,
+    ) -> BTreeMap<PermanentId, style::Clocks> {
+        let since = now.minutes() - DAYS_PER_YEAR * MINUTES_PER_DAY;
+        /// A settlement's buildings: the year's new, all that stand, and of the new how many
+        /// follow one elsewhere.
+        #[derive(Default)]
+        struct Stock {
+            new: Vec<Taste>,
+            all: Vec<Taste>,
+            after: usize,
+        }
+        let mut by: BTreeMap<PermanentId, Stock> =
+            settlements.map(|s| (s, Stock::default())).collect();
+        // Where each building stands in the list, made at the first that follows another.
+        let mut at: Option<FastMap<PermanentId, usize>> = None;
+        for b in &land.buildings {
+            if !(b.finished() && b.state == civ_land::BuildingState::Standing) {
+                continue;
+            }
+            let home = self.building_settlement(land, b);
+            let Some(x) = home.and_then(|s| by.get_mut(&s)) else {
+                continue;
+            };
+            let Some(def) = catalog
+                .building_index(&b.spec.program)
+                .and_then(|i| catalog.buildings.get(i))
+            else {
+                continue;
+            };
+            let t = style::traits_of(&b.spec, def);
+            x.all.push(t);
+            if b.stage_since.minutes() < since {
+                continue;
+            }
+            x.new.push(t);
+            // As [`Self::crossing_of`], by the index.
+            let mut from = b.style_from;
+            for _ in 0..64 {
+                let Some(id) = from else { break };
+                let at = at.get_or_insert_with(|| {
+                    let ids = land.buildings.iter().enumerate();
+                    ids.map(|(i, b)| (b.id, i)).collect()
+                });
+                let Some(followed) = at.get(&id).and_then(|&i| land.buildings.get(i)) else {
+                    break;
+                };
+                if self.building_settlement(land, followed) != home {
+                    x.after += 1;
+                    break;
+                }
+                from = followed.style_from;
+            }
+        }
+        by.into_iter()
+            .map(|(s, x)| {
+                let taste = style::Spread::of(
+                    self.homes_in(s)
+                        .filter(|h| !h.members.is_empty())
+                        .map(|h| h.taste),
+                );
+                let clocks = style::Clocks {
+                    way: self.founding_ways.get(&s).copied(),
+                    taste,
+                    new: style::Spread::of(x.new),
+                    stock: style::Spread::of(x.all),
+                    new_after_elsewhere: x.after,
+                };
+                (s, clocks)
+            })
+            .collect()
     }
 
     /// Settlement `s`'s style on the three clocks (M5b slice AR; [`style::Clocks`]).

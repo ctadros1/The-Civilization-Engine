@@ -68,8 +68,10 @@ pub const SAVE_ENGINE_TAG: [u8; 8] = *b"TCE\0\0\0\0\0";
 /// (`docs/briefs/destination-crowding-calculation.md`). 231: ferry stage 2: a household's boat is
 /// held by the member whose plan uses it, ferry counters, a crossing's step and a person's stay
 /// across the water (the ferry brief §7.5). 232: a sewer's day keeps the kilograms its worn walls
-/// let out (research 12-11 §1).
-pub const SAVE_SCHEMA_VERSION: u32 = 232;
+/// let out (research 12-11 §1). 234: the rows people and households stand in, the free rows and
+/// the order markets opened in are kept, so a loaded world goes on as one never saved
+/// (`docs/briefs/live-scale.md` L03); 233 is claimed by work not in this build.
+pub const SAVE_SCHEMA_VERSION: u32 = 234;
 /// File extension of save generations.
 pub const SAVE_EXTENSION: &str = "tcesave";
 

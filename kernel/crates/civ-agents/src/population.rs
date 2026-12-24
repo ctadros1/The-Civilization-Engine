@@ -2299,6 +2299,21 @@ impl Population {
         handle
     }
 
+    /// Puts a saved world's households in, in the rows they stood in.
+    pub fn seat_households(&mut self, table: GenTable<Household>) {
+        self.homes_moved += 1;
+        self.households = table;
+        self.hh_index = self.households.iter().map(|(h, x)| (x.id, h)).collect();
+        self.build_settled();
+    }
+
+    /// Puts a saved world's living people in, in the rows they stood in.
+    pub fn seat_people(&mut self, table: GenTable<Person>) {
+        self.forget_water_trips();
+        self.people = table;
+        self.index = self.people.iter().map(|(h, p)| (p.id, h)).collect();
+    }
+
     /// Rebuilds the id indexes and drops derived caches (after loading).
     pub fn rebuild_indexes(&mut self) {
         self.index = self.people.iter().map(|(h, p)| (p.id, h)).collect();

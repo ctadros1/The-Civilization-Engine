@@ -38,6 +38,7 @@ mod firms;
 mod forum;
 mod gas;
 mod giving_up;
+mod going_on_alike;
 mod hazard_tools;
 mod hiring;
 mod holdings;

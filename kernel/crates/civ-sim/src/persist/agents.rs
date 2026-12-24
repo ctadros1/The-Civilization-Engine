@@ -88,7 +88,7 @@ use civ_agents::{
     Receipt, Repro, Scored, Sex, Step, Target, Term, Traits, Trip, Union,
 };
 use civ_core::scheduler::PendingEvent;
-use civ_core::{PermanentId, SimTime};
+use civ_core::{GenTable, PermanentId, SimTime};
 use civ_grammar::{BuildingSpec, Footprint, PARAMS};
 use civ_land::deposits::{Body, Deposit};
 use civ_land::soil::RECORD_KEPT;
@@ -135,7 +135,7 @@ use super::{
     SCHEMA_V209, SCHEMA_V210, SCHEMA_V211, SCHEMA_V212, SCHEMA_V213, SCHEMA_V214, SCHEMA_V215,
     SCHEMA_V216, SCHEMA_V217, SCHEMA_V218, SCHEMA_V219, SCHEMA_V220, SCHEMA_V221, SCHEMA_V222,
     SCHEMA_V225, SCHEMA_V226, SCHEMA_V227, SCHEMA_V228, SCHEMA_V229, SCHEMA_V230, SCHEMA_V231,
-    finish, section, section_root, single_chunk, unreadable,
+    SCHEMA_V232, finish, section, section_root, single_chunk, unreadable,
 };
 use crate::{Rules, Sim, SimEvent};
 
@@ -234,6 +234,9 @@ pub const SECTION_FIRES: SectionTag = SectionTag::new("fires");
 pub const SECTION_FLOODS: SectionTag = SectionTag::new("floods");
 /// Section: each time the ground was shaken and what each building did (schema 162; M8d slice DA).
 pub const SECTION_QUAKES: SectionTag = SectionTag::new("quakes");
+/// Section: the rows people and households stand in and those free, and the order markets opened
+/// in (schema 234, `docs/briefs/live-scale.md` L03).
+pub const SECTION_ROWS: SectionTag = SectionTag::new("rows");
 
 /// Activity index meaning "an activity the loaded content no longer has" (receipts only).
 pub const UNKNOWN_ACTIVITY: u16 = u16::MAX;
@@ -343,6 +346,7 @@ pub(super) fn encode(sim: &Sim) -> Vec<SectionData> {
         section(SECTION_FIRES, 0, encode_fires(&sim.people)),
         section(SECTION_FLOODS, 0, encode_floods(&sim.land, &sim.people)),
         section(SECTION_QUAKES, 0, encode_quakes(&sim.people)),
+        section(SECTION_ROWS, 0, encode_rows(&sim.people)),
         section(SECTION_WAYS, 0, encode_ways(&sim.land)),
         section(SECTION_BOATS, 0, encode_boats(&sim.land.boats, &sim.rules)),
         section(SECTION_CARTS, 0, encode_boats(&sim.land.carts, &sim.rules)),
@@ -746,6 +750,10 @@ enum Schema {
     /// of 232 (a sewer's day's leaked kilograms, `SewerSave.leaked_kg`, read wherever saved and
     /// none where absent) read their people and land as this.
     V231,
+    /// The rows people and households stand in, those free, and the order markets opened in
+    /// (`docs/briefs/live-scale.md` L03: the `rows` section). Schema 233 is claimed by work this
+    /// build does not have.
+    V234,
 }
 
 /// Decodes and checks the people-and-land sections of a save of schema version `version` (2 or
@@ -962,7 +970,8 @@ pub(super) fn decode<R: Read + Seek>(
         SCHEMA_V229 => Schema::V229,
         SCHEMA_V230 => Schema::V230,
         // A sewer's day's leaked kilograms (schema 232) are read wherever saved.
-        SCHEMA_V231 | SAVE_SCHEMA_VERSION => Schema::V231,
+        SCHEMA_V231 | SCHEMA_V232 => Schema::V231,
+        SAVE_SCHEMA_VERSION => Schema::V234,
         other => {
             return Err(LoadError::Incompatible(format!(
                 "world schema version {other} has no people-and-land decoder"
@@ -974,9 +983,20 @@ pub(super) fn decode<R: Read + Seek>(
     let bytes = single_chunk(reader, SECTION_SETTLE)?;
     land.settlements = decode_settlements(&bytes)?;
 
+    // Where each household and person stands (schema 234); before, they fill the rows in id order.
+    let rows = if schema >= Schema::V234 {
+        Some(decode_rows(&single_chunk(reader, SECTION_ROWS)?)?)
+    } else {
+        None
+    };
+    let (household_rows, person_rows, opened) = match rows {
+        Some(r) => (Some(r.households), Some(r.people), Some(r.markets)),
+        None => (None, None, None),
+    };
     let mut people = Population::new();
     let bytes = single_chunk(reader, SECTION_HOUSES)?;
-    for mut h in decode_households(&bytes, rules, schema, now)? {
+    let mut households = decode_households(&bytes, rules, schema, now)?;
+    for h in &mut households {
         // Before schema 22 nobody had a taste in building: each household gets the one its band
         // would have brought (M3b slice R).
         if schema < Schema::V22 {
@@ -987,14 +1007,24 @@ pub(super) fn decode<R: Read + Seek>(
                 h.id,
             );
         }
-        people.insert_household(h);
+    }
+    if let Some(saved) = household_rows {
+        people.seat_households(seat(households, |h| h.id, saved, "household")?);
+    } else {
+        for h in households {
+            people.insert_household(h);
+        }
     }
     let bytes = single_chunk(reader, SECTION_PEOPLE)?;
     let (persons, next_trip, redecide, new_skills, new_techniques) =
         decode_people(&bytes, rules, schema, &people)?;
     people.next_trip = next_trip;
-    for p in persons {
-        people.insert_person(p);
+    if let Some(saved) = person_rows {
+        people.seat_people(seat(persons, |p| p.id, saved, "person")?);
+    } else {
+        for p in persons {
+            people.insert_person(p);
+        }
     }
     // Before schema 31 nobody had an objection to taking or a sense of the chance of being seen:
     // each gets a founder's, by a draw keyed to them (ADR-0015 §2).
@@ -1051,6 +1081,9 @@ pub(super) fn decode<R: Read + Seek>(
     if schema >= Schema::V10 {
         let bytes = single_chunk(reader, SECTION_MARKET)?;
         people.markets = decode_markets(&bytes, rules)?;
+        if let Some(opened) = &opened {
+            order_markets(&mut people.markets, opened)?;
+        }
         people.money = decode_money_beliefs(&bytes, rules)?;
     }
     // Before schema 11 there were no firms.
@@ -5572,6 +5605,127 @@ fn decode_settlements(bytes: &[u8]) -> Result<Vec<Settlement>, LoadError> {
 }
 
 // ---- people ------------------------------------------------------------------------------------
+
+/// Where a table's rows stand: the id in each, in row order, `None` where nobody is, and the rows
+/// free to be filled, the last next.
+#[derive(Default)]
+struct SavedRows {
+    ids: Vec<Option<PermanentId>>,
+    free: Vec<u32>,
+}
+
+/// The `rows` section.
+struct Rows {
+    households: SavedRows,
+    people: SavedRows,
+    /// The settlements with a market, in the order the markets opened.
+    markets: Vec<PermanentId>,
+}
+
+/// The rows of the tables a world lives in (schema 234, `docs/briefs/live-scale.md` L03). A day
+/// goes through them in order and a newcomer takes the row freed last, so both are the world's
+/// state; the sections of people and households list them by id.
+fn encode_rows(pop: &Population) -> Vec<u8> {
+    fn table<'a, T>(
+        fbb: &mut FlatBufferBuilder<'a>,
+        table: &GenTable<T>,
+        id: impl Fn(&T) -> PermanentId,
+    ) -> WIPOffset<save::TableRowsSave<'a>> {
+        let ids: Vec<u64> = table.rows().map(|r| raw(r.map(&id))).collect();
+        let ids = fbb.create_vector(&ids);
+        let free = fbb.create_vector(table.free_rows());
+        save::TableRowsSave::create(
+            fbb,
+            &save::TableRowsSaveArgs {
+                ids: Some(ids),
+                free: Some(free),
+            },
+        )
+    }
+    let mut fbb = FlatBufferBuilder::new();
+    let households = table(&mut fbb, &pop.households, |h| h.id);
+    let people = table(&mut fbb, &pop.people, |p| p.id);
+    let markets: Vec<u64> = pop.markets.iter().map(|m| m.settlement.get()).collect();
+    let markets = fbb.create_vector(&markets);
+    let root = save::RowsSave::create(
+        &mut fbb,
+        &save::RowsSaveArgs {
+            households: Some(households),
+            people: Some(people),
+            markets: Some(markets),
+        },
+    );
+    finish(fbb, root)
+}
+
+fn decode_rows(bytes: &[u8]) -> Result<Rows, LoadError> {
+    let table = |t: Option<save::TableRowsSave<'_>>| {
+        t.map_or_else(SavedRows::default, |t| SavedRows {
+            ids: t.ids().iter().flatten().map(id).collect(),
+            free: t.free().iter().flatten().collect(),
+        })
+    };
+    let root =
+        section_root::<save::RowsSave>(bytes).map_err(|e| unreadable(SECTION_ROWS, &e))?;
+    Ok(Rows {
+        households: table(root.households()),
+        people: table(root.people()),
+        markets: root
+            .markets()
+            .iter()
+            .flatten()
+            .map(|s| required(s, "a market's settlement"))
+            .collect::<Result<_, _>>()?,
+    })
+}
+
+/// `list` seated in the rows it was saved in. Refused unless every one of `list` has exactly one
+/// row and every row's own is in `list`.
+fn seat<T>(
+    list: Vec<T>,
+    id: impl Fn(&T) -> PermanentId,
+    saved: SavedRows,
+    what: &str,
+) -> Result<GenTable<T>, LoadError> {
+    let mut by_id = BTreeMap::new();
+    for x in list {
+        let of = id(&x);
+        if by_id.insert(of, x).is_some() {
+            return Err(LoadError::Malformed(format!("{what} {of} is there twice")));
+        }
+    }
+    let mut rows = Vec::with_capacity(saved.ids.len());
+    for of in saved.ids {
+        rows.push(match of {
+            None => None,
+            Some(of) => Some(by_id.remove(&of).ok_or_else(|| {
+                LoadError::Malformed(format!("a row holds {what} {of}, who is not there"))
+            })?),
+        });
+    }
+    if let Some(left) = by_id.keys().next() {
+        return Err(LoadError::Malformed(format!("{what} {left} has no row")));
+    }
+    GenTable::from_rows(rows, saved.free).ok_or_else(|| {
+        LoadError::Malformed(format!("the free rows of the {what} table are not free"))
+    })
+}
+
+/// Puts `markets`, listed by settlement, in the order they opened in.
+fn order_markets(markets: &mut [Market], opened: &[PermanentId]) -> Result<(), LoadError> {
+    let place: BTreeMap<PermanentId, usize> =
+        opened.iter().enumerate().map(|(i, &s)| (s, i)).collect();
+    if place.len() != opened.len()
+        || markets.len() != opened.len()
+        || !markets.iter().all(|m| place.contains_key(&m.settlement))
+    {
+        return Err(LoadError::Malformed(
+            "the markets and the order they opened in disagree".to_owned(),
+        ));
+    }
+    markets.sort_by_key(|m| place.get(&m.settlement).copied());
+    Ok(())
+}
 
 fn sorted_people(pop: &Population) -> Vec<&Person> {
     let mut people: Vec<&Person> = pop.people.iter().map(|(_, p)| p).collect();

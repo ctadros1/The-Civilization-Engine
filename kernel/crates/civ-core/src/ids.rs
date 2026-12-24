@@ -231,6 +231,49 @@ impl<T> GenTable<T> {
         })
     }
 
+    /// Every row in order, those with nothing in them included: with [`GenTable::free_rows`],
+    /// what [`GenTable::from_rows`] needs to make the table again.
+    pub fn rows(&self) -> impl Iterator<Item = Option<&T>> {
+        self.slots.iter().map(|s| s.value.as_ref())
+    }
+
+    /// The rows free to be filled, in the order they were freed: the last is filled next.
+    pub fn free_rows(&self) -> &[u32] {
+        &self.free
+    }
+
+    /// The table with `rows` in their places and `free` to be filled, last first, as
+    /// [`GenTable::rows`] and [`GenTable::free_rows`] gave them: it hands out the same places
+    /// from here on. Its handles are its own; those of the table it was read from do not hold.
+    /// An empty row not in `free` is retired. `None` if `free` names a row twice, one with
+    /// something in it or one there is not, or if there are more rows than a table holds.
+    pub fn from_rows(rows: Vec<Option<T>>, free: Vec<u32>) -> Option<Self> {
+        u32::try_from(rows.len()).ok()?;
+        let mut open: Vec<bool> = rows.iter().map(Option::is_none).collect();
+        for &index in &free {
+            let empty = open.get_mut(index as usize)?;
+            if !std::mem::take(empty) {
+                return None;
+            }
+        }
+        let len = rows.iter().flatten().count();
+        let retired = open.iter().filter(|&&left| left).count();
+        let slots = rows
+            .into_iter()
+            .zip(open)
+            .map(|(value, retired)| Slot {
+                generation: if retired { u32::MAX } else { 1 },
+                value,
+            })
+            .collect();
+        Some(GenTable {
+            slots,
+            free,
+            len,
+            retired,
+        })
+    }
+
     /// Handles of the live rows in row order.
     pub fn handles(&self) -> impl Iterator<Item = Handle<T>> + '_ {
         self.iter().map(|(h, _)| h)
@@ -334,6 +377,49 @@ mod tests {
         assert_eq!(table.retired(), 1);
         let next = table.insert(2);
         assert_ne!(next.index(), h.index(), "a retired row is never reused");
+    }
+
+    /// What a table hands out from here on is part of what it is: a table made again from its
+    /// rows and its free rows gives every newcomer the place the first gives them.
+    #[test]
+    fn a_table_made_again_from_its_rows_fills_the_same_places() {
+        let mut table = GenTable::new();
+        let handles: Vec<_> = (0..6).map(|i| table.insert(i)).collect();
+        for i in [4, 1, 2] {
+            table.remove(handles[i]);
+        }
+        table.insert(6);
+        let rows = |t: &GenTable<i32>| t.rows().map(|r| r.copied()).collect::<Vec<_>>();
+        assert_eq!(
+            rows(&table),
+            [Some(0), None, Some(6), Some(3), None, Some(5)]
+        );
+        assert_eq!(table.free_rows(), [4, 1]);
+        let mut again =
+            GenTable::from_rows(rows(&table), table.free_rows().to_vec()).expect("a table");
+        assert_eq!(again.len(), table.len());
+        for i in 7..10 {
+            assert_eq!(table.insert(i).index(), again.insert(i).index());
+        }
+        assert_eq!(rows(&table), rows(&again));
+        // A row freed again is told from the one before it.
+        let old = again.handles().next().expect("a row");
+        again.remove(old);
+        let new = again.insert(10);
+        assert_eq!((new.index(), again.get(old)), (old.index(), None));
+    }
+
+    #[test]
+    fn a_table_is_not_made_from_free_rows_that_are_not() {
+        let rows = || vec![Some(1), None, None];
+        assert!(GenTable::from_rows(rows(), vec![1, 1]).is_none(), "twice");
+        assert!(GenTable::from_rows(rows(), vec![0]).is_none(), "held");
+        assert!(GenTable::from_rows(rows(), vec![3]).is_none(), "no row");
+        // An empty row that is not free is retired, and stays so.
+        let mut table = GenTable::from_rows(rows(), vec![1]).expect("a table");
+        assert_eq!((table.len(), table.retired()), (1, 1));
+        assert_eq!(table.insert(2).index(), 1);
+        assert_eq!(table.insert(3).index(), 3, "a retired row is never filled");
     }
 
     #[test]

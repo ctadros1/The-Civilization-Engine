@@ -62,6 +62,12 @@ or the engine's fuel, and never saved. A recipe may ask `kwh_per_unit`; a powere
 the least of its hands, its inputs and its power. Two wheels on one headrace share its flow. A dry
 month idles a mill and households go back to their querns.
 
+*Amended 2026-12-24 (breadth first, slice B17; plan §9, "Any drive, by the day"):* the tool with
+power that a recipe names is a drive's place, which falling water at a wheel, the sky, an engine on
+its fuel or a motor on current may fill, for a household or a works, whose owners' drives turn it
+too. What a drive gives is tallied by the day in all that is asked of it: at most its rating over
+24 hours, and at most what its fuel holds.
+
 ### 6. Techniques answer needs in hours
 
 Amending ADR-0008 §3: a technique's `[answers]` may name the hours it saves on a need (grinding,

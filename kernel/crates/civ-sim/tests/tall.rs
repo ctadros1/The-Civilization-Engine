@@ -1107,4 +1107,24 @@ fn a_powered_lift_takes_the_climb_out_of_upper_floors_and_an_unpowered_one_does_
     assert_eq!(trip_s(&mut sim, b, 9), stair(9), "no gas");
     set_store(&mut sim, h, "core:good/coal_gas", 1_000.0);
     assert!((trip_s(&mut sim, b, 9) - ride).abs() < 1e-9);
+    // At midnight it is given its day's work, four hours of its drive, on the engines' gas (breadth
+    // first, slice B17); so given, it runs that day though the gas is gone, and the next it does not.
+    sim.with_ctx_for_tests(|pop, ctx| pop.drives_day_for_tests(ctx));
+    let day = sim.now().day_index();
+    let given = sim.people().drive_day(h, day).expect("a day").clone();
+    let by = civ_agents::population::DriveBy::Good(gas_engine as u16);
+    assert!((given.lift_kwh - lift.drive_kw * 4.0).abs() < 1e-9);
+    assert!((given.given[&by] - given.lift_kwh).abs() < 1e-9);
+    let (gas, power) = {
+        let goods = &sim.rules().catalog.goods;
+        let gas = good(&sim, "core:good/coal_gas");
+        (goods[gas].fuel.expect("a fuel"), goods[gas_engine].power)
+    };
+    let heat = gas.mj_per_kg * power.expect("power").efficiency / 3.6;
+    let burned: f64 = given.burned.values().sum();
+    assert!((burned * heat - given.lift_kwh).abs() < 1e-9, "{burned} kg");
+    set_store(&mut sim, h, "core:good/coal_gas", 0.0);
+    assert!((trip_s(&mut sim, b, 9) - ride).abs() < 1e-9);
+    sim.people_mut_for_tests().drive_days.clear();
+    assert_eq!(trip_s(&mut sim, b, 9), stair(9));
 }

@@ -205,6 +205,9 @@ COMMON RULES. Older saves load at pace 1. No dates, no guaranteed find.
 
 ## B17. Any drive, by the day
 
+**Built 2026-12-24** on its branch, saves 236 and content API 248; the paired dashboard is still to run
+(`PROJECT_PLAN.md` §7 M11 and §9, "Any drive, by the day").
+
 - **Branch:** `claude/any-drive`. **Size:** L. **Waits for:** B03.
 - **Saves and wire:** save: one additive table
 - **What changes in lived worlds:** Mills, hammers, looms and lifts can be turned by engines and current as well as by water, within one day's power.

@@ -136,7 +136,10 @@ fn gave(sim: &Sim, holder: PermanentId, by: DriveBy) -> f64 {
 /// Kilowatt-hours the coal gas in `kg` of it gives at efficiency `eff`.
 fn gas_kwh(sim: &Sim, kg: f64, eff: f64) -> f64 {
     let gas = good(sim, "coal_gas");
-    let mj = sim.rules().catalog.goods[gas].fuel.expect("a fuel").mj_per_kg;
+    let mj = sim.rules().catalog.goods[gas]
+        .fuel
+        .expect("a fuel")
+        .mj_per_kg;
     kg * mj * eff / 3.6
 }
 
@@ -206,19 +209,19 @@ fn an_engine_turns_the_wheel_s_hammer_on_the_heat_of_its_gas() {
     assert_eq!(held(&sim, owner, "water_wheel"), 0.0);
     // The gas is a cost on the works' books, as its charcoal is.
     let f = sim.people().firm(works).expect("works");
-    let month = f.books.months.back().expect("a month");
+    let month = f.books.months.last().expect("a month");
     let used = month.amount(civ_agents::firm::BookKind::Used, gas);
     assert!((used - burned).abs() < 1e-3, "{used}");
     // The owner's page says so.
-    let rows = civ_sim::frames::facts::rows(
-        &sim,
-        civ_schema::wire::FactSubject::Household,
-        owner.get(),
-    )
-    .expect("rows");
+    let rows =
+        civ_sim::frames::facts::rows(&sim, civ_schema::wire::FactSubject::Household, owner.get())
+            .expect("rows");
     let given = rows.iter().find(|r| r.key == "drives.given").expect("work");
     assert!(given.why.contains("by its gas engine"), "{given:?}");
-    let fuel = rows.iter().find(|r| r.key == "drives.burned").expect("fuel");
+    let fuel = rows
+        .iter()
+        .find(|r| r.key == "drives.burned")
+        .expect("fuel");
     assert!(fuel.value.contains("coal gas"), "{fuel:?}");
 }
 
@@ -264,7 +267,10 @@ fn a_day_s_toll_hire_and_evening_light_never_pass_the_rating() {
         served: 0,
     };
     let cells = vec![0];
-    sim.land_mut_for_tests().wires.lines.push(a_line(line, owner, cells));
+    sim.land_mut_for_tests()
+        .wires
+        .lines
+        .push(a_line(line, owner, cells));
     sim.land_mut_for_tests().wires.hookups.push(hookup);
     let current = sim.with_ctx_for_tests(|pop, ctx| pop.electric_kw(ctx, owner));
     assert!((current - 0.8 * kw).abs() < 1e-9, "{current}");
@@ -323,6 +329,7 @@ fn no_drive_gives_more_work_than_its_fuel_s_heat_or_its_sky() {
     let mut sim = world();
     let (owner, who, works) = a_hammer_works(&mut sim);
     let engine = DriveBy::Good(good(&sim, "gas_engine") as u16);
+    let fuel = Some(good(&sim, "coal_gas"));
     // Engines of every efficiency, on little gas and on much, for as long as a shift.
     for (day, (kw, eff, gas)) in [(3.0, 0.12, 0.2), (3.0, 0.12, 50.0), (0.1, 1.0, 50.0)]
         .into_iter()
@@ -334,7 +341,7 @@ fn no_drive_gives_more_work_than_its_fuel_s_heat_or_its_sky() {
                 source: PowerSource::Fuel,
                 rated_kw: kw,
                 efficiency: eff,
-                fuel: Some(good(&sim, "coal_gas")),
+                fuel,
                 share: 1.0,
             },
         );
@@ -343,7 +350,10 @@ fn no_drive_gives_more_work_than_its_fuel_s_heat_or_its_sky() {
         let made = forge(&mut sim, who, works, 600);
         let burned = gas - held(&sim, owner, "coal_gas");
         let work = gave(&sim, owner, engine);
-        assert!(made > 0.0 && (work - made).abs() < 1e-9, "{day}: {work} {made}");
+        assert!(
+            made > 0.0 && (work - made).abs() < 1e-9,
+            "{day}: {work} {made}"
+        );
         assert!(work <= gas_kwh(&sim, burned, eff) + 1e-9, "{day}: {work}");
         assert!(work <= kw * 10.0 + 1e-9, "{day}: {work}");
     }
@@ -361,7 +371,10 @@ fn no_drive_gives_more_work_than_its_fuel_s_heat_or_its_sky() {
     sim.people_mut_for_tests().drive_days.clear();
     set(&mut sim, owner, &[("gas_engine", 1.0), ("coal_gas", 0.0)]);
     let made = forge(&mut sim, who, works, 600);
-    assert!((made - 0.5 * 10.0).abs() < 1e-6, "ten hours at half a kilowatt: {made}");
+    assert!(
+        (made - 0.5 * 10.0).abs() < 1e-6,
+        "ten hours at half a kilowatt: {made}"
+    );
     let day = sim.now().day_index();
     let row = sim.people().drive_day(owner, day).expect("a day");
     assert!(row.burned.is_empty());
@@ -454,9 +467,8 @@ fn neighbours_grind_at_an_engine_s_mill_for_a_toll() {
         .expect("a neighbour");
     set(&mut sim, owner, &[("gas_engine", 1.0), ("coal_gas", 20.0)]);
     set(&mut sim, customer, &[("grain", 60.0), ("flour", 0.0)]);
-    let facts = |sim: &mut Sim| {
-        sim.with_ctx_for_tests(|pop, ctx| pop.mill_facts_for_tests(ctx, carrier))
-    };
+    let facts =
+        |sim: &mut Sim| sim.with_ctx_for_tests(|pop, ctx| pop.mill_facts_for_tests(ctx, carrier));
     // Its owner knows no way of grinding by power: it is no mill.
     sim.with_ctx_for_tests(|pop, ctx| pop.drives_day_for_tests(ctx));
     assert!(facts(&mut sim).is_none());
@@ -501,15 +513,27 @@ fn teach(sim: &mut Sim, who: PermanentId, techniques: &[&str]) {
 fn a_way_nothing_would_turn_is_left_out_for_want_of_a_drive() {
     let mut sim = world();
     let (h, who) = grown(&sim)[0];
-    teach(&mut sim, who, &["rotary_quern", "jointed_frame", "water_wheel"]);
-    set(&mut sim, h, &[("grain", 500.0), ("flour", 0.0), ("water_wheel", 1.0)]);
+    teach(
+        &mut sim,
+        who,
+        &["rotary_quern", "jointed_frame", "water_wheel"],
+    );
+    set(
+        &mut sim,
+        h,
+        &[("grain", 500.0), ("flour", 0.0), ("water_wheel", 1.0)],
+    );
     give_wheel(&mut sim, h, 2.0);
     // Into the morning.
     let doy = sim.now().day_index().rem_euclid(365);
     let (rise, _) = civ_agents::needs::daylight(sim.rules().people.latitude_deg, doy);
     let to = (rise + 120 - sim.now().minute_of_day()).rem_euclid(MINUTES_PER_DAY);
     sim.advance_minutes(to).expect("lives");
-    set(&mut sim, h, &[("grain", 500.0), ("flour", 0.0), ("water_wheel", 1.0)]);
+    set(
+        &mut sim,
+        h,
+        &[("grain", 500.0), ("flour", 0.0), ("water_wheel", 1.0)],
+    );
     let grind = activity(&sim, "grind_grain_water") as u16;
     let left_out = |sim: &mut Sim| {
         sim.with_ctx_for_tests(|pop, ctx| pop.decide_now_for_tests(ctx, who));
@@ -582,7 +606,11 @@ fn a_day_half_given_is_saved_and_goes_on_alike() {
     set(
         &mut sim,
         owner,
-        &[("water_wheel", 1.0), ("gas_engine", 1.0), ("coal_gas", 30.0)],
+        &[
+            ("water_wheel", 1.0),
+            ("gas_engine", 1.0),
+            ("coal_gas", 30.0),
+        ],
     );
     sim.advance_minutes(12 * 60).expect("to midday");
     forge(&mut sim, who, works, 600);
@@ -591,8 +619,13 @@ fn a_day_half_given_is_saved_and_goes_on_alike() {
     let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("temp dir");
     let saves =
         commons_persist::SaveDir::create(dir.path(), civ_schema::SAVE_EXTENSION).expect("dir");
-    let saved = persist::save(&mut sim, &saves, commons_persist::SaveKind::Manual, "drives")
-        .expect("saves");
+    let saved = persist::save(
+        &mut sim,
+        &saves,
+        commons_persist::SaveKind::Manual,
+        "drives",
+    )
+    .expect("saves");
     let mut loaded = persist::load(&saved.path, content()).expect("loads");
     assert_eq!(loaded.people().drive_days, sim.people().drive_days);
     // What is left of the day is as much in both, and both live on alike.

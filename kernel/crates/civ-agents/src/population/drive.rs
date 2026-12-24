@@ -732,7 +732,12 @@ impl Population {
         };
         let turn = self.shaft(ctx, holder, want, span, Water::ByWheel);
         Some(value::Power {
-            kw: turn.kwh / span,
+            // With enough, it waits on its hands alone.
+            kw: if turn.kwh >= want {
+                f64::INFINITY
+            } else {
+                turn.kwh / span
+            },
             kwh_h: self.turn_h_per_kwh(ctx, &turn, price)?,
             wheel: turn.gives.is_empty() || turn.by_water(),
         })
@@ -1066,6 +1071,12 @@ impl Population {
                 d.power.is_some_and(|p| p.source == PowerSource::Shaft) && recipe_known(g)
             })
         };
+        // A way of making it knows that takes power.
+        let powered_known = || {
+            ctx.catalog.recipes.iter().any(|r| {
+                r.tools.iter().any(|&t| is_place(goods, r, t)) && r.technique.is_none_or(knows)
+            })
+        };
         for (g, want) in wants.iter_mut().enumerate() {
             // Capping takes nothing from a good not wanted: it is not weighed.
             if *want <= 0.0 {
@@ -1083,10 +1094,14 @@ impl Population {
             let Some(p) = d.power.as_ref() else {
                 continue;
             };
+            // One it has is kept and mended while it knows a way that takes it: what its goods cost it
+            // already counts it.
             let pays = || {
                 recipe_known(g)
                     && sites() == 0
-                    && self.drive_pays(ctx, hh, (g, p), knows, costs_once.get_or_init(costs))
+                    && (hh.stores.get(g).copied().unwrap_or(0.0) >= decide::MIN_TOOL
+                        && powered_known()
+                        || self.drive_pays(ctx, hh, (g, p), knows, costs_once.get_or_init(costs)))
             };
             let n = match (p.source, p.fuel) {
                 (PowerSource::Water, _) => sites(),

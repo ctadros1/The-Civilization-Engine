@@ -13234,6 +13234,32 @@ and M6a gives rivers a daily flow.
     their making. *Vehicles* keep their own rule
     (the first by id; B23). *Nothing deeper than three steps back* is made for a store or a tool
     (B08).
+  - *Any drive, by the day (2026-12-24; breadth-first slice B17; saves 236, content API 248; no wire
+    change)* (§9, "Any drive, by the day"; ADR-0033 §5, amended). Machines were turned by falling
+    water alone, engines and motors having nothing to do but turn a dynamo; and a wheel could give
+    its whole rating to each session that asked, so a works' four hands, a neighbour's grinding and
+    the evening's light each had all of it. **Any drive in the drive's place:** a recipe's tool that
+    carries `[power]` is filled by falling water at a wheel, by the sky (`sky`, a share of its
+    rating), by an engine that names its fuel, or by a motor (`current`, from its holder's dynamo or
+    the line its home is on, paid for by the meter). No recipe is rewritten. **One function gives it**
+    (`Population::shaft`, in `population/drive.rs`) to own making, works and hired sessions, grinding
+    for others, lifts, evening light, and the rules that weigh ways of making; wheels and engines
+    pumping pits draw on the same day. **A day's tally** for each household or workshop: kilowatt-hours
+    by drive and fuel burned, at most the rating over 24 hours, saved (the `drives` section) and let
+    go at midnight. **Fuel is burned by the work it gives**, from the household's stores, and set
+    aside first from what the recipe takes; at a works it is on the books. **The one cost rule**
+    (`value::way_h`) counts what a kilowatt-hour costs: fuel, the drive's wear, the meter. **Public
+    mills:** a household that knows the way and has an engine or motor grinds for its neighbours for
+    the usual toll on days when the toll is worth more to it than the fuel. **Wanting one:** a
+    household that knows how to make such a drive wants it where the hours it would save on its food
+    and its workshop's sales, over the drive's life and at most 20 years, are more than it costs. A
+    way that nothing would turn is left out as "nothing to drive the machine" (reason 171). A household's
+    and a workshop's pages say what their drives gave today and what fuel they burned.
+    **Found on the way:** nothing ever hands a mill's installation to a works, so no works in a lived
+    world had power, and no hammer, blast furnace, converter or rolling mill could have run in one:
+    a works is now turned by its owners' drives as well as its own, as their tools do its work.
+    **Scenes** (`drives::`, 9; one more part in `tall::`; content and cost-rule tests): SCENES_RUN
+    **Not yet:** NOT_YET
   - *Iron in the ground, and new ores for worlds already saved (2026-12-24; breadth-first slice B18;
     saves 233; no wire or content API change)* (§9, "Iron in the ground"; ADR-0010 §1, amended). The
     only iron was bog ore, little and never renewed. **Content:** the land profile's last
@@ -19908,3 +19934,16 @@ One line each. Don't re-litigate without a reason written next to the entry.
   6. **Where an older world's people had looked is forgotten when it gains bodies.** *Reason:* ground looked over is never prospected again, so ore that came to lie there after would be found only by chance.
   7. **NUDGE: a remembered patch of a stock that only falls stops the search for a body only while a session there would bring a tenth of a load, 2 kg** (`WORTH_GOING_BACK`; ADR-0043 §3, amended). *Reason:* that memory never fades, so a settlement that had ever cut bog ore would never have looked for the bodies it gains, and decision 6 would have done nothing for iron. The share is a design prior: a session on a whole block of the poorest ground that holds such ore brings somewhat more. One pass; not tuned. It holds for copper ore too.
   8. **The gain is told in the world's record as a thing of the loading, not of the world's life** (`ChronicleKind::DepositsGained`, code 79). *Reason:* nobody in the world did it, and a reader of the record should know why the ground changed.
+- **Any drive, by the day (2026-12-24; breadth-first slice B17; §7 M11, the entry of the same day; ADR-0033 §5, amended):** Decided by Claude under standing owner authority (2026-12-23). Built on `claude/any-drive` from `286046dc`. **Decisions, each with its reason:**
+  1. **A works may be turned by its owners' drives, not only its own.** *Reason:* nothing ever gives a works an installation, so none could have had power in a lived world; and its owners' tools already do its work.
+  2. **A drive's day is its rating times 24 hours.** *Reason:* the brief asks for the rating times the hours of a day in total; a river runs all night, and an engine is held by its fuel. Two sessions at the same hour may still each run at the full rating, so long as the day holds both (deepen later).
+  3. **What costs nothing gives first:** water, the sky, engines, then motors. *Reason:* it is what a household would choose, and needs no weighing.
+  4. **A tally is a row for each holder that has turned something, by drive, dropped at midnight.** *Reason:* it stays as small as the drives there are, and a drive that passes with its household cannot give its day twice.
+  5. **An engine that burns any fuel stays at its pit; one that turns machines names its fuel.** *Reason:* that is how the content already tells a pumping engine from a rotary one ("a rotary drive is a further technique"), so B25's steam engine needs no new mark.
+  6. **NUDGE: a drive wanted for making is reckoned to work at most 8 hours a day and to be worth having for at most 20 years.** *Reason:* a mill's and a pit engine's own figures.
+  7. **What a household needs is read from its people and its market, never from its flows.** *Reason:* flows are counters that a save does not keep, so a loaded world would choose otherwise. (`mills_day` still reads them: noted below.)
+  8. **A lift takes its day's work at midnight.** *Reason:* no trip by lift is lived yet, only weighed for lodgings, so there is no moment of use to charge.
+  9. **A neighbour's engine is a mill only on days its owner gains by the toll.** *Reason:* water costs an owner nothing, but fuel does, and nobody burns it for others at a loss.
+  - **Departs from the spec:** `drive` is not made LIVE among the effects: that list is B02's (`claude/invention-files`) and not in this base. The wheel's place takes no `shaft` good, as a dynamo's shaft is what the other drives give it. Panels that give current from the sky straight need a mark of their own (B15).
+  - **Read in passing, not changed:** `mills_day` counts what a household ground from `flows`, which are not saved, so a mill's review after loading may choose otherwise than in the world never saved. An installation turns a dynamo or a lift with no wheel held at it.
+RESULTS9

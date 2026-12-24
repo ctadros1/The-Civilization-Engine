@@ -221,7 +221,7 @@ walk that checks it), `claude/ferry-ask`, `claude/hday-retarget-1223`, `claude/b
 | A | **B27** Homes made of what they are designed in | M | - | Brick and tile are wanted, so kilns are lit |
 | B | **B05** Wants, and goods that meet them | L | B02, B03 | Clothes, blankets, soap: made, sold, worn out |
 | B | **B06** Trying at any trouble; the pace | L | B02, B03 | Finds at a workable rate, shown and adjustable |
-| B | **B17** Any drive, by the day | L | B03 | Engines and motors do the wheel's work |
+| B | **B17** Any drive, by the day (built 2026-12-24) | L | B03 | Engines and motors do the wheel's work |
 | C | **B08** Make what is short, weighed over its life | L | B05 | Big machines are worth starting; parts are sold |
 | C | **B19** Crafts pass between families | M | B06 | A find leaves the family that made it |
 | C | **B20** A second crop, flax and beasts | L | B05 | Fibre, milk, wool, dung, pull |

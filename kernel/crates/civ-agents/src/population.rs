@@ -72,6 +72,7 @@ mod inoculation;
 mod knowledge;
 mod lamps;
 mod land;
+mod learning;
 mod letters;
 mod levees;
 mod licences;

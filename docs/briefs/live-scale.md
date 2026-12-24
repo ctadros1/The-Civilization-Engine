@@ -1,6 +1,6 @@
 # Brief: a live world of fifty thousand to a million people
 
-Status: **design; nothing here is built** (2026-12-23). It joins six studies and two designs. Code was
+Status: **design; built so far: L03's first part** (2026-12-23). It joins six studies and two designs. Code was
 read at `d5317d1b` on `claude/owner-decisions-1223`. Three kinds of claim are kept apart:
 
 - **Measured:** a recorded run. The newest are the *live probe* of 2026-12-23: a scratch program
@@ -249,17 +249,19 @@ L02.
 
 ### L03. Saves in many chunks, checked before they are published
 
-- **First, a fault to show and mend.** Saves write people and households in id order, and loading fills the tables
-  in that order (`persist/agents.rs`, `sorted_people`, `encode_people`). In a running world a freed row is reused
-  first (`civ-core/src/ids.rs`, `insert`), and households are lived in row order (`households_in`). So after a
-  household has gone and another come, a loaded world probably lives in another order than one never saved (read, not
-  run; the tests that compare span 5 to 40 days). A failing test comes first: one gone, one founded, save, a year
-  of life each way.
-- **The mend:** save each row's place and the list of free places, and load them back. A running world's life does
-  not change; a loaded one then goes on alike. Older saves load as now. *Not chosen:* walking everyone in id order
-  everywhere, which changes every world.
-- One shared helper writes a section as chunks of 1 to 16 MiB and reads one or more. Because rows carry their place,
-  any split is safe. The first split is runs of that order; by settlement can follow without another format.
+- **First, a fault shown and mended (built 2026-12-23, save schema 234).** Saves write people and households in id
+  order, and loading filled the tables in that order (`persist/agents.rs`, `sorted_people`, `encode_people`). In a
+  running world a freed row is reused first (`civ-core/src/ids.rs`, `insert`), and households are lived in row order
+  (`households_in`). So after a household had gone and another come, a loaded world lived in another order than one
+  never saved. Run on a village of 66: household-resolved it differed at the first midnight, Accelerated on day 54,
+  Detailed on day 61, which is why tests of 5 to 40 days passed (plan §9, "A loaded world goes on alike").
+- **The mend:** the `rows` section keeps who stands in each row, the free rows in order and the order markets opened
+  in, and loading puts them back. A running world's life does not change; a loaded one goes on alike for a year each
+  way (`civ-sim/tests/going_on_alike.rs`). Older saves load as before. *Not chosen:* walking everyone in id order
+  everywhere, which changes every world; and a place in each person's record, which would change those sections'
+  bytes for nothing the section of its own does not give.
+- One shared helper writes a section as chunks of 1 to 16 MiB and reads one or more. Because `rows` says where
+  everyone stands, any split is safe. The first split is runs of that order; by settlement can follow without another format.
 - Sizes are checked before publishing; a file that fails its check is deleted; pruning also follows a
   failure, never below the newest good save.
 - People, households, ties, receipts, opinion, places and history first. Older saves are the one-chunk

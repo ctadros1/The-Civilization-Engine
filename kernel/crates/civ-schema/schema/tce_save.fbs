@@ -4812,3 +4812,24 @@ table QuakeSave {
 table QuakesSave {
   quakes: [QuakeSave] (id: 0);
 }
+
+// Who stands where in the tables a world lives in (schema 234, `docs/briefs/live-scale.md` L03).
+// People and households live in rows: a row freed by a death or a household's end is the next one
+// filled, and a day goes through the rows in order. The `people` and `houses` sections list them
+// by id, so the rows are kept here. Absent before: a save of 233 or earlier fills the rows in id
+// order.
+table TableRowsSave {
+  // The permanent id in each row, in row order; 0 for a row with nobody in it.
+  ids: [ulong] (id: 0);
+  // The rows free to be filled, by row number, in the order they were freed: the last is filled
+  // next. A row with nobody in it that is not here is never filled again.
+  free: [uint] (id: 1);
+}
+
+table RowsSave {
+  households: TableRowsSave (id: 0);
+  people: TableRowsSave (id: 1);
+  // The settlements with a market, in the order their markets opened (the `market` section lists
+  // them by settlement).
+  markets: [ulong] (id: 2);
+}

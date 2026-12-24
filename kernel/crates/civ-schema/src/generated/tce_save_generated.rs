@@ -78157,6 +78157,249 @@ impl ::core::fmt::Debug for QuakesSave<'_> {
       ds.finish()
   }
 }
+pub enum TableRowsSaveOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+pub struct TableRowsSave<'a> {
+  pub _tab: ::flatbuffers::Table<'a>,
+}
+
+impl<'a> ::flatbuffers::Follow<'a> for TableRowsSave<'a> {
+  type Inner = TableRowsSave<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+  }
+}
+
+impl<'a> TableRowsSave<'a> {
+  pub const VT_IDS: ::flatbuffers::VOffsetT = 4;
+  pub const VT_FREE: ::flatbuffers::VOffsetT = 6;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+    TableRowsSave { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args TableRowsSaveArgs<'args>
+  ) -> ::flatbuffers::WIPOffset<TableRowsSave<'bldr>> {
+    let mut builder = TableRowsSaveBuilder::new(_fbb);
+    if let Some(x) = args.free { builder.add_free(x); }
+    if let Some(x) = args.ids { builder.add_ids(x); }
+    builder.finish()
+  }
+
+
+  #[inline]
+  pub fn ids(&self) -> Option<::flatbuffers::Vector<'a, u64>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, u64>>>(TableRowsSave::VT_IDS, None)}
+  }
+  #[inline]
+  pub fn free(&self) -> Option<::flatbuffers::Vector<'a, u32>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, u32>>>(TableRowsSave::VT_FREE, None)}
+  }
+}
+
+impl ::flatbuffers::Verifiable for TableRowsSave<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.visit_table(pos)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, u64>>>("ids", Self::VT_IDS, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, u32>>>("free", Self::VT_FREE, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct TableRowsSaveArgs<'a> {
+    pub ids: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, u64>>>,
+    pub free: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, u32>>>,
+}
+impl<'a> Default for TableRowsSaveArgs<'a> {
+  #[inline]
+  fn default() -> Self {
+    TableRowsSaveArgs {
+      ids: None,
+      free: None,
+    }
+  }
+}
+
+pub struct TableRowsSaveBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> TableRowsSaveBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_ids(&mut self, ids: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , u64>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(TableRowsSave::VT_IDS, ids);
+  }
+  #[inline]
+  pub fn add_free(&mut self, free: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , u32>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(TableRowsSave::VT_FREE, free);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> TableRowsSaveBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    TableRowsSaveBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> ::flatbuffers::WIPOffset<TableRowsSave<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    ::flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl ::core::fmt::Debug for TableRowsSave<'_> {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    let mut ds = f.debug_struct("TableRowsSave");
+      ds.field("ids", &self.ids());
+      ds.field("free", &self.free());
+      ds.finish()
+  }
+}
+pub enum RowsSaveOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+pub struct RowsSave<'a> {
+  pub _tab: ::flatbuffers::Table<'a>,
+}
+
+impl<'a> ::flatbuffers::Follow<'a> for RowsSave<'a> {
+  type Inner = RowsSave<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+  }
+}
+
+impl<'a> RowsSave<'a> {
+  pub const VT_HOUSEHOLDS: ::flatbuffers::VOffsetT = 4;
+  pub const VT_PEOPLE: ::flatbuffers::VOffsetT = 6;
+  pub const VT_MARKETS: ::flatbuffers::VOffsetT = 8;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+    RowsSave { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args RowsSaveArgs<'args>
+  ) -> ::flatbuffers::WIPOffset<RowsSave<'bldr>> {
+    let mut builder = RowsSaveBuilder::new(_fbb);
+    if let Some(x) = args.markets { builder.add_markets(x); }
+    if let Some(x) = args.people { builder.add_people(x); }
+    if let Some(x) = args.households { builder.add_households(x); }
+    builder.finish()
+  }
+
+
+  #[inline]
+  pub fn households(&self) -> Option<TableRowsSave<'a>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<TableRowsSave>>(RowsSave::VT_HOUSEHOLDS, None)}
+  }
+  #[inline]
+  pub fn people(&self) -> Option<TableRowsSave<'a>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<TableRowsSave>>(RowsSave::VT_PEOPLE, None)}
+  }
+  #[inline]
+  pub fn markets(&self) -> Option<::flatbuffers::Vector<'a, u64>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, u64>>>(RowsSave::VT_MARKETS, None)}
+  }
+}
+
+impl ::flatbuffers::Verifiable for RowsSave<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.visit_table(pos)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<TableRowsSave>>("households", Self::VT_HOUSEHOLDS, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<TableRowsSave>>("people", Self::VT_PEOPLE, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, u64>>>("markets", Self::VT_MARKETS, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct RowsSaveArgs<'a> {
+    pub households: Option<::flatbuffers::WIPOffset<TableRowsSave<'a>>>,
+    pub people: Option<::flatbuffers::WIPOffset<TableRowsSave<'a>>>,
+    pub markets: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, u64>>>,
+}
+impl<'a> Default for RowsSaveArgs<'a> {
+  #[inline]
+  fn default() -> Self {
+    RowsSaveArgs {
+      households: None,
+      people: None,
+      markets: None,
+    }
+  }
+}
+
+pub struct RowsSaveBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> RowsSaveBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_households(&mut self, households: ::flatbuffers::WIPOffset<TableRowsSave<'b >>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<TableRowsSave>>(RowsSave::VT_HOUSEHOLDS, households);
+  }
+  #[inline]
+  pub fn add_people(&mut self, people: ::flatbuffers::WIPOffset<TableRowsSave<'b >>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<TableRowsSave>>(RowsSave::VT_PEOPLE, people);
+  }
+  #[inline]
+  pub fn add_markets(&mut self, markets: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , u64>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(RowsSave::VT_MARKETS, markets);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> RowsSaveBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    RowsSaveBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> ::flatbuffers::WIPOffset<RowsSave<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    ::flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl ::core::fmt::Debug for RowsSave<'_> {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    let mut ds = f.debug_struct("RowsSave");
+      ds.field("households", &self.households());
+      ds.field("people", &self.people());
+      ds.field("markets", &self.markets());
+      ds.finish()
+  }
+}
 }  // pub mod save
 }  // pub mod tce
 

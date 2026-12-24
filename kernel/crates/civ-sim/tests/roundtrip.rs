@@ -250,12 +250,12 @@ fn save_load_save_keeps_every_section_digest() {
     )
     .expect("saves again");
     assert_eq!(digests(&fx.first.chunks), digests(&again.chunks));
-    // 4 single-chunk world sections, 4 rasters of 2×2 tiles, 45 land, field, plot, building,
+    // 4 single-chunk world sections, 4 rasters of 2×2 tiles, 46 land, field, plot, building,
     // wear, market, firm, wealth, knowledge, deposits, earth, ties, polity, order, word, opinion,
     // norms, values, creeds, factions, influence, places, relation, crossing, wells, sickness,
     // pathogen, fires, floods, quakes, ways, traffic, boats, carts, wagons, runs, gas, wires,
-    // consignments and people sections.
-    assert_eq!(again.chunks.len(), 4 + 4 * 4 + 45);
+    // consignments, people and rows sections.
+    assert_eq!(again.chunks.len(), 4 + 4 * 4 + 46);
     assert!(loaded.people().living() > 0, "the founding band was saved");
 
     let info = commons_persist::SnapshotReader::open_file(&again.path, Default::default())
@@ -3428,10 +3428,10 @@ fn every_schema_since_171_loads_with_the_current_sections() {
     // Schemas 171 onward share one people-and-land decoder (each added a field read wherever
     // saved): a save of any of them loads. Schema 179 once had no arm, so saves made between the
     // first lamp lit and ways' track would not load. This build has no schemas 223 and 224
-    // (claimed by work not in it, 2026-12-16; it writes 232, after 226's agreements, 227's start,
-    // 228's founding cultures, 229's share sown, 230's two slots of an impression, 231's ferry
-    // holds and 232's sewer leaks): a save of one is refused, as is a save of any schema past the
-    // one it writes.
+    // (claimed by work not in it, 2026-12-16) or 233 (the same, 2026-12-23): a save of one is
+    // refused, as is a save of any schema past the one it writes, 234 (the rows people and
+    // households stand in, after 226's agreements, 227's start, 228's founding cultures, 229's
+    // share sown, 230's two slots of an impression, 231's ferry holds and 232's sewer leaks).
     let sim = load_first();
     let sections = persist::encode_sections(&sim);
     for version in persist::SCHEMA_V171..=SAVE_SCHEMA_VERSION {
@@ -3448,9 +3448,9 @@ fn every_schema_since_171_loads_with_the_current_sections() {
         persist::load(&path, content())
             .unwrap_or_else(|e| panic!("schema {version} does not load: {e:?}"));
     }
-    // Nothing past the schema this build writes loads (233 and 234 among them: the numbers the
-    // work after the sewer's leaks is to take).
-    for version in SAVE_SCHEMA_VERSION + 1..=234.max(SAVE_SCHEMA_VERSION + 1) {
+    // Nothing past the schema this build writes loads (235 and 236 among them: the numbers the
+    // work after the rows is to take).
+    for version in SAVE_SCHEMA_VERSION + 1..=236.max(SAVE_SCHEMA_VERSION + 1) {
         let mut info = fixture().first_info.clone();
         info.schema_version = version;
         let path = republish(&format!("schema-{version}"), &info, &sections);

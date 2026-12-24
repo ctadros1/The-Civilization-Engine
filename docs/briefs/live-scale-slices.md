@@ -1,6 +1,6 @@
 # Live scale: the slices and the rules, in full
 
-Status: **design; nothing here is built** (2026-12-23). The specs an agent builds from, for
+Status: **design; built so far: L03's first part, a loaded world that goes on alike** (2026-12-23). The specs an agent builds from, for
 [live-scale.md](live-scale.md), which gives the measurements, the reasons and the order beside the
 breadth-first waves. Save and wire numbers are taken at landing.
 
@@ -63,11 +63,12 @@ The scheduler gains an advance with a stop check after each event; the endless-l
 - **When:** now. **Size:** M. **Waits for:** nothing.
 - **Saves and wire:** Save: one number at landing. Older saves are the one-chunk case and load as today.
 - **Exact or not:** Exact for running worlds. A loaded world changes only where it now goes on as if never saved. Section digests change once with the layout.
+- **Built (2026-12-23), schema 234:** the fault below was real and is mended (plan §9, "A loaded world goes on alike"). **Left:** chunks, size checks and pruning, which take their own number.
 - **Files:** `commons/crates/commons-persist/src/writer.rs`, `commons/crates/commons-persist/src/format.rs`, `kernel/crates/civ-core/src/ids.rs`, `kernel/crates/civ-sim/src/persist.rs`, `kernel/crates/civ-sim/src/persist/agents.rs`, `kernel/crates/civ-schema/schema/tce_save.fbs`, `kernel/crates/civ-schema/src/lib.rs`, `kernel/crates/civ-host/src/engine.rs`
 
-First a test for a fault read in the code: saves write people and households in id order, but a running world reuses freed rows and lives households in row order, so after a removal and a new household a loaded world probably lives in another order. Mend it by saving each row's place and the list of free places, and loading them back; running worlds do not change. Then one shared helper writes sections as chunks of 1 to 16 MiB and reads one or more; any split is safe because rows carry their place. Check sizes before publishing, delete a file that fails its check, and prune after failures too, never below the newest good save. Start with people, households, ties, receipts, opinion, places and history. Takes its turn with B18, which also changes saves.
+First, built: saves write people and households in id order, but a running world reuses freed rows and lives households in row order, so after a removal and a new household a loaded world lived in another order. The `rows` section now keeps who stands in each row, the free rows and the order markets opened in, and loading puts them back; running worlds do not change. Then one shared helper writes sections as chunks of 1 to 16 MiB and reads one or more; any split is safe because `rows` says where everyone stands, whichever chunk holds them. Check sizes before publishing, delete a file that fails its check, and prune after failures too, never below the newest good save. Start with people, households, ties, receipts, opinion, places and history. Takes its turn with B18, which also changes saves.
 
-**Proof.** With one household gone and one founded before the save, a year of life is equal with and without the save. One world saved as 1, 7 and many chunks loads to equal digests and lives on equally for thirty days. With a small test limit, an over-size section is refused before anything is on disk, and ten failed autosaves leave no files. Every kept old save loads.
+**Proof.** Shown (`going_on_alike.rs`): with one household gone and one founded before the save, a year of life is equal with and without the save. To show: one world saved as 1, 7 and many chunks loads to equal digests and lives on equally for thirty days. With a small test limit, an over-size section is refused before anything is on disk, and ten failed autosaves leave no files. Every kept old save loads.
 
 ## L04. Who owns what: a ledger of every field
 

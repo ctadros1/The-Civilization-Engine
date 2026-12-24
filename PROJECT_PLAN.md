@@ -283,8 +283,8 @@ agent/firm/office decision         kernel state                     Unreal
   snapshots still load when the schema is compatible; the save browser notes
   when the content has changed since the save was made.
 - **Autosave:** rolling, every in-game month or 5 real minutes, whichever comes
-  first. Keep the last N. Writes are crash-safe (temp file, fsync, rename,
-  verify checksum).
+  first. Keep the last N. Writes are crash-safe (temp file, fsync, verify
+  checksum, rename).
 - **Schema migration:** explicit, versioned migrations. Anything else is
   refused with a clear message. The save browser shows compatibility.
 - **Crash policy:** a kernel panic writes a crash snapshot and a
@@ -13839,6 +13839,35 @@ lived-world change.
   saves untouched). **For whoever merges this with a slice that adds a field:** the build stops until
   the field has its line.
 
+**Live scale, slice L03a, a save is checked before it takes its name (2026-12-24;
+[live-scale-slices.md](docs/briefs/live-scale-slices.md) L03).** In `commons-persist` only. No life,
+save format, wire or content change; a save's bytes are what they were.
+
+- **Too large is refused first.** More chunks than a reader accepts (1,048,576), or one over 1 GiB,
+  is refused in words, naming the section, before any file is made. Before, such a save was written,
+  given its name, and only then found unreadable.
+- **The finished temp file is read back in full before the rename.** One that fails is removed and
+  never has a save's name, so it cannot count among the autosaves kept and push out a good one. The
+  message says that the snapshot was not kept and that those already there are untouched.
+- **Tests, each failing without its part of the change** (shown by taking the part out): a file
+  damaged between the writing and the rename (a byte, a page of zeroes, the end lost, nothing kept)
+  is refused, nothing is left behind, and the two older saves stand, survive a prune to two and
+  still read back whole; ten saves running over a small limit leave the folder as it was; the sizes are refused even
+  where no temp file could be made; the writer refuses a chunk over its limits and writes none of it.
+- **What the check costs:** 0.74 to 0.94 s (0.66 to 0.72 s of CPU) on a made-up file of 130 MB
+  holding 395 MB, three readings on a loaded machine, of 2.2 to 2.5 s for the whole publication. The
+  kernel's own check after the rename still runs, so for now a save pays this twice.
+- **Not done:** saves are **not** in many chunks; each section but the rasters is still one, and a
+  world past the limit still cannot be saved, it only fails cleanly. `persist::save` in `civ-sim`
+  still checks again after the rename (left for the integrator: no kernel file was touched). Bad
+  files that earlier builds left under a save's name are still counted by a prune. The check shows
+  that the bytes are what was meant, not that the kernel can load them, nor that the disk has taken
+  them if the system answers from memory.
+- **Checks:** in `commons`: fmt, clippy `-D warnings` (workspace, all targets), and `commons-persist`'s
+  tests (4, 16 and one in the documents). The bench digests, scenes and web checks do not apply.
+  **The kernel was not built with this. Left to the homelab chain:** that, and every kernel, scene
+  and browser test.
+
 ---
 
 ## 8. Risks and open questions
@@ -20120,3 +20149,9 @@ One line each. Don't re-litigate without a reason written next to the entry.
   3. **The mill town (B10) lands ahead of the motor town**, after B29's trip. *Reason:* everything in it exists, and the owner can watch a machine at work sooner.
   4. **The midnight is not cut into steps before L06**; one exact mend of the factions' forecast now. *Reason:* nothing could stop inside it yet, and nine tenths of it is the household days.
   5. **Saves are cut in today's id order**, after a first small commit that checks a save before it takes its name. *Reason:* small worlds keep their exact bytes.
+- **A save is checked before it takes its name (2026-12-24; live-scale slice L03a, [live-scale-slices.md](docs/briefs/live-scale-slices.md) L03, [mill-and-scale-prep.md](docs/briefs/mill-and-scale-prep.md); ADR-0002 §3, amended; §7 "slice L03a"):** Decided by Claude under standing owner authority (2026-12-23). Built on `claude/save-checked-first` from `40163a77`, in `commons-persist` alone; no save number.
+  1. **Check before the rename, not delete after it.** *Reason:* a bad file then never has a save's name, so nothing has to find it, delete it or leave it out of a prune.
+  2. **The writer holds to the reader's own limits.** *Reason:* a second set could drift, and the writer would again make what the reader refuses.
+  3. **A failed check is an error of its own, which carries what was found.** *Reason:* "body corrupt" alone reads as if a save somebody had was lost, when none was.
+  4. **Limits can be set for a save folder (`SaveDir::with_limits`).** *Reason:* a test of a refusal needs a small limit, and the kernel's can then have one with no change to `persist::save`.
+  5. **Only what is used was built:** no cutting into chunks, no publishing in a stream, no listing of a section's chunks, no clearing of stray files. *Reason:* nothing calls them yet (the sceptic's verdict).

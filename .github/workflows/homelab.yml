@@ -128,11 +128,51 @@ jobs:
         working-directory: kernel
         run: |
           set -euo pipefail
+          # Diagnostic (scratch, never merged): a field ledger. Founding bands of 125 sow too little and
+          # starve, bands of 50 do not. One band of 50 and one of 125 on seeds 2 and 3, fourteen months,
+          # month by month: what an hour at the fields buys and what keeps each household from new ground.
+          # Beside them the world that starved by the minute (run 51635380402), lived by household.
           cargo build --locked --release -p civ-host
-          target/release/civ-host smoke --years 10
-          target/release/civ-host consistency --json "$RUNNER_TEMP/consistency.json"
-          target/release/civ-host notables --json "$RUNNER_TEMP/notables.json"
-          target/release/civ-host dashboard --json "$RUNNER_TEMP/dashboard.json"
+          cargo build --locked --release -p civ-sim --example field_ledger
+          out="$RUNNER_TEMP/arc"; mkdir -p "$out"; nproc; free -g | sed -n 2p
+          all=19800; SECONDS=0; seven=07070707070707070707070707070707
+          # run NAME SECONDS COMMAND: under a timeout, and never past the end of the whole.
+          run() {
+            local name=$1 most=$2 code=0 left=$(( all - SECONDS )); shift 2
+            if (( left < 60 )); then echo "NOT FINISHED $name: no time was left to begin it" > "$out/$name.txt"; return 0; fi
+            timeout "$(( most < left ? most : left ))" "$@" > "$out/$name.txt" 2>&1 || code=$?
+            if (( code )); then echo "NOT FINISHED $name: stopped with $code (124 is its timeout) after $SECONDS s in all" >> "$out/$name.txt"; fi
+          }
+          arc_one() { # SEED BAND HOW SECONDS [--detailed]: the ledger's own world, as arc reads it
+            run "arc-seed$1-band$2-$3" "$4" target/release/civ-host arc --groups 1 --size 1024 --years 2 --every 1 \
+              --seed "$1" --band "$((10#$2))" --identity "$seven" "${@:5}"
+          }
+          four() { # COMMAND [ARGUMENTS]: for the four worlds at once
+            local pids=() s b
+            for s in 2 3; do for b in 050 125; do "$1" "$s" "$b" "${@:2}" & pids+=($!); done; done
+            wait "${pids[@]}"
+          }
+          ledger_one() { run "ledger-seed$1-band$2-$3" "$4" target/release/examples/field_ledger "$1" "$((10#$2))" "$3" 1024; }
+          run arc-seed2-20x125-household 19800 target/release/civ-host arc --groups 20 --band 125 --size 2048 --years 3 --every 1 \
+            --seed 2 --identity 4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d & big=$!
+          four ledger_one household 5400
+          four arc_one household 3600
+          four ledger_one minute 12600
+          four arc_one minute 7200 --detailed
+          wait "$big"
+          # The lived proof: the most ground under crop, as the ledger read it and as arc does.
+          {
+            for how in household minute; do for s in 2 3; do for b in 050 125; do
+              w="seed$s-band$b-$how"
+              mine=$(sed -n 's/^ARC .*year 1 \([0-9.]*\) ha, year 2 \([0-9.]*\) ha$/\1 \2/p' "$out/ledger-$w.txt" | tr '\n' ' ' | sed 's/ *$//')
+              arcs=$(sed -n 's/^  hectares sown, of those workable in reach: \([0-9.]*\) of .*/\1/p' "$out/arc-$w.txt" | tr '\n' ' ' | sed 's/ *$//')
+              if [[ -z "$mine" || "$(wc -w <<< "$arcs")" != 2 ]]; then v='NOT READ'; elif [[ "$mine" == "$arcs" ]]; then v=PASS; else v=FAIL; fi
+              echo "CHECK $w sows what arc says, hectares in years 1 and 2: $v (ledger ${mine:-none}; arc ${arcs:-none})"
+            done; done; done
+          } > "$out/lived-proof.txt"
+          echo "=== checks"; cat "$out/lived-proof.txt"; grep -H '^CHECK' "$out"/ledger-*.txt | sed "s#^$out/##" || true
+          echo "=== not finished"; grep -h '^NOT FINISHED' "$out"/*.txt || echo 'all finished'
+          for f in "$RUNNER_TEMP"/arc/*.txt; do echo "=== $f"; cat "$f"; done
       - name: Keep gate reports
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -142,6 +182,9 @@ jobs:
             ${{ runner.temp }}/consistency.json
             ${{ runner.temp }}/notables.json
             ${{ runner.temp }}/dashboard.json
+            ${{ runner.temp }}/saves
+            ${{ runner.temp }}/arc
+            ${{ runner.temp }}/year.txt
           if-no-files-found: ignore
           retention-days: 14
   # A milestone demo's long run (M10 slice EL; M11d), dispatched by the owner: the example's record is

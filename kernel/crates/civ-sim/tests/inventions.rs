@@ -161,6 +161,63 @@ fn a_household_that_knows_plaiting_plaits_a_sack_and_keeps_grain_in_it() {
     );
 }
 
+/// Every household and person of `old`, whose content has fewer packs, is in `new` as they were:
+/// what they hold, know, are practised at and are doing, by content id, and nothing of the packs
+/// `old` has not.
+fn assert_same_lives(old: &Sim, new: &Sim) {
+    let (a, b) = (&old.rules().catalog, &new.rules().catalog);
+    assert!(b.goods.len() > a.goods.len() && b.techniques.len() > a.techniques.len());
+    assert_eq!(households(old), households(new));
+    for id in households(old) {
+        let (x, y) = (
+            old.people().household(id).expect("old"),
+            new.people().household(id).expect("new"),
+        );
+        assert_eq!(x.members, y.members);
+        for (g, d) in b.goods.iter().enumerate() {
+            let before = a.good_index(&d.id).map_or(0.0, |i| x.stores[i]);
+            assert_eq!(y.stores[g], before, "{} of {id}", d.id);
+        }
+    }
+    assert!(old.people().people.iter().count() >= 30);
+    assert_eq!(
+        old.people().people.iter().count(),
+        new.people().people.iter().count()
+    );
+    for (_, x) in old.people().people.iter() {
+        let y = new.people().person(x.id).expect("still there");
+        for (t, d) in b.techniques.iter().enumerate() {
+            let before = a.technique_index(&d.id).is_some_and(|i| x.knows(i));
+            assert_eq!(y.knows(t), before, "{} knows {}", x.id, d.id);
+        }
+        for (k, d) in b.skills.iter().enumerate() {
+            let before = a.skill_index(&d.id).map_or(0.0, |i| x.skill(i));
+            assert_eq!(y.skill(k), before, "{} at {}", x.id, d.id);
+        }
+        assert_eq!(
+            a.activities[usize::from(x.act.def)].id,
+            b.activities[usize::from(y.act.def)].id,
+            "{}",
+            x.id
+        );
+        assert_eq!(x.act.step, y.act.step, "{}", x.id);
+        assert_eq!(x.act.step_ends, y.act.step_ends, "{}", x.id);
+    }
+}
+
+/// An invention nobody knows moves nobody: the same world lived with the later pack and without
+/// it is the same people doing the same things.
+#[test]
+fn what_nobody_knows_changes_no_life() {
+    let mut without = world(5, &core_alone());
+    let mut with = world(5, content());
+    for _ in 0..30 {
+        without.advance_minutes(24 * 60).expect("advances");
+        with.advance_minutes(24 * 60).expect("advances");
+    }
+    assert_same_lives(&without, &with);
+}
+
 /// A save holds its content's ids, so its bytes and digests cannot match with a pack more: what
 /// it holds is compared by content id.
 #[test]
@@ -175,38 +232,7 @@ fn a_world_saved_before_the_later_pack_loads_beside_it_with_all_it_held() {
     let saves = SaveDir::create(dir.path().join("saves"), SAVE_EXTENSION).expect("dir");
     let saved = persist::save(&mut old, &saves, SaveKind::Manual, "before").expect("saves");
     let mut new = persist::load(&saved.path, content()).expect("loads");
-    let (a, b) = (old.rules().catalog.clone(), new.rules().catalog.clone());
-    assert!(b.goods.len() > a.goods.len() && b.techniques.len() > a.techniques.len());
-    assert_eq!(households(&old), households(&new));
-    for id in households(&old) {
-        let (x, y) = (
-            old.people().household(id).expect("old"),
-            new.people().household(id).expect("new"),
-        );
-        assert_eq!(x.members, y.members);
-        for (g, d) in b.goods.iter().enumerate() {
-            let before = a.good_index(&d.id).map_or(0.0, |i| x.stores[i]);
-            assert_eq!(y.stores[g], before, "{} of {id}", d.id);
-        }
-    }
-    let mut people = 0;
-    for (_, x) in old.people().people.iter() {
-        let y = new.people().person(x.id).expect("still there");
-        people += 1;
-        for (t, d) in b.techniques.iter().enumerate() {
-            let before = a.technique_index(&d.id).is_some_and(|i| x.knows(i));
-            assert_eq!(y.knows(t), before, "{} knows {}", x.id, d.id);
-        }
-        for (k, d) in b.skills.iter().enumerate() {
-            let before = a.skill_index(&d.id).map_or(0.0, |i| x.skill(i));
-            assert_eq!(y.skill(k), before, "{} at {}", x.id, d.id);
-        }
-        assert_eq!(
-            a.activities[usize::from(x.act.def)].id,
-            b.activities[usize::from(y.act.def)].id
-        );
-    }
-    assert!(people >= 30);
+    assert_same_lives(&old, &new);
     // And lives on, and saves again with the later pack's ids in it.
     for _ in 0..5 {
         new.advance_minutes(24 * 60).expect("lives on");

@@ -1,6 +1,6 @@
 # Breadth first: the slices, in full
 
-Status: **design; nothing here is built** (2026-12-23). The specs an agent builds from, one for each slice of
+Status: **design; B02 is built** (2026-12-24, `claude/invention-files`), the rest is not. The specs an agent builds from, one for each slice of
 [breadth-first.md](breadth-first.md), which gives the reasons, the order and the waves. Line numbers are those of
 `a2a41f13` and will move: read the code before trusting one. Save, wire and content API numbers are taken at landing.
 
@@ -26,6 +26,22 @@ COMMON RULES. Branch from the head that holds the in-flight branches. Follow AGE
 **Proof.** A test runs the same seed with and without the command and compares digests exactly. A test checks people, settlements and known techniques against the Sim's own readers. JSON output parses. Workspace tests, clippy and smoke pass.
 
 ## B02. One file for one invention, and a check that people can reach it
+
+**Built 2026-12-24** (content API 248; `PROJECT_PLAN.md` §7 M11 and §9, "One file for one invention"). Where it
+departs from this spec, and why:
+
+- *Codes.* Beside E3008 (unreachable), E2007 (the core names another pack), E3009 (a needed good nobody would want
+  before), E3010 (no use), E3011 (no cost) and E3012 (a verb not read yet).
+- *The report is an example,* `cargo run --release -p civ-sim --example reach [-- --scale 6 --seed 3]`: it makes a
+  default world to count its ore, which `civ-content` cannot, and `civ-host` was B01's.
+- *`population.rs` was touched* (one closure): a household wants no store nobody in it can make. Without it every
+  household would have cut reeds for sacks it cannot plait. For B03 to keep as it moves that block.
+- *Plaiting does not answer grain's spoilage:* that would set every household with a full store trying at once.
+  B06 names it with the other troubles.
+- *No want is shipped:* one that nothing serves does nothing. B05 brings the first with its goods.
+
+What B05, B06 and B27 make people want must be added to `wanted` in `civ-content/src/reach.rs`, or its report and E3009
+will still call it unwanted.
 
 - **Branch:** `claude/invention-files`. **Size:** M. **Waits for:** nothing.
 - **Saves and wire:** none; content API raised

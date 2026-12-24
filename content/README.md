@@ -8,10 +8,16 @@ people in it.
 
 ```
 content/
-  <pack>/                 one directory per pack; `core` is an ordinary pack
+  <pack>/                 one directory per pack: `core`, and `later` for what lies past it
     pack.toml             identity and compatibility
     <kind>/<name>.toml    one definition per file; the path must match the id
+    invention/<name>.toml one file for one invention: a technique, its goods and its recipes
 ```
+
+**`core`** is whole without the packs beside it and never names their ids (E2007). Raw goods, and the
+deposits and growth they come from, are the core's, because a world has one land profile. **`later`**
+holds what people may come to past the core's vocabulary (`docs/briefs/breadth-first.md`), and is held to
+more: everything in it must be reachable, wanted, used and payable for (E3009 to E3011).
 
 Every definition has `kind` and `id`. Ids are `pack:kind/name` with lowercase `[a-z0-9_]` segments,
 for example `core:worldgen/river_valley`. Unknown fields are errors, and so are missing ones: a
@@ -23,6 +29,7 @@ misspelling must never silently become a default.
 cd kernel
 cargo run -p civ-host -- content validate          # human-readable
 cargo run -p civ-host -- content validate --json   # for tools and agents
+cargo run --release -p civ-sim --example reach     # what people could come to, and what it would take
 ```
 
 CI runs the validator. Diagnostics have stable codes:
@@ -39,6 +46,7 @@ CI runs the validator. Diagnostics have stable codes:
 | E2004 | The file's path does not match its id |
 | E2005 | Two definitions share an id |
 | E2006 | A reference names something that is not defined (a people profile's name list, provisions good, crop or home program, an activity's land resource, recipe or tool, a resource's, crop's or building program's good, a recipe's good, tool or skill, a good's `reserve_for`, a technique named by work, a technique's prerequisites, domain, `tried_in` or `needs`, a founders' technique) |
+| E2007 | The core names something of another pack |
 | E3001 | A value is out of its allowed range |
 | E3002 | Unknown or missing `kind` |
 | E3003 | Not exactly one world-generation preset has `default = true` |
@@ -46,6 +54,11 @@ CI runs the validator. Diagnostics have stable codes:
 | E3005 | A technique gates no work: no recipe, activity, building program, bridge, vehicle or well system names it, nor does a technique that gates work need it |
 | E3006 | Techniques' prerequisites form a cycle |
 | E3007 | A recipe can never be worked: an input or tool comes only from recipes that need it (research 07-03 §6's bootstrap test) |
+| E3008 | A technique is neither a founders' craft nor findable from them by work people do |
+| E3009 | Outside the core: a technique `needs` a good at home that nobody would want before knowing it |
+| E3010 | Outside the core: a good has no use, and nothing with a use is made of it |
+| E3011 | Outside the core: nobody could put a cost to a good in hours of their own work |
+| E3012 | A good has an effect whose verb the kernel does not read yet |
 
 **Fingerprints.** Each pack gets an *artifact* fingerprint, a BLAKE3 hash of its files' bytes. The
 whole set also gets a *semantic* fingerprint, a BLAKE3 hash of the effective compiled values. Saves
@@ -1495,6 +1508,72 @@ and one-minute work intervals. Controlled crews are tested; spontaneous crew for
 the default costs remains uncalibrated.
 The good's optional strict `[fire]` table defines its burning share and catching threshold;
 its absence does not make an authored material a universal fireproof building.
+
+## Kinds (breadth first)
+
+Content API 248 (slice B02; `docs/briefs/breadth-first.md` §5).
+
+### `invention`
+
+One file for one invention, in place of a file each for its technique, goods, recipes and
+activities. The loader writes it out as those ordinary definitions before anything is checked, so it
+compiles to exactly what hand-written files would give, and its entries' ids need not match its path.
+An error names the file, the table and the table's line. Ids and references are written whole
+(`later:good/plaited_sack`). `later/invention/plaited_sack.toml` is the pattern to copy.
+
+| Table | Written as | May leave out |
+|---|---|---|
+| `[technique]` (one) | a `technique` | `[technique.answers]` (nothing) |
+| `[[good]]` | a `good` | `kcal_per_kg` (0), `sheltered_half_life_days` (0), `eaten` (`never`), `shared` (false), `reserve_for` (`""`) |
+| `[[recipe]]` | a `recipe`, and the `make` activity that works it, which has the recipe's name | `technique` (this one), `skill` (this technique's `domain`), `session_h` and `max_units` (0), `tools` and `session_inputs` (none) |
+| `[[dig]]`, `[[gather]]` | a `dig` activity that `digs` a core good, a `gather` one of a core `resource` | `technique` (this one), `tools` (none), `rate` (1), and how the work goes: a digger's as the core digs ore, a gatherer's as it cuts reeds |
+
+A `[[recipe]]` also says `doing`, what the inspector says someone at it is doing. `[recipe.work]` may set
+the activity's `par` (2.5), ages (12 to 75), minutes (60 to 300) and `daylight_only` (true).
+
+**In any pack but the core** every technique names a `domain`, asks at most 600,000 hours (`e50_h`), and
+needs at home only goods somebody would want without it; every good is eaten, burnt, paid with, worked
+with, built with, kept in, asked for by a law or a treatment, or has an effect, or something with a use is
+made of it; and every good can be given a cost in hours. There is no limit on the depth of a chain, so
+long as it can be costed. In the core these are only reported: slag, coal tar, gas liquor and sludge are
+byproducts. What is wanted is read as the kernel decides it today (`civ-content/src/reach.rs`,
+`wanted`): a slice that makes people want more says so there.
+
+### `want`
+
+Something people want beyond food, fuel, tools and a roof: `name`; `hours_per_year`, what meeting it whole
+is worth in the holder's own hours (above 0, at most 2,000); `per`, `person` or `household`; and `needs`,
+techniques one of the household must know, all of them, to have it (optional). **Compiled only**: nobody
+wants anything by it until the kernel reads the effect `serve` (slice B05).
+
+### What goods do: `[[effect]]`, `look` and `field`
+
+A good may say what it does by a **verb** the kernel reads, from a closed list, with a `target`, an
+`amount` above 0 and a `quality` (1 for an ordinary one).
+
+| Verb | What it does | Target |
+|---|---|---|
+| `serve` | meets a want | a want |
+| `work` | an activity goes faster | an activity |
+| `season`, `soil` | a crop grows better; its ground is fed | a crop |
+| `health` | a named risk is lower | the risk's name |
+| `know` | an hour of trying counts for more | a skill, or none |
+| `tell` | word travels | none |
+| `drive` | turns machines | none |
+| `hands` | works with no person at it | an activity |
+
+**No verb is read yet**, so a good that uses one is refused (E3012); the slice that first reads a verb adds it
+to `LIVE` in `civ-agents/src/effects.rs`. A good with an effect is a tool with `per_worker = 0`: held and
+worn as a tool, wanted for no work. `look` (one lowercase word) is what the observer may draw a good
+as. `field` (10 to 1,000 m, a tool only) is the longest side of a field it lets a household work. No rule
+reads either yet.
+
+### The later pack
+
+Skills nobody arrives with: textiles, machining, chemistry, electrical work, medicine and computing. One
+invention, **plaited sacks**: reeds and grass plaited in one recipe into a store that keeps 30 kg of
+grain as a raised floor would, for less work and fewer years than a pot. Found, slowly, by those who
+cut reeds.
 
 ## Planned kinds
 

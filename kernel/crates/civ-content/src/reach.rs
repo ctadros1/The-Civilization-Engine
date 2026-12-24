@@ -85,13 +85,27 @@ fn unwanted_tool(catalog: &Catalog, g: usize) -> bool {
         .is_some_and(|t| t.fixed && t.per_worker <= 0.0)
 }
 
-/// Whether each good is made by no recipe: gathered, dug, grown or left behind.
+/// Whether each good is made by no recipe, nor left by a tool as it wears away: gathered, dug or
+/// grown.
 fn raw(catalog: &Catalog) -> Vec<bool> {
     let mut raw = vec![true; catalog.goods.len()];
     for &(g, _) in catalog.recipes.iter().flat_map(|r| &r.outputs) {
         raw[g] = false;
     }
+    for (_, left) in scraps(catalog) {
+        raw[left] = false;
+    }
     raw
+}
+
+/// Each tool that leaves something as it wears away, and what.
+fn scraps(catalog: &Catalog) -> impl Iterator<Item = (usize, usize)> + '_ {
+    let left = |d: &civ_agents::params::GoodDef| d.tool.as_ref()?.scrap.map(|(g, _)| g);
+    catalog
+        .goods
+        .iter()
+        .enumerate()
+        .filter_map(move |(t, d)| Some((t, left(d)?)))
 }
 
 /// The recipe each good is first made by where `known` techniques are known, each worked from
@@ -112,6 +126,12 @@ fn ways(catalog: &Catalog, known: &[bool]) -> (Vec<Option<usize>>, Vec<bool>) {
                         more = true;
                     }
                 }
+            }
+        }
+        for (tool, left) in scraps(catalog) {
+            if had[tool] && !had[left] {
+                had[left] = true;
+                more = true;
             }
         }
         if !more {
@@ -490,6 +510,12 @@ fn cheapest(catalog: &Catalog, founders: &[usize]) -> Vec<Option<(Set, usize)>> 
             }
             work.push(set);
         }
+        for (tool, left) in scraps(catalog) {
+            if let Some(s) = had[tool].clone().filter(|s| cheaper(s, &had[left])) {
+                had[left] = Some(s);
+                more = true;
+            }
+        }
         for (t, d) in catalog.techniques.iter().enumerate() {
             let goods = all(&mut d
                 .needs
@@ -816,7 +842,7 @@ impl Reach {
             named(&|x| x.idle_work.then(String::new)),
         );
         list(
-            "Goods with no use (byproducts, in the core)",
+            "Goods with no use",
             self.idle_goods
                 .iter()
                 .map(|&g| catalog.goods[g].id.clone())

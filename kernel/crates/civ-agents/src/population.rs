@@ -6059,12 +6059,14 @@ impl Population {
         // pot, and the food the next would keep over the store horizon (M3b slice Q). None of a
         // store nobody in it knows how to make: it would gather what a sack is made of for a
         // sack it could never plait (slice B02).
-        let makes_store = |g: usize| {
-            catalog
-                .recipes
-                .iter()
-                .any(|r| r.outputs.iter().any(|&(o, _)| o == g) && r.technique.is_none_or(&knows))
-        };
+        let mut makes_store = vec![false; goods.len()];
+        for r in &catalog.recipes {
+            for &(o, _) in &r.outputs {
+                if goods[o].store.is_some() && !makes_store[o] {
+                    makes_store[o] = r.technique.is_none_or(&knows);
+                }
+            }
+        }
         let keeping_now = hh.keeping.with_stores(&stores, goods);
         let pots: Vec<(f64, f64)> = goods
             .iter()
@@ -6072,7 +6074,7 @@ impl Population {
             .map(|(g, d)| {
                 d.store
                     .as_ref()
-                    .filter(|_| makes_store(g))
+                    .filter(|_| makes_store[g])
                     .map_or((0.0, 0.0), |s| {
                         build::pots_wanted(
                             &stores,

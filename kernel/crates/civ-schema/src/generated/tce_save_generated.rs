@@ -78755,7 +78755,7 @@ impl<'a> DriveDaySave<'a> {
   pub const VT_DAY: ::flatbuffers::VOffsetT = 6;
   pub const VT_GIVEN: ::flatbuffers::VOffsetT = 8;
   pub const VT_BURNED: ::flatbuffers::VOffsetT = 10;
-  pub const VT_LIFT_KWH: ::flatbuffers::VOffsetT = 12;
+  pub const VT_LIFTS: ::flatbuffers::VOffsetT = 12;
   pub const VT_MILL: ::flatbuffers::VOffsetT = 14;
 
   #[inline]
@@ -78768,9 +78768,9 @@ impl<'a> DriveDaySave<'a> {
     args: &'args DriveDaySaveArgs<'args>
   ) -> ::flatbuffers::WIPOffset<DriveDaySave<'bldr>> {
     let mut builder = DriveDaySaveBuilder::new(_fbb);
-    builder.add_lift_kwh(args.lift_kwh);
     builder.add_day(args.day);
     builder.add_holder(args.holder);
+    if let Some(x) = args.lifts { builder.add_lifts(x); }
     if let Some(x) = args.burned { builder.add_burned(x); }
     if let Some(x) = args.given { builder.add_given(x); }
     builder.add_mill(args.mill);
@@ -78807,11 +78807,11 @@ impl<'a> DriveDaySave<'a> {
     unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, FuelBurnedSave>>>(DriveDaySave::VT_BURNED, None)}
   }
   #[inline]
-  pub fn lift_kwh(&self) -> f64 {
+  pub fn lifts(&self) -> Option<::flatbuffers::Vector<'a, u64>> {
     // Safety:
     // Created from valid Table for this object
     // which contains a valid value in this slot
-    unsafe { self._tab.get::<f64>(DriveDaySave::VT_LIFT_KWH, Some(0.0)).unwrap()}
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, u64>>>(DriveDaySave::VT_LIFTS, None)}
   }
   #[inline]
   pub fn mill(&self) -> bool {
@@ -78832,7 +78832,7 @@ impl ::flatbuffers::Verifiable for DriveDaySave<'_> {
      .visit_field::<i64>("day", Self::VT_DAY, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, DriveGivenSave>>>("given", Self::VT_GIVEN, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, FuelBurnedSave>>>("burned", Self::VT_BURNED, false)?
-     .visit_field::<f64>("lift_kwh", Self::VT_LIFT_KWH, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, u64>>>("lifts", Self::VT_LIFTS, false)?
      .visit_field::<bool>("mill", Self::VT_MILL, false)?
      .finish();
     Ok(())
@@ -78843,7 +78843,7 @@ pub struct DriveDaySaveArgs<'a> {
     pub day: i64,
     pub given: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, DriveGivenSave>>>,
     pub burned: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, FuelBurnedSave>>>,
-    pub lift_kwh: f64,
+    pub lifts: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, u64>>>,
     pub mill: bool,
 }
 impl<'a> Default for DriveDaySaveArgs<'a> {
@@ -78854,7 +78854,7 @@ impl<'a> Default for DriveDaySaveArgs<'a> {
       day: 0,
       given: None,
       burned: None,
-      lift_kwh: 0.0,
+      lifts: None,
       mill: false,
     }
   }
@@ -78882,8 +78882,8 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> DriveDaySaveBuilder<'a, 'b, A
     self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(DriveDaySave::VT_BURNED, burned);
   }
   #[inline]
-  pub fn add_lift_kwh(&mut self, lift_kwh: f64) {
-    self.fbb_.push_slot::<f64>(DriveDaySave::VT_LIFT_KWH, lift_kwh, 0.0);
+  pub fn add_lifts(&mut self, lifts: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , u64>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(DriveDaySave::VT_LIFTS, lifts);
   }
   #[inline]
   pub fn add_mill(&mut self, mill: bool) {
@@ -78911,7 +78911,7 @@ impl ::core::fmt::Debug for DriveDaySave<'_> {
       ds.field("day", &self.day());
       ds.field("given", &self.given());
       ds.field("burned", &self.burned());
-      ds.field("lift_kwh", &self.lift_kwh());
+      ds.field("lifts", &self.lifts());
       ds.field("mill", &self.mill());
       ds.finish()
   }

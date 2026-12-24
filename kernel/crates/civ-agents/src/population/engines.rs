@@ -39,8 +39,9 @@ const ENGINE_HOURS_A_DAY: f64 = 12.0;
 /// part; a design prior: research 07-06 §5 names pumping among a wheel's work but gives no reach).
 const ROD_REACH_M: f64 = 300.0;
 
-/// The hours a day a wheel pumps a pit, as long as an engine is kept going (a design prior: the
-/// wheel's other work, a mill's or a hammer's, is taken in the same daylight and not netted off).
+/// The most hours a day a wheel pumps its holder's pits, as long as an engine is kept going (a design
+/// prior). They come out of the wheel's day ([`super::DRIVE_HOURS`]): a mill or a hammer has the rest
+/// of it (slice B17).
 const WHEEL_PUMP_HOURS: f64 = 12.0;
 
 impl Population {

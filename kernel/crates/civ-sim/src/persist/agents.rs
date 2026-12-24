@@ -5718,6 +5718,8 @@ fn encode_drives(pop: &Population, goods: &[&str]) -> Vec<u8> {
                 .map(|(&g, &kg)| save::FuelBurnedSave::new(kg, g))
                 .collect();
             let burned = fbb.create_vector(&burned);
+            let lifts: Vec<u64> = d.lifts.iter().map(|b| b.get()).collect();
+            let lifts = fbb.create_vector(&lifts);
             save::DriveDaySave::create(
                 &mut fbb,
                 &save::DriveDaySaveArgs {
@@ -5725,7 +5727,7 @@ fn encode_drives(pop: &Population, goods: &[&str]) -> Vec<u8> {
                     day: d.day,
                     given: Some(given),
                     burned: Some(burned),
-                    lift_kwh: d.lift_kwh,
+                    lifts: Some(lifts),
                     mill: d.mill,
                 },
             )
@@ -5770,7 +5772,6 @@ fn decode_drives(
     for d in root.days().iter().flatten() {
         let mut day = DriveDay {
             day: d.day(),
-            lift_kwh: amount(d.lift_kwh())?,
             mill: d.mill(),
             ..DriveDay::default()
         };
@@ -5790,6 +5791,9 @@ fn decode_drives(
             if let Some(g) = good(x.good())? {
                 *day.burned.entry(g as u16).or_default() += amount(x.kg())?;
             }
+        }
+        for b in d.lifts().iter().flatten() {
+            day.lifts.insert(required(b, "a lift's building")?);
         }
         out.insert(required(d.holder(), "a drive's holder")?, day);
     }

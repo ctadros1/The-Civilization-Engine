@@ -4860,8 +4860,8 @@ table DriveDaySave {
   day: long (id: 1);
   given: [DriveGivenSave] (id: 2);
   burned: [FuelBurnedSave] (id: 3);
-  // Kilowatt-hours its lifts were given for the day.
-  lift_kwh: double (id: 4);
+  // The buildings whose lifts were given their work for the day, ascending.
+  lifts: [ulong] (id: 4);
   // Whether its neighbours may grind at its engine or motor today for a toll.
   mill: bool (id: 5);
 }

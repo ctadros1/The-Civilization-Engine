@@ -177,7 +177,7 @@ mod travelled;
 mod trust;
 
 use drive::crew_of;
-pub use drive::{DRIVE_HOURS, DriveBy, DriveDay};
+pub use drive::{DRIVE_HOURS, DriveBy, DriveDay, turning};
 use knowledge::Gate;
 pub use knowledge::{LOST_AWARE, LOST_MADE_REMAIN};
 
@@ -11353,10 +11353,11 @@ impl Population {
         // And the ditches (M6b slice BG): the households whose day it is weigh one, and every
         // ditch's intake is opened or shut for the day.
         self.ditches_day(ctx, day);
+        // What turns machines: the day's tallies begun, lifts given their work, and engines' mills
+        // opened for the neighbours (B17), whose toll a mill of one's own is weighed against.
+        self.drives_day(ctx);
         // And the mills (M10a slice DR): the households whose day it is weigh one.
         self.mills_day(ctx, day);
-        // What turns machines: the day's tallies begun, and lifts given their work (B17).
-        self.drives_day(ctx);
         // And the engines at pits pump them (M10a slice DS, third part); the households whose
         // day it is weigh one (its fourth part).
         self.engine_reviews(ctx, day);

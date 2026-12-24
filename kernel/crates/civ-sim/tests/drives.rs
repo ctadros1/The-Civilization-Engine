@@ -600,12 +600,14 @@ fn a_household_wants_an_engine_where_it_would_save_more_hours_than_it_costs() {
     let wants = |sim: &mut Sim| {
         sim.with_ctx_for_tests(|pop, ctx| pop.tools_wanted_for_tests(ctx, h))[engine]
     };
+    let gas = |sim: &mut Sim, kg: f64| set(sim, h, &[("coal_gas", kg)]);
     set(&mut sim, h, &[("water_wheel", 0.0), ("gas_engine", 0.0)]);
     teach(
         &mut sim,
         who,
         &["rotary_quern", "jointed_frame", "water_wheel", "gas_engine"],
     );
+    gas(&mut sim, 20.0);
     // A dear engine saves a household grinding its own flour nothing.
     let recipe = sim
         .rules()
@@ -625,6 +627,54 @@ fn a_household_wants_an_engine_where_it_would_save_more_hours_than_it_costs() {
     // One that costs a few days does.
     cost(&mut sim, 20.0);
     assert_eq!(wants(&mut sim), 1.0);
+    // But not where it has no gas, nor a way to any, nor a neighbour who offers some; and one it has
+    // is not kept up there either.
+    gas(&mut sim, 0.0);
+    assert_eq!(wants(&mut sim), 0.0, "nothing to feed it");
+    set(&mut sim, h, &[("gas_engine", 0.95)]);
+    assert_eq!(wants(&mut sim), 0.0);
+    gas(&mut sim, 20.0);
+    assert_eq!(wants(&mut sim), 1.0, "kept up");
+    gas(&mut sim, 0.0);
+    set(&mut sim, h, &[("gas_engine", 0.0)]);
+    let (seller, _) = grown(&sim)
+        .into_iter()
+        .find(|&(o, _)| {
+            o != h
+                && sim.people().household(o).expect("a home").settlement
+                    == sim.people().household(h).expect("a home").settlement
+        })
+        .expect("a neighbour");
+    let offer = civ_agents::market::Offer {
+        good: good(&sim, "coal_gas") as u16,
+        payment: good(&sim, "grain") as u16,
+        price: 1.0,
+        units: 5.0,
+        ask_h: 1.0,
+    };
+    let offers = |sim: &mut Sim, rows: Vec<civ_agents::market::Offer>| {
+        for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+            if x.id == seller {
+                x.offers = rows.clone();
+            }
+        }
+    };
+    offers(&mut sim, vec![offer]);
+    assert_eq!(wants(&mut sim), 1.0, "gas to be bought");
+    offers(&mut sim, Vec::new());
+    assert_eq!(wants(&mut sim), 0.0);
+    // Nor a destructor, however cheap, where no tip holds refuse.
+    let destructor = good(&sim, "destructor");
+    teach(&mut sim, who, &["refuse_destructor"]);
+    let rules = sim.rules_mut_for_tests().expect("rules of its own");
+    for r in &mut rules.catalog.recipes {
+        if r.outputs.first().is_some_and(|o| o.0 == destructor) {
+            (r.unit_h, r.inputs, r.tools) = (20.0, Vec::new(), Vec::new());
+        }
+    }
+    let theirs = sim.with_ctx_for_tests(|pop, ctx| pop.tools_wanted_for_tests(ctx, h));
+    assert_eq!(theirs[destructor], 0.0, "no refuse");
+    gas(&mut sim, 20.0);
     // Not to one that knows no powered way.
     let (other, maker) = grown(&sim)[1];
     let t = sim
@@ -638,8 +688,157 @@ fn a_household_wants_an_engine_where_it_would_save_more_hours_than_it_costs() {
             p.learn(t, 1.0, maker, 1.0, now);
         }
     }
+    set(&mut sim, other, &[("coal_gas", 20.0)]);
     let theirs = sim.with_ctx_for_tests(|pop, ctx| pop.tools_wanted_for_tests(ctx, other));
     assert_eq!(theirs[engine], 0.0);
+}
+
+#[test]
+fn a_neighbour_at_a_wheel_grinds_by_its_water_alone() {
+    let mut sim = world();
+    let homes = grown(&sim);
+    let settlement = |sim: &Sim, h| sim.people().household(h).expect("a home").settlement;
+    let (owner, _) = homes[0];
+    let (customer, carrier) = homes
+        .iter()
+        .copied()
+        .find(|&(h, _)| h != owner && settlement(&sim, h) == settlement(&sim, owner))
+        .expect("a neighbour");
+    let mill = give_wheel(&mut sim, owner, 0.05);
+    let engine = DriveBy::Good(good(&sim, "gas_engine") as u16);
+    let own = [
+        ("water_wheel", 1.0),
+        ("gas_engine", 1.0),
+        ("coal_gas", 20.0),
+    ];
+    set(&mut sim, owner, &own);
+    set(&mut sim, customer, &[("grain", 60.0), ("flour", 0.0)]);
+    let facts =
+        |sim: &mut Sim| sim.with_ctx_for_tests(|pop, ctx| pop.mill_facts_for_tests(ctx, carrier));
+    let grind = |sim: &mut Sim| {
+        sim.with_ctx_for_tests(|pop, ctx| pop.mill_grind_for_tests(ctx, carrier, mill, 240));
+    };
+    sim.with_ctx_for_tests(|pop, ctx| pop.drives_day_for_tests(ctx));
+    assert_eq!(facts(&mut sim).expect("a mill").mill, mill);
+    grind(&mut sim);
+    // Four hours of a twentieth of a kilowatt, and none of the owner's gas.
+    let given = gave(&sim, owner, DriveBy::Site(mill));
+    assert!((given - 0.2).abs() < 1e-9, "{given}");
+    assert_eq!(gave(&sim, owner, engine), 0.0);
+    // On a dry river it is no mill, whatever engine stands by it.
+    sim.land_mut_for_tests().reach_discharges[0] = 0.0;
+    set(&mut sim, owner, &own);
+    set(&mut sim, customer, &[("grain", 60.0), ("flour", 0.0)]);
+    assert!(facts(&mut sim).is_none());
+    grind(&mut sim);
+    assert_eq!(gave(&sim, owner, engine), 0.0);
+    assert_eq!(held(&sim, customer, "grain"), 60.0);
+}
+
+#[test]
+fn a_drive_that_changes_hands_takes_the_day_it_has_given_with_it() {
+    let mut sim = world();
+    let (owner, who, works) = a_hammer_works(&mut sim);
+    let (buyer, _) = grown(&sim)[1];
+    let gas = good(&sim, "gas_engine");
+    let engine = DriveBy::Good(gas as u16);
+    let fuel = Some(good(&sim, "coal_gas"));
+    engine_is(
+        &mut sim,
+        GoodPower {
+            source: PowerSource::Fuel,
+            rated_kw: 0.1,
+            efficiency: 0.12,
+            fuel,
+            share: 1.0,
+        },
+    );
+    set(&mut sim, owner, &[("gas_engine", 2.0), ("coal_gas", 50.0)]);
+    let made = forge(&mut sim, who, works, 600);
+    assert!(
+        (made - 2.0).abs() < 1e-9,
+        "two engines for ten hours: {made}"
+    );
+    // Half of what the two gave goes with the one, but for what they have worn.
+    let left = held(&sim, owner, "gas_engine");
+    assert!(sim.with_ctx_for_tests(|pop, ctx| pop.transfer_for_tests(ctx, owner, buyer, gas, 1.0)));
+    let (kept, gone) = (gave(&sim, owner, engine), gave(&sim, buyer, engine));
+    assert!((gone - made / left).abs() < 1e-9, "{gone}");
+    assert!((kept + gone - made).abs() < 1e-9, "{kept} and {gone}");
+}
+
+#[test]
+fn a_household_resolved_day_holds_a_wheel_to_its_day() {
+    // ADR-0032 §2: a crew's sessions are held while the day is lived and its machine run once, after
+    // what the same wheel ground for a neighbour meanwhile.
+    let mut sim = world();
+    let (owner, who, works) = a_hammer_works(&mut sim);
+    let (_, hand) = grown(&sim)[1];
+    let customer = sim.people().person(hand).expect("one").household;
+    let kw = 0.25;
+    let id = give_wheel(&mut sim, owner, kw);
+    let site = DriveBy::Site(id);
+    set(&mut sim, owner, &[("water_wheel", 1.0)]);
+    set(&mut sim, customer, &[("grain", 5000.0)]);
+    let (iron, by) = (good(&sim, "iron"), activity(&sim, "forge_bar_by_hammer"));
+    sim.with_ctx_for_tests(|pop, ctx| pop.resolving_for_tests(ctx, true));
+    // Sixteen hours at the stones, and a crew's two shifts of ten hours.
+    for _ in 0..4 {
+        sim.with_ctx_for_tests(|pop, ctx| pop.mill_grind_for_tests(ctx, hand, id, 240));
+    }
+    for p in [who, hand, who, hand] {
+        sim.with_ctx_for_tests(|pop, ctx| pop.firm_make_for_tests(ctx, p, by, 600, works));
+    }
+    let ground = gave(&sim, owner, site);
+    assert!(ground > 0.0 && ground < kw * DRIVE_HOURS, "{ground}");
+    sim.with_ctx_for_tests(|pop, ctx| pop.resolving_for_tests(ctx, false));
+    let made = sim.people().firm(works).expect("works").stores[iron];
+    let given = gave(&sim, owner, site);
+    assert!(
+        (given - kw * DRIVE_HOURS).abs() < 1e-9,
+        "all of it: {given}"
+    );
+    assert!((made - (given - ground)).abs() < 1e-9, "{made} kg");
+}
+
+#[test]
+fn a_mill_s_wheel_is_held_to_its_day_however_the_days_are_lived() {
+    // Days by the clock, by household and Accelerated, with a wheel the neighbours grind at: it
+    // works, and on none of them turns longer than its day, by what it wore.
+    let kw = 0.1;
+    for way in ["by the clock", "by household", "Accelerated"] {
+        let mut sim = world();
+        let (owner, _) = grown(&sim)[0];
+        give_wheel(&mut sim, owner, kw);
+        match way {
+            "by household" => {
+                let all: Vec<PermanentId> = sim.land().settlements.iter().map(|s| s.id).collect();
+                sim.set_household_resolved(all);
+            }
+            "Accelerated" => sim.set_speed(civ_sim::SPEED_MAX).expect("Max"),
+            _ => {}
+        }
+        let wheel = good(&sim, "water_wheel");
+        let life = sim.rules().catalog.goods[wheel]
+            .tool
+            .as_ref()
+            .expect("a tool")
+            .life_h;
+        let mut most = 0.0f64;
+        for _ in 0..4 {
+            for (h, _) in grown(&sim) {
+                let grain = if h == owner { 0.0 } else { 400.0 };
+                set(&mut sim, h, &[("grain", grain), ("flour", 0.0)]);
+            }
+            set(&mut sim, owner, &[("water_wheel", 1.0), ("flour", 50.0)]);
+            sim.advance_minutes(MINUTES_PER_DAY).expect("lives");
+            let hours = (1.0 - held(&sim, owner, "water_wheel")) * life;
+            assert!(hours <= DRIVE_HOURS + 1e-6, "{way}: {hours} h");
+            most = most.max(hours);
+        }
+        println!("{way}: {most} h");
+        assert!(most > 0.0, "{way}: the wheel turned");
+    }
 }
 
 #[test]

@@ -1066,7 +1066,8 @@ fn a_powered_lift_takes_the_climb_out_of_upper_floors_and_an_unpowered_one_does_
     for (a, b) in bare_by.iter().zip(&by) {
         assert!((a - b - 7.0).abs() < 1e-9);
     }
-    // Hooked up to a wire that served it: the wait and the ride, where quicker than the stair.
+    // Hooked up to a wire that served its lamps, but with no station that gives the lift its day's
+    // work: still the stair.
     let lift = sim.rules().catalog.goods[good(&sim, "core:good/lift")]
         .lift
         .expect("a lift");
@@ -1086,17 +1087,66 @@ fn a_powered_lift_takes_the_climb_out_of_upper_floors_and_an_unpowered_one_does_
             asked: 1,
             served: 1,
         });
+    let midnight = |sim: &mut Sim| {
+        sim.people_mut_for_tests().drive_days.clear();
+        sim.with_ctx_for_tests(|pop, ctx| pop.drives_day_for_tests(ctx));
+    };
+    midnight(&mut sim);
+    assert_eq!(trip_s(&mut sim, b, 9), stair(9), "no station");
+    // With a station whose wheel and dynamo give it at midnight, and food to pay for it: the wait and
+    // the ride, where quicker than the stair.
+    let station = sim
+        .people()
+        .households
+        .iter()
+        .map(|(_, x)| x.id)
+        .find(|&x| x != h)
+        .expect("another household");
+    let mill = civ_core::PermanentId::from_raw(999_998).expect("an id");
+    let land = sim.land_mut_for_tests();
+    land.wires.lines.push(civ_land::wire::Line {
+        id: line,
+        station,
+        parent: None,
+        cells: vec![0],
+        rating_kw: 20.0,
+        length_m: 10.0,
+        laid_m: 10.0,
+        broken: false,
+        worth_h: 0.0,
+    });
+    land.installations.push(civ_land::power::Installation {
+        id: mill,
+        reach: 0,
+        at: [f64::from(home.0), f64::from(home.1)],
+        head_m: 20.0,
+        race_m3s: 0.5,
+        efficiency: 0.5,
+        rated_kw: 20.0,
+        owner: station,
+        building: None,
+    });
+    land.reach_discharges[0] = 50.0;
+    set_store(&mut sim, station, "core:good/dynamo", 1.0);
+    set_store(&mut sim, h, "core:good/grain", 500.0);
     let ride = civ_agents::climb::lift_trip_s(&lift, 9, 10, storey_m);
     assert!(ride < stair(9));
+    assert_eq!(trip_s(&mut sim, b, 9), stair(9), "none until midnight");
+    midnight(&mut sim);
     assert!((trip_s(&mut sim, b, 9) - ride).abs() < 1e-9);
+    let day = sim.now().day_index();
+    let wheel = civ_agents::population::DriveBy::Site(mill);
+    let sent = sim.people().drive_day(station, day).expect("a day").given[&wheel];
+    assert!(sent >= lift.drive_kw * 4.0, "{sent} kWh");
     // From the second storey the stair is still quicker, and the ground climbs nothing.
     assert_eq!(trip_s(&mut sim, b, 1), stair(1));
     assert_eq!(trip_s(&mut sim, b, 0), 0.0);
-    // Cut off: the stair again.
+    // Cut off: from the next midnight, the stair again.
     sim.land_mut_for_tests().wires.hookups[0].cut_off = true;
+    midnight(&mut sim);
     assert_eq!(trip_s(&mut sim, b, 9), stair(9));
-    // Engines with their fuel for the lift's hours drive it as well; without the fuel, they do
-    // not.
+    // Engines with their fuel for the lift's hours drive it as well, given at midnight; without the
+    // fuel, they do not.
     let gas_engine = good(&sim, "core:good/gas_engine");
     let rated = sim.rules().catalog.goods[gas_engine]
         .power
@@ -1104,27 +1154,40 @@ fn a_powered_lift_takes_the_climb_out_of_upper_floors_and_an_unpowered_one_does_
         .rated_kw;
     let engines = (lift.drive_kw / rated).ceil();
     set_store(&mut sim, h, "core:good/gas_engine", engines);
+    midnight(&mut sim);
     assert_eq!(trip_s(&mut sim, b, 9), stair(9), "no gas");
-    set_store(&mut sim, h, "core:good/coal_gas", 1_000.0);
-    assert!((trip_s(&mut sim, b, 9) - ride).abs() < 1e-9);
-    // At midnight it is given its day's work, four hours of its drive, on the engines' gas (breadth
-    // first, slice B17); so given, it runs that day though the gas is gone, and the next it does not.
-    sim.with_ctx_for_tests(|pop, ctx| pop.drives_day_for_tests(ctx));
-    let day = sim.now().day_index();
-    let given = sim.people().drive_day(h, day).expect("a day").clone();
-    let by = civ_agents::population::DriveBy::Good(gas_engine as u16);
-    assert!((given.lift_kwh - lift.drive_kw * 4.0).abs() < 1e-9);
-    assert!((given.given[&by] - given.lift_kwh).abs() < 1e-9);
+    // A second home of ten storeys, and a lift in it: the gas is enough for one.
+    let c = tall_home(&mut sim, h, 10, (home.0 + 80.0, home.1 + 40.0));
+    set_store(&mut sim, h, "core:good/lift", 2.0);
     let (gas, power) = {
         let goods = &sim.rules().catalog.goods;
         let gas = good(&sim, "core:good/coal_gas");
         (goods[gas].fuel.expect("a fuel"), goods[gas_engine].power)
     };
     let heat = gas.mj_per_kg * power.expect("power").efficiency / 3.6;
+    let want = lift.drive_kw * 4.0;
+    set_store(&mut sim, h, "core:good/coal_gas", 1.5 * want / heat);
+    assert_eq!(trip_s(&mut sim, b, 9), stair(9), "none until midnight");
+    midnight(&mut sim);
+    let given = sim.people().drive_day(h, day).expect("a day").clone();
+    let by = civ_agents::population::DriveBy::Good(gas_engine as u16);
+    assert_eq!(given.lifts.iter().copied().collect::<Vec<_>>(), [b.min(c)]);
+    assert!((given.given[&by] - want).abs() < 1e-9, "{given:?}");
     let burned: f64 = given.burned.values().sum();
-    assert!((burned * heat - given.lift_kwh).abs() < 1e-9, "{burned} kg");
+    assert!((burned * heat - want).abs() < 1e-9, "{burned} kg");
+    // So given, it runs that day though the gas is gone; the other stands still; and the next day
+    // neither runs.
     set_store(&mut sim, h, "core:good/coal_gas", 0.0);
-    assert!((trip_s(&mut sim, b, 9) - ride).abs() < 1e-9);
-    sim.people_mut_for_tests().drive_days.clear();
-    assert_eq!(trip_s(&mut sim, b, 9), stair(9));
+    assert!((trip_s(&mut sim, b.min(c), 9) - ride).abs() < 1e-9);
+    assert_eq!(trip_s(&mut sim, b.max(c), 9), stair(9));
+    midnight(&mut sim);
+    assert_eq!(trip_s(&mut sim, b.min(c), 9), stair(9));
+    // With gas for both, both run, on the work of both.
+    set_store(&mut sim, h, "core:good/coal_gas", 3.0 * want / heat);
+    midnight(&mut sim);
+    for x in [b, c] {
+        assert!((trip_s(&mut sim, x, 9) - ride).abs() < 1e-9);
+    }
+    let given = sim.people().drive_day(h, day).expect("a day").given[&by];
+    assert!((given - 2.0 * want).abs() < 1e-9, "{given} kWh");
 }

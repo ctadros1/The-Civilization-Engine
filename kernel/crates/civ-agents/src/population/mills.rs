@@ -310,9 +310,8 @@ impl Population {
             let Some(way) = Self::miller_way(ways, owner, m.id == m.owner) else {
                 continue;
             };
-            let kw = self
-                .shaft(ctx, m.owner, f64::INFINITY, 1.0, Water::ByWheel)
-                .kwh;
+            let water = Self::miller_water((m.id != m.owner).then_some(m.id));
+            let kw = self.shaft(ctx, m.owner, f64::INFINITY, 1.0, water).kwh;
             if kw <= 0.0 {
                 continue;
             }
@@ -325,6 +324,13 @@ impl Population {
             }
         }
         best
+    }
+
+    /// What turns a mill for the owner's neighbours: at a wheel, the water at `site` alone, whatever
+    /// else its owner has, as water costs nothing and its fuel does; otherwise the engine or motor
+    /// its owner weighed and opened for the day.
+    fn miller_water(site: Option<PermanentId>) -> Water {
+        site.map_or(Water::Not, Water::At)
     }
 
     /// The way of `ways` that `owner`'s mill grinds by: one it holds a wheel for, or, at an `engine`
@@ -469,7 +475,8 @@ impl Population {
         let wanted = make::units_in(r, f64::from(minutes), 1.0)
             .min(params.household.carry_kg / per_in.max(1e-9));
         self.settle_yards(ctx, owner, r);
-        let session = self.session_at(ctx, owner, r, hours, wanted);
+        let water = Self::miller_water(site.map(|_| mill));
+        let session = self.session_by(ctx, owner, r, (hours, wanted), water);
         let mut units = session.units;
         let mut toll = 0.0;
         if let Some(x) = self

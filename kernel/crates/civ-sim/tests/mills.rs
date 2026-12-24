@@ -529,3 +529,88 @@ fn a_neighbours_mill_is_seen_only_with_its_wheel_and_by_one_with_grain() {
     set(&mut sim, customer, grain, 0.0);
     assert_eq!(facts(&mut sim), None, "no grain to grind");
 }
+
+/// Breadth first, slice B17: a household's yearly review weighs a mill of its own against a
+/// neighbour's engine that grinds for a toll, opened at the same midnight, as it does against a
+/// neighbour's wheel.
+#[test]
+fn a_household_beside_an_engine_that_grinds_for_a_toll_sets_no_mill_at_its_review() {
+    /// The kernel's purpose tag for the day of the year a household weighs a mill.
+    const PURPOSE_MILL_REVIEW: u64 = 0x6d69_6c6c_7276_7631;
+    let teach = |sim: &mut Sim| {
+        for (_, who) in grown(sim) {
+            for t in [
+                "core:technique/rotary_quern",
+                "core:technique/jointed_frame",
+                "core:technique/water_wheel",
+            ] {
+                let i = sim.rules().catalog.technique_index(t).expect(t);
+                if !sim.people().person(who).is_some_and(|p| p.knows(i)) {
+                    sim.introduce_technique(who, t, false).expect("introduced");
+                }
+            }
+        }
+    };
+    let ground_a_year = |sim: &mut Sim, h: PermanentId| {
+        let (flour, today) = (good(sim, "flour"), sim.now().day_index());
+        for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+            if x.id == h {
+                let made = x.flows.get(Flow::Made, flour);
+                x.flows.add(Flow::Made, flour, 600.0);
+                x.mill_seen = Some(MillSeen {
+                    day: today - 365,
+                    kg: made,
+                });
+            }
+        }
+    };
+    // Of the households that would set a mill, the one whose day of the year comes first.
+    let mut sim = village();
+    teach(&mut sim);
+    let today = sim.now().day_index();
+    for (h, _) in grown(&sim) {
+        ground_a_year(&mut sim, h);
+        sim.with_ctx_for_tests(|pop, ctx| pop.review_mill_for_tests(ctx, h));
+    }
+    let wait = |h: PermanentId| {
+        let due = civ_core::Rng64::from_key(&[3, PURPOSE_MILL_REVIEW, h.get()]).next_u64() % 365;
+        (due as i64 - today - 1).rem_euclid(365) + 1
+    };
+    let (days, h) = sim
+        .land()
+        .installations
+        .iter()
+        .map(|i| (wait(i.owner), i.owner))
+        .min()
+        .expect("a household that would set a mill");
+    let set_by_review = |gas: f64| {
+        let mut sim = village();
+        teach(&mut sim);
+        sim.advance_minutes(days * DAY - 1).expect("advances");
+        let home = sim.people().household(h).expect("it is there").settlement;
+        let neighbour = grown(&sim)
+            .into_iter()
+            .map(|(o, _)| o)
+            .find(|&o| o != h && sim.people().household(o).expect("o").settlement == home)
+            .expect("a neighbour");
+        let (engine, fuel) = (good(&sim, "gas_engine"), good(&sim, "coal_gas"));
+        for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+            if x.id == neighbour {
+                (x.stores[engine], x.stores[fuel]) = (1.0, gas);
+            }
+        }
+        ground_a_year(&mut sim, h);
+        sim.advance_minutes(1).expect("past midnight");
+        let seen = sim.people().household(h).expect("h").mill_seen;
+        assert_eq!(
+            seen.expect("a count").day,
+            sim.now().day_index(),
+            "reviewed at this midnight"
+        );
+        let opened = sim.people().drive_days.get(&neighbour);
+        assert_eq!(opened.is_some_and(|d| d.mill), gas > 0.0);
+        sim.land().installations.iter().any(|i| i.owner == h)
+    };
+    assert!(set_by_review(0.0), "with no mill near, it sets its own");
+    assert!(!set_by_review(1000.0), "beside an engine's mill, none");
+}

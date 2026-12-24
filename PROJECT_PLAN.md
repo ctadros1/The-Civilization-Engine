@@ -13490,9 +13490,18 @@ lived-world change.
   and the 201 types that these fields hold and that have no table (`Order`, `Word`, `Sickness` and
   `Fires` among them). A field added inside one of those builds without a class, and what they hold
   in turn is not listed.
-- **Not done:** thirteen fields are marked "mixed", books holding more than one kind of owner's
-  entries; the ledger names them and parts none (L13's). The classes were read from the types and
-  their comments, and no run checks that a place's day writes only what is its own (L13's census).
+- **Not done:** seventeen fields are marked "mixed", books holding more than one kind of owner's
+  entries; the ledger names those found so far and parts none (L13's). The classes were read from the
+  types, their comments and, where a review asked, the code that reads and writes them; no run checks
+  that a place's day writes only what is its own (L13's census).
+- **Put right after review (2026-12-24):** a count is now a number *no decision reads*, since places
+  lived apart would each begin one afresh. Tallies that rules do read went to their owners:
+  `contacts` (telegrams and wires), a law's `compliance` (gleaners), and the `flows` of a household
+  (its mill), a workshop and a polity. `influences` is people's, who mark it as they weigh it, not
+  read by all. What a polity keeps by household (`bank_given` and five like it) and a law's `stances`
+  are the place's record, which stays when one leaves. `work_given` and `boat_wishes` are derived,
+  as they last one step. Four books were newly marked mixed: `ideologies`, `influences`, `runs` and
+  `fires`. **For L13:** `Ideologies.seen` takes ids only to grow, which leased blocks would break.
 - **Checks** (`simcheck` for tests): fmt; clippy `-D warnings` (workspace, all targets); lib tests of
   civ-land (161), civ-agents (373) and civ-sim (41), three new. **Lived worlds unchanged:**
   `bench_village --digest` against `c634699e`: village500 (90 days) 65 of 66 sections equal and ten60

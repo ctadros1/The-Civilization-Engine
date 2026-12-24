@@ -46,10 +46,13 @@ pub enum Owner {
     /// Between places: on its way from one to another, or a thing two of them hold together. Taken
     /// up at a boundary, never written into another place's state while its day is lived.
     Message,
-    /// A running number that is only added to: a counter, or the last number handed out. Places
-    /// lived apart each keep their own, added up (or leased in blocks) after.
+    /// A running number that is only added to and that no decision reads: a tally, the last number
+    /// handed out, or the mark by which something derived is known to be stale. Places lived apart
+    /// each keep their own, added up (or leased in blocks) after; so a tally that a rule reads is
+    /// not a count but its owner's.
     Count,
-    /// Worked out from the rest, or held only within one step: nothing is lost by letting it go.
+    /// Worked out from the rest, or held only within one step: nothing is lost by letting it go
+    /// once the step ends.
     /// Places lived apart each need their own.
     Derived,
 }
@@ -189,7 +192,7 @@ classed! {
         boats: own!(Household),
         carts: own!(Household),
         wagons: own!(Household),
-        runs: own!(Message, "trains and road engines between the ends of a line"),
+        runs: own!(Message, "mixed: runs are under way; lines and road lines are their keepers'"),
         gas: own!(Place),
         wires: own!(Place, "lines of current; the telegraph's join two places"),
         water: own!(Place, "the heads under the ground and one runoff store for the map"),

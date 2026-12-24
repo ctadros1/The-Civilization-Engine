@@ -4,7 +4,8 @@
 //!
 //! Many of the population's fields are one list or map for the whole world; their class is whose
 //! each entry is. A note beginning "mixed" marks a book that holds entries of more than one kind of
-//! owner, which would have to be parted before places are lived apart.
+//! owner, which would have to be parted before places are lived apart: those found so far, as
+//! nothing checks that there are no more.
 
 use civ_land::ward::Table;
 use civ_land::{classed, own};
@@ -70,7 +71,7 @@ classed! {
         stage_needs: own!(Derived),
         expansions: own!(Derived),
         emptied: own!(Derived, "within a day's step only"),
-        views: own!(Derived),
+        views: own!(Derived, "in Accelerated mode a kept one is chosen by till midnight"),
         switched: own!(Person, "until the next midnight"),
         resolved: own!(ReadByAll, "a run setting, by settlement"),
         held: own!(Derived),
@@ -105,7 +106,7 @@ classed! {
         trying: own!(Count),
         sickness: own!(Person, "mixed: polities' registers of the sick stand in it too"),
         contagion: own!(Place, "mixed: loads in heaps, wells, stores and people"),
-        fires: own!(Place),
+        fires: own!(Place, "mixed: who knows of each, and has shouted, is people's"),
         floods: own!(Place),
         quakes: own!(Place, "one shaking may reach every place"),
         reach_cells: own!(Derived),
@@ -145,11 +146,11 @@ classed! {
         opinion: own!(Person),
         norms: own!(Person, "mixed: acts are households'"),
         values: own!(Person),
-        ideologies: own!(Person),
+        ideologies: own!(Person, "mixed: creeds are laws'; `seen`, one for all, needs ids to grow"),
         factions: own!(Place, "mixed: memberships are people's"),
-        influences: own!(ReadByAll, "the observer's"),
+        influences: own!(Person, "mixed: whom one reached marks it; droughts, floods are for all"),
         known_places: own!(Household, "what it knows of other places"),
-        contacts: own!(Count, "visits and marriages by year and pair of settlements"),
+        contacts: own!(Place, "the one people came from; read by its telegrams and wires"),
         unmatched: own!(Person),
         leanings: own!(Household),
         review_due: own!(Household),
@@ -161,8 +162,8 @@ classed! {
         reports: own!(Household, "what it believes of other places' sellers, and its errands"),
         convergence: own!(Count, "by month and pair of settlements"),
         stop_trade_between: own!(ReadByAll),
-        work_given: own!(Household, "within one event only"),
-        boat_wishes: own!(Household, "within a day's reviews only"),
+        work_given: own!(Derived, "within one event only; names the polity whose store pays"),
+        boat_wishes: own!(Derived, "within a day's reviews only"),
         errands_unwalked: own!(Count),
         seen_away: own!(Person, "names buildings of other places"),
         founding_ways: own!(Place),
@@ -244,7 +245,7 @@ classed! {
         known: own!(Household),
         sheltered: own!(Derived),
         keeping: own!(Derived),
-        flows: own!(Count),
+        flows: own!(Household, "what it made is read when it weighs a mill"),
         offers: own!(Household),
         taste: own!(Household),
         admired: own!(Household, "may name a building of another place"),
@@ -276,7 +277,7 @@ classed! {
         last_sale: own!(Household),
         wage: own!(Household),
         books: own!(Household),
-        flows: own!(Count),
+        flows: own!(Household),
         most_at_once: own!(Household),
         most_at_once_day: own!(Household),
         batches: own!(Household),
@@ -300,7 +301,8 @@ classed! {
 }
 
 classed! {
-    /// A settlement's polity.
+    /// A settlement's polity. What it keeps by household (`bank_given` and its like) is its own
+    /// record, added up over them all: it stays when a household leaves.
     POLITY: Polity = Polity { // A NEW FIELD? Class it below: `name: own!(Place),`
         id: own!(Place),
         settlement: own!(Place),
@@ -308,7 +310,7 @@ classed! {
         body: own!(Place),
         stores: own!(Place),
         stores_at: own!(Place),
-        flows: own!(Count),
+        flows: own!(Place),
         laws: own!(Place),
         gathering: own!(Place),
         reviewed: own!(Place),
@@ -318,17 +320,17 @@ classed! {
         closed: own!(Place),
         wells: own!(Place),
         banks: own!(Place),
-        bank_saves: own!(Household),
-        bank_given: own!(Household),
+        bank_saves: own!(Place, "by household; the polity's record"),
+        bank_given: own!(Place, "by household; the polity's record"),
         banks_failed: own!(Place),
         bank_keeps: own!(Place),
         enclosures: own!(Place),
-        enclosure_saves: own!(Household),
+        enclosure_saves: own!(Place, "by household; the polity's record"),
         ways: own!(Place),
-        way_saves: own!(Household),
-        way_given: own!(Household),
+        way_saves: own!(Place, "by household; the polity's record"),
+        way_given: own!(Place, "by household; the polity's record"),
         raises: own!(Place),
-        raise_given: own!(Household),
+        raise_given: own!(Place, "by household; the polity's record"),
         storehouse: own!(Place),
         hall: own!(Place),
         tower: own!(Place),
@@ -370,9 +372,9 @@ classed! {
         decided: own!(Place),
         outcome: own!(Place),
         eligible: own!(Place),
-        stances: own!(Person),
+        stances: own!(Place, "by person; the law's record"),
         known: own!(Person, "one who knows it may live elsewhere"),
-        compliance: own!(Count),
+        compliance: own!(Place, "its breaches are read by gleaners"),
         watch: own!(Place),
         body: own!(Place),
         ends: own!(Place),

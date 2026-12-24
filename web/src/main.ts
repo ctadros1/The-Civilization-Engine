@@ -280,6 +280,7 @@ async function syncBuildings(): Promise<void> {
   buildingsTimer = 0;
   buildingsBusy = true;
   buildingsAskedAt = now;
+  const first = buildingsAskedFor !== worldKey;
   buildingsAskedFor = worldKey;
   let ok = false;
   try {
@@ -299,11 +300,14 @@ async function syncBuildings(): Promise<void> {
   }
   const took = performance.now() - now;
   buildingsTook = took;
-  // The map draws them in its next frame, which counts too. A hidden page has none until it shows.
+  // The map draws them in its next frame, which counts too (a hidden page has none until it
+  // shows); but not a world's first, slow with all else the map then draws for the first time.
   cancelAnimationFrame(buildingsFrame);
-  buildingsFrame = requestAnimationFrame((start) => {
-    setTimeout(() => (buildingsTook = took + performance.now() - start));
-  });
+  if (!first) {
+    buildingsFrame = requestAnimationFrame((start) => {
+      setTimeout(() => (buildingsTook = took + performance.now() - start));
+    });
+  }
   // A failed ask is made again in its turn; without a connection, the next one's snapshot asks.
   if (ok || store.state.connection.state === "open") void syncBuildings();
 }

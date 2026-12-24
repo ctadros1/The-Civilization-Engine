@@ -55,6 +55,10 @@ enum Command {
     Notables(NotablesArgs),
     /// Live one world for some years and report how its people live at each year's end.
     Run(RunArgs),
+    /// Live a world for decades and print how far it got, a row every few years: people, what
+    /// they know, make, burn, earn and buy, and what a simulated year costs to run. It only
+    /// reads.
+    Arc(ArcArgs),
     /// Report a world's weather on the valley floor, year by year, as its seed draws it.
     Weather(WeatherArgs),
     /// The M5a demo: founding groups that know of one another live thirty years, a migration
@@ -198,6 +202,61 @@ struct RunArgs {
         conflicts_with_all = ["seed", "preset", "size", "band", "regime", "families", "introduce", "identity", "start", "cultures"]
     )]
     load: Option<PathBuf>,
+}
+
+/// `arc`'s arguments: a world made as `run` makes one, but of as many founding groups as asked.
+#[derive(Args, Clone)]
+struct ArcArgs {
+    #[command(flatten)]
+    folders: Folders,
+    /// World seed.
+    #[arg(long, default_value_t = 1)]
+    seed: u64,
+    /// World-generation preset id [default: the content's default].
+    #[arg(long)]
+    preset: Option<String>,
+    /// Map side, cells.
+    #[arg(long, default_value_t = 1024)]
+    size: u32,
+    /// Each founding band's size [default: the content's].
+    #[arg(long, default_value_t = 0)]
+    band: u32,
+    /// Founding groups, placed together.
+    #[arg(long, default_value_t = 1)]
+    groups: u32,
+    /// The founding groups know where the others camped.
+    #[arg(long)]
+    known: bool,
+    /// Property regime id [default: the content's default].
+    #[arg(long)]
+    regime: Option<String>,
+    /// Start id: techniques founders bring besides the people profile's, for example
+    /// `core:start/kilns_and_copper` [default: none].
+    #[arg(long)]
+    start: Option<String>,
+    /// Make the world with this identity (32 hex digits, as the header prints it) rather than a
+    /// fresh one: the same seed, options, build and identity live the same life.
+    #[arg(long)]
+    identity: Option<String>,
+    /// Live on from this save rather than make a world. What it counted before is not saved, so
+    /// its figures cover the years lived here.
+    #[arg(
+        long,
+        conflicts_with_all = ["seed", "preset", "size", "band", "groups", "known", "regime", "start", "identity"]
+    )]
+    load: Option<PathBuf>,
+    /// Years to live.
+    #[arg(long, default_value_t = 50)]
+    years: u32,
+    /// Years between rows.
+    #[arg(long, default_value_t = civ_host::arc::EVERY, value_parser = clap::value_parser!(u32).range(1..))]
+    every: u32,
+    /// Live by the minute rather than by household as a skip does: far slower.
+    #[arg(long)]
+    detailed: bool,
+    /// Print JSON, one object a line: the header, then each row as it comes.
+    #[arg(long)]
+    json: bool,
 }
 
 #[derive(Args, Clone, Default)]
@@ -556,6 +615,7 @@ fn main() -> ExitCode {
         Command::Consistency(args) => run_consistency(args),
         Command::Notables(args) => run_notables(args),
         Command::Run(args) => run_world(args),
+        Command::Arc(args) => run_arc(args),
         Command::Weather(args) => weather(args),
         Command::Neighbours(args) => run_neighbours(args),
         Command::Twin(args) => run_twin(args),
@@ -577,6 +637,8 @@ fn run_world(args: RunArgs) -> anyhow::Result<ExitCode> {
         seed: args.seed,
         size: args.size,
         band: args.band,
+        neighbours: Vec::new(),
+        neighbours_known: false,
         years: args.years,
         regime: args.regime,
         start: args.start,
@@ -589,6 +651,29 @@ fn run_world(args: RunArgs) -> anyhow::Result<ExitCode> {
         saves: layout.saves,
     };
     civ_host::report::run(&content, &options, &mut std::io::stdout().lock())?;
+    Ok(ExitCode::SUCCESS)
+}
+
+fn run_arc(args: ArcArgs) -> anyhow::Result<ExitCode> {
+    let layout = paths::locate(args.folders.content, None, None)?;
+    let content = commands::load_content(&layout.content)?;
+    let options = civ_host::arc::ArcOptions {
+        preset: args.preset,
+        seed: args.seed,
+        size: args.size,
+        band: args.band,
+        groups: args.groups,
+        known: args.known,
+        regime: args.regime,
+        start: args.start,
+        identity: parse_identity(args.identity.as_deref())?,
+        load: args.load,
+        years: args.years,
+        every: args.every,
+        detailed: args.detailed,
+        json: args.json,
+    };
+    civ_host::arc::run(&content, &options, &mut std::io::stdout().lock())?;
     Ok(ExitCode::SUCCESS)
 }
 

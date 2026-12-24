@@ -4002,8 +4002,7 @@ impl Population {
         if let Some(&drop) = drops.get(&key) {
             return drop;
         }
-        let bed = |x: f64, y: f64| civ_land::earth::bed_height(map, (x, y));
-        let drop = civ_land::earth::drop_across(rect, &bed);
+        let drop = civ_land::earth::bed_drop_across(map, rect);
         if drops.len() >= MOST_KEPT {
             drops.clear();
         }

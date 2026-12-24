@@ -97,6 +97,34 @@ pub fn drop_across(rect: &RectCm, base: &dyn Fn(f64, f64) -> f64) -> f64 {
     if hi >= lo { hi - lo } else { 0.0 }
 }
 
+/// [`drop_across`] over the generated ground ([`bed_height`]), to the bit, with each column's and
+/// each row's cells worked out once instead of at every sample (an exact cut, ADR-0028 §1): a
+/// search for a home's ground asks it of hundreds of plots.
+pub fn bed_drop_across(map: &WorldMap, rect: &RectCm) -> f64 {
+    let cell = f64::from(map.cell_size_m);
+    let (w, h) = (map.width as usize, map.height as usize);
+    let (xs, ys) = sample_lines(rect, 0.0);
+    let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+    if w > 0 && h > 0 && cell > 0.0 {
+        let columns: Vec<(usize, usize, f64)> = xs.map(|x| between(x, cell, w)).collect();
+        for y in ys {
+            let (y0, y1, ty) = between(y, cell, h);
+            let (above, below) = (&map.elevation[y0 * w..][..w], &map.elevation[y1 * w..][..w]);
+            for &(x0, x1, tx) in &columns {
+                let z = joined([above[x0], above[x1], below[x0], below[x1]], tx, ty);
+                (lo, hi) = (lo.min(z), hi.max(z));
+            }
+        }
+    }
+    let drop = if hi >= lo { hi - lo } else { 0.0 };
+    debug_assert_eq!(
+        drop.to_bits(),
+        drop_across(rect, &|x, y| bed_height(map, (x, y))).to_bits(),
+        "the ground drops otherwise across {rect:?} read by rows"
+    );
+    drop
+}
+
 /// Whether a platform over `rect` whose ground drops `drop_m` across it, its sides at `side_run`,
 /// stays clear of water: every cell its sides could reach is dry land on the map. Earthworks are
 /// refused on or beside water while routing and drainage stay as generated (ADR-0010 §3).
@@ -391,17 +419,29 @@ pub fn bed_height(map: &WorldMap, (x, y): (f64, f64)) -> f64 {
     if w == 0 || h == 0 || cell <= 0.0 {
         return 0.0;
     }
-    let fx = (x / cell - 0.5).clamp(0.0, (w - 1) as f64);
-    let fy = (y / cell - 0.5).clamp(0.0, (h - 1) as f64);
-    // Both are clamped to at least 0, where truncating is flooring (and a NaN casts to 0 either
-    // way): a cast, not `floor`, which is a call into libm on the baseline target and was a
-    // seventh of a 100,000-person day's instructions.
-    let (x0, y0) = (fx as usize, fy as usize);
-    let (x1, y1) = ((x0 + 1).min(w - 1), (y0 + 1).min(h - 1));
-    let (tx, ty) = (fx - x0 as f64, fy - y0 as f64);
-    let z = |cx: usize, cy: usize| f64::from(map.elevation[cy * w + cx]);
-    let top = z(x0, y0) * (1.0 - tx) + z(x1, y0) * tx;
-    let bottom = z(x0, y1) * (1.0 - tx) + z(x1, y1) * tx;
+    let ((x0, x1, tx), (y0, y1, ty)) = (between(x, cell, w), between(y, cell, h));
+    let z = |cx: usize, cy: usize| map.elevation[cy * w + cx];
+    joined([z(x0, y0), z(x1, y0), z(x0, y1), z(x1, y1)], tx, ty)
+}
+
+/// The two of `cells` cells of `cell` metres, along one side of the map, whose centres `at` metres
+/// lies between, and how far it lies from the first toward the second.
+#[inline]
+fn between(at: f64, cell: f64, cells: usize) -> (usize, usize, f64) {
+    let f = (at / cell - 0.5).clamp(0.0, (cells - 1) as f64);
+    // Clamped to at least 0, where truncating is flooring (and a NaN casts to 0 either way): a
+    // cast, not `floor`, which is a call into libm on the baseline target and was a seventh of a
+    // 100,000-person day's instructions.
+    let first = f as usize;
+    (first, (first + 1).min(cells - 1), f - first as f64)
+}
+
+/// The heights of two cells and the two below them, joined bilinearly at `tx` across, `ty` down.
+#[inline]
+fn joined(z: [f32; 4], tx: f64, ty: f64) -> f64 {
+    let z = z.map(f64::from);
+    let top = z[0] * (1.0 - tx) + z[1] * tx;
+    let bottom = z[2] * (1.0 - tx) + z[3] * tx;
     top * (1.0 - ty) + bottom * ty
 }
 
@@ -504,6 +544,18 @@ pub fn replay(work: &Earthwork, map: &WorldMap, ground: &mut GroundDelta) {
 
 /// The centres of the squares of [`SAMPLE_M`] covering `rect` widened by `margin` metres.
 fn samples(rect: &RectCm, margin: f64) -> Vec<(f64, f64)> {
+    let (xs, ys) = sample_lines(rect, margin);
+    ys.flat_map(|y| xs.clone().map(move |x| (x, y))).collect()
+}
+
+/// The columns and rows of [`samples`]' centres.
+fn sample_lines(
+    rect: &RectCm,
+    margin: f64,
+) -> (
+    impl Iterator<Item = f64> + Clone + use<>,
+    impl Iterator<Item = f64> + Clone + use<>,
+) {
     let (x0, y0) = (
         f64::from(rect.x) / 100.0 - margin,
         f64::from(rect.y) / 100.0 - margin,
@@ -516,16 +568,8 @@ fn samples(rect: &RectCm, margin: f64) -> Vec<(f64, f64)> {
         (w / SAMPLE_M).ceil() as usize,
         (h / SAMPLE_M).ceil() as usize,
     );
-    let mut out = Vec::with_capacity(nx * ny);
-    for j in 0..ny {
-        for i in 0..nx {
-            out.push((
-                x0 + (i as f64 + 0.5) * SAMPLE_M,
-                y0 + (j as f64 + 0.5) * SAMPLE_M,
-            ));
-        }
-    }
-    out
+    let line = |from: f64, n: usize| (0..n).map(move |i| from + (i as f64 + 0.5) * SAMPLE_M);
+    (line(x0, nx), line(y0, ny))
 }
 
 #[cfg(test)]
@@ -660,6 +704,35 @@ mod tests {
             assert!(!dug_near(works, &rect(1_450, 1_000), 100));
         }
         assert!(!dug_near(&platform, &rect(1_100, 1_100), 100));
+    }
+
+    #[test]
+    fn a_plot_s_drop_read_by_rows_is_the_one_read_at_each_sample() {
+        let map = crate::tests::map();
+        // Flat, sloping, across cells and over the map's edges, of odd sizes, and of no area.
+        for (x, y, w, h) in [
+            (2_000, 2_000, 800, 600),
+            (4_111, 4_233, 777, 1_045),
+            (3_900, 4_700, 2_300, 1_650),
+            (-300, 5_800, 1_000, 1_900),
+            (4_500, 4_500, 0, 300),
+        ] {
+            let rect = RectCm { x, y, w, h };
+            let each = drop_across(&rect, &|x, y| bed_height(&map, (x, y)));
+            let rows = bed_drop_across(&map, &rect);
+            assert_eq!(
+                rows.to_bits(),
+                each.to_bits(),
+                "{rect:?}: {rows} for {each}"
+            );
+        }
+        let steep = RectCm {
+            x: 4_500,
+            y: 4_500,
+            w: 900,
+            h: 900,
+        };
+        assert!(bed_drop_across(&map, &steep) > 1.0);
     }
 
     #[test]

@@ -177,12 +177,13 @@ pub fn clear_but_fields(land: &Land, map: &WorldMap, nav: &NavGrid, rect: &RectC
     ground_clear(land, map, nav, rect, false)
 }
 
-/// The fields and plots that could lie within [`PLOT_GAP_CM`] of a rectangle inside `within`,
-/// gathered once for a search that tries many rectangles about one place (M9b slice DJ). A
-/// rectangle inside `within` is clear of the world's fields and plots exactly when it is clear of
+/// The fields, plots, and pits and heaps that could lie within [`PLOT_GAP_CM`] of a rectangle
+/// inside `within`, gathered once for a search that tries many rectangles about one place (M9b
+/// slice DJ). A rectangle inside `within` is clear of the world's exactly when it is clear of
 /// these; one reaching outside it is checked against them all.
 struct Nearby<'a> {
     within: RectCm,
+    dug: Vec<civ_land::earth::Earthwork>,
     fields: Vec<&'a RectCm>,
     plots: Vec<&'a RectCm>,
 }
@@ -190,6 +191,12 @@ struct Nearby<'a> {
 impl<'a> Nearby<'a> {
     fn of(land: &'a Land, within: RectCm) -> Self {
         Nearby {
+            dug: land
+                .earthworks
+                .iter()
+                .filter(|w| w.rect.near(&within, PLOT_GAP_CM))
+                .copied()
+                .collect(),
             fields: land
                 .fields
                 .iter()
@@ -246,7 +253,9 @@ fn ground_clear_near(
     {
         return false;
     }
-    let taken = match nearby.filter(|n| n.covers(rect)) {
+    let nearby = nearby.filter(|n| n.covers(rect));
+    let works = nearby.map_or(land.earthworks.as_slice(), |n| &n.dug);
+    let taken = match nearby {
         Some(n) => {
             (fields && n.fields.iter().any(|f| f.near(rect, PLOT_GAP_CM)))
                 || n.plots.iter().any(|p| p.near(rect, PLOT_GAP_CM))
@@ -261,7 +270,7 @@ fn ground_clear_near(
         }
     };
     if taken
-        || civ_land::earth::dug_near(&land.earthworks, rect, PLOT_GAP_CM)
+        || civ_land::earth::dug_near(works, rect, PLOT_GAP_CM)
         || land.wells.near(rect, PLOT_GAP_CM)
         || land.tips.near(rect, PLOT_GAP_CM)
     {

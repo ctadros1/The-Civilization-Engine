@@ -13864,10 +13864,19 @@ none of it. No life, save, wire or content change (§9, "A clock that can stop")
   50 events when each call stops after one. A stop between Day and Month gives Month at the same
   midnight, with its events still queued. In virtual time, made-up worlds that live a fifth, a half
   and nine tenths of 1x, 3x and 10x show their speed within 5 % at every moment of two minutes; a
-  20 s hold is repaid in 68 to 74 s, never faster than allowed; a 60 s hold leaves 30 s owed and 30 s
-  dropped.
+  20 s hold is repaid down to 1 s owed in 72 to 78 s, never faster than allowed; a 60 s hold leaves
+  30 s owed and 30 s dropped.
+- **A review drove the account with other made-up worlds and found three small faults, all in
+  `pace.rs`.** Two are mended, both about the word. "Catching up" was judged by the speed of the last
+  10 s, which still held the hold: after a 5 s hold at 1x it was never said, and "behind" stood for
+  about 9 s of repaying. It is now said once the debt has been falling for 2 s. And a world at 0.98 of
+  the pace changed word 93 times in 20 minutes; now once. The third is a **limit, kept and written
+  down** (§9, decision 4): at 1x, minutes that take 0.9 s and 0.05 s by turns need about 76 % of the
+  time there is, yet that world lives 0.893 of the pace and drops 99 s in 20 minutes; at 10x, with every
+  tenth minute 0.5 s, 0.833. Ten waking minutes of 3 s a day, a 15 s midnight, and one 1 s minute an
+  hour at 10x are all made up for, with nothing dropped.
 - **Checks:** `civ-core`: 40 tests (`simcheck`), clippy `-D warnings` on all targets, docs; fmt on the
-  workspace. `pace.rs`: 10 tests and clippy `-D warnings` in a throwaway crate outside the repository,
+  workspace. `pace.rs`: 13 tests and clippy `-D warnings` in a throwaway crate outside the repository,
   with the workspace's lints. **`civ-host` itself was not compiled, nor any other crate:** the machine
   was overloaded, so whoever joins this to the batch builds it first. **Not run:** workspace clippy,
   `civ-host`'s and `civ-sim`'s tests, the scenes and both bench digests; web checks do not apply.
@@ -13875,7 +13884,9 @@ none of it. No life, save, wire or content change (§9, "A clock that can stop")
 - **Not done, the rest of L02:** the Sim's stopping advance, one "at rest at a midnight" test in place of
   the bare `minute_of_day() == 0`, and the guard that refuses a save part way; the engine's 40 ms of
   work and answers between; running ahead and skipping with the same check; viewers counted; the pace
-  on the wire and the page; `bench_live` on the new path. The time a stop check takes was not measured.
+  on the wire and the page; `bench_live` on the new path. The new loop with a check that never stops
+  costs at most about 12 ns an event more than the old one (the review's own benchmark, on a loaded
+  machine); a check that reads the clock was not measured.
 
 ---
 
@@ -20162,7 +20173,7 @@ One line each. Don't re-litigate without a reason written next to the entry.
   1. **A stop is told only when work is left by the target.** *Reason:* otherwise a caller would have to call once more to move the clock over empty time.
   2. **An instant counts as begun once any of its events is delivered, even when none is left there.** *Reason:* a midnight whose events were all lived still reads minute 0, and would otherwise pass for a midnight at rest.
   3. **The endless-loop count starts again after its error, as it does today,** as well as when the instant is over. *Reason:* kept, it would fail every later call, and a world that met the error could never be brought to rest and saved.
-  4. **The right to be paid adds up to one minute's worth, or a quarter of a second's at 1.25 where that is more.** *Reason:* a minute is the least a world lives; without it a world living nine tenths of the pace would wait idle before each minute, and without a bound a long hold would be followed by a leap. So over any stretch no more is paid than 1.25 times the chosen speed and that much once.
+  4. **The right to be paid adds up to one minute's worth, or a quarter of a second's at 1.25 where that is more.** *Reason:* a minute is the least a world lives; without it a world living nine tenths of the pace would wait idle before each minute, and without a bound a long hold would be followed by a leap. So over any stretch no more is paid than 1.25 times the chosen speed and that much once. **What it costs:** a slow minute earns the right to one minute only, so a world whose slow minutes come often (every second or tenth) falls behind for good and idles between, though it could keep the pace on average (§7 has the figures). *Kept for now because* nothing calls it and real minutes are not yet measured this way; whoever wires it tries letting the right build up for a second or two while paid minutes are unlived (wave-c-prep.md, L02 step 4).
   5. **`pace.rs` covers Detailed speeds only.** *Reason:* paced Accelerated days are chunked and their paid time is thrown away by the kernel, and at Max the speed is infinite; changing that is a slice of its own.
-  6. **Keeping pace is owing 2 s or less; time dropped in the last 10 s is always "behind".** *Reason:* 2 s is the brief's target for an ordinary day at 1x, and lost time should be said for as long as someone may look up.
+  6. **Late is owing over 2 s, until 1 s or less is owed; "catching up" is a debt that has been falling for 2 s; time dropped in the last 10 s is always "behind".** *Reason:* 2 s is the brief's target for an ordinary day at 1x; what is owed goes up and down by a minute's pay (0.625 s at 1x), so one line for both ways makes the word flicker; the debt itself says it is being repaid sooner than a speed measured over 10 s; and lost time should be said for as long as someone may look up.
   7. **What was dropped is counted for the life of the account;** a pause or a new speed clears only what is owed. *Reason:* it is a fact about the past, not a debt.

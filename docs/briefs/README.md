@@ -67,6 +67,7 @@ plan wins. Check a brief's citations against the reports before relying on one.
 | [start-technology.md](start-technology.md) | §8 33 | A world created with a chosen known-technology set: a content start adds techniques (and skill ranges) to what founders bring, chosen in the Create dialog; tools follow by the existing rule, the rest emerges (plan §2, §9; ADR-0008 §1); proposed, the owner's choice |
 | [lightning.md](lightning.md) | §8 34 | Lightning as a cause of fire: thunder on warm wet days from the weather's own key, each roof struck by its collection area (IEC 62305-2, research 03-09), catching by its covering and the fuel's dryness; nobody to blame (ADR-0022 §3); proposed, the owner's choice |
 | [culture-priors.md](culture-priors.md) | §8 34 | Culture priors for founding groups: a content culture chosen per group in the Create dialog offsets the profile's priors (value and norm-endorsement means, the share bringing each ideology, the tradition its way of building is drawn around) for founders only; those born later draw as today (04-03 §2.3, 06-05 §3); proposed, the owner's choice |
+| [what-machines-cost.md](what-machines-cost.md) | M11; breadth-first K01 | What every tool, engine and vehicle costs in hours from the ground up, what it saves one family and ten, and which could be wanted by whom (built 2026-12-24) |
 
 The M4 briefs were written on 2026-10-07 for the M4 design (plan §9, "M4a design"); the M5
 briefs on 2026-10-09 for the M5 design (plan §9, "M5 design"); the M6 briefs on 2026-10-10 for

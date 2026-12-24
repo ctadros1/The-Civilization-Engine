@@ -397,7 +397,7 @@ The telling side of the press waits for B12, which makes `tell` live and adds th
 
 RULES. Every technique: domain among B02's skills, `requires` routes, `tried_in` or `[answers]`, e50_h in the same authored unit as core and at most 600,000. Every new way must beat the way before it in own hours at realistic use, or it will not be chosen (B03). At most two people to a machine. Sources cited, or `authoring prior` written.
 
-COST TABLE (test). For every good, the whole chain's hours, iron, copper and fuel. Fail any machine that would take one household more than a stated number of years of spare hours.
+COST TABLE (test). Built by K01 ([what-machines-cost.md](what-machines-cost.md)): add a line to `use_of` and one to `HELD` for each new tool. What was asked: for every good, the whole chain's hours, iron, copper and fuel. Fail any machine that would take one household more than a stated number of years of spare hours (built instead as exact named lists and held figures).
 
 START. One knowledge-only start, `Cloth and paper`, with the right skills (see resolve_starts, civ-content/src/lib.rs:1700-1797), for proof runs and for the watcher. It gives knowledge, skills and tools only, as owner policy of Dec 10 allows. web/e2e/founding.spec.ts:39 asserts the exact list of starts: change it to check that each expected start is present.
 
@@ -430,7 +430,7 @@ COMMON RULES. Default worlds that need none of these must not change: show it by
 
 ## B25. Steam, current and motors: the first working path to the motor age
 
-**Changed 2026-12-24** (`wave-d-prep.md`; its sceptic's verdict wins over the text below): B25 is steam, a dynamo turned by steam, and the motor. Motor spirit, the four-stroke engine, the lorry and the car move to B23, which can choose and fuel them; battery, lamp, transformer, coal-tar fuel, telephone and radio go to the deepen-later list or to the slice that gives them something to do (B05's `serve`, B12's `tell`). A cost table comes first (K01): every hour gathered and burned counted, and beside it the hours saved a year for one family and for ten customers. Metal for each kilowatt stays in line with the core's engines. B08 gives a held engine a want for its own fuel, and no engine may burn what the hearth keeps.
+**Changed 2026-12-24** (`wave-d-prep.md`; its sceptic's verdict wins over the text below): B25 is steam, a dynamo turned by steam, and the motor. Motor spirit, the four-stroke engine, the lorry and the car move to B23, which can choose and fuel them; battery, lamp, transformer, coal-tar fuel, telephone and radio go to the deepen-later list or to the slice that gives them something to do (B05's `serve`, B12's `tell`). A cost table comes first (K01, **built 2026-12-24**: [what-machines-cost.md](what-machines-cost.md)): every hour gathered and burned counted, and beside it the hours saved a year for one family and for ten customers. Metal for each kilowatt stays in line with the core's engines. B08 gives a held engine a want for its own fuel, and no engine may burn what the hearth keeps.
 
 - **Branch:** `claude/steam-current-motors`. **Size:** L. **Waits for:** B07, B08, B17, B18, B19.
 - **Saves and wire:** none
@@ -450,7 +450,7 @@ The dynamo, gas engine, road engine and telegraph are core and made findable by 
 
 PHYSICS (test). No drive gives more work than its fuel's heat; efficiencies within published ranges; fuel and tar mass balance.
 
-COST TABLE. Extend B07's. For scale: a dynamo by the bloomery is about 8,200 hours of labour with its charcoal (arithmetic from content, not measured). Fail any machine beyond the stated years of spare hours.
+COST TABLE. It is built (K01, `tests/later.rs`): add each machine's line to `use_of` and to `HELD` (its own hours, weight, life and power; more than half as much again off fails), and widen its metal range only with a source. For scale: a dynamo by the bloomery is about 9,500 hours of labour with its charcoal.
 
 START. A second knowledge-only start, `Current and motors`: knowledge, skills and tools only. Update the presence check in web/e2e/founding.spec.ts.
 

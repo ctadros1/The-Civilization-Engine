@@ -1,6 +1,6 @@
 # Live scale: the slices and the rules, in full
 
-Status: **design; built so far: L03's first part, a loaded world that goes on alike** (2026-12-23), **L03a, a save checked before it takes its name, L04, who owns what, L01, a live bench and cheaper snapshots, and L08a, crowds on screen, in the web alone** (2026-12-24; L01's full measurements still to run). The specs an agent builds from, for
+Status: **design; built so far: L03's first part, a loaded world that goes on alike** (2026-12-23), **L03a, a save checked before it takes its name, L04, who owns what, L01, a live bench and cheaper snapshots, L08a, crowds on screen, in the web alone, and L02's first part, not wired yet** (2026-12-24; L01's full measurements still to run). The specs an agent builds from, for
 [live-scale.md](live-scale.md), which gives the measurements, the reasons and the order beside the
 breadth-first waves. Save and wire numbers are taken at landing.
 
@@ -52,6 +52,7 @@ Add bench_live from the scratch probe: it drives the kernel as the host does, wi
 
 - **When:** now. **Size:** M. **Waits for:** L01.
 - **Saves and wire:** Wire: next free minor, additive, after B04. No save change.
+- **Built in part (2026-12-24, L02a), and not wired:** an advance with a stop check in `civ-core/src/scheduler.rs`, with a plain query for each of the two kinds of stop, and `civ-host/src/pace.rs`, a pure account of time owed at Detailed speeds (plan §9, "A clock that can stop"). Nothing calls either, so a viewer sees no change. **Left:** steps 3 to 8 of L02 in [wave-c-prep.md](wave-c-prep.md): the Sim, the engine, running ahead, viewers, the wire and the web.
 - **Exact or not:** Exact: only the pace against the wall clock changes.
 - **Files:** `kernel/crates/civ-core/src/scheduler.rs`, `kernel/crates/civ-sim/src/lib.rs`, `kernel/crates/civ-host/src/engine.rs`, `kernel/crates/civ-host/src/server.rs`, `kernel/crates/civ-schema/schema/tce_wire.fbs`, `web/src/people.ts`, `web/src/ui.ts`
 

@@ -1521,8 +1521,12 @@ impl Household {
         }
     }
 
-    /// Brings the water store up to `t`.
+    /// Brings the water store up to `t`. A time before the store's own changes nothing: set back,
+    /// the hours between would be used twice.
     pub fn settle_water(&mut self, t: SimTime, litres_per_day: f64) {
+        if t < self.water_at {
+            return;
+        }
         self.water_l = self.water_at_time(t, litres_per_day);
         self.water_at = t;
     }
@@ -1789,6 +1793,17 @@ mod tests {
         assert_eq!(h.water_at_time(SimTime::from_minutes(720), 40.0), 80.0);
         h.settle_water(SimTime::from_minutes(1440 * 3), 40.0);
         assert_eq!(h.water_l, 0.0);
+    }
+
+    #[test]
+    fn water_settled_for_an_earlier_time_is_not_used_twice() {
+        let mut h = household(Vec::new());
+        let noon = SimTime::from_minutes(720);
+        h.settle_water(noon, 40.0);
+        h.settle_water(SimTime::ZERO, 40.0);
+        assert_eq!((h.water_l, h.water_at), (80.0, noon));
+        h.settle_water(SimTime::from_minutes(1440), 40.0);
+        assert_eq!(h.water_l, 60.0);
     }
 
     fn household(stores: Vec<f64>) -> Household {

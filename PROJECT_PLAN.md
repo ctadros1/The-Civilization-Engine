@@ -14177,6 +14177,87 @@ sum for a way of making (`value::way_h`).
   **Left to the homelab chain:** every other scene module, civ-host's integration tests and the browser's (web
   and saves untouched).
 
+**Live scale, slice L02's first part, a scheduler that can stop and an account of time (2026-12-24;
+[live-scale-slices.md](docs/briefs/live-scale-slices.md), [wave-c-prep.md](docs/briefs/wave-c-prep.md)).**
+**Nothing is wired yet, and a viewer sees no change:** `civ-sim`, the engine, the wire and the web call
+none of it. No life, save, wire or content change (§9, "A clock that can stop").
+
+- **The scheduler** (`civ-core/src/scheduler.rs`): `advance_to_or_stop` and
+  `advance_before_events_or_stop` do at least one piece of work, a cadence boundary or an event, ask
+  after each whether to stop, and say if they stopped with work left. The endless-loop count is kept
+  between calls. `cadences_left_now` tells a stop between two cadences of one instant, which
+  `settle_cadences` ends where the clock stands; `events_begun_now` tells a stop among an instant's
+  events, which only a later instant ends. The present advances are the same loop with a check that
+  never stops.
+- **The account** (`civ-host/src/pace.rs`, `Pace`): real time passed is owed until it is paid. At most
+  30 s is owed; the rest is dropped and counted. At most 1.25 times the chosen speed is paid, and
+  nothing while a paid minute is unlived. It gives the achieved speed and a word: keeping pace,
+  catching up or behind. It reads no clock. **Detailed speeds only:** at 60x and 600x the kernel lives
+  a day in chunks, one a tick, and throws paid time away, so even an empty world would be called
+  behind; at Max the speed is infinite.
+- **Shown by tests:** cut after every piece, and at random (96 cases), an advance equals one uncut and
+  the old loop (kept word for word in the tests) in order, times, cadences, what each handler saw,
+  and the queue and tie-break stream left. That holds over days with several cadences at one instant,
+  and over a month's, a season's and a year's end. A loop within an instant is found after the same
+  50 events when each call stops after one. A stop between Day and Month gives Month at the same
+  midnight, with its events still queued. In virtual time, made-up worlds that live a fifth, a half
+  and nine tenths of 1x, 3x and 10x show their speed within 5 % at every moment of two minutes; a
+  20 s hold is repaid down to 1 s owed in 72 to 78 s, never faster than allowed; a 60 s hold leaves
+  30 s owed and 30 s dropped.
+- **A review drove the account with other made-up worlds and found three small faults, all in
+  `pace.rs`.** Two are mended, both about the word. "Catching up" was judged by the speed of the last
+  10 s, which still held the hold: after a 5 s hold at 1x it was never said, and "behind" stood for
+  about 9 s of repaying. It is now said once the debt has been falling for 2 s. And a world at 0.98 of
+  the pace changed word 93 times in 20 minutes; now once. The third is a **limit, kept and written
+  down** (§9, decision 4): at 1x, minutes that take 0.9 s and 0.05 s by turns need about 76 % of the
+  time there is, yet that world lives 0.893 of the pace and drops 99 s in 20 minutes; at 10x, with every
+  tenth minute 0.5 s, 0.833. Ten waking minutes of 3 s a day, a 15 s midnight, and one 1 s minute an
+  hour at 10x are all made up for, with nothing dropped.
+- **Checks:** `civ-core`: 40 tests (`simcheck`), clippy `-D warnings` on all targets, docs; fmt on the
+  workspace. `pace.rs`: 13 tests and clippy `-D warnings` in a throwaway crate outside the repository,
+  with the workspace's lints. **`civ-host` itself was not compiled, nor any other crate:** the machine
+  was overloaded, so whoever joins this to the batch builds it first. **Not run:** workspace clippy,
+  `civ-host`'s and `civ-sim`'s tests, the scenes and both bench digests; web checks do not apply.
+  The homelab chain has not run on it.
+- **Not done, the rest of L02:** the Sim's stopping advance, one "at rest at a midnight" test in place of
+  the bare `minute_of_day() == 0`, and the guard that refuses a save part way; the engine's 40 ms of
+  work and answers between; running ahead and skipping with the same check; viewers counted; the pace
+  on the wire and the page; `bench_live` on the new path. The new loop with a check that never stops
+  costs at most about 12 ns an event more than the old one (the review's own benchmark, on a loaded
+  machine); a check that reads the clock was not measured.
+
+**`main` (PR #40) brought back into the batch: one `dashboard --only`, and `dashboard-combine`
+(2026-12-24; merge `d06b2c05` on `claude/main-into-batch`; the choices are in §9, "`main` (PR #40)
+brought back into the batch").** A tool and workflow change: no life, save, wire or content changes.
+
+- **The proof, five worlds alone against five at once:** the river valley at 512² cells for one year
+  with one `--identity`, a `simcheck` build. `dashboard --only` 1 to 5, each with `--json` (world 3
+  also with `--keep-saves` and `--keep-from 1`), then `dashboard-combine` given the reports out of
+  order, against one whole `dashboard`. The two JSON reports hold the same value in every field but
+  the seconds taken and the list of saves world 3 was asked to keep. All 29 rows are the same, words
+  and grades: 7 passed, 4 amber, 17 not yet applicable, 1 failed. **The failed row is `Firm sizes`**
+  (world 1's mean workshop 0.9 times its median), in both reports alike, so both exit 1; one year is
+  a quick look, not the dashboard, and says nothing of fifty.
+- **A second pair at 256² cells** founds no world (one of the two groups finds no room for fields), and
+  the failures too come back the same.
+- **Refusals seen,** each saying why: `--only 6`; two reports in place of five; one world twice; a real
+  report of another size; and two altered copies of a real report, one with its content's fingerprint
+  overwritten by hand, one with its number of founding groups.
+- **Three faults a review found, mended (`57d68ef7`, `478e5c0b`).** A report without an optional field
+  (`workshops`, say) was read as holding none, so its row went grey: the five real reports with that
+  field taken out passed, where whole they fail. Each such field must now be there, `null` standing for
+  none; a unit test takes every key out of a filled report in turn, and the altered reports are refused.
+  The rows and the verdict are printed before the JSON is written again, as this line did before the
+  merge, so a path that cannot be written no longer loses the grades of a long run (seen with both
+  commands). The README and the runner guide now say that the weekly worlds hold the homelab's long
+  runners. The five real reports combine to the same report and text as before, byte for byte.
+- **Checks:** fmt and clippy `-D warnings` on the workspace, all targets; `civ-host`'s lib tests (148),
+  `civ-core`'s (40), `civ-land`'s `wells::` (4) and `civ-agents`'s `person::` (14), in `simcheck`: all
+  pass.
+- **Not run:** the weekly and nightly workflows, a fifty-year dashboard, the notables' gate itself, the
+  scenes, both bench digests and the web checks. **Left to the homelab chain:** the whole suite.
+- **Not done:** `--only` prints no rows, even ungraded; what they are written from is in its JSON.
+
 ---
 
 ## 8. Risks and open questions
@@ -20542,3 +20623,23 @@ One line each. Don't re-litigate without a reason written next to the entry.
   7. **Iron's count of rules is recorded as saves 235** ("Iron in the ground", 9), and what still said 233 is mended. *Reason:* no build ever published 233.
   8. **Only those of an age for the work set a household's pace at it, for every way of making; a workshop's ways are weighed by all who know them, as before.** *Reason:* a child's or an old person's skill makes nothing, and a home planned on it waits for goods that cannot come; an age asked for homes alone would have it pick a way by the child and price it by the grown. Hired hands may work what no owner is of an age for.
   9. **What asking prices leave out of a firing is recorded, not mended.** *Reason:* it is older than the slice, holds for every recipe with a session, and would move every price; it is a slice of its own.
+- **A clock that can stop, first part (2026-12-24; live-scale slice L02, commits 1 and 2; §7 "slice L02's first part"):** Decided by Claude under standing owner authority (2026-12-23). Built on `claude/clock-that-stops` from `40163a77`. Nothing calls it yet; a viewer sees no change. **Decisions, each with its reason:**
+  1. **A stop is told only when work is left by the target.** *Reason:* otherwise a caller would have to call once more to move the clock over empty time.
+  2. **An instant counts as begun once any of its events is delivered, even when none is left there.** *Reason:* a midnight whose events were all lived still reads minute 0, and would otherwise pass for a midnight at rest.
+  3. **The endless-loop count starts again after its error, as it does today,** as well as when the instant is over. *Reason:* kept, it would fail every later call, and a world that met the error could never be brought to rest and saved.
+  4. **The right to be paid adds up to one minute's worth, or a quarter of a second's at 1.25 where that is more.** *Reason:* a minute is the least a world lives; without it a world living nine tenths of the pace would wait idle before each minute, and without a bound a long hold would be followed by a leap. So over any stretch no more is paid than 1.25 times the chosen speed and that much once. **What it costs:** a slow minute earns the right to one minute only, so a world whose slow minutes come often (every second or tenth) falls behind for good and idles between, though it could keep the pace on average (§7 has the figures). *Kept for now because* nothing calls it and real minutes are not yet measured this way; whoever wires it tries letting the right build up for a second or two while paid minutes are unlived (wave-c-prep.md, L02 step 4).
+  5. **`pace.rs` covers Detailed speeds only.** *Reason:* paced Accelerated days are chunked and their paid time is thrown away by the kernel, and at Max the speed is infinite; changing that is a slice of its own.
+  6. **Late is owing over 2 s, until 1 s or less is owed; "catching up" is a debt that has been falling for 2 s; time dropped in the last 10 s is always "behind".** *Reason:* 2 s is the brief's target for an ordinary day at 1x; what is owed goes up and down by a minute's pay (0.625 s at 1x), so one line for both ways makes the word flicker; the debt itself says it is being repaid sooner than a speed measured over 10 s; and lost time should be said for as long as someone may look up.
+  7. **What was dropped is counted for the life of the account;** a pause or a new speed clears only what is owed. *Reason:* it is a fact about the past, not a debt.
+- **PR #40 merged into `main` (2026-12-24, `d9998c33`), and when Claude may merge without asking:** the owner was asked "Do you want me to merge PR #40 into main with those two known red checks?" and answered "Yes you dont have to ask next time". The two red checks fail on `main` too: Gate B (the notables' gate) and the five-world dashboard (`Structural failures`, 3.64 a thousand building-years against 3.93 on `main`, which also fails `Population`). **How it is read:** a pull request like this one, whose only red checks are ones `main` already fails for the same reason, may be merged without asking. It does not cover a check newly red, a direct push to `main`, or opening a pull request nobody asked for. `main` then comes back into verification: `dashboard --only` was built on both sides and is reconciled there.
+- **`main` (PR #40) brought back into the batch: one `dashboard --only` for both uses (2026-12-24; `d06b2c05` on `claude/main-into-batch`, `3c4ae0eb` with `d9998c33`):** Decided by Claude under standing owner authority (2026-12-24). Both sides had added `dashboard --only <seed>`: ours to see one world again (`--identity`, `--keep-from`), `main`'s to live the five in five jobs and grade their reports together with `dashboard-combine`.
+  1. **One `--only`:** it takes 1 to 5, lives the world as the whole dashboard does, takes `--identity`, `--keep-from`, `--keep-saves` and `--json`, grades nothing and says so. *Reason:* most rows weigh the five worlds together (three of five must keep their people), so a grade of one is not the dashboard's. **What it costs:** `--only` no longer prints one world's rows; what they were written from is in its JSON.
+  2. **Every struct of a world's report is read back,** those added on this line included, and the test's five made-up worlds are written out field by field with nothing left at its default, so a field added later does not compile until it has a value there. **Not finite:** `serde_json` writes NaN and the infinities as `null`; nothing in a report was found that can hold one, and a number refuses to be read from `null`, so such a report is refused, not graded.
+  3. **A report now says how many founding groups its worlds were made with, and `dashboard-combine` refuses a mixture;** before, a world of one group combined with four of two unnoticed. It also refuses a report that lacks a field. **What it cannot refuse:** its version is the package's, the same from commit to commit, so reports of two builds with the same content and fields are combined unnoticed; combine only reports of one build, as the weekly workflow's are. **Of identities it asks nothing:** five lived at once draw a fresh one each or share the one given, and either is a dashboard.
+  4. **The notables' gate keeps this line's side whole:** ten runs a side (both had it), t and what the runs detect (both), and the grade by both runs' spreads, reported beside the tolerances, which alone decide. *Reason:* `main`'s side was ported from this one, and the later entry (2026-12-18, "graded by both runs' spreads") adds to it. **The tolerances differ and did not conflict in the text:** this line's are 105, 55, 85 and 95 % (2026-10-31), `main`'s 55, 40, 75 and 25 % (2026-10-08, kept there by the owner's decision of 2026-12-10, item 1, which asks a separate proposal for any other). This line keeps its own, by which all its runs were judged, and `main`'s test, which pinned the older four, pins these. **Left to the owner:** when this line goes into `main`, `main`'s gate becomes the looser one; that needs his yes, as `docs/release/rc-2026-12-17.md` already says.
+- **What four homelab readings said, and what comes of them (2026-12-24; `docs/briefs/live-scale-slices.md` L11, `docs/briefs/breadth-first-slices.md` B06, B29 and B30):** Decided by Claude under standing owner authority (2026-12-23).
+  1. **L11's step 0 is not passed: large founding bands starve.** Twenty bands of 125 on 2,048 cells (seed 2, by the minute, `df0dd45a`, run 51635380402): 2,499 people founded, 2,629 after a year, 2,206 after two, 365 of the dead by hunger in the second. They had sown 0.10 ha a head in the first year and 0.31 in the second, where about 0.40 feeds a person. Seed 1 found room for 19 of 20 bands and lived no world. *So* no larger world is offered until this is mended.
+  2. **The cause is measured before any rule is changed.** *Reason:* two readings of the code and a third that tried to refute them left four causes standing and nothing to decide between them: ground a household lacks presses on it only once it is marked out, and never out of season; a bigger hearth may have to take woodland, at twice the hours; the seed kept back out of season counts ground whose own crop will bring its seed (a fault at every size); and the bands compared lived in different valleys. Huts were refuted as the cause: in its second year the large band had finished them and still broke too little ground.
+  3. **The mending will be one rule for everybody, not one for large bands**, and leaves `days_to_harvest` and the borrowing rule as the owner left them (2026-12-23).
+  4. **Before B06, twenty years find almost nothing.** Four worlds of four bands by household (run 51607031991): two or three finds at most (jointed framing, burning coal, drying), no metal found anywhere, and none at all in the world that began with kilns and copper. Each stopped after 20 to 30 of its 50 years at the job's time limit, at 430 to 840 seconds a year. This is what B06 and B30 are to be read against.
+  5. **B30 is to count as lacked only a good somebody has seen or knows of.** *Reason:* households without metal are counted short of a dynamo, a gas engine and a telegraph instrument in every season (run 51648712566, on B06's branch). It reaches only the share of tries made blind, so it is no fault to stop B06 for.

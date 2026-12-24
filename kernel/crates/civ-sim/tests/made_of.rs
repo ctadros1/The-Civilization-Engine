@@ -471,6 +471,97 @@ fn a_household_that_fires_tile_and_fears_fire_builds_a_tiled_house() {
     assert!(sim.set_fire(id).is_err(), "tile does not catch");
 }
 
+/// A household that knows how to lay brick and fears fire, holding a kiln and the clay, wood and
+/// timber for a home of it and no brick, whose best at the kiln has `level` of skill at it and the
+/// rest `others`.
+fn would_be_brickmakers(level: f64, others: f64) -> (Sim, PermanentId) {
+    let (mut sim, household, _) =
+        afraid(&["core:technique/firing", "core:technique/lime_burning"], 0);
+    let pottery = content()
+        .catalog
+        .skills
+        .iter()
+        .position(|s| s.id == "core:skill/pottery")
+        .expect("pottery");
+    let best = sim
+        .people()
+        .household(household)
+        .expect("the household")
+        .members[0];
+    for (_, p) in sim.people_mut_for_tests().people.iter_mut() {
+        if p.household == household {
+            p.set_skill(pottery, if p.id == best { level } else { others });
+        }
+    }
+    give(
+        &mut sim,
+        household,
+        &[
+            ("core:good/kiln", 1.0),
+            ("core:good/clay", 60_000.0),
+            ("core:good/firewood", 30_000.0),
+            ("core:good/timber", 6_000.0),
+            ("core:good/thatch", 4_000.0),
+        ],
+    );
+    assert_eq!(stored(&sim, household, "core:good/brick"), 0.0);
+    (sim, household)
+}
+
+/// The kind of wall `household` would give its home, planned today.
+fn walls_planned(sim: &mut Sim, household: PermanentId) -> i32 {
+    let spec = sim
+        .with_ctx_for_tests(|pop, ctx| pop.first_home_for_tests(ctx, household))
+        .expect("a home");
+    spec.params[frame_params::WALL_KIND]
+}
+
+#[test]
+fn a_household_of_potters_that_fears_fire_fires_its_own_brick_and_lays_walls_of_it() {
+    let (mut sim, household) = would_be_brickmakers(1.0, 1.0);
+    assert_eq!(
+        walls_planned(&mut sim, household),
+        3,
+        "brick it has yet to fire is within its means"
+    );
+    let id = roofed_by_winter(&mut sim, household);
+    let spec = building(&sim, id).spec.clone();
+    assert_eq!(spec.params[frame_params::WALL_KIND], 3, "{spec:?}");
+    let e = expand(&spec, &longhouse().rules).expect("expands");
+    let asked = e.stages[Stage::Walls.index()].materials_kg[usize::from(frame_materials::WATTLE)];
+    let [fired, laid, bought] = [Flow::Made, Flow::Built, Flow::Received]
+        .map(|f| flow(&sim, household, f, "core:good/brick"));
+    eprintln!(
+        "{fired:.0} kg of brick fired and {laid:.0} laid of {asked:.0} by {}",
+        sim.now().date()
+    );
+    assert!(asked > 10_000.0, "{asked} kg of brick");
+    assert!((laid - asked).abs() < 1.0, "{laid} kg laid of {asked}");
+    assert_eq!(bought, 0.0, "nobody offered any");
+    let left = stored(&sim, household, "core:good/brick");
+    assert!(
+        (fired - laid - left).abs() < 1.0,
+        "{fired} kg fired: {laid} laid, {left} left"
+    );
+    let clay = flow(&sim, household, Flow::Used, "core:good/clay");
+    assert!(
+        clay > fired / 0.9 - 1.0,
+        "{fired} kg of brick, and the tenth that breaks, of {clay} kg of clay"
+    );
+}
+
+/// What making a home's goods would take a household is reckoned at the pace of its best at it, as
+/// every way of making is weighed and as they would make it (F01): one master potter puts walls of
+/// brick within a household's means, a middling one only those of mud brick, which asks no kiln,
+/// beside the tile of its roof, and a beginner neither.
+#[test]
+fn what_is_within_a_households_means_is_reckoned_at_its_best_potters_pace() {
+    for (level, kind) in [(0.0, 0), (0.5, 2), (1.0, 3)] {
+        let (mut sim, household) = would_be_brickmakers(level, 0.0);
+        assert_eq!(walls_planned(&mut sim, household), kind, "at skill {level}");
+    }
+}
+
 #[test]
 fn a_household_without_the_means_builds_as_before_and_has_its_roof_by_winter() {
     // It knows how to fire tile and fears fire, but there is no clay to be had: it plans a home

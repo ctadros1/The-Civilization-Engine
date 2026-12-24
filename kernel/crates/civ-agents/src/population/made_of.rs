@@ -269,8 +269,8 @@ impl Population {
         let weigh = Ways::new(self, ctx, hh, stores, costs);
         let (r, per) = market::way_to_material(catalog, &lookup, (g, kg), &weigh)?;
         let r = &catalog.recipes[r];
-        let (units, sessions) = Self::sessions_for(catalog, r, kg / per.max(1e-9))?;
-        let mut hours = units * r.unit_h + sessions * r.session_h;
+        let units = kg / per.max(1e-9);
+        let (sessions, mut hours) = Self::sessions_for(catalog, r, units, &weigh)?;
         for &(i, a) in &r.inputs {
             hours += self.come_by_h(ctx, hh, stores, (i, a * units), back)?;
         }
@@ -288,13 +288,17 @@ impl Population {
         Some(hours)
     }
 
-    /// `units` of recipe `r` and the sessions a capable adult makes them in, the longest its
-    /// activity allows; `None` for a recipe nobody works, or none in one session.
+    /// The sessions `units` of recipe `r` are made in, the longest its activity allows, and the
+    /// hours they take, by the best of the household who know its technique at their own pace
+    /// ([`Ways::speed`], as every way of making is weighed); `None` for a recipe nobody works or
+    /// none of them knows, or of which they would make none in a session.
     fn sessions_for(
         catalog: &crate::params::Catalog,
         r: &RecipeDef,
         units: f64,
+        weigh: &Ways<'_, '_>,
     ) -> Option<(f64, f64)> {
+        let speed = weigh.speed(r)?;
         let longest = catalog
             .activities
             .iter()
@@ -305,7 +309,7 @@ impl Population {
             })
             .map(|a| f64::from(a.max_minutes))
             .fold(0.0, f64::max);
-        let most = make::units_in(r, longest, 1.0);
+        let most = make::units_in(r, longest, speed);
         // A thing longer to make than a session is made over several, and set up once.
         (longest > 0.0 && (most > 0.0 || r.session_h <= 0.0)).then(|| {
             let sessions = if most > 0.0 {
@@ -313,7 +317,10 @@ impl Population {
             } else {
                 1.0
             };
-            (units, sessions)
+            (
+                sessions,
+                (units * r.unit_h + sessions * r.session_h) / speed,
+            )
         })
     }
 
@@ -524,14 +531,14 @@ impl Population {
                     continue;
                 };
                 let r = &catalog.recipes[r];
-                let Some((units, sessions)) = Self::sessions_for(catalog, r, kg / per.max(1e-9))
-                else {
+                let units = kg / per.max(1e-9);
+                let Some((sessions, hours)) = Self::sessions_for(catalog, r, units, &weigh) else {
                     continue;
                 };
                 if !out.goods.contains(&g) {
                     out.goods.push(g);
                 }
-                out.hours += units * r.unit_h + sessions * r.session_h;
+                out.hours += hours;
                 let inputs = r
                     .inputs
                     .iter()

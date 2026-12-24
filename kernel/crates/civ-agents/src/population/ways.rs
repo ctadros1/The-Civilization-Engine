@@ -99,6 +99,11 @@ impl<'a, 'c> Ways<'a, 'c> {
         Some((interpolate(&s.speed, level).max(1e-6), quality.max(1e-6)))
     }
 
+    /// The pace of [`Self::pace`] alone.
+    pub(super) fn speed(&self, r: &RecipeDef) -> Option<f64> {
+        self.pace(r).map(|(speed, _)| speed)
+    }
+
     /// Hours of the household's work a unit of good `g` costs it, however it gets it: its own
     /// cost; salvage at the fewer of picking it and of buying it; a dug good, which its own costs
     /// leave out, at its hours of digging; or, for what is made of such a good (an oven of clay),

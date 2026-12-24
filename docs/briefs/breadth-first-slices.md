@@ -58,6 +58,9 @@ COMMON RULES. Land after claude/inventable-electric. Numbers of saves, wire and 
 
 ## B03. The best way it can work
 
+**Built 2026-12-24** on its branch; the paired dashboard is still to run (`PROJECT_PLAN.md` §9, "The best way it can
+work").
+
 - **Branch:** `claude/best-way`. **Size:** L. **Waits for:** nothing.
 - **Saves and wire:** none
 - **What changes in lived worlds:** Households, workshops and hired hands use the way that costs them least, and make the parts of what they are making.

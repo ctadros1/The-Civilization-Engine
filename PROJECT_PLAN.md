@@ -13874,21 +13874,29 @@ hours to make one from the ground up (with works, and by the first makers' ways)
 what it costs and saves one family and ten, with the years to win it back. It uses the kernel's own
 sum for a way of making (`value::way_h`).
 
-- **What it shows:** a dynamo is 9,181 hours with no works and 4,365 with them; the engine once
+- **What it shows:** a dynamo is 9,521 hours with no works and 4,462 with them; the engine once
   proposed for B25 14,700 to 17,000 with none. A water wheel pays one family; a dynamo with its wheel
-  needs nine, a tilt hammer 17, a blast furnace 21, a road engine 30; gas light and the iron hoe pay
-  nobody. A family wears away 0.7 kg of iron a year, so metalworks live by selling.
-- **Tests (five):** weight and heat of every recipe, which the loader does not check; drives against
-  their fuel's heat and metal for each kilowatt; slips put in on purpose, each caught; the parts of
-  every good adding up to its price; and the named lists (never pays ten families, not said by
-  hours, no way to be made), which fail on a missing name and on a stale one.
+  needs 12, a tilt hammer 30, a blast furnace 37, a wagon on rails 42, as a handcart has already
+  saved most of the walking. The locomotive, road engine, gas light, destructor and iron hoe pay
+  nobody. A family takes 0.4 kg of new iron a year, so metalworks live by selling. The light rows
+  hang on how much game a family burns as tallow: one deer a year is assumed.
+- **Tests (seven):** weight and heat of every recipe, which the loader does not check; drives against
+  their fuel's heat and metal for each kilowatt; every machine's hours, weight, life and power held
+  within half as much again of a recorded figure, with a tenfold slip in each put in and caught;
+  the parts of every good adding up to its price; and the named lists (never pays ten families, not
+  said by hours, no way to be made), which fail on a missing name and on a stale one.
+- **Changed after review (2026-12-24):** vehicles were set against walking, not against a handcart,
+  so the wagon, locomotive and road engine looked far too good; a destructor was given 8.5 times the
+  refuse its families make; most tenfold slips passed; scrap was not counted; and wild places gave
+  the most an hour can, not what stands on them. The last made game nine times too cheap, so light
+  is now counted only for the hours a lamp was burnt.
 - **Not done:** nothing was tuned. Three vehicles weigh more than what they are made of, named and
   left. Left out of the sums: a mill's headrace and its water, tending engines, water in pits,
   by-products, tolls and carrying to a neighbour's mill. What B17's landing changes is listed on the
   page, from reading its code, not from a run. `content/later` has no tool yet, so no row is from it.
-- **Checks:** civ-content alone: fmt, clippy `-D warnings` (all targets) and the new test file. The
-  bench digests, scenes and web checks do not apply, as nothing outside a test and the documents
-  changed. **Left to the homelab chain:** the whole kernel, civ-content's other tests among it.
+- **Checks:** civ-content alone: fmt, clippy `-D warnings` (all targets) and all its tests (14, 98 and
+  these 7). The bench digests, scenes and web checks do not apply, as nothing outside a test and the
+  documents changed. **Left to the homelab chain:** the rest of the kernel.
 
 ---
 
@@ -20188,7 +20196,8 @@ One line each. Don't re-litigate without a reason written next to the entry.
   1. **The table uses the kernel's own sum for a way of making, from the loaded catalog.** *Reason:* a second sum would drift from what households weigh.
   2. **One distance (1 km) for everything fetched, in place of the kernel's fixed allowance for trips.** *Reason:* dug goods have no such allowance, and one stated figure can be changed and read again.
   3. **Two prices, with works and by the first makers' ways.** *Reason:* for what is mostly metal the second is up to three and a half times the first, and the first maker pays the higher one.
-  4. **Places at the best their land rule allows.** *Reason:* it is the one figure that is not a guess about a site; half as rich was run once and is on the page.
-  5. **A machine that never pays ten families is named with its reason, and a name that no longer holds fails.** *Reason:* a limit in years of spare hours, as B07's text asked, would pass everything beneath it.
+  4. **Places give what the land rule leaves standing in the habitat richest in each thing.** *Reason:* it is what the kernel expects of ground nobody has worked, and not a guess about a site; half as rich was run once and is on the page.
+  5. **A machine that never pays ten families is named with its reason, and a name that no longer holds fails.** *Reason:* a limit in years of spare hours, as B07's text asked, would pass everything beneath it. Each machine's own figures are held beside it, within half as much again, so that one too dear still fails when it is on the list.
   6. **Metal for each kilowatt is held at 100 to 700 kg for engines and 15 to 60 for dynamos.** *Reason:* the core's lie at 112 to 667 and 32; a later age's lighter engine widens the range openly, with a source.
-  7. **For B25, from the table:** the steam engine is a neighbours' or a workshop's, and the motor is what gives a dynamo its worth, as light alone saves a home 54 hours a year.
+  7. **For B25, from the table:** the steam engine is a neighbours' or a workshop's, and for hours saved the motor is what gives a dynamo its worth, as the lamp it replaces costs a home 48 hours a year.
+  8. **A machine is set against the best way without it**, simpler machines among them, and light only against the lamp a family's own game feeds. *Reason:* hours a handcart has saved are not a railway's to save again, and light a home never had is worth something other than hours.

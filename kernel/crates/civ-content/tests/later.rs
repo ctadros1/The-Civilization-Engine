@@ -6,8 +6,8 @@
 //! is in `docs/briefs/what-machines-cost.md`. It is reckoned from the loaded content and, for every
 //! recipe, by [`civ_agents::value::way_h`], the sum by which households choose among ways: hands,
 //! crews, session work, fuel, wear and the wait for power. Nothing here is tuned to make a machine
-//! pay. A slice that adds a tool, an engine or a vehicle adds its line to [`use_of`], and to
-//! [`NEVER`] or [`NOT_BY_HOURS`] if the test says so.
+//! pay. A slice that adds a tool, an engine or a vehicle adds its line to [`use_of`] and to
+//! [`HELD`], and to [`NEVER`] or [`NOT_BY_HOURS`] if the test says so.
 
 use std::fmt::Write as _;
 use std::path::Path;

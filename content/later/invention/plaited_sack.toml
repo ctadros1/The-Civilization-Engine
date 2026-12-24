@@ -5,10 +5,8 @@
 # It keeps to one recipe from a gathered good on purpose: what a store is made of is gathered but
 # not made yet (slice B03), so a sack of woven cloth would never be started.
 #
-# Nobody brings it. It comes of handling cut reeds, slowly, as routine work's experiment does. It
-# does answer a trouble, grain lost in store, but `answers` stays empty here: naming grain would
-# set every household with a full store trying an hour a week, a change to every world that slice
-# B06 makes for all troubles at once, with its own paired runs.
+# Nobody brings it. It comes of handling cut reeds, slowly, as routine work's experiment does, and
+# sooner to those who lose enough grain in store to be troubled by it.
 kind = "invention"
 id = "later:invention/plaited_sack"
 
@@ -23,6 +21,9 @@ needs = ["core:good/thatch"]
 e50_h = 2000.0                   # a near technique, as drying is
 learn_h = 20.0
 upbringing = true
+
+[technique.answers]
+spoilage = ["core:good/grain"]
 
 # A close-plaited sack of about 2 kg. Tied at the neck and stood under a roof it keeps its grain
 # off the floor and from the damp, as a pot does, for less work and fewer years: it holds a little

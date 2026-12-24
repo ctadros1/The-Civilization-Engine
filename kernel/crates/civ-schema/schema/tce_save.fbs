@@ -1344,6 +1344,10 @@ table Deposits {
   // 2026-12-03): for each body in `bodies`, in order, the kilograms the observer took out of the
   // ground. Absent while none was removed, and in older saves: none.
   removed_kg: [double] (id: 4);
+  // Schema 235 (B18): how many of the land profile's deposit rules, from the first, have laid down
+  // their bodies in this world. 0, as in older saves, when it was not counted: on load the world
+  // gains the bodies of each rule with `keyed_ids` that has none here.
+  rules_laid: uint (id: 5);
 }
 
 // Section "earth" (schema 20): earthworks and what they have done to the ground (ADR-0010 §2-3).

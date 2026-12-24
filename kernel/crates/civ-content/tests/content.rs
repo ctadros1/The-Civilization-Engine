@@ -2223,6 +2223,38 @@ fn deposits_say_how_hard_their_bodies_are_to_dig_and_what_a_working_is_called() 
     }
 }
 
+/// The core's deposit rules are only ever added to at the end, each new one with ids of its own
+/// (B18): a rule's bodies are drawn and numbered by its place among them, and a world saved before
+/// a rule gains its bodies on loading by that place. Append to this list; never change its order.
+#[test]
+fn the_cores_deposit_rules_are_only_ever_added_to_at_the_end() {
+    let preset = real_preset();
+    let reg = registry(load_fixture(&[("worldgen/river_valley.toml", &preset)]));
+    let (c, land) = (&reg.catalog, &reg.land.params);
+    let rules: Vec<(&str, bool)> = land
+        .deposits
+        .iter()
+        .map(|r| (c.goods[r.good].id.as_str(), r.keyed_ids))
+        .collect();
+    assert_eq!(
+        rules,
+        [
+            ("core:good/clay", false),
+            ("core:good/stone", false),
+            ("core:good/toolstone", false),
+            ("core:good/copper_ore", false),
+            ("core:good/coal", true),
+            ("core:good/iron_ore", true),
+        ]
+    );
+    let dig = c
+        .activities
+        .iter()
+        .find(|a| a.id == "core:activity/dig_iron_ore")
+        .expect("digging iron ore");
+    assert_eq!(dig.digs, Some(land.deposits[5].good));
+}
+
 #[test]
 fn ties_name_the_acts_the_engine_records_and_say_what_each_writes() {
     let preset = real_preset();

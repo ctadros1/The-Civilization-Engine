@@ -432,8 +432,7 @@ half_rate_stock_per_ha = 10.0
 # Ore a hectare holds by habitat: bog ore forms where iron-bearing water seeps out in wet margins,
 # a little on damp floodplain (docs/briefs/m10-power.md §1.2; research 07-05 §1.1: every deposit
 # has its own small, persistent material profile). It is a stock, never renewed in a lifetime.
-# Tuning values. Iron ore is a gathered resource and not a placed body (`[[deposit]]`), because a
-# new body takes a permanent id after the founders' and would move every later id in every world.
+# Tuning values. Iron ore is dug from bodies in the uplands too (the last `[[deposit]]` below).
 stock_per_ha = [0.0, 30.0, 3.0, 0.0, 0.0]
 
 # What reaping leaves on a field (research 08-22, gleaning): the ears and grain dropped as the crop
@@ -553,6 +552,30 @@ working = "pit"
 # fills toward it at this conductivity (M10a slice DS). The other bodies give none, so their pits
 # stay dry, as before (intact clay passes 10^-7-10^-4 m/day). A tuning value within the prior.
 k_m_day = 0.3
+keyed_ids = true
+
+[[deposit]]
+# Iron ore in rock (docs/briefs/breadth-first-slices.md, B18): a weathered body of iron oxides on
+# upland ground, beside the bog ore gathered from wet ground above, which is little and never
+# renewed. An authoring prior for a temperate valley, not a promise of ore near any settlement:
+# a body is still found by walking within 50 m of where it shows, or by going to look. The research
+# gives no figures for where such bodies lie, how many or how large (03-05 §1.1; 07-05 §1.1: every
+# deposit has its own small, persistent material profile). NUDGE (2026-12-24): the number and size
+# of the bodies. Its bodies take ids of their own (`keyed_ids`), so the rule moves no other id in
+# any world, and a world saved before it gains its bodies once, on loading. A rule added later goes
+# after this one, with `keyed_ids` too: a rule's bodies are drawn and numbered by its place here.
+good = "core:good/iron_ore"
+slope = [0.05, 0.6]              # upland slopes and valley sides
+hand_m = [10.0, 500.0]
+per_km2 = 0.4
+radius_m = [20.0, 60.0]
+top_m = [0.0, 3.0]
+thickness_m = [0.5, 2.0]
+quality = [0.4, 0.8]             # what is picked out as ore; the rest goes to the heap
+exposed_share = 0.5              # its rust shows where a slope or stream cuts it
+density_kg_m3 = 1500.0           # ore in a cubic metre of the body, rock and all
+dig_h_per_m3 = 12.0              # broken out as stone is, with hammers and wedges (tuning)
+working = "pit"
 keyed_ids = true
 
 [banks]

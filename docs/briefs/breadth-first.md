@@ -1,6 +1,6 @@
 # Brief: breadth first, farming to modern and past it, coarsely
 
-Status: **design; nothing here is built** (2026-12-23, second version). The first version was read
+Status: **design; the slices built are marked in §7** (2026-12-23, second version). The first version was read
 against the code by several critics. Most of what they found was real and has changed the plan: §10
 says what was challenged and kept. Code was read, not run: no build, test or world run was made for
 this brief. *Inferred* marks what follows from the code but was not measured. Line numbers are those
@@ -217,7 +217,7 @@ walk that checks it), `claude/ferry-ask`, `claude/hday-retarget-1223`, `claude/b
 | A | **B02** One file, one invention | M | - | The format, effects, skills, the reach report, sacks |
 | A | **B03** The best way it can work | L | - | Cheaper ways win; what a store is made of gets made |
 | A | **B04** See it advance | M | - | A Progress page, places described, one row format for later facts |
-| A | **B18** Iron in the ground | S | - | An iron body, and new ores for worlds already saved |
+| A | **B18** Iron in the ground (built 2026-12-24) | S | - | An iron body, and new ores for worlds already saved |
 | A | **B27** Homes made of what they are designed in | M | - | Brick and tile are wanted, so kilns are lit |
 | B | **B05** Wants, and goods that meet them | L | B02, B03 | Clothes, blankets, soap: made, sold, worn out |
 | B | **B06** Trying at any trouble; the pace | L | B02, B03 | Finds at a workable rate, shown and adjustable |

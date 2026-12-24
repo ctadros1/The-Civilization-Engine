@@ -68,6 +68,13 @@ the farthest. With no such place drawn, or nothing of the right kind left unlook
 prospects for it. Word of mouth between settlements is not added: a find already becomes known by
 walking past it, and barren ground is a settlement's own knowledge.
 
+**Amended 2026-12-24 (decided by Claude under standing owner authority; breadth-first slice B18;
+plan §9, "Iron in the ground"):** a household also does not prospect for a good while it remembers a
+patch where the good is gathered (M11d). A patch of a stock that only falls now counts only while a
+session there, as it was last left (§1), would bring a tenth of a load (`WORTH_GOING_BACK`, a logged
+nudge). *Reason:* that memory never fades, so a settlement that had worked out its bog ore would
+never have looked for a body of iron ore. It holds for copper ore too.
+
 ### 4. The boundary
 
 The ground looked over is saved with the deposits section (appended within the unreleased saves

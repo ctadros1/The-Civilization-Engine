@@ -1,4 +1,5 @@
-# Bog iron ore: lumps of iron oxides cut out of wet ground where iron-bearing water seeps out
+# Iron ore: lumps of iron oxides, cut out of wet ground where iron-bearing water seeps out (bog ore)
+# or dug from a body in the uplands (B18)
 # (docs/briefs/m10-power.md §1.2; research 07-05 §1.1: ores differ in metal content and unwanted
 # constituents, so iron ore is its own good, not copper's). It keeps.
 kind = "good"

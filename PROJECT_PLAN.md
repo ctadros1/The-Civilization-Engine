@@ -13234,6 +13234,77 @@ and M6a gives rivers a daily flow.
     their making. *Vehicles* keep their own rule
     (the first by id; B23). *Nothing deeper than three steps back* is made for a store or a tool
     (B08).
+  - *Iron in the ground, and new ores for worlds already saved (2026-12-24; breadth-first slice B18;
+    saves 233; no wire or content API change)* (§9, "Iron in the ground"; ADR-0010 §1, amended). The
+    only iron was bog ore, little and never renewed. **Content:** the land profile's last
+    `[[deposit]]` lays bodies of iron ore in the uplands, with ids of their own, and
+    `activity/dig_iron_ore` digs them as copper ore is dug. Bog ore stays. It is an authoring prior
+    for a temperate valley, not a promise near any settlement: a body is still found by walking
+    within 50 m of where it shows, or by going to look. **Older worlds:** a world counts the deposit
+    rules that have laid down their bodies in it (`Land::deposit_rules`; `rules_laid` in the save's
+    deposits section). On loading it gains, once, the bodies of each rule with `keyed_ids` beyond
+    that count that has none in it, in the places and with the ids a new world of its seed gives
+    them; its record says so ("4 bodies of iron ore came to lie in the ground when this older world
+    was loaded ..."), and where its people had looked is forgotten, or ground looked over before the
+    ore lay there would never be looked at again. **Bog ore worked out no longer stops the search**
+    (added after review): a household that remembered any patch of bog ore, even one it had emptied,
+    never went to look for a body, which is the state of every older world that uses iron; now only
+    a patch where a session would still bring a tenth of a load keeps it from looking
+    (`deposits::worth_going_back`; ADR-0043 §3, amended; copper ore the same). **Departs from the
+    spec:** a save with no count is read as having counted no rules, not five, so a world from
+    before coal gains coal as well.
+    **The report** (`iron::the_ore_within_reach_of_default_sites_is_told_beside_what_the_machines_take`,
+    printed with `--nocapture`), default worlds of 2,048 cells; bodies within the hour's walk
+    allowed for digging, ore fit for use, and what lies loose within the 90 minutes for gathering:
+
+    | Site | Iron: bodies (showing) of the map's | Iron ore in them | Loose iron ore | Copper: bodies (showing) of the map's | Copper ore in them | Loose copper ore |
+    |---|---|---|---|---|---|---|
+    | `river_valley` 1 | 2 (2) of 77 | 6,949 t | 1,909 kg | 1 (1) of 28 | 242 t | 306 kg |
+    | `river_valley` 2 | 1 (1) of 83 | 1,666 t | 1,288 kg | 0 of 33 | - | 1,290 kg |
+    | `river_valley` 3 | 5 (2) of 72 | 29,300 t | 2,315 kg | 0 of 24 | - | 629 kg |
+    | `ria_coast` 1 | 4 (3) of 68 | 19,304 t | 2,622 kg | 1 (1) of 23 | 242 t | 522 kg |
+    | `ria_coast` 2 | 4 (3) of 73 | 16,076 t | 723 kg | 0 of 29 | - | 128 kg |
+
+    What a machine takes from the ground by the way that takes least ore (blast furnace and finery,
+    2.7 kg a kilogram of bar), iron ore and copper ore, kg: telegraph instrument 22 and 200; tilt
+    hammer 162; atmospheric engine 405 and 6,000; blast furnace 540; dynamo 540 and 2,400; gas
+    engine 1,620 and 600; gas retort 1,620; destructor 3,240; lift 4,702 and 1,200; converter
+    5,400; gas holder 6,750; locomotive 8,100; road engine 10,800; rolling mill 13,500. So loose
+    bog ore alone makes a few small machines and no locomotive, and with a body found iron is no
+    longer what is short in the ground. **Copper still is:** three of the five sites have no body of
+    it within a digging walk and too little loose for one dynamo. **Tests:** in `civ-land`, a world
+    gains the bodies of a rule added later once, as a new world has them; in `civ-content`, the
+    core's rule order is written down, append only; a scene in which a household short of iron finds
+    a body near home, digs it (300 kg of it, 180 fit for use) and makes 10.3 kg of iron from it,
+    the body laid by the observer's tool and no bog ore left; a scene in which a world published as
+    232, its bog ore worked out and an emptied patch remembered, all its ground looked over, gains
+    its iron bodies on loading, goes out to look, finds a body 20 to 30 minutes out (laid by the
+    observer's tool), digs 267 kg and makes 8.2 kg of iron (with the new rule off, nobody looks);
+    and a world published as 232, 219
+    and 174 without the bodies, gaining them once, its other bodies and what was taken from them as
+    they were, and nothing on the next load. **Changed openly:** `coal::seams_take_ids_of_their_own`
+    held that every body but coal has a world's id; it now names iron ore too. **New worlds differ,
+    and how:** `bench_village --digest` against `b6eee586`: village500 (90 days) 59 of 65 sections
+    equal, `meta`, `content`, `deposits`, `people`, `receipts` and `firms` differing; ten60 (40
+    days) 106 of 113, `history` besides. The people, receipts and firms sections carry the list of
+    activities, now one longer; households, fields, buildings, markets and the rest are equal to the
+    last bit, so nobody lived differently: nobody there wants iron yet. (That the history differs by
+    iron bodies found on the way is inferred, not dumped.) The rule added after review changes
+    neither run: both digests equal the build's before it in every section but `meta`.
+    **Checks** (`simcheck` where built for tests): fmt; clippy `-D warnings` (workspace, all targets);
+    the lib tests of `civ-land` (161), `civ-agents` (372), `civ-content` (14), `civ-schema` (3) and
+    `civ-sim` (36) and `civ-content`'s content tests (89); `content validate`; the scenes iron 6,
+    deposits 7, coal 14, telegraph 20, roundtrip 115, old_saves 2, start 5, culture 6, discovery 9
+    and determinism 1; and the ten smoke worlds. Run again with the rule added after review: fmt,
+    clippy, the lib tests of `civ-agents` (373), and the scenes telegraph (21), deposits, iron, metal
+    (30), old_saves and roundtrip. The reviewer ran, before that rule, works 7, firms 8, steel 22,
+    salvage 12, residues 8, rail 18 and knowledge 13. **Left to the homelab chain:** every other scene
+    module, `civ-host`'s and `civ-ffi`'s tests and the browser's (web untouched; the save schema has
+    no generated TypeScript).
+    **Not done:** the default-start dashboard pair, which the slice asks for and which may be
+    batched with another wave A slice; it is the integrator's. **Seen and left:** a good
+    patch remembered out of reach, as after a move, still keeps a household from prospecting; worlds saved before copper ore had a rule gain no copper bodies, as that
+    rule has no keyed ids; and `capture`, `m10_world` and `m11_world` do not report iron bodies.
 - **M12, Optional LLM `Deliberator`, multi-viewer, close-up fidelity**
   (MetaHuman-grade notables).
   - *Design (2026-10-30, §9 "M12 design"):* brief `docs/briefs/m12-deliberator-viewers.md` (reads
@@ -19828,3 +19899,12 @@ One line each. Don't re-litigate without a reason written next to the entry.
   - **Not yet:** the rest of L03 (chunks, size checks before publishing, pruning after failures). The homelab chain runs the whole suite before promotion.
 - **Who owns what: a ledger of every field (2026-12-24; live-scale slice L04, [live-scale.md](docs/briefs/live-scale.md), [live-scale-slices.md](docs/briefs/live-scale-slices.md); §7 "slice L04, who owns what"):** Decided by Claude under standing owner authority (2026-12-23). (1) *One list makes both the table and the compiler's check.* *Reason:* a check beside a separate table would drift from it. (2) *The check is a pattern naming every field, with no `..`, kept in the builder's own lines.* *Reason:* the error then names the field and shows the line that says what to do; written inside the macro it named no field. (3) *`..`, `name` and `name: _` are refused in words.* *Reason:* they are what the compiler offers first. (4) *One class a field, and a note where a book is mixed.* *Reason:* the seven classes stay few, and the books to be parted are named for L13. (5) *The ground belongs to a place, shared or not.* *Reason:* no class of its own was asked for; the notes say where several places use one wood, river or path. (6) *The types not covered are read from the compiler's names of the fields' types and only printed, never held to a number.* *Reason:* a fixed list would fail every slice that adds a type. (7) *Shared words live in `civ-land`, the lowest crate that needs them.* *Reason:* no new crate, and nothing in `civ-core` changes.
   - **Found on the way:** the live-scale design says that no rule reads a decision receipt, and L07 is to drop most of them on that ground. One does, since `9a35cb83` (2026-12-23): someone stranded across the water does not ask again whom their receipts say they asked in the last day (`giver_across`). Noted at L07 in both briefs; no code changed here.
+- **Iron in the ground, and new ores for worlds already saved (2026-12-24; breadth-first slice B18; §7 M11, the entry of the same day; ADR-0010 §1, amended):** Decided by Claude under standing owner authority (2026-12-23). Built on `claude/iron-in-the-ground` from `b6eee586`. **Decisions, each with its reason:**
+  1. **Iron ore lies in bodies beside the bog ore, by the core's sixth deposit rule.** *Reason:* bog ore is never renewed, and what lies loose about a default site (0.7 to 2.6 t) makes no locomotive (8.1 t of ore) or rolling mill (13.5 t).
+  2. **NUDGE: the number and size of iron ore bodies:** 0.4 a square kilometre of ground 10 m or more above the channel and sloping 0.05 to 0.6; radius 20-60 m, 0.5-2 m thick under 0-3 m of cover, half of the covered showing; 1,500 kg/m³, 0.4-0.8 of it fit; 12 hours a cubic metre. *Reason:* the research gives no figures (03-05 §1.1), so these are authoring priors for a temperate valley. The slice set the first, the sizes, the density and the quality; the ground is coal's, set a little higher; the hours are the quarry's. One pass; not tuned against any world.
+  3. **A world counts the deposit rules laid in it (saves 233), and gains later ones once on loading.** *Reason:* B07, B13 and B15 add ores, and a world lived for decades should not be shut out of them.
+  4. **A save with no count is taken as having counted none; a rule whose bodies are already there is not laid again.** *Reason:* the spec's "absent means five" is false for a world from before coal, which would then never have coal. Bodies have their ids by rule and number, so what is there can be seen, and a rule that laid none in a world lays none again, its draws being the same.
+  5. **Only rules with keyed ids are laid in a world begun without them.** *Reason:* theirs are the ids and places a new world has; others would take whatever ids come next.
+  6. **Where an older world's people had looked is forgotten when it gains bodies.** *Reason:* ground looked over is never prospected again, so ore that came to lie there after would be found only by chance.
+  7. **NUDGE: a remembered patch of a stock that only falls stops the search for a body only while a session there would bring a tenth of a load, 2 kg** (`WORTH_GOING_BACK`; ADR-0043 §3, amended). *Reason:* that memory never fades, so a settlement that had ever cut bog ore would never have looked for the bodies it gains, and decision 6 would have done nothing for iron. The share is a design prior: a session on a whole block of the poorest ground that holds such ore brings somewhat more. One pass; not tuned. It holds for copper ore too.
+  8. **The gain is told in the world's record as a thing of the loading, not of the world's life** (`ChronicleKind::DepositsGained`, code 79). *Reason:* nobody in the world did it, and a reader of the record should know why the ground changed.

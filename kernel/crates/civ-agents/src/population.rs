@@ -6380,16 +6380,24 @@ impl Population {
                         ));
                     }
                 }
-                // Knowing no body of it within reach, nor any patch where it is gathered, and short
-                // of it as what a tool's material is made of (ore for its metal, never the stone or
-                // wood of the tool itself), someone may go and look for one over the kind of ground
-                // it lies in (M11d).
+                // Knowing no body of it within reach, nor any patch where it is still gathered, and
+                // short of it as what a tool's material is made of (ore for its metal, never the
+                // stone or wood of the tool itself), someone may go and look for one over the kind
+                // of ground it lies in (M11d). A patch remembered as worked out stops nobody (B18).
                 let Some((_, mut o)) = best else {
                     let gathers_it = hh.known.iter().any(|k| {
                         land_params
                             .resources
                             .get(usize::from(k.resource))
-                            .is_some_and(|r| r.good == g)
+                            .is_some_and(|r| {
+                                r.good == g
+                                    && deposits::worth_going_back(
+                                        r,
+                                        k,
+                                        hours,
+                                        params.household.carry_kg,
+                                    )
+                            })
                     });
                     let raw = tool_material_raw.get(g).copied().unwrap_or(false);
                     if tool_need_kg <= 0.0 || gathers_it || !raw {

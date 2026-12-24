@@ -177,6 +177,7 @@ classed! {
         buildings: own!(Household, "or its polity's"),
         wear: own!(Place, "ground worn by walkers of any place"),
         deposits: own!(Place, "bodies in the ground; places may dig one body"),
+        deposit_rules: own!(ReadByAll, "how many deposit rules have laid down bodies; changed only as a world is made or loaded"),
         earthworks: own!(Place, "ground reshaped; each names the household that began it"),
         banks: own!(Place),
         ditches: own!(Place),

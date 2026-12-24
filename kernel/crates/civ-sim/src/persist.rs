@@ -616,6 +616,10 @@ pub const SCHEMA_V231: u32 = 231;
 /// stand in were kept (schema 234, `docs/briefs/live-scale.md` L03): a save of 232 or earlier
 /// fills the rows in id order, as builds before 234 loaded every save.
 pub const SCHEMA_V232: u32 = 232;
+/// The rows people and households stand in kept, before a world counted the deposit rules that had
+/// laid down their bodies in it (schema 235, B18): a save of 234 or earlier gains on loading the
+/// bodies of each rule with keyed ids that has none in it.
+pub const SCHEMA_V234: u32 = 234;
 
 /// Schema numbers this build does not read.
 #[derive(Clone, Copy, Debug)]
@@ -642,8 +646,8 @@ impl IntoIterator for Claimed {
 
 /// Schema numbers claimed on 2026-12-16 by partial sowing and the crowding calculation before they
 /// were renumbered (partial sowing is 229 here, the crowding calculation 230 and the ferry's hold
-/// 231), and 233, claimed on 2026-12-23 by iron made from ore in the ground: a save of one is
-/// refused, never guessed at. Every number past [`SAVE_SCHEMA_VERSION`] is refused too.
+/// 231), and 233, which iron ore in the ground was built as and never released with (it is 235
+/// here): a save of one is refused, never guessed at. Every number past [`SAVE_SCHEMA_VERSION`] is refused too.
 pub const SCHEMA_CLAIMED_ELSEWHERE: Claimed = Claimed(&[223..=224, 233..=233]);
 
 /// Section: identity and provenance.
@@ -1034,6 +1038,8 @@ pub fn load(path: &Path, content: &ContentRegistry) -> Result<Sim, LoadError> {
         sim.land
             .place_deposits(&sim.map, &sim.rules.land, seed, &mut sim.ids);
     }
+    // A world saved before the content laid down bodies of some good gains them, once (B18).
+    changed |= sim.gain_new_deposits();
     sim.name_founding(content);
     sim.content_changed = saved_fingerprint != content.fingerprint;
     sim.last_snapshot = Some(info.snapshot_id);
@@ -1455,8 +1461,8 @@ fn check_compatible(info: &SnapshotInfo) -> Result<(), LoadError> {
         return Err(LoadError::Incompatible(format!(
             "it uses world schema version {}; this build reads versions {SCHEMA_V1} to \
              {SCHEMA_V222}, {SCHEMA_V225}, {SCHEMA_V226}, {SCHEMA_V227}, {SCHEMA_V228}, \
-             {SCHEMA_V229}, {SCHEMA_V230}, {SCHEMA_V231}, {SCHEMA_V232} and \
-             {SAVE_SCHEMA_VERSION}",
+             {SCHEMA_V229}, {SCHEMA_V230}, {SCHEMA_V231}, {SCHEMA_V232}, \
+             {SCHEMA_V234} and {SAVE_SCHEMA_VERSION}",
             info.schema_version
         )));
     }

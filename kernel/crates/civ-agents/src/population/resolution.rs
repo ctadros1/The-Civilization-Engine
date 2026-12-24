@@ -856,8 +856,8 @@ impl Population {
                             // weigh again, as a Detailed member who finishes a field decides
                             // again: the rest go to the same task on the household's next field
                             // that needs it, in the block's time, and only with none to the
-                            // part's next block (held candidate, plan §9, "The household day's
-                            // field block goes on to the next field"). Each run of repetitions on
+                            // part's next block (ADR-0032 §2, amended 2026-12-23; plan §9, "The
+                            // household day's field block goes on"). Each run of repetitions on
                             // one field, from which repetition and where it is worked.
                             let mut doing = cand.clone();
                             let mut runs: Vec<(u32, (f32, f32))> =

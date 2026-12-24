@@ -1355,8 +1355,8 @@ fn a_household_resolved_water_fetcher_burns_at_their_day_s_level_not_at_rest_aft
 
 #[test]
 fn a_household_resolved_block_whose_field_is_weeded_goes_on_to_the_households_next_field() {
-    // Held candidate (plan §9, "The household day's field block goes on to the next field";
-    // ADR-0032 §2 as built 2026-12-05 hands the minutes of a block whose field's task is done to
+    // ADR-0032 §2, amended 2026-12-23 (plan §9, "The household day's field block goes on to the
+    // next field"; before it, §2 handed the minutes of a block whose field's task is done to
     // the part's next block, else to rest at home). A Detailed member who finishes a field
     // decides again and goes on to the household's next field. The household has two sown fields
     // to weed: one with a quarter of an hour left, the more worth an hour, which its members'

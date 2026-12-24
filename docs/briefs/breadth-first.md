@@ -228,7 +228,7 @@ walk that checks it), `claude/ferry-ask`, `claude/hday-retarget-1223`, `claude/b
 | A | **B28** Copper in the beds (built 2026-12-24) | S | B18 | A second kind of copper body: larger, poorer, often covered |
 | A | **B27** Homes made of what they are designed in | M | - | Brick and tile are wanted, so kilns are lit |
 | B | **B05** Wants, and goods that meet them | L | B02, B03 | Clothes, blankets, soap: made, sold, worn out |
-| B | **B06** Trying at any trouble; the pace | L | B02, B03 | Finds at a workable rate, shown and adjustable |
+| B | **B06** Trying at any trouble; the pace (built 2026-12-24, the first batch aside) | L | B02, B03 | Finds at a workable rate, shown and adjustable |
 | B | **B17** Any drive, by the day | L | B03 | Engines and motors do the wheel's work |
 | B | **B19** Crafts pass between families | M | B06 | A find leaves the family that made it |
 | B | **B29** What a mill is worth | S | B17, B06 | A mill is weighed by its neighbours' flour too, not its owner's alone |

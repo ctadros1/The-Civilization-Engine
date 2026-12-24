@@ -441,7 +441,8 @@ fn the_pace_is_told_in_the_chronicle_kept_by_a_save_and_changes_only_finding() {
 
 /// The way this slice opens, from a default founding and what each find leaves people with: from
 /// grinding by hand to a quern that turns, and from the framed house and that quern to the water
-/// wheel. Nobody is shown anything and nothing is given; only the pace is quick.
+/// wheel. Nobody is shown anything and nothing is given; only the chance is raised, by the pace and
+/// ten times more by the content's scale, so that each step is a matter of weeks.
 #[test]
 fn from_grinding_by_hand_people_come_to_the_quern_the_frame_and_the_wheel() {
     let mut sim = world(content(), 5, 120);
@@ -454,6 +455,8 @@ fn from_grinding_by_hand_people_come_to_the_quern_the_frame_and_the_wheel() {
     for t in steps {
         assert_eq!(finders(&sim, t), 0, "founders do not know it");
     }
+    let k = &mut sim.rules_mut_for_tests().expect("rules").people.knowledge;
+    k.find_scale *= 10.0;
     sim.begin_at_pace(Pace::MOST);
     by_household(&mut sim);
     let mut first: [Option<i64>; 3] = [None; 3];

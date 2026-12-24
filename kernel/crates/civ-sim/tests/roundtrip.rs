@@ -1184,14 +1184,13 @@ fn a_session_of_trying_survives_a_save_and_load() {
         civ_agents::person::Target::Technique(drying as u16)
     );
     assert_eq!(p.tried, Some(now));
-    // Nobody else has tried.
-    assert!(
-        loaded
-            .people()
-            .people
-            .iter()
-            .all(|(_, q)| q.id == someone || q.tried.is_none())
-    );
+    // Everyone else is as they were: some have tried at something by now (slice B06; until then
+    // nobody had, for only food spoiling was tried at).
+    let tried = |sim: &Sim| -> Vec<_> {
+        let people = &sim.people().people;
+        people.iter().map(|(_, q)| (q.id, q.tried)).collect()
+    };
+    assert_eq!(tried(&loaded), tried(&sim));
 }
 
 #[test]

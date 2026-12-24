@@ -212,6 +212,20 @@ COMMON RULES. Older saves load. No plot. Never weaken a test. The later pack is 
 
 ## B06. Trying at any trouble, and the pace of finding
 
+**Built 2026-12-24** on `claude/trying-and-pace`, wire 1.125, saves 237, content API 250 (`PROJECT_PLAN.md` §7 M11 and
+§9, "Trying at any trouble"); the paired dashboards and the arcs at pace 1 and 10 are still to run. Where it departs
+from this spec, and why:
+
+- *The first batch and the trouble of an unmet want* are not built: they read B05's making and `worth.rs`. Their places
+  are marked in `population/trying.rs`. Until then a bloom and charcoal are at nobody's home before they are wanted, and the
+  reach report still lists the bloomery, forging and what follows.
+- *A trouble is felt from 5 % of a household's life, but one kind of work from 2 % of its work.* Grinding is about 2 % of
+  waking hours and 6 to 9 % of work: a floor of a twentieth of life would have left the water mill's own trouble unfelt.
+- *Points run from 1.4 to 2.0,* not in proportion to the share: rest is worth 1, and nothing under it is chosen.
+- *The pace multiplies the hours inside the chance,* not the chance: at 100 times the chance would pass one.
+- *Curiosity's quarter and the fifth at what cannot come off* were added by wave B's review and by "Trying at nothing".
+- *No `NewWorld` field:* the pace is set on the world just made, before its first minute.
+
 - **Branch:** `claude/trying-and-pace`. **Size:** L. **Waits for:** B02, B03.
 - **Saves and wire:** save: pace and tallies, additive; wire: additive
 - **What changes in lived worlds:** People try at what troubles them most, more often when it hurts, and finds come about six times as quickly as today.

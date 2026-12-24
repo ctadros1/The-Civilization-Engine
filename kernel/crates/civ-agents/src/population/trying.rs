@@ -302,6 +302,9 @@ enum Trouble {
     Lack(usize),
     /// A harm that comes on it.
     Harm(Hazard),
+    // Two more belong here, and wait for the slice that serves wants (B05): a want unmet, by the
+    // share of a year it goes unmet as that slice reckons it; and, as a kind of curiosity rather
+    // than a trouble, a first small batch of a good the household can make and has never seen used.
 }
 
 /// What a household's troubles are reckoned from: what it has and what it has been through, which

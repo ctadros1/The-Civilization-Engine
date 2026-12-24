@@ -206,9 +206,10 @@ fn assert_same_lives(old: &Sim, new: &Sim) {
     }
 }
 
-/// An invention nobody knows moves nobody who does not try at it: the same world lived with the later pack and without
-/// it is the same people doing the same things. That holds too with grain on every floor, which a
-/// sack would keep better: a household that cannot plait one gathers no reeds for it.
+/// An invention nobody knows moves nobody who does not try at it: the same world lived with the
+/// later pack and without it is the same people doing the same things. That holds too with grain on
+/// every floor, which a sack would keep better: a household that cannot plait one gathers no reeds
+/// for it.
 #[test]
 fn what_nobody_knows_changes_no_life() {
     let mut without = world(5, &core_alone());

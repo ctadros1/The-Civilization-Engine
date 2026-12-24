@@ -326,25 +326,26 @@ COMMON RULES. Older saves load. No world is given a craft by rule; it may still 
 
 **Proof.** Scenes: a neighbour's child learns weaving; a grown friend learns; a rival refuses; two tied households together find what neither could alone; a craft written down outlives its last knower. A count of households knowing a craft one, three and five years after its find, before and after. Paired dashboard, which may be batched.
 
-## B29. What a mill is worth
+## B29. Grain to a neighbour's mill, and what a mill is worth
 
-- **Branch:** `claude/what-a-mill-is-worth`. **Size:** S. **Waits for:** B17 (it holds `mills.rs`) and B06.
+- **Branch:** `claude/what-a-mill-is-worth`. **Size:** M. **Waits for:** B17 for the trip; B17, B06 and the reading below for the worth.
 - **Saves and wire:** none expected.
-- **What changes in lived worlds:** Mills are weighed for the flour a settlement grinds, not for one household's.
-- **Files:** `kernel/crates/civ-agents/src/population/mills.rs`
+- **What changes in lived worlds:** In settlements lived by household days, families carry grain to a neighbour's mill as they do in detailed ones, and a mill is weighed for the flour its neighbours want too.
+- **Files:** `kernel/crates/civ-agents/src/population/resolution.rs`, `kernel/crates/civ-agents/src/population/mills.rs`, `kernel/crates/civ-sim/tests/mills.rs`, `decisions/0032-resolution-per-settlement.md`
 
-GOAL. The first machine a default world can reach is a water mill: it needs no metal. Today an ordinary household that knows how to build one still turns it down.
+GOAL. The first machine a default world can reach is a water mill: it needs no metal. Today an ordinary household that knows how to build one turns it down, and where settlements are lived by household days nobody but its owner can use it.
 
-TODAY (read 2026-12-24, `wave-c-prep.md`). `review_mill` counts only the owner's own flour, less 100 h of upkeep a year. By arithmetic a mill repays at about 515 kg of flour a year against a rotary quern and 247 kg against a saddle quern, near or above what most households grind.
+READ FIRST: `mill-and-scale-prep.md`, whose sceptic's verdict stands over the plan there.
+
+BEFORE BUILDING, a survey (read only, an example): over default sites and seeds, how many founded settlements have a site where a wheel grinds faster than a rotary quern, and than a saddle quern, AT LOW FLOW. A wheel that merely turns is not enough: at 0.17 kW a kilogram takes about 0.35 h of somebody's waiting, against 0.25 h at a rotary quern and 0.5 h at a saddle quern (arithmetic from the content).
 
 BUILD.
-1. Count the toll a household could expect from the neighbours who grind by hand within carrying distance, by what they really ground last season, as well as its own flour. Neighbours already served by a mill do not count.
-2. Split the review by output, so that a wheel driving something else than stones can be weighed later (B07's loom, B17's drives). No new drive here.
-3. Say on the page why a site was refused.
+1. The trip, pushable alone. `Behavior::Mill` leaves NOT_TAKEN and joins SHARED, not ONCE, so that a part of a trip is a shorter session. A repeat stops when the flour is full or the wheel's day is spent. It is lived through the detailed day's own facts, scoring and effect. Amend ADR-0032 section 2, which never excluded it by name.
+2. A short reading in both modes: trips, kilograms, toll, hours sat against hours of grinding saved. If nobody goes in detailed days either, mend the scoring or the wheel's figures for both modes first.
+3. The mill's worth: the wheel's real pace by B17's cost rule, for owner and neighbours alike; flour wanted from people and diet, never from `flows`, which restart at each load; only neighbours who would gain after the toll and the walk; each output reviewed apart, for B17's drives and B07's loom.
+4. Say on the page why a site was refused.
 
-NOT HERE. In a settlement lived by households nobody carries grain to a mill (`resolution.rs`, ADR-0032 section 2). Counting a toll there that nobody will pay would be a false promise, so count neighbours only where they can come, until that is decided.
-
-**Proof.** Scenes: a household with a site and few mouths builds for its neighbours and is paid; the same household alone does not build; a second mill beside a first is refused. Then the arc command at pace 1 and 10 on several seeds: who found each step, who learned it from whom, which sites were weighed and why they were refused.
+**Proof.** Scenes: neighbours grind at a mill in household days, and grain, flour and toll balance; one member's morning and afternoon stop at the wheel's day; a household with a strong site and few mouths builds for its neighbours and is paid, and alone does not; a weak wheel is not built. Then the arc command at pace 1 and 10 on several seeds: who found each step, who learned it from whom, which sites were weighed and why they were refused.
 
 ## B20. A second crop, flax and beasts
 
@@ -647,7 +648,9 @@ COMMON RULES. Determinism: own RNG key by world, person and day. Physics test on
 - **What changes in lived worlds:** None in ordinary worlds. A labelled scenario begins with a working town.
 - **Files:** `kernel/crates/civ-sim/src/equip.rs`, `kernel/crates/civ-sim/src/lib.rs`, `kernel/crates/civ-content/src/start.rs`, `kernel/crates/civ-schema/schema/*.fbs`, `content/later/start/mill_town.toml`, `content/later/start/motor_town.toml`, `web/src/**`, `web/e2e/founding.spec.ts`
 
-HELD: build on its branch, but do not merge until the owner answers the open question. Owner policy of Dec 10 says a start gives knowledge, skills and tools only, never industries or prosperous cities made automatically.
+APPROVED by the owner on 2026-12-23 as labelled scenarios, never the default. **Two landings** (Decided by Claude under standing owner authority, 2026-12-24; `mill-and-scale-prep.md`): the mill town first, after B17 and B29's survey and trip, from things the code already has; the motor town after B21 and B25. The mill town is three bands, gives the water wheel and the jointed frame but no rotary quern, one mill a settlement at its strongest site, and grain in place of most ready food. It is accepted only on flour ground by the wheel over a season lived in detail, with nobody starving; a wheel that stands and is not used is a failure.
+
+Owner policy of Dec 10 says a start gives knowledge, skills and tools only, never industries or prosperous cities made automatically.
 
 GOAL. Let the watcher open a town that already has machines and buildings, plainly marked, to see later life without waiting.
 

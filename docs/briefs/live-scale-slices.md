@@ -60,6 +60,8 @@ The scheduler gains an advance with a stop check after each event; the endless-l
 
 ## L03. Saves in many chunks, checked first, and a loaded world that goes on alike
 
+**Changed 2026-12-24** (`mill-and-scale-prep.md`): first a small commit (L03a): refuse an over-size chunk before anything is written, and check the file before it takes a save's name. Then the cut, in today's id order, with the five changes the sceptic lists; without them the reader would refuse the writer's own large saves.
+
 - **When:** now. **Size:** M. **Waits for:** nothing.
 - **Saves and wire:** Save: one number at landing. Older saves are the one-chunk case and load as today.
 - **Exact or not:** Exact for running worlds. A loaded world changes only where it now goes on as if never saved. Section digests change once with the layout.
@@ -94,6 +96,8 @@ During wave B, when no breadth slice owns these files. Build landmarks on the lo
 **Proof.** Every digest equal over 60 days on a village, ten settlements and a lived-in save. Travel fields 10 MB a place or less, or the shortfall recorded. No single event over 250 ms of CPU on the first day after loading.
 
 ## L05b. Midnight in steps, a settlement at a time
+
+**Changed 2026-12-24** (`mill-and-scale-prep.md`): the midnight is not cut yet, since nothing can stop inside the day's step before L06. Now, one small exact slice only: factions_day's forecast in a large town (1.8 s of a midnight of 25 s with 10,000 people in one place), with the prospect and take_target edits as tidying. The step list is built with L06. Judge by the whole midnight, never by the part outside household days, which is under a tenth of it.
 
 - **When:** between breadth waves. **Size:** L. **Waits for:** L01, L04, B03.
 - **Saves and wire:** None

@@ -300,6 +300,40 @@ pub fn home_site(
     max_m: f64,
     levelling: &dyn Fn(&RectCm) -> Option<f64>,
 ) -> Option<BuildingSpec> {
+    home_site_above(
+        land,
+        map,
+        nav,
+        def,
+        design_at,
+        home,
+        hearth,
+        max_m,
+        levelling,
+        &|_| false,
+    )
+}
+
+/// Where a household builds, as [`home_site`] finds it, keeping above the water its people
+/// remember (ADR-0022 §8, amended 2026-12-18): `under` says whether a building would stand where
+/// a flood they remember would stand over its floor. Ground above it is taken before ground under
+/// it, level or not: the first plot clear, level and above it; else, of the clear plots, one
+/// above it before one under it, and among those the one that needs least levelling, the nearest
+/// among equals. Ground under it is built on when no clear ground within `max_m` is above it
+/// (research 10-01 §3: hazard exposure enters the choice beside the rest; it is not forbidden).
+#[allow(clippy::too_many_arguments)]
+pub fn home_site_above(
+    land: &Land,
+    map: &WorldMap,
+    nav: &NavGrid,
+    def: &BuildingDef,
+    design_at: &dyn Fn((f32, f32)) -> Option<BuildingSpec>,
+    home: (f32, f32),
+    hearth: Option<(f32, f32)>,
+    max_m: f64,
+    levelling: &dyn Fn(&RectCm) -> Option<f64>,
+    under: &dyn Fn(&BuildingSpec) -> bool,
+) -> Option<BuildingSpec> {
     let away = hearth.map_or(0.0, |h| {
         f64::from(home.1 - h.1).atan2(f64::from(home.0 - h.0))
     });
@@ -333,7 +367,9 @@ pub fn home_site(
             h: 2 * reach,
         },
     );
-    let mut least: Option<(f64, BuildingSpec)> = None;
+    // The plot to take if no plot is level and above the remembered water: whether it is under
+    // that water, and the levelling it needs.
+    let mut least: Option<((bool, f64), BuildingSpec)> = None;
     for at in std::iter::once(home).chain(around) {
         let Some(spec) = design_at(at) else {
             continue;
@@ -344,12 +380,18 @@ pub fn home_site(
         {
             continue;
         }
-        match levelling(&rect) {
-            Some(need) if need <= 0.0 => return Some(spec),
-            Some(need) if least.as_ref().is_none_or(|(l, _)| need < *l) => {
-                least = Some((need, spec));
-            }
-            _ => {}
+        let Some(need) = levelling(&rect) else {
+            continue;
+        };
+        let wet = under(&spec);
+        if need <= 0.0 && !wet {
+            return Some(spec);
+        }
+        let better = least
+            .as_ref()
+            .is_none_or(|&((w, l), _)| (w && !wet) || (w == wet && need < l));
+        if better {
+            least = Some(((wet, need), spec));
         }
     }
     least.map(|(_, spec)| spec)

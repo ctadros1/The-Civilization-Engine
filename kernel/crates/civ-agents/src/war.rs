@@ -13,6 +13,9 @@
 use civ_core::{PermanentId, Rng64};
 
 use crate::crime::Harm;
+use crate::decide::MIN_TOOL;
+use crate::make;
+use crate::params::GoodDef;
 
 /// Purpose tag for whether a blow lands in a minute.
 pub const PURPOSE_LAND: u64 = 0x6c61_6e64_626c_6f77; // "landblow"
@@ -215,6 +218,41 @@ impl Holding {
             Holding::Spear => "a spear",
         }
     }
+
+    /// The tool it is, by content id, which a tool that serves for it is held as too: a metal axe
+    /// serves as an axe in a fight as at work (the content's `serves`). `None` for bare hands.
+    pub fn tool(self) -> Option<&'static str> {
+        match self {
+            Holding::Hands => None,
+            Holding::Axe => Some("core:good/axe"),
+            Holding::Spear => Some("core:good/spear"),
+        }
+    }
+}
+
+/// What each of `people` people of one household holds into a fight, from its `stores` (ADR-0023
+/// §4: equipment is goods): its spears first, then its axes, one each. There is one for as many as
+/// could work with them: a tool worn by use is a tool until too little of it is left to work with
+/// ([`MIN_TOOL`]). Every side of every encounter is armed by this, and so must be any reckoning of
+/// one beforehand.
+pub fn holdings(goods: &[GoodDef], stores: &[f64], people: usize) -> Vec<Holding> {
+    let held = |g: usize| stores.get(g).copied().unwrap_or(0.0);
+    let mut out = Vec::with_capacity(people);
+    for h in [Holding::Spear, Holding::Axe] {
+        let Some(t) = h
+            .tool()
+            .and_then(|id| goods.iter().position(|g| g.id == id))
+        else {
+            continue;
+        };
+        let mut left = make::tools_for(goods, t, &held);
+        while out.len() < people && left >= MIN_TOOL {
+            out.push(h);
+            left -= 1.0;
+        }
+    }
+    out.resize(people, Holding::Hands);
+    out
 }
 
 /// How an encounter ended (ADR-0023 §4). Codes are part of saves: append only.

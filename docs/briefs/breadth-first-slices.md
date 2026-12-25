@@ -611,7 +611,7 @@ COMMON RULES. Older saves load; new ores reach them once through B18. e50_h at m
 
 ## B22. Arms and protection by content
 
-**Changed 2026-12-24** (`wave-h-prep.md`; its sceptic's verdict wins over the text below): in one piece with a reason to want it, after B05, B08 and B12, when a raided household can want protection and a band can set out in household days. **Now, useful by themselves:** `hurt_until` reads an index that catches up from the lists it has already read (exact); and one small lived change, so that worn tools and metal axes count in a fight: today a spear used for one hunt counts as bare hands, as whole tools are counted.
+**Changed 2026-12-24** (`wave-h-prep.md`; its sceptic's verdict wins over the text below): in one piece with a reason to want it, after B05, B08 and B12, when a raided household can want protection and a band can set out in household days. **Now, useful by themselves:** `hurt_until` reads an index that catches up from the lists it has already read (exact); and one small lived change, so that worn tools and metal axes count in a fight: today a spear used for one hunt counts as bare hands, as whole tools are counted. (**Built 2026-12-25**, not yet compiled or run: a tool counts for as many as could work with it, and what serves as an axe at work serves as one in a fight.)
 
 - **Branch:** `claude/weapons-from-content`. **Size:** S. **Waits for:** B25.
 - **Saves and wire:** save: the content id of what is held, additive

@@ -600,6 +600,12 @@ pub struct Ties {
 }
 
 impl Ties {
+    /// Bytes they hold ([`civ_core::heap`]).
+    pub(crate) fn heap_bytes(&self) -> usize {
+        use civ_core::heap::{list, map};
+        map(&self.held) + self.held.values().map(list).sum::<usize>()
+    }
+
     /// No ties.
     pub fn new() -> Ties {
         Ties::default()

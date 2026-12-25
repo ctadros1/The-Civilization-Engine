@@ -801,6 +801,11 @@ fn memory_report(sim: &Sim) {
         row(name, *bytes as f64);
     }
     row("not counted", (rss - counted as f64).max(0.0));
+    println!(
+        "    Not counted: {}. A table's room is counted whole, though the process holds only the \
+         pages used.",
+        Sim::heap_not_counted().join("; ")
+    );
 }
 
 /// A digest of every section a save would hold (FNV-1a over its chunks).

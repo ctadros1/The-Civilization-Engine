@@ -6022,12 +6022,6 @@ impl Population {
         // Tools: what the household wants for its working members, what of it is free (not in
         // the hands of members at work), and what the tools it lacks are made of.
         let catalog = ctx.catalog;
-        let ages: Vec<f64> = hh
-            .members
-            .iter()
-            .filter_map(|m| self.person(*m))
-            .map(|q| q.age_years(now))
-            .collect();
         // The techniques anyone in it knows, read once for every question the decision asks of
         // them (an exact cut, ADR-0028 §1).
         let known_techniques = self.techniques_known(&hh.members);
@@ -6042,9 +6036,8 @@ impl Population {
                 .get_or_init(|| self.own_costs_of(ctx, &hh))
                 .clone()
         };
-        let mut wants = self.household_wants(ctx, &hh, &stores, &knows, &costs);
         // As the market would ask them again for the purchase weighed below.
-        let tool_wants = wants.clone();
+        let wants = self.household_wants(ctx, &hh, &stores, &knows, &costs);
         // What it keeps and wants of each good, from these stores, as its sale, purchase and paid
         // work weigh it below: worked out at the first of them to ask.
         let holding_once = OnceCell::new();
@@ -6056,52 +6049,11 @@ impl Population {
         let lookup = make::Lookup::of(catalog);
         let known = market::Known {
             costs: &costs_once,
-            wants: &tool_wants,
+            wants: &wants,
             holding: &holding_once,
             ways: &ways_once,
             lookup: &lookup,
         };
-        // A light it knows how to make is wanted where an hour lit costs it less of its own
-        // hours, in fuel and in the lamp's wear, than the hour of making at home it gives after
-        // dark (M10b slice DU; brief §2.3).
-        for (g, d) in goods.iter().enumerate() {
-            let Some(light) = d.light.as_ref() else {
-                continue;
-            };
-            let known = catalog
-                .recipes
-                .iter()
-                .any(|r| r.outputs.iter().any(|&(o, _)| o == g) && r.technique.is_none_or(&knows));
-            if !known || ages.iter().all(|&a| a < params.family.independent_age) {
-                continue;
-            }
-            // A piped burner's light comes by a main, not from what the household makes: the works
-            // of a main laid whole keeps one by it to fit the next home that connects (M10b slice
-            // DY, fourth part).
-            if light.piped {
-                if ctx
-                    .land
-                    .gas
-                    .mains
-                    .iter()
-                    .any(|m| m.works == hh.id && m.whole() && !m.broken)
-                    && let Some(w) = wants.get_mut(g)
-                {
-                    *w = w.max(1.0);
-                }
-                continue;
-            }
-            // Its fuel decides: the lamp's own hours, spread over its life, count where the
-            // household can put a figure on them (its clay may come from a pit it has not found).
-            let Some(per_hour) = light_hour_cost(goods, &costs(), g) else {
-                continue;
-            };
-            if per_hour < 1.0
-                && let Some(w) = wants.get_mut(g)
-            {
-                *w = w.max(1.0);
-            }
-        }
         let me = self.people.get(h).map(|p| p.id);
         let mut free_tools: Vec<f64> = stores
             .iter()

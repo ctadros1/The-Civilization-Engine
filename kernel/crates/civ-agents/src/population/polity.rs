@@ -83,11 +83,7 @@ impl Evenings<'_> {
             let gave = came.len() as f64;
             let asked = match (b.seats, sitters) {
                 (Some(seats), Some(sit)) => {
-                    let share = if seats.method == crate::seats::SeatMethod::Lot {
-                        (f64::from(seats.n) / sit.len().max(1) as f64).min(1.0)
-                    } else {
-                        1.0
-                    };
+                    let share = evenings_share(&seats, sit.len());
                     let theirs = sit
                         .iter()
                         .filter(|&&p| {
@@ -108,6 +104,164 @@ impl Evenings<'_> {
             total += (gave - asked) * self.evening;
         }
         total
+    }
+
+    /// [`Evenings::spared_nights`] of every household at once, by household id; one not among
+    /// them is spared nothing and asked nothing. With `own_evenings` each is reckoned only by the
+    /// decisions its own people were at, as if `seen` held no others.
+    ///
+    /// Counted for one household at a time, each reads everyone who came, and a town's thousands
+    /// of members were each reckoned so for every body a sponsor weighed.
+    fn spared_each(
+        &self,
+        seen: &[&Seen],
+        b: &Body,
+        sitters: Option<&[PermanentId]>,
+        own_evenings: bool,
+    ) -> Vec<(PermanentId, f64)> {
+        if b.seats.is_none() && self.current.seats.is_none() {
+            return Vec::new();
+        }
+        let mut nights: Vec<i64> = seen
+            .iter()
+            .filter(|s| s.gathered)
+            .map(|s| s.night)
+            .collect();
+        nights.sort_unstable();
+        nights.dedup();
+        // How many of each household a council would ask, every evening alike, and the share of
+        // the evenings it would ask of each.
+        let asked: Option<(BTreeMap<PermanentId, usize>, f64)> = match (b.seats, sitters) {
+            (Some(seats), Some(sit)) => {
+                let mut theirs: BTreeMap<PermanentId, usize> = BTreeMap::new();
+                for p in sit {
+                    if let Ok(i) = self.adults.binary_search_by_key(p, |a| a.0) {
+                        *theirs.entry(self.adults[i].1).or_default() += 1;
+                    }
+                }
+                Some((theirs, evenings_share(&seats, sit.len())))
+            }
+            _ => None,
+        };
+        let admitted = asked
+            .is_none()
+            .then(|| &self.admitted_by[usize::from(b.members.code())]);
+        let mut out: BTreeMap<PermanentId, f64> = BTreeMap::new();
+        for night in nights {
+            let mut came: Vec<(PermanentId, PermanentId)> = seen
+                .iter()
+                .filter(|s| s.gathered && s.night == night)
+                .flat_map(|s| s.stances.iter().map(|r| (r.1, r.0)))
+                .collect();
+            came.sort_unstable();
+            came.dedup();
+            // By household: how many of its people came, and how many of those `b` admits.
+            let mut homes: BTreeMap<PermanentId, (usize, usize)> = BTreeMap::new();
+            for (h, p) in came {
+                let home = homes.entry(h).or_default();
+                home.0 += 1;
+                home.1 += usize::from(admitted.is_some_and(|a| a.binary_search(&p).is_ok()));
+            }
+            if let Some((theirs, _)) = &asked
+                && !own_evenings
+            {
+                for &h in theirs.keys() {
+                    homes.entry(h).or_default();
+                }
+            }
+            for (h, (gave, admits)) in homes {
+                let asks = match &asked {
+                    Some((theirs, share)) => theirs.get(&h).copied().unwrap_or(0) as f64 * *share,
+                    None => admits as f64,
+                };
+                *out.entry(h).or_insert(0.0) += (gave as f64 - asks) * self.evening;
+            }
+        }
+        out.into_iter().collect()
+    }
+}
+
+/// The share of its evenings a council of `seats` asks of each of the `sit` its sponsor expects
+/// would sit: by lot, the seats' share of its pool; else all of them.
+fn evenings_share(seats: &crate::seats::Seats, sit: usize) -> f64 {
+    if seats.method == crate::seats::SeatMethod::Lot {
+        (f64::from(seats.n) / sit.max(1) as f64).min(1.0)
+    } else {
+        1.0
+    }
+}
+
+/// One decision seen ([`Seen`]), to be looked up by who was at it.
+struct SeenBy {
+    /// Each stance taken, by person.
+    stances: Vec<(PermanentId, Stance)>,
+    /// What each household there had at stake, by household: the first of its people's.
+    stakes: Vec<(PermanentId, f64)>,
+}
+
+impl SeenBy {
+    fn of(s: &Seen) -> SeenBy {
+        let mut stances: Vec<(PermanentId, Stance)> =
+            s.stances.iter().map(|r| (r.0, r.2)).collect();
+        stances.sort_by_key(|r| r.0);
+        // A stable sort, so the one kept is the first in the order the stances were taken down.
+        let mut stakes: Vec<(PermanentId, f64)> = s.stances.iter().map(|r| (r.1, r.3)).collect();
+        stakes.sort_by_key(|r| r.0);
+        stakes.dedup_by_key(|r| r.0);
+        SeenBy { stances, stakes }
+    }
+
+    /// The stances `person` took at it: none if they were not there.
+    fn stances_of(&self, person: PermanentId) -> &[(PermanentId, Stance)] {
+        let from = self.stances.partition_point(|r| r.0 < person);
+        let to = self.stances.partition_point(|r| r.0 <= person);
+        &self.stances[from..to]
+    }
+
+    /// What household `h` had at stake in it, if any of its people were there.
+    fn stake(&self, h: PermanentId) -> Option<f64> {
+        let i = self.stakes.binary_search_by_key(&h, |r| r.0).ok()?;
+        Some(self.stakes[i].1)
+    }
+}
+
+/// What another body would have made of the decisions seen, worked out once for the body and then
+/// read for each household. Every household's reading once judged every decision afresh: one
+/// sponsor weighing one body cost a town's members times all who had come to its gathering, and
+/// the review after a town-wide gathering held the clock for seconds.
+struct Rejudged {
+    /// By decision: 1 where it would have passed and did not, -1 the other way about, 0 where it
+    /// would have gone as it went, or was not asked of.
+    turned: Vec<f64>,
+    /// The evenings each household would be spared ([`Evenings::spared_each`]).
+    spared: Vec<(PermanentId, f64)>,
+}
+
+impl Rejudged {
+    /// What the body would bring household `h` by decisions `which` of `seen`, in the forecast's
+    /// units.
+    fn gain(
+        &self,
+        h: PermanentId,
+        which: impl Iterator<Item = usize>,
+        seen: &[SeenBy],
+        w_gain: f64,
+    ) -> f64 {
+        let saved = self
+            .spared
+            .binary_search_by_key(&h, |x| x.0)
+            .map_or(0.0, |i| self.spared[i].1);
+        saved
+            + which
+                .map(|i| {
+                    let sign = self.turned[i];
+                    if sign == 0.0 {
+                        return 0.0;
+                    }
+                    let stake = seen[i].stake(h).unwrap_or(0.0);
+                    sign * stake / w_gain.max(1e-9)
+                })
+                .sum::<f64>()
     }
 }
 
@@ -3752,6 +3906,62 @@ impl Population {
                 .sum::<f64>()
     }
 
+    /// Who of `members` (in id order) regards each of `weighing` (in id order) on `day`: the one
+    /// regarded, the place in `members` of the one who regards them, and by how much, in that
+    /// order.
+    fn regards_for(
+        &self,
+        members: &[(PermanentId, PermanentId)],
+        weighing: &[PermanentId],
+        day: i64,
+        tp: &crate::ties::TieParams,
+    ) -> Vec<(PermanentId, usize, f64)> {
+        let mut out: Vec<(PermanentId, usize, f64)> = Vec::new();
+        for (i, m) in members.iter().enumerate() {
+            for t in self.ties.of(m.0) {
+                if weighing.binary_search(&t.to).is_err() {
+                    continue;
+                }
+                let regard = t.regard_at(day, tp).clamp(0.0, 1.0);
+                if regard > 0.0 {
+                    out.push((t.to, i, regard));
+                }
+            }
+        }
+        out.sort_unstable_by_key(|r| (r.0, r.1));
+        out
+    }
+
+    /// Those of `members` whose lot counts when `d` weighs a move, in id order, each with their
+    /// household: who regards `d`, by how much (`regards`, from [`Population::regards_for`]), and
+    /// whether `d` knows them. The rest of a town are strangers both ways, and add nothing.
+    fn counted_on(
+        &self,
+        members: &[(PermanentId, PermanentId)],
+        regards: &[(PermanentId, usize, f64)],
+        d: PermanentId,
+        day: i64,
+        tp: &crate::ties::TieParams,
+    ) -> Vec<(PermanentId, PermanentId, f64, bool)> {
+        let from = regards.partition_point(|r| r.0 < d);
+        let to = regards.partition_point(|r| r.0 <= d);
+        let mut near: BTreeMap<usize, (f64, bool)> = regards[from..to]
+            .iter()
+            .map(|r| (r.1, (r.2, false)))
+            .collect();
+        for t in self.ties.of(d) {
+            if t.known_at(day, tp) > 0.0
+                && let Ok(i) = members.binary_search_by_key(&t.to, |m| m.0)
+            {
+                near.entry(i).or_insert((0.0, false)).1 = true;
+            }
+        }
+        near.into_iter()
+            .map(|(i, (regard, known))| (members[i].0, members[i].1, regard, known))
+            .filter(|n| n.0 != d)
+            .collect()
+    }
+
     /// A polity's routine review (ADR-0013 §5): with nothing before the gathering and an issue
     /// present, its notables and the elders of households whose food will not last to their
     /// next harvest each weigh proposing what answers it, at each level the template allows,
@@ -4351,7 +4561,8 @@ impl Population {
         };
         // What body `b` would bring household `h`, from decisions `seen` (research 09-02 §3.7,
         // 09-05 §1.2: a rule is judged by how it would have decided what was seen): each one it
-        // would have turned the other way, at the household's stake in it.
+        // would have turned the other way, at the household's stake in it. Judged afresh for the
+        // one household, which only the debug checks of `rejudge` below still ask for.
         let amend_gain =
             |b: &Body, sitters: Option<&[PermanentId]>, h: PermanentId, seen: &[usize]| -> f64 {
                 // The evenings it would spare the household or ask of it (ADR-0024 §6, M7a slice
@@ -4374,7 +4585,28 @@ impl Population {
                         })
                         .sum::<f64>()
             };
-        // The decisions those `seen` saw.
+        // The same, for every household at once: how body `b` would have decided each of
+        // decisions `which`, worked out once.
+        let rejudge = |b: &Body,
+                       sitters: Option<&[PermanentId]>,
+                       which: &[usize],
+                       own_evenings: bool|
+         -> Rejudged {
+            let mut turned = vec![0.0; decisions.len()];
+            for &i in which {
+                let now_passes = would_pass(&decisions[i], b, sitters);
+                if now_passes != decisions[i].passed {
+                    turned[i] = if now_passes { 1.0 } else { -1.0 };
+                }
+            }
+            let those: Vec<&Seen> = which.iter().map(|&i| &decisions[i]).collect();
+            Rejudged {
+                turned,
+                spared: evenings.spared_each(&those, b, sitters, own_evenings),
+            }
+        };
+        let by_decision: Vec<SeenBy> = decisions.iter().map(SeenBy::of).collect();
+        // The decisions those `seen` saw, by reading every stance: for the debug checks.
         let seen_by = |seen: &dyn Fn(PermanentId, PermanentId) -> bool| -> Vec<usize> {
             decisions
                 .iter()
@@ -4563,7 +4795,9 @@ impl Population {
                 .and_then(|l| l.1.iter().find(|g| g.0 == h))
                 .map(|g| g.1)
         };
-        for d in deliberators {
+        // Who regards those who weigh, read once the first of them has a move to weigh.
+        let mut regards: Option<Vec<(PermanentId, usize, f64)>> = None;
+        for &d in &deliberators {
             let Some(own) = members
                 .binary_search_by_key(&d, |m| m.0)
                 .ok()
@@ -5298,18 +5532,18 @@ impl Population {
             // An amendment of the custom (M4c slice AF): open to one whom a gathering they came
             // to within memory overruled, or who holds a grievance against the gathering; each
             // body a template offers that differs from the custom and would keep them in it.
-            let seen_d = seen_by(&|p, _| p == d);
+            let seen_d: Vec<usize> = (0..by_decision.len())
+                .filter(|&i| !by_decision[i].stances_of(d).is_empty())
+                .collect();
+            debug_assert_eq!(seen_d, seen_by(&|p, _| p == d), "what {d} was at");
             // Those the sponsor expects would sit in each council they weigh (M7a slice BO).
             let mut sat: Vec<(Body, Vec<PermanentId>)> = Vec::new();
             let overruled = seen_d.iter().any(|&i| {
-                let s = &decisions[i];
-                s.stances.iter().any(|r| {
-                    r.0 == d
-                        && match r.2 {
-                            Stance::Support => !s.passed,
-                            Stance::Oppose => s.passed,
-                            Stance::Abstain => false,
-                        }
+                let passed = decisions[i].passed;
+                by_decision[i].stances_of(d).iter().any(|r| match r.1 {
+                    Stance::Support => !passed,
+                    Stance::Oppose => passed,
+                    Stance::Abstain => false,
                 })
             }) || self
                 .word
@@ -5390,27 +5624,54 @@ impl Population {
                         .is_some_and(|x| x.kind == PolicyKind::Plan)
                 });
             }
-            let gain_for = |m: &MoveOption, h: PermanentId| match (m.body, m.ends) {
-                (Some(b), _) => amend_gain(&b, sitters_of(&b), h, &seen_d),
-                (None, Some(_)) => replacing(m, h).unwrap_or_else(|| -held(m, h)),
-                (None, None) => limit_gain(m, h).unwrap_or_else(|| gain_of(m, h)),
+            // Those who regard them and those they know: nobody else's lot counts below.
+            let near = if moves.is_empty() {
+                Vec::new()
+            } else {
+                let regards = regards
+                    .get_or_insert_with(|| self.regards_for(&members, &deliberators, day, tp));
+                self.counted_on(&members, regards, d, day, tp)
             };
+            debug_assert!(
+                moves.is_empty()
+                    || near
+                        .iter()
+                        .copied()
+                        .eq(members.iter().filter(|x| x.0 != d).filter_map(|&(a, h)| {
+                            let regard = self.ties.regard(a, d, day, tp).clamp(0.0, 1.0);
+                            let known = self.ties.known(d, a, day, tp) > 0.0;
+                            (regard > 0.0 || known).then_some((a, h, regard, known))
+                        })),
+                "who {d} counts on, against a scan of every member"
+            );
             for m in &mut moves {
+                // A body is judged once, then read for each household.
+                let judged = m.body.map(|b| rejudge(&b, sitters_of(&b), &seen_d, false));
+                let gain_for = |m: &MoveOption, h: PermanentId| match (&judged, m.ends) {
+                    (Some(j), _) => {
+                        let gain = j.gain(h, seen_d.iter().copied(), &by_decision, pp.w_gain);
+                        debug_assert!(
+                            m.body.is_some_and(
+                                |b| gain == amend_gain(&b, sitters_of(&b), h, &seen_d)
+                            ),
+                            "what a change of the custom brings {h}, against judging it afresh"
+                        );
+                        gain
+                    }
+                    (None, Some(_)) => replacing(m, h).unwrap_or_else(|| -held(m, h)),
+                    (None, None) => limit_gain(m, h).unwrap_or_else(|| gain_of(m, h)),
+                };
                 // Those who regard them, by how much; and those they know, by where they would
                 // stand with them as its sponsor (or with the one it names).
                 let face = m.nominee.unwrap_or(d);
                 let (mut weighed, mut weight, mut support, mut oppose) = (0.0, 0.0, 0, 0);
-                for &(a, h) in &members {
-                    if a == d {
-                        continue;
-                    }
+                for &(a, h, regard, known) in &near {
                     let gain = gain_for(m, h);
-                    let regard = self.ties.regard(a, d, day, tp).clamp(0.0, 1.0);
                     if regard > 0.0 {
                         weighed += regard * gain;
                         weight += regard;
                     }
-                    if self.ties.known(d, a, day, tp) > 0.0 {
+                    if known {
                         let to_face = if face == a {
                             1.0
                         } else {
@@ -5554,14 +5815,28 @@ impl Population {
                 .deliberation
                 .decide(&deliberator, &moves, u, request.as_ref());
             if let Some(m) = choice.chosen.map(|i| moves[i]) {
+                let every: Vec<usize> = (0..by_decision.len()).collect();
+                let judged = m.body.map(|b| rejudge(&b, sitters_of(&b), &every, true));
                 let stakes: Vec<(PermanentId, f32)> = outlooks
                     .iter()
                     .map(|(h, _)| {
                         // Each household judges an amendment by the decisions its own members
                         // saw (M4c slice AF).
-                        let gain = match (m.body, m.ends) {
-                            (Some(b), _) => {
-                                amend_gain(&b, sitters_of(&b), *h, &seen_by(&|_, hh| hh == *h))
+                        let gain = match (&judged, m.ends) {
+                            (Some(j), _) => {
+                                let own = every
+                                    .iter()
+                                    .copied()
+                                    .filter(|&i| by_decision[i].stake(*h).is_some());
+                                let gain = j.gain(*h, own, &by_decision, pp.w_gain);
+                                debug_assert!(
+                                    m.body.is_some_and(|b| {
+                                        let saw = seen_by(&|_, hh| hh == *h);
+                                        gain == amend_gain(&b, sitters_of(&b), *h, &saw)
+                                    }),
+                                    "the stake set down for {h}, against judging it afresh"
+                                );
+                                gain
                             }
                             (None, Some(_)) => replacing(&m, *h).unwrap_or_else(|| -held(&m, *h)),
                             (None, None) => limit_gain(&m, *h).unwrap_or_else(|| gain_of(&m, *h)),
@@ -7121,6 +7396,234 @@ mod tests {
                 assert!((0..20).all(|d| periodic_turn(seed, *p, d * 7, 7, 1)));
             }
         }
+    }
+
+    fn pid(n: u64) -> PermanentId {
+        PermanentId::from_raw(n).expect("nonzero")
+    }
+
+    /// Forty people in fourteen households, and six decisions they saw over four evenings, one of
+    /// them made by a forum: who came, and how each stood, by a rule of their numbers.
+    fn seen_by_forty() -> (Vec<(PermanentId, PermanentId)>, Vec<Seen>) {
+        let adults: Vec<(PermanentId, PermanentId)> =
+            (1..=40).map(|p| (pid(p), pid(100 + p % 14))).collect();
+        let decisions = [
+            (10i64, true, true),
+            (10, true, false),
+            (11, true, true),
+            (13, false, true),
+            (17, true, false),
+            (17, true, false),
+        ]
+        .iter()
+        .zip(1u64..)
+        .map(|(&(night, gathered, passed), k)| Seen {
+            stances: adults
+                .iter()
+                .filter(|a| !(a.0.get() * 7 + k * 5).is_multiple_of(3))
+                .map(|&(p, h)| {
+                    let stance = match (p.get() + k) % 4 {
+                        0 | 1 => Stance::Support,
+                        2 => Stance::Oppose,
+                        _ => Stance::Abstain,
+                    };
+                    (p, h, stance, p.get() as f64 / 7.0 - k as f64)
+                })
+                .collect(),
+            passed,
+            gathered,
+            night,
+        })
+        .collect();
+        (adults, decisions)
+    }
+
+    /// The evenings a change of body would spare each household, counted for all of them at once,
+    /// are to the last bit those counted for one at a time: for a council by election or by lot in
+    /// place of a gathering, for a gathering in place of a council, and for no council at all; from
+    /// what one sponsor saw, and from what each household saw itself.
+    #[test]
+    fn evenings_spared_are_the_same_counted_for_every_household_at_once() {
+        use crate::seats::{SeatMethod, Seats};
+        let (adults, decisions) = seen_by_forty();
+        let everyone: Vec<PermanentId> = adults.iter().map(|a| a.0).collect();
+        // Those each membership admits: here everyone, or for the elders every third.
+        let admitted_by: Vec<Vec<PermanentId>> = Membership::ALL
+            .iter()
+            .map(|m| match m {
+                Membership::Elders => everyone.iter().copied().step_by(3).collect(),
+                _ => everyone.clone(),
+            })
+            .collect();
+        let gathering = |members: Membership| Body {
+            members,
+            quorum_share: 0.25,
+            pass: crate::polity::PassRule::MoreForThanAgainst,
+            seats: None,
+        };
+        let council = |method: SeatMethod| Body {
+            seats: Some(Seats {
+                n: 5,
+                electorate: Membership::Adults,
+                method,
+                term_days: 360,
+                by_settlement: false,
+            }),
+            ..gathering(Membership::Seats)
+        };
+        let five: Vec<PermanentId> = [2, 9, 16, 23, 40].map(pid).to_vec();
+        let cases: Vec<(Body, Body, Option<&[PermanentId]>)> = vec![
+            (
+                gathering(Membership::Adults),
+                council(SeatMethod::Election),
+                Some(five.as_slice()),
+            ),
+            (
+                gathering(Membership::Adults),
+                council(SeatMethod::Lot),
+                Some(everyone.as_slice()),
+            ),
+            (
+                council(SeatMethod::Election),
+                gathering(Membership::Elders),
+                None,
+            ),
+            (
+                gathering(Membership::Adults),
+                gathering(Membership::Elders),
+                None,
+            ),
+        ];
+        let mut households: Vec<PermanentId> = adults.iter().map(|a| a.1).collect();
+        households.push(pid(999));
+        households.sort_unstable();
+        households.dedup();
+        let mut spared_some = 0;
+        for (n, (current, b, sitters)) in cases.iter().enumerate() {
+            let evenings = Evenings {
+                admitted_by: &admitted_by,
+                current: *current,
+                adults: &adults,
+                evening: 0.03,
+            };
+            for which in [vec![0usize, 1, 2, 3, 4, 5], vec![1, 3, 4], vec![3], vec![]] {
+                let those: Vec<&Seen> = which.iter().map(|&i| &decisions[i]).collect();
+                for own in [false, true] {
+                    let each = evenings.spared_each(&those, b, *sitters, own);
+                    for &h in &households {
+                        let theirs: Vec<&Seen> = those
+                            .iter()
+                            .copied()
+                            .filter(|s| !own || s.stances.iter().any(|r| r.1 == h))
+                            .collect();
+                        let alone = evenings.spared_nights(&theirs, b, *sitters, &|hh| hh == h);
+                        let at_once = each
+                            .binary_search_by_key(&h, |x| x.0)
+                            .map_or(0.0, |i| each[i].1);
+                        assert_eq!(
+                            at_once.to_bits(),
+                            alone.to_bits(),
+                            "case {n}, decisions {which:?}, own {own}, household {h}"
+                        );
+                        spared_some += u32::from(alone != 0.0);
+                    }
+                }
+            }
+        }
+        assert!(spared_some > 100, "the cases spare evenings: {spared_some}");
+    }
+
+    /// A decision looked up by who was at it answers as reading every stance does: the stances of
+    /// each, and for a household the stake of the first of its people taken down.
+    #[test]
+    fn a_decision_is_looked_up_by_person_and_by_household() {
+        let (adults, decisions) = seen_by_forty();
+        for s in &decisions {
+            let index = SeenBy::of(s);
+            for &(p, h) in &adults {
+                let read: Vec<(PermanentId, Stance)> = s
+                    .stances
+                    .iter()
+                    .filter(|r| r.0 == p)
+                    .map(|r| (r.0, r.2))
+                    .collect();
+                assert_eq!(index.stances_of(p), read.as_slice());
+                assert_eq!(
+                    index.stake(h),
+                    s.stances.iter().find(|r| r.1 == h).map(|r| r.3)
+                );
+            }
+            assert!(index.stances_of(pid(999)).is_empty());
+            assert_eq!(index.stake(pid(999)), None);
+        }
+        // What a body that would have turned decisions 0 and 4 brings a household: its stake in
+        // each it is asked of, one gained and one lost, and the evenings it is spared.
+        let seen: Vec<SeenBy> = decisions.iter().map(SeenBy::of).collect();
+        let judged = Rejudged {
+            turned: vec![-1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+            spared: vec![(pid(103), 0.25)],
+        };
+        let h = pid(103);
+        let stake = |i: usize| seen[i].stake(h).unwrap_or(0.0);
+        assert!(stake(0) != 0.0 && stake(4) != 0.0, "it was at both");
+        assert_eq!(
+            judged.gain(h, 0..6, &seen, 10.0),
+            0.25 + (-stake(0) / 10.0 + stake(4) / 10.0)
+        );
+        assert_eq!(
+            judged.gain(h, [1, 4].into_iter(), &seen, 10.0),
+            0.25 + stake(4) / 10.0
+        );
+        assert_eq!(judged.gain(pid(999), 0..6, &seen, 10.0), 0.0);
+    }
+
+    /// Those whose lot counts when someone weighs a move are found from the ties kept, the same
+    /// and in the same order as by asking every member; a stranger is not among them, nor someone
+    /// tied to them who is no member.
+    #[test]
+    fn those_a_sponsor_counts_on_are_found_from_ties_as_by_asking_every_member() {
+        use crate::ties::{Act, TieParams};
+        let tp = TieParams::core();
+        let members: Vec<(PermanentId, PermanentId)> =
+            (1..=60).map(|p| (pid(p), pid(100 + p / 3))).collect();
+        let mut pop = Population::new();
+        // Each knows a few others, some of them no members (61 to 70), kindly or not.
+        for p in 1..=60u64 {
+            for k in 1..=5u64 {
+                let to = (p * 11 + k * k * 7) % 70 + 1;
+                let act = if (p + k).is_multiple_of(4) {
+                    Act::TookFromUs
+                } else {
+                    Act::GiftReceived
+                };
+                let day = (p % 9) as i64;
+                pop.ties.record(pid(p), pid(to), act, 1.0, 0.0, day, &tp);
+            }
+        }
+        let weighing: Vec<PermanentId> = (1..=60).step_by(4).map(pid).collect();
+        let day = 30;
+        let regards = pop.regards_for(&members, &weighing, day, &tp);
+        let (mut strangers, mut liked, mut known) = (0, 0, 0);
+        for &d in &weighing {
+            let near = pop.counted_on(&members, &regards, d, day, &tp);
+            let asked: Vec<(PermanentId, PermanentId, f64, bool)> = members
+                .iter()
+                .filter(|m| m.0 != d)
+                .filter_map(|&(a, h)| {
+                    let regard = pop.ties.regard(a, d, day, &tp).clamp(0.0, 1.0);
+                    let known = pop.ties.known(d, a, day, &tp) > 0.0;
+                    (regard > 0.0 || known).then_some((a, h, regard, known))
+                })
+                .collect();
+            assert_eq!(near, asked, "{d}");
+            liked += near.iter().filter(|n| n.2 > 0.0).count();
+            known += near.iter().filter(|n| n.3).count();
+            strangers += members.len() - 1 - near.len();
+        }
+        assert!(
+            strangers > 0 && liked > 0 && known > 0,
+            "strangers both ways {strangers}, regard {liked}, known {known}"
+        );
     }
 
     #[test]

@@ -894,8 +894,12 @@ fn a_council_too_few_sat_for_is_called_again() {
 
 /// The settlement's adults, with their households, in id order.
 fn adults_of(sim: &Sim) -> Vec<(PermanentId, PermanentId)> {
+    adults_at(sim, sim.people().polities[0].settlement)
+}
+
+/// The adults living at `settlement`, with their households, in id order.
+fn adults_at(sim: &Sim, settlement: PermanentId) -> Vec<(PermanentId, PermanentId)> {
     let (now, adult) = (sim.now(), sim.rules().people.family.independent_age);
-    let settlement = sim.people().polities[0].settlement;
     let mut adults: Vec<(PermanentId, PermanentId)> = sim
         .people()
         .people
@@ -1075,6 +1079,260 @@ fn a_council_taken_as_a_copy_with_no_law_calls_its_election_to_someone() {
         e.considered.len(),
         e.candidates.len()
     );
+}
+
+/// Two settlements a day old, each its own polity: the world, the first settlement, the second and
+/// the second's polity. Names may be put in for two days only, so that an election is soon done and
+/// one called again soon called (a test's setting); with `keen` every one who hears of an election
+/// stands in it, else nobody does.
+fn two_places(keen: bool) -> (Sim, PermanentId, PermanentId, usize) {
+    let mut sim = Sim::create_for_tests(
+        &NewWorld {
+            name: "Two places".to_owned(),
+            seed: 4,
+            preset_id: PRESET.to_owned(),
+            size_cells: 768,
+            band_size: 30,
+            neighbours: vec![30],
+            neighbours_known: false,
+            start_id: String::new(),
+            cultures: Vec::new(),
+            regime_id: String::new(),
+        },
+        content(),
+        [9; 16],
+    )
+    .expect("generates");
+    sim.advance_minutes(DAY).expect("advances");
+    let e = &mut sim
+        .rules_mut_for_tests()
+        .expect("rules of its own")
+        .people
+        .elections;
+    e.stand_days = 2;
+    e.sit_cost = if keen { -100.0 } else { 100.0 };
+    let (a, b) = (sim.land().settlements[0].id, sim.land().settlements[1].id);
+    let pi = sim
+        .people()
+        .polities
+        .iter()
+        .position(|p| p.settlement == b)
+        .expect("its polity");
+    (sim, a, b, pi)
+}
+
+/// Polity `pi`'s custom is taken to a council of five seats, chosen by `electorate`, as a
+/// settlement founded as a copy takes it: no law behind it, and nobody seizing it.
+fn takes_a_council(sim: &mut Sim, pi: usize, electorate: Membership) -> Seats {
+    let seats = Seats {
+        n: 5,
+        electorate,
+        method: SeatMethod::Election,
+        term_days: 360,
+        by_settlement: false,
+    };
+    let body = Body {
+        members: Membership::Seats,
+        quorum_share: 0.5,
+        pass: PassRule::MoreForThanAgainst,
+        seats: Some(seats),
+    };
+    let since = sim.now();
+    let polity = &mut sim.people_mut_for_tests().polities[pi];
+    polity.body = body;
+    polity.versions.push(CustomVersion {
+        body,
+        since,
+        law: None,
+        seized_by: None,
+    });
+    seats
+}
+
+/// Everyone living at `from` moves to `to`, household by household.
+fn all_move(sim: &mut Sim, from: PermanentId, to: PermanentId) {
+    let going: Vec<PermanentId> = sim
+        .people()
+        .households
+        .iter()
+        .filter(|(_, x)| x.settlement == Some(from) && !x.members.is_empty())
+        .map(|(_, x)| x.id)
+        .collect();
+    assert!(!going.is_empty(), "someone lives there to move");
+    for h in going {
+        sim.with_ctx_for_tests(|pop, ctx| pop.relocate_for_tests(ctx, h, to));
+    }
+    assert!(adults_at(sim, from).is_empty(), "nobody is left");
+}
+
+/// How often the chronicle says `kind` of settlement `s`.
+fn told_of(sim: &Sim, s: PermanentId, kind: ChronicleKind) -> usize {
+    sim.people()
+        .chronicle
+        .iter()
+        .filter(|e| e.kind == kind && e.settlement == Some(s))
+        .count()
+}
+
+/// Lives `days` days with nobody at `s`, the seat of polity `pi`, whose elections are all over:
+/// not one is called in them, and none is told of.
+fn calls_none_for(sim: &mut Sim, s: PermanentId, pi: usize, days: i64) {
+    let kept = sim.people().polities[pi].elections.clone();
+    assert!(kept.iter().all(|e| !e.stage.open()), "{kept:?}");
+    let called = told_of(sim, s, ChronicleKind::ElectionCalled);
+    let held = told_of(sim, s, ChronicleKind::ElectionHeld);
+    for day in 1..=days {
+        sim.advance_minutes(DAY).expect("advances");
+        assert!(
+            adults_at(sim, s).is_empty(),
+            "someone came to live there on day {day}: the scene needs them to stay away"
+        );
+        assert_eq!(
+            sim.people().polities[pi].elections,
+            kept,
+            "an election was called on day {day} with nobody to vote in it"
+        );
+    }
+    assert_eq!(told_of(sim, s, ChronicleKind::ElectionCalled), called);
+    assert_eq!(told_of(sim, s, ChronicleKind::ElectionHeld), held);
+    assert!(sim.people().polities[pi].seated.is_empty());
+}
+
+/// No election is called where nobody is left to vote (`docs/briefs/breadth-first-slices.md`,
+/// B24), whether the place's days are lived in detail or by household. The last voters leave with
+/// an election open for names: it closes with nobody standing, and no other is called while they
+/// are away; the first midnight some are back, the seats are called again and those back hear of
+/// it. Before, the council of an empty place was called again `stand_days` after each election
+/// failed, to nobody, each kept on record for good: here every five days.
+#[test]
+fn a_council_whose_last_voter_has_left_calls_no_election_until_people_come_back() {
+    for by_household in [false, true] {
+        let (mut sim, a, b, pi) = two_places(false);
+        if by_household {
+            sim.set_household_resolved([b]);
+        }
+        assert!(!adults_at(&sim, b).is_empty(), "a village");
+        takes_a_council(&mut sim, pi, Membership::Adults);
+        sim.advance_minutes(DAY).expect("advances");
+        {
+            let polity = &sim.people().polities[pi];
+            assert_eq!(polity.elections.len(), 1, "one is called");
+            assert_eq!(polity.elections[0].stage, ElectionStage::Standing);
+        }
+        all_move(&mut sim, b, a);
+        // The one under way is closed when its names do, and is the only one.
+        sim.advance_minutes(4 * DAY).expect("advances");
+        {
+            let polity = &sim.people().polities[pi];
+            assert_eq!(polity.elections.len(), 1, "{:?}", polity.elections);
+            assert_eq!(polity.elections[0].stage, ElectionStage::NoCandidates);
+            assert!(polity.elections[0].ended.is_some());
+        }
+        calls_none_for(&mut sim, b, pi, 20);
+        // A household comes back to live there.
+        let back = adults_at(&sim, a)[0].1;
+        sim.with_ctx_for_tests(|pop, ctx| pop.relocate_for_tests(ctx, back, b));
+        let voters: Vec<PermanentId> = adults_at(&sim, b).into_iter().map(|x| x.0).collect();
+        assert!(!voters.is_empty(), "someone is back");
+        sim.advance_minutes(DAY).expect("advances");
+        let polity = &sim.people().polities[pi];
+        assert_eq!(polity.elections.len(), 2, "called again at once");
+        let e = &polity.elections[1];
+        assert_eq!((e.id, e.why), (2, ElectionWhy::TooFewSat));
+        assert_eq!(e.called, sim.now().day_index());
+        assert!(e.stage.open(), "{:?}", e.stage);
+        assert_eq!(e.considered, voters, "those back hear of it");
+    }
+}
+
+/// One voter is enough for an election. A council taken to while nobody lives there calls none,
+/// not even its first; when one household comes back, whose elder is the only one who may vote,
+/// its first is called, and the elder, standing alone, is seated.
+#[test]
+fn a_council_with_one_voter_still_holds_its_election() {
+    let (mut sim, a, b, pi) = two_places(true);
+    all_move(&mut sim, b, a);
+    let seats = takes_a_council(&mut sim, pi, Membership::Elders);
+    calls_none_for(&mut sim, b, pi, 6);
+    assert!(sim.people().polities[pi].elections.is_empty());
+    let back = adults_at(&sim, a)[0].1;
+    sim.with_ctx_for_tests(|pop, ctx| pop.relocate_for_tests(ctx, back, b));
+    let voters = sim.people().electorate_count(
+        &sim.land().fields,
+        pi,
+        &seats,
+        sim.now(),
+        &sim.rules().people,
+    );
+    assert_eq!(voters, 1, "one elder");
+    sim.advance_minutes(DAY).expect("advances");
+    {
+        let polity = &sim.people().polities[pi];
+        assert_eq!(polity.elections.len(), 1);
+        assert_eq!(polity.elections[0].why, ElectionWhy::Amendment);
+        assert_eq!(polity.elections[0].considered.len(), 1);
+        assert_eq!(polity.elections[0].candidates.len(), 1);
+    }
+    // Names close three midnights on, and the elder sits unopposed.
+    sim.advance_minutes(3 * DAY).expect("advances");
+    let polity = &sim.people().polities[pi];
+    let e = &polity.elections[0];
+    assert_eq!(e.stage, ElectionStage::Installed);
+    assert_eq!(e.winners.len(), 1);
+    assert_eq!(
+        polity.seated.iter().map(|s| s.holder).collect::<Vec<_>>(),
+        e.winners
+    );
+}
+
+/// A save made with an election under way in a place its voters have all left (as any made before
+/// none was called there may hold) loads, and the election runs to its end as it would have: open
+/// for names with nobody standing, or to be polled with nobody left to poll. Then no other is
+/// called.
+#[test]
+fn a_loaded_election_nobody_is_left_to_vote_in_ends_and_is_the_last() {
+    for polling in [false, true] {
+        let (mut sim, a, b, pi) = two_places(polling);
+        takes_a_council(&mut sim, pi, Membership::Adults);
+        sim.advance_minutes(DAY).expect("advances");
+        if polling {
+            // Everyone stood; names close three midnights on, the morning of the polling day.
+            sim.advance_minutes(3 * DAY).expect("advances");
+        }
+        let (stage, end) = if polling {
+            (ElectionStage::Polling, ElectionStage::NoVoters)
+        } else {
+            (ElectionStage::Standing, ElectionStage::NoCandidates)
+        };
+        assert_eq!(sim.people().polities[pi].elections[0].stage, stage);
+        all_move(&mut sim, b, a);
+        let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("temp dir");
+        let saves =
+            commons_persist::SaveDir::create(dir.path(), civ_schema::SAVE_EXTENSION).expect("dir");
+        let saved = persist::save(
+            &mut sim,
+            &saves,
+            commons_persist::SaveKind::Manual,
+            "left behind",
+        )
+        .expect("saves");
+        let mut loaded = persist::load(&saved.path, content()).expect("loads");
+        assert_eq!(
+            loaded.people().polities[pi].elections,
+            sim.people().polities[pi].elections
+        );
+        loaded.advance_minutes(4 * DAY).expect("advances");
+        {
+            let polity = &loaded.people().polities[pi];
+            assert_eq!(polity.elections.len(), 1, "{:?}", polity.elections);
+            let e = &polity.elections[0];
+            assert_eq!(e.stage, end);
+            assert!(e.ended.is_some() && e.ballots.is_empty() && e.winners.is_empty());
+        }
+        // Past the core content's days between one election's end and the next call.
+        let again = i64::from(loaded.rules().people.elections.stand_days) + 5;
+        calls_none_for(&mut loaded, b, pi, again);
+    }
 }
 
 /// A law of the common store's template, decided today and turned down, at which `came` (person,

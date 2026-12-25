@@ -2231,7 +2231,9 @@ impl Engine {
             } else if by_day || mark.is_some() {
                 world.sim.minutes_to_midnight()
             } else {
-                (until.minutes() - world.sim.now().minutes()).min(60)
+                // None are left at a midnight past the time asked, where a Detailed speed took
+                // effect: its month's work may still be due, and is done with no minute lived.
+                (until.minutes() - world.sim.now().minutes()).clamp(0, 60)
             };
             match world.sim.advance_minutes_or_stop(minutes, &mut stop) {
                 Ok(_) => {
@@ -3163,6 +3165,38 @@ mod tests {
         h.tick_until(|e| e.run_ahead.is_none());
         assert_eq!(h.minute(), midnight);
         assert!(h.sim().paused() && h.sim().rests_at_midnight());
+    }
+
+    #[test]
+    fn a_run_to_a_time_passed_by_an_accelerated_day_ends_at_its_midnight_a_months_too() {
+        let mut h = Harness::new(None, None);
+        h.create("Last of March");
+        let first = SimTime::from_date(1, 4, 1, 0, 0).expect("a date");
+        let minutes = first.minutes() - civ_core::time::MINUTES_PER_DAY - h.minute();
+        h.sim_mut().advance_minutes(minutes).expect("advances");
+        // An hour into an Accelerated day, and 1x from its midnight, which begins a month.
+        h.set_clock(true, civ_sim::SPEED_MAX);
+        h.sim_mut().advance_minutes(60).expect("advances");
+        h.set_clock(true, civ_sim::SPEED_1X);
+        assert_eq!(h.sim().mode(), Mode::Accelerated);
+        h.one_piece_a_slice();
+        let reply = h.ask(Request::RunUntil {
+            minute: first.minutes() - 12 * 60,
+            skip: false,
+            stop_on: 0,
+        });
+        assert!(matches!(reply, Reply::Response(_)), "{reply:?}");
+        // The day is lived past the noon asked for, to its midnight, and stopped there before its
+        // month's work, at a Detailed speed by now.
+        h.tick_until(|e| e.world.as_ref().is_some_and(|w| w.sim.now() == first));
+        assert!(h.sim().part_way() && h.engine.run_ahead.is_some());
+        assert_eq!(h.sim().mode(), Mode::Detailed);
+        // One more slice does the month's work and arrives.
+        h.engine.tick(Duration::from_millis(100));
+        h.engine.tick(Duration::from_millis(100));
+        assert!(h.engine.run_ahead.is_none());
+        assert_eq!(h.sim().now(), first);
+        assert!(h.sim().rests_at_midnight() && h.sim().paused());
     }
 
     #[test]

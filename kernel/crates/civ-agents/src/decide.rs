@@ -562,7 +562,9 @@ pub struct FieldOption {
     /// How much more grain is worth to the household, 0–1: `target / (target + held)`.
     pub room: f64,
     /// Field work left over the work the household can still do before the task's season
-    /// closes; 0 when it has no deadline.
+    /// closes; for ground broken out of the sowing season, the work the ground it lacks needs over
+    /// what it can do before the next season opens, held to the share of its grain at stake; 0 when
+    /// nothing presses.
     pub urgency: f64,
     /// The work is done at home (threshing).
     pub at_home: bool,
@@ -3736,8 +3738,10 @@ mod tests {
 
     /// The ground a household lacks presses on breaking it out of the sowing season by 1 at the
     /// most (`FarmView::lacking`: all its grain at stake). At that press a household with no roof
-    /// a month before winter still builds first, one with nothing for its hearth tonight fetches
-    /// wood first, and a hungry one with no food goes out for food first.
+    /// a month before winter, what it builds with at home, still builds first, one with nothing for
+    /// its hearth tonight fetches wood first, and a hungry one with no food goes out for food first.
+    /// Not held here: a load toward the hut is worth two thirds of building at the most, so with 400
+    /// hours left fetching one comes a little below the field at this press.
     #[test]
     fn the_most_that_lacked_ground_presses_gives_way_to_a_roof_the_hearth_and_hunger() {
         // The core content's weights, and its hours, efforts and returns.

@@ -68,12 +68,14 @@ impl Population {
             x.id == household || (settlement.is_some() && x.settlement == settlement)
         };
         let scan = |settlement| -> Vec<Handle<Household>> {
+            counted::told(self.households.len());
             self.households
                 .iter()
                 .filter(|(_, x)| hears(x, settlement))
                 .map(|(h, _)| h)
                 .collect()
         };
+        counted::telling();
         let settlement = self.household(household).and_then(|x| x.settlement);
         if self.settled_stale {
             return scan(settlement);
@@ -88,12 +90,17 @@ impl Population {
                 .collect(),
             None => self.hh_index.get(&household).copied().into_iter().collect(),
         };
-        debug_assert_eq!(
-            told,
-            scan(settlement),
-            "the households of settlement {settlement:?} are out of step"
-        );
         counted::told(told.len());
+        #[cfg(debug_assertions)]
+        {
+            let counted = counted::so_far();
+            assert_eq!(
+                told,
+                scan(settlement),
+                "the households of settlement {settlement:?} are out of step"
+            );
+            counted::put_back(counted);
+        }
         told
     }
 }

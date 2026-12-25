@@ -11,7 +11,7 @@ pub struct Counted {
     /// Times a household's buildings were asked for, and buildings looked at for it.
     pub homes_asked: u64,
     pub buildings: u64,
-    /// Places found that were told of, and households looked at to tell them.
+    /// Places found that were told of, and households looked at to find who hears.
     pub tellings: u64,
     pub told: u64,
 }
@@ -55,13 +55,16 @@ pub(super) fn buildings(n: usize) {
     });
 }
 
-/// `n` households are looked at to tell them of a place found.
+/// A place found is told of.
+#[inline]
+pub(super) fn telling() {
+    count(|c| c.tellings += 1);
+}
+
+/// `n` households are looked at for those to be told of a place found.
 #[inline]
 pub(super) fn told(n: usize) {
-    count(|c| {
-        c.tellings += 1;
-        c.told += n as u64;
-    });
+    count(|c| c.told += n as u64);
 }
 
 /// What this thread has counted so far: nought of each where debug checks are off.

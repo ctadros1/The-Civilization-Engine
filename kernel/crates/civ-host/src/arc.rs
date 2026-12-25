@@ -16,7 +16,7 @@ use std::time::Instant;
 
 use civ_agents::ChronicleKind;
 use civ_agents::farm;
-use civ_agents::firm::BookKind;
+use civ_agents::firm::{AT_ONCE_DAYS, BookKind, Firm};
 use civ_agents::history::{Cause, FOUND_FIRST_ANYWHERE, Origin};
 use civ_agents::ledger::WageKind;
 use civ_agents::market::month_of;
@@ -175,6 +175,24 @@ pub struct Since {
     pub wall_s_per_year: f64,
 }
 
+/// The open workshops, as they stand (breadth-first slice B11's readings).
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct Workshops {
+    pub open: u32,
+    /// How many make each good: one with several lines is counted at each.
+    pub by_line: BTreeMap<String, u32>,
+    /// The most people seen working for one of them at once in the last [`AT_ONCE_DAYS`] days, and
+    /// what it makes first. `None` where nobody was.
+    pub most_at_once: Option<(u8, String)>,
+    /// Hours of work their wage offers still have open, and hours taken of them, since each was
+    /// last reviewed.
+    pub open_h: f64,
+    pub taken_h: f64,
+    /// Hours offered and hours taken in all the years since the row before: no count is kept.
+    pub offered_since_h: Option<f64>,
+    pub taken_since_h: Option<f64>,
+}
+
 /// How the world stands at a year's end.
 #[derive(Clone, Debug, Serialize)]
 pub struct Row {
@@ -193,6 +211,7 @@ pub struct Row {
     pub domains: Vec<Domain>,
     /// Machines and lines standing, by kind.
     pub installations: BTreeMap<String, u64>,
+    pub workshops: Workshops,
     /// Ground that could be broken for a field within a field's walk of a lived-in settlement's
     /// hearth, hectares, whether or not something stands on it: gaps between fields and homes
     /// leave less than this to sow.
@@ -554,6 +573,34 @@ fn installations(sim: &Sim) -> BTreeMap<String, u64> {
     out
 }
 
+/// The open workshops of `sim` by line, the most hands at one, and the work they have open.
+fn workshops(sim: &Sim) -> Workshops {
+    let goods = &sim.rules().catalog.goods;
+    let name = |line: u16| goods[usize::from(line)].name.to_lowercase();
+    let today = sim.now().day_index();
+    let mut out = Workshops::default();
+    let open: Vec<&Firm> = sim.people().firms.iter().filter(|f| f.is_open()).collect();
+    for f in &open {
+        out.open += 1;
+        for &line in &f.lines {
+            *out.by_line.entry(name(line)).or_default() += 1;
+        }
+        if let Some(w) = f.wage {
+            out.open_h += w.open_hours();
+            out.taken_h += f64::from(w.taken);
+        }
+        let n = f.at_once(today);
+        if n > out.most_at_once.as_ref().map_or(0, |m| m.0) {
+            let line = f
+                .lines
+                .first()
+                .map_or_else(|| "nothing".to_owned(), |&l| name(l));
+            out.most_at_once = Some((n, line));
+        }
+    }
+    out
+}
+
 /// How `sim` stands, `counts` being its counts now.
 fn row(sim: &Sim, year: u32, counts: &Counts, since: Option<Since>) -> Row {
     let catalog = &sim.rules().catalog;
@@ -593,6 +640,7 @@ fn row(sim: &Sim, year: u32, counts: &Counts, since: Option<Since>) -> Row {
             })
             .collect(),
         installations: installations(sim),
+        workshops: workshops(sim),
         workable_ha: workable(sim),
         since,
     }
@@ -834,6 +882,34 @@ pub fn row_words(r: &Row) -> String {
         "installations",
         listed(r.installations.iter().map(|(k, n)| format!("{k} {n}"))),
     );
+    let w = &r.workshops;
+    line(
+        "workshops open, by line",
+        format!(
+            "{} ({})",
+            w.open,
+            listed(w.by_line.iter().map(|(k, n)| format!("{k} {n}")))
+        ),
+    );
+    line(
+        "most hands at one workshop at once",
+        match &w.most_at_once {
+            Some((n, line)) => format!("{n}, making {line}, in the last {AT_ONCE_DAYS} days"),
+            None => format!("none seen in the last {AT_ONCE_DAYS} days"),
+        },
+    );
+    let hours = |h: Option<f64>| h.map_or_else(|| "-".to_owned(), |h| format!("{h:.0}"));
+    line(
+        "hours for hire at workshops",
+        format!(
+            "{:.0} open and {:.0} taken since each last set its wage; since the row before, {} \
+             offered and {} taken",
+            w.open_h,
+            w.taken_h,
+            hours(w.offered_since_h),
+            hours(w.taken_since_h)
+        ),
+    );
     line("births", or_dash(&|x| x.births.to_string()));
     line(
         "deaths",
@@ -924,7 +1000,7 @@ fn percent(share: Option<f64>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use civ_agents::firm::{Entry, Firm};
+    use civ_agents::firm::{Entry, Exit, WageOffer};
     use civ_agents::history::ChronicleEvent;
     use civ_agents::market::{Market, MonthOfTrade};
     use civ_core::PermanentId;
@@ -1190,6 +1266,67 @@ mod tests {
         let (s, _) = after(&sim, &before, &traded);
         let kcal = sim.rules().catalog.goods[grain].kcal_per_kg;
         assert!(close(s.food_bought_mcal, 25.0 * kcal / 1e6), "{s:?}");
+    }
+
+    #[test]
+    fn open_workshops_are_told_by_line_with_their_hands_and_their_hours() {
+        let mut sim = world();
+        let none = workshops(&sim);
+        assert_eq!((none.open, none.by_line.len()), (0, 0));
+        let [hoe, axe] = ["hoe", "axe"].map(|id| good(&sim, id) as u16);
+        let now = sim.now();
+        let today = now.day_index();
+        let goods = sim.rules().catalog.goods.len();
+        let names = [hoe, axe].map(|g| {
+            sim.rules().catalog.goods[usize::from(g)]
+                .name
+                .to_lowercase()
+        });
+        let firm = |n: u64, line: u16| Firm::new(pid(n), pid(50), pid(51), None, line, goods, now);
+        let wage = |hours: f32, taken: f32| WageOffer {
+            activity: 0,
+            pay: 0,
+            per_hour: 1.0,
+            hour_h: 1.0,
+            hours,
+            taken,
+            reviewed: today,
+            bell_min: 0,
+            shift_min: 0,
+        };
+        // Two make hoes, one of them axes too; one that made axes with a crowd has closed.
+        let mut both = firm(1, hoe);
+        assert!(both.add_line(axe));
+        both.saw_at_once(3, today);
+        both.wage = Some(wage(21.0, 6.0));
+        let mut one = firm(2, hoe);
+        one.saw_at_once(2, today);
+        one.wage = Some(wage(10.0, 4.0));
+        let mut shut = firm(3, axe);
+        shut.saw_at_once(9, today);
+        shut.wage = Some(wage(50.0, 50.0));
+        shut.closed = Some((now, Exit::Idle));
+        sim.people_mut_for_tests().firms = vec![one, both, shut];
+        let w = workshops(&sim);
+        assert_eq!(w.open, 2);
+        let lines = BTreeMap::from([(names[0].clone(), 2), (names[1].clone(), 1)]);
+        assert_eq!(w.by_line, lines);
+        assert_eq!(w.most_at_once, Some((3, names[0].clone())));
+        assert!(close(w.open_h, 21.0) && close(w.taken_h, 10.0), "{w:?}");
+        assert_eq!((w.offered_since_h, w.taken_since_h), (None, None));
+        let words = row_words(&row(&sim, 0, &Counts::of(&sim), None));
+        for said in [
+            format!(
+                "workshops open, by line: 2 ({} 1, {} 2)",
+                names[1], names[0]
+            ),
+            format!("at once: 3, making {}, in the last 60 days", names[0]),
+            "21 open and 10 taken since each last set its wage; since the row before, - offered \
+             and - taken"
+                .to_owned(),
+        ] {
+            assert!(words.contains(&said), "no {said:?} in {words}");
+        }
     }
 
     #[test]

@@ -13,6 +13,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 use std::sync::OnceLock;
 
+use civ_agents::make::{crew_of, hands_h};
 use civ_agents::params::{Catalog, GoodDef, GoodUse, PowerSource, RecipeDef, interpolate};
 use civ_agents::value::{Power, WayAt, grown_costs, way_h};
 use civ_content::{ContentRegistry, load};
@@ -1936,4 +1937,152 @@ fn every_hour_gathered_and_burned_is_counted() {
     within(rotary(&best), (4_700.0, 5_900.0), "it of furnace iron");
     // The slip those figures corrected: leave out the gathering, and a dynamo is 3,600 h.
     within(burnt.make_h, (3_400.0, 3_800.0), "its making alone");
+}
+
+// ---- How many families keep a hand busy (breadth-first slice B11's reading) --------------------
+
+/// What a family of the content's own figures uses up in a year and somebody must make: its bread,
+/// the iron tools its fields and its woods wear away, and the tallow and the lamp of its evenings,
+/// in each good's own unit. Its house, its pots and its clothes wear by no yearly figure of the
+/// content's, and are not here.
+fn used_a_year(y: &Year) -> Vec<(usize, f64)> {
+    let c = &registry().catalog;
+    let worn = |name: &str, hours: f64| (core(name), hours / life_h(&c.goods[core(name)]));
+    let lamp = c.goods[core("fat_lamp")].light.as_ref().expect("a light");
+    vec![
+        (core("bread"), y.kcal / c.goods[core("bread")].kcal_per_kg),
+        worn("iron_hoe", y.hoe_h),
+        worn("iron_sickle", y.reap_h),
+        worn("iron_axe", y.axe_h),
+        worn("fat_lamp", y.light_h),
+        (
+            lamp.fuel.expect("a named fuel"),
+            y.light_h * lamp.kg_per_hour,
+        ),
+    ]
+}
+
+/// Units of every good made in a year for one family that uses `used`, each made the cheapest way
+/// of `costs`, down through what it is made of and what it wears. What is gathered, dug or grown is
+/// no workshop's line, though the tools it wears are. Worn iron is not welded up again, so more new
+/// bar is asked for here than a family would need.
+fn asked_a_year(costs: &Costs, used: &[(usize, f64)]) -> Vec<f64> {
+    fn add(costs: &Costs, g: usize, amount: f64, asked: &mut [f64], depth: u32) {
+        let way = costs.way[g].as_ref().expect("a way to it");
+        if amount < 1e-9 || depth > 60 {
+            return;
+        }
+        if !way.got {
+            asked[g] += amount;
+        }
+        for &(x, a) in &way.takes {
+            add(costs, x, amount * a, asked, depth + 1);
+        }
+    }
+    let mut asked = vec![0.0; costs.h.len()];
+    for &(g, amount) in used {
+        add(costs, g, amount, &mut asked, 0);
+    }
+    asked
+}
+
+/// A line of work and the families whose year keeps a hand at it.
+struct Order {
+    good: usize,
+    way: String,
+    /// The hands its machine wants together.
+    crew: f64,
+    units: f64,
+    /// Hours of hands' work a unit, all of a crew's.
+    hands_h: f64,
+    /// Families whose orders fill one hand's year.
+    one: f64,
+}
+
+/// Every line some family's year asks for, made the cheapest way of `costs`.
+fn orders(costs: &Costs) -> Vec<Order> {
+    let reg = registry();
+    let (c, p) = (&reg.catalog, &reg.people.params);
+    // A workshop of hand tools hires for so many hours at each of its reviews; at a machine that
+    // wants a crew each hand works a shift, every day.
+    let hired_h = p.firm.max_hire_hours * DAYS / f64::from(p.market.review_days);
+    let shift_h = p.firm.shift_h * DAYS;
+    let asked = asked_a_year(costs, &used_a_year(&Year::new()));
+    let lines = asked.iter().enumerate().filter(|(_, units)| **units > 0.0);
+    lines
+        .map(|(good, &units)| {
+            let way = costs.way[good].as_ref().expect("a way to it");
+            let r = c.recipes.iter().find(|r| r.id == way.name);
+            let crew = f64::from(crew_of(&c.goods, r.expect("a recipe")));
+            let year_h = if crew > 1.0 { shift_h } else { hired_h };
+            Order {
+                good,
+                way: way.name.clone(),
+                crew,
+                units,
+                hands_h: way.own_h,
+                one: year_h / (units * way.own_h),
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn how_many_families_keep_a_workshop_busy() {
+    let c = &registry().catalog;
+    let made: Vec<usize> = c.recipes.iter().map(|r| r.outputs[0].0).collect();
+    for (with, kit) in [
+        ("hand tools alone", Kit::hand(c)),
+        ("every machine the content holds", Kit::all(c)),
+    ] {
+        let costs = Costs::with(c, &kit);
+        let mut book = orders(&costs);
+        book.sort_by(|a, b| a.one.total_cmp(&b.one));
+        let mut s = format!(
+            "\nFamilies whose year keeps one hand and ten hands busy, with {with}\n\
+             | line | way | hands together | a family's year | hands' h each | one hand | ten |\n\
+             |---|---|---|---|---|---|---|\n"
+        );
+        for o in &book {
+            let _ = writeln!(
+                s,
+                "| {} | {} | {} | {:.3} | {:.2} | {:.0} | {:.0} |",
+                short(&c.goods[o.good].id),
+                short(&o.way),
+                o.crew,
+                o.units,
+                o.hands_h,
+                o.one,
+                10.0 * o.one
+            );
+        }
+        let unasked = (0..c.goods.len()).filter(|g| made.contains(g));
+        let unasked = unasked.filter(|&g| !book.iter().any(|o| o.good == g));
+        let unasked: Vec<String> = unasked.map(|g| short(&c.goods[g].id)).collect();
+        let _ = writeln!(s, "- : no figure for a year of {}", unasked.join(", "));
+        println!("{s}");
+
+        // Every hour of making in what a family uses is in some line's orders, once.
+        let whole: f64 = used_a_year(&Year::new())
+            .iter()
+            .map(|&(g, a)| costs.ground_up(g, a).make_h)
+            .sum();
+        let told: f64 = book.iter().map(|o| o.units * o.hands_h).sum();
+        assert!((whole - told).abs() < 1e-4 * whole, "{told} of {whole} h");
+        // A crew's line counts every hand of it.
+        for o in book.iter().filter(|o| o.crew > 1.0) {
+            let r = c.recipes.iter().find(|r| r.id == o.way).expect("a recipe");
+            let speed = r
+                .skill
+                .map_or(1.0, |k| interpolate(&c.skills[k].speed, SKILL));
+            let least = hands_h(&c.goods, r) / speed / r.outputs[0].1;
+            assert!(o.hands_h > least - 1e-9, "{}: {} h", r.id, o.hands_h);
+        }
+        let of = |name: &str| book.iter().find(|o| o.good == core(name));
+        let bread = of("bread").expect("bread is asked for");
+        let bar = of("iron").expect("bar is asked for");
+        // Bread keeps a hand on a family or two, and iron on hundreds.
+        assert!(bread.one < 5.0, "{} families to a baker", bread.one);
+        assert!(bar.one > 50.0, "{} families to a smith", bar.one);
+    }
 }
